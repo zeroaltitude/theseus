@@ -59,6 +59,29 @@ fn tool_message(r: &Rig) -> Option<Msg> {
     })
 }
 
+async fn guest_cannot_tighten_a_copied_button(r: &Rig, run_id: &str) {
+    // A copy of a button in a shared place, pressed by a guest the place is not
+    // bound to, is refused as it always was, and nothing is tightened.
+    let copy = forged(
+        r,
+        LAB,
+        json!([{"type": 1, "components": [{"type": 2, "style": 2, "label": "🔔 proc.run",
+                                           "custom_id": run_id}]}]),
+    )
+    .await;
+    let refused = r.press(&copy, run_id, (CY, "cy"));
+    r.until(
+        "the guest is told no",
+        told(
+            r,
+            &refused,
+            "Only the people this place is bound to can do that.",
+        ),
+    )
+    .await;
+    assert!(tightened(r).is_empty(), "nothing was tightened");
+}
+
 #[tokio::test]
 async fn a_tool_message_offers_small_buttons_and_a_press_tightens_that_tool_as_the_presser() {
     let model = |_: &std::path::Path, _| -> Arc<dyn Provider> {
@@ -90,36 +113,8 @@ async fn a_tool_message_offers_small_buttons_and_a_press_tightens_that_tool_as_t
         .map(|b| (b.label.as_str(), b.custom_id.starts_with("tighten:")))
         .collect();
     assert_eq!(got, [("🔔 proc.run", true), ("🔔 fs.read", true)]);
-    let id_of = |tool: &str| {
-        m.buttons
-            .iter()
-            .find(|b| b.label.ends_with(tool))
-            .unwrap()
-            .custom_id
-            .clone()
-    };
-    let run_id = id_of("proc.run");
-
-    // A copy of a button in a shared place, pressed by a guest the place is not
-    // bound to, is refused as it always was, and nothing is tightened.
-    let copy = forged(
-        &r,
-        LAB,
-        json!([{"type": 1, "components": [{"type": 2, "style": 2, "label": "🔔 proc.run",
-                                           "custom_id": run_id}]}]),
-    )
-    .await;
-    let refused = r.press(&copy, &run_id, (CY, "cy"));
-    r.until(
-        "the guest is told no",
-        told(
-            &r,
-            &refused,
-            "Only the people this place is bound to can do that.",
-        ),
-    )
-    .await;
-    assert!(tightened(&r).is_empty(), "nothing was tightened");
+    let run_id = m.buttons[0].custom_id.clone();
+    guest_cannot_tighten_a_copied_button(&r, &run_id).await;
 
     // Ana's press in her DM tightens proc.run as hers, and its button goes.
     let pressed = r.press(&m.id, &run_id, (ANA, "ana"));
