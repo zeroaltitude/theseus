@@ -135,14 +135,17 @@ async fn a_tool_message_offers_small_buttons_and_a_press_tightens_that_tool_as_t
         (Some("proc.run"), Some(true))
     );
     assert!(by["by"].as_str().unwrap().contains("ana"), "{by}");
-    r.until("only fs.read's button is left", || {
-        tool_message(&r).is_some_and(|m| m.buttons.len() == 1 && m.buttons[0].label == "🔔 fs.read")
+    r.until("Undo replaces only the pressed button", || {
+        tool_message(&r).is_some_and(|x| {
+            x.id == m.id
+                && x.buttons
+                    .iter()
+                    .map(|b| b.label.as_str())
+                    .eq(["Undo proc.run ask", "🔔 fs.read"])
+        })
     })
     .await;
-
-    // The second tool's button still works (its id as the message now carries it,
-    // which a re-render may have changed), and the last one takes the row.
-    let read_id = tool_message(&r).unwrap().buttons[0].custom_id.clone();
+    let read_id = tool_message(&r).unwrap().buttons[1].custom_id.clone();
     let pressed = r.press(&m.id, &read_id, (ANA, "ana"));
     r.until(
         "the second tightening",
@@ -150,10 +153,22 @@ async fn a_tool_message_offers_small_buttons_and_a_press_tightens_that_tool_as_t
     )
     .await;
     assert_eq!(tightened(&r), ["fs.read", "proc.run"]);
-    r.until("the row is gone", || {
-        r.posted(ANA_DM)
-            .iter()
-            .any(|x| x.id == m.id && x.buttons.is_empty() && x.content.contains("tightened by"))
+    let undo = tool_message(&r).unwrap().buttons[0].custom_id.clone();
+    let pressed = r.press(&m.id, &undo, (ANA, "ana"));
+    r.until(
+        "the undo confirmed",
+        told(&r, &pressed, "Undid the ask-first change"),
+    )
+    .await;
+    assert_eq!(tightened(&r), ["fs.read"]);
+    r.until("ask restored in the same slot", || {
+        tool_message(&r).is_some_and(|x| {
+            x.id == m.id
+                && x.buttons
+                    .iter()
+                    .map(|b| b.label.as_str())
+                    .eq(["🔔 proc.run", "Undo fs.read ask"])
+        })
     })
     .await;
 }

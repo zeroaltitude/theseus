@@ -534,6 +534,7 @@ fn a_call_given_a_secret_says_so_on_its_tool_line() {
 
 fn asked(tool: &str, corr: Option<&str>) -> Asked {
     Asked {
+        undo: false,
         tool: tool.into(),
         correlation_id: corr.map(str::to_string),
     }
@@ -603,7 +604,13 @@ fn the_tool_message_offers_one_menu_of_its_distinct_notified_tools() {
     );
     assert_eq!(
         buttons,
-        Buttons::ShouldHaveAsked(vec![asked("fs.write", Some("act_2"))])
+        Buttons::ShouldHaveAsked(vec![
+            Asked {
+                undo: true,
+                ..asked("proc.run", Some("act_3"))
+            },
+            asked("fs.write", Some("act_2"))
+        ])
     );
     let (content, buttons) = tool_message(&r.on_notification(
         "policy.tightened",
@@ -613,7 +620,9 @@ fn the_tool_message_offers_one_menu_of_its_distinct_notified_tools() {
         content.contains("-# 🔒 `fs.write` asks first from now on: tightened by web#1"),
         "{content}"
     );
-    assert_eq!(buttons, Buttons::Clear, "nothing left to offer");
+    assert!(
+        matches!(buttons, Buttons::ShouldHaveAsked(ref a) if a.len() == 2 && a.iter().all(|a| a.undo))
+    );
     let (content, buttons) = tool_message(&r.on_notification(
         "policy.untightened",
         &json!({"tool": "proc.run", "by": "sock#1"}),
@@ -621,7 +630,13 @@ fn the_tool_message_offers_one_menu_of_its_distinct_notified_tools() {
     assert!(!content.contains("`proc.run` asks first"), "{content}");
     assert_eq!(
         buttons,
-        Buttons::ShouldHaveAsked(vec![asked("proc.run", Some("act_3"))])
+        Buttons::ShouldHaveAsked(vec![
+            asked("proc.run", Some("act_3")),
+            Asked {
+                undo: true,
+                ..asked("fs.write", Some("act_2"))
+            }
+        ])
     );
     assert!(
         r.on_notification("policy.tightened", &json!({"tool": "git.log", "by": "x"}))
@@ -680,7 +695,16 @@ fn with_notice_embeds_each_card_gets_a_button_instead() {
     let Some(Op::Notice { key, card }) = ops.first() else {
         panic!("{ops:?}")
     };
-    assert_eq!((key.as_str(), card.ask.as_ref()), ("t1:notice:u1", None));
+    assert_eq!(
+        (key.as_str(), card.ask.as_ref()),
+        (
+            "t1:notice:u1",
+            Some(&Asked {
+                undo: true,
+                ..asked("proc.run", Some("act_1"))
+            })
+        )
+    );
     assert_eq!(
         card.fields.last(),
         Some(&(

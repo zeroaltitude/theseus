@@ -251,11 +251,13 @@ fn confirm_buttons_carry_the_correlation_id() {
 #[test]
 fn a_should_have_asked_value_carries_the_tool_and_its_call() {
     let a = Asked {
+        undo: false,
         tool: "proc.run".into(),
         correlation_id: Some("act_019".into()),
     };
     assert_eq!(asked_value(&a), "proc.run|act_019");
     let tool_only = Asked {
+        undo: false,
         tool: "fs.write".into(),
         correlation_id: None,
     };
@@ -272,6 +274,7 @@ fn a_should_have_asked_value_carries_the_tool_and_its_call() {
         assert_eq!(parse_asked_pick(id, &values), want, "{id} {values:?}");
     }
     let long = Asked {
+        undo: false,
         tool: format!("mcp:{}/tool", "s".repeat(60)),
         correlation_id: Some(format!("act_{}", "0".repeat(32))),
     };
@@ -866,6 +869,7 @@ async fn a_pick_sends_the_tighten_request_and_the_presser_hears_how_to_undo_it()
         "🔒 `proc.run` already asks first: tightened by discord:zeroaltitude."
     );
     let bad = Asked {
+        undo: false,
         tool: "fs.read".into(),
         correlation_id: Some("act_nope".into()),
     };

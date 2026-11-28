@@ -9,9 +9,11 @@
 //! no pull-down, so its button is left off. A child of `runtime`, apart from it
 //! for the file ceiling.
 
-use twilight_model::channel::message::component::{ActionRow, Button, ButtonStyle, Component};
+use twilight_model::channel::message::component::{
+    ActionRow, Button, ButtonStyle, Component, SelectMenu, SelectMenuOption, SelectMenuType,
+};
 
-use super::{asked_menu, asked_value, ASKED_MENU, ID_LIMIT};
+use super::{asked_value, parse_asked, ASKED_MENU, ID_LIMIT};
 use crate::render::Asked;
 
 /// Discord's most buttons in a row, and so the most tools offered as buttons.
@@ -21,14 +23,23 @@ const LABEL_LIMIT: usize = 80;
 
 /// A button's custom id: the notice card's, `tighten:<tool>|<call id>`.
 fn button_id(a: &Asked) -> String {
-    format!("{ASKED_MENU}:{}", asked_value(a))
+    if a.undo {
+        format!("untighten:{}", a.tool)
+    } else {
+        format!("{ASKED_MENU}:{}", asked_value(a))
+    }
 }
 
 /// One tool's button: a mark and the tool's name, clipped to the label's limit.
 /// A name too long for its room keeps its end (the tool of `mcp:<server>/<tool>`),
 /// with the `…` in front, so two tools of one long-named server read apart.
 fn button(a: &Asked) -> Component {
-    let room = LABEL_LIMIT - "🔔 ".chars().count();
+    let (prefix, suffix) = if a.undo {
+        ("Undo ", " ask")
+    } else {
+        ("🔔 ", "")
+    };
+    let room = LABEL_LIMIT - prefix.chars().count() - suffix.len();
     let len = a.tool.chars().count();
     let tool = match len > room {
         true => format!(
@@ -42,7 +53,7 @@ fn button(a: &Asked) -> Component {
         custom_id: Some(button_id(a)),
         disabled: false,
         emoji: None,
-        label: Some(format!("🔔 {tool}")),
+        label: Some(format!("{prefix}{tool}{suffix}")),
         style: ButtonStyle::Secondary,
         url: None,
         sku_id: None,
@@ -84,6 +95,97 @@ pub(crate) fn asked_controls(options: &[Asked]) -> Vec<Component> {
     }
 }
 
+/// A component interaction that is a "should have asked" press: the select
+/// menu's pick, or a notice card's button.
+pub(super) fn parse_asked_pick(custom_id: &str, values: &[String]) -> Option<Asked> {
+    if let Some(tool) = custom_id.strip_prefix("untighten:").or_else(|| {
+        (custom_id == "untighten")
+            .then(|| values.first().map(String::as_str))
+            .flatten()
+    }) {
+        return (!tool.is_empty()).then(|| Asked {
+            tool: tool.into(),
+            correlation_id: None,
+            undo: true,
+        });
+    }
+    if custom_id == ASKED_MENU {
+        return values.first().and_then(|v| parse_asked(v));
+    }
+    parse_asked(custom_id.strip_prefix(ASKED_MENU)?.strip_prefix(':')?)
+}
+
+/// What a "should have asked" press says it does, on the menu's options and a
+/// notice card's button (the owner, 2026-10-03 14:53).
+const ASK_IN_FUTURE: &str = "Make actions like this ask in the future";
+
+/// The one "Should I have asked?" menu on a tool message: an option per
+/// distinct notified tool (the renderer caps them at 25). Every option says
+/// the same words, so its description names what the press does: it tightens
+/// the whole tool.
+pub(crate) fn asked_menu(options: &[Asked]) -> Vec<Component> {
+    [false, true]
+        .into_iter()
+        .flat_map(|undo| menu_for(options, undo))
+        .collect()
+}
+
+fn menu_for(options: &[Asked], undo: bool) -> Vec<Component> {
+    let options: Vec<_> = options
+        .iter()
+        .filter(|a| a.undo == undo)
+        .take(crate::render::MAX_ASKED)
+        .map(|a| SelectMenuOption {
+            default: false,
+            description: Some(if undo {
+                format!("Restore the configured policy for {}", a.tool)
+                    .chars()
+                    .take(100)
+                    .collect()
+            } else {
+                format!("Every {} call asks you first", a.tool)
+                    .chars()
+                    .take(100)
+                    .collect()
+            }),
+            emoji: None,
+            label: if undo {
+                "Undo ask-first"
+            } else {
+                ASK_IN_FUTURE
+            }
+            .into(),
+            value: if undo { a.tool.clone() } else { asked_value(a) },
+        })
+        .collect();
+    if options.is_empty() {
+        return vec![];
+    }
+    vec![Component::ActionRow(ActionRow {
+        id: None,
+        components: vec![Component::SelectMenu(SelectMenu {
+            id: None,
+            channel_types: None,
+            custom_id: if undo { "untighten" } else { ASKED_MENU }.into(),
+            default_values: None,
+            disabled: false,
+            kind: SelectMenuType::Text,
+            max_values: Some(1),
+            min_values: Some(1),
+            options: Some(options),
+            placeholder: Some(
+                if undo {
+                    "Undo ask-first"
+                } else {
+                    "Should I have asked?"
+                }
+                .into(),
+            ),
+            required: None,
+        })],
+    })]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -91,6 +193,7 @@ mod tests {
 
     fn asked(tool: &str, call: Option<&str>) -> Asked {
         Asked {
+            undo: false,
             tool: tool.into(),
             correlation_id: call.map(String::from),
         }

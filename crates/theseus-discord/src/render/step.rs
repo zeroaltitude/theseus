@@ -132,7 +132,6 @@ fn notified_tools(
             if !tight.iter().any(|(t, _)| *t == l.tool) {
                 tight.push((l.tool.clone(), by.clone()));
             }
-            continue;
         }
         if let Some(a) = asked.iter_mut().find(|a| a.tool == l.tool) {
             if l.correlation_id.is_some() {
@@ -140,6 +139,7 @@ fn notified_tools(
             }
         } else if asked.len() < MAX_ASKED {
             asked.push(Asked {
+                undo: tightened.contains_key(&l.tool),
                 tool: l.tool.clone(),
                 correlation_id: l.correlation_id.clone(),
             });

@@ -237,7 +237,7 @@ impl Fold {
         let mut out: Vec<Asked> = Vec::new();
         for a in self.menus.values().flatten() {
             if let Some(o) = out.iter_mut().find(|o| o.tool == a.tool) {
-                o.correlation_id.clone_from(&a.correlation_id);
+                o.clone_from(a);
             } else if out.len() < MAX_ASKED {
                 out.push(a.clone());
             }

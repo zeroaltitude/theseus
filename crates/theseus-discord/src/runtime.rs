@@ -30,9 +30,7 @@ use tokio::sync::{mpsc, oneshot};
 use twilight_gateway::{Event, EventTypeFlags, Intents, Shard, ShardId, StreamExt as _};
 use twilight_http::Client as Http;
 use twilight_model::application::interaction::{Interaction, InteractionData};
-use twilight_model::channel::message::component::{
-    ActionRow, Button, ButtonStyle, Component, SelectMenu, SelectMenuOption, SelectMenuType,
-};
+use twilight_model::channel::message::component::{ActionRow, Button, ButtonStyle, Component};
 use twilight_model::channel::message::{AllowedMentions, MessageFlags};
 use twilight_model::http::interaction::{
     InteractionResponse, InteractionResponseData, InteractionResponseType,
@@ -49,6 +47,9 @@ use crate::viewers;
 
 mod ask;
 mod asked;
+#[cfg(test)]
+use asked::asked_menu;
+use asked::parse_asked_pick;
 mod command_reply;
 pub(crate) mod keep_form;
 pub(crate) use ask::{again_buttons, buttons as ask_buttons, card_buttons};
@@ -1510,6 +1511,39 @@ impl Shared {
             false,
         )
         .await;
+        if asked.undo {
+            let Some(origin) = discord else {
+                self.followup(
+                    i,
+                    "Could not verify who pressed Undo and where. Nothing changed.",
+                )
+                .await;
+                return;
+            };
+            let r: Result<TightenResult, CallError> = self
+                .rpc
+                .call(
+                    theseus_protocol::method::POLICY_UNTIGHTEN,
+                    theseus_protocol::PolicyUntightenParams {
+                        tool: asked.tool.clone(),
+                        author: Some(who.into()),
+                        discord: Some(origin),
+                    },
+                )
+                .await;
+            let reply = match r {
+                Ok(t) => format!(
+                    "Undid the ask-first change for `{}`. The configured policy is {}.",
+                    asked.tool, t.posture
+                ),
+                Err(e) => format!(
+                    "Could not undo the ask-first change for `{}`: {}",
+                    asked.tool, e.message
+                ),
+            };
+            self.followup(i, &reply).await;
+            return;
+        }
         let r = send_tighten(&self.rpc, &asked, who, discord).await;
         self.core.binding_ledger(
             LedgerKind::DiscordTighten,
@@ -1747,56 +1781,10 @@ fn parse_asked(v: &str) -> Option<Asked> {
         None => (v, None),
     };
     (!tool.is_empty()).then(|| Asked {
+        undo: false,
         tool: tool.to_string(),
         correlation_id: corr,
     })
-}
-
-/// A component interaction that is a "should have asked" press: the select
-/// menu's pick, or a notice card's button.
-fn parse_asked_pick(custom_id: &str, values: &[String]) -> Option<Asked> {
-    if custom_id == ASKED_MENU {
-        return values.first().and_then(|v| parse_asked(v));
-    }
-    parse_asked(custom_id.strip_prefix(ASKED_MENU)?.strip_prefix(':')?)
-}
-
-/// What a "should have asked" press says it does, on the menu's options and a
-/// notice card's button (the owner, 2026-10-03 14:53).
-const ASK_IN_FUTURE: &str = "Make actions like this ask in the future";
-
-/// The one "Should I have asked?" menu on a tool message: an option per
-/// distinct notified tool (the renderer caps them at 25). Every option says
-/// the same words, so its description names what the press does: it tightens
-/// the whole tool.
-pub(crate) fn asked_menu(options: &[Asked]) -> Vec<Component> {
-    let options = options
-        .iter()
-        .take(crate::render::MAX_ASKED)
-        .map(|a| SelectMenuOption {
-            default: false,
-            description: Some(format!("Every {} call asks you first", a.tool)),
-            emoji: None,
-            label: ASK_IN_FUTURE.into(),
-            value: asked_value(a),
-        })
-        .collect();
-    vec![Component::ActionRow(ActionRow {
-        id: None,
-        components: vec![Component::SelectMenu(SelectMenu {
-            id: None,
-            channel_types: None,
-            custom_id: ASKED_MENU.into(),
-            default_values: None,
-            disabled: false,
-            kind: SelectMenuType::Text,
-            max_values: Some(1),
-            min_values: Some(1),
-            options: Some(options),
-            placeholder: Some("Should I have asked?".into()),
-            required: None,
-        })],
-    })]
 }
 
 /// A "should have asked" press, sent to the core as `policy.tighten` with

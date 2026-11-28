@@ -2019,6 +2019,7 @@ async fn a_notice_card_with_a_tool_name_too_long_for_a_button_is_posted_without_
             description: format!("a call {i}"),
             fields: vec![],
             ask: Some(Asked {
+                undo: false,
                 tool: "t".repeat(n),
                 correlation_id: Some("act_001".into()),
             }),

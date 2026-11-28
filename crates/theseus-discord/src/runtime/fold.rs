@@ -542,6 +542,7 @@ mod tests {
                 page,
                 menu: (0..tools)
                     .map(|n| crate::render::Asked {
+                        undo: false,
                         tool: format!("tool{n}"),
                         correlation_id: None,
                     })
