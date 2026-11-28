@@ -27,12 +27,13 @@ const PARTS: [&str; 4] = ["profiles", "providers", "health", "build"];
 /// What may be asked for: the four, and the ontology, which only a call that names it gets (it lists
 /// the owner's topics and people, so it is not part of "everything"); and this turn's view (issue 44,
 /// `look/view.rs`), which the look reads with the turn's own presence.
-const ASKABLE: [&str; 6] = [
+const ASKABLE: [&str; 7] = [
     "profiles",
     "providers",
     "health",
     "build",
     "ontology",
+    "proposals",
     "view",
 ];
 
@@ -41,6 +42,52 @@ const ASKABLE: [&str; 6] = [
 struct Input {
     #[serde(default)]
     what: Option<Vec<String>>,
+    /// The `proposals` part: how many people (and topics) at most.
+    #[serde(default)]
+    limit: Option<u32>,
+    /// The `proposals` part: only those whose best proposal reaches this.
+    #[serde(default)]
+    min_confidence: Option<f64>,
+}
+
+/// What the `proposals` part is asked: a page, and a floor on Jev's confidence.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct Ask {
+    limit: u32,
+    min_confidence: Option<f64>,
+}
+
+/// The people and topics one call lists, unless it asks for fewer or more.
+const PROPOSALS_PAGE: u32 = 25;
+/// The most one call lists: the answer is words in the model's context.
+const PROPOSALS_CEILING: u32 = 100;
+
+/// The `proposals` part's page and floor, checked. They mean something only for that part, so a call
+/// that gives them without naming it is refused rather than answered with them dropped.
+pub(super) fn ask_of(input: &Value) -> Result<Ask, String> {
+    let i: Input = serde_json::from_value(input.clone()).map_err(|e| format!("bad input: {e}"))?;
+    let named = i
+        .what
+        .as_ref()
+        .is_some_and(|w| w.iter().any(|p| p.trim() == "proposals"));
+    if !named && (i.limit.is_some() || i.min_confidence.is_some()) {
+        return Err(
+            "`limit` and `min_confidence` are for the `proposals` part: name it in `what`".into(),
+        );
+    }
+    let limit = i.limit.unwrap_or(PROPOSALS_PAGE);
+    if !(1..=PROPOSALS_CEILING).contains(&limit) {
+        return Err(format!("`limit` is 1 to {PROPOSALS_CEILING}"));
+    }
+    if let Some(c) = i.min_confidence {
+        if !(0.0..=1.0).contains(&c) {
+            return Err("`min_confidence` is a probability, 0 to 1".into());
+        }
+    }
+    Ok(Ask {
+        limit,
+        min_confidence: i.min_confidence,
+    })
 }
 
 /// The parts asked for: all of them when none is named.
@@ -66,7 +113,7 @@ pub(super) fn parts_of(input: &Value) -> Result<Vec<&'static str>, String> {
 }
 
 /// The words for each part asked for.
-pub(super) fn words(core: &Core, target: Option<&Target>, parts: &[&str]) -> String {
+pub(super) fn words(core: &Core, target: Option<&Target>, parts: &[&str], ask: &Ask) -> String {
     let mut out = String::new();
     for p in parts {
         let part = match *p {
@@ -76,6 +123,7 @@ pub(super) fn words(core: &Core, target: Option<&Target>, parts: &[&str]) -> Str
             "providers" => providers(core),
             "health" => health(core),
             "ontology" => ontology(core),
+            "proposals" => proposals(core, ask),
             _ => build(core),
         };
         out.push_str(&part);
@@ -189,6 +237,97 @@ fn ontology(core: &Core) -> String {
 /// A name as one short line (a title or a name is the owner's own words, and may hold newlines).
 fn clean(s: &str) -> String {
     crate::secrets::look::clean(s)
+}
+
+/// Jev's unanswered proposals, paged, for the owner and Theseus to go through together: a person once,
+/// however many sessions proposed them, with the bare first names listed inside their full name's row
+/// (`ontology.proposals` with `by_person`, as the cockpit lists them), and the topics' proposals beside.
+fn proposals(core: &Core, ask: &Ask) -> String {
+    use theseus_protocol::OntologyProposalsParams;
+    match core.ontology_proposals(&OntologyProposalsParams {
+        limit: Some(ask.limit),
+        by_person: true,
+        min_confidence: ask.min_confidence,
+        ..Default::default()
+    }) {
+        Err(_) => "Proposals: they could not be read just now.\n".into(),
+        Ok(r) => proposals_words(&r, ask),
+    }
+}
+
+/// The words for a listing. **What it never gives**: a handle, a session or its title, or the role line
+/// Jev kept for a person; a person is their name, how many sessions, how sure Jev is, and its row's key,
+/// which is what an answer to the row names. Every list says what it left out.
+fn proposals_words(r: &theseus_protocol::OntologyProposalsResult, ask: &Ask) -> String {
+    if r.people.is_empty() && r.proposals.is_empty() {
+        let hidden = if r.hidden > 0 {
+            format!(
+                " ({} more are the owner's and his agents' names, never listed)",
+                r.hidden
+            )
+        } else {
+            String::new()
+        };
+        return format!("Proposals: none wait{}{hidden}.\n", floor(ask));
+    }
+    let mut out = format!(
+        "Proposals of Jev's that wait for the owner{}; only the owner answers them. People: {} shown, {} more. \
+         Topics: {} shown, {} more. {} hidden (the owner's and his agents' names, never listed).\n",
+        floor(ask),
+        r.people.len(),
+        r.people_more,
+        r.proposals.len(),
+        r.more,
+        r.hidden
+    );
+    for g in &r.people {
+        let mut line = format!(
+            "- {}{} · {} session{} · {:.2}",
+            clean(&g.name),
+            if g.new { " (new)" } else { "" },
+            g.sessions,
+            if g.sessions == 1 { "" } else { "s" },
+            g.confidence_min
+        );
+        if (g.confidence_max - g.confidence_min).abs() > 0.005 {
+            let _ = write!(line, "–{:.2}", g.confidence_max);
+        }
+        if !g.bands.is_empty() {
+            let _ = write!(line, " · {}", g.bands.join("/"));
+        }
+        if !g.first_names.is_empty() {
+            let names: Vec<String> = g.first_names.iter().map(|n| clean(n)).collect();
+            let _ = write!(line, " · first names inside: {}", names.join(", "));
+        }
+        if !g.ambiguous.is_empty() {
+            let names: Vec<String> = g.ambiguous.iter().map(|n| clean(n)).collect();
+            let _ = write!(
+                line,
+                " · AMBIGUOUS, a first name of: {} (never taken in bulk)",
+                names.join(", ")
+            );
+        }
+        let _ = write!(line, " · key {}", clean(&g.key));
+        out.push_str(&line);
+        out.push('\n');
+    }
+    for p in &r.proposals {
+        let what = match (&p.topic_name, p.new_topic) {
+            (Some(t), _) => clean(t),
+            (_, true) => "a new topic".to_string(),
+            _ => "a topic".to_string(),
+        };
+        let _ = writeln!(out, "- topic: {what} · {:.2} · {}", p.confidence, p.band);
+    }
+    out
+}
+
+/// The floor, said when one was set.
+fn floor(ask: &Ask) -> String {
+    match ask.min_confidence {
+        Some(c) => format!(" at {c:.2} or more"),
+        None => String::new(),
+    }
 }
 
 fn profiles(core: &Core, target: Option<&Target>) -> String {
@@ -313,8 +452,16 @@ pub(super) fn schema() -> Value {
         "properties": {
             "what": {
                 "type": "array",
-                "description": "Parts: profiles, providers, health, build, ontology, view (this turn's context). Omit: all but ontology, view.",
+                "description": "Parts: profiles, providers, health, build, ontology, proposals, view (this turn's context). Omit: all but ontology, proposals, view.",
                 "items": {"type": "string", "enum": ASKABLE}
+            },
+            "limit": {
+                "type": "integer",
+                "description": "proposals: at most this many (1-100, 25)."
+            },
+            "min_confidence": {
+                "type": "number",
+                "description": "proposals: only those at least this sure (0-1)."
             }
         },
         "additionalProperties": false

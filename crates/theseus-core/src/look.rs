@@ -147,7 +147,8 @@ impl Tool for LookTheseus {
     fn description(&self) -> &str {
         "Look at Theseus itself: its model profiles and which is live, each provider and whether its key \
          resolved, its health and the build that runs; when asked for (`ontology`), its kinds, categories \
-         and pending proposals, and the people it holds by name. Use this for such questions; Theseus's \
+         and pending proposals, and the people it holds by name; `proposals`: Jev's waiting ones, paged, \
+         a person once, to go through with the owner. Use this for such questions; Theseus's \
          own command line in a shell is not the way, and the floor holds it. Never a key's value. Changes \
          nothing. Offered only to the owner, in a private place."
     }
@@ -170,6 +171,7 @@ impl Tool for LookTheseus {
 
     fn plan(&self, input: &Value, _ctx: &ToolCtx) -> Result<Plan, String> {
         let parts = theseus::parts_of(input)?;
+        theseus::ask_of(input)?;
         Ok(Plan {
             summary: format!("look at Theseus: {}", parts.join(", ")),
             ..Default::default()
@@ -333,9 +335,13 @@ impl Board {
                     Ok(p) => p,
                     Err(e) => return fail(e),
                 };
+                let ask = match theseus::ask_of(input) {
+                    Ok(a) => a,
+                    Err(e) => return fail(e),
+                };
                 let (session, turn) = (tc.session_id.to_string(), tc.turn_id.to_string());
                 Box::pin(async move {
-                    let mut said = theseus::words(&core, target.as_ref(), &parts);
+                    let mut said = theseus::words(&core, target.as_ref(), &parts, &ask);
                     if parts.contains(&"view") {
                         // Its proof walks the store: on the blocking pool, as the owner's `view.show`.
                         let read = tokio::task::spawn_blocking(move || {

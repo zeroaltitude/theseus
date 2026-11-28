@@ -240,3 +240,32 @@ async fn each_look_at_the_view_proves_from_the_store_as_it_stands() {
         "an exchange of it is gone: {second}"
     );
 }
+
+/// Named, the proposals part is read through the whole core, with a page and a floor; on an empty
+/// ontology none wait. A page or a floor without the part is refused, and the part is not in "everything".
+#[tokio::test]
+async fn the_proposals_part_is_read_when_named_and_checked() {
+    let r = seeded();
+    let sid = r.session();
+    r.turn_with(
+        "look_theseus",
+        &sid,
+        json!({"what": ["proposals"], "limit": 10, "min_confidence": 0.5}),
+    )
+    .await;
+    let (status, text) = r.result(&sid);
+    assert_eq!(status, ResultStatus::Ok, "{text}");
+    assert!(
+        text.contains("Proposals: none wait at 0.50 or more"),
+        "{text}"
+    );
+    assert!(!text.contains("Ada Quill"), "{text}");
+    assert!(r.asked().is_empty(), "no card: {:?}", r.asked());
+
+    let sid = r.session();
+    r.turn_with("look_theseus", &sid, json!({"limit": 10}))
+        .await;
+    let (status, text) = r.result(&sid);
+    assert_ne!(status, ResultStatus::Ok, "{text}");
+    assert!(text.contains("`proposals`"), "{text}");
+}

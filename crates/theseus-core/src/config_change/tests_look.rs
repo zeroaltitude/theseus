@@ -411,5 +411,5 @@ fn the_look_family_is_deferred_and_its_cost_is_measured() {
         dm_added <= 400 && cli_added <= 400,
         "{dm_added} {cli_added}"
     );
-    assert!((401..=1_200).contains(&fam.tokens), "{}", fam.tokens);
+    assert!((401..=1_350).contains(&fam.tokens), "{}", fam.tokens);
 }
