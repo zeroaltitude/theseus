@@ -41,6 +41,10 @@ pub enum MetadataAt {
 
 #[derive(Debug, Clone)]
 pub struct AuthConfig {
+    /// Public client metadata the test issuer recognizes, without an external fetch.
+    pub client_document: Option<Value>,
+    /// Override the discovery flag to exercise malformed metadata.
+    pub document_support: Option<Value>,
     /// Offer a registration endpoint.
     pub register: bool,
     /// The one client a server without registration knows.
@@ -120,6 +124,8 @@ impl Default for AuthConfig {
         Self {
             register: true,
             client_id: "settings-client".into(),
+            client_document: None,
+            document_support: None,
             access_ttl: 3600,
             rotate: true,
             s256: true,
@@ -168,6 +174,8 @@ pub struct AuthSeen {
     pub resources: Vec<String>,
     /// Each revoke's `token_type_hint`.
     pub revoked: Vec<String>,
+    /// Public client IDs in revocation requests.
+    pub revoking_clients: Vec<String>,
     /// The client id of each exchange.
     pub clients: Vec<String>,
     /// Requests to the fake that carried an `Authorization: Bearer`.
@@ -366,6 +374,11 @@ impl FakeAuth {
             "response_types_supported": ["code"],
             "code_challenge_methods_supported": if cfg.s256 { json!(["S256"]) } else { json!(["plain"]) },
         });
+        if let Some(flag) = cfg.document_support {
+            m["client_id_metadata_document_supported"] = flag;
+        } else if cfg.client_document.is_some() {
+            m["client_id_metadata_document_supported"] = json!(true);
+        }
         if cfg.register {
             m["registration_endpoint"] = json!(format!("{base}/register"));
         }
@@ -491,6 +504,9 @@ impl FakeAuth {
                 t.refresh.remove(&token);
                 drop(t);
                 lock(&self.seen)
+                    .revoking_clients
+                    .push(f.get("client_id").cloned().unwrap_or_default());
+                lock(&self.seen)
                     .revoked
                     .push(f.get("token_type_hint").cloned().unwrap_or_default());
                 (200, vec![], None)
@@ -543,7 +559,21 @@ impl FakeAuth {
         let client = get("client_id");
         let known =
             lock(&self.tokens).clients.contains(&client) || client == self.config().client_id;
-        if !known || get("code_challenge_method") != "S256" {
+        let from_doc = self.config().client_document.is_some_and(|doc| {
+            let Ok(mut redirect) = Url::parse(&get("redirect_uri")) else {
+                return false;
+            };
+            if redirect.scheme() != "http" || redirect.host_str() != Some("127.0.0.1") {
+                return false;
+            }
+            // Only the port can differ from the registered loopback URI.
+            let _ = redirect.set_port(None);
+            doc["client_id"].as_str() == Some(client.as_str())
+                && doc["redirect_uris"]
+                    .as_array()
+                    .is_some_and(|uris| uris.iter().any(|u| u.as_str() == Some(redirect.as_str())))
+        });
+        if !(known || from_doc) || get("code_challenge_method") != "S256" {
             return (400, vec![], Some(json!({"error": "invalid_request"})));
         }
         lock(&self.seen).resources.push(get("resource"));

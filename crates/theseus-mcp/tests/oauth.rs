@@ -898,3 +898,84 @@ async fn only_the_first_few_authorization_servers_are_tried() {
         .collect::<std::collections::BTreeSet<_>>();
     assert_eq!(decoys.len(), oauth::MAX_ISSUERS, "{decoys:?}");
 }
+
+#[tokio::test]
+async fn client_document_identity_is_preserved_through_exchange_refresh_and_revoke() {
+    let doc: serde_json::Value =
+        serde_json::from_str(include_str!("../../../docs/oauth/client.json")).unwrap();
+    let address = doc["client_id"].as_str().unwrap().to_owned();
+    assert_eq!(doc["client_name"], register::CLIENT_NAME);
+    assert_eq!(
+        doc["redirect_uris"],
+        json!([format!("http://127.0.0.1{}", request::CALLBACK)])
+    );
+    assert_eq!(doc["response_types"], json!(["code"]));
+    assert_eq!(
+        doc["grant_types"],
+        json!(["authorization_code", "refresh_token"])
+    );
+    assert_eq!(doc["token_endpoint_auth_method"], "none");
+    assert!(doc.get("client_secret").is_none());
+    let auth = FakeAuth::start(AuthConfig {
+        register: false,
+        client_document: Some(doc),
+        ..Default::default()
+    })
+    .await;
+    let (_, url) = mcp_at(&auth).await;
+    let (d, client, t) = sign_in(&auth, &url, None).await;
+    assert_eq!(client.id, address);
+    assert!(client.secret.is_none());
+    assert_eq!(auth.seen().clients, [address.clone()]);
+    assert!(matches!(
+        exchange::refresh(
+            &reach(),
+            &d.server.token_endpoint,
+            &client,
+            t.refresh.as_ref().unwrap(),
+            &d.resource
+        )
+        .await,
+        Renewal::Renewed(_)
+    ));
+    exchange::revoke(
+        &reach(),
+        d.server.revocation_endpoint.as_ref().unwrap(),
+        &client,
+        &t.access,
+        "access_token",
+    )
+    .await
+    .unwrap();
+    assert_eq!(auth.seen().revoking_clients, [address]);
+    assert_eq!(auth.seen().registrations, 0);
+}
+
+#[tokio::test]
+async fn client_document_callback_path_must_match() {
+    let mut doc: serde_json::Value =
+        serde_json::from_str(include_str!("../../../docs/oauth/client.json")).unwrap();
+    doc["redirect_uris"] = json!(["http://127.0.0.1/other"]);
+    let address = doc["client_id"].as_str().unwrap().to_owned();
+    let auth = FakeAuth::start(AuthConfig {
+        register: false,
+        client_document: Some(doc),
+        ..Default::default()
+    })
+    .await;
+    let at = format!("{}/authorize", auth.base());
+    let lo = Loopback::bind().await.unwrap();
+    let reply = reach()
+        .client()
+        .get(at)
+        .query(&[
+            ("client_id", address.as_str()),
+            ("redirect_uri", &lo.redirect()),
+            ("code_challenge_method", "S256"),
+        ])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(reply.status(), 400);
+    assert!(reply.headers().get("location").is_none());
+}
