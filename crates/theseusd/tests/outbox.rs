@@ -642,7 +642,14 @@ fn a_continuation_at_startup_delivers_its_reply_once_discord_is_back_folded() {
             .all(|v| !v.contains("proc.run") && !v.contains("sleep")),
         "{fold:?}"
     );
-    assert_eq!(fold.components, 2, "the control's row, and Show steps");
+    assert_eq!(fold.components, 1, "both controls share one row");
+    assert_eq!(
+        fold.buttons
+            .iter()
+            .map(|b| b.label.as_str())
+            .collect::<Vec<_>>(),
+        ["🔔 proc.run", "Show steps"]
+    );
     assert!(
         r.fake
             .messages(DM)
