@@ -8,8 +8,8 @@
 //!
 //! The daemon does every step that touches a value: it asks the server with
 //! no token and reads its 401's challenge, discovers its authorization
-//! server (`theseus_mcp::oauth::discover`), registers a client of its own
-//! when the server offers that (else the settings' `oauth.client_id`), all
+//! server (`theseus_mcp::oauth::discover`), uses the configured client id or its own published
+//! client document if advertised, otherwise registers if offered, all
 //! within one deadline; draws the PKCE verifier and the `state`, and listens
 //! once on `127.0.0.1` for the redirect. The CLI is given the address to
 //! open, which holds no secret, the host it signs in at, and every other host
@@ -761,16 +761,14 @@ async fn discover_and_register(
     let found = discover::discover(reach, &at, challenge.as_ref())
         .await
         .map_err(|e| failed(BeginKind::NoIssuer, e))?;
-    let client = match (client_id, &found.server.registration_endpoint) {
-        (Some(id), _) => ClientId::named(id),
+    let client = match (register::public_client(client_id, &found.server), &found.server.registration_endpoint) {
+        (Some(client), _) => client,
         (None, Some(ep)) => register::register(reach, ep, redirect)
             .await
             .map_err(|e| failed(BeginKind::Registration, e))?,
         (None, None) => {
             return Err(BeginKind::NoClientId.with(format!(
-                "the authorization server of {name} offers no registration, and the server's \
-                 settings name no `oauth.client_id`: the owner asks the server's maker for a \
-                 client id, and it is added to the settings"
+                "the authorization server of {name} offers no registration and does not advertise client documents. Ask the server's maker for a client id or a supported client document URL and set `oauth.client_id`"
             )))
         }
     };

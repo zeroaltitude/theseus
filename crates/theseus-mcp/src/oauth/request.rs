@@ -363,6 +363,7 @@ mod tests {
             issuer: "https://as.example.invalid".into(),
             authorization_endpoint: Url::parse("https://as.example.invalid/authorize?x=1").unwrap(),
             token_endpoint: Url::parse("https://as.example.invalid/token").unwrap(),
+            client_document_supported: false,
             registration_endpoint: None,
             revocation_endpoint: None,
             iss_in_redirect: false,

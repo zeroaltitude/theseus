@@ -80,9 +80,7 @@ pub(crate) const NO_ISSUER: &str =
      for it, or the one found was refused. `theseus mcp login` at the terminal says why. Nothing \
      was kept.";
 pub(crate) const NO_CLIENT_ID: &str =
-    "🔐 This server gives out no client id by itself, and its settings name none. Ask the \
-     server's maker for a client id, have it added to the server's settings \
-     (`oauth.client_id`), then press **Sign in** again. Nothing was kept.";
+    "🔐 This server does not advertise client documents or offer registration. Ask the server's maker for a client id or a supported client document URL, have it added as `oauth.client_id`, then press **Sign in** again. Nothing was kept.";
 pub(crate) const NO_REGISTRATION: &str =
     "🔐 The server's authorization server would not register Theseus as a client. Press \
      **Sign in** to try again; if it fails again, ask the server's maker for a client id and \

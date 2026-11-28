@@ -204,9 +204,7 @@ async fn each_kind_of_the_issuer_tells_a_press_its_marker_and_the_cli_its_senten
             .await,
             "docs",
             BeginKind::NoClientId,
-            "the authorization server of docs offers no registration, and the server's settings \
-             name no `oauth.client_id`: the owner asks the server's maker for a client id, and it \
-             is added to the settings"
+            "the authorization server of docs offers no registration and does not advertise client documents. Ask the server's maker for a client id or a supported client document URL and set `oauth.client_id`"
                 .into(),
         ),
         (
@@ -420,4 +418,49 @@ async fn one_warning_line_names_the_server_and_the_kind() {
         "the log was written to"
     );
     assert!(!log.contains("could not begin"), "{log}");
+}
+
+/// Exercise the selection made by the real RPC, not a copy in a test client.
+#[tokio::test]
+async fn client_document_selection_on_an_owner_press() {
+    let doc: Value =
+        serde_json::from_str(include_str!("../../../../../docs/oauth/client.json")).unwrap();
+    let address = doc["client_id"].as_str().unwrap();
+    let custom = "https://fork.example.invalid/oauth/client.json";
+    for (register, flag, configured, expected) in [
+        (false, json!(true), None, Some(address)),
+        (true, json!(true), None, Some(address)),
+        (true, json!(true), Some(custom), Some(custom)),
+        (false, json!(false), Some(custom), Some(custom)),
+        (false, json!("true"), None, None),
+        (false, json!(false), None, None),
+    ] {
+        let r = owned(
+            AuthConfig {
+                register,
+                client_document: Some(doc.clone()),
+                document_support: Some(flag.clone()),
+                ..AuthConfig::default()
+            },
+            McpOauth {
+                client_id: configured.map(str::to_owned),
+                ..Default::default()
+            },
+            |_| {},
+        )
+        .await;
+        let begun = begin(&r, "docs", Some(presser(OWNER, true))).await;
+        if let Some(id) = expected {
+            let url =
+                reqwest::Url::parse(begun["url"].as_str().unwrap_or_else(|| panic!("{begun}")))
+                    .unwrap();
+            assert_eq!(
+                url.query_pairs().find(|(k, _)| k == "client_id").unwrap().1,
+                id
+            );
+        } else {
+            assert_eq!(message(&begun), BeginKind::NoClientId.marker());
+        }
+        assert_eq!(r.auth.seen().registrations, 0);
+    }
 }
