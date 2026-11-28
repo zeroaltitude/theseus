@@ -204,9 +204,7 @@ async fn each_kind_of_the_issuer_tells_a_press_its_marker_and_the_cli_its_senten
             .await,
             "docs",
             BeginKind::NoClientId,
-            "the authorization server of docs offers no registration, and the server's settings \
-             name no `oauth.client_id`: the owner asks the server's maker for a client id, and it \
-             is added to the settings"
+            "the authorization server of docs offers no registration and does not advertise client documents. Ask the server's maker for a client id or a supported client document URL and set `oauth.client_id`"
                 .into(),
         ),
         (

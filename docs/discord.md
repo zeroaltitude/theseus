@@ -75,9 +75,12 @@ own press of **Sign in**, in a private place, shows you alone the host you sign 
 sign-in goes through, whole (over several messages when one cannot hold them), with **I agree** first when there is
 one; then the address to open and **Paste the address**. A sign-in that cannot begin tells you alone why, in fixed
 words by kind, with what to do next (issue 62): the server is not set up to sign in; it could not be reached; it needs
-no sign-in; it leads to no authorization server Theseus can use; it gives out no client id and its settings name none
-(ask its maker for one, and have it added as `oauth.client_id`); its registration failed; or it would show a value
+no sign-in; it leads to no authorization server Theseus can use; it offers neither client documents nor registration
+(ask its maker for an id or supported document URL and set `oauth.client_id`); its registration failed; or it would show a value
 Theseus keeps. Anything else says only that it could not begin, and `theseus mcp login` at the terminal says why.
+A configured client id always wins. Otherwise Theseus uses its published client document if the server advertises
+support, then tries registration if offered. If the browser reports an unknown client or redirect mismatch, ask
+the issuer whether it could read the document and accepts the changing loopback port.
 Nothing a server sent is in that answer. An address too long to show whole is not shown: you are told
 to sign in at the terminal. The form takes the whole address your browser ended on (at most 4,000 characters; a
 longer one is refused) and hands it to the daemon's own finish (`theseus mcp login --manual`'s): it passes through

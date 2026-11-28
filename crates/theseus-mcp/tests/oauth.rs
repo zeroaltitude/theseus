@@ -116,9 +116,12 @@ async fn sign_in(
         .expect("discovery");
     let lo = Loopback::bind().await.unwrap();
     let redirect = lo.redirect();
-    let client = match (&d.server.registration_endpoint, named) {
+    let client = match (
+        &d.server.registration_endpoint,
+        register::public_client(named, &d.server),
+    ) {
         (Some(ep), None) => register::register(&http, ep, &redirect).await.unwrap(),
-        (_, Some(id)) => ClientId::named(id),
+        (_, Some(client)) => client,
         (None, None) => panic!("no way to a client"),
     };
     let pkce = Pkce::new();
@@ -926,7 +929,10 @@ async fn client_document_identity_is_preserved_through_exchange_refresh_and_revo
     let (d, client, t) = sign_in(&auth, &url, None).await;
     assert_eq!(client.id, address);
     assert!(client.secret.is_none());
-    assert_eq!(auth.seen().clients, [address.clone()]);
+    assert_eq!(
+        auth.seen().clients.as_slice(),
+        std::slice::from_ref(&address)
+    );
     assert!(matches!(
         exchange::refresh(
             &reach(),

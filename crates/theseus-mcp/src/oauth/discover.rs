@@ -232,6 +232,8 @@ pub struct AuthServer {
     pub issuer: String,
     pub authorization_endpoint: Url,
     pub token_endpoint: Url,
+    /// Only an explicit JSON true advertises client ID metadata documents.
+    pub client_document_supported: bool,
     pub registration_endpoint: Option<Url>,
     pub revocation_endpoint: Option<Url>,
     /// Its metadata says its redirect names its issuer (`iss`, RFC 9207).
@@ -356,6 +358,8 @@ pub async fn authorization_server(reach: &Reach, issuer: &str) -> Result<AuthSer
         issuer: issuer.to_string(),
         authorization_endpoint,
         token_endpoint,
+        client_document_supported: doc["client_id_metadata_document_supported"]
+            == Value::Bool(true),
         registration_endpoint,
         revocation_endpoint,
         iss_in_redirect,

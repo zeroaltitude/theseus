@@ -109,13 +109,12 @@ fn default_call_timeout() -> u64 {
 }
 
 /// `oauth = {}`, or `oauth = { client_id = "…", scopes = ["…"] }`: a server
-/// that signs in. Both keys are for a server that offers no registration
-/// (`client_id`) or asks for scopes it does not name in its 401 (`scopes`).
+/// that signs in. Set a client id to override automatic selection; set scopes
+/// when the server asks for scopes it does not name in its 401.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct McpOauth {
-    /// The client id the server gave the owner, for a server that offers no
-    /// registration. Not a secret.
+    /// An assigned client id or a custom public client document URL. Not a secret.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub client_id: Option<String>,
     /// The scopes to ask for; none: the scope the server's 401 names.

@@ -11,6 +11,20 @@ use zeroize::Zeroizing;
 
 use super::{OauthError, Reach};
 
+/// Theseus's public client ID metadata document. The issuer, not the daemon, retrieves it.
+pub const CLIENT_ADDRESS: &str = "https://zeroaltitude.github.io/theseus/oauth/client.json";
+
+/// A configured ID wins; otherwise use our public ID only with an issuer that advertises it.
+/// Without either, the caller tries dynamic registration if offered.
+pub fn public_client(
+    configured: Option<&str>,
+    server: &super::discover::AuthServer,
+) -> Option<ClientId> {
+    configured
+        .or(server.client_document_supported.then_some(CLIENT_ADDRESS))
+        .map(ClientId::named)
+}
+
 /// The client a sign-in uses.
 #[derive(Clone)]
 pub struct ClientId {
