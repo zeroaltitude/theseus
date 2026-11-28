@@ -140,6 +140,7 @@ pub enum Buttons {
 /// the tool's newest notified call there.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Asked {
+    pub undo: bool,
     pub tool: String,
     pub correlation_id: Option<String>,
 }
@@ -662,6 +663,7 @@ impl Renderer {
             Event::PolicyNotified(n) => {
                 let use_id = n.tool_use_id.clone();
                 let call = Asked {
+                    undo: false,
                     tool: n.tool.clone(),
                     correlation_id: (!n.correlation_id.is_empty())
                         .then(|| n.correlation_id.clone()),
@@ -880,7 +882,10 @@ impl Renderer {
         card.fields.retain(|(name, _)| name != TIGHTENED_FIELD);
         match self.tightened.get(&call.tool) {
             Some(by) => {
-                card.ask = None;
+                card.ask = Some(Asked {
+                    undo: true,
+                    ..call.clone()
+                });
                 card.fields.push((
                     TIGHTENED_FIELD.into(),
                     format!(

@@ -190,10 +190,24 @@ pub(crate) fn buttons(f: &FoldButtons) -> Vec<Component> {
             row.push(button("Hide steps", id(&f.turn, None)));
         }
     }
-    rows.push(Component::ActionRow(ActionRow {
-        id: None,
-        components: row,
-    }));
+    // A select needs its own row. Otherwise fill the tool buttons' row
+    // before starting another, keeping the same order and interaction ids.
+    if let Some(Component::ActionRow(last)) = rows.last_mut() {
+        if last
+            .components
+            .iter()
+            .all(|c| matches!(c, Component::Button(_)))
+        {
+            let room = super::asked::MAX_BUTTONS.saturating_sub(last.components.len());
+            last.components.extend(row.drain(..room.min(row.len())));
+        }
+    }
+    if !row.is_empty() {
+        rows.push(Component::ActionRow(ActionRow {
+            id: None,
+            components: row,
+        }));
+    }
     rows
 }
 
@@ -511,6 +525,39 @@ mod tests {
             assert_eq!(parse(bad), None, "{bad}");
         }
         assert!(id(&"t".repeat(80), Some(99)).len() <= 100, "Discord's 100");
+    }
+
+    #[test]
+    fn fold_buttons_fill_tool_rows_but_never_share_a_select_row() {
+        for (tools, page, expected) in [
+            (1, None, vec![2]),
+            (4, None, vec![5]),
+            (4, Some(1), vec![5, 2]),
+            (5, None, vec![5, 1]),
+            (6, None, vec![1, 1]),
+        ] {
+            let f = FoldButtons {
+                turn: "turn_a".into(),
+                pages: 3,
+                page,
+                menu: (0..tools)
+                    .map(|n| crate::render::Asked {
+                        undo: false,
+                        tool: format!("tool{n}"),
+                        correlation_id: None,
+                    })
+                    .collect(),
+            };
+            let rows = buttons(&f);
+            let sizes: Vec<_> = rows
+                .iter()
+                .map(|c| match c {
+                    Component::ActionRow(r) => r.components.len(),
+                    _ => panic!("expected an action row"),
+                })
+                .collect();
+            assert_eq!(sizes, expected);
+        }
     }
 
     /// Closed: Show steps alone. Open: the pages' buttons where there is a
