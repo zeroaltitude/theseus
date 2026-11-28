@@ -15,7 +15,7 @@ use super::{asked_menu, asked_value, ASKED_MENU, ID_LIMIT};
 use crate::render::Asked;
 
 /// Discord's most buttons in a row, and so the most tools offered as buttons.
-const MAX_BUTTONS: usize = 5;
+pub(super) const MAX_BUTTONS: usize = 5;
 /// Discord's limit on a button's label, in characters.
 const LABEL_LIMIT: usize = 80;
 
