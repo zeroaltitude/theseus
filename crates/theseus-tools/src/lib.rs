@@ -46,6 +46,8 @@ mod tests_fs;
 #[cfg(test)]
 mod tests_hidden;
 #[cfg(test)]
+mod tests_missing_read;
+#[cfg(test)]
 mod tests_narrow_read;
 #[cfg(test)]
 mod tests_patch;

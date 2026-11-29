@@ -85,6 +85,38 @@ impl Unread {
     }
 }
 
+/// Whether an I/O error says the path the call named is not there to read:
+/// no such file, or a parent that is a file. That is the call's own mistake
+/// (a guessed or stale path), not a fault of the tool.
+fn names_nothing(e: &std::io::Error) -> bool {
+    e.kind() == std::io::ErrorKind::NotFound || e.raw_os_error() == Some(libc::ENOTDIR)
+}
+
+/// A failed read of `path` as a tool failure: a path that names nothing
+/// (`cannot read /x: No such file or directory`) is a refusal, the tool's
+/// answer that the model reads and changes its call by, as `old_string` not
+/// found is. Any other I/O error (permissions, a failing disk) stays a
+/// failure of the tool.
+pub(crate) fn read_failed(path: &Path, e: &std::io::Error) -> ToolFailure {
+    let m = format!("cannot read {}: {e}", path.display());
+    match names_nothing(e) {
+        true => ToolFailure::refusal(m),
+        false => ToolFailure::new(m),
+    }
+}
+
+impl Unread {
+    /// This as the tool's failure: see [`read_failed`]. A file that is not a
+    /// regular one (a directory, a FIFO) is the call's mistake too.
+    pub(crate) fn failure(&self, path: &Path, tool: &str) -> ToolFailure {
+        match self {
+            Self::Io(e) if names_nothing(e) => ToolFailure::refusal(self.say(path, tool)),
+            Self::Kind(_) => ToolFailure::refusal(self.say(path, tool)),
+            _ => ToolFailure::new(self.say(path, tool)),
+        }
+    }
+}
+
 impl From<std::io::Error> for Unread {
     fn from(e: std::io::Error) -> Self {
         Self::Io(e)
@@ -296,10 +328,9 @@ impl Tool for Read {
     ) -> Result<(ToolOutput, Option<Media>), ToolFailure> {
         let a: ReadArgs = parse(input).map_err(ToolFailure::new)?;
         let path = ctx.resolve(&a.path);
-        let meta = fs::metadata(&path)
-            .map_err(|e| ToolFailure::new(format!("cannot read {}: {e}", path.display())))?;
+        let meta = fs::metadata(&path).map_err(|e| read_failed(&path, &e))?;
         if meta.is_dir() {
-            return Err(ToolFailure::new(format!(
+            return Err(ToolFailure::refusal(format!(
                 "{} is a directory; use fs_list",
                 path.display()
             )));
@@ -330,8 +361,7 @@ impl Tool for Read {
                 asked,
             )));
         }
-        let bytes = read_regular(&path, cap, true)
-            .map_err(|e| ToolFailure::new(e.say(&path, "fs_read")))?;
+        let bytes = read_regular(&path, cap, true).map_err(|e| e.failure(&path, "fs_read"))?;
         // The file's bytes are read: this session has been handed it, and
         // notes the state it was in (theseus-w2cs sub-item 2). Everything
         // after this is how they are rendered, and a read that failed before
