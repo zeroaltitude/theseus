@@ -263,6 +263,15 @@ class GateTree(unittest.TestCase):
             self.assertNotEqual(entries[phase], str(self.home), phase)
             self.assertFalse(Path(entries[phase]).exists(), "the test home was cleaned up")
 
+    def test_judging_gate_keeps_its_test_command(self):
+        # The developer wrapper in the candidate must not decide the judging gate's verdict.
+        self.put(self.root / "scripts" / "routine-test.sh", PASSES)
+        self.git("commit", "-qam", "a developer wrapper that does not run cargo")
+        rc, out, calls = self.gate(STUB_SUITE_RC="100")
+        self.assertNotEqual(rc, 0, out)
+        self.assertIn("suite inc=", "\n".join(calls))
+        self.assertIn("FAILED in suite", out)
+
     # ---- the tree moves
 
     def test_a_tree_that_moved_after_the_test_build_aborts_the_gate_before_its_suite(self):

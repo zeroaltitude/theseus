@@ -27,6 +27,39 @@
 # the part should compile, since the compile phases built what it runs; a note says so
 # when something does.
 set -euo pipefail
+# Keep the executing test command in the judging gate's own copy. Only the
+# developer entry point delegates; the gate must never delegate to the checkout.
+routine_test() (
+  if [[ -v THESEUS_REAL_SYSTEMD_PROOF ]]; then
+    echo "routine-test: run the real systemd proof directly on a disposable host, not in the routine suite" >&2
+    exit 2
+  fi
+
+  # Keep the developer's build tools and their caches; HOME below is for the programs under test.
+  export CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}" RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}"
+  scratch=$(mktemp -d "${TMPDIR:-/tmp}/theseus-test.XXXXXXXX")
+  trap 'rm -rf -- "$scratch"' EXIT
+  export HOME="$scratch/home"
+  export XDG_CONFIG_HOME="$HOME/.config" XDG_DATA_HOME="$HOME/.local/share"
+  export XDG_STATE_HOME="$HOME/.local/state" XDG_CACHE_HOME="$HOME/.cache" XDG_RUNTIME_DIR="$scratch/run"
+  mkdir -p "$HOME" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_STATE_HOME" "$XDG_CACHE_HOME"
+  mkdir -m 700 "$XDG_RUNTIME_DIR"
+
+  # No inherited socket, config, state, vault or user-manager address. Debug daemons' fallback for the
+  # system config is a missing fixture file, not the developer's /etc. This is isolation from ambient
+  # configuration, not a sandbox: tests of service discovery/installation still need their own fixtures.
+  unset THESEUS_SOCKET THESEUS_CONFIG THESEUS_STATE_DIR THESEUS_OP_TOKEN_FILE OP_SERVICE_ACCOUNT_TOKEN
+  export THESEUS_TEST_SYSTEM_CONFIG="$scratch/system/theseus.toml"
+  export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus" DBUS_SYSTEM_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/system-bus"
+  unset LISTEN_PID LISTEN_FDS LISTEN_FDNAMES NOTIFY_SOCKET WATCHDOG_USEC
+  unset GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS
+  export GIT_CONFIG_NOSYSTEM=1
+
+  if [ "$#" -eq 0 ]; then set -- --workspace; fi
+  cargo nextest run "$@"
+)
+if [[ ${1:-} == --routine-test ]]; then shift; routine_test "$@"; exit; fi
+
 self="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
 # The tree it judges: its own checkout's, or THESEUS_GATE_ROOT's when the door runs main's copy from outside it.
 cd "${THESEUS_GATE_ROOT:-$(dirname "$0")/..}"
@@ -717,7 +750,7 @@ suite() {
     view_withheld_set | sed 's/^/gate:   /'
     echo "gate:   nextest filter: $view_e"
   fi
-  scripts/routine-test.sh --workspace --no-fail-fast ${view_args[@]+"${view_args[@]}"} 2>&1 | tee "$log"
+  routine_test --workspace --no-fail-fast ${view_args[@]+"${view_args[@]}"} 2>&1 | tee "$log"
   if [ "$phase_label" = "suite filtered" ]; then
     echo "gate: the suite above ran under a default-filter (suite filters, above): its \"skipped\" count includes the tests the filter excluded"
   fi
@@ -745,7 +778,7 @@ suite() {
 # brings it. The suite runs it again; first, alone, so a miss stops the gate in
 # seconds and says what to add, every miss at once.
 registry() {
-  scripts/routine-test.sh --workspace --no-fail-fast \
+  routine_test --workspace --no-fail-fast \
     -E 'package(theseus-core) & kind(lib) & test(/^tests_registry::/)' 2>&1 | tee "$gate_tmp/registry.log"
 }
 
@@ -759,7 +792,7 @@ registry() {
 # for a filter that matches nothing, so the count is read from its summary.
 protocol_types() {
   local log="$gate_tmp/protocol-types.log"
-  scripts/routine-test.sh --workspace --no-fail-fast \
+  routine_test --workspace --no-fail-fast \
     -E 'package(theseus-protocol) & test(=ts::the_cockpits_types_are_generated_from_the_rust_ones)' 2>&1 | tee "$log"
   if ! grep -qE 'Summary .* 1 test run: 1 passed' "$log"; then
     echo "gate: the generator test did not run once and pass (theseus-5epuo): the files below were not regenerated from the Rust types"

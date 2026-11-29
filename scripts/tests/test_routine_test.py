@@ -19,7 +19,8 @@ print(json.dumps(dict(argv=sys.argv[1:], dirs=[os.environ[k] for k in keys],
     existing=all(Path(os.environ[k]).is_dir() for k in keys),
     cargo=os.environ['CARGO_HOME'], rustup=os.environ['RUSTUP_HOME'],
     absent=all(k not in os.environ for k in ('THESEUS_SOCKET', 'THESEUS_CONFIG', 'THESEUS_STATE_DIR',
-               'THESEUS_OP_TOKEN_FILE', 'OP_SERVICE_ACCOUNT_TOKEN', 'GIT_CONFIG_GLOBAL')),
+               'THESEUS_OP_TOKEN_FILE', 'OP_SERVICE_ACCOUNT_TOKEN', 'GIT_CONFIG_GLOBAL',
+               'LISTEN_PID', 'LISTEN_FDS', 'LISTEN_FDNAMES', 'NOTIFY_SOCKET', 'WATCHDOG_USEC')),
     syscfg=os.environ['THESEUS_TEST_SYSTEM_CONFIG'], dbus=os.environ['DBUS_SESSION_BUS_ADDRESS'])))
 sys.exit(100)
 """ % (KEYS,)
@@ -37,7 +38,7 @@ class RoutineTest(unittest.TestCase):
                         CARGO_HOME=str(self.tmp / "build cache"))
         for k in (*KEYS[1:], "THESEUS_SOCKET", "THESEUS_CONFIG", "THESEUS_STATE_DIR", "THESEUS_OP_TOKEN_FILE",
                   "OP_SERVICE_ACCOUNT_TOKEN", "THESEUS_TEST_SYSTEM_CONFIG", "DBUS_SESSION_BUS_ADDRESS",
-                  "GIT_CONFIG_GLOBAL"):
+                  "GIT_CONFIG_GLOBAL", "LISTEN_PID", "LISTEN_FDS", "LISTEN_FDNAMES", "NOTIFY_SOCKET", "WATCHDOG_USEC"):
             self.env[k] = "planted-not-a-fixture"
 
     def run_it(self, *args):
