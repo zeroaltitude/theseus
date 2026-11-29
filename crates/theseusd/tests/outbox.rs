@@ -608,22 +608,7 @@ fn a_continuation_at_startup_delivers_its_reply_once_discord_is_back_folded() {
     // Both the normal reconciliation and the failed-read path exercise the
     // original restart assertions, including exactly one continuation.
     for read_fails in [false, true] {
-        let r = Rig::new();
-        let file = r.path("state/bindings.toml");
-        let text = std::fs::read_to_string(&file).unwrap();
-        std::fs::write(&file, text.replace("steps = \"open\"\n", "")).unwrap();
-        r.script.lock().unwrap().push((
-            "build it".into(),
-            vec![(
-                "proc_run",
-                json!({"argv": ["sh", "-c", "sleep 3; echo built"], "timeout_secs": 30}),
-            )],
-        ));
-        let daemon = r.spawn();
-        let sid = r.session();
-        r.wait("the bind notice", || {
-            (r.fake.messages(DM).len() == 1).then_some(())
-        });
+        let (r, daemon, sid) = folded_restart_fixture();
         let first = r.ask(&sid, "build it");
         assert_eq!(first["output"], "Done.", "{first}");
         let folds = || -> Vec<Msg> {
@@ -691,16 +676,7 @@ fn a_continuation_at_startup_delivers_its_reply_once_discord_is_back_folded() {
             .count();
         assert_eq!(continued, 1, "posted once: {got:?}");
         if read_fails {
-            assert!(r.fake.seen().iter().any(|s| s.outcome == "failed"
-                && s.method == "GET"
-                && s.path.ends_with(&at_kill.id)));
-            let old: std::collections::HashSet<_> = got.iter().map(|m| m.id.clone()).collect();
-            let _ = r.ask(&sid, "another postcard");
-            r.wait("a later reply delivered despite the failed read", || {
-                r.replies().into_iter().find(|m| {
-                    !old.contains(&m.id) && !m.content.starts_with("-#") && !m.content.is_empty()
-                })
-            });
+            following_reply(&r, &sid, &got, &at_kill);
             continue;
         }
         let turn = |m: &Msg| -> String {
@@ -711,23 +687,7 @@ fn a_continuation_at_startup_delivers_its_reply_once_discord_is_back_folded() {
                 .unwrap();
             b.custom_id.rsplit(':').next().unwrap().to_string()
         };
-        let finished = r.wait(
-            "the original closed fold no longer counts its finished job",
-            || {
-                folds()
-                    .into_iter()
-                    .find(|m| m.id == at_kill.id && m.content == "-# 1 step: 1 command")
-            },
-        );
-        assert!(finished.edits > at_kill.edits, "the original was edited");
-        assert_eq!(finished.components_json, at_kill.components_json);
-        assert!(
-            finished
-                .versions
-                .iter()
-                .all(|v| !v.contains("sleep") && !v.contains("built") && !v.contains("proc.run")),
-            "{finished:?}"
-        );
+        settled_fold(&r, &at_kill, folds);
         let first_turn = turn(&fold);
         let same: Vec<Msg> = folds()
             .into_iter()
@@ -742,6 +702,61 @@ fn a_continuation_at_startup_delivers_its_reply_once_discord_is_back_folded() {
         // the turn.
         assert_eq!(same[0].id, at_kill.id, "the same message");
     }
+}
+
+fn folded_restart_fixture() -> (Rig, Daemon, String) {
+    let r = Rig::new();
+    let file = r.path("state/bindings.toml");
+    let text = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(&file, text.replace("steps = \"open\"\n", "")).unwrap();
+    r.script.lock().unwrap().push((
+        "build it".into(),
+        vec![(
+            "proc_run",
+            json!({"argv": ["sh", "-c", "sleep 3; echo built"], "timeout_secs": 30}),
+        )],
+    ));
+    let daemon = r.spawn();
+    let sid = r.session();
+    r.wait("the bind notice", || {
+        (r.fake.messages(DM).len() == 1).then_some(())
+    });
+    (r, daemon, sid)
+}
+
+fn following_reply(r: &Rig, sid: &str, got: &[Msg], at_kill: &Msg) {
+    assert!(r
+        .fake
+        .seen()
+        .iter()
+        .any(|s| s.outcome == "failed" && s.method == "GET" && s.path.ends_with(&at_kill.id)));
+    let old: std::collections::HashSet<_> = got.iter().map(|m| m.id.clone()).collect();
+    let _ = r.ask(sid, "another postcard");
+    r.wait("a later reply delivered despite the failed read", || {
+        r.replies()
+            .into_iter()
+            .find(|m| !old.contains(&m.id) && !m.content.starts_with("-#") && !m.content.is_empty())
+    });
+}
+
+fn settled_fold(r: &Rig, at_kill: &Msg, folds: impl Fn() -> Vec<Msg>) {
+    let finished = r.wait(
+        "the original closed fold no longer counts its finished job",
+        || {
+            folds()
+                .into_iter()
+                .find(|m| m.id == at_kill.id && m.content == "-# 1 step: 1 command")
+        },
+    );
+    assert!(finished.edits > at_kill.edits, "the original was edited");
+    assert_eq!(finished.components_json, at_kill.components_json);
+    assert!(
+        finished
+            .versions
+            .iter()
+            .all(|v| !v.contains("sleep") && !v.contains("built") && !v.contains("proc.run")),
+        "{finished:?}"
+    );
 }
 
 /// The scratch rule, for every test here: the binding's REST goes to the
