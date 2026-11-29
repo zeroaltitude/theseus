@@ -576,14 +576,15 @@ async fn the_cores_output_matches_its_golden() {
     Box::pin(conversation(&mut out)).await;
     Box::pin(budget(&mut out)).await;
     Box::pin(budget_notify(&mut out)).await;
-    let got = shapes(&alias(&layers(&out)));
+    let (aliased, ids) = alias(&layers(&out));
+    let got = shapes(&aliased);
     if std::env::var("THESEUS_GOLDEN").as_deref() == Ok("write") {
         let to = std::env::var("THESEUS_GOLDEN_TO").unwrap_or_else(|_| GOLDEN.to_string());
         std::fs::create_dir_all(Path::new(&to).parent().unwrap()).unwrap();
         std::fs::write(&to, &got).unwrap();
         return;
     }
-    let want = std::fs::read_to_string(GOLDEN).unwrap_or_default();
+    let want = visible_shorts(&std::fs::read_to_string(GOLDEN).unwrap_or_default(), &ids);
     if got != want {
         let first = got
             .lines()
@@ -1018,7 +1019,7 @@ fn a_local_times_offset_is_masked_with_its_sign() {
 /// (`narrative::short`) as `…#n`, and a task's or a wake's `a1b2c3`
 /// (`task::short`) as `#n`, when it stands alone and ends an id seen. A
 /// number in JSON or after a decimal point is never a short id.
-fn alias(text: &str) -> String {
+fn alias(text: &str) -> (String, Vec<String>) {
     let b = text.as_bytes();
     let tail = |i: usize| -> Option<&str> {
         let t = b.get(i..i + 33)?;
@@ -1087,5 +1088,48 @@ fn alias(text: &str) -> String {
         out.push(c);
         i += c.len_utf8();
     }
+    (out, seen)
+}
+
+/// Full IDs stay distinct. Short IDs have only six hex digits on the wire:
+/// when two have the same suffix, both visibly name the same six digits.
+/// Compare the expected short reference as it would render in this run,
+/// without changing any full reference or choosing a different event order.
+fn visible_shorts(expected: &str, ids: &[String]) -> String {
+    let mut out = String::with_capacity(expected.len());
+    let mut rest = expected;
+    while let Some((before, after)) = rest.split_once('#') {
+        out.push_str(before);
+        let short = out.ends_with(['…', ' ', '(', '"']);
+        out.push('#');
+        let digits = after.bytes().take_while(u8::is_ascii_digit).count();
+        let (index, tail) = after.split_at(digits);
+        let first = short
+            .then(|| index.parse::<usize>().ok()?.checked_sub(1))
+            .flatten()
+            .and_then(|i| ids.get(i))
+            .and_then(|id| ids.iter().position(|s| s.ends_with(&id[id.len() - 6..])));
+        if let Some(i) = first {
+            out.push_str(&(i + 1).to_string());
+        } else {
+            out.push_str(index);
+        }
+        rest = tail;
+    }
+    out.push_str(rest);
     out
+}
+
+#[test]
+fn short_refs_compare_the_digits_shown_even_when_full_ids_collide_at_the_tail() {
+    let msg = "msg_00000000000000000000000000abcdef";
+    let cmp = "cmp_11111111111111111111111111abcdef";
+    let job = "job_22222222222222222222222222654321";
+    for (first, second) in [(msg, cmp), (cmp, msg)] {
+        let (got, ids) = alias(&format!("{first} {second} {job} …abcdef (abcdef)"));
+        let full = format!("{}_#1 {}_#2 job_#3", &first[..3], &second[..3]);
+        assert_eq!(got, visible_shorts(&format!("{full} …#2 (#2)"), &ids));
+        assert_ne!(got, visible_shorts(&format!("{full} …#3 (#2)"), &ids));
+        assert_ne!(got, visible_shorts("msg_#2 cmp_#1 job_#3 …#2 (#2)", &ids));
+    }
 }
