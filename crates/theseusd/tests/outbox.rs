@@ -605,150 +605,143 @@ fn a_continuation_at_startup_delivers_its_reply_once_discord_is_back() {
 /// restarted daemon edits its closed line to show the call ended.
 #[test]
 fn a_continuation_at_startup_delivers_its_reply_once_discord_is_back_folded() {
-    closed_fold_after_restart(false);
-}
-
-#[test]
-fn a_failed_old_fold_read_does_not_hold_the_reply_or_the_next_post() {
-    closed_fold_after_restart(true);
-}
-
-fn closed_fold_after_restart(read_fails: bool) {
-    let r = Rig::new();
-    let file = r.path("state/bindings.toml");
-    let text = std::fs::read_to_string(&file).unwrap();
-    std::fs::write(&file, text.replace("steps = \"open\"\n", "")).unwrap();
-    r.script.lock().unwrap().push((
-        "build it".into(),
-        vec![(
-            "proc_run",
-            json!({"argv": ["sh", "-c", "sleep 3; echo built"], "timeout_secs": 30}),
-        )],
-    ));
-    let daemon = r.spawn();
-    let sid = r.session();
-    r.wait("the bind notice", || {
-        (r.fake.messages(DM).len() == 1).then_some(())
-    });
-    let first = r.ask(&sid, "build it");
-    assert_eq!(first["output"], "Done.", "{first}");
-    let folds = || -> Vec<Msg> {
-        r.fake
-            .messages(DM)
-            .into_iter()
-            .filter(|m| m.buttons.iter().any(|b| b.custom_id.starts_with("fold:")))
-            .collect()
-    };
-    let fold = r.wait("the fold", || {
-        folds()
-            .into_iter()
-            .find(|m| m.content.starts_with("-# 1 step: 1 command"))
-    });
-    assert!(
-        fold.versions
-            .iter()
-            .all(|v| !v.contains("proc.run") && !v.contains("sleep")),
-        "{fold:?}"
-    );
-    assert_eq!(fold.components, 1, "both controls share one row");
-    assert_eq!(
-        fold.buttons
-            .iter()
-            .map(|b| b.label.as_str())
-            .collect::<Vec<_>>(),
-        ["🔔 proc.run", "Show steps"]
-    );
-    assert!(
-        r.fake
-            .messages(DM)
-            .iter()
-            .all(|m| !m.content.contains("`proc.run` sh -c")),
-        "no open tool line"
-    );
-    // The fold as the kill finds it: its call goes on in the background
-    // (the command sleeps past the kill).
-    let at_kill = r.wait("the fold says its call goes on", || {
-        folds()
-            .into_iter()
-            .find(|m| m.id == fold.id && m.content.ends_with("· 1 in the background"))
-    });
-    drop(daemon);
-    r.fake.set_mode(Mode::Down);
-    let _daemon = r.spawn();
-    r.wait("the continuation's end", || {
-        r.ledger("turn.ended")
-            .into_iter()
-            .find(|t| t["data"]["continuation"] == true)
-    });
-    r.wait("the reply pending", || {
-        (r.outbox()["pending"].as_u64() >= Some(1)).then_some(())
-    });
-    if read_fails {
-        r.fake.fail_read_of(&at_kill.id);
-    }
-    r.fake.set_mode(Mode::Up);
-    r.wait("the reply delivered", || {
-        (r.outbox()["pending"] == 0).then_some(())
-    });
-    let got = r.replies();
-    let continued = got
-        .iter()
-        .filter(|m| m.content.contains("continued"))
-        .count();
-    assert_eq!(continued, 1, "posted once: {got:?}");
-    if read_fails {
-        assert!(r
-            .fake
-            .seen()
-            .iter()
-            .any(|s| s.outcome == "failed" && s.method == "GET" && s.path.ends_with(&at_kill.id)));
-        let old: std::collections::HashSet<_> = got.iter().map(|m| m.id.clone()).collect();
-        let _ = r.ask(&sid, "another postcard");
-        r.wait("a later reply delivered despite the failed read", || {
-            r.replies().into_iter().find(|m| {
-                !old.contains(&m.id) && !m.content.starts_with("-#") && !m.content.is_empty()
-            })
+    // Both the normal reconciliation and the failed-read path exercise the
+    // original restart assertions, including exactly one continuation.
+    for read_fails in [false, true] {
+        let r = Rig::new();
+        let file = r.path("state/bindings.toml");
+        let text = std::fs::read_to_string(&file).unwrap();
+        std::fs::write(&file, text.replace("steps = \"open\"\n", "")).unwrap();
+        r.script.lock().unwrap().push((
+            "build it".into(),
+            vec![(
+                "proc_run",
+                json!({"argv": ["sh", "-c", "sleep 3; echo built"], "timeout_secs": 30}),
+            )],
+        ));
+        let daemon = r.spawn();
+        let sid = r.session();
+        r.wait("the bind notice", || {
+            (r.fake.messages(DM).len() == 1).then_some(())
         });
-        return;
-    }
-    let turn = |m: &Msg| -> String {
-        let b = m
-            .buttons
-            .iter()
-            .find(|b| b.custom_id.starts_with("fold:"))
-            .unwrap();
-        b.custom_id.rsplit(':').next().unwrap().to_string()
-    };
-    let finished = r.wait(
-        "the original closed fold no longer counts its finished job",
-        || {
+        let first = r.ask(&sid, "build it");
+        assert_eq!(first["output"], "Done.", "{first}");
+        let folds = || -> Vec<Msg> {
+            r.fake
+                .messages(DM)
+                .into_iter()
+                .filter(|m| m.buttons.iter().any(|b| b.custom_id.starts_with("fold:")))
+                .collect()
+        };
+        let fold = r.wait("the fold", || {
             folds()
                 .into_iter()
-                .find(|m| m.id == at_kill.id && m.content == "-# 1 step: 1 command")
-        },
-    );
-    assert!(finished.edits > at_kill.edits, "the original was edited");
-    assert_eq!(finished.components_json, at_kill.components_json);
-    assert!(
-        finished
-            .versions
+                .find(|m| m.content.starts_with("-# 1 step: 1 command"))
+        });
+        assert!(
+            fold.versions
+                .iter()
+                .all(|v| !v.contains("proc.run") && !v.contains("sleep")),
+            "{fold:?}"
+        );
+        assert_eq!(fold.components, 1, "both controls share one row");
+        assert_eq!(
+            fold.buttons
+                .iter()
+                .map(|b| b.label.as_str())
+                .collect::<Vec<_>>(),
+            ["🔔 proc.run", "Show steps"]
+        );
+        assert!(
+            r.fake
+                .messages(DM)
+                .iter()
+                .all(|m| !m.content.contains("`proc.run` sh -c")),
+            "no open tool line"
+        );
+        // The fold as the kill finds it: its call goes on in the background
+        // (the command sleeps past the kill).
+        let at_kill = r.wait("the fold says its call goes on", || {
+            folds()
+                .into_iter()
+                .find(|m| m.id == fold.id && m.content.ends_with("· 1 in the background"))
+        });
+        drop(daemon);
+        r.fake.set_mode(Mode::Down);
+        let _daemon = r.spawn();
+        r.wait("the continuation's end", || {
+            r.ledger("turn.ended")
+                .into_iter()
+                .find(|t| t["data"]["continuation"] == true)
+        });
+        r.wait("the reply pending", || {
+            (r.outbox()["pending"].as_u64() >= Some(1)).then_some(())
+        });
+        if read_fails {
+            r.fake.fail_read_of(&at_kill.id);
+        }
+        r.fake.set_mode(Mode::Up);
+        r.wait("the reply delivered", || {
+            (r.outbox()["pending"] == 0).then_some(())
+        });
+        let got = r.replies();
+        let continued = got
             .iter()
-            .all(|v| !v.contains("sleep") && !v.contains("built") && !v.contains("proc.run")),
-        "{finished:?}"
-    );
-    let first_turn = turn(&fold);
-    let same: Vec<Msg> = folds()
-        .into_iter()
-        .filter(|m| turn(m) == first_turn)
-        .collect();
-    assert_eq!(
-        same.len(),
-        1,
-        "the first turn's fold is still one message: {same:?}"
-    );
-    // That one message is the very one the kill left: no second fold for
-    // the turn.
-    assert_eq!(same[0].id, at_kill.id, "the same message");
+            .filter(|m| m.content.contains("continued"))
+            .count();
+        assert_eq!(continued, 1, "posted once: {got:?}");
+        if read_fails {
+            assert!(r.fake.seen().iter().any(|s| s.outcome == "failed"
+                && s.method == "GET"
+                && s.path.ends_with(&at_kill.id)));
+            let old: std::collections::HashSet<_> = got.iter().map(|m| m.id.clone()).collect();
+            let _ = r.ask(&sid, "another postcard");
+            r.wait("a later reply delivered despite the failed read", || {
+                r.replies().into_iter().find(|m| {
+                    !old.contains(&m.id) && !m.content.starts_with("-#") && !m.content.is_empty()
+                })
+            });
+            continue;
+        }
+        let turn = |m: &Msg| -> String {
+            let b = m
+                .buttons
+                .iter()
+                .find(|b| b.custom_id.starts_with("fold:"))
+                .unwrap();
+            b.custom_id.rsplit(':').next().unwrap().to_string()
+        };
+        let finished = r.wait(
+            "the original closed fold no longer counts its finished job",
+            || {
+                folds()
+                    .into_iter()
+                    .find(|m| m.id == at_kill.id && m.content == "-# 1 step: 1 command")
+            },
+        );
+        assert!(finished.edits > at_kill.edits, "the original was edited");
+        assert_eq!(finished.components_json, at_kill.components_json);
+        assert!(
+            finished
+                .versions
+                .iter()
+                .all(|v| !v.contains("sleep") && !v.contains("built") && !v.contains("proc.run")),
+            "{finished:?}"
+        );
+        let first_turn = turn(&fold);
+        let same: Vec<Msg> = folds()
+            .into_iter()
+            .filter(|m| turn(m) == first_turn)
+            .collect();
+        assert_eq!(
+            same.len(),
+            1,
+            "the first turn's fold is still one message: {same:?}"
+        );
+        // That one message is the very one the kill left: no second fold for
+        // the turn.
+        assert_eq!(same[0].id, at_kill.id, "the same message");
+    }
 }
 
 /// The scratch rule, for every test here: the binding's REST goes to the
