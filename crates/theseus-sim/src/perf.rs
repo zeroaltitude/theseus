@@ -331,7 +331,7 @@ fn after_serving(tail: &mut Tail) -> Result<()> {
 /// all the ladder writer's (`is_ladders`) is its job after the exchange, as the
 /// judge bench reads them. A turn's frame that also holds such a row stays the
 /// turn's. Returns (the turn's, the passes).
-fn split_memory_passes(frames: Vec<Frame>) -> (Vec<Frame>, Vec<Frame>) {
+pub(crate) fn split_background_frames(frames: Vec<Frame>) -> (Vec<Frame>, Vec<Frame>) {
     frames
         .into_iter()
         .partition(|f| !is_memory_pass(f) && !is_ladders(f))
@@ -569,7 +569,7 @@ impl Driver<'_> {
         let t = Instant::now();
         let r = self.submit(session, input)?;
         let wall = ms_since(t);
-        let (frames, passes) = split_memory_passes(until_quiet(&mut self.tail)?);
+        let (frames, passes) = split_background_frames(until_quiet(&mut self.tail)?);
         Ok((r, wall, frames, passes))
     }
 
@@ -1701,7 +1701,7 @@ mod tests {
             frame(4, &["ledger:memory.gated", "ledger:memory.labeled"]),
             frame(6, &["node", "ledger:turn.finished"]),
         ];
-        let (turn, passes) = split_memory_passes(tail);
+        let (turn, passes) = split_background_frames(tail);
         assert_eq!(turn.len(), 2);
         assert_eq!(passes.len(), 2);
         assert!(turn.iter().all(|f| f.first == 1 || f.first == 6));
@@ -1716,7 +1716,7 @@ mod tests {
             frame(5, &["meta:did.x", "meta:fold.y"]),
             frame(6, &["node", "meta:ladder.day"]),
         ];
-        let (turn, passes) = split_memory_passes(tail);
+        let (turn, passes) = split_background_frames(tail);
         assert_eq!((turn.len(), passes.len()), (3, 2));
         assert!(turn.iter().all(|f| [1, 3, 6].contains(&f.first)));
     }
@@ -1727,7 +1727,7 @@ mod tests {
             frame(1, &["ledger:turn.started", "ledger:memory.labeled"]),
             frame(3, &["node"]),
         ];
-        let (turn, passes) = split_memory_passes(tail);
+        let (turn, passes) = split_background_frames(tail);
         assert_eq!((turn.len(), passes.len()), (2, 0));
     }
 
