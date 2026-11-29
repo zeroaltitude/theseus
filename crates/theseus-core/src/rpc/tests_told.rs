@@ -186,6 +186,91 @@ fn probe_note(core: &Core) -> String {
     a.correlation_id
 }
 
+/// The recent notes are an inert, masked read of the operator's own posts.
+#[tokio::test]
+async fn private_told_reads_mask_and_never_act_or_show_another_outbox() {
+    use crate::peer_proc::{Behind, JOB, UNTRACED};
+    const S: &str = "private-test-note-value-12345\r\nsynthetic-second-line";
+    let dir = tempfile::tempdir().unwrap();
+    let core = crate::tests_unlabel::core_in(dir.path());
+    core.secrets.publish(
+        [(
+            "note_test".into(),
+            Ok(crate::secrets::Secret::new(S.into())),
+        )]
+        .into(),
+        "test",
+    );
+    let (a, frame) = told::stage(
+        &core.outbox,
+        None,
+        S,
+        "Filed it",
+        "",
+        &Undo::Probe("p".into()),
+    )
+    .unwrap();
+    core.store.append(&frame).unwrap();
+    core.outbox.posted(&a);
+    let post = &a.correlation_id;
+    core.outbox
+        .post(
+            "s",
+            "",
+            "discord:channel:1",
+            json!({
+                "kind": "told", "text": "different-outbox-marker",
+                "undo": {"method": "standing.revoke", "id": "std_1"}
+            }),
+        )
+        .unwrap();
+    for surface in [Surface::Cli, Surface::Web] {
+        let peer = Client::new("owner", surface)
+            .with_pid(Some(17))
+            .behind(Behind::Owner);
+        let r = call(&core, peer, method::TOLD_LIST, json!({})).await;
+        let notes = r.result.unwrap();
+        let rows = notes.as_array().unwrap();
+        assert_eq!(rows.len(), 1);
+        let text = rows[0].as_str().unwrap();
+        assert!(text.contains("[redacted:") && text.contains(&format!("theseus told undo {post}")));
+        assert!(
+            !text.contains("private-test-note-value") && !text.contains("synthetic-second-line")
+        );
+        assert!(!text.contains("different-outbox-marker"));
+        assert!(!marked(&core, post));
+    }
+    for peer in [
+        Client::new("owner", Surface::Cli),
+        Client::new("owner", Surface::Cli)
+            .with_pid(Some(17))
+            .behind(Behind::Agent(JOB.into())),
+        Client::new("owner", Surface::Web).behind(Behind::Agent(UNTRACED.into())),
+        Client::new("owner", Surface::Discord),
+        Client::new("owner", Surface::Unnamed),
+    ] {
+        let r = call(&core, peer, method::TOLD_LIST, json!({"author":"owner"})).await;
+        let error = r.error.unwrap();
+        assert_eq!(error.code, theseus_protocol::error_code::REFUSED);
+        let msg = serde_json::to_string(&error).unwrap();
+        assert!(!msg.contains(post) && !msg.contains(S));
+    }
+    assert!(!marked(&core, post));
+    told::mark_undone(&core.store, post, "test", &told::undone_line(S)).unwrap();
+    let r = call(
+        &core,
+        Client::new("owner", Surface::Web).behind(Behind::Owner),
+        method::TOLD_LIST,
+        json!({}),
+    )
+    .await
+    .result
+    .unwrap();
+    let text = r[0].as_str().unwrap();
+    assert!(!text.contains(S) && !text.contains("Undo: `"));
+    assert!(text.contains("Undone by [redacted:"));
+}
+
 /// One request on a connection of `client`'s surface, its whole response.
 async fn call(core: &Arc<Core>, client: Client, m: &str, params: Value) -> Response {
     let (ours, theirs) = tokio::io::duplex(64 * 1024);

@@ -26,6 +26,15 @@ fn run_with(
     reply: Value,
     job: Option<&str>,
 ) -> (Vec<Value>, String, String, i32) {
+    run_command(flags, &["told", "undo", post], reply, job)
+}
+
+fn run_command(
+    flags: &[&str],
+    command: &[&str],
+    reply: Value,
+    job: Option<&str>,
+) -> (Vec<Value>, String, String, i32) {
     let dir = tempfile::tempdir().unwrap();
     let sock = dir.path().join("sock");
     let listener = UnixListener::bind(&sock).unwrap();
@@ -48,7 +57,7 @@ fn run_with(
     cmd.arg("--socket")
         .arg(&sock)
         .args(flags)
-        .args(["told", "undo", post])
+        .args(command)
         .env("XDG_STATE_HOME", dir.path().join("state"))
         .env_remove("THESEUS_SOCKET")
         .env_remove("THESEUS_SESSION");
@@ -63,6 +72,18 @@ fn run_with(
         String::from_utf8_lossy(&out.stderr).into_owned(),
         out.status.code().unwrap_or(-1),
     )
+}
+
+#[test]
+fn told_list_only_reads_and_prints_the_daemons_words() {
+    let words = "Filed a finding\nUndo: `theseus told undo out_a`";
+    let (seen, out, err, code) =
+        run_command(&[], &["told", "list"], json!({"result": [words]}), None);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(seen.len(), 1);
+    assert_eq!(seen[0]["method"], "told.list");
+    assert_eq!(seen[0]["params"], json!({}));
+    assert_eq!(out, format!("{words}\n"));
 }
 
 #[test]

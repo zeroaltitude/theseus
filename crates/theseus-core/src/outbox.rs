@@ -267,6 +267,8 @@ struct Index {
     /// Unsettled posts, oldest first: their ids are time-ordered (UUID v7,
     /// monotonic within a process).
     open: BTreeMap<String, Open>,
+    /// The newest operator told posts; ids alone, never the words of a note.
+    told: std::collections::BTreeSet<String>,
     /// Session id → where its posts go.
     targets: HashMap<String, String>,
     /// Task session id → where it reports (DD7). Kept apart from `targets`,
@@ -476,6 +478,20 @@ impl Outbox {
         }
     }
 
+    fn keep_told(ix: &mut Index, a: &Action) {
+        if target_of(a) == OPERATOR_TARGET && kind_of(a) == crate::owner_note::told::KIND {
+            ix.told.insert(a.correlation_id.clone());
+            if ix.told.len() > 20 {
+                ix.told.pop_first();
+            }
+        }
+    }
+
+    /// The latest twenty operator notes, by full post id, newest first.
+    pub(crate) fn recent_told(&self) -> Result<Vec<String>> {
+        self.with(|ix| ix.told.iter().rev().cloned().collect())
+    }
+
     /// True the first time a rule speaks for a scope in this run.
     pub(crate) fn rule_first(&self, rule: crate::rule_notice::Rule, scope: &str) -> bool {
         let key = format!("{}:{scope}", rule.spec().id);
@@ -600,6 +616,7 @@ impl Outbox {
                     );
                 }
             }
+            Self::keep_told(&mut ix, a);
             let body = body_of(a);
             if crate::pacer::UNPROMPTED.contains(&kind_of(a)) {
                 if body["silent"] != true {
@@ -952,6 +969,7 @@ impl Outbox {
                     planned_at_ms: a.planned_at_ms,
                 },
             );
+            Self::keep_told(ix, a);
             let body = body_of(a);
             if crate::pacer::UNPROMPTED.contains(&kind_of(a)) {
                 if body["silent"] != true {

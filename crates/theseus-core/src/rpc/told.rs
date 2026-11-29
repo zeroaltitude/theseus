@@ -151,6 +151,58 @@ fn masked_json(v: Value, mask: &dyn Fn(&str) -> String) -> Value {
 }
 
 impl Core {
+    /// Read notes only for the owner's own traced terminal or cockpit connection.
+    /// Never consult the caller's labels, act on a note or repeat a storage error's data.
+    pub(super) fn rpc_told_list(&self, conn: Conn<'_>) -> Result<Vec<String>, RpcFailure> {
+        use crate::approval::Surface;
+        let who = conn.answerer(None, None);
+        if !conn.surface.reads_private()
+            || (conn.surface == Surface::Cli && conn.pid.is_none())
+            || who.agent.is_some()
+            || crate::places::owner_in_private(&who, &self.runner.place_rule, &self.cfg).is_err()
+        {
+            return Err(RpcFailure::new(
+                error_code::REFUSED,
+                "Notes can only be read in your own terminal or cockpit.",
+            ));
+        }
+        let unreadable = |_| RpcFailure::new(error_code::INTERNAL, "Could not read the notes.");
+        let mut notes = Vec::new();
+        for post in self.outbox.recent_told().map_err(unreadable)? {
+            // The index admits operator posts only. An unknown, retired undo
+            // has no command in this build: don't print the stored command.
+            let Some(a) = self.kernel.outbox_action(&post).map_err(unreadable)? else {
+                continue;
+            };
+            let body = crate::outbox::body_of(&a);
+            if crate::outbox::target_of(&a) != crate::outbox::OPERATOR_TARGET
+                || body["kind"] != told::KIND
+            {
+                continue;
+            }
+            let Some(words) = body["text"].as_str() else {
+                continue;
+            };
+            let line = match told::undone(&self.store, &post).map_err(unreadable)? {
+                Some(mark) => mark.line(),
+                None if serde_json::from_value::<Undo>(body["undo"].clone()).is_ok() => {
+                    format!("Undo: `theseus told undo {post}`")
+                }
+                None => "This note's Undo is unavailable.".into(),
+            };
+            // Mask original values before any line splitting or control removal.
+            let (words, _) = self.exits.text(words);
+            let (line, _) = self.exits.text(&line);
+            let text = told::settled_text(&told::filled(&words, &post), &line);
+            let plain: String = text
+                .chars()
+                .filter(|c| *c == '\n' || !c.is_control())
+                .collect();
+            notes.push(self.exits.text(&plain).0.into_owned());
+        }
+        Ok(notes)
+    }
+
     /// `told.undo` over the RPC: every copy that leaves passes the exit's
     /// masking, the note's words, labels and an error's words alike. The
     /// stored note stays as written.

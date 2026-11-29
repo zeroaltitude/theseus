@@ -5,9 +5,8 @@
 //!
 //! **Where it is seen (the conductor's scope, 2026-11-25):** the note is an
 //! operator post that Discord delivers, to the notices place when one is
-//! bound, else the owner's DM, with an Undo button. No other surface (the
-//! TUI, the cockpit, `theseus answer`) shows a told note today; that is a
-//! later ticket.
+//! bound, else the owner's DM, with an Undo button. The owner's terminal and cockpit
+//! may read recent notes through `told.list`; neither read performs an undo.
 //!
 //! The press is `told.undo` as the presser (`rpc/told.rs`): one act, whatever
 //! the undo calls underneath, judged by the general rule, the owner from a

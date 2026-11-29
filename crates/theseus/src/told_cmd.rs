@@ -16,6 +16,8 @@ use crate::cmd::output;
 
 #[derive(Subcommand, Debug)]
 pub enum ToldCmd {
+    /// Read the twenty most recent notes about acts Theseus took without asking.
+    List,
     /// Undo the act a note told you of: the note's full post id, as its own
     /// "Undo:" line names it.
     Undo { post: String },
@@ -32,6 +34,17 @@ struct Undone {
 
 pub async fn run(conn: &mut Conn, json: bool, cmd: ToldCmd) -> Result<()> {
     match cmd {
+        ToldCmd::List => {
+            let v = conn.request(method::TOLD_LIST, json!({})).await?;
+            output(json, v, |notes: Vec<String>| {
+                if notes.is_empty() {
+                    println!("No recent notes.");
+                } else {
+                    println!("{}", notes.join("\n\n"));
+                }
+                Ok(())
+            })
+        }
         ToldCmd::Undo { post } => {
             let v = conn
                 .request(method::TOLD_UNDO, json!({"post": post}))

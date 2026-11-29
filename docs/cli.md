@@ -213,7 +213,7 @@ A wake is a turn scheduled for a time; a reminder is a wake that posts a note.
 - **`persona rate`**: rate the latest message Theseus sent unprompted. `theseus persona rate up`.
 - **`standing`**: the owner's standing orders, preferences and facts, kept in every prompt of their scope.
   `theseus standing add --kind order "no emoji"`; `standing revoke ID`.
-- **`told`**: undo an act Theseus did without asking, from its note. `theseus told undo POST` (the note's
+- **`told`**: `theseus told list` reads your twenty newest notes without acting. In the cockpit, use **Ops → Read private notes**. Undo an act Theseus did without asking, from its note. `theseus told undo POST` (the note's
   full post id) is what the note's "Undo:" line names when the act has no command of its own; it goes
   through the same door as the note's Undo button. Yours alone, refused inside a job.
 - **`owner`**: your own second proof, a code from an authenticator app, asked for by the changes that matter most.

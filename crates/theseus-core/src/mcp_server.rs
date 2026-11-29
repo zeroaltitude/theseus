@@ -224,6 +224,7 @@ mod tests {
     /// `docs/design/imported-surface.md` first.
     const NOT_FOR_MCP: &[&str] = &[
         method::TOLD_UNDO,
+        method::TOLD_LIST,
         method::OWNER_PROOF_ENROLL,
         method::OWNER_PROOF_CONFIRM,
         method::OWNER_PROOF_STATUS,

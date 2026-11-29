@@ -34,6 +34,7 @@ import { Page, Stat } from './kit'
 import { workSetOf, defaultSel, selectedOf } from './ops/workset'
 import { useOpsKeys } from './ops/useOpsKeys'
 import { KeysHelp } from './ops/KeysHelp'
+import { ToldNotes } from './ops/ToldNotes'
 
 /** One empty list for every absent read, so a memo over it holds. */
 const NONE: never[] = []
@@ -121,6 +122,7 @@ export default function SimpleOps() {
               </Rows>
             </Panel>
           </div>
+          {linked && <ToldNotes />}
           <div id="ops-flight" className="shrink-0 scroll-mt-2">
             <Panel help="simple.ops.flight" icon={<Loader size={14} />} bodyClassName="p-1.5" title={counted('In flight', work.flight.length, false, work.loose.length ? `+ ${work.loose.length} background ${work.loose.length === 1 ? 'job' : 'jobs'}` : undefined)}>
               <Rows empty={ready ? 'Nothing is running.' : 'Reading the board…'}>
