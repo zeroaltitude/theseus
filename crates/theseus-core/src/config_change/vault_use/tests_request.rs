@@ -265,6 +265,7 @@ pub(super) fn rig_tool(
     r.core.tools.look.set_vault(Arc::new(stub(d.path(), "ok")));
     // The owner's turns are his own typed input, as `turn.submit` judges it.
     if typed {
+        r.in_person();
         r.owner_types();
     }
     Req {
