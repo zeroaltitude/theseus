@@ -1,0 +1,45 @@
+# Issue 58: evaluate beside v2 before changing inbound capture.
+id = "directive"
+version = 3
+jev_model = "jev-1.13.0"
+point = "inbound"
+state = "inbound"
+state_cap_tokens = 3000
+sample = 1.0
+baseline = "none"
+action = "capture"
+description = "DIRECTIVE: whether a message sets a standing order, a preference or a fact about the person, or corrects the last reply, and for what scope."
+
+[questions.kind]
+type = "choice"
+decides = true
+instructions = "Does the new message actually state something to keep or a correction to make, rather than simply asking for information about a topic?"
+act = 0.80
+confirm = 0.50
+no_match = "none"
+options = [
+  { id = "none", means = "It asks for work or says something that holds only for this moment: nothing to keep. Asking for information, for a recommendation, how something usually works, or what the person previously chose does not set a default. A request for one act, done once (run this, send that, fix it, book it, remind me once), is this, even when it says \"only\", \"this time\", \"just this once\", \"every\" about the items of that one job, or names a place or a person." },
+  { id = "order", means = "It sets a rule or a limit on what the assistant may do from now on, for every later case (never do X, always ask before Y). A command for one act is not a rule." },
+  { id = "preference", means = "It states how the person wants answers given or work done, from now on (style, length, format, tone). This can be a polite question asking for a lasting default: it is the requested future practice that matters, not the question mark." },
+  { id = "fact", means = "It tells the assistant a lasting fact about the person, their work, or their setup." },
+  { id = "correction", means = "It says the assistant's last reply or action was done the wrong way, in a way that should change from now on." },
+]
+
+[questions.scope]
+type = "choice"
+instructions = "Where does what the person said hold?"
+act = 0.80
+confirm = 0.50
+no_match = "unsure"
+options = [
+  { id = "session", means = "Only in this conversation." },
+  { id = "place", means = "Only in this place or on this surface, such as this channel or this terminal." },
+  { id = "everywhere", means = "Everywhere the person talks to the assistant." },
+  { id = "unsure", means = "The message does not say." },
+]
+
+# §2.7: the owner's undos.
+[[rollback]]
+rule = "labels_per_day"
+label = "wrong capture"
+count = 3

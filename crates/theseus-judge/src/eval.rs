@@ -133,6 +133,11 @@ pub fn check_decision(case: &Case, pack: &Pack, answers: &[AnswerRecord]) -> Opt
 
 /// The pack a set belongs to.
 pub fn pack_of(name: &str) -> Result<std::sync::Arc<Pack>> {
+    // Issue 58: measure the candidate without changing inbound capture.
+    if name == "directive.v3" {
+        let pack = Pack::parse(include_str!("../fixtures/eval/directive.v3.toml"))?;
+        return Ok(std::sync::Arc::new(pack));
+    }
     by_name(name).with_context(|| format!("no embedded pack {name}"))
 }
 

@@ -30,7 +30,7 @@ const DIRECTIVE_V1: &str = include_str!("../fixtures/eval/directive.v1.json");
 const TASK_WORDS_V1: &str = include_str!("../fixtures/eval/task_words.v1.json");
 
 /// The packs with a labelled set.
-pub const PACKS: [&str; 13] = [
+pub const PACKS: [&str; 14] = [
     "classify.v4",
     "recall_cross.v1",
     "families.v1",
@@ -43,6 +43,7 @@ pub const PACKS: [&str; 13] = [
     "precedence.v1",
     "directive.v1",
     "directive.v2",
+    "directive.v3",
     "task_words.v1",
 ];
 
@@ -73,6 +74,7 @@ pub fn set(pack: &str) -> Result<Vec<LabelledCase>> {
         "precedence.v1" => PRECEDENCE_V1,
         // v2 is measured on v1's set: the same sentences, so the two versions are scored alike.
         "directive.v1" | "directive.v2" => DIRECTIVE_V1,
+        "directive.v3" => include_str!("../fixtures/eval/directive.v3.json"),
         "task_words.v1" => TASK_WORDS_V1,
         other => bail!("no labelled set for {other} (have: {})", PACKS.join(", ")),
     };
@@ -100,7 +102,8 @@ mod tests {
     #[test]
     fn each_case_asks_what_it_expects() {
         for pack in PACKS {
-            let p = by_name(pack)
+            let p = crate::eval::pack_of(pack)
+                .ok()
                 .or_else(|| crate::pack::retired(pack))
                 .unwrap();
             for case in set(pack).unwrap() {

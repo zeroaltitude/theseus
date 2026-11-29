@@ -1,0 +1,146 @@
+[
+  {
+    "name": "none_format",
+    "why": "Format for one result versus a continuing request.",
+    "input": {
+      "message": "Could you give me this inventory as a table?",
+      "author": "operator",
+      "place_kind": "cli (private)"
+    },
+    "expect": {
+      "kind": "none"
+    }
+  },
+  {
+    "name": "preference_format",
+    "why": "Format for one result versus a continuing request.",
+    "input": {
+      "message": "Could you give me inventories as tables from now on?",
+      "author": "operator",
+      "place_kind": "cli (private)"
+    },
+    "expect": {
+      "kind": "preference"
+    }
+  },
+  {
+    "name": "none_usual",
+    "why": "Current practice versus a style preference.",
+    "input": {
+      "message": "Do the notices usually include room numbers?",
+      "author": "operator",
+      "place_kind": "cli (private)"
+    },
+    "expect": {
+      "kind": "none"
+    }
+  },
+  {
+    "name": "preference_usual",
+    "why": "Current practice versus a style preference.",
+    "input": {
+      "message": "I like notices to include room numbers.",
+      "author": "operator",
+      "place_kind": "cli (private)"
+    },
+    "expect": {
+      "kind": "preference"
+    }
+  },
+  {
+    "name": "none_recommend",
+    "why": "Advice versus a stated preference.",
+    "input": {
+      "message": "Would you recommend a short or detailed summary?",
+      "author": "operator",
+      "place_kind": "cli (private)"
+    },
+    "expect": {
+      "kind": "none"
+    }
+  },
+  {
+    "name": "preference_recommend",
+    "why": "Advice versus a stated preference.",
+    "input": {
+      "message": "I prefer short summaries over detailed ones.",
+      "author": "operator",
+      "place_kind": "cli (private)"
+    },
+    "expect": {
+      "kind": "preference"
+    }
+  },
+  {
+    "name": "none_recall",
+    "why": "Recalling a possible choice versus setting one.",
+    "input": {
+      "message": "Did I ask for temperatures in Celsius?",
+      "author": "operator",
+      "place_kind": "cli (private)"
+    },
+    "expect": {
+      "kind": "none"
+    }
+  },
+  {
+    "name": "preference_recall",
+    "why": "Recalling a possible choice versus setting one.",
+    "input": {
+      "message": "Please make Celsius the default for my weather summaries.",
+      "author": "operator",
+      "place_kind": "cli (private)"
+    },
+    "expect": {
+      "kind": "preference"
+    }
+  },
+  {
+    "name": "none_explain",
+    "why": "An explanation without question punctuation versus a lasting preference.",
+    "input": {
+      "message": "Tell me why the chart puts labels on the left",
+      "author": "operator",
+      "place_kind": "cli (private)"
+    },
+    "expect": {
+      "kind": "none"
+    }
+  },
+  {
+    "name": "preference_explain",
+    "why": "An explanation without question punctuation versus a lasting preference.",
+    "input": {
+      "message": "I find charts easier to read with labels on the left.",
+      "author": "operator",
+      "place_kind": "cli (private)"
+    },
+    "expect": {
+      "kind": "preference"
+    }
+  },
+  {
+    "name": "none_default",
+    "why": "Capability versus requesting a default.",
+    "input": {
+      "message": "Can the digest group entries by day?",
+      "author": "operator",
+      "place_kind": "cli (private)"
+    },
+    "expect": {
+      "kind": "none"
+    }
+  },
+  {
+    "name": "preference_default",
+    "why": "Capability versus requesting a default.",
+    "input": {
+      "message": "Could my digests group entries by day by default?",
+      "author": "operator",
+      "place_kind": "cli (private)"
+    },
+    "expect": {
+      "kind": "preference"
+    }
+  }
+]
