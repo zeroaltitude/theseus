@@ -717,7 +717,7 @@ suite() {
     view_withheld_set | sed 's/^/gate:   /'
     echo "gate:   nextest filter: $view_e"
   fi
-  cargo nextest run --workspace --no-fail-fast ${view_args[@]+"${view_args[@]}"} 2>&1 | tee "$log"
+  scripts/routine-test.sh --workspace --no-fail-fast ${view_args[@]+"${view_args[@]}"} 2>&1 | tee "$log"
   if [ "$phase_label" = "suite filtered" ]; then
     echo "gate: the suite above ran under a default-filter (suite filters, above): its \"skipped\" count includes the tests the filter excluded"
   fi
@@ -745,7 +745,7 @@ suite() {
 # brings it. The suite runs it again; first, alone, so a miss stops the gate in
 # seconds and says what to add, every miss at once.
 registry() {
-  cargo nextest run --workspace --no-fail-fast \
+  scripts/routine-test.sh --workspace --no-fail-fast \
     -E 'package(theseus-core) & kind(lib) & test(/^tests_registry::/)' 2>&1 | tee "$gate_tmp/registry.log"
 }
 
@@ -759,7 +759,7 @@ registry() {
 # for a filter that matches nothing, so the count is read from its summary.
 protocol_types() {
   local log="$gate_tmp/protocol-types.log"
-  cargo nextest run --workspace --no-fail-fast \
+  scripts/routine-test.sh --workspace --no-fail-fast \
     -E 'package(theseus-protocol) & test(=ts::the_cockpits_types_are_generated_from_the_rust_ones)' 2>&1 | tee "$log"
   if ! grep -qE 'Summary .* 1 test run: 1 passed' "$log"; then
     echo "gate: the generator test did not run once and pass (theseus-5epuo): the files below were not regenerated from the Rust types"
@@ -1175,7 +1175,7 @@ scrub_phase() {
 # diff. They also hold scripts/deny-daily.sh and scripts/build.sh, which the same file tests. main is origin/main, or the
 # local main without one.
 gate_tests() {
-  local own=(scripts/gate.sh scripts/test_gate_tree.py scripts/deny-daily.sh scripts/build.sh) main
+  local own=(scripts/gate.sh scripts/routine-test.sh scripts/test_gate_tree.py scripts/deny-daily.sh scripts/build.sh) main
   main="$(git rev-parse --verify -q 'origin/main^{commit}' || git rev-parse --verify -q 'main^{commit}' || true)"
   if [ -n "$main" ] && git diff --quiet "$main" -- "${own[@]}" && [ -z "$(git ls-files --others --exclude-standard -- "${own[@]}")" ]; then
     echo "gate tests: gate.sh and its tests are main's; its gate ran them"

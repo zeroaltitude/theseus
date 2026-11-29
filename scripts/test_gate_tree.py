@@ -48,6 +48,9 @@ case " $* " in
   *" nextest "*) what=suite ;;
   *) what=$1 ;;
 esac
+if [ -n "${STUB_HOME_LOG:-}" ]; then
+  printf '%s %s\n' "$what" "$HOME" >>"$STUB_HOME_LOG"
+fi
 echo "$what inc=${CARGO_INCREMENTAL-unset}" >>"$STUB_LOG"
 # The argv, in a log of its OWN: several tests compare $STUB_LOG's lines exactly, and widening them there would
 # have rewritten a dozen unrelated assertions to buy one. A test that wants the filter reads this file instead.
@@ -173,7 +176,7 @@ COMMITTED = {
 # The real scripts the gate runs here. line-pressure.py is real rather than a stand-in because the whole point of
 # its phase is that it cannot fail a gate, and the interesting case is the one this repository IS: a tree with
 # almost no Rust in it, where the script finds no function and exits 2. A stand-in that passes would prove nothing.
-REAL = ("gate.sh", "keel-guard.py", "line-pressure.py")
+REAL = ("gate.sh", "routine-test.sh", "keel-guard.py", "line-pressure.py")
 
 
 def run(cmd, cwd, env=None, timeout=300):
@@ -249,6 +252,16 @@ class GateTree(unittest.TestCase):
         p = run(["bash", "scripts/gate.sh"], self.root, e)
         calls = self.log.read_text().splitlines() if self.log.exists() else []
         return p.returncode, p.stdout + p.stderr, calls
+
+    def test_each_phase_that_executes_nextest_uses_the_routine_home(self):
+        homes = self.home / "cargo-homes"
+        rc, out, _ = self.gate(STUB_HOME_LOG=str(homes))
+        self.assertEqual(rc, 0, out)
+        entries = dict(line.split(" ", 1) for line in homes.read_text().splitlines())
+        self.assertEqual(entries["build"], str(self.home), "compilation is outside the wrapper")
+        for phase in ("registry", "protocol", "suite"):
+            self.assertNotEqual(entries[phase], str(self.home), phase)
+            self.assertFalse(Path(entries[phase]).exists(), "the test home was cleaned up")
 
     # ---- the tree moves
 

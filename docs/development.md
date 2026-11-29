@@ -158,6 +158,17 @@ Each of these rules was learned the hard way; the items are in the spec's Part I
   turn automatic maintenance off.
 - **Invented names** in fixtures, tests and commits: the repository is public.
 
+### Routine Rust tests
+
+From the checkout, run `scripts/routine-test.sh` for the workspace or pass nextest run arguments
+(for example, `scripts/routine-test.sh -p theseus-core --lib -E 'test(/^rsi::join::/)'`).
+The gate runs its Rust tests through this same command. Each invocation uses a temporary home and XDG
+directories, with no operator socket, state directory, config, vault token or D-Bus address. Cargo and
+rustup keep their existing toolchains and caches. This is not a sandbox: fixtures must still supply
+their own service layout and installer; no routine test may consult or change the installed service.
+Run the opt-in real-systemd integration check directly on a disposable host, never by enabling it in
+the routine suite. The wrapper changes no nextest filters, timeouts or retries.
+
 ## The gate
 
 `scripts/gate.sh` runs before every commit, in the tree being committed. Chain the commit to it with `&&`: a `;` once
@@ -182,7 +193,7 @@ The phases run in this order, and the first failure stops the gate:
 | cockpit | no | `npm run lint`, `npm test`, `npm run build` |
 | `test build` | no | Builds everything the suite and the benches run, once |
 | reader rule | **yes** | Nothing is declared without its reader |
-| suite | **yes** | `cargo nextest run --workspace` |
+| suite | **yes** | `scripts/routine-test.sh --workspace --no-fail-fast` |
 | protocol types | **yes** | the generator test rewrites `cockpit/src/protocol.gen/`, and it must match the commit |
 | lifecycle bench | **yes** | The start, shutdown, crash-restart and binary-swap budgets (skipped on a branch) |
 | jobs bench | **yes** | An L1 job's start p95 (skipped on a branch) |
