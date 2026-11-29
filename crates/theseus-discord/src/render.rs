@@ -31,6 +31,7 @@ mod approval;
 mod ask;
 mod board;
 pub(crate) mod board_v2;
+mod call_key;
 pub(crate) mod card_v2;
 pub(crate) mod cite;
 mod deferred;
@@ -599,7 +600,14 @@ impl Renderer {
                 let corr = (!s.correlation_id.is_empty()).then(|| s.correlation_id.clone());
                 let l1 = (s.class.as_deref() == Some("l1"))
                     .then(|| theseus_protocol::sandbox::reach(s.egress.as_deref().unwrap_or(&[])));
-                self.update_tool(turn_id, &s.tool_use_id, |l| {
+                let key = call_key::CallKey {
+                    turn: turn_id,
+                    wire: &s.tool_use_id,
+                    action: corr.as_deref(),
+                    late: false,
+                    origin_loop: None,
+                };
+                self.update_key(&key, |l| {
                     l.state = ToolState::Running;
                     l.l1 = l1.clone().or(l.l1.take());
                     if corr.is_some() {
@@ -628,7 +636,7 @@ impl Renderer {
                         card: card.clone(),
                     });
                 }
-                self.update_tool(turn_id, use_id, |l| l.end(t));
+                self.update_key(&call_key::CallKey::ended(t), |l| l.end(t));
                 // Another profile's answer is shown when its call settles (issue 28), as it
                 // happened: after the words and the call's line before it, before the words the
                 // turn writes after it. The turn's post (`subagent:<call>:...`, the same keys)

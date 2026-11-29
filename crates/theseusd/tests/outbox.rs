@@ -602,10 +602,18 @@ fn a_continuation_at_startup_delivers_its_reply_once_discord_is_back() {
 /// argument, with the "Should have asked…" control on it, saying its call
 /// goes on in the background; after the kill and the restart, the reply is
 /// posted once, and the first turn still has one fold, the same message: the
-/// restarted daemon made no second one. Whether its line then shows the
-/// call's late end is not held here either way.
+/// restarted daemon edits its closed line to show the call ended.
 #[test]
 fn a_continuation_at_startup_delivers_its_reply_once_discord_is_back_folded() {
+    closed_fold_after_restart(false);
+}
+
+#[test]
+fn a_failed_old_fold_read_does_not_hold_the_reply_or_the_next_post() {
+    closed_fold_after_restart(true);
+}
+
+fn closed_fold_after_restart(read_fails: bool) {
     let r = Rig::new();
     let file = r.path("state/bindings.toml");
     let text = std::fs::read_to_string(&file).unwrap();
@@ -675,6 +683,9 @@ fn a_continuation_at_startup_delivers_its_reply_once_discord_is_back_folded() {
     r.wait("the reply pending", || {
         (r.outbox()["pending"].as_u64() >= Some(1)).then_some(())
     });
+    if read_fails {
+        r.fake.fail_read_of(&at_kill.id);
+    }
     r.fake.set_mode(Mode::Up);
     r.wait("the reply delivered", || {
         (r.outbox()["pending"] == 0).then_some(())
@@ -685,6 +696,21 @@ fn a_continuation_at_startup_delivers_its_reply_once_discord_is_back_folded() {
         .filter(|m| m.content.contains("continued"))
         .count();
     assert_eq!(continued, 1, "posted once: {got:?}");
+    if read_fails {
+        assert!(r
+            .fake
+            .seen()
+            .iter()
+            .any(|s| s.outcome == "failed" && s.method == "GET" && s.path.ends_with(&at_kill.id)));
+        let old: std::collections::HashSet<_> = got.iter().map(|m| m.id.clone()).collect();
+        let _ = r.ask(&sid, "another postcard");
+        r.wait("a later reply delivered despite the failed read", || {
+            r.replies().into_iter().find(|m| {
+                !old.contains(&m.id) && !m.content.starts_with("-#") && !m.content.is_empty()
+            })
+        });
+        return;
+    }
     let turn = |m: &Msg| -> String {
         let b = m
             .buttons
@@ -693,6 +719,23 @@ fn a_continuation_at_startup_delivers_its_reply_once_discord_is_back_folded() {
             .unwrap();
         b.custom_id.rsplit(':').next().unwrap().to_string()
     };
+    let finished = r.wait(
+        "the original closed fold no longer counts its finished job",
+        || {
+            folds()
+                .into_iter()
+                .find(|m| m.id == at_kill.id && m.content == "-# 1 step: 1 command")
+        },
+    );
+    assert!(finished.edits > at_kill.edits, "the original was edited");
+    assert_eq!(finished.components_json, at_kill.components_json);
+    assert!(
+        finished
+            .versions
+            .iter()
+            .all(|v| !v.contains("sleep") && !v.contains("built") && !v.contains("proc.run")),
+        "{finished:?}"
+    );
     let first_turn = turn(&fold);
     let same: Vec<Msg> = folds()
         .into_iter()

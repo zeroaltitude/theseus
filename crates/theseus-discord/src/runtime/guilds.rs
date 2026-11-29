@@ -55,6 +55,7 @@ pub(crate) struct Bits {
     pub(crate) ceiling: Option<PlaceCeiling>,
     /// How it shows a turn's steps and an FYI note (issue 56).
     pub(crate) steps: crate::bindings::Steps,
+    pub(crate) show_tools: bool,
 }
 
 impl PlaceBits {
@@ -109,6 +110,7 @@ impl PlaceBits {
                 guild: Some(c.guild.clone()),
                 ceiling: c.ceiling.clone(),
                 steps: c.steps,
+                show_tools: c.show_tools,
             };
             (format!("channel:{}", c.id), bits)
         });
@@ -117,6 +119,7 @@ impl PlaceBits {
                 guild: None,
                 ceiling: d.ceiling.clone(),
                 steps: d.steps,
+                show_tools: d.show_tools,
             };
             (format!("dm:{}", d.user), bits)
         });

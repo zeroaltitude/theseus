@@ -48,7 +48,11 @@ impl Renderer {
         }
         let call = match e {
             Event::ToolStarted(s) => Some(&s.tool_use_id),
-            Event::ToolEnded(t) => Some(&t.tool_use_id),
+            Event::ToolEnded(t) => {
+                return super::call_key::CallKey::ended(t)
+                    .locate(self.turns.iter())
+                    .is_none();
+            }
             _ => None,
         };
         call.is_some_and(|c| !self.holds_call(c))
@@ -110,13 +114,10 @@ impl Renderer {
             let Some(Event::ToolEnded(t)) = fact.event() else {
                 continue;
             };
-            let line = views
-                .iter_mut()
-                .flat_map(|v| v.loops.values_mut())
-                .flat_map(|lv| lv.tools.iter_mut())
-                .find(|l| l.tool_use_id == t.tool_use_id);
-            if let Some(l) = line {
-                l.end(&t);
+            let mut key = super::call_key::CallKey::ended(&t);
+            key.origin_loop = n.loop_index;
+            if let Some((i, li, j)) = key.locate(views.iter()) {
+                views[i].loops.get_mut(&li).expect("located loop").tools[j].end(&t);
             }
         }
         // Each put at the front: the oldest ends up first, ahead of the turns
@@ -502,6 +503,81 @@ mod tests {
         assert!(tools.contains("stopped by alice"), "{tools}");
         assert!(!tools.contains('❌'), "{tools}");
         assert!(tools.contains("wrote 2 files to scratch"), "{tools}");
+    }
+
+    /// Two jobs have the same provider id. Finishing the older one edits its
+    /// fold, not the new job's fold, live and when replayed after a restart.
+    #[test]
+    fn a_late_job_settles_only_its_original_fold_when_wire_ids_repeat() {
+        use crate::render::{fold, process::Shown};
+        use theseus_core::fact::Fact;
+
+        let mut nodes = Vec::new();
+        for (turn, action) in [("t1", "act_old"), ("t2", "act_new")] {
+            let mut c = call(turn, 0, "same", "chart.txt");
+            if let Body::ToolCall { correlation_id, .. } = &mut c.1.body {
+                *correlation_id = Some(action.into());
+            }
+            nodes.push(c);
+            let mut bg = result(turn, 0, "same", 2);
+            if let Body::ToolResult {
+                status,
+                correlation_id,
+                ..
+            } = &mut bg.1.body
+            {
+                *status = ResultStatus::Background;
+                *correlation_id = Some(action.into());
+            }
+            nodes.push(bg);
+        }
+        let mut late = result("t2", 0, "same", 30);
+        if let Body::ToolResult {
+            correlation_id,
+            late,
+            ..
+        } = &mut late.1.body
+        {
+            *correlation_id = Some("act_old".into());
+            *late = true;
+        }
+        let event = theseus_core::fact::tool::ToolEnded {
+            session_id: "s",
+            turn_id: "t2",
+            node: &late.1,
+        }
+        .event()
+        .unwrap();
+        let head = |r: &Renderer, turn: &str| {
+            fold::line(
+                r.tally(turn).as_ref(),
+                None,
+                Shown {
+                    tools: true,
+                    thinking: false,
+                },
+            )
+        };
+        let pending = "-# 1 step: 1 read · 1 in the background";
+        let done = "-# 1 step: 1 read";
+        let mut live = Renderer::default();
+        live.rebuild(&nodes);
+        assert_eq!(head(&live, "t1"), pending);
+        assert_eq!(head(&live, "t2"), pending);
+        let mut ops = live.on_event(&event);
+        ops.extend(live.tick());
+        let folded = fold::Folds::default().take(ops, |t| head(&live, t));
+        assert_eq!(
+            upserts(&folded),
+            [("t1:fold".to_string(), done.to_string())]
+        );
+        assert_eq!(head(&live, "t2"), pending);
+
+        nodes.push(late);
+        let mut rebuilt = Renderer::default();
+        rebuilt.rebuild(&nodes);
+        assert_eq!(head(&rebuilt, "t1"), done);
+        assert_eq!(head(&rebuilt, "t2"), pending);
     }
 
     /// A background job's result taken in by a later turn before the restart is

@@ -568,6 +568,7 @@ struct State {
     drop_held: usize,
     /// Listing a channel's messages answers 503 (`fail_message_lists`).
     fail_message_lists: bool,
+    fail_message_read: Option<String>,
     /// Where a forum post's create waits (`hold_thread_creates`), and how many
     /// creates wait there now.
     thread_hold: Option<threads::HoldAt>,
@@ -782,6 +783,11 @@ impl FakeDiscord {
     /// While `on`, `GET /channels/<id>/messages` answers 503 (a read that fails).
     pub fn fail_message_lists(&self, on: bool) {
         self.state.lock().unwrap().fail_message_lists = on;
+    }
+
+    /// Only reads of this existing message fail; creates and other reads work.
+    pub fn fail_read_of(&self, id: &str) {
+        self.state.lock().unwrap().fail_message_read = Some(id.to_owned());
     }
 
     /// How many message creates wait at that hold now.
@@ -1658,6 +1664,14 @@ impl FakeDiscord {
         channel: &str,
         id: &str,
     ) -> std::io::Result<()> {
+        if self.state.lock().unwrap().fail_message_read.as_deref() == Some(id) {
+            self.record(seen("GET", route, "failed"));
+            return reply(
+                stream,
+                503,
+                &json!({"message": "Service Unavailable (fake)", "code": 0}),
+            );
+        }
         let found = self
             .state
             .lock()

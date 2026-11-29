@@ -28,6 +28,7 @@ pub(crate) mod fold_note;
 mod held;
 mod notices;
 mod offer;
+mod original_fold;
 mod press;
 pub(crate) use press::{NoteAsk, NotePress, Press, Told};
 mod recall;
@@ -786,6 +787,9 @@ impl Lane {
                 message: "the daemon is stopping".into(),
             });
         };
+        if let (true, Some(w)) = (kind_of(a) == "reply", plan.writes.first()) {
+            self.try_original_fold(a, w.channel).await;
+        }
         let before = a.dispatched_at_ms;
         let dispatched = match self.shared.core.outbox.dispatch(&a.correlation_id) {
             Ok(d) => d,
@@ -1086,11 +1090,6 @@ impl Lane {
                 "a post of kind {other:?} is not one this binding knows"
             ))),
         }
-    }
-
-    async fn reply_in_place(&mut self, body: &Value) -> Result<Plan, SendErr> {
-        let channel = self.place_channel().await?;
-        Ok(self.reply(body, channel))
     }
 
     /// A reply's post answers its anchor, whether its own first part used it
