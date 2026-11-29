@@ -102,3 +102,38 @@ async fn the_shared_starter_holds_a_chat_filing_too() {
     let late = r.core.backlog_start_item(&chat).unwrap();
     assert!(late.is_some(), "not started after its minute");
 }
+
+/// Only the first build gets the filing's Undo window. Restart loses the
+/// timer, not the record the starter wrote for its execution.
+#[tokio::test]
+async fn a_restart_does_not_hold_an_item_that_already_built() {
+    let r = rig_with(5, 100.0);
+    let chat = filed_from_chat(&r, Duration::ZERO);
+    holds(&r).age(CHAT_HOLD);
+    assert!(r.core.backlog_start_item(&chat).unwrap().is_some());
+    let t = crate::task_graph::get(&r.core.store, &chat)
+        .unwrap()
+        .unwrap();
+    holds(&r).restart();
+    assert!(
+        !holds(&r).held(&t),
+        "the persisted start survived the restart"
+    );
+    r.core
+        .backlog_mint_settle(
+            &chat,
+            crate::rsi::backlog::Settled::Failed("build failed".into()),
+        )
+        .unwrap();
+    let p = theseus_protocol::rsi::SelfRetryParams {
+        item: chat.clone(),
+        ..Default::default()
+    };
+    r.core
+        .self_retry(&p, &crate::approval::Answerer::from("the CLI"))
+        .unwrap();
+    assert!(
+        r.core.backlog_start_item(&chat).unwrap().is_some(),
+        "the approved retry starts without a second minute"
+    );
+}

@@ -6,7 +6,7 @@
 //! is staged (held, with no end yet), its end set from the monotonic clock once the frame that
 //! holds the filing and its note has been written, and dropped when that write fails. A
 //! chat-filed item this process holds no entry for (filed before a restart) is held for a full
-//! minute from the start of this process: nothing durable says when its note was written, so the
+//! minute from the start of this process unless the backlog already recorded its first build: nothing durable says when its note was written, so the
 //! hold is taken again, whole. No store format changes. Every start asks it: the pipeline's ready
 //! queue (`queues.rs`) and the starter they share (`backlog/start.rs`).
 
@@ -74,6 +74,15 @@ impl ChatHolds {
         match self.map().get(&t.id) {
             Some(None) => true,
             Some(Some(end)) => now < *end,
+            // A restart loses the timer, not the evidence written with a build's start.
+            // An owner's retry clears the current session but preserves that evidence.
+            None if t
+                .evidence
+                .iter()
+                .any(|e| e.by == "self-backlog" && e.identity.starts_with("execution:")) =>
+            {
+                false
+            }
             None => {
                 let started = *self
                     .started
