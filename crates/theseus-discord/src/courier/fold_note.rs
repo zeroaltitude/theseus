@@ -259,6 +259,8 @@ impl Lane {
             f.buttons = Buttons::FoldNote(a.correlation_id.clone(), false);
         } else {
             f.content = marked(words.to_string(), resent);
+            // A retry may recover the previous folded create by nonce.
+            f.buttons = Buttons::Clear;
         }
         let wrote = self.write(&f).await;
         if let Ok(Some(at)) = wrote {

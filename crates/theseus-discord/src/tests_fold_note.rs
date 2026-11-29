@@ -1104,3 +1104,26 @@ async fn a_resent_folded_note_whose_settle_failed_keeps_its_mark_after_the_retry
     );
     open_and_close(&r, ANA_DM, &ms[0], &open, &line).await;
 }
+
+/// The first create landed folded, but Discord never answered it. When a retry
+/// reuses that message in a now-open place it must reconcile the button too.
+#[tokio::test]
+async fn an_open_retry_clears_a_lost_creates_show_note_button() {
+    use theseus_sim::fake_discord::Mode;
+    let r = rig("", None, vec![]).await;
+    r.fake.set_mode(Mode::HangCreates);
+    let words = "the first create landed";
+    let post = stage(&r, fyi(words));
+    let first = folded(&r, ANA_DM, &post).await;
+    assert_eq!(labels(&first), ["Show note"]);
+    rebind(&r, &file(OPEN, None)).await;
+    r.fake.set_mode(Mode::Up);
+    r.until("the open retry settled", || succeeded(&r, &post))
+        .await;
+    let msgs = r.posted(ANA_DM);
+    let m = msgs.iter().find(|m| m.id == first.id).unwrap();
+    assert!(m.content.starts_with(&fyi_text(words)), "{m:?}");
+    assert!(m.buttons.is_empty(), "{m:?}");
+    let a = r.core.kernel.outbox_action(&post).unwrap().unwrap();
+    assert!(a.detail.unwrap()["note_fold"].is_null());
+}
