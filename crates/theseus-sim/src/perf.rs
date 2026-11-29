@@ -331,10 +331,18 @@ fn after_serving(tail: &mut Tail) -> Result<()> {
 /// all the ladder writer's (`is_ladders`) is its job after the exchange, as the
 /// judge bench reads them. A turn's frame that also holds such a row stays the
 /// turn's. Returns (the turn's, the passes).
-pub(crate) fn split_background_frames(frames: Vec<Frame>) -> (Vec<Frame>, Vec<Frame>) {
+fn split_background_frames(frames: Vec<Frame>) -> (Vec<Frame>, Vec<Frame>) {
     frames
         .into_iter()
         .partition(|f| !is_memory_pass(f) && !is_ladders(f))
+}
+
+/// The cancel rig has no turn in the request. The judge may finish labelling
+/// an earlier exchange there; only a frame entirely its own is excluded.
+pub(crate) fn split_cancel_frames(frames: Vec<Frame>) -> (Vec<Frame>, Vec<Frame>) {
+    frames
+        .into_iter()
+        .partition(|f| !is_memory_pass(f) && !is_ladders(f) && !judge::is_judges(f))
 }
 
 /// Whether a frame is a memory pass alone: every record a `ledger:memory.*` row.

@@ -87,14 +87,15 @@ fn a_cancel_must_write_its_frames_and_every_sample_must_fit() {
         frame(&["meta:ladder.day"]),
         frame(&["execution", "action"]),
         frame(&["ledger:memory.labeled"]),
+        frame(&["ledger:content.unjudged", "meta:labels.trs_1", "session"]),
         frame(&["ledger:action.cancel_verified", "node"]),
     ];
-    let (owned, _) = crate::perf::split_background_frames(window.clone());
+    let (owned, _) = crate::perf::split_cancel_frames(window.clone());
     r.cancel_frames = CancelFrames::of(&[owned.len()]);
     assert!(r.ok());
     let mut split = window;
-    split.push(frame(&["meta:ladder.day", "node"]));
-    let (extra, _) = crate::perf::split_background_frames(split);
+    split.push(frame(&["meta:labels.trs_1", "session", "node"]));
+    let (extra, _) = crate::perf::split_cancel_frames(split);
     r.cancel_frames = CancelFrames::of(&[owned.len(), extra.len()]);
     assert!(
         !r.ok_with(65),

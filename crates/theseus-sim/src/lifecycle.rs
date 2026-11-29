@@ -1809,7 +1809,7 @@ fn cancel_phase(
             let t = Instant::now();
             let c = rig.call("execution.cancel", json!({"execution_id": exec}))?;
             let ms = t.elapsed().as_secs_f64() * 1000.0;
-            let (owned, background) = crate::perf::split_background_frames(tail.read()?);
+            let (owned, background) = crate::perf::split_cancel_frames(tail.read()?);
             if !background.is_empty() {
                 eprintln!(
                     "cancel: {} background frames excluded: {}",
