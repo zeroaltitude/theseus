@@ -7,7 +7,7 @@
 //!   summary ([`source_words`]: a URL's scheme and host, else a fixed kind word; never the marker's
 //!   own text or what was read), what kind of call it was in fixed words ([`call_words`]), that
 //!   outside text added no hold to it, and the setting that makes Theseus ask. A span
-//!   ends where the hold would end: the next user-role message, or a pressed "Approve and clear",
+//!   ends where the hold would end: the next proven owner message, or a pressed "Approve and clear",
 //!   for outside text; the flag's removal for the flag. Which spans were told is kept in memory,
 //!   so after a restart a span is told once more.
 //! - **`ask`**: each tool's own hold asks first (`show`, `look`, `profile_tool`), in part one's
@@ -110,12 +110,32 @@ pub fn mark_cleared(meta: &mut Value) {
     }
 }
 
-/// Where the hold counts from in `nodes`: after the last user-role message, or at the last result
+/// The most recent input admitted in person, in a private place. This
+/// projection rides the turn's existing frame. No mark after an upgrade,
+/// an unreadable mark, or a mark not in this history cannot clear a hold.
+pub(crate) fn owner_record(n: &Node) -> anyhow::Result<theseus_store::NewRecord> {
+    theseus_store::NewRecord::json(
+        theseus_store::kinds::META,
+        Some(&format!("hold.owner.{}", n.session_id)),
+        &n.id,
+    )
+}
+
+pub(crate) fn owner_node(tc: &TurnCtx<'_>) -> Option<String> {
+    tc.store
+        .get_meta(&format!("hold.owner.{}", tc.session_id))
+        .ok()
+        .flatten()
+}
+
+/// Where the hold counts from in `nodes`: after the last proven owner message, or at the last result
 /// an "Approve and clear" ran (its own outside text still counts). With the node that starts the
 /// span, for the note's once-a-span.
-pub(crate) fn span(nodes: &[(u64, Node)]) -> (usize, Option<&str>) {
+pub(crate) fn span<'a>(nodes: &'a [(u64, Node)], owner: Option<&str>) -> (usize, Option<&'a str>) {
     let at = nodes.iter().rposition(|(_, n)| match &n.body {
-        Body::UserMessage { .. } => true,
+        Body::UserMessage { .. } => {
+            n.origin == crate::node::Origin::Operator && owner == Some(&n.id)
+        }
         Body::ToolResult { meta, .. } => meta[CLEARED].as_bool() == Some(true),
         _ => false,
     });
@@ -295,7 +315,7 @@ pub(crate) fn tell(holds: &Holds, tc: &TurnCtx<'_>, freeze: bool, name: &str) {
         Some(l) => (format!("flag:{}", l.at_ms), Cause::Flag(l.source)),
         None => match tc.store.session_nodes(tc.session_id) {
             Ok(nodes) => {
-                let (from, anchor) = span(&nodes);
+                let (from, anchor) = span(&nodes, owner_node(tc).as_deref());
                 let sources: Vec<String> = nodes[from..]
                     .iter()
                     .filter_map(|(_, n)| match &n.body {

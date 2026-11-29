@@ -68,7 +68,7 @@ impl Core {
             node: String::new(),
             in_person,
             owner_handle,
-            peer: Peer::of(conn.surface, conn.peer.behind()),
+            peer: Peer::arrival(conn.surface, conn.pid, conn.peer.behind()),
             agent: who.agent,
             surface: surface.into(),
             place,

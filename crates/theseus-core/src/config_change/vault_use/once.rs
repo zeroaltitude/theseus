@@ -138,7 +138,7 @@ pub(super) fn hold_reason_for(
     skip: &dyn Fn(&crate::node::Node) -> bool,
 ) -> Option<String> {
     let outside = match tc.store.session_nodes(tc.session_id) {
-        Ok(nodes) => outside_since_owners_message(&nodes, skip),
+        Ok(nodes) => outside_since_owners_message(tc, &nodes, skip),
         Err(_) => true,
     };
     let (_, steered) = crate::config_change::outside_text(tc);
@@ -153,24 +153,14 @@ pub(super) fn hold_reason_for(
 /// window; a result whose call the owner approved with "Approve and clear" counts as his message,
 /// as `hold::span` counts it.
 fn outside_since_owners_message(
+    tc: &TurnCtx<'_>,
     nodes: &[(u64, crate::node::Node)],
     skip: &dyn Fn(&crate::node::Node) -> bool,
 ) -> bool {
-    let at = nodes.iter().rposition(|(_, n)| match &n.body {
-        Body::UserMessage { .. } => {
-            n.origin == Origin::Operator
-                && !crate::content::harness_own(n.origin, n.author.as_deref())
-        }
-        Body::ToolResult { meta, .. } => {
-            meta[crate::config_change::hold::CLEARED].as_bool() == Some(true)
-        }
-        _ => false,
-    });
-    let from = match at {
-        Some(i) if matches!(nodes[i].1.body, Body::UserMessage { .. }) => i + 1,
-        Some(i) => i,
-        None => 0,
-    };
+    let (from, _) = crate::config_change::hold::span(
+        nodes,
+        crate::config_change::hold::owner_node(tc).as_deref(),
+    );
     nodes[from..]
         .iter()
         .any(|(_, n)| crate::external::is_outside(n) && !skip(n))

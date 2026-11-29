@@ -1492,7 +1492,7 @@ async fn derived_outside_words_mark_the_receiving_result_external() {
             (
                 said,
                 crate::external::read_any(&core.store, &clean),
-                crate::config_change::outside_since_owner(&nodes),
+                crate::config_change::outside_since_owner(&nodes, None),
             )
         }
     };
@@ -1863,7 +1863,7 @@ async fn gate_reads(core: &Arc<crate::Core>, args: Value) -> (String, bool, bool
     (
         said,
         crate::external::read_any(&core.store, &clean),
-        crate::config_change::outside_since_owner(&nodes),
+        crate::config_change::outside_since_owner(&nodes, None),
     )
 }
 

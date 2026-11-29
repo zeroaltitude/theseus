@@ -916,7 +916,7 @@ async fn a_history_read_of_another_persons_words_is_outside_text_and_holds_nothi
         "the owner's own words are not outside text"
     );
     assert!(!crate::external::read_any(&r.core.store, &clean));
-    assert!(!crate::config_change::outside_since_owner(&nodes));
+    assert!(!crate::config_change::outside_since_owner(&nodes, None));
     let res = turn(&r.core, &clean, "fetch it, then run", None).await;
     assert_eq!(res.awaiting_confirm, None, "{res:?}");
     let rows = until_judged(&r.core.store, 1).await;
@@ -932,7 +932,7 @@ async fn a_history_read_of_another_persons_words_is_outside_text_and_holds_nothi
     let nodes = r.core.store.session_nodes(&held).unwrap();
     assert!(stored_external(&held), "the receiving result is External");
     assert!(crate::external::read_any(&r.core.store, &held));
-    assert!(crate::config_change::outside_since_owner(&nodes));
+    assert!(crate::config_change::outside_since_owner(&nodes, None));
     // No blanket hold: the fetch after runs at its posture and asks nothing; and it IS judged.
     let res = turn(&r.core, &held, "fetch it", None).await;
     assert_eq!(res.awaiting_confirm, None, "no blanket hold: {res:?}");

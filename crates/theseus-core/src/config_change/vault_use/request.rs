@@ -124,7 +124,10 @@ fn told(tc: &TurnCtx<'_>, host: &str, own: &Value) -> bool {
     let Ok(nodes) = tc.store.session_nodes(tc.session_id) else {
         return false;
     };
-    let (from, _) = crate::config_change::hold::span(&nodes);
+    let (from, _) = crate::config_change::hold::span(
+        &nodes,
+        crate::config_change::hold::owner_node(tc).as_deref(),
+    );
     nodes[from..].iter().any(|(_, n)| same(n, host, own))
 }
 

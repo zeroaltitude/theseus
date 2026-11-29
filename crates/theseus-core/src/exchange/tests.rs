@@ -161,6 +161,14 @@ fn a_roots_touches_read_newest_first_and_stop_at_n() {
 #[test]
 fn a_peer_is_classed_by_peer_procs_own_names() {
     let agent = |n: &str| Behind::Agent(n.into());
+    assert_eq!(
+        Peer::arrival(Surface::Cli, None, &Behind::Owner),
+        Peer::Untraced
+    );
+    assert_eq!(
+        Peer::arrival(Surface::Cli, Some(3), &Behind::Owner),
+        Peer::Person
+    );
     assert_eq!(Peer::of(Surface::Cli, &Behind::Owner), Peer::Person);
     assert_eq!(Peer::of(Surface::Cli, &agent("claude")), Peer::Agent);
     assert_eq!(Peer::of(Surface::Cli, &agent(peer_proc::JOB)), Peer::Job);

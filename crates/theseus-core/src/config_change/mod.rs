@@ -291,7 +291,7 @@ impl Tool for Propose {
 /// session whose history cannot be read counts as having read some.
 pub(crate) fn outside_text(tc: &TurnCtx<'_>) -> (bool, bool) {
     let outside = match tc.store.session_nodes(tc.session_id) {
-        Ok(nodes) => outside_since_owner(&nodes),
+        Ok(nodes) => outside_since_owner(&nodes, hold::owner_node(tc).as_deref()),
         Err(_) => true,
     };
     let steered = matches!(
@@ -482,8 +482,8 @@ pub fn restart(
 /// Whether any result after the owner's last message is marked as outside
 /// text. A result whose call the owner approved with "Approve and clear" counts
 /// as his message ([`hold::span`]), its own mark included.
-pub(crate) fn outside_since_owner(nodes: &[(u64, crate::node::Node)]) -> bool {
-    let (from, _) = hold::span(nodes);
+pub(crate) fn outside_since_owner(nodes: &[(u64, crate::node::Node)], owner: Option<&str>) -> bool {
+    let (from, _) = hold::span(nodes, owner);
     nodes[from..]
         .iter()
         .any(|(_, n)| crate::external::is_outside(n))

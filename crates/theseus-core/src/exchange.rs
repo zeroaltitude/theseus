@@ -73,6 +73,15 @@ pub enum Peer {
 }
 
 impl Peer {
+    /// A terminal without a peer PID has no verified process chain; the
+    /// fallback used by older callers is not proof of an owner message.
+    pub(crate) fn arrival(surface: Surface, pid: Option<u32>, behind: &Behind) -> Self {
+        if surface == Surface::Cli && pid.is_none() {
+            return Peer::Untraced;
+        }
+        Self::of(surface, behind)
+    }
+
     /// The class of `behind`, on `surface`: `peer_proc`'s own names.
     pub fn of(surface: Surface, behind: &Behind) -> Self {
         match (surface, behind) {

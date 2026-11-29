@@ -271,6 +271,8 @@ async fn at_the_default_each_tool_runs_unasked_and_the_owner_is_told_once() {
 #[tokio::test]
 async fn a_second_span_tells_again_and_the_flags_lasts_across_turns() {
     let r = at(OutsideMode::default());
+    r.in_person();
+    r.owner_types();
     guest(&r);
     let sid = r.session();
     r.steps(&sid, vec![read_guest(), ("look_theseus", json!({}))])
@@ -418,24 +420,15 @@ fn the_hold_counts_from_a_cleared_result() {
             .map(|(i, n)| (i as u64, n))
             .collect::<Vec<_>>()
     };
+    let outside = |nodes: &[(u64, Node)]| super::outside_since_owner(nodes, None);
     let read = result("a", Some("https://pages.example.test/guide"), &Value::Null);
     let clear = result("b", None, &cleared);
     let later = result("c", Some("https://pages.example.test/guide"), &Value::Null);
-    assert!(super::outside_since_owner(&nodes(vec![read.clone()])));
-    assert!(!super::outside_since_owner(&nodes(vec![
-        read.clone(),
-        clear.clone()
-    ])));
-    assert!(super::outside_since_owner(&nodes(vec![
-        read.clone(),
-        clear,
-        later
-    ])));
+    assert!(outside(&nodes(vec![read.clone()])));
+    assert!(!outside(&nodes(vec![read.clone(), clear.clone()])));
+    assert!(outside(&nodes(vec![read.clone(), clear, later])));
     let own = result("d", Some("https://pages.example.test/guide"), &cleared);
-    assert!(
-        super::outside_since_owner(&nodes(vec![read, own])),
-        "its own mark counts"
-    );
+    assert!(outside(&nodes(vec![read, own])), "its own mark counts");
 }
 
 /// At `ask` the card offers "Approve and clear" for the flag; its press removes the flag as

@@ -1241,6 +1241,7 @@ fn outside_text_is_read_from_the_results_since_the_owner_last_spoke() {
                 parts: Vec::new(),
             },
         );
+        n.origin = crate::node::Origin::Operator;
         n.id = id.into();
         n.created_at_ms = at;
         n
@@ -1279,16 +1280,26 @@ fn outside_text_is_read_from_the_results_since_the_owner_last_spoke() {
             .map(|(i, n)| (i as u64, n))
             .collect::<Vec<_>>()
     };
+    let outside = |nodes: &[(u64, Node)]| super::outside_since_owner(nodes, Some("a"));
+    let guest = msg("guest", 2);
+    let mut wake = msg("a", 2);
+    wake.origin = crate::node::Origin::Harness;
+    for other in [guest, wake] {
+        assert!(outside(&nodes(vec![
+            page("b", 1, Some("history:other")),
+            other
+        ])));
+    }
     assert!(
-        !super::outside_since_owner(&nodes(vec![msg("a", 1), page("b", 2, None)])),
+        !outside(&nodes(vec![msg("a", 1), page("b", 2, None)])),
         "a local result"
     );
-    assert!(super::outside_since_owner(&nodes(vec![
+    assert!(outside(&nodes(vec![
         msg("a", 1),
         page("b", 2, Some("https://x.test/"))
     ])));
     assert!(
-        !super::outside_since_owner(&nodes(vec![
+        !outside(&nodes(vec![
             page("b", 1, Some("https://x.test/")),
             msg("a", 2)
         ])),

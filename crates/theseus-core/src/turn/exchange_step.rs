@@ -279,6 +279,7 @@ impl TurnRunner {
         node: &Node,
         arrival: Option<&OwnerMark>,
         steered: bool,
+        owner_input: bool,
     ) {
         let crate::node::Body::UserMessage { text, .. } = &node.body else {
             return;
@@ -289,6 +290,20 @@ impl TurnRunner {
             at_ms: node.created_at_ms,
             ..m.clone()
         });
+        // The same submission must be the owner's private input AND be marked
+        // in person. Neither the role nor a matching author or text proves that.
+        if owner_input
+            && mark.as_ref().is_some_and(|m| {
+                m.in_person
+                    && m.agent.is_none()
+                    && matches!(
+                        m.peer,
+                        crate::exchange::Peer::Person | crate::exchange::Peer::Transport
+                    )
+            })
+        {
+            defer(t, crate::config_change::hold::owner_record(node).ok());
+        }
         defer(t, mark.as_ref().and_then(|m| mark_record(m).ok()));
         if steered {
             if let Some(ex) = &mut t.exchange.ex {
