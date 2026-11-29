@@ -2,7 +2,7 @@
 
 The size of Theseus's code and of what it builds. Written by `scripts/stats.py`; do not edit it by hand.
 
-Counted at commit 873087fa, over every file git tracks:
+Counted at the merge of 92008baa into 94d594f1, over every file git tracks:
 
 - **Code**: a line that is not blank and not only comment (code with a comment after it is code). **Test code**: a file in a directory, or with a name (before its first dot), that is `test`, `tests`, `fixtures`, `benches`, `test_…`, `tests_…`, `…_test` or `…_tests`; files named `*.test.*`; and Rust's `#[cfg(test)] mod … { … }` blocks.
 - **Comments**: `//`, `///`, `//!` and `/* … */` (nested, in Rust) in Rust, TypeScript, JavaScript, C and CSS; in Python, comment tokens and triple-quoted strings that begin a statement (read with Python's own tokenizer); in shell, a `#` that begins a word outside quotes. A marker inside a string literal is not a comment.
@@ -37,13 +37,13 @@ Counted at commit 873087fa, over every file git tracks:
 | crates/theseus-sandbox | 2,891 | 3,616 | 1,642 |
 | crates/theseus-sim | 18,268 | 3,692 | 3,950 |
 | crates/theseus-store | 5,841 | 5,993 | 2,678 |
-| crates/theseus-tools | 4,918 | 3,315 | 1,128 |
+| crates/theseus-tools | 4,936 | 3,354 | 1,141 |
 | crates/theseus-tui | 13,127 | 13,001 | 3,125 |
 | crates/theseus-voice | 6,144 | 6,651 | 2,023 |
 | crates/theseusd | 5,515 | 33,984 | 5,835 |
 | infra/ | 554 | 1,432 | 193 |
 | scripts/ | 10,150 | 9,198 | 3,682 |
-| **Total** | **632,405** | **621,424** | **210,857** |
+| **Total** | **632,423** | **621,463** | **210,870** |
 | vendor/ (third-party, not in the total) | 12,719 | 1,166 | 3,154 |
 
 ## Build sizes

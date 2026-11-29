@@ -57,8 +57,7 @@ pub(crate) fn read_bounded(
     max_bytes: usize,
     max_scan: u64,
 ) -> Result<Option<ToolOutput>, ToolFailure> {
-    let (f, meta) =
-        open_regular(path, true).map_err(|e| ToolFailure::new(e.say(path, "fs_read")))?;
+    let (f, meta) = open_regular(path, true).map_err(|e| e.failure(path, "fs_read"))?;
     let size = meta.len();
     let io = |e: std::io::Error| ToolFailure::new(format!("cannot read {}: {e}", path.display()));
     let mut r = BufReader::with_capacity(64 * 1024, f);
