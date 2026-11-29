@@ -240,7 +240,7 @@ class GateTree(unittest.TestCase):
         # asserts an ordinary lane gate passes no -E -- so a self build that touched gate.sh would red on its own
         # gate tests, for a variable the fixture never set. A test about what a gate does with a variable must be
         # the only thing that sets it.
-        outer = ("CARGO_INCREMENTAL", "THESEUS_GATE_ROOT", "THESEUS_GATE_DOOR", "THESEUS_KEEL_BASE",
+        outer = ("CARGO_TARGET_DIR", "CARGO_INCREMENTAL", "THESEUS_GATE_ROOT", "THESEUS_GATE_DOOR", "THESEUS_KEEL_BASE",
                  "THESEUS_GATE_MIN_FREE_GB", "THESEUS_VIEW_WITHHELD", "THESEUS_VIEW_GRANTS")
         base = {k: v for k, v in self.git_env.items() if k not in outer}
         # The stand-in df has 500 GB free unless a test says otherwise, so the floor is no part of a test about the tree.
@@ -348,6 +348,7 @@ class GateTree(unittest.TestCase):
         elsewhere = Path(self.tmp.name) / "elsewhere"
         elsewhere.mkdir()
         self.git_env.update({"THESEUS_GATE_ROOT": str(elsewhere), "THESEUS_GATE_DOOR": "judge", "THESEUS_KEEL_BASE": "no-such-rev"})
+        self.git_env["CARGO_TARGET_DIR"] = str(elsewhere / "target")
         rc, out, calls = self.gate()
         self.assertEqual(rc, 0, out)
         self.assertIn("gate: ok", out)
