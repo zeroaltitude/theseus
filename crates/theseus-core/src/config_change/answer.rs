@@ -106,7 +106,9 @@ pub(crate) fn one_write(w: &super::Where) -> Result<std::sync::MutexGuard<'_, ()
         .writes
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if let Some(p) = restart::load(&restart::marker_path(&w.state)) {
+    if let Some(p) = restart::load_checked(&restart::marker_path(&w.state))
+        .map_err(|_| "the pending restart record is unreadable; no settings will be changed")?
+    {
         if matches!(p.stage, Stage::Restarting | Stage::Started) {
             return Err(
                 "another change is still being applied (Theseus restarts first): ask again once \
@@ -120,8 +122,8 @@ pub(crate) fn one_write(w: &super::Where) -> Result<std::sync::MutexGuard<'_, ()
 
 impl Core {
     /// The yes to a restart the owner asked for in words: nothing is written,
-    /// but the marker is, so the start that follows says it is back, and goes
-    /// back to the copy kept (the same text) if it is not healthy.
+    /// but the marker is, so the start that follows says it is back. An unhealthy
+    /// plain restart never restores a settings file or authorizes another retry.
     fn plan_plain_restart(
         &self,
         a: &Action,
