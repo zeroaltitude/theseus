@@ -153,8 +153,28 @@ impl Rig {
         tweak: impl FnOnce(&mut Config),
         seed: impl FnOnce(&Arc<Core>),
     ) -> Self {
+        Self::start_seeded_in(
+            tempfile::tempdir().unwrap(),
+            fake,
+            model,
+            bindings,
+            more,
+            tweak,
+            seed,
+        )
+        .await
+    }
+
+    pub(crate) async fn start_seeded_in(
+        dir: tempfile::TempDir,
+        fake: Arc<FakeDiscord>,
+        model: impl FnOnce(&Path, Arc<FakeDiscord>) -> Arc<dyn Provider>,
+        bindings: &str,
+        more: &[String],
+        tweak: impl FnOnce(&mut Config),
+        seed: impl FnOnce(&Arc<Core>),
+    ) -> Self {
         let began = Instant::now();
-        let dir = tempfile::tempdir().unwrap();
         let core = core_at(dir.path(), &fake, model(dir.path(), fake.clone()), tweak);
         seed(&core);
         if OPEN_AT_BIND.with(std::cell::Cell::get) {

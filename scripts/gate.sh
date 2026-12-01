@@ -27,6 +27,57 @@
 # the part should compile, since the compile phases built what it runs; a note says so
 # when something does.
 set -euo pipefail
+# Keep the executing test command in the judging gate's own copy. Only the
+# developer entry point delegates; the gate must never delegate to the checkout.
+routine_test() (
+  if [[ -v THESEUS_REAL_SYSTEMD_PROOF ]]; then
+    echo "routine-test: run the real systemd proof directly on a disposable host, not in the routine suite" >&2
+    exit 2
+  fi
+
+  # Keep the developer's build tools and their caches; HOME below is for the programs under test.
+  export CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}" RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}"
+  dev_home=$HOME
+  scratch=$(mktemp -d "${TMPDIR:-/tmp}/theseus-test.XXXXXXXX")
+  trap 'rm -rf -- "$scratch"' EXIT
+  # Tempfile clients walk upward for project context and Git. A caller's
+  # TMPDIR may live inside a checkout; keep their fixtures in a short,
+  # private, per-run directory under the system temporary directory instead.
+  fixtures=$(mktemp -d /tmp/th.XXXXXX)
+  trap 'rm -rf -- "$fixtures" "$scratch"' EXIT
+  export TMPDIR="$fixtures"
+  export HOME="$scratch/home"
+  export XDG_CONFIG_HOME="$HOME/.config" XDG_DATA_HOME="$HOME/.local/share"
+  export XDG_STATE_HOME="$HOME/.local/state" XDG_CACHE_HOME="$HOME/.cache" XDG_RUNTIME_DIR="$scratch/run"
+  mkdir -p "$HOME" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_STATE_HOME" "$XDG_CACHE_HOME"
+  mkdir -m 700 "$XDG_RUNTIME_DIR"
+  # The same build tools, where a daemon's HOME holds them: the self-build view (sandbox/self_build.rs) binds the
+  # operator's ~/.cargo, ~/.rustup, ~/.nvm and ~/.npm from HOME, and the self_build tests are that daemon. A test
+  # home without them is a host with no toolchain ("cargo: not found"), and the pinned-node test skips. The links
+  # are relative so they resolve inside an L1 view too: it reaches host paths under its old root after pivot_root,
+  # where an absolute link would point into the view's own, empty root. Nothing else of the developer's HOME is seen.
+  for tool in ".cargo=$CARGO_HOME" ".rustup=$RUSTUP_HOME" ".nvm=$dev_home/.nvm" ".npm=$dev_home/.npm"; do
+    if [ -d "${tool#*=}" ]; then
+      ln -s "$(python3 -c 'import os, sys; print(os.path.relpath(*map(os.path.realpath, sys.argv[1:])))' \
+        "${tool#*=}" "$HOME")" "$HOME/${tool%%=*}"
+    fi
+  done
+
+  # No inherited socket, config, state, vault or user-manager address. Debug daemons' fallback for the
+  # system config is a missing fixture file, not the developer's /etc. This is isolation from ambient
+  # configuration, not a sandbox: tests of service discovery/installation still need their own fixtures.
+  unset THESEUS_SOCKET THESEUS_CONFIG THESEUS_STATE_DIR THESEUS_OP_TOKEN_FILE OP_SERVICE_ACCOUNT_TOKEN
+  export THESEUS_TEST_SYSTEM_CONFIG="$scratch/system/theseus.toml"
+  export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus" DBUS_SYSTEM_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/system-bus"
+  unset LISTEN_PID LISTEN_FDS LISTEN_FDNAMES NOTIFY_SOCKET WATCHDOG_USEC
+  unset GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS
+  export GIT_CONFIG_NOSYSTEM=1
+
+  if [ "$#" -eq 0 ]; then set -- --workspace; fi
+  cargo nextest run "$@"
+)
+if [[ ${1:-} == --routine-test ]]; then shift; routine_test "$@"; exit; fi
+
 self="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
 # The tree it judges: its own checkout's, or THESEUS_GATE_ROOT's when the door runs main's copy from outside it.
 cd "${THESEUS_GATE_ROOT:-$(dirname "$0")/..}"
@@ -717,7 +768,7 @@ suite() {
     view_withheld_set | sed 's/^/gate:   /'
     echo "gate:   nextest filter: $view_e"
   fi
-  cargo nextest run --workspace --no-fail-fast ${view_args[@]+"${view_args[@]}"} 2>&1 | tee "$log"
+  routine_test --workspace --no-fail-fast ${view_args[@]+"${view_args[@]}"} 2>&1 | tee "$log"
   if [ "$phase_label" = "suite filtered" ]; then
     echo "gate: the suite above ran under a default-filter (suite filters, above): its \"skipped\" count includes the tests the filter excluded"
   fi
@@ -745,7 +796,7 @@ suite() {
 # brings it. The suite runs it again; first, alone, so a miss stops the gate in
 # seconds and says what to add, every miss at once.
 registry() {
-  cargo nextest run --workspace --no-fail-fast \
+  routine_test --workspace --no-fail-fast \
     -E 'package(theseus-core) & kind(lib) & test(/^tests_registry::/)' 2>&1 | tee "$gate_tmp/registry.log"
 }
 
@@ -759,7 +810,7 @@ registry() {
 # for a filter that matches nothing, so the count is read from its summary.
 protocol_types() {
   local log="$gate_tmp/protocol-types.log"
-  cargo nextest run --workspace --no-fail-fast \
+  routine_test --workspace --no-fail-fast \
     -E 'package(theseus-protocol) & test(=ts::the_cockpits_types_are_generated_from_the_rust_ones)' 2>&1 | tee "$log"
   if ! grep -qE 'Summary .* 1 test run: 1 passed' "$log"; then
     echo "gate: the generator test did not run once and pass (theseus-5epuo): the files below were not regenerated from the Rust types"
@@ -1175,7 +1226,7 @@ scrub_phase() {
 # diff. They also hold scripts/deny-daily.sh and scripts/build.sh, which the same file tests. main is origin/main, or the
 # local main without one.
 gate_tests() {
-  local own=(scripts/gate.sh scripts/test_gate_tree.py scripts/deny-daily.sh scripts/build.sh) main
+  local own=(scripts/gate.sh scripts/routine-test.sh scripts/test_gate_tree.py scripts/deny-daily.sh scripts/build.sh) main
   main="$(git rev-parse --verify -q 'origin/main^{commit}' || git rev-parse --verify -q 'main^{commit}' || true)"
   if [ -n "$main" ] && git diff --quiet "$main" -- "${own[@]}" && [ -z "$(git ls-files --others --exclude-standard -- "${own[@]}")" ]; then
     echo "gate tests: gate.sh and its tests are main's; its gate ran them"

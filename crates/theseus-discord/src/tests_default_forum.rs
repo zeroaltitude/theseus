@@ -144,7 +144,32 @@ pub(crate) async fn rig_in(
     setup: impl FnOnce(&FakeDiscord),
     cfg: impl FnOnce(&mut Config),
 ) -> Rig {
-    Rig::start_tweaked(
+    rig_in_dir(
+        tempfile::tempdir().unwrap(),
+        guild,
+        parent,
+        kids,
+        binds,
+        setup,
+        cfg,
+    )
+    .await
+}
+
+pub(crate) async fn rig_in_dir(
+    dir: tempfile::TempDir,
+    guild: Guild,
+    parent: Vec<Scripted>,
+    kids: impl FnOnce(&Path) -> Kids,
+    binds: &str,
+    setup: impl FnOnce(&FakeDiscord),
+    cfg: impl FnOnce(&mut Config),
+) -> Rig {
+    let fake = FakeDiscord::start_with_gateway();
+    fake.set_guild(guild);
+    Rig::start_seeded_in(
+        dir,
+        fake,
         |dir, fake| {
             setup(&fake);
             Arc::new(Slow {
@@ -153,13 +178,13 @@ pub(crate) async fn rig_in(
                 go: dir.join("go"),
             })
         },
-        guild,
         binds,
         &[format!("channel:{OPS}"), format!("channel:{REEL}")],
         |c| {
             tune(c);
             cfg(c);
         },
+        |_| {},
     )
     .await
 }

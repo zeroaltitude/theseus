@@ -13,7 +13,7 @@ use theseus_core::provider::Scripted;
 use theseus_sim::fake_discord::{FakeThread, Msg, BOT_ID};
 
 use crate::render::board_v2;
-use crate::tests_default_forum::{bindings, forum_up, guild, posts, rig_in};
+use crate::tests_default_forum::{bindings, forum_up, guild, posts, rig_in_dir};
 use crate::tests_gateway::{Rig, ANA, ANA_DM};
 use crate::tests_task_threads::{gate, open_gate, replied, start, until, ASK, REEF};
 
@@ -260,7 +260,14 @@ fn post_text(n: &mut Names, p: &FakeThread, tags: &[String]) -> String {
 
 #[tokio::test]
 async fn the_dm_task_flow_is_as_the_owner_approved_it() {
-    let r = rig_in(
+    // Rendering clips the real command before the transcript replaces its temp path.
+    // Keep that input the same width as the frozen flow, even with a nested TMPDIR.
+    let dir = tempfile::Builder::new()
+        .permissions(std::os::unix::fs::PermissionsExt::from_mode(0o700))
+        .tempdir_in("/tmp")
+        .unwrap();
+    let r = rig_in_dir(
+        dir,
         guild(false),
         vec![start(&[REEF]), Scripted::text("Started.")],
         |dir| vec![(REEF, asks_to_write(dir))],

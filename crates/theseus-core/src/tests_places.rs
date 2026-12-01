@@ -294,13 +294,37 @@ pub(crate) fn rig_deferring(
     rig_defer(tweak, |_| {}, Box::new(script), (true, None))
 }
 
+/// A deferring rig with an explicit fixture root for path-width goldens.
+pub(crate) fn rig_deferring_in(
+    dir: tempfile::TempDir,
+    tweak: impl FnOnce(&mut Config),
+    script: impl Fn(&ProviderRequest) -> Scripted + Send + Sync + 'static,
+) -> Rig {
+    rig_defer_in(dir, tweak, |_| {}, Box::new(script), (true, None))
+}
+
 fn rig_defer(
     tweak: impl FnOnce(&mut Config),
     setup: impl FnOnce(&Store),
     script: Script,
     (deferring, scrubber): (bool, Option<crate::scrub::Scrubber>),
 ) -> Rig {
-    let dir = crate::scratch::tempdir();
+    rig_defer_in(
+        crate::scratch::tempdir(),
+        tweak,
+        setup,
+        script,
+        (deferring, scrubber),
+    )
+}
+
+fn rig_defer_in(
+    dir: tempfile::TempDir,
+    tweak: impl FnOnce(&mut Config),
+    setup: impl FnOnce(&Store),
+    script: Script,
+    (deferring, scrubber): (bool, Option<crate::scrub::Scrubber>),
+) -> Rig {
     let root = dir.path().join("work");
     std::fs::create_dir_all(root.join("open")).unwrap();
     let root = root.canonicalize().unwrap();

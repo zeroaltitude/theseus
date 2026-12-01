@@ -236,6 +236,11 @@ async fn the_answer_is_outside_text_and_an_error_is_not() {
     let o = rig_on(server, web, OutsideMode::default(), |_| {});
     let sid = o.r.session();
     let p = o.server.port;
+    // Keep the ephemeral TCP port bound but never listen: no other service can
+    // take it, and a connect is refused before a request can leave the client.
+    let refused = tokio::net::TcpSocket::new_v4().unwrap();
+    refused.bind(([127, 0, 0, 1], 0).into()).unwrap();
+    let refused_port = refused.local_addr().unwrap().port();
     let cases: [(Value, ResultStatus, bool); 4] = [
         (
             call(p, "GET", "/v1/things", json!({})),
@@ -248,12 +253,12 @@ async fn the_answer_is_outside_text_and_an_error_is_not() {
             true,
         ),
         (
-            call(1, "GET", "/v1/things", json!({})),
+            call(refused_port, "GET", "/v1/things", json!({})),
             ResultStatus::Error,
             false,
         ),
         (
-            call(p, "POST", "/slow", json!({"json": {}})),
+            call(p, "POST", "/hang", json!({"json": {}})),
             ResultStatus::Unknown,
             false,
         ),
@@ -267,6 +272,16 @@ async fn the_answer_is_outside_text_and_an_error_is_not() {
             assert!(
                 text.contains("the field name is missing"),
                 "the answer is shown: {text}"
+            );
+        }
+        if !outside && want == ResultStatus::Error {
+            assert!(text.contains("Not sent:"), "{text}");
+        }
+        if want == ResultStatus::Unknown {
+            assert!(text.contains("not known"), "{text}");
+            assert_eq!(
+                o.server.seen().iter().filter(|h| h.path == "/hang").count(),
+                1
             );
         }
         if !outside {

@@ -203,6 +203,25 @@ fn fake_build(_: &crate::rsi::tree::Place, t: &crate::rsi::tree::Tree, _: &str) 
     Ok(())
 }
 
+impl Seams {
+    /// The join rig's service. The root-layout check happens before its own installer is called,
+    /// so that check must see the fixture's unit (or no unit), never the host's.
+    pub(in crate::rsi::join) fn for_service(program: Option<&Path>) -> Self {
+        let units = match program {
+            Some(p) => FakeUnits::new(p.to_str().unwrap(), false),
+            None => FakeUnits::layout(&[], &[], false),
+        };
+        Self {
+            units,
+            helper: Arc::new(FakeHelper {
+                absent: Some("no helper in the join fixture".into()),
+                ..Default::default()
+            }),
+            build: Arc::new(fake_build),
+        }
+    }
+}
+
 pub(super) struct Rooted {
     pub(super) r: Rig,
     pub(super) helper: Arc<FakeHelper>,

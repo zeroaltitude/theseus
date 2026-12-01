@@ -22,12 +22,12 @@ use crate::ledger::LedgerRow;
 use crate::rsi::tree::{Place, Tree};
 
 /// A machine as a test describes it: the service's program, the daemon's own, and which
-/// directories the loop can write (the real permissions, so a directory the test makes unwritable
-/// is one).
+/// directory described as administrator-owned (independent of the uid running the test).
 #[derive(Default)]
 struct Where {
     unit: Option<PathBuf>,
     running: Option<PathBuf>,
+    read_only: Option<PathBuf>,
 }
 
 impl Host for Where {
@@ -38,7 +38,7 @@ impl Host for Where {
         self.running.clone()
     }
     fn writable(&self, dir: &Path) -> bool {
-        crate::binary::writable(dir)
+        self.read_only.as_deref() != Some(dir) && crate::binary::writable(dir)
     }
 }
 
@@ -121,23 +121,18 @@ impl Installer for On {
     }
 }
 
-/// A directory the loop cannot write, holding the service's program: a stand-in for the
-/// administrator's. None as the superuser, who can write anywhere.
-fn root_owned(under: &Path) -> Option<(PathBuf, PathBuf)> {
-    if unsafe { libc::geteuid() } == 0 {
-        return None;
-    }
+/// A stand-in for the administrator's program, kept in the test tree so that even a mistaken
+/// write could not touch a real install. The host reports the directory unwritable, also as root.
+fn root_owned(under: &Path) -> Where {
     let dir = under.join("admin/b6ffa7de");
     std::fs::create_dir_all(&dir).unwrap();
     let program = dir.join("theseusd");
     std::fs::write(&program, "the build before").unwrap();
-    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o555)).unwrap();
-    Some((dir, program))
-}
-
-/// Put the permissions back, so the tempdir can be removed.
-fn reopen(dir: &Path) {
-    std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+    Where {
+        unit: Some(program),
+        read_only: Some(dir),
+        ..Default::default()
+    }
 }
 
 fn seams_with(r: &Rig, installer: std::sync::Arc<dyn Installer>) -> Seams {
@@ -148,7 +143,13 @@ fn seams_with(r: &Rig, installer: std::sync::Arc<dyn Installer>) -> Seams {
 }
 
 /// A seeded branch, joined by a pass that installs through `installer`; the merge.
-async fn join_with(r: &Rig, installer: std::sync::Arc<dyn Installer>) -> String {
+async fn join_with(r: &Rig, installer: std::sync::Arc<On>) -> String {
+    r.core
+        .tools
+        .root_install
+        .stand_in(super::root_install::Seams::for_service(
+            installer.host.unit.as_deref(),
+        ));
     r.seed("trim-the-sails", PROVED, SONNET);
     let seams = seams_with(r, installer);
     let pass = r.core.self_join_pass_yes(&seams).await.unwrap();
@@ -194,6 +195,7 @@ fn the_layout_is_read_from_the_service_and_the_permissions() {
     let both = Where {
         unit: Some(mine.join("theseusd")),
         running: Some(PathBuf::from("/usr/local/lib/theseus/b6ffa7de/theseusd")),
+        ..Where::default()
     };
     assert_eq!(layout::read(&both), Layout::User { dir: mine.clone() });
     let only_running = Where {
@@ -203,14 +205,9 @@ fn the_layout_is_read_from_the_service_and_the_permissions() {
     assert_eq!(layout::read(&only_running), Layout::User { dir: mine });
     let neither = layout::read(&Where::default());
     assert!(matches!(neither, Layout::Unknown { .. }), "{neither:?}");
-    if let Some((dir, program)) = root_owned(t.path()) {
-        let rooted = Where {
-            unit: Some(program.clone()),
-            ..Where::default()
-        };
-        assert_eq!(layout::read(&rooted), Layout::Rooted { program });
-        reopen(&dir);
-    }
+    let rooted = root_owned(t.path());
+    let program = rooted.unit.clone().unwrap();
+    assert_eq!(layout::read(&rooted), Layout::Rooted { program });
 }
 
 /// The one step: a program in a directory named for a commit gets a directory for the new one
@@ -256,16 +253,12 @@ fn the_step_installs_the_build_where_the_service_runs() {
 #[tokio::test]
 async fn a_root_owned_layout_installs_nothing_restarts_nothing_and_tells_once() {
     let t = tempfile::tempdir().unwrap();
-    let Some((dir, program)) = root_owned(t.path()) else {
-        return;
-    };
+    let rooted = root_owned(t.path());
     let r = rig_with(SelfMode::Act, |c| {
         c.self_improve.install = crate::config::self_improve::SelfInstall::Auto
     });
-    let on = std::sync::Arc::new(On::new(Where {
-        unit: Some(program.clone()),
-        ..Where::default()
-    }));
+    let program = rooted.unit.clone().unwrap();
+    let on = std::sync::Arc::new(On::new(rooted));
     let merge = join_with(&r, on.clone()).await;
     // Nothing restarted, nothing copied, no script, no marker.
     assert!(on.ran.lock().unwrap().is_empty(), "a unit was started");
@@ -332,7 +325,6 @@ async fn a_root_owned_layout_installs_nothing_restarts_nothing_and_tells_once() 
     assert!(!again.unwrap(), "told twice");
     assert_eq!(r.posts().len(), 1);
     assert_eq!(r.rows("self.install.not_installed").len(), 1);
-    reopen(&dir);
 }
 
 /// A layout the loop cannot read is not guessed at: nothing is copied or restarted either, and
@@ -611,16 +603,11 @@ fn the_words_for_the_last_join_say_whether_it_is_what_runs() {
 #[tokio::test]
 async fn the_pipeline_and_health_say_a_joined_change_is_not_running() {
     let t = tempfile::tempdir().unwrap();
-    let Some((dir, program)) = root_owned(t.path()) else {
-        return;
-    };
+    let rooted = root_owned(t.path());
     let r = rig_with(SelfMode::Act, |c| {
         c.self_improve.install = crate::config::self_improve::SelfInstall::Auto
     });
-    let on = std::sync::Arc::new(On::new(Where {
-        unit: Some(program),
-        ..Where::default()
-    }));
+    let on = std::sync::Arc::new(On::new(rooted));
     let merge = join_with(&r, on).await;
     let view = r
         .core
@@ -645,5 +632,4 @@ async fn the_pipeline_and_health_say_a_joined_change_is_not_running() {
         .rows
         .iter()
         .any(|row| row.kind == "self.install.not_installed"));
-    reopen(&dir);
 }

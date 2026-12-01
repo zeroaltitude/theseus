@@ -14,7 +14,7 @@
 //!   is asked again, backed off, in the background, [`TRIES`] times, then at the next start: no turn waits on it;
 //! - **quiet**: none of the above.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, PoisonError};
 use std::time::{Duration, Instant};
@@ -72,29 +72,22 @@ pub trait Units: Send + Sync {
 
 /// The machine's own: `systemctl --user`, each call a registered child (`children::spawn`), its output drained while
 /// it runs, bounded by [`ASK`].
-pub struct Systemd;
+pub struct Systemd {
+    program: PathBuf,
+}
 
-/// A test's stand-in for the `systemctl` program (a script): the adapter itself runs, on what it prints.
-#[cfg(test)]
-pub(crate) static SYSTEMCTL: std::sync::Mutex<Option<std::path::PathBuf>> =
-    std::sync::Mutex::new(None);
-
-/// The program asked: `systemctl`, or a test's stand-in.
-fn program() -> std::ffi::OsString {
-    #[cfg(test)]
-    if let Some(p) = SYSTEMCTL
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .clone()
-    {
-        return p.into();
+impl Systemd {
+    /// A test supplies its own executable to this adapter, without changing any other core.
+    pub(crate) fn new(program: impl Into<PathBuf>) -> Self {
+        Self {
+            program: program.into(),
+        }
     }
-    "systemctl".into()
 }
 
 /// `systemctl --user <args>`'s output, or why there is none (it could not start, failed, or took longer than [`ASK`]).
-fn systemctl(args: &[&str]) -> Result<Answer, String> {
-    let mut c = Command::new(program());
+fn systemctl(program: &Path, args: &[&str]) -> Result<Answer, String> {
+    let mut c = Command::new(program);
     c.arg("--user")
         .args(args)
         .stdin(Stdio::null())
@@ -160,7 +153,7 @@ fn argv_of(exec: &str) -> Vec<&str> {
 impl Units for Systemd {
     fn state(&self, unit: &str) -> Option<String> {
         // `is-active` prints the state whatever its exit code; an empty answer is no answer.
-        systemctl(&["is-active", unit])
+        systemctl(&self.program, &["is-active", unit])
             .ok()
             .map(|a| a.text)
             .filter(|s| !s.is_empty())
@@ -168,13 +161,16 @@ impl Units for Systemd {
 
     fn running(&self, root: &Path) -> Result<Vec<String>, String> {
         let pattern = format!("{UNIT_PREFIX}*");
-        let list = systemctl(&[
-            "list-units",
-            "--plain",
-            "--no-legend",
-            "--state=active,activating,deactivating",
-            &pattern,
-        ])?
+        let list = systemctl(
+            &self.program,
+            &[
+                "list-units",
+                "--plain",
+                "--no-legend",
+                "--state=active,activating,deactivating",
+                &pattern,
+            ],
+        )?
         .succeeded("list-units")?;
         let units: Vec<String> = list
             .lines()
@@ -193,8 +189,11 @@ impl Units for Systemd {
         for unit in units {
             let short = unit.trim_start_matches(UNIT_PREFIX);
             let script = root.join(format!("install-{short}.sh"));
-            let exec =
-                systemctl(&["show", "-p", "ExecStart", "--value", &unit])?.succeeded("show")?;
+            let exec = systemctl(
+                &self.program,
+                &["show", "-p", "ExecStart", "--value", &unit],
+            )?
+            .succeeded("show")?;
             if argv_of(&exec).iter().any(|a| Path::new(a) == script) {
                 out.push(unit);
             }
@@ -219,7 +218,7 @@ impl Core {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
-            .unwrap_or_else(|| Arc::new(Systemd))
+            .unwrap_or_else(|| Arc::new(Systemd::new("systemctl")))
     }
 
     /// A test's stand-in for systemd.
