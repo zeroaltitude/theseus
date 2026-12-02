@@ -612,20 +612,22 @@ impl TurnRunner {
     /// owner: "I categorically disagree with caps"; the verdict's pick is where
     /// the task goes, up or down, and the cache hold is the one hysteresis),
     /// weighing the task's own context as `decide_route` weighs a session's:
-    /// the estimate less the universal prefix (theseus-ataas).
+    /// the estimate less the universal prefix (theseus-ataas). route.v14's
+    /// unsure rule and warm return apply as on a person's message, the task's
+    /// base being its own (`Active::base`).
     fn checkpoint_decision(&self, t: &Turn<'_>, a: &Active, v: &Verdict) -> Decision {
         let profiles = self.route_profiles();
-        routing::decide(
-            &self.cfg.routing,
-            &profiles,
-            &Ask {
-                verdict: v,
-                base: &t.target.profile,
-                context_tokens: a.est.saturating_sub(a.fixed),
-                hold: a.hold.as_ref(),
-                images: t.route.images,
-            },
-        )
+        let ask = Ask {
+            verdict: v,
+            base: &t.target.profile,
+            context_tokens: a.est.saturating_sub(a.fixed),
+            hold: a.hold.as_ref(),
+            images: t.route.images,
+        };
+        let d = routing::decide(&self.cfg.routing, &profiles, &ask);
+        let lives = |model: &str| self.warm_on(t, model);
+        let d = routing::model::unsure_up(&self.cfg.routing, d, &ask, &a.base, &profiles, &lives);
+        routing::model::warm_return(d, &a.base, &profiles, &lives)
     }
 
     /// What a move to `to` writes cold: the whole estimate, and its price at

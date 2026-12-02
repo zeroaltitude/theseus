@@ -289,7 +289,7 @@ fn persona_seal_and_personal_are_the_earlier_packs_word_for_word() {
 #[test]
 fn the_cases_hold_the_designs_counts_and_ids() {
     let s = set();
-    assert_eq!(s.pack, "route.v13");
+    assert_eq!(s.pack, "route.v14");
     // 71 replay cases: L1 to L20, W1 to W38 (W39 and W40 are daemon tests), the
     // three switch-cost cases W41 to W43, W44, the second half of the pair
     // the owner made of W33 on 2026-11-03 ("If a stall is due to bad planning,

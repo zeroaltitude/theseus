@@ -1,5 +1,5 @@
 //! The route pack's rollback rules, armed (theseus-ervz9, route.v10 row 5;
-//! since route.v10 retired in issue 46, held on the acting pack, route.v13, which
+//! since route.v10 retired in issue 46, held on the acting pack, route.v14, which
 //! declares two of v10's three in the same words, and on route.v11, retired with
 //! all three, for its `on_path_p95`, which no code feeds and v12 dropped): they
 //! are what make the flip reversible, so each is read from the pack's own file
@@ -37,7 +37,7 @@ fn core_at(dir: &Path) -> Arc<Core> {
 }
 
 /// What the pack's file declares, and nothing the adoption table adds beside it:
-/// route.v11's three, and route.v13's two (no `on_path_p95`, issue 46).
+/// route.v11's three, and route.v14's two (no `on_path_p95`, issue 46).
 #[test]
 fn route_v10_is_armed_with_its_own_three_rules_and_no_others() {
     let three = vec![
@@ -58,12 +58,12 @@ fn route_v10_is_armed_with_its_own_three_rules_and_no_others() {
     );
     let mut two = three;
     two.remove(1);
-    assert_eq!(ladder::rules::rules_of(V10), two, "route.v13's own two");
+    assert_eq!(ladder::rules::rules_of(V10), two, "route.v14's own two");
 }
 
 /// A pack whose file declares no pins rule keeps the adoption's: route.v8 still
 /// rolls back on 3 pins in a day, retired from the binary or not (issue 44: its
-/// rules are its own file's, never the wired route.v13's).
+/// rules are its own file's, never the wired route.v14's).
 #[test]
 fn an_earlier_route_pack_keeps_the_adopted_three_pins() {
     for pack in ["route.v5", "route.v8"] {
@@ -80,7 +80,7 @@ fn an_earlier_route_pack_keeps_the_adopted_three_pins() {
 
 /// A stored adoption of a retired route version (a store from before issue 44)
 /// is rechecked by that version's own rules after a restart: the third pin of a
-/// day rolls route.v8 back, as it always did, where route.v13's five would not.
+/// day rolls route.v8 back, as it always did, where route.v14's five would not.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_stored_route_v8_adoption_is_rechecked_by_its_own_rules() {
     const V8: &str = "route.v8";
@@ -164,7 +164,7 @@ async fn three_wrong_model_labels_roll_route_v10_back() {
 }
 
 /// An on-path p95 over 250 ms across 20 judgments rolls back a version that
-/// declares the rule (route.v11); 19 do not. route.v13 declares none, so the
+/// declares the rule (route.v11); 19 do not. route.v14 declares none, so the
 /// same twenty leave it standing.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_slow_on_path_p95_rolls_route_v10_back() {
@@ -189,7 +189,7 @@ async fn a_slow_on_path_p95_rolls_route_v10_back() {
     assert_eq!(
         j.ladder().standing(V10).rung,
         Rung::Live,
-        "route.v13 has no such rule"
+        "route.v14 has no such rule"
     );
 }
 
@@ -206,7 +206,7 @@ async fn pack_list_shows_the_three_rules_and_health_a_rollback() {
     assert_eq!(
         info.rules,
         ["labels_per_day", "pins_per_day"],
-        "route.v13's two"
+        "route.v14's two"
     );
     let day = j.today();
     for _ in 0..5 {
@@ -218,5 +218,5 @@ async fn pack_list_shows_the_three_rules_and_health_a_rollback() {
         .into_iter()
         .find(|l| l.starts_with(V10))
         .expect("a health line");
-    assert_eq!(line, "route.v13: rolled back until 00:00 (pins_per_day)");
+    assert_eq!(line, "route.v14: rolled back until 00:00 (pins_per_day)");
 }

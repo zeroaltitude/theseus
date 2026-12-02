@@ -187,7 +187,7 @@ pub struct Case {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CaseSet {
-    /// The pack the file is written for (`route.v13`).
+    /// The pack the file is written for (`route.v14`).
     pub pack: String,
     pub cases: Vec<Case>,
 }
@@ -440,10 +440,17 @@ pub fn declared_pack(text: &str) -> Result<String, String> {
 /// `route.v13` (the owner, 2026-12-02) offers no `deepseek_flash`, so the file it declares labels four cases
 /// otherwise (W8 and W26 Opus, by the owner's word; W11 and W14 Sonnet) and puts its efforts on `effort.v2`'s
 /// three levels; every label is still an option of the versions before it, which read it to be compared with
-/// it, as `effort.v1` reads `effort.v2`'s labels through the file's `also` key.
+/// it, as `effort.v1` reads `effort.v2`'s labels through the file's `also` key. `route.v14` (the owner,
+/// 2026-12-02 15:43) offers route.v13's options, so the file declares it with no label moved.
 fn read_as(written: &str, pack: &str) -> bool {
     const SETS: [&[&str]; 2] = [
-        &["route.v10", "route.v11", "route.v12", "route.v13"],
+        &[
+            "route.v10",
+            "route.v11",
+            "route.v12",
+            "route.v13",
+            "route.v14",
+        ],
         &["effort.v1", "effort.v2"],
     ];
     written != pack

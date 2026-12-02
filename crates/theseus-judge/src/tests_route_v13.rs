@@ -15,7 +15,7 @@ fn v12() -> std::sync::Arc<Pack> {
 }
 
 fn v13() -> std::sync::Arc<Pack> {
-    by_name("route.v13").expect("route.v13 is embedded")
+    crate::pack::retired("route.v13").expect("route.v13 is retired, its file kept")
 }
 
 fn means<'a>(p: &'a Pack, option: &str) -> &'a str {
@@ -191,7 +191,7 @@ fn state(pack: &str, i: &InboundInput) -> serde_json::Value {
 fn the_route_and_effort_states_carry_the_objective_and_the_route_the_previous_turn() {
     let mut f = facts();
     let plain = route_input("yes please", "discord_dm", f.clone());
-    for pack in ["route.v13", "effort.v2"] {
+    for pack in ["route.v14", "effort.v2"] {
         let v = state(pack, &plain);
         assert!(v.get("objective").is_none(), "{pack}: {v}");
     }
@@ -203,7 +203,7 @@ fn the_route_and_effort_states_carry_the_objective_and_the_route_the_previous_tu
         failed: true,
     }));
     let task = route_input("try it again", "task", f);
-    for pack in ["route.v13", "effort.v2"] {
+    for pack in ["route.v14", "effort.v2"] {
         let v = state(pack, &task);
         assert_eq!(
             v["objective"], "Rename `cn_profiles` across the crate",
@@ -221,7 +221,7 @@ fn the_route_and_effort_states_carry_the_objective_and_the_route_the_previous_tu
         goal: "Land the fix for the join queue.\nThen the docs.".into(),
         turns: Vec::new(),
     });
-    for pack in ["route.v13", "effort.v2"] {
+    for pack in ["route.v14", "effort.v2"] {
         assert_eq!(
             state(pack, &thread)["objective"],
             "Land the fix for the join queue.",

@@ -69,13 +69,13 @@ pub(crate) fn five_effort_levels(r: &Rig) {
         .stand_in(crate::judge::inbound::EFFORT_PACK, p);
 }
 
-/// The acting route pack's name over route.v12's text, which offers `deepseek_flash`: route.v13
-/// does not, and `routing::model::OPTIONS` still runs Flash for a pack that does, which is what a
+/// The acting route pack's name over route.v12's text, which offers `deepseek_flash`: route.v13 and
+/// route.v14 do not, and `routing::model::OPTIONS` still runs Flash for a pack that does, which is what a
 /// test of a Flash pick stands this in for.
 pub(crate) fn offering_flash(r: &Rig) {
     let mut p =
         (*theseus_judge::pack::retired("route.v12").expect("route.v12's file is kept")).clone();
-    p.version = 13;
+    p.version = 14;
     r.core
         .runner
         .judge

@@ -48,7 +48,7 @@ pub const EMBEDDED: &[(&str, &str)] = &[
     ("directive.v2", include_str!("../packs/directive.v2.toml")),
     ("categorize.v1", include_str!("../packs/categorize.v1.toml")),
     ("rerank.v1", include_str!("../packs/rerank.v1.toml")),
-    ("route.v13", include_str!("../packs/route.v13.toml")),
+    ("route.v14", include_str!("../packs/route.v14.toml")),
     ("effort.v2", include_str!("../packs/effort.v2.toml")),
     ("work.v1", include_str!("../packs/work.v1.toml")),
     ("citation.v1", include_str!("../packs/citation.v1.toml")),
@@ -97,6 +97,9 @@ pub const RETIRED: &[&str] = &[
     // Sonnet as the default and the tie-break, Opus off "programming itself": route.v13's text replaces it (the
     // owner, 2026-12-02), and effort.v2's three levels replace effort.v1's five.
     "route.v12",
+    // The hardest design on Opus, or under the bar, and an unsure answer kept below Sonnet: route.v14's text
+    // replaces it (the owner, 2026-12-02 15:43).
+    "route.v13",
     "effort.v1",
     "content.v1",
     "content.v2",
@@ -236,6 +239,18 @@ count = 5
     ),
     (
         "route.v12",
+        r#"[[rollback]]
+rule = "labels_per_day"
+label = "wrong model"
+count = 3
+
+[[rollback]]
+rule = "pins_per_day"      # the operator overriding Jev's model often is the clearest signal it chose wrong
+count = 5
+"#,
+    ),
+    (
+        "route.v13",
         r#"[[rollback]]
 rule = "labels_per_day"
 label = "wrong model"
@@ -402,6 +417,7 @@ pub fn retired(name: &str) -> Option<Arc<Pack>> {
         ("route.v10", include_str!("../packs/retired/route.v10.toml")),
         ("route.v11", include_str!("../packs/retired/route.v11.toml")),
         ("route.v12", include_str!("../packs/retired/route.v12.toml")),
+        ("route.v13", include_str!("../packs/retired/route.v13.toml")),
         ("effort.v1", include_str!("../packs/retired/effort.v1.toml")),
         (
             "content.v1",

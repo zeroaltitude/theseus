@@ -409,10 +409,10 @@ fn the_models_options_and_the_daemons_table_are_one_list() {
     let pack = fixture();
     assert_eq!(model::unknown_options(&pack), Vec::<String>::new());
     assert_eq!(offered(&pack), named, "same options, same order");
-    // The acting pack: rows of the table in its order (route.v13 offers no Flash, which stays the
+    // The acting pack: rows of the table in its order (route.v14 offers no Flash, which stays the
     // operator's pin), then the one option that is not a model; `model::offered` is those rows, the
     // candidates the switch's price weighs.
-    let acting = theseus_judge::pack::by_name("route.v13").expect("route.v13");
+    let acting = theseus_judge::pack::by_name("route.v14").expect("route.v14");
     assert_eq!(model::unknown_options(&acting), Vec::<String>::new());
     let mut want: Vec<String> = model::offered(&acting)
         .iter()
@@ -661,4 +661,171 @@ fn a_packs_offered_options_are_rows_of_the_table() {
     );
     let work = theseus_judge::pack::by_name("work.v1").unwrap();
     assert_eq!(model::offered(&work), model::OPTIONS.to_vec());
+}
+
+// ---- route.v14: an unsure answer leans up to the mode model, and the warm return
+
+/// A verdict whose `model` answer names no model: `parent`, Jev's own (`sure`) or the bar's.
+fn unsure(sure: bool) -> Verdict {
+    Verdict {
+        model: Some(pick(model::PARENT, if sure { 0.92 } else { 0.31 }, sure)),
+        ..open("sonnet")
+    }
+}
+
+/// `unsure_up` after `decide`, with `own` as the session's own base and `warm` the models whose cache lives.
+fn up(v: &Verdict, base: &str, est: u64, own: &str, warm: &[&str]) -> Decision {
+    let a = ask(v, base, est);
+    let d = decide(&cfg(), &five_options(), &a);
+    model::unsure_up(&cfg(), d, &a, own, &five_options(), &|m| warm.contains(&m))
+}
+
+/// The C2 trace's case (the offline replay of 2026-12-02): a session routing moved to Haiku, its own base
+/// Sonnet, gets an answer that names no model. Under route.v13 it stayed on Haiku; now it runs as a pick of
+/// Sonnet, the mode model, and the row says `unsure`. Jev's own `parent` and the bar's are the same answer.
+#[test]
+fn an_unsure_answer_takes_a_session_routing_moved_below_sonnet_up_to_it() {
+    for sure in [false, true] {
+        let got = up(&unsure(sure), "haiku", 1_000, "sonnet", &[]);
+        assert_eq!(
+            (got.profile.as_str(), got.reason, got.switch, &got.hold),
+            ("sonnet", Reason::Unsure, true, &HoldNext::Clear),
+            "sure {sure}"
+        );
+    }
+    // A pick of Haiku is an answer that names a model: the session stays where Jev put it.
+    let v = open("haiku");
+    let got = up(&v, "haiku", 1_000, "sonnet", &[]);
+    assert_eq!((got.profile.as_str(), got.switch), ("haiku", false));
+    // So is no answer at all (Jev down, a pin): no verdict is not an unsure one.
+    let v = super::tests::verdict("", 0.9);
+    let got = up(&v, "haiku", 1_000, "sonnet", &[]);
+    assert_eq!(
+        (got.profile.as_str(), got.reason),
+        ("haiku", Reason::NoVerdict)
+    );
+}
+
+/// Sonnet stays where it is, and Opus and Fable are never moved down by an unsure answer, whatever the
+/// session's own base: uncertainty biases up.
+#[test]
+fn an_unsure_answer_never_moves_a_session_down() {
+    for base in ["sonnet", "opus", "fable"] {
+        for sure in [false, true] {
+            let got = up(&unsure(sure), base, 1_000, "sonnet", &["claude-sonnet-5-5"]);
+            assert_eq!(
+                (got.profile.as_str(), got.switch, &got.hold),
+                (base, false, &HoldNext::Clear),
+                "{base}, sure {sure}"
+            );
+        }
+    }
+}
+
+/// The edge the owner's rule leaves open: a session whose own base is itself below Sonnet (a place set on Haiku,
+/// a task whose brief picked Haiku) keeps route.v13's rule. The gravitation undoes routing's move; it does not
+/// overrule the operator's configuration on every answer Jev is unsure of.
+#[test]
+fn a_session_whose_own_base_is_below_sonnet_stays_on_an_unsure_answer() {
+    let got = up(&unsure(false), "haiku", 1_000, "haiku", &[]);
+    assert_eq!(
+        (got.profile.as_str(), got.reason, got.switch),
+        ("haiku", Reason::Unsure, false)
+    );
+    // Below by price, not by a list: Flash is below Sonnet too.
+    let got = up(&unsure(false), "dsflash", 1_000, "sonnet", &[]);
+    assert_eq!((got.profile.as_str(), got.switch), ("sonnet", true));
+    let got = up(&unsure(false), "dsflash", 1_000, "haiku", &[]);
+    assert_eq!((got.profile.as_str(), got.switch), ("dsflash", false));
+}
+
+/// It is a pick of Sonnet, decided as one: over the cold line with Sonnet's cache cold it waits one agreeing
+/// turn (`cache_hold`, a hold for Sonnet), and the next unsure answer agrees; with Sonnet's cache warm it goes at
+/// once (the warm return). A Sonnet the floor refuses leaves the stay as it was.
+#[test]
+fn an_unsure_move_up_keeps_the_cache_hold_unless_sonnets_cache_lives() {
+    let held = up(&unsure(false), "haiku", COLD, "sonnet", &[]);
+    assert_eq!(
+        (held.profile.as_str(), held.reason, held.switch),
+        ("haiku", Reason::CacheHold, false)
+    );
+    let HoldNext::Set(h) = &held.hold else {
+        panic!("a hold: {held:?}");
+    };
+    assert_eq!((h.mode.as_str(), h.profile.as_str()), ("sonnet", "sonnet"));
+    let v = unsure(false);
+    let a = Ask {
+        hold: Some(h),
+        ..ask(&v, "haiku", 900_000)
+    };
+    let d = decide(&cfg(), &five_options(), &a);
+    let next = model::unsure_up(&cfg(), d, &a, "sonnet", &five_options(), &|_| false);
+    assert_eq!(
+        (next.profile.as_str(), next.reason, next.switch),
+        ("sonnet", Reason::Unsure, true),
+        "the second unsure answer agrees"
+    );
+    let warm = up(
+        &unsure(false),
+        "haiku",
+        COLD,
+        "sonnet",
+        &["claude-sonnet-5-5"],
+    );
+    assert_eq!(
+        (warm.profile.as_str(), warm.reason, warm.switch, &warm.hold),
+        ("sonnet", Reason::Unsure, true, &HoldNext::Clear)
+    );
+    let mut ps = five_options();
+    ps.get_mut("sonnet").unwrap().unusable = Some("key");
+    let a = ask(&v, "haiku", 1_000);
+    let d = decide(&cfg(), &ps, &a);
+    let got = model::unsure_up(&cfg(), d, &a, "sonnet", &ps, &|_| true);
+    assert_eq!(
+        (got.profile.as_str(), got.reason, got.switch),
+        ("haiku", Reason::Unsure, false)
+    );
+}
+
+/// The warm return, for Jev's own picks: a held move to Sonnet, or to the session's own base, goes at once while
+/// that model's cache lives; a cold one waits, and a held move anywhere else is never its business.
+#[test]
+fn a_held_pick_of_sonnet_or_the_base_goes_at_once_while_its_cache_lives() {
+    let held = d(&open("sonnet"), "haiku", COLD);
+    assert_eq!(held.reason, Reason::CacheHold);
+    let back = |d: Decision, own: &str, warm: &[&str]| {
+        model::warm_return(d, own, &five_options(), &|m| warm.contains(&m))
+    };
+    let got = back(held.clone(), "sonnet", &["claude-sonnet-5-5"]);
+    assert_eq!(
+        (got.profile.as_str(), got.reason, got.switch, &got.hold),
+        ("sonnet", Reason::Verdict, true, &HoldNext::Clear)
+    );
+    let got = back(held, "sonnet", &["claude-haiku-5-5"]);
+    assert_eq!((got.reason, got.switch), (Reason::CacheHold, false));
+    // The session's own base, warm: Opus here, the place's own profile.
+    let to_opus = d(&open("opus"), "haiku", COLD);
+    let got = back(to_opus.clone(), "opus", &["claude-opus-5-5"]);
+    assert_eq!((got.profile.as_str(), got.switch), ("opus", true));
+    // Opus is neither the mode model nor this session's base: the hold stands, warm or not.
+    let got = back(to_opus, "sonnet", &["claude-opus-5-5"]);
+    assert_eq!((got.reason, got.switch), (Reason::CacheHold, false));
+    // A switch and a stay are left alone.
+    let small = d(&open("sonnet"), "haiku", 1_000);
+    assert_eq!(back(small.clone(), "sonnet", &[]), small);
+}
+
+/// The pack's `parent` block and this path are one rule: the block names the mode model the rule moves to.
+#[test]
+fn the_acting_packs_parent_block_names_the_mode_model() {
+    let p = theseus_judge::pack::by_name(crate::judge::inbound::ROUTE_PACK).unwrap();
+    let q = p.question("model").unwrap();
+    let parent = q.options.iter().find(|o| o.id == model::PARENT).unwrap();
+    let means = parent.means.as_deref().unwrap();
+    assert_eq!(model::MODE, "sonnet");
+    assert!(
+        means.contains("a session routing moved below Sonnet goes up to Sonnet"),
+        "{means}"
+    );
+    assert!(model::model_of(model::MODE).is_some());
 }

@@ -68,14 +68,16 @@ pub fn reads_as_classify(pack: &str) -> bool {
 pub const OFFER_QUESTION: &str = "offer_task";
 /// ROUTE (25e), at `inbound`, in a request of its own beside the batch:
 /// live.
-/// The acting route pack: `route.v13` (the owner, 2026-12-02), where Jev chooses the
-/// model directly (`effort.v2`, `work.v1` and `split.v1` are asked beside it), live at
-/// once with its own rollback rules (the ladder's adoption row, `judge::ladder::adopt`).
-/// It is `route.v12` with no default model: cheap models for trivial work, Opus and Fable
-/// for the hard work their blocks name, a short reply judged by the work it continues,
-/// and no `deepseek_flash` option. `route.v12` and earlier are retired (`pack::RETIRED`),
+/// The acting route pack: `route.v14` (the owner, 2026-12-02 15:43), where Jev chooses
+/// the model directly (`effort.v2`, `work.v1` and `split.v1` are asked beside it), live
+/// at once with its own rollback rules (the ladder's adoption row, `judge::ladder::adopt`).
+/// It is `route.v13` (no default model: cheap models for trivial work, Opus and Fable for
+/// the hard work their blocks name, a short reply judged by the work it continues, no
+/// `deepseek_flash` option) with the hardest work on Fable before Opus at its utmost
+/// effort, and a `parent` that says an unsure answer leans up to Sonnet
+/// (`routing::model::unsure_up`). `route.v13` and earlier are retired (`pack::RETIRED`),
 /// their judgments still read, and the ladder never runs them again.
-pub const ROUTE_PACK: &str = "route.v13";
+pub const ROUTE_PACK: &str = "route.v14";
 /// DIRECTIVE (theseus-slvl.5), at `inbound`, batched with `classify.v1` and
 /// `role.v1` (no request of its own), live: asked only for the owner's own
 /// message in a place only the owner writes in (`Inbound.capture`).

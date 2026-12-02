@@ -53,7 +53,7 @@ fn recent(b: &mut StateBuilder, cap: u64, i: &InboundInput) {
     );
 }
 
-/// The route pack's state (`route.v10` to `route.v13`).
+/// The route pack's state (`route.v10` to `route.v14`).
 pub fn route(i: &InboundInput, cap: u64, scrub: &dyn Scrub) -> Prepared {
     let c = Clipper::new(scrub);
     let clip = |s: &str, n: usize| clip_with(scrub, s, n);

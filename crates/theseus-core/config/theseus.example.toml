@@ -127,7 +127,7 @@ thinking_display = "summarized"
 max_loops = 40
 refusal_fallbacks = true
 
-# The profiles that run the models Jev chooses among (route.v13): Haiku 5.5, Sonnet 5.5,
+# The profiles that run the models Jev chooses among (route.v14): Haiku 5.5, Sonnet 5.5,
 # Opus 5.5 and Fable 5.2 (DeepSeek Flash's, below, is a pin while no route pack offers it).
 # A profile is also a pin: `-P`, `theseus profile use`, a place's profile, or a key such as
 # the synth_profile of [memory].
@@ -174,7 +174,7 @@ model = "glm-5.3"
 max_loops = 40
 
 # DeepSeek, a China-origin model: a route pack's `deepseek_flash` option runs on the profile that
-# names its model (route.v13 offers none, so it is a pin until one does). Add its key first (the
+# names its model (route.v14 offers none, so it is a pin until one does). Add its key first (the
 # deepseek_api_key under the secrets table), then un-comment this block. It thinks without being
 # asked and takes three effort levels: low, high and max.
 # [profiles.dsflash]
@@ -1703,7 +1703,7 @@ max_errors = 40                         # the most the writer reads, newest firs
 margin = 0.02                           # at the minimum sample, precision and recall each up by this on every deciding question
 
 # ---------------------------------------------------------------- routing
-# Jev chooses the model (route.v13, theseus-h66v4). While [judge] is on, the route pack asks at
+# Jev chooses the model (route.v14, theseus-h66v4). While [judge] is on, the route pack asks at
 # each message you send which model it needs and the effort its reply needs, from one
 # table of the models on offer (price, origin, thinking, what each is for and not for), and the
 # turn runs on the configured profile that runs the model Jev picked: its provider's key settled,
