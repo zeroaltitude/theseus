@@ -172,7 +172,21 @@ pub struct RouteFacts {
     /// took the room two of the model names gave up by becoming `Box<str>` too.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub previous_turn: Option<Box<PreviousTurn>>,
+    /// What the session is working on, when the daemon can say it without a model (route.v13, effort.v2;
+    /// the routing review's "objective"): the first line of a task's brief, for a later message in that task's
+    /// own session. Left out otherwise (the brief's own message carries it, and a thread's goal is read from
+    /// the thread), so every state without it is byte for byte the one before. A thin box, as the facts ride
+    /// in `Input::Inbound` (see `cheaper_model`): it grows them by a pointer, which leaves `Input` exactly at
+    /// clippy's `large_enum_variant` limit; the next field has to box `Input::Inbound` or shrink another.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub objective: Option<Box<Objective>>,
 }
+
+/// What the session is working on, as the facts carry it ([`RouteFacts::objective`]): one line of text,
+/// written as a plain string.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Objective(pub String);
 
 /// The previous turn of the session, as the route is told it (theseus-8euum):
 /// the level it ran at (`low` to `max`) and whether it failed.
@@ -223,6 +237,30 @@ pub(super) fn previous_turn(b: &mut StateBuilder, i: &InboundInput) {
             "previous_turn",
             json!({"effort": p.effort, "failed": p.failed}),
         );
+    }
+}
+
+/// `objective`'s longest value in a state: a brief's first line or a thread's goal, cut.
+const OBJECTIVE_CHARS: usize = 200;
+
+/// What the session is working on, in a state that tells it (route.v13's and effort.v2's): the facts'
+/// `objective` (a task's brief, for a later message in the task's own session), else the goal of the thread the
+/// message is in. A short reply such as "yes please" asks for more of that work, and the two packs judge it by
+/// it. Left out when there is neither, so a state without one is byte for byte the one before.
+pub(super) fn objective(b: &mut StateBuilder, c: &Clipper, i: &InboundInput) {
+    let from_facts = i
+        .route
+        .as_ref()
+        .and_then(|f| f.objective.as_deref())
+        .map(|o| o.0.as_str());
+    let from_thread = i
+        .thread_now
+        .as_ref()
+        .map(|t| super::first_line(&t.goal))
+        .filter(|g| !g.trim().is_empty());
+    if let Some(o) = from_facts.or(from_thread) {
+        b.scalar("objective", c.clip(o, OBJECTIVE_CHARS))
+            .cut_if("objective", c.cut());
     }
 }
 

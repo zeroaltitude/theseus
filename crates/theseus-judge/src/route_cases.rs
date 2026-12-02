@@ -37,7 +37,7 @@
 //!   option, whatever its top option.
 //! - **The four sets** (theseus-h66v4.6): `route.v10.cases.toml` labels `model` and `effort` on the
 //!   same cases (it is graded by `route.v10` for the model and, through its `also` key, by
-//!   `effort.v1` for the effort); `work.v1.cases.toml` and `split.v1.cases.toml` are each pack's own.
+//!   `effort.v2` for the effort); `work.v1.cases.toml` and `split.v1.cases.toml` are each pack's own.
 //!   One run replays one pack over one file, as before; a pack is graded on the deciding questions
 //!   it asks and the file labels.
 //! - **The bars** are the owner's of 2026-10-30 16:01 ("the bars should all be set to about 80% of
@@ -187,7 +187,7 @@ pub struct Case {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CaseSet {
-    /// The pack the file is written for (`route.v12`).
+    /// The pack the file is written for (`route.v13`).
     pub pack: String,
     pub cases: Vec<Case>,
 }
@@ -244,7 +244,7 @@ struct FileCase {
 #[serde(deny_unknown_fields)]
 struct File {
     pack: String,
-    /// Other packs the file's labels also grade (`effort.v1` over the model file's `effort`).
+    /// Other packs the file's labels also grade (`effort.v2` over the model file's `effort`).
     #[serde(default)]
     also: Vec<String>,
     /// Where the labels came from; the file's own words, never read by code.
@@ -437,9 +437,19 @@ pub fn declared_pack(text: &str) -> Result<String, String> {
 /// build before that wrote for v10 is read for v11. `route.v12` is `route.v11` without the questions
 /// nothing read and two clauses of `model` (issue 46): the same `model` options, so the same set, and
 /// the file declares `route.v12` since; each of the three versions reads a file written for another.
+/// `route.v13` (the owner, 2026-12-02) offers no `deepseek_flash`, so the file it declares labels four cases
+/// otherwise (W8 and W26 Opus, by the owner's word; W11 and W14 Sonnet) and puts its efforts on `effort.v2`'s
+/// three levels; every label is still an option of the versions before it, which read it to be compared with
+/// it, as `effort.v1` reads `effort.v2`'s labels through the file's `also` key.
 fn read_as(written: &str, pack: &str) -> bool {
-    const SET: [&str; 3] = ["route.v10", "route.v11", "route.v12"];
-    written != pack && SET.contains(&written) && SET.contains(&pack)
+    const SETS: [&[&str]; 2] = [
+        &["route.v10", "route.v11", "route.v12", "route.v13"],
+        &["effort.v1", "effort.v2"],
+    ];
+    written != pack
+        && SETS
+            .iter()
+            .any(|set| set.contains(&written) && set.contains(&pack))
 }
 
 impl CaseSet {
@@ -450,6 +460,7 @@ impl CaseSet {
         if file.pack != pack.name()
             && !file.also.contains(&pack.name())
             && !read_as(&file.pack, &pack.name())
+            && !file.also.iter().any(|a| read_as(a, &pack.name()))
         {
             return Err(format!(
                 "the cases are written for {}, not {}",
@@ -523,6 +534,7 @@ pub fn input(case: &Case) -> crate::builders::InboundInput {
                 .filter(|m| !m.is_empty())
                 .map(Box::from),
             previous_turn: None,
+            objective: None,
         },
     );
     input.live_tasks = s.live_tasks.clone();

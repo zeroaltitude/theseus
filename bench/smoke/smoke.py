@@ -328,7 +328,7 @@ def route_run(raw: dict[str, Any], wall_s: float, effort: dict[str, Any] | None 
     musts: the ones the cases file holds, not the design's 14th (W40 is asserted by `route_owner.rs`). A replay with no
     `bars` (a binary before theseus-h66v4.6) is read the same way from its totals.
 
-    `effort` is the `effort.v1` replay of the same cases file (`--pack-file effort.v1.toml --cases route.v10.cases.toml`):
+    `effort` is the `effort.v2` replay of the same cases file (`--pack-file effort.v2.toml --cases route.v10.cases.toml`):
     "Jev chooses the model and effort" is graded at the tag, so its `effort` bar joins this run's bars and is graded
     like the others. Only that bar is taken, and an `effort` that is missing, or printed none, leaves the run with no
     effort bar, which `_run_problems` fails."""

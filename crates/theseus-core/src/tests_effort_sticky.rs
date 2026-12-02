@@ -75,6 +75,7 @@ async fn talk_on(
     let jev = FakeJev::start().unwrap();
     mode(&jev, "chat", 0.95);
     let r = rig(Some(&jev), levels.len(), tweak);
+    crate::tests_route::five_effort_levels(&r);
     let mut session = None;
     let mut last = None;
     for (i, level) in levels.iter().enumerate() {
@@ -265,6 +266,7 @@ async fn talk_at(answers: &[(&str, f64)]) -> (Rig, Vec<ProviderRequest>, Vec<Val
         no_per_message(c);
         long(c);
     });
+    crate::tests_route::five_effort_levels(&r);
     let mut session = None;
     for (i, (level, confidence)) in answers.iter().enumerate() {
         jev.script(

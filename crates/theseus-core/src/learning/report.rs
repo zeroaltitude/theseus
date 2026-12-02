@@ -29,16 +29,9 @@ pub const ACTING: &[(&str, &str, &[&str])] = &[
     ("loop", "work_state", &["progressing"]),
     // route.v10 and its family (theseus-h66v4.6). The report counts per option, as design 5.2
     // says, where it counted per class.
-    (
-        "route",
-        "model",
-        &["haiku", "sonnet", "opus", "fable", "deepseek_flash"],
-    ),
-    (
-        "effort",
-        "effort",
-        &["low", "medium", "high", "xhigh", "max"],
-    ),
+    // route.v13 offers no `deepseek_flash`, and effort.v2 three levels.
+    ("route", "model", &["haiku", "sonnet", "opus", "fable"]),
+    ("effort", "effort", &["low", "high", "max"]),
     // The labels the injection tier and the coding hint read: the three that fold to Deep, of
     // which `coding` is also the hint.
     ("work", "work", &["coding", "research_or_design", "review"]),

@@ -137,10 +137,10 @@ async fn a_400_on_the_messages_asks_again_without_them_and_remembers() {
         .count();
     assert_eq!(refused, 1);
     // The next message, at another level, sends none either.
-    effort(&jev, "medium", 0.95);
+    effort(&jev, "max", 0.95);
     turn(&r.core, Some(&one.session_id), "And in winter?", None).await;
     let next = r.claude.requests().pop().unwrap();
     assert!(!carries(&next), "{:?}", next.messages);
-    assert_eq!(effective(&next), Some(Effort::Medium));
+    assert_eq!(effective(&next), Some(Effort::Max));
     assert_eq!(r.claude.requests().len(), 3, "no further failed call");
 }

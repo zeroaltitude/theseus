@@ -2164,6 +2164,16 @@ impl Config {
         self.resolved.profiles.insert(name.into(), p);
     }
 
+    /// A test's profile `name` at `effort`, as its resolved settings.
+    #[cfg(test)]
+    pub(crate) fn set_profile_effort(&mut self, name: &str, effort: Option<Effort>) {
+        self.resolved
+            .profiles
+            .get_mut(name)
+            .expect("a configured profile")
+            .effort = effort;
+    }
+
     /// A test's `dsflash` profile: Flash on the `deepseek` provider, whose key
     /// is a real-looking `op://` reference (the template's is a placeholder).
     #[cfg(test)]

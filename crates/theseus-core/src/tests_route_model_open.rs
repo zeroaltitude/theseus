@@ -87,6 +87,8 @@ async fn a_routed_turns_metrics_name_the_model_it_ran_on() {
         },
     );
     act_open(&r);
+    // A Flash pick below: route.v13 offers none, so a pack that does stands in.
+    crate::tests_route::offering_flash(&r);
     let submit = |input: &str| {
         let core = r.core.clone();
         let params = json!({"input": input});

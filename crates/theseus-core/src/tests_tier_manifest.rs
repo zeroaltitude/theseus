@@ -145,7 +145,7 @@ async fn the_request_sizes_follow_the_tier() {
     assert!(tokens(3) > tokens(1), "deep's 8,000 beat 1,500: {out:?}");
 }
 
-/// A greeting: `effort.v1` scripted `low` reads it so.
+/// A greeting: `effort.v2` scripted `low` reads it so.
 const GREETING: &str = "Hello there, good morning!";
 
 /// Whether a request carries a recalled note, looked for wherever it renders

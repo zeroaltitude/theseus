@@ -1,0 +1,88 @@
+# route.v13 (the owner, 2026-12-02: "we just don't want Sonnet to be chosen as often; trivial SHOULD go lower
+# (Haiku, etc.) and hard SHOULD go higher (Fable, Opus should sometimes be chosen). Remember, this all applies to the
+# thinking setting we send as well"). route.v12 made Sonnet the default and the tie-break ("Sonnet is the usual answer
+# for most work, hard programming included", "Choose it when unsure"), kept Opus off "programming itself" and Fable off
+# "ordinary programming", and so chose Sonnet for 80 of 83 of the owner's direct-message turns and Opus or Fable for none.
+# What changed, and nothing else:
+#  - `model` instructions: v12's first sentence is replaced. Judge the work, not the length of the message, with the
+#    state's `objective` and `previous_turn` where it has them; a short reply that asks for more of the work it follows
+#    inherits that work's difficulty, one that asks for nothing continues no work; no model is the default, and a move
+#    up rests on evidence. The price, switch, China-origin and stall sentences are v12's word for word, but the
+#    "one-line reply" example names no model the option list lacks.
+#  - haiku: v12's, plus reminders and settings changed exactly as stated, and not where the state says
+#    `cheaper_to_stay` (a reply there costs more on Haiku than staying).
+#  - sonnet: "The middle tier, for ordinary work"; "Choose it when unsure" is gone; its cache read is the catalog's
+#    $0.10; a build is Sonnet's by default, and Opus's only when its brief shows an earlier attempt that failed or says
+#    the cause is still unknown (the owner, 2026-12-02: builds default to Sonnet unless the description shows a failed
+#    attempt or an unknown cause).
+#  - opus: any one of a list is enough: an attempt that failed, a cause still unknown after a first look, a live incident,
+#    a change across many parts, review, security-advisory triage, comparison, analysis with trade-offs and a design
+#    among named options. "Not for programming itself" is gone.
+#  - fable: open questions of how a whole system or a core mechanism should work, problems still unsolved after Opus
+#    tried them, and "think as hard as you can"; not for weighing options already named.
+#  - parent: v12's, and the answer for light work on a session the state says is `cheaper_to_stay`.
+#  - `deepseek_flash` is not offered: the options are the four Claude models and `parent`. DeepSeek, GLM and Kimi stay
+#    reachable as the operator's pins (`routing::model::OPTIONS` still names Flash, so a pack that offers it runs it).
+# Bars, `no_match = "parent"`, the persona question and the rollback rules are v12's. The effort is `effort.v2`'s
+# question. Measured offline before it was wired (250 recorded owner turns and the labelled cases, 2026-12-02): the
+# owner's turns' Sonnet picks fall from 44% to 29%; checks and rejected builds' retries go to Opus; Fable takes four of
+# the six Fable cases; no cheap pick on a warm session over 100K (v12: 3); `must` 12 of 13 on the relabelled cases.
+# It acts from the day it lands (`inbound::ROUTE_PACK`, `judge::WIRED`), the standing rule for a new compiled version
+# (`docs/development.md`); route.v12 is retired (`packs/retired/route.v12.toml`), its judgments read under its own text.
+# The labelled cases are route.v10's file, read for this version (`route_cases::read_as`).
+id = "route"
+version = 13
+jev_model = "jev-1.13.0"
+point = "inbound"
+state = "route"
+state_cap_tokens = 3000
+sample = 1.0
+baseline = "session_profile"
+action = "route"
+description = "ROUTE: which model answers the person's new message; which specialist should answer."
+
+[questions.model]
+type = "choice"
+decides = true
+instructions = "Pick the model whose description names the work, and judge the work, not the length of the message: read the message with the state's `previous_human_message` and `last_reply`, and with `objective` and `previous_turn` where it has them. A short reply that asks for more of the work it follows ('yes', 'yes please', 'approved', 'go on', 'go for it', '1 please', 'try it again') inherits that work's difficulty: it takes the model that work needs, not the one a short message would. A reply that asks for nothing (thanks, a greeting, a remark) continues no work. No model is the default: the cheap models take trivial and mechanical work, Sonnet takes ordinary work, and Opus and Fable take the hard work their descriptions name, so move up on evidence (an attempt that failed, a cause still unknown, a change that must hold across many parts, a judgement that matters) and never for length alone. Quality decides first: a model whose description names the work beats a cheaper one that merely could do it. Among models that fit equally well, the cheaper one at this message's cost wins; when the state says `switch_cost = cheaper_to_stay`, a cheaper model is not cheaper for this message. When it says `cheaper_to_switch`, `cheaper_model` names every model cheaper than staying for this message, cheapest first, and is the only saving the state vouches for: a model it does not name may cost more than staying, however cheap that model is elsewhere. Of the models it names, the one whose description fits the work wins, not the first one listed. A cheaper model is cheaper only for work it should do — a one-line reply on a warm 200,000-token session is no job for a cheaper model, a crate-wide mechanical rename may be — so a name is a reason to switch only where that model's own description names this work, and otherwise price is no reason to move at all. When the state's task_models lists a China-origin model, the work is its: a checkpoint report of that work goes to Opus for review, whatever the work is, and a task that keeps failing on it goes to Sonnet. When a checkpoint says a task has stalled, read its loops for why: a stall from bad planning, strategy or tactics is worth a better model, and any other stall — waiting on input, waiting on an external job, a flake — is not, so the task stays on the model it is on. Which model should answer the person's new message?"
+act = 0.90
+confirm = 0.40
+# The declared default is `parent`, and it is what the daemon runs: an answer under the
+# 0.40 confirm bar leaves the turn on the model it is already on (theseus-ig13o; the owner,
+# 2026-11-07 16:46, asked for exactly one word: "Parent"). It said `sonnet` until then, while
+# `model::decide` stood on the turn's own profile, so the table a reviewer reads and the act
+# a turn takes were two different rules and the pack's measured accuracy graded under-bar
+# answers as Sonnet hits for a daemon that never routed that way.
+no_match = "parent"
+options = [
+  { id = "haiku", means = "Haiku 5.5 (Anthropic, US). The fastest and cheapest: $0.10 in, $0.50 out, $0.01 a cache read per million tokens while the context is under 100K tokens, and five times each above it. Thinks adaptively; takes effort. For trivial and mechanical work: a greeting, a thank-you, a remark that asks for nothing, a short factual answer, a summary of what was just said, a tool-call turn — a command or tool to run and report, a reminder or a setting changed exactly as stated — or a small edit whose cause is known. Mechanical, low-judgement work is Haiku's however long the material it runs over: summarizing or condensing a long stretch of session, reformatting, extracting in a given shape. What rules Haiku out is judgement, not length: not hard reasoning, a bug whose cause is unknown, or work whose point is deciding whether something is right. Not where the state says `switch_cost = cheaper_to_stay`: on a session warm on another model a reply costs more on Haiku than staying, so light work there stays where it is." },
+  { id = "sonnet", means = "Sonnet 5.5 (Anthropic, US). The middle tier, for ordinary work: $2 in, $10 out, $0.10 a cache read per million. Thinks adaptively; its maker's default effort is high. For work that needs more care than Haiku gives and none of the evidence Opus's description names: conversation about the work, explanations, planning, opinions, and programming from a known plan — new code and features, tests, a fix whose cause is known or likely, and a first look at a bug. A build (a task to write and land a change) is Sonnet's by default, a fault-fixing one included, where the brief names the fault and asks the build to find its root cause; it is Opus's only when its brief shows an earlier attempt that failed or says the cause is still unknown." },
+  { id = "opus", means = "Opus 5.5 (Anthropic, US). Twice Sonnet's price: $4 in, $20 out, $0.20 a cache read per million. Always thinks; its maker's default effort is medium. For work where judgement, or getting it right, is the hard part. Any one of these is enough: an attempt already failed (a fix that did not hold, a test still red, a build an independent review rejected, the same problem back, or the person saying it is still wrong or asking how it is possible); a cause still unknown after a first look, or said to be unknown; a live incident, where something that worked now fails and nobody knows why; a change that must be right across many parts at once (several modules, crates or services, a protocol, a schema, a migration, the system's own tools or rules); reviewing or checking code, a plan or an argument for mistakes, or saying whether something is right or solid, however briefly or casually it is asked, even aloud; triaging a security advisory or an exposure; comparing things on their merits; analysis with trade-offs, and a design that weighs options already named or fits one component into a system whose shape is settled; and reviewing work a China-origin model wrote before it is reported. At these the extra care is worth twice Sonnet's price. Not for routine edits, settings or tool runs, a first attempt whose path is clear, or work whose plan is settled and only needs doing." },
+  { id = "fable", means = "Fable 5.2 (Anthropic, US), the most capable: $8 in, $40 out, $0.20 a cache read per million. Always thinks. For the hardest problems, which Opus would only approximate: an open question of how a whole system, or one of its core mechanisms, should work, with no options given to weigh — novel, spanning many parts, where a mistake would be costly or hard to undo (an architecture at the frontier, an invariant a self-modifying system must keep); a hard problem still unsolved after Opus tried it (`last_reply_model` is Opus and the attempt failed); or when the person asks for the most thorough answer possible, or tells it to think very hard or as hard as it can. Not for ordinary programming, for weighing options someone has already named, or for work one careful Opus pass would settle." },
+  { id = "parent", means = "None of the models listed is the answer for this message: it stays on the model it is already running on, which for a task is the model its parent runs. The one option that names no model; it is also this question's no-match, so an answer under the bar runs it. It is also the answer for light work (a thank-you, a remark, a quick question, a tool run, a setting changed as stated) on a session the state says is `cheaper_to_stay`, where staying costs less than any cheaper model." },
+]
+
+# v5's own, carried through route.v9 word for word. Asked only when two or more personas may
+# answer. The options are the personas (one each, its card); `prior` keeps whoever answered last.
+# It decides nothing for the pack's promotion until its own holdout fills.
+[questions.persona]
+type = "choice"
+decides = false
+instructions = "Whose expertise does the person's new message call for?"
+act = 0.90
+confirm = 0.60
+options_from = "personas"
+only_when = "personas"
+no_match = "prior"
+options = [
+  { id = "prior", means = "None of the specialists listed fits better than whoever answered last: the message needs no change of speaker." },
+]
+
+[[rollback]]
+rule = "labels_per_day"
+label = "wrong model"
+count = 3
+
+[[rollback]]
+rule = "pins_per_day"      # the operator overriding Jev's model often is the clearest signal it chose wrong
+count = 5

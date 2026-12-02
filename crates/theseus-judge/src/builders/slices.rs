@@ -8,9 +8,12 @@
 //!   `price_period`, with `est_tokens`, `last_reply_model` and a task's `task_models` that the
 //!   carried model blocks read). The persona and thread fields ride it too, because the pack
 //!   still asks `persona` (route.v12 no longer asks `seal` or `personal`, issue 46).
-//! - **effort** (`effort.v1`): the message, the previous human message and the last reply, and,
-//!   when the session's previous turn is known, how it ran (`previous_turn`: its effort and whether
-//!   it failed: the owner's "tell the small model", 2026-11-14 13:54); nothing else.
+//!   Since route.v13 (version 2 of the slice), also what the session is working on (`objective`) and
+//!   how its previous turn ran (`previous_turn`), so a short reply is judged by the work it continues.
+//! - **effort** (`effort.v1`, `effort.v2`): the message, the previous human message and the last reply,
+//!   and, when the session's previous turn is known, how it ran (`previous_turn`: its effort and whether
+//!   it failed: the owner's "tell the small model", 2026-11-14 13:54); since effort.v2 (version 2 of the
+//!   slice) also `objective`; nothing else.
 //! - **work** (`work.v1`): the message, the live tasks and where the message came in.
 
 use serde_json::{json, Value};
@@ -50,7 +53,7 @@ fn recent(b: &mut StateBuilder, cap: u64, i: &InboundInput) {
     );
 }
 
-/// `route.v10`'s state.
+/// The route pack's state (`route.v10` to `route.v13`).
 pub fn route(i: &InboundInput, cap: u64, scrub: &dyn Scrub) -> Prepared {
     let c = Clipper::new(scrub);
     let clip = |s: &str, n: usize| clip_with(scrub, s, n);
@@ -66,6 +69,8 @@ pub fn route(i: &InboundInput, cap: u64, scrub: &dyn Scrub) -> Prepared {
     }
     let in_thread = persona::state(&mut b, &c, cap, i);
     route_facts::state(&mut b, &c, i);
+    route_facts::objective(&mut b, &c, i);
+    route_facts::previous_turn(&mut b, i);
     let mut dynamic = Dynamic::default();
     persona::dynamic(&mut dynamic, i, &clip, in_thread);
     Prepared {
@@ -74,12 +79,14 @@ pub fn route(i: &InboundInput, cap: u64, scrub: &dyn Scrub) -> Prepared {
     }
 }
 
-/// `effort.v1`'s state.
+/// `effort.v2`'s state.
 pub fn effort(i: &InboundInput, cap: u64, scrub: &dyn Scrub) -> Prepared {
+    let c = Clipper::new(scrub);
     let mut b = StateBuilder::new("effort", super::EFFORT_SLICE_VERSION, cap, scrub);
     message(&mut b, cap, i);
     recent(&mut b, cap, i);
     route_facts::previous_turn(&mut b, i);
+    route_facts::objective(&mut b, &c, i);
     Prepared {
         state: Arc::new(b.build()),
         dynamic: Dynamic::default(),

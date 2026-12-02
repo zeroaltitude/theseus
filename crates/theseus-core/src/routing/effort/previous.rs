@@ -87,6 +87,57 @@ pub fn previous_turn(store: &crate::store::Store, session: &str) -> Option<Previ
     Some(Previous { level, failed })
 }
 
+/// The newest turn's own first compile estimate, its `route.decided` row's
+/// `est_tokens`: what this message's request will carry, near enough, where the
+/// last request's prompt overstates it (route.v13; `judge::route_facts::Prefix`).
+/// A checkpoint's row (`source` a turn's or a task's checkpoint) is passed over:
+/// it carries a later loop's compile, which the turn's tool results inflate, the
+/// very thing this replaces. Read from the session's newest [`SCAN`] rows; none
+/// when none of them is a turn's own, or its row says 0.
+pub fn previous_compile(store: &crate::store::Store, session: &str) -> Option<u64> {
+    newest_rows(store, "route.decided", session, SCAN)
+        .into_iter()
+        .rev()
+        .find(|r| !is_checkpoint(r))?
+        .data
+        .get("est_tokens")?
+        .as_u64()
+        .filter(|n| *n > 0)
+}
+
+/// How many of a session's newest `route.decided` rows [`previous_compile`]
+/// reads for a turn's own: a turn writes one, and its checkpoints at most one
+/// per `min_loops_between` loops.
+pub const SCAN: usize = 32;
+
+/// A checkpoint's `route.decided` row: its `source` names a checkpoint.
+fn is_checkpoint(r: &LedgerRow) -> bool {
+    r.data
+        .get("source")
+        .and_then(|s| s.as_str())
+        .is_some_and(|s| s.contains("checkpoint"))
+}
+
+/// The newest `limit` rows of `kind` in `session`, oldest first; none while
+/// the index is being built.
+fn newest_rows(
+    store: &crate::store::Store,
+    kind: &str,
+    session: &str,
+    limit: usize,
+) -> Vec<LedgerRow> {
+    let page = Page {
+        kind: kinds::LEDGER,
+        tags: vec![ledger_kind_session(kind, session)],
+        limit,
+        ..Page::default()
+    };
+    let Ok(Some(got)) = store.inner().page(&page) else {
+        return Vec::new();
+    };
+    got.records.iter().filter_map(|r| r.decode().ok()).collect()
+}
+
 /// What the route is told of it.
 pub fn told(p: Previous) -> PreviousTurn {
     PreviousTurn {
@@ -120,5 +171,55 @@ mod tests {
             assert!(is_attempt(Some(c)), "{c}");
         }
         assert!(is_attempt(None), "a row with no class says nothing");
+    }
+
+    /// The previous turn's own first compile, not a later loop's: a checkpoint's
+    /// row, of the same kind and newer, is passed over (route.v13's review, B4).
+    /// A steered turn's row is a turn's own; a row that says 0 says nothing; and
+    /// a turn's own row past [`SCAN`] newer checkpoint rows is not found.
+    #[test]
+    fn the_previous_compile_is_the_turns_own_and_not_a_checkpoints() {
+        let dir = crate::scratch::tempdir();
+        let store = crate::store::Store::open(&dir.path().join("store")).unwrap();
+        assert!(store.inner().shaped(), "a new store's index is whole");
+        let row = |session: &str, turn: &str, est: u64, source: Option<&str>| {
+            let mut data = serde_json::json!({ "est_tokens": est });
+            if let Some(s) = source {
+                data["source"] = s.into();
+            }
+            let r = LedgerRow::named("route.decided", Some(session), Some(turn), data);
+            store.append_ledger(&r).unwrap();
+        };
+        assert_eq!(previous_compile(&store, "ses_a"), None, "no row");
+        row("ses_a", "trn_1", 60_000, None);
+        row(
+            "ses_a",
+            "trn_1",
+            160_000,
+            Some("turn checkpoint: tool_results"),
+        );
+        row("ses_a", "trn_1", 170_000, Some("turn checkpoint"));
+        assert_eq!(
+            previous_compile(&store, "ses_a"),
+            Some(60_000),
+            "the turn's own, under its checkpoints"
+        );
+        row("ses_a", "trn_2", 70_000, Some("correction"));
+        row("ses_a", "trn_2", 200_000, Some("task checkpoint"));
+        assert_eq!(previous_compile(&store, "ses_a"), Some(70_000));
+        assert_eq!(previous_compile(&store, "ses_b"), None, "another session's");
+        row("ses_a", "trn_3", 0, None);
+        assert_eq!(previous_compile(&store, "ses_a"), None, "0 says nothing");
+        row("ses_c", "trn_4", 90_000, None);
+        for _ in 1..SCAN {
+            row("ses_c", "trn_4", 300_000, Some("turn checkpoint"));
+        }
+        assert_eq!(
+            previous_compile(&store, "ses_c"),
+            Some(90_000),
+            "in the window"
+        );
+        row("ses_c", "trn_4", 300_000, Some("turn checkpoint"));
+        assert_eq!(previous_compile(&store, "ses_c"), None, "past the window");
     }
 }

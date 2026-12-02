@@ -7,16 +7,16 @@
 use super::effort::*;
 use crate::config::Effort;
 
-/// `effort.v1`'s own declared default for its `effort` question, read out of
+/// `effort.v2`'s own declared default for its `effort` question, read out of
 /// the pack. Every answer this file builds carries it, as a live one does.
 fn declared() -> String {
-    theseus_judge::pack::by_name("effort.v1")
-        .expect("effort.v1 is embedded")
+    theseus_judge::pack::by_name("effort.v2")
+        .expect("effort.v2 is embedded")
         .question("effort")
-        .expect("effort.v1 asks `effort`")
+        .expect("effort.v2 asks `effort`")
         .no_match
         .clone()
-        .expect("effort.v1 declares a no_match")
+        .expect("effort.v2 declares a no_match")
 }
 
 fn answer(level: &str, confidence: f64, sure: bool) -> EffortAnswer {
@@ -99,9 +99,9 @@ fn an_answer_under_the_bar_runs_the_packs_no_match_not_the_models_default() {
 fn a_planted_pack_default_is_what_the_live_path_runs() {
     let text = theseus_judge::pack::EMBEDDED
         .iter()
-        .find(|(name, _)| *name == "effort.v1")
+        .find(|(name, _)| *name == "effort.v2")
         .map(|(_, text)| *text)
-        .expect("effort.v1 is embedded");
+        .expect("effort.v2 is embedded");
     assert!(
         text.contains("no_match = \"high\""),
         "the pack still declares high"

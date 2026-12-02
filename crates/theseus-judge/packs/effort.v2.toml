@@ -1,0 +1,38 @@
+# effort.v2 (the owner, 2026-12-02: trivial should go lower and hard higher, "this all applies to the thinking setting
+# we send as well"): how much thinking the reply to a message needs, in three levels where effort.v1 had five. `low` is
+# trivial work, `high` the usual effort for ordinary work, `max` hard work (an attempt that failed, a cause still unknown,
+# a live incident, a change across many parts, a costly review or judgement, system design, "think as hard as you
+# can"). The instructions add what route.v13's add: judge the work, not the length; a short reply that asks for more
+# of the work it follows inherits that work's effort, and `previous_turn` says what effort the last turn ran at and
+# whether it failed. `medium` and `xhigh` are gone: a profile may still set them, and a pin keeps its profile's effort.
+# An answer under the confirm bar is `high`, the usual effort, as in effort.v1 (the owner's decisions of 2026-10-29
+# 22:50 stand: the center is high, and there is no `default` option). Its state is its own (`builders::slices::effort`):
+# the message, the previous human message, the last reply, `previous_turn` and `objective`; nothing about models or
+# prices. Asked in the same inbound batch as the route pack, once `ROUTE_PACK` names a pack that asks `model`.
+# Measured offline before it was wired (the labelled cases' effort labels on these three levels, medium -> high and
+# xhigh -> max, 2026-12-02): 61 of 71 exact, where effort.v1 had 56 within one rung. Embedded and replayable
+# (`theseus judge replay --pack-file effort.v2.toml --cases route.v10.cases.toml`); effort.v1 is retired
+# (`packs/retired/effort.v1.toml`).
+id = "effort"
+version = 2
+jev_model = "jev-1.13.0"
+point = "inbound"
+state = "effort"
+state_cap_tokens = 3000
+sample = 1.0
+baseline = "none"
+action = "none"
+description = "EFFORT: how much thinking effort the reply to the person's new message needs."
+
+[questions.effort]
+type = "choice"
+decides = true
+instructions = "Judge the work, not the length of the message: read it with the state's `previous_human_message` and `last_reply`, and with `objective` and `previous_turn` where it has them. A short reply that asks for more of the work it follows ('yes', 'approved', 'go on', '1 please', 'try it again') inherits that work's effort, and `previous_turn` says what effort the last turn ran at and whether it failed; a reply that asks for nothing (thanks, a greeting, a remark) continues no work. High is the effort for ordinary work; choose low only for trivial work and max for hard work, as each option names them. How much thinking effort does the reply to the person's new message need?"
+act = 0.90
+confirm = 0.60
+no_match = "high"
+options = [
+  { id = "low", means = "Almost none, for trivial work: a greeting, a thank-you, an acknowledgement, a remark that asks for nothing, a short answer the person could check at a glance, a command or tool to run and report, or a reminder or setting changed exactly as stated." },
+  { id = "high", means = "Careful thought, the usual effort for ordinary work: conversation about the work, explanations, planning, programming from a known plan, a fix whose cause is known or likely, a first look at a bug, a mechanical change however long, or writing that must be right." },
+  { id = "max", means = "The most thought there is, for hard work: an attempt that already failed (a fix that did not hold, a check still failing, a build a review rejected, the person saying it is still wrong), a cause still unknown after a first look or said to be unknown, a live incident nobody has explained, a change that must hold across many parts, a review or judgement where a mistake would be costly, the design of how a system should work, or the person asks for the most thorough reply or to think as hard as it can." },
+]

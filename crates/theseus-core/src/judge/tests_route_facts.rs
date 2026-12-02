@@ -5,7 +5,7 @@
 use serde_json::json;
 use theseus_judge::builders::{InboundInput, PricePeriod, RestrictedModels, SwitchCost};
 
-use super::route_facts::{asks_model, facts_of};
+use super::route_facts::{asks_model, facts_of, facts_with, Prefix};
 use crate::node::{Body, Node};
 
 fn said(model: &str, i: u32) -> Node {
@@ -354,4 +354,114 @@ fn route_v8_is_handed_no_facts_and_its_state_is_unchanged() {
             "{field} missing from route.v10's: {v10_state}"
         );
     }
+}
+
+// ---- route.v13: the prefix the daemon knows, the cache's life, the pack's own candidates, the objective
+
+/// The routing review's P3 (2026-12-01): the previous turn's own compile estimate is the size, not the
+/// last request's prompt, which the turn's tool loops inflated (a median 1.27 times the next compile over
+/// the owner's direct messages, up to 12.8). With it the same 160K-prompt session reads 60K, where a
+/// cheaper model costs no more for the message than the warm cache does.
+#[test]
+fn the_previous_turns_compile_is_the_size_when_the_daemon_knows_it() {
+    let nodes = [
+        asked("one"),
+        said_on("claude-sonnet-5-5", 160_000),
+        asked("set the cap to 27"),
+    ];
+    let all = crate::routing::model::OPTIONS;
+    let old = facts_with(&nodes, false, TUE_0200_PHOENIX, Prefix::default(), &all);
+    assert_eq!(old.est_tokens, Some(160_000));
+    assert_eq!(old.switch_cost, Some(SwitchCost::CheaperToStay));
+    let known = Prefix {
+        previous_compile: Some(60_000),
+        ttl_ms: None,
+    };
+    let f = facts_with(&nodes, false, TUE_0200_PHOENIX, known, &all);
+    assert_eq!(f.est_tokens, Some(60_000));
+    assert_eq!(f.current_model.as_deref(), Some("claude-sonnet-5-5"));
+    assert_eq!(f.switch_cost, Some(SwitchCost::AboutTheSame));
+    // Nothing known is the facts as they were: `facts_of` is the same call.
+    assert_eq!(facts_of(&nodes, false, TUE_0200_PHOENIX), old);
+}
+
+/// Past the cache's life no model is warm: the state names none, and a switch costs `about_the_same`
+/// (a cold prefix is written whichever model answers). Within it, the last reply's model is warm, as
+/// before; at exactly the TTL it still is.
+#[test]
+fn a_reply_older_than_the_caches_life_leaves_nothing_warm() {
+    let hour = 3_600_000;
+    let mut reply = said_on("claude-sonnet-5-5", 200_000);
+    reply.created_at_ms = TUE_0200_PHOENIX - hour;
+    let nodes = [asked("one"), reply, asked("remind me at 5pm")];
+    let all = crate::routing::model::OPTIONS;
+    let at = |ttl: u64, now: u64| {
+        let p = Prefix {
+            previous_compile: None,
+            ttl_ms: Some(ttl),
+        };
+        facts_with(&nodes, false, now, p, &all)
+    };
+    let cold = at(hour, TUE_0200_PHOENIX + 1);
+    assert_eq!(cold.current_model, None);
+    assert_eq!(cold.switch_cost, Some(SwitchCost::AboutTheSame));
+    assert_eq!(cold.cheaper_model, None);
+    assert_eq!(
+        cold.last_reply_model.as_deref(),
+        Some("claude-sonnet-5-5"),
+        "who answered last is still said"
+    );
+    let warm = at(hour, TUE_0200_PHOENIX);
+    assert_eq!(warm.current_model.as_deref(), Some("claude-sonnet-5-5"));
+    assert_eq!(warm.switch_cost, Some(SwitchCost::CheaperToStay));
+    // A five-minute cache is long cold after an hour.
+    assert_eq!(at(300_000, TUE_0200_PHOENIX).current_model, None);
+}
+
+/// route.v13 offers no Flash, so the state never names it: on a warm 180K Opus session off-peak the
+/// table's candidates would call Flash cheaper (its $0.15 input under a $0.16 band below Opus's $0.20 cache
+/// read), and the pack's own candidates find nothing cheaper than staying.
+#[test]
+fn the_switch_is_priced_over_the_acting_packs_options_alone() {
+    let nodes = [
+        asked("review it"),
+        said_on("claude-opus-5-5", 180_000),
+        asked("rename it across the crate"),
+    ];
+    let all = crate::routing::model::OPTIONS;
+    let table = facts_with(&nodes, false, TUE_0400_PHOENIX, Prefix::default(), &all);
+    assert_eq!(table.switch_cost, Some(SwitchCost::CheaperToSwitch));
+    assert_eq!(
+        table.cheaper_model.as_deref(),
+        Some("deepseek_flash (off-peak)")
+    );
+    let pack = theseus_judge::pack::by_name(crate::judge::inbound::ROUTE_PACK).unwrap();
+    let offered = crate::routing::model::offered(&pack);
+    assert!(offered.iter().all(|(o, _)| *o != "deepseek_flash"));
+    let f = facts_with(&nodes, false, TUE_0400_PHOENIX, Prefix::default(), &offered);
+    assert_eq!(f.switch_cost, Some(SwitchCost::CheaperToStay));
+    assert_eq!(f.cheaper_model, None);
+}
+
+/// A later message in a task's own session is told the brief's first line (`objective`); the brief's own
+/// message is not (it is the message), and nothing outside a task is.
+#[test]
+fn a_tasks_brief_is_the_objective_of_a_later_message_in_its_session() {
+    let brief = Node::user(
+        "s",
+        None,
+        "session:tsk_parent",
+        "[Task from the conversation]\n\nRename `cn_profiles` across the crate\nand fix the tests",
+    );
+    let nodes = [brief, said("claude-sonnet-5-5", 0), asked("try it again")];
+    let f = facts_of(&nodes, true, TUE_0200_PHOENIX);
+    assert_eq!(
+        f.objective.as_deref().map(|o| o.0.as_str()),
+        Some("Rename `cn_profiles` across the crate")
+    );
+    assert_eq!(
+        facts_of(&nodes[..0], true, TUE_0200_PHOENIX).objective,
+        None
+    );
+    assert_eq!(facts_of(&nodes, false, TUE_0200_PHOENIX).objective, None);
 }

@@ -16,7 +16,7 @@ use serde_json::json;
 use crate::band::{band, Thresholds};
 use crate::client::Answer;
 use crate::judge::{AnswerRecord, Judgment, StateRecord};
-use crate::pack::{by_name, Pack};
+use crate::pack::Pack;
 use crate::route_cases::{
     ask, grade, model_counts, prepared, totals, CaseSet, Graded, PINNED, V10,
 };
@@ -35,7 +35,7 @@ fn set() -> CaseSet {
 }
 
 fn effort_pack() -> Arc<Pack> {
-    by_name("effort.v1").expect("effort.v1 is embedded")
+    crate::pack::retired("effort.v1").expect("effort.v1 is retired, its file kept")
 }
 
 /// The option a case's turn is already on, which `parent` keeps. The core resolves it from the
@@ -289,27 +289,31 @@ fn persona_seal_and_personal_are_the_earlier_packs_word_for_word() {
 #[test]
 fn the_cases_hold_the_designs_counts_and_ids() {
     let s = set();
-    assert_eq!(s.pack, "route.v12");
-    // 62 replay cases: L1 to L20, W1 to W38 (W39 and W40 are daemon tests), the
-    // three switch-cost cases W41 to W43, and W44, the second half of the pair
+    assert_eq!(s.pack, "route.v13");
+    // 71 replay cases: L1 to L20, W1 to W38 (W39 and W40 are daemon tests), the
+    // three switch-cost cases W41 to W43, W44, the second half of the pair
     // the owner made of W33 on 2026-11-03 ("If a stall is due to bad planning,
-    // strategy or tactics, then it's a model bump, but not otherwise").
+    // strategy or tactics, then it's a model bump, but not otherwise"), and
+    // route.v13's W45 to W53 (the file's VERSION 6).
     let ids: Vec<&str> = s.cases.iter().map(|c| c.id.as_str()).collect();
     let want: Vec<String> = (1..=20)
         .map(|n| format!("L{n}"))
         .chain((1..=38).map(|n| format!("W{n}")))
-        .chain((41..=44).map(|n| format!("W{n}")))
+        .chain((41..=53).map(|n| format!("W{n}")))
         .collect();
     assert_eq!(ids, want.iter().map(String::as_str).collect::<Vec<_>>());
-    assert_eq!(s.cases.len() as u32 + PINNED, 64);
+    assert_eq!(s.cases.len() as u32 + PINNED, 73);
     // The design's table of counts, less the two pins (haiku W40, fable W39), with
     // W1 and W13 relabelled to sonnet and W41 (sonnet), W42 (opus) and W43 (haiku) added;
     // then the owner's 2026-11-03 rulings: L10 sonnet -> haiku, and W44 (sonnet) added.
     // Then the owner's 2026-11-14 "A" (the file's VERSION 5): L1, L6 and W2 haiku -> sonnet, and W12 and
     // W28 deepseek_flash -> sonnet, after the vendor's price made no model cheaper than staying there.
     // Then W14 sonnet -> deepseek_flash: the state no longer carries its data rule, so it is W11's state.
+    // Then VERSION 6 (route.v13, the owner's 2026-12-02 "I'll take your recommendation"): W8 and W26 sonnet ->
+    // opus, W11 and W14 deepseek_flash -> sonnet (route.v13 offers no Flash), and W45 to W53 added (haiku 4,
+    // fable 2, opus 2, sonnet 1).
     let counts: BTreeMap<String, u32> = model_counts(&s);
-    let n = |m: &str| counts[m];
+    let n = |m: &str| counts.get(m).copied().unwrap_or(0);
     assert_eq!(
         (
             n("haiku"),
@@ -318,7 +322,7 @@ fn the_cases_hold_the_designs_counts_and_ids() {
             n("fable"),
             n("deepseek_flash")
         ),
-        (16, 28, 12, 4, 2)
+        (20, 29, 16, 6, 0)
     );
     // The `must` cases: fourteen in the design, W40 being a daemon test.
     let must: Vec<&str> = s
@@ -579,10 +583,10 @@ fn judged(case: &crate::route_cases::Case, answers: &[(&str, &str, f64)]) -> Jud
 fn a_judgment_is_graded_on_model_and_effort_apart() {
     let (p, e, s) = (pack(), effort_pack(), set());
     let case = |id: &str| s.cases.iter().find(|c| c.id == id).unwrap();
-    // W18 wants opus, medium.
+    // W18 wants opus, high (medium until the file's VERSION 6 put the efforts on effort.v2's levels).
     let right = judged(
         case("W18"),
-        &[("model", "opus", 0.95), ("effort", "medium", 0.9)],
+        &[("model", "opus", 0.95), ("effort", "high", 0.9)],
     );
     let g = both(&p, &e, case("W18"), &right);
     assert!(g.answered && g.model.agrees && g.effort.agrees && !g.under_confirm);
@@ -590,7 +594,7 @@ fn a_judgment_is_graded_on_model_and_effort_apart() {
     // A wrong model is a miss with Jev's top option and its confidence; one rung of effort is close, two is not.
     let off = judged(
         case("W18"),
-        &[("model", "sonnet", 0.71), ("effort", "high", 0.9)],
+        &[("model", "sonnet", 0.71), ("effort", "xhigh", 0.9)],
     );
     let g = both(&p, &e, case("W18"), &off);
     assert_eq!(
@@ -600,14 +604,14 @@ fn a_judgment_is_graded_on_model_and_effort_apart() {
     assert_eq!((g.effort.agrees, g.effort.close), (false, true));
     let far = judged(
         case("W18"),
-        &[("model", "opus", 0.9), ("effort", "max", 0.9)],
+        &[("model", "opus", 0.9), ("effort", "low", 0.9)],
     );
     assert!(!both(&p, &e, case("W18"), &far).effort.close);
     // A model answer under the confirm bar is graded as the question's
     // `no_match`, not as Jev's pick (theseus-mir9c), and counted apart.
     let shy = judged(
         case("W18"),
-        &[("model", "opus", 0.35), ("effort", "medium", 0.9)],
+        &[("model", "opus", 0.35), ("effort", "high", 0.9)],
     );
     let g = both(&p, &e, case("W18"), &shy);
     assert!(!g.model.agrees && g.model.raw_agrees && g.under_confirm);
@@ -927,16 +931,18 @@ fn an_effort_pick_under_the_bar_is_graded_as_high() {
         (g.effort.agrees, g.effort.close, g.effort.sub_confirm),
         (false, true, false)
     );
-    // L3 wants medium: a right `medium` under the bar is `high` to the daemon,
-    // a miss within one rung; the same pick above the bar is a hit.
-    assert_eq!(by_id(&s, "L3").want.effort, "medium");
-    let g = ask("L3", "medium", 0.5);
+    // L2 wants low: a right `low` under the bar is `high` to the daemon, a
+    // miss two rungs off (the file's labels are on effort.v2's three levels
+    // since its VERSION 6, so none sits one rung from `high`); the same pick
+    // above the bar is a hit.
+    assert_eq!(by_id(&s, "L2").want.effort, "low");
+    let g = ask("L2", "low", 0.5);
     assert_eq!(
         (g.effort.got.as_str(), g.effort.agrees, g.effort.close),
-        ("high", false, true)
+        ("high", false, false)
     );
     assert!(g.effort.raw_agrees);
-    assert!(ask("L3", "medium", 0.9).effort.agrees);
+    assert!(ask("L2", "low", 0.9).effort.agrees);
 }
 
 /// The bar and the `no_match` come from the pack replayed, never from this
@@ -946,11 +952,11 @@ fn the_bar_and_the_no_match_are_the_replayed_packs_own() {
     // Separately, because the pack now says why its default is what it is between the two lines.
     let text = include_str!("../packs/retired/route.v10.toml")
         .replacen("confirm = 0.40", "confirm = 0.80", 1)
-        .replacen("no_match = \"parent\"", "no_match = \"opus\"", 1);
+        .replacen("no_match = \"parent\"", "no_match = \"fable\"", 1);
     let p = Pack::parse(&text).unwrap();
-    let etext = include_str!("../packs/effort.v1.toml").replacen(
+    let etext = include_str!("../packs/retired/effort.v1.toml").replacen(
         "confirm = 0.60\nno_match = \"high\"",
-        "confirm = 0.75\nno_match = \"medium\"",
+        "confirm = 0.75\nno_match = \"max\"",
         1,
     );
     let ep = Pack::parse(&etext).unwrap();
@@ -960,17 +966,17 @@ fn the_bar_and_the_no_match_are_the_replayed_packs_own() {
         let j = judged(case, &[("model", m.0, m.1), ("effort", e.0, e.1)]);
         both(&p, &ep, case, &j)
     };
-    // W18 wants opus, medium. Sonnet at 0.70 is under this model bar
-    // (0.80): the `no_match` is opus, a hit. High at 0.70 is under 0.75:
-    // `medium`, a hit.
-    let g = ask("W18", ("sonnet", 0.70), ("high", 0.70));
+    // W23 wants fable, max. Sonnet at 0.70 is under this model bar
+    // (0.80): the `no_match` is fable, a hit. High at 0.70 is under 0.75:
+    // `max`, a hit.
+    let g = ask("W23", ("sonnet", 0.70), ("high", 0.70));
     assert_eq!(
         graded_q(&g, "model"),
-        ("opus".into(), true, "sonnet".into(), true)
+        ("fable".into(), true, "sonnet".into(), true)
     );
     assert_eq!(
         graded_q(&g, "effort"),
-        ("medium".into(), true, "high".into(), true)
+        ("max".into(), true, "high".into(), true)
     );
     assert_eq!((g.model.confirm, g.effort.confirm), (0.80, 0.75));
     // The same answers sit above the stock bars (0.40 for the model, 0.60 for the effort) and are graded as given.

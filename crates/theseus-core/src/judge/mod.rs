@@ -219,6 +219,11 @@ pub struct JudgeService {
     /// have come before it lets the turn go on (theseus-1b2zm).
     #[cfg(test)]
     pub(crate) route_answers: std::sync::atomic::AtomicU64,
+    /// How long each model's prompt cache lives (`route_facts::CacheTtls`): the
+    /// route facts name no warm model past it (route.v13). The core sets it from
+    /// its config ([`Self::set_cache_ttls`]); a service built without one keeps
+    /// the default TTL for every model.
+    cache_ttls: std::sync::RwLock<route_facts::CacheTtls>,
     /// Set by a test of a pinned turn's record: the turn waits for its verdict
     /// as a live one does, so the verdict is in when the record is made, and
     /// the test never rests on a verdict beating the compile (theseus-fpvn8).
@@ -289,6 +294,38 @@ pub struct JudgeService {
 }
 
 impl JudgeService {
+    /// How long `model`'s prompt cache lives, for the route facts (route.v13).
+    pub(crate) fn cache_ttl_for(&self, model: Option<&str>) -> u64 {
+        self.cache_ttls
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .of(model)
+    }
+
+    /// How long a session's conversation cache on `model` lives, for its
+    /// warmth (route.v13): the model's TTL ([`Self::cache_ttl_for`]), and at
+    /// most five minutes in a task's session, whose conversation is cached for
+    /// five minutes whatever its profile says (`RequestSpec::conversation_ttl`).
+    /// The route facts and the turn's warm-cache guard both read it.
+    pub(crate) fn warm_ttl(&self, model: Option<&str>, task: bool) -> u64 {
+        let ttl = self.cache_ttl_for(model);
+        if task {
+            ttl.min(crate::config::CacheTtl::FiveMinutes.ms())
+        } else {
+            ttl
+        }
+    }
+
+    /// The config's cache lifetimes, which the route facts read (route.v13):
+    /// `[cache] ttl`, and each model's shortest among the profiles that run it.
+    pub fn set_cache_ttls(&self, cfg: &crate::Config) {
+        let table = route_facts::CacheTtls::of_config(cfg);
+        *self
+            .cache_ttls
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = table;
+    }
+
     /// The service, built with the core: nothing read, built, or sent.
     pub fn new(
         cfg: JudgeConfig,
@@ -341,6 +378,10 @@ impl JudgeService {
             #[cfg(test)]
             route_answers: Default::default(),
             pins_wait: Default::default(),
+            cache_ttls: std::sync::RwLock::new(route_facts::CacheTtls {
+                global_ms: crate::config::CacheTtl::default().ms(),
+                by_model: Default::default(),
+            }),
             late: Mutex::default(),
             routed: Mutex::default(),
             offers: Mutex::default(),

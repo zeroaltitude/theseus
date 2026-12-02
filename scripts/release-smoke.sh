@@ -5,7 +5,7 @@
 #
 #   tb      Terminal-Bench 2.0's smoke slice (bench/smoke/tb-slice.toml): 8 stable tasks and 2 controls, k=1 at HIGH,
 #           4 at once, through the Harbor driver (bench/harbor/run.py), on the candidate's static binaries
-#   route   `theseus judge replay --cases` over route.v10's cases, three runs, and beside each run effort.v1's replay of the
+#   route   `theseus judge replay --cases` over route.v10's cases, three runs, and beside each run effort.v2's replay of the
 #           same file (its `also` key). Each run asks with its own copy of the two packs, version bumped, so Jev
 #           answers three times instead of serving one cached answer three times (theseus-h420q); the part FAILS when
 #           two runs' pack digests are equal. The bars: the owner's 80% on musts and effort, each of its own count, and on the
@@ -141,8 +141,8 @@ part_tb() {
 }
 
 part_route() {
-  local cases=crates/theseus-judge/packs/route.v10.cases.toml effort_pack=crates/theseus-judge/packs/effort.v1.toml
-  local route_pack=crates/theseus-judge/packs/route.v12.toml
+  local cases=crates/theseus-judge/packs/route.v10.cases.toml effort_pack=crates/theseus-judge/packs/effort.v2.toml
+  local route_pack=crates/theseus-judge/packs/route.v13.toml
   local i t0 rc help live args=() copies=()
   help="$("$bin/theseus" judge replay --help 2>&1)"
   if [[ "$help" != *--cases* ]]; then
@@ -176,7 +176,7 @@ print(",".join(p["pack"] for p in json.load(sys.stdin)["packs"]
       smoke fail "$run" route "replay $i exited $rc: $(head -c 200 "$run/route-$i.err" | tr '\n' ' ')"
       return
     fi
-    # The same cases, graded by effort.v1 through the file's `also` key: Jev chooses the effort too, and the tag gate
+    # The same cases, graded by effort.v2 through the file's `also` key: Jev chooses the effort too, and the tag gate
     # grades it. Its bars join this run's.
     "$bin/theseus" ${sock[@]+"${sock[@]}"} --json judge replay --pack-file "${copies[1]}" \
       --cases "${copies[2]}" > "$run/effort-$i.json" 2> "$run/effort-$i.err" || rc=$?

@@ -577,8 +577,22 @@ impl TurnRunner {
             unreachable,
         );
         let ask = (&steering, &verdict, reason);
-        let decision = self.decide(t, session, ask, &compiled);
         let at = EffortAt::inbound(reason.is_none());
+        // The cache the warm-cache guard weighs, read now (`warm_now`), so a
+        // verdict carried from an earlier message is weighed against the cache
+        // as it is: the turn's own model's, and only where staying keeps it
+        // (`stay_keeps_cache`). Read for a cheap-tier pick alone, the one pick
+        // the guard weighs.
+        let cheap = verdict
+            .as_ref()
+            .and_then(|v| v.model.as_ref())
+            .and_then(|m| m.ran())
+            .is_some_and(|c| routing::model::CHEAP_TIER.contains(&c));
+        let warm = cheap.then(|| self.warm_now(t)).flatten().filter(|m| {
+            *m == t.target.model
+                && self.stay_keeps_cache(t, spec, verdict.as_ref(), compiled.est_tokens, at)
+        });
+        let decision = self.decide(t, session, ask, &compiled, warm.as_deref());
         t.route.effort = verdict.as_ref().and_then(|v| {
             self.route_effort(t, v, decision.as_ref(), (&*spec, compiled.est_tokens), at)
         });
@@ -760,12 +774,15 @@ impl TurnRunner {
         session: &SessionRecord,
         (steering, verdict, reason): (&Option<Steering>, &Option<Verdict>, Option<Reason>),
         compiled: &Compiled,
+        warm: Option<&str>,
     ) -> Option<Decision> {
         let fixed = self.fixed_prefix_tokens(&t.target.model, compiled);
         let context = compiled.est_tokens.saturating_sub(fixed);
         match (steering, verdict, reason) {
             (Some(s), _, _) => Some(self.decide_steer(t, session, s)),
-            (None, Some(v), None) => Some(self.decide_route(t, session, v, context)),
+            (None, Some(v), None) => {
+                Some(self.decide_route(t, session, v, (context, compiled.est_tokens), warm))
+            }
             _ => None,
         }
     }
@@ -793,21 +810,28 @@ impl TurnRunner {
     }
 
     /// The switch rule over the usable profiles: Jev's pick, under the data
-    /// rule's floor and the cache hold. `context` is the session's own, the
-    /// estimate less the universal prefix ([`Self::fixed_prefix_tokens`]).
+    /// rule's floor, the cache hold and the warm-cache guard. `context` is the
+    /// session's own, the estimate less the universal prefix
+    /// ([`Self::fixed_prefix_tokens`]); `prefix` is the whole estimate, what a
+    /// switch would write cold. `warm` is the model the session's cache is warm
+    /// on ([`Self::warm_now`]: its last reply's, while the cache lives), never
+    /// read from the session record, whose target the turn's start already
+    /// moved; the caller gives it only where it is the turn's own model and
+    /// staying keeps that cache (`stay_keeps_cache`).
     fn decide_route(
         &self,
         t: &Turn<'_>,
         session: &SessionRecord,
         v: &Verdict,
-        context: u64,
+        (context, prefix): (u64, u64),
+        warm: Option<&str>,
     ) -> Decision {
         if t.route.brief {
             return self.decide_brief(t, v);
         }
         let profiles = self.route_profiles();
         let hold = session.routed.as_ref().and_then(|r| r.hold.clone());
-        routing::decide(
+        let d = routing::decide(
             &self.cfg.routing,
             &profiles,
             &routing::Ask {
@@ -817,7 +841,37 @@ impl TurnRunner {
                 hold: hold.as_ref(),
                 images: t.route.images,
             },
-        )
+        );
+        let choice = v.model.as_ref().and_then(|m| m.ran()).unwrap_or_default();
+        let warm = warm.map(|model| routing::model::Warm {
+            model,
+            prefix_tokens: prefix,
+            period: crate::catalog::price_period_at(theseus_protocol::now_unix_ms()),
+            catalog: &self.catalog,
+        });
+        routing::model::warm_guard(d, choice, &t.target.profile, &profiles, warm.as_ref())
+    }
+
+    /// The model the session's prompt cache is warm on now: its last reply's,
+    /// while that reply is no older than the cache's life for its model
+    /// (`JudgeService::warm_ttl`, at most five minutes in a task's session),
+    /// the rule the route facts read. Read from the turn's own transcript at
+    /// the decision, so a verdict carried from an earlier message is weighed
+    /// against the cache as it is now; a request that failed wrote no reply,
+    /// so it warms nothing.
+    fn warm_now(&self, t: &Turn<'_>) -> Option<String> {
+        let nodes = t.tc.store.transcript(t.tc.session_id).ok()?;
+        let (_, last) = nodes
+            .iter()
+            .rev()
+            .find(|(_, s)| s.is(crate::stub::Kind::AssistantMessage))?;
+        let reply = last.node();
+        let crate::node::Body::AssistantMessage { model, .. } = &reply.body else {
+            return None;
+        };
+        let ttl = self.judge.warm_ttl(Some(model), t.tc.task.is_some());
+        let age = theseus_protocol::now_unix_ms().saturating_sub(reply.created_at_ms);
+        (age <= ttl).then(|| model.clone())
     }
 
     /// The `route.decided` row, and what the turn's result says.
@@ -909,7 +963,13 @@ impl TurnRunner {
             Reason::Fallback => m.map(|m| self.fallback_words(t, &m.choice)),
             Reason::CacheHold => d.and_then(|d| match &d.hold {
                 HoldNext::Set(h) => Some(format!("waits one agreeing turn for {}", h.mode)),
-                _ => None,
+                // The warm-cache guard's stay (route.v13): it holds nothing.
+                _ => m.map(|m| {
+                    format!(
+                        "{} costs more than {}'s warm cache for this message",
+                        m.choice, t.target.model
+                    )
+                }),
             }),
             _ => None,
         };

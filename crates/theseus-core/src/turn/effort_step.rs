@@ -16,6 +16,7 @@ use std::sync::Mutex;
 
 use super::*;
 use crate::routing::effort::{self, EffortDecision, EffortReason};
+use crate::routing::Verdict;
 
 /// How long a refusal holds: the provider may change its mind.
 const REFUSAL_HOLDS_MS: u64 = 3_600_000;
@@ -132,6 +133,42 @@ impl TurnRunner {
         }
     }
 
+    /// Whether staying on the turn's own model keeps the cache the session's
+    /// last request on it wrote: what the warm-cache guard weighs
+    /// (`routing::model::warm_guard`). A model that takes no effort keeps it.
+    /// Any other keeps it only when staying sends the same top-level level, in
+    /// the same mode, as that request did, since either change rewrites the
+    /// messages' cache: a model that takes the turn's level in a message keeps
+    /// its profile's level at the top, and one that takes it at the top runs
+    /// the level [`Self::route_effort`] gives a turn that stays, and leaves the
+    /// history's level messages out. With no such request known (none since the
+    /// daemon started, or the last went to another model) it is not kept, as
+    /// the sticky rule reads it. `v` is the turn's verdict.
+    pub(super) fn stay_keeps_cache(
+        &self,
+        t: &Turn<'_>,
+        spec: &RequestSpec,
+        v: Option<&Verdict>,
+        tokens: u64,
+        at: super::route_step::EffortAt,
+    ) -> bool {
+        let model = t.target.model.as_str();
+        let entry = self.catalog.get(model);
+        if !entry.is_some_and(|e| e.effort) {
+            return true;
+        }
+        let messages = crate::compiler::effort::takes(spec, entry, model);
+        let top = if messages {
+            spec.effort
+        } else {
+            match v.and_then(|v| self.route_effort(t, v, None, (spec, tokens), at)) {
+                Some(e) if e.applied() => e.sent.or(e.ran),
+                _ => spec.effort,
+            }
+        };
+        self.last_request.last_sent(t.tc.session_id, model) == Some((top, messages))
+    }
+
     /// Records the level a call's request carried: what the next turn's
     /// sticky rule replays.
     pub(super) fn note_sent(&self, t: &Turn<'_>, spec: &RequestSpec, model: &str) {
@@ -139,8 +176,9 @@ impl TurnRunner {
             .route
             .effort
             .is_some_and(|d| d.sent == spec.effort && d.reason == EffortReason::Sticky);
+        let messages = crate::compiler::effort::takes(spec, self.catalog.get(model), model);
         self.last_request
-            .sent(t.tc.session_id, model, spec.effort, held);
+            .sent(t.tc.session_id, model, spec.effort, held, messages);
     }
 }
 

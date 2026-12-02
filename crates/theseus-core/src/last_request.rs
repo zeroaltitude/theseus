@@ -23,8 +23,15 @@ pub struct LastRequest {
     sent: Mutex<HashMap<String, Sent>>,
 }
 
-/// A session's last request: its model, its effort, and whether the sticky rule held the effort.
-type Sent = (String, Option<crate::config::Effort>, bool);
+/// A session's last request: its model, its top-level effort, whether the sticky rule held that effort, and
+/// whether it took the turn's level in a message (per-message effort).
+#[derive(Clone)]
+struct Sent {
+    model: String,
+    effort: Option<crate::config::Effort>,
+    held: bool,
+    messages: bool,
+}
 
 impl LastRequest {
     /// Record the size of `session`'s request, and the window it fits.
@@ -65,33 +72,52 @@ impl LastRequest {
         self.rooms.lock().unwrap().remove(session_id);
     }
 
-    /// A real request of `session_id` went out on `model` at `effort`: the sticky rule holds to it.
+    /// A real request of `session_id` went out on `model` at `effort` (its top-level level), the sticky rule's
+    /// hold of it (`held`), and whether it took the turn's level in a message (`messages`, per-message effort):
+    /// the sticky rule holds to the level, and the warm-cache guard to both (`TurnRunner::stay_keeps_cache`).
     pub fn sent(
         &self,
         session_id: &str,
         model: &str,
         effort: Option<crate::config::Effort>,
         held: bool,
+        messages: bool,
     ) {
-        self.sent
-            .lock()
-            .unwrap()
-            .insert(session_id.to_string(), (model.to_string(), effort, held));
+        self.sent.lock().unwrap().insert(
+            session_id.to_string(),
+            Sent {
+                model: model.to_string(),
+                effort,
+                held,
+                messages,
+            },
+        );
     }
 
     /// The effort `session_id`'s last request carried, if it went to `model`.
     pub fn last_effort(&self, session_id: &str, model: &str) -> Option<crate::config::Effort> {
-        let sent = self.sent.lock().unwrap();
-        sent.get(session_id)
-            .filter(|(m, ..)| m == model)
-            .and_then(|(_, e, _)| *e)
+        self.last(session_id, model).and_then(|s| s.effort)
+    }
+
+    /// The top-level effort `session_id`'s last request carried and whether it took the turn's level in a
+    /// message, when it went to `model`; none when the last went to another model or none went out since the
+    /// daemon started.
+    pub fn last_sent(
+        &self,
+        session_id: &str,
+        model: &str,
+    ) -> Option<(Option<crate::config::Effort>, bool)> {
+        self.last(session_id, model).map(|s| (s.effort, s.messages))
     }
 
     /// Whether the sticky rule held the effort `session_id`'s last request carried, if it went to `model`.
     pub fn last_hold(&self, session_id: &str, model: &str) -> bool {
+        self.last(session_id, model).is_some_and(|s| s.held)
+    }
+
+    fn last(&self, session_id: &str, model: &str) -> Option<Sent> {
         let sent = self.sent.lock().unwrap();
-        sent.get(session_id)
-            .is_some_and(|(m, _, held)| m == model && *held)
+        sent.get(session_id).filter(|s| s.model == model).cloned()
     }
 }
 
