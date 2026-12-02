@@ -77,8 +77,15 @@ fn reasoning(req: &ProviderRequest) -> Option<Value> {
     if t.get("type").and_then(Value::as_str) == Some("disabled") {
         return None;
     }
+    // The effort the profile (or the turn) names, carried as `output_config.effort` in the words OpenAI uses
+    // (low, medium, high, xhigh, max), wins; a request that names none keeps the budget's band.
+    let named = req
+        .output_config
+        .as_ref()
+        .and_then(|o| o.get("effort"))
+        .and_then(Value::as_str);
     let budget = t.get("budget_tokens").and_then(Value::as_u64).unwrap_or(0);
-    Some(json!({"effort": effort_of(budget), "summary": "auto"}))
+    Some(json!({"effort": named.unwrap_or_else(|| effort_of(budget)), "summary": "auto"}))
 }
 
 /// The system layers as one `instructions` string. The compiler's layers are
@@ -93,6 +100,13 @@ fn instructions(req: &ProviderRequest) -> Option<String> {
         .collect::<Vec<_>>()
         .join("\n\n");
     (!joined.is_empty()).then_some(joined)
+}
+
+/// The system text as the input's first item, a `developer` message. GPT-6.2 never caches the top-level
+/// `instructions` field (measured live: 0 of 5,581 tokens read in three calls, where the same text as a developer
+/// message read 5,588 of 5,591), and a cached prefix is what the layered request is built for.
+fn developer(text: &str) -> Value {
+    json!({"type": "message", "role": "developer", "content": [{"type": "input_text", "text": text}]})
 }
 
 /// A tool definition, Anthropic's `input_schema` becoming `parameters`.
@@ -134,6 +148,32 @@ fn result_text(b: &Value) -> String {
             .join(""),
         Some(other) => other.to_string(),
     }
+}
+
+/// A `tool_result`'s output: the one string OpenAI takes when it is text alone, or, when the tool returned a
+/// picture, the array of `input_text` and `input_image` parts the Responses API reads. A picture inside a string is
+/// only its base64: the model cannot see it, and spends loops decoding it.
+fn result_output(b: &Value) -> Value {
+    fn kind(p: &Value) -> Option<&str> {
+        p.get("type").and_then(Value::as_str)
+    }
+    if let Some(Value::Array(parts)) = b.get("content") {
+        if parts.iter().any(|p| kind(p) == Some("image")) {
+            return Value::Array(
+                parts
+                    .iter()
+                    .filter_map(|p| match kind(p) {
+                        Some("image") => image_part(p),
+                        _ => p
+                            .get("text")
+                            .and_then(Value::as_str)
+                            .map(|t| json!({"type": "input_text", "text": t})),
+                    })
+                    .collect(),
+            );
+        }
+    }
+    Value::String(result_text(b))
 }
 
 /// An image block as a data URL part.
@@ -197,7 +237,7 @@ fn message_items(role: &str, blocks: &[Value], out: &mut Vec<Value>) {
                 out.push(json!({
                     "type": "function_call_output",
                     "call_id": b.get("tool_use_id").and_then(Value::as_str).unwrap_or_default(),
-                    "output": result_text(b),
+                    "output": result_output(b),
                 }));
             }
             Some("thinking") => {
@@ -260,10 +300,11 @@ pub fn body(req: &ProviderRequest, stream: bool) -> Value {
     let mut m = Map::new();
     m.insert("model".into(), json!(req.model));
     m.insert("max_output_tokens".into(), json!(req.max_tokens));
+    let mut items = input(req);
     if let Some(i) = instructions(req) {
-        m.insert("instructions".into(), json!(i));
+        items.insert(0, developer(&i));
     }
-    m.insert("input".into(), Value::Array(input(req)));
+    m.insert("input".into(), Value::Array(items));
     let tools: Vec<Value> = req.tools.iter().filter_map(tool).collect();
     if !tools.is_empty() {
         m.insert("tools".into(), Value::Array(tools));
@@ -305,22 +346,33 @@ pub fn stop_reason(response: &Value, made_calls: bool) -> String {
 /// A Responses `usage` as the harness's. OpenAI reports its cache hits under
 /// `input_tokens_details.cached_tokens`, and those tokens are **also** counted
 /// in `input_tokens`, where Anthropic's are not: they are taken off so a reader
-/// that adds the fields does not count them twice. There is no cache-write
-/// figure on this protocol (the provider writes its own prefixes and bills
-/// none), so the write stays 0 and the ledger prices no write for this kind.
+/// that adds the fields does not count them twice. The models from GPT-5.6 on
+/// also report their cache writes under `input_tokens_details.cache_write_tokens`
+/// (30-minute writes cost 1.25 x input, 12-hour writes 2.5 x), again inside
+/// `input_tokens`: they are their own class here, priced at the catalog row's
+/// write prices.
 pub fn usage(u: &Value) -> Usage {
     let n = |k: &str| u.get(k).and_then(Value::as_u64).unwrap_or(0);
-    let cached = u
+    let d = |k: &str| {
+        u.get("input_tokens_details")
+            .and_then(|d| d.get(k))
+            .and_then(Value::as_u64)
+            .unwrap_or(0)
+    };
+    let (cached, written) = (d("cached_tokens"), d("cache_write_tokens"));
+    // The 12-hour writes (2.5 x input) are the "1h" price class; the 30-minute ones (1.25 x) the base write price.
+    let long = u
         .get("input_tokens_details")
-        .and_then(|d| d.get("cached_tokens"))
+        .and_then(|d| d.get("cache_write_tokens_details"))
+        .and_then(|d| d.get("ttl_12h_tokens"))
         .and_then(Value::as_u64)
         .unwrap_or(0);
     Usage {
-        input_tokens: n("input_tokens").saturating_sub(cached),
+        input_tokens: n("input_tokens").saturating_sub(cached + written),
         output_tokens: n("output_tokens"),
         cache_read_input_tokens: cached,
-        cache_creation_input_tokens: 0,
-        cache_creation_1h_input_tokens: 0,
+        cache_creation_input_tokens: written,
+        cache_creation_1h_input_tokens: long,
     }
 }
 
@@ -333,14 +385,20 @@ pub fn usage(u: &Value) -> Usage {
 pub fn block_of(item: &Value, invalid: &mut BTreeMap<String, String>) -> Option<Value> {
     match item.get("type").and_then(Value::as_str)? {
         "message" => {
+            // A refusal part is the model's own words and is shown as text. A message with no text at all has no
+            // block: an empty text block poisons the next call to Claude (a 400, "text content blocks must be
+            // non-empty") for as long as it stays in the transcript.
             let text: String = item
                 .get("content")?
                 .as_array()?
                 .iter()
-                .filter(|p| p.get("type").and_then(Value::as_str) == Some("output_text"))
-                .filter_map(|p| p.get("text").and_then(Value::as_str))
+                .filter_map(|p| match p.get("type").and_then(Value::as_str) {
+                    Some("output_text") => p.get("text").and_then(Value::as_str),
+                    Some("refusal") => p.get("refusal").and_then(Value::as_str),
+                    _ => None,
+                })
                 .collect();
-            Some(json!({"type": "text", "text": text}))
+            (!text.is_empty()).then(|| json!({"type": "text", "text": text}))
         }
         "function_call" => {
             let id = item
@@ -456,6 +514,17 @@ pub fn step(ev: &Value, invalid: &mut BTreeMap<String, String>, on_delta: DeltaS
     }
 }
 
+/// A response whose output holds a message with a `refusal` part.
+fn refused(response: &Value) -> bool {
+    response["output"].as_array().is_some_and(|o| {
+        o.iter().any(|i| {
+            i["content"]
+                .as_array()
+                .is_some_and(|c| c.iter().any(|p| p["type"] == "refusal"))
+        })
+    })
+}
+
 /// A finished response's fields on the [`ModelResponse`] being assembled.
 pub fn settle(out: &mut ModelResponse, response: &Value) {
     if let Some(m) = response.get("model").and_then(Value::as_str) {
@@ -472,6 +541,10 @@ pub fn settle(out: &mut ModelResponse, response: &Value) {
         .iter()
         .any(|b| b.get("type").and_then(Value::as_str) == Some("tool_use"));
     out.stop_reason = Some(stop_reason(response, made_calls));
+    // A model's own refusal (a message of a `refusal` part, and no calls) reads as the content filter's does.
+    if !made_calls && refused(response) && out.stop_reason.as_deref() == Some("end_turn") {
+        out.stop_reason = Some("refusal".into());
+    }
     if out.stop_reason.as_deref() == Some("refusal") {
         out.stop_details = response.get("incomplete_details").cloned();
     }
