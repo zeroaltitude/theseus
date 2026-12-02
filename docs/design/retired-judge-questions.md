@@ -69,6 +69,34 @@ named at startup.
   it only recorded the verdict before); one that set `small_talk_bar = true` is told that small-talk turns now
   carry admitted recall (the notes a greeting drew reach the model where they were withheld).
 
+## route.v14 retires route.v13 (2026-12-02, the owner's decisions of 15:43)
+
+The owner, deciding the four questions route.v13's landing left: an Opus effort cap is shelved ("a stronger model
+before more effort" is to be said in the route's words instead); GLM-5.3 Flash stays a pin; "it seems to me that
+unsure would bias towards a higher model, so i'd have it gravitate to the mode-model, sonnet"; and W22, the hardest
+design, goes to Fable. route.v14 is a new file, live on landing; route.v13 moves to `packs/retired/` byte for byte, is
+listed in `pack::RETIRED` with its two rules in `pack::RETIRED_ROLLBACK`, and its judgments still list and read.
+
+- **`route.v14`** keeps every field of route.v13, the `haiku` and `sonnet` blocks among them, and rewrites the `model`
+  question's instructions and its `opus`, `fable` and `parent` blocks. The instructions add that among the hard work a
+  stronger model comes before more effort: what Opus could reach only at its utmost effort is Fable's (deciding how a
+  whole system or a core mechanism should work when no options are given, a novel problem whose many parts interact,
+  a request for the hardest thinking, a problem Opus already tried), while weighing options already named stays
+  Opus's whatever they are for. Opus's block loses the overlap with Fable's: an attempt that failed counts when it
+  failed on another model, and a design is Opus's when its options are named or its component's job is decided.
+  `parent` says what the daemon now runs for it, below. The ladder adopts v14 (`WHY_ROUTE_V14`).
+- **An unsure answer leans up** (`routing::model::unsure_up`): an answer that names no model (`parent`, Jev's own or
+  the bar's) on a session routing moved below Sonnet runs as a pick of Sonnet, decided by `decide` itself, so the
+  floor and the cache hold apply. The row says `unsure`, with a detail that names the move. Sonnet stays; Opus and
+  Fable are never moved down by an unsure answer; a session whose own base is itself below Sonnet keeps route.v13's
+  rule, so a place deliberately set on a cheap model is not lifted. "Below" is the catalog's price of a short turn.
+  Under route.v13 a trivial turn that moved a session to Haiku kept it there for every ordinary turn after it that
+  named no model (the offline replay's trace, about twenty turns of the owner's direct messages).
+- **The warm return** (`routing::model::warm_return`): a switch the cache hold would defer, to Sonnet or to the
+  session's own base, goes at once while that model's prompt cache lives (`TurnRunner::warm_on`: its newest reply
+  within its cache lifetime). Both rules apply on a person's message and at a task's checkpoints.
+- **The labelled cases** (VERSION 7) only declare route.v14.
+
 ## route.v13 and effort.v2 retire route.v12 and effort.v1 (2026-12-02)
 
 The owner, 2026-12-02: "we just don't want Sonnet to be chosen as often; trivial SHOULD go lower (Haiku, etc.) and hard
