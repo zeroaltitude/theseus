@@ -60,8 +60,9 @@ fn the_request_carries_the_whole_call_in_the_responses_shape() {
     assert_eq!(b["stream"], true);
     // Nothing Theseus sends is retained on the provider's side.
     assert_eq!(b["store"], false);
-    // The system's layers, in the compiler's order, as one string.
-    assert_eq!(b["instructions"], "the header\n\nthe project");
+    // The system's layers, in the compiler's order, as one string: the input's first item, a developer message
+    // (GPT-6.2 never caches the `instructions` field).
+    assert_eq!(b.get("instructions"), None, "{b}");
     // Thinking on: the budget becomes an effort word, and the encrypted
     // reasoning is asked for, without which a thinking block cannot replay.
     assert_eq!(
@@ -85,6 +86,8 @@ fn the_request_carries_the_whole_call_in_the_responses_shape() {
     assert_eq!(
         b["input"],
         json!([
+            {"type": "message", "role": "developer",
+             "content": [{"type": "input_text", "text": "the header\n\nthe project"}]},
             {"type": "message", "role": "user",
              "content": [{"type": "input_text", "text": "count the hulls"}]},
             {"type": "reasoning", "id": "rs_4210", "encrypted_content": "ENCBLOB",
@@ -160,6 +163,7 @@ fn the_thinking_budget_becomes_an_effort_and_disabled_says_nothing() {
 #[test]
 fn only_this_providers_own_reasoning_is_replayed() {
     let mut r = request();
+    r.system = Vec::new();
     r.messages = vec![json!({"role": "assistant", "content": [
         {"type": "thinking", "thinking": "mine", "signature": "openai:rs_1:A"},
         {"type": "thinking", "thinking": "another vendor's", "signature": "EqoBCkYIBBgCKkA"},
@@ -433,4 +437,111 @@ fn only_a_data_line_is_an_event() {
     ] {
         assert!(super::data_of(line).is_none(), "{line}");
     }
+}
+
+/// The profile's own effort reaches the wire (live, 2026-12-02: low, medium, high and max profiles all sent `low`).
+#[test]
+fn the_profiles_effort_is_the_efforts_word_on_the_wire() {
+    for e in ["low", "medium", "high", "xhigh", "max"] {
+        let mut r = request();
+        r.output_config = Some(json!({"effort": e}));
+        assert_eq!(wire::body(&r, true)["reasoning"]["effort"], e);
+    }
+    // Named by neither, the budget's band still decides.
+    assert_eq!(
+        wire::body(&request(), true)["reasoning"]["effort"],
+        "medium"
+    );
+}
+
+/// A tool's picture goes as an `input_image` part beside its text; a result of text alone is still one string.
+#[test]
+fn a_tool_result_with_a_picture_is_an_array_of_parts() {
+    let png = json!({"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "AAAA"}});
+    let mut r = request();
+    r.messages[2] = json!({"role": "user", "content": [{"type": "tool_result", "tool_use_id": "call_8812",
+        "content": [{"type": "text", "text": "image.png: a PNG, 360x200"}, png]}]});
+    let items = wire::body(&r, true)["input"].as_array().unwrap().clone();
+    assert_eq!(
+        items.last().unwrap()["output"],
+        json!([
+            {"type": "input_text", "text": "image.png: a PNG, 360x200"},
+            {"type": "input_image", "image_url": "data:image/png;base64,AAAA"},
+        ])
+    );
+    // The control: text alone is the one string it always was.
+    let plain = wire::body(&request(), true)["input"]
+        .as_array()
+        .unwrap()
+        .clone();
+    assert_eq!(plain.last().unwrap()["output"], "two");
+}
+
+/// Cache writes are their own class: counted once (they are inside `input_tokens`), at the 30-minute or the
+/// 12-hour price.
+#[test]
+fn cache_writes_are_their_own_class_and_counted_once() {
+    let u = wire::usage(&json!({
+        "input_tokens": 6_667, "output_tokens": 5,
+        "input_tokens_details": {"cached_tokens": 0, "cache_write_tokens": 5_275,
+            "cache_write_tokens_details": {"ttl_30m_tokens": 5_275, "ttl_12h_tokens": 0}},
+    }));
+    assert_eq!(
+        (
+            u.input_tokens,
+            u.cache_creation_input_tokens,
+            u.cache_creation_1h_input_tokens
+        ),
+        (1_392, 5_275, 0)
+    );
+    let long = wire::usage(&json!({
+        "input_tokens": 1_000, "output_tokens": 1,
+        "input_tokens_details": {"cached_tokens": 100, "cache_write_tokens": 600,
+            "cache_write_tokens_details": {"ttl_30m_tokens": 200, "ttl_12h_tokens": 400}},
+    }));
+    assert_eq!(
+        (
+            long.input_tokens,
+            long.cache_read_input_tokens,
+            long.cache_creation_input_tokens,
+            long.cache_creation_1h_input_tokens
+        ),
+        (300, 100, 600, 400)
+    );
+    assert_eq!(
+        long.input_tokens + long.cache_read_input_tokens + long.cache_creation_input_tokens,
+        1_000
+    );
+}
+
+/// A refusal is shown as its words and ends the turn as a refusal; a message with no text is no block (the empty
+/// text block it used to leave made every later call to Claude a 400).
+#[test]
+fn a_refusal_reads_as_text_and_an_empty_message_is_no_block() {
+    let mut invalid = BTreeMap::new();
+    let refusal = json!({"type": "message", "role": "assistant",
+        "content": [{"type": "refusal", "refusal": "I can't help with that."}]});
+    assert_eq!(
+        wire::block_of(&refusal, &mut invalid),
+        Some(json!({"type": "text", "text": "I can't help with that."}))
+    );
+    for empty in [
+        json!({"type": "message", "role": "assistant", "content": []}),
+        json!({"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": ""}]}),
+    ] {
+        assert_eq!(wire::block_of(&empty, &mut invalid), None, "{empty}");
+    }
+    let mut out = super::super::ModelResponse::default();
+    wire::settle(
+        &mut out,
+        &json!({"status": "completed", "output": [refusal]}),
+    );
+    assert_eq!(out.stop_reason.as_deref(), Some("refusal"));
+    let mut fine = super::super::ModelResponse::default();
+    wire::settle(
+        &mut fine,
+        &json!({"status": "completed", "output": [
+        {"type": "message", "content": [{"type": "output_text", "text": "ok"}]}]}),
+    );
+    assert_eq!(fine.stop_reason.as_deref(), Some("end_turn"));
 }

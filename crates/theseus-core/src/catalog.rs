@@ -60,6 +60,11 @@
 //! every reserve and budget uses; only the ledger's `cost_*_at` reads the hour a
 //! call was made. `default_effort` is the effort a model runs at when Jev leaves
 //! it to the model.
+//!
+//! GPT-6.2 Sol and Astra (read 2026-12-02) are in `gpt`'s own file, as Mythos 5.2 is
+//! in `mythos`'s: OpenAI's published prices and limits as OpenClaw's OpenAI docs and
+//! manifest record them, checked by a live audit of the Responses arm. They are a
+//! pin and a subagent's model, never the router's.
 
 use std::collections::BTreeMap;
 
@@ -70,13 +75,14 @@ use theseus_protocol::Usage;
 
 use crate::config::Effort;
 
+mod gpt;
 mod mythos;
 mod peak;
 pub use peak::price_period_at;
 mod switch;
 pub use switch::{costs_more_to_switch, switch_cost, switch_cost_among, Switch};
 
-pub const BUILTIN_VERSION: &str = "2026-11-18.1";
+pub const BUILTIN_VERSION: &str = "2026-12-02.1";
 
 /// How a model takes (or refuses) the `thinking` request parameter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -358,6 +364,8 @@ impl TokenRates {
             Self::CLAUDE_OLD
         } else if model.starts_with("glm-") {
             Self::GLM
+        } else if model.starts_with("gpt-") {
+            gpt::RATES
         } else if model.starts_with("deepseek-") || model.starts_with("kimi-") {
             // Unmeasured: Claude's densest rates over-estimate, the safe
             // side for the keel. A probe of DeepSeek's own count is owed.
@@ -999,6 +1007,13 @@ fn deepseek_rows(e: &mut BTreeMap<String, CatalogEntry>) {
     );
 }
 
+/// The rows of the models other providers serve: DeepSeek's, Kimi's and OpenAI's GPT-6.2 (`gpt`'s own file).
+fn vendor_rows(e: &mut BTreeMap<String, CatalogEntry>) {
+    deepseek_rows(e);
+    kimi_rows(e);
+    gpt::rows(e);
+}
+
 /// Each option model's own default effort (theseus-9f72b, design §1.4 step 5):
 /// what the vendor runs the model at when a request carries no effort at all.
 /// The five Claude figures are each vendor's own model notes (the claude-api
@@ -1175,8 +1190,7 @@ impl Catalog {
                 ..glm(1_000_000, 128_000, 0.37, 1.25, 0.075, 0.37)
             },
         );
-        deepseek_rows(&mut e);
-        kimi_rows(&mut e);
+        vendor_rows(&mut e);
         default_efforts(&mut e);
         Self {
             version: BUILTIN_VERSION.into(),
@@ -1416,16 +1430,23 @@ mod tests {
             assert!(e.output_per_mtok >= e.input_per_mtok, "{id}");
             assert!(e.cache_read_per_mtok < e.input_per_mtok, "{id}");
             assert!(e.caches, "{id}: every built-in model caches");
-            if e.provider == "anthropic" {
-                // The reference: 1.25 × input for 5 minutes, 2 × for an hour.
-                assert_eq!(e.cache_write_per_mtok, 1.25 * e.input_per_mtok, "{id}");
-                assert_eq!(e.cache_write_1h_per_mtok, 2.0 * e.input_per_mtok, "{id}");
-            } else if e.provider == "moonshot" {
-                // Moonshot prices a 1-hour write apart: 2 × input, writes at input.
-                assert_eq!(e.cache_write_per_mtok, e.input_per_mtok, "{id}");
-                assert_eq!(e.cache_write_1h_per_mtok, 2.0 * e.input_per_mtok, "{id}");
-            } else {
-                assert_eq!(e.cache_write_1h_per_mtok, e.cache_write_per_mtok, "{id}");
+            match e.provider.as_str() {
+                "anthropic" => {
+                    // The reference: 1.25 × input for 5 minutes, 2 × for an hour.
+                    assert_eq!(e.cache_write_per_mtok, 1.25 * e.input_per_mtok, "{id}");
+                    assert_eq!(e.cache_write_1h_per_mtok, 2.0 * e.input_per_mtok, "{id}");
+                }
+                "moonshot" => {
+                    // Moonshot prices a 1-hour write apart: 2 × input, writes at input.
+                    assert_eq!(e.cache_write_per_mtok, e.input_per_mtok, "{id}");
+                    assert_eq!(e.cache_write_1h_per_mtok, 2.0 * e.input_per_mtok, "{id}");
+                }
+                "openai" => {
+                    // OpenAI: 1.25 × input for 30 minutes, 2.5 × for 12 hours (the "1h" price is the 12-hour one).
+                    assert_eq!(e.cache_write_per_mtok, 1.25 * e.input_per_mtok, "{id}");
+                    assert_eq!(e.cache_write_1h_per_mtok, 2.5 * e.input_per_mtok, "{id}");
+                }
+                _ => assert_eq!(e.cache_write_1h_per_mtok, e.cache_write_per_mtok, "{id}"),
             }
         }
         // The caching minimums, from the claude-api skill's reference.
@@ -1863,7 +1884,7 @@ mod tests {
         assert_eq!(h.bytes_per_token, TokenRates::CLAUDE);
         assert_eq!(TokenRates::of("claude-haiku-5-5"), TokenRates::CLAUDE);
         assert_eq!(image_tokens("claude-haiku-5-5", 1920, 1080), 2_691);
-        assert_eq!(c.version, "2026-11-18.1");
+        assert_eq!(c.version, "2026-12-02.1");
         // Sonnet 5.5's cache read is $0.10, the page's 0.05x of input.
         assert_eq!(
             c.get("claude-sonnet-5-5").unwrap().cache_read_per_mtok,
@@ -2022,13 +2043,14 @@ mod tests {
     }
 
     /// Every built-in row says where its model was made (theseus-a1wvq.1):
-    /// Claude's `us`, GLM's and DeepSeek's `cn`; none is `unknown`.
+    /// Claude's and OpenAI's `us`, GLM's, DeepSeek's and Moonshot's `cn`; none
+    /// is `unknown`.
     #[test]
     fn every_builtin_row_names_its_origin_and_glm_and_deepseek_are_cn() {
         let c = Catalog::builtin();
         for (id, e) in &c.entries {
             let want = match e.provider.as_str() {
-                "anthropic" => ModelOrigin::Us,
+                "anthropic" | "openai" => ModelOrigin::Us,
                 "zai" | "deepseek" | "moonshot" => ModelOrigin::Cn,
                 other => panic!("{id}: provider {other} has no origin rule"),
             };

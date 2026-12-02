@@ -21,8 +21,9 @@
 //! Not here, and named in theseus-bq73s's report rather than guessed at: a
 //! token counter (`/v1/responses` has no count endpoint, so
 //! [`Provider::count_tokens`] keeps the trait's refusal and `theseus census
-//! --exact` says so), and catalog rows for OpenAI's models, which an operator
-//! writes under `[catalog.<model>]` as the template already shows.
+//! --exact` says so), and catalog rows for OpenAI's models other than GPT-6.2 Sol
+//! and Astra (the catalog's `gpt` file has those two), which an operator writes under
+//! `[catalog.<model>]` as the template already shows.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
