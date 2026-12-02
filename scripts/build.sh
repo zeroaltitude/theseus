@@ -48,8 +48,9 @@
 #     wants a clock.
 #   - rust-embed's `deterministic-timestamps` (theseusd's manifest): the embedded
 #     web files carry no modification time.
-# The cockpit's build (cockpit/dist) is not committed; build it first with
-# `npm ci && npm run build` in cockpit/, and the binary embeds it.
+# The cockpit's build (crates/theseusd/cockpit/dist) is not committed, and theseusd embeds it only when it is there, so
+# this script builds it first, for every profile (`npm ci`, then `npm run build`, in cockpit/), and stops before cargo,
+# saying why, when node or npm is missing, a step fails, or no dist/index.html results (the self install, 2026-12-01).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.cargo/bin:$PATH"
@@ -80,6 +81,43 @@ case "$profile" in release | release-thin) ;; *)
   exit 2
   ;;
 esac
+
+# The cockpit, before cargo. theseusd's rust-embed is `allow_missing`, so a binary compiled without crates/theseusd/cockpit/dist
+# ships, installs, and serves "the cockpit is not built into this binary" at `/`. The self pipeline's install of 14402c52
+# (2026-11-29) was built here, in a fresh tree, and was that binary: this script only told a human to build the cockpit. So
+# every profile builds it, and a build that ends with no dist/index.html stops before cargo. node and npm are found on PATH,
+# as the gate finds them (a self build's PATH puts its pinned node first: theseus-core's sandbox/self_build.rs), and
+# `npm ci --offline` reads npm's cache first and the network second, as the gate does: a self build has no network, so a
+# package its cache lacks fails the build here, saying so, and never ships a binary without the cockpit.
+cockpit_dist=crates/theseusd/cockpit/dist/index.html
+cockpit_log="$(mktemp "${TMPDIR:-/tmp}/theseus-cockpit-build.XXXXXX")"
+cockpit_stop() { # the reason, then the end of npm's output: the build stops here, before cargo
+  echo "build: $1" >&2
+  if [ -s "$cockpit_log" ]; then
+    echo "build: the last 40 lines of npm's output:" >&2
+    tail -n 40 "$cockpit_log" | sed 's/^/  /' >&2
+  fi
+  echo "build: stopped before cargo: a theseusd built without the cockpit serves no web UI" >&2
+  rm -f "$cockpit_log"
+  exit 1
+}
+cockpit_lacks=""
+command -v node >/dev/null 2>&1 || cockpit_lacks=node
+command -v npm >/dev/null 2>&1 || cockpit_lacks="${cockpit_lacks:+$cockpit_lacks and }npm"
+if [ -n "$cockpit_lacks" ]; then
+  cockpit_stop "the cockpit, the web UI theseusd embeds, is built with node and npm, and PATH has no $cockpit_lacks (PATH=$PATH): put the pinned node first on PATH (NODE_PIN in crates/theseus-core/src/sandbox/self_build.rs; nvm install it)"
+fi
+echo "build: the cockpit: npm ci, then npm run build, in cockpit/ (node $(node -v), npm $(npm -v))"
+if ! (cd cockpit && npm ci --offline --no-audit --no-fund) >"$cockpit_log" 2>&1; then
+  echo "build: npm's cache lacks a package, or cannot install it; installing over the network (npm ci)"
+  (cd cockpit && npm ci --no-audit --no-fund) >>"$cockpit_log" 2>&1 ||
+    cockpit_stop "\`npm ci\` failed in cockpit/ (a self build has no network, so a package npm's cache lacks is refused)"
+fi
+(cd cockpit && npm run -s build) >>"$cockpit_log" 2>&1 || cockpit_stop "\`npm run build\` failed in cockpit/"
+[ -f "$cockpit_dist" ] ||
+  cockpit_stop "\`npm run build\` passed in cockpit/, but $cockpit_dist, the shell theseusd embeds, is not there: vite.config.ts's outDir and theseusd's web.rs must name the same directory"
+rm -f "$cockpit_log"
+echo "build: the cockpit is built: $cockpit_dist"
 
 root="$(pwd -P)"
 cargo_home="${CARGO_HOME:-$HOME/.cargo}"

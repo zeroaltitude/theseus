@@ -483,9 +483,10 @@ The owner runs Theseus as a systemd user service. A joined build is installed pr
 yes for installs.
 
 1. **Build** the joined commit, from a clean `main` equal to `origin/main`:
-   - Build the cockpit first (`npm ci && npm run build` in `cockpit/`). Its output is embedded when present and is not
-     committed. After a red cockpit join, rebuild it, because an untracked build survives a reset.
-   - Then run `scripts/build.sh --profile release`. It builds with `--locked`, fixed embedded paths, and
+   - Run `scripts/build.sh --profile release`. It builds the cockpit first (`npm ci`, then `npm run build`, in
+     `cockpit/`), because theseusd embeds it only when it is there and the build is not committed, and it stops, saying
+     why, when node or npm is missing, a step fails, or `crates/theseusd/cockpit/dist/index.html` is not there. Then it
+     builds with `--locked`, fixed embedded paths, and
      `SOURCE_DATE_EPOCH` from the commit, so two builds of one commit are the same bytes (`scripts/repro.sh` proves
      it).
    - It also checks size: a binary that grew more than 1 MB fails, unless the owner accepted the growth
