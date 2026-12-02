@@ -1535,7 +1535,29 @@ class DenyDaily(unittest.TestCase):
 BUILD_CARGO = r"""#!/usr/bin/env bash
 mkdir -p target/release
 printf 'daemon\n' >target/release/theseusd
+[ ! -f crates/theseusd/cockpit/dist/index.html ] || : >target/release/cockpit-seen
 [ -z "${STUB_BUILD_MOVE:-}" ] || echo "edited during the build" >>notes.txt
+exit 0
+"""
+
+# Stand-ins for node and npm, which build.sh runs before cargo (the self install shipped a theseusd with no cockpit,
+# 2026-12-01). `npm run build` writes crates/theseusd/cockpit/dist/index.html, from cockpit/, unless STUB_NPM_NO_DIST is
+# set; STUB_NPM_FAIL says which step fails: "offline" (only `npm ci --offline`), "ci" (every `npm ci`) or "build". Each
+# call is one line of $STUB_NPM_LOG.
+BUILD_NODE = "#!/usr/bin/env bash\necho v24.18.0\n"
+BUILD_NPM = r"""#!/usr/bin/env bash
+echo "$*" >>"${STUB_NPM_LOG:-/dev/null}"
+case "$1" in
+  -v | --version) echo 11.21.1 ;;
+  ci)
+    case " $* " in *" --offline "*) [ "${STUB_NPM_FAIL:-}" != offline ] || { echo "npm error code ENOTCACHED" >&2; exit 1; } ;; esac
+    [ "${STUB_NPM_FAIL:-}" != ci ] || { echo "npm error package.json and the lock file are not in sync" >&2; exit 1; }
+    ;;
+  run)
+    [ "${STUB_NPM_FAIL:-}" != build ] || { echo "vite: the build failed" >&2; exit 1; }
+    [ -n "${STUB_NPM_NO_DIST:-}" ] || { mkdir -p ../crates/theseusd/cockpit/dist && echo "<!doctype html>" >../crates/theseusd/cockpit/dist/index.html; }
+    ;;
+esac
 exit 0
 """
 
@@ -1550,15 +1572,18 @@ class BuildStamp(unittest.TestCase):
         self.home, self.root = tmp / "home", tmp / "tree"
         bin_dir = self.home / ".cargo" / "bin"
         bin_dir.mkdir(parents=True)
-        (bin_dir / "cargo").write_text(BUILD_CARGO)
-        (bin_dir / "cargo").chmod(0o755)
+        for name, text in (("cargo", BUILD_CARGO), ("node", BUILD_NODE), ("npm", BUILD_NPM)):
+            (bin_dir / name).write_text(text)
+            (bin_dir / name).chmod(0o755)
         (self.root / "scripts").mkdir(parents=True)
         for name in ("build.sh", "tree-stamp.sh"):
             (self.root / "scripts" / name).write_text((HERE / name).read_text())
             (self.root / "scripts" / name).chmod(0o755)
         (self.root / "scripts" / "discard-eh-frame.ld").write_text("")
+        (self.root / "cockpit").mkdir()
+        (self.root / "cockpit" / "package.json").write_text("{}\n")
         (self.root / "notes.txt").write_text("a tracked file\n")
-        (self.root / ".gitignore").write_text("target\n")
+        (self.root / ".gitignore").write_text("target\ndist\n")
         self.env = {k: v for k, v in os.environ.items() if k not in ("CARGO_TARGET_DIR", "CARGO_HOME", "SOURCE_DATE_EPOCH")}
         self.env.update({"HOME": str(self.home), "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_AUTHOR_NAME": "t",
                          "GIT_AUTHOR_EMAIL": "", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": ""})
@@ -1615,6 +1640,70 @@ class BuildStamp(unittest.TestCase):
         said = [line for line in (p.stdout + p.stderr).splitlines() if line not in (ok.stdout + ok.stderr).splitlines()]
         self.assertEqual(len(said), 1, said)
         self.assertTrue(said[0].startswith("build: the sizes were not recorded for STATS.md"), said)
+
+    # The cockpit, before cargo (the self install shipped a theseusd with no cockpit, 2026-12-01).
+
+    def npm_calls(self):
+        """What build.sh asked npm to do, less the `npm -v` its banner prints."""
+        log = self.root.parent / "npm.log"
+        return [c for c in log.read_text().splitlines() if c != "-v"] if log.exists() else []
+
+    def test_the_cockpit_is_built_before_cargo_runs_and_cargo_finds_it(self):
+        p = self.build(STUB_NPM_LOG=str(self.root.parent / "npm.log"))
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual(self.npm_calls(), ["ci --offline --no-audit --no-fund", "run -s build"])
+        self.assertTrue((self.root / "target" / "release" / "cockpit-seen").exists(), "cargo ran with no cockpit/dist")
+        self.assertEqual(run(["git", "status", "--porcelain"], self.root, self.env).stdout, "", "nothing in the tree")
+        self.assertIn("build: the cockpit is built: crates/theseusd/cockpit/dist/index.html", p.stdout)
+
+    def test_npm_ci_asks_the_cache_first_and_the_network_second_and_both_failing_stops_the_build(self):
+        log = str(self.root.parent / "npm.log")
+        p = self.build(STUB_NPM_LOG=log, STUB_NPM_FAIL="offline")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual(self.npm_calls(), ["ci --offline --no-audit --no-fund", "ci --no-audit --no-fund", "run -s build"])
+        shutil.rmtree(self.root / "target")
+        p = self.build(STUB_NPM_FAIL="ci")
+        self.assertNotEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertIn("`npm ci` failed in cockpit/", p.stderr)
+        self.assertIn("npm error package.json and the lock file are not in sync", p.stderr)
+        self.assertIn("stopped before cargo", p.stderr)
+        self.assertFalse((self.root / "target").exists(), "cargo ran after a failed npm ci")
+
+    def test_a_build_with_no_node_or_npm_on_path_stops_before_cargo_and_says_so(self):
+        # A directory of links to what build.sh needs and nothing else, so no host's own node or npm is on the PATH.
+        tools = self.root.parent / "tools"
+        tools.mkdir()
+        for tool in ("bash", "dirname", "mktemp", "tail", "sed", "rm", "git", "cut", "sha256sum", "stat", "xargs", "head", "tr", "cat"):
+            if shutil.which(tool):
+                (tools / tool).symlink_to(shutil.which(tool))
+        bin_dir = self.home / ".cargo" / "bin"
+        (bin_dir / "npm").unlink()
+        (bin_dir / "node").unlink()
+        p = self.build(PATH=str(tools))
+        self.assertNotEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertIn("PATH has no node and npm", p.stderr)
+        self.assertIn(f"PATH={bin_dir}:{tools}", p.stderr)
+        self.assertIn("NODE_PIN", p.stderr)
+        self.assertIn("stopped before cargo", p.stderr)
+        self.assertFalse((self.root / "target").exists(), "cargo ran with no npm")
+        (bin_dir / "node").write_text(BUILD_NODE)
+        (bin_dir / "node").chmod(0o755)
+        p = self.build(PATH=str(tools))
+        self.assertNotEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertIn("PATH has no npm (", p.stderr)
+        self.assertFalse((self.root / "target").exists(), "cargo ran with no npm")
+
+    def test_a_cockpit_build_that_fails_or_leaves_no_index_html_stops_before_cargo(self):
+        p = self.build(STUB_NPM_FAIL="build")
+        self.assertNotEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertIn("`npm run build` failed in cockpit/", p.stderr)
+        self.assertIn("vite: the build failed", p.stderr)
+        self.assertFalse((self.root / "target").exists(), "cargo ran after a failed cockpit build")
+        p = self.build(STUB_NPM_NO_DIST="1")
+        self.assertNotEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertIn("crates/theseusd/cockpit/dist/index.html, the shell theseusd embeds, is not there", p.stderr)
+        self.assertIn("stopped before cargo", p.stderr)
+        self.assertFalse((self.root / "target").exists(), "cargo ran with no cockpit/dist")
 
 
 if __name__ == "__main__":

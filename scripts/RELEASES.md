@@ -59,6 +59,14 @@ on the WSL host.
     builds: a feature a dev-dependency adds reaches the tests alone, and the check does not see it.
   - rust-embed's `deterministic-timestamps` (theseusd's manifest) gives the embedded web files no modification time. A
     plain `cargo build --release` still works, and embeds the directory it was built in.
+  - **The cockpit** (2026-12-01). `build.sh` builds it first, for every profile: `npm ci --offline` (then `npm ci` over the
+    network when npm's cache lacks a package, as the gate does), then `npm run build`, in `cockpit/`, with the node and npm
+    on `PATH` (a self build's `PATH` puts its pinned node first, `sandbox/self_build.rs`). It stops before cargo, saying
+    why, when node or npm is missing, a step fails, or `crates/theseusd/cockpit/dist/index.html` is not there. theseusd's
+    `rust-embed` is `allow_missing`, so without this the install the self pipeline built in a fresh tree (14402c52,
+    2026-11-29) was a daemon that serves "the cockpit is not built into this binary" at `/`: `build.sh` only told a human
+    to build the cockpit first. It does not enforce the pinned node (the gate does; `setup.sh` documents node 22 or
+    later), and it builds the cockpit on every run, so `setup.sh`'s own step before it is now repeated.
 - **The profiles.** `release` is fat LTO with one codegen unit: **the install profile** and a tagged release's (since
   theseus-o2myi; the owner's yes, 2026-10-19). `release-thin` (cargo reserves the name `install`) is thin LTO with 16
   codegen units: the quick build, for the benches, the AWS hand, or a try-out, never an install. Outputs are

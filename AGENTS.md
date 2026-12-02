@@ -73,8 +73,8 @@ Directory guides: each crate, `cockpit`, and `scripts` has an `AGENTS.md`.
 
 - **`cockpit/src/protocol.gen/`**: the cockpit's TypeScript, written from the Rust types by theseus-protocol's test
   `the_cockpits_types_are_generated_from_the_rust_ones`. `git add` what it writes; the gate fails when it is stale.
-- **`crates/theseusd/cockpit/dist/`**: the cockpit's build, ignored by git and embedded when present. Build it before
-  a release build. The gate builds it before the suite, whose tests of `/` read it.
+- **`crates/theseusd/cockpit/dist/`**: the cockpit's build, ignored by git and embedded when present. `scripts/build.sh`
+  builds it before cargo and stops without it. The gate builds it before the suite, whose tests of `/` read it.
 - **`Cargo.lock`**: regenerated, never merged by hand.
 
 ### Where the big things live
