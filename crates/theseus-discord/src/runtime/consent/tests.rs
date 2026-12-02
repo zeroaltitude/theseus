@@ -179,3 +179,48 @@ fn nothing_shown_is_cut() {
     assert!(address_words(&long).is_none());
     assert!(address_words("https://auth.example.invalid/a").is_some());
 }
+
+/// The paste and token forms fit Discord's caps as built (issue 71): the 19th sign-in's paste
+/// modal was refused with 50035, its description 118 against the cap of 100, and the token
+/// form's 148. The builder clips as a net; each raw text is written to fit, and the test holds
+/// it there — the built description must be the raw whole, so the net is never in use.
+#[test]
+fn the_paste_and_token_forms_fit_discords_caps() {
+    use crate::runtime::{aws_alerts, google_sign_in, mcp_sign_in};
+    let address = "The whole address (at most 4,000 characters), kept nowhere.";
+    let token = "The Token=… value, or the whole link (copy it, do not open it; at most 4,000).";
+    for (m, about) in [
+        (mcp_sign_in::modal("s1"), address),
+        (google_sign_in::modal("g1"), address),
+        (aws_alerts::modal("a1"), token),
+    ] {
+        let d = &m["data"];
+        assert!(
+            d["title"].as_str().unwrap().chars().count() <= super::TITLE_MAX,
+            "title over the cap: {}",
+            d["title"]
+        );
+        let c = &d["components"][0];
+        assert!(
+            c["label"].as_str().unwrap().chars().count() <= super::LABEL_MAX,
+            "label over the cap: {}",
+            c["label"]
+        );
+        assert_eq!(
+            c["description"].as_str().unwrap(),
+            about,
+            "the raw text must fit the cap whole; the clip is the net, never in use here"
+        );
+    }
+    // A too-long text comes back clipped, never refused: the net holds.
+    let long = "z".repeat(200);
+    let f = super::form("x:1", "t", "l", &long);
+    assert_eq!(
+        f["data"]["components"][0]["description"]
+            .as_str()
+            .unwrap()
+            .chars()
+            .count(),
+        super::ABOUT_MAX
+    );
+}
