@@ -192,7 +192,7 @@ impl Rig {
 impl Rig {
     /// A week of work: three small tasks report, a slow one is cancelled, a call
     /// asks and is answered, and a timer fires.
-    fn while_away(&self) -> [String; 2] {
+    fn while_away(&self) {
         let r = self;
         // It is away. Three small tasks report, each under a conversation of its own.
         for _ in 0..3 {
@@ -209,8 +209,8 @@ impl Rig {
         });
         r.call("task.cancel", json!({"task": task})).unwrap();
         // A call asks, and is answered.
-        let note = r.open();
-        r.ask(&note, "Please write the note.");
+        let c = r.open();
+        r.ask(&c, "Please write the note.");
         let q = r.wait("the question", || {
             let s = r.call("work.watch", json!({"limit": 50})).ok()?;
             let _ = r.call("work.unwatch", json!({}));
@@ -222,23 +222,20 @@ impl Rig {
         });
         // As the owner: from a terminal (theseus-5rvss), since a process with none is an agent's.
         r.answer_on_a_terminal(&q, "approve");
+        // The note's turn reads its answered call before the timer's message exists: the stand-in
+        // model reads another conversation's unanswered message in a turn the harness opened, and
+        // would set the note a timer of its own (one timer, one line).
+        r.wait("the note's answered call read", || {
+            r._model
+                .requests()
+                .iter()
+                .any(|q| q.to_string().contains("note.txt (5 bytes)"))
+                .then_some(())
+        });
         // A timer fires.
         let c = r.open();
         r.ask(&c, "Please set a timer.");
-        [note, c]
     }
-}
-
-/// Each expected conversation woke once, not two wakes for the same conversation.
-fn both_woke(d: &Value, sessions: &[String; 2]) -> bool {
-    let lines = d["lines"].as_array().unwrap();
-    count(d, "woke") == 2
-        && sessions.iter().all(|session| {
-            lines.iter().any(|line| {
-                line["kind"] == "woke"
-                    && line["work"]["session_id"].as_str() == Some(session.as_str())
-            })
-        })
 }
 
 /// A digest as a failure prints it: where it reads from and to, whether from the ledger, and each
@@ -323,14 +320,14 @@ fn what_happened_while_a_client_was_away_is_told_once_from_where_it_left() {
         r.why(&[("read again", &again)])
     );
 
-    let wakes = r.while_away();
+    r.while_away();
 
     // Back: every one of them, told once.
     let d = r.wait("the whole digest", || {
         let d = r.digest(left);
         let k = Rig::kinds(&d);
         let n = |kind: &str| -> u64 { k.iter().filter(|(x, _)| x == kind).map(|(_, c)| c).sum() };
-        (n("reported") == 3 && n("cancelled") == 1 && n("answered") == 1 && both_woke(&d, &wakes))
+        (n("reported") == 3 && n("cancelled") == 1 && n("answered") == 1 && n("woke") >= 1)
             .then_some(d)
     });
     assert_eq!(d["from"].as_u64(), Some(left), "{}", shown(&d));
@@ -387,9 +384,10 @@ fn what_happened_while_a_client_was_away_is_told_once_from_where_it_left() {
     for kind in ["reported", "cancelled", "answered"] {
         assert_eq!(n(&from_ledger, kind), n(&d, kind), "{kind} {}", r.why(&ds));
     }
-    assert!(
-        both_woke(&from_ledger, &wakes),
-        "one wake per conversation: {}",
+    assert_eq!(
+        n(&from_ledger, "woke"),
+        1,
+        "one timer, one line: {}",
         r.why(&ds)
     );
 
@@ -441,14 +439,14 @@ fn a_stop_between_telling_and_the_next_arrival_tells_nothing_twice() {
         .as_u64()
         .unwrap();
     let _ = r.call("work.unwatch", json!({}));
-    let wakes = r.while_away();
+    r.while_away();
     let told = r.wait("the whole digest", || {
         let d = r.digest(left);
         (count(&d, "reported") == 3
             && count(&d, "cancelled") == 1
             && count(&d, "answered") == 1
-            && both_woke(&d, &wakes))
-        .then_some(d)
+            && count(&d, "woke") == 1)
+            .then_some(d)
     });
     assert_eq!(
         told["from_ledger"],
@@ -468,7 +466,6 @@ fn a_stop_between_telling_and_the_next_arrival_tells_nothing_twice() {
         r.why(&[("read from its end", &after), ("live", &told)])
     );
     let again = r.digest(left);
-    assert!(both_woke(&again, &wakes), "{}", shown(&again));
     assert_eq!(again["from_ledger"], json!(true), "{again}");
     for kind in ["reported", "cancelled", "answered", "woke"] {
         let ds = [("from the ledger", &again), ("live", &told)];
@@ -491,7 +488,6 @@ fn a_stop_between_telling_and_the_next_arrival_tells_nothing_twice() {
         r.why(&[("read again from its end", &after), ("live", &told)])
     );
     let again = r.digest(left);
-    assert!(both_woke(&again, &wakes), "{}", shown(&again));
     for kind in ["reported", "cancelled", "answered", "woke"] {
         let ds = [("from the ledger", &again), ("live", &told)];
         assert_eq!(
