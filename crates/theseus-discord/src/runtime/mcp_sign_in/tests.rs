@@ -50,8 +50,9 @@ fn the_card_has_sign_in_and_sign_out_and_the_form_one_field() {
     let m = modal("abc123");
     assert_eq!(m["data"]["custom_id"], "mcpin:m:abc123");
     let about = m["data"]["components"][0]["description"].as_str().unwrap();
-    assert!(about.contains("passes through Discord"), "{about}");
+    assert!(about.contains("kept nowhere"), "{about}");
     assert!(about.contains("4,000"), "{about}");
+    assert!(about.chars().count() <= consent::ABOUT_MAX, "{about}");
     let fields = m["data"]["components"].as_array().unwrap();
     assert_eq!(fields.len(), 1);
     assert_eq!(fields[0]["component"]["custom_id"], FIELD);

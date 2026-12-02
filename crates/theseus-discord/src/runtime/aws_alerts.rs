@@ -76,8 +76,7 @@ pub(crate) fn modal(id: &str) -> Value {
         &format!("{MODAL}{id}"),
         "Confirm the alerts",
         "The token from SNS's email",
-        "The Token=… value, or the whole link (copy it; do not open it; at most 4,000 \
-         characters). It passes through Discord to Theseus, and is kept nowhere.",
+        "The Token=… value, or the whole link (copy it, do not open it; at most 4,000).",
     )
 }
 

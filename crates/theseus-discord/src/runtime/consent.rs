@@ -162,25 +162,31 @@ pub(crate) fn modal(prefix: &str, id: &str, title: &str) -> Value {
         &format!("{prefix}:m:{id}"),
         title,
         "The address your browser ended on",
-        "The whole address, from the bar (at most 4,000 characters). It passes through Discord to \
-         Theseus, and is kept nowhere.",
+        "The whole address (at most 4,000 characters), kept nowhere.",
     )
 }
 
-/// A form of one field, `head` its custom id, whose value is read by `pasted` alone.
+/// A form of one field, `head` its custom id, whose value is read by `pasted` alone. Discord caps
+/// the title and the label at 45 and the description at 100, so each is clipped to its cap: the
+/// texts these forms carry are written to fit, and the clip is the net a future edit lands in.
 pub(crate) fn form(head: &str, title: &str, label: &str, about: &str) -> Value {
     json!({"type": 9, "data": {
         "custom_id": head,
-        "title": title,
+        "title": crate::render::clip(title, TITLE_MAX),
         "components": [{
             "type": 18,
-            "label": label,
-            "description": about,
+            "label": crate::render::clip(label, LABEL_MAX),
+            "description": crate::render::clip(about, ABOUT_MAX),
             "component": {"type": 4, "custom_id": FIELD, "style": 2,
                           "required": true, "max_length": MAX},
         }],
     }})
 }
+
+/// Discord's caps on a modal's title, a field's label, and a field's description.
+pub(crate) const TITLE_MAX: usize = 45;
+pub(crate) const LABEL_MAX: usize = 45;
+pub(crate) const ABOUT_MAX: usize = 100;
 
 /// A card a turn offered on this pattern, as the courier posts it: its text, its key, its
 /// buttons (`Buttons::Consent`, by its kind).
