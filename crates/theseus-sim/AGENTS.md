@@ -31,8 +31,8 @@ Key modules: `lifecycle.rs`, `kernel_sim.rs`, `fake_discord.rs`, `discord_proof.
     median over its budget plus the phase's margin (`lifecycle::margin_ms`, re-derived from main's own recorded rows
     for the median by theseus-ao9eq; the p95 it judged before is the slowest of the ten samples, which failed on an
     unchanged main 8% to 25% of the time by phase), and a run
-    whose fewest frames a cancel are over `lifecycle::CANCEL_FRAMES` (2; its most is printed, not judged, since under
-    load it picks up other work's frames; theseus-kq4n). The cancel's budget is 100 ms since cancel-fast.
+    with any cancel outside 1 to `lifecycle::CANCEL_FRAMES` (2). The cancel and turn benches both exclude pure
+    memory-pass and ladder frames. The cancel also excludes judge-only frames from the previous exchange. Mixed cancel frames count. The cancel's budget is 100 ms since cancel-fast.
     A restart after a clean stop must not repair the store's index (`Start.index_repaired`, from the store phase): the
     shutdown phase fails on a repair after each `shutdown`, and after one SIGTERM, sent once the MCP server listens,
     which is the stop a service manager sends (theseus-7okz9: a repair of a big index is seconds before serving).

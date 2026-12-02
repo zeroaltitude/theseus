@@ -74,21 +74,35 @@ fn quiet_report() -> Report {
     }
 }
 
-/// theseus-kq4n: a run fails when the cancel that wrote the fewest frames
-/// wrote more than two, as every cancel before cancel-fast did (five),
-/// and the busy allowance never carries it, a count. Its most is not
-/// judged: under load it picks up other work's frames.
 #[test]
-fn a_run_whose_fewest_frames_a_cancel_are_over_two_fails() {
-    assert_eq!(
-        CancelFrames::of(&[2, 7, 2, 3]),
-        Some(CancelFrames { least: 2, most: 7 })
-    );
+fn a_cancel_must_write_its_frames_and_every_sample_must_fit() {
     assert_eq!(CancelFrames::of(&[]), None);
     let mut r = quiet_report();
     assert!(r.ok(), "no cancel phase: nothing to judge");
-    r.cancel_frames = CancelFrames::of(&[2, 2, 7]);
-    assert!(r.ok(), "the fewest is 2; the 7 is other work's");
+    let frame = |records: &[&str]| crate::walcount::Frame {
+        first: 1,
+        records: records.iter().map(|r| r.to_string()).collect(),
+    };
+    let window = vec![
+        frame(&["meta:ladder.day"]),
+        frame(&["execution", "action"]),
+        frame(&["ledger:memory.labeled"]),
+        frame(&["ledger:content.unjudged", "meta:labels.trs_1", "session"]),
+        frame(&["ledger:action.cancel_verified", "node"]),
+    ];
+    let (owned, _) = crate::perf::split_cancel_frames(window.clone());
+    r.cancel_frames = CancelFrames::of(&[owned.len()]);
+    assert!(r.ok());
+    let mut split = window;
+    split.push(frame(&["meta:labels.trs_1", "session", "node"]));
+    let (extra, _) = crate::perf::split_cancel_frames(split);
+    r.cancel_frames = CancelFrames::of(&[owned.len(), extra.len()]);
+    assert!(
+        !r.ok_with(65),
+        "one extra cancel frame fails even beside a clean sample"
+    );
+    r.cancel_frames = CancelFrames::of(&[0, 2]);
+    assert!(!r.ok(), "no observed cancel frame is not a measurement");
     r.cancel_frames = CancelFrames::of(&[3, 5, 5]);
     assert!(!r.ok(), "the fewest is 3, over 2");
     assert!(!r.ok_with(65), "a count gets no busy allowance");

@@ -46,9 +46,16 @@ impl Programs for Sh {
         _ms: u64,
     ) -> ProbeRun {
         self.cwds.lock().unwrap().push(cwd.to_path_buf());
+        // A fixture's own identity for a step's commit or merge, as the dry
+        // replay's stand-in has (`validate::tests_dry`): never the caller's
+        // global git config, which a test home does not have.
         let out = std::process::Command::new(&argv[0])
             .args(&argv[1..])
             .current_dir(cwd)
+            .env("GIT_AUTHOR_NAME", "fixture")
+            .env("GIT_AUTHOR_EMAIL", "fixture@example.invalid")
+            .env("GIT_COMMITTER_NAME", "fixture")
+            .env("GIT_COMMITTER_EMAIL", "fixture@example.invalid")
             .output();
         match out {
             Ok(o) => ProbeRun {

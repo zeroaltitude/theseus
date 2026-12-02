@@ -25,7 +25,14 @@ use crate::Core;
 const DM: &str = "dm:271828182845904523";
 
 fn rig() -> Rig {
-    rig_deferring(crate::tests_places::no_standing_admissions, |_| {
+    // The exact request census includes the fixture's paths. Keep their width
+    // identical to the frozen count, even inside the routine runner's TMPDIR.
+    let dir = tempfile::Builder::new()
+        .prefix(crate::scratch::PREFIX)
+        .permissions(std::os::unix::fs::PermissionsExt::from_mode(0o700))
+        .tempdir_in("/tmp")
+        .unwrap();
+    crate::tests_places::rig_deferring_in(dir, crate::tests_places::no_standing_admissions, |_| {
         Scripted::text("Hello.")
     })
 }

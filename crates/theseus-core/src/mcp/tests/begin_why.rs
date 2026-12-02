@@ -108,10 +108,11 @@ async fn check(cases: Vec<Case>) {
 /// failing to start, is not reached here.)
 #[tokio::test]
 async fn each_kind_of_the_server_tells_a_press_its_marker_and_the_cli_its_sentence() {
-    let closed = {
-        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        l.local_addr().unwrap().port()
-    };
+    // Bound for the whole test and never listening: a connect is refused, and no other test's
+    // listener can take the port, as one could take a port whose listener was dropped.
+    let held = tokio::net::TcpSocket::new_v4().unwrap();
+    held.bind(([127, 0, 0, 1], 0).into()).unwrap();
+    let closed = held.local_addr().unwrap().port();
     let plain = Fake::new(fake::Config {
         name: "docs".into(),
         ..Default::default()

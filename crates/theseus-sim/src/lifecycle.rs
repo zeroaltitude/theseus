@@ -429,13 +429,9 @@ pub fn verdicts(phases: &[(String, Summary)], sessions: u64, margin: Option<f64>
         .collect()
 }
 
-/// The most frames the cancel that wrote the fewest of a run may write
-/// (theseus-kq4n): the cancel's own, before the job is asked, then the job's
-/// acknowledgement, its verdict and the call's answer in one more
-/// (theseus-dwoj; theseusd's `cancel_frames` test holds the two). Each run's
-/// fewest is judged, never its most, which picks up frames of other work
-/// under load (memory's labelling ones). A count: the busy allowance never
-/// carries it.
+/// Every cancel may write at most two frames: its request, then the job's
+/// acknowledgement, verdict and call answer together. Pure background writes
+/// are accounted separately; a mixed or unknown frame is charged in full.
 pub const CANCEL_FRAMES: usize = 2;
 
 /// The frames each cancel of the `cancel` phase wrote, read from the WAL.
@@ -454,9 +450,9 @@ impl CancelFrames {
         })
     }
 
-    /// The fewest is within `CANCEL_FRAMES`.
+    /// Every measured cancel wrote a frame and stayed within the limit.
     pub fn ok(&self) -> bool {
-        self.least <= CANCEL_FRAMES
+        self.least > 0 && self.most <= CANCEL_FRAMES
     }
 }
 
@@ -1813,7 +1809,19 @@ fn cancel_phase(
             let t = Instant::now();
             let c = rig.call("execution.cancel", json!({"execution_id": exec}))?;
             let ms = t.elapsed().as_secs_f64() * 1000.0;
-            frames.push(tail.read()?);
+            let (owned, background) = crate::perf::split_cancel_frames(tail.read()?);
+            if !background.is_empty() {
+                eprintln!(
+                    "cancel: {} background frames excluded: {}",
+                    background.len(),
+                    background
+                        .iter()
+                        .map(crate::walcount::Frame::label)
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                );
+            }
+            frames.push(owned);
             let cancelled = c["cancelled_actions"].as_array().map_or(0, Vec::len);
             let v = &c["verdicts"][0];
             if cancelled != 1
@@ -2226,10 +2234,10 @@ pub fn print(r: &Report) {
     }
     if let Some(f) = &r.cancel_frames {
         println!(
-            "  cancel: {} to {} frames a cancel; the fewest {} its limit of {CANCEL_FRAMES}",
+            "  cancel: {} to {} frames a cancel; each must write 1 to {CANCEL_FRAMES}: {}",
             f.least,
             f.most,
-            if f.ok() { "within" } else { "is OVER" }
+            if f.ok() { "ok" } else { "FAILED" }
         );
     }
     let answers: Vec<String> = r

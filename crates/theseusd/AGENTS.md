@@ -98,6 +98,7 @@ Key modules: `main.rs`, `web.rs`, `install/`. Read by: (a binary).
   the daemon recorded in the store as it wrote it (theseus-zmgb); an edited copy makes the start exec itself to read
   the vault first. After serving, the vault is read once, and a changed note restarts the daemon in place: an exec
   of `/proc/self/exe`, with the same pid.
+- **Pending settings recovery** (`src/change_back.rs`, core `config_change/restart.rs`): an unreadable marker in the selected state directory refuses startup, never means no operation. An interrupted plain restart refuses a second start and never restores a settings file: it changed no settings. Receipt discovery still uses the explicit state directory, or the directory named by the configuration; staged state-directory redirection is not covered by this guard. `tests/plain_restart_recovery.rs` holds the refusal paths.
 - **Every clean stop is one path**: the `shutdown` method, SIGINT, SIGTERM, and a restart onto a changed note. Each
   writes `server.stopping` and checkpoints, so the next start replays nothing. The store's close takes the stop's
   last checkpoint again, so a record a task the stop never waited for writes after it is not replayed either: the

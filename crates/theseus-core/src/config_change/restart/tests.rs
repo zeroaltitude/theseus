@@ -160,3 +160,40 @@ fn a_symlinked_state_directory_is_the_same_directory() {
         "a = 1\n"
     );
 }
+
+#[test]
+fn a_plain_restart_never_rolls_back_a_file_even_when_the_copy_is_valid() {
+    let d = tempfile::tempdir().unwrap();
+    let (marker, mut p) = pending(d.path(), "a = 1\n", "a = 2\n");
+    p.restart_only = true;
+    let file = p.file.clone();
+    assert!(roll_back(&marker, &mut p, "unhealthy", &file).is_err());
+    assert_eq!(std::fs::read_to_string(file).unwrap(), "a = 2\n");
+    assert_eq!(p.stage, Stage::Restarting);
+}
+
+#[test]
+fn a_corrupt_or_dangling_marker_is_not_an_absent_operation() {
+    let d = tempfile::tempdir().unwrap();
+    let marker = d.path().join(MARKER);
+    std::fs::write(&marker, "{").unwrap();
+    assert_eq!(begin(&marker), Begin::Refuse);
+    std::fs::remove_file(&marker).unwrap();
+    std::os::unix::fs::symlink(d.path().join("missing"), &marker).unwrap();
+    assert_eq!(begin(&marker), Begin::Refuse);
+    std::fs::remove_file(&marker).unwrap();
+    assert_eq!(begin(&marker), Begin::Normal);
+}
+
+#[test]
+fn an_unreadable_pending_record_blocks_the_settings_writer() {
+    let d = tempfile::tempdir().unwrap();
+    let marker = marker_path(d.path());
+    std::fs::create_dir_all(marker.parent().unwrap()).unwrap();
+    let w = crate::config_change::Where::new(None, d.path().into());
+    std::fs::write(&marker, "{").unwrap();
+    assert!(crate::config_change::answer::one_write(&w).is_err());
+    assert_eq!(std::fs::read_to_string(&marker).unwrap(), "{");
+    std::fs::remove_file(&marker).unwrap();
+    assert!(crate::config_change::answer::one_write(&w).is_ok());
+}

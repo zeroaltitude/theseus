@@ -418,12 +418,18 @@ async fn daemon(cli: Cli, lookup: Lookup, origin: Instant, sd: systemd::Systemd)
             match begin {
                 restart::Begin::Watch(p) => watch = Some((marker, p)),
                 restart::Begin::Tell(p) => told = Some((marker, p)),
+                restart::Begin::RollBackNow(p) if p.restart_only => {
+                    anyhow::bail!("the approved plain restart never confirmed; leaving staged settings untouched. Review the pending restart before starting again.");
+                }
                 restart::Begin::RollBackNow(p) => {
                     let why = "the start onto the change never became healthy";
                     if let Some(exit) = change_back::go_back(&marker, p, why, &config_file) {
                         return Ok(exit);
                     }
                 }
+                restart::Begin::Refuse => anyhow::bail!(
+                    "cannot read the pending restart record; refusing to load staged settings"
+                ),
                 restart::Begin::Normal => {}
             }
         }

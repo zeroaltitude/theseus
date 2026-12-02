@@ -260,6 +260,11 @@ pub(crate) fn rig_on(
     let mut p = crate::rpc::Parts::for_tests(cfg, says.clone(), store);
     parts(&mut p);
     let core = Core::build(p).unwrap();
+    let program = work.path().join("bin/theseusd");
+    core.tools
+        .root_install
+        .stand_in(super::root_install::Seams::for_service(Some(&program)));
+    core.set_units(super::tests_installing::said("inactive", &[]));
     core.tools.self_pr.set_env(hermetic());
     core.self_resume(&SelfResumeParams::default(), &Answerer::from("the CLI"))
         .unwrap();
@@ -277,6 +282,7 @@ impl Rig {
         Seams {
             reviewer: self.stand.clone(),
             tests: Arc::new(Scripts),
+            installer: Arc::new(Builds::default()),
             lock_every: Duration::from_millis(50),
             lock_wait: Duration::from_secs(60),
             ..Seams::default()

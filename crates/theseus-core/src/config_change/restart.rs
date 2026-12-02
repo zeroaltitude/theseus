@@ -107,7 +107,18 @@ pub fn save(path: &Path, p: &Pending) -> std::io::Result<()> {
 
 /// The marker at `path`: none when there is none, or it is not one.
 pub fn load(path: &Path) -> Option<Pending> {
-    serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()
+    load_checked(path).ok().flatten()
+}
+
+/// Only a genuinely absent marker means no pending operation.
+pub(crate) fn load_checked(path: &Path) -> std::io::Result<Option<Pending>> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => serde_json::from_str(&text)
+            .map(Some)
+            .map_err(std::io::Error::other),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound && !path.is_symlink() => Ok(None),
+        Err(e) => Err(e),
+    }
 }
 
 /// The change is over: its marker is kept under its own name, so no later
@@ -129,6 +140,8 @@ pub fn finish(path: &Path, p: &Pending) {
 pub enum Begin {
     /// Nothing is pending.
     Normal,
+    /// The marker exists but cannot establish what the owner approved.
+    Refuse,
     /// The first start onto the change: go on, and watch for health.
     Watch(Pending),
     /// A start onto the change that never confirmed: go back now.
@@ -140,8 +153,10 @@ pub enum Begin {
 /// Read the marker at `path` and mark a first start `started`. Writing the
 /// mark is what makes a second start find it.
 pub fn begin(path: &Path) -> Begin {
-    let Some(mut p) = load(path) else {
-        return Begin::Normal;
+    let mut p = match load_checked(path) {
+        Ok(Some(p)) => p,
+        Ok(None) => return Begin::Normal,
+        Err(_) => return Begin::Refuse,
     };
     match p.stage {
         Stage::Confirmed => Begin::Normal,
@@ -164,6 +179,9 @@ pub fn begin(path: &Path) -> Begin {
 /// the file is no longer what the change wrote, or when the copy is not what
 /// was kept. `config` is the settings file this daemon serves from.
 pub fn roll_back(path: &Path, p: &mut Pending, why: &str, config: &Path) -> Result<(), String> {
+    if p.restart_only {
+        return Err("a plain restart changed no settings; no file will be restored and no retry is authorized".into());
+    }
     // A path is the same directory or file by what it names, not how it is
     // spelled: a state directory reached through a symlink is its own.
     let canon = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());

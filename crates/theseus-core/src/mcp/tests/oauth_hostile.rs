@@ -284,6 +284,56 @@ fn port_of(begun: &Value) -> u64 {
     u64::from(u.port().unwrap())
 }
 
+/// The listening socket on `127.0.0.1:port` that this process holds: its
+/// inode, from `/proc/net/tcp` and this process's own descriptors.
+///
+/// A sign-in's listener is named by its socket, not its port, because a
+/// connect cannot say whose listener answers it. A port given back is soon
+/// another's: every process on the machine draws from one ephemeral range
+/// (4096 ports on the WSL host), and the suite's other tests bind loopback
+/// fakes all the time. Beside the oauth tests, a connect 100 ms after a
+/// sign-in's listener closed reached another test's listener (or connected
+/// to itself) in about one probe in nine, and failed this test in one run
+/// in five, while the sign-in's own socket had closed every time.
+fn listener_of(port: u64) -> Option<u64> {
+    let ip = u32::from_ne_bytes([127, 0, 0, 1]);
+    let at = format!("{ip:08X}:{port:04X}");
+    let table = std::fs::read_to_string("/proc/net/tcp").unwrap();
+    let held = table.lines().skip(1).filter_map(|line| {
+        let f: Vec<&str> = line.split_whitespace().collect();
+        // State 0A: listening.
+        (f.get(1)?.eq_ignore_ascii_case(&at) && *f.get(3)? == "0A")
+            .then(|| f.get(9)?.parse::<u64>().ok())
+            .flatten()
+    });
+    let mine = held_sockets();
+    held.into_iter().find(|inode| mine.contains(inode))
+}
+
+/// The inode of every socket this process holds a descriptor for.
+fn held_sockets() -> Vec<u64> {
+    std::fs::read_dir("/proc/self/fd")
+        .unwrap()
+        .flatten()
+        .filter_map(|e| {
+            let to = std::fs::read_link(e.path()).ok()?;
+            let to = to.to_str()?;
+            to.strip_prefix("socket:[")?.strip_suffix(']')?.parse().ok()
+        })
+        .collect()
+}
+
+/// Whether the socket `inode` is still open: held by this process, or still
+/// a listening row of the machine's table.
+fn open(inode: u64) -> bool {
+    let listed = std::fs::read_to_string("/proc/net/tcp")
+        .unwrap()
+        .lines()
+        .skip(1)
+        .any(|line| line.split_whitespace().nth(9) == Some(&inode.to_string()));
+    listed || held_sockets().contains(&inode)
+}
+
 /// A sign-in's listener lives only while it waits: a second begin closes the
 /// first's, and the end of a sign-in closes its own.
 #[tokio::test]
@@ -299,6 +349,7 @@ async fn a_listener_lives_only_while_its_sign_in_waits() {
     .await;
     let p1 = port_of(&first);
     assert!(listens(p1).await);
+    let s1 = listener_of(p1).expect("the first sign-in listens, in this process");
     let second = call(
         &r.core,
         Surface::Cli,
@@ -307,11 +358,9 @@ async fn a_listener_lives_only_while_its_sign_in_waits() {
     )
     .await;
     let p2 = port_of(&second);
+    let s2 = listener_of(p2).expect("the second sign-in listens, in this process");
     tokio::time::sleep(Duration::from_millis(100)).await;
-    assert!(
-        !listens(p1).await,
-        "the replaced sign-in's listener is closed"
-    );
+    assert!(!open(s1), "the replaced sign-in's listener is closed");
     let sent_to = r.auth.browse(second["url"].as_str().unwrap(), false).await;
     let done = call(
         &r.core,
@@ -322,10 +371,7 @@ async fn a_listener_lives_only_while_its_sign_in_waits() {
     .await;
     assert_eq!(done["state"], "done", "{done}");
     tokio::time::sleep(Duration::from_millis(100)).await;
-    assert!(
-        !listens(p2).await,
-        "the finished sign-in's listener is closed"
-    );
+    assert!(!open(s2), "the finished sign-in's listener is closed");
 }
 
 /// A first write that fails fails the sign-in, in plain words: nothing is

@@ -57,7 +57,7 @@ impl Units for Said {
     }
 }
 
-fn said(state: &str, running: &[String]) -> Arc<Said> {
+pub(super) fn said(state: &str, running: &[String]) -> Arc<dyn Units> {
     Arc::new(Said {
         state: Some(state.into()),
         running: Ok(running.to_vec()),
@@ -289,9 +289,10 @@ fn fake_systemctl(r: &Rig, list: &str) -> tempfile::TempDir {
     let path = d.path().join("systemctl");
     std::fs::write(&path, script).unwrap();
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-    *crate::rsi::pipeline::installing::SYSTEMCTL.lock().unwrap() = Some(path);
     r.core
-        .set_units(Arc::new(crate::rsi::pipeline::installing::Systemd));
+        .set_units(Arc::new(crate::rsi::pipeline::installing::Systemd::new(
+            path,
+        )));
     d
 }
 

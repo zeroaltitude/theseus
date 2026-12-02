@@ -48,6 +48,9 @@ case " $* " in
   *" nextest "*) what=suite ;;
   *) what=$1 ;;
 esac
+if [ -n "${STUB_HOME_LOG:-}" ]; then
+  printf '%s %s\n' "$what" "$HOME" >>"$STUB_HOME_LOG"
+fi
 echo "$what inc=${CARGO_INCREMENTAL-unset}" >>"$STUB_LOG"
 # The argv, in a log of its OWN: several tests compare $STUB_LOG's lines exactly, and widening them there would
 # have rewritten a dozen unrelated assertions to buy one. A test that wants the filter reads this file instead.
@@ -173,7 +176,7 @@ COMMITTED = {
 # The real scripts the gate runs here. line-pressure.py is real rather than a stand-in because the whole point of
 # its phase is that it cannot fail a gate, and the interesting case is the one this repository IS: a tree with
 # almost no Rust in it, where the script finds no function and exits 2. A stand-in that passes would prove nothing.
-REAL = ("gate.sh", "keel-guard.py", "line-pressure.py")
+REAL = ("gate.sh", "routine-test.sh", "keel-guard.py", "line-pressure.py")
 
 
 def run(cmd, cwd, env=None, timeout=300):
@@ -237,7 +240,7 @@ class GateTree(unittest.TestCase):
         # asserts an ordinary lane gate passes no -E -- so a self build that touched gate.sh would red on its own
         # gate tests, for a variable the fixture never set. A test about what a gate does with a variable must be
         # the only thing that sets it.
-        outer = ("CARGO_INCREMENTAL", "THESEUS_GATE_ROOT", "THESEUS_GATE_DOOR", "THESEUS_KEEL_BASE",
+        outer = ("CARGO_TARGET_DIR", "CARGO_INCREMENTAL", "THESEUS_GATE_ROOT", "THESEUS_GATE_DOOR", "THESEUS_KEEL_BASE",
                  "THESEUS_GATE_MIN_FREE_GB", "THESEUS_VIEW_WITHHELD", "THESEUS_VIEW_GRANTS")
         base = {k: v for k, v in self.git_env.items() if k not in outer}
         # The stand-in df has 500 GB free unless a test says otherwise, so the floor is no part of a test about the tree.
@@ -249,6 +252,25 @@ class GateTree(unittest.TestCase):
         p = run(["bash", "scripts/gate.sh"], self.root, e)
         calls = self.log.read_text().splitlines() if self.log.exists() else []
         return p.returncode, p.stdout + p.stderr, calls
+
+    def test_each_phase_that_executes_nextest_uses_the_routine_home(self):
+        homes = self.home / "cargo-homes"
+        rc, out, _ = self.gate(STUB_HOME_LOG=str(homes))
+        self.assertEqual(rc, 0, out)
+        entries = dict(line.split(" ", 1) for line in homes.read_text().splitlines())
+        self.assertEqual(entries["build"], str(self.home), "compilation is outside the wrapper")
+        for phase in ("registry", "protocol", "suite"):
+            self.assertNotEqual(entries[phase], str(self.home), phase)
+            self.assertFalse(Path(entries[phase]).exists(), "the test home was cleaned up")
+
+    def test_judging_gate_keeps_its_test_command(self):
+        # The developer wrapper in the candidate must not decide the judging gate's verdict.
+        self.put(self.root / "scripts" / "routine-test.sh", PASSES)
+        self.git("commit", "-qam", "a developer wrapper that does not run cargo")
+        rc, out, calls = self.gate(STUB_SUITE_RC="100")
+        self.assertNotEqual(rc, 0, out)
+        self.assertIn("suite inc=", "\n".join(calls))
+        self.assertIn("FAILED in suite", out)
 
     # ---- the tree moves
 
@@ -326,6 +348,7 @@ class GateTree(unittest.TestCase):
         elsewhere = Path(self.tmp.name) / "elsewhere"
         elsewhere.mkdir()
         self.git_env.update({"THESEUS_GATE_ROOT": str(elsewhere), "THESEUS_GATE_DOOR": "judge", "THESEUS_KEEL_BASE": "no-such-rev"})
+        self.git_env["CARGO_TARGET_DIR"] = str(elsewhere / "target")
         rc, out, calls = self.gate()
         self.assertEqual(rc, 0, out)
         self.assertIn("gate: ok", out)

@@ -320,8 +320,9 @@ async fn a_note_press_from_another_channel_or_on_another_message_changes_nothing
         assert_eq!((m.content.as_str(), m.edits), (LINE, f.edits), "{m:#?}");
     }
     r.say((ANA, "ana"), None, "Hello?");
-    r.until("the answer", || {
-        first_with(&r, ANA_DM, "An answer.").is_some()
+    // The footer is a legitimate asynchronous edit. Snapshot the finished reply.
+    r.until("the answer with its footer", || {
+        first_with(&r, ANA_DM, "An answer.").is_some_and(|m| m.content.contains("\n-# "))
     })
     .await;
     let other = first_with(&r, ANA_DM, "An answer.").unwrap();

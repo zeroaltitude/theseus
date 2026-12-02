@@ -244,7 +244,7 @@ impl Rig {
     fn run_as_builder(&self, id: &str, argv: &[&str]) -> Value {
         let state = self.place.state.clone();
         let folder = builder_dir::ensure(&state, &self.tree.slug).unwrap();
-        let home = PathBuf::from(std::env::var("HOME").unwrap());
+        let home = operator_home();
         let mut env = theseus_core::sandbox::self_build_env(&home, &folder);
         for (k, v) in theseus_core::sandbox::builder_env(&folder) {
             env.retain(|(ek, _)| *ek != k);
@@ -287,6 +287,19 @@ impl Rig {
     fn read(&self, rel: &str) -> String {
         std::fs::read_to_string(self.path(rel)).unwrap_or_default()
     }
+}
+
+/// The operator's HOME as a job's view has it. The view binds `[sandbox] ro_paths` (`~/.cargo`, `~/.rustup`)
+/// at their canonical paths, and a builder's PATH names cargo under the HOME it is given, so the two must be one
+/// directory. They are for a plain HOME; the routine runner's test home (`scripts/gate.sh`) holds the developer's
+/// toolchain by links, and this names it where they lead.
+fn operator_home() -> PathBuf {
+    let home = PathBuf::from(std::env::var("HOME").unwrap());
+    home.join(".cargo")
+        .canonicalize()
+        .ok()
+        .and_then(|c| c.parent().map(Path::to_path_buf))
+        .unwrap_or(home)
 }
 
 /// As root L1 refuses every job; that is all there is to check.

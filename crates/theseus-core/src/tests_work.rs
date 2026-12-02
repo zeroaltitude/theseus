@@ -493,16 +493,22 @@ async fn the_substrate_scenario_reads_as_one_tree_and_pings_for_the_right_reason
     // the task that asks is quiet about it.
     let count = |why: Why| s.w.notices.iter().filter(|n| n.why == why).count();
     assert_eq!((count(Why::Asked), count(Why::Answered)), (1, 1));
-    check_golden(&shape_of(&mut s.w));
+    check_golden(&shape_of(
+        &mut s.w,
+        s.r.core.cfg.tools.projects_dir.as_deref().unwrap(),
+    ));
     s.drain.abort();
 }
 
 /// The scenario as the owner would have had it: every notice the policy made
 /// (once each) and the tree at the end, with ids as they first appear and every
 /// run of digits a `#`.
-fn shape_of(w: &mut Watcher) -> String {
+fn shape_of(w: &mut Watcher, work: &str) -> String {
     let held = w.held();
-    let mut tidy = Tidy::default();
+    let mut tidy = Tidy {
+        ids: vec![],
+        work: work.into(),
+    };
     let mut lines: Vec<String> = w
         .notices
         .iter()
@@ -556,30 +562,17 @@ fn shape_of(w: &mut Watcher) -> String {
 
 /// Ids by their first appearance, the scenario's temporary directory as
 /// `<work>`, and every run of digits `#`: a golden of shapes, not numbers.
-#[derive(Default)]
 struct Tidy {
     ids: Vec<String>,
+    work: String,
 }
 
 impl Tidy {
     fn line(&mut self, text: &str) -> String {
-        let s = self.ids_aliased(text);
-        // A test core's directory is `crate::scratch`'s (theseus-5hr6i), or
-        // a bare `tempfile` one.
-        let scratch = format!("/tmp/{}", crate::scratch::PREFIX);
-        let at = [s.find("/tmp/.tmp"), s.find(&scratch)]
-            .into_iter()
-            .flatten()
-            .min();
-        let s = match at {
-            Some(at) => {
-                let end = s[at..]
-                    .find("/work")
-                    .map_or(s.len(), |e| at + e + "/work".len());
-                format!("{}<work>{}", &s[..at], &s[end..])
-            }
-            None => s,
-        };
+        // The rig knows its exact root; TMPDIR can be nested or outside /tmp.
+        // Match its children, never an unrelated path that shares a prefix.
+        let text = text.replace(&format!("{}/", self.work), "<work>/");
+        let s = self.ids_aliased(&text);
         let mut out = String::new();
         let mut in_run = false;
         for c in s.chars() {
@@ -618,6 +611,30 @@ impl Tidy {
             }
         }
         out
+    }
+}
+
+#[test]
+fn the_work_golden_normalizes_only_its_actual_fixture_root() {
+    for work in [
+        "/tmp/theseus-test-abcdef/work",
+        "/tmp/nested/fixture/work",
+        "/var/tmp/fixture/work",
+    ] {
+        let mut tidy = Tidy {
+            ids: vec![],
+            work: work.into(),
+        };
+        assert_eq!(
+            tidy.line(&format!("fs.write {work}/c.txt?")),
+            "fs.write <work>/c.txt?"
+        );
+        let other = format!("fs.write {work}-other/c.txt?");
+        assert_eq!(tidy.line(&other), other);
+        assert_eq!(
+            tidy.line("fs.write /elsewhere/c.txt?"),
+            "fs.write /elsewhere/c.txt?"
+        );
     }
 }
 

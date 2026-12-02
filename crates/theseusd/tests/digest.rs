@@ -222,6 +222,16 @@ impl Rig {
         });
         // As the owner: from a terminal (theseus-5rvss), since a process with none is an agent's.
         r.answer_on_a_terminal(&q, "approve");
+        // The note's turn reads its answered call before the timer's message exists: the stand-in
+        // model reads another conversation's unanswered message in a turn the harness opened, and
+        // would set the note a timer of its own (one timer, one line).
+        r.wait("the note's answered call read", || {
+            r._model
+                .requests()
+                .iter()
+                .any(|q| q.to_string().contains("note.txt (5 bytes)"))
+                .then_some(())
+        });
         // A timer fires.
         let c = r.open();
         r.ask(&c, "Please set a timer.");
