@@ -162,8 +162,7 @@ pub(crate) fn modal(prefix: &str, id: &str, title: &str) -> Value {
         &format!("{prefix}:m:{id}"),
         title,
         "The address your browser ended on",
-        "The whole address, from the bar (at most 4,000 characters). It passes through Discord to \
-         Theseus, and is kept nowhere.",
+        "The whole address (at most 4,000 characters), kept nowhere.",
     )
 }
 
