@@ -10,8 +10,10 @@ stays embedded, byte for byte, its judgments under its own text. The core guide'
 
 ## The route pack is `route.v11`
 
-Since issue 46 the acting route pack is `route.v12`, and `route.v11` is retired: see
-[`retired-judge-questions.md`](retired-judge-questions.md), "Issue 46". What follows is v11's own record.
+Since issue 46 the acting route pack was `route.v12`, and `route.v11` is retired: see
+[`retired-judge-questions.md`](retired-judge-questions.md), "Issue 46". Since 2026-12-02 it is `route.v13`, with
+`effort.v2` beside it, and `route.v12` and `effort.v1` are retired (the same file, "route.v13 and effort.v2").
+What follows is v11's own record.
 
 `inbound::ROUTE_PACK` names `route.v11`: `route.v10` word for word, with the `fable` option's description saying Fable 5.2 at its
 catalog prices ($8 in, $40 out, $0.20 a cache read per million) where v10 said Fable 5.1. The owner chose it ("1 A; 2 A", 2026-11-14
@@ -38,7 +40,7 @@ was told), `provider::tests`, and the post-mortem line's two readings (`postmort
 
 ## The effort pack is told how the last turn ran (theseus-8euum)
 
-`effort.v1`'s state carries `previous_turn: {effort, failed}` when the session's previous turn is known (`routing/effort/previous.rs`
+`effort.v1`'s state (and `effort.v2`'s, and since route.v13 the route pack's too) carries `previous_turn: {effort, failed}` when the session's previous turn is known (`routing/effort/previous.rs`
 reads the previous `route.decided` row and a `turn.failed` row of the same turn; the row carries `class`, and `is_attempt` leaves out
 the refusals no effort could address). Nothing post-processes an effort answer: the owner ruled "tell it, don't force it" (2026-11-14
 13:54). Proof: `tests_effort_memory` and `theseus_judge`'s `the_effort_state_carries_the_previous_turn_and_only_when_there_is_one`.

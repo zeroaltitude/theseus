@@ -69,6 +69,42 @@ named at startup.
   it only recorded the verdict before); one that set `small_talk_bar = true` is told that small-talk turns now
   carry admitted recall (the notes a greeting drew reach the model where they were withheld).
 
+## route.v13 and effort.v2 retire route.v12 and effort.v1 (2026-12-02)
+
+The owner, 2026-12-02: "we just don't want Sonnet to be chosen as often; trivial SHOULD go lower (Haiku, etc.) and hard
+SHOULD go higher (Fable, Opus should sometimes be chosen). Remember, this all applies to the thinking setting we send
+as well." Both new versions are new files, live on landing; the old files move to `packs/retired/` byte for byte, are
+listed in `pack::RETIRED` with their rules in `pack::RETIRED_ROLLBACK` (route.v12's two, effort.v1's none), and their
+judgments still list and read.
+
+- **`route.v13`** keeps every field of `route.v12` but the `model` question's instructions and option blocks, and it
+  offers no `deepseek_flash`. No model is the default: the cheap tier takes trivial and mechanical work, Sonnet ordinary
+  work (and builds, unless the brief shows a failed attempt or an unknown cause), Opus the hard work its block lists
+  (a failed attempt, a cause still unknown, a live incident, a change across many parts, review, triage, comparison),
+  and Fable open system design and problems Opus could not solve. A short reply inherits the difficulty of the work it
+  continues. Flash stays in `routing::model::OPTIONS`, so a pin of it, or a pack that offers it, runs it; the switch's
+  price weighs only the acting pack's options (`routing::model::offered`), so the state never names Flash as cheaper.
+  The ladder adopts v13 (`WHY_ROUTE_V13`).
+- **`effort.v2`** has three levels where `effort.v1` had five: `low` for trivial work, `high` for ordinary (and under
+  the bar, as before), `max` for hard. A profile may still set `medium` or `xhigh`; a pin keeps its profile's effort.
+- **The state** (version 2 of the route and effort slices) adds `objective`, what the session is working on (a task's
+  brief for a later message in its session, else the thread's goal), and the route slice adds `previous_turn`. The
+  facts take the previous turn's own first compile estimate as the size where the daemon has it (its `route.decided`
+  row; a checkpoint's row, which carries a later loop's compile, is passed over), and name no warm model once the
+  last reply is older than its model's cache lifetime: the shortest TTL of the profiles that run the model, else
+  `[cache] ttl`, and at most five minutes in a task's session, whose conversation is cached for five minutes. A
+  judgment stored before version 2 (every `route.v12` and `effort.v1` one) is not asked again by a replay under any
+  pack: its state's builder version differs, and an inbound state cannot be rebuilt, so the replay leaves it out and
+  says why. A case file replays as before, and rebanding stored answers on new thresholds asks nothing again.
+- **The labelled cases** (the file's VERSION 6) move W8 and W26 to Opus by the owner's word, W11 and W14 to Sonnet
+  (no Flash option), put every effort on the three levels, and add W45 to W53.
+- **A warm-cache guard** (`routing::model::warm_guard`) keeps a session on its warm model when a pick of the cheap
+  tier would cost more than staying for the message; the row says `cache_hold` ("held to keep the cache"). The warmth
+  is read at the decision by the facts' rule (the session's last reply, within its model's cache lifetime), so a
+  verdict carried from an earlier message is weighed against the cache as it is, and it must be the turn's own
+  model's. The guard holds only where staying keeps that cache: the same top-level effort, sent the same way (in a
+  message or at the top), as the session's last request on that model.
+
 ## Issue 46: the live packs lose the questions nothing reads
 
 Each new version below is a new file: the old file minus whole question tables and the rules named, with its own
