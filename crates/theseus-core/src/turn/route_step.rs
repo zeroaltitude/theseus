@@ -513,6 +513,9 @@ impl TurnRunner {
             takes: self.catalog.get(model).is_some_and(|e| e.effort),
         };
         let decided = effort::decide_open(runs, answer, at.acts, carried);
+        // The model's ceiling (`CatalogEntry::effort_ceiling`): a harder answer runs at it.
+        let ceiling = self.catalog.get(model).and_then(|e| e.effort_ceiling);
+        let decided = effort::capped(decided, ceiling);
         Some(self.stick(t, spec, decided, answer, (model, tokens), at.checkpoint))
     }
 

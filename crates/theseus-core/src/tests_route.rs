@@ -82,6 +82,16 @@ pub(crate) fn offering_flash(r: &Rig) {
         .stand_in(crate::judge::inbound::ROUTE_PACK, p);
 }
 
+/// Opus 5.5 without its effort ceiling (`CatalogEntry::effort_ceiling`), as a
+/// `[catalog]` table lifts it: for a test whose point is a level Jev set on it.
+pub(crate) fn opus_uncapped(c: &mut Config) {
+    let row = crate::catalog::CatalogRow {
+        effort_ceiling: Some(crate::config::Effort::Max),
+        ..Default::default()
+    };
+    c.catalog.insert("claude-opus-5-5".into(), row);
+}
+
 pub(crate) fn rig(jev: Option<&FakeJev>, n: usize, tweak: impl FnOnce(&mut Config)) -> Rig {
     let dir = Arc::new(crate::scratch::tempdir());
     rig_on(dir, jev, n, tweak, board())

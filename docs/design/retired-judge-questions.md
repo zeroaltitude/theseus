@@ -87,6 +87,10 @@ judgments still list and read.
   The ladder adopts v13 (`WHY_ROUTE_V13`).
 - **`effort.v2`** has three levels where `effort.v1` had five: `low` for trivial work, `high` for ordinary (and under
   the bar, as before), `max` for hard. A profile may still set `medium` or `xhigh`; a pin keeps its profile's effort.
+  A model's catalog row may cap the level Jev's answer sets (`effort_ceiling`; `routing::effort::capped`), so hard
+  work moves to a stronger model before it moves to `max`: Opus 5.5 runs at `high` at most, by the Opus-max vs
+  Fable-high pilot of 2026-12-02 (Fable 5.2 at high solved 8 of 10 tasks for $11.22, Opus 5.5 at max 7 of 10 for
+  $12.76). The row keeps what Jev said beside the level run, and a `[catalog]` table sets or lifts a ceiling.
 - **The state** (version 2 of the route and effort slices) adds `objective`, what the session is working on (a task's
   brief for a later message in its session, else the thread's goal), and the route slice adds `previous_turn`. The
   facts take the previous turn's own first compile estimate as the size where the daemon has it (its `route.decided`

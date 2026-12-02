@@ -50,11 +50,15 @@ fn top(req: &ProviderRequest) -> Option<&str> {
 
 /// A warm Opus session at max that Jev moves to Haiku at low moves: Opus takes
 /// its level at the top, so staying at low would write its cache again, and the
-/// read the guard would weigh is not what staying costs (the review's B2).
+/// read the guard would weigh is not what staying costs (the review's B2). Its
+/// effort ceiling is lifted: the point is the change of level.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_warm_opus_session_at_max_moves_to_haiku_at_low() {
     let jev = FakeJev::start().unwrap();
-    let r = rig(Some(&jev), 2, haiku_long);
+    let r = rig(Some(&jev), 2, |c| {
+        haiku_long(c);
+        crate::tests_route::opus_uncapped(c);
+    });
     says(&jev, "opus", "max", 0.95);
     let one = turn(
         &r.core,

@@ -93,7 +93,7 @@ async fn the_recorded_digest_is_the_request_sent_with_its_effort() {
     let jev = FakeJev::start().unwrap();
     mode(&jev, "sophisticated", 0.95);
     effort(&jev, "max", 0.95);
-    let r = rig(Some(&jev), 1, |_| {});
+    let r = rig(Some(&jev), 1, crate::tests_route::opus_uncapped);
     let res = turn(
         &r.core,
         None,

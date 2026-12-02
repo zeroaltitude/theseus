@@ -76,7 +76,7 @@ pub use peak::price_period_at;
 mod switch;
 pub use switch::{costs_more_to_switch, switch_cost, switch_cost_among, Switch};
 
-pub const BUILTIN_VERSION: &str = "2026-11-18.1";
+pub const BUILTIN_VERSION: &str = "2026-12-02.1";
 
 /// How a model takes (or refuses) the `thinking` request parameter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -253,6 +253,11 @@ pub struct CatalogEntry {
     /// vendor figure is on record.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_effort: Option<Effort>,
+    /// The highest effort Jev's answer sets on this model (effort.v2): a level
+    /// above it runs at it (`routing::effort::capped`), so hard work moves to a
+    /// stronger model before it moves to a higher effort. None: no ceiling.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort_ceiling: Option<Effort>,
     /// The provider's off-peak prices, where it has them (DeepSeek's): the
     /// ledger prices a call at the rate in force when it was made. The row's
     /// own prices stay the peak ones, which reserves and budgets use.
@@ -640,6 +645,10 @@ pub struct CatalogRow {
     /// new model: none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_effort: Option<Effort>,
+    /// The highest effort Jev's answer sets on the model; `max` lifts a
+    /// built-in ceiling. Omitted: the built-in row's, none on a new model.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort_ceiling: Option<Effort>,
     /// The provider's off-peak prices, whole (`[catalog."<id>".off_peak]`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub off_peak: Option<OffPeak>,
@@ -713,6 +722,7 @@ impl CatalogRow {
                     bytes_per_token: TokenRates::default(),
                     origin: ModelOrigin::Unknown,
                     default_effort: None,
+                    effort_ceiling: None,
                     off_peak: None,
                 }
             }
@@ -744,6 +754,7 @@ impl CatalogRow {
             bytes_per_token: r.bytes_per_token.unwrap_or(entry.bytes_per_token),
             origin: r.origin.unwrap_or(entry.origin),
             default_effort: r.default_effort.or(entry.default_effort),
+            effort_ceiling: r.effort_ceiling.or(entry.effort_ceiling),
             off_peak: r.off_peak.or(entry.off_peak),
         })
     }
@@ -794,6 +805,7 @@ fn claude(
         bytes_per_token: TokenRates::CLAUDE,
         origin: ModelOrigin::Us,
         default_effort: None,
+        effort_ceiling: None,
         off_peak: None,
     }
 }
@@ -836,6 +848,7 @@ fn glm(
         bytes_per_token: TokenRates::GLM,
         origin: ModelOrigin::Cn,
         default_effort: None,
+        effort_ceiling: None,
         off_peak: None,
     }
 }
@@ -873,6 +886,7 @@ fn deepseek(input: f64, output: f64, cache_read: f64, vision: bool, served: &str
         bytes_per_token: TokenRates::of("deepseek-"),
         origin: ModelOrigin::Cn,
         default_effort: None,
+        effort_ceiling: None,
         // Half of each of input, output and cache read, outside the peak hours
         // (`price_period_at`); the prices above stay the peak ones.
         off_peak: Some(OffPeak {
@@ -920,6 +934,7 @@ fn kimi(input: f64, output: f64, served: &str) -> CatalogEntry {
         bytes_per_token: TokenRates::of("kimi-"),
         origin: ModelOrigin::Cn,
         default_effort: None,
+        effort_ceiling: None,
         off_peak: None,
     }
 }
@@ -1025,6 +1040,26 @@ fn default_efforts(e: &mut BTreeMap<String, CatalogEntry>) {
     ] {
         if let Some(row) = e.get_mut(id) {
             row.default_effort = Some(effort);
+        }
+    }
+}
+
+/// The built-in rows' effort figures: each model's default and its ceiling.
+fn efforts(e: &mut BTreeMap<String, CatalogEntry>) {
+    default_efforts(e);
+    effort_ceilings(e);
+}
+
+/// The effort ceilings (effort.v2): Opus 5.5 runs hard work at `high`, not
+/// `max`. The Opus-max vs Fable-high pilot of 2026-12-02: Fable 5.2 at high
+/// solved 8 of 10 terminal tasks for $11.22, Opus 5.5 at max 7 of 10 for $12.76
+/// (1.42 times the cost on the nine comparable tasks, 1.5 times the time, from
+/// about 2.8 times the output tokens). Hard work moves to a stronger model
+/// before it moves to `max`. A `[catalog]` table sets or lifts a ceiling.
+fn effort_ceilings(e: &mut BTreeMap<String, CatalogEntry>) {
+    for (id, ceiling) in [("claude-opus-5-5", Effort::High)] {
+        if let Some(row) = e.get_mut(id) {
+            row.effort_ceiling = Some(ceiling);
         }
     }
 }
@@ -1177,7 +1212,7 @@ impl Catalog {
         );
         deepseek_rows(&mut e);
         kimi_rows(&mut e);
-        default_efforts(&mut e);
+        efforts(&mut e);
         Self {
             version: BUILTIN_VERSION.into(),
             entries: e,
@@ -1863,7 +1898,7 @@ mod tests {
         assert_eq!(h.bytes_per_token, TokenRates::CLAUDE);
         assert_eq!(TokenRates::of("claude-haiku-5-5"), TokenRates::CLAUDE);
         assert_eq!(image_tokens("claude-haiku-5-5", 1920, 1080), 2_691);
-        assert_eq!(c.version, "2026-11-18.1");
+        assert_eq!(c.version, "2026-12-02.1");
         // Sonnet 5.5's cache read is $0.10, the page's 0.05x of input.
         assert_eq!(
             c.get("claude-sonnet-5-5").unwrap().cache_read_per_mtok,

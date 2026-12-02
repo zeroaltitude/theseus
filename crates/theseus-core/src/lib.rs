@@ -350,6 +350,8 @@ mod tests_dispatch;
 #[cfg(test)]
 mod tests_effort_beta;
 #[cfg(test)]
+mod tests_effort_ceiling;
+#[cfg(test)]
 mod tests_effort_lapse;
 #[cfg(test)]
 mod tests_effort_memory;

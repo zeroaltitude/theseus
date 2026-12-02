@@ -217,6 +217,22 @@ pub fn decide_open(
     }
 }
 
+/// Jev's level held at the model's ceiling (`CatalogEntry::effort_ceiling`): a
+/// level Jev's answer set above it (`applied`, or the pack's `no_match` under
+/// the bar) runs at it, so hard work moves to a stronger model before it moves
+/// to a higher effort. The reason stays the answer's: the row's `effort` keeps
+/// what Jev said beside `effort_ran`, the level run. A carried, recorded or
+/// no-effort decision, and one with no ceiling, is as it was.
+pub fn capped(d: EffortDecision, ceiling: Option<Effort>) -> EffortDecision {
+    let set_by_answer = matches!(d.reason, EffortReason::Applied | EffortReason::NoMatch);
+    match (d.ran, ceiling) {
+        (Some(level), Some(c)) if set_by_answer && level > c => {
+            EffortDecision { ran: Some(c), ..d }
+        }
+        _ => d,
+    }
+}
+
 /// The sticky rule. A model without per-message effort pays a rewrite of its
 /// messages' cache for every change of the top-level effort, so `asked` (Jev's
 /// level) is held at `previous`, the level the session's last
@@ -312,5 +328,42 @@ mod tests {
             sent: None,
         };
         assert!(d.applied());
+    }
+
+    /// A level above the model's ceiling runs at the ceiling, whether Jev's
+    /// answer applied or the pack's `no_match` ran; one at or under it, one
+    /// that no answer set, and any level with no ceiling are as they were.
+    #[test]
+    fn a_level_over_the_models_ceiling_runs_at_the_ceiling() {
+        let d = |reason, ran| EffortDecision {
+            reason,
+            ran,
+            sent: None,
+        };
+        let high = Some(Effort::High);
+        let max = d(EffortReason::Applied, Some(Effort::Max));
+        assert_eq!(capped(max, high), d(EffortReason::Applied, high));
+        assert_eq!(capped(max, None), max, "no ceiling");
+        assert_eq!(
+            capped(max, Some(Effort::Max)),
+            max,
+            "a ceiling at max lifts it"
+        );
+        let low = d(EffortReason::Applied, Some(Effort::Low));
+        assert_eq!(capped(low, high), low, "under it");
+        let unsure = d(EffortReason::NoMatch, high);
+        assert_eq!(
+            capped(unsure, Some(Effort::Low)),
+            d(EffortReason::NoMatch, Some(Effort::Low)),
+            "the pack's no_match too"
+        );
+        for reason in [
+            EffortReason::Carried,
+            EffortReason::Recorded,
+            EffortReason::NoEffort,
+        ] {
+            let own = d(reason, Some(Effort::Max));
+            assert_eq!(capped(own, high), own, "{reason:?}: no answer set it");
+        }
     }
 }
