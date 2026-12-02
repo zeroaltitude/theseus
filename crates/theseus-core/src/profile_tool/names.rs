@@ -13,8 +13,11 @@ use super::{refusal, ASK};
 use crate::ceiling::PlaceView;
 use crate::toolrun::{ToolRuntime, TurnCtx};
 
-/// The names the line gives before it says how many more there are.
-pub const SHOWN: usize = 12;
+/// The names the line gives before it says how many more there are. The owner's roster is sixteen profiles, the
+/// two GPT pins among them, and the names come in the map's alphabetical order: a cut at twelve left `sol` and
+/// the last of the alphabet out, so "have sol review this" waited on the model finding the tool. Twenty-four
+/// leaves room to grow.
+pub const SHOWN: usize = 24;
 
 /// The line for `names` (in the order given), or none for one profile or none.
 pub fn line<'a>(names: impl ExactSizeIterator<Item = &'a str>) -> Option<String> {
@@ -65,6 +68,21 @@ mod tests {
         assert!(said(2)
             .unwrap()
             .starts_with("Model profiles configured here: p0, p1. "));
+    }
+
+    /// A roster of sixteen, the owner's with the two GPT pins, is named whole: every name in order and no "and N
+    /// more". The line was cut at twelve, and the names after the twelfth were the ones a request needed.
+    #[test]
+    fn a_sixteen_profile_roster_is_named_whole() {
+        let all = (0..16)
+            .map(|i| format!("p{i}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let told = said(16).unwrap();
+        assert!(
+            told.contains(&format!("here: {all}. You can hand")),
+            "{told}"
+        );
     }
 
     #[test]
