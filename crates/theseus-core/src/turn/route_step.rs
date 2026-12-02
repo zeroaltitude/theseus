@@ -846,6 +846,11 @@ impl TurnRunner {
         let lives = |model: &str| self.warm_on(t, model);
         let d = routing::model::unsure_up(&self.cfg.routing, d, &ask, own, &profiles, &lives);
         let d = routing::model::warm_return(d, own, &profiles, &lives);
+        // A move back to a model whose cache lives reads that cache: the guard
+        // below prices a cheap-tier move as a cold one, so it does not weigh it.
+        if routing::model::returns_warm(&d, own, &profiles, &lives) {
+            return d;
+        }
         let choice = v.model.as_ref().and_then(|m| m.ran()).unwrap_or_default();
         let warm = warm.map(|model| routing::model::Warm {
             model,

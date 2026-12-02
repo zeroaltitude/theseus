@@ -6,7 +6,7 @@
 use theseus_judge::fake::FakeJev;
 use theseus_protocol::TurnSubmitResult;
 
-use crate::tests_route::{rig, session, turn, until_route_rows};
+use crate::tests_route::{decided, rig, session, turn};
 use crate::tests_route_open::says;
 
 /// The route's reason, as the turn's result says it.
@@ -49,8 +49,8 @@ async fn an_unsure_answer_after_a_trivial_move_to_haiku_goes_back_up_to_sonnet()
         session(&r.core, &one.session_id).routed.is_none(),
         "back on its own base, the move ends"
     );
-    let rows = until_route_rows(&r.core.store, 2).await;
-    let row = &rows[1].data;
+    let rows = decided(&r.core.store);
+    let row = &rows[1];
     assert_eq!(
         (row["reason"].as_str(), row["switch"].as_bool()),
         (Some("unsure"), Some(true))
@@ -158,4 +158,107 @@ async fn a_session_whose_own_base_is_haiku_stays_there_on_an_unsure_answer() {
     let two = turn(&r.core, Some(&one.session_id), "And the next one?", None).await;
     assert_eq!((two.profile.as_str(), reason(&two)), ("haiku", "verdict"));
     assert!(session(&r.core, &one.session_id).routed.is_none());
+}
+
+/// The first review's B2: at a conversation's checkpoint the session's own base is read as on a message (its
+/// `routed.from`), not as the profile the turn began on. A conversation whose own base is Sonnet, put on Haiku by its
+/// message's verdict, whose loops keep failing, gets a checkpoint answer that names no model: it goes up to Sonnet for
+/// the loops that remain, and the checkpoint's row says `unsure`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_unsure_checkpoint_takes_a_conversation_moved_to_haiku_up_to_its_own_sonnet() {
+    use std::sync::Arc;
+    use theseus_judge::fake::Scripted as Jev;
+
+    use crate::provider::FakeProvider;
+    use crate::tests_route::rig_parts;
+    use crate::tests_turn_checkpoint::{checkpoints, loops, ASK};
+
+    let jev = FakeJev::start().unwrap();
+    says(&jev, "haiku", "low", 0.95);
+    jev.script_when(
+        "failing: 3 failed",
+        None,
+        "model",
+        Jev::Choice {
+            option: "parent".into(),
+            confidence: 0.30,
+        },
+    );
+    let claude = Arc::new(FakeProvider {
+        delay_ms: 60,
+        ..FakeProvider::scripted(loops(8))
+    });
+    let provider = claude.clone();
+    let rig = rig_parts(
+        Some(&jev),
+        4,
+        |_| {},
+        move |p| {
+            p.providers.insert("anthropic".into(), provider);
+        },
+    );
+    turn(&rig.core, None, ASK, None).await;
+    // The turn starts on Haiku and goes up to Sonnet at the unsure checkpoint. (A later checkpoint on another
+    // trigger gets this rig's default answer, a confident Haiku, which may move it back: that is a named model.)
+    let models: Vec<String> = claude.requests().iter().map(|r| r.model.clone()).collect();
+    let up = models.iter().position(|m| m == "claude-sonnet-5-5");
+    assert!(
+        up.is_some_and(|i| i > 0 && models[..i].iter().all(|m| m == "claude-haiku-5-5")),
+        "{models:?}"
+    );
+    let cps = checkpoints(&rig);
+    assert!(
+        cps.iter()
+            .any(|c| c["reason"] == "unsure" && c["switch"] == true && c["profile"] == "sonnet"),
+        "{cps:?}"
+    );
+}
+
+/// The first review's B3: a session whose own base is Haiku, moved up to Sonnet, whose Haiku cache still lives, goes
+/// back to Haiku when Jev picks it, on a long prompt where the warm-cache guard would price Haiku as a cold switch
+/// ($0.50 a million against Sonnet's $0.10 cache read) and keep it on Sonnet. Every switch holds here, so the move up
+/// takes two agreeing turns and the move back is the warm return's.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_warm_return_to_a_haiku_own_base_is_not_held_by_the_guard() {
+    use crate::catalog::{CatalogRow, LongPrompt};
+
+    let jev = FakeJev::start().unwrap();
+    let r = rig(Some(&jev), 4, |c| {
+        c.model.live = "haiku".into();
+        c.routing.cold_switch_tokens = 1;
+        let tier = LongPrompt {
+            above_tokens: 1,
+            input_per_mtok: 0.50,
+            output_per_mtok: 2.50,
+            cache_read_per_mtok: 0.05,
+            cache_write_per_mtok: 0.625,
+            cache_write_1h_per_mtok: 1.00,
+        };
+        let row = CatalogRow {
+            long_prompt: Some(tier),
+            ..Default::default()
+        };
+        c.catalog.insert("claude-haiku-5-5".into(), row);
+    });
+    says(&jev, "sonnet", "high", 0.95);
+    let one = turn(&r.core, None, "Explain the manifest's layout.", None).await;
+    assert_eq!(
+        (one.profile.as_str(), reason(&one)),
+        ("haiku", "cache_hold")
+    );
+    let sid = one.session_id.clone();
+    let two = turn(&r.core, Some(&sid), "And its index?", None).await;
+    assert_eq!((two.profile.as_str(), reason(&two)), ("sonnet", "verdict"));
+    says(&jev, "haiku", "high", 0.95);
+    let three = turn(&r.core, Some(&sid), "Thanks. Is that all?", None).await;
+    assert_eq!(
+        (three.profile.as_str(), reason(&three)),
+        ("haiku", "verdict"),
+        "{:?}",
+        three.route
+    );
+    assert!(
+        session(&r.core, &sid).routed.is_none(),
+        "back on its own base"
+    );
 }

@@ -320,6 +320,26 @@ pub fn warm_return(
     }
 }
 
+/// Whether `d` moves the session now to the mode model or to its own base
+/// (`own`) while that model's prompt cache lives: the move [`warm_return`]
+/// lets go at once. Such a move reads a warm cache, so it is not the cold
+/// write of the whole prefix that [`warm_guard`] prices a cheap-tier move as,
+/// and the turn does not weigh it there (the first review of route.v14, B3:
+/// a session whose own base is Haiku, moved up to Sonnet, was held off its
+/// own warm base on a long prompt, its Haiku cache priced as cold). A
+/// cheap-tier move to a cold model, or to one that is neither, is still the
+/// guard's.
+pub fn returns_warm(
+    d: &Decision,
+    own: &str,
+    profiles: &Profiles,
+    warm: &dyn Fn(&str) -> bool,
+) -> bool {
+    d.switch
+        && (d.profile == own || Some(d.profile.as_str()) == profile_for(MODE, profiles))
+        && profiles.get(&d.profile).is_some_and(|p| warm(&p.model))
+}
+
 /// The catalog model an option names.
 pub fn model_of(option: &str) -> Option<&'static str> {
     OPTIONS.iter().find(|(o, _)| *o == option).map(|(_, m)| *m)

@@ -507,7 +507,8 @@ impl TurnRunner {
         a: &mut Active,
         (v, f, cost): (&Verdict, &Flight, u64),
     ) -> Result<Option<Failure>> {
-        let d = self.checkpoint_decision(t, a, v);
+        let own = Self::own_base(session, t).to_string();
+        let d = self.checkpoint_decision(t, a, v, &own);
         match &d.hold {
             HoldNext::Keep => {}
             HoldNext::Clear => a.hold = None,
@@ -613,9 +614,13 @@ impl TurnRunner {
     /// the task goes, up or down, and the cache hold is the one hysteresis),
     /// weighing the task's own context as `decide_route` weighs a session's:
     /// the estimate less the universal prefix (theseus-ataas). route.v14's
-    /// unsure rule and warm return apply as on a person's message, the task's
-    /// base being its own (`Active::base`).
-    fn checkpoint_decision(&self, t: &Turn<'_>, a: &Active, v: &Verdict) -> Decision {
+    /// unsure rule and warm return apply as on a person's message, with the
+    /// session's own base read as `decide_route` reads it (`own_base`: the
+    /// base a move kept in `routed.from`, else the turn's own profile), at
+    /// this checkpoint: `Active::base` is the profile the turn began on, which
+    /// for a conversation is already the inbound verdict's (the first
+    /// review's B2). A task's brief's pick is its base, kept the same way.
+    fn checkpoint_decision(&self, t: &Turn<'_>, a: &Active, v: &Verdict, own: &str) -> Decision {
         let profiles = self.route_profiles();
         let ask = Ask {
             verdict: v,
@@ -626,8 +631,8 @@ impl TurnRunner {
         };
         let d = routing::decide(&self.cfg.routing, &profiles, &ask);
         let lives = |model: &str| self.warm_on(t, model);
-        let d = routing::model::unsure_up(&self.cfg.routing, d, &ask, &a.base, &profiles, &lives);
-        routing::model::warm_return(d, &a.base, &profiles, &lives)
+        let d = routing::model::unsure_up(&self.cfg.routing, d, &ask, own, &profiles, &lives);
+        routing::model::warm_return(d, own, &profiles, &lives)
     }
 
     /// What a move to `to` writes cold: the whole estimate, and its price at

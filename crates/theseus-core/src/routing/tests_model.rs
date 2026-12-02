@@ -829,3 +829,32 @@ fn the_acting_packs_parent_block_names_the_mode_model() {
     );
     assert!(model::model_of(model::MODE).is_some());
 }
+
+/// `returns_warm`: a switch, now, to the mode model or to the session's own base while that model's cache lives;
+/// the turn does not weigh such a move in the warm-cache guard (the first review's B3).
+#[test]
+fn a_switch_back_to_a_warm_base_or_the_mode_model_is_a_warm_return() {
+    let ps = five_options();
+    let to = |p: &str| Decision {
+        profile: p.into(),
+        reason: Reason::Verdict,
+        switch: true,
+        hold: HoldNext::Clear,
+    };
+    let lives = |m: &str| m == "claude-haiku-5-5" || m == "claude-sonnet-5-5";
+    assert!(model::returns_warm(&to("haiku"), "haiku", &ps, &lives));
+    assert!(model::returns_warm(&to("sonnet"), "opus", &ps, &lives));
+    assert!(
+        !model::returns_warm(&to("haiku"), "sonnet", &ps, &lives),
+        "neither"
+    );
+    assert!(
+        !model::returns_warm(&to("opus"), "opus", &ps, &lives),
+        "cold"
+    );
+    let held = Decision {
+        switch: false,
+        ..to("haiku")
+    };
+    assert!(!model::returns_warm(&held, "haiku", &ps, &lives), "no move");
+}
