@@ -56,6 +56,32 @@ pub(crate) fn glm_placements(c: &mut Config) {
     c.serve_glm_unrestricted();
 }
 
+/// The acting effort pack's name over effort.v1's five levels: effort.v2 offers low, high and max
+/// (route.v13), and the sticky rule and a checkpoint's raise are about levels one step apart, which
+/// only a pack of five can answer. A test of those rules stands this in for `EFFORT_PACK`.
+pub(crate) fn five_effort_levels(r: &Rig) {
+    let mut p =
+        (*theseus_judge::pack::retired("effort.v1").expect("effort.v1's file is kept")).clone();
+    p.version = 2;
+    r.core
+        .runner
+        .judge
+        .stand_in(crate::judge::inbound::EFFORT_PACK, p);
+}
+
+/// The acting route pack's name over route.v12's text, which offers `deepseek_flash`: route.v13
+/// does not, and `routing::model::OPTIONS` still runs Flash for a pack that does, which is what a
+/// test of a Flash pick stands this in for.
+pub(crate) fn offering_flash(r: &Rig) {
+    let mut p =
+        (*theseus_judge::pack::retired("route.v12").expect("route.v12's file is kept")).clone();
+    p.version = 13;
+    r.core
+        .runner
+        .judge
+        .stand_in(crate::judge::inbound::ROUTE_PACK, p);
+}
+
 pub(crate) fn rig(jev: Option<&FakeJev>, n: usize, tweak: impl FnOnce(&mut Config)) -> Rig {
     let dir = Arc::new(crate::scratch::tempdir());
     rig_on(dir, jev, n, tweak, board())
@@ -567,7 +593,7 @@ async fn a_message_warms_jevs_connections_once_while_they_stay_warm() {
     assert_eq!(
         jev.connections(),
         5,
-        "and five calls: route.v10's, effort.v1's, work.v1's, split.v1's and the batch"
+        "and five calls: route.v10's, effort.v2's, work.v1's, split.v1's and the batch"
     );
     turn(&r.core, Some(&one.session_id), "And where is it?", None).await;
     assert_eq!(

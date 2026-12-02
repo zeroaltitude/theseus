@@ -928,6 +928,7 @@ impl Core {
             secrets.clone(),
             tools.scrubber.clone(),
         );
+        judge.set_cache_ttls(&cfg);
         let runner = TurnRunner {
             day_seed_through,
             day_read_failure: Default::default(),

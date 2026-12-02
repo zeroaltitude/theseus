@@ -409,12 +409,19 @@ fn the_models_options_and_the_daemons_table_are_one_list() {
     let pack = fixture();
     assert_eq!(model::unknown_options(&pack), Vec::<String>::new());
     assert_eq!(offered(&pack), named, "same options, same order");
-    // The acting pack: the table, then the one option that is not a model.
-    let acting = theseus_judge::pack::by_name("route.v12").expect("route.v12");
+    // The acting pack: rows of the table in its order (route.v13 offers no Flash, which stays the
+    // operator's pin), then the one option that is not a model; `model::offered` is those rows, the
+    // candidates the switch's price weighs.
+    let acting = theseus_judge::pack::by_name("route.v13").expect("route.v13");
     assert_eq!(model::unknown_options(&acting), Vec::<String>::new());
-    let mut want = named;
+    let mut want: Vec<String> = model::offered(&acting)
+        .iter()
+        .map(|(o, _)| o.to_string())
+        .collect();
+    assert_eq!(want, ["haiku", "sonnet", "opus", "fable"]);
+    assert!(want.iter().all(|o| named.contains(o)));
     want.push(model::PARENT.to_string());
-    assert_eq!(offered(&acting), want, "the table, then `parent`");
+    assert_eq!(offered(&acting), want, "rows of the table, then `parent`");
 }
 
 #[test]
@@ -538,4 +545,120 @@ fn the_packs_fable_description_names_the_model_the_option_runs_at_its_catalog_pr
         e.input_per_mtok, e.output_per_mtok, e.cache_read_per_mtok
     );
     assert!(means.starts_with(&want), "{means}\n   wants {want}");
+}
+
+// ---- the warm-cache guard (route.v13; the routing review's P3)
+
+fn warm_on<'a>(model: &'a str, prefix: u64, c: &'a crate::catalog::Catalog) -> model::Warm<'a> {
+    model::Warm {
+        model,
+        prefix_tokens: prefix,
+        period: theseus_judge::builders::PricePeriod::Peak,
+        catalog: c,
+    }
+}
+
+/// A move to Haiku from a warm 150K Sonnet session is a false economy: Haiku's input past 100K ($0.50)
+/// is five times Sonnet's cache read ($0.10), so the turn stays, `cache_hold` with nothing held. Under
+/// 100K Haiku's $0.10 costs what the cache read does, and the move stands; with nothing warm there is
+/// no cache to keep, and it stands too.
+#[test]
+fn a_move_to_the_cheap_tier_on_a_warm_long_session_stays() {
+    let c = crate::catalog::Catalog::builtin();
+    let ps = five_options();
+    let v = open("haiku");
+    // Under cold_switch_tokens the move is at once: the guard reads that decision.
+    let moved = d(&v, "sonnet", 10);
+    assert!(moved.switch && moved.profile == "haiku");
+    let warm = warm_on("claude-sonnet-5-5", 150_000, &c);
+    let g = model::warm_guard(moved.clone(), "haiku", "sonnet", &ps, Some(&warm));
+    assert_eq!(
+        (g.profile.as_str(), g.reason, g.switch, &g.hold),
+        ("sonnet", Reason::CacheHold, false, &HoldNext::Clear)
+    );
+    let short = warm_on("claude-sonnet-5-5", 80_000, &c);
+    assert_eq!(
+        model::warm_guard(moved.clone(), "haiku", "sonnet", &ps, Some(&short)),
+        moved,
+        "no dearer than staying"
+    );
+    assert_eq!(
+        model::warm_guard(moved.clone(), "haiku", "sonnet", &ps, None),
+        moved,
+        "nothing warm"
+    );
+}
+
+/// A move the cache hold set aside for an agreeing turn is the same move: the guard clears it, so the
+/// next agreeing pick does not take it either while staying stays cheaper.
+#[test]
+fn a_held_move_to_the_cheap_tier_is_cleared() {
+    let c = crate::catalog::Catalog::builtin();
+    let ps = five_options();
+    let v = open("haiku");
+    let held = d(&v, "sonnet", 150_000);
+    assert_eq!(held.reason, Reason::CacheHold);
+    assert!(matches!(held.hold, HoldNext::Set(_)));
+    let warm = warm_on("claude-sonnet-5-5", 150_000, &c);
+    let g = model::warm_guard(held, "haiku", "sonnet", &ps, Some(&warm));
+    assert_eq!(
+        (g.profile.as_str(), g.reason, g.switch, &g.hold),
+        ("sonnet", Reason::CacheHold, false, &HoldNext::Clear)
+    );
+}
+
+/// What the guard leaves alone: a move up (quality decides first; the cache hold already waits), a
+/// move down that is no cheap-tier option (Opus back to Sonnet), a pick of the warm model itself, and a
+/// decision that neither moves nor holds.
+#[test]
+fn the_guard_holds_only_the_cheap_tiers_false_economy() {
+    let c = crate::catalog::Catalog::builtin();
+    let ps = five_options();
+    let warm = warm_on("claude-sonnet-5-5", 150_000, &c);
+    let up = d(&open("opus"), "sonnet", 10);
+    assert!(up.switch);
+    assert_eq!(
+        model::warm_guard(up.clone(), "opus", "sonnet", &ps, Some(&warm)),
+        up
+    );
+    let warm_opus = warm_on("claude-opus-5-5", 150_000, &c);
+    let down = d(&open("sonnet"), "opus", 10);
+    assert!(down.switch);
+    assert_eq!(
+        model::warm_guard(down.clone(), "sonnet", "opus", &ps, Some(&warm_opus)),
+        down,
+        "Sonnet is no cheap-tier option"
+    );
+    let stay = d(&open("sonnet"), "sonnet", 150_000);
+    assert!(!stay.switch);
+    assert_eq!(
+        model::warm_guard(stay.clone(), "sonnet", "sonnet", &ps, Some(&warm)),
+        stay
+    );
+    // Warm on Haiku already: a Haiku pick keeps nothing from it.
+    let on_haiku = warm_on("claude-haiku-5-5", 150_000, &c);
+    let moved = d(&open("haiku"), "sonnet", 10);
+    assert_eq!(
+        model::warm_guard(moved.clone(), "haiku", "sonnet", &ps, Some(&on_haiku)),
+        moved
+    );
+    assert_eq!(model::CHEAP_TIER, ["haiku", "deepseek_flash"]);
+}
+
+/// `offered` is the rows of the table a pack's `model` question names, in the table's order: route.v13's
+/// four Claude options, and every row for a pack that asks no `model`.
+#[test]
+fn a_packs_offered_options_are_rows_of_the_table() {
+    let acting = theseus_judge::pack::by_name(crate::judge::inbound::ROUTE_PACK).unwrap();
+    assert_eq!(
+        model::offered(&acting),
+        [
+            ("haiku", "claude-haiku-5-5"),
+            ("sonnet", "claude-sonnet-5-5"),
+            ("opus", "claude-opus-5-5"),
+            ("fable", "claude-fable-5-2"),
+        ]
+    );
+    let work = theseus_judge::pack::by_name("work.v1").unwrap();
+    assert_eq!(model::offered(&work), model::OPTIONS.to_vec());
 }

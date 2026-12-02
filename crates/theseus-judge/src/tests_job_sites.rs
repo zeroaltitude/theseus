@@ -17,6 +17,7 @@ fn facts(r: RestrictedModels) -> RouteFacts {
         switch_cost: None,
         cheaper_model: None,
         previous_turn: None,
+        objective: None,
     }
 }
 

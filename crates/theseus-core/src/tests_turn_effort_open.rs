@@ -1,6 +1,6 @@
 //! A turn's effort and the cache, through route.v10 (theseus-h66v4.11). route.v8's tests set a
 //! turn's effort through the class walk and its `reply_effort` question, which route.v10 retires
-//! (`effort.v1` asks `effort` in a pack of its own); the code they tested did not go. On a model
+//! (`effort.v2` asks `effort` in a pack of its own); the code they tested did not go. On a model
 //! that takes per-message effort the level is an effort-only system message before the turn's own
 //! message and the top-level effort stays the profile's (`compiler::effort`), and a model whose
 //! row takes no effort is sent none. Here each is driven by Jev's `model` and `effort` answers on

@@ -51,7 +51,7 @@ async fn every_loop_of_the_turn_carries_the_effort() {
     let work = work.path().canonicalize().unwrap();
     std::fs::write(work.join("a.txt"), "the heron nests by the weir").unwrap();
     mode(&jev, "chat", 0.95);
-    effort(&jev, "medium", 0.95);
+    effort(&jev, "max", 0.95);
     let r = rig(Some(&jev), 0, |c| {
         c.tools.projects_dir = Some(work.to_string_lossy().into_owned());
     });
@@ -69,7 +69,7 @@ async fn every_loop_of_the_turn_carries_the_effort() {
     let reqs = r.claude.requests();
     assert_eq!(
         reqs.iter().map(sent).collect::<Vec<_>>(),
-        [Some("medium".to_string()), Some("medium".to_string())],
+        [Some("max".to_string()), Some("max".to_string())],
         "both loops"
     );
     effort(&jev, "unclear", 0.95);
@@ -148,18 +148,18 @@ async fn a_late_verdict_carries_its_mode_and_never_its_effort() {
 }
 
 /// A pick runs at Jev's effort too: a quick question on `haiku` (whose
-/// profile says `low`) at medium, for that turn alone.
+/// profile says `low`) at max, for that turn alone.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_pick_on_haiku_runs_at_jevs_effort() {
     let jev = FakeJev::start().unwrap();
     mode(&jev, "quick", 0.95);
-    effort(&jev, "medium", 0.95);
+    effort(&jev, "max", 0.95);
     let r = rig(Some(&jev), 1, |_| {});
     let res = turn(&r.core, None, "which port is the cockpit on?", None).await;
     assert_eq!(res.profile, "haiku");
     let req = &r.claude.requests()[0];
     assert_eq!(
         (req.model.as_str(), sent(req).as_deref()),
-        ("claude-haiku-5-5", Some("medium"))
+        ("claude-haiku-5-5", Some("max"))
     );
 }

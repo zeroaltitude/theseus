@@ -94,9 +94,25 @@ fn named(option: &str, off_peak: bool) -> Box<str> {
 /// What switching costs `prefix_tokens` of resident prefix, from the `current`
 /// warm model, at `period`'s prices (every candidate, whatever its origin, since 2026-11-21): `about_the_same`
 /// and no name where none is warm, or the catalog does not price it, or no
-/// other candidate is left to price.
+/// other candidate is left to price. Every option of [`CANDIDATES`] is
+/// priced; the daemon prices the acting pack's ([`switch_cost_among`]).
 pub fn switch_cost(
     catalog: &Catalog,
+    current: Option<&str>,
+    prefix_tokens: u64,
+    period: PricePeriod,
+) -> Switch {
+    switch_cost_among(catalog, &CANDIDATES, current, prefix_tokens, period)
+}
+
+/// [`switch_cost`] over `candidates` alone: the options the acting route pack
+/// offers (`routing::model::offered`), each with the catalog model it names
+/// (route.v13). A model the pack does not offer is never named as cheaper, and
+/// never makes the word `cheaper_to_switch`: Jev could not pick it, so the
+/// saving it stood for was not one the state could vouch for.
+pub fn switch_cost_among(
+    catalog: &Catalog,
+    candidates: &[(&str, &str)],
     current: Option<&str>,
     prefix_tokens: u64,
     period: PricePeriod,
@@ -114,7 +130,7 @@ pub fn switch_cost(
     // the list's order at a tie (route.v10's, so a tie names the option listed
     // first and never whichever the iteration happened to reach last). The sort
     // is stable.
-    let mut priced: Vec<(&str, f64, bool)> = CANDIDATES
+    let mut priced: Vec<(&str, f64, bool)> = candidates
         .iter()
         .filter(|(_, m)| *m != current)
         .filter_map(|(option, m)| {
@@ -146,4 +162,26 @@ pub fn switch_cost(
         cheaper_model: (cost == SwitchCost::CheaperToSwitch).then(|| cheaper.into()),
         cost,
     }
+}
+
+/// Whether switching the next request from the warm model `current` to `to`
+/// costs more than staying, for `prefix_tokens` of resident prefix at
+/// `period`'s prices: the comparison [`switch_cost`] makes for each candidate,
+/// by the same band, for one. The route's warm-cache guard reads it
+/// (`routing::model::warm_guard`, route.v13). False where the catalog prices
+/// either model not at all.
+pub fn costs_more_to_switch(
+    catalog: &Catalog,
+    current: &str,
+    to: &str,
+    prefix_tokens: u64,
+    period: PricePeriod,
+) -> bool {
+    let (Some(warm), Some(next)) = (catalog.get(current), catalog.get(to)) else {
+        return false;
+    };
+    classify(
+        warm.cache_read_price_in(prefix_tokens, period),
+        next.input_price_in(prefix_tokens, period),
+    ) == SwitchCost::CheaperToStay
 }

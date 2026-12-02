@@ -1923,12 +1923,12 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
     **The effort** (route.v10, theseus-h66v4, row 6 theseus-kn9or deleted the bounds, the high-effort gate, the routed
     profile's floor, `effort_fixed`'s clamp, the confidence bars and the `floored`, `gated`, `held_high*` and
     `applied_unsure` reasons; `[routing] high_effort_confidence`, `effort_bounds`, `effort_confidence` and
-    `effort_floor_confidence` load, warn once and do nothing): `effort.v1` is asked in the same inbound batch as the
+    `effort_floor_confidence` load, warn once and do nothing): `effort.v2` is asked in the same inbound batch as the
     model (theseus-h66v4.6) and its answer is laid over the route verdict by `inbound::verdict_of`;
     `routing/effort.rs::decide_open` decides, purely: Jev's level, when its answer reached the question's
     confirm bar, is the effort, whatever the level (`applied`); an answer under the bar is **that pack's own
     `no_match`, `high`, for every model** (reason word `no_match`; `effort::NO_MATCH`, held equal to the pack's by a
-    test), never the model's own default effort, which differs for Haiku, Opus and Flash — `effort.v1` has no
+    test), never the model's own default effort, which differs for Haiku, Opus and Flash — `effort.v2` has no
     `default` option and the `model_default` reason word is gone (theseus-h66v4.6.1); only for a model whose catalog
     row takes effort, else the answer is recorded and the request carries none (`no_effort`); a pin, shadow, or a
     late (carried) verdict leave the profile's own.
@@ -2007,8 +2007,8 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
     request for a name, and no label keeps a session off a model (the restricted-origin rule is gone, 2026-11-21). At start the
     embedded packs' text is checked against the list (`Core::check_pack_text_after_serving`, a `privacy.packs` startup phase
     naming pack and count, never a name). Tests: `judge/tests_content.rs`.
-    **route.v12** is the acting route pack (route.v11 without `seal`, `personal` and the `model` question's "not allowed"
-    clauses; route.v10 and route.v11 retired in issue 46); route.v8's `data` question was asked and read by nothing since theseus-9ymz0 and is in neither.
+    **route.v13** is the acting route pack (no default model, no Flash option, `objective` and `previous_turn` in its state, a
+    warm-cache guard, `routing::model::warm_guard`; route.v10 to v12 retired); route.v8's `data` question is in none.
   - **Content flags** (theseus-9ymz0, replacing the open view of theseus-a1wvq.3 to .17; `content.rs`, `content_wait.rs`,
     `config/content_based_security.rs`, `fact/data.rs`): every item that enters a session (an operator's message, a tool
     result, a brief, a report) is classified once, by itself, and what is found is a durable label on `SessionRecord.data`

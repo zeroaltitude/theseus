@@ -1,6 +1,6 @@
 //! The effort question is told how the session's previous turn ran (theseus-8euum), by the owner's
 //! word of 2026-11-14 13:54, "tell the small model that the last turn failed and what effort it ran
-//! at" (and no forced floor: nothing here changes the answer): the state `effort.v1` is asked with,
+//! at" (and no forced floor: nothing here changes the answer): the state `effort.v2` is asked with,
 //! through the whole core, carries `previous_turn` after a turn that failed, and is as it always was
 //! for a session's first message and for the facts nothing carries.
 
@@ -60,7 +60,7 @@ fn effort_states(jev: &FakeJev) -> Vec<Value> {
         .filter(|b| {
             b["questions"]
                 .as_object()
-                .is_some_and(|q| q.contains_key("effort.v1/effort"))
+                .is_some_and(|q| q.contains_key("effort.v2/effort"))
         })
         .map(|b| b["state"].clone())
         .collect()

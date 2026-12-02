@@ -88,6 +88,7 @@ impl JudgeService {
             switch_cost: None,
             cheaper_model: None,
             previous_turn: None,
+            objective: None,
         };
         let (tx, rx) = oneshot::channel();
         rt.spawn(judge_job(

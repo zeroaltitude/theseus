@@ -20,6 +20,7 @@ fn facts() -> RouteFacts {
         switch_cost: Some(SwitchCost::CheaperToStay),
         cheaper_model: None,
         previous_turn: None,
+        objective: None,
     }
 }
 
@@ -99,7 +100,8 @@ fn the_estimate_is_left_out_where_there_is_none() {
 
 /// theseus-8euum, the owner's "tell the small model that the last turn failed and what effort it ran at"
 /// (2026-11-14 13:54): the effort slice carries those two facts when the input has them, and is byte
-/// for byte what it was when it has none; the route slice never carries them.
+/// for byte what it was when it has none; the route slice carries them too since route.v13 (version 2
+/// of the slice), so a short reply is judged by how the turn it follows went.
 #[test]
 fn the_effort_state_carries_the_previous_turn_and_only_when_there_is_one() {
     use crate::builders::{Input, PreviousTurn};
@@ -107,7 +109,7 @@ fn the_effort_state_carries_the_previous_turn_and_only_when_there_is_one() {
     let mut i = route_input("fix the build", "discord_dm", f.clone());
     i.previous_human_message = Some("did the build pass?".into());
     i.last_reply = Some("no".into());
-    let pack = crate::pack::by_name("effort.v1").unwrap();
+    let pack = crate::pack::by_name("effort.v2").unwrap();
     let state = |i: &crate::builders::InboundInput| {
         crate::builders::prepare(&pack, &Input::Inbound(i.clone()), &NoScrub)
             .unwrap()
@@ -137,12 +139,11 @@ fn the_effort_state_carries_the_previous_turn_and_only_when_there_is_one() {
     let mut base = without.value();
     base.as_object_mut().unwrap().remove("slice_version");
     assert_eq!(rest, base);
-    // The route's own state does not carry it.
-    assert!(route_state(&i, 3000, &NoScrub)
-        .state
-        .value()
-        .get("previous_turn")
-        .is_none());
+    // The route's own state carries it too (route.v13).
+    assert_eq!(
+        route_state(&i, 3000, &NoScrub).state.value()["previous_turn"],
+        serde_json::json!({"effort": "low", "failed": true})
+    );
 }
 
 /// theseus-h66v4.6: the other two packs of the family read their own slice of the same input, and
@@ -163,7 +164,7 @@ fn the_effort_and_work_slices_are_their_own_states() {
         state: "running".into(),
     }];
     let effort = crate::builders::prepare(
-        &crate::pack::by_name("effort.v1").unwrap(),
+        &crate::pack::by_name("effort.v2").unwrap(),
         &crate::builders::Input::Inbound(i.clone()),
         &NoScrub,
     )
@@ -204,7 +205,7 @@ fn the_effort_and_work_slices_are_their_own_states() {
         message: "hi".into(),
         ..InboundInput::default()
     };
-    let states: Vec<String> = ["route.v10", "effort.v1", "work.v1"]
+    let states: Vec<String> = ["route.v10", "effort.v2", "work.v1"]
         .iter()
         .map(|p| {
             crate::builders::prepare(

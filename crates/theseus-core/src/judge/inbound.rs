@@ -68,14 +68,14 @@ pub fn reads_as_classify(pack: &str) -> bool {
 pub const OFFER_QUESTION: &str = "offer_task";
 /// ROUTE (25e), at `inbound`, in a request of its own beside the batch:
 /// live.
-/// The acting route pack: `route.v12` (issue 46), where Jev chooses the model
-/// directly (`effort.v1`, `work.v1` and `split.v1` are asked beside it), live at once
-/// with its own rollback rules (the ladder's adoption row, `judge::ladder::adopt`).
-/// It is `route.v11` without the `seal` and `personal` questions, which nothing read,
-/// and without the two clauses of `model` about a state's "not allowed" models;
-/// `route.v11` and earlier are retired (`pack::RETIRED`), their judgments still read,
-/// and the ladder never runs them again.
-pub const ROUTE_PACK: &str = "route.v12";
+/// The acting route pack: `route.v13` (the owner, 2026-12-02), where Jev chooses the
+/// model directly (`effort.v2`, `work.v1` and `split.v1` are asked beside it), live at
+/// once with its own rollback rules (the ladder's adoption row, `judge::ladder::adopt`).
+/// It is `route.v12` with no default model: cheap models for trivial work, Opus and Fable
+/// for the hard work their blocks name, a short reply judged by the work it continues,
+/// and no `deepseek_flash` option. `route.v12` and earlier are retired (`pack::RETIRED`),
+/// their judgments still read, and the ladder never runs them again.
+pub const ROUTE_PACK: &str = "route.v13";
 /// DIRECTIVE (theseus-slvl.5), at `inbound`, batched with `classify.v1` and
 /// `role.v1` (no request of its own), live: asked only for the owner's own
 /// message in a place only the owner writes in (`Inbound.capture`).
@@ -88,8 +88,9 @@ pub const DIRECTIVE_PACK: &str = crate::capture::PACK;
 pub const SPLIT_PACK: &str = "split.v1";
 /// EFFORT (theseus-h66v4.6), at `inbound`: how much thinking the reply needs. One of the three
 /// calls the owner named (model, effort, task type), asked in the same batch as the route pack
-/// once that pack asks `model` (`JudgeService::route_pack`), and never before.
-pub const EFFORT_PACK: &str = "effort.v1";
+/// once that pack asks `model` (`JudgeService::route_pack`), and never before. `effort.v2`
+/// (the owner, 2026-12-02): low for trivial work, high for ordinary, max for hard.
+pub const EFFORT_PACK: &str = "effort.v2";
 /// WORK (theseus-h66v4.6), at `inbound`: what kind of task the message asks for. Asked as
 /// [`EFFORT_PACK`] is; its label is what the injection tier and the coding hint read.
 pub const WORK_PACK: &str = "work.v1";
@@ -746,8 +747,31 @@ impl JudgeService {
             .iter()
             .position(|n| n.id == msg.node_id)
             .map_or(&nodes[..], |i| &nodes[..i]);
-        let mut facts =
-            super::route_facts::facts_of(before, msg.task, theseus_protocol::now_unix_ms());
+        // What the prefix is (the previous turn's own compile) and whether it is
+        // still warm (`JudgeService::warm_ttl`), and the models the acting route
+        // pack offers, which alone the switch's price weighs (route.v13).
+        let last_model = before.iter().rev().find_map(|n| match &n.body {
+            Body::AssistantMessage { model, .. } => Some(model.as_str()),
+            _ => None,
+        });
+        let prefix = super::route_facts::Prefix {
+            previous_compile: crate::routing::effort::previous::previous_compile(
+                &self.store,
+                &msg.session_id,
+            ),
+            ttl_ms: Some(self.warm_ttl(last_model, msg.task)),
+        };
+        let candidates = self.route_pack().map_or_else(
+            || crate::routing::model::OPTIONS.to_vec(),
+            |p| crate::routing::model::offered(&p),
+        );
+        let mut facts = super::route_facts::facts_with(
+            before,
+            msg.task,
+            theseus_protocol::now_unix_ms(),
+            prefix,
+            &candidates,
+        );
         // How the last turn ran (theseus-8euum): the session's own ledger rows.
         facts.previous_turn =
             crate::routing::effort::previous::previous_turn(&self.store, &msg.session_id)
@@ -891,7 +915,7 @@ struct Ready {
 
 /// The operator named the model, and with it the effort, so route.v10 does not
 /// ask Jev either (theseus-h66v4, design §1.4 step 1); `persona` still asks.
-/// A pinned turn with fewer than two personas asks route.v12 nothing, and its
+/// A pinned turn with fewer than two personas asks the route pack nothing, and its
 /// judgment is skipped for want of a question. A pack that asks no `model` is
 /// untouched.
 fn unasked_when_pinned(ask: &mut Ask, pinned: bool) {

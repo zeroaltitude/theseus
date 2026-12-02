@@ -33,7 +33,7 @@ fn swap(text: &str, (old, new): (&str, &str)) -> String {
 #[test]
 fn route_v12_is_route_v11_without_seal_personal_and_the_unfed_latency_rule() {
     let v11 = crate::pack::retired("route.v11").expect("route.v11 is retired, its file kept");
-    let v12 = by_name("route.v12").expect("route.v12 is embedded");
+    let v12 = crate::pack::retired("route.v12").expect("route.v12 is retired, its file kept");
     assert_eq!((v11.version, v12.version), (11, 12));
     let ids = |p: &Pack| p.questions.iter().map(|q| q.id.clone()).collect::<Vec<_>>();
     assert_eq!(ids(&v11), ["model", "persona", "personal", "seal"]);
@@ -113,7 +113,7 @@ fn the_acting_route_pack_asks_no_seal_and_no_personal_in_a_threads_session() {
     };
     let v11 = crate::pack::retired("route.v11").unwrap();
     assert_eq!(asked(&v11), ["model", "persona", "personal", "seal"]);
-    let v12 = by_name("route.v12").expect("route.v12 is embedded");
+    let v12 = crate::pack::retired("route.v12").expect("route.v12 is retired, its file kept");
     assert_eq!(asked(&v12), ["model", "persona"]);
 }
 
@@ -122,7 +122,7 @@ fn the_acting_route_pack_asks_no_seal_and_no_personal_in_a_threads_session() {
 #[test]
 fn v10s_cases_are_read_for_v12_and_for_v11() {
     let a = CaseSet::parse(V10, &crate::pack::retired("route.v11").unwrap()).unwrap();
-    let b = CaseSet::parse(V10, &by_name("route.v12").expect("route.v12")).unwrap();
+    let b = CaseSet::parse(V10, &crate::pack::retired("route.v12").expect("route.v12")).unwrap();
     assert!(a.cases.len() >= 62);
     assert_eq!(
         a.cases.iter().map(|c| (&c.id, &c.want)).collect::<Vec<_>>(),
@@ -142,12 +142,13 @@ fn w15_names_no_removed_rule() {
         .find(|c| c["id"].as_str() == Some("W15"));
     let w15 = w15.expect("W15 is in the file");
     assert!(!w15.contains_key("restricted_models"), "{w15:?}");
-    let s = CaseSet::parse(V10, &by_name("route.v12").expect("route.v12")).unwrap();
+    let s = CaseSet::parse(V10, &crate::pack::retired("route.v12").expect("route.v12")).unwrap();
     let c = s.cases.iter().find(|c| c.id == "W15").unwrap();
     for gone in ["restricted_models", "not_allowed", "China-origin"] {
         assert!(!c.why.contains(gone), "{gone:?} in {:?}", c.why);
     }
     assert!(c.why.contains("removed by issue 46"), "{:?}", c.why);
     let want = (c.want.model.as_str(), c.want.effort.as_str(), c.must);
-    assert_eq!(want, ("sonnet", "medium", true));
+    // Its effort is on effort.v2's levels since the file's VERSION 6 (medium -> high).
+    assert_eq!(want, ("sonnet", "high", true));
 }

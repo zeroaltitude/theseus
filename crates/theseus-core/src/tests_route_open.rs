@@ -96,7 +96,7 @@ fn the_verdict_reads_the_model_from_the_route_judgment_and_the_rest_from_their_o
         ],
         false,
     );
-    let effort = judgment_of("effort.v1", vec![choice("effort", "medium", 0.84)]);
+    let effort = judgment_of("effort.v2", vec![choice("effort", "medium", 0.84)]);
     let work = judgment_of("work.v1", vec![choice("work", "coding", 0.88)]);
     let split = judgment_of("split.v1", vec![choice("split", "splits_by_area", 0.77)]);
     // Order is the lane's, not a contract: the route judgment is found by what it is.
@@ -110,7 +110,7 @@ fn the_verdict_reads_the_model_from_the_route_judgment_and_the_rest_from_their_o
     let e = v
         .effort
         .as_ref()
-        .expect("the effort answer, from effort.v1's own judgment");
+        .expect("the effort answer, from effort.v2's own judgment");
     assert_eq!(
         (e.level.as_str(), e.confidence, e.sure),
         ("medium", 0.84, true)
@@ -178,7 +178,7 @@ async fn jev_names_opus_and_the_turn_runs_there_at_the_effort_it_named() {
     assert_eq!(req.output_config.as_ref().unwrap()["effort"], "high");
     assert_eq!(
         asked(&jev),
-        ["route.v12/model"],
+        ["route.v13/model"],
         "the route pack asks the model: no `effort`, no `mode`, no `context`, no `personal`"
     );
     // The effort, the task type and the split are each asked of a pack of their own, in the batch.
@@ -192,12 +192,12 @@ async fn jev_names_opus_and_the_turn_runs_there_at_the_effort_it_named() {
                 .unwrap_or_default()
         })
         .filter(|id| {
-            !id.starts_with("route.v12/")
+            !id.starts_with("route.v13/")
                 && !id.starts_with("classify.")
                 && !id.starts_with("role.")
         })
         .collect();
-    for q in ["effort.v1/effort", "work.v1/work", "split.v1/split"] {
+    for q in ["effort.v2/effort", "work.v1/work", "split.v1/split"] {
         assert!(beside.contains(q), "{q} in {beside:?}");
     }
     let route = res.route.unwrap();
@@ -258,6 +258,10 @@ async fn an_effort_under_the_bar_is_the_packs_no_match_high_for_every_model() {
         let jev = FakeJev::start().unwrap();
         says_at(&jev, (pick, 0.95), ("high", 0.40));
         let o = open(&jev, 1, |_| {});
+        if pick == "deepseek_flash" {
+            // route.v13 offers no Flash: a pack that does stands in for this case.
+            crate::tests_route::offering_flash(&o.r);
+        }
         turn(
             &o.r.core,
             None,
@@ -312,12 +316,14 @@ async fn a_pick_under_the_confirm_bar_runs_the_live_profile() {
     assert_eq!(res.route.unwrap().reason, "unsure");
 }
 
-/// Flash: the request goes to the `deepseek` provider.
+/// Flash: the request goes to the `deepseek` provider (a pack that offers it standing in, since
+/// route.v13 offers none).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_flash_pick_runs_on_deepseek_when_the_session_may_use_it() {
     let jev = FakeJev::start().unwrap();
     says(&jev, "deepseek_flash", "low", 0.95);
     let o = open(&jev, 1, |_| {});
+    crate::tests_route::offering_flash(&o.r);
     let res = turn(
         &o.r.core,
         None,
@@ -433,14 +439,14 @@ async fn a_full_pick_over_the_cold_line_waits_one_agreeing_turn() {
 // ------------------------------------------------------------------ the pin
 
 /// A turn the operator pinned (`-P`) is not asked the model or the effort; with one
-/// persona route.v12 has nothing else to ask it (issue 46). The pinned model runs,
+/// persona route.v13 has nothing else to ask it (issue 46). The pinned model runs,
 /// `reason = pinned`.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_pinned_turn_is_not_asked_the_model_or_the_effort() {
     let jev = FakeJev::start().unwrap();
     says(&jev, "haiku", "low", 0.97);
     let o = open(&jev, 1, |_| {});
-    // `route.v12/...` ids are read off the requests the fake Jev saw.
+    // `route.v13/...` ids are read off the requests the fake Jev saw.
     let res = turn(
         &o.r.core,
         None,
@@ -458,7 +464,7 @@ async fn a_pinned_turn_is_not_asked_the_model_or_the_effort() {
         asked.is_empty(),
         "one persona and a pin: the route pack asks nothing: {asked:?}"
     );
-    for gone in ["route.v12/model", "route.v12/effort"] {
+    for gone in ["route.v13/model", "route.v13/effort"] {
         assert!(
             !asked.contains(&gone.to_string()),
             "{gone} is not asked of a pin: {asked:?}"
@@ -469,7 +475,7 @@ async fn a_pinned_turn_is_not_asked_the_model_or_the_effort() {
 }
 
 /// A pinned turn with fewer than two personas asks the route pack nothing (issue 46): the pin answers
-/// `model`, `persona` has no options, and route.v12 asks no `personal`. No route question reaches the judge,
+/// `model`, `persona` has no options, and route.v13 asks no `personal`. No route question reaches the judge,
 /// the turn runs on its pin, and the empty ask is recorded as skipped for want of a question, never failed.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_pinned_turn_with_one_persona_asks_the_route_pack_nothing_and_runs_on_its_pin() {
@@ -655,7 +661,7 @@ fn routing_line(lines: &[String]) -> &str {
 async fn why_names_the_block_and_the_reason_in_every_case() {
     // A verdict.
     let jev = FakeJev::start().unwrap();
-    says(&jev, "opus", "medium", 0.95);
+    says(&jev, "opus", "max", 0.95);
     let o = open(&jev, 1, |_| {});
     let res = turn(&o.r.core, None, "Review this plan for mistakes.", None).await;
     let lines = why(&o, &res.session_id);
@@ -666,10 +672,7 @@ async fn why_names_the_block_and_the_reason_in_every_case() {
         ) && l.contains("reviewing or checking code, a plan or an argument for mistakes"),
         "the whole block, as the pack wrote it: {l}"
     );
-    assert!(
-        l.contains("effort=medium (0.95) reason=verdict pack="),
-        "{l}"
-    );
+    assert!(l.contains("effort=max (0.95) reason=verdict pack="), "{l}");
     // A pin.
     let jev = FakeJev::start().unwrap();
     says(&jev, "haiku", "low", 0.9);
@@ -720,6 +723,7 @@ async fn a_placeholder_key_is_no_key_at_pick_time() {
             "op://<your vault>/<DeepSeek API key item>/notesPlain".into(),
         );
     });
+    crate::tests_route::offering_flash(&o.r);
     let res = turn(
         &o.r.core,
         None,
@@ -765,7 +769,7 @@ async fn the_daemons_state_has_the_fields_a_replay_case_is_held_to() {
         .seen()
         .iter()
         .rev()
-        .find(|s| s.body["questions"].get("route.v12/model").is_some())
+        .find(|s| s.body["questions"].get("route.v13/model").is_some())
         .map(|s| s.body["state"].clone())
         .expect("a route request");
     let dynamic = [
@@ -796,14 +800,13 @@ async fn the_daemons_state_has_the_fields_a_replay_case_is_held_to() {
         "a short warm Opus session: Haiku's $0.10 input beats a $0.20 cache read at either \
          hour, so this does not depend on when the test runs: {state}"
     );
-    // The wall clock decides the hour: Haiku alone at peak, and Flash after it
-    // off-peak, where its price is under staying's.
-    let named = match state["price_period"].as_str() {
-        Some("off_peak") => "haiku, deepseek_flash (off-peak)",
-        _ => "haiku",
-    };
-    assert_eq!(state["cheaper_model"], named, "{state}");
+    // Haiku alone at either hour: route.v13 offers no Flash, and the switch is priced over the
+    // acting pack's options only (`routing::model::offered`), so Flash is never named, though
+    // off-peak its price is under staying's.
+    assert_eq!(state["cheaper_model"], "haiku", "{state}");
     want.push("cheaper_model".into());
+    // A second turn: since route.v13 the route state says how the session's previous turn ran.
+    want.push("previous_turn".into());
     want.sort();
     assert_eq!(keys, want, "{state}");
     assert!(state["est_tokens"].as_u64().unwrap() > 0, "{state}");

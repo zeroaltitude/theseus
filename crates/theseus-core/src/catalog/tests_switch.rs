@@ -237,9 +237,11 @@ fn the_band_is_plus_or_minus_twenty_percent_inclusive() {
 /// catalog, so the file is held to the function here.
 #[test]
 fn every_cases_switch_cost_is_what_the_daemons_rule_says() {
-    let pack = theseus_judge::pack::by_name("route.v12").unwrap();
+    let pack = theseus_judge::pack::by_name("route.v13").unwrap();
     let set =
         theseus_judge::route_cases::CaseSet::parse(theseus_judge::route_cases::V10, &pack).unwrap();
+    // The daemon prices the options the acting pack offers (route.v13: no Flash).
+    let candidates = crate::routing::model::offered(&pack);
     let catalog = Catalog::builtin();
     let mut checked = 0;
     for c in &set.cases {
@@ -254,7 +256,7 @@ fn every_cases_switch_cost_is_what_the_daemons_rule_says() {
         if s.restricted_models != "allowed" {
             continue;
         }
-        let got = switch_cost(&catalog, current, s.est_tokens, period);
+        let got = super::switch_cost_among(&catalog, &candidates, current, s.est_tokens, period);
         assert_eq!(got.cost.as_str(), s.switch_cost, "{}: {s:?}", c.id);
         assert_eq!(
             got.cheaper_model.as_deref().unwrap_or(""),

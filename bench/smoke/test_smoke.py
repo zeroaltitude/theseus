@@ -841,7 +841,7 @@ class ThreeSamples(unittest.TestCase):
 
     PACK = REPO / "crates" / "theseus-judge" / "packs" / "route.v10.toml"
     CASES = REPO / "crates" / "theseus-judge" / "packs" / "route.v10.cases.toml"
-    EFFORT = REPO / "crates" / "theseus-judge" / "packs" / "effort.v1.toml"
+    EFFORT = REPO / "crates" / "theseus-judge" / "packs" / "effort.v2.toml"
 
     def runs(self, shas, effort_shas=None):
         effort_shas = effort_shas or [None] * len(shas)

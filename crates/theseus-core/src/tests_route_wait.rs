@@ -3,9 +3,9 @@
 //!
 //! - `route.v1` asks in a request of its own beside the batch of
 //!   `classify.v4` and `role.v1`, so its verdict comes when its questions
-//!   (route.v12's one: the model) are
+//!   (route.v13's one: the model) are
 //!   answered, never after the batch's; each judgment is recorded once,
-//!   with its own request's cost; `effort.v1`, `work.v1` and `split.v1` each ask
+//!   with its own request's cost; `effort.v2`, `work.v1` and `split.v1` each ask
 //!   in a request of their own beside it.
 //! - Jev's connections open once the socket serves (`Core::warm_judge`),
 //!   never on the start path, and are kept warm, so a fresh daemon's first
@@ -66,7 +66,7 @@ fn billed(body: &Value) -> Usage {
     }
 }
 
-/// (b): route.v10 alone in one request (the model and the personal question), `effort.v1`, `work.v1`
+/// (b): route.v10 alone in one request (the model and the personal question), `effort.v2`, `work.v1`
 /// and `split.v1` each alone in theirs, `classify.v4` in the batch; five judgments, each recorded
 /// once, and each request's cost is its own packs'.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -87,8 +87,8 @@ async fn route_asks_alone_beside_the_batch_and_each_judgment_is_recorded_once() 
         by_pack,
         BTreeMap::from([
             ("classify.v5".to_string(), 1),
-            ("effort.v1".to_string(), 1),
-            ("route.v12".to_string(), 1),
+            ("effort.v2".to_string(), 1),
+            ("route.v13".to_string(), 1),
             ("split.v1".to_string(), 1),
             ("work.v1".to_string(), 1)
         ]),
@@ -98,14 +98,14 @@ async fn route_asks_alone_beside_the_batch_and_each_judgment_is_recorded_once() 
     assert_eq!(seen.len(), 5, "route, effort, work, split and the batch");
     let route_req = seen
         .iter()
-        .find(|s| asked(&s.body).contains("route.v12/model"))
+        .find(|s| asked(&s.body).contains("route.v13/model"))
         .unwrap();
-    // route.v12's one question here, the model, in its one request (theseus-qe3v; the effort and
+    // route.v13's one question here, the model, in its one request (theseus-qe3v; the effort and
     // the context are not its any more, and `personal` went with issue 46).
     assert_eq!(
         asked(&route_req.body),
-        BTreeSet::from(["route.v12/model".to_string()]),
-        "route.v12's one question, one request"
+        BTreeSet::from(["route.v13/model".to_string()]),
+        "route.v13's one question, one request"
     );
     // Every request's judgments: one call each, the call's own pack and question counts, and the
     // request's own billed usage and price.
@@ -180,7 +180,7 @@ async fn the_verdict_reaches_the_turn_before_the_batch_answers() {
     assert!(
         kinds(&r.core.store, "judge.call")
             .iter()
-            .all(|j| j.data["pack"] == "route.v12"),
+            .all(|j| j.data["pack"] == "route.v13"),
         "the batch had not answered"
     );
 }

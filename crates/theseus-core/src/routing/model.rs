@@ -49,6 +49,12 @@
 //!   (theseus-h66v4.1: the owner's 22:50 answers); what a switch costs is the
 //!   state's `switch_cost`, which Jev reads.
 //!
+//! - **The warm-cache guard** ([`warm_guard`], route.v13): a move to the cheap
+//!   tier while the session's cache is warm on another model, where the next
+//!   request costs more there than staying, stays. It holds back only that
+//!   false economy (the routing review's P3, 2026-12-01): a move up, or one
+//!   that costs no more, is never its business.
+//!
 //! No place cap, class list, dear-tier guard, step down or switch limit is read.
 
 use super::{Ask, Decision, Hold, HoldNext, Profile, Profiles, Reason};
@@ -63,9 +69,12 @@ use crate::config::RoutingConfig;
 pub const PARENT: &str = "parent";
 
 /// The `model` question's options, and the catalog model each names: the one
-/// table, which the catalog's switch price (`catalog::switch`) weighs too. A
-/// model nowhere best is not here: it is reachable only as the operator's pin.
-/// [`PARENT`] is not here either, for the opposite reason: it names no model.
+/// table routing resolves a pick by. A pack offers some of them (route.v13
+/// offers no `deepseek_flash`, so Flash is the operator's pin until a pack
+/// offers it again), and the catalog's switch price weighs the ones the acting
+/// pack offers ([`offered`]). A model nowhere best is not here: it is
+/// reachable only as the operator's pin. [`PARENT`] is not here either, for
+/// the opposite reason: it names no model.
 pub const OPTIONS: [(&str, &str); 5] = [
     ("haiku", "claude-haiku-5-5"),
     ("sonnet", "claude-sonnet-5-5"),
@@ -87,6 +96,94 @@ pub fn unknown_options(pack: &theseus_judge::Pack) -> Vec<String> {
         .flat_map(|q| q.options.iter().map(|o| o.id.clone()))
         .filter(|id| id != PARENT && model_of(id).is_none())
         .collect()
+}
+
+/// The rows of [`OPTIONS`] a pack's `model` question offers, in [`OPTIONS`]'
+/// order: the candidates the switch's price weighs while that pack acts
+/// (`catalog::switch_cost_among`), so the state never names as cheaper a model
+/// Jev cannot pick. Every row for a pack that asks no `model` question.
+pub fn offered(pack: &theseus_judge::Pack) -> Vec<(&'static str, &'static str)> {
+    let Some(q) = pack.questions.iter().find(|q| q.id == "model") else {
+        return OPTIONS.to_vec();
+    };
+    OPTIONS
+        .iter()
+        .copied()
+        .filter(|(o, _)| q.options.iter().any(|x| x.id == *o))
+        .collect()
+}
+
+/// The cheap tier: the options [`warm_guard`] holds back on a session whose
+/// cache is warm on another model.
+pub const CHEAP_TIER: [&str; 2] = ["haiku", "deepseek_flash"];
+
+/// What [`warm_guard`] knows of the turn: the model the session's prompt cache
+/// is warm on, while it lives, and the whole prefix this turn's request
+/// carries (its first compile's estimate), at `period`'s prices. The caller
+/// gives one only where staying reads that cache: the turn's own model, at the
+/// effort level staying would send (a model that takes its level at the top
+/// rewrites the messages' cache when the level changes).
+#[derive(Debug, Clone, Copy)]
+pub struct Warm<'a> {
+    pub model: &'a str,
+    pub prefix_tokens: u64,
+    pub period: theseus_judge::builders::PricePeriod,
+    pub catalog: &'a crate::catalog::Catalog,
+}
+
+/// The warm-cache guard (route.v13; the routing review's P3 and its
+/// `est_tokens` finding, 2026-12-01). A decision that moves the session to a
+/// cheap-tier option ([`CHEAP_TIER`]), or holds such a move for an agreeing
+/// turn, while `warm` says the session's cache lives on another model, stays on
+/// `base` when the next request costs more on the pick than staying
+/// (`catalog::costs_more_to_switch`, on this turn's own compile): the reason is
+/// `cache_hold` with nothing held, which `theseus why` words "held to keep the
+/// cache". The state says the same thing to Jev (`switch_cost =
+/// cheaper_to_stay`), and the pack's text keeps light work there; this is the
+/// arithmetic kept in code, as Jev's guide asks.
+///
+/// What it leaves alone: a pick that is not cheap-tier (a move up is quality's
+/// business, and the cache hold already waits one agreeing turn), a cold cache
+/// (`warm` none: a cold prefix is written whichever model answers), a move that
+/// costs no more than staying, and every decision that neither moves nor holds.
+pub fn warm_guard(
+    d: Decision,
+    choice: &str,
+    base: &str,
+    profiles: &Profiles,
+    warm: Option<&Warm<'_>>,
+) -> Decision {
+    let Some(w) = warm else {
+        return d;
+    };
+    if !CHEAP_TIER.contains(&choice) {
+        return d;
+    }
+    let to = match (&d.hold, d.switch) {
+        (_, true) => d.profile.as_str(),
+        (HoldNext::Set(h), false) => h.profile.as_str(),
+        _ => return d,
+    };
+    let Some(model) = profiles.get(to).map(|p| p.model.as_str()) else {
+        return d;
+    };
+    if model == w.model
+        || !crate::catalog::costs_more_to_switch(
+            w.catalog,
+            w.model,
+            model,
+            w.prefix_tokens,
+            w.period,
+        )
+    {
+        return d;
+    }
+    Decision {
+        profile: base.to_string(),
+        reason: Reason::CacheHold,
+        switch: false,
+        hold: HoldNext::Clear,
+    }
 }
 
 /// The catalog model an option names.

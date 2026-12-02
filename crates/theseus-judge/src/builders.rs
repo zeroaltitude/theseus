@@ -31,9 +31,10 @@ pub const SECURITY_VERSION: u32 = 1;
 pub const SECURITY2_VERSION: u32 = 1;
 pub const INBOUND_VERSION: u32 = 1;
 /// The three slices of the inbound input the route family reads, each its own state
-/// (module `slices`, theseus-h66v4.6).
-pub const ROUTE_SLICE_VERSION: u32 = 1;
-pub const EFFORT_SLICE_VERSION: u32 = 1;
+/// (module `slices`, theseus-h66v4.6). Version 2 of the route and effort slices (route.v13,
+/// effort.v2) adds `objective`, and the route slice `previous_turn`.
+pub const ROUTE_SLICE_VERSION: u32 = 2;
+pub const EFFORT_SLICE_VERSION: u32 = 2;
 pub const WORK_SLICE_VERSION: u32 = 1;
 /// `undo.v1`'s builder (module `undo`, theseus-p5kln).
 pub const UNDO_VERSION: u32 = 1;
@@ -259,7 +260,7 @@ pub struct ThreadInput {
 mod route_facts;
 mod slices;
 pub use route_facts::{
-    route_input, PreviousTurn, PricePeriod, RestrictedModels, RouteFacts, SwitchCost,
+    route_input, Objective, PreviousTurn, PricePeriod, RestrictedModels, RouteFacts, SwitchCost,
     ROUTE_STATE_KEYS, TASK_MODELS,
 };
 pub use slices::{route as route_state, EFFORT_STATE_KEYS, WORK_STATE_KEYS};
