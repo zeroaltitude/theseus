@@ -1331,7 +1331,7 @@ enum JudgeCmd {
 enum ProfileCmd {
     /// List profiles; `*` marks the live one and where the choice came from (default).
     List,
-    /// Make NAME the live profile (persists across restarts). Under route.v10 it is also your pin:
+    /// Make NAME the live profile (persists across restarts). When routing acts it is also your pin:
     /// a turn that names nothing runs on it and Jev is not asked the model.
     Use { name: String },
     /// End that pin: the live profile is the config's `[model] live` again, and Jev chooses the

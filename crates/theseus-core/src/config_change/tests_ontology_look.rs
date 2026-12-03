@@ -8,6 +8,7 @@ use theseus_protocol::{OntologyCategoryAddParams, OntologyGuidanceSetParams};
 
 use super::tests::{rig, rig_with, Rig};
 use crate::node::ResultStatus;
+use crate::test_support::stub_cli;
 
 const GUIDANCE: &str = "INVENTED-GUIDANCE: always check the tide table first";
 const HANDLE_MAIL: &str = "ada.quill@example.test";
@@ -150,6 +151,7 @@ async fn the_ontology_commands_are_answered_with_it_and_the_acts_run() {
         assert_eq!(status, ResultStatus::Declined, "{line}: {text}");
         assert!(text.contains("`look_theseus`: use it"), "{text}");
         assert_eq!(r.rows("shell.answered").len(), 1, "{line}");
+        assert!(stub_cli::runs(&r.core).is_empty(), "{line}: it did not run");
     }
     for line in [
         "theseus ontology proposals --limit 5",
@@ -164,6 +166,10 @@ async fn the_ontology_commands_are_answered_with_it_and_the_acts_run() {
         r.turn_with("proc_run", &sid, json!({"command": line}))
             .await;
         assert!(r.rows("shell.answered").is_empty(), "{line} was answered");
+        // The acts run for real, and what they run is the stand-in `theseus`: `ontology topic add Reefs` and
+        // `person add Ada` would write to the ontology of whatever daemon the suite's `HOME` found.
+        let ran = line.trim_start_matches("theseus ");
+        assert_eq!(stub_cli::runs(&r.core), [ran], "{line}: what ran");
     }
 }
 

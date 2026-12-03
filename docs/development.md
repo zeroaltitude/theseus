@@ -155,13 +155,18 @@ Each of these rules was learned the hard way; the items are in the spec's Part I
 - **A flaky negative assertion is a finding.** If "nothing of X reached Y" fails once, the leak happens, sometimes.
   Such a test never goes on the flaky list.
 - **Hermetic tests.** A fixture never inherits the operator's global config, git's included. Git calls in fixtures
-  turn automatic maintenance off.
+  turn automatic maintenance off. A job a test core runs finds a stand-in `theseus` first on its `PATH`
+  (`test_support::stub_cli`), which writes down its arguments and does nothing else: a test that shells the CLI by
+  name never runs the installed one. A suite run outside `scripts/routine-test.sh` once switched the operator's live
+  profile that way (2026-12-02).
 - **Invented names** in fixtures, tests and commits: the repository is public.
 
 ### Routine Rust tests
 
 From the checkout, run `scripts/routine-test.sh` for the workspace or pass nextest run arguments
-(for example, `scripts/routine-test.sh -p theseus-core --lib -E 'test(/^rsi::join::/)'`).
+(for example, `scripts/routine-test.sh -p theseus-core --lib -E 'test(/^rsi::join::/)'`). Use it for every
+targeted run, never a bare `cargo nextest run` or `cargo test`: a bare run keeps your own `HOME` and `PATH`, and what
+it starts can reach your own running daemon.
 The gate runs its Rust tests through this same command. Each invocation uses a temporary home and XDG
 directories, with no operator socket, state directory, config, vault token or D-Bus address. Cargo and
 rustup keep their existing toolchains and caches. Test-process temporary files live under a private
