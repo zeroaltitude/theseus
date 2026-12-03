@@ -1,3 +1,8 @@
+# VERSION 7 (2026-12-02, route.v14; the owner's decisions of 15:43). The file declares `route.v14`, which offers
+# route.v13's options, and nothing else changed: no case, label, effort, state or `must` moved. W22 (the hardest
+# design, Fable at max, `must`) is the case route.v14's text was written to pass and route.v13's did not, under the
+# bar at 0.24 to 0.29; W50 (unsolved after Opus tried it twice, Fable) went to Opus. Both go to Fable under
+# route.v14 (the offline replay of 2026-12-02: must 13 of 13 in two runs). 71 cases, 13 `must`, the bars 57 and 11.
 # VERSION 6 (2026-12-02, route.v13 and effort.v2; the owner's "I'll take your recommendation", 09:32, to the offline replay's
 # three rulings). The file declares `route.v13`, and `effort.v2` grades its efforts. What changed, and nothing else:
 #   - W8 ("cause unknown") and W26 (a CVE triage) move sonnet -> opus, effort max: the work the owner now wants escalated.
@@ -103,7 +108,7 @@
 # denominator. `model` and `effort` are 80% of the replay's own 62, rounded up, with no credit for W39 or W40. W26 and W27 (cyber and biology topics, Sonnet) rest on the ordinary rule only: the Fable
 # block does not name them, by the owner's edit of 2026-10-29 22:46. A miss on either is a finding about the
 # table's text, never a reason to edit the case. (VERSION 6: the owner moved W26 to Opus, 2026-12-02; W27 stays.)
-pack = "route.v13"
+pack = "route.v14"
 also = ["effort.v2"]
 derivation = "design §4.1 (L1 to L20, the owner's 2026-10-26 labels by the mapping rule) and §4.2 (W1 to W38)"
 

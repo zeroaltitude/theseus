@@ -178,7 +178,7 @@ async fn jev_names_opus_and_the_turn_runs_there_at_the_effort_it_named() {
     assert_eq!(req.output_config.as_ref().unwrap()["effort"], "high");
     assert_eq!(
         asked(&jev),
-        ["route.v13/model"],
+        ["route.v14/model"],
         "the route pack asks the model: no `effort`, no `mode`, no `context`, no `personal`"
     );
     // The effort, the task type and the split are each asked of a pack of their own, in the batch.
@@ -192,7 +192,7 @@ async fn jev_names_opus_and_the_turn_runs_there_at_the_effort_it_named() {
                 .unwrap_or_default()
         })
         .filter(|id| {
-            !id.starts_with("route.v13/")
+            !id.starts_with("route.v14/")
                 && !id.starts_with("classify.")
                 && !id.starts_with("role.")
         })
@@ -259,7 +259,7 @@ async fn an_effort_under_the_bar_is_the_packs_no_match_high_for_every_model() {
         says_at(&jev, (pick, 0.95), ("high", 0.40));
         let o = open(&jev, 1, |_| {});
         if pick == "deepseek_flash" {
-            // route.v13 offers no Flash: a pack that does stands in for this case.
+            // route.v14 offers no Flash: a pack that does stands in for this case.
             crate::tests_route::offering_flash(&o.r);
         }
         turn(
@@ -317,7 +317,7 @@ async fn a_pick_under_the_confirm_bar_runs_the_live_profile() {
 }
 
 /// Flash: the request goes to the `deepseek` provider (a pack that offers it standing in, since
-/// route.v13 offers none).
+/// route.v14 offers none).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_flash_pick_runs_on_deepseek_when_the_session_may_use_it() {
     let jev = FakeJev::start().unwrap();
@@ -439,14 +439,14 @@ async fn a_full_pick_over_the_cold_line_waits_one_agreeing_turn() {
 // ------------------------------------------------------------------ the pin
 
 /// A turn the operator pinned (`-P`) is not asked the model or the effort; with one
-/// persona route.v13 has nothing else to ask it (issue 46). The pinned model runs,
+/// persona route.v14 has nothing else to ask it (issue 46). The pinned model runs,
 /// `reason = pinned`.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_pinned_turn_is_not_asked_the_model_or_the_effort() {
     let jev = FakeJev::start().unwrap();
     says(&jev, "haiku", "low", 0.97);
     let o = open(&jev, 1, |_| {});
-    // `route.v13/...` ids are read off the requests the fake Jev saw.
+    // `route.v14/...` ids are read off the requests the fake Jev saw.
     let res = turn(
         &o.r.core,
         None,
@@ -464,7 +464,7 @@ async fn a_pinned_turn_is_not_asked_the_model_or_the_effort() {
         asked.is_empty(),
         "one persona and a pin: the route pack asks nothing: {asked:?}"
     );
-    for gone in ["route.v13/model", "route.v13/effort"] {
+    for gone in ["route.v14/model", "route.v14/effort"] {
         assert!(
             !asked.contains(&gone.to_string()),
             "{gone} is not asked of a pin: {asked:?}"
@@ -475,7 +475,7 @@ async fn a_pinned_turn_is_not_asked_the_model_or_the_effort() {
 }
 
 /// A pinned turn with fewer than two personas asks the route pack nothing (issue 46): the pin answers
-/// `model`, `persona` has no options, and route.v13 asks no `personal`. No route question reaches the judge,
+/// `model`, `persona` has no options, and route.v14 asks no `personal`. No route question reaches the judge,
 /// the turn runs on its pin, and the empty ask is recorded as skipped for want of a question, never failed.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_pinned_turn_with_one_persona_asks_the_route_pack_nothing_and_runs_on_its_pin() {
@@ -769,7 +769,7 @@ async fn the_daemons_state_has_the_fields_a_replay_case_is_held_to() {
         .seen()
         .iter()
         .rev()
-        .find(|s| s.body["questions"].get("route.v13/model").is_some())
+        .find(|s| s.body["questions"].get("route.v14/model").is_some())
         .map(|s| s.body["state"].clone())
         .expect("a route request");
     let dynamic = [
@@ -800,7 +800,7 @@ async fn the_daemons_state_has_the_fields_a_replay_case_is_held_to() {
         "a short warm Opus session: Haiku's $0.10 input beats a $0.20 cache read at either \
          hour, so this does not depend on when the test runs: {state}"
     );
-    // Haiku alone at either hour: route.v13 offers no Flash, and the switch is priced over the
+    // Haiku alone at either hour: route.v14 offers no Flash, and the switch is priced over the
     // acting pack's options only (`routing::model::offered`), so Flash is never named, though
     // off-peak its price is under staying's.
     assert_eq!(state["cheaper_model"], "haiku", "{state}");

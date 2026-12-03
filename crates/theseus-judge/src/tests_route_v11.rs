@@ -70,7 +70,7 @@ fn v10s_cases_are_read_for_v11_as_they_are_for_v10() {
         a.cases.iter().map(|c| (&c.id, &c.want)).collect::<Vec<_>>(),
         b.cases.iter().map(|c| (&c.id, &c.want)).collect::<Vec<_>>()
     );
-    let v8 = V10.replace("pack = \"route.v13\"", "pack = \"route.v8\"");
+    let v8 = V10.replace("pack = \"route.v14\"", "pack = \"route.v8\"");
     let e = CaseSet::parse(&v8, &crate::pack::retired("route.v11").unwrap()).unwrap_err();
     assert!(e.contains("written for route.v8, not route.v11"), "{e}");
 }

@@ -507,7 +507,8 @@ impl TurnRunner {
         a: &mut Active,
         (v, f, cost): (&Verdict, &Flight, u64),
     ) -> Result<Option<Failure>> {
-        let d = self.checkpoint_decision(t, a, v);
+        let own = Self::own_base(session, t).to_string();
+        let d = self.checkpoint_decision(t, a, v, &own);
         match &d.hold {
             HoldNext::Keep => {}
             HoldNext::Clear => a.hold = None,
@@ -612,20 +613,26 @@ impl TurnRunner {
     /// owner: "I categorically disagree with caps"; the verdict's pick is where
     /// the task goes, up or down, and the cache hold is the one hysteresis),
     /// weighing the task's own context as `decide_route` weighs a session's:
-    /// the estimate less the universal prefix (theseus-ataas).
-    fn checkpoint_decision(&self, t: &Turn<'_>, a: &Active, v: &Verdict) -> Decision {
+    /// the estimate less the universal prefix (theseus-ataas). route.v14's
+    /// unsure rule and warm return apply as on a person's message, with the
+    /// session's own base read as `decide_route` reads it (`own_base`: the
+    /// base a move kept in `routed.from`, else the turn's own profile), at
+    /// this checkpoint: `Active::base` is the profile the turn began on, which
+    /// for a conversation is already the inbound verdict's (the first
+    /// review's B2). A task's brief's pick is its base, kept the same way.
+    fn checkpoint_decision(&self, t: &Turn<'_>, a: &Active, v: &Verdict, own: &str) -> Decision {
         let profiles = self.route_profiles();
-        routing::decide(
-            &self.cfg.routing,
-            &profiles,
-            &Ask {
-                verdict: v,
-                base: &t.target.profile,
-                context_tokens: a.est.saturating_sub(a.fixed),
-                hold: a.hold.as_ref(),
-                images: t.route.images,
-            },
-        )
+        let ask = Ask {
+            verdict: v,
+            base: &t.target.profile,
+            context_tokens: a.est.saturating_sub(a.fixed),
+            hold: a.hold.as_ref(),
+            images: t.route.images,
+        };
+        let d = routing::decide(&self.cfg.routing, &profiles, &ask);
+        let lives = |model: &str| self.warm_on(t, model);
+        let d = routing::model::unsure_up(&self.cfg.routing, d, &ask, own, &profiles, &lives);
+        routing::model::warm_return(d, own, &profiles, &lives)
     }
 
     /// What a move to `to` writes cold: the whole estimate, and its price at

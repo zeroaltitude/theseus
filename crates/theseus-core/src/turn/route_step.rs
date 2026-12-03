@@ -831,17 +831,26 @@ impl TurnRunner {
         }
         let profiles = self.route_profiles();
         let hold = session.routed.as_ref().and_then(|r| r.hold.clone());
-        let d = routing::decide(
-            &self.cfg.routing,
-            &profiles,
-            &routing::Ask {
-                verdict: v,
-                base: &t.target.profile,
-                context_tokens: context,
-                hold: hold.as_ref(),
-                images: t.route.images,
-            },
-        );
+        let ask = routing::Ask {
+            verdict: v,
+            base: &t.target.profile,
+            context_tokens: context,
+            hold: hold.as_ref(),
+            images: t.route.images,
+        };
+        let d = routing::decide(&self.cfg.routing, &profiles, &ask);
+        // route.v14: an unsure answer leans up to the mode model from a session
+        // routing moved below it, and a held move back to it, or to the
+        // session's own base, goes at once while that model's cache lives.
+        let own = Self::own_base(session, t);
+        let lives = |model: &str| self.warm_on(t, model);
+        let d = routing::model::unsure_up(&self.cfg.routing, d, &ask, own, &profiles, &lives);
+        let d = routing::model::warm_return(d, own, &profiles, &lives);
+        // A move back to a model whose cache lives reads that cache: the guard
+        // below prices a cheap-tier move as a cold one, so it does not weigh it.
+        if routing::model::returns_warm(&d, own, &profiles, &lives) {
+            return d;
+        }
         let choice = v.model.as_ref().and_then(|m| m.ran()).unwrap_or_default();
         let warm = warm.map(|model| routing::model::Warm {
             model,
@@ -850,6 +859,45 @@ impl TurnRunner {
             catalog: &self.catalog,
         });
         routing::model::warm_guard(d, choice, &t.target.profile, &profiles, warm.as_ref())
+    }
+
+    /// The profile the session runs on without routing (route.v14's `own`): the
+    /// base a move kept in `routed.from`, else the turn's own profile, which
+    /// routing has not moved.
+    pub(super) fn own_base<'s>(session: &'s SessionRecord, t: &'s Turn<'_>) -> &'s str {
+        session
+            .routed
+            .as_ref()
+            .filter(|r| r.profile.is_some())
+            .and_then(|r| r.from.as_deref())
+            .unwrap_or(&t.target.profile)
+    }
+
+    /// Whether `model`'s prompt cache still lives for the session: its newest
+    /// reply from that model is no older than the cache's life for it
+    /// (`JudgeService::warm_ttl`), the rule [`Self::warm_now`] reads for the
+    /// last reply alone. Replies are in order, so the walk back stops at the
+    /// first one older than that life.
+    pub(super) fn warm_on(&self, t: &Turn<'_>, model: &str) -> bool {
+        let Ok(nodes) = t.tc.store.transcript(t.tc.session_id) else {
+            return false;
+        };
+        let ttl = self.judge.warm_ttl(Some(model), t.tc.task.is_some());
+        let now = theseus_protocol::now_unix_ms();
+        for (_, s) in nodes.iter().rev() {
+            if !s.is(crate::stub::Kind::AssistantMessage) {
+                continue;
+            }
+            let reply = s.node();
+            if now.saturating_sub(reply.created_at_ms) > ttl {
+                return false;
+            }
+            if matches!(&reply.body, crate::node::Body::AssistantMessage { model: m, .. } if m == model)
+            {
+                return true;
+            }
+        }
+        false
     }
 
     /// The model the session's prompt cache is warm on now: its last reply's,
@@ -959,6 +1007,13 @@ impl TurnRunner {
             o.means.clone()
         });
         let detail = match reason {
+            // route.v14: an unsure answer that moved the session up says so.
+            Reason::Unsure => d.filter(|d| d.switch).map(|d| {
+                format!(
+                    "an unsure answer leans up: {} to {}, the mode model",
+                    t.target.profile, d.profile
+                )
+            }),
             Reason::Pinned => t.target.chosen.as_deref().map(routing::pin_words),
             Reason::Fallback => m.map(|m| self.fallback_words(t, &m.choice)),
             Reason::CacheHold => d.and_then(|d| match &d.hold {

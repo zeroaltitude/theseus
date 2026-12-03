@@ -109,7 +109,7 @@ const INBOUND_ALONE: [&str; 21] = [
     "security.v3: off (the config's ceiling; on the ladder: live (owner: decision of 2026-10-04))",
     "classify.v5: live",
     "split.v1: shadow",
-    "route.v13: off (the config's ceiling; on the ladder: live (owner: decision of 2026-12-02: no default model, trivial work lower and hard work higher; a new compiled version goes live on landing (docs/development.md)))",
+    "route.v14: off (the config's ceiling; on the ladder: live (owner: decision of 2026-12-02 15:43: an unsure answer leans up to Sonnet, and the hardest work goes to Fable before Opus at its utmost effort; a new compiled version goes live on landing (docs/development.md)))",
     "directive.v2: live",
     "onto.v2: off",
     "same_thing.v1: live",
@@ -372,7 +372,7 @@ async fn a_judged_turn_keeps_its_frame_budget() {
     assert_eq!(
         marks(&res.trace).len(),
         6,
-        "judged: the inbound point's five marks (classify and route.v13's four packs, 25e), and loop.v2's at the turn's end (23b)"
+        "judged: the inbound point's five marks (classify and route.v14's four packs, 25e), and loop.v2's at the turn's end (23b)"
     );
     let own = res.trace.as_ref().unwrap().attrs["frames"].as_u64();
     assert_eq!(own, Some(4), "the turn's own frames");

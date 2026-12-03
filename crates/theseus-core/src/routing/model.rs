@@ -54,6 +54,14 @@
 //!   request costs more there than staying, stays. It holds back only that
 //!   false economy (the routing review's P3, 2026-12-01): a move up, or one
 //!   that costs no more, is never its business.
+//! - **An unsure answer leans up** ([`unsure_up`], route.v14; the owner,
+//!   2026-12-02 15:43: "unsure would bias towards a higher model, so i'd have
+//!   it gravitate to the mode-model, sonnet"): an answer that names no model,
+//!   on a session routing moved below [`MODE`], runs as a pick of it. Sonnet
+//!   stays where it is, and Opus and Fable are never moved down by one.
+//! - **The warm return** ([`warm_return`], route.v14): a switch the cache hold
+//!   would defer, to [`MODE`] or to the session's own base, goes at once while
+//!   that model's cache still lives.
 //!
 //! No place cap, class list, dear-tier guard, step down or switch limit is read.
 
@@ -184,6 +192,152 @@ pub fn warm_guard(
         switch: false,
         hold: HoldNext::Clear,
     }
+}
+
+/// The mode model (route.v14): the option the owner named as the one an unsure
+/// answer gravitates to, "the mode-model, sonnet" (2026-12-02 15:43), the
+/// middle tier of [`OPTIONS`]. [`unsure_up`] takes a session routing moved
+/// below it back up to it; [`warm_return`] lets a held move to it go at once
+/// while its cache lives.
+pub const MODE: &str = "sonnet";
+
+/// The `model` answer names no model: `parent`, Jev's own pick of it or the
+/// question's declared default under the bar ([`super::Pick::ran`]), or an
+/// answer with no declared default (a judgment written before theseus-ig13o).
+/// These are the answers [`decide`] stays on for want of a model, `verdict` or
+/// `unsure`; no answer at all (`no_verdict`: Jev down, slow, a pin) is not one.
+fn names_no_model(v: &super::Verdict) -> bool {
+    v.model
+        .as_ref()
+        .is_some_and(|m| m.ran().is_none_or(|c| c == PARENT))
+}
+
+/// A profile below the mode model's: its short turn costs less, at the
+/// catalog's prices (`Profile::short_cost`), than the profile that runs
+/// [`MODE`]. Read off the price, not a list, so a model no pack offers (a
+/// place's GLM, a pinned DeepSeek) is placed by what it costs; either side
+/// unpriced is no comparison, and so not below.
+fn below_mode(profiles: &Profiles, name: &str, mode: &str) -> bool {
+    let cost = |n: &str| profiles.get(n).and_then(|p| p.short_cost);
+    matches!((cost(name), cost(mode)), (Some(x), Some(m)) if x < m)
+}
+
+/// route.v14's unsure rule (the owner's decision of 2026-12-02 15:43, item
+/// 3): `d`, the stay [`decide`] made on an answer that names no model, on a
+/// session routing moved below the mode model, becomes the decision a pick of
+/// [`MODE`] makes there. Uncertainty biases up: under route.v13 such an answer
+/// kept a session that one trivial turn had moved to Haiku on Haiku for every
+/// ordinary turn after it (the offline replay's trace of 2026-12-02, about
+/// twenty turns), and the cheap tier is chosen on evidence, never by default.
+///
+/// - **It never moves a session down**: one on the mode model stays, and one
+///   above it (Opus, Fable) is never moved down by an unsure answer.
+/// - **It undoes routing's move, never the operator's choice**: a session
+///   whose own base (`own`, the profile it runs on without routing: the
+///   place's or the live one, a task's brief's pick) is itself below the mode
+///   model keeps route.v13's rule and stays, so a place deliberately set on a
+///   cheap model is not lifted by every answer Jev is unsure of.
+/// - **It is a pick of the mode model, decided as one**: the floor (a
+///   profile that cannot run the turn) and the cache hold apply as to any
+///   pick, and [`warm_return`] lets the hold go while the mode model's cache
+///   lives. A switch says `unsure`, which is why it moved; a held one says
+///   `cache_hold` and waits one agreeing turn, as any pick does; a pick the
+///   floor refuses leaves `d` as it was.
+/// - What it leaves alone: a decision that moves or holds, any answer that
+///   names a model (a confident pick of Haiku keeps a session there), and no
+///   answer at all.
+pub fn unsure_up(
+    cfg: &RoutingConfig,
+    d: Decision,
+    a: &Ask<'_>,
+    own: &str,
+    profiles: &Profiles,
+    warm: &dyn Fn(&str) -> bool,
+) -> Decision {
+    if d.switch || d.profile != a.base || !names_no_model(a.verdict) {
+        return d;
+    }
+    let Some(mode) = profile_for(MODE, profiles) else {
+        return d;
+    };
+    if !below_mode(profiles, a.base, mode) || below_mode(profiles, own, mode) {
+        return d;
+    }
+    let mut v = a.verdict.clone();
+    if let Some(m) = v.model.as_mut() {
+        m.choice = MODE.to_string();
+        m.sure = true;
+    }
+    let up = decide(
+        cfg,
+        profiles,
+        &Ask {
+            verdict: &v,
+            ..a.clone()
+        },
+    );
+    let up = warm_return(up, own, profiles, warm);
+    match (up.switch, &up.hold) {
+        (true, _) => Decision {
+            reason: Reason::Unsure,
+            ..up
+        },
+        (false, HoldNext::Set(_)) => up,
+        _ => d,
+    }
+}
+
+/// route.v14's warm return (item 3's second half): a switch the cache hold
+/// defers ([`decide`]'s `cache_hold` with a hold set) to the mode model
+/// ([`MODE`]) or to the session's own base (`own`) goes at once while that
+/// model's prompt cache still lives (`warm`, given the model: the session's
+/// newest reply from it within its cache lifetime). The hold exists so that
+/// one turn's opinion does not write a session's whole context cold; a model
+/// whose cache still holds it reads it, so there is nothing to protect, and
+/// waiting a turn would only keep the session where the move is leaving.
+/// Any other hold, a switch, or a stay is left as it is.
+pub fn warm_return(
+    d: Decision,
+    own: &str,
+    profiles: &Profiles,
+    warm: &dyn Fn(&str) -> bool,
+) -> Decision {
+    let HoldNext::Set(h) = &d.hold else {
+        return d;
+    };
+    let to = h.profile.as_str();
+    if d.switch || (to != own && Some(to) != profile_for(MODE, profiles)) {
+        return d;
+    }
+    match profiles.get(to) {
+        Some(p) if warm(&p.model) => Decision {
+            profile: to.to_string(),
+            reason: Reason::Verdict,
+            switch: true,
+            hold: HoldNext::Clear,
+        },
+        _ => d,
+    }
+}
+
+/// Whether `d` moves the session now to the mode model or to its own base
+/// (`own`) while that model's prompt cache lives: the move [`warm_return`]
+/// lets go at once. Such a move reads a warm cache, so it is not the cold
+/// write of the whole prefix that [`warm_guard`] prices a cheap-tier move as,
+/// and the turn does not weigh it there (the first review of route.v14, B3:
+/// a session whose own base is Haiku, moved up to Sonnet, was held off its
+/// own warm base on a long prompt, its Haiku cache priced as cold). A
+/// cheap-tier move to a cold model, or to one that is neither, is still the
+/// guard's.
+pub fn returns_warm(
+    d: &Decision,
+    own: &str,
+    profiles: &Profiles,
+    warm: &dyn Fn(&str) -> bool,
+) -> bool {
+    d.switch
+        && (d.profile == own || Some(d.profile.as_str()) == profile_for(MODE, profiles))
+        && profiles.get(&d.profile).is_some_and(|p| warm(&p.model))
 }
 
 /// The catalog model an option names.

@@ -12,7 +12,8 @@ stays embedded, byte for byte, its judgments under its own text. The core guide'
 
 Since issue 46 the acting route pack was `route.v12`, and `route.v11` is retired: see
 [`retired-judge-questions.md`](retired-judge-questions.md), "Issue 46". Since 2026-12-02 it is `route.v13`, with
-`effort.v2` beside it, and `route.v12` and `effort.v1` are retired (the same file, "route.v13 and effort.v2").
+`effort.v2` beside it, and `route.v12` and `effort.v1` are retired (the same file, "route.v13 and effort.v2"); and
+since that evening `route.v14`, with `route.v13` retired (the same file, "route.v14 retires route.v13").
 What follows is v11's own record.
 
 `inbound::ROUTE_PACK` names `route.v11`: `route.v10` word for word, with the `fable` option's description saying Fable 5.2 at its
