@@ -545,10 +545,12 @@ impl JudgeService {
         m.insert(session.to_string(), (now, profile.to_string()));
     }
 
-    /// A turn of `session` its hold pinned (a pin since 2026-12-02): no ladder
-    /// event, since a hold is the owner's standing choice for the session and
-    /// not a word on the message routing placed, and the routed turn before it
-    /// is forgotten, so a pin after the hold is no pin after a routed turn.
+    /// A turn of `session` its hold pinned (a pin since 2026-12-02), a
+    /// message's or a continuation's (`route_base` calls it for every one): no
+    /// ladder event, since a hold is the owner's standing choice for the
+    /// session and not a word on the message routing placed, and the routed
+    /// turn before it is forgotten, so a pin after the hold is no pin after a
+    /// routed turn.
     pub fn held(&self, session: &str) {
         let mut m = self.routed.lock().unwrap_or_else(|e| e.into_inner());
         m.remove(session);

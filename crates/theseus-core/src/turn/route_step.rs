@@ -298,22 +298,36 @@ impl TurnRunner {
     /// cleared, in the turn's own session write (no frame of its own), and the
     /// turn runs on its own profile, as if routing had never moved it. A
     /// message the owner pinned (`-P`, `-p`, `-m`) runs where it names and
-    /// changes nothing. A held turn (the session's hold, a pin since
-    /// 2026-12-02) clears the move, as a switched live profile does: the hold
-    /// is the owner's later word for the session, so letting go starts it
-    /// from its own base, as it did while a hold was routed. Returns the mode
-    /// it read, which the inbound point takes rather than reading it again.
+    /// changes nothing.
+    ///
+    /// A held turn (the session's hold, a pin since 2026-12-02) is the
+    /// owner's later word for the session. Every one, a continuation's too,
+    /// tells route.v1's ladder that the routed turn before it is no longer the
+    /// session's last (`JudgeService::held`), so a pin after it is no pin
+    /// after a routed turn. A conversation's held message also clears the
+    /// move, as a switched live profile does, so letting go starts it from
+    /// its own base (a held message cleared it while a hold was routed,
+    /// through `same_base`); its base is resolved again for each message. A
+    /// held continuation, and every turn of a task, keeps the move and its
+    /// `from`, as continuations always have: a task's base lives nowhere
+    /// else, and its checkpoints read it again once the hold is let go.
+    /// Returns the mode it read, which the inbound point takes rather than
+    /// reading it again.
     pub(super) fn route_base(
         &self,
         session: &mut SessionRecord,
         target: Target,
         input: bool,
     ) -> (Target, Option<PackMode>) {
+        let held = target.chosen.as_deref().is_some_and(Target::is_held);
+        if held {
+            self.judge.held(&session.session_id);
+        }
         if session.routed.is_none() {
             return (target, None);
         }
-        let held = target.chosen.as_deref().is_some_and(Target::is_held);
-        if held || self.switched_since(session) {
+        let clears = held && input && session.task.is_none();
+        if clears || self.switched_since(session) {
             session.routed = None;
             return (target, None);
         }

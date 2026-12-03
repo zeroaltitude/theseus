@@ -61,14 +61,10 @@ impl TurnRunner {
         if !steered {
             self.families_start(t, route);
         }
-        // A pin after a routed turn counts on route.v1's ladder (26a). A session's hold does not: it
-        // is the owner's standing choice of the session's model (often set by the very message routing
-        // placed), not a word on where that message ran, and it never counted before it was a pin.
-        match t.target.chosen.as_deref() {
-            _ if steered => {}
-            Some(c) if super::Target::is_held(c) => self.judge.held(t.tc.session_id),
-            Some(_) => self.judge.pinned(t.tc.session_id, &t.target.profile),
-            None => {}
+        // A pin after a routed turn counts on route.v1's ladder (26a). A held turn's lands nothing:
+        // `route_base` has already told the ladder that the routed turn before it is not the last.
+        if t.target.chosen.is_some() && !steered {
+            self.judge.pinned(t.tc.session_id, &t.target.profile);
         }
         let images = attachments
             .iter()

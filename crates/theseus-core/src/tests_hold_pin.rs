@@ -320,6 +320,59 @@ async fn a_held_conversations_continuation_runs_on_the_hold_at_its_effort() {
     assert_eq!(ran(&claude), on_haiku_low(2));
 }
 
+/// A held continuation keeps the move routing made before the hold, and its base (`routed.from`), as continuations
+/// always have: a task's base lives nowhere else, and its checkpoints and route.v14's unsure rule read it again once
+/// the hold is let go (the first review's B1). Here on a conversation, by the same path a task's turns take (the
+/// driver's, with no input): a message routing moves to Haiku fails, the session is held on Opus, and the driver's
+/// retry runs held. Once the hold is let go, an unsure answer leans the session up from Haiku to its own Sonnet, from
+/// the move the held turn kept.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_held_continuation_keeps_routings_move_and_its_base() {
+    let jev = FakeJev::start().unwrap();
+    says(&jev, "haiku", "low", 0.97);
+    let claude = Arc::new(FakeProvider::scripted(vec![
+        Scripted::Fail(ProviderError::Overloaded {
+            message: "overloaded_error".into(),
+        }),
+        Scripted::text("Back on it."),
+        Scripted::text("Sure."),
+    ]));
+    let r = rig_with(&jev, &claude, |c| c.model.retries.transient = 0);
+    let sid = conversation(&r.core);
+    let failed = submit(&r.core, &sid, "Say hello.", json!({})).await;
+    assert!(failed.error.is_some(), "the message's model call fails");
+    let moved = session(&r.core, &sid).routed;
+    let m = moved.clone().expect("routing moved it");
+    assert_eq!(
+        (m.profile.as_deref(), m.from.as_deref()),
+        (Some("haiku"), Some("sonnet"))
+    );
+    hold(&r.core, &sid, Some("opus"));
+    let exec = session(&r.core, &sid).execution_id.unwrap();
+    let retry = r.core.continue_execution(&exec).await.unwrap().unwrap();
+    assert_eq!((retry.profile.as_str(), retry.continuation), ("opus", true));
+    assert_eq!(
+        session(&r.core, &sid).routed,
+        moved,
+        "the held continuation kept the move and its base"
+    );
+    hold(&r.core, &sid, None);
+    says(&jev, "haiku", "high", 0.31);
+    let after = say(&r.core, &sid, "And now?", json!({})).await;
+    let route = after.route.as_ref().unwrap();
+    assert_eq!(
+        (
+            after.profile.as_str(),
+            route.reason.as_str(),
+            route.from.as_str()
+        ),
+        ("sonnet", "unsure", "haiku"),
+        "{route:?}"
+    );
+    let models: Vec<String> = claude.requests().iter().map(|q| q.model.clone()).collect();
+    assert_eq!(models, [HAIKU, "claude-opus-5-5", "claude-sonnet-5-5"]);
+}
+
 /// A held conversation's wake: the turn the driver runs at its time, the note its input, is on the hold at its effort.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_held_conversations_wake_runs_on_the_hold_at_its_effort() {
@@ -383,6 +436,15 @@ async fn a_held_tasks_turns_take_no_brief_and_no_checkpoint() {
         ..crate::tests_task_brief::params(crate::tests_task_brief::BRIEF, None)
     };
     let started = r.core.task_start(&p, cli()).unwrap();
+    // As a checkpoint leaves a task it moved: the move, and the task's base, which lives nowhere else.
+    let moved = crate::routing::Routed {
+        profile: Some("opus".into()),
+        from: Some("sonnet".into()),
+        hold: None,
+    };
+    let mut rec = session(&r.core, &started.session_id);
+    rec.routed = Some(Box::new(moved.clone()));
+    r.core.store.put_session(&rec.session_id, &rec).unwrap();
     hold(&r.core, &started.session_id, Some("haiku"));
     let id = started.session_id.replacen("ses_", "exe_", 1);
     until_event("the held task's turn", || {
@@ -395,6 +457,11 @@ async fn a_held_tasks_turns_take_no_brief_and_no_checkpoint() {
         rows.iter()
             .all(|d| d["source"] != "task checkpoint" && d["source"] != "task brief"),
         "{rows:?}"
+    );
+    assert_eq!(
+        session(&r.core, &started.session_id).routed,
+        Some(Box::new(moved)),
+        "the held task kept its base for after the hold"
     );
 }
 
@@ -494,13 +561,19 @@ fn ladder_pins(core: &Core) -> usize {
 
 /// The owner's pin of another profile within 10 minutes after a routed turn is route.v1's ladder event (26a); a
 /// hold made then is not, though it is a pin: it is the owner's standing choice for the session, often made by the
-/// very message routing placed, and it never counted while it was routed. Nor is a pin after a held turn, which is
-/// no pin after a routed turn.
+/// very message routing placed, and it never counted while it was routed. Nor is a pin after a held turn, a
+/// message's or a continuation's (the first review's B2), which is no pin after a routed turn.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_hold_after_a_routed_turn_is_no_ladder_event_where_a_pin_is() {
     let jev = FakeJev::start().unwrap();
     says(&jev, "opus", "max", 0.97);
-    let r = rig(Some(&jev), 5, |_| {});
+    let mut script = vec![Scripted::text("Fine."); 8];
+    script[3] = Scripted::Fail(ProviderError::Overloaded {
+        message: "overloaded_error".into(),
+    });
+    let claude = Arc::new(FakeProvider::scripted(script));
+    let r = rig_with(&jev, &claude, |c| c.model.retries.transient = 0);
+    // A routed message, the hold, a held message, then a -P.
     let one = turn(&r.core, None, "Weigh the two designs.", None).await;
     assert_eq!((one.profile.as_str(), reason(&one)), ("opus", "verdict"));
     hold(&r.core, &one.session_id, Some("haiku"));
@@ -512,6 +585,24 @@ async fn a_hold_after_a_routed_turn_is_no_ladder_event_where_a_pin_is() {
         (after.profile.as_str(), reason(&after)),
         ("sonnet", "pinned")
     );
+    // A routed message whose call fails, the hold, the driver's held retry, then a -P.
+    let b = conversation(&r.core);
+    let failed = submit(&r.core, &b, "Weigh these two too.", json!({})).await;
+    assert!(failed.error.is_some(), "its model call fails");
+    hold(&r.core, &b, Some("haiku"));
+    let exec = session(&r.core, &b).execution_id.unwrap();
+    let retry = r.core.continue_execution(&exec).await.unwrap().unwrap();
+    assert_eq!(
+        (retry.profile.as_str(), retry.continuation),
+        ("haiku", true)
+    );
+    let own = json!({"profile": "sonnet"});
+    let after = say(&r.core, &b, "And theirs?", own).await;
+    assert_eq!(
+        (after.profile.as_str(), reason(&after)),
+        ("sonnet", "pinned")
+    );
+    // The control: a routed message, then a -P, with no hold between.
     let two = turn(&r.core, None, "Weigh the other two.", None).await;
     assert_eq!(two.profile, "opus");
     let pin = turn(&r.core, Some(&two.session_id), "And theirs?", Some("haiku")).await;
