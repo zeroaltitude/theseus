@@ -1380,8 +1380,8 @@ enum SessionsCmd {
         state: String,
     },
     /// Hold a session's turns to one model profile from its next turn (`sessions model S glm`), or
-    /// let the hold go (`--off`). The floor may refuse a profile for the session's data. The
-    /// operator's own.
+    /// let the hold go (`--off`). Held, every turn runs on that profile at its own effort, and Jev
+    /// moves none of them. A profile that is not configured is refused. The operator's own.
     Model {
         session: String,
         /// The profile to hold it to.

@@ -54,8 +54,13 @@ pub(super) fn hold(
         (Some(p), _) => format!(" (it was held to {p})"),
         (None, _) => String::new(),
     };
+    // A hold is a pin (the owner's decision of 2026-12-02): the model says so as it tells the owner.
+    let pinned = match done.profile {
+        Some(_) => " Routing moves none of them, model or effort, until the hold is let go.",
+        None => "",
+    };
     Ok(format!(
-        "{now}{was}. This turn keeps the model it started on."
+        "{now}{was}.{pinned} This turn keeps the model it started on."
     ))
 }
 
