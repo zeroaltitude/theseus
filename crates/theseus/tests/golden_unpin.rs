@@ -205,7 +205,7 @@ fn unpin_without_all_says_how_many_started_on_a_profile_remain() {
 }
 
 /// R1: what letting go changes depends on where the task is. A pending one still meets the brief; an asleep
-/// one never does again, only its checkpoints (and, until `route.v10` acts, never below its profile); a
+/// one never does again, only its checkpoints (and, until routing acts, never below its profile); a
 /// running one finishes the turn it is in on the model it started on, which the footer counts. A pin with no
 /// state (a daemon that did not say) gets the one sentence true of all three.
 #[test]

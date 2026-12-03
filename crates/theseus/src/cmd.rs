@@ -1630,7 +1630,7 @@ pub async fn profile(conn: &mut Conn, json: bool, cmd: ProfileCmd) -> Result<()>
             output(json, v, |r: ProfileReleaseResult| {
                 match r.released {
                     true => println!(
-                        "released the pin on {}; the live profile is {} (from config), and Jev chooses the model when route.v10 acts",
+                        "released the pin on {}; the live profile is {} (from config), and Jev chooses the model when routing acts",
                         r.previous, r.live
                     ),
                     false => println!(
@@ -1708,10 +1708,10 @@ fn task_pin_text(pin: &PinnedSession) -> String {
 fn let_go_effect(c: &PinnedSession) -> String {
     match c.state.as_deref() {
         Some("pending") => {
-            "the brief may choose its model when it starts, once route.v10 acts".into()
+            "the brief may choose its model when it starts, once routing acts".into()
         }
         Some("asleep") => format!(
-            "the brief does not run again, so only Jev's checkpoints may move it, from its next turn; until route.v10 acts they never go below {}",
+            "the brief does not run again, so only Jev's checkpoints may move it, from its next turn; until routing acts they never go below {}",
             c.profile
         ),
         Some("running") => format!(
@@ -1754,7 +1754,7 @@ async fn unpin(conn: &mut Conn, json: bool, all: bool) -> Result<()> {
     output(json, v.clone(), |r: ProfileUnpinResult| {
         match r.released {
             true => println!(
-                "released the pin on {}; the live profile is {} (from config), and Jev chooses the model when route.v10 acts",
+                "released the pin on {}; the live profile is {} (from config), and Jev chooses the model when routing acts",
                 r.previous, r.live
             ),
             false => println!(
