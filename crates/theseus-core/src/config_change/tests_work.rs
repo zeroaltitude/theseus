@@ -6,6 +6,7 @@ use serde_json::json;
 
 use super::tests::rig;
 use crate::node::ResultStatus;
+use crate::test_support::stub_cli;
 
 /// "What is going on?": every part, with no card and no shell; a daemon with nothing going on says so.
 #[tokio::test]
@@ -117,6 +118,7 @@ async fn the_shell_commands_it_replaces_are_answered_with_it_and_counted() {
             "{text}"
         );
         assert!(!text.contains("same look"), "{text}");
+        assert!(stub_cli::runs(&r.core).is_empty(), "{line}: it did not run");
         let rows = r.rows("shell.answered");
         assert_eq!(rows.len(), 1, "{rows:?}");
         assert_eq!(rows[0]["verb"], json!(verb));
@@ -129,13 +131,17 @@ async fn the_shell_commands_it_replaces_are_answered_with_it_and_counted() {
         );
     }
     // `history`, bare or of a session, is another read (the most recently active session's whole
-    // transcript, or that session's), which runs.
-    for line in ["theseus history", "theseus history ses_other"] {
+    // transcript, or that session's), which runs: as the stand-in `theseus`, which records it.
+    for (line, ran) in [
+        ("theseus history", "history"),
+        ("theseus history ses_other", "history ses_other"),
+    ] {
         let r = rig_in_its_dir();
         let sid = r.session();
         r.turn_with("proc_run", &sid, json!({"command": line}))
             .await;
         assert!(r.rows("shell.answered").is_empty(), "{line}");
+        assert_eq!(stub_cli::runs(&r.core), [ran], "{line}: what ran");
     }
 }
 

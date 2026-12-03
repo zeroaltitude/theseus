@@ -1,11 +1,17 @@
 //! Theseus's own look, run in a shell, answered with its tool (issue 28), through the whole core
 //! on the settings rig: the owner's own turn is answered before the command runs; an act, a
 //! command that holds anything else, a task, and a daemon with no such tool run as they did.
+//!
+//! What runs here is the stand-in `theseus` that every test core's jobs find first on their `PATH`
+//! (`test_support::stub_cli`), never the installed CLI: an act such as `theseus profile use glm` run
+//! for real, outside the gate's scratch `HOME`, switched the owner's own daemon (2026-12-02). Each
+//! test that says a command ran asserts what the stand-in was asked.
 
 use serde_json::{json, Value};
 
 use super::tests::{rig_with, Rig};
 use crate::node::ResultStatus;
+use crate::test_support::stub_cli;
 
 /// The settings rig, whose commands run in its own state directory (the default one is a path of a
 /// developer's machine).
@@ -40,32 +46,55 @@ async fn the_owners_shell_look_at_theseus_is_answered_and_not_run() {
         assert!(answered(status, &text), "{input}: {status:?} {text}");
         assert!(text.contains("`look_theseus`: use it"), "{text}");
         assert_eq!(jobs, 0, "{input}: it did not run");
+        assert!(
+            stub_cli::runs(&r.core).is_empty(),
+            "{input}: not even the stand-in ran"
+        );
         assert!(r.asked().is_empty(), "no card: {:?}", r.asked());
     }
     let r = rig();
     let sid = r.session();
     let (_, text, _) = shell(&r, &sid, json!({"command": "theseus config history"})).await;
     assert!(text.contains("`config_history`: use it"), "{text}");
+    assert!(
+        stub_cli::runs(&r.core).is_empty(),
+        "not even the stand-in ran"
+    );
 }
 
 /// What the answer does not touch: an act, a look with no tool, a command with anything else in
-/// it, and a command that is not Theseus's own run as they did.
+/// it, and a command that is not Theseus's own run as they did. Each runs for real, so each is
+/// checked to have run the stand-in `theseus` with the arguments it names, and nothing else.
 #[tokio::test]
 async fn an_act_a_look_with_no_tool_and_anything_else_run_as_they_did() {
-    for input in [
-        json!({"command": "theseus ask hello"}),
-        json!({"command": "theseus profile use glm"}),
-        json!({"command": "theseus judge log"}),
+    for (input, ran) in [
+        (json!({"command": "theseus ask hello"}), vec!["ask hello"]),
+        (
+            json!({"command": "theseus profile use glm"}),
+            vec!["profile use glm"],
+        ),
+        (json!({"command": "theseus judge log"}), vec!["judge log"]),
         // The command prints a waiting change whole; the tool `config.show` reads settings by name.
-        json!({"command": "theseus config show"}),
-        json!({"command": "theseus health; echo more"}),
-        json!({"command": "theseus health | tee out.txt"}),
-        json!({"command": "echo hello"}),
+        (
+            json!({"command": "theseus config show"}),
+            vec!["config show"],
+        ),
+        (
+            json!({"command": "theseus health; echo more"}),
+            vec!["health"],
+        ),
+        (
+            json!({"command": "theseus health | tee out.txt"}),
+            vec!["health"],
+        ),
+        (json!({"command": "echo hello"}), vec![]),
     ] {
         let r = rig();
         let sid = r.session();
-        let (status, text, _) = shell(&r, &sid, input.clone()).await;
+        let (status, text, jobs) = shell(&r, &sid, input.clone()).await;
         assert!(!answered(status, &text), "{input} was answered: {text}");
+        assert_eq!(jobs, 1, "{input}: it ran");
+        assert_eq!(stub_cli::runs(&r.core), ran, "{input}: what ran");
     }
     // A command that is not Theseus's own is run, and says what it printed.
     let r = rig();
@@ -96,6 +125,7 @@ async fn a_task_is_not_answered_with_a_tool_it_is_refused() {
     r.core.store.put_session(&rec.session_id, &rec).unwrap();
     let (status, text, _) = shell(&r, &rec.session_id, json!({"command": "theseus health"})).await;
     assert!(!answered(status, &text), "{status:?} {text}");
+    assert_eq!(stub_cli::runs(&r.core), ["health"], "it ran");
 }
 
 /// A daemon with no such tool (started from no config) answers nothing: the command is the only
@@ -106,4 +136,5 @@ async fn a_daemon_without_the_tool_answers_nothing() {
     let sid = r.session();
     let (status, text, _) = shell(&r, &sid, json!({"command": "theseus health"})).await;
     assert!(!answered(status, &text), "{status:?} {text}");
+    assert_eq!(stub_cli::runs(&r.core), ["health"], "it ran");
 }

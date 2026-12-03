@@ -1663,6 +1663,9 @@ impl Core {
 impl Parts {
     /// Parts for tests: one provider (a `FakeProvider`) under the config's
     /// default provider name, no secrets, no telemetry, and jobs run on a thread.
+    /// A job that runs `theseus` by name runs a stand-in that writes down what it
+    /// was asked (`test_support::stub_cli`), so no test reaches the developer's own
+    /// daemon, whatever `HOME` and `PATH` the suite was started with.
     ///
     /// Tools are not deferred in a test's core unless it turns `[tools.defer]` on
     /// after this (`tests_defer`): a stand-in model that calls a tool of a family
@@ -1670,6 +1673,7 @@ impl Parts {
     /// words (theseus-7m7w.2), and most tests are not about that.
     pub fn for_tests(mut cfg: Config, provider: Arc<dyn Provider>, store: Store) -> Self {
         cfg.tools.defer.enabled = false;
+        crate::test_support::stub_cli::first_on_path(&mut cfg);
         // No posted digest in a test unless it asks (theseus-ss36w).
         cfg.discord.digest_at = vec![];
         // No date or git block in a test's request unless it asks: the tests

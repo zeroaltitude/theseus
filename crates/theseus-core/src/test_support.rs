@@ -1,5 +1,8 @@
 //! What the core's tests share: a scripted turn on a test core, the ledger's
-//! rows of a kind (each helper named for the window it reads), and a poll.
+//! rows of a kind (each helper named for the window it reads), a poll, and the
+//! stand-in `theseus` that every test core's jobs find first (`stub_cli`).
+
+pub(crate) mod stub_cli;
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
