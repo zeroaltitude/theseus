@@ -535,14 +535,15 @@ impl TurnRunner {
     }
 
     /// The effort a turn's request carries when no decision of Jev's set it (a
-    /// pinned turn, which is asked none): the profile's own, for a model whose
-    /// catalog row takes effort, as `effort::decide_open` stands when its answer
-    /// does not act (`EffortReason::Recorded`).
+    /// pinned turn, which is asked none): the profile's own, as the compiler puts
+    /// it on the wire (`compiler::effort::on_wire`: none for a model whose catalog
+    /// row takes no effort, and a three-level model's nearest level), recorded
+    /// only (`EffortReason::Recorded`).
     fn own_effort(&self, t: &Turn<'_>) -> EffortDecision {
-        let takes = self.catalog.get(&t.target.model).is_some_and(|e| e.effort);
+        let entry = self.catalog.get(&t.target.model);
         EffortDecision {
             reason: effort::EffortReason::Recorded,
-            ran: t.target.effort.filter(|_| takes),
+            ran: crate::compiler::effort::on_wire(entry, t.target.effort),
             sent: None,
         }
     }

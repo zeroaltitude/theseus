@@ -199,6 +199,41 @@ async fn a_held_message_runs_on_the_hold_at_the_profiles_own_effort() {
     );
 }
 
+/// A pinned turn's row says the effort its request carried, as the compiler put it on the wire: for a model that thinks
+/// implicitly (GLM, DeepSeek), the nearest of the three levels it takes. A held GLM profile at `medium` and at `xhigh`
+/// sends `high`, and its row says `high`, recorded only (a look at the effort row, R3-B1).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_held_implicit_models_row_says_the_level_its_request_carried() {
+    for level in [Effort::Medium, Effort::Xhigh] {
+        let jev = FakeJev::start().unwrap();
+        says(&jev, "opus", "max", 0.97);
+        let r = rig(Some(&jev), 1, |c| {
+            c.set_profile_effort("glm", Some(level));
+        });
+        let sid = conversation(&r.core);
+        hold(&r.core, &sid, Some("glm"));
+        let res = say(&r.core, &sid, "Rename the call sites.", json!({})).await;
+        assert_eq!(
+            (res.profile.as_str(), reason(&res)),
+            ("glm", "pinned"),
+            "{level:?}"
+        );
+        let req = &r.zai.requests()[0];
+        assert_eq!(
+            req.output_config,
+            Some(json!({"effort": "high"})),
+            "{level:?} goes as high"
+        );
+        let d = &decided(&r.core.store)[0];
+        assert_eq!(
+            (&d["effort"], &d["effort_reason"], &d["effort_ran"]),
+            (&Value::Null, &json!("recorded"), &json!("high")),
+            "{level:?}: {d}"
+        );
+        assert_eq!(d["effort_applied"], false, "{d}");
+    }
+}
+
 /// Letting go gives the session back to routing from its next message, from its own base: the held turn ended the move
 /// routing made before the hold (as a held turn did while a hold was routed), and Jev's model and effort run again.
 /// The pins' count follows the hold.
