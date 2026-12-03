@@ -1031,9 +1031,12 @@ impl Core {
             .runner
             .resolve_target(&live, named, p.provider.as_deref(), p.model.as_deref())
             .map_err(RpcFailure::invalid)?;
-        // A hold is the owner's choice for the session, and the turn runs on it: not `profile use`'s.
-        target.chosen =
-            crate::routing::chosen(&p).or_else(|| self.live_pin(used_live && held.is_none()));
+        // The turn's own choice, then the session's hold, then `profile use`'s pin: each is the
+        // owner's word for the model, so routing moves none of them (a hold is a pin since the
+        // owner's decision of 2026-12-02), and a hold outranks `profile use`.
+        target.chosen = crate::routing::chosen(&p)
+            .or_else(|| held.as_deref().map(crate::turn::Target::held_words))
+            .or_else(|| self.live_pin(used_live && held.is_none()));
         let (t_profile, t_provider, t_model) = (
             target.profile.clone(),
             target.provider.clone(),

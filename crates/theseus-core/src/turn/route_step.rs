@@ -298,8 +298,11 @@ impl TurnRunner {
     /// cleared, in the turn's own session write (no frame of its own), and the
     /// turn runs on its own profile, as if routing had never moved it. A
     /// message the owner pinned (`-P`, `-p`, `-m`) runs where it names and
-    /// changes nothing. Returns the mode it read, which the inbound point
-    /// takes rather than reading it again.
+    /// changes nothing. A held turn (the session's hold, a pin since
+    /// 2026-12-02) clears the move, as a switched live profile does: the hold
+    /// is the owner's later word for the session, so letting go starts it
+    /// from its own base, as it did while a hold was routed. Returns the mode
+    /// it read, which the inbound point takes rather than reading it again.
     pub(super) fn route_base(
         &self,
         session: &mut SessionRecord,
@@ -309,7 +312,8 @@ impl TurnRunner {
         if session.routed.is_none() {
             return (target, None);
         }
-        if self.switched_since(session) {
+        let held = target.chosen.as_deref().is_some_and(Target::is_held);
+        if held || self.switched_since(session) {
             session.routed = None;
             return (target, None);
         }

@@ -8,10 +8,16 @@
 //!   `null` is the revert. One frame with its `session.profile_set` row.
 //! - **Precedence**, for a turn: its own `profile` (not a pane's carried one),
 //!   then this hold (`sticky_named`, in `turn.submit`; `target_as_ran`, for
-//!   the continuations, wakes and tasks' turns), then the last turn's and the
-//!   place's and the live one. Routing may still move a turn that was not
-//!   pinned. A turn fixes its model once it starts, so a
-//!   running task takes the hold at its next turn, never mid-call.
+//!   the continuations, wakes and tasks' turns), then `profile use`'s pin, the
+//!   last turn's, the place's and the live one. A turn fixes its model once it
+//!   starts, so a running task takes the hold at its next turn, never mid-call.
+//! - **A hold is a pin** (the owner's decision of 2026-12-02 18:58: "stay on X"
+//!   means every message runs on X until it is let go). Both places mark the
+//!   turn's target `chosen` (`Target::held`, `held to <profile>`), so routing
+//!   moves neither its model nor its effort: no verdict, brief or checkpoint
+//!   moves it, route.v14's unsure rule and warm return and the warm-cache guard
+//!   never see it, and the profile's own effort stands, as for `-P`. Letting go
+//!   gives the session back to routing from its next turn.
 //! - **The refusal** is `TurnRunner::profile_refusal`'s: a profile that does
 //!   not resolve. Nothing is written and the answer says why.
 //! - **Authority** is `session.retire`'s: the owner, from a private place.
@@ -69,10 +75,13 @@ impl TurnRunner {
         }
     }
 
-    /// What a continuation runs on when its session is held to a profile.
+    /// What a continuation runs on when its session is held to a profile:
+    /// pinned to it, as `turn.submit` pins a held message.
     pub(crate) fn sticky_target(&self, session_id: &str, live: &str) -> Option<Target> {
         let profile = self.sticky_profile(session_id)?;
-        self.resolve_target(live, Some(&profile), None, None).ok()
+        self.resolve_target(live, Some(&profile), None, None)
+            .ok()
+            .map(Target::held)
     }
 
     /// The profile `turn.submit` names for a turn: its own, else the hold, else

@@ -26,8 +26,41 @@ pub struct Target {
     /// The profile's prompt-cache TTL (theseus-ev1).
     pub cache_ttl: CacheTtl,
     /// The owner chose this turn's profile, provider, or model: routing
-    /// never moves it (M5 25e). What was chosen, for the record.
+    /// never moves it (M5 25e). What was chosen, for the record: a turn's own
+    /// (`profile opus`), `profile use`'s (`routing::LIVE_PIN`), or the
+    /// session's hold ([`Target::HELD`]).
     pub chosen: Option<String>,
+}
+
+impl Target {
+    /// What a held turn's `chosen` says, before the profile: `held to sol`. A
+    /// session's hold (`session.profile`: `profile.hold`, `theseus sessions
+    /// model`, the cockpit's "from now on") pins every turn of the session, as
+    /// `-P` pins one, model and effort (the owner's decision of 2026-12-02
+    /// 18:58), so routing reads it as any pin. `theseus why` prints it after
+    /// `reason=pinned`.
+    pub const HELD: &'static str = "held to ";
+
+    /// The `chosen` of a turn the session's hold puts on `profile`.
+    pub(crate) fn held_words(profile: &str) -> String {
+        format!("{}{profile}", Self::HELD)
+    }
+
+    /// This target as the session's hold runs it: pinned to its profile.
+    pub(crate) fn held(self) -> Target {
+        Target {
+            chosen: Some(Self::held_words(&self.profile)),
+            ..self
+        }
+    }
+
+    /// Whether `chosen` is a session's hold, not a pin of the turn's own or
+    /// `profile use`'s. Routing treats both alike; route.v1's ladder and the
+    /// learning loop's `chosen` rule read a pin after a routed turn as the
+    /// owner's correction of it, which a standing hold is not.
+    pub(crate) fn is_held(chosen: &str) -> bool {
+        chosen.starts_with(Self::HELD)
+    }
 }
 
 impl From<&Target> for TargetRef {

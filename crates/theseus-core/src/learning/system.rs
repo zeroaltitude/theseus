@@ -32,7 +32,9 @@
 //!   routed turn (`chosen`): that turn's `mode` was wrong, `{"not": mode}`;
 //!   and where the chosen profile is in exactly one other mode's list, that
 //!   mode was the right answer. A choice that names the routed mode's own
-//!   list says nothing of the mode, and labels nothing.
+//!   list says nothing of the mode, and labels nothing; nor does a session's
+//!   hold, a pin since 2026-12-02 (`Target::is_held`), which is the owner's
+//!   standing choice for the conversation and no word on the turn before.
 //!
 //! `role.v1` and `continue.v1` take none in M5 (§2.9), nor do nudges (26a)
 //! or a slash command (25a judges none).
@@ -650,6 +652,11 @@ impl Core {
             return vec![];
         }
         let chosen = next.context("chosen").unwrap_or_default();
+        // A session's hold is a pin (2026-12-02) but no word on the routed turn: the owner's standing
+        // choice for the conversation, often made by that very message, and a model Jev may not offer.
+        if crate::turn::Target::is_held(chosen) {
+            return vec![];
+        }
         let profile = chosen
             .split(", ")
             .find_map(|c| c.strip_prefix("profile "))

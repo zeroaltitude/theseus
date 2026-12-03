@@ -404,6 +404,8 @@ mod tests_history_reach;
 #[cfg(test)]
 mod tests_hold_compile;
 #[cfg(test)]
+mod tests_hold_pin;
+#[cfg(test)]
 mod tests_horizon;
 #[cfg(test)]
 mod tests_imports;
