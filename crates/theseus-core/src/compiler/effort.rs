@@ -84,10 +84,17 @@ pub fn refused_by(req: &ProviderRequest, class: &str, error: &str) -> bool {
 /// high and max, so the wire carries only those: medium and xhigh go as high,
 /// as DeepSeek maps them itself.
 pub fn output_config(entry: Option<&CatalogEntry>, effort: Option<Effort>) -> Option<Value> {
+    on_wire(entry, effort).map(|e| json!({"effort": e}))
+}
+
+/// The level `output_config` puts on the wire for `effort`: none for a model whose catalog row
+/// takes no effort, a three-level model's nearest level (medium and xhigh go as high), else
+/// `effort` itself. What a row that says a request's effort reads (`route_step`'s pinned turn).
+pub fn on_wire(entry: Option<&CatalogEntry>, effort: Option<Effort>) -> Option<Effort> {
     let implicit = entry.is_some_and(|e| e.thinking == ThinkingMode::Implicit);
     match (entry.map(|e| e.effort), effort) {
-        (Some(true), Some(e)) if implicit => Some(json!({"effort": three_levels(e)})),
-        (Some(true), Some(e)) => Some(json!({"effort": e})),
+        (Some(true), Some(e)) if implicit => Some(three_levels(e)),
+        (Some(true), Some(e)) => Some(e),
         _ => None,
     }
 }

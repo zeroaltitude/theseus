@@ -39,6 +39,15 @@ better way to use the ones it has. What only the owner may do from their own ter
   started (a wake, a task's report, a job's turn) is refused. The turn that calls it keeps the model it started on.
   `theseus profile use` (the daemon's live profile, for everyone) is NOT offered: that is a setting of Theseus, which
   `config.propose` changes on a card.
+  **A hold is a pin** (the owner's decision of 2026-12-02 18:58: "stay on X" means every message runs on X until it is
+  let go). Every turn of a held session, a message, a continuation, a wake's, a report's or a task's, runs on the held
+  profile at that profile's own effort, as a `-P` turn does: `turn.submit` and `target_as_ran` mark it `chosen`
+  (`held to <profile>`, `Target::held`), so no route verdict, task brief or checkpoint moves it, route.v14's unsure rule
+  and warm return and the warm-cache guard never see it, and Jev is asked neither its model nor its effort. A turn's
+  own `-P` still outranks the hold, and the hold outranks `profile use`. Unlike a `-P` after a routed turn, a hold is no
+  ladder event and no `chosen` label: it is the owner's standing choice for the conversation, not a word on where the
+  last message ran. Letting go gives the session back to routing from its next turn. `theseus why` reads
+  `reason=pinned (held to <profile>)`.
 
 **Asked first, then the yes (the hold).** After outside text a continuation runs the approved call, and a continuation is
 offered nothing to read the owner's message from (`chat_acts::Board::offered`, by design, and unchanged: every other act reads

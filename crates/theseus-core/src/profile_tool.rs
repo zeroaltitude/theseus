@@ -231,10 +231,11 @@ impl Tool for ProfileHold {
 
     fn description(&self) -> &str {
         "Put THIS conversation on a named model profile from its next turn (the owner's \"stay on <profile>\"), \
-         or let the hold go (`release`). It is what `theseus sessions model` does, judged the same: the \
-         floor may refuse a profile for this conversation's data, and the answer says so. The turn that \
-         calls it keeps its own model. Only in a turn the owner's own message started. To ask a profile \
-         one question, use profile.ask; Theseus's own command line in a shell is not the way."
+         or let the hold go (`release`). Held, every turn runs on that profile at its own effort, and routing \
+         moves none of them until the hold is let go. It is what `theseus sessions model` does, judged the \
+         same: a profile that is not configured is refused, and the answer says so. The turn that calls it \
+         keeps its own model. Only in a turn the owner's own message started. To ask a profile one \
+         question, use profile.ask; Theseus's own command line in a shell is not the way."
     }
 
     fn input_schema(&self) -> Value {

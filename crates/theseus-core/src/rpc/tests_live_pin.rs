@@ -240,11 +240,12 @@ async fn a_places_own_profile_is_no_pin_even_when_it_has_the_name_profile_use_se
     assert_eq!(res.profile, "fable", "Jev's word moved the turn");
 }
 
-/// The same, for a session's held profile, which the owner chose for the session and which is a
-/// baseline Jev routes from when it differs from `profile use`'s: it is no more a pin when the two
-/// names agree.
+/// A session's held profile is a pin of its own (the owner's decision of 2026-12-02: "stay on X"
+/// means every message runs on X until it is let go), and it outranks `profile use`'s: the held
+/// session runs on its hold, pinned and said so, whatever `profile use` set, its name or another.
+/// Until then a hold was a baseline Jev routed from.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_sessions_hold_is_no_pin_even_when_it_has_the_name_profile_use_set() {
+async fn a_sessions_hold_is_a_pin_that_outranks_profile_use() {
     let jev = FakeJev::start().unwrap();
     says(&jev, "fable", "high", 0.97);
     let o = open(&jev, 2, |_| {});
@@ -260,16 +261,33 @@ async fn a_sessions_hold_is_no_pin_even_when_it_has_the_name_profile_use_set() {
             &crate::tests_task_brief::cli(),
         )
         .unwrap();
-    used(&o.r.core, "haiku").await;
-    let res = result(
-        &roundtrip(
-            o.r.core.clone(),
-            vec![ask_in(2, DESIGN, None, Some(&sid), false)],
-        )
-        .await,
-        2,
+    for (id, live) in [(2, "haiku"), (3, "opus")] {
+        used(&o.r.core, live).await;
+        let res = result(
+            &roundtrip(
+                o.r.core.clone(),
+                vec![ask_in(id, DESIGN, None, Some(&sid), false)],
+            )
+            .await,
+            id,
+        );
+        assert_eq!(
+            (
+                res.profile.as_str(),
+                res.route.as_ref().unwrap().reason.as_str()
+            ),
+            ("haiku", "pinned"),
+            "under profile use {live}"
+        );
+    }
+    let details: Vec<Value> = decided(&o.r.core.store)
+        .iter()
+        .map(|d| d["detail"].clone())
+        .collect();
+    assert_eq!(
+        details,
+        [Value::from("held to haiku"), Value::from("held to haiku")]
     );
-    assert_eq!(res.route.as_ref().unwrap().reason, "verdict");
 }
 
 /// `profile use` pins every turn that names nothing, and the base a routed session's pane

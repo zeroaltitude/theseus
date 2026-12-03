@@ -301,10 +301,13 @@ async fn raw(
     r
 }
 
-/// The same with the route on: the floor moves the refused base as it moves
-/// any, to the next usable profile, and the turn says where from.
+/// The same with the route on and a label taken after the hold: a held turn
+/// is pinned (the owner's decision of 2026-12-02: a hold is a pin, model and
+/// effort), so Jev's pick of another model moves it nowhere, and no label keeps
+/// a profile off a session since the restricted-origin rule went (2026-11-21).
+/// Until the hold was a pin, this turn was routed to Sonnet.
 #[tokio::test]
-async fn a_mark_taken_after_the_hold_moves_a_routed_turn_off_it() {
+async fn a_mark_taken_after_the_hold_leaves_the_held_turn_on_it() {
     let jev = theseus_judge::fake::FakeJev::start().unwrap();
     crate::tests_route::mode(&jev, "routine_coding", 0.95);
     let r = crate::tests_route::rig_parts(Some(&jev), 2, google_on(false), |_p| {});
@@ -317,13 +320,15 @@ async fn a_mark_taken_after_the_hold_moves_a_routed_turn_off_it() {
         json!({"input": "Rename the call sites in the billing module."}),
     )
     .await;
-    assert_eq!(res.profile, "sonnet", "{}", res.output);
-    assert!(
-        r.zai.requests().is_empty(),
-        "nothing went to the held profile"
+    assert_eq!(res.profile, "glm53", "{}", res.output);
+    assert_eq!(r.zai.requests().len(), 1, "the held profile answered");
+    assert!(r.claude.requests().is_empty(), "nothing went to Sonnet");
+    let route = res.route.expect("the pin is told");
+    assert_eq!(
+        (route.reason.as_str(), route.from.as_str()),
+        ("pinned", "glm53"),
+        "{route:?}"
     );
-    let route = res.route.expect("the move is told");
-    assert_eq!(route.from, "glm53", "{route:?}");
 }
 
 #[tokio::test]
@@ -428,13 +433,19 @@ async fn a_running_task_takes_the_hold_at_its_next_turn_not_mid_turn() {
     let (live, _) = r.core.live_profile();
     let next = r.core.runner.target_for_session(&rec, &live).unwrap();
     assert_eq!(
-        (next.profile.as_str(), next.model.as_str()),
-        ("opus", opus.as_str())
+        (
+            next.profile.as_str(),
+            next.model.as_str(),
+            next.chosen.as_deref()
+        ),
+        ("opus", opus.as_str(), Some("held to opus")),
+        "its next turn runs on the hold, pinned"
     );
     hold(&r.core, &task.session_id, None);
     let rec: SessionRecord = r.core.store.get_session(&task.session_id).unwrap().unwrap();
     let back = r.core.runner.target_for_session(&rec, &live).unwrap();
     assert_eq!(back.model, sonnet, "it goes back to where it ran");
+    assert_eq!(back.chosen, None, "let go, nothing pins it");
 }
 
 fn model_of_core(c: &Core, profile: &str) -> String {

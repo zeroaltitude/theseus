@@ -298,18 +298,36 @@ impl TurnRunner {
     /// cleared, in the turn's own session write (no frame of its own), and the
     /// turn runs on its own profile, as if routing had never moved it. A
     /// message the owner pinned (`-P`, `-p`, `-m`) runs where it names and
-    /// changes nothing. Returns the mode it read, which the inbound point
-    /// takes rather than reading it again.
+    /// changes nothing.
+    ///
+    /// A held turn (the session's hold, a pin since 2026-12-02) is the
+    /// owner's later word for the session. Every one, a continuation's too,
+    /// tells route.v1's ladder that the routed turn before it is no longer the
+    /// session's last (`JudgeService::held`), so a pin after it is no pin
+    /// after a routed turn. A conversation's held message also clears the
+    /// move, as a switched live profile does, so letting go starts it from
+    /// its own base (a held message cleared it while a hold was routed,
+    /// through `same_base`); its base is resolved again for each message. A
+    /// held continuation, and every turn of a task, keeps the move and its
+    /// `from`, as continuations always have: a task's base lives nowhere
+    /// else, and its checkpoints read it again once the hold is let go.
+    /// Returns the mode it read, which the inbound point takes rather than
+    /// reading it again.
     pub(super) fn route_base(
         &self,
         session: &mut SessionRecord,
         target: Target,
         input: bool,
     ) -> (Target, Option<PackMode>) {
+        let held = target.chosen.as_deref().is_some_and(Target::is_held);
+        if held {
+            self.judge.held(&session.session_id);
+        }
         if session.routed.is_none() {
             return (target, None);
         }
-        if self.switched_since(session) {
+        let clears = held && input && session.task.is_none();
+        if clears || self.switched_since(session) {
             session.routed = None;
             return (target, None);
         }
@@ -514,6 +532,20 @@ impl TurnRunner {
         };
         let decided = effort::decide_open(runs, answer, at.acts, carried);
         Some(self.stick(t, spec, decided, answer, (model, tokens), at.checkpoint))
+    }
+
+    /// The effort a turn's request carries when no decision of Jev's set it (a
+    /// pinned turn, which is asked none): the profile's own, as the compiler puts
+    /// it on the wire (`compiler::effort::on_wire`: none for a model whose catalog
+    /// row takes no effort, and a three-level model's nearest level), recorded
+    /// only (`EffortReason::Recorded`).
+    fn own_effort(&self, t: &Turn<'_>) -> EffortDecision {
+        let entry = self.catalog.get(&t.target.model);
+        EffortDecision {
+            reason: effort::EffortReason::Recorded,
+            ran: crate::compiler::effort::on_wire(entry, t.target.effort),
+            sent: None,
+        }
     }
 
     /// The first loop's compile, the wait for the verdict beside it, and the
@@ -944,6 +976,9 @@ impl TurnRunner {
         let applied = e
             .filter(EffortDecision::applied)
             .and_then(|e| e.sent.or(e.ran));
+        // A pinned turn is asked no effort (`unasked_when_pinned`), so it holds no decision: the row
+        // says the profile's own that its request carries, as a recorded-only decision would.
+        let row_effort = e.or_else(|| (reason == Reason::Pinned).then(|| self.own_effort(t)));
         let ran = self.ran_of(&profile);
         let open = self.open_row(t, verdict, reason, decision);
         t.record(&fact::route::RouteDecided {
@@ -962,10 +997,10 @@ impl TurnRunner {
             follows: steering.map(|s| s.follows.as_str()),
             effort: answer.map(|a| a.level.as_str()),
             effort_confidence: answer.map(|a| a.confidence),
-            effort_reason: e.map(|e| e.reason.as_str()),
+            effort_reason: row_effort.map(|e| e.reason.as_str()),
             effort_applied: applied.is_some(),
-            effort_ran: e.and_then(|e| e.ran).map(effort::name),
-            effort_sent: e.and_then(|e| e.sent).map(effort::name),
+            effort_ran: row_effort.and_then(|e| e.ran).map(effort::name),
+            effort_sent: row_effort.and_then(|e| e.sent).map(effort::name),
             checkpoint: None,
             injection: t
                 .route

@@ -2837,8 +2837,9 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   **`session.profile { session_id, profile | null }`** holds a session to a profile: the META key (`{profile, was}`, `null`
   once let go) and its `session.profile_set` row are one frame. A turn's model: its own `profile` (not a pane's `carried`
   one), then the hold (`TurnRunner::sticky_named`, in `turn.submit`; `target_as_ran`, so a continuation, a wake, a task's
-  next turn, keep-warm and the census read it too), then the last turn's, the place's and the live one; routing may move a
-  turn that was not pinned. A turn fixes its model once (`route_to` routes once), so a running task takes it at
+  next turn, keep-warm and the census read it too), then the last turn's, the place's and the live one. A held turn is
+  pinned (`chosen` = `held to <p>`, 2026-12-02): routing moves neither its model nor its effort. A turn fixes its
+  model once (`route_to` routes once), so a running task takes it at
   its next turn, never mid-call. `null` puts back the target the session ran on when the hold began (`was`) and answers
   `previous`, which is the undo. **The refusal** is `TurnRunner::profile_refusal(profile)` (`turn/data_step.rs`): an unconfigured profile is refused, and
   nothing else (no label keeps a session off a model since 2026-11-21). Nothing is written when refused. **The data mark** (`DataMark`: `open`,
