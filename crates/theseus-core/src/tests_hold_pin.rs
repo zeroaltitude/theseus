@@ -177,6 +177,12 @@ async fn a_held_message_runs_on_the_hold_at_the_profiles_own_effort() {
             "{d}"
         );
         assert!(d["pick"].is_null(), "Jev picked nothing: {d}");
+        assert_eq!(
+            (&d["effort"], &d["effort_reason"], &d["effort_ran"]),
+            (&Value::Null, &json!("recorded"), &json!("low")),
+            "Jev was asked no effort; the row says the profile's own, which ran: {d}"
+        );
+        assert_eq!(d["effort_applied"], false, "{d}");
     }
     assert!(
         session(&r.core, &sid).routed.is_none(),

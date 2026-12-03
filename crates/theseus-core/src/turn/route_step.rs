@@ -534,6 +534,19 @@ impl TurnRunner {
         Some(self.stick(t, spec, decided, answer, (model, tokens), at.checkpoint))
     }
 
+    /// The effort a turn's request carries when no decision of Jev's set it (a
+    /// pinned turn, which is asked none): the profile's own, for a model whose
+    /// catalog row takes effort, as `effort::decide_open` stands when its answer
+    /// does not act (`EffortReason::Recorded`).
+    fn own_effort(&self, t: &Turn<'_>) -> EffortDecision {
+        let takes = self.catalog.get(&t.target.model).is_some_and(|e| e.effort);
+        EffortDecision {
+            reason: effort::EffortReason::Recorded,
+            ran: t.target.effort.filter(|_| takes),
+            sent: None,
+        }
+    }
+
     /// The first loop's compile, the wait for the verdict beside it, and the
     /// decision: the first compile kept, or a switch's compile.
     #[allow(clippy::too_many_arguments)]
@@ -962,6 +975,9 @@ impl TurnRunner {
         let applied = e
             .filter(EffortDecision::applied)
             .and_then(|e| e.sent.or(e.ran));
+        // A pinned turn is asked no effort (`unasked_when_pinned`), so it holds no decision: the row
+        // says the profile's own that its request carries, as a recorded-only decision would.
+        let row_effort = e.or_else(|| (reason == Reason::Pinned).then(|| self.own_effort(t)));
         let ran = self.ran_of(&profile);
         let open = self.open_row(t, verdict, reason, decision);
         t.record(&fact::route::RouteDecided {
@@ -980,10 +996,10 @@ impl TurnRunner {
             follows: steering.map(|s| s.follows.as_str()),
             effort: answer.map(|a| a.level.as_str()),
             effort_confidence: answer.map(|a| a.confidence),
-            effort_reason: e.map(|e| e.reason.as_str()),
+            effort_reason: row_effort.map(|e| e.reason.as_str()),
             effort_applied: applied.is_some(),
-            effort_ran: e.and_then(|e| e.ran).map(effort::name),
-            effort_sent: e.and_then(|e| e.sent).map(effort::name),
+            effort_ran: row_effort.and_then(|e| e.ran).map(effort::name),
+            effort_sent: row_effort.and_then(|e| e.sent).map(effort::name),
             checkpoint: None,
             injection: t
                 .route
