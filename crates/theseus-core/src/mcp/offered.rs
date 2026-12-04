@@ -8,8 +8,12 @@
 //! called, and a masked schema is not the server's. The owner is told a
 //! count and the server's name, in fixed words, once per change of the
 //! dropped set (its sorted names, hashed, never said), the tools dropped at
-//! the last wire-name check counted with the rest. A server with no sign-in
-//! offers its list as it came.
+//! the last wire-name check counted with the rest. What the catalog would
+//! offer of a tool that passed is checked too, as it is built: its schema as
+//! fit and its description with the note of what the fit took out (issue
+//! 71), since words joined from a listing can make a value no part of it
+//! held (a field's name, `=`, an empty fixed value). A server with no
+//! sign-in offers its list as it came.
 
 use std::collections::BTreeSet;
 
@@ -17,7 +21,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use theseus_mcp::names;
 
-use super::{Listed, McpBoard, Server};
+use super::{Listed, McpBoard, McpTool, Server};
 use crate::fact::mcp::McpToolsWithheld;
 use crate::scrub::Scrubber;
 
@@ -138,5 +142,20 @@ impl McpBoard {
         }
         let scrubber = Scrubber::from_board(self.secrets.clone());
         !says_a_kept_value(&scrubber, &s.name, t) && scrubber.scrub(wire).1 == 0
+    }
+
+    /// Whether what the catalog would offer of `t`, a tool built from a
+    /// listing [`Self::may_offer`] passed, says no kept value: its schema as
+    /// fit and its description with the note (issue 71), read as the
+    /// listing is, whole and by every key and scalar.
+    pub(super) fn may_offer_built(&self, s: &Server, t: &McpTool) -> bool {
+        if s.cfg.oauth.is_none() {
+            return true;
+        }
+        let scrubber = Scrubber::from_board(self.secrets.clone());
+        let schema = theseus_tools::Tool::input_schema(t);
+        let mut texts = vec![t.description.clone(), schema.to_string()];
+        strings_of(&schema, &mut texts);
+        !texts.iter().any(|text| scrubber.scrub(text).1 > 0)
     }
 }

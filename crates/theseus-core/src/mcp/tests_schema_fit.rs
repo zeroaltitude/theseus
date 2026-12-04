@@ -179,6 +179,32 @@ fn a_root_all_of_with_no_root_fields_merges_its_branches_and_requires_their_unio
     assert_eq!(f.keys(), ["allOf"]);
 }
 
+/// A root whose `properties` is not an object declares no fields: it takes
+/// the branches', and keeps its own `required` first.
+#[test]
+fn a_merge_keeps_the_roots_own_required_and_replaces_properties_that_are_not_an_object() {
+    let listed = json!({
+        "type": "object",
+        "properties": null,
+        "required": ["id"],
+        "oneOf": [
+            {"properties": {"id": {"type": "string"}, "a": {"type": "integer"}},
+                "required": ["a"]},
+            {"properties": {"id": {"type": "string"}, "b": {"type": "integer"}},
+                "required": ["b", "a"]}
+        ]
+    });
+    assert_eq!(
+        fit(&listed).schema,
+        json!({
+            "type": "object",
+            "properties": {"id": {"type": "string"}, "a": {"type": "integer"},
+                "b": {"type": "integer"}},
+            "required": ["id", "a"]
+        })
+    );
+}
+
 /// Both at once: a `oneOf`'s shared need and an `allOf`'s, said in that order.
 #[test]
 fn two_root_combinators_are_each_taken_out_and_said() {

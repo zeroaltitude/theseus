@@ -90,7 +90,9 @@ impl McpTool {
         cap_description(&mut description);
         // The server's own description first, as it came; then the rules its
         // schema's root held, which a provider would refuse. `listed` passed
-        // the cut of a tool that says a kept value before it got here.
+        // the cut of a tool that says a kept value before it got here, and
+        // what is made here is checked again before it is offered
+        // (`McpBoard::may_offer_built`).
         let fit = super::schema_fit::fit(&listed.input_schema);
         if !fit.removed.is_empty() {
             description.push_str("\n\n");

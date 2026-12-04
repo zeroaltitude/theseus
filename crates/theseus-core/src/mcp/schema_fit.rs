@@ -22,7 +22,10 @@
 //! the server still checks them. The listing itself is never changed: the
 //! cut of a tool that says a kept value (`offered.rs`) reads the server's
 //! own, and so does the list's digest (`mod.rs`). A tool reaches
-//! `McpTool::new`, and so this note, only once that cut has passed it.
+//! `McpTool::new`, and so this note, only once that cut has passed it; and
+//! since words joined from a listing can make a value no part of it held,
+//! what the tool would offer, this schema and the note included, is checked
+//! again before it is (`McpBoard::may_offer_built`).
 
 use std::sync::Arc;
 
