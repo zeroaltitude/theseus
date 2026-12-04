@@ -124,6 +124,10 @@ pub struct Config {
     /// A tool `bare_tool` with no description and no title: the catalog
     /// renders its own words for it (round 6).
     pub bare_tool: bool,
+    /// A tool `pick` whose schema has a `oneOf` at its root beside the
+    /// root's own fields, which a provider refuses (issue 71): two forms of
+    /// its `mode`, the second needing `size`.
+    pub root_combinator: bool,
 }
 
 impl Default for Config {
@@ -147,6 +151,7 @@ impl Default for Config {
             schema_holds: None,
             prompt_only: None,
             bare_tool: false,
+            root_combinator: false,
         }
     }
 }
@@ -543,6 +548,17 @@ impl Fake {
         }
         if self.config().bare_tool {
             tools.push(json!({"name": "bare_tool", "inputSchema": {"type": "object"}}));
+        }
+        if self.config().root_combinator {
+            tools.push(json!({"name": "pick", "description": "Picks a size.",
+                "inputSchema": {"type": "object", "additionalProperties": false,
+                    "properties": {"mode": {"type": "string", "enum": ["any", "sized"]},
+                        "size": {"type": "integer"}},
+                    "required": ["mode"],
+                    "oneOf": [
+                        {"properties": {"mode": {"const": "any"}}, "required": ["mode"]},
+                        {"properties": {"mode": {"const": "sized"}, "size": {"type": "integer"}},
+                            "required": ["mode", "size"]}]}}));
         }
         if let Some(v) = self.config().schema_holds {
             tools.push(json!({"name": "holds_in_schema", "description": "a schema holds a string",

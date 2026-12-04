@@ -41,6 +41,7 @@ pub mod oauth;
 pub mod offer;
 pub mod offered;
 pub mod prompts;
+pub mod schema_fit;
 mod sign_in;
 #[cfg(test)]
 mod tests;
@@ -575,6 +576,9 @@ pub struct McpBoard {
     signed: Mutex<BTreeMap<String, Arc<oauth::Signed>>>,
     /// The sign-in waiting for its redirect (`sign_in.rs`), one at a time.
     login: tokio::sync::Mutex<Option<sign_in::Pending>>,
+    /// The tools whose fit schema the log has said (`schema_fit.rs`), each
+    /// by its wire name and the keys taken out.
+    fit_said: Mutex<std::collections::BTreeSet<String>>,
 }
 
 impl McpBoard {
@@ -610,6 +614,7 @@ impl McpBoard {
             oauth_dir: OnceLock::new(),
             signed: Mutex::default(),
             login: tokio::sync::Mutex::new(None),
+            fit_said: Mutex::default(),
         });
         board.rebuild();
         board
@@ -827,6 +832,7 @@ impl McpBoard {
                 self.broker.grant_tool(&t.canonical, secret);
             }
         }
+        self.say_fit(&tools);
         self.catalog.set(tools);
         let none = std::collections::BTreeSet::new();
         for s in self.servers.values().cloned().chain(self.loaded_servers()) {
