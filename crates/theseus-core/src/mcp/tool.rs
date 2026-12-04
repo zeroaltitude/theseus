@@ -15,6 +15,9 @@
 //! - A call to a server that is not up waits for that server alone, then
 //!   fails `mcp_unavailable`; a call whose connection ended or timed out is
 //!   `outcome_unknown`, and nothing runs it again.
+//! - Its schema is the listing's as a provider takes it (`schema_fit`,
+//!   issue 71): no `oneOf`, `anyOf` or `allOf` at its root, and what they
+//!   said at the end of its description. Both are made once, here.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -60,6 +63,11 @@ pub struct McpTool {
     /// `mcp__<server>__<tool>`, unique on the board.
     pub wire: String,
     pub description: String,
+    /// The schema offered: the listing's, fit for every provider.
+    schema: Value,
+    /// The root keys `schema_fit` took out of the listing's schema: none for
+    /// most tools.
+    pub fit_keys: Vec<&'static str>,
     read: bool,
     /// The daemon's secrets: what a server that signs in answers is masked
     /// by them where the core takes it (issue 55).
@@ -80,6 +88,17 @@ impl McpTool {
             .or_else(|| listed.title.clone())
             .unwrap_or_else(|| format!("{} (no description given)", listed.name));
         cap_description(&mut description);
+        // The server's own description first, as it came; then the rules its
+        // schema's root held, which a provider would refuse. `listed` passed
+        // the cut of a tool that says a kept value before it got here, and
+        // what is made here is checked again before it is offered
+        // (`McpBoard::may_offer_built`).
+        let fit = super::schema_fit::fit(&listed.input_schema);
+        if !fit.removed.is_empty() {
+            description.push_str("\n\n");
+            description.push_str(&super::schema_fit::note(&fit.removed, &fit.schema));
+        }
+        let fit_keys = fit.keys();
         let read = server.cfg.read.contains(&listed.name);
         Self {
             server,
@@ -87,6 +106,8 @@ impl McpTool {
             canonical,
             wire,
             description,
+            schema: fit.schema,
+            fit_keys,
             read,
             secrets,
         }
@@ -136,16 +157,9 @@ impl Tool for McpTool {
     }
 
     fn input_schema(&self) -> Value {
-        // A provider wants an object's schema; a server that gave none, or
-        // one without its type, gets `object`.
-        let mut s = self.listed.input_schema.clone();
-        match s.as_object_mut() {
-            Some(o) => {
-                o.entry("type").or_insert_with(|| json!("object"));
-                s
-            }
-            None => json!({"type": "object"}),
-        }
+        // A provider wants an object's schema with no combinator at its
+        // root: made once, when the tool was built (`schema_fit`).
+        self.schema.clone()
     }
 
     fn class(&self) -> ToolClass {

@@ -41,6 +41,7 @@ pub mod oauth;
 pub mod offer;
 pub mod offered;
 pub mod prompts;
+pub mod schema_fit;
 mod sign_in;
 #[cfg(test)]
 mod tests;
@@ -575,6 +576,9 @@ pub struct McpBoard {
     signed: Mutex<BTreeMap<String, Arc<oauth::Signed>>>,
     /// The sign-in waiting for its redirect (`sign_in.rs`), one at a time.
     login: tokio::sync::Mutex<Option<sign_in::Pending>>,
+    /// The tools whose fit schema the log has said (`schema_fit.rs`), each
+    /// by its wire name and the keys taken out.
+    fit_said: Mutex<std::collections::BTreeSet<String>>,
 }
 
 impl McpBoard {
@@ -610,6 +614,7 @@ impl McpBoard {
             oauth_dir: OnceLock::new(),
             signed: Mutex::default(),
             login: tokio::sync::Mutex::new(None),
+            fit_said: Mutex::default(),
         });
         board.rebuild();
         board
@@ -797,29 +802,26 @@ impl McpBoard {
             .map(|(s, t)| (s.name.as_str(), t.name.as_str()))
             .collect();
         let wires = theseus_mcp::names::wire_names(&names);
-        // The last check, where a unique wire name is known: a tool it
-        // drops is counted with the rest of its server's (`offered.rs`).
+        // The last check, where a unique wire name is known, and then the
+        // check of what the tool built would offer (its schema as fit and its
+        // description's note, issue 71): a tool either drops is counted with
+        // the rest of its server's (`offered.rs`).
         let mut at_wire: BTreeMap<String, std::collections::BTreeSet<String>> = BTreeMap::new();
         let tools: Vec<Arc<McpTool>> = pairs
             .iter()
             .zip(wires)
-            .filter(|((s, t), wire)| {
-                let ok = self.may_offer(s, t, wire);
-                if !ok {
+            .filter_map(|((s, t), wire)| {
+                let tool = self
+                    .may_offer(s, t, &wire)
+                    .then(|| McpTool::new(s.clone(), t.clone(), wire, self.secrets.clone()))
+                    .filter(|tool| self.may_offer_built(s, tool));
+                if tool.is_none() {
                     at_wire
                         .entry(s.name.clone())
                         .or_default()
                         .insert(t.name.clone());
                 }
-                ok
-            })
-            .map(|((s, t), wire)| {
-                Arc::new(McpTool::new(
-                    s.clone(),
-                    t.clone(),
-                    wire,
-                    self.secrets.clone(),
-                ))
+                tool.map(Arc::new)
             })
             .collect();
         for t in &tools {
@@ -827,6 +829,7 @@ impl McpBoard {
                 self.broker.grant_tool(&t.canonical, secret);
             }
         }
+        self.say_fit(&tools);
         self.catalog.set(tools);
         let none = std::collections::BTreeSet::new();
         for s in self.servers.values().cloned().chain(self.loaded_servers()) {
