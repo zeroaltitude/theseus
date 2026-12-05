@@ -505,11 +505,7 @@ fn disks_words(disks: &sys::Disks, name: &dyn Fn(&str) -> String) -> String {
         let space = match &d.space {
             Ok(s) => {
                 let used = s.total.saturating_sub(s.free);
-                let pct = if s.total == 0 {
-                    0
-                } else {
-                    used * 100 / s.total
-                };
+                let pct = used.saturating_mul(100).checked_div(s.total).unwrap_or(0);
                 format!(
                     "{} free of {} ({pct}% used)",
                     sys::size(s.free),
