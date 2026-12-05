@@ -239,8 +239,10 @@ fn with_password(name: Option<&str>, pairs: &[(&str, &str)]) -> Board {
     b
 }
 
-/// With a password: sudo reads it on its input, with no prompt and no
-/// cached ticket. Without: `-n`, and no input. The command follows `--`.
+/// With a password: the root-owned shell runs sudo's three calls (check the
+/// password from the input, run the command with none, forget it), the sudo
+/// and the command after the script, and the password alone on its input.
+/// Without: `-n -k`, the command after `--`, and no input.
 #[tokio::test]
 async fn the_argv_is_sudos_and_the_password_goes_to_its_input_alone() {
     const PW: &str = "pw-7f3a9c-planted";
@@ -248,14 +250,168 @@ async fn the_argv_is_sudos_and_the_password_goes_to_its_input_alone() {
     let p = b.prepare(&["id".into(), "-u".into()], None).await.unwrap();
     assert_eq!(
         p.argv,
-        ["/stand-in/sudo", "-S", "-k", "-p", "", "--", "id", "-u"]
+        [SH, "-c", CHECK_THEN_RUN, TOOL, "/stand-in/sudo", "id", "-u"]
     );
     assert_eq!(p.stdin.as_deref().unwrap(), format!("{PW}\n").as_bytes());
     assert!(!p.argv.iter().any(|a| a.contains(PW)));
+    assert!(program::root_owned(std::path::Path::new(SH)).is_ok());
     let none = with_password(None, &[]);
     let p = none.prepare(&["id".into()], None).await.unwrap();
     assert_eq!(p.argv, ["/stand-in/sudo", "-n", "-k", "--", "id"]);
     assert!(p.stdin.is_none());
+}
+
+/// A stand-in for sudo as [`CHECK_THEN_RUN`] calls it, keeping its state in
+/// `dir`; it never prints or keeps what it reads. Each run is a line of
+/// `calls`. `-S … -v` reads one line and, when it is the password in `pw`,
+/// remembers it for its parent (`ts.<ppid>`, as sudo's default timestamp does
+/// with no terminal) unless `no-timestamp` says sudo keeps nothing; with
+/// `nopasswd` (every rule NOPASSWD) it reads nothing. `-n -- <argv>` runs the
+/// command when `nopasswd` or its parent's `ts` says so, else refuses as sudo
+/// does. `-k` forgets its parent's.
+fn stand_in(dir: &std::path::Path) -> String {
+    format!(
+        r#"#!/bin/sh
+d='{d}'
+printf '%s\n' "$*" >> "$d/calls"
+case "$1" in
+-S)
+  [ -e "$d/nopasswd" ] && exit 0
+  IFS= read -r got
+  if [ "$got" != "$(cat "$d/pw")" ]; then
+    unset got; echo 'Sorry, try again.' >&2; echo 'sudo: 1 incorrect password attempt' >&2; exit 1
+  fi
+  unset got
+  [ -e "$d/no-timestamp" ] || : > "$d/ts.$PPID"
+  exit 0 ;;
+-n)
+  shift; [ "$1" = -- ] && shift
+  if [ ! -e "$d/nopasswd" ] && [ ! -e "$d/ts.$PPID" ]; then
+    echo 'sudo: a password is required' >&2; exit 1
+  fi
+  exec "$@" ;;
+-k) rm -f "$d/ts.$PPID"; exit 0 ;;
+esac
+exit 64
+"#,
+        d = dir.display()
+    )
+}
+
+/// [`CHECK_THEN_RUN`] run as the job runs it, `/bin/sh` with the stand-in for
+/// sudo and `cmd` after it and `fed` on its input: its status, and what it
+/// printed (stdout and stderr).
+fn checked_then_run(script: &str, dir: &std::path::Path, fed: &str, cmd: &[&str]) -> (i32, String) {
+    use std::io::Write;
+    let sudo = dir.join("sudo");
+    let mut child = std::process::Command::new(SH)
+        .args(["-c", script, TOOL])
+        .arg(&sudo)
+        .args(cmd)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = child.stdin.take().unwrap();
+    // A stand-in that reads nothing may have ended already.
+    let _ = input.write_all(fed.as_bytes());
+    drop(input);
+    let out = child.wait_with_output().unwrap();
+    let mut text = String::from_utf8_lossy(&out.stdout).into_owned();
+    text.push_str(&String::from_utf8_lossy(&out.stderr));
+    (out.status.code().unwrap_or(-1), text)
+}
+
+/// Ruling (a) on review r1's first finding, with a stand-in sudo: the command
+/// never reads the password, whatever sudoers asks for. A command that
+/// echoes its input prints nothing of it when `-v` read it, and nothing when
+/// sudoers asked `-v` for none and the line stayed unread; and a copy of the
+/// script without its two `/dev/null`s prints it, so the test can see a leak.
+/// A wrong password runs nothing; a sudo that remembers nothing between two
+/// calls refuses the command (fails closed); the job's status is the
+/// command's; and `sudo -k` always runs last, leaving nothing remembered.
+#[test]
+fn the_command_never_reads_the_password_and_sudo_forgets_it() {
+    const PW: &str = "pw-7f3a9c-planted";
+    let fed = format!("{PW}\n");
+    let echo = ["sh", "-c", "cat; echo :end; readlink /proc/self/fd/0"];
+    let rig = || {
+        let d = tempfile::tempdir().unwrap();
+        exe(&d.path().join("sudo"), 0o755);
+        std::fs::write(d.path().join("sudo"), stand_in(d.path())).unwrap();
+        std::fs::write(d.path().join("pw"), PW).unwrap();
+        d
+    };
+    let calls = |d: &tempfile::TempDir| std::fs::read_to_string(d.path().join("calls")).unwrap();
+    let remembered = |d: &tempfile::TempDir| {
+        std::fs::read_dir(d.path())
+            .unwrap()
+            .flatten()
+            .any(|e| e.file_name().to_string_lossy().starts_with("ts."))
+    };
+    // The password checked, the command run with /dev/null for its input.
+    let d = rig();
+    let (code, out) = checked_then_run(CHECK_THEN_RUN, d.path(), &fed, &echo);
+    assert_eq!((code, out.as_str()), (0, ":end\n/dev/null\n"));
+    assert_eq!(
+        calls(&d),
+        "-S -p  -v\n-n -- sh -c cat; echo :end; readlink /proc/self/fd/0\n-k\n"
+    );
+    assert!(!remembered(&d), "sudo -k forgot it");
+    // Every rule NOPASSWD: `-v` reads nothing, and the line it left is in
+    // the command's input no more than it would have been read.
+    let d = rig();
+    std::fs::write(d.path().join("nopasswd"), "").unwrap();
+    let (code, out) = checked_then_run(CHECK_THEN_RUN, d.path(), &fed, &echo);
+    assert_eq!((code, out.as_str()), (0, ":end\n/dev/null\n"));
+    assert!(!out.contains(PW));
+    // The planted revert: the same script with the command reading the
+    // shell's input echoes the password. This is the leak the two
+    // `/dev/null`s close.
+    let leaky = CHECK_THEN_RUN
+        .replace("exec </dev/null; ", "")
+        .replace(" </dev/null", "");
+    assert_ne!(leaky, CHECK_THEN_RUN);
+    let (_, out) = checked_then_run(&leaky, d.path(), &fed, &echo);
+    assert!(out.contains(PW), "the control sees a leak: {out:?}");
+    // A wrong password: nothing runs, and sudo's status is the job's.
+    let d = rig();
+    let (code, out) = checked_then_run(CHECK_THEN_RUN, d.path(), "not-it-7f3a9c\n", &echo);
+    assert_eq!(code, 1, "{out}");
+    assert!(
+        out.contains("incorrect password") && !out.contains(":end"),
+        "{out}"
+    );
+    assert_eq!(calls(&d), "-S -p  -v\n");
+    // A sudo that remembers nothing (timestamp_timeout = 0): the password is
+    // checked and the command refused, and still forgotten.
+    let d = rig();
+    std::fs::write(d.path().join("no-timestamp"), "").unwrap();
+    let (code, out) = checked_then_run(CHECK_THEN_RUN, d.path(), &fed, &echo);
+    assert_eq!(code, 1, "{out}");
+    assert_eq!(out, "sudo: a password is required\n");
+    assert!(calls(&d).ends_with("\n-k\n"), "{}", calls(&d));
+    // The command's own status is the job's, and `-k` ran after it.
+    let d = rig();
+    let (code, _) = checked_then_run(CHECK_THEN_RUN, d.path(), &fed, &["sh", "-c", "exit 3"]);
+    assert_eq!(code, 3);
+    assert!(calls(&d).ends_with("\n-k\n"), "{}", calls(&d));
+    assert!(!remembered(&d));
+}
+
+/// The shell that is handed the password is root's: a program the owner's
+/// own account could have put there is refused, as a sudo would be; it need
+/// not be setuid.
+#[test]
+fn the_shell_given_the_password_is_one_only_root_could_have_put_there() {
+    let d = tempfile::tempdir().unwrap();
+    let mine = d.path().join("sh");
+    exe(&mine, 0o755);
+    let why = program::root_owned(&mine).unwrap_err();
+    assert!(why.contains("not root"), "{why}");
+    assert!(program::root_owned(std::path::Path::new(SH)).is_ok());
+    assert!(program::root_owned(&d.path().join("nothing")).is_err());
 }
 
 /// A password that cannot be used is refused before anything runs: one that
@@ -304,7 +460,11 @@ fn a_result_is_scrubbed_of_the_password_and_a_refusal_says_how_to_name_one() {
         "the exits keep another tool's output from leaving"
     );
     let refused = "sudo: a password is required\n";
-    assert!(b.hint(TOOL, refused).is_none(), "a password is configured");
+    // With a password configured, the refusal says why the command did not
+    // get what sudo took.
+    let kept_none = b.hint(TOOL, refused).unwrap();
+    assert!(kept_none.contains("timestamp_timeout = 0"), "{kept_none}");
+    assert!(!kept_none.contains(PW));
     let none = with_password(None, &[]);
     let hint = none.hint(TOOL, refused).unwrap();
     assert!(

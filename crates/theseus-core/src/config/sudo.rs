@@ -14,8 +14,10 @@ use crate::policy::Posture;
 #[serde(deny_unknown_fields)]
 pub struct SudoConfig {
     /// The `[secrets]` entry holding the password sudo asks for. It goes to
-    /// sudo on its standard input and nowhere else. Unset: sudo runs with
-    /// `-n`, and a command that needs a password is refused by sudo itself.
+    /// `sudo -v` on its standard input and nowhere else; the command runs
+    /// after it with no input (`crate::sudo::CHECK_THEN_RUN`). Unset: sudo
+    /// runs with `-n`, and a command that needs a password is refused by sudo
+    /// itself.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub password: Option<String>,
 }

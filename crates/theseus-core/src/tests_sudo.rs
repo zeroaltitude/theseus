@@ -390,10 +390,12 @@ async fn every_call_asks_whatever_would_let_another_run_unasked() {
     assert!(r.jobs().iter().all(|j| j.args.sandbox.is_none()));
 }
 
-/// The owner's press runs the one call: sudo is the runtime's, with `-S -k`
-/// and no prompt, the command after `--`, and the password on its input,
-/// which no argv, environment, card, row, node, model request or file holds.
-/// The record names who pressed, what ran, and how it ended.
+/// The owner's press runs the one call: the root-owned shell holding sudo's
+/// three calls (`sudo::CHECK_THEN_RUN`: the password checked from the input,
+/// the command run with none, the password forgotten), the runtime's sudo and
+/// the command after it, and the password on its input, which no argv,
+/// environment, card, row, node, model request or file holds. The record
+/// names who pressed, what ran, and how it ended.
 #[tokio::test]
 async fn the_owners_press_runs_one_call_and_the_password_goes_to_sudos_input_alone() {
     let script = vec![
@@ -417,12 +419,11 @@ async fn the_owners_press_runs_one_call_and_the_password_goes_to_sudos_input_alo
     assert_eq!(
         job.args.argv,
         [
+            crate::sudo::SH,
+            "-c",
+            crate::sudo::CHECK_THEN_RUN,
+            TOOL,
             "/stand-in/sudo",
-            "-S",
-            "-k",
-            "-p",
-            "",
-            "--",
             "apt-get",
             "update"
         ]
@@ -454,8 +455,9 @@ async fn the_owners_press_runs_one_call_and_the_password_goes_to_sudos_input_alo
     );
     let started = r.rows("tool.job_started");
     assert_eq!(started.len(), 1, "{started:?}");
-    assert_eq!(started[0]["argv"][0], "/stand-in/sudo");
-    assert_eq!(started[0]["argv"][7], "update");
+    assert_eq!(started[0]["argv"][0], crate::sudo::SH);
+    assert_eq!(started[0]["argv"][4], "/stand-in/sudo");
+    assert_eq!(started[0]["argv"][6], "update");
     let ended = r.rows("action.succeeded");
     let ended = ended
         .iter()
@@ -465,9 +467,9 @@ async fn the_owners_press_runs_one_call_and_the_password_goes_to_sudos_input_alo
     assert!(ended["duration_ms"].is_u64(), "{ended}");
 }
 
-/// A command that prints what it reads (as one sudo runs without asking for
-/// a password would print the line meant for sudo) has the password scrubbed
-/// from its result, which keeps no raw copy; nothing else holds it.
+/// A command that prints the password from anywhere (it never reads it from
+/// its input: `sudo::CHECK_THEN_RUN`, and theseusd's `tests/sudo.rs`) has it
+/// scrubbed from its result, which keeps no raw copy; nothing else holds it.
 #[tokio::test]
 async fn a_password_the_command_prints_is_scrubbed_from_its_result() {
     let script = vec![sudo(json!({"argv": ["cat"]})), Scripted::text("Done.")];

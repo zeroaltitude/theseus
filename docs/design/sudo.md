@@ -70,17 +70,29 @@ wraps `proc.run` and the terminals, never this tool.
   root, writable by no one else, in directories that are root's alone. A job runs as the owner and may write in a
   directory early on the PATH (`~/.local/bin`), so a `sudo` planted there would be handed the password; it is passed
   over. A debug build runs no real sudo at all: only the stand-in `THESEUS_TEST_SUDO` names (a test's), or none.
-- **The argv.** With a password: `sudo -S -k -p '' -- <argv>` (read the password from the input, ignore any cached
-  ticket, print no prompt). Without one: `sudo -n -k -- <argv>`, so only what sudoers lets run without a password runs,
-  and sudo's own "a password is required" is the result, with one line saying how the owner names a password.
+- **The argv.** Without a password: `sudo -n -k -- <argv>` (ignore any remembered password, never ask), so only what
+  sudoers lets run without a password runs, and sudo's own "a password is required" is the result, with one line saying
+  how the owner names a password. With one, one shell (`/bin/sh`, by its path, a file only root could have put there,
+  as sudo is) runs sudo three times (`sudo::CHECK_THEN_RUN`; ruling (a) on review r1's first finding):
+  1. `sudo -S -p '' -v` reads the password from the input (no prompt), checks it, and has sudo remember it for this
+     shell: sudo's default `timestamp_type` keys that on the parent's pid when there is no terminal, so it is this
+     shell's alone. If it fails, nothing else runs, and its status is the job's.
+  2. `exec </dev/null`, then `sudo -n -- <argv> </dev/null` runs the command on what step 1 left remembered. Its input
+     is /dev/null, so the command never reads the password, whatever sudoers asks for: where every rule is `NOPASSWD`,
+     `-v` reads nothing, and the line it leaves is in no process's input (the shell's own is /dev/null from then on).
+  3. `sudo -k` forgets it, and the shell ends with the command's status. Where sudoers remembers nothing between two
+     calls (`timestamp_timeout = 0`), step 2 refuses with "a password is required" and the tool fails closed; the result
+     then says why the password did not reach the command.
+  The record's argv is the shell's, the script, the sudo and the command.
 - **The password** (`[sudo] password`, the name of a `[secrets]` entry; unset by default) is read from the secrets board
   at the spawn, waited for as a turn waits for its secrets, and refused if it did not resolve, is shorter than the
   scrubber's 8 characters, or holds a line break. It goes into a pipe that becomes the wrapper's input
   (`kernel::job::spawn_detached_fed`, at most 4 KiB, written and closed before the wrapper starts); the wrapper hands
-  its input to the command and points its own at /dev/null. So it is never in the call's input, its plan, an argv, an
-  environment, the spool, a row or the store. The scrubber knows it as any `[secrets]` value is known, every exit
-  (the model's request, Discord) substitutes it, and a sudo job's own result is scrubbed of it before it is kept, by the
-  action's own tool; a sudo job keeps no raw copy of a cut result.
+  its input to the shell above and points its own at /dev/null, and only `sudo -v` reads it. So it is never in the
+  call's input, its plan, an argv, an environment, the command's input, the spool, a row or the store. The scrubber
+  knows it as any `[secrets]` value is known, every exit (the model's request, Discord) substitutes it, and a sudo
+  job's own result is scrubbed of it besides, by the action's own tool, should the command print it from anywhere
+  else; a sudo job keeps no raw copy of a cut result.
 
 ## The record
 
@@ -90,12 +102,14 @@ now carry every job's `exit_code` beside `duration_ms`. Jev's gate judges the ca
 
 ## What it does not do
 
-- A command sudo runs without asking for a password (a `NOPASSWD` rule) while a password is configured inherits the
-  unread line on its input. It runs as root already, and its result is scrubbed, as above; but should it print the
-  line, the job's raw output file in the private spool holds it until the result is written, since that file is the
-  record of what the job printed (`kernel/redact.rs`). With no password configured (the default) nothing is fed.
-  Open: the review's first finding, waiting on a ruling (two sudo calls, `sudo -S -p '' -v` and then the command
-  with `-n` and no input, so the command never reads it).
+- A command never reads the password; but should it print it from anywhere else (a root-only file that holds it), the
+  job's raw output file in the private spool holds it until the result, which is scrubbed, is written: that file is the
+  record of what the job printed (`kernel/redact.rs`), as for any job.
+- Where sudoers remembers a password per user rather than per parent (`timestamp_type = global`, not the default), it
+  is the user's while the command runs, between `-v` and `-k`, as after the owner's own sudo at a terminal: any
+  process of his may run sudo without one meanwhile, and, should a stop or a time limit kill the shell before `-k`,
+  until sudo's `timestamp_timeout` passes. `-k` forgets his own terminal's remembered sudo too. Under the default (per
+  parent, with no terminal) the record is this shell's alone, and no process can match it once the shell is gone.
 - `job_stop` and a time limit reach sudo, which passes the signal to the command; a root command that ignores it can
   outlive the job's stop, which says so in its verdict.
 - `sudoers`' `requiretty` makes sudo refuse: the job has no terminal.

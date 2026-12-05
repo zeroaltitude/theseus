@@ -1116,10 +1116,13 @@ keep_by_discord = true
 # command: every call waits for your own press of Approve on a card that shows
 # the command, its directory and its time limit, and no setting lowers that.
 # Without a password, sudo runs with -n, so only what sudoers lets run without
-# one runs, and its refusal says so. With one, sudo reads it on its input,
-# which is then closed: it is in no command line, environment, file or row,
-# and a command's output is scrubbed of it. The secret's line in the secrets
-# section is commented out too.
+# one runs, and its refusal says so. With one, `sudo -v` reads it on its input
+# and the command then runs with `sudo -n` and no input, so the command never
+# reads it: it is in no command line, environment, file or row, and a
+# command's output is scrubbed of it besides. Where sudoers remembers nothing
+# from one sudo call to the next (timestamp_timeout = 0), a command that
+# needs a password is refused. The secret's line in the secrets section is
+# commented out too.
 # [sudo]
 # password = "sudo_password"            # the [secrets] entry holding the sudo password (8 characters or more)
 

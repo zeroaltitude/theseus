@@ -21,23 +21,29 @@
 //!   press answers the card (`rpc/sudo_card.rs`): no agent's process, no
 //!   channel, no yes typed in words.
 //! - **How it runs**: the daemon's own job wrapper runs sudo itself, at L0 and
-//!   outside any mask a shell child gets: `sudo -S -k -p '' -- <argv>` with the
-//!   password on its standard input (`[sudo] password`, a `[secrets]` entry),
-//!   or `sudo -n -k -- <argv>` without one, when sudo's own refusal is the
-//!   answer and the result says how to name a password. The sudo run is the
-//!   first on the job's PATH that root owns ([`program`]); a debug build runs
-//!   only a test's stand-in.
+//!   outside any mask a shell child gets. With a password (`[sudo] password`,
+//!   a `[secrets]` entry), one `/bin/sh` runs three sudo calls
+//!   ([`CHECK_THEN_RUN`]): `sudo -S -p '' -v` reads the password from the
+//!   input and checks it, then the shell's input becomes /dev/null and `sudo
+//!   -n -- <argv>` runs the command on what the check left sudo remembering,
+//!   then `sudo -k` forgets it. So the command never reads the password, whatever
+//!   sudoers asks of it (review r1's first finding, ruled (a)). Without a
+//!   password, `sudo -n -k -- <argv>`, when sudo's own refusal is the answer
+//!   and the result says how to name a password. The sudo run is the first on
+//!   the job's PATH that root owns ([`program`]), and the shell is root's
+//!   too; a debug build runs only a test's stand-in for sudo.
 //! - **The password** comes from the secrets board, goes into a pipe the
-//!   wrapper hands the command (`theseus_kernel::job::spawn_detached_fed`), and
-//!   is never in the call, its plan, an argv, an environment, the spool, a row
-//!   or a result: the scrubber knows it as a `[secrets]` value, and a sudo
-//!   job's output is scrubbed of it before it is kept ([`scrubbed`]).
+//!   wrapper hands the shell (`theseus_kernel::job::spawn_detached_fed`), and
+//!   is never in the call, its plan, an argv, an environment, the command's
+//!   input, the spool, a row or a result: the scrubber knows it as a
+//!   `[secrets]` value, and a sudo job's output is scrubbed of it besides
+//!   ([`Board::scrubbed`]), should the command print it from anywhere else.
 //! - **The record**: `action.confirm_answered` (who pressed), `tool.job_started`
 //!   (the argv as run, sudo's flags included) and `action.succeeded` or
 //!   `action.failed` (its exit code and how long it took), under one
 //!   correlation id. Jev's gate judges it as it judges every call that acts.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use serde::Deserialize;
@@ -64,6 +70,37 @@ pub const NAMES: [&str; 1] = [TOOL];
 
 /// The shell a `command` runs in, by its path: root's PATH is sudo's own.
 pub const BASH: &str = "/bin/bash";
+
+/// The shell that holds a password's sudo calls ([`CHECK_THEN_RUN`]), by its
+/// path, never looked for on a PATH: it is handed the password, so it is
+/// root's ([`program::root_owned`]).
+pub const SH: &str = "/bin/sh";
+
+/// What [`SH`] runs when a password is configured, with `$0` the tool's name
+/// (what an error of the shell's own begins with), `$1` the sudo and the
+/// command after it (ruling (a) on review r1's first finding):
+/// - `sudo -S -p '' -v` reads the password, the one line on the shell's
+///   input, checks it, and has sudo remember it for this shell (its default
+///   `timestamp_type` keys that on the parent's pid when there is no
+///   terminal). On a failure nothing else runs: its status is the job's.
+/// - `exec </dev/null`: from here on the shell's input is /dev/null, so
+///   neither the command nor `sudo -k` holds the pipe. A line `-v` left
+///   unread (sudoers asked it for no password) is in no process's input.
+/// - `sudo -n -- <argv> </dev/null` runs the command on what `-v` left
+///   remembered, its input /dev/null (said twice, the ruling's words), and
+///   never asks: where sudo keeps nothing between two calls
+///   (`timestamp_timeout = 0`) it refuses with "a password is required", so
+///   the tool fails closed.
+/// - `sudo -k` forgets it, and the shell ends with the command's status. Not
+///   the last command, so no shell runs it in its own place (an exec would
+///   give it another parent, and forget nothing).
+pub const CHECK_THEN_RUN: &str = concat!(
+    "sudo=$1; shift; ",
+    "\"$sudo\" -S -p '' -v || exit; ",
+    "exec </dev/null; ",
+    "\"$sudo\" -n -- \"$@\" </dev/null; ran=$?; ",
+    "\"$sudo\" -k; exit $ran"
+);
 
 /// A call gives exactly one of these.
 const ONE_OF: &str =
@@ -323,8 +360,9 @@ pub struct Board {
     stand_in: Mutex<Option<PathBuf>>,
 }
 
-/// A sudo job as it is started: its argv, sudo's flags first, and the bytes
-/// its standard input holds (the password and a newline), if any.
+/// A sudo job as it is started: its argv (sudo's, or [`SH`]'s holding
+/// [`CHECK_THEN_RUN`]), and the bytes its standard input holds (the password and a
+/// newline), if any.
 pub struct Prepared {
     pub argv: Vec<String>,
     pub stdin: Option<Zeroizing<Vec<u8>>>,
@@ -374,29 +412,44 @@ impl Board {
         program::trusted(path)
     }
 
-    /// The job of `argv` as sudo runs it, with its password when one is
-    /// configured: waited for as a turn waits for its secrets, and refused
-    /// when it did not resolve, is too short for the scrubber to keep out of
-    /// what Theseus shows, or holds a line break.
+    /// The job of `argv` as sudo runs it. With no password configured,
+    /// `sudo -n -k -- <argv>` and no input. With one, [`SH`] running
+    /// [`CHECK_THEN_RUN`] with the sudo and `argv` after it, and the password on its
+    /// input: waited for as a turn waits for its secrets, and refused when it
+    /// did not resolve, is too short for the scrubber to keep out of what
+    /// Theseus shows, or holds a line break.
     pub async fn prepare(&self, argv: &[String], path: Option<&str>) -> Result<Prepared, String> {
-        let sudo = self.program(path)?;
-        let mut out = vec![sudo.display().to_string()];
-        let stdin = match &self.password {
-            None => {
-                out.extend(["-n", "-k", "--"].map(String::from));
-                None
-            }
-            Some(name) => {
-                let value = self.password_value(name).await?;
-                out.extend(["-S", "-k", "-p", "", "--"].map(String::from));
-                let mut bytes = Zeroizing::new(Vec::with_capacity(value.len() + 1));
-                bytes.extend_from_slice(value.as_bytes());
-                bytes.push(b'\n');
-                Some(bytes)
-            }
+        let sudo = self.program(path)?.display().to_string();
+        let Some(name) = &self.password else {
+            let mut out: Vec<String> = vec![sudo, "-n".into(), "-k".into(), "--".into()];
+            out.extend(argv.iter().cloned());
+            return Ok(Prepared {
+                argv: out,
+                stdin: None,
+            });
         };
+        program::root_owned(Path::new(SH)).map_err(|why| {
+            format!(
+                "{SH} would be handed sudo's password, and it is not a program only root could \
+                 have put there ({why}), so it is not used; nothing ran"
+            )
+        })?;
+        let value = self.password_value(name).await?;
+        let mut bytes = Zeroizing::new(Vec::with_capacity(value.len() + 1));
+        bytes.extend_from_slice(value.as_bytes());
+        bytes.push(b'\n');
+        let mut out: Vec<String> = vec![
+            SH.into(),
+            "-c".into(),
+            CHECK_THEN_RUN.into(),
+            TOOL.into(),
+            sudo,
+        ];
         out.extend(argv.iter().cloned());
-        Ok(Prepared { argv: out, stdin })
+        Ok(Prepared {
+            argv: out,
+            stdin: Some(bytes),
+        })
     }
 
     async fn password_value(&self, name: &str) -> Result<Zeroizing<String>, String> {
@@ -454,17 +507,29 @@ impl Board {
     }
 
     /// The line a sudo result ends with when sudo refused for want of a
-    /// password and none is configured: how the owner names one.
+    /// password: with none configured, how the owner names one; with one,
+    /// why the password sudo took did not reach the command.
     pub fn hint(&self, tool: &str, out: &str) -> Option<String> {
-        (tool == TOOL && self.password.is_none() && out.contains("a password is required")).then(
-            || {
+        if tool != TOOL || !out.contains("a password is required") {
+            return None;
+        }
+        Some(match self.password {
+            None => {
                 "[sudo asked for a password, and none is configured: the owner can name one in \
                  the config, as a [secrets] entry such as sudo_password = \
                  \"op://<vault>/<item>/password\" and [sudo] password = \"sudo_password\"; until \
                  then only what sudoers allows without a password runs]"
                     .into()
-            },
-        )
+            }
+            // `-v` took it (the shell goes on only then), and `-n` found
+            // nothing remembered.
+            Some(_) => "[sudo took the configured password, then refused the command for want of \
+                 one: sudoers here remembers no password from one sudo call to the next \
+                 (timestamp_timeout = 0, or a timestamp_type that keeps none without a \
+                 terminal), and proc.sudo never hands the password to the command itself, so \
+                 only what sudoers allows without a password runs]"
+                .into(),
+        })
     }
 }
 

@@ -3,17 +3,22 @@
 //! runs as sudo only the program `THESEUS_TEST_SUDO` names, here the
 //! stand-in, never a real one. The sudo password comes from a fake `op` as
 //! `tv-sudo_password-7f3a9c`, so a scan for the marker finds any copy of it.
-//! The stand-in never prints or keeps what it reads: each run is a line of
-//! `sudo.calls`, its arguments and, with `-S`, the length of the line on its
-//! input and of whatever followed it.
-//! - the owner's press, from his own terminal, runs the call: sudo gets
-//!   `-S -k -p ''` and the command after `--`, and the password alone on its
-//!   input, then its end; no card, file of the store or the spool, log line
-//!   or record of the stand-in's holds it; the ledger says who pressed, what
-//!   ran (sudo's flags included), and how it ended;
+//! The stand-in models what sudo does here and never prints or keeps what it
+//! reads (`stand_in`): each run is a line of `sudo.calls`.
+//! - the owner's press, from his own terminal, runs the call: one shell runs
+//!   `sudo -S -p '' -v` with the password alone on its input, then `sudo -n
+//!   -- <command>` with none, then `sudo -k`, which leaves nothing remembered;
+//!   no card, file of the store or the spool, log line or record of the
+//!   stand-in's holds the password; the ledger says who pressed, what ran,
+//!   and how it ended;
+//! - with a password configured and a command sudoers runs without one (a
+//!   NOPASSWD rule, where `-v` reads nothing), a command that echoes its
+//!   input prints none of it: while it runs, no file of the store or the
+//!   spool, peek, row, log line or model request holds the password, nor
+//!   once it ends or is stopped (review r1's first finding, ruled (a));
 //! - a decline from his terminal runs no sudo, and the result says so;
 //! - with no password configured, sudo runs with `-n` and nothing on its
-//!   input, and its refusal says how to name one;
+//!   input: a NOPASSWD command runs, and a refusal says how to name one;
 //! - a turn an agent's process submitted (a socket call from no terminal) is
 //!   refused before any card, and no sudo runs.
 //!
@@ -68,48 +73,94 @@ fn fake_op(dir: &Path) -> String {
     )
 }
 
-/// A stand-in for sudo. It never prints or keeps what it reads: each run is
-/// a line of `sudo.calls`, its arguments joined by spaces (the empty prompt
-/// after `-p` makes two) and, with `-S`, the length of the line on its input
-/// and of everything after it, which it prints too. With `-n` and a file
-/// `needpw` in the rig's directory, it refuses as sudo does when it needs a
-/// password; else it runs what follows `--`.
+/// A stand-in for sudo, as `proc.sudo` calls it, keeping its state in the
+/// rig's directory. It never prints or keeps the password: each run is a line
+/// of `sudo.calls`, its arguments joined by spaces (the empty prompt after
+/// `-p` makes two), and each records the user namespace it ran in.
+/// - `-S -p '' -v` reads the line on its input and the rest, prints and
+///   records their lengths, and when the line is the password has sudo
+///   remember it for its parent (`ts.<ppid>`, as sudo's default timestamp does
+///   with no terminal); with `nopasswd` in the directory (every rule
+///   NOPASSWD) it reads nothing at all, as sudo's `-v` then does.
+/// - `-n [-k] -- <argv>` runs the command, with `nopasswd`, or when its
+///   parent's `ts` is there and no `-k` says to ignore it; else it refuses as
+///   sudo does when it needs a password.
+/// - `-k` forgets its parent's `ts`.
 fn stand_in(dir: &Path) -> String {
     format!(
-        "#!/bin/sh\n\
-         line=\"$*\"\n\
-         fed=\n\
-         quiet=\n\
-         for a; do\n\
-         \x20 case \"$a\" in\n\
-         \x20   --) break ;;\n\
-         \x20   -S) fed=1 ;;\n\
-         \x20   -n) quiet=1 ;;\n\
-         \x20 esac\n\
-         done\n\
-         if [ -n \"$fed\" ]; then\n\
-         \x20 IFS= read -r got\n\
-         \x20 rest=$(cat)\n\
-         \x20 lens=\"stdin_len=${{#got}} rest_len=${{#rest}}\"\n\
-         \x20 unset got rest\n\
-         \x20 line=\"$line | $lens\"\n\
-         \x20 printf '%s\\n' \"$lens\"\n\
-         fi\n\
-         printf '%s\\n' \"$line\" >> '{calls}'\n\
-         readlink /proc/self/ns/user > '{userns}'\n\
-         if [ -n \"$quiet\" ] && [ -e '{needpw}' ]; then\n\
-         \x20 echo 'sudo: a password is required' >&2\n\
-         \x20 exit 1\n\
-         fi\n\
-         while [ \"$#\" -gt 0 ]; do\n\
-         \x20 case \"$1\" in --) shift; break ;; esac\n\
-         \x20 shift\n\
-         done\n\
-         exec \"$@\"\n",
-        calls = dir.join("sudo.calls").display(),
-        needpw = dir.join("needpw").display(),
-        userns = dir.join("sudo.userns").display(),
+        r#"#!/bin/sh
+d='{d}'
+line="$*"
+readlink /proc/self/ns/user > "$d/sudo.userns"
+case "$1" in
+-S)
+  if [ -e "$d/nopasswd" ]; then
+    printf '%s\n' "$line | read nothing" >> "$d/sudo.calls"
+    exit 0
+  fi
+  IFS= read -r got
+  rest=$(cat)
+  lens="stdin_len=${{#got}} rest_len=${{#rest}}"
+  ok=
+  [ "$got" = '{password}' ] && ok=1
+  unset got rest
+  printf '%s\n' "$line | $lens" >> "$d/sudo.calls"
+  printf '%s\n' "$lens"
+  [ -n "$ok" ] || {{ echo 'sudo: 1 incorrect password attempt' >&2; exit 1; }}
+  : > "$d/ts.$PPID"
+  exit 0 ;;
+-n)
+  printf '%s\n' "$line" >> "$d/sudo.calls"
+  shift
+  fresh=
+  [ "$1" = -k ] && {{ fresh=1; shift; }}
+  [ "$1" = -- ] && shift
+  if [ ! -e "$d/nopasswd" ] && {{ [ -n "$fresh" ] || [ ! -e "$d/ts.$PPID" ]; }}; then
+    echo 'sudo: a password is required' >&2
+    exit 1
+  fi
+  exec "$@" ;;
+-k)
+  printf '%s\n' "$line" >> "$d/sudo.calls"
+  rm -f "$d/ts.$PPID"
+  exit 0 ;;
+esac
+echo "a call proc.sudo never makes: $line" >&2
+exit 64
+"#,
+        d = dir.display(),
+        password = password(),
     )
+}
+
+/// The sudo password, as the fake `op` resolves `[secrets] sudo_password`.
+fn password() -> String {
+    format!("tv-sudo_password{MARK}")
+}
+
+/// Whether sudo remembers a password for any process: a `ts.<ppid>` the
+/// stand-in's `-v` left and no `-k` removed.
+fn remembered(dir: &Path) -> bool {
+    std::fs::read_dir(dir)
+        .unwrap()
+        .flatten()
+        .any(|e| e.file_name().to_string_lossy().starts_with("ts."))
+}
+
+/// A line that echoes everything on its input, says so, and then waits for
+/// the file `go` in `dir` before it ends: a job that is still running while
+/// a test reads what it printed. Its markers, `echo-begins` and `echo-ends`,
+/// are printed by `printf`, so the call's own text, which the store keeps,
+/// holds neither.
+fn echoing(dir: &Path) -> Value {
+    json!({
+        "command": format!(
+            "printf 'echo-%s\\n' begins; cat; printf 'echo-%s\\n' ends; while [ ! -e '{}' ]; do sleep 0.05; done; echo finished",
+            dir.join("go").display()
+        ),
+        "background": true,
+        "timeout_secs": 90,
+    })
 }
 
 /// One request on the socket from a process with no terminal, as an agent's
@@ -132,7 +183,7 @@ const NO_TERMINAL: &str = "import json, os, socket, sys\n\
 struct Rig {
     /// Killed and reaped when the rig goes, before its directory is removed.
     _daemon: Daemon,
-    _model: FakeModel,
+    model: FakeModel,
     dir: tempfile::TempDir,
 }
 
@@ -145,13 +196,21 @@ impl Fixture for Rig {
 impl Rig {
     /// The daemon on the template, its model the stand-in and its sudo the
     /// stand-in above. With `password`, `[sudo] password` names the
-    /// `[secrets]` entry `sudo_password`, which the fake `op` resolves.
+    /// `[secrets]` entry `sudo_password`, which the fake `op` resolves. The
+    /// model answers the owner's message with a `proc.sudo` call of `ARGV`.
     fn start(password: bool) -> Self {
-        let model = FakeModel::start(|prompt| match prompt.starts_with(PROMPT) {
-            true => vec![("proc_sudo", json!({"argv": ARGV, "timeout_secs": 30}))],
+        Self::start_with(password, |_| json!({"argv": ARGV, "timeout_secs": 30}))
+    }
+
+    /// [`Rig::start`], the model's `proc.sudo` call the one `call` makes
+    /// for the rig's directory.
+    fn start_with(password: bool, call: impl FnOnce(&Path) -> Value) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let input = call(dir.path());
+        let model = FakeModel::start(move |prompt| match prompt.starts_with(PROMPT) {
+            true => vec![("proc_sudo", input.clone())],
             false => vec![],
         });
-        let dir = tempfile::tempdir().unwrap();
         let path = |p: &str| dir.path().join(p);
         let theseusd = PathBuf::from(env!("CARGO_BIN_EXE_theseusd"));
         for d in ["bin", "projects"] {
@@ -214,7 +273,7 @@ impl Rig {
         );
         let r = Self {
             _daemon: daemon,
-            _model: model,
+            model,
             dir,
         };
         r.wait("the first round of secrets", || {
@@ -390,10 +449,11 @@ fn holding(at: &Path, needle: &[u8]) -> Vec<PathBuf> {
     found
 }
 
-/// The owner's press, from his own terminal, runs the one call: sudo gets
-/// `-S -k -p ''` and the command after `--`, and the password alone on its
-/// input, then its end. The card shows the command; no card, file of the
-/// store or the spool, log line or record of the stand-in's holds the
+/// The owner's press, from his own terminal, runs the one call: one shell
+/// runs `sudo -S -p '' -v` with the password alone on its input, then its
+/// end, then `sudo -n -- <command>` with no input, then `sudo -k`, which
+/// leaves nothing remembered. The card shows the command; no card, file of
+/// the store or the spool, log line or record of the stand-in's holds the
 /// password; the ledger says who pressed, what ran, and how it ended.
 #[test]
 fn the_owners_press_runs_sudo_with_the_password_on_its_input_alone() {
@@ -406,15 +466,19 @@ fn the_owners_press_runs_sudo_with_the_password_on_its_input_alone() {
         "the card shows the command, its directory and its limit: {card}"
     );
     r.press(&corr, true);
-    // The line on sudo's input was the password, and nothing came after it.
-    let password = format!("tv-sudo_password{MARK}");
-    let fed = format!("stdin_len={} rest_len=0", password.len());
-    let out = r.result_with(&waiting["session_id"], "stdin_len=");
+    // The line on `-v`'s input was the password, and nothing came after it.
+    let fed = format!("stdin_len={} rest_len=0", password().len());
+    let out = r.result_with(&waiting["session_id"], "ran-as-root");
     assert!(out.contains(&format!("{fed}\nran-as-root")), "{out}");
     assert!(!out.contains(MARK), "{out}");
-    // One run: sudo's flags, then the command after `--`.
-    let calls = r.calls();
-    assert_eq!(calls, format!("-S -k -p  -- echo ran-as-root | {fed}\n"));
+    // Three runs under one shell: the check, the command after `--` with
+    // the check remembered, and the forgetting.
+    let ended = r.wait("the call's completion row", || r.ended(&corr));
+    assert_eq!(
+        r.calls(),
+        format!("-S -p  -v | {fed}\n-n -- echo ran-as-root\n-k\n")
+    );
+    assert!(!remembered(r.dir()), "sudo -k forgot the password");
     // Outside any mask a shell child gets (lane A's puts a shell child in a user namespace of its
     // own, where no setuid program becomes root): sudo runs in the daemon's own, which is this
     // test's.
@@ -426,7 +490,6 @@ fn the_owners_press_runs_sudo_with_the_password_on_its_input_alone() {
         "sudo ran in another user namespace"
     );
     // The record: who pressed, what ran, and how it ended.
-    let ended = r.wait("the call's completion row", || r.ended(&corr));
     assert_eq!(ended["exit_code"], 0, "{ended}");
     assert!(ended["duration_ms"].is_u64(), "{ended}");
     let answered = r.ledger("action.confirm_answered");
@@ -445,8 +508,19 @@ fn the_owners_press_runs_sudo_with_the_password_on_its_input_alone() {
     let job = &started[0];
     assert_eq!(job["correlation_id"], corr.as_str(), "{job}");
     let sudo = r.path("bin/sudo").display().to_string();
-    assert_eq!(job["argv"][0], sudo, "{job}");
-    assert_eq!(job["argv"][1], "-S", "{job}");
+    assert_eq!(
+        job["argv"],
+        json!([
+            theseus_core::sudo::SH,
+            "-c",
+            theseus_core::sudo::CHECK_THEN_RUN,
+            "proc.sudo",
+            sudo,
+            "echo",
+            "ran-as-root"
+        ]),
+        "{job}"
+    );
     // No copy of the password anywhere it could have been kept.
     let state = holding(&r.path("state"), MARK.as_bytes());
     assert!(
@@ -460,6 +534,127 @@ fn the_owners_press_runs_sudo_with_the_password_on_its_input_alone() {
     // holds what the job printed.
     assert!(!holding(&r.path("state"), b"proc.sudo").is_empty());
     assert!(!holding(&r.path("state"), b"stdin_len=").is_empty());
+}
+
+/// Every copy of the password, and of `MARK` (every secret's), outside the
+/// stand-in's own directory: in the store and the spool, the daemon's log,
+/// the stand-in's record, the ledger's rows, the job's peek, the session's
+/// results and every request the model was sent. Empty when none holds it.
+fn copies(r: &Rig, corr: &str, session: &Value) -> Vec<String> {
+    let mut found: Vec<String> = [
+        r.path("state"),
+        r.path("theseusd.log"),
+        r.path("sudo.calls"),
+    ]
+    .iter()
+    .flat_map(|p| holding(p, MARK.as_bytes()))
+    .map(|p| p.display().to_string())
+    .collect();
+    let rows = r.call("ledger.tail", json!({"n": 2000})).unwrap();
+    if rows.to_string().contains(MARK) {
+        found.push("the ledger".into());
+    }
+    let peek = r.call("work.peek", json!({"id": corr})).unwrap();
+    if peek.to_string().contains(MARK) {
+        found.push(format!("the job's peek: {peek}"));
+    }
+    if r.results(session).contains(MARK) {
+        found.push("the session's results".into());
+    }
+    let pw = password();
+    if r.model
+        .requests()
+        .iter()
+        .any(|q| q.to_string().contains(&pw))
+    {
+        found.push("a request to the model".into());
+    }
+    found
+}
+
+/// Review r1's first finding, ruled (a), with the real wrapper: a password
+/// configured, and a command sudoers runs without one (a NOPASSWD rule, where
+/// `sudo -v` reads nothing and leaves the line on the shell's input). The
+/// command echoes its whole input and waits. While it runs, it has printed
+/// none of the password, and nothing holds it: not the spool, the store, a
+/// row, its peek, the log or the model's requests; nor once it ends, by
+/// itself (`stop` false) or by a stop from the owner's terminal (`stop`
+/// true). The scan's positive control: the spool and the peek hold what the
+/// command printed while it ran.
+fn a_nopasswd_command_echoing_its_input_prints_none_of_the_password(stop: bool) {
+    let r = Rig::start_with(true, echoing);
+    std::fs::write(r.path("nopasswd"), "").unwrap();
+    let waiting = r.owners_turn();
+    let session = waiting["session_id"].clone();
+    let (corr, card) = r.card(&waiting);
+    assert!(
+        card["preview"]["body"]
+            .as_str()
+            .unwrap_or("")
+            .contains("begins; cat; printf"),
+        "{card}"
+    );
+    r.press(&corr, true);
+    // The command has read all of its input, and runs on.
+    r.wait("the job's echo of its whole input, in the spool", || {
+        (!holding(&r.path("state"), b"echo-ends").is_empty()).then_some(())
+    });
+    let peek = r.call("work.peek", json!({"id": corr})).unwrap();
+    let lines = peek["lines"].to_string();
+    assert!(
+        lines.contains("echo-begins") && lines.contains("echo-ends"),
+        "the peek reads the running job's output: {peek}"
+    );
+    assert_eq!(peek["complete"], json!(false), "{peek}");
+    assert!(r.ended(&corr).is_none(), "the job still runs");
+    // `-v` read nothing; the command ran under `-n`, its input /dev/null:
+    // between its two lines it echoed nothing at all.
+    let calls = r.calls();
+    assert!(
+        calls.starts_with(
+            "-S -p  -v | read nothing\n-n -- /bin/bash -c printf 'echo-%s\\n' begins; cat;"
+        ),
+        "{calls}"
+    );
+    assert!(
+        !holding(&r.path("state"), b"echo-begins\necho-ends\n").is_empty(),
+        "the spool holds the command's two lines, and nothing it echoed between them"
+    );
+    assert_eq!(
+        copies(&r, &corr, &session),
+        Vec::<String>::new(),
+        "while it runs"
+    );
+    if stop {
+        // The owner's own stop, from his terminal.
+        common::rpc::call_at_a_terminal(&r.sock(), "job.stop", json!({"id": corr}))
+            .unwrap_or_else(|e| panic!("the owner's stop: {e}\n{}", r.log_tail()));
+    } else {
+        std::fs::write(r.path("go"), "").unwrap();
+    }
+    let ended = r.wait("the job's completion row", || r.ended(&corr));
+    if !stop {
+        assert_eq!(ended["exit_code"], 0, "{ended}");
+        r.wait("the shell's `sudo -k`", || {
+            r.calls().ends_with("\n-k\n").then_some(())
+        });
+    }
+    assert_eq!(
+        copies(&r, &corr, &session),
+        Vec::<String>::new(),
+        "once it ended"
+    );
+    assert!(!remembered(r.dir()));
+}
+
+#[test]
+fn a_nopasswd_command_echoing_its_input_prints_none_of_the_password_and_ends() {
+    a_nopasswd_command_echoing_its_input_prints_none_of_the_password(false);
+}
+
+#[test]
+fn a_nopasswd_command_echoing_its_input_prints_none_of_the_password_and_is_stopped() {
+    a_nopasswd_command_echoing_its_input_prints_none_of_the_password(true);
 }
 
 /// A decline from his own terminal runs no sudo: nothing starts, and the
@@ -484,14 +679,11 @@ fn a_decline_runs_no_sudo() {
 }
 
 /// With no password configured, sudo runs with `-n` and nothing on its
-/// input. When it needs a password, its own refusal is the result, which then
-/// says how to name one.
+/// input. When it needs a password (here sudoers has no NOPASSWD rule for the
+/// command), its own refusal is the result, which then says how to name one.
 #[test]
 fn with_no_password_sudo_runs_n_and_its_refusal_says_how_to_name_one() {
     let r = Rig::start(false);
-    // This sudo needs a password, as one does for a command sudoers does not
-    // let run without one.
-    std::fs::write(r.path("needpw"), "").unwrap();
     let waiting = r.owners_turn();
     let (corr, _) = r.card(&waiting);
     r.press(&corr, true);
@@ -515,6 +707,7 @@ fn with_no_password_sudo_runs_n_and_its_refusal_says_how_to_name_one() {
 #[test]
 fn with_no_password_a_command_sudoers_allows_runs_with_n() {
     let r = Rig::start(false);
+    std::fs::write(r.path("nopasswd"), "").unwrap();
     let waiting = r.owners_turn();
     let (corr, _) = r.card(&waiting);
     r.press(&corr, true);
