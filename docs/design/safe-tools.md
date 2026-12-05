@@ -50,3 +50,20 @@ path as a read, so the gate's path checks (the roots, the floor, the guarded pat
 exactly as they do to `fs.read`.
 
 The shell lines it replaces: `ls -l`, `stat`, `wc -l`, `du -s`, `df`, and `test -e`.
+
+## `git.status` (`theseus-tools/src/git_status.rs`)
+
+`git.status` takes `path` (a directory inside the repository), `max` (files per group; 50, at most 500) and `untracked`
+(false skips the walk of a large tree). It answers, in this order: the branch, or `HEAD detached at <commit>`, or a branch
+with no commits yet; the upstream, as the repository's own config names it (`branch.<name>.remote` and `.merge`, mapped
+through the remote's fetch refspecs), with the commits ahead and behind, "at least" past 10,000, and "its tracking ref is
+not here" for one never fetched; a merge, rebase, cherry-pick, revert or bisect in progress; and the groups **Conflicted**,
+**Staged**, **Unstaged** and **Untracked**, each with its count, its first `max` files in path order and what it left out.
+
+Native, through gitoxide, and no `git status` process: `git status` reads `core.fsmonitor`, which can run a program, and
+this reads nothing that runs. **Not the same bytes as git's own answer in these cases**: renames are an add and a delete, a
+changed mode (the executable bit) is not seen, the global ignore file is not read (as `fs.list`), and a repository whose
+checkout converts line endings or runs a filter shows those files as changed. The check of tracked files compares the bytes
+of a file whose stat moved up to 4 MiB (`git_state`'s limit) and marks a larger one `?`. It stays under the root that holds
+the call's path, reads no path on the floor (counted as left out), and takes no lock and writes nothing, so it can run
+while a build or a commit runs.

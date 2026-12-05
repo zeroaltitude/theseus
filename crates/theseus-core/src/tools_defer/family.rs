@@ -391,6 +391,7 @@ mod tests {
             ("fs_read", "files"),
             ("fs_stat", "files"),
             ("git_diff", "files"),
+            ("git_status", "files"),
             ("text_diff", "files"),
             ("file_read", "files"),
             ("proc_run", "commands"),

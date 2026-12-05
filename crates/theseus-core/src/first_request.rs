@@ -126,6 +126,12 @@ pub const ALWAYS_LOADED: &[(&str, &[&str], &str)] = &[
     ("fs_write", &["cli", "dm", "task", "headless"], "files: always_loaded by default"),
     ("git_diff", &["cli", "dm", "task", "headless"], "files: always_loaded by default"),
     ("git_log", &["cli", "dm", "task", "headless"], "files: always_loaded by default"),
+    (
+        "git_status",
+        &["cli", "dm", "task", "headless"],
+        "files: what `git status` was run in a shell for, as a read, natively; the owner's amendment to #230 (2026-12-05); \
+         always_loaded by default",
+    ),
     ("text_diff", &["cli", "dm", "task", "headless"], "files: always_loaded by default"),
     (
         "file_read",

@@ -3,7 +3,7 @@
 Toollets (spec §3.23, §3.24): small, typed, in-process tools behind one contract (`Tool`, in `src/lib.rs`). Read by
 theseus-core, whose `toolrun.rs` runs every call as a kernel action, and by theseus-sandbox.
 
-Key modules: `fs.rs`, `fs_stat.rs`, `git.rs`, `proc.rs`, `paths.rs`, `sys.rs`. Read by: core.
+Key modules: `fs.rs`, `fs_stat.rs`, `git.rs`, `git_status.rs`, `proc.rs`, `paths.rs`, `sys.rs`. Read by: core.
 
 - `rx.rs` (theseus-f2r2b): `is_match`, a regular expression match with a size limit, for a pattern a person or a model wrote outside this crate (a watch's `matches`).
 
@@ -23,6 +23,16 @@ Key modules: `fs.rs`, `fs_stat.rs`, `git.rs`, `proc.rs`, `paths.rs`, `sys.rs`. R
   50,000 entries or 3 s; the filesystem's free and total space (`sys::space`, `statvfs`). A cut count says "at least" and which limit;
   a missing path is answered, not refused; a FIFO, socket or device is described and never opened; the floor is never entered and is
   counted as left out. `sys.rs` is the one place that words a size, a count, a moment and its age.
+- `src/git_status.rs` (`git.status`; the same amendment): the branch (or the commit a detached head is at), its upstream with
+  the commits ahead and behind (counted to 10,000, `branch_remote_tracking_ref_name` maps the config's remote and merge ref
+  through the remote's fetch refspecs), a merge, rebase, cherry-pick, revert or bisect in progress, and the staged (index
+  against the head's tree), unstaged (working tree against the index: git's stat shortcut, then the bytes to 4 MiB as
+  `git_state` reads them; `?` is a changed stat on a file too large to compare), untracked (a walk that honours `.gitignore`
+  and `.git/info/exclude`, never the global ignore file; a directory with nothing tracked is `dir/`; a nested repository is
+  `dir/`) and conflicted (index stages 1 to 3) files. It reads under the same rules as `git.diff`: the root's part of a larger
+  repository, no path on the floor (counted as left out), and it never writes, refreshes the index or runs a hook. A group lists
+  `max` files (50, at most 500) and says how many more; a scan that meets its time or entry limit says so. Renames are an
+  add and a delete, a mode change is not seen, and a checkout that converts line endings can show a file as changed.
 - **The file tools' walk and line endings.** `fs.glob`, `fs.grep` and `fs.list` share one `all` flag and one walk
   (`walk_builder`): "ignored" is `.gitignore`, `.ignore`, parents and `.git/info/exclude`, the global gitignore is
   never read, hidden files are skipped, and `.git` is never walked, with or without `all`. `fs.edit` matches a quote
