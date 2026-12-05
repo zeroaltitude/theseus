@@ -28,8 +28,9 @@ A turn in a private place that ends on a promise of undone work must end with so
   the deliverable hint, under `may_continue`: one harness node (`harness:promise`, a constant text that quotes
   nothing of the model's) and its `promise.guarded` row in one frame, and one more model call. The model starts a
   task, sets a wake, or says it stopped.
-- **The fallback wake.** A promise still unbacked where the turn ends (the guard spent, a strict loop cap, or a
-  `progress_stop`, which is never sent back to work) gets a one-shot wake 15 minutes out on its conversation,
+- **The fallback wake.** A promise still unbacked where the turn ends (the guard spent, a strict loop cap, a
+  `progress_stop`, which is never sent back to work, or an answer of the turn cut at the window, after which no
+  request of the turn may grow) gets a one-shot wake 15 minutes out on its conversation,
   quoting the sentence (`wake::set_for_promise`). One at a time a conversation (a newer one replaces it), within
   `[kernel] max_wakes`, and at most two in a row: a turn a promise wake started is the next of its run. In a task the
   wake parks it (37b) instead of letting it report.

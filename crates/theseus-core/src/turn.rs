@@ -2100,7 +2100,7 @@ impl TurnRunner {
                         window_retry = true;
                         t.output.truncate(said_before.0);
                         t.said.truncate(said_before.1);
-                        t.promise.rewind();
+                        t.promise.window_cut();
                     }
                     Err(f) => window_failed = Some(f),
                 }

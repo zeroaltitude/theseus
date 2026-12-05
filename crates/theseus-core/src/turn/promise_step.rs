@@ -26,8 +26,9 @@
 //!    `promise.guarded` row in one frame, and one more model call. The model
 //!    sets a wake or starts a task, or says it stopped.
 //! 2. **The fallback wake**: a promise still unbacked where the turn ends (the
-//!    guard spent, a strict loop cap, or a `progress_stop`, which is not sent
-//!    back to work) gets a one-shot wake on its conversation [`FALLBACK_MS`]
+//!    guard spent, a strict loop cap, a `progress_stop`, which is not sent back
+//!    to work, or an answer of the turn cut at the window, after which a request
+//!    may not grow) gets a one-shot wake on its conversation [`FALLBACK_MS`]
 //!    out, quoting it (`wake::set_for_promise`): one at a time, within
 //!    `[kernel] max_wakes`, and at most [`MAX_RUN`] in a row, a turn a promise
 //!    wake started being the next of its run. In a task it parks the task
@@ -91,6 +92,9 @@ pub(super) struct Held {
     /// turn discards (cut at the window, or refused and made again) takes its
     /// mark with it (`rewind`).
     pub(super) before: usize,
+    /// The provider cut an answer of this turn at its window: a later request may not grow past the one it
+    /// refused (`view_step::room`), so the guard's call is not made and the promise goes to the wake.
+    cut: bool,
     /// The guard, when it was sent: the promise, and its loop.
     guard: Option<(Promise, u32)>,
     /// The harness's wake for a promise still unbacked, or why none was set:
@@ -106,6 +110,13 @@ impl Held {
     /// closing words begin where they did before that call.
     pub(super) fn rewind(&mut self) {
         self.closing = self.before;
+    }
+
+    /// The provider cut the newest answer at its window: rewound as any discarded answer is, and the turn is
+    /// at the window's edge from now on.
+    pub(super) fn window_cut(&mut self) {
+        self.rewind();
+        self.cut = true;
     }
 
     /// The wakes the turn took: one the harness set for a promise makes the
@@ -138,8 +149,9 @@ impl TurnRunner {
     /// After the stop nudge, the end note, the doubt note and the deliverable
     /// hint declined this loop: true when the turn goes on once more, held to
     /// the promise its closing words make. A promise it is not held to (the
-    /// guard spent, a strict loop cap, a `progress_stop`) gets the harness's
-    /// wake instead. `i` is the loop's index.
+    /// guard spent, a strict loop cap, a `progress_stop`, an answer of the turn
+    /// cut at the window) gets the harness's wake instead. `i` is the loop's
+    /// index.
     pub(super) fn promise_guard(&self, t: &mut Turn<'_>, i: u32) -> Result<bool> {
         let progress_stop = t.stop_reason == PROGRESS_STOP;
         if (t.stop_reason != "no_tool_calls" && !progress_stop) || t.promise.fallback.is_some() {
@@ -151,7 +163,7 @@ impl TurnRunner {
         if !self.promise_rule_here(t)? || self.behind(t)?.is_some() {
             return Ok(false);
         }
-        if !progress_stop && t.promise.guard.is_none() && self.may_continue(t)? {
+        if !progress_stop && !t.promise.cut && t.promise.guard.is_none() && self.may_continue(t)? {
             self.hold(t, p, i)?;
             return Ok(true);
         }

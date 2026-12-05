@@ -189,9 +189,16 @@ fn list_item(t: &str) -> bool {
 fn split(p: &str, out: &mut Vec<Sentence>) {
     let chars: Vec<char> = p.chars().collect();
     let hide = hidden(&chars);
+    let terminal = |c: &char| matches!(c, '.' | '!' | '?' | '…');
     let mut start = 0;
     for (k, c) in chars.iter().enumerate() {
-        let stop = matches!(c, '.' | '!' | '?' | '…') && !hide[k];
+        // A stop no quote holds, or a quote's closing mark right after one (`said "Done." Now`).
+        let closes = hide[k]
+            && matches!(c, '"' | '`')
+            && k > 0
+            && terminal(&chars[k - 1])
+            && hide.get(k + 1).is_none_or(|h| !h);
+        let stop = (terminal(c) && !hide[k]) || closes;
         if stop && chars.get(k + 1).is_none_or(|n| n.is_whitespace()) {
             push(&chars[start..=k], &hide[start..=k], out);
             start = k + 1;

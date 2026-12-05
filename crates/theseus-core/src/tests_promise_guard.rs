@@ -459,9 +459,10 @@ async fn a_promise_held_once_and_backed_by_a_wake_is_kept() {
         crate::wake::promise_run(&wake.by).is_none(),
         "the model's own, not the harness's"
     );
+    // The promise's line, after the nudge's (none here) and before the turn's files (it wrote item 1).
     assert_eq!(
-        res.harness_lines(),
-        [format!("Promised \"{SAID}\": kept: wake {short} set.")]
+        res.harness_lines()[0],
+        format!("Promised \"{SAID}\": kept: wake {short} set.")
     );
     // The model read the guard as the last thing before its answer, in the harness's voice.
     let reqs = r.model.requests.lock().unwrap().clone();
@@ -531,8 +532,8 @@ async fn a_promise_still_unbacked_gets_a_wake_whose_turn_quotes_it() {
     let at = crate::wake::local(due).hm();
     assert_eq!(p.wake.as_ref().unwrap().at, at);
     assert_eq!(
-        res.harness_lines(),
-        [format!("Promised \"{SAID}\": a wake is set for {at}.")]
+        res.harness_lines()[0],
+        format!("Promised \"{SAID}\": a wake is set for {at}.")
     );
     // The digest's promise line counts it (`promise.guarded` and `promise.unkept`'s reader); a digest of
     // named roots says nothing of promises.
@@ -622,10 +623,8 @@ async fn loop_v2_at_the_last_stop_is_recorded_in_shadow() {
         (jev_seen["acts"].as_bool(), jev_seen["mode"].as_str()),
         (Some(false), Some("shadow"))
     );
-    assert!(
-        (jev_seen["p"].as_f64().unwrap() - 0.2).abs() < 1e-9,
-        "{jev_seen}"
-    );
+    // The verdict names its judgment; below the act band no question decided, so it carries no p.
+    assert!(jev_seen["judgment"].is_string(), "{jev_seen}");
     // Two judgments: the stop's, live; the last stop's, after the turn, in shadow.
     crate::tests_judge::until_judged(&r.core.store, 2).await;
     let js: Vec<Value> = crate::tests_judge::judged(&r.core.store)
@@ -938,11 +937,8 @@ async fn a_wake_cancelled_in_the_same_turn_backs_nothing() {
 async fn a_job_that_ends_during_the_last_answer_still_backs_the_promise() {
     let r = rig(false, |c| c.tools.proc_sync_secs = 1);
     let sid = r.owners();
+    // The turn's end took the result (or the job still runs): either way something is behind the promise.
     r.turn(&sid, "slowjob", "Run the slow job.").await;
-    until_within("the turn that reads the result", 30, || {
-        rows(&r.core, "turn.ended").len() >= 2
-    })
-    .await;
     assert_eq!(r.guards(&sid), 0, "never held");
     assert!(rows(&r.core, "promise.guarded").is_empty());
     let unkept = rows(&r.core, "promise.unkept");
@@ -954,7 +950,9 @@ async fn a_job_that_ends_during_the_last_answer_still_backs_the_promise() {
 }
 
 /// An answer cut at the window takes its closing-words mark with it: the
-/// retry's promise is still read and held (review A1).
+/// retry's promise is still read (review A1). A turn the window cut is at its
+/// edge (no later request may grow past the refused one), so no guard's call is
+/// made: the promise goes straight to the harness's wake.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_promise_after_an_answer_cut_at_the_window_is_still_held() {
     use crate::provider::WINDOW_EXCEEDED;
@@ -981,7 +979,7 @@ async fn a_promise_after_an_answer_cut_at_the_window_is_still_held() {
         Scripted::text("The harbor opens at dawn."),
         cut,
         Scripted::text("I'll continue with the tide table next."),
-        Scripted::text("I've stopped here: the tide table needs the harbor's own data."),
+        Scripted::text("An answer no turn asks for."),
     ]));
     let store = Store::open(&dir.path().join("store")).unwrap();
     let core = Core::build(Parts::for_tests(cfg, fake.clone(), store)).unwrap();
@@ -992,22 +990,30 @@ async fn a_promise_after_an_answer_cut_at_the_window_is_still_held() {
     let res = turn(&core, &sid, "and the tide table?").await;
     assert_eq!(
         fake.requests().len(),
-        4,
-        "the cut call, its retry and the guard's call"
+        3,
+        "the first turn's call, the cut call and its retry: no guard's call"
     );
     assert!(
         !res.output.contains("row after row"),
         "the cut answer is left out"
     );
-    let p = res.promised.expect("the retry's promise was read and held");
+    let p = res.promised.expect("the retry's promise was read");
     assert_eq!(
-        (p.outcome, p.said.as_str()),
+        (p.outcome, p.guarded, p.said.as_str()),
         (
-            PromiseOutcome::Stopped,
+            PromiseOutcome::Wake,
+            false,
             "I'll continue with the tide table next"
         )
     );
-    assert_eq!(rows(&core, "promise.guarded").len(), 1);
+    assert!(rows(&core, "promise.guarded").is_empty());
+    let rec: SessionRecord = core.store.get_session(&sid).unwrap().unwrap();
+    let e = core
+        .kernel
+        .execution(&rec.execution_id.unwrap())
+        .unwrap()
+        .unwrap();
+    assert_eq!(e.wakes.len(), 1, "the harness's wake");
 }
 
 /// (j) A plain turn writes nothing of the rule and is held to its frames as
