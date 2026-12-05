@@ -399,12 +399,11 @@ struct Flaky {
     keys: AtomicBool,
 }
 
-impl Flaky {
-    fn check(&self, on: &AtomicBool) -> anyhow::Result<()> {
-        match on.load(SeqCst) {
-            true => anyhow::bail!("a read failed (injected)"),
-            false => Ok(()),
-        }
+/// A read that fails while `on` is set.
+fn failing(on: &AtomicBool) -> anyhow::Result<()> {
+    match on.load(SeqCst) {
+        true => anyhow::bail!("a read failed (injected)"),
+        false => Ok(()),
     }
 }
 
@@ -419,7 +418,7 @@ impl Store for Flaky {
         self.inner.scan(from, to, limit)
     }
     fn latest_by_key(&self, kind: RecordKind, key: &str) -> anyhow::Result<Option<Record>> {
-        self.check(&self.keys)?;
+        failing(&self.keys)?;
         self.inner.latest_by_key(kind, key)
     }
     fn latest_of_kind(&self, kind: RecordKind) -> anyhow::Result<Vec<Record>> {
@@ -434,14 +433,14 @@ impl Store for Flaky {
         after: u64,
         limit: usize,
     ) -> anyhow::Result<Vec<Record>> {
-        self.check(&self.fail)?;
+        failing(&self.fail)?;
         self.inner.of_kind_after(kind, after, limit)
     }
     fn count_of_kind(&self, kind: RecordKind) -> anyhow::Result<u64> {
         self.inner.count_of_kind(kind)
     }
     fn scan_scope(&self, scope: &str, after: u64, limit: usize) -> anyhow::Result<Vec<Record>> {
-        self.check(&self.fail)?;
+        failing(&self.fail)?;
         self.inner.scan_scope(scope, after, limit)
     }
     fn count_in_scope(&self, scope: &str) -> anyhow::Result<u64> {
