@@ -175,6 +175,13 @@ const BARE: &[(&str, &str)] = &[
          answered by the operating system instead of by a list of shell names. It \
          reaps every child itself and runs in a test process, which has no sweep",
     ),
+    (
+        "theseus-core/src/tests_floor_lookups.rs",
+        "test-only: issue 72's `ps` ORACLE runs `ps` against a copy of `sleep` \
+         whose environment holds a marker, so which spellings print a process's \
+         environment is answered by the operating system instead of by a list. It \
+         reaps every child itself and runs in a test process, which has no sweep",
+    ),
     ("theseus-core/src/tests_m3.rs", "test-only"),
     (
         "theseus-core/src/tests_project_context.rs",

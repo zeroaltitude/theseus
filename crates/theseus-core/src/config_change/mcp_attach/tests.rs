@@ -307,14 +307,7 @@ impl Rig {
     /// through the same fakes. Nothing of this core's memory goes with it.
     pub(super) fn restarted(&self) -> Arc<Core> {
         let to = self.state.join("store-restarted");
-        let copied = std::process::Command::new("cp")
-            .arg("-r")
-            .arg(self.state.join("store"))
-            .arg(&to)
-            .status()
-            .unwrap()
-            .success();
-        assert!(copied, "copied the store");
+        copy_tree(&self.state.join("store"), &to);
         let mut cfg = (*self.core.cfg).clone();
         let (written, _) = Config::parse(&self.file_text()).unwrap();
         cfg.mcp.servers.extend(written.mcp.servers);
@@ -1519,4 +1512,21 @@ fn a_source_for_what_will_run_is_the_models_word_on_one_line() {
     let ok = json!({"name": "lantern", "command": ["lantern-mcp"], "source": "a page"});
     let ctx = theseus_tools::ToolCtx::default();
     assert!(theseus_tools::Tool::plan(&super::Attach, &ok, &ctx).is_ok());
+}
+
+/// A copy of the directory `from` at `to`, every file and directory under it,
+/// in this process: a `cp` would be a child process, which this crate starts
+/// only through `children::spawn` (`tests_children_complete`).
+fn copy_tree(from: &std::path::Path, to: &std::path::Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        match entry.file_type().unwrap().is_dir() {
+            true => copy_tree(&entry.path(), &target),
+            false => {
+                std::fs::copy(entry.path(), &target).unwrap();
+            }
+        }
+    }
 }
