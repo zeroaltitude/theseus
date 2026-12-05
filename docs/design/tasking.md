@@ -59,7 +59,9 @@ turn's is (`Nudge::judged_last`), so Phase 0's replay can compare the two. Actin
 ## Thin guidance
 
 `task_create`'s text says a plan item is a list entry that nothing works on, and that work not finished in the turn
-needs a task or a wake; the plan note says the same for a plan that outlasts the turn.
+needs a task or a wake; a task's plan guide (`PLAN_GUIDE`, in its brief) says the same for a plan that outlasts the
+turn. The system block's plan note is left as it was: every request carries it, and the rule, not a sentence, is
+what keeps the promise.
 
 ## Tests
 

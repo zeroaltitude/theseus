@@ -279,9 +279,8 @@ fn shown(sentence: &str) -> String {
     if s.chars().count() <= SAID_CHARS {
         return s;
     }
-    let mut cut: String = s.chars().take(SAID_CHARS - 1).collect();
-    cut.push('…');
-    cut
+    // The sentence is shown and kept: cut where no known value is split.
+    crate::scrub::safe::head_marked_with(&crate::scrub::Cuts::live(), &s, SAID_CHARS - 1)
 }
 
 #[cfg(test)]

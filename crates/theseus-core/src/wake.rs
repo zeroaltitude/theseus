@@ -629,7 +629,7 @@ pub fn set_for_promise(
     let by = theseus_kernel::new_id(&format!("{PROMISE_BY}{n}"));
     let new = NewWake {
         due_at_ms: due_ms,
-        note: note.chars().take(MAX_NOTE_CHARS).collect(),
+        note: note.into(),
         target: tc.outbox.target(tc.session_id),
         ..Default::default()
     };

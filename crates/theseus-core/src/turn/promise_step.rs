@@ -133,6 +133,7 @@ impl Held {
 /// The closing words of `output`, from `from` (a stale mark reads from the
 /// nearest character before it).
 fn closing_of(output: &str, from: usize) -> &str {
+    // plain cut: the reader's input, never shown or kept; the sentence it quotes is cut by `promise::shown`
     &output[output.floor_char_boundary(from.min(output.len()))..]
 }
 
