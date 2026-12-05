@@ -524,3 +524,96 @@ async fn a_steer_frame_that_fails_leaves_the_message_to_run_once_as_a_turn() {
         "delivered once"
     );
 }
+
+/// `time.wait` is ended at once by a person's message, as a `job.wait` is: the wait returns saying how long it
+/// waited and that a message arrived, the message is in the very next request, the turn is the same one (issue 72).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_message_sent_during_time_wait_returns_the_wait_early() {
+    let r = rig(
+        vec![
+            Scripted::tools(
+                "Waiting.",
+                &[(
+                    "t1",
+                    "time_wait",
+                    json!({"secs": 60, "why": "the deploy to settle"}),
+                )],
+            ),
+            Scripted::text("Not waiting."),
+        ],
+        10,
+        0,
+        |_| {},
+    );
+    let s = r.session();
+    let a = r.submit(&s, "wait for the deploy");
+    r.until_calls(1).await;
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    let sent = Instant::now();
+    let b = r.submit(&s, "never mind");
+    let (a, b) = (a.await.unwrap(), b.await.unwrap());
+    assert!(
+        sent.elapsed() < Duration::from_secs(5),
+        "answered {:?} after the message, not at the wait's end",
+        sent.elapsed()
+    );
+    let sid = &s.session_id;
+    let (status, text, meta) = r.result(sid, "t1");
+    assert_eq!(status, ResultStatus::Ok, "{text}");
+    assert!(
+        text.contains("of 60: a message arrived, so the wait returned early"),
+        "{text}"
+    );
+    assert_eq!(meta["interrupted_by"], "message");
+    assert!(meta["waited_ms"].as_u64().unwrap() < 5_000, "{meta}");
+    let next = r.request(1);
+    let (wait, msg) = (next.find("message arrived"), next.find("never mind"));
+    assert!(wait.is_some() && msg > wait, "{next}");
+    assert_eq!(a.turn_id, b.turn_id, "the running turn answered both");
+    assert_eq!(r.fake.requests().len(), 2, "no turn of its own");
+}
+
+/// A wait that nothing interrupts waits as long as it was asked and says so; one asked for more than the longest
+/// wait is cut to it and says that; a bad call is the model's mistake, in words.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn time_wait_waits_its_time_and_is_cut_at_the_longest_wait() {
+    let r = rig(
+        vec![
+            Scripted::tools("One.", &[("t1", "time_wait", json!({"secs": 1}))]),
+            Scripted::tools("Two.", &[("t2", "time_wait", json!({"secs": 5000}))]),
+            Scripted::tools("Three.", &[("t3", "time_wait", json!({"secs": 0}))]),
+            Scripted::text("Done."),
+        ],
+        1,
+        0,
+        |c| c.tools.job_wait_max_secs = 2,
+    );
+    let s = r.session();
+    let t0 = Instant::now();
+    r.submit(&s, "wait a little").await.unwrap();
+    let took = t0.elapsed();
+    let sid = &s.session_id;
+    let (status, text, meta) = r.result(sid, "t1");
+    assert_eq!(
+        (status, text.as_str()),
+        (ResultStatus::Ok, "Waited 1 s."),
+        "{text}"
+    );
+    assert!(meta.get("interrupted_by").is_none(), "{meta}");
+    let (status, text, meta) = r.result(sid, "t2");
+    assert_eq!(status, ResultStatus::Ok, "{text}");
+    assert_eq!(
+        text,
+        "Waited 2 s (the longest one wait lasts; 5000 s was asked)."
+    );
+    assert_eq!(
+        (meta["secs"].as_u64(), meta["asked"].as_u64()),
+        (Some(2), Some(5000))
+    );
+    let (status, text, _) = r.result(sid, "t3");
+    assert_eq!(status, ResultStatus::Error, "{text}");
+    assert!(
+        took >= Duration::from_secs(3) && took < Duration::from_secs(20),
+        "{took:?}"
+    );
+}

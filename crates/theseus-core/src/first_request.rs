@@ -165,6 +165,12 @@ pub const ALWAYS_LOADED: &[(&str, &[&str], &str)] = &[
     ("job_wait", &["cli", "dm", "task", "headless"], "commands: waits for a proc_run's job; always_loaded"),
     ("job_stop", &["cli", "dm", "task", "headless"], "commands: stops a proc_run's job; always_loaded"),
     (
+        "time_wait",
+        &["cli", "dm", "task", "headless"],
+        "commands: what `sleep` was run in a shell for, as a read a person's message ends at once; the owner's amendment to \
+         #230 (2026-12-05) (the ledger's `proc.run` asks held `sleep` among the plain reads); always_loaded by default",
+    ),
+    (
         "context_history",
         &["dm", "channel"],
         "history: offered on every turn by the owner's design of 2026-11-21 (issue 44); a cli, task or headless \

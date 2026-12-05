@@ -68,6 +68,7 @@ mod tests_stale;
 #[cfg(test)]
 mod tests_window;
 pub mod text;
+pub mod time_wait;
 
 pub use busy::{bound_factor, busy_factor, Busy, BOUND_CAP};
 pub use cut::{Cut, Cutter};
@@ -588,5 +589,6 @@ pub fn default_registry() -> Registry {
     for t in jobs::all() {
         r.register(t);
     }
+    r.register(Arc::new(time_wait::TimeWait));
     r
 }

@@ -134,3 +134,24 @@ file systems, the network ones, `overlay`, and `9p`, which is how a WSL machine'
 what a build must check, never `df /`). A device shows once, at its shortest mount point. **`statvfs` of a stale network mount
 blocks for good**, so each disk is asked on a thread of its own and given two seconds in all; a disk that did not answer says
 so ("space not read: it did not answer in time") and the call goes on. At most 30 disks are shown.
+
+## `time.wait` (`theseus-tools/src/time_wait.rs`, `theseus-core/src/toolrun/time_wait.rs`)
+
+`time.wait` takes `secs` (at least 1) and an optional `why` (what it waits for, in a few words), pauses, and says how long it
+waited. It is what `sleep N` was run in a shell for, as a tool that holds no job, no process and no card.
+
+**The name.** The amendment says "a bounded pause that returns early when a message arrives, like `job.wait`" and leaves the
+name to this lane. Theseus's tools are `family.verb`, the family the thing waited on or the thing acted on: `job.wait` waits
+for a job, `task.wait` for tasks, `wake.at` sets a wake. A pause waits for time, so `time.wait`; its family `time` has the one
+tool, and `tools_defer::family` puts it in `commands`, beside `job.wait`. Renaming it is the constant `time_wait::WAIT`, the
+family table's row and the template's line.
+
+**Bounded, and ended at once.** It waits as long as the call asked and at most `[tools] job_wait_max_secs` (1,800 s by default:
+the longest one `job.wait` waits), never less than a second, and says when it cut the ask ("Waited 1800 s (the longest one wait
+lasts; 5000 s was asked)"). A person's message queued behind the turn ends it at once (`Steer`, as it ends a `job.wait`):
+"Waited 2.3 s of 60: a message arrived, so the wait returned early", with `interrupted_by: "message"` in its meta, the message
+in the very next request and no second turn. A stop aborts it (the call is a task of its own). It looks at nothing while it
+waits: to wait for something that changes on its own, `job.wait` on that job ends when the job does.
+
+**To the rest of the turn it is a loop like any other.** The repeat guard counts a loop in which nothing ran, and a wait runs;
+the progress step counts a loop that read nothing new, as it counts one that ran `sleep`. Neither is changed.

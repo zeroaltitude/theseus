@@ -130,6 +130,10 @@ impl ToolRuntime {
                     self.self_pause.run(tc, &input)
                 }
                 crate::tools_defer::FAMILY => self.defer.run(tc.session_id, &input),
+                // A pause, ended at once by a person's message (issue 72).
+                _ if tool.name() == theseus_tools::time_wait::WAIT => {
+                    self.run_time_wait(tc, &input)
+                }
                 // A job's handle needs its session (theseus-n8gk).
                 f if Self::core(f) => self.run_job_tool(tc, tool.name(), &input, correlation_id),
                 _ => t.run_async_with_media(&input, &ctx),

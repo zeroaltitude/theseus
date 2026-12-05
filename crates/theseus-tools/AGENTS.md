@@ -3,7 +3,7 @@
 Toollets (spec §3.23, §3.24): small, typed, in-process tools behind one contract (`Tool`, in `src/lib.rs`). Read by
 theseus-core, whose `toolrun.rs` runs every call as a kernel action, and by theseus-sandbox.
 
-Key modules: `fs.rs`, `fs_stat.rs`, `git.rs`, `git_status.rs`, `git_show.rs`, `proc.rs`, `paths.rs`, `sys.rs`. Read by: core.
+Key modules: `fs.rs`, `fs_stat.rs`, `git.rs`, `git_status.rs`, `git_show.rs`, `time_wait.rs`, `proc.rs`, `paths.rs`, `sys.rs`. Read by: core.
 
 - `rx.rs` (theseus-f2r2b): `is_match`, a regular expression match with a size limit, for a pattern a person or a model wrote outside this crate (a watch's `matches`).
 
@@ -40,6 +40,10 @@ Key modules: `fs.rs`, `fs_stat.rs`, `git.rs`, `git_status.rs`, `git_show.rs`, `p
   `fs.read` gives a file, numbered, in a window (`offset`, `limit` to 2,000 lines, the footer that names the offset to read
   on), over a blob of at most 16 MiB (its size is read first), a binary, a link and a submodule said in words. The floor and the
   root are checked before a blob is read, in history too (`Repo::check`); what it left out is counted.
+- `src/time_wait.rs` (`time.wait`; the same amendment): a bounded pause, as the job tools are: its schema and plan are here and the
+  core runs it (`toolrun/time_wait.rs`), since it hears a person's message through the turn's session (`Steer`), which ends it at
+  once. It waits `secs` and at most `[tools] job_wait_max_secs`, and says when it cut the ask; `why` is the plan's summary. Its
+  family is `time`, which `tools_defer::family` puts in `commands`.
 - **The file tools' walk and line endings.** `fs.glob`, `fs.grep` and `fs.list` share one `all` flag and one walk
   (`walk_builder`): "ignored" is `.gitignore`, `.ignore`, parents and `.git/info/exclude`, the global gitignore is
   never read, hidden files are skipped, and `.git` is never walked, with or without `all`. `fs.edit` matches a quote
