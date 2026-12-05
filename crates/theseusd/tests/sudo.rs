@@ -626,14 +626,23 @@ fn a_nopasswd_command_echoing_its_input_prints_none_of_the_password(stop: bool) 
         "while it runs"
     );
     if stop {
-        // The owner's own stop, from his terminal.
+        // The owner's own stop, from his terminal: the call is cancelled
+        // (`action.cancel`), and the job ends.
         common::rpc::call_at_a_terminal(&r.sock(), "job.stop", json!({"id": corr}))
             .unwrap_or_else(|e| panic!("the owner's stop: {e}\n{}", r.log_tail()));
+        r.wait("the stopped job's end", || {
+            r.call("work.peek", json!({"id": corr}))
+                .ok()
+                .filter(|p| p["complete"] == json!(true))
+        });
+        let cancel = r.ledger("action.cancel");
+        assert!(
+            cancel.iter().any(|c| c["correlation_id"] == corr.as_str()),
+            "{cancel:?}"
+        );
     } else {
         std::fs::write(r.path("go"), "").unwrap();
-    }
-    let ended = r.wait("the job's completion row", || r.ended(&corr));
-    if !stop {
+        let ended = r.wait("the job's completion row", || r.ended(&corr));
         assert_eq!(ended["exit_code"], 0, "{ended}");
         r.wait("the shell's `sudo -k`", || {
             r.calls().ends_with("\n-k\n").then_some(())
