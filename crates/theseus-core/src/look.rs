@@ -317,6 +317,12 @@ impl Board {
         self.core.get().and_then(Weak::upgrade)
     }
 
+    /// The core, for the one tool outside this family that reads it
+    /// (`proposals_offer`).
+    pub(crate) fn core_handle(&self) -> Option<Arc<Core>> {
+        self.core()
+    }
+
     /// The call, in its own task, behind the wall.
     pub fn run(&self, tc: &TurnCtx<'_>, name: &str, input: &Value) -> AsyncMediaRun {
         let fail = |why: String| -> AsyncMediaRun {

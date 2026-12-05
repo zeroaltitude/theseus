@@ -1857,6 +1857,8 @@ impl ToolRuntime {
             }
             // A Sign in button offered to the owner; it begins nothing (issue 59).
             crate::mcp::offer::OFFER => crate::mcp::offer::run(self, tc, &call.input),
+            // Jev's waiting people offered as cards to the owner; it answers none (theseus-p4k9).
+            crate::proposals_offer::OFFER => crate::proposals_offer::run(self, tc, &call.input),
             // A Connect Google button offered to the owner; it begins nothing (issue 59).
             crate::google::offer::OFFER => match &self.google {
                 Some(g) => crate::google::offer::run(g.account(), tc),
@@ -2136,6 +2138,8 @@ pub fn build_runtime(
         crate::config_change::register(cfg, &mut r);
         // The owner's Sign in button for an MCP server, offered (issue 59).
         r.register(Arc::new(crate::mcp::offer::Offer));
+        // Jev's waiting people, offered as cards the owner answers with a press (theseus-p4k9).
+        r.register(Arc::new(crate::proposals_offer::Offer));
         // The owner's Confirm alerts button, offered where an AWS account is bound (issue 59).
         aws.iter()
             .map(|_| crate::aws::offer::tool())

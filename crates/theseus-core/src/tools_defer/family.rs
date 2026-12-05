@@ -151,7 +151,7 @@ pub const FAMILIES: &[(&str, &str)] = &[
     ),
     (
         "sign-in",
-        "offer the owner a Sign in button for an MCP server that signs in; only his own press begins one",
+        "offer the owner a Sign in button for an MCP server that signs in, or Jev's waiting people as cards with Accept and Reject; only his own press begins or answers anything",
     ),
     (
         "self",
@@ -187,6 +187,7 @@ pub fn of_wire(wire: &str) -> String {
         // The owner's Sign in button for an MCP server (issue 59): its own
         // family, for the same bound.
         "mcp_sign_in_offer" | "google_sign_in_offer" | "alerts_confirm_offer" => "sign-in",
+        "ontology_proposals_offer" => "sign-in",
         "task_wait" | "task_fan_out" => HELPERS,
         // A request with a key from the vault loads with the vault's tools (issue 65).
         "http_request" => "vault",
@@ -437,6 +438,7 @@ mod tests {
             ("mcp_sign_in_offer", "sign-in"),
             ("google_sign_in_offer", "sign-in"),
             ("alerts_confirm_offer", "sign-in"),
+            ("ontology_proposals_offer", "sign-in"),
             ("daemon_restart", "settings"),
             ("mcp_attach", "settings"),
             ("mcp_detach", "settings"),
