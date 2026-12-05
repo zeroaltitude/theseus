@@ -257,6 +257,13 @@ impl Kernel {
         Effect::stamp(&mut data, &day);
         // How a job failed, for the nightly read (failure.rs).
         crate::failure::stamp(&mut data, c);
+        // How a job's program ended, beside how long it took: the record of a
+        // sudo call says both (lane D).
+        if let Some(code) = c.detail.as_ref().and_then(|d| d.get("exit_code")) {
+            if !code.is_null() {
+                data["exit_code"] = code.clone();
+            }
+        }
         frame.push(self.ledger(kind, Some(&a.session_id), data)?);
         // Every queue writes its row, in its frame (theseus-2xep).
         if queued {
