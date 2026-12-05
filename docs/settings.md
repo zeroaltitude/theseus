@@ -62,8 +62,8 @@ To look at Theseus itself (its models, whether each provider's key resolved, its
 its vault, or at its work (every conversation's tasks, what waits on you, projects, routines and what is coming), a turn
 has `look.theseus`, `look.vault` and `look.work`, on the same terms: free in a clean turn of yours, asked first after
 outside text, never a value or a note's text (for one item, the names and kinds of its fields;
-`docs/design/look-tools.md`). A shell command that names Theseus's own program or the vault's is still held for you, and
-its card now says which program and where the look is.
+`docs/design/look-tools.md`). A shell command that names Theseus's own program or the vault's runs at `proc.run`'s
+setting like any other command: since 2026-12-05 no security decision reads a command line.
 
 To use a secret that is in the vault, tell Theseus where it is in words ("the key is in the vault, in the item Lantern key,
 field credential"); `look.vault` can list an item's field names (never a value). Theseus's own code finds the item and the
@@ -222,9 +222,9 @@ person or program answering a card. It does not protect against a program that r
   = "l1"`.
 - A program that can read your authenticator app, your phone, or what you type has the code.
 - Anyone with your account's shell can remove the proof's file and pair their own app.
-- The prompt files are on the same floor as the settings file: a file tool, a shell command naming one and a job
-  stop and wait for you at every setting, whatever the tool's posture (only a call that names the file is held: a glob,
-  or a whole directory moved or copied, names none and is not stopped, as for the rest of the floor). That is the files
+- The prompt files are on the same floor as the settings file: a file tool given one stops and waits for you at every
+  setting, whatever the tool's posture (only a call given the file is held: a glob, a whole directory moved or copied,
+  and a shell command, whose text is never read, are not stopped by the floor). That is the files
   the settings name as context files, both places a persona's file is kept by default (`personas/` and the older `persona/` in the state directory,
   whole, with the copies kept beside a file), every file a persona's own record names as its file wherever it is, and a
   copy kept beside any of them. Only Theseus's own program writes them, after your yes, and only your own turn reads

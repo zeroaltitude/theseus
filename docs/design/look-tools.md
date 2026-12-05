@@ -11,6 +11,8 @@ The cure is the one issue 22 used for settings (`config.show`, `config_change/sh
 Theseus is given proper ways to look.** Nothing here loosens, narrows or reinterprets the floor, and no allow-list of safe
 sub-commands exists.
 
+_(2026-12-05: the floor reads no command line any more (the owner: "removals of any pattern matching for commands to see security"). A shell command that names `theseusd` or `op` runs at `proc.run`'s posture; it still cannot look, and these tools are still the way to look.)_
+
 ## The two tools (family `look`, deferred, owner's own private turn)
 
 - **`look.theseus`** (`look/theseus.rs`): the profiles and which is live and why; each provider and whether its key is
@@ -54,8 +56,9 @@ lists where each `[secrets]` entry is read from.
 
 ## The card
 
-A held shell command that names a floored program says which one, and that a look has a tool
-(`needs_you/plain/floor.rs`): the vault's program ("a shell has no vault session by design; `look.vault`"), Theseus's own
+_(Until 2026-12-05; since then no command is held for its text, so the card speaks only of a path a call is given,
+an MCP argument's or a file tool's, and where the look is.)_ A held shell command that names a floored program says
+which one, and that a look has a tool (`needs_you/plain/floor.rs`): the vault's program ("a shell has no vault session by design; `look.vault`"), Theseus's own
 program (`look.theseus`, `config.show`), or Theseus's own state named by an argument (`config.show`, `look.theseus`). The
 words are `PlainWords::held` (what Discord's card draws as "why it asks") and `PlainWords::why` (what the terminal's card
 prints); the cockpit and `theseus answer` print the same. The floor's own reason is read, so the words follow it, and a

@@ -74,7 +74,9 @@ definition, so a configurable list of special directories buys nothing the floor
 floor is unchanged** and is now the whole of what a path can make a call wait for: Theseus's own binary, store,
 spool and bindings file; the 1Password CLI, its credentials and the token file the daemon was given; the sealed
 holdout sets. Both retired keys still load, are warned of once and are ignored, so a config that names them
-starts.
+starts. _(2026-12-05: the floor reads no command line any more, so it holds those paths only when a call is given
+one, and `notify_argv` and `allow_argv` are retired outright: a config that names either fails to load, saying
+why.)_
 
 Four things follow from that retirement, none of them separately asked for, each pinned by a test: `~/.ssh` and
 `~/.gnupg` are no longer hidden from an L1 job (`~/.aws` still is, by L1's own credentials rule); one session's

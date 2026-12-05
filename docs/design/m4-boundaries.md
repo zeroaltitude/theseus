@@ -199,7 +199,7 @@ stay his.)_
 | Source | Effect |
 |---|---|
 | `[sandbox] default` | `"l0"` built in, so an upgrade changes nothing. The template documents `"l1"`, and `theseusd install` writes `"l1"` into a config it generates. So the open-source default is L1 (§1), and the owner's note stays L0 |
-| `[sandbox] l1_argv` | The operator's argv prefixes that always run in L1 (for example `["npm", "install"]`), matched as `allow_argv` matches |
+| `[sandbox] l1_argv` | The operator's argv prefixes that always run in L1 (for example `["npm", "install"]`), the program by its base name |
 | The model's `sandbox: true` | Asks for L1. `sandbox: false` cannot override the list or the default |
 | Jev's `shell.v1` | M5, choosing within the permitted set. Never wider |
 
@@ -367,8 +367,8 @@ the job is gone, and the record says how it knows.
 > **Superseded in part (2026-10-03).** A result is external only when its job reached a host beyond `[sandbox] egress` (the sandbox trims' 4.1: Tier 4; the spec's Part III, Item 77). Run-time credential requests over a per-job socket (18d) were built and removed: an L1 job takes its program's grant at launch, as at L0 (Tier 3; Item 71).
 
 **Egress: an allowlist through the wrapper's proxy.**
-- **The list.** `[sandbox] egress = ["github.com:443", "*.crates.io:443"]` is the operator's stated will, as
-  `allow_argv` is. It is empty by default, so L1 has no network.
+- **The list.** `[sandbox] egress = ["github.com:443", "*.crates.io:443"]` is the operator's stated will. It is empty
+  by default, so L1 has no network.
 - **A call may name more:** `proc.run { sandbox: { egress: ["pypi.org:443"] } }`. A host beyond the list makes
   the call wait at step 2 of the order, as a path outside the roots does. Its approval reaches only the hosts it
   named, as a private origin's does (DD5).

@@ -8,7 +8,8 @@ command line, and that fails three ways: what it learns comes back as terminal t
 shell command and not as the act it is, and an answer made inside the shell is not what the conversation shows.
 
 The cure is the one issues 22 and 26 used (`config.show`, `look.*`): **nothing about the floor changes** (a shell command
-naming Theseus's own program or the vault's is held as it was, `policy.rs`, `runs_program`), and a turn is given a proper
+naming Theseus's own program or the vault's is held as it was, `policy.rs`, `runs_program`; since 2026-12-05 the floor
+reads no command line and such a command runs at its posture), and a turn is given a proper
 tool for each thing it has a reason to do. **No tool here gives a turn a power it did not have**; this issue only gives a
 better way to use the ones it has. What only the owner may do from their own terminal or by their own press (an approval,
 `theseus answer`, the second proof, a held change, `owner`, `vault keep`'s value) is never offered to a turn.

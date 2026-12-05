@@ -205,10 +205,10 @@ Driver added four:
 - `wake.at`, a reminder that starts a later turn.
 
 The **policy gate**
-confines them to `[tools].roots`, always denies protected paths (`~/.ssh`, `~/.aws`, the
-1Password token, `~/.theseus`, …) and dangerous argv (`sudo`, `rm -rf /`, …), and by default lets
-reads through while **writes and commands wait for your confirmation**, bound to the exact
-arguments and expiring after 15 minutes. `proc.run` runs in the detached job wrapper: if it takes
+labels what a call reaches outside `[tools].roots`, always asks before a call given a path of
+Theseus's own state or the 1Password token (the floor), reads no command line, and runs each tool
+at its posture (`open`, `notify`, or `approve`); an approval is bound to the exact arguments and
+expires after 15 minutes. `proc.run` runs in the detached job wrapper: if it takes
 longer than `[tools].proc_sync_secs`, the turn continues without it and the result comes back
 later, even across a daemon restart, as a late result the model reads in a continuation turn. Since 2026-10-05 `proc.run` also takes `steps`: up to 16 programs run in turn, stopping at the first that
 fails, with one result and one approval for the whole batch, judged as its strictest step and run in one sandbox

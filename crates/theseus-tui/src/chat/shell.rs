@@ -1,7 +1,7 @@
 //! `! shell` (theseus-vjzt, phase 3): a leading `!` runs the rest of the line as a shell command;
 //! `/shell` names the same call. **Never a client-side spawn**: the line becomes one `turn.submit`
 //! whose one instruction is to run it, verbatim, with `proc.run` -- so it waits behind the gate's
-//! posture, the floor's path checks and the session's mode exactly as a model-proposed `proc.run`
+//! posture, the floor's check of its working directory and the session's mode exactly as a model-proposed `proc.run`
 //! would, and the job that runs it carries `THESEUS_SESSION` as every job's does (`job.rs`). The
 //! chat minds the same variable the other way round: refused when THIS chat is a Theseus job's own
 //! (`job_session` set, `refuse_bang_shell_in_a_job`) -- a job using the operator's own shell-escape

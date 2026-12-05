@@ -3,8 +3,9 @@
 Much of Theseus's own configuration is kept in the vault, so the owner expects it to use the vault more widely. It does,
 by tools of its own that have the daemon's own wiring to the vault. The rule that holds all of it: **a secret is used by
 its name; its value is never asked for and never shown, and it passes through no turn, no card and no record.** The vault's
-program in a shell has no session by design (the daemon's token is never given to a command a turn runs), and the floor
-that holds such a command is untouched.
+program in a shell has no session by design (the daemon's token is never given to a command a turn runs). (The floor held
+such a command until 2026-12-05; it reads no command line now, and the command runs at its posture, still with no
+session.)
 
 ## Field names (`look.vault`, `fields_of`)
 
