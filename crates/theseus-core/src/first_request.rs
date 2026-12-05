@@ -23,8 +23,11 @@ use crate::tools_defer::{PlaceKind, FIND, SEARCH_TOOL};
 /// The most tokens a cli or task place's first request may be, as sent: today's figure and a tenth over, to
 /// the nearest hundred, as the channel's and the headless run's are. 8_000 until every request was the view's
 /// (issue 44: its memory page and its own blocks, about 931 tokens in every place), measured then by `bench
-/// turn` at 8_677 in the cli and 7_878 in a task: 9_500.
-pub const CLI_TASK_TOKENS: u64 = 9_500;
+/// turn` at 8_677 in the cli and 7_878 in a task: 9_500. 9_500 until the default safe tools of issue 72 (the owner's
+/// amendment to #230: `fs_stat`, `git_status`, `git_show`, `proc_list`, `host_info` and `time_wait` in the files and commands
+/// families every place loads, 1,369 tokens), measured then by `bench turn` at 9_834 in the cli and 9_764 in a task: the rule
+/// again, to the nearest hundred, 10_800.
+pub const CLI_TASK_TOKENS: u64 = 10_800;
 /// The most in the owner's DM place.
 pub const DM_TOKENS: u64 = 15_000;
 /// A shared channel's and a headless run's: today's figure (2026-10-15, the
@@ -42,8 +45,9 @@ pub const CHANNEL_TOKENS: u64 = 9_700;
 /// opened this row read 8_005; the 151 since are not attributed (the clone's history is shallow). Left at 8_600:
 /// the rule above would make it 9_100, and no tool's reason has lapsed. Raise it only with a new measured figure.
 /// That figure: 9_212 by `bench turn` once every request was the view's (issue 44), over 8_600; the rule, to the
-/// nearest hundred, makes it 10_100.
-pub const HEADLESS_TOKENS: u64 = 10_100;
+/// nearest hundred, makes it 10_100. 10_100 until the default safe tools of issue 72 (1,369 tokens), measured then by `bench
+/// turn` at 11_095: the rule again, to the nearest hundred, 12_200.
+pub const HEADLESS_TOKENS: u64 = 12_200;
 
 /// The tool-loading budgets: what `tools_defer::PlaceKind::tools_budget_tokens` reads, the line learned families are
 /// demoted under and word-cued or judged admission starts from (`tools_defer::fit`, `want`). Each is the tool-loading
