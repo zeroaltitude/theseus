@@ -392,6 +392,38 @@ fn the_real_machine_is_listed_and_an_environment_is_never_in_it() {
     assert!(m.procs.rows.len() > 1 && m.uptime > 0.0);
 }
 
+/// A known value that holds a tab or a line break is masked before the text is cleaned: its cleaned form is not in
+/// the answer, and `match` cannot find it either.
+#[test]
+fn a_known_value_with_a_control_character_in_it_is_masked_before_it_is_cleaned() {
+    const V: &str = "kqzv-0417\twjxp-9932\nhmfb-0001";
+    let scrubber = Scrubber::with_values(vec![(V.into(), "lantern_key".into())]);
+    let scrub = |s: &str| scrubber.scrub(s).0;
+    let cuts = scrubber.cuts();
+    let m = machine(vec![proc(
+        41,
+        "tool",
+        &["tool", "--token", V, "--verbose"],
+        1,
+    )]);
+    let go = |input: serde_json::Value| list_words(&m, &list_ask(&input).unwrap(), &scrub, &cuts).0;
+    let t = go(json!({"name": "tool"}));
+    assert!(
+        t.contains("tool --token [redacted:lantern_key] --verbose"),
+        "{t}"
+    );
+    for part in ["kqzv", "wjxp", "hmfb"] {
+        assert!(!t.contains(part), "{part}: {t}");
+    }
+    for probe in ["kqzv-0417 wjxp-9932", "wjxp-9932 hmfb-0001", "kqzv"] {
+        let t = go(json!({"match": probe}));
+        assert!(
+            t.starts_with("No process whose arguments hold"),
+            "{probe}: {t}"
+        );
+    }
+}
+
 /// No code of this module opens a process's environment, or asks the machine for anything but its processes.
 #[test]
 fn this_module_never_names_an_environment() {
@@ -428,27 +460,30 @@ fn facts() -> Facts {
             swap_total: 4 * GIB,
             swap_free: 2 * GIB,
         }),
-        disks: vec![
-            sys::Disk {
-                mount: sys::Mount {
-                    device: "/dev/sdd".into(),
-                    point: "/".into(),
-                    fstype: "ext4".into(),
+        disks: sys::Disks {
+            shown: vec![
+                sys::Disk {
+                    mount: sys::Mount {
+                        device: "/dev/sdd".into(),
+                        point: "/".into(),
+                        fstype: "ext4".into(),
+                    },
+                    space: Ok(sys::Space {
+                        total: 800 * GIB,
+                        free: 200 * GIB,
+                    }),
                 },
-                space: Ok(sys::Space {
-                    total: 800 * GIB,
-                    free: 200 * GIB,
-                }),
-            },
-            sys::Disk {
-                mount: sys::Mount {
-                    device: "C:\\".into(),
-                    point: "/mnt/c".into(),
-                    fstype: "9p".into(),
+                sys::Disk {
+                    mount: sys::Mount {
+                        device: "C:\\".into(),
+                        point: "/mnt/c".into(),
+                        fstype: "9p".into(),
+                    },
+                    space: Err("it did not answer in time".into()),
                 },
-                space: Err("it did not answer in time".into()),
-            },
-        ],
+            ],
+            found: 2,
+        },
     }
 }
 
@@ -468,6 +503,20 @@ fn the_host_is_said_in_five_parts_and_a_line_a_disk() {
     assert_eq!(t, want);
 }
 
+/// More disks than the cap are said to be more: the inventory is never given as whole when it is not.
+#[test]
+fn a_cut_inventory_of_disks_says_how_many_there_are() {
+    std::env::set_var("TZ", "UTC");
+    let mut f = facts();
+    f.disks.found = 31;
+    let t = host_words(&f);
+    assert!(
+        t.contains("Disks (2 of 31; the others are not shown):\n"),
+        "{t}"
+    );
+    assert!(host_words(&facts()).contains("Disks (2):\n"));
+}
+
 /// What the machine will not say is said so, never guessed; and what it says of itself is one line.
 #[test]
 fn a_part_the_machine_will_not_give_is_said_and_a_name_is_one_line() {
@@ -481,7 +530,7 @@ fn a_part_the_machine_will_not_give_is_said_and_a_name_is_one_line() {
         uptime: None,
         load: None,
         mem: None,
-        disks: vec![],
+        disks: sys::Disks::default(),
         ..facts()
     };
     let t = host_words(&bare);

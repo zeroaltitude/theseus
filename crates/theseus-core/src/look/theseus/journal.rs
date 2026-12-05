@@ -150,14 +150,17 @@ pub(super) fn words(
     cuts: &Cuts,
 ) -> (String, Value) {
     let mut lines: Vec<String> = Vec::new();
-    for l in raw.lines() {
+    // Masked whole, before it is split into lines, cleaned or cut: a known value that holds a line break or another
+    // control character is found in the raw text only, and each of those steps would break it.
+    let masked = scrub(raw);
+    for l in masked.lines() {
         // The program's own banners ("-- No entries --", "-- Journal begins at ... --"), and blank lines.
         if l.trim().is_empty() || (l.starts_with("-- ") && l.trim_end().ends_with(" --")) {
             continue;
         }
         let one = sys::clean(l);
         let (read, _) = crate::scrub::safe::head_with(cuts, &one, LINE_READ);
-        lines.push(scrub(read));
+        lines.push(read.to_string());
     }
     let read = lines.len();
     let kept: Vec<&String> = lines

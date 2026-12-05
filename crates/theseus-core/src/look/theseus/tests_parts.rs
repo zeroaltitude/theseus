@@ -301,6 +301,26 @@ fn control_characters_cannot_add_a_line_or_colour_the_rest() {
     assert_eq!(meta["shown"], 1);
 }
 
+/// A known value that holds a line break or a tab is masked before the journal is split into lines and cleaned: it
+/// is one value over two lines, and its pieces are in no answer and cannot be searched for.
+#[test]
+fn a_known_value_with_a_line_break_or_a_tab_is_masked_before_the_text_is_split_or_cleaned() {
+    const V: &str = "-----BEGIN KEY-----\nMIIEvQIBADANBg\t-----END KEY-----";
+    let scrubber = Scrubber::with_values(vec![(V.into(), "pem".into())]);
+    let (scrub, cuts) = (|s: &str| scrubber.scrub(s).0, scrubber.cuts());
+    let raw = format!("2026-12-05T09:00:00-0700 host theseusd[77]: key {V} refused\nnext line\n");
+    let (t, meta) = journal::words(&raw, &asked(None, None, 10), NOW, &scrub, &cuts);
+    assert!(t.contains("key [redacted:pem] refused"), "{t}");
+    for part in ["BEGIN KEY", "MIIEvQ", "END KEY"] {
+        assert!(!t.contains(part), "{part}: {t}");
+    }
+    assert_eq!(meta["read"], 2, "{t}");
+    for probe in ["MIIEvQ", "BEGIN KEY", "END KEY-----"] {
+        let (_, meta) = journal::words(&raw, &asked(None, Some(probe), 10), NOW, &scrub, &cuts);
+        assert_eq!(meta["matched"], 0, "{probe}");
+    }
+}
+
 /// A line is cut to 500 characters and marked; a line that was shorter is whole.
 #[test]
 fn a_long_line_is_cut_and_marked() {

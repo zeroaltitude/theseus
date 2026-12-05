@@ -38,6 +38,11 @@ const FILE_BYTES: u64 = crate::fs::MAX_FILE_BYTES;
 const LINE_CHARS: usize = crate::fs::MAX_LINE_CHARS;
 /// A path or a name shown, in characters.
 const NAME_CHARS: usize = 240;
+/// What a commit's stat and diff read of its changed files: a side of a file to this many bytes, and all the files of
+/// one call to the other. Past either, the file is not counted and says why (a commit that imports a tree must not be
+/// read whole into the daemon).
+const BLOB_BYTES: u64 = 256 * 1024;
+const READ_BYTES: u64 = 16 * 1024 * 1024;
 
 pub struct Show;
 
@@ -220,6 +225,17 @@ fn commit_view(
             changes.len()
         ));
     }
+    let uncounted = changes
+        .iter()
+        .take(STAT_FILES)
+        .filter(|c| c.unread.is_some())
+        .count();
+    if uncounted > 0 {
+        lines.push(format!(
+            "[{} not counted: a side over 256 KiB, or the call's 16 MiB read spent; git_show of the file at the revision reads it]",
+            sys::count(uncounted as u64, "file was", "files were")
+        ));
+    }
     let mut diffed = 0;
     if with_diff {
         let (body, n) = diff_body(ctx, &changes);
@@ -241,7 +257,7 @@ fn commit_view(
     let mut meta = json!({
         "repo": r.wd.to_string_lossy(), "rev": rev, "commit": commit.id().to_string(),
         "parents": parents.len(), "files": changes.len(), "insertions": adds, "deletions": dels,
-        "diffed": diffed,
+        "diffed": diffed, "not_counted": uncounted,
     });
     r.annotate(&mut meta, &not_shown);
     Ok(Said {
@@ -306,6 +322,8 @@ struct Change {
     path: String,
     old: Option<Option<String>>,
     new: Option<Option<String>>,
+    /// Why its blobs were not read, when they were not: then `old` and `new` say only which side there is.
+    unread: Option<&'static str>,
 }
 
 /// The files that differ between the commit's tree and its first parent's (or the empty tree), paths the call may
@@ -325,6 +343,7 @@ fn changes_of(
     paths.sort();
     paths.dedup();
     let (mut out, mut not_shown) = (Vec::new(), NotShown::default());
+    let mut budget = READ_BYTES;
     for p in paths {
         let (n, o) = (here.get(p), before.get(p));
         if n == o {
@@ -334,16 +353,68 @@ fn changes_of(
             not_shown.add(p, why);
             continue;
         }
-        let read = |id: Option<&gix::ObjectId>| -> Result<Option<Option<String>>, ToolFailure> {
-            id.map(|id| blob_text(&r.repo, *id)).transpose()
+        // The stat and the diff cover the first `STAT_FILES` files: the rest are counted and never read.
+        let change = match out.len() < STAT_FILES {
+            true => read_change(&r.repo, p, o, n, &mut budget)?,
+            false => unread(p, o, n, "past the stat"),
         };
-        out.push(Change {
-            path: p.clone(),
-            old: read(o)?,
-            new: read(n)?,
-        });
+        out.push(change);
     }
     Ok((out, not_shown))
+}
+
+/// A change whose blobs were not read, and why.
+fn unread(
+    path: &str,
+    o: Option<&gix::ObjectId>,
+    n: Option<&gix::ObjectId>,
+    why: &'static str,
+) -> Change {
+    Change {
+        path: path.to_string(),
+        old: o.map(|_| None),
+        new: n.map(|_| None),
+        unread: Some(why),
+    }
+}
+
+/// A changed file with its two sides read, when both fit what is left of the call's read budget and neither is over
+/// `BLOB_BYTES` (sizes are asked of the object's header first): else neither is read, and why.
+fn read_change(
+    repo: &gix::Repository,
+    path: &str,
+    o: Option<&gix::ObjectId>,
+    n: Option<&gix::ObjectId>,
+    budget: &mut u64,
+) -> Result<Change, ToolFailure> {
+    let size = |id: Option<&gix::ObjectId>| -> Result<u64, ToolFailure> {
+        id.map_or(Ok(0), |id| {
+            repo.find_header(*id)
+                .map(|h| h.size())
+                .map_err(|e| ToolFailure::new(e.to_string()))
+        })
+    };
+    let (so, sn) = (size(o)?, size(n)?);
+    let why = if so.max(sn) > BLOB_BYTES {
+        Some("a side is over 256 KiB")
+    } else if so + sn > *budget {
+        Some("the call's 16 MiB read limit is spent")
+    } else {
+        None
+    };
+    if let Some(why) = why {
+        return Ok(unread(path, o, n, why));
+    }
+    *budget -= so + sn;
+    let read = |id: Option<&gix::ObjectId>| -> Result<Option<Option<String>>, ToolFailure> {
+        id.map(|id| blob_text(repo, *id)).transpose()
+    };
+    Ok(Change {
+        path: path.to_string(),
+        old: read(o)?,
+        new: read(n)?,
+        unread: None,
+    })
 }
 
 /// The stat rows for the first `STAT_FILES` changes, their added and deleted lines, and how many were counted.
@@ -356,6 +427,10 @@ fn stat(ctx: &ToolCtx, changes: &[Change]) -> (Vec<String>, usize, usize, usize)
             (_, None) => " (deleted)",
             _ => "",
         };
+        if let Some(why) = c.unread {
+            rows.push(format!("{p} | not counted: {why}{kind}"));
+            continue;
+        }
         if matches!(c.old, Some(None)) || matches!(c.new, Some(None)) {
             rows.push(format!("{p} | binary{kind}"));
             continue;
@@ -376,9 +451,11 @@ fn stat(ctx: &ToolCtx, changes: &[Change]) -> (Vec<String>, usize, usize, usize)
 /// The diff, to its character cap, whole files first; and how many files it shows.
 fn diff_body(ctx: &ToolCtx, changes: &[Change]) -> (String, usize) {
     let (mut out, mut shown_files) = (String::new(), 0);
-    for c in changes {
+    for c in changes.iter().take(STAT_FILES) {
         let p = shown(ctx, &c.path);
-        let text = if matches!(c.old, Some(None)) || matches!(c.new, Some(None)) {
+        let text = if let Some(why) = c.unread {
+            format!("diff --git a/{p} b/{p}\n[not shown: {why}]\n")
+        } else if matches!(c.old, Some(None)) || matches!(c.new, Some(None)) {
             format!("diff --git a/{p} b/{p}\nBinary files differ\n")
         } else {
             file_diff(
@@ -536,12 +613,10 @@ fn window(head: String, rel: &str, data: &[u8], link: bool, ctx: &ToolCtx, a: &S
     let mut room = crate::fs_read_cap::Room::new(ctx.max_read_bytes);
     let mut last = from.saturating_sub(1);
     for (i, line) in lines.iter().enumerate().skip(from - 1).take(limit) {
-        let l = match line.chars().count() > LINE_CHARS {
-            true => format!(
-                "{}… [line truncated]",
-                line.chars().take(LINE_CHARS).collect::<String>()
-            ),
-            false => (*line).to_string(),
+        // Cut through the call's cutter, which never falls inside a value the runtime knows (`fs.read` cuts plainly).
+        let l = match ctx.cut.get().head(line, LINE_CHARS) {
+            (head, true) => format!("{head}… [line truncated]"),
+            (head, false) => head.to_string(),
         };
         let row = format!("{:>6}\t{l}\n", i + 1);
         if !room.takes(&row) {

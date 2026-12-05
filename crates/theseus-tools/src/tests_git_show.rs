@@ -632,3 +632,152 @@ fn the_input_is_checked_and_the_plan_is_a_read_of_the_directory() {
         e.message
     );
 }
+
+// ---------------------------------------------------------------- what a commit's stat reads, and how a long line is cut
+
+/// A commit that changes a blob over 256 KiB counts the small files, says the large one was not read, and its diff
+/// says so too: the stat never loads a side it cannot afford.
+#[test]
+fn a_large_blob_is_not_read_into_the_stat_and_the_stat_says_so() {
+    if !has_git() {
+        return;
+    }
+    let d = tempfile::tempdir().unwrap();
+    let r = d.path();
+    git(r, &["init", "-q", "-b", "main"]);
+    put(r, "big.txt", "x\n");
+    put(r, "small.txt", "one\n");
+    git(r, &["add", "."]);
+    git(r, &["commit", "-q", "-m", "first"]);
+    put(r, "big.txt", &"row of text\n".repeat(30_000));
+    put(r, "small.txt", "one\ntwo\n");
+    git(r, &["add", "."]);
+    git(r, &["commit", "-q", "-m", "second"]);
+    let out = show(r, json!({"diff": true}));
+    let t = &out.text;
+    assert!(
+        t.contains("\n2 files changed, +1 -0\n")
+            && t.contains("\nbig.txt | not counted: a side is over 256 KiB\n")
+            && t.contains("\nsmall.txt | +1 -0\n"),
+        "{t}"
+    );
+    assert!(
+        t.contains(
+            "[1 file was not counted: a side over 256 KiB, or the call's 16 MiB read spent;"
+        ),
+        "{t}"
+    );
+    assert!(
+        t.contains("diff --git a/big.txt b/big.txt\n[not shown: a side is over 256 KiB]\n")
+            && t.contains("+two"),
+        "{t}"
+    );
+    assert!(
+        !t.contains("row of text"),
+        "the large blob was not read into the answer"
+    );
+    assert_eq!(out.meta["not_counted"], 1);
+    assert_eq!(out.meta["files"], 2);
+}
+
+/// The files of one call are read to a limit in all: a commit of 80 files of 230,000 bytes counts the first 72
+/// (16 MiB) and says the other 8 were not counted, in the default stat-only form.
+#[test]
+fn the_files_of_one_commit_are_read_to_a_limit_in_all() {
+    if !has_git() {
+        return;
+    }
+    let d = tempfile::tempdir().unwrap();
+    let r = d.path();
+    git(r, &["init", "-q", "-b", "main"]);
+    put(r, "a.txt", "one\n");
+    git(r, &["add", "."]);
+    git(r, &["commit", "-q", "-m", "first"]);
+    for i in 0..80 {
+        put(r, &format!("f{i:02}.txt"), &"row\n".repeat(57_500));
+    }
+    git(r, &["add", "."]);
+    git(r, &["commit", "-q", "-m", "second: a tree is added"]);
+    let out = show(r, json!({}));
+    let t = &out.text;
+    assert!(
+        t.contains("\n80 files changed, +4140000 -0\n"),
+        "{}",
+        &t[..t.len().min(600)]
+    );
+    assert!(
+        t.contains("\nf00.txt | +57500 -0 (new)\n"),
+        "{}",
+        &t[..t.len().min(600)]
+    );
+    assert!(
+        t.contains("\nf79.txt | not counted: the call's 16 MiB read limit is spent (new)\n"),
+        "{}",
+        &t[..t.len().min(600)]
+    );
+    assert_eq!(out.meta["not_counted"], 8);
+    // A commit past the stat's 300 files reads only those 300.
+    for i in 0..320 {
+        put(r, &format!("g{i:03}.txt"), "tiny\n");
+    }
+    git(r, &["add", "."]);
+    git(r, &["commit", "-q", "-m", "third: many files"]);
+    let out = show(r, json!({}));
+    assert_eq!(out.meta["files"], 320);
+    assert_eq!(out.meta["not_counted"], 0);
+    assert!(
+        out.text
+            .contains("[the stat covers the first 300 of 320 files"),
+        "{}",
+        out.text
+    );
+}
+
+/// A value the runtime knows is never cut in two by a long line's cut: the cut ends before it, and no part of it is
+/// in the answer.
+struct Avoid(&'static str);
+
+impl crate::Cut for Avoid {
+    fn head<'t>(&self, text: &'t str, max: usize) -> (&'t str, bool) {
+        let Some((at, _)) = text.char_indices().nth(max) else {
+            return (text, false);
+        };
+        match text.find(self.0) {
+            Some(i) if i < at && i + self.0.len() > at => (&text[..i], true),
+            _ => (&text[..at], true),
+        }
+    }
+    fn first_line<'t>(&self, text: &'t str, max: usize, keep: usize) -> (&'t str, bool) {
+        crate::cut::Plain.first_line(text, max, keep)
+    }
+}
+
+#[test]
+fn a_long_line_at_a_revision_is_cut_before_a_known_value_and_never_through_it() {
+    if !has_git() {
+        return;
+    }
+    const SECRET: &str = "kqzv-0417-wjxp-9932-hmfb";
+    let d = tempfile::tempdir().unwrap();
+    let r = d.path();
+    git(r, &["init", "-q", "-b", "main"]);
+    put(
+        r,
+        "key.txt",
+        &format!("{}{SECRET} and more\nshort\n", "a".repeat(1_990)),
+    );
+    git(r, &["add", "."]);
+    git(r, &["commit", "-q", "-m", "a key in a long line"]);
+    let mut ctx = ToolCtx::for_tests(r);
+    ctx.cut = crate::Cutter::new(std::sync::Arc::new(Avoid(SECRET)));
+    let out = Show.run(&json!({"file": "key.txt"}), &ctx).unwrap();
+    assert!(
+        out.text.contains("… [line truncated]"),
+        "{}",
+        out.text.len()
+    );
+    for part in [SECRET, &SECRET[..8], "kqzv"] {
+        assert!(!out.text.contains(part), "{part} in the answer");
+    }
+    assert!(out.text.contains("     2\tshort"), "{}", out.text.len());
+}

@@ -283,13 +283,28 @@ fn linked(ctx: &ToolCtx, name: &str) -> Option<String> {
 
 /// The filesystem's free and total space, with their meta: of the path, or of its directory when the path is a
 /// link whose target is not there.
+///
+/// **Asked on a probe of its own** (`sys::space_within`, two seconds): `statvfs` of a stale network mount blocks for
+/// good, and the call's worker must not be the one that waits. A probe that did not answer is said, in this place, and
+/// a few of them left behind stop new probes from starting (`sys::STUCK_MAX`).
 fn filesystem(at: &Path, meta: &mut Value) -> Option<String> {
-    let s = sys::space(at)
-        .or_else(|_| {
-            at.parent()
-                .map_or(Err(std::io::ErrorKind::NotFound.into()), sys::space)
-        })
-        .ok()?;
+    let asked = |p: &Path| sys::space_within(p, sys::SPACE_WAIT);
+    let s = match asked(at) {
+        Ok(s) => s,
+        Err(e @ (sys::NoSpace::Slow | sys::NoSpace::Backlog)) => {
+            meta["filesystem"] = json!({"error": e.to_string()});
+            return Some(format!("  filesystem: space not read: {e}"));
+        }
+        // A link whose target is not there: its directory's filesystem.
+        Err(sys::NoSpace::Failed(_)) => match at.parent().map(asked)? {
+            Ok(s) => s,
+            Err(e @ (sys::NoSpace::Slow | sys::NoSpace::Backlog)) => {
+                meta["filesystem"] = json!({"error": e.to_string()});
+                return Some(format!("  filesystem: space not read: {e}"));
+            }
+            Err(sys::NoSpace::Failed(_)) => return None,
+        },
+    };
     meta["filesystem"] = json!({"free": s.free, "total": s.total});
     Some(format!(
         "  filesystem: {} free of {}",

@@ -193,11 +193,11 @@ pub(crate) fn status(
         .index_or_empty()
         .map_err(|e| ToolFailure::new(format!("the index cannot be read: {e}")))?;
     let mut f = Found::default();
-    let tracked = tracked_paths(r, &index, &mut f);
+    let (tracked, conflicted) = tracked_paths(r, &index, &mut f);
     staged(r, &tracked, &head, &mut f);
     unstaged(r, &tracked, lim, &mut f);
     if untracked {
-        untracked_files(r, &tracked, lim, &mut f);
+        untracked_files(r, &tracked, &conflicted, lim, &mut f);
     }
     let state = in_progress(&r.repo);
     Ok(render(ctx, r, &head, &upstream, state, &mut f, max))
@@ -275,12 +275,13 @@ fn count_commits(
 }
 
 /// The stage-0 entries of the index that are the root's to show: path to blob id. Conflicted paths (any stage above
-/// 0) are collected as found. A submodule is a commit, not a file, and is left out.
+/// 0) are collected as found, and returned too, whatever the call may show of them: the index owns them, so the walk
+/// for untracked files must not find them again. A submodule is a commit, not a file, and is left out.
 fn tracked_paths(
     r: &Repo,
     index: &gix::worktree::Index,
     f: &mut Found,
-) -> BTreeMap<String, TrackedEntry> {
+) -> (BTreeMap<String, TrackedEntry>, BTreeSet<String>) {
     let mut out = BTreeMap::new();
     let mut seen_conflict = BTreeSet::new();
     for e in index.entries() {
@@ -304,19 +305,24 @@ fn tracked_paths(
             TrackedEntry {
                 id: e.id,
                 size: e.stat.size,
-                mtime: e.stat.mtime.secs,
+                mtime: (e.stat.mtime.secs, e.stat.mtime.nsecs),
+                ctime: (e.stat.ctime.secs, e.stat.ctime.nsecs),
+                ino: e.stat.ino,
                 skip: e.flags.contains(gix::index::entry::Flags::SKIP_WORKTREE),
             },
         );
     }
-    out
+    (out, seen_conflict)
 }
 
-/// What the status keeps of an index entry.
+/// What the status keeps of an index entry: its blob and the stat it was recorded with, as git compares it (size, the
+/// modified and changed times to the nanosecond, and the inode).
 struct TrackedEntry {
     id: gix::ObjectId,
     size: u32,
-    mtime: u32,
+    mtime: (u32, u32),
+    ctime: (u32, u32),
+    ino: u32,
     /// A sparse checkout's entry that is not in the working tree on purpose.
     skip: bool,
 }
@@ -406,6 +412,7 @@ fn worktree_vs_index(
     real_dirs: &mut BTreeMap<PathBuf, bool>,
 ) -> Wt {
     use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::MetadataExt;
     let full = wd.join(path);
     // A leading directory that is a link is not in the working tree as git sees it.
     let mut dir = wd.to_path_buf();
@@ -430,12 +437,13 @@ fn worktree_vs_index(
     if md.is_dir() {
         return Wt::Modified;
     }
-    let mtime = md
-        .modified()
-        .ok()
-        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-        .map(|d| d.as_secs() as u32);
-    if md.len() as u32 == e.size && mtime == Some(e.mtime) && e.mtime < written {
+    // Git's own shortcut: the stat it recorded, whole, and an entry written before the index was (a file changed in
+    // the second the index was written cannot be told by its stat). Anything else is compared by its bytes.
+    let same_stat = md.len() as u32 == e.size
+        && (md.mtime() as u32, md.mtime_nsec() as u32) == e.mtime
+        && (md.ctime() as u32, md.ctime_nsec() as u32) == e.ctime
+        && md.ino() as u32 == e.ino;
+    if same_stat && e.mtime.0 < written {
         return Wt::Same;
     }
     if md.len() > HASH_MAX {
@@ -459,13 +467,20 @@ fn worktree_vs_index(
 
 /// Untracked: the working tree's files that are in no index entry and in no ignore file, a directory with none
 /// tracked inside it as one `dir/` and a nested repository as `dir/` too.
-fn untracked_files(r: &Repo, tracked: &BTreeMap<String, TrackedEntry>, lim: Limits, f: &mut Found) {
+fn untracked_files(
+    r: &Repo,
+    tracked: &BTreeMap<String, TrackedEntry>,
+    conflicted: &BTreeSet<String>,
+    lim: Limits,
+    f: &mut Found,
+) {
     let top = match &r.prefix {
         Some(pre) => r.wd.join(pre),
         None => r.wd.clone(),
     };
     let mut tracked_dirs: BTreeSet<&str> = tracked
         .keys()
+        .chain(conflicted)
         .flat_map(|p| p.match_indices('/').map(move |(i, _)| &p[..i]))
         .collect();
     // A root inside a larger repository is its own top: nothing is collapsed into the directories above it.
@@ -517,7 +532,7 @@ fn untracked_files(r: &Repo, tracked: &BTreeMap<String, TrackedEntry>, lim: Limi
             continue;
         }
         let rel = rel_of(&r.wd, e.path());
-        if tracked.contains_key(&rel) {
+        if tracked.contains_key(&rel) || conflicted.contains(&rel) {
             continue;
         }
         found.insert(collapse(&rel, &tracked_dirs));

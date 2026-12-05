@@ -6,6 +6,9 @@
 //! file of it (`processes_in`), and `tests::no_reader_opens_a_processs_environment` holds this file's source to that.
 
 use std::path::Path;
+use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
 
 /// The free and total space of the filesystem that holds a path, in bytes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -417,10 +420,126 @@ pub struct Disk {
     pub space: Result<Space, String>,
 }
 
+/// What a read of the disks found: the ones it asked, and how many there were.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Disks {
+    /// One a device (its shortest mount point), at most the limit given.
+    pub shown: Vec<Disk>,
+    /// How many distinct disks the mounts held, before that limit.
+    pub found: usize,
+}
+
+/// Why a probe of a filesystem's space gave none.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NoSpace {
+    /// The kernel said so: the path is not there, or it is not allowed.
+    Failed(String),
+    /// It did not answer in the time given: a stale network mount blocks `statvfs` for good.
+    Slow,
+    /// Too many earlier probes are still waiting on such a mount: none was started.
+    Backlog,
+}
+
+impl std::fmt::Display for NoSpace {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            NoSpace::Failed(e) => f.write_str(e),
+            NoSpace::Slow => f.write_str("it did not answer in time"),
+            NoSpace::Backlog => {
+                f.write_str("earlier reads of disks that did not answer are still waiting")
+            }
+        }
+    }
+}
+
+/// Probes that were given up on and have not returned. A probe is a thread, and a stale mount holds it for good; past
+/// [`STUCK_MAX`] no new probe is started, so a hung mount costs this many threads and no more, whoever asks and
+/// however often, and no tool worker is ever held by one.
+static STUCK: AtomicUsize = AtomicUsize::new(0);
+pub const STUCK_MAX: usize = 8;
+
+/// How many probes are given up on and still waiting.
+pub fn stuck_probes() -> usize {
+    STUCK.load(Ordering::SeqCst)
+}
+
+const RUNNING: u8 = 0;
+const DONE: u8 = 1;
+const GAVE_UP: u8 = 2;
+
+/// One question put to the kernel on a thread of its own, answered or given up on.
+pub struct Probe<T> {
+    rx: std::sync::mpsc::Receiver<std::io::Result<T>>,
+    state: Arc<AtomicU8>,
+}
+
+impl<T: Send + 'static> Probe<T> {
+    /// Start `ask` on its own thread, unless [`STUCK_MAX`] earlier probes are still waiting.
+    pub fn start(
+        ask: impl FnOnce() -> std::io::Result<T> + Send + 'static,
+    ) -> Result<Self, NoSpace> {
+        if STUCK.load(Ordering::SeqCst) >= STUCK_MAX {
+            return Err(NoSpace::Backlog);
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        let state = Arc::new(AtomicU8::new(RUNNING));
+        let theirs = state.clone();
+        std::thread::Builder::new()
+            .name("probe".into())
+            .spawn(move || {
+                let _ = tx.send(ask());
+                // Done in time, or done after it was given up on: then it was one of the stuck, and is not now.
+                if theirs
+                    .compare_exchange(RUNNING, DONE, Ordering::SeqCst, Ordering::SeqCst)
+                    .is_err()
+                {
+                    STUCK.fetch_sub(1, Ordering::SeqCst);
+                }
+            })
+            .map_err(|e| NoSpace::Failed(clean(&e.to_string())))?;
+        Ok(Self { rx, state })
+    }
+
+    /// Its answer, waiting at most `wait` for it. A probe not answered in time is given up on and counted as stuck
+    /// until its thread returns.
+    pub fn finish(self, wait: Duration) -> Result<T, NoSpace> {
+        let said = |r: std::io::Result<T>| r.map_err(|e| NoSpace::Failed(clean(&e.to_string())));
+        match self.rx.recv_timeout(wait) {
+            Ok(r) => said(r),
+            Err(_) => {
+                // Counted before the state changes, so the thread's own decrement can never come first.
+                STUCK.fetch_add(1, Ordering::SeqCst);
+                match self.state.compare_exchange(
+                    RUNNING,
+                    GAVE_UP,
+                    Ordering::SeqCst,
+                    Ordering::SeqCst,
+                ) {
+                    Ok(_) => Err(NoSpace::Slow),
+                    Err(_) => {
+                        // It finished while this was deciding: what it said is in the channel.
+                        STUCK.fetch_sub(1, Ordering::SeqCst);
+                        self.rx.try_recv().map_or(Err(NoSpace::Slow), said)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// How long a disk's space is waited for.
+pub const SPACE_WAIT: Duration = Duration::from_secs(2);
+
+/// [`space`] of `path` asked on a probe of its own, given `wait` to answer.
+pub fn space_within(path: &Path, wait: Duration) -> Result<Space, NoSpace> {
+    let point = path.to_path_buf();
+    Probe::start(move || space(&point))?.finish(wait)
+}
+
 /// The space of each disk among `mounts`, one device once (its shortest mount point), at most `limit` of them, each
-/// asked on a thread of its own and given `wait` to answer: a stale network mount blocks `statvfs` for good, and
-/// the call must not.
-pub fn disks(mounts: &[Mount], limit: usize, wait: std::time::Duration) -> Vec<Disk> {
+/// asked on a probe of its own (all at once) and given `wait` to answer in all: a stale network mount blocks
+/// `statvfs` for good, and the call must not. How many disks there were is said too, so a cut is never silent.
+pub fn disks(mounts: &[Mount], limit: usize, wait: Duration) -> Disks {
     let mut chosen: Vec<&Mount> = Vec::new();
     for m in mounts.iter().filter(|m| is_disk(&m.fstype)) {
         match chosen
@@ -432,34 +551,29 @@ pub fn disks(mounts: &[Mount], limit: usize, wait: std::time::Duration) -> Vec<D
             None => chosen.push(m),
         }
     }
+    let found = chosen.len();
     chosen.truncate(limit);
     let asked: Vec<_> = chosen
         .iter()
         .map(|m| {
-            let (tx, rx) = std::sync::mpsc::channel();
             let point = std::path::PathBuf::from(&m.point);
-            std::thread::spawn(move || {
-                let _ = tx.send(space(&point));
-            });
-            (m, rx)
+            (m, Probe::start(move || space(&point)))
         })
         .collect();
     let deadline = std::time::Instant::now() + wait;
-    asked
+    let shown = asked
         .into_iter()
-        .map(|(m, rx)| {
+        .map(|(m, probe)| {
             let left = deadline.saturating_duration_since(std::time::Instant::now());
-            let space = match rx.recv_timeout(left) {
-                Ok(Ok(s)) => Ok(s),
-                Ok(Err(e)) => Err(clean(&e.to_string())),
-                Err(_) => Err("it did not answer in time".to_string()),
-            };
             Disk {
                 mount: (*m).clone(),
-                space,
+                space: probe
+                    .and_then(|p| p.finish(left))
+                    .map_err(|e| e.to_string()),
             }
         })
-        .collect()
+        .collect();
+    Disks { shown, found }
 }
 
 #[cfg(test)]
@@ -675,6 +789,85 @@ mod tests {
         assert_eq!(held[0], 7);
     }
 
+    /// A probe that never returns is given up on after its time and counted until it does; past `STUCK_MAX` of them
+    /// no new one starts and a call answers at once, so a hung mount costs a few threads and no worker, however often it
+    /// is asked about; when they return the count falls and probes start again.
+    #[test]
+    fn a_probe_that_never_returns_is_bounded() {
+        use std::sync::atomic::AtomicBool;
+        let release = Arc::new(AtomicBool::new(false));
+        let stuck = || {
+            let r = release.clone();
+            Probe::start(move || {
+                while !r.load(Ordering::SeqCst) {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Ok(Space { total: 1, free: 1 })
+            })
+        };
+        assert_eq!(stuck_probes(), 0);
+        for i in 0..STUCK_MAX {
+            let p = stuck().unwrap_or_else(|e| panic!("probe {i} refused: {e}"));
+            assert_eq!(
+                p.finish(Duration::from_millis(20)),
+                Err(NoSpace::Slow),
+                "{i}"
+            );
+            assert_eq!(stuck_probes(), i + 1);
+        }
+        // Past the bound nothing starts, and the call is at once, with the words that say why.
+        let t0 = std::time::Instant::now();
+        assert!(matches!(stuck(), Err(NoSpace::Backlog)));
+        assert_eq!(
+            space_within(Path::new("/"), Duration::from_secs(30)),
+            Err(NoSpace::Backlog)
+        );
+        let many: Vec<Mount> = (0..3)
+            .map(|i| Mount {
+                device: format!("/dev/b{i}"),
+                point: "/".into(),
+                fstype: "ext4".into(),
+            })
+            .collect();
+        let got = disks(&many, 30, Duration::from_secs(30));
+        assert!(
+            got.shown.iter().all(|d| d.space
+                == Err("earlier reads of disks that did not answer are still waiting".to_string())),
+            "{got:?}"
+        );
+        assert!(t0.elapsed() < Duration::from_secs(5), "{:?}", t0.elapsed());
+        assert_eq!(stuck_probes(), STUCK_MAX, "refused probes add no thread");
+        // They return: the count falls to nothing, and a probe starts and answers.
+        release.store(true, Ordering::SeqCst);
+        for _ in 0..300 {
+            if stuck_probes() == 0 {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(stuck_probes(), 0);
+        assert!(space_within(Path::new("/"), Duration::from_secs(10)).is_ok());
+    }
+
+    /// A probe that answers in time is counted as nothing, and a refusal by the kernel is its words, cleaned.
+    #[test]
+    fn a_probe_that_answers_is_not_stuck_and_its_failure_is_one_line() {
+        let p = Probe::start(|| Ok(7u32)).unwrap();
+        assert_eq!(p.finish(Duration::from_secs(5)), Ok(7));
+        let p =
+            Probe::<u32>::start(|| Err(std::io::Error::other("no such\nmount\u{1b}[31m"))).unwrap();
+        let Err(NoSpace::Failed(why)) = p.finish(Duration::from_secs(5)) else {
+            panic!("a failure");
+        };
+        assert!(!why.chars().any(char::is_control), "{why:?}");
+        assert_eq!(stuck_probes(), 0);
+        assert_eq!(
+            space_within(Path::new("/definitely/not/here"), Duration::from_secs(5))
+                .map_err(|e| matches!(e, NoSpace::Failed(_))),
+            Err(true)
+        );
+    }
+
     /// No code in this file opens a process's environment: no reader names it, and the only files joined onto a
     /// process's directory are `stat` and `cmdline`. (Comments may say what is never read.)
     #[test]
@@ -817,7 +1010,8 @@ mod tests {
             mount("/dev/two", &d.path().join("not-there"), "xfs"),
         ];
         let got = disks(&mounts, 10, std::time::Duration::from_secs(5));
-        assert_eq!(got.len(), 2, "{got:?}");
+        assert_eq!((got.found, got.shown.len()), (2, 2), "{got:?}");
+        let got = got.shown;
         assert_eq!(
             got[0].mount.point,
             a.to_string_lossy(),
@@ -829,13 +1023,19 @@ mod tests {
             got[1].space.is_err(),
             "a mount point that is not there has no space to read"
         );
-        assert_eq!(
-            disks(&mounts, 1, std::time::Duration::from_secs(5)).len(),
-            1
-        );
+        // A cut is said: one shown of the two there are.
+        let one = disks(&mounts, 1, std::time::Duration::from_secs(5));
+        assert_eq!((one.shown.len(), one.found), (1, 2));
+        // And the cap's own case: 31 distinct devices, 30 shown, 31 found.
+        let many: Vec<Mount> = (0..31)
+            .map(|i| mount(&format!("/dev/n{i}"), d.path(), "ext4"))
+            .collect();
+        let cut = disks(&many, 30, std::time::Duration::from_secs(5));
+        assert_eq!((cut.shown.len(), cut.found), (30, 31));
         // The machine's own mounts: at least one disk answers.
         let real = parse_mounts(&std::fs::read_to_string("/proc/self/mounts").unwrap());
         assert!(disks(&real, 30, std::time::Duration::from_secs(5))
+            .shown
             .iter()
             .any(|d| d.space.is_ok()));
     }

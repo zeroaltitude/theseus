@@ -40,7 +40,8 @@ file and git tools are `fs.stat` 696, `git.status` 770, `git.show` 1,065 and `ti
 it sits beside (`fs.edit` 768, `git.diff` 989, `job.wait` 525). A shared place is offered the three file and git tools only.
 
 That is inside the first-request budgets read as guidelines (the budget and the 4,000 of headroom the owner gave on 2026-11-22),
-and `every_kind_of_place_is_within_its_budget` passes. It is not inside the **tool-loading budgets** (`first_request::TOOLS_*`,
+and `every_kind_of_place_is_within_its_budget` passes. A daemon started from a file, as the owner's is, with his shape, reads a
+cli 9,910 tokens (budget 9,500), a DM 15,817 (15,000), a shared channel 12,468 (9,700) and a headless run 11,171 (10,100). It is not inside the **tool-loading budgets** (`first_request::TOOLS_*`,
 which learned families are held to, `tools_defer/fit.rs`), and three things moved:
 
 - **The cli and a task have no room left for a learned family.** Their request is about 9,430 tokens against a tool-loading
@@ -68,7 +69,11 @@ can go back to the cli and to the owner shape.
   followed), those directly inside it, and the bytes of its regular files, by a walk that stops at 50,000 entries or 3 s
   and says which. What is under the gate's floor is not entered and is counted as left out;
 - **its modified time** in UTC with its age, its mode, and, when the path as named is a link, where it points;
-- **the free and total space** of its filesystem (`statvfs`; "free" is what a user who is not root can still use).
+- **the free and total space** of its filesystem (`statvfs`; "free" is what a user who is not root can still use), asked
+  on a probe of its own that is given two seconds: `statvfs` of a stale network mount blocks for good, so a probe that did not
+  answer is said in this place ("filesystem: space not read: it did not answer in time"), is counted until its thread
+  returns, and once eight are left behind no new one starts (`sys::STUCK_MAX`), whoever asks. (The path's own first `stat`
+  can still block on such a mount, as every file tool's does: that is the runtime's deadline to bound, not this tool's.)
 
 A path that is not there is answered ("does not exist") in its place among the others, not refused: asking whether a
 path exists is the commonest use. A FIFO, a socket and a device are described and never opened. Its plan names every
@@ -89,8 +94,12 @@ not here" for one never fetched; a merge, rebase, cherry-pick, revert or bisect 
 Native, through gitoxide, and no `git status` process: `git status` reads `core.fsmonitor`, which can run a program, and
 this reads nothing that runs. **Not the same bytes as git's own answer in these cases**: renames are an add and a delete, a
 changed mode (the executable bit) is not seen, the global ignore file is not read (as `fs.list`), and a repository whose
-checkout converts line endings or runs a filter shows those files as changed. The check of tracked files compares the bytes
-of a file whose stat moved up to 4 MiB (`git_state`'s limit) and marks a larger one `?`. It stays under the root that holds
+checkout converts line endings or runs a filter shows those files as changed. The check of tracked files is git's own
+shortcut, whole: a file is clean without being read only when its size, its modified and changed times to the nanosecond and
+its inode are the ones the index recorded and the entry is older than the index (a file changed in the second the index was
+written cannot be told by its stat); any other file is compared by its bytes up to 4 MiB (`git_state`'s limit), and a larger
+one is marked `?`, never clean. A conflicted path is the index's: it is in **Conflicted** and never also in **Untracked**, nor is
+its directory. It stays under the root that holds
 the call's path, reads no path on the floor (counted as left out), and takes no lock and writes nothing, so it can run
 while a build or a commit runs.
 
@@ -103,9 +112,13 @@ while a build or a commit runs.
   counts against the first parent (`(a merge: against its first parent)`, `(a root commit: against the empty tree)`). The
   stat covers 300 files, and says how many more. `diff: true` adds the diffs, whole files first up to 40,000 characters, one
   file's diff cut at 8,000 with a line that says so, and names the `git_diff` call (`PARENT..REV`, with paths) that reads
-  what was left out.
+  what was left out. **What it reads of the changed files is bounded**: only the first 300 files' blobs are read, a side
+  over 256 KiB is not (asked of the object's header first), and all the files of one call are read to 16 MiB; a file past
+  either is "not counted" in the stat and "not shown" in the diff, with the reason, and `not_counted` in the meta, so a
+  commit that imports a tree is never read whole into the daemon.
 - **A file at the revision** (`file`, with `offset` and `limit`): as `fs.read` gives a working file, with the same rows
-  (`{n:>6}\t{line}`), the same line cut and the same footer (`[showing lines 1-400 of 1,200; pass offset=401 to read on]`),
+  (`{n:>6}\t{line}`), the same line cut (through the call's cutter, which never falls inside a value the runtime knows) and
+  the same footer (`[showing lines 1-400 of 1,200; pass offset=401 to read on]`),
   so a model reads one as it reads the other. The blob's size is read first, and a blob over 16 MiB is refused with the way to
   see what changed in it. A binary, a link (its target's path, never what it points at) and a submodule are said in words; a
   directory is refused. The working tree is never consulted.
@@ -135,9 +148,10 @@ a reader which opened it would wait on, a second holds the source of `sys.rs` to
 with a canary in its environment and lists it, and the whole-core test looks for the canary in the answer, the nodes and
 the ledger.
 
-**What it shows of a command line is cleaned, masked and cut, in that order.** Control characters become spaces, so an
-argument cannot add a line or move a cursor; the runtime's scrubber then masks every value the vault has given, verbatim and
-in each encoding it reads; the row is cut at 200 characters at a known value's edge (`scrub::safe`). **`match` is read on the
+**What it shows of a command line is cut at a known value's edge, masked and then cleaned.** The runtime's scrubber masks
+every value the vault has given, verbatim and in each encoding it reads, on the raw text (a known value that holds a tab or a
+line break is found only there); control characters then become spaces, so an argument cannot add a line or move a cursor; the
+row is cut at 200 characters at a known value's edge (`scrub::safe`). **`match` is read on the
 masked text** (to 4,096 characters), so it cannot be used to find out, one character at a time, whether a command line holds
 a known value: the value is not in the text it searches. What the scrubber does not know (a secret the vault never gave,
 typed on a command line) is not masked, as for every tool; that is what an environment-free listing and the owner's own wall
@@ -159,7 +173,10 @@ give is said ("unknown", "none found"), never guessed. A name from the machine i
 file systems, the network ones, `overlay`, and `9p`, which is how a WSL machine's `C:` is mounted: that disk's free space is
 what a build must check, never `df /`). A device shows once, at its shortest mount point. **`statvfs` of a stale network mount
 blocks for good**, so each disk is asked on a thread of its own and given two seconds in all; a disk that did not answer says
-so ("space not read: it did not answer in time") and the call goes on. At most 30 disks are shown.
+so ("space not read: it did not answer in time") and the call goes on. Each is a probe that is counted until it returns, and
+once eight are left behind no new probe starts (`sys::STUCK_MAX`; the disk says "earlier reads of disks that did not answer
+are still waiting"): a hung mount costs a few threads, however often it is asked about. At most 30 disks are shown, and a cut
+is said ("Disks (30 of 41; the others are not shown)").
 
 ## `time.wait` (`theseus-tools/src/time_wait.rs`, `theseus-core/src/toolrun/time_wait.rs`)
 
@@ -208,8 +225,9 @@ word handed to a program. A process a shell or a session started says so and ask
   their part are refused, as `limit` and `min_confidence` already were without `proposals`.
 
 It reads the newest 5,000 lines of the units since `since`, and says so when there were that many ("the newest 5,000, which is
-all it reads: `since` narrows it"). Each line is cleaned (a control character is a space, so a line cannot add a line or move a
-cursor), cut at a known value's edge, and masked by the scrubber for every value the vault has given. **`match` is read on the
+all it reads: `since` narrows it"). The whole output is masked by the scrubber for every value the vault has given **before** it is split into lines or
+cleaned (a known value that holds a line break or a tab is one value over two lines, and is found only in the raw text); each
+line is then cleaned (a control character is a space, so a line cannot add a line or move a cursor) and cut. **`match` is read on the
 masked text**, so it cannot be used to find out, one character at a time, whether a line holds a known value: the echo of the
 `match` in the header is masked too. The newest `limit` matching lines are shown oldest first, each to 500 characters and all
 to 40,000 (the older ones go first, and the footer says how many and why), and the answer says how many lines it read, how many

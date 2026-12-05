@@ -290,8 +290,9 @@ fn row_of(m: &Machine, p: &sys::Proc, scrub: &dyn Fn(&str) -> String, cuts: &Cut
         true => format!("[{}]", p.comm),
         false => p.args.join(" "),
     };
-    let one = sys::clean(&line);
-    let (read, _) = crate::scrub::safe::head_with(cuts, &one, ARGS_READ);
+    // Cut at a known value's edge and masked on the raw text, then cleaned: a known value that holds a control character
+    // (a tab, a line break) is found only before `clean` turns it into spaces.
+    let (read, _) = crate::scrub::safe::head_with(cuts, &line, ARGS_READ);
     let started = p.start_ticks / m.ticks.max(1);
     Row {
         pid: p.pid,
@@ -299,7 +300,7 @@ fn row_of(m: &Machine, p: &sys::Proc, scrub: &dyn Fn(&str) -> String, cuts: &Cut
         elapsed: (m.uptime as u64).saturating_sub(started),
         rss: p.rss_pages.saturating_mul(m.page),
         state: p.state,
-        args: scrub(read),
+        args: sys::clean(&scrub(read)),
     }
 }
 
@@ -408,7 +409,7 @@ pub(super) struct Facts {
     pub uptime: Option<f64>,
     pub load: Option<[f64; 3]>,
     pub mem: Option<sys::Mem>,
-    pub disks: Vec<sys::Disk>,
+    pub disks: sys::Disks,
 }
 
 impl Facts {
@@ -487,12 +488,20 @@ pub(super) fn host_words(f: &Facts) -> String {
     out
 }
 
-fn disks_words(disks: &[sys::Disk], name: &dyn Fn(&str) -> String) -> String {
-    if disks.is_empty() {
+fn disks_words(disks: &sys::Disks, name: &dyn Fn(&str) -> String) -> String {
+    if disks.shown.is_empty() {
         return "Disks: none found\n".into();
     }
-    let mut out = format!("Disks ({}):\n", disks.len());
-    for d in disks {
+    // A cut is said: the inventory is never given as whole when it is not.
+    let mut out = match disks.found > disks.shown.len() {
+        true => format!(
+            "Disks ({} of {}; the others are not shown):\n",
+            disks.shown.len(),
+            disks.found
+        ),
+        false => format!("Disks ({}):\n", disks.shown.len()),
+    };
+    for d in &disks.shown {
         let space = match &d.space {
             Ok(s) => {
                 let used = s.total.saturating_sub(s.free);

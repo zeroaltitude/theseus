@@ -197,6 +197,97 @@ fn a_merge_conflict_is_listed_and_the_state_is_said() {
     );
     assert_eq!(out.meta["conflicted"], 1);
     assert!(!out.text.contains("Working tree clean"));
+    assert!(
+        !out.text.contains("Untracked"),
+        "a conflicted file is not also untracked: {}",
+        out.text
+    );
+}
+
+/// Run `git merge BRANCH` where it must conflict.
+fn merge_that_conflicts(r: &Path, branch: &str) {
+    let st = Command::new("git")
+        .args(["merge", branch])
+        .current_dir(r)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_AUTHOR_NAME", "T")
+        .env("GIT_AUTHOR_EMAIL", "t@example.com")
+        .env("GIT_COMMITTER_NAME", "T")
+        .env("GIT_COMMITTER_EMAIL", "t@example.com")
+        .output()
+        .unwrap();
+    assert!(!st.status.success(), "the merge must conflict");
+}
+
+/// A path both sides added, in a directory with nothing else tracked, is conflicted and nothing else: its file is
+/// not untracked, and neither is its directory.
+#[test]
+fn a_conflicted_path_is_not_untracked_not_even_as_its_directory() {
+    if !has_git() {
+        return;
+    }
+    let d = repo();
+    let r = d.path();
+    git(r, &["checkout", "-q", "-b", "other"]);
+    put(r, "only/c.txt", "from other\n");
+    git(r, &["add", "."]);
+    git(r, &["commit", "-q", "-m", "other adds it"]);
+    git(r, &["checkout", "-q", "main"]);
+    put(r, "only/c.txt", "from main\n");
+    git(r, &["add", "."]);
+    git(r, &["commit", "-q", "-m", "main adds it"]);
+    merge_that_conflicts(r, "other");
+    let out = status(r, json!({}));
+    assert!(
+        out.text.contains("Conflicted (1):\n  only/c.txt"),
+        "{}",
+        out.text
+    );
+    assert!(!out.text.contains("Untracked"), "{}", out.text);
+    assert_eq!(out.meta["untracked"], 0, "{}", out.meta);
+}
+
+fn set_mtime(path: &Path, at: std::time::SystemTime) {
+    fs::File::options()
+        .write(true)
+        .open(path)
+        .unwrap()
+        .set_modified(at)
+        .unwrap();
+}
+
+/// A file replaced by one of the same size, its modified time put back, is not clean: git's own shortcut also reads
+/// the changed time and the inode, and anything that differs is compared by its bytes.
+#[test]
+fn a_file_replaced_by_one_of_the_same_size_and_its_old_mtime_is_not_called_clean() {
+    if !has_git() {
+        return;
+    }
+    let d = tempfile::tempdir().unwrap();
+    let r = d.path();
+    git(r, &["init", "-q", "-b", "main"]);
+    put(r, "a.txt", "aaaa\n");
+    // An old modified time before it is added: the entry is older than the index that holds it.
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(86_400);
+    set_mtime(&r.join("a.txt"), old);
+    git(r, &["add", "."]);
+    git(r, &["commit", "-q", "-m", "first"]);
+    assert!(
+        status(r, json!({})).text.contains("Working tree clean"),
+        "{}",
+        status(r, json!({})).text
+    );
+    // The same size, other bytes, the old modified time back.
+    fs::write(r.join("a.txt"), "bbbb\n").unwrap();
+    set_mtime(&r.join("a.txt"), old);
+    let out = status(r, json!({}));
+    assert!(
+        out.text.contains("Unstaged (1):\n  M a.txt"),
+        "{}",
+        out.text
+    );
+    assert_eq!(out.meta["unstaged"], 1, "{}", out.meta);
 }
 
 #[test]
