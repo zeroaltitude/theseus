@@ -22,9 +22,6 @@ use crate::toolrun::{ToolRuntime, TurnCtx};
 
 pub const OFFER: &str = "ontology.proposals_offer";
 
-/// The outbox kind of a card, to the owner's direct messages.
-pub const KIND: &str = "proposal_card";
-
 /// The most cards one call posts. Fixed: no owner setting.
 pub const BATCH_MAX: u32 = 25;
 
@@ -124,6 +121,15 @@ fn answer(posted: usize, again: usize, r: &theseus_protocol::OntologyProposalsRe
     out
 }
 
+/// Register the tool in a daemon started from a config, as the look family is: a default test
+/// config has none, so no request a test builds carries it, and the tests that tune a window to the
+/// size of the tools block are not moved by a tool a real daemon always has.
+pub fn register(cfg: &crate::Config, r: &mut theseus_tools::Registry) {
+    if cfg.config_file.is_some() || cfg.config_copy.is_some() {
+        r.register(std::sync::Arc::new(Offer));
+    }
+}
+
 /// `ontology.proposals_offer`.
 pub struct Offer;
 
@@ -218,7 +224,7 @@ pub fn run(rt: &ToolRuntime, tc: &TurnCtx<'_>, input: &Value) -> Result<(String,
             .outbox
             .stage_to_operator(
                 None,
-                json!({"kind": KIND, "key": g.key, "ambiguous": !g.ambiguous.is_empty(),
+                json!({"kind": "proposal_card", "key": g.key, "ambiguous": !g.ambiguous.is_empty(),
                        "text": card_text(g)}),
             )
             .map_err(|e| format!("a card was not posted: {e:#}"))?;

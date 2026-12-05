@@ -2136,7 +2136,7 @@ pub fn build_runtime(
         // The owner's Sign in button for an MCP server, offered (issue 59).
         r.register(Arc::new(crate::mcp::offer::Offer));
         // Jev's waiting people, offered as cards the owner answers with a press (theseus-p4k9).
-        r.register(Arc::new(crate::proposals_offer::Offer));
+        crate::proposals_offer::register(cfg, &mut r);
         // The owner's Confirm alerts button, offered where an AWS account is bound (issue 59).
         aws.iter()
             .map(|_| crate::aws::offer::tool())
