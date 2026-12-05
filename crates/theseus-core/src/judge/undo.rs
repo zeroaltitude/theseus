@@ -7,7 +7,7 @@
 //! consumption. This module is the dispatch between them: it builds the
 //! state, asks once, and hands the gate a [`UndoVerdict`] it can act on.
 //!
-//! **BLOCKING, UNLIKE EVERY OTHER PACK AT THE GATE.** `security.v3` is asked
+//! **BLOCKING, UNLIKE EVERY OTHER PACK AT THE GATE.** `security.v4` is asked
 //! after the gate has decided and the gate never waits for it
 //! (`judge/gate.rs`). This one decides, so the call waits — at most [`WAIT`],
 //! which is the pack's own `on_path_p95` rollback bar (300 ms) and not a

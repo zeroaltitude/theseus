@@ -214,6 +214,7 @@ impl Core {
             more,
             google: self.digest_google(since),
             promises: self.digest_promises(since, since_ms, !named.is_empty()),
+            flagged: self.digest_flagged(since, since_ms, !named.is_empty()),
             look: None,
         })
     }

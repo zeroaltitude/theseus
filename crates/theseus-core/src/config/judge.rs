@@ -212,15 +212,24 @@ pub struct JudgePackConfig {
     /// own share when absent).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sample: Option<f64>,
-    /// `security.v3`'s live notices (step 24's notices): on by default
-    /// with the judge; `false` keeps v3 in shadow. Refused on any other
-    /// pack.
+    /// The gate pack's live notices (step 24's notices): on by default
+    /// with the judge; `false` keeps the pack in shadow. Refused on any other
+    /// pack but the one asked before it (`security.v3`), whose line still
+    /// switches them when the pack's own says nothing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notices: Option<bool>,
 }
 
-/// The one pack whose line may say `notices`.
-pub const NOTICES_PACK: &str = "security.v3";
+/// The one pack whose line may say `notices`: the gate's, whatever its
+/// version, so a new one cannot leave the switch on a pack nothing asks.
+pub const NOTICES_PACK: &str = crate::judge::gate::SECURITY_PACK;
+
+/// The pack the gate asked before issue 72: an operator's line for it
+/// (`rung`, `sample`, `notices`) still loads, and each of its keys still
+/// stands for the gate's pack while that pack's own line does not set it
+/// ([`JudgeConfig::field`]); the config's check says once to move it
+/// ([`JudgeConfig::moved`]).
+pub const PREVIOUS_NOTICES_PACK: &str = crate::judge::gate::PREVIOUS;
 
 /// The pack `stop_nudge` switches: the wired loop pack, whose learned
 /// versions its line binds too (`JudgeService::capped_by_root`). The judge's
@@ -382,25 +391,49 @@ impl JudgeConfig {
                     anyhow::bail!("judge.packs.{name:?}.sample must be between 0 and 1");
                 }
             }
-            if p.notices.is_some() && name != NOTICES_PACK {
+            if p.notices.is_some() && name != NOTICES_PACK && name != PREVIOUS_NOTICES_PACK {
                 anyhow::bail!("judge.packs.{name:?}.notices: only {NOTICES_PACK:?} posts notices");
             }
         }
         Ok(())
     }
 
+    /// A key of `pack`'s line: its own, or, for the gate's pack, the
+    /// previous gate pack's while its own line does not set it (issue 72), so
+    /// an operator's ceiling, share or switch on `security.v3` holds for v4.
+    pub fn field<T>(&self, pack: &str, key: impl Fn(&JudgePackConfig) -> Option<T>) -> Option<T> {
+        self.packs.get(pack).and_then(&key).or_else(|| {
+            (pack == NOTICES_PACK)
+                .then(|| self.packs.get(PREVIOUS_NOTICES_PACK).and_then(&key))
+                .flatten()
+        })
+    }
+
+    /// The config check's word on the previous gate pack's line (issue 72):
+    /// its keys stand for the gate's pack where that pack's line is silent,
+    /// and it is best moved there. None without such a line.
+    pub fn moved(&self) -> Option<String> {
+        let line = self.packs.get(PREVIOUS_NOTICES_PACK)?;
+        let set = line.mode.is_some() || line.sample.is_some() || line.notices.is_some();
+        set.then(|| {
+            format!(
+                "[judge.packs.\"{PREVIOUS_NOTICES_PACK}\"] stands for {NOTICES_PACK} wherever [judge.packs.\"{NOTICES_PACK}\"] does not set a key: move it there (issue 72)"
+            )
+        })
+    }
+
     /// What `pack` may do: the lowest of the ladder's mode for it (`given`),
-    /// `max_mode`, and its own line: its `mode`, and for `security.v3` its
-    /// `notices`, whose `false` keeps it in shadow (step 24's notices; read
-    /// here so the ladder's answer, health and the gate agree, 26a). Off
-    /// whenever the judge is.
+    /// `max_mode`, and its own line ([`Self::field`]): its `mode`, and for the
+    /// gate's pack its `notices`, whose `false` keeps it in shadow (step 24's
+    /// notices; read here so the ladder's answer, health and the gate agree,
+    /// 26a). Off whenever the judge is.
     pub fn mode_of(&self, pack: &str, given: PackMode) -> PackMode {
         if !self.enabled {
             return PackMode::Off;
         }
-        let line = self.packs.get(pack);
-        let own = line.and_then(|p| p.mode).unwrap_or(PackMode::Live);
-        let notices = match line.and_then(|p| p.notices) {
+        let own = self.field(pack, |p| p.mode).unwrap_or(PackMode::Live);
+        let said = self.field(pack, |p| p.notices);
+        let notices = match said {
             Some(false) => PackMode::Shadow,
             _ => PackMode::Live,
         };
@@ -423,21 +456,17 @@ impl JudgeConfig {
             .min(undo)
     }
 
-    /// Whether `security.v3`'s notices are switched on: its line's
-    /// `notices`, on by default. Its mode still decides ([`Self::mode_of`]).
+    /// Whether the gate pack's notices are switched on: its line's
+    /// `notices`, else the previous pack's, on by default. Its mode still
+    /// decides ([`Self::mode_of`]).
     pub fn notices_on(&self) -> bool {
-        self.packs
-            .get(NOTICES_PACK)
-            .and_then(|p| p.notices)
-            .unwrap_or(true)
+        self.field(NOTICES_PACK, |p| p.notices).unwrap_or(true)
     }
 
-    /// The share of `pack`'s eligible events judged in shadow: its line's,
-    /// else the pack's own.
+    /// The share of `pack`'s eligible events judged in shadow: its line's
+    /// ([`Self::field`]), else the pack's own.
     pub fn sample_of(&self, pack: &str, own: f64) -> f64 {
-        self.packs
-            .get(pack)
-            .and_then(|p| p.sample)
+        self.field(pack, |p| p.sample)
             .unwrap_or(own)
             .clamp(0.0, 1.0)
     }
@@ -659,15 +688,19 @@ mod tests {
             .unwrap()
             .validate(&secrets)
             .is_err());
-        let notices = cfg("[packs.\"security.v3\"]\nnotices = false").unwrap();
+        let notices = cfg("enabled = true\n[packs.\"security.v4\"]\nnotices = false").unwrap();
         notices.validate(&secrets).unwrap();
         assert!(!notices.notices_on());
+        assert_eq!(
+            notices.mode_of(NOTICES_PACK, PackMode::Live),
+            PackMode::Shadow
+        );
         assert!(cfg("").unwrap().notices_on(), "on by default");
         let e = cfg("[packs.\"security.v1\"]\nnotices = true")
             .unwrap()
             .validate(&secrets)
             .unwrap_err();
-        assert!(format!("{e:#}").contains("only \"security.v3\""), "{e:#}");
+        assert!(format!("{e:#}").contains("only \"security.v4\""), "{e:#}");
         let s = cfg("[packs.\"loop.v2\"]\nsample = 0.25").unwrap();
         assert_eq!(s.sample_of("loop.v2", 1.0), 0.25);
         assert_eq!(s.sample_of("security.v1", 1.0), 1.0);
@@ -686,6 +719,59 @@ mod tests {
         assert!(
             format!("{e:#}").contains("\"route.v2\" is no pack this build has"),
             "{e:#}"
+        );
+    }
+
+    /// Issue 72: an operator's line for `security.v3`, the gate's pack before
+    /// v4, still loads and still stands for v4 key by key (its notices switch,
+    /// its rung's ceiling, its sample), unless v4's own line sets that key;
+    /// the config's check says to move it, and nothing calls it retired.
+    #[test]
+    fn the_previous_gate_packs_line_stands_for_the_gate_pack_key_by_key() {
+        let secrets: BTreeMap<String, String> =
+            [("jev_api_key".to_string(), "op://v/i/f".to_string())].into();
+        // An operator's switch on security.v3, set before issue 72, still loads and
+        // still switches the notices, unless the gate pack's own line says otherwise.
+        let old = cfg("enabled = true\n[packs.\"security.v3\"]\nnotices = false").unwrap();
+        old.validate(&secrets).unwrap();
+        assert!(!old.notices_on());
+        assert_eq!(old.mode_of(NOTICES_PACK, PackMode::Live), PackMode::Shadow);
+        assert!(old.retired().is_empty(), "it is read: not retired");
+        assert!(old.moved().is_some_and(|w| w.contains("move it there")));
+        assert_eq!(cfg("").unwrap().moved(), None);
+        let both = cfg(
+            "enabled = true\n[packs.\"security.v3\"]\nnotices = false\n[packs.\"security.v4\"]\nnotices = true",
+        )
+        .unwrap();
+        assert!(both.notices_on());
+        assert_eq!(both.mode_of(NOTICES_PACK, PackMode::Live), PackMode::Live);
+        // Review round 1 (finding 5): v3's ceiling and share hold for v4 too, key by key, and
+        // v4's own line wins where it speaks; a pack other than the gate's inherits nothing.
+        for (rung, want) in [("shadow", PackMode::Shadow), ("off", PackMode::Off)] {
+            let c = cfg(&format!(
+                "enabled = true\n[packs.\"security.v3\"]\nrung = \"{rung}\"\nsample = 0.25"
+            ))
+            .unwrap();
+            c.validate(&secrets).unwrap();
+            assert_eq!(c.mode_of(NOTICES_PACK, PackMode::Live), want, "{rung}");
+            assert!(
+                (c.sample_of(NOTICES_PACK, 1.0) - 0.25).abs() < 1e-9,
+                "{rung}"
+            );
+            assert_eq!(
+                c.mode_of("loop.v2", PackMode::Live),
+                PackMode::Live,
+                "{rung}"
+            );
+        }
+        let over = cfg(
+            "enabled = true\n[packs.\"security.v3\"]\nrung = \"off\"\n[packs.\"security.v4\"]\nrung = \"live\"",
+        )
+        .unwrap();
+        assert_eq!(
+            over.mode_of(NOTICES_PACK, PackMode::Live),
+            PackMode::Live,
+            "v4's own line wins"
         );
     }
 }

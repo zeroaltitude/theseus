@@ -446,6 +446,8 @@ mod tests_kept;
 #[cfg(test)]
 mod tests_label_keys;
 #[cfg(test)]
+mod tests_label_notices;
+#[cfg(test)]
 mod tests_ladder;
 #[cfg(test)]
 mod tests_ladder_route_v10;

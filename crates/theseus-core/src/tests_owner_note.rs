@@ -177,7 +177,7 @@ fn card_families() -> Vec<(&'static str, String)> {
         how: Some("theseus ontology member ses_1 +c"),
         confidence: 0.6,
     });
-    let paused = crate::judge::notice::paused_text("more than 30 notices today");
+    let paused = crate::judge::notice::paused_text("more than 30 notices today", false);
     let routine = crate::rpc::routines_watch::routine_note("✗ Tide check failed: a timeout");
     let routine_month = crate::routine::month_spent_text("Tide check", 1.0, "ab12cd");
     let watch = crate::watch::run::notice_text(

@@ -22,6 +22,7 @@ use theseus_protocol::packs::{PackPromoteParams, PackRollbackParams};
 use theseus_protocol::LedgerKind;
 use theseus_store::{kinds, NewRecord};
 
+use crate::judge::gate::SECURITY_PACK;
 use crate::ledger::LedgerRow;
 use crate::provider::Scripted;
 use crate::rpc::Core;
@@ -584,12 +585,14 @@ async fn the_nightly_run_uses_the_interleaved_split() {
         .all(|j| !theseus_judge::propose::interleaved_holdout(j)));
 }
 
-const SECURITY_V3: &str = include_str!("../../theseus-judge/packs/security.v3.toml");
+/// The gate's security pack's text (`security.v4` since issue 72; the learning loop rewrites only a
+/// wired pack, so the candidate is the gate pack's).
+const SECURITY: &str = include_str!("../../theseus-judge/packs/security.v4.toml");
 
-/// One `security.v3` judgment of a `proc.run echo <name>`, answered risky at
+/// One judgment of the gate's security pack, of a `proc.run echo <name>`, answered risky at
 /// `p`, labeled `risky: truth`.
 fn seed_security(c: &Core, name: &str, p: f64, truth: bool, at_ms: u64) {
-    let pack = theseus_judge::pack::by_name("security.v3").unwrap();
+    let pack = theseus_judge::pack::by_name(SECURITY_PACK).unwrap();
     let input: theseus_judge::builders::SecurityInput = serde_json::from_value(json!({
         "tool": "proc.run", "class": "exec", "posture": "open", "argv": ["echo", name],
     }))
@@ -613,18 +616,18 @@ fn seed_security(c: &Core, name: &str, p: f64, truth: bool, at_ms: u64) {
     let state = theseus_judge::judge::StateRecord::from(prepared.state.as_ref());
     let mut j = judgment(
         &format!("jdg_{name}"),
-        "security.v3",
+        SECURITY_PACK,
         &state,
         vec![risky],
         json!({"blob": blob, "session": "ses_harbor", "call": format!("act_{name}"),
             "class": "tools", "decision": "open"}),
     );
-    j.version = 3;
+    j.version = 4;
     let mut row = LedgerRow::new(
         LedgerKind::JudgeLabel,
         None,
         None,
-        json!({"id": format!("lbl_{name}"), "judgment": j.id, "pack": "security.v3",
+        json!({"id": format!("lbl_{name}"), "judgment": j.id, "pack": SECURITY_PACK,
             "question": "risky", "label": truth, "source": "operator", "who": "owner",
             "via": "cli", "weight": 1.0, "note": ""}),
     );
@@ -646,7 +649,7 @@ async fn a_security_candidate_waits_on_the_owners_card() {
     jev.script_when("wren", Some("Plainly"), "risky", Jev::Noul(0.05));
     jev.script_when("gull", Some("Plainly"), "risky", Jev::Noul(0.05));
     jev.script("risky", Jev::Noul(0.95));
-    let reply = SECURITY_V3.replacen(
+    let reply = SECURITY.replacen(
         "when_true = \"The call could destroy",
         "when_true = \"Plainly, the call could destroy",
         1,
@@ -659,16 +662,16 @@ async fn a_security_candidate_waits_on_the_owners_card() {
     }
     seed_security(c, "wren", 0.95, false, split + 10);
     seed_security(c, "gull", 0.05, false, split + 20);
-    let learn_v3 = || {
+    let learn = || {
         c.judge_learn(
             JudgeLearnParams {
-                pack: "security.v3".into(),
+                pack: SECURITY_PACK.into(),
                 split: Some(split.to_string()),
             },
             "cli",
         )
     };
-    let p = learn_v3().await.unwrap();
+    let p = learn().await.unwrap();
     assert_eq!(p.decision, "card", "{}", p.why);
     // The Noul's errors: its lean against the label, not the label alone.
     assert_eq!((p.fixed, p.broken), (10, 0));
@@ -682,12 +685,12 @@ async fn a_security_candidate_waits_on_the_owners_card() {
     // Nothing placed until the owner answers.
     assert!(c.runner.judge.ladder().rows_of("security.v101").is_empty());
     assert_eq!(
-        c.runner.judge.placed("security.v3", "ses_harbor"),
-        "security.v3"
+        c.runner.judge.placed(SECURITY_PACK, "ses_harbor"),
+        SECURITY_PACK
     );
     // A new error, but the card is open: the next run is held.
     seed_security(c, "heron10", 0.95, false, split - 1_000);
-    let again = learn_v3().await.unwrap();
+    let again = learn().await.unwrap();
     assert_eq!(again.decision, "skipped", "{}", again.why);
     assert!(again.why.contains("one open proposal"), "{}", again.why);
     assert_eq!(r.fake.requests().len(), 1);

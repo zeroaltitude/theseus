@@ -1,6 +1,7 @@
-//! `security.v3` at `gate` (M5 step 24; design §2.4's `security.v1` row,
-//! §2.8b, §5's Q2 and Q12): the operator's "this is risky: 0-100%", asked of
-//! every call that acts, after the gate decides.
+//! `security.v4` at `gate` (M5 step 24; design §2.4's `security.v1` row,
+//! §2.8b, §5's Q2 and Q12; issue 72's labels): the operator's "this is risky:
+//! 0-100%", and five labels for the operator's interest, asked of every call
+//! that acts, after the gate decides.
 //!
 //! - **Which calls** ([`judged`]): every call whose class is not `read`, and
 //!   every `http.fetch` and `web.search` in a session that has read outside
@@ -9,15 +10,17 @@
 //! - **Off the call's path.** `ToolRuntime::start` plans the call and sends
 //!   its notice, then hands it here: on its path are the choice to judge and
 //!   the marks, nothing else. The state's build (the session's nodes, the
-//!   first outside text it read, the last calls, v3's recent reads), its scrub and cap, the blobs,
+//!   first outside text it read, the last calls, the recent reads), its scrub and cap, the blobs,
 //!   the reservation, the call, and the record are the spawned task's. The
 //!   gate never waits on it, so a judgment changes no call's treatment: it
 //!   is recorded and shown, and the one thing that acts on it is a notice,
 //!   after the call (Q2).
-//! - **One pack**, `security.v3` (v2's questions with `steered` deciding
-//!   beside `risky`). `security.v1`, which was asked beside it until
-//!   theseus-rwpbg.6, and v2 stay embedded for replay and for their stored
-//!   judgments, and are unwired.
+//! - **One pack**, `security.v4`: `security.v3`'s questions word for word
+//!   (v2's, with `steered` deciding beside `risky`) and the five labels of
+//!   issue 72 (`labels`), which never change the call's treatment. v3, asked
+//!   here until issue 72, stays embedded for replay and for its stored
+//!   judgments (a press still finds them: [`PREVIOUS`]); `security.v1` is
+//!   retired.
 //! - **Ids minted here.** A judgment's id is the call's correlation id and
 //!   its pack, hashed ([`judgment_id`]), so the trace's mark names the row's
 //!   key before the row exists, and a "should have asked" press names the
@@ -25,11 +28,12 @@
 //!   inside the sink's window as after it.
 //! - **The record** names the call (its correlation id), its posture and
 //!   why, and whether the session had read outside text.
-//! - **The score** of a notified call follows its notice: `security.v3`'s
-//!   `risky`, as `judge.scored`, to the turn's clients (best effort, as live
-//!   progress is; the `judge.call` row is the record).
-//! - **A notice** follows an open call `security.v3`, live, answered
-//!   `risky` in its act band (`notice`): posted once the judgment lands,
+//! - **The score** of a notified call follows its notice: `risky`, with the
+//!   labels the judgment raised, as `judge.scored`, to the turn's clients
+//!   (best effort, as live progress is; the `judge.call` row is the record).
+//! - **A notice** follows an open call the pack, live, answered `risky` in
+//!   its act band, and a call that ran without the owner's answer whose
+//!   label is in its act band (`notice`): posted once the judgment lands,
 //!   beside the running call, never on its path.
 
 use std::sync::{Arc, Weak};
@@ -48,9 +52,15 @@ use crate::config::PackMode;
 use crate::node::{Body, Node, Origin, ResultStatus};
 use crate::scrub::{safe, Cuts};
 
-/// The pack asked at `gate`: v2's state and questions, with `steered`
-/// deciding beside `risky`.
-pub const SECURITY_PACK: &str = "security.v3";
+/// The pack asked at `gate`: v3's state and questions, with `steered`
+/// deciding beside `risky`, and issue 72's labels.
+pub const SECURITY_PACK: &str = "security.v4";
+
+/// The pack asked at `gate` before issue 72: its judgments are still the
+/// record of the calls it judged, so a press on one finds them
+/// ([`JudgeService::of_call`]) and the owner's `noise` on one still counts
+/// toward the notices' brake that day.
+pub const PREVIOUS: &str = "security.v3";
 
 /// The headline question whose probability a notice shows.
 pub const RISKY: &str = "risky";
@@ -138,7 +148,7 @@ impl JudgeService {
         self.pack_on(SECURITY_PACK)
     }
 
-    /// `security.v3` is live as notices in `session`, as the ladder gives it
+    /// The gate's pack is live as notices in `session`, as the ladder gives it
     /// there (26a): its judgments are marked and recorded `live`, and the
     /// gate hands it the turn's clients.
     pub fn notices_live(&self, session: &str) -> bool {
@@ -184,16 +194,22 @@ impl JudgeService {
     }
 
     /// The judgments made of a call at `gate`, by pack: those whose rows are
-    /// written, and those still in the sink's window.
+    /// written, and those still in the sink's window; the pack's own, or
+    /// [`PREVIOUS`]'s for a call judged before issue 72.
     pub fn of_call(&self, correlation_id: &str) -> Vec<(&'static str, String)> {
-        let id = judgment_id(SECURITY_PACK, correlation_id);
-        let made = self.pending_has(&id)
-            || self
-                .store
-                .inner()
-                .latest_by_key(theseus_store::kinds::LEDGER, &id)
-                .is_ok_and(|r| r.is_some());
-        made.then_some((SECURITY_PACK, id)).into_iter().collect()
+        [SECURITY_PACK, PREVIOUS]
+            .into_iter()
+            .filter_map(|pack| {
+                let id = judgment_id(pack, correlation_id);
+                let made = self.pending_has(&id)
+                    || self
+                        .store
+                        .inner()
+                        .latest_by_key(theseus_store::kinds::LEDGER, &id)
+                        .is_ok_and(|r| r.is_some());
+                made.then_some((pack, id))
+            })
+            .collect()
     }
 
     /// "Should have asked" on a call (`theseus policy tighten TOOL --call
@@ -384,6 +400,7 @@ async fn judge_gate(
         .filter(|j| j.pack == SECURITY_PACK && j.outcome == Outcome::Answered)
         .find_map(|j| Some((j, j.answer(RISKY)?.band.value)));
     if let Some((j, risky)) = scored {
+        let labels = super::labels::words(&super::labels::raised(j));
         crate::fact::To::Sink(&sink).tell(&crate::fact::judge::JudgeScored {
             scored: &theseus_protocol::judge::JudgeScored {
                 session_id: call.session_id.clone(),
@@ -396,6 +413,7 @@ async fn judge_gate(
                 mode: super::mark::mode_str(j.mode).into(),
                 risky,
                 percent: theseus_protocol::judge::percent(risky),
+                labels,
             },
         });
     }

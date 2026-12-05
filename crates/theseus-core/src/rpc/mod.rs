@@ -73,6 +73,7 @@ mod capture;
 mod card;
 mod card_stale;
 mod digest;
+mod digest_flagged;
 mod digest_google;
 mod digest_promises;
 mod forecast;

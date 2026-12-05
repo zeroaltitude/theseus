@@ -49,6 +49,7 @@ pub mod prove;
 pub mod replay;
 pub mod route_cases;
 pub mod score;
+pub mod score_nouls;
 pub mod state;
 
 #[cfg(any(test, feature = "fake"))]
@@ -97,6 +98,8 @@ mod tests_route_v13;
 mod tests_route_v14;
 #[cfg(test)]
 mod tests_route_v5;
+#[cfg(test)]
+mod tests_security_v4;
 #[cfg(test)]
 mod tests_threads;
 #[cfg(test)]

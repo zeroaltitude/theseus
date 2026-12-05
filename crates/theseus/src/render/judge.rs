@@ -449,6 +449,35 @@ mod tests {
         assert_eq!(text, ["  ! notified: proc.run · risk 12% (shadow)"]);
     }
 
+    /// Issue 72: a call's labels show beside its score on the stream, and a
+    /// notice for its labels leads with them.
+    #[test]
+    fn a_calls_labels_show_beside_its_score_and_lead_a_notice_for_them() {
+        let j = JudgeScored {
+            tool: "proc.run".into(),
+            mode: "live".into(),
+            percent: 12,
+            labels: vec!["secrets 94%".into(), "self 71%".into()],
+            ..Default::default()
+        };
+        assert_eq!(
+            scored_line(&j),
+            "  ! notified: proc.run · risk 12% (live); labels: secrets 94%, self 71%"
+        );
+        let n = JudgeNoticed {
+            tool: "proc.run".into(),
+            judgment: "jdg_1".into(),
+            percent: 12,
+            labels: vec!["secrets 94%".into()],
+            for_labels: true,
+            ..Default::default()
+        };
+        assert_eq!(
+            noticed_line(&n),
+            "  🔔 notified after it ran: proc.run · Jev: labels secrets 94% (risky 12%) · label it: theseus judge label jdg_1 right|wrong|noise"
+        );
+    }
+
     #[test]
     fn the_judge_line_says_off_or_its_counts() {
         assert_eq!(
