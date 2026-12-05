@@ -66,6 +66,11 @@ pub struct WrapperArgs {
     /// born in a cgroup of its own there, with its cap. `None`: no cgroup,
     /// and a stop finds the job's processes by its tree.
     pub cgroup: Option<crate::cgroup::Jobs>,
+    /// The light mask over an L0 command (2026-12-05, `crate::mask`): what it
+    /// is born unable to see. Paths only, so it rides on the wrapper's command
+    /// line (`--mask <json>`). `None`: no mask, as for every job that is not a
+    /// shell's (an L1 job has its own view).
+    pub mask: Option<crate::mask::MaskSpec>,
 }
 
 /// An L1 job's view and limits (M4 17b; design §2.2): what the wrapper
@@ -135,14 +140,27 @@ impl std::fmt::Debug for WrapperArgs {
             .field("umask", &self.umask.map(crate::umask::format))
             .field("redact", &self.redact)
             .field("output_max_bytes", &self.output_max_bytes)
+            .field("mask", &self.mask.as_ref().map(|m| m.hide.len()))
             .field("sandbox", &self.sandbox)
             .field("cgroup", &self.cgroup)
             .finish()
     }
 }
 
+/// Whether `name` steers the dynamic loader of the program it reaches
+/// (`LD_AUDIT`, `LD_PRELOAD` and every other `LD_*`, `GLIBC_TUNABLES`,
+/// `GCONV_PATH`). A job wrapper runs outside every mask and sandbox, so it never
+/// starts with one ([`spawn_detached`]): what such a variable loads would run
+/// there, before the mask is made (review r1's B1, 2026-12-05). The core
+/// refuses a call that sets one (`toolrun::forbidden_env`).
+pub fn loader_var(name: &str) -> bool {
+    name.starts_with("LD_") || name == "GLIBC_TUNABLES" || name == "GCONV_PATH"
+}
+
 /// Start `self_exe` in wrapper mode, detached. Returns the wrapper's pid,
 /// which is also written to the spool so a restarted harness can find it.
+/// The wrapper's environment, which its command inherits, is the job's
+/// without any loader variable ([`loader_var`]).
 /// `self_exe_args` is the prefix that puts the binary into wrapper mode
 /// (e.g. `["job-wrapper"]`); the wrapper flags follow.
 pub fn spawn_detached(
@@ -183,12 +201,21 @@ pub fn spawn_detached(
             .arg("--pids-max")
             .arg(cg.pids_max.to_string());
     }
+    if let Some(m) = &args.mask {
+        cmd.arg("--mask")
+            .arg(serde_json::to_string(m).context("encoding the mask")?);
+    }
     // The job's argv goes by the spool, not by this command line: its text
     // would sit on the wrapper's command line, where `pkill -f` finds it.
     spool.write_argv(&args.correlation_id, &args.argv)?;
     cmd.arg("--");
     cmd.env_clear();
-    cmd.envs(args.env.iter().map(|(k, v)| (k.as_str(), v.as_str())));
+    cmd.envs(
+        args.env
+            .iter()
+            .filter(|(k, _)| !loader_var(k))
+            .map(|(k, v)| (k.as_str(), v.as_str())),
+    );
     cmd.stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
@@ -686,7 +713,10 @@ fn cgroup_usage(args: &WrapperArgs, detail: &mut serde_json::Value) {
 /// The L0 command's pid, and on a test's thread its `Child`. A wrapper
 /// process starts it by `crate::spawn`, which copies nothing of the wrapper
 /// (theseus-ypqg), in the job's cgroup when it has one (theseus-a5nv); a test's
-/// thread by std, with the job's environment and the operator's umask.
+/// thread by std, with the job's environment and the operator's umask. Under
+/// the light mask when the job has one (`crate::mask`), in both: a mask that
+/// cannot be made is a command that does not start, never one that runs
+/// without it. The completion's `detail.mask` counts what it covered.
 fn spawn_l0(
     args: &WrapperArgs,
     reap: Reap,
@@ -694,6 +724,18 @@ fn spawn_l0(
     detail: &mut serde_json::Value,
 ) -> std::io::Result<(u32, Option<std::process::Child>)> {
     use std::os::fd::AsRawFd;
+    let mask = match args.mask.as_ref().map(crate::mask::Mask::new) {
+        Some(Ok(m)) => {
+            detail["mask"] = serde_json::json!({ "covered": m.covered.len() });
+            Some(m)
+        }
+        Some(Err(e)) => {
+            return Err(std::io::Error::other(format!(
+                "the mask over Theseus's own state could not be made: {e}"
+            )))
+        }
+        None => None,
+    };
     if matches!(reap, Reap::Descendants) {
         let cgroup = match args
             .cgroup
@@ -711,8 +753,8 @@ fn spawn_l0(
         let (argv, line) = crate::job_line::runner(&args.argv);
         let exec = crate::spawn::Exec::new(&argv, args.cwd.as_deref())?.with_env(line)?;
         let stdio = [null.as_raw_fd(), write.as_raw_fd(), err.as_raw_fd()];
-        let pid =
-            crate::spawn::spawn(&exec, stdio, args.umask, cgroup.map(crate::cgroup::Job::fd))?;
+        let cgroup = cgroup.map(crate::cgroup::Job::fd);
+        let pid = crate::spawn::spawn(&exec, stdio, args.umask, cgroup, mask.as_ref())?;
         // Made by the older call where `clone3` is refused (theseus-f7tz).
         if crate::spawn::by_clone() {
             detail["spawn_fallback"] = serde_json::json!(crate::spawn::FALLBACK);
@@ -732,12 +774,32 @@ fn spawn_l0(
     if let Some(c) = &args.cwd {
         command.current_dir(c);
     }
-    if let Some(u) = args.umask {
+    let umask = args.umask;
+    // std takes the working directory before `pre_exec`: the mask takes it again, under the covers.
+    let cwd = args
+        .cwd
+        .as_ref()
+        .map(|c| std::ffi::CString::new(c.as_os_str().as_encoded_bytes()))
+        .transpose()
+        .map_err(|_| std::io::Error::other("the working directory holds a NUL byte"))?;
+    if umask.is_some() || mask.is_some() {
         use std::os::unix::process::CommandExt;
-        // SAFETY: umask is async-signal-safe and touches only the child.
+        // SAFETY: umask, chdir and the mask's raw system calls are async-signal-safe, allocate
+        // nothing, and touch only the child.
         unsafe {
             command.pre_exec(move || {
-                libc::umask(u);
+                if let Some(m) = &mask {
+                    m.apply()
+                        .map_err(|(_, n)| std::io::Error::from_raw_os_error(n))?;
+                    if let Some(d) = &cwd {
+                        if libc::chdir(d.as_ptr()) != 0 {
+                            return Err(std::io::Error::last_os_error());
+                        }
+                    }
+                }
+                if let Some(u) = umask {
+                    libc::umask(u);
+                }
                 Ok(())
             });
         }
@@ -1529,6 +1591,7 @@ pub fn parse_wrapper_args<I: IntoIterator<Item = String>>(args: I) -> Result<Wra
     let mut redact = Vec::new();
     let mut output_max_bytes = DEFAULT_OUTPUT_MAX_BYTES;
     let mut sandbox = None;
+    let mut mask = None;
     let mut cgroup = None;
     let mut pids_max = 0;
     let mut argv = Vec::new();
@@ -1543,6 +1606,10 @@ pub fn parse_wrapper_args<I: IntoIterator<Item = String>>(args: I) -> Result<Wra
                 let v = it.next().unwrap_or_default();
                 sandbox =
                     Some(serde_json::from_str(&v).with_context(|| format!("bad --sandbox {v:?}"))?);
+            }
+            "--mask" => {
+                let v = it.next().unwrap_or_default();
+                mask = Some(serde_json::from_str(&v).with_context(|| format!("bad --mask {v:?}"))?);
             }
             "--output-max-bytes" => {
                 let v = it.next().unwrap_or_default();
@@ -1602,6 +1669,7 @@ pub fn parse_wrapper_args<I: IntoIterator<Item = String>>(args: I) -> Result<Wra
         output_max_bytes,
         sandbox,
         cgroup: cgroup.map(|dir| crate::cgroup::Jobs { dir, pids_max }),
+        mask,
     })
 }
 
@@ -1629,6 +1697,7 @@ mod tests {
             output_max_bytes: DEFAULT_OUTPUT_MAX_BYTES,
             sandbox: None,
             cgroup: None,
+            mask: None,
         }
     }
 
@@ -1684,6 +1753,7 @@ mod tests {
             output_max_bytes: DEFAULT_OUTPUT_MAX_BYTES,
             sandbox: None,
             cgroup: None,
+            mask: None,
         };
         run_wrapper(&args).unwrap();
         assert_eq!(std::fs::read_to_string(&out).unwrap(), "out\n");
@@ -1753,6 +1823,7 @@ mod tests {
             output_max_bytes: DEFAULT_OUTPUT_MAX_BYTES,
             sandbox: None,
             cgroup: None,
+            mask: None,
         };
         run_wrapper(&args).unwrap();
         let out = std::fs::read(spool.result_path("act_grant")).unwrap();
@@ -1820,6 +1891,7 @@ mod tests {
             output_max_bytes: 4096,
             sandbox: None,
             cgroup: None,
+            mask: None,
         };
         run_wrapper(&args).unwrap();
         assert!(after.exists(), "the job ran to its end");
@@ -1891,6 +1963,7 @@ mod tests {
             output_max_bytes: 4096,
             sandbox: None,
             cgroup: None,
+            mask: None,
         };
         run_wrapper(&args).unwrap();
         let out = std::fs::read(spool.result_path("act_run")).unwrap();

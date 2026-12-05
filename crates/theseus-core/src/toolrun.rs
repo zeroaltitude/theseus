@@ -35,8 +35,8 @@ use crate::scrub::{Cuts, Scrubber};
 
 mod guarded;
 pub(crate) mod prompt_floor;
-pub(crate) use guarded::{floor_without_prompt_files, in_a_copy};
 pub use guarded::sandbox_for;
+pub(crate) use guarded::{copies_beside, floor_without_prompt_files, in_a_copy};
 use guarded::{guarded_paths, state_dir_in_use};
 pub(crate) mod batch;
 mod calls;
@@ -413,8 +413,10 @@ fn forbidden_env(name: &str) -> bool {
         || n.contains("SECRET")
         || n.contains("PASSWORD")
         || n.contains("KEY")
-        || n == "LD_PRELOAD"
-        || n == "LD_LIBRARY_PATH"
+        // What steers the dynamic loader (`LD_AUDIT`, `LD_PRELOAD`, every other `LD_*`,
+        // `GLIBC_TUNABLES`, `GCONV_PATH`): it would load code into the job's wrapper, which runs
+        // outside the light mask and L1 (review r1's B1, 2026-12-05).
+        || theseus_kernel::job::loader_var(&n)
 }
 
 /// The job environment from `[tools] proc_env`: each configured name the
@@ -2164,7 +2166,8 @@ pub fn build_runtime(
     // Terminals (theseus-n88g.4): each program gets the job environment.
     let terms = Arc::new(
         crate::term::Terms::new(proc_env.clone())
-            .configured(t.term.keep_background, t.proc_sync_secs),
+            .configured(t.term.keep_background, t.proc_sync_secs)
+            .masked_by(sandbox.clone()),
     );
     if t.enabled {
         for tool in crate::term::tools::all(&terms) {

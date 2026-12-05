@@ -30,7 +30,7 @@ fn run(argv: &[&str]) -> std::io::Result<(String, i32)> {
     let (mut r, w) = std::io::pipe()?;
     let null = std::fs::File::open("/dev/null")?;
     let stdio = [null.as_raw_fd(), w.as_raw_fd(), w.as_raw_fd()];
-    let pid = crate::spawn::spawn(&e, stdio, Some(0o027), None)?;
+    let pid = crate::spawn::spawn(&e, stdio, Some(0o027), None, None)?;
     drop(w);
     let mut out = String::new();
     r.read_to_string(&mut out)?;
@@ -148,7 +148,7 @@ fn a_command_starts_in_its_cgroup_by_clone3_and_by_clone() {
             let null = std::fs::File::open("/dev/null").unwrap();
             let stdio = [null.as_raw_fd(), w.as_raw_fd(), w.as_raw_fd()];
             use std::os::fd::AsFd;
-            let pid = crate::spawn::spawn(&e, stdio, None, Some(cg.as_fd())).unwrap();
+            let pid = crate::spawn::spawn(&e, stdio, None, Some(cg.as_fd()), None).unwrap();
             drop(w);
             let mut out = String::new();
             r.read_to_string(&mut out).unwrap();
@@ -186,7 +186,7 @@ fn spawn_of_true_by_clone3_and_by_clone() {
         let mut took: Vec<_> = (0..200)
             .map(|_| {
                 let t0 = std::time::Instant::now();
-                let pid = crate::spawn::spawn(&e, stdio, None, None).unwrap();
+                let pid = crate::spawn::spawn(&e, stdio, None, None, None).unwrap();
                 // SAFETY: this test's own child.
                 unsafe { libc::waitpid(pid as libc::pid_t, &mut 0, 0) };
                 t0.elapsed()

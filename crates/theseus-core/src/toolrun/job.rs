@@ -558,6 +558,11 @@ impl ToolRuntime {
         // A git given a secret, or the git a gh given one runs: no hooks and
         // no fsmonitor program (theseus-ur1t).
         brokered.pin(&mut env);
+        // The light mask (2026-12-05): an L0 `proc.run` command is born unable to see Theseus's
+        // floor, its socket or the owner's multiplexers (`Sandbox::mask`). An L1 job has a view of
+        // its own, and no other tool's job is a shell's (`proc.sudo`'s, for one, stays outside).
+        let mask = (sandbox.is_none() && tool.name() == crate::sandbox::PROC_RUN)
+            .then(|| self.sandbox.mask());
         let mut args = WrapperArgs {
             spool_dir: spool.dir().to_path_buf(),
             correlation_id: correlation_id.into(),
@@ -579,6 +584,7 @@ impl ToolRuntime {
             sandbox,
             // The daemon's cgroup, once it is readied (theseus-a5nv).
             cgroup: theseus_kernel::cgroup::ready_jobs().cloned(),
+            mask,
         };
         // The values go with the spawn, as its environment, or nowhere; the
         // copies here are wiped either way.

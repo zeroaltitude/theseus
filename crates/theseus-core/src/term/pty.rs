@@ -61,6 +61,10 @@ pub struct Spawn<'a> {
     pub rows: u16,
     pub cols: u16,
     pub umask: Option<u32>,
+    /// The light mask (2026-12-05, `theseus_kernel::mask`): what the program is
+    /// born unable to see. A mask that cannot be made is a program that does
+    /// not start.
+    pub mask: Option<&'a theseus_kernel::mask::MaskSpec>,
 }
 
 fn last_error(what: &str) -> std::io::Error {
@@ -120,6 +124,17 @@ impl Pty {
             .argv
             .first()
             .ok_or_else(|| std::io::Error::other("no program to run"))?;
+        let mask = s
+            .mask
+            .map(theseus_kernel::mask::Mask::new)
+            .transpose()
+            .map_err(|e| {
+                std::io::Error::other(format!("the mask over Theseus's own state: {e}"))
+            })?;
+        // std takes the working directory before `pre_exec`: the mask takes it again, under the
+        // covers, so a directory it hides is the cover there too.
+        let cwd = std::ffi::CString::new(s.cwd.as_os_str().as_encoded_bytes())
+            .map_err(|_| std::io::Error::other("the working directory holds a NUL byte"))?;
         let (master, slave, slave_path) = open_pair(s.rows, s.cols)?;
         let mut cmd = Command::new(program);
         cmd.args(&s.argv[1..])
@@ -130,8 +145,8 @@ impl Pty {
             .stdout(Stdio::from(slave.try_clone()?))
             .stderr(Stdio::from(slave));
         let umask = s.umask;
-        // SAFETY: setsid, ioctl, and umask are async-signal-safe, and touch
-        // only the child.
+        // SAFETY: setsid, ioctl, umask, chdir and the mask's raw system calls
+        // are async-signal-safe, allocate nothing, and touch only the child.
         unsafe {
             cmd.pre_exec(move || {
                 // Its own session and process group, so a close reaches the
@@ -142,6 +157,13 @@ impl Pty {
                 }
                 if libc::ioctl(0, libc::TIOCSCTTY, 0) == -1 {
                     return Err(std::io::Error::last_os_error());
+                }
+                if let Some(m) = &mask {
+                    m.apply()
+                        .map_err(|(_, n)| std::io::Error::from_raw_os_error(n))?;
+                    if libc::chdir(cwd.as_ptr()) != 0 {
+                        return Err(std::io::Error::last_os_error());
+                    }
                 }
                 if let Some(u) = umask {
                     libc::umask(u);
@@ -940,6 +962,7 @@ mod backpressure_tests {
                 rows: 24,
                 cols: 80,
                 umask: None,
+                mask: None,
             })
             .unwrap(),
         );
@@ -1021,6 +1044,7 @@ mod real_shell_tests {
                 rows: 24,
                 cols: 80,
                 umask: None,
+                mask: None,
             })
             .unwrap(),
         );

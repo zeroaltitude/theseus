@@ -78,7 +78,9 @@ starts. _(2026-12-05: the floor reads no command line any more, so it holds thos
 one, and `notify_argv` and `allow_argv` are retired outright: a config that names either fails to load, saying
 why. The same day the floor gained the index beside each store, the key file of Theseus's own MCP server, and every
 copy kept beside one of its paths, by name: a store's `store-cold-*` copy, a `bindings.toml.bak-*` or a settings
-file's backup.)_
+file's backup. A command is kept from those paths by the light mask instead: every `proc.run` command and terminal program at
+L0 starts in namespaces of its own where they, the daemon's socket and the owner's multiplexers' sockets are covered,
+`docs/design/shell-mask.md`.)_
 
 Four things follow from that retirement, none of them separately asked for, each pinned by a test: `~/.ssh` and
 `~/.gnupg` are no longer hidden from an L1 job (`~/.aws` still is, by L1's own credentials rule); one session's

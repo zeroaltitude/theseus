@@ -26,11 +26,13 @@
 //!   whom Linux exempts from it, gets no L1 job at all (theseus-pv6i).
 
 mod builder_view;
+mod doors;
 pub mod new_install;
 mod self_build;
 pub use builder_view::{
     env as builder_env, BUILDER_OUTPUT_MB, BUILDER_PIDS, BUILDER_SCRATCH_MB, BUILDER_TMP_MB,
 };
+pub use doors::{doors, private_dirs};
 pub use self_build::{env as self_build_env, node_home, supply_chain, SelfBuild, NODE_PIN};
 
 use std::path::{Path, PathBuf};
@@ -630,6 +632,52 @@ const CREDENTIALS: [&str; 3] = [
     "~/.aws",
 ];
 
+/// The owner's terminal multiplexers' control sockets, which can type into his
+/// own panes (Tabitha's mask design, 2026-12-05): Rex's runtime directory and
+/// herdr's, covered whole so that a server that starts after a job does is out
+/// of its reach too, and a socket `HERDR_SOCKET_PATH` names. One that is not
+/// there is passed over when the mask is made.
+pub fn multiplexers() -> Vec<PathBuf> {
+    let config =
+        env_path("XDG_CONFIG_HOME").or_else(|| env_path("HOME").map(|h| h.join(".config")));
+    let mut out = vec![runtime_dir().join("rex")];
+    out.extend(config.map(|c| c.join("herdr")));
+    out.extend(env_path("HERDR_SOCKET_PATH"));
+    // A tmux server's socket where `$TMUX` names one outside tmux's own directory (which is the
+    // child's own: `private_dirs`), and screen's directory, whoever's servers are in it.
+    out.extend(
+        std::env::var("TMUX")
+            .ok()
+            .and_then(|t| t.split(',').next().map(PathBuf::from)),
+    );
+    out.push(PathBuf::from("/run/screen"));
+    out.retain(|p| p.is_absolute());
+    out
+}
+
+/// The 1Password CLI's daemon socket, `op-daemon.sock` in the runtime
+/// directory, beside its credentials in `~/.config/op` (which are on the
+/// floor): a shell child that reached it could ask the vault's program for
+/// what it holds. The mask covers it; the floor does not name it, since no
+/// file tool is given a socket (Tabitha's ruling of 2026-12-05 13:35).
+pub fn vault_daemon_socket() -> PathBuf {
+    runtime_dir().join("op-daemon.sock")
+}
+
+/// This user's runtime directory: `XDG_RUNTIME_DIR`, or `/run/user/<uid>`.
+fn runtime_dir() -> PathBuf {
+    // SAFETY: geteuid cannot fail.
+    let uid = unsafe { libc::geteuid() };
+    env_path("XDG_RUNTIME_DIR").unwrap_or_else(|| PathBuf::from(format!("/run/user/{uid}")))
+}
+
+/// The variable `k` as a path, when it is set and not empty.
+fn env_path(k: &str) -> Option<PathBuf> {
+    std::env::var_os(k)
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+}
+
 /// L1's state in a daemon: its settings, the view a job gets, the last L1
 /// launch heard of, why L1 refuses every job here (a root daemon), and the
 /// jobs by class.
@@ -655,6 +703,11 @@ pub struct Sandbox {
     /// a job that went on in the background, until its action ends
     /// (`prune`). In memory only: the row is the record.
     running: Mutex<std::collections::BTreeMap<String, RunningJob>>,
+    /// What the light mask hides from a shell child at L0 (2026-12-05,
+    /// `theseus_kernel::mask`): the floor, and what `hide` adds (the daemon's
+    /// socket, a soul the book names). Not `CREDENTIALS`: L0 keeps the
+    /// operator's own credentials, as it always has.
+    mask: Mutex<Vec<PathBuf>>,
 }
 
 impl Sandbox {
@@ -675,6 +728,13 @@ impl Sandbox {
         {
             if !hidden.contains(&p) {
                 hidden.push(p);
+            }
+        }
+        // The light mask's list: the floor alone, each once (`mask`).
+        let mut mask: Vec<PathBuf> = Vec::new();
+        for p in floor.iter().filter_map(|p| std::path::absolute(p).ok()) {
+            if !mask.contains(&p) {
+                mask.push(p);
             }
         }
         let view = L1 {
@@ -698,6 +758,7 @@ impl Sandbox {
             egress: Default::default(),
             refused_last: Mutex::default(),
             telemetry: std::sync::OnceLock::new(),
+            mask: Mutex::new(mask),
             running: Mutex::default(),
         }
     }
@@ -782,14 +843,48 @@ impl Sandbox {
         }
     }
 
-    /// One more path no view may show: the daemon's socket, once known.
+    /// One more path no view may show, and no masked shell child either: the
+    /// daemon's socket, once known, and a soul the book names.
     pub fn hide(&self, p: PathBuf) {
         let Ok(p) = std::path::absolute(&p) else {
             return;
         };
         let mut v = self.view.lock().unwrap();
         if !v.hidden.contains(&p) {
-            v.hidden.push(p);
+            v.hidden.push(p.clone());
+        }
+        let mut m = self.mask.lock().unwrap();
+        if !m.contains(&p) {
+            m.push(p);
+        }
+    }
+
+    /// What a shell child at L0 is masked from (2026-12-05): Theseus's floor,
+    /// the copies kept beside its paths that are there now (a cold copy of a
+    /// store, a backup of the bindings or the config file:
+    /// `toolrun::copies_beside`, read again at every call), its socket, the
+    /// 1Password CLI's daemon socket ([`vault_daemon_socket`]), the owner's
+    /// terminal multiplexers' control sockets ([`multiplexers`]) and every
+    /// other door to something outside the mask that would run or read for it
+    /// ([`doors`]); and the runtime and tmux directories, which it gets empty
+    /// and of its own ([`private_dirs`]). Paths only; the wrapper makes the
+    /// covers of those that are there when the child starts
+    /// (`theseus_kernel::mask`).
+    pub fn mask(&self) -> theseus_kernel::mask::MaskSpec {
+        let mut hide = self.mask.lock().unwrap().clone();
+        let copies = crate::toolrun::copies_beside(&hide);
+        let more = multiplexers()
+            .into_iter()
+            .chain([vault_daemon_socket()])
+            .chain(doors());
+        for p in copies.into_iter().chain(more) {
+            if p.is_absolute() && !hide.contains(&p) {
+                hide.push(p);
+            }
+        }
+        theseus_kernel::mask::MaskSpec {
+            hide,
+            private: private_dirs(),
         }
     }
 
@@ -965,6 +1060,41 @@ fn theseus_sandbox_limits(cfg: &SandboxConfig) -> theseus_sandbox::Limits {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// The light mask's list (2026-12-05): the floor it was made with, what
+    /// `hide` adds (the daemon's socket), the copies kept beside a floor path
+    /// that are there at the call (one made after the sandbox was, too), the
+    /// 1Password CLI's daemon socket, the owner's multiplexers', the other
+    /// doors out (`doors`), and the directories made the child's own.
+    #[test]
+    fn the_mask_names_the_floor_its_copies_and_the_owners_sockets() {
+        let d = tempfile::tempdir().unwrap();
+        let state = d.path().canonicalize().unwrap();
+        std::fs::create_dir(state.join("store")).unwrap();
+        let sandbox = Sandbox::new(&Default::default(), &[], &[state.join("store")]);
+        let cold = state.join("store-cold-20261201-0101-format60");
+        std::fs::create_dir(&cold).unwrap();
+        std::fs::create_dir(state.join("storefront")).unwrap();
+        sandbox.hide(state.join("theseus.sock"));
+        let spec = sandbox.mask();
+        let hide = &spec.hide;
+        let named = [state.join("store"), cold, state.join("theseus.sock")];
+        for p in named
+            .into_iter()
+            .chain([vault_daemon_socket()])
+            .chain(multiplexers())
+            .chain(["/run/docker.sock", "/run/WSL"].map(PathBuf::from))
+        {
+            assert!(hide.contains(&p), "{p:?}: {hide:?}");
+        }
+        assert!(!hide.contains(&state.join("storefront")), "{hide:?}");
+        // The runtime and tmux directories are the child's own, empty and writable.
+        assert_eq!(spec.private, private_dirs());
+        assert_eq!(
+            vault_daemon_socket().file_name(),
+            Some(std::ffi::OsStr::new("op-daemon.sock"))
+        );
+    }
 
     /// Where L1 refuses every job, `proc.run` is not offered a `sandbox` input;
     /// where it can run, the schema is the default one (theseus-n88g.13).

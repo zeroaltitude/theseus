@@ -224,7 +224,8 @@ person or program answering a card. It does not protect against a program that r
 - Anyone with your account's shell can remove the proof's file and pair their own app.
 - The prompt files are on the same floor as the settings file: a file tool given one stops and waits for you at every
   setting, whatever the tool's posture (only a call given the file is held: a glob, a whole directory moved or copied,
-  and a shell command, whose text is never read, are not stopped by the floor). That is the files
+  and a shell command, whose text is never read, are not stopped by the floor; a shell command cannot see them, since
+  every command and terminal runs under the light mask, `docs/design/shell-mask.md`). That is the files
   the settings name as context files, both places a persona's file is kept by default (`personas/` and the older `persona/` in the state directory,
   whole, with the copies kept beside a file), every file a persona's own record names as its file wherever it is, and a
   copy kept beside any of them. Only Theseus's own program writes them, after your yes, and only your own turn reads

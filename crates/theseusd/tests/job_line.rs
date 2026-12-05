@@ -24,6 +24,7 @@ fn run(spool: &Spool, id: &str, argv: &[&str]) -> (i64, String) {
         output_max_bytes: job::DEFAULT_OUTPUT_MAX_BYTES,
         sandbox: None,
         cgroup: None,
+        mask: None,
     };
     job::spawn_detached(
         Path::new(env!("CARGO_BIN_EXE_theseusd")),
