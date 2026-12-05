@@ -76,7 +76,8 @@ fn button(answer: Answer, key: &str, words: &str, style: ButtonStyle) -> Compone
 
 /// A person card's buttons, for the person's key. An ambiguous person offers
 /// Reject alone.
-pub(crate) fn buttons(key: &str, ambiguous: bool) -> Vec<Component> {
+pub(crate) fn buttons((key, ambiguous): &(String, bool)) -> Vec<Component> {
+    let (key, ambiguous) = (key.as_str(), *ambiguous);
     let mut row = Vec::new();
     if !ambiguous {
         row.push(button(Answer::Accept, key, "Accept", ButtonStyle::Success));
@@ -101,14 +102,15 @@ pub(crate) fn parse(custom_id: &str) -> Option<(Answer, String)> {
         .then(|| (answer, hash.to_string()))
 }
 
-/// The key a card is for, from the core's `proposal_card` post.
-pub(crate) fn key_of(body: &Value) -> String {
-    body["key"].as_str().unwrap_or("").to_string()
-}
-
-/// Whether the card's person is ambiguous, from the post.
-pub(crate) fn ambiguous_of(body: &Value) -> bool {
-    body["ambiguous"] == true
+/// The courier's draw of the core's `proposal_card` post: its words, its custom-id stem, and the
+/// person's key with whether they are ambiguous.
+pub(crate) fn card(body: &Value, correlation_id: &str) -> (String, String, crate::render::Buttons) {
+    let key = body["key"].as_str().unwrap_or("").to_string();
+    (
+        body["text"].as_str().unwrap_or("").to_string(),
+        format!("prop:{correlation_id}"),
+        crate::render::Buttons::Proposal((key, body["ambiguous"] == true)),
+    )
 }
 
 /// The group a hash names, among the live groups.
@@ -270,7 +272,7 @@ mod tests {
     #[test]
     fn a_person_has_accept_and_reject_and_parses_back() {
         let key = "person:per_1";
-        let got = ids(&buttons(key, false));
+        let got = ids(&buttons(&(key.to_string(), false)));
         let h = hash_of(key);
         assert_eq!(got, [format!("prop:a:{h}"), format!("prop:r:{h}")]);
         for id in &got {
@@ -282,7 +284,7 @@ mod tests {
 
     #[test]
     fn an_ambiguous_person_offers_reject_alone() {
-        let got = ids(&buttons("name:eric", true));
+        let got = ids(&buttons(&("name:eric".to_string(), true)));
         assert_eq!(got.len(), 1);
         assert!(got[0].starts_with("prop:r:"));
     }
