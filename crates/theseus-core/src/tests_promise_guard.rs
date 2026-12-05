@@ -153,63 +153,11 @@ fn script(req: &ProviderRequest, mode: &str) -> Scripted {
         }
         return Scripted::text("Item 1 of 2 is done. I'll continue with item 2 next.");
     }
-    match answered(req).as_deref() {
-        Some("w_item") => return Scripted::text(PROMISE),
-        Some("w_wake") => return Scripted::text("A wake is set for item 2."),
-        Some("w_task") => return Scripted::text("Item 2 runs as a task now."),
-        Some("r_cfg") => return Scripted::text("The config is fine; the tide tables load."),
-        Some("t_task") => return Scripted::text("Started it."),
-        // A wake set and cancelled in the same turn (review A3), and in `reset` set again.
-        Some("w_set") => {
-            let id = wake_id_in(req);
-            return Scripted::tools(
-                "Cancelling it.",
-                &[("w_cancel", "wake_cancel", json!({"id": id}))],
-            );
-        }
-        Some("w_cancel") if mode == "reset" => {
-            return Scripted::tools(
-                "Setting it later.",
-                &[(
-                    "w_set2",
-                    "wake_at",
-                    json!({"after": "2h", "note": "check the cache later"}),
-                )],
-            )
-        }
-        Some("w_cancel") | Some("w_set2") => return Scripted::text(PROMISE),
-        Some("j_slow") if last.contains("reef-42") => {
-            return Scripted::text("The slow job finished: reef-42.")
-        }
-        Some("j_slow") => return Scripted::text("Started; I'll report back."),
-        Some(_) => return Scripted::text("Noted."),
-        None => {}
+    if let Some(id) = answered(req) {
+        return after_call(req, &id, mode, &last);
     }
     if last.contains(GUARD) {
-        return match mode {
-            "wake" => Scripted::tools(
-                "Setting a wake.",
-                &[(
-                    "w_wake",
-                    "wake_at",
-                    json!({"after": "15m", "note": "continue with item 2"}),
-                )],
-            ),
-            "task" => Scripted::tools(
-                "Starting item 2 as a task.",
-                &[(
-                    "w_task",
-                    "task_create",
-                    json!({"brief": "Write item 2 of the tide card for the Wrenfield lane.",
-                           "budget_usd": 1.0,
-                           "arrangement": {"pieces": [{"quote": "PLEASE DO task", "role": "objective"}]}}),
-                )],
-            ),
-            "stop" => Scripted::text("I've stopped here: item 2 needs your call on the cache."),
-            "nudged" => Scripted::text("I've stopped here: the docs are yours to schedule."),
-            "again" => Scripted::text("I'll continue with item 3 next."),
-            _ => Scripted::text(PROMISE),
-        };
+        return held(mode);
     }
     if last.contains("⏰ wake") {
         return match mode {
@@ -232,6 +180,66 @@ fn script(req: &ProviderRequest, mode: &str) -> Scripted {
             )],
         );
     }
+    opening(mode, &last)
+}
+
+/// The answer to a call's result, by the call's id.
+fn after_call(req: &ProviderRequest, id: &str, mode: &str, last: &str) -> Scripted {
+    match id {
+        "w_cancel" if mode == "reset" => Scripted::tools(
+            "Setting it later.",
+            &[(
+                "w_set2",
+                "wake_at",
+                json!({"after": "2h", "note": "check the cache later"}),
+            )],
+        ),
+        "w_item" | "w_cancel" | "w_set2" => Scripted::text(PROMISE),
+        "w_wake" => Scripted::text("A wake is set for item 2."),
+        "w_task" => Scripted::text("Item 2 runs as a task now."),
+        "r_cfg" => Scripted::text("The config is fine; the tide tables load."),
+        "t_task" => Scripted::text("Started it."),
+        // A wake set and cancelled in the same turn (review A3), and in `reset` set again.
+        "w_set" => Scripted::tools(
+            "Cancelling it.",
+            &[("w_cancel", "wake_cancel", json!({"id": wake_id_in(req)}))],
+        ),
+        "j_slow" if last.contains("reef-42") => Scripted::text("The slow job finished: reef-42."),
+        "j_slow" => Scripted::text("Started; I'll report back."),
+        _ => Scripted::text("Noted."),
+    }
+}
+
+/// The answer to the guard, by the mode.
+fn held(mode: &str) -> Scripted {
+    match mode {
+        "wake" => Scripted::tools(
+            "Setting a wake.",
+            &[(
+                "w_wake",
+                "wake_at",
+                json!({"after": "15m", "note": "continue with item 2"}),
+            )],
+        ),
+        "task" => Scripted::tools(
+            "Starting item 2 as a task.",
+            &[(
+                "w_task",
+                "task_create",
+                json!({"brief": "Write item 2 of the tide card for the Wrenfield lane.",
+                       "budget_usd": 1.0,
+                       "arrangement": {"pieces": [{"quote": "PLEASE DO task", "role": "objective"}]}}),
+            )],
+        ),
+        "stop" => Scripted::text("I've stopped here: item 2 needs your call on the cache."),
+        "nudged" => Scripted::text("I've stopped here: the docs are yours to schedule."),
+        "again" => Scripted::text("I'll continue with item 3 next."),
+        _ => Scripted::text(PROMISE),
+    }
+}
+
+/// The answer to the owner's input, by the mode.
+fn opening(mode: &str, last: &str) -> Scripted {
     match mode {
         "waits" => Scripted::text("Tell me when the card is approved and I'll continue."),
         "check" => Scripted::tools(
