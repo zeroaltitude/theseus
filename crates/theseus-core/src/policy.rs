@@ -681,10 +681,14 @@ impl ToolPolicy {
 
     /// What of the call is on the floor: a path it is given (a file tool's
     /// path, a command's working directory), or a string an MCP call is given
-    /// that is such a path whole. Never a command's text.
+    /// that is such a path whole, in a floor path or in a copy kept beside one
+    /// (`store-cold-*`, `bindings.toml.bak-*`). Never a command's text.
     fn floor(&self, v: &View) -> Option<String> {
-        let on =
-            |p: &Path| self.floor_paths.iter().any(|f| paths::within(p, f)) || self.prompt.holds(p);
+        let on = |p: &Path| {
+            self.floor_paths.iter().any(|f| paths::within(p, f))
+                || crate::toolrun::in_a_copy(p, &self.floor_paths)
+                || self.prompt.holds(p)
+        };
         if let Some(p) = v.resources.iter().find(|p| on(p)) {
             return Some(format!("{} is {FLOOR_STATE}", p.display()));
         }

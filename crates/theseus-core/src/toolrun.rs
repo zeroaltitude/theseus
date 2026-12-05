@@ -35,7 +35,7 @@ use crate::scrub::{Cuts, Scrubber};
 
 mod guarded;
 pub(crate) mod prompt_floor;
-pub(crate) use guarded::floor_without_prompt_files;
+pub(crate) use guarded::{floor_without_prompt_files, in_a_copy};
 pub use guarded::sandbox_for;
 use guarded::{guarded_paths, state_dir_in_use};
 pub(crate) mod batch;

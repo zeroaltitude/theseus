@@ -925,3 +925,41 @@ fn deciding_stays_well_under_a_millisecond() {
     );
     assert!(per < std::time::Duration::from_millis(1), "{per:?}");
 }
+
+/// A copy kept beside a floor path is the floor's too (the floor's gaps of
+/// 2026-12-05): a cold copy of the store and a backup of a floored file wait
+/// at every posture, read or written, made before the floor was or after it,
+/// and inside one too. A name that only begins the same way does not.
+#[test]
+fn a_copy_kept_beside_a_floor_path_waits_at_every_posture() {
+    let (_d, root) = workspace();
+    let state = root.join("state");
+    std::fs::create_dir_all(state.join("store")).unwrap();
+    std::fs::write(state.join("bindings.toml"), "").unwrap();
+    let p = |enforcement| ToolPolicy {
+        roots: vec![root.clone()],
+        floor_paths: vec![state.join("store"), state.join("bindings.toml")],
+        prompt: Default::default(),
+        ..policy(&root, enforcement)
+    };
+    for enforcement in [Posture::Open, Posture::Notify, Posture::Approve] {
+        let p = p(enforcement);
+        for (tool, access) in [("fs.read", Access::Read), ("fs.write", Access::Write)] {
+            for (path, floor) in [
+                (state.join("store-cold-20261120-1230-format59/wal/1"), true),
+                (state.join("store.bak"), true),
+                (state.join("bindings.toml.bak-20261115-2322-notify"), true),
+                (state.join("bindings.toml.pre-voice"), true),
+                (state.join("storefront/x"), false),
+                (state.join("bindings.tomlx"), false),
+            ] {
+                let out = p.decide(&T(tool), &plan(path.clone(), access, None));
+                assert_eq!(out.floor, floor, "{tool} {path:?}: {}", out.reason);
+                if floor {
+                    assert_eq!(out.posture, Posture::Approve, "{tool} {path:?}");
+                    assert!(out.reason.contains("(floor: "), "{}", out.reason);
+                }
+            }
+        }
+    }
+}
