@@ -48,6 +48,8 @@ struct Seen {
     writers: Mutex<Vec<Value>>,
     /// What each request was answered with, by its place in `requests`: for a failure to print.
     answers: Mutex<std::collections::HashMap<usize, String>>,
+    /// Texts to say instead of "Nothing to do.": a prompt holding the phrase gets the text (`say`).
+    says: Mutex<Vec<(String, String)>>,
 }
 
 pub struct FakeModel {
@@ -76,6 +78,17 @@ impl FakeModel {
             }
         });
         Self { base, seen }
+    }
+
+    /// Answer a call with no tool calls for it, whose prompt holds `phrase`,
+    /// with `text` rather than "Nothing to do." (issue 73: a reply that ends
+    /// on a promise). The first phrase that matches wins.
+    pub fn say(&self, phrase: &str, text: &str) {
+        self.seen
+            .says
+            .lock()
+            .unwrap()
+            .push((phrase.into(), text.into()));
     }
 
     /// Every request's body so far, in arrival order.
@@ -276,10 +289,18 @@ fn answer(mut stream: TcpStream, calls: &Calls, seen: &Seen) -> std::io::Result<
         answered("text \"Done.\" (it carries a tool result)".into());
         text_turn(model, "Done.")
     } else {
+        let said = {
+            let says = seen.says.lock().unwrap();
+            let p = prompt(&req);
+            says.iter()
+                .find(|(phrase, _)| p.contains(phrase.as_str()))
+                .map(|(_, t)| t.clone())
+        };
         match calls(&prompt(&req)) {
             c if c.is_empty() => {
-                answered("text \"Nothing to do.\" (no call for this prompt)".into());
-                text_turn(model, "Nothing to do.")
+                let text = said.unwrap_or_else(|| "Nothing to do.".into());
+                answered(format!("text {text:?} (no call for this prompt)"));
+                text_turn(model, &text)
             }
             c => {
                 let names: Vec<&str> = c.iter().map(|(name, _)| *name).collect();
