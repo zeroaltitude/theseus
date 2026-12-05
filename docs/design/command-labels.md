@@ -40,7 +40,8 @@ did. No label holds, delays or re-plans a call. The call's posture comes from po
     its reasons.
 - **In the digest, as a count**: `🏷️ 3 calls flagged by Jev's labels: secrets 2 · self 1`. These are the window's
   calls with a label in its act band (`rpc/digest_flagged.rs`). The count is read from `judge:security`'s
-  `judge.call` rows, newest first, at most 2,000 judgments.
+  `judge.call` rows, newest first. It stops at 5,000 `judge.call` rows of every pack fetched, or 2,000 security
+  judgments, and when it stops early the line says the counts are the newest judgments'.
 - **In the record**: every label's probability and band is in the judgment's `judge.call` row, as every answer is.
 
 ## The daily pause, kept apart
@@ -55,6 +56,10 @@ labeled `noise` in a day. Label notices are counted on **a day of their own**:
   (`what: "label_notices"`, keyed `label_notices_paused_<day>`) and its own META mark. Health says
   `on; label notices paused until <day>: <why>`.
 - A label notice never lands a notice event on the ladder, and the ladder never reads the labels' pause.
+- A press on a label notice (right, wrong or noise) lands no label event on the ladder either
+  (`JudgeService::after_label` says the notice was for labels, and the label RPC skips `land_label`).
+- A `noise` press today on a label notice from an earlier day counts toward the labels' day, after a restart too.
+  The day's read looks that notice up by its key, once per judgment.
 
 So a busy day of labels never pauses a `risky` notice and never rolls the pack back. `risky`'s and `steered`'s notice
 behaviour is v3's exactly: the same questions, bars, condition, brake and ladder events.
@@ -70,8 +75,9 @@ the owner's yes (design §2.7). His instruction of 2026-12-05 09:13 MST is that 
 - A "should have asked" press on a call v3 judged still finds that judgment (`gate::PREVIOUS`).
 - The owner's `noise` on a v3 judgment still counts that day.
 - The notices' switch follows the gate's pack (`config::judge::NOTICES_PACK`). An operator's
-  `[judge.packs."security.v3"] notices` still loads and still switches the notices while v4's own line is silent;
-  health's config check warns of it once.
+  `[judge.packs."security.v3"]` line still loads, and its `rung`, `sample` and `notices` stand for v4 key by key
+  while v4's own line does not set them (`JudgeConfig::field`). The config check says once to move the line
+  (`JudgeConfig::moved`).
 
 ## The eval
 
