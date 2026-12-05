@@ -416,6 +416,8 @@ mod tests_initiative;
 #[cfg(test)]
 mod tests_injection_tiers;
 #[cfg(test)]
+mod tests_issue73;
+#[cfg(test)]
 mod tests_item_labels;
 #[cfg(test)]
 mod tests_job_ask;
@@ -571,6 +573,8 @@ mod tests_project_context;
 mod tests_project_tasks;
 #[cfg(test)]
 mod tests_projects;
+#[cfg(test)]
+mod tests_promise_guard;
 #[cfg(test)]
 mod tests_prove;
 #[cfg(test)]

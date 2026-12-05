@@ -1,7 +1,9 @@
 //! What Theseus said first, and how it did (theseus-slvl.9): a reply that
 //! promised a follow-up and did or did not schedule one in the same turn, a
 //! message the daemon sent unprompted, and the owner's verdict on it. Rows
-//! only; each rides the frame its site already writes.
+//! only; each rides the frame its site already writes. The promise rule
+//! (issue 73) adds the guard's row, and the sentence, its reader and what the
+//! harness did to the kept and unkept ones.
 
 use serde_json::{json, Value};
 use theseus_protocol::LedgerKind;
@@ -16,34 +18,110 @@ pub struct PromiseKept<'a> {
     pub phrase: &'a str,
     /// Wakes, tasks and watches the turn set.
     pub scheduled: u32,
+    /// The sentence that promised, and the reader that found it
+    /// (`closing_words`).
+    pub said: &'a str,
+    pub by: &'a str,
+    /// The turn was held once before it kept it (`promise.guarded`).
+    pub guarded: bool,
 }
 
 impl Fact for PromiseKept<'_> {
     const KIND: Option<LedgerKind> = Some(LedgerKind::PromiseKept);
 
     fn row(&self) -> Value {
-        json!({"phrase": self.phrase, "scheduled": self.scheduled})
+        let mut v = json!({"phrase": self.phrase, "scheduled": self.scheduled,
+                           "said": self.said, "by": self.by});
+        if self.guarded {
+            v["guarded"] = json!(true);
+        }
+        v
     }
 }
 
 /// `promise.unkept`: a reply promised a follow-up and its turn scheduled
-/// nothing, so nothing will wake to keep it.
+/// nothing, so nothing it set will wake to keep it. With the promise rule on,
+/// `wake` is the wake the harness set instead (issue 73), or `why` none was.
 pub struct PromiseUnkept<'a> {
     pub phrase: &'a str,
+    pub said: &'a str,
+    pub by: &'a str,
+    /// The turn was held once and told to back it.
+    pub guarded: bool,
+    /// `unbacked`, `wake`, or `stopped` (told once, the reply said it stopped).
+    pub outcome: &'a str,
+    /// The harness's wake: its id and due time.
+    pub wake: Option<(&'a str, u64)>,
+    /// Why no wake was set, when the rule acted and set none.
+    pub why: Option<&'a str>,
 }
 
 impl Fact for PromiseUnkept<'_> {
     const KIND: Option<LedgerKind> = Some(LedgerKind::PromiseUnkept);
 
     fn row(&self) -> Value {
-        json!({"phrase": self.phrase})
+        let mut v = json!({"phrase": self.phrase, "said": self.said, "by": self.by,
+                           "outcome": self.outcome});
+        if self.guarded {
+            v["guarded"] = json!(true);
+        }
+        if let Some((id, due)) = self.wake {
+            v["wake"] = json!({"wake_id": id, "due_at_ms": due});
+        }
+        if let Some(why) = self.why {
+            v["why"] = json!(why);
+        }
+        v
+    }
+
+    fn narrate(&self, say: &mut Say<'_>) {
+        let then = match (self.wake, self.outcome) {
+            (Some(_), _) => " The harness set a wake to keep it.",
+            (None, "stopped") => " Told once, the reply said it stopped.",
+            _ => "",
+        };
+        say.line(
+            Context,
+            format!(
+                "Context: the reply promised a follow-up (\"{}\") and the turn scheduled none.{then}",
+                self.phrase
+            ),
+        );
+    }
+}
+
+/// `promise.guarded` (issue 73): a turn in a private place ended on a promise
+/// of undone work with nothing set to do it, and was held once, told to back
+/// it or say it stopped. The row and the harness's node ride one frame.
+pub struct PromiseGuarded<'a> {
+    /// The phrase (or rule) of the reader that found it, and the sentence.
+    pub phrase: &'a str,
+    pub said: &'a str,
+    pub by: &'a str,
+    /// The loop whose answer promised.
+    pub loop_index: u32,
+    /// `loop.v2`'s verdict on the same stop, when it was judged live there:
+    /// recorded beside the reader's, in shadow (nothing here acts on it).
+    pub jev: Option<Value>,
+}
+
+impl Fact for PromiseGuarded<'_> {
+    const KIND: Option<LedgerKind> = Some(LedgerKind::PromiseGuarded);
+
+    fn row(&self) -> Value {
+        let mut v = json!({"phrase": self.phrase, "said": self.said, "by": self.by,
+                           "loop": self.loop_index});
+        if let Some(j) = &self.jev {
+            v["jev"] = j.clone();
+        }
+        v
     }
 
     fn narrate(&self, say: &mut Say<'_>) {
         say.line(
             Context,
             format!(
-                "Context: the reply promised a follow-up (\"{}\") and the turn scheduled none.",
+                "Context: the reply promised more (\"{}\") with nothing set to do it; the turn was held once.",
                 self.phrase
             ),
         );

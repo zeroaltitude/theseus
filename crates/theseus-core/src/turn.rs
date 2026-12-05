@@ -103,7 +103,7 @@ mod persona_engage;
 pub(crate) mod persona_step;
 pub mod progress_step;
 mod project_step;
-mod promise_step;
+pub(crate) mod promise_step;
 mod prompt_input;
 mod recall_step;
 pub mod repeat_step;
@@ -455,6 +455,8 @@ struct Turn<'a> {
     again: fallback_step::Again,
     /// The stop judged live, and the one nudge (theseus-fh0u).
     nudge: nudge_step::Nudge,
+    /// Where its closing words begin, the promise guard and the harness's wake (issue 73).
+    promise: promise_step::Held,
     /// The one end note, and the drop of the turn's files at its end (theseus-53ujg.1).
     end_note: end_note_step::Held,
     /// Its exchange, until its end writes it (issue 44).
@@ -606,6 +608,7 @@ impl<'a> Turn<'a> {
             fallback: None,
             again: Default::default(),
             nudge: nudge_step::Nudge::default(),
+            promise: promise_step::Held::default(),
             end_note: end_note_step::Held::of(execution_id),
             exchange: exchange_step::Held::default(),
             fill: fill_step::Fill::default(),
@@ -2131,6 +2134,8 @@ impl TurnRunner {
             // A stop of a turn that built something in coding or bench work: call it once as the task
             // spells it, once (theseus-eb4o4; at close-out since issue 46).
             run_model = run_model || (window_failed.is_none() && self.deliverable_note(t, i)?);
+            // A stop whose closing words promise undone work with nothing behind it: held once, else a wake (issue 73).
+            run_model = run_model || (window_failed.is_none() && self.promise_guard(t, i)?);
             if let Some(f) = window_failed {
                 return Ok(Next::Fail(f));
             }

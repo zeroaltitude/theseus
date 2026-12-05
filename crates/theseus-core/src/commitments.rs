@@ -45,19 +45,27 @@ const TITLE_CHARS: usize = 50;
 pub struct Pending(
     Mutex<Vec<PendingWake>>,
     /// What this turn scheduled: wakes, watches and tasks it set, which keep
-    /// a promise to follow up (`initiative::promise`).
-    std::sync::atomic::AtomicU32,
+    /// a promise to follow up (`initiative::promise`), and the last of them in
+    /// words (`task 4f2a1b started`), which the promise's line says (issue 73).
+    Mutex<(u32, Option<String>)>,
 );
 
 impl Pending {
-    /// The turn scheduled something that will wake it later.
-    pub fn scheduled_one(&self) {
-        self.1.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    /// The turn scheduled something that will wake it later: `what`, in words.
+    pub fn scheduled_one(&self, what: String) {
+        let mut s = self.1.lock().unwrap_or_else(|e| e.into_inner());
+        s.0 += 1;
+        s.1 = Some(what);
     }
 
     /// How many things the turn scheduled so far.
     pub fn scheduled(&self) -> u32 {
-        self.1.load(std::sync::atomic::Ordering::Relaxed)
+        self.1.lock().unwrap_or_else(|e| e.into_inner()).0
+    }
+
+    /// The last thing the turn scheduled, in words.
+    pub fn last_scheduled(&self) -> Option<String> {
+        self.1.lock().unwrap_or_else(|e| e.into_inner()).1.clone()
     }
 
     pub fn set(&self, wakes: Vec<PendingWake>) {

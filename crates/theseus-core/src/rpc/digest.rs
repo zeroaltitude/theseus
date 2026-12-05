@@ -213,6 +213,7 @@ impl Core {
             questions: read.questions,
             more,
             google: self.digest_google(since),
+            promises: self.digest_promises(since, since_ms, !named.is_empty()),
             look: None,
         })
     }

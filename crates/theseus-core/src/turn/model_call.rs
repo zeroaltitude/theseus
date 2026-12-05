@@ -130,6 +130,8 @@ impl TurnRunner {
         let quiet = std::mem::take(&mut t.nudged);
         if quiet {
             t.nudge_answers.insert(i);
+            // Its words answer the harness: the turn's closing words start with them (issue 73).
+            t.promise.closing = t.output.len();
         }
         let (sink, tid) = (t.tc.sink.clone(), t.tc.turn_id.to_string());
         // The characters streamed so far, thinking included (it is billed as
@@ -522,6 +524,10 @@ impl TurnRunner {
             }
             t.output.push_str(&resp.text);
             t.said.push((i, node.id.clone()));
+        }
+        // The turn's closing words begin after its last answer that called a tool (issue 73).
+        if !resp.tool_uses().is_empty() {
+            t.promise.closing = t.output.len();
         }
         t.announce_fact(&call);
         if resp.stop_reason.as_deref() == Some("refusal") {

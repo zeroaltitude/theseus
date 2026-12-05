@@ -63,12 +63,14 @@ use crate::store::Store;
 /// board counts the closed items of the plan (`push/work`).
 pub const PLAN_GUIDE: &str = "For work of more than two steps, list them first as plan items \
     (`task_create` with a `title` and `parent` {id}, and no `brief`) and close each with \
-    `task_close` as you finish it.";
+    `task_close` as you finish it. If the plan outlasts this turn, start a task for the rest or \
+    set a wake before you end.";
 
 /// The system note's line: the same, for any session.
 pub const PLAN_NOTE: &str = "For work of more than two steps, list them first as plan items \
     (`task_create` with a `title`, no `brief`, and `parent` your own task id if you are a \
-    task) and close each with `task_close` as you finish it.";
+    task) and close each with `task_close` as you finish it. If the plan outlasts this turn, \
+    start a task for the rest or set a wake before you end.";
 
 /// The META key family that says which session's model last retitled a task (`task.update { title }`).
 /// A title is not layer 1, so a model retitles any task without the owner's yes, and the record's

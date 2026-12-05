@@ -2,6 +2,7 @@
 import type { DigestGoogle } from "./DigestGoogle";
 import type { DigestLine } from "./DigestLine";
 import type { DigestMore } from "./DigestMore";
+import type { DigestPromises } from "./DigestPromises";
 import type { Looked } from "./Looked";
 import type { Question } from "./Question";
 import type { Rollup } from "./Rollup";
@@ -46,6 +47,11 @@ more?: DigestMore,
  * or when every count is 0.
  */
 google?: DigestGoogle, 
+/**
+ * The promises the harness acted on in the window (issue 73): replies it held once to back one, and those
+ * that ended unkept. None when both counts are 0, and for a digest of named roots.
+ */
+promises?: DigestPromises, 
 /**
  * The store's look as this read found it, before any look the caller
  * sends after: what "since 18:14" is worded from. None before the first.

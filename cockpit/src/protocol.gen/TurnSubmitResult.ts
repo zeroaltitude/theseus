@@ -8,6 +8,7 @@ import type { ThreadTag } from "./ThreadTag";
 import type { ToolsRaised } from "./ToolsRaised";
 import type { TurnFallback } from "./TurnFallback";
 import type { TurnNudge } from "./TurnNudge";
+import type { TurnPromise } from "./TurnPromise";
 import type { TurnRoute } from "./TurnRoute";
 import type { Usage } from "./Usage";
 
@@ -86,6 +87,11 @@ outside_roots?: Array<string>,
  * The harness nudged the turn once after an announced stop (theseus-fh0u); absent when it did not.
  */
 nudged?: TurnNudge, 
+/**
+ * What the harness did about a promise the reply ended on with nothing set to keep it (issue 73): held the turn
+ * once, set a wake, or both; absent when it did neither.
+ */
+promised?: TurnPromise, 
 /**
  * What the turn's file tools changed and its commands left (theseus-53ujg.1); none in a shared place.
  */

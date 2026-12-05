@@ -507,7 +507,7 @@ pub fn set(
     // after that never fires here, and the model hears so.
     let after_run = tc.outbox.one_shot.wake_after_run(w, &s, &when);
     if set.set {
-        tc.commitments.scheduled_one();
+        tc.commitments.scheduled_one(format!("wake {s} set"));
         tc.record(&crate::fact::tool::WakeSet {
             short: &s,
             when: &when,
@@ -587,6 +587,51 @@ fn set_text(set: &WakeSet, when: &str, series: Option<&str>, max: usize) -> Stri
 /// caps per conversation (a reminder counts against the daemon's cap instead).
 pub fn checks(list: &[PendingWake]) -> usize {
     list.iter().filter(|w| w.purpose.is_check()).count()
+}
+
+/// The prefix of the `by` (its correlation id) of a wake the harness sets for a
+/// promise nothing kept (issue 73): `prm<n>_<id>`, `n` its place in a run of
+/// them, so a turn that one starts knows how many came before it.
+pub const PROMISE_BY: &str = "prm";
+
+/// The place in its run of a wake the harness set for a promise, from its
+/// `by`: none for any other wake.
+pub fn promise_run(by: &str) -> Option<u32> {
+    let (n, _) = by.strip_prefix(PROMISE_BY)?.split_once('_')?;
+    n.parse().ok()
+}
+
+/// Set the harness's wake for a promise nothing kept (issue 73), the `n`th of
+/// its run: a one-shot check-in on the turn's conversation at `due_ms`, whose
+/// turn reads `note`. It is the only one: a promise wake the conversation
+/// still holds is cancelled first. It counts against `[kernel] max_wakes` as
+/// any check-in does, and it is not the turn's own scheduling
+/// (`Pending::scheduled`), which would read as the promise kept.
+pub fn set_for_promise(
+    tc: &TurnCtx<'_>,
+    n: u32,
+    due_ms: u64,
+    note: &str,
+) -> anyhow::Result<WakeSet> {
+    let held = tc
+        .kernel
+        .execution(tc.execution_id)?
+        .map(|e| e.wakes)
+        .unwrap_or_default();
+    for w in held.iter().filter(|w| promise_run(&w.by).is_some()) {
+        tc.kernel
+            .cancel_wake(tc.execution_id, &w.id, "harness:promise")?;
+    }
+    let by = theseus_kernel::new_id(&format!("{PROMISE_BY}{n}"));
+    let new = NewWake {
+        due_at_ms: due_ms,
+        note: note.chars().take(MAX_NOTE_CHARS).collect(),
+        target: tc.outbox.target(tc.session_id),
+        ..Default::default()
+    };
+    let set = tc.kernel.set_wake_as(tc.guard, &by, new)?;
+    tc.commitments.set(set.list.clone());
+    Ok(set)
 }
 
 /// A series as people say it: `every 1d`, `every 1d on mon–fri`, `every 1h

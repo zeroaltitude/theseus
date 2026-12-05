@@ -946,6 +946,11 @@ pub struct TurnSubmitResult {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub nudged: Option<nudge::TurnNudge>,
+    /// What the harness did about a promise the reply ended on with nothing set to keep it (issue 73): held the turn
+    /// once, set a wake, or both; absent when it did neither.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub promised: Option<nudge::TurnPromise>,
     /// What the turn's file tools changed and its commands left (theseus-53ujg.1); none in a shared place.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
