@@ -55,6 +55,7 @@ use serde::{Deserialize, Serialize};
 use theseus_tools::{paths, Access, Plan, Tool};
 
 pub mod grants;
+mod lookup;
 pub mod modes;
 
 /// What the gate does with a call: `[policy].enforcement` (the posture every
@@ -281,8 +282,18 @@ pub fn floor_argv() -> Vec<Vec<String>> {
 }
 
 /// The daemon's own program name, the one floored program a self builder's sandbox makes harmless
-/// (`floor_is_only_the_daemons_binary`).
+/// (`floor_is_only_the_daemons_binary`), and the one a lookup may name without asking (issue 72,
+/// `lookup`).
 const DAEMON_BINARY: &str = "theseusd";
+
+/// The floor's sentence for a floored program `f`, which the card reads back
+/// (`needs_you::plain::floor`).
+pub(crate) fn program_sentence(f: &[String]) -> String {
+    format!(
+        "`{}` is Theseus's own binary or the 1Password CLI",
+        f.join(" ")
+    )
+}
 
 /// What the floor's paths hold, in the operator's words.
 const FLOOR_STATE: &str = "Theseus's own state or the 1Password token";
@@ -603,6 +614,11 @@ struct View {
     /// because reading them would pass [`LINES_READ`]. Nonzero holds the call:
     /// a ceiling that drops work must fail CLOSED (`ToolPolicy::floor`).
     unread_lines: usize,
+    /// Whether every command of the call that names the daemon's binary at a
+    /// program position only looks it up, and nothing of the call acts on what
+    /// it finds (issue 72, `lookup::only_looked_up`): then `argvs` naming it
+    /// put nothing on the floor ([`ToolPolicy::runs_floored`]).
+    daemon_looked_up: bool,
 }
 
 /// The floor's half of [`View`] ([`ToolPolicy::floor_view`]), named rather
@@ -612,6 +628,7 @@ struct FloorView {
     handed_argvs: Vec<Vec<String>>,
     args: Vec<(String, PathBuf)>,
     unread_lines: usize,
+    daemon_looked_up: bool,
 }
 
 /// How many nested lines the floor reads of one call, so that a line which
@@ -681,13 +698,22 @@ fn hides_the_next_program(w: &str) -> bool {
 /// narrowing below creates, where the over-hold goes `1` → `19`, `+18`, so the
 /// whole trade is `36 of 46` across both corpora** (46 distinct cases, one
 /// shared; `19` held → `36`, `+17`) — bought with twelve live
-/// `fails_open=true` paths to the credential tool closed. Excluding a code flag's
+/// `fails_open=true` paths to the credential tool closed. **Issue 72 took out
+/// the lookups that only name the daemon's binary (`lookup`): `15 of 23`,
+/// `16 of 24`, `30 of 46`** on the same rigs. Excluding a code flag's
 /// argument keeps that trade from growing (`grep -c theseusd <log>` is a
 /// pattern, four of round 2's seven false positives), but **which flag does
 /// the hiding is [`hides_the_next_program`]'s question, not
 /// [`introduces_code`]'s**, and reading them as one left `sudo -E op item get
 /// --reveal` live.
 fn runs_program(argv: &[String], f: &[String]) -> bool {
+    program_positions(argv).any(|i| prefix_match(&argv[i..], f))
+}
+
+/// The positions of `argv` [`runs_program`] reads a program at, which the lookup guard reads too
+/// (`lookup::acts`): the first word, and every later word that is not itself a flag and that no code
+/// flag introduced, except an `exec` flag, which introduces one.
+fn program_positions(argv: &[String]) -> impl Iterator<Item = usize> + '_ {
     // Both reserved words are reserved only in a compound their own `in`
     // clause follows, so a `for` with no `in` is not it and its words stay
     // program positions -- which keeps `{argv:["for","op",...]}` held.
@@ -695,14 +721,13 @@ fn runs_program(argv: &[String], f: &[String]) -> bool {
         .first()
         .is_some_and(|w| WORDS_NO_COMMAND_FOLLOWS.contains(&w.as_str()))
         && argv.iter().any(|w| w == "in");
-    !word_list_head
-        && (0..argv.len()).any(|i| {
-            !argv[i].starts_with('-')
-                && (i == 0
-                    || !hides_the_next_program(&argv[i - 1])
-                    || introduces_a_program(&argv[i - 1]))
-                && prefix_match(&argv[i..], f)
-        })
+    (0..argv.len()).filter(move |&i| {
+        !word_list_head
+            && !argv[i].starts_with('-')
+            && (i == 0
+                || !hides_the_next_program(&argv[i - 1])
+                || introduces_a_program(&argv[i - 1]))
+    })
 }
 
 /// What of an AWS call waits for the operator at every posture, in the
@@ -995,6 +1020,7 @@ impl ToolPolicy {
             handed_argvs: f.handed_argvs,
             floor_args: f.args,
             unread_lines: f.unread_lines,
+            daemon_looked_up: f.daemon_looked_up,
         }
     }
 
@@ -1133,11 +1159,16 @@ impl ToolPolicy {
                 false => handed_argvs.extend(inner),
             }
         }
+        // A lookup that only names the daemon's binary (issue 72): read last, and
+        // only when some command names it, so an ordinary line pays nothing.
+        let daemon_looked_up =
+            unread_lines == 0 && lookup::only_looked_up(&argvs, &runs().collect::<Vec<_>>());
         FloorView {
             argvs,
             handed_argvs,
             args,
             unread_lines,
+            daemon_looked_up,
         }
     }
 
@@ -1280,39 +1311,60 @@ impl ToolPolicy {
         labels
     }
 
+    /// Whether the call runs the floored program `f`: a command it RUNS is
+    /// read at every program position, text it only HANDS on at a command's
+    /// first word (`floor_view`). The daemon's binary is not run by a call
+    /// whose every command naming it only looks it up (issue 72); text handed
+    /// on that begins with it still is.
+    fn runs_floored(v: &View, f: &[String]) -> bool {
+        let looked_up = v.daemon_looked_up && f.len() == 1 && f[0] == DAEMON_BINARY;
+        (!looked_up && v.argvs.iter().any(|a| runs_program(a, f)))
+            || v.handed_argvs.iter().any(|a| prefix_match(a, f))
+    }
+
     /// What of the call is on the floor: a resource, the program, or a path
     /// argument.
+    ///
+    /// The daemon's binary is asked about LAST, after every other floored
+    /// program, path and unread line, so that its sentence is the reason only
+    /// when it is the whole reason: the card reads that sentence to say the
+    /// call touches no secret (issue 72, `needs_you::plain::risk_of`). A call
+    /// that runs `theseusd` and `op`, or names the config too, is told by the
+    /// other.
     fn floor(&self, v: &View) -> Option<String> {
         let on =
             |p: &Path| self.floor_paths.iter().any(|f| paths::within(p, f)) || self.prompt.holds(p);
         if let Some(p) = v.resources.iter().find(|p| on(p)) {
             return Some(format!("{} is {FLOOR_STATE}", p.display()));
         }
-        // A command the call RUNS is read at every program position; text it
-        // only HANDS on, at a command's first word (`floor_view`).
-        if let Some(f) = self.floor_argv.iter().find(|f| {
-            v.argvs.iter().any(|a| runs_program(a, f))
-                || v.handed_argvs.iter().any(|a| prefix_match(a, f))
-        }) {
-            return Some(format!(
-                "`{}` is Theseus's own binary or the 1Password CLI",
-                f.join(" ")
-            ));
+        let daemon = |f: &&Vec<String>| f.len() == 1 && f[0] == DAEMON_BINARY;
+        if let Some(f) = self
+            .floor_argv
+            .iter()
+            .filter(|f| !daemon(f))
+            .find(|f| Self::runs_floored(v, f))
+        {
+            return Some(program_sentence(f));
         }
         if let Some((a, _)) = v.floor_args.iter().find(|(_, p)| on(p)) {
             return Some(format!("argument `{a}` is {FLOOR_STATE}"));
         }
-        // Last, because a call whose floored path WAS found should be told
-        // which one: the floor ran out of reading, so it holds rather than
-        // passes the part it did not read. 63 decoy nested calls used to hide
-        // a payload behind this ceiling in silence.
-        (v.unread_lines > 0).then(|| {
-            format!(
+        // After any floored path, because a call whose floored path WAS found
+        // should be told which one: the floor ran out of reading, so it holds
+        // rather than passes the part it did not read. 63 decoy nested calls
+        // used to hide a payload behind this ceiling in silence.
+        if v.unread_lines > 0 {
+            return Some(format!(
                 "{} line(s) of this call nest past the {LINES_READ} the floor reads, so it is \
                  held rather than read in part",
                 v.unread_lines
-            )
-        })
+            ));
+        }
+        self.floor_argv
+            .iter()
+            .filter(daemon)
+            .find(|f| Self::runs_floored(v, f))
+            .map(|f| program_sentence(f))
     }
 
     /// Whether the ONLY thing that puts this call on the floor is the program `theseusd` read at
@@ -1322,7 +1374,8 @@ impl ToolPolicy {
     /// the floor's deliberate over-hold. A call that also runs `op`, or names the store, the config,
     /// the owner's proof, the sealed sets or the socket, is not this: it is on the floor for
     /// something the program rule says nothing about. False when the call is not on the floor at
-    /// all. It decides nothing by itself: `rsi::own_tree::l1_instead_of_floor` is what reads it.
+    /// all, a lookup that only names the daemon's binary among them (issue 72). It decides nothing
+    /// by itself: `rsi::own_tree::l1_instead_of_floor` is what reads it.
     pub(crate) fn floor_is_only_the_daemons_binary(&self, plan: &Plan) -> bool {
         let v = self.view(plan);
         let on =
@@ -1335,8 +1388,7 @@ impl ToolPolicy {
         }
         let mut found = false;
         for f in &self.floor_argv {
-            let hit = v.argvs.iter().any(|a| runs_program(a, f))
-                || v.handed_argvs.iter().any(|a| prefix_match(a, f));
+            let hit = Self::runs_floored(&v, f);
             match (hit, f.as_slice()) {
                 (false, _) => {}
                 (true, [only]) if only == DAEMON_BINARY => found = true,
