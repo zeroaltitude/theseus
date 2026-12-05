@@ -89,7 +89,10 @@ impl Core {
             .action(id)
             .ok()
             .flatten()
-            .filter(|a| a.tool == "proc.run" && a.dispatched_at_ms.is_some())
+            .filter(|a| {
+                (a.tool == "proc.run" || a.tool == crate::sudo::TOOL)
+                    && a.dispatched_at_ms.is_some()
+            })
             .ok_or_else(none)?;
         if acting
             && !conn.surface.reads_private()

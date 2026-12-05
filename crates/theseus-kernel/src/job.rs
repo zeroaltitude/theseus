@@ -151,6 +151,36 @@ pub fn spawn_detached(
     spool: &Spool,
     args: &WrapperArgs,
 ) -> Result<u32> {
+    spawn_detached_fed(self_exe, self_exe_args, spool, args, None)
+}
+
+/// The most bytes a job may be given to read (`spawn_detached_fed`): what a
+/// pipe takes whole, in one write, with no reader yet.
+pub const FED_MAX: usize = 4096;
+
+/// [`spawn_detached`], with `stdin` the bytes the job's command reads first,
+/// and then the end of its input (the sudo tool's password, lane D). They go
+/// into a pipe that becomes the wrapper's own standard input, whose write end
+/// is closed before the wrapper starts; the wrapper hands that input to the
+/// command (`spawn_l0`). So they are never on a command line, in an
+/// environment, in the spool or in the store, and a job given none reads
+/// /dev/null, as every job always has. An L0 job's only: an L1 job's command
+/// reads its sandbox's /dev/null.
+pub fn spawn_detached_fed(
+    self_exe: &Path,
+    self_exe_args: &[&str],
+    spool: &Spool,
+    args: &WrapperArgs,
+    stdin: Option<&[u8]>,
+) -> Result<u32> {
+    anyhow::ensure!(
+        stdin.is_none() || args.sandbox.is_none(),
+        "a job's input is given to an L0 job only"
+    );
+    let input = match stdin {
+        Some(bytes) => Stdio::from(fed(bytes)?),
+        None => Stdio::null(),
+    };
     let mut cmd = Command::new(self_exe);
     cmd.args(self_exe_args)
         .arg("--spool")
@@ -189,9 +219,7 @@ pub fn spawn_detached(
     cmd.arg("--");
     cmd.env_clear();
     cmd.envs(args.env.iter().map(|(k, v)| (k.as_str(), v.as_str())));
-    cmd.stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
+    cmd.stdin(input).stdout(Stdio::null()).stderr(Stdio::null());
     // Spawned as /proc/self/exe, it still shows as theseusd in ps. No
     // `pre_exec`, so std spawns it by posix_spawn, which copies nothing of
     // the daemon, whatever its size (theseus-ypqg): the wrapper makes its own
@@ -211,6 +239,21 @@ pub fn spawn_detached(
     // Nothing waits here: it is detached by design, and the sweep reaps it.
     std::mem::forget(child);
     Ok(pid)
+}
+
+/// A pipe holding `bytes`, its write end already closed: its read end, which
+/// reads them and then the end of input. At most [`FED_MAX`], so the one write
+/// never waits for a reader.
+fn fed(bytes: &[u8]) -> Result<std::io::PipeReader> {
+    anyhow::ensure!(
+        bytes.len() <= FED_MAX,
+        "a job's input is at most {FED_MAX} bytes, not {}",
+        bytes.len()
+    );
+    let (reader, mut writer) = std::io::pipe().context("a pipe for the job's input")?;
+    std::io::Write::write_all(&mut writer, bytes).context("writing the job's input")?;
+    drop(writer);
+    Ok(reader)
 }
 
 /// The mode word that puts a binary into wrapper mode. A wrapper's command
@@ -707,12 +750,24 @@ fn spawn_l0(
             }
             None => None,
         };
-        let null = std::fs::File::open("/dev/null")?;
+        // The command reads the wrapper's own input: /dev/null, as
+        // `spawn_detached` starts every wrapper, or the pipe of what
+        // `spawn_detached_fed` was given (lane D). A copy at 3 or above, as
+        // `spawn` wants each of its descriptors. A wrapper started with no
+        // input at all reads /dev/null, as before.
+        let input = match std::io::stdin().as_fd().try_clone_to_owned() {
+            Ok(fd) => fd,
+            Err(_) => std::fs::File::open("/dev/null")?.into(),
+        };
         let (argv, line) = crate::job_line::runner(&args.argv);
         let exec = crate::spawn::Exec::new(&argv, args.cwd.as_deref())?.with_env(line)?;
-        let stdio = [null.as_raw_fd(), write.as_raw_fd(), err.as_raw_fd()];
+        let stdio = [input.as_raw_fd(), write.as_raw_fd(), err.as_raw_fd()];
         let pid =
             crate::spawn::spawn(&exec, stdio, args.umask, cgroup.map(crate::cgroup::Job::fd))?;
+        // The wrapper keeps no copy of a fed input once its command has it:
+        // its own reads /dev/null from here on.
+        drop(input);
+        input_to_null();
         // Made by the older call where `clone3` is refused (theseus-f7tz).
         if crate::spawn::by_clone() {
             detail["spawn_fallback"] = serde_json::json!(crate::spawn::FALLBACK);
@@ -744,6 +799,21 @@ fn spawn_l0(
     }
     let child = command.spawn()?;
     Ok((child.id(), Some(child)))
+}
+
+/// Point the wrapper process's own standard input at /dev/null, once its
+/// command holds a copy of what it was: a fed input (the sudo tool's
+/// password, lane D) then lives only in the command's processes. A wrapper
+/// started with /dev/null is left as it was.
+fn input_to_null() {
+    use std::os::fd::AsRawFd;
+    if let Ok(null) = std::fs::File::open("/dev/null") {
+        // SAFETY: dup2 onto this process's descriptor 0, which nothing in
+        // the wrapper reads; the command has its own copy already.
+        unsafe {
+            libc::dup2(null.as_raw_fd(), 0);
+        }
+    }
 }
 
 /// Stop this wrapper's whole job (M4 18a) and put its verdict in

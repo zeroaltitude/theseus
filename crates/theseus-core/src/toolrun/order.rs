@@ -192,6 +192,8 @@ impl ToolRuntime {
         let decision =
             crate::mcp_server::floor(decision, class, (at.mcp)(), tool.name(), &plan.summary);
         seen(Layer::McpClient, &decision);
+        // `proc.sudo` asks, after every layer, so none lowers it (lane D).
+        let decision = crate::sudo::asks(tool.name(), decision, &plan.summary);
         (decision, bound)
     }
 }

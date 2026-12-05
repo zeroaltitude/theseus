@@ -146,6 +146,10 @@ pub fn what_of(req: &ConfirmRequest, g: &Gloss) -> String {
             format!("look at the git {} in {p}", tool.trim_start_matches("git."))
         }
         ("proc.run", _, Some(a), _) => format!("run `{a}`"),
+        // A command as root (lane D): the line or the argv, whichever it gave.
+        (crate::sudo::TOOL, ..) => {
+            format!("run `{}` as root", short(&crate::sudo::shown(input), 110))
+        }
         ("self.evidence", ..) => match text(input, "kind") {
             Some("cause") => format!(
                 "read the ledger rows of `{}`",
@@ -181,6 +185,10 @@ pub fn what_of(req: &ConfirmRequest, g: &Gloss) -> String {
 /// why it asks (issue 72): that call is badged by what it does, as any other.
 pub fn risk_of(req: &ConfirmRequest) -> &'static str {
     let t = req.tool.as_str();
+    // A command run as root has its own badge, whatever it names (lane D).
+    if t == crate::sudo::TOOL {
+        return "runs as root";
+    }
     let secret = |s: &str| {
         ["/.ssh", "/.aws", "/.gnupg", "/.config/op", "service-token"]
             .iter()

@@ -62,7 +62,7 @@ impl PayloadKind {
     /// The kind of a result of `tool`.
     pub fn of_tool(tool: &str) -> Self {
         match tool {
-            "proc.run" => Self::Program,
+            "proc.run" | crate::sudo::TOOL => Self::Program,
             crate::term::READ => Self::Screen,
             _ => Self::Text,
         }

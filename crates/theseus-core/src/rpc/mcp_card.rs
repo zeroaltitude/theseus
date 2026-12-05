@@ -90,6 +90,9 @@ impl Core {
         // the button, or their own terminal).
         let why = if typed && crate::config_change::vault_keep::is_keep(a) {
             crate::config_change::vault_keep::KEEP_BY_PRESS
+        } else if typed && a.tool == crate::sudo::TOOL {
+            // A command run as root (lane D): the owner's press, never words.
+            crate::sudo::BY_PRESS
         } else if typed && crate::config_change::words::is_settings_action(a) {
             crate::config_change::words::BY_PRESS
         } else if (typed || who.agent.is_some()) && a.tool == crate::profile_tool::HOLD {

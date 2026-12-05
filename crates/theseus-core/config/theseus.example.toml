@@ -376,6 +376,7 @@ brave_api_key = "op://<your vault>/<Brave Search API key item>/notesPlain"   # w
 # ci_deploy_key = "file:~/.config/theseus/deploy-key"  # from outside the vault: a mode-600 file
 # docs_mcp_token = "op://<your vault>/<docs MCP key item>/notesPlain"   # an MCP server's key ([mcp.servers])
 # mcp_server_key = "op://<your vault>/<MCP server key item>/password"   # the MCP server's key ([mcp_server])
+# sudo_password = "op://<your vault>/<sudo password item>/password"   # the password proc.sudo gives sudo ([sudo])
 
 # ---------------------------------------------------------------- broker
 # What a job can get, plainly: only a secret a program's grant in this
@@ -755,6 +756,9 @@ agent_processes = ["claude", "codex", "gemini", "aider", "opencode", "openclaw"]
 # "fs.patch" = "notify"
 # the universal shell: the one worth pinning stricter than enforcement
 # "proc.run" = "approve"
+# a command as root: every call asks, whatever this table says, and a line for
+# it loads only as approve
+# "proc.sudo" = "approve"
 # the web: inherit enforcement, so each fetch or search is a notice with its
 # URL (a GET's URL can carry data out); web.search also takes its key's posture
 # "http.fetch" = "notify"
@@ -1106,6 +1110,21 @@ keep_by_discord = true
 # spend_limit_usd = 5.0                 # each MCP-opened session's spend limit
 # requests_per_minute = 60              # over every client; past it, 429
 # memory = false                        # true: the context_history tool reads your conversations' history for an MCP client, no model call; each call is a memory.read row
+
+# ---------------------------------------------------------------- sudo
+# proc.sudo runs one command as root, through its own tool and never a shell
+# command: every call waits for your own press of Approve on a card that shows
+# the command, its directory and its time limit, and no setting lowers that.
+# Without a password, sudo runs with -n, so only what sudoers lets run without
+# one runs, and its refusal says so. With one, `sudo -v` reads it on its input
+# and the command then runs with `sudo -n` and no input, so the command never
+# reads it: it is in no command line, environment, file or row, and a
+# command's output is scrubbed of it besides. Where sudoers remembers nothing
+# from one sudo call to the next (timestamp_timeout = 0), a command that
+# needs a password is refused. The secret's line in the secrets section is
+# commented out too.
+# [sudo]
+# password = "sudo_password"            # the [secrets] entry holding the sudo password (8 characters or more)
 
 # ---------------------------------------------------------------- index
 # The index tender (M6): `theseus-index`, installed beside theseusd. It starts

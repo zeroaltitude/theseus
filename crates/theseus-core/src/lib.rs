@@ -151,6 +151,7 @@ pub mod startup;
 pub mod store;
 pub mod stub;
 pub mod succession;
+pub mod sudo;
 pub mod surface;
 pub mod sweep;
 pub mod sweep_notice;
@@ -727,6 +728,8 @@ mod tests_stop_nudge;
 mod tests_stopping;
 #[cfg(test)]
 mod tests_stub_kinds;
+#[cfg(test)]
+mod tests_sudo;
 #[cfg(test)]
 mod tests_task_brief;
 #[cfg(test)]

@@ -141,6 +141,10 @@ pub(crate) fn l1_of(
     plan: &theseus_tools::Plan,
     input: &serde_json::Value,
 ) -> Option<String> {
+    // `proc.sudo` never runs in L1, whose user namespace sudo cannot leave (lane D).
+    if tool.name() == crate::sudo::TOOL {
+        return None;
+    }
     rt.sandbox
         .l1_for(plan.argv.as_deref().unwrap_or_default(), input)
         .or_else(|| l1_instead_of_floor(rt, session, tool, plan, input))
