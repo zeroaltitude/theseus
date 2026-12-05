@@ -58,10 +58,10 @@ turn's is (`Nudge::judged_last`), so Phase 0's replay can compare the two. Actin
 
 ## Thin guidance
 
-`task_create`'s text says a plan item is a list entry that nothing works on, and that work not finished in the turn
-needs a task or a wake; a task's plan guide (`PLAN_GUIDE`, in its brief) says the same for a plan that outlasts the
-turn. The system block's plan note is left as it was: every request carries it, and the rule, not a sentence, is
-what keeps the promise.
+A task's plan guide (`PLAN_GUIDE`, in its brief) says that a plan that outlasts the turn needs a task for the rest or
+a wake. `task_create`'s own text and the system block's plan note are left as they were: the default request sits
+within a few tokens of the limit `tests_books` and `tests_budget_loop` give it ($1.40 against a 128,000-token output
+reservation), so any sentence there moves those tests, and the rule, not a sentence, is what keeps the promise.
 
 ## Tests
 

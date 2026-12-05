@@ -278,8 +278,7 @@ impl Tool for TaskCreate {
          piece really is the whole work.\n\n\
          Every task is a record in the task graph, which you see each turn. Without `brief`, \
          the call records a plan item (a `title`, and `objective`, `acceptance`, `parent`, and \
-         `deps` if you have them): a list entry that nothing works on, and it needs no \
-         arrangement. Work you won't finish in this turn needs a task or a wake. Edit \
+         `deps` if you have them): no session works on it, and it needs no arrangement. Edit \
          the graph with task_update, task_split, and task_close.\n\n\
          To check a task's work independently, start a check: `check_of` names a task this \
          conversation started that has reported. The check reads its brief, that task's \
