@@ -63,7 +63,7 @@ use crate::tests_config::{own_files, OwnFiles};
 /// A call's decision, as the gate makes it, with the two marks that say
 /// whether the owner's protection applied: `floor`, and whether a **self**
 /// session could have gone ahead with a notice instead (`fails_open`).
-fn decide(r: &OwnFiles, tool: &str, input: Value) -> (bool, bool, String) {
+pub(crate) fn decide(r: &OwnFiles, tool: &str, input: Value) -> (bool, bool, String) {
     let rt = &r.core.tools;
     let t = rt
         .registry
@@ -395,7 +395,8 @@ async fn a_wrapper_does_not_hide_a_floored_program() {
 /// `a_shell_keyword_hides_no_program` owns that case and both directions of
 /// it. **The other eighteen of this repository's own 23 `scripts/` lines are
 /// not reachable that way** — they are `<cmd> [flag…] theseusd` operands
-/// (`cargo build -p theseusd`, `journalctl -u theseusd`, `command -v op`) and
+/// (`cargo build -p theseusd`, `command -v op`, and `journalctl -u theseusd`
+/// until issue 72 freed the lookups, below) and
 /// bare words at position 1 of an ordinary program (`grep theseusd <log>`,
 /// `pkill theseusd`) — and nothing tells those from `nohup op item get`
 /// without knowing what `nohup` is, which is the list this floor refuses to
@@ -420,6 +421,20 @@ async fn a_wrapper_does_not_hide_a_floored_program() {
 /// `fails_open=true` paths to the credential tool closed. `36 of 46` is the
 /// figure a later floor row must reason from**, and it is written where the
 /// cost is, in `runs_program`.
+///
+/// **Issue 72 moved it: the figure is now `31 of 46`.** A lookup that only
+/// names the daemon's binary is no longer held (`policy::lookup`), which
+/// takes three of the 23 (`systemctl --user status theseusd`,
+/// `journalctl --user -u theseusd -f`, `pgrep -f theseusd`) and three of the
+/// 24 (`journalctl -eu theseusd -f`, `journalctl --user -eu theseusd`, and the
+/// first's argv spelling): **`15 of 23` and `16 of 24`**, the two rigs' own
+/// cases run per case on the issue-72 tree and with its change planted off.
+/// The double-quote reading of the same landing
+/// (`tests_floor_lookups::a_substitution_inside_double_quotes_is_read`) holds one more of the 23,
+/// `echo "op: $(command -v op) …"` (`setup.sh:381`), whose `op` it now reads:
+/// **`16 of 23`**.
+/// `systemctl --user restart theseusd` and `pkill theseusd` are still held, as
+/// they must be.
 #[tokio::test]
 async fn a_word_list_naming_a_floored_program_is_held() {
     let r = own_files(Posture::Open, |_, _, _| vec![]);

@@ -127,6 +127,37 @@ fn the_risk_badge_follows_the_call() {
     assert_eq!(risk_of(&floor), "touches secrets");
 }
 
+/// A floor hold whose whole reason is Theseus's own program is badged by what
+/// the call does, not as touching secrets (issue 72); a floor hold for the
+/// vault's program, and any call naming a secret's path, still is.
+#[test]
+fn a_hold_for_the_own_program_alone_is_not_badged_as_secrets() {
+    let held = |input, reason: &str| ConfirmRequest {
+        tool: "proc.run".into(),
+        input,
+        floor: true,
+        reason: reason.into(),
+        ..Default::default()
+    };
+    let own = "run `theseusd x` in /w: proc.run — approve (floor: `theseusd` is Theseus's own binary or the 1Password CLI)";
+    let op = "run `op whoami` in /w: proc.run — approve (floor: `op` is Theseus's own binary or the 1Password CLI)";
+    assert_eq!(
+        risk_of(&held(json!({"argv": ["theseusd", "x"]}), own)),
+        "runs a program"
+    );
+    assert_eq!(
+        risk_of(&held(json!({"argv": ["op", "whoami"]}), op)),
+        "touches secrets"
+    );
+    assert_eq!(
+        risk_of(&held(
+            json!({"argv": ["theseusd", "--config", "/home/x/.aws/credentials"]}),
+            own
+        )),
+        "touches secrets"
+    );
+}
+
 /// The model's reason is the last line it wrote before the call, one line.
 #[test]
 fn the_models_reason_is_its_last_line_before_the_call() {

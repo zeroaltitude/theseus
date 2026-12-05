@@ -176,7 +176,9 @@ pub fn what_of(req: &ConfirmRequest, g: &Gloss) -> String {
     }
 }
 
-/// The risk badge: what the call can do, from the tool and what it holds.
+/// The risk badge: what the call can do, from the tool and what it holds. A
+/// floor hold touches secrets, unless Theseus's own program is the whole of
+/// why it asks (issue 72): that call is badged by what it does, as any other.
 pub fn risk_of(req: &ConfirmRequest) -> &'static str {
     let t = req.tool.as_str();
     let secret = |s: &str| {
@@ -185,7 +187,8 @@ pub fn risk_of(req: &ConfirmRequest) -> &'static str {
             .any(|k| s.contains(k))
     };
     let named = req.input.to_string();
-    if req.floor || secret(&named) {
+    let floor_secret = req.floor && !floor::only_the_own_program(&req.reason);
+    if floor_secret || secret(&named) {
         "touches secrets"
     } else if t == theseus_kernel::BUDGET_TOOL {
         "spends"

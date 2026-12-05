@@ -25,6 +25,15 @@ fn clause(reason: &str) -> Option<&str> {
     reason[at + "(floor: ".len()..].trim_end().strip_suffix(')')
 }
 
+/// Whether the floor held the call for Theseus's own program and for nothing
+/// else (issue 72): its clause is that program's sentence, which the floor
+/// says only when nothing else of the call is on the floor (`policy::floor`
+/// asks about it last). Such a call touches no secret, and the card does not
+/// say it does.
+pub(super) fn only_the_own_program(reason: &str) -> bool {
+    clause(reason).is_some_and(|c| c == crate::policy::program_sentence(&[OWN_PROGRAM.into()]))
+}
+
 /// The words for a floor hold: which program or path, and what to use to look.
 /// The general words when the clause is none of the three the floor says.
 pub(super) fn words(reason: &str) -> String {
@@ -89,6 +98,24 @@ mod tests {
             "{arg}"
         );
         assert!(!arg.contains("/etc/x"), "{arg}");
+    }
+
+    /// Only the daemon's own program's sentence is its alone: the vault's
+    /// program, a path, the unread lines, and a reason that is not a floor's
+    /// are not.
+    #[test]
+    fn only_the_own_programs_sentence_is_the_own_program_alone() {
+        assert!(only_the_own_program(OWN));
+        for other in [
+            OP,
+            ARG,
+            "x: proc.run — approve (floor: 70 line(s) of this call nest past the 64 the floor reads, so it is held rather than read in part)",
+            "x (floor: `other` is Theseus's own binary or the 1Password CLI)",
+            "run `theseusd` in /w: proc.run — approve (enforcement = approve)",
+            "",
+        ] {
+            assert!(!only_the_own_program(other), "{other}");
+        }
     }
 
     /// A hold the floor made for another reason, or a reason that is not a

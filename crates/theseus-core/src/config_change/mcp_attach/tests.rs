@@ -295,6 +295,39 @@ impl Rig {
         self.fakes.refusing.lock().unwrap().push(name.into());
     }
 
+    /// From now on, the server `name` answers again, as one that came back.
+    pub(super) fn admit(&self, name: &str) {
+        self.fakes.refusing.lock().unwrap().retain(|n| n != name);
+    }
+
+    /// The daemon started again over a copy of this one's store, taken now
+    /// (this core keeps the original open), as a restart finds it: the servers
+    /// the file holds now configured, who attached which read back from the
+    /// store (`seed_attached`), the same secret held, and its servers reached
+    /// through the same fakes. Nothing of this core's memory goes with it.
+    pub(super) fn restarted(&self) -> Arc<Core> {
+        let to = self.state.join("store-restarted");
+        copy_tree(&self.state.join("store"), &to);
+        let mut cfg = (*self.core.cfg).clone();
+        let (written, _) = Config::parse(&self.file_text()).unwrap();
+        cfg.mcp.servers.extend(written.mcp.servers);
+        let store = Store::open(&to).unwrap();
+        let mut parts = crate::rpc::Parts::for_tests(cfg, self.model.clone(), store);
+        let secrets = crate::secrets::SecretBoard::new(
+            ["anthropic_api_key".to_string(), "wc_key".to_string()],
+            std::time::Instant::now(),
+        );
+        secrets.hold(
+            "anthropic_api_key",
+            crate::secrets::Secret::new("not-a-key".into()),
+        );
+        secrets.hold("wc_key", crate::secrets::Secret::new(WC_VALUE.into()));
+        parts.secrets = secrets;
+        let core = Core::build(parts).unwrap();
+        core.mcp.set_connect(self.fakes.clone());
+        core
+    }
+
     /// From now on, the server `name` is reached at its address by the real
     /// HTTP client.
     pub(super) fn real(&self, name: &str) {
@@ -1479,4 +1512,21 @@ fn a_source_for_what_will_run_is_the_models_word_on_one_line() {
     let ok = json!({"name": "lantern", "command": ["lantern-mcp"], "source": "a page"});
     let ctx = theseus_tools::ToolCtx::default();
     assert!(theseus_tools::Tool::plan(&super::Attach, &ok, &ctx).is_ok());
+}
+
+/// A copy of the directory `from` at `to`, every file and directory under it,
+/// in this process: a `cp` would be a child process, which this crate starts
+/// only through `children::spawn` (`tests_children_complete`).
+fn copy_tree(from: &std::path::Path, to: &std::path::Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        match entry.file_type().unwrap().is_dir() {
+            true => copy_tree(&entry.path(), &target),
+            false => {
+                std::fs::copy(entry.path(), &target).unwrap();
+            }
+        }
+    }
 }

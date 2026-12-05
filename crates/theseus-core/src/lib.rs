@@ -384,6 +384,8 @@ mod tests_floor_config_copies;
 #[cfg(test)]
 mod tests_floor_crash;
 #[cfg(test)]
+mod tests_floor_lookups;
+#[cfg(test)]
 mod tests_floor_shapes;
 #[cfg(test)]
 mod tests_floor_stdio;

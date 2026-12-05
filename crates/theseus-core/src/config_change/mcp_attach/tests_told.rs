@@ -3,14 +3,18 @@
 //! `failed`, and that session's next turn reads one line saying so, with the
 //! HTTP status and the standard code and none of the server's own words. A
 //! server that comes up tells nothing; a server no session attached tells no
-//! session; a failure is told once, not once per try.
+//! session; a failure is told once, not once per try. A server ready again
+//! after its conversation was told it failed is told once more, that it is
+//! connected again, across a restart too (issue 74).
 
 use std::time::Duration;
 
 use serde_json::json;
 
 use super::tests::{rig, Rig};
+use crate::mcp::attached::NOTE_AUTHOR;
 use crate::node::Body;
+use crate::Core;
 
 /// The words the note says the server is in.
 const TOLD: &str = "is attached but not connected";
@@ -161,4 +165,186 @@ async fn a_second_failure_after_a_restart_is_told_once_more() {
     tokio::time::resume();
     let given = r.says(&sid, "is it up now?").await;
     assert_eq!(given.matches(TOLD).count(), 2, "{given}");
+}
+
+/// The words a note says a server is back in (issue 74).
+const BACK: &str = "is connected again";
+
+/// The notes in `sid`, by the board's own author, that say `words`.
+fn said(core: &Core, sid: &str, words: &str) -> Vec<String> {
+    core.store
+        .session_nodes(sid)
+        .unwrap()
+        .into_iter()
+        .filter(|(_, n)| n.author.as_deref() == Some(NOTE_AUTHOR))
+        .filter_map(|(_, n)| match n.body {
+            Body::UserMessage { text, .. } if text.contains(words) => Some(text),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The newest note in `sid` about `docs`: the conversation's last word on it.
+fn last_word(core: &Core, sid: &str) -> String {
+    said(core, sid, "`docs`").pop().unwrap_or_default()
+}
+
+/// `docs` as `theseus mcp` shows it.
+fn docs(core: &Core) -> theseus_protocol::mcp::McpServerStatus {
+    core.mcp
+        .status()
+        .into_iter()
+        .find(|s| s.name == "docs")
+        .expect("docs")
+}
+
+/// How many times `docs` has been ready, by its ledger rows.
+fn readies(core: &Core) -> usize {
+    core.store
+        .ledger_tail::<crate::ledger::LedgerRow>(100_000)
+        .unwrap()
+        .into_iter()
+        .filter(|(_, r)| r.kind == "mcp.ready" && r.data["server"] == "docs")
+        .count()
+}
+
+/// How many times the board read a conversation's notes for a server's last word.
+fn reads(core: &Core) -> u64 {
+    core.mcp
+        .last_word_reads
+        .load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Issue 74: a server that failed and was told to its conversation comes back
+/// (the owner restarts it once it answers), and the conversation is told once
+/// that it is connected again, with when. Its next ready tells nothing more,
+/// and `last_error` no longer stands beside `ready`. The model reads the
+/// failure and then the return, in that order.
+#[tokio::test]
+async fn a_server_ready_again_tells_its_conversation_once() {
+    let r = rig();
+    let sid = attach(&r, "docs").await;
+    r.refuse("docs");
+    tokio::time::pause();
+    r.core.mcp.start();
+    until("the note", || told(&r, &sid).len() == 1).await;
+    assert!(docs(&r.core).last_error.is_some());
+    assert!(said(&r.core, &sid, BACK).is_empty(), "not back yet");
+    r.admit("docs");
+    assert!(r.core.mcp.restart("docs").is_some());
+    until("the note it is back", || {
+        said(&r.core, &sid, BACK).len() == 1
+    })
+    .await;
+    let s = docs(&r.core);
+    assert_eq!(
+        (s.state.as_str(), s.last_error.as_deref()),
+        ("ready", None),
+        "{s:?}"
+    );
+    // Its next ready says nothing: the conversation's last word is that it is back.
+    let before = readies(&r.core);
+    assert!(r.core.mcp.restart("docs").is_some());
+    until("ready again", || readies(&r.core) > before).await;
+    tokio::time::sleep(Duration::from_secs(3_600)).await;
+    tokio::time::resume();
+    let back = said(&r.core, &sid, BACK);
+    assert_eq!(back.len(), 1, "once, not once per ready: {back:?}");
+    assert!(
+        back[0].contains("`docs`") && back[0].contains(" since 20"),
+        "{}",
+        back[0]
+    );
+    assert!(
+        last_word(&r.core, &sid).contains(BACK),
+        "{}",
+        last_word(&r.core, &sid)
+    );
+    assert_eq!(told(&r, &sid).len(), 1);
+    // The board wrote both notes, so it knew the last word each time and read nothing back.
+    assert_eq!(reads(&r.core), 0, "the conversation was read back");
+    let given = r.says(&sid, "is it up?").await;
+    let (down, up) = (given.find(TOLD), given.find(BACK));
+    assert!(matches!((down, up), (Some(d), Some(u)) if d < u), "{given}");
+}
+
+/// Issue 74 across a restart, which is the owner's case: the daemon that told
+/// the conversation the server failed is gone, and the next one starts the
+/// server ready. It knows the conversation was told so from that conversation's
+/// own notes, since nothing of the first daemon's memory is left, and it tells
+/// it once; its next ready tells nothing more.
+#[tokio::test]
+async fn a_failure_told_before_a_restart_is_answered_after_it() {
+    let r = rig();
+    let sid = attach(&r, "docs").await;
+    r.refuse("docs");
+    tokio::time::pause();
+    r.core.mcp.start();
+    until("the note", || told(&r, &sid).len() == 1).await;
+    tokio::time::resume();
+    r.admit("docs");
+    let again = r.restarted();
+    assert_eq!(said(&again, &sid, TOLD).len(), 1, "the first daemon's note");
+    assert!(said(&again, &sid, BACK).is_empty());
+    tokio::time::pause();
+    again.mcp.start();
+    until("the note it is back", || {
+        said(&again, &sid, BACK).len() == 1
+    })
+    .await;
+    // Nothing of the first daemon's memory: the conversation is read once, at the first ready.
+    assert_eq!(reads(&again), 1);
+    let before = readies(&again);
+    assert!(again.mcp.restart("docs").is_some());
+    until("ready again", || readies(&again) > before).await;
+    tokio::time::sleep(Duration::from_secs(3_600)).await;
+    tokio::time::resume();
+    let back = said(&again, &sid, BACK);
+    assert_eq!(back.len(), 1, "exactly once across the restart: {back:?}");
+    assert!(
+        last_word(&again, &sid).contains(BACK),
+        "{}",
+        last_word(&again, &sid)
+    );
+    assert_eq!(reads(&again), 1, "read once per start, not once per ready");
+    let s = docs(&again);
+    assert_eq!(
+        (s.state.as_str(), s.last_error.as_deref()),
+        ("ready", None),
+        "{s:?}"
+    );
+}
+
+/// Issue 74, round 1's B5: a server back while its conversation's turn runs
+/// for longer than any other note waits (an hour) is still told, once, when
+/// the turn ends, with no other ready to write it; and never inside the turn.
+#[tokio::test]
+async fn a_return_waits_out_a_long_turn_and_is_told_when_it_ends() {
+    let r = rig();
+    let sid = attach(&r, "docs").await;
+    r.refuse("docs");
+    tokio::time::pause();
+    r.core.mcp.start();
+    until("the note", || told(&r, &sid).len() == 1).await;
+    let rec: crate::session::SessionRecord = r.core.store.get_session(&sid).unwrap().unwrap();
+    let exec = rec.execution_id.expect("the conversation's execution");
+    let held = r.core.kernel.hold_turn(&exec).expect("a turn holds it");
+    r.admit("docs");
+    let before = readies(&r.core);
+    assert!(r.core.mcp.restart("docs").is_some());
+    until("ready again", || readies(&r.core) > before).await;
+    tokio::time::sleep(Duration::from_secs(7_200)).await;
+    assert!(
+        said(&r.core, &sid, BACK).is_empty(),
+        "written inside the turn"
+    );
+    drop(held);
+    until("the note it is back", || {
+        said(&r.core, &sid, BACK).len() == 1
+    })
+    .await;
+    tokio::time::sleep(Duration::from_secs(3_600)).await;
+    tokio::time::resume();
+    assert_eq!(said(&r.core, &sid, BACK).len(), 1);
+    assert!(last_word(&r.core, &sid).contains(BACK));
 }
