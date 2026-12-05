@@ -404,10 +404,13 @@ pub fn mark(store: &Store, node: &str) -> anyhow::Result<Option<OwnerMark>> {
     store.get_meta(&format!("{SAID_PREFIX}{node}"))
 }
 
-/// Whether a person who is not the owner wrote the message that opened turn `turn` (`opened`, that
-/// submission's own mark) or one that joined it while it ran (the marks beside `nodes`), issue 76:
-/// a chat author by id, with no owner's mark (another agent's bot, or a guest). Such a turn is
-/// another participant's, and the acts that need the owner's own turn refuse in it.
+/// Whether turn `turn` is another participant's (issue 76): a person who is not the owner, a chat
+/// author by id with no owner's mark (another agent's bot, or a guest), wrote the message that opened
+/// it (`opened`, that submission's own mark) or one that joined it while it ran (the marks beside
+/// `nodes`). A turn no person's message is in (a wake's, a report's, a job's continuation) acts on
+/// the last person's word in the conversation: it is another participant's when they wrote last, so
+/// a wake a bot's message had set never acts as the owner's. The acts that need the owner's own turn
+/// refuse in one.
 pub fn others_in(
     store: &Store,
     nodes: &[(u64, crate::stub::Stub)],
@@ -415,12 +418,24 @@ pub fn others_in(
     opened: Option<&OwnerMark>,
 ) -> bool {
     let other = |m: &OwnerMark| m.person().is_some_and(|p| p != OWNER);
-    opened.is_some_and(other)
-        || nodes.iter().any(|(_, n)| {
-            n.turn_id.as_deref() == Some(turn)
-                && n.kind == crate::stub::Kind::UserMessage
-                && mark(store, &n.id).ok().flatten().is_some_and(|m| other(&m))
-        })
+    if opened.is_some_and(other) {
+        return true;
+    }
+    let person = |n: &&crate::stub::Stub| {
+        n.kind == crate::stub::Kind::UserMessage && n.origin == crate::node::Origin::Operator
+    };
+    let others =
+        |n: &crate::stub::Stub| mark(store, &n.id).ok().flatten().is_some_and(|m| other(&m));
+    let mut people = nodes.iter().map(|(_, n)| n).filter(person);
+    let mut this_turn = people
+        .clone()
+        .filter(|n| n.turn_id.as_deref() == Some(turn))
+        .peekable();
+    match this_turn.peek() {
+        Some(_) => this_turn.any(others),
+        // Read from the end: the last person's message, not a walk of the whole history.
+        None => people.next_back().is_some_and(others),
+    }
 }
 
 /// A mark's record.

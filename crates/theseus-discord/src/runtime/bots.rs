@@ -14,13 +14,16 @@
 //!   standing records. In this binding a bot's message never runs a typed
 //!   control (`/new`, `/stop`, `/trust`, the halt words), never answers a card
 //!   by a reply (`Shared::heard` is a person's), never speaks to a task through
-//!   a Follow mirror, and never joins a turn already running here: it waits
+//!   a Follow mirror, and never joins a turn this place is running: it waits
 //!   for that turn to end and runs as a turn of its own, so its words never sit
-//!   in a turn the owner began. A listed bot whose id is an owner's is not
-//!   heard at all, and a button a bot presses does nothing.
+//!   in a turn the owner began here (a bot the file stops listing loses what
+//!   waits). A listed bot whose id is an owner's is not heard at all, and a
+//!   button a bot presses does nothing.
 //! - **Bounded**: `[discord] bot_turns_max` (20) bots' messages in a row in
-//!   one place with no person writing there between them; past it no bot is
-//!   answered there until a person writes, and the place says so once.
+//!   one place with no person writing there between them (each heard one
+//!   counts, a bare mention that makes no turn too); past it no bot is
+//!   answered there until a person writes, any message of a person's (a reply
+//!   that answers a card included), and the place says so once.
 //! - **Logged, rarely**: a bot that addressed Theseus and was not heard writes
 //!   `discord.ignored` with the reason, at most once an hour per bot and
 //!   place.
@@ -28,9 +31,12 @@
 //! The core's side, for any chat author who is not an owner: the walls that
 //! decide by place (a guild channel bound private passes them) also ask
 //! `TurnCtx::others_turn` (`task.create`, the MCP, Google and AWS-alerts
-//! offers), and a non-owner's message steered into a running turn ends that
-//! turn's chat-act claim (`chat_acts::Board::others_joined`). The config and
-//! profile walls refuse every guild channel already (`capture::owner_alone`).
+//! offers), true of a turn another participant's message opened or joined,
+//! and of a turn no person's message is in (a wake, a report, a job's end)
+//! when another participant wrote last; and a non-owner's message that joins
+//! a running turn any way (one started from the CLI, say) ends that turn's
+//! chat-act claim (`chat_acts::Board::others_joined`). The config and profile
+//! walls refuse every guild channel already (`capture::owner_alone`).
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::Mutex;
@@ -259,13 +265,17 @@ impl Shared {
 impl Place {
     /// After a turn here, or a steered request's answer: the first bot's
     /// message that waited goes now, through the place's own mailbox as if it
-    /// had just come, so it runs as a turn of its own.
+    /// had just come, so it runs as a turn of its own. A bot the bindings file
+    /// no longer lists here loses what it had waiting.
     pub(super) fn bot_next(&mut self) {
         if self.turning() {
             return;
         }
-        if let Some(m) = self.shared.bots.next(&self.key) {
-            let _ = self.tx.send(PlaceMsg::Inbound(m));
+        while let Some(m) = self.shared.bots.next(&self.key) {
+            if self.shared.bots.lists(m.channel.get(), m.author_id) {
+                let _ = self.tx.send(PlaceMsg::Inbound(m));
+                return;
+            }
         }
     }
 }
@@ -345,13 +355,15 @@ mod tests {
     /// While a turn runs here a bot's message is not sent: it is steered into
     /// nothing and the session has not got it. When the turn ends it comes back
     /// through the place's own mailbox and runs as a turn of its own. (Steered,
-    /// it would sit in a turn someone else began, under their message.)
+    /// it would sit in a turn someone else began, under their message.) One that
+    /// waits for a bot the file stopped listing is dropped.
     #[tokio::test]
     async fn a_bots_message_waits_for_the_running_turn_and_runs_as_its_own() {
         let d = tempfile::tempdir().unwrap();
         let core = core_edited(d.path(), vec![], |_| {});
         let sid = bound(&core);
         let (mut place, mut rx) = place_for_tests(&core, &sid);
+        place.shared.bots.list(43, vec![404]);
         place.inflight = true;
         place
             .handle_in(PlaceMsg::Inbound(message("is the gate green?", true)))
@@ -369,6 +381,59 @@ mod tests {
         assert!(place.inflight, "a turn of its own");
         next(&mut rx, done).await.unwrap();
         assert_eq!(said(&core, &sid), ["is the gate green?"]);
+        // Unlisted while it waits: dropped, never sent.
+        place
+            .handle_in(PlaceMsg::Inbound(message("and now?", true)))
+            .await;
+        place.shared.bots.list(43, vec![]);
+        place.handle(PlaceMsg::SubmitDone(Ok(()))).await;
+        while let Ok(m) = rx.try_recv() {
+            assert!(
+                !matches!(m, PlaceMsg::Inbound(_)),
+                "an unlisted bot's message went"
+            );
+        }
+        assert!(
+            place.shared.bots.next(&place.key).is_none(),
+            "nothing waits"
+        );
+        assert_eq!(said(&core, &sid), ["is the gate green?"]);
+    }
+
+    /// A person's message that is taken as an answer to a card (a reply that
+    /// says `yes`) still starts the bots' run again: a person wrote. Before the
+    /// answer was taken first and the run stood.
+    #[tokio::test]
+    async fn a_persons_reply_that_answers_a_card_starts_the_bots_run_again() {
+        use super::super::reply::answer::Entry;
+        let d = tempfile::tempdir().unwrap();
+        let core = core_edited(d.path(), vec![], |_| {});
+        let shared = crate::runtime::shared_for_tests(&core);
+        assert_eq!(shared.bots.count(50, 1), Counted::Heard);
+        assert_eq!(shared.bots.count(50, 1), Counted::Limit { say: true });
+        let card = vec![Entry {
+            question: "act_a".into(),
+            choices: vec![],
+        }];
+        shared.replies.asked().plan("k", card);
+        shared.replies.asked().landed(777, "k");
+        let author = json!({"id": "42", "username": "ana", "discriminator": "0",
+            "global_name": null, "avatar": null, "bot": false, "public_flags": 0});
+        let m: Message = serde_json::from_value(json!({
+            "id": "778", "channel_id": "50", "author": author, "content": "yes",
+            "timestamp": "2026-12-04T22:00:00.000000+00:00", "edited_timestamp": null,
+            "tts": false, "mention_everyone": false, "mentions": [], "mention_roles": [],
+            "attachments": [], "embeds": [], "pinned": false, "type": 19, "flags": 0,
+            "components": [],
+            "message_reference": {"type": 0, "message_id": "777", "channel_id": "50"}}))
+        .unwrap();
+        assert!(shared.answers_question(&m), "the reply is an answer");
+        shared.clone().on_message(&m);
+        assert_eq!(
+            shared.bots.count(50, 1),
+            Counted::Heard,
+            "the run starts again"
+        );
     }
 
     /// A bot's words that a person's would run as a control are a turn's

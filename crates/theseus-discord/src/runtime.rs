@@ -1199,9 +1199,15 @@ impl Shared {
         // A bot answers no question by a reply, and a webhook's message is never
         // heard: the binding's own persona posts are webhooks' (issue 76).
         let bot = m.author.bot;
-        let own = m.author.id.get() == self.bot_id() || (bot && m.webhook_id.is_some());
-        if own || (!bot && self.heard(m)) {
-            return; // an answer to a needs-you question is no turn (theseus-suvpe)
+        if m.author.id.get() == self.bot_id() || (bot && m.webhook_id.is_some()) {
+            return;
+        }
+        if !bot {
+            // A person wrote, an answer to a card too: the bots' run starts again.
+            self.bots.person_wrote(m.channel_id.get());
+            if self.heard(m) {
+                return; // an answer to a needs-you question is no turn (theseus-suvpe)
+            }
         }
         let (found, bot_roles) = {
             let r = self.routes.lock().unwrap();
@@ -1220,9 +1226,6 @@ impl Shared {
         else {
             return; // not a place of ours
         };
-        if !bot {
-            self.bots.person_wrote(m.channel_id.get()); // the bots' run starts again
-        }
         // A bot must address Theseus wherever it is (issue 76).
         if (mention_only || bot) && !self.addressed_to_us(m, &bot_roles) {
             return; // talk in a shared channel that is not for Theseus
@@ -2228,9 +2231,10 @@ impl Place {
                 self.voice_stop();
                 self.stopping = self.inflight;
                 self.steering.stopped();
-                self.shared.bots.forget(&self.key, None); // the bots' waiting messages (issue 76)
-                                                          // The stopped turn's stream stops here, where Discord last
-                                                          // saw it; it posts no reply.
+                // The bots' waiting messages go too (issue 76).
+                self.shared.bots.forget(&self.key, None);
+                // The stopped turn's stream stops here, where Discord last
+                // saw it; it posts no reply.
                 if let Some(turn) = self.renderer.running_turn() {
                     let ops = self.view.fold(self.renderer.stop(&turn));
                     self.apply(ops);

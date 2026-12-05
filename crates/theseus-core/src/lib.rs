@@ -272,6 +272,8 @@ mod tests_binding_routed;
 #[cfg(test)]
 mod tests_books;
 #[cfg(test)]
+mod tests_bot_turns;
+#[cfg(test)]
 mod tests_budget_loop;
 #[cfg(test)]
 mod tests_budgets;

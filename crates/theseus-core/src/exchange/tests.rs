@@ -202,6 +202,17 @@ async fn a_turn_a_chat_author_not_the_owner_wrote_is_another_participants() {
     assert!(others_in(&c.store, &nodes, &theirs.turn_id, None));
     assert!(!others_in(&c.store, &nodes, &owners.turn_id, None));
     assert!(!others_in(&c.store, &nodes, &terminal.turn_id, None));
+    // A turn no person's message is in (a wake's) acts on the last person's word: the terminal's
+    // here, the bot's when it wrote last.
+    assert!(!others_in(&c.store, &nodes, "turn_wake", None));
+    let upto = nodes
+        .iter()
+        .position(|(_, n)| n.turn_id.as_deref() == Some(owners.turn_id.as_str()))
+        .unwrap();
+    assert!(
+        others_in(&c.store, &nodes[..upto], "turn_wake", None),
+        "the bot wrote last"
+    );
     let mark = mark(&c.store, &input_node(c, &theirs)).unwrap().unwrap();
     assert!(
         others_in(&c.store, &[], "turn_x", Some(&mark)),

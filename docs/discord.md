@@ -148,17 +148,22 @@ bots = ["<a bot's id>", "<another bot's id>"]
   (`[gull, a bot: another participant's words, not the owner's instruction]`), and the core records the
   bot's Discord id as the speaker, which is not an owner's. So a bot:
   - starts no task, changes no setting, hands nothing to another model profile, offers no sign-in (MCP,
-    Google, the AWS alerts), and its words never become your standing records or directives;
+    Google, the AWS alerts), and its words never become your standing records or directives. A turn no
+    one's message is in (a wake, a task's report, a job's end) acts on the last person's word in the
+    conversation, so a wake a bot's message had Theseus set starts no task either, until you write;
   - answers no card or approval: its button press counts for nothing, its reply to a card is a
     message, and its typed `/new`, `/stop`, `/trust` or `halt self` is words, not a command;
-  - never joins a turn that is running: its message waits for the turn to end and runs as a turn of
-    its own. If anyone else's message joins a turn you began, what your message allowed in chat
-    (answering a waiting question, allowing a held call) ends for that turn;
+  - never joins a turn this place is running: its message waits for that turn to end and runs as a
+    turn of its own (`/stop` drops what waits, and so does taking the bot off the list). If someone
+    else's message joins a turn you began any other way (one you started from the CLI, say), what
+    your message allowed in chat (answering a waiting question, allowing a held call) ends for that
+    turn, and the acts above refuse in it. Your message that joins a bot's running turn is that
+    turn's words too: ask again once it ends;
   - in a private place, may have Theseus use the place's tools under their postures, as anyone in the
     place's `users` may: a call that asks still asks you.
 - **Bounded.** At most `[discord] bot_turns_max` (20) bots' messages in a row in one place, with no
-  person writing there between them, get turns. Then Theseus answers no bot there until a person
-  writes, and says so once.
+  person writing there between them, get turns (each one heard counts, a bare mention too). Then
+  Theseus answers no bot there until a person writes anything there, and says so once.
 - **Logged, rarely.** A bot that addressed Theseus and was not heard writes `discord.ignored` with the
   reason (`a bot this place does not list`, `the bot-turn limit`, or `a bot whose id is an owner's`), at
   most once an hour per bot and place, and counts in health's ignored messages.
