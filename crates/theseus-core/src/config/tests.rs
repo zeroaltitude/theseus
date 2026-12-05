@@ -198,8 +198,9 @@ fn example_template_uncommented_still_parses() {
     // batvg.2), drive.* (four, batvg.3), sheets.* and slides.* (three, batvg.4) and calendar.*
     // (two, batvg.5), task.wait (theseus-z9mze.2) and task.fan_out (theseus-z9mze.3), and the
     // tag tool-let family: aws.tag.list, .set and .clear (three, theseus-mgw.15); channel.read
-    // went (issue 46), and memory.lookup (D6 step 6).
-    assert_eq!(cfg.policy.tools.len(), 77);
+    // went (issue 46), and memory.lookup (D6 step 6); proc.sudo's line (lane D).
+    assert_eq!(cfg.policy.tools.len(), 78);
+    assert_eq!(cfg.policy.tools["proc.sudo"], Posture::Approve);
     assert_eq!(cfg.policy.tools["aws.tag.list"], Posture::Approve);
     assert_eq!(cfg.policy.tools["aws.tag.set"], Posture::Approve);
     assert_eq!(cfg.policy.tools["aws.tag.clear"], Posture::Approve);
@@ -240,6 +241,13 @@ fn example_template_uncommented_still_parses() {
     // [mcp_server] and its key's line are real too (step 41b).
     assert!(cfg.mcp_server.enabled && cfg.secrets.contains_key(&cfg.mcp_server.key_secret));
     assert_eq!(cfg.mcp_server.posture_floor, Posture::Approve);
+    // [sudo] and its password's line are real too (lane D).
+    let sudo = cfg
+        .sudo
+        .password
+        .as_deref()
+        .expect("the template's [sudo] password");
+    assert!(cfg.secrets.contains_key(sudo));
     crate::sandbox::the_templates_sandbox_section(&cfg.sandbox);
     memory::the_templates_memory_section(&cfg.memory);
     judge::the_templates_judge_section(&cfg);
@@ -347,6 +355,7 @@ fn example_template_lists_every_tool_under_policy_tools() {
         .chain(crate::term::NAMES.map(String::from))
         .chain(crate::lsp::NAMES.map(String::from))
         .chain(crate::rsi::pr::NAMES.map(String::from))
+        .chain(crate::sudo::NAMES.map(String::from))
         .collect();
     for t in &tools {
         assert!(
@@ -1138,6 +1147,7 @@ fn a_policy_tools_line_loads_for_every_tool() {
         .chain(crate::extend::NAMES.map(String::from))
         .chain(crate::aws::NAMES.map(String::from))
         .chain(crate::google::NAMES.map(String::from))
+        .chain(crate::sudo::NAMES.map(String::from))
         .collect();
     for n in &names {
         policy_only(&format!("[policy.tools]\n\"{n}\" = \"approve\""))
@@ -1172,6 +1182,8 @@ fn example_template_mentions_every_key() {
         "system =",
         "otlp_endpoint =",
         "headers_secret =",
+        "[sudo]",
+        "password = \"sudo_password\"",
         "[policy.mcp]",
         "default_persona =",
         "[personas.",

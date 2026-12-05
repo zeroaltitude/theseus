@@ -103,6 +103,7 @@ pub mod mcp;
 pub mod mcp_server;
 pub mod owner_proof;
 pub mod sensitivity;
+pub mod sudo;
 pub mod tui;
 pub mod vault;
 pub use mcp::{McpConfig, McpServerConfig};
@@ -212,6 +213,9 @@ pub struct Config {
         skip_serializing_if = "mcp_server::McpServerConfig::is_default"
     )]
     pub mcp_server: mcp_server::McpServerConfig,
+    /// `[sudo]` (lane D): the `[secrets]` entry of `proc.sudo`'s password, if any.
+    #[serde(default, skip_serializing_if = "sudo::SudoConfig::is_default")]
+    pub sudo: sudo::SudoConfig,
     /// `[lsp]`: the language-server board and its tools (L2), off by default, in `config/lsp.rs`.
     #[serde(default, skip_serializing_if = "LspConfig::is_default")]
     pub lsp: LspConfig,
@@ -1851,6 +1855,7 @@ impl Config {
         self.import.validate()?;
         self.validate_voice()?;
         self.validate_mcp_server()?;
+        self.validate_sudo()?;
         if let Some(name) = &self.context.default_persona {
             if !self.personas.contains_key(name) {
                 anyhow::bail!(
@@ -1957,6 +1962,7 @@ impl Config {
                 .chain(crate::card::tool::NAMES)
                 .chain(crate::rsi::pr::NAMES)
                 .chain(crate::rsi::evidence::NAMES)
+                .chain(crate::sudo::NAMES)
         };
         for name in self.policy.tools.keys() {
             let known = match name.strip_prefix(crate::policy::MCP_PREFIX) {

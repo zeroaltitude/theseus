@@ -76,6 +76,10 @@ pub const FAMILIES: &[(&str, &str)] = &[
         "interactive programs on a terminal: open, send keys, read the screen, close",
     ),
     (
+        "sudo",
+        "run one command as root with sudo; each call waits for the owner's own press of Approve",
+    ),
+    (
         "code",
         "language servers: definitions, references, diagnostics, renames",
     ),
@@ -180,6 +184,8 @@ pub fn of_wire(wire: &str) -> String {
         "file_read" => "files",
         "card_observed" => CARD,
         "proc_run" => "commands",
+        // A command as root loads only when asked for (lane D).
+        "proc_sudo" => "sudo",
         "owner_ask" => "ask",
         // The files that are Theseus's own prompt text (issue 23) are a family
         // of their own: the settings' family is held to a token bound.
@@ -408,6 +414,7 @@ mod tests {
             ("watch", "routines"),
             ("project_attach", "projects"),
             ("term_open", "terminals"),
+            ("proc_sudo", "sudo"),
             ("lsp_definition", "code"),
             ("channel_post", "channels"),
             ("aws_call", "aws"),

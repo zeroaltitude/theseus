@@ -1000,6 +1000,18 @@ impl Core {
             Act::Stop { .. } => {
                 crate::places::owner_anywhere(who, &self.runner.place_rule, &self.cfg).map(|_| ())
             }
+            // A command run as root (lane D): the yes is the owner's own hand,
+            // never an agent's or a job's process, and never from a channel.
+            Act::Answer {
+                action,
+                approve: true,
+            } if action.tool == crate::sudo::TOOL => crate::places::owner_in_person_of(
+                who,
+                &self.runner.place_rule,
+                &self.cfg,
+                "a command run as root is the owner's own to allow",
+                "a command is allowed to run as root",
+            ),
             // Money and AWS are the owner's own (theseus-5rvss): an agent's
             // answer on the CLI to a question that spends or changes either
             // is refused, and the question keeps waiting.

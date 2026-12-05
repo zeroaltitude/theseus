@@ -153,6 +153,9 @@ pub fn by_press_only(q: &theseus_protocol::ConfirmRequest) -> Option<&'static st
         Some(BY_PRESS)
     } else if q.tool == crate::profile_tool::HOLD {
         Some(HOLD_BY_PRESS)
+    } else if q.tool == crate::sudo::TOOL {
+        // A command run as root (lane D).
+        Some(crate::sudo::BY_PRESS)
     } else if q.floor {
         Some(FLOOR_BY_PRESS)
     } else {

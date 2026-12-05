@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use serde_json::{json, Value};
-use theseus_kernel::job::{spawn_detached, WrapperArgs};
+use theseus_kernel::job::{spawn_detached, spawn_detached_fed, WrapperArgs};
 use theseus_kernel::{Accepted, Action, Completion, Outcome, Proposal, RetryClass, Spool};
 use theseus_protocol::{ConfirmRequest, GateRecord, GateResult, PolicyNotified};
 use theseus_tools::{Access, Backend, Plan, Registry, Retry, Tool, ToolClass, ToolCtx};
@@ -104,6 +104,19 @@ pub use waits::{JobDone, JobWaits, Waiting};
 /// result, and wakes the turn with `done` (Tier 7.1).
 pub trait JobLauncher: Send + Sync {
     fn launch(&self, spool: &Spool, args: &WrapperArgs, done: JobDone) -> Result<u32>;
+    /// `launch`, with `stdin` the bytes the job's command reads first and then
+    /// the end of its input (`proc.sudo`'s password, lane D). A launcher that
+    /// cannot give a command its input refuses: it never runs the job without.
+    fn launch_fed(
+        &self,
+        spool: &Spool,
+        args: &WrapperArgs,
+        done: JobDone,
+        stdin: &[u8],
+    ) -> Result<u32> {
+        let _ = (spool, args, done, stdin);
+        anyhow::bail!("this launcher gives a job no input, so the job was not started")
+    }
 }
 
 pub struct WrapperLauncher {
@@ -117,6 +130,21 @@ impl JobLauncher for WrapperLauncher {
             &[theseus_kernel::job::WRAPPER_MODE],
             spool,
             args,
+        )
+    }
+    fn launch_fed(
+        &self,
+        spool: &Spool,
+        args: &WrapperArgs,
+        _: JobDone,
+        stdin: &[u8],
+    ) -> Result<u32> {
+        spawn_detached_fed(
+            &self.self_exe,
+            &[theseus_kernel::job::WRAPPER_MODE],
+            spool,
+            args,
+            Some(stdin),
         )
     }
 }
@@ -383,6 +411,8 @@ pub struct ToolRuntime {
     pub jobs: jobs_tools::Board,
     /// `self.propose_change`'s core and trees (theseus-pw1q.8).
     pub self_pr: Arc<crate::rsi::pr::Board>,
+    /// `proc.sudo`'s password and its sudo (lane D).
+    pub sudo: crate::sudo::Board,
     /// The configured profiles, each what it runs on: a check's `profile`
     /// names one (M5 28a).
     pub profiles: BTreeMap<String, crate::session::TargetRef>,
@@ -623,6 +653,7 @@ impl ToolRuntime {
             projects: Default::default(),
             jobs: Default::default(),
             self_pr: Arc::new(crate::rsi::pr::Board::new(tmp.join("state"))),
+            sudo: Default::default(),
             extend: Arc::new(crate::extend::Extensions::new(
                 tmp.join("extensions"),
                 vec![],
@@ -700,9 +731,11 @@ impl ToolRuntime {
     ) -> Decision {
         // A terminal's program is given no grant: its keys come from the
         // model, and its screen is the model's to read (theseus-n88g.4).
-        if tool.starts_with(crate::term::FAMILY)
-            && tool[crate::term::FAMILY.len()..].starts_with('.')
-        {
+        // Nor is a command sudo runs as root (lane D): sudo is given its
+        // password, and nothing else.
+        let terminal = tool.starts_with(crate::term::FAMILY)
+            && tool[crate::term::FAMILY.len()..].starts_with('.');
+        if terminal || tool == crate::sudo::TOOL {
             return d;
         }
         let cwd = plan
@@ -1316,18 +1349,29 @@ impl ToolRuntime {
         // A batch's every step is judged (`batch.rs`, theseus-7gir.3).
         let mut refused = None;
         let mut held = None;
+        // `proc.sudo` is the owner's own act (lane D): refused outside his own
+        // turn here, before any card.
+        let walled = crate::sudo::refusal(tc, tool.name());
         // 0d sits inside `decided`: the refusals, then `undo.v1`, then the
         // order, with the verdict read on both sides of it
         // (`toolrun/reversible.rs`).
         let planned = match planned {
             Err(e) => Err(e),
+            Ok(_) if walled.is_some() => {
+                refused.clone_from(&walled);
+                Err(walled.unwrap_or_default())
+            }
             Ok(plan) => {
                 let glided = glide.as_ref().and_then(|g| g.as_ref().err().cloned());
                 match self
                     .decided(tc, &at, tool, &plan, &call.input, glided)
                     .await
                 {
-                    reversible::Decided::Runs(d, class) => Ok((plan, d, class)),
+                    // And `proc.sudo` asks, whatever the order and 0d made of it.
+                    reversible::Decided::Runs(d, class) => {
+                        let d = crate::sudo::asks(tool.name(), d, &plan.summary);
+                        Ok((plan, d, class))
+                    }
                     reversible::Decided::Stopped {
                         why,
                         refused: r,
@@ -2144,6 +2188,8 @@ pub fn build_runtime(
         crate::look::register(cfg, &mut r);
         // Asking a profile and holding a conversation to one, with no shell (issue 28).
         crate::profile_tool::register(cfg, &mut r);
+        // A command as root, every call the owner's own press (lane D).
+        crate::sudo::register(cfg, &mut r);
         r.register(Arc::new(crate::glide::ChannelPost));
         // The files people gave the session (theseus-c9l6).
         r.register(Arc::new(crate::file_read::FileRead));
@@ -2195,6 +2241,7 @@ pub fn build_runtime(
             .build()
             .unwrap_or_default(),
     });
+    let sudo = crate::sudo::Board::new(cfg, secrets.clone());
     // A program's name is resolved on the daemon's own PATH (theseus-dcy).
     let broker = Broker::new(&cfg.broker, secrets, std::env::var("PATH").ok());
     // web.search's key: its calls run at no looser a posture than the
@@ -2312,6 +2359,7 @@ pub fn build_runtime(
         projects: cfg.projects.clone(),
         jobs: Default::default(),
         self_pr,
+        sudo,
         profiles: cfg
             .all_profiles()
             .iter()

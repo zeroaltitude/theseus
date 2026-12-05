@@ -173,6 +173,8 @@ pub const NEVER: &[&str] = &[
     "mcp:",
     "mcp__",
     "hands.",
+    // A command run as root is the owner's own press, every time (lane D).
+    "proc.sudo",
 ];
 
 /// Programs that send something out when they run.
