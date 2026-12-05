@@ -353,12 +353,12 @@ fn the_wall_refuses_in_the_tools_own_words() {
 #[test]
 fn the_real_machine_is_listed_and_an_environment_is_never_in_it() {
     let tag = format!("proclist-test-tag-{}", std::process::id());
-    let mut child = std::process::Command::new("sleep")
-        .arg("120")
-        .arg(&tag)
+    // `exec -a` makes the tag the program's own first argument: `sleep` takes no operand that is not a time.
+    let mut child = std::process::Command::new("bash")
+        .args(["-c", "exec -a \"$0\" sleep 120", &tag])
         .env("THESEUS_PROCLIST_CANARY", "ENVIRONMENT-CANARY-7f3a")
         .spawn()
-        .expect("sleep");
+        .expect("bash");
     let m = Machine::read();
     let t = list_words(
         &m,
@@ -375,7 +375,7 @@ fn the_real_machine_is_listed_and_an_environment_is_never_in_it() {
         r[0].trim_start().starts_with(&format!("{} ", child.id())),
         "{t}"
     );
-    assert!(r[0].contains(&format!("sleep 120 {tag}")), "{t}");
+    assert!(r[0].contains(&format!("{tag} 120")), "{t}");
     assert!(
         !t.contains("ENVIRONMENT-CANARY") && !t.contains("THESEUS_PROCLIST_CANARY"),
         "{t}"

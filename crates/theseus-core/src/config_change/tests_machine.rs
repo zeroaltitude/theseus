@@ -16,12 +16,12 @@ struct Sleeper(std::process::Child, String);
 impl Sleeper {
     fn spawn(canary: &str) -> Self {
         let tag = format!("proclist-whole-core-tag-{}", std::process::id());
-        let child = std::process::Command::new("sleep")
-            .arg("120")
-            .arg(&tag)
+        // `exec -a` makes the tag the program's own first argument: `sleep` takes no operand that is not a time.
+        let child = std::process::Command::new("bash")
+            .args(["-c", "exec -a \"$0\" sleep 120", &tag])
             .env("THESEUS_MACHINE_CANARY", canary)
             .spawn()
-            .expect("sleep");
+            .expect("bash");
         Self(child, tag)
     }
 }
@@ -53,8 +53,7 @@ async fn the_owner_lists_a_running_process_and_is_asked_nothing() {
         "{text}"
     );
     assert!(
-        text.contains(&format!("{}", child.0.id()))
-            && text.contains(&format!("sleep 120 {}", child.1)),
+        text.contains(&format!("{}", child.0.id())) && text.contains(&format!("{} 120", child.1)),
         "{text}"
     );
     assert!(r.asked().is_empty(), "no card: {:?}", r.asked());

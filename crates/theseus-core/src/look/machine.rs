@@ -218,7 +218,9 @@ pub(super) fn list_words(
                 .is_none_or(|n| p.comm == *n || p.program() == n.as_str())
         })
         .collect();
-    if !filtered {
+    if filtered {
+        named.sort_by_key(|p| p.pid);
+    } else {
         named.sort_by(|a, b| b.rss_pages.cmp(&a.rss_pages).then(a.pid.cmp(&b.pid)));
     }
     // With text to match, every candidate's line is masked first, so the text is searched as it is shown; without
@@ -244,7 +246,7 @@ pub(super) fn list_words(
             (rows, n)
         }
     };
-    let mut out = head_line(ask, rows.len(), matched, m.procs.rows.len());
+    let mut out = head_line(ask, scrub, rows.len(), matched, m.procs.rows.len());
     if !rows.is_empty() {
         out.push_str(&format!(
             "{:>7} {:>7} {:>12} {:>9}  S  ARGS\n",
@@ -301,16 +303,20 @@ fn row_of(m: &Machine, p: &sys::Proc, scrub: &dyn Fn(&str) -> String, cuts: &Cut
     }
 }
 
-/// The first line: what was asked and how many it found.
-fn head_line(ask: &ListAsk, shown: usize, matched: usize, all: usize) -> String {
+/// The first line: what was asked and how many it found. What was asked is said masked, as a row's text is: a `match`
+/// that is a known value must not bring it into the answer.
+fn head_line(
+    ask: &ListAsk,
+    scrub: &dyn Fn(&str) -> String,
+    shown: usize,
+    matched: usize,
+    all: usize,
+) -> String {
+    let said = |t: &str| sys::clean(&scrub(t));
     let which = match (&ask.name, &ask.contains) {
-        (Some(n), None) => format!("named \"{}\"", sys::clean(n)),
-        (None, Some(c)) => format!("whose arguments hold \"{}\"", sys::clean(c)),
-        (Some(n), Some(c)) => format!(
-            "named \"{}\" whose arguments hold \"{}\"",
-            sys::clean(n),
-            sys::clean(c)
-        ),
+        (Some(n), None) => format!("named \"{}\"", said(n)),
+        (None, Some(c)) => format!("whose arguments hold \"{}\"", said(c)),
+        (Some(n), Some(c)) => format!("named \"{}\" whose arguments hold \"{}\"", said(n), said(c)),
         (None, None) => String::new(),
     };
     match (which.is_empty(), matched) {
