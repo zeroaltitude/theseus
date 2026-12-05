@@ -5,6 +5,11 @@
 //! `nudged`, and every surface shows its `line` as a quiet line above the
 //! status line, never as the person's words. `session.nudge` turns it off,
 //! or back on, for one session.
+//!
+//! The promise rule (issue 73) speaks the same way: a reply in a private place
+//! that ends on a promise of undone work, with nothing set to keep it, is held
+//! once (`TurnPromise.guarded`), and a promise still unbacked gets a wake the
+//! harness sets (`PromiseOutcome::Wake`). Its line follows the nudge's.
 
 use serde::{Deserialize, Serialize};
 
@@ -41,14 +46,101 @@ impl TurnNudge {
     }
 }
 
+/// What the harness did about a promise the turn's reply ended on (issue 73):
+/// the closing words promised work the turn had not done, and nothing was set
+/// to do it. Absent from a turn's result when the harness did nothing about it
+/// (the turn kept its word by itself, or the place is shared).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct TurnPromise {
+    /// The sentence that promised, as the reply wrote it (at most 200 characters).
+    pub said: String,
+    /// What found it: `closing_words`, the reader of the reply's last words.
+    pub by: String,
+    /// The loop whose answer promised.
+    #[serde(rename = "loop")]
+    pub loop_index: u32,
+    /// The turn was held once and told to back the promise or say it stopped.
+    #[serde(default)]
+    pub guarded: bool,
+    pub outcome: PromiseOutcome,
+    /// For `kept`: what keeps it, as `wake 4f2a1b set` or `task 4f2a1b started`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub kept: Option<String>,
+    /// For `wake`: the wake the harness set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub wake: Option<PromiseWake>,
+    /// For `unbacked`: why no wake was set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub why: Option<String>,
+}
+
+/// What became of a promise the harness acted on.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum PromiseOutcome {
+    /// The turn set something that keeps it: a wake, a task, a watch.
+    #[default]
+    Kept,
+    /// The harness set a wake to keep it.
+    Wake,
+    /// Told once, the reply said it had stopped instead.
+    Stopped,
+    /// Nothing keeps it, and no wake could be set (`why`).
+    Unbacked,
+}
+
+/// The wake the harness set for a promise nothing kept.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct PromiseWake {
+    pub wake_id: String,
+    pub due_at_ms: u64,
+    /// Its time of day where the daemon runs, as the line says it: `16:41`.
+    pub at: String,
+}
+
+impl TurnPromise {
+    /// The one wording every surface shows (`cockpit/src/lib/nudge.ts`
+    /// mirrors it): `Promised "I'll continue with item 2 next": a wake is set
+    /// for 16:41.`
+    pub fn line(&self) -> String {
+        let said = &self.said;
+        match self.outcome {
+            PromiseOutcome::Kept => format!(
+                "Promised \"{said}\": kept: {}.",
+                self.kept.as_deref().unwrap_or("something is set to do it")
+            ),
+            PromiseOutcome::Wake => format!(
+                "Promised \"{said}\": a wake is set for {}.",
+                self.wake.as_ref().map_or("later", |w| w.at.as_str())
+            ),
+            PromiseOutcome::Stopped => {
+                format!("Promised \"{said}\": asked to back it, the reply said it stopped.")
+            }
+            PromiseOutcome::Unbacked => format!(
+                "Promised \"{said}\": nothing is set to do it ({}).",
+                self.why.as_deref().unwrap_or("no wake could be set")
+            ),
+        }
+    }
+}
+
 impl TurnSubmitResult {
     /// The harness's own quiet lines about the turn, above its status line:
-    /// a refusal's fallback (theseus-7gir.18), then a nudge, then the turn's files.
+    /// a refusal's fallback (theseus-7gir.18), then a nudge, then a promise
+    /// the harness acted on (issue 73), then the turn's files.
     pub fn harness_lines(&self) -> Vec<String> {
         let fell = self.fallback.as_ref().map(|f| f.line(&self.stop_reason));
         let nudged = self.nudged.as_ref().map(TurnNudge::line);
+        let promised = self.promised.as_ref().map(TurnPromise::line);
         fell.into_iter()
             .chain(nudged)
+            .chain(promised)
             .chain(self.files_line())
             .chain(self.raised.as_ref().map(crate::route::ToolsRaised::line))
             .collect()
@@ -133,5 +225,66 @@ mod tests {
         );
         let v = serde_json::to_value(r.nudged.unwrap()).unwrap();
         assert_eq!(v["loop"], 0);
+    }
+
+    /// A promise's line, each outcome, after the nudge's and before the turn's
+    /// files (issue 73); the cockpit's `promiseLine` says the same.
+    #[test]
+    fn a_promise_the_harness_acted_on_says_what_became_of_it() {
+        let said = "I'll continue with item 2 next";
+        let mut p = TurnPromise {
+            said: said.into(),
+            by: "closing_words".into(),
+            loop_index: 3,
+            guarded: true,
+            outcome: PromiseOutcome::Wake,
+            wake: Some(PromiseWake {
+                wake_id: "wak_1".into(),
+                due_at_ms: 1,
+                at: "16:41".into(),
+            }),
+            ..Default::default()
+        };
+        assert_eq!(
+            p.line(),
+            "Promised \"I'll continue with item 2 next\": a wake is set for 16:41."
+        );
+        p.outcome = PromiseOutcome::Kept;
+        p.kept = Some("task 4f2a1b started".into());
+        assert_eq!(
+            p.line(),
+            "Promised \"I'll continue with item 2 next\": kept: task 4f2a1b started."
+        );
+        p.outcome = PromiseOutcome::Stopped;
+        assert_eq!(
+            p.line(),
+            "Promised \"I'll continue with item 2 next\": asked to back it, the reply said it stopped."
+        );
+        p.outcome = PromiseOutcome::Unbacked;
+        p.why = Some("20 wakes are pending, the most it may hold".into());
+        assert_eq!(
+            p.line(),
+            "Promised \"I'll continue with item 2 next\": nothing is set to do it (20 wakes are \
+             pending, the most it may hold)."
+        );
+        let mut r = TurnSubmitResult {
+            nudged: Some(TurnNudge::default()),
+            promised: Some(p.clone()),
+            ..Default::default()
+        };
+        let lines = r.harness_lines();
+        assert_eq!(lines.len(), 2);
+        assert!(lines[0].starts_with("Nudged once"), "{lines:?}");
+        assert_eq!(lines[1], p.line());
+        r.nudged = None;
+        assert_eq!(r.harness_lines(), [p.line()]);
+        let v = serde_json::to_value(&p).unwrap();
+        assert_eq!(
+            (v["loop"].as_u64(), v["outcome"].as_str()),
+            (Some(3), Some("unbacked"))
+        );
+        assert!(v.get("wake").is_some() && v.get("kept").is_some());
+        let back: TurnPromise = serde_json::from_value(v).unwrap();
+        assert_eq!(back, p);
     }
 }

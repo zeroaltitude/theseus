@@ -1242,6 +1242,7 @@ resident_mb = 128                         # the index's memory at rest, the mode
 # profile = "haiku"                       # a pin: the profile whose model writes them (a cheap one); unset: Jev chooses (US options only), and the live profile when he cannot
 # day_usd = 0.50                          # what those calls may spend a local day; past it a message goes out as its template (which reads the persona's name and emoji)
 # morning_hour = 8                        # the local hour from which the day's one morning note may go
+# promise_guard = true                    # a private turn whose reply ends on a promise of undone work with nothing set to do it is held once to back it; still unbacked, a wake is set 15 minutes out; false only counts it
 
 # The owner's other agents come over as personas (theseus-a8n7): `theseus persona
 # import --from <workspace> --name <persona>` copies the files below byte for

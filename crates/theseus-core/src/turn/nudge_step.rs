@@ -49,13 +49,32 @@ pub(super) struct Nudge {
     sent: Option<(TurnNudge, u32, String)>,
     /// The nudged turn's end was told to the ladder.
     landed: bool,
+    /// The verdict on the stop judged live, and its loop: the promise guard's
+    /// row carries it, in shadow (issue 73).
+    seen: Option<(u32, StopVerdict)>,
+    /// The promise guard sent the turn on past the stop judged live, so its
+    /// last stop is another, judged after the turn (issue 73).
+    went_on: bool,
 }
 
 impl Nudge {
     /// The turn's last stop was judged at the stop, live: its end marks and
     /// judges no other.
     pub(super) fn judged_last(&self) -> bool {
-        self.judged && self.sent.is_none()
+        self.judged && self.sent.is_none() && !self.went_on
+    }
+
+    /// The live verdict on loop `i`'s stop, if it was judged there.
+    pub(super) fn seen_at(&self, i: u32) -> Option<&StopVerdict> {
+        self.seen
+            .as_ref()
+            .filter(|(at, _)| *at == i)
+            .map(|(_, v)| v)
+    }
+
+    /// The promise guard sent the turn on past its stop.
+    pub(super) fn went_on(&mut self) {
+        self.went_on = true;
     }
 
     /// The stop nudge went on once this turn: no end note after it.
@@ -105,6 +124,7 @@ impl TurnRunner {
         t.nudge.judged = true;
         let t0 = t.trace.now_us();
         let got = wait_for(rx).await;
+        t.nudge.seen = got.clone().map(|v| (i, v));
         let acts = got.as_ref().is_some_and(|v| v.acts);
         t.trace.record(
             "judge",

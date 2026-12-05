@@ -147,10 +147,14 @@ pub async fn run(socket: &str, spawn: Option<&str>, json: bool, a: &StatusArgs) 
     };
     let now = now_unix_ms();
     let mut sum = board.summary(now, new_since_seen(), &displayed());
-    // The long form's first line says the daemon's own jobs running, from
-    // the work board (theseus-jn17m); `--short` and `--json` ask nothing more.
+    // The long form's first line says the daemon's own jobs running, from the work board (theseus-jn17m), and
+    // the unkept promises of the digest since the store's look, whose summary is the last line (issue 73);
+    // `--short` and `--json` ask nothing more.
+    let mut digest = None;
     if !a.short && !json {
         sum.system = system_words(&mut conn).await;
+        digest = crate::digest::read_since_look(&mut conn).await;
+        sum.promises_unkept = crate::digest::unkept(digest.as_ref());
     }
     let mut out = std::io::stdout().lock();
     if json {
@@ -181,7 +185,7 @@ pub async fn run(socket: &str, spawn: Option<&str>, json: bool, a: &StatusArgs) 
         }
     }
     drop(out);
-    crate::digest::status_line(&mut conn, a.short || json).await;
+    crate::digest::status_line(digest.as_ref());
     // The long form shows the sessions that need you or work: recorded as seen
     // after its output, as `history` does. `--short` and `--json` are a status
     // bar's and a script's polls, and show no one anything.
@@ -275,6 +279,7 @@ fn short_summary_with(r: &StatusShortResult, new: u32, shown: &HashMap<String, u
         system: None,
         next_due_ms: r.next_due_ms,
         routines_failed: r.routines_failed,
+        promises_unkept: 0,
     }
 }
 
@@ -413,6 +418,7 @@ impl Board {
             system: None,
             next_due_ms: self.due.0,
             routines_failed: self.due.1,
+            promises_unkept: 0,
         }
     }
 
@@ -475,6 +481,10 @@ pub struct Summary {
     /// last run failed (`🔁✗1`): from `status.short` (theseus-nuhsz).
     pub next_due_ms: Option<u64>,
     pub routines_failed: u32,
+    /// Replies that ended on a promise nothing their turn set keeps, since the
+    /// store's look (issue 73): the long form reads it from `work.digest`.
+    #[serde(skip)]
+    pub promises_unkept: u32,
 }
 
 impl Summary {
@@ -535,6 +545,13 @@ pub fn header_line(s: &Summary, now_ms: u64, hm: &dyn Fn(u64) -> String) -> Stri
     }
     if s.routines_failed > 0 {
         parts.push(format!("🔁✗ {} routine failed", s.routines_failed));
+    }
+    if s.promises_unkept > 0 {
+        let n = s.promises_unkept;
+        parts.push(format!(
+            "🤝 {n} promise{} unkept",
+            if n == 1 { "" } else { "s" }
+        ));
     }
     parts.join(" · ")
 }

@@ -14,6 +14,12 @@
 //! - `morning_hour`: the local hour from which the day's one morning note may
 //!   go (8). It goes only on a day something happened, and only when the
 //!   persona's initiative lets it.
+//! - `promise_guard`: the promise rule (issue 73, on by default). A turn in a
+//!   private place whose reply ends on a promise of undone work, with nothing
+//!   set to do it, is held once and told to back it or say it stopped; still
+//!   unbacked, the harness sets a wake 15 minutes out (`turn/promise_step.rs`).
+//!   Off, a promise is only counted, as before. `session.nudge` off lowers it
+//!   for one session.
 
 use anyhow::{bail, Result};
 use serde::{Deserialize, Serialize};
@@ -27,6 +33,8 @@ pub struct InitiativeConfig {
     pub day_usd: f64,
     #[serde(default = "default_morning_hour")]
     pub morning_hour: u32,
+    #[serde(default = "default_promise_guard")]
+    pub promise_guard: bool,
 }
 
 fn default_day_usd() -> f64 {
@@ -35,6 +43,9 @@ fn default_day_usd() -> f64 {
 fn default_morning_hour() -> u32 {
     8
 }
+fn default_promise_guard() -> bool {
+    true
+}
 
 impl Default for InitiativeConfig {
     fn default() -> Self {
@@ -42,6 +53,7 @@ impl Default for InitiativeConfig {
             profile: None,
             day_usd: default_day_usd(),
             morning_hour: default_morning_hour(),
+            promise_guard: default_promise_guard(),
         }
     }
 }
@@ -75,6 +87,10 @@ mod tests {
         );
         assert!(c.is_default());
         assert!(c.validate().is_ok());
+        assert!(
+            c.promise_guard,
+            "the promise rule is on by default (issue 73)"
+        );
     }
 
     #[test]

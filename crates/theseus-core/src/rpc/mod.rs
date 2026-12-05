@@ -74,6 +74,7 @@ mod card;
 mod card_stale;
 mod digest;
 mod digest_google;
+mod digest_promises;
 mod forecast;
 mod grants;
 mod judge_latency;

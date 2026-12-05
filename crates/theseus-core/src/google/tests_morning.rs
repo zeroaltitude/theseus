@@ -282,7 +282,11 @@ async fn a_failed_google_read_is_said_and_never_blocks_the_note() {
 #[tokio::test(flavor = "multi_thread")]
 async fn without_google_the_morning_note_is_what_it_was() {
     let promise = Scripted::text("Pushed. I'll let you know when it lands.");
-    let m = rig(false, vec![promise, Scripted::text(SAID)], |_| {}).await;
+    // The promise counted as before (issue 73's rule would hold the turn and spend the note's answer).
+    let m = rig(false, vec![promise, Scripted::text(SAID)], |c| {
+        c.initiative.promise_guard = false
+    })
+    .await;
     let sid = {
         let rec =
             crate::session::SessionRecord::new(theseus_protocol::SessionKind::Conversation, None);

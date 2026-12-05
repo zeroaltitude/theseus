@@ -418,6 +418,7 @@ impl TurnRunner {
             later: self.later_of(&t, jobs, late > 0 && t.stop_reason != "stopped"),
             outside_roots: None,
             nudged: t.nudge.result(t.tool_calls),
+            promised: None,
             files: self.files_left(&t),
             raised: None,
             cites,
@@ -427,7 +428,7 @@ impl TurnRunner {
             labels,
         };
         result.raised = self.defer_ended(&mut t);
-        self.initiative_rows(&mut t, &result);
+        self.initiative_rows(&mut t, &mut result, late);
         t.record(&fact::turn::TurnBooked {
             result: &result,
             session_usage: &session.usage,

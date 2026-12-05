@@ -136,6 +136,8 @@ impl TurnRunner {
             tc.record(&fact::turn::WakeCameDue { fired: f });
         }
         t.wake_target = fired.iter().find_map(|f| f.wake.target.clone());
+        // A wake the harness set for a promise makes this turn the next of its run (issue 73).
+        t.promise.took(&fired);
         t.wakes = fired
             .iter()
             .map(|f| json!({"wake_id": f.wake.id, "text": crate::wake::fired_text(f), "late_ms": f.late_ms}))

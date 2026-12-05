@@ -174,11 +174,52 @@ pub struct WorkDigestResult {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub google: Option<crate::digest_google::DigestGoogle>,
+    /// The promises the harness acted on in the window (issue 73): replies it held once to back one, and those
+    /// that ended unkept. None when both counts are 0, and for a digest of named roots.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub promises: Option<DigestPromises>,
     /// The store's look as this read found it, before any look the caller
     /// sends after: what "since 18:14" is worded from. None before the first.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub look: Option<Looked>,
+}
+
+/// The digest's promise line (issue 73), counted from the daemon's own `promise.guarded` and `promise.unkept`
+/// rows, so every surface that prints a digest says it in the same words.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct DigestPromises {
+    /// Replies held once and told to back the promise they ended on.
+    pub guarded: u32,
+    /// Replies that ended on a promise nothing the turn set keeps.
+    pub unkept: u32,
+    /// Of `unkept`, those the harness set a wake for.
+    pub woken: u32,
+}
+
+impl DigestPromises {
+    /// Every count is 0: nothing to say.
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// `🤝 promises: guarded 2 · unkept 1 (a wake set for 1)`, the counts above 0 alone; none when there is none.
+    pub fn line(&self) -> Option<String> {
+        let mut parts = Vec::new();
+        if self.guarded > 0 {
+            parts.push(format!("guarded {}", self.guarded));
+        }
+        if self.unkept > 0 {
+            let woken = match self.woken {
+                0 => String::new(),
+                n => format!(" (a wake set for {n})"),
+            };
+            parts.push(format!("unkept {}{woken}", self.unkept));
+        }
+        (!parts.is_empty()).then(|| format!("🤝 promises: {}", parts.join(" · ")))
+    }
 }
 
 /// Where a digest read from the ledger stopped (`WorkDigestResult.more`).
@@ -474,6 +515,7 @@ pub fn digest_text(
     }
     let mut out = vec![header];
     out.extend(res.google.and_then(|g| g.line()));
+    out.extend(res.promises.and_then(|p| p.line()));
     if from > 0 {
         out.push(format!("… and {from} earlier"));
     }
