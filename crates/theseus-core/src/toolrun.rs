@@ -1349,29 +1349,20 @@ impl ToolRuntime {
         // A batch's every step is judged (`batch.rs`, theseus-7gir.3).
         let mut refused = None;
         let mut held = None;
-        // `proc.sudo` is the owner's own act (lane D): refused outside his own
-        // turn here, before any card.
-        let walled = crate::sudo::refusal(tc, tool.name());
         // 0d sits inside `decided`: the refusals, then `undo.v1`, then the
         // order, with the verdict read on both sides of it
-        // (`toolrun/reversible.rs`).
+        // (`toolrun/reversible.rs`). `proc.sudo` is the owner's own act
+        // (lane D): refused outside his own turn, before any card, and it
+        // asks whatever the order and 0d made of it (`decided_or_walled`).
         let planned = match planned {
             Err(e) => Err(e),
-            Ok(_) if walled.is_some() => {
-                refused.clone_from(&walled);
-                Err(walled.unwrap_or_default())
-            }
             Ok(plan) => {
                 let glided = glide.as_ref().and_then(|g| g.as_ref().err().cloned());
                 match self
-                    .decided(tc, &at, tool, &plan, &call.input, glided)
+                    .decided_or_walled(tc, &at, tool, &plan, &call.input, glided)
                     .await
                 {
-                    // And `proc.sudo` asks, whatever the order and 0d made of it.
-                    reversible::Decided::Runs(d, class) => {
-                        let d = crate::sudo::asks(tool.name(), d, &plan.summary);
-                        Ok((plan, d, class))
-                    }
+                    reversible::Decided::Runs(d, class) => Ok((plan, d, class)),
                     reversible::Decided::Stopped {
                         why,
                         refused: r,

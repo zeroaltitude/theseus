@@ -169,6 +169,34 @@ pub(crate) struct Hold {
 }
 
 impl ToolRuntime {
+    /// [`Self::decided`], with `proc.sudo`'s two rules around it (lane D): a
+    /// call of it is refused outside the owner's own turn, before any card
+    /// (`sudo::refusal`), and asks whatever the order and 0d made of it
+    /// (`sudo::asks`). Any other tool's call is `decided`'s alone.
+    pub(crate) async fn decided_or_walled(
+        &self,
+        tc: &TurnCtx<'_>,
+        at: &At<'_>,
+        tool: &dyn Tool,
+        plan: &Plan,
+        input: &Value,
+        glided: Option<String>,
+    ) -> Decided {
+        if let Some(why) = crate::sudo::refusal(tc, tool.name()) {
+            return Decided::Stopped {
+                why,
+                refused: true,
+                held: None,
+            };
+        }
+        match self.decided(tc, at, tool, plan, input, glided).await {
+            Decided::Runs(d, class) => {
+                Decided::Runs(crate::sudo::asks(tool.name(), d, &plan.summary), class)
+            }
+            stopped => stopped,
+        }
+    }
+
     /// One planned call through the refusals, 0d, the order, the thread
     /// guard's doubt and a glide's own word, in that order: everything the
     /// gate decides about a call it was able to plan.
