@@ -86,8 +86,8 @@ impl Provider for Model {
             let mode = self.mode.lock().unwrap().clone();
             // The slow job ends while the model answers its background result (review A5).
             let slow = mode == "slowjob" && answered(req).as_deref() == Some("j_slow");
-            if slow && !last_user(req).contains("slow done") {
-                tokio::time::sleep(Duration::from_millis(1_600)).await;
+            if slow && !last_user(req).contains("reef-42") {
+                tokio::time::sleep(Duration::from_millis(3_000)).await;
             }
             let f = FakeProvider::scripted(vec![(self.script)(req, &mode)]);
             f.stream_message(req, on_delta).await
@@ -178,8 +178,8 @@ fn script(req: &ProviderRequest, mode: &str) -> Scripted {
             )
         }
         Some("w_cancel") | Some("w_set2") => return Scripted::text(PROMISE),
-        Some("j_slow") if last.contains("slow done") => {
-            return Scripted::text("The slow job finished: slow done.")
+        Some("j_slow") if last.contains("reef-42") => {
+            return Scripted::text("The slow job finished: reef-42.")
         }
         Some("j_slow") => return Scripted::text("Started; I'll report back."),
         Some(_) => return Scripted::text("Noted."),
@@ -249,15 +249,13 @@ fn script(req: &ProviderRequest, mode: &str) -> Scripted {
                 json!({"after": "1h", "note": "check the cache"}),
             )],
         ),
-        "slowjob" if last.contains("slow done") => {
-            Scripted::text("The slow job finished: slow done.")
-        }
+        "slowjob" if last.contains("reef-42") => Scripted::text("The slow job finished: reef-42."),
         "slowjob" => Scripted::tools(
             "Starting the slow job.",
             &[(
                 "j_slow",
                 "proc_run",
-                json!({"argv": ["sh", "-c", "sleep 1.3; echo slow done"]}),
+                json!({"argv": ["sh", "-c", "sleep 1.3; echo reef-$((40+2))"]}),
             )],
         ),
         _ => Scripted::tools(
@@ -935,10 +933,17 @@ async fn a_wake_cancelled_in_the_same_turn_backs_nothing() {
 /// kept once it has taken the result (review A5).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_job_that_ends_during_the_last_answer_still_backs_the_promise() {
-    let r = rig(false, |c| c.tools.proc_sync_secs = 1);
+    // The job (1.3 s, in the background after 1 s) ends while the model gives its answer (3 s): the turn's end
+    // takes its result, and the driver runs the turn that reads it.
+    let r = rig(true, |c| c.tools.proc_sync_secs = 1);
     let sid = r.owners();
-    // The turn's end took the result (or the job still runs): either way something is behind the promise.
     r.turn(&sid, "slowjob", "Run the slow job.").await;
+    until_within("the turn that reads the result", 30, || {
+        rows(&r.core, "turn.ended").len() >= 2
+    })
+    .await;
+    let read = (r.model.requests.lock().unwrap().iter()).any(|q| last_user(q).contains("reef-42"));
+    assert!(read, "the continuation read the job's result");
     assert_eq!(r.guards(&sid), 0, "never held");
     assert!(rows(&r.core, "promise.guarded").is_empty());
     let unkept = rows(&r.core, "promise.unkept");
