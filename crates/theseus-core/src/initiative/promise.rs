@@ -118,14 +118,12 @@ pub struct Promise {
 /// The promise `text`'s sentences make, if any: the last one that promises.
 /// `text` is a reply's closing words.
 pub fn closing(text: &str) -> Option<Promise> {
-    sentences(text)
-        .iter()
-        .filter_map(|s| promises(s).map(|form| (s, form)))
-        .last()
-        .map(|(s, form)| Promise {
+    sentences(text).iter().rev().find_map(|s| {
+        promises(s).map(|form| Promise {
             said: shown(&s.said),
             form,
         })
+    })
 }
 
 /// The form `text` promises with, if any (`closing`'s).

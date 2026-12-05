@@ -119,6 +119,11 @@ pub fn status_line(read: Option<&(WorkDigestResult, u64)>) {
     }
 }
 
+/// The unkept promises a digest read counts (issue 73), 0 with none.
+pub fn unkept(read: Option<&(WorkDigestResult, u64)>) -> u32 {
+    read.and_then(|(r, _)| r.promises).map_or(0, |p| p.unkept)
+}
+
 /// The digest since the store's look, with the time it reads from. Best
 /// effort: a daemon that does not answer, or has no `work.digest`, gives none,
 /// and so does a store never looked at (status is not the place to start one).

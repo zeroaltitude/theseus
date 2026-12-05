@@ -164,10 +164,10 @@ impl TurnRunner {
             return Ok(false);
         }
         if !progress_stop && !t.promise.cut && t.promise.guard.is_none() && self.may_continue(t)? {
-            self.hold(t, p, i)?;
+            Self::hold(t, p, i)?;
             return Ok(true);
         }
-        let wake = self.fallback_wake(t, &p);
+        let wake = Self::fallback_wake(t, &p);
         t.promise.fallback = Some((p, i, wake));
         Ok(false)
     }
@@ -224,7 +224,7 @@ impl TurnRunner {
     /// The guard: its row and its node in one frame (the row waits for the
     /// node's), and the turn goes on. `loop.v2`'s live verdict on this stop,
     /// when the stop nudge asked for one, rides the row in shadow.
-    fn hold(&self, t: &mut Turn<'_>, p: Promise, i: u32) -> Result<()> {
+    fn hold(t: &mut Turn<'_>, p: Promise, i: u32) -> Result<()> {
         let jev = t.nudge.seen_at(i).map(|v| {
             json!({"judgment": v.judgment, "by": v.by, "p": v.p, "acts": v.acts, "mode": "shadow"})
         });
@@ -253,7 +253,7 @@ impl TurnRunner {
 
     /// The harness's wake for promise `p`, the next of the turn's run, or why
     /// none was set.
-    fn fallback_wake(&self, t: &Turn<'_>, p: &Promise) -> std::result::Result<PromiseWake, String> {
+    fn fallback_wake(t: &Turn<'_>, p: &Promise) -> std::result::Result<PromiseWake, String> {
         if t.promise.run >= MAX_RUN {
             return Err(format!("{MAX_RUN} wakes for promises in a row already"));
         }

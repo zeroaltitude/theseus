@@ -147,18 +147,14 @@ pub async fn run(socket: &str, spawn: Option<&str>, json: bool, a: &StatusArgs) 
     };
     let now = now_unix_ms();
     let mut sum = board.summary(now, new_since_seen(), &displayed());
-    // The long form's first line says the daemon's own jobs running, from
-    // the work board (theseus-jn17m); `--short` and `--json` ask nothing more.
-    // And the digest since the store's look (issue 73): its unkept promises
-    // count in the header, and its summary is the last line.
+    // The long form's first line says the daemon's own jobs running, from the work board (theseus-jn17m), and
+    // the unkept promises of the digest since the store's look, whose summary is the last line (issue 73);
+    // `--short` and `--json` ask nothing more.
     let mut digest = None;
     if !a.short && !json {
         sum.system = system_words(&mut conn).await;
         digest = crate::digest::read_since_look(&mut conn).await;
-        sum.promises_unkept = digest
-            .as_ref()
-            .and_then(|(r, _)| r.promises)
-            .map_or(0, |p| p.unkept);
+        sum.promises_unkept = crate::digest::unkept(digest.as_ref());
     }
     let mut out = std::io::stdout().lock();
     if json {
