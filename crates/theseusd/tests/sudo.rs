@@ -16,6 +16,12 @@
 //!   input, and its refusal says how to name one;
 //! - a turn an agent's process submitted (a socket call from no terminal) is
 //!   refused before any card, and no sudo runs.
+//!
+//! A debug build only: the daemon takes `THESEUS_TEST_SUDO`'s stand-in in a debug build alone, and a
+//! release build runs the first sudo on its PATH that root owns, which on a machine with sudo is the
+//! real one. So in a release build this file holds no test at all, and no run of it reaches a real
+//! sudo.
+#![cfg(debug_assertions)]
 
 mod common;
 
@@ -501,6 +507,22 @@ fn with_no_password_sudo_runs_n_and_its_refusal_says_how_to_name_one() {
     assert_eq!(started[0]["argv"][1], "-n", "{started:?}");
     let ended = r.wait("the call's completion row", || r.ended(&corr));
     assert_eq!(ended["exit_code"], 1, "{ended}");
+}
+
+/// With no password configured, a command sudoers lets run without one (a
+/// NOPASSWD rule) runs with `-n`, its input /dev/null, and its result is the
+/// command's own, with no line about naming a password.
+#[test]
+fn with_no_password_a_command_sudoers_allows_runs_with_n() {
+    let r = Rig::start(false);
+    let waiting = r.owners_turn();
+    let (corr, _) = r.card(&waiting);
+    r.press(&corr, true);
+    let out = r.result_with(&waiting["session_id"], "ran-as-root");
+    assert!(!out.contains("[sudo] password"), "{out}");
+    assert_eq!(r.calls(), "-n -k -- echo ran-as-root\n");
+    let ended = r.wait("the call's completion row", || r.ended(&corr));
+    assert_eq!(ended["exit_code"], 0, "{ended}");
 }
 
 /// A turn an agent's process submitted (a socket call from no terminal) is

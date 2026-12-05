@@ -203,11 +203,12 @@ fn only_a_sudo_root_owns_in_directories_root_owns_is_trusted() {
     assert!(program::trusted(Some("bin:.")).is_err());
 }
 
-/// A debug build (every test's) runs no real sudo: only a test's stand-in.
+/// A debug build runs no real sudo: only a test's stand-in. A test's own
+/// stand-in comes first in any build, so no test here reaches a real one.
 #[test]
 fn a_debug_build_runs_only_a_stand_in() {
     let b = Board::default();
-    if std::env::var_os(TEST_SUDO).is_none() {
+    if cfg!(debug_assertions) && std::env::var_os(TEST_SUDO).is_none() {
         let why = b.program(Some(program::SYSTEM_PATH)).unwrap_err();
         assert!(why.contains("runs no real sudo"), "{why}");
     }
