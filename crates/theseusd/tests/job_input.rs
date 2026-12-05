@@ -111,7 +111,7 @@ fn a_fed_job_reads_its_bytes_then_the_end_and_no_file_keeps_them() {
         &["sh", "-c", "IFS= read -r x; echo \"$x\""],
         Some(value.as_bytes()),
     );
-    assert_eq!(ended(&spool, "act_control"), (0, value.clone()));
+    assert_eq!(ended(&spool, "act_control"), (0, value));
     assert!(!holding(dir.path(), MARK.as_bytes()).is_empty());
 }
 

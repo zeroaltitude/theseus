@@ -455,7 +455,7 @@ fn a_result_is_scrubbed_of_the_password_and_a_refusal_says_how_to_name_one() {
     let out = b.scrubbed(TOOL, format!("echoed {PW} back"));
     assert_eq!(out, "echoed [redacted:sudo_password] back");
     assert_eq!(
-        b.scrubbed("proc.run", format!("{PW}")),
+        b.scrubbed("proc.run", PW.to_string()),
         PW,
         "the exits keep another tool's output from leaving"
     );

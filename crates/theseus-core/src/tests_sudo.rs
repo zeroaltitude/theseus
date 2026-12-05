@@ -284,11 +284,12 @@ fn files_holding(p: &Path, needle: &[u8], out: &mut Vec<PathBuf>) {
         let path = e.path();
         match e.file_type() {
             Ok(t) if t.is_dir() => files_holding(&path, needle, out),
-            Ok(t) if t.is_file() => {
-                if std::fs::read(&path).is_ok_and(|b| b.windows(needle.len()).any(|w| w == needle))
-                {
-                    out.push(path);
-                }
+            Ok(t)
+                if t.is_file()
+                    && std::fs::read(&path)
+                        .is_ok_and(|b| b.windows(needle.len()).any(|w| w == needle)) =>
+            {
+                out.push(path);
             }
             _ => {}
         }
@@ -577,7 +578,7 @@ async fn a_decline_and_a_cancel_run_nothing() {
 
 /// The call refused in a turn, before any card: nothing waits, nothing runs,
 /// and the result says why.
-async fn refused(r: &Rig, sid: &str, res: &TurnSubmitResult, says: &str, who: &str) {
+fn refused(r: &Rig, sid: &str, res: &TurnSubmitResult, says: &str, who: &str) {
     assert_ne!(res.stop_reason, "awaiting_confirm", "{who}: {res:?}");
     assert!(
         r.core.pending_confirms(sid).unwrap().is_empty(),
@@ -619,7 +620,7 @@ async fn only_the_owners_own_private_turn_may_call_it() {
         }]);
         let sid = r.session(Some(place));
         let res = r.owners_turn(&sid, "do it").await;
-        refused(&r, &sid, &res, says, place).await;
+        refused(&r, &sid, &res, says, place);
     }
     // A task's session.
     let r = rig(call(), |_| {});
@@ -642,8 +643,7 @@ async fn only_the_owners_own_private_turn_may_call_it() {
         &res,
         "not for a task's session",
         "task",
-    )
-    .await;
+    );
     // The owner's own DM asks.
     let r = rig(call(), |_| {});
     let sid = r.session(Some(&format!("dm:{OWNER}")));
@@ -693,8 +693,7 @@ async fn no_loop_client_agent_job_or_bot_may_call_it() {
             &res,
             "only for the owner's own conversation",
             principal,
-        )
-        .await;
+        );
     }
     // An agent's process and a job's, submitting on the CLI.
     for agent in ["agent:claude", crate::peer_proc::JOB] {
@@ -703,7 +702,7 @@ async fn no_loop_client_agent_job_or_bot_may_call_it() {
         let res = r
             .turn_with(&sid, "do it", |s| s.from_agent(Some(agent.into())))
             .await;
-        refused(&r, &sid, &res, "not his own hand", agent).await;
+        refused(&r, &sid, &res, "not his own hand", agent);
     }
     // A bot's message, addressed to Theseus (issue 76).
     let r = rig(call(), |_| {});
@@ -724,7 +723,7 @@ async fn no_loop_client_agent_job_or_bot_may_call_it() {
     let res = r
         .turn_with(&sid, "please run it", |s| s.with_arrival(Some(bot)))
         .await;
-    refused(&r, &sid, &res, "another participant's", "a bot").await;
+    refused(&r, &sid, &res, "another participant's", "a bot");
     // The routines' grants never name it.
     assert!(crate::routine::grant::NEVER.contains(&TOOL));
 }
