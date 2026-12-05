@@ -1769,6 +1769,38 @@ async fn a_lookup_that_only_names_the_daemon_is_not_held() {
             "a lookup under an if",
             json!({"command": "if pgrep -x theseusd >/dev/null; then echo up; else echo down; fi"}),
         ),
+        (
+            "a lookup in a while loop",
+            json!({"command": "while pgrep -x theseusd >/dev/null; do sleep 1; done"}),
+        ),
+        (
+            "a locale for the lookup",
+            json!({"command": "LC_ALL=C pgrep -x theseusd"}),
+        ),
+        (
+            "errors joined to the output",
+            json!({"command": "journalctl --user -u theseusd -n 20 2>&1 | tail -5"}),
+        ),
+        (
+            "a shell that stops on errors",
+            json!({"command": "set -euo pipefail; pgrep -x theseusd | head -1"}),
+        ),
+        (
+            "bash -lc",
+            json!({"command": "bash -lc 'pgrep -x theseusd'"}),
+        ),
+        (
+            "a shell in a shell",
+            json!({"command": "bash -c \"bash -c 'pgrep -x theseusd'\""}),
+        ),
+        (
+            "systemctl with its values attached",
+            json!({"command": "systemctl --user status theseusd -n20 --output=cat"}),
+        ),
+        (
+            "an echo of what pgrep found",
+            json!({"command": "echo \"daemon pid: $(pgrep -x theseusd)\""}),
+        ),
     ] {
         let (floor, fails_open, reason) = decide(&r, "proc.run", input);
         assert!(!floor, "{what} only names the daemon and is held: {reason}");
@@ -1903,6 +1935,86 @@ async fn a_lookup_that_also_acts_or_runs_the_daemon_is_held() {
         (
             "its environ file",
             json!({"command": "cat /proc/$(pgrep -x theseusd)/environ"}),
+        ),
+        // Round 1 of the review broke a guard that listed what may NOT stand beside a lookup, three
+        // ways: a reserved word in front of a `ps` that prints the environment, a function defined in
+        // the line, a program the shell computes. Each is held now, with their relatives: anything
+        // not on `ALONGSIDE` keeps the call asking.
+        (
+            "a reserved word in front of ps e",
+            json!({"command": "if ps eww -p $(pgrep -x theseusd); then :; fi"}),
+        ),
+        (
+            "! in front of ps e",
+            json!({"command": "! ps eww -p $(pgrep -x theseusd)"}),
+        ),
+        (
+            "a brace group around ps e",
+            json!({"command": "{ ps eww -p $(pgrep -x theseusd); }"}),
+        ),
+        (
+            "a coprocess of ps e",
+            json!({"command": "coproc ps eww -p $(pgrep -x theseusd)"}),
+        ),
+        (
+            "a function named pgrep",
+            json!({"command": "pgrep() { \"$@\"; }; pgrep theseusd --version"}),
+        ),
+        (
+            "the function keyword",
+            json!({"command": "function pgrep { theseusd \"$@\"; }; pgrep -x theseusd"}),
+        ),
+        (
+            "an alias",
+            json!({"command": "alias pgrep=theseusd; pgrep -x theseusd"}),
+        ),
+        (
+            "what the lookup found, run",
+            json!({"command": "$(pgrep -lx theseusd | cut -d ' ' -f2) --version"}),
+        ),
+        (
+            "the same through a variable",
+            json!({"command": "P=$(pgrep -lx theseusd | cut -d ' ' -f2); $P --version"}),
+        ),
+        (
+            "the same in backticks",
+            json!({"command": "`pgrep -lx theseusd | cut -d ' ' -f2` --version"}),
+        ),
+        (
+            "a trap",
+            json!({"command": "trap 'theseusd --version' EXIT; pgrep -x theseusd"}),
+        ),
+        (
+            "a trace that runs PS4",
+            json!({"command": "PS4='$(theseusd --version)'; set -x; pgrep -x theseusd"}),
+        ),
+        (
+            "a preloaded library",
+            json!({"command": "LD_PRELOAD=libx.so pgrep -x theseusd"}),
+        ),
+        (
+            "a PATH of the call's own",
+            json!({"command": "PATH=.; pgrep -x theseusd"}),
+        ),
+        (
+            "a shell's positional words",
+            json!({"command": "bash -c '\"$@\"' _ theseusd --version; pgrep -x theseusd"}),
+        ),
+        (
+            "a one-word line beside a lookup",
+            json!({"command": "pgrep -x theseusd; bash -c theseusd"}),
+        ),
+        (
+            "a filter given a path",
+            json!({"command": "grep -a . /proc/$(pgrep -x theseusd)/status"}),
+        ),
+        (
+            "a path in a variable",
+            json!({"command": "F=/proc/$(pgrep -x theseusd)/environ; cat $F"}),
+        ),
+        (
+            "printf setting PATH",
+            json!({"command": "printf -v PATH '%s' .; pgrep -x theseusd"}),
         ),
         // Not the system's lookup.
         (

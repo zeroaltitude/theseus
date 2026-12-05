@@ -749,9 +749,9 @@ fn runs_program(argv: &[String], f: &[String]) -> bool {
     program_positions(argv).any(|i| prefix_match(&argv[i..], f))
 }
 
-/// The positions of `argv` [`runs_program`] reads a program at, which the lookup guard reads too
-/// (`lookup::acts`): the first word, and every later word that is not itself a flag and that no code
-/// flag introduced, except an `exec` flag, which introduces one.
+/// The positions of `argv` [`runs_program`] reads a program at: the first word, and every later word
+/// that is not itself a flag and that no code flag introduced, except an `exec` flag, which
+/// introduces one.
 fn program_positions(argv: &[String]) -> impl Iterator<Item = usize> + '_ {
     // Both reserved words are reserved only in a compound their own `in`
     // clause follows, so a `for` with no `in` is not it and its words stay

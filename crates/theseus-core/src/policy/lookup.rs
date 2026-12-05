@@ -17,28 +17,33 @@
 //! Each is the system's own program, named bare or from a system directory: `./pgrep` is a program of
 //! that name and not the lookup.
 //!
-//! **The guard ([`acts`]).** A call that also signals, runs a program it is handed, wraps one, prints a
-//! process's environment, or uses `ps` or `systemctl` in any other form stays held whole, as it was:
-//! `kill $(pgrep -x theseusd)`, `pgrep theseusd | xargs kill` and `PID=$(pgrep -x theseusd); kill $PID`
-//! still ask. Those names are read at every position a program can stand in, through any wrapper, and
-//! in a line that is one word.
+//! **The rest of the call is read by what it MAY hold, never by what it may not ([`alongside`]).** A call
+//! is exempt only when every command in it is a lookup in its own form, a program of [`ALONGSIDE`] (text
+//! filters and answers that run nothing they are handed), `set` with the options that stop a shell on an
+//! error, or a shell given one line to run, whose commands are read in their turn. Each program must be
+//! named outright (no variable, no substitution: `$(pgrep -lx theseusd | cut -d' ' -f2) --version` runs
+//! what the lookup found), be the system's own, name no path but a device, and carry no variable in front
+//! of it but a locale's or the like ([`PREFIXES`]); an assignment alone may not set one that chooses what
+//! runs ([`RESERVED`]). Anything else, known or not, keeps the whole call asking, as it did: `kill`,
+//! `xargs`, a wrapper, `eval`, `trap`, a function or an alias defined in the line, `set -x`, a reserved
+//! word in front of a `ps` that prints the environment. Round 1 of the review broke a guard that listed
+//! what may NOT stand beside a lookup three ways in one afternoon; a list of what may cannot be broken by
+//! a name nobody listed, only made to ask more often than it must.
 //!
 //! **What this never was, said plainly.** The floor holds a NAME. A lookup in one call and `kill <pid>`
 //! in a later one was never held (`ps -ef`, then `kill N`, needs no floored word), and nor was a lookup
-//! whose name is spelled any other way (`pgrep -x 'theseus[d]'`, a unit named `theseusd.service`). So
-//! what this exempts reaches nothing a respelling did not already reach unasked: the guard keeps the
-//! plain compositions asking as they did, and is a reading, not a boundary. L1 is the boundary.
+//! whose name is spelled any other way (`pgrep -x 'theseus[d]'`, a unit named `theseusd.service`). A
+//! program of the same name planted where the shell looks first was never seen either. So what this
+//! exempts reaches nothing a respelling did not already reach unasked: the reading keeps the plain
+//! compositions asking as they did, and it is a reading, not a boundary. L1 is the boundary.
 //!
 //! **Two readings must agree.** The floor's own split (`shell_commands`) ends a command at `$(`, so in
-//! `ps -p $(pgrep -x theseusd) e` the `e` lands in a command of its own and `ps` looks clean. So the
-//! guard reads every command again with each substitution kept in its place ([`commands_of`]), and an
-//! exemption needs both readings: every command the floor holds for the daemon is a lookup, and every
-//! command of the faithful reading that names it is one too. A reading the guard cannot finish holds.
+//! `ps -p $(pgrep -x theseusd) e` the `e` lands in a command of its own and `ps` looks clean. So every
+//! command is read again with each substitution kept in its place ([`commands_of`]), and an exemption
+//! needs both readings: every command the floor holds for the daemon is a lookup, and every command of
+//! the faithful reading may stand beside one. A reading that cannot be finished exempts nothing.
 
-use super::{
-    code_lines, introduces_a_program, normalized_argv, program_positions, runs_program,
-    shell_commands, DAEMON_BINARY, LINES_READ,
-};
+use super::{code_lines, normalized_argv, runs_program, shell_commands, DAEMON_BINARY, LINES_READ};
 
 /// Where a lookup may be named from besides its bare name: the system's own program directories.
 const SYSTEM_DIRS: [&str; 4] = ["/usr/bin/", "/bin/", "/usr/sbin/", "/sbin/"];
@@ -101,41 +106,54 @@ const PS_LETTERS: &str = "AadefFHjlLTwy";
 /// process list (`p`). Only as a cluster's last letter: an attached value is never read.
 const PS_VALUE_LETTERS: &str = "CoOp";
 
-/// The names that act on what a lookup finds, read at every position a program can stand in, by base
-/// name: those that signal (`kill`, `pkill`, `killall`, `skill`); those that run a program with what
-/// they are handed or their words as a line (`xargs`, `parallel`, `eval`); and the wrappers that run
-/// the program after them, the floor's own (`tests_floor_shapes`'s `WRAPPERS`, `sudo`, `ionice`) and
-/// their kin. A wrapper missing here is no hole of this row's making: the signallers are read through
-/// any wrapper, and whatever else a wrapper runs, it ran before with nothing floored named.
-const ACTS: [&str; 28] = [
-    "kill",
-    "pkill",
-    "killall",
-    "skill",
-    "xargs",
-    "parallel",
-    "eval",
-    "exec",
-    "command",
-    "builtin",
-    "nohup",
-    "env",
-    "timeout",
-    "time",
-    "sudo",
-    "doas",
-    "su",
-    "runuser",
-    "setsid",
-    "stdbuf",
-    "nice",
-    "ionice",
-    "chrt",
-    "taskset",
-    "flock",
-    "watch",
-    "script",
-    "systemd-run",
+/// The programs that may stand beside a lookup in a call it exempts: text filters and answers that read
+/// their input, or the host's name tables or sockets, and run nothing they are handed; and the shell's
+/// words that close a compound. Not here, on purpose: `sort` (`--compress-program` runs one), `sed` (its
+/// `e` runs one), `awk` (`system()`), `rg` (`--pre`), `find` (`-exec`), `xargs`, and every interpreter.
+const ALONGSIDE: [&str; 29] = [
+    ":", "[", "[[", "cat", "column", "cut", "date", "done", "echo", "egrep", "esac", "false",
+    "fgrep", "fi", "getent", "grep", "head", "nl", "printf", "sleep", "ss", "tac", "tail", "test",
+    "tr", "true", "uniq", "wc", "}",
+];
+
+/// The shells a call may give one line to run: its commands are read in their turn.
+const SHELLS: [&str; 5] = ["bash", "sh", "dash", "zsh", "ksh"];
+
+/// The only paths a word of an exempted call may name: the null device and the standard streams. A
+/// filter given any other path could read one (`/proc/<pid>/environ` is the daemon's environment).
+const DEVICES: [&str; 4] = ["/dev/null", "/dev/stdin", "/dev/stdout", "/dev/stderr"];
+
+/// The variables a command may be given for itself (`LC_ALL=C grep …`): the locale (and `LC_*`), the
+/// time zone, the screen's size, colour. Any other (`PATH=`, `LD_PRELOAD=`, `BASH_ENV=`,
+/// `SYSTEMD_PAGER=`) can choose what runs, and keeps the call asking.
+const PREFIXES: [&str; 7] = [
+    "LANG",
+    "LANGUAGE",
+    "TZ",
+    "COLUMNS",
+    "LINES",
+    "NO_COLOR",
+    "SYSTEMD_COLORS",
+];
+
+/// The shell variables an assignment alone may not set in an exempted call, each of which chooses what a
+/// later command runs, loads or prints first (with the families `LD_*`, `BASH_*`, `SYSTEMD_*` and
+/// `LESS*`, [`reserved`]).
+const RESERVED: [&str; 14] = [
+    "PATH",
+    "ENV",
+    "PS0",
+    "PS1",
+    "PS4",
+    "PROMPT_COMMAND",
+    "IFS",
+    "SHELLOPTS",
+    "BASHOPTS",
+    "CDPATH",
+    "GLOBIGNORE",
+    "HOME",
+    "FPATH",
+    "PAGER",
 ];
 
 /// How deep the faithful reading follows substitutions inside substitutions.
@@ -146,14 +164,15 @@ const DEPTH: usize = 8;
 const SUBSTITUTED: &str = "…";
 
 /// The shell's reserved words a command follows (`if pgrep -x theseusd; then …`): not the command's
-/// program. `for` and `case` are not here, since a WORD follows them (`WORDS_NO_COMMAND_FOLLOWS`).
+/// program. `for` and `case` are not here, since a WORD follows them (`WORDS_NO_COMMAND_FOLLOWS`), and a
+/// call holding either is not exempted.
 const KEYWORDS: [&str; 9] = [
     "!", "{", "if", "then", "elif", "else", "do", "while", "until",
 ];
 
 /// Whether every command of this call that names the daemon's binary at a program position only looks
-/// it up, and nothing of the call acts on what it finds ([`acts`]). `floor_argvs` is the floor's own
-/// reading of what the call runs; `runs` is the call's own argv and each step's, as given.
+/// it up, and every command of the call may stand beside a lookup ([`alongside`]). `floor_argvs` is the
+/// floor's own reading of what the call runs; `runs` is the call's own argv and each step's, as given.
 pub(super) fn only_looked_up(floor_argvs: &[Vec<String>], runs: &[&[String]]) -> bool {
     let daemon = [DAEMON_BINARY.to_string()];
     let mut named = floor_argvs.iter().filter(|a| runs_program(a, &daemon));
@@ -170,15 +189,12 @@ pub(super) fn only_looked_up(floor_argvs: &[Vec<String>], runs: &[&[String]]) ->
     let Some(read) = faithful(runs) else {
         return false;
     };
-    // A line that is one word gives no program, as the floor's own reading has it (`shell_argvs`):
-    // `journalctl -eu theseusd` hands `theseusd` to a code flag's reading as a line of one word.
-    read.iter()
-        .filter(|(c, program)| *program && runs_program(&normalized_argv(c), &daemon))
-        .all(|(c, _)| {
-            let c = proper(c);
-            c.first().is_some_and(|p| system_program(p)) && is_lookup(&normalized_argv(c))
-        })
-        && !acts(read.iter().map(|(c, _)| c))
+    read.iter().all(|c| alongside(c))
+        && read
+            .iter()
+            .map(|c| proper(command_of(c)))
+            .filter(|c| runs_program(&normalized_argv(c), &daemon))
+            .all(|c| is_lookup(&normalized_argv(c)))
 }
 
 /// A command without the reserved words in front of it ([`KEYWORDS`]).
@@ -188,6 +204,112 @@ fn proper(argv: &[String]) -> &[String] {
         .position(|w| !KEYWORDS.contains(&w.as_str()))
         .unwrap_or(argv.len());
     &argv[at..]
+}
+
+/// A command without the `NAME=value` words a shell sets for it.
+fn command_of(argv: &[String]) -> &[String] {
+    let at = argv
+        .iter()
+        .position(|w| assigned(w).is_none())
+        .unwrap_or(argv.len());
+    &argv[at..]
+}
+
+/// The name a `NAME=value` word assigns, when it is one.
+fn assigned(w: &str) -> Option<&str> {
+    let (name, _) = w.split_once('=')?;
+    let mut chars = name.chars();
+    let first = chars.next()?;
+    ((first.is_ascii_alphabetic() || first == '_')
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_'))
+    .then_some(name)
+}
+
+/// Whether an assignment alone may not set `name` in an exempted call ([`RESERVED`]).
+fn reserved(name: &str) -> bool {
+    RESERVED.contains(&name)
+        || ["LD_", "BASH_", "SYSTEMD_", "LESS"]
+            .iter()
+            .any(|p| name.starts_with(p))
+}
+
+/// Whether the command `c` (as the faithful reading gives it, assignments and reserved words included)
+/// may stand in a call this exempts. See the module doc.
+fn alongside(c: &[String]) -> bool {
+    let vars = &c[..c.len() - command_of(c).len()];
+    let cmd = proper(command_of(c));
+    if c.iter().any(|w| w.contains("environ")) {
+        return false;
+    }
+    let Some(program) = cmd.first() else {
+        // Assignments alone set shell variables for the commands after them: never one that
+        // chooses what runs, and never a path (`F=/proc/…/environ; cat $F`).
+        return vars
+            .iter()
+            .all(|v| assigned(v).is_some_and(|n| !reserved(n)) && !names_a_path(v));
+    };
+    let prefixes_ok = vars
+        .iter()
+        .filter_map(|v| assigned(v))
+        .all(|n| PREFIXES.contains(&n) || n.starts_with("LC_"));
+    if !prefixes_ok || computed(program) || !system_program(program) {
+        return false;
+    }
+    let n = normalized_argv(cmd);
+    // A shell's line is not a path: its commands are read, and judged, in their turn.
+    let line = match SHELLS.contains(&n[0].as_str()) {
+        true => code_lines(&n).first().map(|l| l.to_string()),
+        false => None,
+    };
+    if vars
+        .iter()
+        .chain(&cmd[1..])
+        .any(|w| Some(w.as_str()) != line.as_deref() && names_a_path(w))
+    {
+        return false;
+    }
+    match n[0].as_str() {
+        p if SHELLS.contains(&p) => one_line(&n),
+        "set" => n[1..].iter().all(|w| stops_on_errors(w)),
+        // `printf -v NAME` assigns, as `NAME=` does, and past `RESERVED`.
+        "printf" => !n[1..].iter().any(|w| w.starts_with("-v")),
+        p if ALONGSIDE.contains(&p) => true,
+        _ => is_lookup(&n),
+    }
+}
+
+/// A program word the shell computes: a variable, a substitution, or a quote around one.
+fn computed(program: &str) -> bool {
+    program.contains('$') || program.contains('`') || program.contains(SUBSTITUTED)
+}
+
+/// Whether a word names a path other than a device ([`DEVICES`]): one with a `/` in it or that starts
+/// with `~`, judged by its value when it is `NAME=value` or `--flag=value`.
+fn names_a_path(w: &str) -> bool {
+    let v = w.split_once('=').map_or(w, |(_, v)| v);
+    (v.contains('/') || v.starts_with('~') || w.contains('/')) && !DEVICES.contains(&v)
+}
+
+/// A shell given exactly one line to run, and no other word but its own flags: words after the line
+/// would be the line's `$1`, `$2`, … (`bash -c '"$@"' _ theseusd --version` runs the daemon).
+fn one_line(argv: &[String]) -> bool {
+    let lines = code_lines(argv);
+    let [line] = lines.as_slice() else {
+        return false;
+    };
+    argv[1..]
+        .iter()
+        .all(|w| w.starts_with('-') || w.as_str() == *line)
+}
+
+/// `set` with only the options that make a shell stop on an error (`-e`, `-u`, `-o pipefail`): not `-x`,
+/// whose trace runs what `PS4` holds.
+fn stops_on_errors(w: &str) -> bool {
+    let flags = w
+        .strip_prefix('-')
+        .or_else(|| w.strip_prefix('+'))
+        .is_some_and(|f| !f.is_empty() && f.chars().all(|c| "euo".contains(c)));
+    flags || ["pipefail", "errexit", "nounset"].contains(&w)
 }
 
 /// Whether `argv` (its program by base name) is a lookup that only names what it is given: `pgrep`,
@@ -331,97 +453,64 @@ fn digits(v: &str) -> bool {
     !v.is_empty() && v.chars().all(|c| c.is_ascii_digit())
 }
 
-/// Whether anything of the call acts on what a lookup finds: a name of [`ACTS`] at a program position
-/// of any command, by base name and trimmed (`"kill "` is what a substitution leaves of a quoted
-/// line); a flag whose argument is a program (`find -exec`); a word naming a process's environment
-/// (`/proc/<pid>/environ`); or a `ps` or `systemctl` that is not a lookup's.
-pub(super) fn acts<'a>(mut commands: impl Iterator<Item = &'a Vec<String>>) -> bool {
-    commands.any(|c| {
-        let n = normalized_argv(c);
-        let base = |w: &str| {
-            std::path::Path::new(w.trim())
-                .file_name()
-                .map(|b| b.to_string_lossy().into_owned())
-                .unwrap_or_default()
-        };
-        program_positions(&n).any(|i| ACTS.contains(&base(&n[i]).as_str()))
-            || n.iter().any(|w| introduces_a_program(w))
-            || c.iter().any(|w| w.contains("environ"))
-            || match n.first().map(String::as_str) {
-                Some("ps") => !ps_prints_no_environment(&n[1..]),
-                Some("systemctl") => !systemctl_answers(&n[1..]),
-                _ => false,
-            }
-    })
-}
-
-/// Every command of the call, read faithfully: its own argv and each step's, and every command of
-/// every line any of them runs, a substitution's own commands among them, each line read with its
-/// substitutions kept in their place ([`commands_of`]). Leading `VAR=value` words are dropped, as the
-/// floor drops them. Each command says whether it is a program the floor would read: the call's own
-/// and each step's are, and a line's are when the text they came from has two words or more. None
-/// when there is more to read than the floor's own `LINES_READ` lines: the call is then not
-/// exempted, as the floor holds rather than passes what it did not read.
-fn faithful(runs: &[&[String]]) -> Option<Vec<(Vec<String>, bool)>> {
-    let mut commands: Vec<(Vec<String>, bool)> = vec![];
+/// Every command of the call, read faithfully: its own argv and each step's, every command of the line
+/// a shell among them is given, and every substitution's commands, each line read with its
+/// substitutions kept in their place ([`commands_of`]). Only a shell's line is read as commands: any
+/// other program that takes a line (`perl -e`, `find -exec`) may not stand beside a lookup at all
+/// ([`alongside`]), and a filter's `-e` takes a pattern. None when there is more to read than the floor's
+/// own `LINES_READ` lines: the call is then not exempted, as the floor holds rather than passes what it
+/// did not read.
+fn faithful(runs: &[&[String]]) -> Option<Vec<Vec<String>>> {
+    let mut commands: Vec<Vec<String>> = vec![];
     let mut lines: Vec<String> = vec![];
-    let mut take = |argv: Vec<String>, program: bool, lines: &mut Vec<String>| -> Option<()> {
-        for line in code_lines(&argv) {
-            if !lines.iter().any(|l| l == line) {
-                lines.push(line.to_string());
+    let mut take = |argv: Vec<String>, lines: &mut Vec<String>| -> Option<()> {
+        let shell = proper(command_of(&argv))
+            .first()
+            .is_some_and(|p| SHELLS.contains(&normalized_argv(&[p.clone()])[0].as_str()));
+        if shell {
+            for line in code_lines(proper(command_of(&argv))) {
+                if !lines.iter().any(|l| l == line) {
+                    lines.push(line.to_string());
+                }
             }
         }
-        let argv = without_assignments(argv);
         if !argv.is_empty() {
-            commands.push((argv, program));
+            commands.push(argv);
         }
         (lines.len() <= LINES_READ).then_some(())
     };
     for a in runs.iter().filter(|a| !a.is_empty()) {
-        take(a.to_vec(), true, &mut lines)?;
+        take(a.to_vec(), &mut lines)?;
     }
     let mut next = 0;
     while let Some(line) = lines.get(next).cloned() {
         next += 1;
-        for (c, program) in commands_of(&line, 0)? {
-            take(c, program, &mut lines)?;
+        for c in commands_of(&line, 0)? {
+            take(c, &mut lines)?;
         }
     }
     Some(commands)
 }
 
-/// `argv` without the `VAR=value` words a shell sets for its one command.
-fn without_assignments(argv: Vec<String>) -> Vec<String> {
-    let at = argv
-        .iter()
-        .position(|w| {
-            !w.split_once('=')
-                .is_some_and(|(k, _)| !k.is_empty() && !k.starts_with('-'))
-        })
-        .unwrap_or(argv.len());
-    argv[at..].to_vec()
-}
-
 /// The commands of a line as a shell runs them, with each substitution (`$(…)`, backticks, `<(…)`,
-/// `>(…)`) kept in its place as [`SUBSTITUTED`] and its own commands read in their turn, so a
-/// command does not end where a substitution begins (`ps -p $(pgrep -x theseusd) e` is one `ps`).
-/// Each command with whether its text (the line's, or a substitution's) has two words or more, the
-/// floor's test for a line that gives programs. None past [`DEPTH`] substitutions deep.
-pub(super) fn commands_of(line: &str, depth: usize) -> Option<Vec<(Vec<String>, bool)>> {
+/// `>(…)`) kept in its place as [`SUBSTITUTED`] and its own commands read in their turn, so a command
+/// does not end where a substitution begins (`ps -p $(pgrep -x theseusd) e` is one `ps`). A redirect to
+/// or from a descriptor (`2>&1`, `&>`, `|&`) is a redirect, not a `&` that ends a command. None past
+/// [`DEPTH`] substitutions deep.
+pub(super) fn commands_of(line: &str, depth: usize) -> Option<Vec<Vec<String>>> {
     if depth > DEPTH {
         return None;
     }
     let (outer, inner) = lift(line);
-    let commands = shell_commands(&outer);
-    let program = commands.iter().map(Vec::len).sum::<usize>() >= 2;
-    let mut out: Vec<(Vec<String>, bool)> = commands.into_iter().map(|c| (c, program)).collect();
+    let mut out = shell_commands(&outer);
     for text in inner {
         out.extend(commands_of(&text, depth + 1)?);
     }
     Some(out)
 }
 
-/// `line` with each outermost substitution replaced by [`SUBSTITUTED`], and the text of each.
+/// `line` with each outermost substitution replaced by [`SUBSTITUTED`], and the text of each; a
+/// descriptor redirect's `&` taken out, so `2>&1` reads as `2>1` and `&>` as `>`.
 fn lift(line: &str) -> (String, Vec<String>) {
     let chars: Vec<char> = line.chars().collect();
     let mut outer = String::with_capacity(line.len());
@@ -430,16 +519,17 @@ fn lift(line: &str) -> (String, Vec<String>) {
     let mut i = 0;
     while i < chars.len() {
         let c = chars[i];
+        let next = chars.get(i + 1);
         // `$(` and a backtick substitute inside double quotes as well; `<(` and `>(` only outside
         // quotes; nothing does inside single quotes.
-        let opens = match (c, chars.get(i + 1), quote) {
+        let opens = match (c, next, quote) {
             (_, _, Some('\'')) => false,
             ('$', Some('('), _) | ('`', _, _) => true,
             ('<' | '>', Some('('), None) => true,
             _ => false,
         };
-        match c {
-            '\\' if quote != Some('\'') => {
+        match (c, next, quote) {
+            ('\\', _, q) if q != Some('\'') => {
                 outer.extend(chars.get(i..i + 2).unwrap_or(&chars[i..]));
                 i += 2;
                 continue;
@@ -454,8 +544,18 @@ fn lift(line: &str) -> (String, Vec<String>) {
                 i = end;
                 continue;
             }
-            '\'' | '"' if quote.is_none() => quote = Some(c),
-            _ if quote == Some(c) => quote = None,
+            ('<' | '>' | '|', Some('&'), None) => {
+                outer.push(c);
+                i += 2;
+                continue;
+            }
+            ('&', Some('>'), None) => {
+                outer.push(' ');
+                i += 1;
+                continue;
+            }
+            ('\'' | '"', _, None) => quote = Some(c),
+            (_, _, Some(q)) if c == q => quote = None,
             _ => {}
         }
         outer.push(c);
