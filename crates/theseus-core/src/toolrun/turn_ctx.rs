@@ -76,7 +76,7 @@ impl TurnCtx<'_> {
     /// (`exchange::others_in`). The acts that need the owner's own turn refuse
     /// in one. A history that cannot be read counts as one.
     pub fn others_turn(&self) -> bool {
-        let opened = self.sink.arrival.as_deref();
+        let opened = (self.sink.arrival.as_deref(), self.sink.owner_prompt);
         match self.store.transcript(self.session_id) {
             Ok(nodes) => crate::exchange::others_in(self.store, &nodes, self.turn_id, opened),
             Err(_) => true,

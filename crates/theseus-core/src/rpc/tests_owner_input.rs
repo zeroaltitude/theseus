@@ -69,3 +69,57 @@ fn only_the_owners_own_input_from_a_private_place_is_steered() {
     let unnamed = who(Surface::Discord, OWNER, None, false);
     assert!(!core.owner_input(&input(), &unnamed), "no origin named");
 }
+
+/// An MCP prompt is the owner's own turn only when he chose it himself (issue 76): his, from his
+/// terminal, the web UI or his DM; not a job's (`opened_from`, as `theseus prompt` in a job keeps
+/// it), not one from an agent's process, not a guest's, not from a shared channel, nor from a
+/// surface that is never his; and typed input is no prompt.
+#[test]
+fn only_a_prompt_the_owner_chose_himself_is_his_own() {
+    let core = test_core_with("ok", |cfg| {
+        cfg.places.owner = Some(vec![format!("discord:{OWNER}")]);
+    });
+    let prompt = TurnSubmitParams {
+        prompt: Some(theseus_protocol::mcp::McpPromptRef {
+            server: "s".into(),
+            name: "p".into(),
+            arguments: Default::default(),
+        }),
+        ..Default::default()
+    };
+    let cli = who(Surface::Cli, 0, None, false);
+    assert!(core.owner_prompt(&prompt, &cli), "his terminal");
+    assert!(
+        core.owner_prompt(&prompt, &who(Surface::Web, 0, None, false)),
+        "the web UI"
+    );
+    assert!(
+        core.owner_prompt(&prompt, &who(Surface::Discord, OWNER, None, true)),
+        "his DM"
+    );
+    let from_job = TurnSubmitParams {
+        opened_from: Some("ses_job".into()),
+        ..prompt.clone()
+    };
+    assert!(!core.owner_prompt(&from_job, &cli), "a job's prompt");
+    let agent = Answerer {
+        agent: Some("job".into()),
+        ..who(Surface::Cli, 0, None, false)
+    };
+    assert!(!core.owner_prompt(&prompt, &agent), "an agent's process");
+    for (w, what) in [
+        (who(Surface::Discord, ALICE, None, true), "a guest"),
+        (
+            who(Surface::Discord, OWNER, Some(LAB), true),
+            "a shared channel",
+        ),
+        (who(Surface::Mcp, 0, None, false), "an MCP client"),
+        (who(Surface::Unnamed, 0, None, false), "no surface named"),
+    ] {
+        assert!(!core.owner_prompt(&prompt, &w), "{what}");
+    }
+    assert!(
+        !core.owner_prompt(&input(), &cli),
+        "typed input is no prompt"
+    );
+}

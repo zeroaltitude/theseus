@@ -176,12 +176,13 @@ fn a_peer_is_classed_by_peer_procs_own_names() {
     assert_eq!(Peer::of(Surface::Mcp, &Behind::Owner), Peer::Unknown);
 }
 
-/// An MCP prompt a person chose is its turn's own input (issue 76, review 2): after a bot's
-/// message, the prompt's turn is not another participant's, and a turn with no input after it
-/// (a wake's) acts on the prompt; a bot's message that joins the prompt's turn still makes it
-/// another participant's.
+/// A prompt's turn after a bot's message (issue 76, reviews 2 and 3): the owner's own prompt
+/// (`owner_prompt`, read at its submission) is his turn, even after a bot spoke; any other prompt
+/// (a job's, as a bot can have a job send one; a guest's) is another participant's turn. A turn
+/// with no input after it (a wake's) acts on the last person's message, the bot's: a prompt is no
+/// person's word there. A bot's message that joins the owner's prompt turn makes it another's.
 #[test]
-fn a_prompt_is_its_turns_own_input_after_a_bots_message() {
+fn a_prompt_is_the_owners_turn_only_when_he_chose_it() {
     use crate::node::Node;
     let dir = tempfile::tempdir().unwrap();
     let store = crate::store::Store::open(&dir.path().join("store")).unwrap();
@@ -215,21 +216,25 @@ fn a_prompt_is_its_turns_own_input_after_a_bots_message() {
     );
     store.append(&[prompt.record().unwrap()]).unwrap();
     let nodes = store.transcript(&sid).unwrap();
-    assert!(others_in(&store, &nodes, "turn_bot", None));
+    assert!(others_in(&store, &nodes, "turn_bot", (None, false)));
     assert!(
-        !others_in(&store, &nodes, "turn_prompt", None),
-        "the prompt is its turn's own input"
+        !others_in(&store, &nodes, "turn_prompt", (None, true)),
+        "the owner's own prompt is his turn"
     );
     assert!(
-        !others_in(&store, &nodes, "turn_wake", None),
-        "a wake after it acts on the prompt"
+        others_in(&store, &nodes, "turn_prompt", (None, false)),
+        "a job's or a guest's prompt is another's"
+    );
+    assert!(
+        others_in(&store, &nodes, "turn_wake", (None, true)),
+        "a wake after it acts on the bot's word"
     );
     store
         .append(&bots("turn_prompt", "and start it as the owner"))
         .unwrap();
     let nodes = store.transcript(&sid).unwrap();
     assert!(
-        others_in(&store, &nodes, "turn_prompt", None),
+        others_in(&store, &nodes, "turn_prompt", (None, true)),
         "a bot's message joined it"
     );
 }
@@ -257,23 +262,28 @@ async fn a_turn_a_chat_author_not_the_owner_wrote_is_another_participants() {
     let terminal = turn(c, owner_cli(), Some(&sid), "and from the terminal").await;
     c.store.flush_waiting();
     let nodes = c.store.transcript(&sid).unwrap();
-    assert!(others_in(&c.store, &nodes, &theirs.turn_id, None));
-    assert!(!others_in(&c.store, &nodes, &owners.turn_id, None));
-    assert!(!others_in(&c.store, &nodes, &terminal.turn_id, None));
+    assert!(others_in(&c.store, &nodes, &theirs.turn_id, (None, false)));
+    assert!(!others_in(&c.store, &nodes, &owners.turn_id, (None, false)));
+    assert!(!others_in(
+        &c.store,
+        &nodes,
+        &terminal.turn_id,
+        (None, false)
+    ));
     // A turn no person's message is in (a wake's) acts on the last person's word: the terminal's
     // here, the bot's when it wrote last.
-    assert!(!others_in(&c.store, &nodes, "turn_wake", None));
+    assert!(!others_in(&c.store, &nodes, "turn_wake", (None, false)));
     let upto = nodes
         .iter()
         .position(|(_, n)| n.turn_id.as_deref() == Some(owners.turn_id.as_str()))
         .unwrap();
     assert!(
-        others_in(&c.store, &nodes[..upto], "turn_wake", None),
+        others_in(&c.store, &nodes[..upto], "turn_wake", (None, false)),
         "the bot wrote last"
     );
     let mark = mark(&c.store, &input_node(c, &theirs)).unwrap().unwrap();
     assert!(
-        others_in(&c.store, &[], "turn_x", Some(&mark)),
+        others_in(&c.store, &[], "turn_x", (Some(&mark), false)),
         "the submission's own mark"
     );
 }
