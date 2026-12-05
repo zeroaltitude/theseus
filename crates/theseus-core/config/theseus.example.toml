@@ -472,6 +472,15 @@ max_connections = 0
 # many times the limit a session's model call is not made (its reservation would
 # pass it) and the turn ends, saying why; a higher spend_limit_usd or multiple
 # lets it go on from the next start. 0 never stops.
+# spend_window_hours (issue 75; the owner, 2026-12-04): a conversation's limit
+# counts what it spent in that many trailing hours, a week by default, not in
+# its whole life. Its notices, its hard stop, its question under "ask", and
+# what a task's carve reads as left all count the window; spend leaves it a
+# minute at a time, and a notice comes again once the spend falls below its
+# multiple and rises past it. A task's own budget, a place's ceiling and an MCP
+# client's limit count their whole spend. 0 counts a conversation's whole spend,
+# as before. The terminal UI and cockpit show the last 24 hours and the window;
+# the Discord reply footer is unchanged.
 # daily_spend_ceiling_usd is a backstop, not a budget (theseus-kp20): every
 # model call the daemon makes in a local day (turns, tasks, the judge,
 # consolidation, compaction, learning runs, speech) counts toward it, and it
@@ -493,6 +502,7 @@ reconsider_every_secs = 300             # how often one kind of delay is reconsi
 spend_limit_usd = 100.0                 # each session's spend limit in US dollars (theseus-0sg)
 spend_limit_mode = "notify"             # notify | ask: what reaching it does
 spend_limit_hard_multiple = 10          # under notify, calls stop at this many times the limit (0: never)
+spend_window_hours = 168                # a conversation's limit counts its spend in this many trailing hours (0: its whole spend)
 daily_spend_ceiling_usd = 200.0         # the whole daemon's model spend per local day: past it, a warning (notify) or no call until midnight (stop)
 daily_spend_ceiling_mode = "notify"     # notify | stop: what reaching it does
 daily_runaway_usd = 2000.0              # under notify, the day's model calls stop here until midnight (0: never)

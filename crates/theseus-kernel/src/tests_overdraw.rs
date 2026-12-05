@@ -161,6 +161,7 @@ fn a_notifying_limit_stops_at_its_hard_multiple() {
             spent: 8_500_000,
             held: 1_000_000,
             needed: 600_000,
+            window_ms: 0,
         }
     );
     assert_eq!(stop.cap(), 10_000_000);

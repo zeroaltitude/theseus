@@ -1750,7 +1750,7 @@ impl Core {
             .cancel_execution_judged(&p.execution_id, &conn.actor(p.author.as_deref()))
             .await?;
         Ok(theseus_protocol::ExecutionCancelResult {
-            execution: Self::execution_info(&e),
+            execution: self.execution_info(&e),
             cancelled_actions: cancelled,
             verdicts,
         })

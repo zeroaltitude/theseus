@@ -312,6 +312,8 @@ impl TurnRunner {
             None => "This session".to_string(),
         };
         let kept = Kept::of(t.tc.kernel, t.tc.execution_id);
+        // `spent` is what the limit judged: a conversation's in its window (issue 75); the
+        // question's words are the owner-locked card's, as they were.
         let question = budget_question(&who, spent, limit, needed, kept, &call);
         let req = crate::rpc::offer(ConfirmRequest {
             correlation_id: q.correlation_id.clone(),

@@ -69,7 +69,7 @@ impl TurnRunner {
         let Ok(Some(parent)) = t.tc.kernel.execution(t.tc.execution_id) else {
             return false;
         };
-        let left = parent.budget.available();
+        let left = t.tc.kernel.room(&parent);
         let share = match t.tc.kernel.overdraws(&parent) {
             true => left.max(parent.budget.limit_micros),
             false => left,

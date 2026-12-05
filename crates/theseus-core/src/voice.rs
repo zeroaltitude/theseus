@@ -271,13 +271,18 @@ impl Core {
             return Ok(());
         };
         let b = &e.budget;
-        // A limit that notifies stops no speech (theseus-usei).
-        if b.available() >= estimate || self.kernel.overdraws(&e) {
+        // A limit that notifies stops no speech (theseus-usei); a
+        // conversation's counts its spend in the window (issue 75).
+        if self.kernel.room(&e) >= estimate || self.kernel.overdraws(&e) {
             return Ok(());
         }
+        let counts = match self.kernel.limit_window_ms(&e) {
+            0 => String::new(),
+            w => format!(" (it counts the last {})", theseus_kernel::window_words(w)),
+        };
         Err(format!(
-            "this session is at its spend limit ({} of {} spent): reset its spend to go on",
-            crate::narrative::dollars(b.spent_micros),
+            "this session is at its spend limit ({} of {} spent): reset its spend to go on{counts}",
+            crate::narrative::dollars(self.kernel.limit_spent(&e)),
             crate::narrative::dollars(b.limit_micros)
         ))
     }

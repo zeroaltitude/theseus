@@ -1,9 +1,46 @@
 //! A turn's cost as every surface says it (theseus-c0bb): what its session has
 //! cost in all, with this reply's own cost beside it. The Discord reply's footer
 //! and the CLI's status line (the terminal UI's too, which shares it) print
-//! [`TurnSubmitResult::cost_words`].
+//! [`TurnSubmitResult::cost_words`]. What a conversation spent lately (issue
+//! 75), [`RecentSpend`], is the terminal UI's status line and the cockpit's.
+
+use serde::{Deserialize, Serialize};
 
 use crate::TurnSubmitResult;
+
+/// What a conversation spent lately (issue 75): in the last 24 hours, and in
+/// the trailing window its spend limit counts (`[kernel] spend_window_hours`).
+/// A limit that counts the whole spend (a task's, a pinned one, no window) has
+/// none.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct RecentSpend {
+    pub day_usd: f64,
+    pub window_usd: f64,
+    pub window_hours: u64,
+}
+
+impl RecentSpend {
+    /// `$12.15 in 24 h · $41.20 in 7 days`.
+    pub fn words(&self) -> String {
+        format!(
+            "{} in 24 h · {} in {}",
+            usd(self.day_usd),
+            usd(self.window_usd),
+            window_words(self.window_hours)
+        )
+    }
+}
+
+/// A window in words: `7 days`, `1 day`, `36 hours`, `1 hour`.
+pub fn window_words(hours: u64) -> String {
+    match (hours % 24, hours / 24) {
+        (0, 1) => "1 day".into(),
+        (0, d) if d > 0 => format!("{d} days"),
+        _ if hours == 1 => "1 hour".into(),
+        _ => format!("{hours} hours"),
+    }
+}
 
 impl TurnSubmitResult {
     /// `$47.52 total ($7.86 this reply)`. A daemon from before the session's
@@ -56,6 +93,27 @@ mod tests {
         assert_eq!(words(0.0, 0.0), "$0.0000 total ($0.0000 this reply)");
         // Under a dollar as four decimals round it.
         assert_eq!(words(0.99994, 0.99996), "$1.00 total ($0.9999 this reply)");
+    }
+
+    /// What a conversation spent lately reads its last 24 hours, then its
+    /// limit's window in words (issue 75).
+    #[test]
+    fn recent_spend_reads_its_last_day_and_its_window() {
+        let week = RecentSpend {
+            day_usd: 12.15,
+            window_usd: 41.2,
+            window_hours: 168,
+        };
+        assert_eq!(week.words(), "$12.15 in 24 h · $41.20 in 7 days");
+        let short = RecentSpend {
+            day_usd: 0.5,
+            window_usd: 0.99996,
+            window_hours: 36,
+        };
+        assert_eq!(short.words(), "$0.5000 in 24 h · $1.00 in 36 hours");
+        assert_eq!(window_words(24), "1 day");
+        assert_eq!(window_words(1), "1 hour");
+        assert_eq!(window_words(720), "30 days");
     }
 
     /// An older daemon's result has no total: the turn's cost alone. A turn

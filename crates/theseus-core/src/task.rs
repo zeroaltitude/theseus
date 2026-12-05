@@ -86,9 +86,10 @@ pub const OPEN_RETIRED: &str = "Not started: open tasks are retired. A task runs
     Start it without `open`.";
 
 /// What a task is carved when the call names no budget: `DEFAULT_SHARE` of what the parent has left. Under a
-/// limit that notifies, of the parent's limit, even once the parent has passed it (theseus-usei).
+/// limit that notifies, of the parent's limit, even once the parent has passed it (theseus-usei). A
+/// conversation's left is what its limit leaves in its window (issue 75, `Kernel::room`).
 pub(crate) fn default_carve(kernel: &theseus_kernel::Kernel, parent: &Execution) -> Micros {
-    let left = parent.budget.available();
+    let left = kernel.room(parent);
     let share_of = match kernel.overdraws(parent) {
         true => left.max(parent.budget.limit_micros),
         false => left,

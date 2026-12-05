@@ -105,7 +105,7 @@ impl Core {
         }
     }
 
-    pub fn execution_info(e: &Execution) -> theseus_protocol::ExecutionInfo {
+    pub fn execution_info(&self, e: &Execution) -> theseus_protocol::ExecutionInfo {
         use theseus_kernel::micros_to_usd as usd;
         let b = &e.budget;
         theseus_protocol::ExecutionInfo {
@@ -122,7 +122,8 @@ impl Core {
                 spent_usd: usd(b.spent_micros),
                 reserved_usd: usd(b.reserved_micros),
                 held_unknown_usd: usd(b.held_unknown_micros),
-                available_usd: usd(b.available()),
+                available_usd: usd(self.kernel.room(e)),
+                recent: self.kernel.recent_spend(e).map(|r| r.usd()),
                 resets: b.resets,
                 question: b.question.clone(),
                 units_before: b

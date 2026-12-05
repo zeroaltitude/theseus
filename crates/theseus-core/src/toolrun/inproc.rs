@@ -327,7 +327,7 @@ impl ToolRuntime {
             .map_or(u64::MAX, |e| match tc.kernel.overdraws(&e) {
                 // A limit that notifies stops no transcript (theseus-usei).
                 true => u64::MAX,
-                false => e.budget.available(),
+                false => tc.kernel.room(&e),
             });
         let shared = tc.class != crate::places::PlaceClass::Private;
         self.files.run(
