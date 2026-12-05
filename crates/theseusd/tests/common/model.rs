@@ -52,6 +52,16 @@ struct Seen {
     says: Mutex<Vec<(String, String)>>,
 }
 
+impl Seen {
+    /// What a call with no tool calls for `prompt` says: the first `say` whose phrase it holds, else "Nothing to do.".
+    fn said(&self, prompt: &str) -> String {
+        let says = self.says.lock().unwrap();
+        says.iter()
+            .find(|(phrase, _)| prompt.contains(phrase.as_str()))
+            .map_or_else(|| "Nothing to do.".into(), |(_, t)| t.clone())
+    }
+}
+
 pub struct FakeModel {
     pub base: String,
     seen: Arc<Seen>,
@@ -289,16 +299,9 @@ fn answer(mut stream: TcpStream, calls: &Calls, seen: &Seen) -> std::io::Result<
         answered("text \"Done.\" (it carries a tool result)".into());
         text_turn(model, "Done.")
     } else {
-        let said = {
-            let says = seen.says.lock().unwrap();
-            let p = prompt(&req);
-            says.iter()
-                .find(|(phrase, _)| p.contains(phrase.as_str()))
-                .map(|(_, t)| t.clone())
-        };
         match calls(&prompt(&req)) {
             c if c.is_empty() => {
-                let text = said.unwrap_or_else(|| "Nothing to do.".into());
+                let text = seen.said(&prompt(&req));
                 answered(format!("text {text:?} (no call for this prompt)"));
                 text_turn(model, &text)
             }
