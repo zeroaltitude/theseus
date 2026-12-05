@@ -359,7 +359,9 @@ const DM_PERSON: [&str; 5] = ["commands", "files", "history", "reminders", "web"
 // Both: 10651.
 // And 10651 until the history tool's description named the every-place pager (`place: "*"`, issue 48): its
 // sentence, 17 more tokens in the history family, which a DM loads and the terminal defers. Measured on a box.
-const DM_PERSON_TOKENS: u64 = 10668;
+// And 10668 until proc.run's description pointed root work at proc.sudo (lane D): its sentence, 35 more tokens in
+// the commands family, which every place loads.
+const DM_PERSON_TOKENS: u64 = 10703;
 const CLI_PERSON: [&str; 2] = ["commands", "files"];
 // And 7800 until the self card's look-before-asking sentence named `context_history` (issue 44): one
 // token more at the terminal, where the tool itself is deferred.

@@ -883,9 +883,11 @@ async fn every_live_tool_whose_plan_runs_something_is_held() {
     // word. `term.send` needs a live terminal and `mcp:` a live server, so
     // the registry sweep cannot reach either; each has its own test above,
     // and this assertion says so rather than appearing to cover them.
+    // `proc.sudo` (lane D) runs the argv or line it is given as root: the
+    // sweep holds its every shape above, and every call of it asks anyway.
     assert_eq!(
         runs,
-        ["proc.run", "term.open"],
+        ["proc.run", "proc.sudo", "term.open"],
         "the set of tools whose plan runs something has changed: add each new one to the shapes \
          above, then record it here"
     );

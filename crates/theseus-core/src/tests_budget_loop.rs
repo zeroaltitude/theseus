@@ -15,15 +15,17 @@ use crate::turn::TurnRequest;
 use crate::{Config, Core};
 
 /// The template's live profile reserves its 128,000-token output cap at $10
-/// per million ($1.28) and its input estimate at $2: a $1.40 limit fits the
-/// first call, not the second once the first's 30,000 tokens out are spent.
+/// per million ($1.28) and its input estimate (about $0.12 for the first
+/// call): a $1.50 limit fits the first call, not the second once the first's
+/// 30,000 tokens out ($0.30) are spent. ($1.40 fitted the first call by a few
+/// dozen tokens, so a longer tool description in the request tipped it.)
 #[tokio::test]
 async fn the_loop_that_asks_the_budget_question_writes_its_loop_ended_row() {
     let dir = tempfile::tempdir().unwrap();
     let mut cfg = Config::example();
     cfg.server.state_dir = dir.path().to_string_lossy().into_owned();
     cfg.tools.roots = vec![];
-    cfg.kernel.spend_limit_usd = 1.40;
+    cfg.kernel.spend_limit_usd = 1.50;
     cfg.kernel.spend_limit_mode = crate::config::SpendLimitMode::Ask;
     let first = Scripted::Billed {
         usage: Usage {
