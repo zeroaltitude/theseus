@@ -63,7 +63,15 @@ pub struct BudgetRow {
     /// Reserved for calls in flight, its tasks' carves among them.
     pub reserved_usd: f64,
     pub held_unknown_usd: f64,
+    /// What may still be reserved: for a conversation's limit, of what its
+    /// window leaves (issue 75).
     pub available_usd: f64,
+    /// A conversation's spend in the last 24 hours and in its limit's window
+    /// (issue 75); unset where the limit counts the whole spend (a task, a
+    /// pinned limit, `spend_window_hours = 0`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub recent: Option<crate::RecentSpend>,
     /// The session's lifetime cost, which no reset lowers.
     pub lifetime_usd: f64,
     /// Approved resets of the spend to $0.

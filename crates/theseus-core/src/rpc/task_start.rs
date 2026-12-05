@@ -166,7 +166,7 @@ impl Core {
             start,
             now,
             common: &common,
-            available: parent.budget.available(),
+            available: self.kernel.room(&parent),
             expect: p.expect,
             private,
         };
@@ -550,7 +550,7 @@ impl Core {
         parent: &theseus_kernel::Execution,
         home_session: &str,
     ) -> Result<theseus_kernel::Micros, RpcFailure> {
-        let left = parent.budget.available();
+        let left = self.kernel.room(parent);
         let pool = match self.kernel.overdraws(parent) {
             true => left.max(parent.budget.limit_micros),
             false => left,

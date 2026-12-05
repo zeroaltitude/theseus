@@ -935,6 +935,10 @@ pub struct KernelSection {
     /// (theseus-jse4); 0 never.
     #[serde(default = "limits::default_hard_multiple")]
     pub spend_limit_hard_multiple: u64,
+    /// A conversation's limit is judged on what it spent in this many trailing
+    /// hours (issue 75); 0 judges its whole spend.
+    #[serde(default = "limits::default_spend_window_hours")]
+    pub spend_window_hours: u64,
     /// The daemon's day ceiling over every model call (theseus-kp20).
     #[serde(default = "limits::default_daily_ceiling_usd")]
     pub daily_spend_ceiling_usd: f64,
@@ -1030,6 +1034,7 @@ impl Default for KernelSection {
             spend_limit_usd: limits::default_spend_limit_usd(),
             spend_limit_mode: SpendLimitMode::default(),
             spend_limit_hard_multiple: limits::default_hard_multiple(),
+            spend_window_hours: limits::default_spend_window_hours(),
             daily_spend_ceiling_usd: limits::default_daily_ceiling_usd(),
             daily_spend_ceiling_mode: DailyCeilingMode::default(),
             daily_runaway_usd: limits::default_daily_runaway_usd(),
@@ -1088,6 +1093,7 @@ impl KernelSection {
             task_depth_limit: self
                 .task_depth
                 .clamp(1, theseus_kernel::task_depth::DEPTH_LIMIT_MAX),
+            spend_window_ms: limits::spend_window_ms(self.spend_window_hours),
             // The system's zone.
             ..Default::default()
         }

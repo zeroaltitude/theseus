@@ -3,6 +3,7 @@ import type { Citation } from "./Citation";
 import type { FilesLeft } from "./FilesLeft";
 import type { LabelLink } from "./LabelLink";
 import type { Later } from "./Later";
+import type { RecentSpend } from "./RecentSpend";
 import type { Span } from "./Span";
 import type { ThreadTag } from "./ThreadTag";
 import type { ToolsRaised } from "./ToolsRaised";
@@ -44,6 +45,13 @@ cost_usd: number | null,
  * What the session has cost in all, this turn included (theseus-c0bb).
  */
 session_cost_usd?: number, 
+/**
+ * What its conversation spent in the last 24 hours and in its limit's
+ * window, this turn included (issue 75); the terminal UI's status line says
+ * it in place of the total. Unset where the limit counts the whole spend (a
+ * task, a pinned limit, no window), and from a daemon before it.
+ */
+recent_spend?: RecentSpend, 
 /**
  * The last loop's request, in tokens as the compiler estimated it, and the
  * window it compiled against (theseus-wy6v.2): how full the context is.

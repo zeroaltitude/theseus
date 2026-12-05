@@ -155,6 +155,8 @@ impl Core {
         let e = self.kernel.execution(&q.execution_id).ok()??;
         let b = &e.budget;
         let needed = usd(b.question_needs_micros);
+        // What the limit counts: a conversation's spend in its window (issue 75).
+        let spent = self.kernel.limit_spent(&e);
         Some(super::answer::offer(ConfirmRequest {
             needs_proof: false,
             needs_fresh_proof: false,
@@ -164,14 +166,14 @@ impl Core {
             execution_id: e.id.clone(),
             turn_id: budget_turn(q),
             tool: BUDGET_TOOL.into(),
-            input: json!({"spent_usd": usd(b.spent_micros), "limit_usd": usd(b.limit_micros), "needed_usd": needed}),
+            input: json!({"spent_usd": usd(spent), "limit_usd": usd(b.limit_micros), "needed_usd": needed}),
             resource: None,
             reason: crate::turn::budget_question(
                 &match &session.task {
                     Some(_) => format!("Task {}", crate::task::short(&session.session_id)),
                     None => "This session".to_string(),
                 },
-                b.spent_micros,
+                spent,
                 b.limit_micros,
                 b.question_needs_micros,
                 crate::turn::Kept {
@@ -188,7 +190,7 @@ impl Core {
             expires_at_ms: 0,
             floor: false,
             budget: Some(theseus_protocol::BudgetAsk {
-                spent_usd: usd(b.spent_micros),
+                spent_usd: usd(spent),
                 limit_usd: usd(b.limit_micros),
                 needed_usd: needed,
                 lifetime_usd: session.cost_usd,

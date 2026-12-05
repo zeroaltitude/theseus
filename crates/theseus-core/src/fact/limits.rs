@@ -14,9 +14,12 @@ use super::{Fact, Say};
 /// of it (`multiple`: 1 at the limit, 2 at twice it, …), under a limit that
 /// notifies; the call went on.
 pub struct SpendReached<'a> {
+    /// The spend the limit counts: a conversation's in its window (issue 75).
     pub spent: Micros,
     pub limit: Micros,
     pub multiple: u64,
+    /// The limit's window in hours; 0 counts the whole spend.
+    pub window_hours: u64,
     /// The session's lifetime cost, which no reset lowers.
     pub lifetime_usd: f64,
     /// Whether the notice was posted to a place (a session with none is
@@ -33,6 +36,7 @@ impl Fact for SpendReached<'_> {
         json!({"mode": "notify", "spent_usd": micros_to_usd(self.spent),
                "limit_usd": micros_to_usd(self.limit), "multiple": self.multiple,
                "next_usd": micros_to_usd(self.limit.saturating_mul(self.multiple + 1)),
+               "window_hours": self.window_hours,
                "lifetime_usd": self.lifetime_usd, "posted": self.posted})
     }
 

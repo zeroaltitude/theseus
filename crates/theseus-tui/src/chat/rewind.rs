@@ -193,6 +193,7 @@ impl Chat {
         self.session = Some(r.session_id.clone());
         self.live = Default::default();
         self.cost = 0.0;
+        self.recent = None;
         self.rewound = Some(from);
         self.editor.insert_str(&going.text);
         vec![

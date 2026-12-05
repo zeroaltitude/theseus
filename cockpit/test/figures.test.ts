@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { ago, ms, span, uptime, until, when } from '../src/lib/figures.ts'
+import { ago, ms, span, uptime, until, when, windowWords } from '../src/lib/figures.ts'
 import { comingTimes } from '../src/ops/facts.ts'
 
 const S = 1000
@@ -79,4 +79,9 @@ test('Coming up words a 166-minute wait as in 2h 46m, and its row uses the share
   const src = readFileSync(new URL('../src/ops/Queue.tsx', import.meta.url), 'utf8')
   assert.ok(src.includes('comingTimes('), 'Coming up reads comingTimes')
   assert.ok(!/in \{Math/.test(src) && !src.includes('60_000'), 'no inline minutes in Queue.tsx')
+})
+
+test('a spend window reads as the daemon says it (issue 75)', () => {
+  const rows: [number, string][] = [[168, '7 days'], [24, '1 day'], [36, '36 hours'], [1, '1 hour'], [720, '30 days'], [48, '2 days']]
+  for (const [h, want] of rows) assert.equal(windowWords(h), want, `windowWords(${h})`)
 })

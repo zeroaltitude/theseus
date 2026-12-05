@@ -58,40 +58,34 @@ impl TurnRunner {
         if !t.tc.kernel.overdraws(&e) {
             return Ok(());
         }
-        let (spent, limit) = (e.budget.spent_micros, e.budget.limit_micros);
+        // A conversation's limit counts its spend in the window (issue 75),
+        // which falls as spend ages out: a mark below a multiple re-arms it.
+        let k = t.tc.kernel;
+        let (spent, limit) = (k.limit_spent(&e), e.budget.limit_micros);
         let Some(before) = self.spend_marks.swap(&e.id, spent) else {
             return Ok(());
         };
         let Some(multiple) = crossed(before, spent, limit) else {
             return Ok(());
         };
-        let who = Self::who(t);
-        let past = match multiple {
-            1 => format!("its {} limit", narrative::dollars(limit)),
-            n => format!("{n} times its {} limit", narrative::dollars(limit)),
-        };
-        let hard = t.tc.kernel.config().spend_hard_multiple;
-        let next = match hard {
-            0 => String::new(),
-            h => format!(
-                " At {} times the limit, {}, its calls stop (`[kernel] spend_limit_hard_multiple`).",
-                h,
-                narrative::dollars(limit.saturating_mul(h))
-            ),
-        };
-        let text = format!(
-            "{who} has spent {}, past {past}, and goes on: the limit notifies \
-             (`[kernel] spend_limit_mode = \"notify\"`). To stop the work: {}. \
-             The next notice comes at {}.{next}",
-            narrative::dollars(spent),
-            stop_how(t.tc.session_id),
-            narrative::dollars(limit.saturating_mul(multiple + 1)),
+        let window_ms = k.limit_window_ms(&e);
+        let text = spend_notice(
+            &Self::who(t),
+            Crossing {
+                spent,
+                limit,
+                multiple,
+                window_ms,
+                hard: k.config().spend_hard_multiple,
+            },
+            t.tc.session_id,
         );
         let posted = self.notice(t, &text)?;
         t.record(&SpendReached {
             spent,
             limit,
             multiple,
+            window_hours: window_ms / 3_600_000,
             lifetime_usd: session.cost_usd + t.cost.unwrap_or(0.0),
             posted,
             text: &text,
@@ -123,7 +117,11 @@ impl TurnRunner {
         t.record(&fact::turn::LoopCut {
             decision: HARD_STOP_CLASS,
         });
-        let words = format!("{}: {h}", Self::who(t));
+        let who = match h.window_ms {
+            0 => Self::who(t),
+            _ => "This conversation".to_string(),
+        };
+        let words = format!("{who}: {h}");
         // The owner is told as well (theseus-3i6d1, rule A4): the limit is the
         // hard stop's amount, the figure what the session had spent and held
         // plus what this call needed. Once a session.
@@ -215,6 +213,63 @@ pub(crate) fn crossed(before: Micros, after: Micros, limit: Micros) -> Option<u6
     }
     let (was, now) = (before / limit, after / limit);
     (now > was && now >= 1).then_some(now)
+}
+
+/// What a notice of the spend limit reports.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Crossing {
+    /// The spend the limit counts: in the window, or the whole spend.
+    pub spent: Micros,
+    pub limit: Micros,
+    pub multiple: u64,
+    /// The limit's window (issue 75); 0 counts the whole spend.
+    pub window_ms: u64,
+    /// `[kernel] spend_limit_hard_multiple`; 0 never stops.
+    pub hard: u64,
+}
+
+/// A notice's words. A conversation's limit over a window says so, and that
+/// its spend leaves the count (issue 75); `who` is "This session" or a task's
+/// name without one, whose words are as before.
+pub(crate) fn spend_notice(who: &str, r: Crossing, session_id: &str) -> String {
+    let d = narrative::dollars;
+    let (who, over, of) = match r.window_ms {
+        0 => (who.to_string(), String::new(), String::new()),
+        w => {
+            let w = theseus_kernel::window_words(w);
+            (
+                "This conversation".to_string(),
+                format!(" in the last {w}"),
+                format!(" for {w}"),
+            )
+        }
+    };
+    let past = match r.multiple {
+        1 => format!("its {} limit{of}", d(r.limit)),
+        n => format!("{n} times its {} limit{of}", d(r.limit)),
+    };
+    let next = d(r.limit.saturating_mul(r.multiple + 1));
+    let next = match r.window_ms {
+        0 => format!("The next notice comes at {next}."),
+        w => format!(
+            "The next notice comes if the spend of the last {} reaches {next}; spend older than \
+             that leaves the count (`[kernel] spend_window_hours`).",
+            theseus_kernel::window_words(w)
+        ),
+    };
+    let stop = match r.hard {
+        0 => String::new(),
+        h => format!(
+            " At {h} times the limit, {}, its calls stop (`[kernel] spend_limit_hard_multiple`).",
+            d(r.limit.saturating_mul(h))
+        ),
+    };
+    format!(
+        "{who} has spent {}{over}, past {past}, and goes on: the limit notifies \
+         (`[kernel] spend_limit_mode = \"notify\"`). To stop the work: {}. {next}{stop}",
+        d(r.spent),
+        stop_how(session_id),
+    )
 }
 
 /// How the owner stops the work: the CLI, Discord, or the cockpit.

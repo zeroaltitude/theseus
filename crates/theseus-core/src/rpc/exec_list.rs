@@ -49,7 +49,7 @@ impl Core {
                 },
             };
             let asks = pending.get(&e.id).cloned().unwrap_or_default();
-            let mut info = Self::execution_info(e);
+            let mut info = self.execution_info(e);
             info.attention = Some(crate::push::view(e, asks, parent, 0, e.updated_at_ms).attention);
             executions.push(info);
         }
