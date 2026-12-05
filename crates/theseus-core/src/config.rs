@@ -1634,12 +1634,11 @@ impl Config {
         }
         // The research arms and the canary mode (the owner, 2026-11-21):
         // what each retired key now does, in one line.
-        warnings.extend(cfg.memory.retirement());
+        // And the previous gate pack's line, which still stands for the gate's (issue 72).
+        warnings.extend(cfg.memory.retirement().into_iter().chain(cfg.judge.moved()));
         // What the trim of unused judge questions and modes retired (issue 44):
         // nothing reads any of it now. Where a value the file sets did
         // something, the one line says what changes with it.
-        // The previous gate pack's line still stands for the gate's (issue 72): say once to move it.
-        warnings.extend(cfg.judge.moved());
         let mut trimmed = cfg.judge.retired();
         trimmed.extend(cfg.routing.trimmed());
         trimmed.extend([cfg.memory.trimmed(), cfg.ontology.trimmed()].concat());
