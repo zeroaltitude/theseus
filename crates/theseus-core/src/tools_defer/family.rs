@@ -135,7 +135,7 @@ pub const FAMILIES: &[(&str, &str)] = &[
     ),
     (
         "look",
-        "look at Theseus itself (models, provider keys, health, build) and at the vault's names, with no shell: a command naming Theseus's own program or the vault's is held, and the vault's has no session by design",
+        "look at Theseus itself (models, provider keys, health, build) and at the vault's names, with no shell: the vault's program has no session by design",
     ),
     (
         "profile",

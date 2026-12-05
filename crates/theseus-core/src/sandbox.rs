@@ -232,7 +232,7 @@ pub(crate) fn unbrokered(
     tightened: Option<crate::policy::Tightened<'_>>,
 ) -> (Decision, Bound) {
     let l1 = (tool.backend() == Backend::Job)
-        .then(|| crate::rsi::own_tree::l1_of(rt, session, tool, plan, input))
+        .then(|| crate::rsi::own_tree::l1_of(rt, plan, input))
         .flatten();
     match l1 {
         Some(why) => {

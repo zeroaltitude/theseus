@@ -328,10 +328,11 @@ async fn a_task_is_not_given_either_look() {
     }
 }
 
-/// The floor is as it was: the shell naming the vault's program, or Theseus's
-/// own, is still held, and held as a floor hold.
+/// The shell naming the vault's program, or Theseus's own, is no longer the
+/// floor's (the owner, 2026-12-05: no security decision reads a command line):
+/// whatever its posture says of it, no question it gets is a floor hold.
 #[tokio::test]
-async fn the_shell_on_the_vaults_program_is_still_held_by_the_floor() {
+async fn the_shell_on_the_vaults_program_is_not_the_floors() {
     let r = rig();
     let sid = r.session();
     r.turn_with(
@@ -341,9 +342,7 @@ async fn the_shell_on_the_vaults_program_is_still_held_by_the_floor() {
     )
     .await;
     let asks = r.asked();
-    assert_eq!(asks.len(), 1, "{asks:?}");
-    assert!(asks[0].floor, "{asks:?}");
-    assert_eq!(asks[0].tool, "proc.run");
+    assert!(asks.iter().all(|a| !a.floor), "{asks:?}");
 }
 
 /// A core as a daemon has it: deferral on (a test's core has it off), started

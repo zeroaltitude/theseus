@@ -67,7 +67,7 @@ impl Core {
     /// tool carries, `Rides::typed`) answers a question that is only the
     /// owner's own: a settings question (a change, an undo, an attached or
     /// removed server, a restart, an install) or a call the floor holds (it
-    /// reaches a protected file or program, held for the moment a turn may have
+    /// reaches a protected file, held for the moment a turn may have
     /// been steered). Those are answered by the owner's own press, or their own
     /// terminal, never by a conversation in their name, whoever's message
     /// started the turn. A floor hold's yes is refused to an agent's process on

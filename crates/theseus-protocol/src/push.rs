@@ -96,7 +96,7 @@ pub struct PendingConfirm {
     /// read it.
     #[serde(default)]
     pub reason: String,
-    /// The floor asked: the call touches Theseus's own binary or state.
+    /// The floor asked: a path the call is given is Theseus's own state.
     #[serde(default)]
     pub floor: bool,
     /// A budget question: the session reached its spend limit.

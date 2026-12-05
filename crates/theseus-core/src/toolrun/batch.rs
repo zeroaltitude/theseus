@@ -138,10 +138,9 @@ impl ToolRuntime {
         for j in steps {
             let (d, b) = self.order(at, tool, &j.plan, &j.input, seen);
             // What chose L1, as `sandbox::unbrokered` asked it.
-            let l1 = b.l1().then(|| {
-                crate::rsi::own_tree::l1_of(self, at.session, tool, &j.plan, &j.input)
-                    .unwrap_or_default()
-            });
+            let l1 = b
+                .l1()
+                .then(|| crate::rsi::own_tree::l1_of(self, &j.plan, &j.input).unwrap_or_default());
             classes.push((j.named.clone(), l1));
             if let Some(g) = &d.granted {
                 if !granted.contains(g) {

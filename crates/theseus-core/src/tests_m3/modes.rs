@@ -166,9 +166,11 @@ async fn edits_runs_file_edits_in_the_directory_and_asks_for_everything_else() {
     let away = json!({"path": "/etc/theseus-modes-test", "content": "x\n"});
     let d = ordered(&r, &sid, "fs.write", away, PlaceClass::Private, &dir);
     assert_eq!(d.posture, Posture::Approve, "{}", d.reason);
-    // The floor asks in every mode.
-    let floor = json!({"argv": ["theseusd", "status"], "cwd": r.root});
-    let d = ordered(&r, &sid, "proc.run", floor, PlaceClass::Private, &dir);
+    // The floor asks in every mode: a path the call is given (the floor reads
+    // no command line, 2026-12-05).
+    let home = std::env::var("HOME").unwrap();
+    let floor = json!({"path": format!("{home}/.config/op/config"), "content": "x"});
+    let d = ordered(&r, &sid, "fs.write", floor, PlaceClass::Private, &dir);
     assert!(d.floor && d.posture == Posture::Approve, "{}", d.reason);
     // Another conversation is in `ask`, and so is a shared place.
     let other = new_session(&r);
@@ -243,15 +245,31 @@ async fn auto_is_notify_for_what_only_the_posture_asked_and_the_floor_still_asks
         "{}",
         d.reason
     );
+    // A command naming Theseus's own program, or a path outside the roots in
+    // its text, is the posture's alone since the floor reads no command line
+    // (the owner, 2026-12-05), so auto mode lowers it like any other.
     for (why, input) in [
-        ("the floor", run(&["theseusd", "status"])),
-        ("outside the roots", run(&["echo", "hi", "/etc/hosts"])),
+        ("Theseus's own program", run(&["theseusd", "status"])),
         (
-            "an env",
-            json!({"argv": ["echo", "hi"], "cwd": r.root, "env": {"A": "b"}}),
+            "a path outside the roots",
+            run(&["echo", "hi", "/etc/hosts"]),
         ),
     ] {
         let d = ordered(&r, &sid, "proc.run", input, PlaceClass::Private, &dir);
+        assert_eq!(d.posture, Posture::Notify, "{why}: {}", d.reason);
+    }
+    // The floor, a path the call is given, still asks; so does an env.
+    let home = std::env::var("HOME").unwrap();
+    let floor = json!({"path": format!("{home}/.config/op/config"), "content": "x"});
+    for (why, tool, input) in [
+        ("the floor", "fs.write", floor),
+        (
+            "an env",
+            "proc.run",
+            json!({"argv": ["echo", "hi"], "cwd": r.root, "env": {"A": "b"}}),
+        ),
+    ] {
+        let d = ordered(&r, &sid, tool, input, PlaceClass::Private, &dir);
         assert_eq!(d.posture, Posture::Approve, "{why}: {}", d.reason);
     }
     // An L1 job's host beyond `[sandbox] egress` is a notice that names it, not a question (R6).

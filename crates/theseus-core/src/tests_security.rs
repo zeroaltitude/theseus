@@ -387,13 +387,20 @@ proptest! {
     }
 }
 
-/// The floor still asks, whatever the score: `op` waits at 1%.
+/// The floor still asks, whatever the score: a write to the 1Password CLI's
+/// credentials waits at 1%. (The floor holds a path a call is given; since
+/// 2026-12-05 it reads no command line, so `op whoami` is the posture's.)
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_floor_still_asks() {
     let jev = FakeJev::start().unwrap();
     jev.script("risky", Jev::Noul(0.01));
+    let home = std::env::var("HOME").unwrap();
+    let write = json!({"path": format!("{home}/.config/op/config"), "content": "x"});
     let r = rig(
-        vec![run("r1", &["op", "whoami"]), Scripted::text("Done.")],
+        vec![
+            Scripted::tools("", &[("r1", "fs_write", write)]),
+            Scripted::text("Done."),
+        ],
         Some(&jev),
         |c| {
             c.policy.tools.insert("proc.run".into(), Posture::Open);

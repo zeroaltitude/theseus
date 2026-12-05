@@ -80,7 +80,6 @@ fn policy(aws: &[(&str, Posture)]) -> ToolPolicy {
         confirmer: "operator".into(),
         floor_paths: vec![],
         prompt: Default::default(),
-        floor_argv: crate::policy::floor_argv(),
         private_addresses: Default::default(),
     }
 }

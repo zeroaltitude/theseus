@@ -1,7 +1,7 @@
 //! `config.show`: the owner's own turn reads Theseus's settings by name (issue 22).
 //!
 //! Asked to change a setting, a turn used to go to the shell to find out what it
-//! was now, and the file is held by the floor, so the owner was asked about the
+//! was now, and the file was held by the floor, so the owner was asked about the
 //! look before the card. This is the look the daemon does itself: for each
 //! setting named, the value now, whether the file sets it or it is the default,
 //! whether a change to it is sensitive and why, and whether it restarts.

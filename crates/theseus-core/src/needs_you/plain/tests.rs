@@ -127,35 +127,63 @@ fn the_risk_badge_follows_the_call() {
     assert_eq!(risk_of(&floor), "touches secrets");
 }
 
-/// A floor hold whose whole reason is Theseus's own program is badged by what
-/// the call does, not as touching secrets (issue 72); a floor hold for the
-/// vault's program, and any call naming a secret's path, still is.
+/// A command's text never sets the badge (the owner, 2026-12-05): a program
+/// or a terminal naming the vault's program, Theseus's own, or a secret's path
+/// in its line runs a program, as any other does. What a call is GIVEN still
+/// does: a file tool's path, a command's working directory, and a floor hold.
 #[test]
-fn a_hold_for_the_own_program_alone_is_not_badged_as_secrets() {
-    let held = |input, reason: &str| ConfirmRequest {
-        tool: "proc.run".into(),
+fn a_commands_text_never_sets_the_badge_and_what_a_call_is_given_does() {
+    let mk = |tool: &str, input| ConfirmRequest {
+        tool: tool.into(),
         input,
-        floor: true,
-        reason: reason.into(),
         ..Default::default()
     };
-    let own = "run `theseusd x` in /w: proc.run — approve (floor: `theseusd` is Theseus's own binary or the 1Password CLI)";
-    let op = "run `op whoami` in /w: proc.run — approve (floor: `op` is Theseus's own binary or the 1Password CLI)";
-    assert_eq!(
-        risk_of(&held(json!({"argv": ["theseusd", "x"]}), own)),
-        "runs a program"
-    );
-    assert_eq!(
-        risk_of(&held(json!({"argv": ["op", "whoami"]}), op)),
-        "touches secrets"
-    );
-    assert_eq!(
-        risk_of(&held(
-            json!({"argv": ["theseusd", "--config", "/home/x/.aws/credentials"]}),
-            own
-        )),
-        "touches secrets"
-    );
+    for (tool, input) in [
+        (
+            "proc.run",
+            json!({"argv": ["op", "item", "get", "x", "--reveal"]}),
+        ),
+        (
+            "proc.run",
+            json!({"argv": ["theseusd", "--config", "/tmp/x.toml", "check"]}),
+        ),
+        ("proc.run", json!({"command": "cat ~/.aws/credentials"})),
+        (
+            "proc.run",
+            json!({"steps": [{"argv": ["cat", "/home/x/.ssh/id_ed25519"]}]}),
+        ),
+        (
+            "term.send",
+            json!({"terminal": "t1", "text": "op whoami\n"}),
+        ),
+        (
+            "term.open",
+            json!({"argv": ["bash", "-c", "cat ~/.config/op/config"]}),
+        ),
+    ] {
+        assert_eq!(
+            risk_of(&mk(tool, input.clone())),
+            "runs a program",
+            "{tool} {input}"
+        );
+    }
+    for (tool, input) in [
+        ("fs.read", json!({"path": "/home/x/.aws/credentials"})),
+        ("proc.run", json!({"argv": ["ls"], "cwd": "/home/x/.ssh"})),
+        (
+            "term.open",
+            json!({"argv": ["bash"], "cwd": "/home/x/.gnupg"}),
+        ),
+    ] {
+        assert_eq!(
+            risk_of(&mk(tool, input.clone())),
+            "touches secrets",
+            "{tool} {input}"
+        );
+    }
+    let mut held = mk("proc.run", json!({"argv": ["ls"], "cwd": "/s/store"}));
+    held.floor = true;
+    assert_eq!(risk_of(&held), "touches secrets");
 }
 
 /// The model's reason is the last line it wrote before the call, one line.

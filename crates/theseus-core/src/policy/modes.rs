@@ -278,9 +278,6 @@ pub(crate) fn gate(
     {
         return d;
     }
-    if tool.name() == grants::RUN_TOOL && !rt.policy.args_within_roots(plan) {
-        return d;
-    }
     let (nargv, program, resources) = grants::view(plan);
     let call = call_of(tool.name(), program.as_deref(), &nargv, &resources);
     let what = match mode {

@@ -130,16 +130,12 @@ pub struct Plan {
     #[serde(skip)]
     #[cfg_attr(test, ts(skip))]
     pub card: Option<Value>,
-    /// Text this call hands to a program to read rather than running itself:
-    /// the text `term.send` types into a terminal's program, and an MCP
-    /// call's own arguments, which only its server understands. The gate
-    /// reads the paths its words name, as it reads a command's argv
-    /// (`ToolPolicy::view`), so the floor holds a path whichever shape of a
-    /// call names it. A `proc.run {command}` line needs no entry here: it is
-    /// already the argv `bash -c <line>`, and the gate reads a shell's `-c`
-    /// line wherever it finds one. Held in memory, as `authority`: the
-    /// record keeps the verdict in its reason, so a node's layout is
-    /// unchanged.
+    /// The strings of an MCP call's own arguments, which only its server
+    /// understands. The floor judges each one whole as the path it names,
+    /// when it names one (`ToolPolicy::view`), as it judges a file tool's
+    /// path; nothing here is read as a shell line, and no command's text is
+    /// read by the gate at all. Held in memory, as `authority`: the record
+    /// keeps the verdict in its reason, so a node's layout is unchanged.
     #[serde(skip)]
     #[cfg_attr(test, ts(skip))]
     pub lines: Vec<String>,
@@ -194,8 +190,8 @@ pub struct GateDecision {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub notify: Option<Notice>,
-    /// The floor asked: the call touches Theseus's own binary or state, or the
-    /// 1Password CLI or token. No setting makes it run unasked.
+    /// The floor asked: a path the call is given is Theseus's own state or the
+    /// 1Password token. No setting makes it run unasked.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub floor: bool,
     /// What the secret broker gives the call, by name: `gh got GH_TOKEN`

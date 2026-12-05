@@ -164,10 +164,11 @@ async fn a_proposals_result_says_each_value_before_set_or_default() {
 
 /// The owner says "set X to Y" in their own place and the model proposes: the
 /// questions put to the owner are exactly one, the card. And the same model,
-/// reaching for the shell on the settings file, is held by the floor (which is
-/// not loosened): that is the question the owner was asked three times.
+/// reaching for the shell on the settings file, is no longer held by the floor
+/// (the owner, 2026-12-05: no security decision reads a command line): it runs
+/// at its posture, and no question it gets is a floor hold.
 #[tokio::test]
-async fn a_plain_change_is_one_card_and_the_shell_on_the_file_is_still_held() {
+async fn a_plain_change_is_one_card_and_the_shell_on_the_file_is_not_the_floors() {
     let r = rig();
     let sid = r.session();
     r.turn(&sid, change("discord.task_channel_cap", json!(26)))
@@ -192,9 +193,7 @@ async fn a_plain_change_is_one_card_and_the_shell_on_the_file_is_still_held() {
     )
     .await;
     let asks = r.asked();
-    assert_eq!(asks.len(), 1, "{asks:?}");
-    assert!(asks[0].floor, "held by the floor: {asks:?}");
-    assert_eq!(asks[0].tool, "proc.run");
+    assert!(asks.iter().all(|a| !a.floor), "{asks:?}");
 }
 
 /// The read is free in the owner's own clean turn: it answers, and nothing is

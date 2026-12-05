@@ -861,7 +861,6 @@ fn default_allow_argv() -> Vec<Vec<String>> {
     argvs(&[&["ls"], &["pwd"]])
 }
 fn default_notify_argv() -> Vec<Vec<String>> {
-    // No `op` or `theseusd`: the floor asks for those whatever the lists say.
     argvs(&[
         &["sudo"],
         &["su"],
@@ -1622,7 +1621,7 @@ impl Config {
         if !gone.is_empty() {
             warnings.push(format!(
                 "{} retired in 1.0.4 (the approve lists are gone): read and ignored, remove {}. \
-                 The floor still refuses Theseus's own state and the 1Password CLI and its token; \
+                 The floor still refuses a path of Theseus's own state or the 1Password token; \
                  `[policy] notify_argv` names the programs that run at a posture raised to at \
                  least notify",
                 gone.join(", "),

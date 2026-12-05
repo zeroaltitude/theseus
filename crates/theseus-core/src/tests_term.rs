@@ -148,7 +148,6 @@ fn policy_in(root: &Path) -> ToolPolicy {
         confirmer: "operator".into(),
         floor_paths: vec![],
         prompt: Default::default(),
-        floor_argv: crate::policy::floor_argv(),
         private_addresses: Default::default(),
     }
 }
@@ -199,8 +198,10 @@ fn the_gate_judges_a_terminal_as_its_programs_run() {
             "term.open — open (`cat` matches the allow list entry `cat`)"
         )
     );
+    // The vault's program is the enforcement's like any other: the floor reads
+    // no command line (the owner, 2026-12-05).
     let (p, why, floor) = decide(&open, json!({"argv": ["op", "read", "op://v/i/f"]}));
-    assert!(p == Posture::Approve && floor, "{why}");
+    assert!(p == Posture::Notify && !floor, "{why}");
     let (p, why, _) = decide(&open, json!({"argv": ["sh"]}));
     assert_eq!(
         (p, why.as_str()),

@@ -1,7 +1,7 @@
 //! `policy.explain` (step 42a, theseus-ext.7): why a call waits, on one
 //! screen. For each tool, every layer of the gate in its order, what it
 //! says, the setting that says it, and the posture after it; and the layers
-//! that depend on the call (the floor's paths and programs, the approve and
+//! that depend on the call (the floor's paths, the approve and
 //! allow lists, the roots, a private address, AWS operations, L1, a granted
 //! program, a language server's start) as conditions with their entries.
 //!
@@ -497,22 +497,19 @@ fn conditions(core: &Core, s: &Scene, tool: &dyn Tool) -> Vec<ExplainCondition> 
     }
     let aws = name.starts_with("aws.");
     let mut floor = shown(&p.floor_paths);
-    if argv {
-        floor.extend(argvs(&p.floor_argv));
-    }
     if aws {
         floor.push("an AWS guardrail (AWS design §3.6)".into());
     }
     out.push(cond(
         "floor",
-        "it touches Theseus's own binary or state, or the 1Password CLI or its token: at every posture",
+        "a path it is given (never its command's text) is Theseus's own state or the 1Password token: at every posture",
         floor,
         "approve",
     ));
     if tool.class() != ToolClass::Write || argv {
         out.push(cond(
             "outside_roots",
-            "a read, a write, a working directory or a path argument outside the workspace roots (labelled with its path; the posture decides, at least notify)",
+            "a read, a write or a working directory outside the workspace roots (labelled with its path; the posture decides, at least notify)",
             shown(&p.roots),
             "the posture, at least notify, with the path named",
         ));

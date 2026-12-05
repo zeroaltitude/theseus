@@ -560,7 +560,6 @@ impl ToolRuntime {
                 confirmer: "operator".into(),
                 floor_paths: vec![],
                 prompt: Default::default(),
-                floor_argv: crate::policy::floor_argv(),
                 private_addresses: Default::default(),
             },
             ctx: ToolCtx::for_tests(&tmp),
@@ -2223,7 +2222,6 @@ pub fn build_runtime(
             confirmer: crate::turn::OPERATOR.into(),
             floor_paths: floor_paths.clone(),
             prompt: prompt_floor::PromptFloor::of(cfg, &state),
-            floor_argv: crate::policy::floor_argv(),
             private_addresses: cfg.policy.private_addresses,
         },
         ctx: ToolCtx {

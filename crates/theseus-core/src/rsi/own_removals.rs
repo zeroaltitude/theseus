@@ -275,7 +275,7 @@ fn sandbox_keeps_nothing(
         &crate::egress::asked(input),
     );
     tool.backend() == Backend::Job
-        && own_tree::l1_of(rt, Some(session), tool, plan, input).is_some()
+        && own_tree::l1_of(rt, plan, input).is_some()
         && beyond.is_empty()
         && given.iter().all(|h| theirs.contains(h))
         && rt.sandbox.job_view().rw.is_empty()
