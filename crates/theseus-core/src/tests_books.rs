@@ -263,9 +263,10 @@ async fn a_fault_on_the_second_answers_frame_books_both_calls_and_holds_nothing(
 }
 
 /// The template's live profile reserves its 128,000-token output cap at $10
-/// per million ($1.28) and its input estimate at $2: a $1.40 limit fits the
-/// first call, not the second once the first's 30,000 tokens out ($0.30) are
-/// spent. The second loop asks the budget question, and its frame fails.
+/// per million ($1.28) and its input estimate at $2 per million (about 62,000 tokens, $0.12): a $1.50 limit
+/// fits the first call, not the second once the first's 30,000 tokens out ($0.30) are spent. The second loop asks
+/// the budget question, and its frame fails. ($1.40 until the default safe tools of issue 72 took the room the
+/// estimate had under it.)
 #[tokio::test]
 async fn a_fault_on_the_budget_question_books_the_loop_that_fit() {
     let first = billed(
@@ -277,7 +278,7 @@ async fn a_fault_on_the_budget_question_books_the_loop_that_fit() {
         ),
     );
     let r = rig_with(vec![first], |c| {
-        c.kernel.spend_limit_usd = 1.40;
+        c.kernel.spend_limit_usd = 1.50;
         c.kernel.spend_limit_mode = crate::config::SpendLimitMode::Ask;
     });
     let sid = session(&r.core);

@@ -93,9 +93,12 @@ fn a_daemon_started_from_a_config_has_the_looks_and_a_bare_config_has_none() {
         register(cfg, &mut r);
         r.len()
     };
+    // The three looks, and the two of the machine (`proc.list`, `host.info`; issue 72).
+    let all = NAMES.len() + machine::NAMES.len();
+    assert_eq!(all, 5);
     assert_eq!(count(&crate::Config::example()), 0);
-    assert_eq!(count(&started_from_a_file()), 3);
+    assert_eq!(count(&started_from_a_file()), all);
     let mut vault = crate::Config::example();
     vault.config_copy = Some("/var/lib/theseus/config.copy".into());
-    assert_eq!(count(&vault), 3);
+    assert_eq!(count(&vault), all);
 }

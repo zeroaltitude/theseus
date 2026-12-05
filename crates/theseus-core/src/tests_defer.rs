@@ -257,16 +257,20 @@ fn seed_use(core: &Core, kind: &str, family: &str, turns: u32) {
     }
 }
 
+/// The owner's DM. A learned family is promoted here, and not in the cli, since the default safe tools (issue 72) took
+/// the cli's room under its tool-loading budget (`docs/design/safe-tools.md`).
+const DM: &str = "dm:271828182845904523";
+
 /// On the view every turn is where a request is compiled afresh (issue 44): a family the ledger
 /// learned loads at the session's next turn, and a new conversation starts from the learned set.
 #[tokio::test]
 async fn the_loaded_set_holds_across_a_conversation_and_changes_where_it_recompiles() {
     let r = rig();
-    let sid = session(&r.core, None);
+    let sid = session(&r.core, Some(DM));
     say(&r.core, &sid, "hello").await;
     assert!(deferred(&r.requests()[0], "project_attach"));
-    // The ledger now shows projects used in most turns of the CLI.
-    seed_use(&r.core, "cli", "projects", 12);
+    // The ledger now shows projects used in most turns of the DM.
+    seed_use(&r.core, "dm", "projects", 12);
     say(&r.core, &sid, "hello again").await;
     let after = r.requests().pop().unwrap();
     assert!(
@@ -275,7 +279,7 @@ async fn the_loaded_set_holds_across_a_conversation_and_changes_where_it_recompi
         offered(&after)
     );
     // A new conversation starts from the learned set.
-    let fresh = session(&r.core, None);
+    let fresh = session(&r.core, Some(DM));
     say(&r.core, &fresh, "hello").await;
     assert!(!deferred(&r.requests().pop().unwrap(), "project_attach"));
 }
@@ -500,16 +504,16 @@ async fn a_search_that_found_the_tool_lets_the_call_through_and_is_counted() {
 
 #[tokio::test]
 async fn the_ledgers_calls_promote_a_family_the_next_conversation_loads() {
-    // The ledger shows projects called in most CLI turns: the selector
+    // The ledger shows projects called in most DM turns: the selector
     // loads it, without a hand-tuned list. (A search alone would not: theseus-buz3h.)
     let r = rig();
     for i in 0..12u64 {
         r.core.runner.tools.defer.apply_used(
             theseus_protocol::now_unix_ms() - 3 * 86_400_000 + i,
-            &json!({"place": "cli", "loaded": ["files"], "used": ["projects"], "searched": [], "unused": []}),
+            &json!({"place": "dm", "loaded": ["files"], "used": ["projects"], "searched": [], "unused": []}),
         );
     }
-    let sid = session(&r.core, None);
+    let sid = session(&r.core, Some(DM));
     say(&r.core, &sid, "hello").await;
     assert!(!deferred(&r.requests()[0], "project_attach"));
 }

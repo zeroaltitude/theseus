@@ -126,6 +126,14 @@ const BARE: &[(&str, &str)] = &[
     ),
     ("theseus-core/src/flow/tests_run.rs", "test-only"),
     (
+        "theseus-core/src/config_change/tests_machine.rs",
+        "test-only: a child that sleeps with a tag in its arguments, for `proc.list` to find",
+    ),
+    (
+        "theseus-core/src/look/machine/tests.rs",
+        "test-only: the same child, in the unit test of a real listing",
+    ),
+    (
         "theseus-core/src/import/tests_notes.rs",
         "test-only: it runs `scripts/notes-export.py` and `scripts/rows-export.py` and \
          imports what they wrote, which is the cross-language contract of the episode \
