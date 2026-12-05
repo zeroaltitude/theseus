@@ -166,6 +166,13 @@ const BARE: &[(&str, &str)] = &[
     ("theseus-core/src/rsi/tests_identity.rs", "test-only"),
     ("theseus-core/src/rsi/tests_pr.rs", "test-only"),
     ("theseus-core/src/rsi/tests_tree.rs", "test-only"),
+    (
+        "theseus-core/src/sudo/tests.rs",
+        "test-only: proc.sudo's script (`sudo::CHECK_THEN_RUN`) runs under /bin/sh \
+         against a stand-in sudo, so what its command reads is answered by the \
+         shell itself. It waits for each child and runs in a test process, which \
+         has no sweep",
+    ),
     ("theseus-core/src/telemetry/tests_cancel.rs", "test-only"),
     ("theseus-core/src/tests_pace.rs", "test-only"),
     (

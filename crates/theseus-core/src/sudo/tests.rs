@@ -400,11 +400,12 @@ fn the_command_never_reads_the_password_and_sudo_forgets_it() {
     assert!(!remembered(&d));
 }
 
-/// The shell that is handed the password is root's: a program the owner's
-/// own account could have put there is refused, as a sudo would be; it need
-/// not be setuid.
+/// The shell that is handed the password is a file root owns that no one
+/// else may write: one the owner's own account made is refused; it need not
+/// be setuid. Its directories are the system's (it is named by its path, as
+/// sudo's own are), so a host whose `/` others may write does not refuse it.
 #[test]
-fn the_shell_given_the_password_is_one_only_root_could_have_put_there() {
+fn the_shell_given_the_password_is_a_file_root_owns() {
     let d = tempfile::tempdir().unwrap();
     let mine = d.path().join("sh");
     exe(&mine, 0o755);

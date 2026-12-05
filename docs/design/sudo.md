@@ -72,8 +72,8 @@ wraps `proc.run` and the terminals, never this tool.
   over. A debug build runs no real sudo at all: only the stand-in `THESEUS_TEST_SUDO` names (a test's), or none.
 - **The argv.** Without a password: `sudo -n -k -- <argv>` (ignore any remembered password, never ask), so only what
   sudoers lets run without a password runs, and sudo's own "a password is required" is the result, with one line saying
-  how the owner names a password. With one, one shell (`/bin/sh`, by its path, a file only root could have put there,
-  as sudo is) runs sudo three times (`sudo::CHECK_THEN_RUN`; ruling (a) on review r1's first finding):
+  how the owner names a password. With one, one shell (`/bin/sh`, by its path, never looked for on a PATH, and a file
+  root owns that no one else may write, or nothing runs) runs sudo three times (`sudo::CHECK_THEN_RUN`; ruling (a) on review r1's first finding):
   1. `sudo -S -p '' -v` reads the password from the input (no prompt), checks it, and has sudo remember it for this
      shell: sudo's default `timestamp_type` keys that on the parent's pid when there is no terminal, so it is this
      shell's alone. If it fails, nothing else runs, and its status is the job's.

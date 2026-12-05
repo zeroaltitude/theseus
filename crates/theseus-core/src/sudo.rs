@@ -30,8 +30,9 @@
 //!   sudoers asks of it (review r1's first finding, ruled (a)). Without a
 //!   password, `sudo -n -k -- <argv>`, when sudo's own refusal is the answer
 //!   and the result says how to name a password. The sudo run is the first on
-//!   the job's PATH that root owns ([`program`]), and the shell is root's
-//!   too; a debug build runs only a test's stand-in for sudo.
+//!   the job's PATH that root owns ([`program`]), and the shell, named by
+//!   its path, is a file root owns; a debug build runs only a test's stand-in
+//!   for sudo.
 //! - **The password** comes from the secrets board, goes into a pipe the
 //!   wrapper hands the shell (`theseus_kernel::job::spawn_detached_fed`), and
 //!   is never in the call, its plan, an argv, an environment, the command's
@@ -430,8 +431,8 @@ impl Board {
         };
         program::root_owned(Path::new(SH)).map_err(|why| {
             format!(
-                "{SH} would be handed sudo's password, and it is not a program only root could \
-                 have put there ({why}), so it is not used; nothing ran"
+                "{SH} would be handed sudo's password, and it is not a file only root may write \
+                 ({why}), so it is not used; nothing ran"
             )
         })?;
         let value = self.password_value(name).await?;

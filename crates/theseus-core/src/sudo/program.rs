@@ -43,29 +43,9 @@ pub fn trusted(path: Option<&str>) -> Result<PathBuf, String> {
 /// regular file, setuid and root's, writable by no one else, in directories
 /// that are root's alone.
 pub fn trusted_file(file: &Path) -> Result<(), String> {
-    root_owned(file)?;
-    let m = std::fs::metadata(file).map_err(|e| e.to_string())?;
+    let m = root_file(file)?;
     if m.mode() & 0o4000 == 0 {
         return Err("not setuid".into());
-    }
-    Ok(())
-}
-
-/// Whether `file` (followed to the file it names) is one only root could
-/// have put there: a regular file root owns, writable by no one else, in
-/// directories that are root's alone. The shell that holds sudo's password
-/// is checked so ([`super::SH`]), and every sudo.
-pub fn root_owned(file: &Path) -> Result<(), String> {
-    let file = &file.canonicalize().map_err(|e| e.to_string())?;
-    let m = std::fs::metadata(file).map_err(|e| e.to_string())?;
-    if !m.is_file() {
-        return Err("not a file".into());
-    }
-    if m.uid() != 0 {
-        return Err(format!("owned by uid {}, not root", m.uid()));
-    }
-    if m.mode() & 0o022 != 0 {
-        return Err("writable by others than root".into());
     }
     for dir in file.ancestors().skip(1) {
         let d = std::fs::metadata(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
@@ -77,4 +57,30 @@ pub fn root_owned(file: &Path) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// The checks of the file alone: a regular file root owns, writable by no one
+/// else; its metadata.
+fn root_file(file: &Path) -> Result<std::fs::Metadata, String> {
+    let m = std::fs::metadata(file).map_err(|e| e.to_string())?;
+    if !m.is_file() {
+        return Err("not a file".into());
+    }
+    if m.uid() != 0 {
+        return Err(format!("owned by uid {}, not root", m.uid()));
+    }
+    if m.mode() & 0o022 != 0 {
+        return Err("writable by others than root".into());
+    }
+    Ok(m)
+}
+
+/// Whether `file`, followed to the file it names, is a regular file root
+/// owns, writable by no one else: the shell that is handed sudo's password
+/// ([`super::SH`]) is checked so. It is named by its path in the system's own
+/// directory, never looked for on a PATH, as the bash a `command` runs in as
+/// root is, so its directories are the system's as sudo's own are; a symlink
+/// into a directory of the owner's leads to a file of his, which is refused.
+pub fn root_owned(file: &Path) -> Result<(), String> {
+    root_file(&file.canonicalize().map_err(|e| e.to_string())?).map(|_| ())
 }
