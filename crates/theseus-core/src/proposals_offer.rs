@@ -176,6 +176,19 @@ impl Tool for Offer {
 }
 
 /// Run the offer: the cards to the owner's direct messages, or why not.
+/// The one arm the dispatcher keeps for both offers: a Sign in button, or Jev's people.
+pub fn offer(
+    rt: &ToolRuntime,
+    tc: &TurnCtx<'_>,
+    name: &str,
+    input: &Value,
+) -> Result<(String, Value), String> {
+    match name {
+        crate::mcp::offer::OFFER => crate::mcp::offer::run(rt, tc, input),
+        _ => run(rt, tc, input),
+    }
+}
+
 pub fn run(rt: &ToolRuntime, tc: &TurnCtx<'_>, input: &Value) -> Result<(String, Value), String> {
     if tc.class != PlaceClass::Private {
         return Err("proposal cards are offered only in a private place".into());

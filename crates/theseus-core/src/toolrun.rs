@@ -1780,7 +1780,6 @@ impl ToolRuntime {
     /// DD7): its result node rides in its completion's frame, as an
     /// in-process tool's does. Run again after a restart, it finds what it did
     /// the first time instead of doing it twice.
-    #[expect(clippy::too_many_lines, reason = "shape budget: split it")]
     fn run_harness(
         &self,
         tc: &TurnCtx<'_>,
@@ -1789,6 +1788,7 @@ impl ToolRuntime {
         call: &ToolUse,
         ran_at: Posture,
     ) -> Result<CallOutcome> {
+        use crate::config_change::{history, show};
         // A glide's post rides in its completion's frame, and a read from a
         // shared place is marked outside text there (38b).
         if crate::glide::is_glide(tool.name()) {
@@ -1849,16 +1849,13 @@ impl ToolRuntime {
             // Run again after a restart: a request that was out is never sent again (issue 65).
             crate::web::request::REQUEST => crate::web::request::again(),
             // The history of those changes, and the undo of one (issue 22).
-            crate::config_change::history::HISTORY => {
-                crate::config_change::history::run(self, tc, &call.input)
-            }
+            history::HISTORY => history::run(self, tc, &call.input),
             // Its own settings, by name (issue 22): the gate asked first when the turn read outside text.
-            crate::config_change::show::SHOW => {
-                crate::config_change::show::run(self, tc, &call.input)
-            }
+            show::SHOW => show::run(self, tc, &call.input),
             // A Sign in button, or Jev's people as cards, offered to the owner; none acts (59, p4k9).
-            crate::mcp::offer::OFFER => crate::mcp::offer::run(self, tc, &call.input),
-            crate::proposals_offer::OFFER => crate::proposals_offer::run(self, tc, &call.input),
+            crate::mcp::offer::OFFER | crate::proposals_offer::OFFER => {
+                crate::proposals_offer::offer(self, tc, tool.name(), &call.input)
+            }
             // A Connect Google button offered to the owner; it begins nothing (issue 59).
             crate::google::offer::OFFER => match &self.google {
                 Some(g) => crate::google::offer::run(g.account(), tc),
