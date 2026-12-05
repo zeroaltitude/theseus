@@ -133,6 +133,7 @@ impl TurnRunner {
             // Its words answer the harness: the turn's closing words start with them (issue 73).
             t.promise.closing = t.output.len();
         }
+        t.promise.before = t.promise.closing;
         let (sink, tid) = (t.tc.sink.clone(), t.tc.turn_id.to_string());
         // The characters streamed so far, thinking included (it is billed as
         // output): what a call a stop cuts is estimated from (theseus-yey).

@@ -7,7 +7,9 @@
 //! reader, which is free and deterministic, so the rule holds with Jev down.
 //!
 //! **What is behind it** (`TurnRunner::behind`): something this turn set
-//! that starts a turn later, a wake, a watch or a task (`Pending::scheduled`);
+//! that starts a turn later and is still there, a wake or a watch still
+//! pending, a task not ended (`Pending::scheduled_items`; one cancelled in the
+//! same turn keeps nothing);
 //! a call or a budget question of this turn waiting on the operator (the turn
 //! resumes when it is answered); a job of this turn still running, or one
 //! that ended while the turn ran (its result starts the next turn); in a task,
@@ -53,7 +55,6 @@ use theseus_protocol::TurnSubmitResult;
 use super::progress_step::PROGRESS_STOP;
 use super::{fact, nudge_step, Node, Result, Turn, TurnRunner};
 use crate::initiative::promise::{closing, Promise};
-use crate::tools_defer::PlaceKind;
 
 /// The guard's author on its node.
 pub const GUARD_AUTHOR: &str = "harness:promise";
@@ -86,6 +87,10 @@ pub const GUARD_TEXT: &str = concat!(
 pub(super) struct Held {
     /// Where the turn's closing words begin in its output.
     pub(super) closing: usize,
+    /// Where they began when the newest model call was made: an answer the
+    /// turn discards (cut at the window, or refused and made again) takes its
+    /// mark with it (`rewind`).
+    pub(super) before: usize,
     /// The guard, when it was sent: the promise, and its loop.
     guard: Option<(Promise, u32)>,
     /// The harness's wake for a promise still unbacked, or why none was set:
@@ -97,6 +102,12 @@ pub(super) struct Held {
 }
 
 impl Held {
+    /// The newest model call's answer was discarded, its words with it: the
+    /// closing words begin where they did before that call.
+    pub(super) fn rewind(&mut self) {
+        self.closing = self.before;
+    }
+
     /// The wakes the turn took: one the harness set for a promise makes the
     /// turn the next of its run.
     pub(super) fn took(&mut self, fired: &[FiredWake]) {
@@ -150,13 +161,14 @@ impl TurnRunner {
     }
 
     /// Whether the rule acts on this turn at all: on, in a place that is not
-    /// shared, on a daemon whose wakes fire (neither one run's nor `--stdio`'s),
-    /// and in a session that did not turn its nudges off.
+    /// shared, on a daemon whose wakes fire (neither one run's nor `--stdio`'s,
+    /// a task's turn there too: its place kind is the task's, so the daemon's
+    /// own mark decides), and in a session that did not turn its nudges off.
     fn promise_rule_here(&self, t: &Turn<'_>) -> Result<bool> {
         if !self.cfg.initiative.promise_guard
             || t.tc.class == crate::places::PlaceClass::Shared
             || t.tc.outbox.one_shot.follow_ms().is_some()
-            || self.place_kind(t.tc.session_id, t.tc.task.is_some()) == PlaceKind::Headless
+            || !self.failed_turns.driver_retries()
         {
             return Ok(false);
         }
@@ -169,9 +181,15 @@ impl TurnRunner {
     /// question of it waiting on the operator, a job of it still running, or,
     /// in a task, a wake the task holds.
     fn behind(&self, t: &Turn<'_>) -> Result<Option<String>> {
-        if t.tc.commitments.scheduled() > 0 {
-            let what = t.tc.commitments.last_scheduled();
-            return Ok(Some(what.unwrap_or_else(|| "something was set".into())));
+        let pending = t.tc.commitments.get();
+        for s in t.tc.commitments.scheduled_items().iter().rev() {
+            let live = match s.task {
+                true => (t.tc.kernel.execution(&s.id)?).is_some_and(|e| !e.state.is_terminal()),
+                false => pending.iter().any(|w| w.id == s.id),
+            };
+            if live {
+                return Ok(Some(s.what.clone()));
+            }
         }
         if t.awaiting.is_some() || t.budget_question.is_some() {
             return Ok(Some("a question waits on the operator".into()));
@@ -246,9 +264,15 @@ impl TurnRunner {
     /// At the turn's end: the promise's row, `promise.kept` or
     /// `promise.unkept`, and the result's `promised` when the harness acted
     /// on it; then `initiative.spoke` for a turn a wake or a report started.
+    /// `late` is the results the turn's end took, which start the next turn.
     /// Rows ride the turn's next frame.
-    pub(super) fn initiative_rows(&self, t: &mut Turn<'_>, result: &mut TurnSubmitResult) {
-        self.promise_rows(t, result);
+    pub(super) fn initiative_rows(
+        &self,
+        t: &mut Turn<'_>,
+        result: &mut TurnSubmitResult,
+        late: u32,
+    ) {
+        self.promise_rows(t, result, late);
         let kind = match (t.wakes.is_empty(), t.woke_by.is_empty()) {
             (true, true) => return,
             (false, _) => "wake",
@@ -271,14 +295,19 @@ impl TurnRunner {
     }
 
     /// The promise's row and line. The promise is the one the harness acted
-    /// on (its wake's, else its guard's), else the closing words'.
-    fn promise_rows(&self, t: &mut Turn<'_>, result: &mut TurnSubmitResult) {
+    /// on (its wake's, else its guard's), else the closing words'. The results
+    /// the turn's end took (`late`) were queued when its stop was judged:
+    /// they back it still, since the next turn reads them (issue 73's review, A5).
+    fn promise_rows(&self, t: &mut Turn<'_>, result: &mut TurnSubmitResult, late: u32) {
         let now = closing(closing_of(&result.output, t.promise.closing));
         let guard = t.promise.guard.take();
         let guarded = guard.is_some();
         let fallback = t.promise.fallback.take();
         // A read that fails counts nothing behind it, as a row of the old rule did.
-        let behind = self.behind(t).ok().flatten();
+        let behind = self.behind(t).ok().flatten().or_else(|| {
+            (late > 0 && result.stop_reason != "stopped")
+                .then(|| "a result waits for the next turn".to_string())
+        });
         let line = |p: &Promise, i: u32, outcome| TurnPromise {
             said: p.said.clone(),
             by: BY.into(),

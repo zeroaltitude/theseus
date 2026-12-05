@@ -507,7 +507,11 @@ pub fn set(
     // after that never fires here, and the model hears so.
     let after_run = tc.outbox.one_shot.wake_after_run(w, &s, &when);
     if set.set {
-        tc.commitments.scheduled_one(format!("wake {s} set"));
+        tc.commitments
+            .scheduled_one(crate::commitments::Scheduled::wake(
+                &w.id,
+                format!("wake {s} set"),
+            ));
         tc.record(&crate::fact::tool::WakeSet {
             short: &s,
             when: &when,

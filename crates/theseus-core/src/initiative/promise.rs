@@ -123,7 +123,7 @@ pub fn closing(text: &str) -> Option<Promise> {
         .filter_map(|s| promises(s).map(|form| (s, form)))
         .last()
         .map(|(s, form)| Promise {
-            said: shown(s),
+            said: shown(&s.said),
             form,
         })
 }
@@ -133,10 +133,18 @@ pub fn promised(text: &str) -> Option<&'static str> {
     closing(text).map(|p| p.form)
 }
 
+/// One sentence of the closing words: as the reply wrote it, and as the table
+/// reads it (what a quote or a code span holds blanked, lower case, emphasis
+/// marks gone, runs of space one).
+struct Sentence {
+    said: String,
+    words: String,
+}
+
 /// `text`'s sentences as the reader cuts them: fenced blocks and quoted lines
 /// left out, the lines of a paragraph joined, a blank line or a list item
 /// ending a sentence as a full stop does.
-fn sentences(text: &str) -> Vec<String> {
+fn sentences(text: &str) -> Vec<Sentence> {
     let text = text
         .replace(['\u{2019}', '\u{2018}'], "'")
         .replace(['\u{201c}', '\u{201d}'], "\"");
@@ -174,37 +182,68 @@ fn list_item(t: &str) -> bool {
     digits > 0 && t[digits..].starts_with(". ")
 }
 
-/// `p` cut at each `.`, `!`, `?` or `…` that a space or its end follows, into
-/// `out`, each sentence with its stop.
-fn split(p: &str, out: &mut Vec<String>) {
+/// Paragraph `p` cut at each `.`, `!`, `?` or `…` that a space or its end
+/// follows and that no quote or code span holds, into `out`, each sentence
+/// with its stop: a quote of several sentences stays one stretch of someone
+/// else's words, and none of it is this turn's promise (issue 73's review, A2).
+fn split(p: &str, out: &mut Vec<Sentence>) {
+    let chars: Vec<char> = p.chars().collect();
+    let hide = hidden(&chars);
     let mut start = 0;
-    let mut chars = p.char_indices().peekable();
-    while let Some((i, c)) = chars.next() {
-        let next = chars.peek().map(|&(_, n)| n);
-        if matches!(c, '.' | '!' | '?' | '…') && next.is_none_or(char::is_whitespace) {
-            let end = i + c.len_utf8();
-            push(&p[start..end], out);
-            start = end;
+    for (k, c) in chars.iter().enumerate() {
+        let stop = matches!(c, '.' | '!' | '?' | '…') && !hide[k];
+        if stop && chars.get(k + 1).is_none_or(|n| n.is_whitespace()) {
+            push(&chars[start..=k], &hide[start..=k], out);
+            start = k + 1;
         }
     }
-    push(&p[start..], out);
+    push(&chars[start..], &hide[start..], out);
 }
 
-fn push(s: &str, out: &mut Vec<String>) {
-    let s = s.trim();
-    if !s.is_empty() {
-        out.push(s.to_string());
+/// Which of `chars` lie inside a pair of double quotes or of backticks, the
+/// marks included. A mark with no mate in the paragraph hides nothing, so a
+/// stray one cuts nothing and a promise is read rather than lost to it.
+fn hidden(chars: &[char]) -> Vec<bool> {
+    let mut hide = vec![false; chars.len()];
+    for mark in ['`', '"'] {
+        let at: Vec<usize> = (chars.iter().enumerate())
+            .filter(|(_, c)| **c == mark)
+            .map(|(i, _)| i)
+            .collect();
+        if at.len() % 2 == 1 {
+            continue;
+        }
+        for pair in at.chunks(2) {
+            hide[pair[0]..=pair[1]].fill(true);
+        }
     }
+    hide
 }
 
-/// The form `sentence` promises with, if any: none for a question or a
-/// sentence that waits on the person.
-fn promises(sentence: &str) -> Option<&'static str> {
-    let end = sentence.trim_end_matches(['"', '\'', ')', '*', '_', ' ']);
+/// One sentence into `out`: as written, and with what `hide` marks blanked
+/// for the table.
+fn push(chars: &[char], hide: &[bool], out: &mut Vec<Sentence>) {
+    let said = chars.iter().collect::<String>().trim().to_string();
+    if said.is_empty() {
+        return;
+    }
+    let words = (chars.iter().zip(hide))
+        .map(|(c, h)| if *h { ' ' } else { *c })
+        .collect::<String>()
+        .to_lowercase()
+        .replace('*', "");
+    let words = words.split_whitespace().collect::<Vec<_>>().join(" ");
+    out.push(Sentence { said, words });
+}
+
+/// The form `s` promises with, if any: none for a question or a sentence
+/// that waits on the person.
+fn promises(s: &Sentence) -> Option<&'static str> {
+    let end = s.said.trim_end_matches(['"', '\'', ')', '*', '_', ' ']);
     if end.ends_with('?') {
         return None;
     }
-    let words = matchable(sentence);
+    let words = &s.words;
     if WAITS.iter().any(|w| words.contains(w)) {
         return None;
     }
@@ -217,26 +256,6 @@ fn promises(sentence: &str) -> Option<&'static str> {
         || words.contains(" i'll ")
         || words.contains(" i will ");
     (speaks && (bare == "next" || bare.ends_with(" next"))).then_some(NEXT)
-}
-
-/// `sentence` as the table reads it: what a code span or a double-quoted
-/// string holds cut out, emphasis marks gone, lower case, runs of space one.
-fn matchable(sentence: &str) -> String {
-    cut_pairs(&cut_pairs(sentence, '`'), '"')
-        .to_lowercase()
-        .replace('*', "")
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
-/// `line` without what lies between each pair of `mark`: all of it when the
-/// marks do not pair up (a stray mark cuts nothing).
-fn cut_pairs(line: &str, mark: char) -> String {
-    if line.matches(mark).count() % 2 == 1 {
-        return line.to_string();
-    }
-    line.split(mark).step_by(2).collect::<Vec<_>>().join(" ")
 }
 
 /// A sentence as a row and the line quote it: its list mark and its closing
@@ -426,6 +445,32 @@ mod tests {
         ] {
             assert_eq!(closing(text), None, "{text:?}");
         }
+    }
+
+    /// A quote or a code span holds someone else's words even across a full
+    /// stop: none of it is a promise of this turn's, and a real promise after
+    /// it still is (issue 73's review, A2). A stray mark hides nothing.
+    #[test]
+    fn a_quote_of_several_sentences_is_no_promise() {
+        for text in [
+            "The old reply said \"I'll check the logs. I'll continue with item 2 next.\" That was only a quotation.",
+            "The template reads `Done. I'll continue with the next item.` and nothing else.",
+            "It answered \u{201c}Fine. I'll start it tonight!\u{201d} and stopped there.",
+        ] {
+            assert_eq!(closing(text), None, "{text:?}");
+        }
+        let p = closing(
+            "The old reply said \"I'll check the logs.\" Now I'll continue with item 3 next.",
+        )
+        .expect("the promise after the quote");
+        assert_eq!(
+            (p.said.as_str(), p.form),
+            ("Now I'll continue with item 3 next", "i'll continue")
+        );
+        assert_eq!(
+            promised("The log's \"tail was cut. I'll continue with item 2 next."),
+            Some("i'll continue")
+        );
     }
 
     /// The promise nearest the end is the one kept, and a long sentence is cut.

@@ -84,6 +84,11 @@ impl Provider for Model {
         Box::pin(async move {
             self.requests.lock().unwrap().push(req.clone());
             let mode = self.mode.lock().unwrap().clone();
+            // The slow job ends while the model answers its background result (review A5).
+            let slow = mode == "slowjob" && answered(req).as_deref() == Some("j_slow");
+            if slow && !last_user(req).contains("slow done") {
+                tokio::time::sleep(Duration::from_millis(1_600)).await;
+            }
             let f = FakeProvider::scripted(vec![(self.script)(req, &mode)]);
             f.stream_message(req, on_delta).await
         })
@@ -126,6 +131,16 @@ pub(crate) fn answered(req: &ProviderRequest) -> Option<String> {
         .and_then(|b| b["tool_use_id"].as_str().map(str::to_string))
 }
 
+/// The id a `wake_at` result names (`... its id is wak_...`).
+fn wake_id_in(req: &ProviderRequest) -> String {
+    let text = serde_json::to_string(req.messages.last().unwrap()).unwrap();
+    let at = text.find("its id is wak_").expect("a wake's id") + "its id is ".len();
+    text[at..]
+        .chars()
+        .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+        .collect()
+}
+
 /// The work turns: the owner's input starts item 1 (a file write); its answer
 /// ends on [`PROMISE`]; the guard is answered as the mode says; a call's
 /// answer, a wake's turn and the other modes say what they say.
@@ -144,6 +159,29 @@ fn script(req: &ProviderRequest, mode: &str) -> Scripted {
         Some("w_task") => return Scripted::text("Item 2 runs as a task now."),
         Some("r_cfg") => return Scripted::text("The config is fine; the tide tables load."),
         Some("t_task") => return Scripted::text("Started it."),
+        // A wake set and cancelled in the same turn (review A3), and in `reset` set again.
+        Some("w_set") => {
+            let id = wake_id_in(req);
+            return Scripted::tools(
+                "Cancelling it.",
+                &[("w_cancel", "wake_cancel", json!({"id": id}))],
+            );
+        }
+        Some("w_cancel") if mode == "reset" => {
+            return Scripted::tools(
+                "Setting it later.",
+                &[(
+                    "w_set2",
+                    "wake_at",
+                    json!({"after": "2h", "note": "check the cache later"}),
+                )],
+            )
+        }
+        Some("w_cancel") | Some("w_set2") => return Scripted::text(PROMISE),
+        Some("j_slow") if last.contains("slow done") => {
+            return Scripted::text("The slow job finished: slow done.")
+        }
+        Some("j_slow") => return Scripted::text("Started; I'll report back."),
         Some(_) => return Scripted::text("Noted."),
         None => {}
     }
@@ -169,6 +207,7 @@ fn script(req: &ProviderRequest, mode: &str) -> Scripted {
             ),
             "stop" => Scripted::text("I've stopped here: item 2 needs your call on the cache."),
             "nudged" => Scripted::text("I've stopped here: the docs are yours to schedule."),
+            "again" => Scripted::text("I'll continue with item 3 next."),
             _ => Scripted::text(PROMISE),
         };
     }
@@ -202,6 +241,25 @@ fn script(req: &ProviderRequest, mode: &str) -> Scripted {
         "nudged" => Scripted::text("I read the module. Next I'll run the tests."),
         "plain" => Scripted::text("Noted."),
         "again" => Scripted::text("I'll continue with item 3 next."),
+        "cancel" | "reset" => Scripted::tools(
+            "Setting a wake.",
+            &[(
+                "w_set",
+                "wake_at",
+                json!({"after": "1h", "note": "check the cache"}),
+            )],
+        ),
+        "slowjob" if last.contains("slow done") => {
+            Scripted::text("The slow job finished: slow done.")
+        }
+        "slowjob" => Scripted::tools(
+            "Starting the slow job.",
+            &[(
+                "j_slow",
+                "proc_run",
+                json!({"argv": ["sh", "-c", "sleep 1.3; echo slow done"]}),
+            )],
+        ),
         _ => Scripted::tools(
             "Writing item 1.",
             &[(
@@ -476,6 +534,15 @@ async fn a_promise_still_unbacked_gets_a_wake_whose_turn_quotes_it() {
         res.harness_lines(),
         [format!("Promised \"{SAID}\": a wake is set for {at}.")]
     );
+    // The digest's promise line counts it (`promise.guarded` and `promise.unkept`'s reader); a digest of
+    // named roots says nothing of promises.
+    let d = r.core.digest_promises(0, None, false).expect("counted");
+    assert_eq!((d.guarded, d.unkept, d.woken), (1, 1, 1));
+    assert_eq!(
+        d.line().unwrap(),
+        "🤝 promises: guarded 1 · unkept 1 (a wake set for 1)"
+    );
+    assert!(r.core.digest_promises(0, None, true).is_none());
     // The wake's turn reads the promise, quoted.
     let woke = r.fire(due).await;
     let input = last_user(&woke);
@@ -743,6 +810,38 @@ async fn a_task_parks_on_the_wake_instead_of_reporting() {
     assert_eq!(rows(&r.core, "task.ended").len(), 1, "once");
 }
 
+/// A `--stdio` daemon's task (its place kind is the task's, not headless): held
+/// by nothing and given no wake, since that daemon's client ends it; the task
+/// reports at once, as it did before the rule.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_task_on_a_stdio_daemon_is_neither_held_nor_woken() {
+    let r = rig(true, |_| {});
+    r.core.runner.failed_turns.leave_to_the_client();
+    let parent = r.owners();
+    let (_, _) = r
+        .turn(&parent, "task_parent", "START CHILD two items")
+        .await;
+    until_within("the task reports", 30, || {
+        !rows(&r.core, "task.ended").is_empty()
+    })
+    .await;
+    let rec: SessionRecord = r.core.store.get_session(&parent).unwrap().unwrap();
+    let tasks = r.core.kernel.tasks(rec.execution_id.as_deref()).unwrap();
+    assert_eq!(tasks.len(), 1, "{tasks:?}");
+    assert!(tasks[0].wakes.is_empty(), "no wake: {:?}", tasks[0].wakes);
+    assert!(rows(&r.core, "promise.guarded").is_empty(), "never held");
+    let unkept = rows(&r.core, "promise.unkept");
+    assert_eq!(
+        (unkept.len(), unkept[0]["outcome"].as_str()),
+        (1, Some("unbacked"))
+    );
+    // The task's one turn asked the model once: no guard's call.
+    let task_calls = (r.model.requests.lock().unwrap().iter())
+        .filter(|q| first_user(q).contains("TASKBRIEF"))
+        .count();
+    assert_eq!(task_calls, 1);
+}
+
 /// One at a time a conversation: a newer promise's wake replaces the one still
 /// pending, which is cancelled.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -761,8 +860,8 @@ async fn a_newer_promise_moves_the_conversations_one_wake() {
     assert_eq!(now.len(), 1, "one at a time: {now:?}");
     assert_ne!(now[0].id, first[0].id);
     assert!(
-        now[0].note.contains("I'll continue with item 2 next"),
-        "{}",
+        now[0].note.contains("I'll continue with item 3 next"),
+        "the newer promise's own words: {}",
         now[0].note
     );
 }
@@ -796,6 +895,119 @@ async fn at_most_two_promise_wakes_in_a_row() {
             .contains("in a row"),
         "{last}"
     );
+}
+
+/// A wake the turn set and then cancelled keeps nothing: the promise is held,
+/// and still unbacked gets the harness's wake (review A3). Set again after the
+/// cancel, the new wake keeps it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_wake_cancelled_in_the_same_turn_backs_nothing() {
+    let r = rig(false, |_| {});
+    let sid = r.owners();
+    let (res, _) = r
+        .turn(&sid, "cancel", "Set a check on the cache, then work.")
+        .await;
+    assert_eq!(r.guards(&sid), 1, "held: the cancelled wake keeps nothing");
+    let p = res.promised.expect("the line");
+    assert_eq!(p.outcome, PromiseOutcome::Wake);
+    let w = r.wakes(&sid);
+    assert_eq!(w.len(), 1, "the harness's alone: {w:?}");
+    assert_eq!(crate::wake::promise_run(&w[0].by), Some(1));
+
+    let r = rig(false, |_| {});
+    let sid = r.owners();
+    let (res, _) = r
+        .turn(&sid, "reset", "Set a check on the cache, then work.")
+        .await;
+    assert_eq!(r.guards(&sid), 0, "the wake set again keeps it");
+    assert!(res.promised.is_none());
+    let kept = rows(&r.core, "promise.kept");
+    assert_eq!((kept.len(), kept[0]["scheduled"].as_u64()), (1, Some(2)));
+    let w = r.wakes(&sid);
+    assert_eq!(w.len(), 1, "{w:?}");
+    assert!(
+        crate::wake::promise_run(&w[0].by).is_none(),
+        "the model's own"
+    );
+}
+
+/// A job that ends while the model gives its last answer backs the promise
+/// that answer makes: no guard, no wake, and the turn's end still counts it
+/// kept once it has taken the result (review A5).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_job_that_ends_during_the_last_answer_still_backs_the_promise() {
+    let r = rig(false, |c| c.tools.proc_sync_secs = 1);
+    let sid = r.owners();
+    r.turn(&sid, "slowjob", "Run the slow job.").await;
+    until_within("the turn that reads the result", 30, || {
+        rows(&r.core, "turn.ended").len() >= 2
+    })
+    .await;
+    assert_eq!(r.guards(&sid), 0, "never held");
+    assert!(rows(&r.core, "promise.guarded").is_empty());
+    let unkept = rows(&r.core, "promise.unkept");
+    assert!(unkept.is_empty(), "{unkept:?}");
+    let kept = rows(&r.core, "promise.kept");
+    assert_eq!(kept.len(), 1, "{kept:?}");
+    assert_eq!(kept[0]["said"], "Started; I'll report back");
+    assert!(r.wakes(&sid).is_empty());
+}
+
+/// An answer cut at the window takes its closing-words mark with it: the
+/// retry's promise is still read and held (review A1).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_promise_after_an_answer_cut_at_the_window_is_still_held() {
+    use crate::provider::WINDOW_EXCEEDED;
+    let dir = crate::scratch::tempdir();
+    let root = dir.path().join("work");
+    std::fs::create_dir_all(&root).unwrap();
+    let cfg = config(&root.canonicalize().unwrap(), &dir.path().join("state"));
+    let long = "A long half of the tide table, row after row of it. ".repeat(30);
+    let cut = Scripted::Billed {
+        usage: theseus_protocol::Usage {
+            input_tokens: 190_000,
+            output_tokens: 10_000,
+            ..Default::default()
+        },
+        then: Box::new(Scripted::Blocks {
+            blocks: vec![
+                json!({"type": "text", "text": long}),
+                json!({"type": "tool_use", "id": "toolu_cut", "name": "fs_read", "input": {}}),
+            ],
+            stop_reason: WINDOW_EXCEEDED.into(),
+        }),
+    };
+    let fake = Arc::new(FakeProvider::scripted(vec![
+        Scripted::text("The harbor opens at dawn."),
+        cut,
+        Scripted::text("I'll continue with the tide table next."),
+        Scripted::text("I've stopped here: the tide table needs the harbor's own data."),
+    ]));
+    let store = Store::open(&dir.path().join("store")).unwrap();
+    let core = Core::build(Parts::for_tests(cfg, fake.clone(), store)).unwrap();
+    let rec = SessionRecord::new(SessionKind::Conversation, None);
+    core.store.put_session(&rec.session_id, &rec).unwrap();
+    let sid = rec.session_id.clone();
+    turn(&core, &sid, "when does the harbor open?").await;
+    let res = turn(&core, &sid, "and the tide table?").await;
+    assert_eq!(
+        fake.requests().len(),
+        4,
+        "the cut call, its retry and the guard's call"
+    );
+    assert!(
+        !res.output.contains("row after row"),
+        "the cut answer is left out"
+    );
+    let p = res.promised.expect("the retry's promise was read and held");
+    assert_eq!(
+        (p.outcome, p.said.as_str()),
+        (
+            PromiseOutcome::Stopped,
+            "I'll continue with the tide table next"
+        )
+    );
+    assert_eq!(rows(&core, "promise.guarded").len(), 1);
 }
 
 /// (j) A plain turn writes nothing of the rule and is held to its frames as

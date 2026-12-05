@@ -45,27 +45,53 @@ const TITLE_CHARS: usize = 50;
 pub struct Pending(
     Mutex<Vec<PendingWake>>,
     /// What this turn scheduled: wakes, watches and tasks it set, which keep
-    /// a promise to follow up (`initiative::promise`), and the last of them in
-    /// words (`task 4f2a1b started`), which the promise's line says (issue 73).
-    Mutex<(u32, Option<String>)>,
+    /// a promise to follow up (`initiative::promise`), each by its id, so the
+    /// promise rule can tell one still pending from one cancelled since (issue 73).
+    Mutex<Vec<Scheduled>>,
 );
 
+/// One thing a turn scheduled (issue 73).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Scheduled {
+    /// A wake's id (a check-in, a reminder, a watch), or a task's execution.
+    pub id: String,
+    pub task: bool,
+    /// In words, as the promise's line says it: `task 4f2a1b started`.
+    pub what: String,
+}
+
+impl Scheduled {
+    pub fn wake(id: &str, what: String) -> Self {
+        Self {
+            id: id.into(),
+            task: false,
+            what,
+        }
+    }
+
+    pub fn task(execution_id: &str, what: String) -> Self {
+        Self {
+            id: execution_id.into(),
+            task: true,
+            what,
+        }
+    }
+}
+
 impl Pending {
-    /// The turn scheduled something that will wake it later: `what`, in words.
-    pub fn scheduled_one(&self, what: String) {
-        let mut s = self.1.lock().unwrap_or_else(|e| e.into_inner());
-        s.0 += 1;
-        s.1 = Some(what);
+    /// The turn scheduled something that will wake it later.
+    pub fn scheduled_one(&self, s: Scheduled) {
+        self.1.lock().unwrap_or_else(|e| e.into_inner()).push(s);
     }
 
     /// How many things the turn scheduled so far.
     pub fn scheduled(&self) -> u32 {
-        self.1.lock().unwrap_or_else(|e| e.into_inner()).0
+        self.1.lock().unwrap_or_else(|e| e.into_inner()).len() as u32
     }
 
-    /// The last thing the turn scheduled, in words.
-    pub fn last_scheduled(&self) -> Option<String> {
-        self.1.lock().unwrap_or_else(|e| e.into_inner()).1.clone()
+    /// What the turn scheduled, oldest first.
+    pub fn scheduled_items(&self) -> Vec<Scheduled> {
+        self.1.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     pub fn set(&self, wakes: Vec<PendingWake>) {

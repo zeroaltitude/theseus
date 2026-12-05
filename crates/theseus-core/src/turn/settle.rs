@@ -425,7 +425,7 @@ impl TurnRunner {
             labels,
         };
         result.raised = self.defer_ended(&mut t);
-        self.initiative_rows(&mut t, &mut result);
+        self.initiative_rows(&mut t, &mut result, late);
         t.record(&fact::turn::TurnBooked {
             result: &result,
             session_usage: &session.usage,

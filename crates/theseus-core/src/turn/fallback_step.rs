@@ -115,6 +115,7 @@ impl TurnRunner {
         if fell {
             t.output.truncate(said_before.0);
             t.said.truncate(said_before.1);
+            t.promise.rewind();
         }
         fell
     }
