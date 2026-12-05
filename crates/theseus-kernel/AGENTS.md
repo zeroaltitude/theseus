@@ -108,9 +108,15 @@ Key modules: `kernel.rs`, `tx.rs`, `locks.rs`, `job.rs`, `cgroup.rs`, `children.
   and window. The count is in memory, fed in `Kernel::commit` (real commits only, never a transaction's staging): what
   each conversation's `spent_micros` grew by since its record before, by the minute, at the kernel's clock; a drop or
   another `resets` empties it. A record of a conversation the count does not know is read before the append, so its
-  first change counts what it added. The first read of a window after a start rebuilds the count from the execution
-  records of the window and a day before it, up to the position the store had when the kernel was made (`Once`, in
-  `theseus_store::blocking`), and puts the live count after it. Tests: `tests_spend_window.rs`.
+  first change counts what it added; a read that fails fails the frame. The first read of a window after a start
+  rebuilds the count from the execution records of the window and a day before it, up to the position the store had
+  when the kernel was made (one at a time, in `theseus_store::blocking`), and puts the live count after it; a
+  conversation whose first record read is inside the window has its record before found through its session's scope
+  (`record_before`), so that change counts too. Until a rebuild lands (a failed one is tried again a minute later),
+  `limit_spent` is the whole spend since a reset and `notice_spend` is `None`: the gate errs closed and no notice is
+  judged. Each live addition notes the least the window held just before it (`Track::low`), which `notice_spend`
+  hands the notice check, so a band fallen below and regained between two checks is told again. Tests:
+  `tests_spend_window.rs`.
 - `day_ceiling.rs` (theseus-kp20, softened by theseus-9e02): the daemon's day ceiling, `[kernel] daily_spend_ceiling_usd`
   ($200), one counter for every model call by the local day of `KernelConfig::zone`, in memory (no store read or write).
   A provider call's reservation holds on it in `plan` and is refused with `KernelError::DayCeiling`, nothing written, past

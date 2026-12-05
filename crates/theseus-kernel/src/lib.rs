@@ -138,7 +138,7 @@ pub use outbox::{Post, Settled, OUTBOX_TOOL};
 pub use overdraw::{default_hard_multiple, HardStop};
 pub use repeat::{Day, Every, Repeat, TimeZone};
 pub use routines::{Reschedule, RoutineDue, RoutineFired, RoutinePlan, RunPlan};
-pub use spend_window::{window_words, Rebuilt, Recent, SpendWindow};
+pub use spend_window::{window_words, NoticeSpend, Rebuilt, Recent, SpendWindow};
 pub use spool::Spool;
 pub use stops::Stop;
 pub use tasks::{carve_key, task_ids, Opening, TakenReports, TaskOpen};

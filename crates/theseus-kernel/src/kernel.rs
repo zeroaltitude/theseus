@@ -862,10 +862,12 @@ impl Kernel {
         };
         let frame = once.as_deref().unwrap_or(frame);
         // What each conversation's spend grows by, counted once the frame is
-        // written (issue 75); a transaction's view only stages.
+        // written (issue 75); a transaction's view only stages. A record
+        // before that cannot be read fails the frame: nothing is counted
+        // from a guess.
         let noted = match self.tx() {
             Some(_) => Vec::new(),
-            None => self.window.peek(frame),
+            None => self.window.peek(frame)?,
         };
         let positions = self.store.append(frame).context("kernel frame")?;
         self.window.note(noted, self.now_ms());

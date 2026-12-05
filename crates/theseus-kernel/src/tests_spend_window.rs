@@ -6,11 +6,18 @@
 //! a reset empties the window, and a restart rebuilds it from the WAL. With
 //! no window, the limit reads the whole spend, as before.
 
+use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+use std::sync::Arc;
+
 use serde_json::json;
 use theseus_protocol::LedgerKind;
+use theseus_store::store::Newest;
+use theseus_store::{NewRecord, Page, PageOut, Record, RecordKind, Store, StoreStats, Sums};
 
+use crate::clock::Clock;
 use crate::kernel::*;
 use crate::overdraw::HardStop;
+use crate::spend_window::{NoticeSpend, SpendWindow};
 use crate::tests::*;
 use crate::types::*;
 
@@ -320,4 +327,332 @@ fn a_conversation_idle_past_the_window_counts_only_its_new_spend() {
     assert_eq!(now(&w, &e.id).budget.spent_micros, 310_000);
     let r = w.kernel.spend_window_rebuilt().unwrap();
     assert_eq!(r.conversations, 0, "{r:?}");
+}
+
+/// The reviewer's trace (round 1, B1): a conversation spends, writes nothing
+/// for longer than the rebuild reads back, is charged before a restart, and
+/// restarts. Its first record in the range is the charge itself: priced
+/// against its record before, found through its session's scope, it counts,
+/// and a limit that asks refuses what it no longer leaves room for.
+#[test]
+fn a_restart_counts_the_first_change_of_a_conversation_idle_past_what_it_reads() {
+    let cfg = asking(400_000);
+    let w = world_with(cfg.clone());
+    let (_, e, g) = following(&w);
+    settled(&w, &g, 300_000);
+    w.kernel
+        .end_turn(g, TurnEnd::Wait { wake: Wake::Input })
+        .unwrap();
+    w.clock.advance(200 * HOUR);
+    book(&w, &e.id, 200_000);
+    assert_eq!(spent(&w, &e.id), 200_000, "before the restart");
+    let (w, _) = crash(w, cfg);
+    assert_eq!(spent(&w, &e.id), 200_000, "after it");
+    let r = w.kernel.spend_window_rebuilt().unwrap();
+    assert_eq!((r.looked_back, r.error.clone()), (1, None), "{r:?}");
+    let recent = w.kernel.recent_spend(&now(&w, &e.id)).unwrap();
+    assert_eq!((recent.day, recent.window), (200_000, 200_000));
+    w.kernel.wake_input(&e.id).unwrap();
+    let g = w.kernel.admit(&e.id).unwrap();
+    match refused(plan(&w, &g, 250_000)) {
+        Some(KernelError::OverBudget {
+            spent, available, ..
+        }) => assert_eq!((spent, available), (200_000, 200_000)),
+        other => panic!("{other:?}"),
+    }
+    plan(&w, &g, 200_000).unwrap();
+}
+
+/// The same with a task: the parent writes nothing for longer than the
+/// rebuild reads back, and its first record in the range is a task's carry.
+#[test]
+fn a_restart_counts_a_task_carry_that_is_its_parents_first_record_in_range() {
+    let cfg = windowed(1_000_000);
+    let w = world_with(cfg.clone());
+    let (_, parent, g) = following(&w);
+    settled(&w, &g, 300_000);
+    let t = w
+        .kernel
+        .open_task(&g, &new_id("act"), 500_000, None, false, |_| Ok(vec![]))
+        .unwrap();
+    w.kernel
+        .end_turn(g, TurnEnd::Wait { wake: Wake::Input })
+        .unwrap();
+    w.clock.advance(200 * HOUR);
+    book(&w, &t.task.id, 150_000);
+    assert_eq!(spent(&w, &parent.id), 150_000);
+    let (w, _) = crash(w, cfg);
+    assert_eq!(spent(&w, &parent.id), 150_000, "the carry counts");
+    assert_eq!(
+        spent(&w, &t.task.id),
+        150_000,
+        "and the task's own budget reads it whole"
+    );
+}
+
+/// A store whose window reads fail while `fail` is set (the kind's pages and
+/// a scope's, which the rebuild reads; with `keys`, the reads by key a
+/// record before needs), passing every other call to the store it wraps.
+struct Flaky {
+    inner: Arc<dyn Store>,
+    fail: AtomicBool,
+    keys: AtomicBool,
+}
+
+impl Flaky {
+    fn check(&self, on: &AtomicBool) -> anyhow::Result<()> {
+        match on.load(SeqCst) {
+            true => anyhow::bail!("a read failed (injected)"),
+            false => Ok(()),
+        }
+    }
+}
+
+impl Store for Flaky {
+    fn append(&self, batch: &[NewRecord]) -> anyhow::Result<Vec<u64>> {
+        self.inner.append(batch)
+    }
+    fn get(&self, position: u64) -> anyhow::Result<Option<Record>> {
+        self.inner.get(position)
+    }
+    fn scan(&self, from: u64, to: Option<u64>, limit: usize) -> anyhow::Result<Vec<Record>> {
+        self.inner.scan(from, to, limit)
+    }
+    fn latest_by_key(&self, kind: RecordKind, key: &str) -> anyhow::Result<Option<Record>> {
+        self.check(&self.keys)?;
+        self.inner.latest_by_key(kind, key)
+    }
+    fn latest_of_kind(&self, kind: RecordKind) -> anyhow::Result<Vec<Record>> {
+        self.inner.latest_of_kind(kind)
+    }
+    fn tail_of_kind(&self, kind: RecordKind, n: usize) -> anyhow::Result<Vec<Record>> {
+        self.inner.tail_of_kind(kind, n)
+    }
+    fn of_kind_after(
+        &self,
+        kind: RecordKind,
+        after: u64,
+        limit: usize,
+    ) -> anyhow::Result<Vec<Record>> {
+        self.check(&self.fail)?;
+        self.inner.of_kind_after(kind, after, limit)
+    }
+    fn count_of_kind(&self, kind: RecordKind) -> anyhow::Result<u64> {
+        self.inner.count_of_kind(kind)
+    }
+    fn scan_scope(&self, scope: &str, after: u64, limit: usize) -> anyhow::Result<Vec<Record>> {
+        self.check(&self.fail)?;
+        self.inner.scan_scope(scope, after, limit)
+    }
+    fn count_in_scope(&self, scope: &str) -> anyhow::Result<u64> {
+        self.inner.count_in_scope(scope)
+    }
+    fn last_position(&self) -> u64 {
+        self.inner.last_position()
+    }
+    fn checkpoint(&self) -> anyhow::Result<u64> {
+        self.inner.checkpoint()
+    }
+    fn stats(&self) -> anyhow::Result<StoreStats> {
+        self.inner.stats()
+    }
+    fn ledger_head(&self) -> anyhow::Result<Option<theseus_store::chain::Head>> {
+        self.inner.ledger_head()
+    }
+    fn latest_by_terms(
+        &self,
+        kind: RecordKind,
+        lo: &str,
+        hi: &str,
+    ) -> anyhow::Result<Option<Vec<Record>>> {
+        self.inner.latest_by_terms(kind, lo, hi)
+    }
+    fn count_by_terms(&self, kind: RecordKind, lo: &str, hi: &str) -> anyhow::Result<Option<u64>> {
+        self.inner.count_by_terms(kind, lo, hi)
+    }
+    fn latest_with_prefix(&self, kind: RecordKind, prefix: &str) -> anyhow::Result<Vec<Record>> {
+        self.inner.latest_with_prefix(kind, prefix)
+    }
+    fn first_with_prefix(
+        &self,
+        kind: RecordKind,
+        prefix: &str,
+        limit: usize,
+    ) -> anyhow::Result<Vec<Record>> {
+        self.inner.first_with_prefix(kind, prefix, limit)
+    }
+    fn first_with_prefix_from(
+        &self,
+        kind: RecordKind,
+        prefix: &str,
+        from: &str,
+        limit: usize,
+    ) -> anyhow::Result<Vec<Record>> {
+        self.inner.first_with_prefix_from(kind, prefix, from, limit)
+    }
+    fn keys_ending(
+        &self,
+        kind: RecordKind,
+        ending: &str,
+        limit: usize,
+    ) -> anyhow::Result<Vec<String>> {
+        self.inner.keys_ending(kind, ending, limit)
+    }
+    fn latest_of_kind_except(&self, kind: RecordKind, skip: &str) -> anyhow::Result<Vec<Record>> {
+        self.inner.latest_of_kind_except(kind, skip)
+    }
+    fn count_keys(&self, kind: RecordKind) -> anyhow::Result<u64> {
+        self.inner.count_keys(kind)
+    }
+    fn totals(&self, kind: RecordKind) -> anyhow::Result<Option<Sums>> {
+        self.inner.totals(kind)
+    }
+    fn newest_keys(
+        &self,
+        kind: RecordKind,
+        before: Option<u64>,
+        limit: usize,
+    ) -> anyhow::Result<Option<Newest>> {
+        self.inner.newest_keys(kind, before, limit)
+    }
+    fn newest_keys_where(
+        &self,
+        kind: RecordKind,
+        before: Option<u64>,
+        limit: usize,
+        keep: &dyn Fn(&str) -> bool,
+    ) -> anyhow::Result<Option<Newest>> {
+        self.inner.newest_keys_where(kind, before, limit, keep)
+    }
+    fn page(&self, q: &Page) -> anyhow::Result<Option<PageOut>> {
+        self.inner.page(q)
+    }
+}
+
+/// A restart onto `w`'s store behind a `Flaky` wrapper.
+fn crash_flaky(w: World, cfg: KernelConfig) -> (World, Arc<Flaky>) {
+    let World {
+        dir,
+        clock,
+        spool,
+        kernel,
+    } = w;
+    drop(kernel);
+    let flaky = Arc::new(Flaky {
+        inner: open_store(dir.path()),
+        fail: AtomicBool::new(false),
+        keys: AtomicBool::new(false),
+    });
+    let kernel = Kernel::new(flaky.clone(), clock.clone(), cfg);
+    let ev = crate::job::WrapperEvidence {
+        spool: spool.clone(),
+    };
+    kernel.startup(Some(&spool), &ev).unwrap();
+    let w = World {
+        dir,
+        clock,
+        kernel,
+        spool,
+    };
+    (w, flaky)
+}
+
+/// Round 1's B2: a rebuild whose reads fail keeps nothing of what it read,
+/// and until a try succeeds the limit counts the whole spend since a reset
+/// (erring closed: a call over what that leaves is refused), no notice is
+/// judged and the footer has no windows. It is tried again a minute later.
+#[test]
+fn a_failed_rebuild_counts_the_whole_spend_until_a_try_succeeds() {
+    let cfg = asking(1_000_000);
+    let w = world_with(cfg.clone());
+    let (_, e, g) = following(&w);
+    settled(&w, &g, 900_000);
+    w.clock.advance(WEEK + 60_000);
+    let (w, flaky) = crash_flaky(w, cfg);
+    flaky.fail.store(true, SeqCst);
+    let x = now(&w, &e.id);
+    assert_eq!(w.kernel.limit_spent(&x), 900_000, "the whole spend");
+    assert!(w.kernel.recent_spend(&x).is_none());
+    assert!(w.kernel.notice_spend(&x).is_none());
+    let r = w.kernel.spend_window_rebuilt().unwrap();
+    assert!(
+        r.error.as_deref().is_some_and(|e| e.contains("injected")),
+        "{r:?}"
+    );
+    let g = w.kernel.admit(&e.id).unwrap();
+    assert!(matches!(
+        refused(plan(&w, &g, 200_000)),
+        Some(KernelError::OverBudget { spent: 900_000, .. })
+    ));
+    flaky.fail.store(false, SeqCst);
+    assert_eq!(
+        spent(&w, &e.id),
+        900_000,
+        "not tried again within the minute"
+    );
+    w.clock.advance(60_000);
+    assert_eq!(spent(&w, &e.id), 0, "tried again, and read");
+    assert_eq!(w.kernel.spend_window_rebuilt().unwrap().error, None);
+    plan(&w, &g, 200_000).unwrap();
+}
+
+/// A conversation the count does not know has its record before read before
+/// its frame is written; a read that fails fails the frame, so no change is
+/// counted from a guess.
+#[test]
+fn a_record_before_that_cannot_be_read_fails_the_frame() {
+    let w = world_with(windowed(1_000_000));
+    let (_, e, _) = following(&w);
+    let flaky = Arc::new(Flaky {
+        inner: w.kernel.store().clone(),
+        fail: AtomicBool::new(false),
+        keys: AtomicBool::new(true),
+    });
+    let window = SpendWindow::new(WEEK, flaky.clone());
+    let mut x = now(&w, &e.id);
+    x.budget.spent_micros += 50_000;
+    let frame = [exec_record(&x).unwrap()];
+    let err = window.peek(&frame).unwrap_err();
+    assert!(format!("{err:#}").contains("injected"), "{err:#}");
+    flaky.keys.store(false, SeqCst);
+    let noted = window.peek(&frame).unwrap();
+    window.note(noted, w.clock.now_ms());
+    assert_eq!(
+        window.peek(&frame).unwrap().len(),
+        1,
+        "known now: no read before"
+    );
+}
+
+/// Round 1's B3: a notice check reads the least the window held between it
+/// and the last check, so a band the spend fell below and rose back into
+/// between two checks is told again.
+#[test]
+fn a_check_reads_the_least_the_window_held_since_the_last() {
+    let w = world_with(windowed(1_000_000));
+    let (_, e, g) = following(&w);
+    settled(&w, &g, 600_000);
+    w.clock.advance(100 * HOUR);
+    book(&w, &e.id, 500_000);
+    let check = |w: &World| w.kernel.notice_spend(&now(w, &e.id)).unwrap();
+    assert_eq!(
+        check(&w),
+        NoticeSpend {
+            spent: 1_100_000,
+            low: Some(0)
+        },
+        "nothing before the first call settled"
+    );
+    assert_eq!(check(&w).low, None, "taken");
+    // The 600,000 ages out at 168 hours; 600,000 more come a minute later,
+    // before any check: the window held 500,000 just before.
+    w.clock.advance(68 * HOUR + 60_000);
+    book(&w, &e.id, 600_000);
+    assert_eq!(
+        check(&w),
+        NoticeSpend {
+            spent: 1_100_000,
+            low: Some(500_000)
+        }
+    );
 }

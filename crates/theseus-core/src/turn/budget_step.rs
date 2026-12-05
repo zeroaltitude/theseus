@@ -59,13 +59,19 @@ impl TurnRunner {
             return Ok(());
         }
         // A conversation's limit counts its spend in the window (issue 75),
-        // which falls as spend ages out: a mark below a multiple re-arms it.
+        // which falls as spend ages out: the least it held since the last
+        // check re-arms each multiple it fell below. A window not read yet
+        // (the start's rebuild) is judged at no check, and marks none.
         let k = t.tc.kernel;
-        let (spent, limit) = (k.limit_spent(&e), e.budget.limit_micros);
+        let Some(seen) = k.notice_spend(&e) else {
+            return Ok(());
+        };
+        let (spent, limit) = (seen.spent, e.budget.limit_micros);
         let Some(before) = self.spend_marks.swap(&e.id, spent) else {
             return Ok(());
         };
-        let Some(multiple) = crossed(before, spent, limit) else {
+        let from = seen.low.map_or(before, |low| low.min(before));
+        let Some(multiple) = crossed(from, spent, limit) else {
             return Ok(());
         };
         let window_ms = k.limit_window_ms(&e);

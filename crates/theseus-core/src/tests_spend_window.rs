@@ -212,3 +212,42 @@ async fn with_no_window_a_session_is_told_on_its_whole_spend_as_before() {
     assert_eq!(r.notices().len(), 1, "nothing leaves a whole spend");
     assert_eq!(r.reached()[0]["window_hours"], 0);
 }
+
+/// Round 1's B3: the spend falls below the limit and rises back past it
+/// between two checks (the old spend ages out, then speech is booked before
+/// the next turn). The next check sees the least the window held between the
+/// checks and tells the band again, once; a turn in the same band says
+/// nothing, and the next multiple is told.
+#[tokio::test]
+async fn a_band_fallen_below_and_regained_between_two_checks_is_told_again() {
+    let r = rig(8, 168);
+    r.turn().await;
+    r.clock.advance(100 * HOUR);
+    let res = r.turn().await;
+    assert_eq!(r.notices().len(), 1, "past the limit");
+    let exec = res.execution_id.clone().unwrap();
+    r.clock.advance(68 * HOUR + 60_000);
+    r.core
+        .kernel
+        .book_spend(
+            &exec,
+            300_000,
+            theseus_protocol::LedgerKind::SpeechTranscribed,
+            serde_json::json!({}),
+        )
+        .unwrap();
+    r.turn().await;
+    assert_eq!(
+        r.notices().len(),
+        2,
+        "the band is told again: {:?}",
+        r.notices()
+    );
+    r.turn().await;
+    let multiples: Vec<u64> = r
+        .reached()
+        .iter()
+        .map(|x| x["multiple"].as_u64().unwrap())
+        .collect();
+    assert_eq!(multiples, [1, 1, 2]);
+}

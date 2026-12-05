@@ -19,22 +19,32 @@
 //!   reaches a conversation (its calls' settles, a task's carry, speech, a
 //!   judgment's charge, an unknown call resolved) counts once, with no list of
 //!   sources to keep in step. A drop, or one more `resets`, is a reset: the
-//!   window starts again there.
+//!   window starts again there. A conversation the count does not know yet has
+//!   its record before read first, before the append; a read that fails fails
+//!   the frame, so no change is ever counted from a guess.
 //! - **A start rebuilds it from the WAL, off the start path**: the first read
 //!   of a window (`Kernel::limit_spent`, `Kernel::recent_spend`) reads the
 //!   execution records of the window and a day before it, by the kind's index,
 //!   up to the position the store had when this kernel was made; what is
-//!   written after that is the live count's. Behind a `Once`, so a read waits
-//!   for the rebuild rather than seeing a part of it, and a store a test just
-//!   made reads nothing.
+//!   written after that is the live count's. A conversation whose first record
+//!   read falls inside the window has its record before found through its
+//!   session's scope, so its first change counts too. While the rebuild has
+//!   not landed, or failed (it is tried again after a minute), the limit
+//!   counts the whole spend since a reset, never less, and no notice is
+//!   judged: the money gate errs closed.
 //! - **Exact to the minute**: spend leaves the window a minute at a time, and
 //!   the window never holds more than `spent_micros` (what a reset left).
+//! - **The lowest point between two checks**: each addition notes what the
+//!   window held just before it (`Track::low`), so a notice check sees a band
+//!   the spend fell below and rose back into between two checks, and tells it
+//!   again (`Kernel::notice_spend`).
 
 use std::collections::{HashMap, VecDeque};
-use std::sync::{Arc, Mutex, MutexGuard, Once, PoisonError};
+use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use serde::Deserialize;
-use theseus_store::{kinds, NewRecord, Store};
+use theseus_store::{kinds, NewRecord, Record, Store};
 
 use crate::kernel::Kernel;
 use crate::types::*;
@@ -63,6 +73,19 @@ const PAGE: usize = 512;
 /// window are let go (their next record reads its spend before again).
 const TRACKS_MAX: usize = 1024;
 
+/// How long a failed rebuild waits before it is tried again.
+const RETRY_MS: u64 = 60_000;
+
+/// How many of a session's records the search for a conversation's record
+/// before steps back over before it gives up (and counts the first record's
+/// whole spend, erring closed).
+const WALK_MAX: usize = 256;
+
+/// The rebuild's states.
+const NOT_YET: u8 = 0;
+const DONE: u8 = 1;
+const FAILED: u8 = 2;
+
 /// The window's count. Shared by every view of a kernel.
 pub struct SpendWindow {
     /// The limit's window; 0 keeps the whole spend, and counts nothing.
@@ -72,7 +95,11 @@ pub struct SpendWindow {
     /// The store's last position when this kernel was made: the rebuild
     /// reads up to it, and the live count is everything after it.
     start_position: u64,
-    rebuilt: Once,
+    /// `NOT_YET`, `DONE`, or `FAILED` at `failed_at_ms`.
+    state: AtomicU8,
+    failed_at_ms: AtomicU64,
+    /// One rebuild at a time: a read that finds one running waits for it.
+    rebuilding: Mutex<()>,
     st: Mutex<State>,
 }
 
@@ -91,18 +118,21 @@ struct State {
     rebuilt: Option<Rebuilt>,
 }
 
-/// What the start's rebuild read (`Kernel::spend_window_rebuilt`).
+/// What the start's rebuild read (`Kernel::spend_window_rebuilt`): its last
+/// try.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Rebuilt {
     /// Execution records read.
     pub records: u64,
     /// Conversations whose spend it found.
     pub conversations: u64,
+    /// Conversations whose record before the range was looked up.
+    pub looked_back: u64,
     /// The positions it read after, and up to.
     pub after_position: u64,
     pub to_position: u64,
     pub elapsed_ms: u64,
-    /// It failed: the window holds only what was written since the start.
+    /// It failed: the limit counts the whole spend until a try succeeds.
     pub error: Option<String>,
 }
 
@@ -118,6 +148,9 @@ struct Track {
     minutes: VecDeque<(u64, Micros)>,
     /// When it was last reset: nothing before it is in the window.
     reset_at_ms: Option<u64>,
+    /// The least the window held just before an addition since the last
+    /// notice check took it (`SpendWindow::take_low`).
+    low: Option<Micros>,
 }
 
 impl Track {
@@ -132,8 +165,9 @@ impl Track {
 
     /// Its record at `at_ms` says `spent` and `resets`: what the spend grew
     /// by since the record before is spend of that minute. A lower spend or
-    /// another reset starts the window again.
-    fn note(&mut self, spent: Micros, resets: u32, at_ms: u64) {
+    /// another reset starts the window again. With `window_ms`, a live
+    /// record, what the window held just before an addition joins `low`.
+    fn note(&mut self, spent: Micros, resets: u32, at_ms: u64, window_ms: Option<u64>) {
         let at = at_ms.max(self.at_ms);
         if resets != self.resets || spent < self.seen {
             self.minutes.clear();
@@ -142,13 +176,33 @@ impl Track {
         }
         let grew = spent.saturating_sub(self.seen);
         if grew > 0 {
-            let minute = at - at % MINUTE_MS;
-            match self.minutes.back_mut() {
-                Some((m, s)) if *m == minute => *s = s.saturating_add(grew),
-                _ => self.minutes.push_back((minute, grew)),
+            if let Some(w) = window_ms {
+                let held = self.spent_in(at, w);
+                self.low = Some(self.low.map_or(held, |l| l.min(held)));
             }
+            self.add(at, grew);
         }
         (self.seen, self.resets, self.at_ms) = (spent, resets, at);
+    }
+
+    /// `grew` spent in `at`'s minute, after every minute before it.
+    fn add(&mut self, at: u64, grew: Micros) {
+        let minute = at - at % MINUTE_MS;
+        match self.minutes.back_mut() {
+            Some((m, s)) if *m == minute => *s = s.saturating_add(grew),
+            _ => self.minutes.push_back((minute, grew)),
+        }
+    }
+
+    /// `grew` spent in `at`'s minute, before every minute kept: the change of
+    /// the first record the rebuild read, priced once its record before is
+    /// found.
+    fn add_first(&mut self, at: u64, grew: Micros) {
+        let minute = at - at % MINUTE_MS;
+        match self.minutes.front_mut() {
+            Some((m, s)) if *m == minute => *s = s.saturating_add(grew),
+            _ => self.minutes.push_front((minute, grew)),
+        }
     }
 
     /// Let go of the minutes that left every window kept by `now`.
@@ -237,6 +291,15 @@ impl Seen {
             at_ms: p.updated_at_ms,
         })
     }
+
+    /// What this record added after `before`, its record before (`None`: it
+    /// had none, it opened here): all its spend after a reset.
+    fn grew_since(&self, before: Option<Seen>) -> Micros {
+        match before {
+            Some(b) if b.resets == self.resets && self.spent >= b.spent => self.spent - b.spent,
+            _ => self.spent,
+        }
+    }
 }
 
 /// A conversation's record in a frame about to be written, and, when the
@@ -249,6 +312,14 @@ pub(crate) struct Noted {
     before: Option<Option<Seen>>,
 }
 
+/// The first record the rebuild read of a conversation: where it is, its
+/// session's scope, and what it said.
+struct First {
+    position: u64,
+    scope: Option<String>,
+    seen: Seen,
+}
+
 impl SpendWindow {
     pub fn new(window_ms: u64, store: Arc<dyn Store>) -> Self {
         let start_position = store.last_position();
@@ -256,7 +327,9 @@ impl SpendWindow {
             window_ms,
             store,
             start_position,
-            rebuilt: Once::new(),
+            state: AtomicU8::new(NOT_YET),
+            failed_at_ms: AtomicU64::new(0),
+            rebuilding: Mutex::new(()),
             st: Mutex::default(),
         }
     }
@@ -278,10 +351,11 @@ impl SpendWindow {
 
     /// The conversations' records in `frame`, before it is written: for one
     /// the count does not know, its record before, read now (the frame is
-    /// not written yet). Nothing when no window is kept.
-    pub(crate) fn peek(&self, frame: &[NewRecord]) -> Vec<Noted> {
+    /// not written yet). A read that fails fails the frame. Nothing when no
+    /// window is kept.
+    pub(crate) fn peek(&self, frame: &[NewRecord]) -> anyhow::Result<Vec<Noted>> {
         if self.window_ms == 0 {
-            return Vec::new();
+            return Ok(Vec::new());
         }
         let mut out = Vec::new();
         for r in frame.iter().filter(|r| r.kind == kinds::EXECUTION) {
@@ -289,27 +363,28 @@ impl SpendWindow {
                 continue;
             };
             let known = self.lock().tracks.contains_key(id);
-            let before = (!known).then(|| self.before(id, seen));
+            let before = match known {
+                true => None,
+                false => Some(self.before(id, seen)?),
+            };
             out.push(Noted {
                 id: id.clone(),
                 seen,
                 before,
             });
         }
-        out
+        Ok(out)
     }
 
     /// The record of `id` before this one: none (a new execution), or what
-    /// it says; one that cannot be read counts as this one, adding nothing.
-    fn before(&self, id: &str, seen: Seen) -> Option<Seen> {
-        match self.store.latest_by_key(kinds::EXECUTION, id) {
-            Ok(None) => None,
-            Ok(Some(r)) => Some(Seen::of(&r.payload).unwrap_or(seen)),
-            Err(e) => {
-                tracing::warn!(execution = id, error = %e, "spend window: the record before was not read; its first change counts nothing");
-                Some(seen)
-            }
-        }
+    /// it says; one that cannot be read as a conversation's counts as this
+    /// one, adding nothing.
+    fn before(&self, id: &str, seen: Seen) -> anyhow::Result<Option<Seen>> {
+        let r = self
+            .store
+            .latest_by_key(kinds::EXECUTION, id)
+            .map_err(|e| e.context(format!("spend window: reading {id}'s record before")))?;
+        Ok(r.map(|r| Seen::of(&r.payload).unwrap_or(seen)))
     }
 
     /// The frame `noted` came from is written, at `now`.
@@ -325,18 +400,17 @@ impl SpendWindow {
                 Some(None) => Track::default(),
                 None => Track::new(n.seen.spent, n.seen.resets, n.seen.at_ms),
             });
-            t.note(n.seen.spent, n.seen.resets, now);
+            t.note(n.seen.spent, n.seen.resets, now, Some(self.window_ms));
             t.prune(now, keep);
         }
         // Never before the rebuild has landed: a conversation let go then
         // would take the rebuild's older count back at the merge.
-        if st.rebuilt.is_some() && st.tracks.len() > TRACKS_MAX {
+        if st.rebuilt.as_ref().is_some_and(|r| r.error.is_none()) && st.tracks.len() > TRACKS_MAX {
             st.tracks.retain(|_, t| !t.minutes.is_empty());
         }
     }
 
-    /// What `id` spent in the `span_ms` before `now`, once the start's
-    /// rebuild has landed.
+    /// What `id` spent in the `span_ms` before `now`.
     fn spent_in(&self, id: &str, now: u64, span_ms: u64) -> Micros {
         let keep = self.keep_ms();
         let mut st = self.lock();
@@ -346,28 +420,62 @@ impl SpendWindow {
         })
     }
 
-    /// The start's rebuild, once: every read of a window waits for it.
-    fn ready(&self, now: u64) {
-        if self.rebuilt.is_completed() {
-            return;
+    /// The least `id`'s window held just before an addition since this was
+    /// last asked, and none again until the next addition.
+    fn take_low(&self, id: &str) -> Option<Micros> {
+        self.lock().tracks.get_mut(id).and_then(|t| t.low.take())
+    }
+
+    /// Whether the start's rebuild has landed: tried once here (or waited for
+    /// while another read tries it), and again a minute after a failure.
+    fn ready(&self, now: u64) -> bool {
+        let settled = |w: &Self| match w.state.load(Ordering::Acquire) {
+            DONE => Some(true),
+            FAILED
+                if now
+                    < w.failed_at_ms
+                        .load(Ordering::Acquire)
+                        .saturating_add(RETRY_MS) =>
+            {
+                Some(false)
+            }
+            _ => None,
+        };
+        if let Some(ready) = settled(self) {
+            return ready;
         }
-        theseus_store::blocking(|| self.rebuilt.call_once(|| self.rebuild(now)));
+        theseus_store::blocking(|| {
+            let _one = self
+                .rebuilding
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            if let Some(ready) = settled(self) {
+                return ready;
+            }
+            let ok = self.rebuild(now);
+            if !ok {
+                self.failed_at_ms.store(now, Ordering::Release);
+            }
+            self.state
+                .store(if ok { DONE } else { FAILED }, Ordering::Release);
+            ok
+        })
     }
 
     /// Read the window's spend from the WAL, up to `start_position`, and put
-    /// what the live count found since after it.
-    fn rebuild(&self, now: u64) {
+    /// what the live count found since after it. False when a read failed:
+    /// nothing of it is kept.
+    fn rebuild(&self, now: u64) -> bool {
         let t0 = std::time::Instant::now();
-        let from_ms = now.saturating_sub(self.keep_ms() + BEFORE_MS);
         let mut report = Rebuilt {
             to_position: self.start_position,
             ..Rebuilt::default()
         };
-        let read = self.read(from_ms, &mut report);
+        let read = self.read(now, &mut report);
         report.elapsed_ms = t0.elapsed().as_millis() as u64;
         let keep = self.keep_ms();
         let mut st = self.lock();
-        match read {
+        let ok = match read {
             Ok(older) => {
                 report.conversations = older.len() as u64;
                 for (id, mut t) in older {
@@ -382,32 +490,34 @@ impl SpendWindow {
                 tracing::info!(
                     records = report.records,
                     conversations = report.conversations,
+                    looked_back = report.looked_back,
                     ms = report.elapsed_ms,
                     "spend window: rebuilt from the WAL"
                 );
+                true
             }
             Err(e) => {
-                tracing::warn!(error = %format!("{e:#}"), "spend window: not rebuilt; it holds what was spent since the start");
+                tracing::warn!(error = %format!("{e:#}"), "spend window: not rebuilt; the limit counts the whole spend until a try succeeds");
                 report.error = Some(format!("{e:#}"));
+                false
             }
-        }
+        };
         st.rebuilt = Some(report);
+        ok
     }
 
     /// Every conversation's spend by minute from the execution records
-    /// written from `from_ms` to `start_position`. A conversation's first
-    /// record read is where its count starts: it adds nothing.
-    fn read(
-        &self,
-        from_ms: u64,
-        report: &mut Rebuilt,
-    ) -> anyhow::Result<HashMap<ExecutionId, Track>> {
+    /// written from a day before the window to `start_position`. A
+    /// conversation's first record read is its starting point; when it falls
+    /// inside the window, its record before is found and its change counted.
+    fn read(&self, now: u64, report: &mut Rebuilt) -> anyhow::Result<HashMap<ExecutionId, Track>> {
         let mut tracks: HashMap<ExecutionId, Track> = HashMap::new();
         let end = self.start_position;
         if end == 0 {
             return Ok(tracks);
         }
-        let mut after = self.after_position(from_ms, end)?;
+        let mut firsts: HashMap<ExecutionId, First> = HashMap::new();
+        let mut after = self.after_position(now.saturating_sub(self.keep_ms() + BEFORE_MS), end)?;
         report.after_position = after;
         loop {
             let page = self.store.of_kind_after(kinds::EXECUTION, after, PAGE)?;
@@ -420,9 +530,10 @@ impl SpendWindow {
                     continue;
                 };
                 match tracks.get_mut(id) {
-                    Some(t) => t.note(s.spent, s.resets, s.at_ms),
+                    Some(t) => t.note(s.spent, s.resets, s.at_ms, None),
                     None => {
                         tracks.insert(id.clone(), Track::new(s.spent, s.resets, s.at_ms));
+                        firsts.insert(id.clone(), first_of(r, s));
                     }
                 }
             }
@@ -431,7 +542,91 @@ impl SpendWindow {
             }
             after = last;
         }
+        self.price_firsts(now, firsts, &mut tracks, report)?;
         Ok(tracks)
+    }
+
+    /// The change each conversation's first record read made, when that
+    /// record is still inside the window: priced against its record before,
+    /// found through its session's scope.
+    fn price_firsts(
+        &self,
+        now: u64,
+        firsts: HashMap<ExecutionId, First>,
+        tracks: &mut HashMap<ExecutionId, Track>,
+        report: &mut Rebuilt,
+    ) -> anyhow::Result<()> {
+        let keep = self.keep_ms();
+        for (id, f) in firsts {
+            if f.seen.at_ms + MINUTE_MS + keep <= now || f.seen.spent == 0 {
+                continue;
+            }
+            report.looked_back += 1;
+            let grew = match &f.scope {
+                Some(scope) => match self.record_before(scope, &id, f.position)? {
+                    Some(before) => f.seen.grew_since(before),
+                    None => f.seen.spent,
+                },
+                None => f.seen.spent,
+            };
+            if grew > 0 {
+                if let Some(t) = tracks.get_mut(&id) {
+                    t.add_first(f.seen.at_ms, grew);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// The execution record of `id` before position `pos` in its session's
+    /// scope: `Some(None)` inside when it had none (it opened at `pos`). Past
+    /// `WALK_MAX` of the session's records, `None` inside too, so the first
+    /// record's whole spend counts: erring closed.
+    fn record_before(
+        &self,
+        scope: &str,
+        id: &str,
+        pos: u64,
+    ) -> anyhow::Result<Option<Option<Seen>>> {
+        let mut before = pos;
+        for _ in 0..WALK_MAX {
+            let Some(r) = self.last_in_scope_before(scope, before)? else {
+                return Ok(Some(None));
+            };
+            if r.kind == kinds::EXECUTION && r.key.as_deref() == Some(id) {
+                return Ok(Some(Seen::of(&r.payload)));
+            }
+            before = r.position;
+        }
+        tracing::warn!(
+            execution = id,
+            "spend window: no record before within {WALK_MAX} of its session's; its first change counts its whole spend"
+        );
+        Ok(None)
+    }
+
+    /// The last record of `scope` before position `before`, by halving over
+    /// the scope's index.
+    fn last_in_scope_before(&self, scope: &str, before: u64) -> anyhow::Result<Option<Record>> {
+        let (mut lo, mut hi) = (0u64, before);
+        let mut last = None;
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2;
+            match self
+                .store
+                .scan_scope(scope, mid, 1)?
+                .into_iter()
+                .next()
+                .filter(|r| r.position < before)
+            {
+                Some(r) => {
+                    lo = r.position;
+                    last = Some(r);
+                }
+                None => hi = mid,
+            }
+        }
+        Ok(last)
     }
 
     /// The position the rebuild reads after: the last execution record's
@@ -457,6 +652,15 @@ impl SpendWindow {
     }
 }
 
+/// A conversation's first record the rebuild read.
+fn first_of(r: &Record, seen: Seen) -> First {
+    First {
+        position: r.position,
+        scope: r.scope.clone(),
+        seen,
+    }
+}
+
 /// A conversation's spend in the footer's windows (issue 75).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Recent {
@@ -476,6 +680,15 @@ impl Recent {
             window_hours: self.window_ms / 3_600_000,
         }
     }
+}
+
+/// What a notice check reads (`Kernel::notice_spend`): the spend the limit
+/// counts now, and the least the window held just before an addition since
+/// the last check (none for a whole spend, which never falls but by a reset).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NoticeSpend {
+    pub spent: Micros,
+    pub low: Option<Micros>,
 }
 
 impl Kernel {
@@ -500,13 +713,17 @@ impl Kernel {
 
     /// The spend `e`'s limit is judged on: its spend in the trailing window
     /// when it is windowed (never more than its spend since a reset), else
-    /// its spend since it opened or was last reset.
+    /// its spend since it opened or was last reset. While the start's rebuild
+    /// has not landed (it failed: it is tried again after a minute), the whole
+    /// spend since a reset, which the window's never passes.
     pub fn limit_spent(&self, e: &Execution) -> Micros {
         if !self.windowed(e) {
             return e.budget.spent_micros;
         }
         let now = self.now_ms();
-        self.window.ready(now);
+        if !self.window.ready(now) {
+            return e.budget.spent_micros;
+        }
         self.window
             .spent_in(&e.id, now, self.window.window_ms)
             .min(e.budget.spent_micros)
@@ -518,16 +735,44 @@ impl Kernel {
         e.budget.available_with(self.limit_spent(e))
     }
 
+    /// What a notice check of `e`'s limit reads: the spend it counts, and the
+    /// least its window held between this check and the last (taken). `None`
+    /// while the start's rebuild has not landed: no notice is judged on a
+    /// window not yet read.
+    pub fn notice_spend(&self, e: &Execution) -> Option<NoticeSpend> {
+        if !self.windowed(e) {
+            return Some(NoticeSpend {
+                spent: e.budget.spent_micros,
+                low: None,
+            });
+        }
+        let now = self.now_ms();
+        if !self.window.ready(now) {
+            return None;
+        }
+        let spent = e.budget.spent_micros;
+        Some(NoticeSpend {
+            spent: self
+                .window
+                .spent_in(&e.id, now, self.window.window_ms)
+                .min(spent),
+            low: self.window.take_low(&e.id).map(|l| l.min(spent)),
+        })
+    }
+
     /// A conversation's spend in the last 24 hours and in the window its
     /// limit counts, for the footer; `None` where the limit counts the whole
-    /// spend (a task, a pinned limit, no window), whose footer keeps its total.
+    /// spend (a task, a pinned limit, no window), whose footer keeps its
+    /// total, and while the start's rebuild has not landed.
     pub fn recent_spend(&self, e: &Execution) -> Option<Recent> {
         let w = &self.window;
         if !self.windowed(e) {
             return None;
         }
         let now = self.now_ms();
-        w.ready(now);
+        if !w.ready(now) {
+            return None;
+        }
         let spent = e.budget.spent_micros;
         Some(Recent {
             day: w.spent_in(&e.id, now, DAY_MS).min(spent),
@@ -536,7 +781,7 @@ impl Kernel {
         })
     }
 
-    /// What the start's rebuild of the window read, once it has run.
+    /// What the start's rebuild of the window read, at its last try.
     pub fn spend_window_rebuilt(&self) -> Option<Rebuilt> {
         self.window.lock().rebuilt.clone()
     }
@@ -557,9 +802,9 @@ mod tests {
     #[test]
     fn a_track_counts_what_each_record_adds_by_the_minute() {
         let mut t = Track::new(100, 0, 0);
-        t.note(150, 0, 10 * M + 5);
-        t.note(170, 0, 10 * M + 30_000);
-        t.note(200, 0, 12 * M);
+        t.note(150, 0, 10 * M + 5, None);
+        t.note(170, 0, 10 * M + 30_000, None);
+        t.note(200, 0, 12 * M, None);
         assert_eq!(t.minutes, VecDeque::from([(10 * M, 70), (12 * M, 30)]));
         assert_eq!(t.spent_in(12 * M + 1, M), 30);
         assert_eq!(t.spent_in(12 * M + 1, 3 * M), 100);
@@ -572,37 +817,73 @@ mod tests {
     #[test]
     fn a_lower_spend_or_another_reset_starts_the_window_again() {
         let mut t = Track::new(0, 0, 0);
-        t.note(500, 0, M);
-        t.note(0, 1, 2 * M);
+        t.note(500, 0, M, None);
+        t.note(0, 1, 2 * M, None);
         assert_eq!(t.spent_in(3 * M, 10 * M), 0);
         assert_eq!(t.reset_at_ms, Some(2 * M));
         // A reset whose frame also spent: what is spent after it counts.
-        t.note(400, 1, 3 * M);
-        t.note(30, 2, 4 * M);
+        t.note(400, 1, 3 * M, None);
+        t.note(30, 2, 4 * M, None);
         assert_eq!(t.spent_in(5 * M, 10 * M), 30);
         // Time never goes back within a conversation.
-        t.note(40, 2, M);
+        t.note(40, 2, M, None);
         assert_eq!(t.minutes.back(), Some(&(4 * M, 40)));
     }
 
     #[test]
     fn the_live_count_goes_after_what_the_rebuild_read_unless_it_saw_a_reset() {
         let mut older = Track::new(0, 0, 0);
-        older.note(10, 0, M);
-        older.note(25, 0, 5 * M);
+        older.note(10, 0, M, None);
+        older.note(25, 0, 5 * M, None);
         let mut live = Track::new(25, 0, 5 * M);
-        live.note(40, 0, 5 * M + 1);
-        live.note(41, 0, 9 * M);
+        live.note(40, 0, 5 * M + 1, None);
+        live.note(41, 0, 9 * M, None);
         live.after(older.clone());
         assert_eq!(
             live.minutes,
             VecDeque::from([(M, 10), (5 * M, 30), (9 * M, 1)])
         );
         let mut reset = Track::new(25, 0, 5 * M);
-        reset.note(0, 1, 6 * M);
-        reset.note(3, 1, 7 * M);
+        reset.note(0, 1, 6 * M, None);
+        reset.note(3, 1, 7 * M, None);
         reset.after(older);
         assert_eq!(reset.minutes, VecDeque::from([(7 * M, 3)]));
+    }
+
+    /// Each live addition notes what the window held just before it, the
+    /// least since it was last taken: a fall below a band between two checks
+    /// is seen even when an addition brings the spend back.
+    #[test]
+    fn an_addition_notes_the_least_the_window_held_before_it() {
+        let w = 10 * M;
+        let mut t = Track::new(0, 0, 0);
+        t.note(60, 0, 0, Some(w));
+        t.note(110, 0, 5 * M, Some(w));
+        assert_eq!(t.low.take(), Some(0));
+        // The 60 leaves the window at 11 minutes; 60 more come at 12.
+        t.note(170, 0, 12 * M, Some(w));
+        assert_eq!(t.spent_in(12 * M, w), 110);
+        assert_eq!(t.low.take(), Some(50), "the window held 50 just before");
+        // The rebuild's records note no low.
+        t.note(171, 0, 13 * M, None);
+        assert_eq!(t.low, None);
+    }
+
+    #[test]
+    fn a_records_change_is_what_it_added_after_the_one_before() {
+        let s = |spent, resets| Seen {
+            spent,
+            resets,
+            at_ms: 0,
+        };
+        assert_eq!(s(500, 0).grew_since(Some(s(300, 0))), 200);
+        assert_eq!(s(500, 0).grew_since(None), 500, "opened here");
+        assert_eq!(s(40, 1).grew_since(Some(s(300, 0))), 40, "after a reset");
+        assert_eq!(
+            s(40, 0).grew_since(Some(s(300, 0))),
+            40,
+            "a drop is a reset"
+        );
     }
 
     #[test]
