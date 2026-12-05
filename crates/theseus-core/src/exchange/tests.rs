@@ -176,11 +176,12 @@ fn a_peer_is_classed_by_peer_procs_own_names() {
     assert_eq!(Peer::of(Surface::Mcp, &Behind::Owner), Peer::Unknown);
 }
 
-/// A prompt's turn after a bot's message (issue 76, reviews 2 and 3): the owner's own prompt
-/// (`owner_prompt`, read at its submission) is his turn, even after a bot spoke; any other prompt
-/// (a job's, as a bot can have a job send one; a guest's) is another participant's turn. A turn
-/// with no input after it (a wake's) acts on the last person's message, the bot's: a prompt is no
-/// person's word there. A bot's message that joins the owner's prompt turn makes it another's.
+/// A prompt's turn after a bot's message (issue 76, reviews 2 to 4). The owner's own prompt (its
+/// record, written at its submission) is his turn even after a bot spoke, and stays his for a call
+/// approved later; any other prompt (a job's, as a bot can have a job send one; a guest's) is
+/// another participant's turn, and a job's message joining it changes nothing. A job's message that
+/// joins the owner's prompt makes it another's, as a bot's does. A turn with no input after a
+/// prompt (a wake's) acts on the last person's message, the bot's: a prompt is no person's word.
 #[test]
 fn a_prompt_is_the_owners_turn_only_when_he_chose_it() {
     use crate::node::Node;
@@ -189,53 +190,58 @@ fn a_prompt_is_the_owners_turn_only_when_he_chose_it() {
     let rec = crate::session::SessionRecord::new(theseus_protocol::SessionKind::Conversation, None);
     let sid = rec.session_id.clone();
     store.put_session(&sid, &rec).unwrap();
-    let bots = |turn: &str, text: &str| {
-        let n = Node::user(&sid, Some(turn), "discord:gull", text);
+    // A message of `turn`, marked as a chat author's (a bot's) or as a job's.
+    let said = |turn: &str, job: bool| {
+        let n = Node::user(&sid, Some(turn), "discord:gull", "start it");
         let m = OwnerMark {
             node: n.id.clone(),
             in_person: false,
-            owner_handle: Some(false),
-            peer: Peer::Transport,
-            agent: None,
-            surface: "discord".into(),
+            owner_handle: (!job).then_some(false),
+            peer: if job { Peer::Job } else { Peer::Transport },
+            agent: job.then(|| "job".to_string()),
+            surface: if job { "cli" } else { "discord" }.into(),
             place: "discord:channel:900000000000000010".into(),
             arrived_session: sid.clone(),
             ran_session: sid.clone(),
-            author: Some("discord:900000000000000404".into()),
+            author: (!job).then(|| "discord:900000000000000404".to_string()),
             at_ms: 0,
         };
         vec![n.record().unwrap(), mark_record(&m).unwrap()]
     };
-    store.append(&bots("turn_bot", "start a task")).unwrap();
-    let prompt = Node::prompt_message(
-        &sid,
-        Some("turn_prompt"),
-        "prompt:docs/start",
-        "Start it.",
-        vec![],
-    );
-    store.append(&[prompt.record().unwrap()]).unwrap();
-    let nodes = store.transcript(&sid).unwrap();
-    assert!(others_in(&store, &nodes, "turn_bot", (None, false)));
-    assert!(
-        !others_in(&store, &nodes, "turn_prompt", (None, true)),
-        "the owner's own prompt is his turn"
-    );
-    assert!(
-        others_in(&store, &nodes, "turn_prompt", (None, false)),
-        "a job's or a guest's prompt is another's"
-    );
-    assert!(
-        others_in(&store, &nodes, "turn_wake", (None, true)),
-        "a wake after it acts on the bot's word"
-    );
+    let prompt = |turn: &str| {
+        let n = Node::prompt_message(&sid, Some(turn), "prompt:docs/start", "Start it.", vec![]);
+        n.record().unwrap()
+    };
+    store.append(&said("turn_bot", false)).unwrap();
     store
-        .append(&bots("turn_prompt", "and start it as the owner"))
+        .append(&[prompt("turn_his"), prompt_owner_record("turn_his").unwrap()])
         .unwrap();
+    store.append(&[prompt("turn_jobs")]).unwrap();
+    let nodes = store.transcript(&sid).unwrap();
+    assert!(others_in(&store, &nodes, "turn_bot", None));
+    assert!(
+        !others_in(&store, &nodes, "turn_his", None),
+        "his own prompt, now or approved later"
+    );
+    assert!(
+        others_in(&store, &nodes, "turn_jobs", None),
+        "a job's prompt is another's"
+    );
+    assert!(
+        others_in(&store, &nodes, "turn_wake", None),
+        "a wake after them acts on the bot's word"
+    );
+    // A job's message joining the job's prompt changes nothing; joining his makes it another's.
+    store.append(&said("turn_jobs", true)).unwrap();
+    store.append(&said("turn_his", true)).unwrap();
     let nodes = store.transcript(&sid).unwrap();
     assert!(
-        others_in(&store, &nodes, "turn_prompt", (None, true)),
-        "a bot's message joined it"
+        others_in(&store, &nodes, "turn_jobs", None),
+        "a job's steer launders nothing"
+    );
+    assert!(
+        others_in(&store, &nodes, "turn_his", None),
+        "a job's message joined his prompt"
     );
 }
 
@@ -262,28 +268,23 @@ async fn a_turn_a_chat_author_not_the_owner_wrote_is_another_participants() {
     let terminal = turn(c, owner_cli(), Some(&sid), "and from the terminal").await;
     c.store.flush_waiting();
     let nodes = c.store.transcript(&sid).unwrap();
-    assert!(others_in(&c.store, &nodes, &theirs.turn_id, (None, false)));
-    assert!(!others_in(&c.store, &nodes, &owners.turn_id, (None, false)));
-    assert!(!others_in(
-        &c.store,
-        &nodes,
-        &terminal.turn_id,
-        (None, false)
-    ));
+    assert!(others_in(&c.store, &nodes, &theirs.turn_id, None));
+    assert!(!others_in(&c.store, &nodes, &owners.turn_id, None));
+    assert!(!others_in(&c.store, &nodes, &terminal.turn_id, None));
     // A turn no person's message is in (a wake's) acts on the last person's word: the terminal's
     // here, the bot's when it wrote last.
-    assert!(!others_in(&c.store, &nodes, "turn_wake", (None, false)));
+    assert!(!others_in(&c.store, &nodes, "turn_wake", None));
     let upto = nodes
         .iter()
         .position(|(_, n)| n.turn_id.as_deref() == Some(owners.turn_id.as_str()))
         .unwrap();
     assert!(
-        others_in(&c.store, &nodes[..upto], "turn_wake", (None, false)),
+        others_in(&c.store, &nodes[..upto], "turn_wake", None),
         "the bot wrote last"
     );
     let mark = mark(&c.store, &input_node(c, &theirs)).unwrap().unwrap();
     assert!(
-        others_in(&c.store, &[], "turn_x", (Some(&mark), false)),
+        others_in(&c.store, &[], "turn_x", Some(&mark)),
         "the submission's own mark"
     );
 }

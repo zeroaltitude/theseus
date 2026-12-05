@@ -52,13 +52,9 @@ impl Own {
             .unwrap_or_else(|| tc.turn_id.to_string());
         // A turn another participant's message opened or joined is not the
         // owner's own word: it starts no task (issue 76).
-        // What the sink knows is of this turn alone; a call made in an earlier one is judged by
-        // its records (a prompt then counts as no one's).
-        let this = made_in == tc.turn_id;
-        let opened = (
-            tc.sink.arrival.as_deref().filter(|_| this),
-            this && tc.sink.owner_prompt,
-        );
+        // The opening mark the sink holds is this turn's alone; a call made in an earlier one is
+        // judged by that turn's records.
+        let opened = tc.sink.arrival.as_deref().filter(|_| made_in == tc.turn_id);
         if crate::exchange::others_in(tc.store, &nodes, &made_in, opened) {
             return Err(OTHERS.into());
         }

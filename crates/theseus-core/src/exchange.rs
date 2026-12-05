@@ -404,24 +404,46 @@ pub fn mark(store: &Store, node: &str) -> anyhow::Result<Option<OwnerMark>> {
     store.get_meta(&format!("{SAID_PREFIX}{node}"))
 }
 
-/// Whether turn `turn` is another participant's (issue 76): a person who is not the owner, a chat
-/// author by id with no owner's mark (another agent's bot, or a guest), wrote the message that opened
-/// it (`opened`, that submission's own mark) or one that joined it while it ran (the marks beside
-/// `nodes`). A turn whose input is an MCP prompt (its words the server's, origin `mcp`, no mark) is
-/// the owner's own only when he chose it himself (`owner_prompt`, `Core::owner_prompt`, read at its
-/// submission): a job's prompt, a guest's or an agent's is another participant's. A turn with no
-/// input of its own (a wake's, a report's, a job's continuation) acts on the conversation's last
-/// person's message: another participant's when they wrote last, so a wake a bot's message had set
-/// never acts as the owner's (a prompt is no person's word here, whoever chose it). The acts that
-/// need the owner's own turn refuse in one.
+/// The key of the record that an MCP prompt's turn was the owner's own choice (issue 76): written
+/// in the frame of the prompt's input when `Core::owner_prompt` held at its submission, so a call
+/// the turn made and the owner approved later is judged by it too. No record: someone else's prompt.
+pub const PROMPT_OWNER_PREFIX: &str = "prompt_owner.";
+
+/// The record that turn `turn`'s prompt was the owner's own choice.
+pub fn prompt_owner_record(turn: &str) -> anyhow::Result<NewRecord> {
+    NewRecord::json(
+        kinds::META,
+        Some(&format!("{PROMPT_OWNER_PREFIX}{turn}")),
+        &true,
+    )
+}
+
+/// Whether turn `turn`'s prompt was the owner's own choice ([`prompt_owner_record`]).
+pub fn prompt_owned(store: &Store, turn: &str) -> bool {
+    let key = format!("{PROMPT_OWNER_PREFIX}{turn}");
+    store.get_meta::<bool>(&key).ok().flatten() == Some(true)
+}
+
+/// Whether turn `turn` is another participant's (issue 76). It is when:
+/// - the message that opened it (`opened`, that submission's own mark) or one that joined it while
+///   it ran (the marks beside `nodes`) is another's: a chat author by id who is not the owner
+///   (another agent's bot, or a guest), or a job's (a job's `theseus ask` is never the owner's own
+///   word, whoever's turn started the job);
+/// - its input is an MCP prompt (the server's words, origin `mcp`, no mark) that the owner did not
+///   choose himself ([`prompt_owned`]): a job's, a guest's, an agent's;
+/// - it has no input of its own (a wake's, a report's, a job's continuation) and another wrote the
+///   conversation's last person's message, so a wake a bot's message had set never acts as the
+///   owner's (a prompt is no person's word there, whoever chose it).
+///
+/// The acts that need the owner's own turn refuse in one.
 pub fn others_in(
     store: &Store,
     nodes: &[(u64, crate::stub::Stub)],
     turn: &str,
-    (opened, owner_prompt): (Option<&OwnerMark>, bool),
+    opened: Option<&OwnerMark>,
 ) -> bool {
     use crate::node::Origin;
-    let other = |m: &OwnerMark| m.person().is_some_and(|p| p != OWNER);
+    let other = |m: &OwnerMark| m.peer == Peer::Job || m.person().is_some_and(|p| p != OWNER);
     if opened.is_some_and(other) {
         return true;
     }
@@ -431,6 +453,11 @@ pub fn others_in(
     let mine = |n: &crate::stub::Stub| n.turn_id.as_deref() == Some(turn);
     let others =
         |n: &crate::stub::Stub| mark(store, &n.id).ok().flatten().is_some_and(|m| other(&m));
+    // A prompt's turn: his own only when he chose it, whatever joined it after.
+    let prompt = nodes.iter().any(|(_, n)| said(n, Origin::Mcp) && mine(n));
+    if prompt && !prompt_owned(store, turn) {
+        return true;
+    }
     let mut people = nodes
         .iter()
         .map(|(_, n)| n)
@@ -439,12 +466,8 @@ pub fn others_in(
     if this_turn.peek().is_some() {
         return this_turn.any(others);
     }
-    // A prompt's turn: his own when he chose it.
-    if nodes.iter().any(|(_, n)| said(n, Origin::Mcp) && mine(n)) {
-        return !owner_prompt;
-    }
-    // No input of its own: the last person's word, read from the end.
-    people.next_back().is_some_and(others)
+    // No person's message of its own: a prompt he chose is his; else the last person's word.
+    !prompt && people.next_back().is_some_and(others)
 }
 
 /// A mark's record.
