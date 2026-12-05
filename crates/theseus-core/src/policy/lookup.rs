@@ -28,7 +28,10 @@
 //! `xargs`, a wrapper, `eval`, `trap`, a function or an alias defined in the line, `set -x`, a reserved
 //! word in front of a `ps` that prints the environment. Round 1 of the review broke a guard that listed
 //! what may NOT stand beside a lookup three ways in one afternoon; a list of what may cannot be broken by
-//! a name nobody listed, only made to ask more often than it must.
+//! a name nobody listed, only made to ask more often than it must. Round 2 then held each program on the
+//! list to what it can do with what it is handed: `test`, `[` and `[[` evaluate a subscript in a quoted
+//! argument and are off it, and a filter that can read a file may not be named one the shell computes
+//! ([`FILE_READERS`]), nor carry a closing word's redirect from one ([`CLOSERS`]).
 //!
 //! **What this never was, said plainly.** The floor holds a NAME. A lookup in one call and `kill <pid>`
 //! in a later one was never held (`ps -ef`, then `kill N`, needs no floored word), and nor was a lookup
@@ -108,13 +111,30 @@ const PS_VALUE_LETTERS: &str = "CoOp";
 
 /// The programs that may stand beside a lookup in a call it exempts: text filters and answers that read
 /// their input, or the host's name tables or sockets, and run nothing they are handed; and the shell's
-/// words that close a compound. Not here, on purpose: `sort` (`--compress-program` runs one), `sed` (its
-/// `e` runs one), `awk` (`system()`), `rg` (`--pre`), `find` (`-exec`), `xargs`, and every interpreter.
-const ALONGSIDE: [&str; 29] = [
-    ":", "[", "[[", "cat", "column", "cut", "date", "done", "echo", "egrep", "esac", "false",
-    "fgrep", "fi", "getent", "grep", "head", "nl", "printf", "sleep", "ss", "tac", "tail", "test",
-    "tr", "true", "uniq", "wc", "}",
+/// words that close a compound ([`CLOSERS`]). Not here, on purpose: `sort` (`--compress-program` runs
+/// one), `sed` (its `e` runs one), `awk` (`system()`), `rg` (`--pre`), `find` (`-exec`), `xargs`, every
+/// interpreter, and `test`, `[` and `[[`, which evaluate an array subscript or an arithmetic operand
+/// they are handed, a command substitution inside a quote included (review round 2:
+/// `test -v 'a[$(kill "$PID")0]'` runs the `kill`).
+const ALONGSIDE: [&str; 26] = [
+    ":", "cat", "column", "cut", "date", "done", "echo", "egrep", "esac", "false", "fgrep", "fi",
+    "getent", "grep", "head", "nl", "printf", "sleep", "ss", "tac", "tail", "tr", "true", "uniq",
+    "wc", "}",
 ];
+
+/// The programs of [`ALONGSIDE`] that can read a file they are named, or their input redirected from
+/// one (`tr a b < "$F"`): none may be named one the shell computes (`cat "$F"`, where `F` was built
+/// from what a lookup found: review round 2's `/proc/<pid>/environ` spelled with `printf` and no slash),
+/// and none may be told to read its patterns or dates from one. `grep`'s own pattern may be computed
+/// (`grep "pid=$PID,"`).
+const FILE_READERS: [&str; 15] = [
+    "cat", "column", "cut", "date", "egrep", "fgrep", "grep", "head", "nl", "ss", "tac", "tail",
+    "tr", "uniq", "wc",
+];
+
+/// The shell's words that close a compound: they run nothing, and may carry only a redirect to a
+/// descriptor or a device (`done < "$F"` would feed a file to the loop).
+const CLOSERS: [&str; 4] = ["done", "esac", "fi", "}"];
 
 /// The shells a call may give one line to run: its commands are read in their turn.
 const SHELLS: [&str; 5] = ["bash", "sh", "dash", "zsh", "ksh"];
@@ -273,9 +293,47 @@ fn alongside(c: &[String]) -> bool {
         "set" => n[1..].iter().all(|w| stops_on_errors(w)),
         // `printf -v NAME` assigns, as `NAME=` does, and past `RESERVED`.
         "printf" => !n[1..].iter().any(|w| w.starts_with("-v")),
+        p if CLOSERS.contains(&p) => n[1..]
+            .iter()
+            .all(|w| digits(w) || DEVICES.contains(&w.as_str())),
+        p if FILE_READERS.contains(&p) => reads_no_named_file(&n),
         p if ALONGSIDE.contains(&p) => true,
         _ => is_lookup(&n),
     }
+}
+
+/// Whether a file reader of [`FILE_READERS`] is named no file the shell computes, and is told to read
+/// no patterns or dates from a file. `grep`'s pattern, its first word that is no option when no option
+/// gives it one, may be computed; every other computed word (a file, an option's value) keeps the call
+/// asking.
+fn reads_no_named_file(n: &[String]) -> bool {
+    let grep = matches!(n[0].as_str(), "grep" | "egrep" | "fgrep");
+    let cluster_has =
+        |w: &str, c: char| w.starts_with('-') && !w.starts_with("--") && w.contains(c);
+    // A file to read patterns from (`grep -f`, `--file`) or dates from (`date -f`, `--file`).
+    let from_a_file = n[1..]
+        .iter()
+        .any(|w| cluster_has(w, 'f') || w.starts_with("--file"));
+    if (grep || n[0] == "date") && from_a_file {
+        return false;
+    }
+    // A pattern given by an option leaves no pattern among the other words.
+    let mut pattern_left = grep
+        && !n[1..]
+            .iter()
+            .any(|w| cluster_has(w, 'e') || w.starts_with("--regexp"));
+    for w in &n[1..] {
+        let is_option = w.starts_with('-');
+        if !computed(w) {
+            pattern_left &= is_option;
+            continue;
+        }
+        if is_option || !pattern_left {
+            return false;
+        }
+        pattern_left = false;
+    }
+    true
 }
 
 /// A program word the shell computes: a variable, a substitution, or a quote around one.
@@ -290,16 +348,22 @@ fn names_a_path(w: &str) -> bool {
     (v.contains('/') || v.starts_with('~') || w.contains('/')) && !DEVICES.contains(&v)
 }
 
-/// A shell given exactly one line to run, and no other word but its own flags: words after the line
-/// would be the line's `$1`, `$2`, … (`bash -c '"$@"' _ theseusd --version` runs the daemon).
+/// A shell given exactly one line to run, and no other word but its own few flags: words after the
+/// line would be the line's `$1`, `$2`, … (`bash -c '"$@"' _ theseusd --version` runs the daemon). The
+/// flags are `-c` with `-e`, `-u` or `-l` (a login shell reads the user's own profile, as any shell
+/// the owner starts does), and `--norc` or `--noprofile`: not `-i` or `--rcfile` (a file of commands
+/// named in the call), not `-o`/`-O` (an option's name follows), not `-x` (`PS4`).
 fn one_line(argv: &[String]) -> bool {
     let lines = code_lines(argv);
     let [line] = lines.as_slice() else {
         return false;
     };
-    argv[1..]
-        .iter()
-        .all(|w| w.starts_with('-') || w.as_str() == *line)
+    let flag = |w: &str| {
+        ["--norc", "--noprofile"].contains(&w)
+            || w.strip_prefix('-')
+                .is_some_and(|f| !f.is_empty() && f.chars().all(|c| "celu".contains(c)))
+    };
+    argv[1..].iter().all(|w| w.as_str() == *line || flag(w))
 }
 
 /// `set` with only the options that make a shell stop on an error (`-e`, `-u`, `-o pipefail`): not `-x`,

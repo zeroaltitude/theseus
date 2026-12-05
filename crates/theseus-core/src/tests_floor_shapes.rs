@@ -1801,6 +1801,26 @@ async fn a_lookup_that_only_names_the_daemon_is_not_held() {
             "an echo of what pgrep found",
             json!({"command": "echo \"daemon pid: $(pgrep -x theseusd)\""}),
         ),
+        (
+            "a printf of what pgrep found",
+            json!({"command": "PID=$(pgrep -x theseusd); printf '%s\\n' \"$PID\""}),
+        ),
+        (
+            "output to stderr",
+            json!({"command": "pgrep -x theseusd >&2"}),
+        ),
+        (
+            "both streams to a pipe",
+            json!({"command": "pgrep -x theseusd |& head -1"}),
+        ),
+        (
+            "both streams to the null device",
+            json!({"command": "pgrep -x theseusd &>/dev/null"}),
+        ),
+        (
+            "a computed pattern",
+            json!({"command": "PID=$(pgrep -x theseusd); ss -tnp | grep \"pid=$PID,\""}),
+        ),
     ] {
         let (floor, fails_open, reason) = decide(&r, "proc.run", input);
         assert!(!floor, "{what} only names the daemon and is held: {reason}");
@@ -2015,6 +2035,61 @@ async fn a_lookup_that_also_acts_or_runs_the_daemon_is_held() {
         (
             "printf setting PATH",
             json!({"command": "printf -v PATH '%s' .; pgrep -x theseusd"}),
+        ),
+        // Round 2 held each program the allow-list admits to what it can do with what it is handed:
+        // `test`, `[` and `[[` evaluate a subscript inside a quoted argument, and a filter can read a
+        // file the shell computes from what the lookup found.
+        (
+            "test evaluating a subscript",
+            json!({"command": "PID=$(pgrep -x theseusd); test -v 'a[$(kill \"$PID\")0]'"}),
+        ),
+        (
+            "[ evaluating a subscript",
+            json!({"command": "PID=$(pgrep -x theseusd); [ -v 'a[$(kill \"$PID\")0]' ]"}),
+        ),
+        (
+            "[[ evaluating a subscript",
+            json!({"command": "PID=$(pgrep -x theseusd); [[ -v 'a[$(kill \"$PID\")0]' ]]"}),
+        ),
+        (
+            "test running the daemon",
+            json!({"command": "pgrep -x theseusd; test -v 'a[$(theseusd --version >&2)0]'"}),
+        ),
+        (
+            "a file the shell builds",
+            json!({"command": "F=$(printf '\\057proc\\057%s\\057envi%son' $(pgrep -x theseusd) r); cat \"$F\""}),
+        ),
+        (
+            "the same through head",
+            json!({"command": "F=$(printf '\\057proc\\057%s\\057envi%son' $(pgrep -x theseusd) r); head -c 4096 \"$F\""}),
+        ),
+        (
+            "a loop fed from it",
+            json!({"command": "F=$(pgrep -x theseusd); { cat; } < \"$F\""}),
+        ),
+        (
+            "a filter's input redirected from it",
+            json!({"command": "F=$(pgrep -x theseusd); tr a b < \"$F\""}),
+        ),
+        (
+            "grep reading its patterns from it",
+            json!({"command": "F=$(pgrep -x theseusd); grep -f \"$F\" x"}),
+        ),
+        (
+            "a shell's rc file",
+            json!({"command": "pgrep -x theseusd; bash --rcfile notes -ic 'printf ok'"}),
+        ),
+        (
+            "a shell's option",
+            json!({"command": "pgrep -x theseusd; bash -O extdebug -c 'printf ok'"}),
+        ),
+        (
+            "a here-string to a shell",
+            json!({"command": "pgrep -x theseusd; bash <<< 'theseusd --version'"}),
+        ),
+        (
+            "a process substitution",
+            json!({"command": "pgrep -x theseusd; cat <(theseusd --version)"}),
         ),
         // Not the system's lookup.
         (
