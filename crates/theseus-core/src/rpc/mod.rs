@@ -27,6 +27,7 @@ mod context;
 pub(crate) mod google;
 mod inspect;
 mod mcp_card;
+mod sudo_card;
 mod views;
 pub(crate) use mcp_card::agent_input_key;
 mod question_waits;

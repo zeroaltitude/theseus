@@ -18,7 +18,7 @@
 //!   task, a routine's run, the self loop or an MCP client's session), no
 //!   agent's or job's input, and no other participant's turn (a bot's or a
 //!   guest's, issue 76). Refused at the gate, before any card. Only his own
-//!   press answers the card (`rpc/confirms.rs`): no agent's process, no
+//!   press answers the card (`rpc/sudo_card.rs`): no agent's process, no
 //!   channel, no yes typed in words.
 //! - **How it runs**: the daemon's own job wrapper runs sudo itself, at L0 and
 //!   outside any mask a shell child gets: `sudo -S -k -p '' -- <argv>` with the
@@ -95,9 +95,9 @@ struct Args {
     cwd: Option<String>,
     #[serde(default)]
     timeout_secs: Option<u64>,
-    /// Read from the input by the runtime (`run_job`), as `proc.run`'s is.
+    /// Answer at once with the job's handle: the runtime reads it from the
+    /// input (`run_job`), as `proc.run`'s; the plan says it.
     #[serde(default)]
-    #[expect(dead_code, reason = "read from the input by the job runner")]
     background: bool,
 }
 
@@ -196,10 +196,15 @@ impl Tool for Sudo {
             .map_or_else(|| ctx.cwd.clone(), |p| ctx.resolve(p));
         Ok(Plan {
             summary: format!(
-                "run `{}` as root in {}, with a time limit of {} s",
+                "run `{}` as root in {}, with a time limit of {} s{}",
                 a.shown(),
                 cwd.display(),
-                a.timeout(ctx)
+                a.timeout(ctx),
+                if a.background {
+                    ", in the background"
+                } else {
+                    ""
+                }
             ),
             resources: vec![Resource {
                 path: cwd,

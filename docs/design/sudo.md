@@ -56,7 +56,8 @@ nothing runs and no card is made).
 A continuation of the owner's own turn (after one card is answered, or a job ends) may raise the next card: each call
 still waits for its own press.
 
-**The answer** to a sudo card counts only from the owner's own hand (`rpc/confirms.rs`, `places::owner_in_person_of`):
+**The answer** to a sudo card counts only from the owner's own hand (`rpc/sudo_card.rs`, a check after `judge_act`, as
+`mcp_card.rs` keeps an MCP server's card; `places::owner_in_person_of`):
 never from an agent's or a job's process on the CLI or the web socket, never from a channel, and never as a yes typed or
 spoken in words (`judge_typed_settings`, `by_press_only`). A decline is anyone's who may answer at all.
 
@@ -90,7 +91,11 @@ now carry every job's `exit_code` beside `duration_ms`. Jev's gate judges the ca
 ## What it does not do
 
 - A command sudo runs without asking for a password (a `NOPASSWD` rule) while a password is configured inherits the
-  unread line on its input. It runs as root already; what it prints is scrubbed, as above.
+  unread line on its input. It runs as root already, and its result is scrubbed, as above; but should it print the
+  line, the job's raw output file in the private spool holds it until the result is written, since that file is the
+  record of what the job printed (`kernel/redact.rs`). With no password configured (the default) nothing is fed.
+  Open: the review's first finding, waiting on a ruling (two sudo calls, `sudo -S -p '' -v` and then the command
+  with `-n` and no input, so the command never reads it).
 - `job_stop` and a time limit reach sudo, which passes the signal to the command; a root command that ignores it can
   outlive the job's stop, which says so in its verdict.
 - `sudoers`' `requiretty` makes sudo refuse: the job has no terminal.
