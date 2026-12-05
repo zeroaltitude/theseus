@@ -44,6 +44,8 @@ impl Shared {
             id: channel.to_string(),
             name: Some(label.to_string()),
             users,
+            // Only the bindings file lists bots (issue 76).
+            bots: Vec::new(),
             mention_only: false,
             private: Some(true),
             voice: false,

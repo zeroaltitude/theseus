@@ -28,6 +28,9 @@ pub(super) struct Inbound {
     /// The task whose Follow mirror this message replies to
     /// (theseus-esxyb): the owner's word to that task.
     pub(super) task: Option<String>,
+    /// A bot wrote it, one the place lists (issue 76): its words are a turn's
+    /// alone. It runs no control and joins no turn already running.
+    pub(super) bot: bool,
 }
 
 impl Inbound {

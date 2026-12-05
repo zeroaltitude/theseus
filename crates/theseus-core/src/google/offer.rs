@@ -78,6 +78,9 @@ pub fn run(account: &str, tc: &TurnCtx<'_>) -> Result<(String, Value), String> {
     if tc.class != PlaceClass::Private {
         return Err("a Google consent is offered only in a private place".into());
     }
+    if tc.others_turn() {
+        return Err(crate::mcp::offer::OTHERS.into());
+    }
     use crate::mcp::offer::{already_offered, card_due, card_staged};
     if let Err(minutes) = card_due(tc.store, "google") {
         return Ok((

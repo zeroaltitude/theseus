@@ -34,10 +34,15 @@ impl TurnRunner {
             t => t,
         };
         super::title_step::retitle(session, title, self.cfg.sessions.retitle_within_turns);
-        let records = nodes
+        let mut records = nodes
             .iter()
             .map(Node::record)
             .collect::<Result<Vec<NewRecord>>>()?;
+        // The owner chose this prompt himself (`Core::owner_prompt`): kept with its input, so a
+        // call the turn makes, approved later, is still judged his (issue 76).
+        if t.tc.sink.owner_prompt {
+            records.push(crate::exchange::prompt_owner_record(turn_id)?);
+        }
         let framed = t.tc.store.with_session(sid, |mut rec| {
             let mut frame = records.clone();
             if let Some(m) = moved {

@@ -457,6 +457,9 @@ impl Shared {
         let key = format!("channel:{}", c.id);
         self.task_threads
             .configure(channel.get(), c.task_threads && !c.voice);
+        let bots = c.bots.iter().map(|b| snowflake("bot id", b));
+        self.bots
+            .list(channel.get(), bots.collect::<anyhow::Result<Vec<_>>>()?);
         let (label, mention_only) = (c.label(), c.mention_only);
         self.clone()
             .start_place(
@@ -643,6 +646,8 @@ impl Shared {
                 _ => None,
             };
             r.fresh.remove(key);
+            let channel = key.strip_prefix("channel:").and_then(|c| c.parse().ok());
+            self.bots.forget(key, channel);
             let sid = place.as_ref().and_then(|tx| {
                 let sid = r
                     .by_session
@@ -683,6 +688,8 @@ impl Shared {
                 let show = super::show::Show::of_channel(c);
                 if let Ok(id) = c.id.parse() {
                     self.task_threads.configure(id, c.task_threads && !c.voice);
+                    self.bots
+                        .list(id, c.bots.iter().filter_map(|b| b.parse().ok()).collect());
                 }
                 self.pings
                     .set(&format!("discord:{key}"), PlacePings::of_channel(c));

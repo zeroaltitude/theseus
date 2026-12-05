@@ -380,6 +380,9 @@ pub struct EventSink {
     /// job (`Core::owner_input`): a task takes it as a steer
     /// (theseus-slmj1).
     pub owner: bool,
+    /// The input is an MCP prompt the owner chose himself (`Core::owner_prompt`;
+    /// issue 76): its turn's input is his, though the words are the server's.
+    pub owner_prompt: bool,
     /// The agent's process behind the connection the input came from, when
     /// there is one (`peer_proc`): what an agent typed is not the owner's own
     /// word for an act that is the owner's alone (`mcp.attach`, issue 22).
@@ -397,6 +400,7 @@ impl EventSink {
             session_id: session_id.to_string(),
             surface: None,
             owner: false,
+            owner_prompt: false,
             agent: None,
             arrival: None,
         }
@@ -411,6 +415,12 @@ impl EventSink {
     /// The sink of the owner's own input (theseus-slmj1).
     pub fn from_owner(mut self, owner: bool) -> Self {
         self.owner = owner;
+        self
+    }
+
+    /// The sink of an MCP prompt the owner chose himself (issue 76).
+    pub fn from_owner_prompt(mut self, yes: bool) -> Self {
+        self.owner_prompt = yes;
         self
     }
 

@@ -176,6 +176,192 @@ fn a_peer_is_classed_by_peer_procs_own_names() {
     assert_eq!(Peer::of(Surface::Mcp, &Behind::Owner), Peer::Unknown);
 }
 
+/// A prompt's turn after a bot's message (issue 76, reviews 2 to 4). The owner's own prompt (its
+/// record, written at its submission) is his turn even after a bot spoke, and stays his for a call
+/// approved later; any other prompt (a job's, as a bot can have a job send one; a guest's) is
+/// another participant's turn, and a job's message joining it changes nothing. A job's message that
+/// joins the owner's prompt makes it another's, as a bot's does. A turn with no input after a
+/// prompt (a wake's) acts on the last person's message, the bot's: a prompt is no person's word.
+#[test]
+fn a_prompt_is_the_owners_turn_only_when_he_chose_it() {
+    use crate::node::Node;
+    let dir = tempfile::tempdir().unwrap();
+    let store = crate::store::Store::open(&dir.path().join("store")).unwrap();
+    let rec = crate::session::SessionRecord::new(theseus_protocol::SessionKind::Conversation, None);
+    let sid = rec.session_id.clone();
+    store.put_session(&sid, &rec).unwrap();
+    // A message of `turn`, marked as a chat author's (a bot's) or as a job's.
+    let said = |turn: &str, job: bool| {
+        let n = Node::user(&sid, Some(turn), "discord:gull", "start it");
+        let m = OwnerMark {
+            node: n.id.clone(),
+            in_person: false,
+            owner_handle: (!job).then_some(false),
+            peer: if job { Peer::Job } else { Peer::Transport },
+            agent: job.then(|| "job".to_string()),
+            surface: if job { "cli" } else { "discord" }.into(),
+            place: "discord:channel:900000000000000010".into(),
+            arrived_session: sid.clone(),
+            ran_session: sid.clone(),
+            author: (!job).then(|| "discord:900000000000000404".to_string()),
+            at_ms: 0,
+        };
+        vec![n.record().unwrap(), mark_record(&m).unwrap()]
+    };
+    let prompt = |turn: &str| {
+        let n = Node::prompt_message(&sid, Some(turn), "prompt:docs/start", "Start it.", vec![]);
+        n.record().unwrap()
+    };
+    store.append(&said("turn_bot", false)).unwrap();
+    store
+        .append(&[prompt("turn_his"), prompt_owner_record("turn_his").unwrap()])
+        .unwrap();
+    store.append(&[prompt("turn_jobs")]).unwrap();
+    let nodes = store.transcript(&sid).unwrap();
+    assert!(others_in(&store, &nodes, "turn_bot", None));
+    assert!(
+        !others_in(&store, &nodes, "turn_his", None),
+        "his own prompt, now or approved later"
+    );
+    assert!(
+        others_in(&store, &nodes, "turn_jobs", None),
+        "a job's prompt is another's"
+    );
+    assert!(
+        others_in(&store, &nodes, "turn_wake", None),
+        "a wake after them acts on the bot's word"
+    );
+    // A job's message joining the job's prompt changes nothing; joining his makes it another's.
+    store.append(&said("turn_jobs", true)).unwrap();
+    store.append(&said("turn_his", true)).unwrap();
+    let nodes = store.transcript(&sid).unwrap();
+    assert!(
+        others_in(&store, &nodes, "turn_jobs", None),
+        "a job's steer launders nothing"
+    );
+    assert!(
+        others_in(&store, &nodes, "turn_his", None),
+        "a job's message joined his prompt"
+    );
+}
+
+/// A conversation a prompt opened (issue 76, check 5): a job's prompt (no record) stands for the
+/// turns with no input after it, so a wake it set is another participant's; the owner's prompt
+/// stands for its own turn alone, so a wake after it acts on the input before it (none here: no
+/// one else wrote, the wake is not another's; a bot's message before it: the bot's).
+#[test]
+fn a_prompt_no_one_chose_stands_for_the_wakes_after_it() {
+    use crate::node::Node;
+    let dir = tempfile::tempdir().unwrap();
+    let store = crate::store::Store::open(&dir.path().join("store")).unwrap();
+    let conversation = || {
+        let rec =
+            crate::session::SessionRecord::new(theseus_protocol::SessionKind::Conversation, None);
+        store.put_session(&rec.session_id, &rec).unwrap();
+        rec.session_id
+    };
+    let prompt = |sid: &str, turn: &str| {
+        let n = Node::prompt_message(sid, Some(turn), "prompt:docs/start", "Start it.", vec![]);
+        n.record().unwrap()
+    };
+    let jobs = conversation();
+    store.append(&[prompt(&jobs, "turn_jobs")]).unwrap();
+    let nodes = store.transcript(&jobs).unwrap();
+    assert!(others_in(&store, &nodes, "turn_jobs", None));
+    assert!(
+        others_in(&store, &nodes, "turn_wake", None),
+        "the job's prompt's wake"
+    );
+    let his = conversation();
+    store
+        .append(&[
+            prompt(&his, "turn_his"),
+            prompt_owner_record("turn_his").unwrap(),
+        ])
+        .unwrap();
+    let nodes = store.transcript(&his).unwrap();
+    assert!(
+        !others_in(&store, &nodes, "turn_wake", None),
+        "his prompt's wake, no one else wrote"
+    );
+    let bot = Node::user(&his, Some("turn_bot"), "discord:gull", "start it");
+    let m = OwnerMark {
+        node: bot.id.clone(),
+        in_person: false,
+        owner_handle: Some(false),
+        peer: Peer::Transport,
+        agent: None,
+        surface: "discord".into(),
+        place: "discord:channel:900000000000000010".into(),
+        arrived_session: his.clone(),
+        ran_session: his.clone(),
+        author: Some("discord:900000000000000404".into()),
+        at_ms: 0,
+    };
+    store
+        .append(&[bot.record().unwrap(), mark_record(&m).unwrap()])
+        .unwrap();
+    store
+        .append(&[
+            prompt(&his, "turn_his2"),
+            prompt_owner_record("turn_his2").unwrap(),
+        ])
+        .unwrap();
+    let nodes = store.transcript(&his).unwrap();
+    assert!(
+        !others_in(&store, &nodes, "turn_his2", None),
+        "his prompt's own turn"
+    );
+    assert!(
+        others_in(&store, &nodes, "turn_wake2", None),
+        "past his prompt, the bot's word"
+    );
+}
+
+/// Whose turn it is, by its message's mark (issue 76): a chat author who is
+/// not the owner makes it another participant's; the owner's own message on
+/// a chat transport does not, nor does the terminal's. The submission's own
+/// mark answers before its record is read.
+#[tokio::test]
+async fn a_turn_a_chat_author_not_the_owner_wrote_is_another_participants() {
+    let r = rig(3, |_| {});
+    let c = &r.core;
+    let by = |user: &str, session: Option<&str>| {
+        json!({"session_id": session, "input": "is the gate green?",
+               "speaking": {"discord": {"user_id": user, "channel_id": "55"}}})
+    };
+    let dc = || Client::new("discord#1", Surface::Discord);
+    let res = |r: Response| -> TurnSubmitResult {
+        assert!(r.error.is_none(), "{:?}", r.error);
+        serde_json::from_value(r.result.unwrap()).unwrap()
+    };
+    let theirs = res(call(c, dc(), "turn.submit", by("77", None)).await);
+    let sid = theirs.session_id.clone();
+    let owners = res(call(c, dc(), "turn.submit", by("42", Some(&sid))).await);
+    let terminal = turn(c, owner_cli(), Some(&sid), "and from the terminal").await;
+    c.store.flush_waiting();
+    let nodes = c.store.transcript(&sid).unwrap();
+    assert!(others_in(&c.store, &nodes, &theirs.turn_id, None));
+    assert!(!others_in(&c.store, &nodes, &owners.turn_id, None));
+    assert!(!others_in(&c.store, &nodes, &terminal.turn_id, None));
+    // A turn no person's message is in (a wake's) acts on the last person's word: the terminal's
+    // here, the bot's when it wrote last.
+    assert!(!others_in(&c.store, &nodes, "turn_wake", None));
+    let upto = nodes
+        .iter()
+        .position(|(_, n)| n.turn_id.as_deref() == Some(owners.turn_id.as_str()))
+        .unwrap();
+    assert!(
+        others_in(&c.store, &nodes[..upto], "turn_wake", None),
+        "the bot wrote last"
+    );
+    let mark = mark(&c.store, &input_node(c, &theirs)).unwrap().unwrap();
+    assert!(
+        others_in(&c.store, &[], "turn_x", Some(&mark)),
+        "the submission's own mark"
+    );
+}
+
 #[tokio::test]
 async fn a_terminal_turn_writes_its_mark_exchange_touches_and_row() {
     let r = rig(2, |_| {});

@@ -34,6 +34,7 @@ fn message(text: &str) -> Inbound {
         reply_turn: None,
         reply_unheld: None,
         task: None,
+        bot: false,
     }
 }
 
