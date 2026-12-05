@@ -131,9 +131,9 @@ pub struct Plan {
     #[cfg_attr(test, ts(skip))]
     pub card: Option<Value>,
     /// The strings of an MCP call's own arguments, which only its server
-    /// understands. The floor judges each one whole as the path it names,
-    /// when it names one (`ToolPolicy::view`), as it judges a file tool's
-    /// path; nothing here is read as a shell line, and no command's text is
+    /// understands. The floor judges each one WHOLE as the path it would be
+    /// (`policy::typed_path`), as it judges a file tool's path; nothing here
+    /// is read as a shell line, a flag or a program, and no command's text is
     /// read by the gate at all. Held in memory, as `authority`: the record
     /// keeps the verdict in its reason, so a node's layout is unchanged.
     #[serde(skip)]

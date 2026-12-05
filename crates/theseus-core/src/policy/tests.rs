@@ -24,7 +24,7 @@ fn a_path_argument_reads_its_tilde_and_not_its_variables() {
     let cwd = Path::new("/invented/work");
     let args: Vec<PathBuf> = ["~/x.txt", "$HOME/y.txt"]
         .iter()
-        .filter_map(|a| path_word(a, cwd))
+        .filter_map(|a| typed_path(a, cwd))
         .collect();
     let at: Vec<&Path> = args.iter().map(PathBuf::as_path).collect();
     assert_eq!(
@@ -34,6 +34,38 @@ fn a_path_argument_reads_its_tilde_and_not_its_variables() {
             paths::canonical_best_effort(&cwd.join("$HOME/y.txt")).as_path(),
         ]
     );
+}
+
+/// A typed argument is a path WHOLE or none (the owner, 2026-12-05: no
+/// security decision reads a command line): a flag's value is not split off,
+/// no word of a line is read on its own, and a bare name is a path relative to
+/// the call's directory, as a server given it would open it. A string that
+/// cannot name a file is no path at all.
+#[test]
+fn a_typed_argument_is_judged_whole() {
+    let cwd = Path::new("/invented/work");
+    let whole = |s: &str| typed_path(s, cwd);
+    for s in ["--file=/invented/state/store", "cat /invented/state/store"] {
+        assert_eq!(
+            whole(s),
+            Some(paths::canonical_best_effort(&cwd.join(s))),
+            "{s} is one relative path, never the path inside it"
+        );
+    }
+    assert_eq!(
+        whole("notes.md"),
+        Some(paths::canonical_best_effort(&cwd.join("notes.md")))
+    );
+    assert_eq!(
+        whole("/invented/state/store/../store/x"),
+        Some(paths::canonical_best_effort(Path::new(
+            "/invented/state/store/x"
+        )))
+    );
+    let long = "x".repeat(PATH_MAX + 1);
+    for s in ["", "a\0b", long.as_str()] {
+        assert_eq!(whole(s), None, "{s:?} names no file");
+    }
 }
 
 /// A tool by name only: the gate looks at nothing else about it.

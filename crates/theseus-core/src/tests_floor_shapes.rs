@@ -242,6 +242,60 @@ async fn the_floor_holds_an_mcp_calls_arguments() {
     }
 }
 
+/// The typed check both ways (the owner, 2026-12-05: no security decision
+/// reads a command line). A string is judged WHOLE as the path it would be:
+/// the floored file by its full path, relative to the call's directory (the
+/// first root, for an MCP call) or through `..` is held; a string that only
+/// MENTIONS it -- a shell line, a flag's value, a sentence, a URL -- is not,
+/// and neither is the vault's program or Theseus's own by name.
+#[tokio::test]
+async fn an_mcp_argument_is_judged_whole_and_never_read_as_a_line() {
+    let r = own_files(Posture::Open, |_, _, _| vec![]);
+    let p = r.agents.to_string_lossy().into_owned();
+    let rel = r
+        .agents
+        .strip_prefix(&r.root)
+        .unwrap()
+        .to_string_lossy()
+        .into_owned();
+    let plan = |s: &str| Plan {
+        summary: format!("mcp:notes/append {s}"),
+        lines: vec![s.to_string()],
+        ..Default::default()
+    };
+    let held = [
+        p.clone(),
+        rel.clone(),
+        format!("./{rel}"),
+        format!(
+            "{}/../{}/{rel}",
+            r.root.display(),
+            r.root.file_name().unwrap().to_string_lossy()
+        ),
+    ];
+    for s in &held {
+        let (floor, fails_open, reason) = decide_plan(&r, &plan(s));
+        assert!(
+            floor && !fails_open,
+            "{s} is the floored file whole: {reason}"
+        );
+    }
+    let mentions = [
+        format!("cat {p}"),
+        format!("--file={p}"),
+        format!("$(cat {p})"),
+        format!("see {p} for the rules"),
+        format!("file://{p}"),
+        "op".to_string(),
+        "theseusd".to_string(),
+        "op read op://v/i/f".to_string(),
+    ];
+    for s in &mentions {
+        let (floor, _, reason) = decide_plan(&r, &plan(s));
+        assert!(!floor, "{s} only mentions, and is held: {reason}");
+    }
+}
+
 /// The gate never sees a tool, only its `Plan`: `ToolPolicy::view` is the one
 /// reader. So the set of ways a call can name a path IS the set of `Plan`
 /// fields, and this destructure names every one of them with no `..`.

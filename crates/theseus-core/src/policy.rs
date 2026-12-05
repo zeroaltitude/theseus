@@ -266,21 +266,23 @@ pub const MCP_PREFIX: &str = "mcp:";
 /// What the floor's paths hold, in the operator's words.
 const FLOOR_STATE: &str = "Theseus's own state or the 1Password token";
 
-/// One string an MCP call is given, as the path it names, resolved against
-/// `cwd`: absolute, `~`, `.`-relative, or containing a separator;
-/// `--opt=value` is judged by its value. Plain words (`status`, `-la`) are not
-/// paths. The floor judges each such string whole, as a typed argument.
-fn path_word(a: &str, cwd: &Path) -> Option<PathBuf> {
-    let v = match a.split_once('=') {
-        Some((k, v)) if k.starts_with('-') => v,
-        _ if a.starts_with('-') => return None,
-        _ => a,
-    };
-    let looks = v.starts_with('/') || v.starts_with('~') || v.starts_with('.') || v.contains('/');
-    if v.is_empty() || !looks {
+/// The longest string read as a path: Linux's `PATH_MAX`. A longer one names
+/// no file.
+const PATH_MAX: usize = 4096;
+
+/// One string a call is given as a typed value (an MCP call's argument),
+/// judged WHOLE as the path it would be: `~` read as the home, a relative one
+/// resolved against `cwd`, links and `..` followed. Nothing in it is read as a
+/// shell line, a flag (`--file=x` is the path `--file=x`, not `x`) or a
+/// program, so a string that only mentions a floored path, or names the
+/// vault's program or Theseus's own, is no path of the floor's (the owner,
+/// 2026-12-05: no security decision reads a command line). None for a string
+/// that can name no file: empty, longer than `PATH_MAX`, or holding a NUL.
+pub(crate) fn typed_path(s: &str, cwd: &Path) -> Option<PathBuf> {
+    if s.is_empty() || s.len() > PATH_MAX || s.contains('\0') {
         return None;
     }
-    let expanded = crate::config::expand_home(v);
+    let expanded = crate::config::expand_home(s);
     let full = if expanded.is_absolute() {
         expanded
     } else {
@@ -296,7 +298,7 @@ struct View {
     /// the floor read.
     resources: Vec<PathBuf>,
     /// Each string an MCP call is given (`Plan::lines`), judged whole as the
-    /// path it names, when it names one: the floor.
+    /// path it would be (`typed_path`): the floor.
     handed: Vec<(String, PathBuf)>,
 }
 
@@ -532,9 +534,9 @@ impl ToolPolicy {
             .cloned()
             .or_else(|| self.roots.first().cloned())
             .unwrap_or_default();
-        // An MCP call's arguments are typed: each string is a path only when
-        // the whole of it is one, resolved against every directory the call
-        // runs in. Nothing in it is read as a shell line.
+        // An MCP call's arguments are typed: each string is judged whole as
+        // the path it would be, resolved against every directory the call
+        // runs in. Nothing in it is read as a shell line, a flag or a program.
         let dirs: Vec<&Path> = match cwds.is_empty() {
             true => vec![cwd.as_path()],
             false => cwds.iter().map(PathBuf::as_path).collect(),
@@ -544,7 +546,7 @@ impl ToolPolicy {
             .iter()
             .flat_map(|l| {
                 dirs.iter()
-                    .filter_map(move |d| path_word(l, d).map(|p| (l.clone(), p)))
+                    .filter_map(move |d| typed_path(l, d).map(|p| (l.clone(), p)))
             })
             .collect();
         View { resources, handed }
