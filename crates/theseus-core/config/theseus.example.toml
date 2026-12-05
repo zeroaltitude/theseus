@@ -480,8 +480,8 @@ max_connections = 0
 # minute at a time, and a notice comes again once the spend falls below its
 # multiple and rises past it. A task's own budget, a place's ceiling and an MCP
 # client's limit count their whole spend. 0 counts a conversation's whole spend,
-# as before. The terminal UI and cockpit show the last 24 hours and the window;
-# the Discord reply footer is unchanged.
+# as before. A reply's footer says this reply's cost, and what its conversation
+# spent in the last 24 hours and in the window.
 # daily_spend_ceiling_usd is a backstop, not a budget (theseus-kp20): every
 # model call the daemon makes in a local day (turns, tasks, the judge,
 # consolidation, compaction, learning runs, speech) counts toward it, and it
