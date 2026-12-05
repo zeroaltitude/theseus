@@ -487,13 +487,7 @@ fn shell_commands(line: &str) -> Vec<Vec<String>> {
     let mut argv: Vec<String> = vec![];
     let mut word = String::new();
     let mut quote: Option<char> = None;
-    // A substitution inside double quotes runs commands of its own, so they
-    // are read unquoted until it closes, and the quote resumes after it:
-    // `echo "$(op item get x --reveal)"` was one word to this reader, and the
-    // vault's CLI ran with nothing asked. Each entry is the count of open
-    // parentheses its `$(` made, or `None` for a backtick; `open` counts them.
-    let mut resume: Vec<Option<usize>> = vec![];
-    let mut open = 0usize;
+    let mut inside = Substitutions::default();
     let mut chars = line.chars().peekable();
     macro_rules! end_word {
         () => {
@@ -523,39 +517,13 @@ fn shell_commands(line: &str) -> Vec<Vec<String>> {
             ('$', q) if q != Some('\'') && matches!(chars.peek(), Some('(' | '{')) => {
                 let paren = chars.next() == Some('(');
                 end_command!();
-                if paren {
-                    open += 1;
-                    if q == Some('"') {
-                        resume.push(Some(open));
-                        quote = None;
-                    }
-                }
+                inside.dollar(paren, &mut quote);
             }
-            ('`', Some('"')) => {
-                end_command!();
-                resume.push(None);
-                quote = None;
-            }
-            ('`', None) if resume.last() == Some(&None) => {
-                end_command!();
-                resume.pop();
-                quote = Some('"');
-            }
-            ('(', None) => {
-                open += 1;
-                end_command!();
-            }
-            (')', None) => {
-                end_command!();
-                if open > 0 && resume.last() == Some(&Some(open)) {
-                    resume.pop();
-                    quote = Some('"');
-                }
-                open = open.saturating_sub(1);
-            }
+            ('`', Some('"') | None) if inside.backtick(&mut quote) => end_command!(),
             (c, None)
                 if GROUP_ENDS.contains(&c) || c == '\n' || (chains && CHAIN_ENDS.contains(&c)) =>
             {
+                inside.group(c, &mut quote);
                 end_command!()
             }
             (c, None) if c.is_whitespace() || WORD_ENDS.contains(&c) => end_word!(),
@@ -564,6 +532,67 @@ fn shell_commands(line: &str) -> Vec<Vec<String>> {
     }
     end_command!();
     out
+}
+
+/// The substitutions `shell_commands` is inside, for the double quotes they
+/// suspend. A substitution inside double quotes runs commands of its own, so
+/// they are read unquoted until it closes, and the quote resumes after it:
+/// `echo "$(op item get x --reveal)"` was one word to this reader, and the
+/// vault's CLI ran with nothing asked.
+#[derive(Default)]
+struct Substitutions {
+    /// One entry per substitution begun inside double quotes: the count of
+    /// open parentheses its `$(` made, or `None` for a backtick.
+    resume: Vec<Option<usize>>,
+    /// The parentheses open outside quotes.
+    open: usize,
+}
+
+impl Substitutions {
+    /// A `$(` (`paren`) or a `${` begins: a `$(` inside double quotes
+    /// suspends them.
+    fn dollar(&mut self, paren: bool, quote: &mut Option<char>) {
+        if !paren {
+            return;
+        }
+        self.open += 1;
+        if *quote == Some('"') {
+            self.resume.push(Some(self.open));
+            *quote = None;
+        }
+    }
+
+    /// A backtick that begins a substitution inside double quotes, or ends
+    /// one begun there: it suspends or resumes the quote, and says so. Any
+    /// other backtick is the reader's to handle.
+    fn backtick(&mut self, quote: &mut Option<char>) -> bool {
+        if *quote == Some('"') {
+            self.resume.push(None);
+            *quote = None;
+        } else if quote.is_none() && self.resume.last() == Some(&None) {
+            self.resume.pop();
+            *quote = Some('"');
+        } else {
+            return false;
+        }
+        true
+    }
+
+    /// What ends a command outside quotes: a `(` opens a parenthesis, and a
+    /// `)` closes one and resumes the double quote its `$(` suspended.
+    fn group(&mut self, c: char, quote: &mut Option<char>) {
+        match c {
+            '(' => self.open += 1,
+            ')' => {
+                if self.open > 0 && self.resume.last() == Some(&Some(self.open)) {
+                    self.resume.pop();
+                    *quote = Some('"');
+                }
+                self.open = self.open.saturating_sub(1);
+            }
+            _ => {}
+        }
+    }
 }
 
 /// Every word of a line, for the paths they name. Each word is also offered

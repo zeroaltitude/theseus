@@ -287,7 +287,7 @@ fn alongside(c: &[String]) -> bool {
     if c.iter().any(|w| {
         w.contains("environ")
             || !plain_expansions(w)
-            || w.strip_prefix(READS).is_some_and(|f| computed(f))
+            || w.strip_prefix(READS).is_some_and(computed)
             || w.strip_prefix(WRITES)
                 .is_some_and(|f| !descriptor_or_device(f))
     }) {
@@ -452,14 +452,17 @@ const GREP_LONG: [&str; 22] = [
 ];
 
 /// A file reader of [`FILE_READERS`] given no computed word at all (a file, or an option's value), and
-/// not told to read dates (`date -f`) or socket filters (`ss -F`) from a file, nor to write one
-/// (`ss -D`) or kill sockets (`ss -K`), under any start of the long option's name ([`abbreviates`]).
+/// not told to read dates (`date -f`), socket filters (`ss -F`) or the files to read (`wc
+/// --files0-from`) from a file, nor to write one (`ss -D`) or kill sockets (`ss -K`), under any start
+/// of the long option's name ([`abbreviates`]).
 fn reads_no_computed_word(n: &[String]) -> bool {
     let cluster_has = |w: &str, cs: &str| {
         w.starts_with('-') && !w.starts_with("--") && w.chars().skip(1).any(|c| cs.contains(c))
     };
     let refused = |w: &String| match n[0].as_str() {
         "date" => cluster_has(w, "f") || abbreviates(w, "--file"),
+        // A file that lists the files to read: their names are never read here.
+        "wc" => abbreviates(w, "--files0-from"),
         "ss" => {
             cluster_has(w, "FDK")
                 || ["--filter", "--diag", "--kill"]
@@ -684,9 +687,9 @@ fn faithful(runs: &[&[String]]) -> Option<Vec<Vec<String>>> {
     let mut commands: Vec<Vec<String>> = vec![];
     let mut lines: Vec<String> = vec![];
     let mut take = |argv: Vec<String>, lines: &mut Vec<String>| -> Option<()> {
-        let shell = proper(command_of(&argv))
-            .first()
-            .is_some_and(|p| SHELLS.contains(&normalized_argv(&[p.clone()])[0].as_str()));
+        let shell = proper(command_of(&argv)).first().is_some_and(|p| {
+            SHELLS.contains(&normalized_argv(std::slice::from_ref(p))[0].as_str())
+        });
         if shell {
             for line in code_lines(proper(command_of(&argv))) {
                 if !lines.iter().any(|l| l == line) {
@@ -772,7 +775,8 @@ fn lift(line: &str) -> (String, Vec<String>) {
                 if q != Some('\'')
                     && (n == '{' || n.is_ascii_alphanumeric() || "_@*#?$!-".contains(n)) =>
             {
-                if q.is_none() {
+                // `"$@"` is several words even inside double quotes.
+                if q.is_none() || n == '@' {
                     outer.push(SPLIT);
                 }
                 outer.push('$');

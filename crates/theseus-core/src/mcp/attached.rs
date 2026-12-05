@@ -346,7 +346,7 @@ impl McpBoard {
         };
         let text = failed_note(server, why);
         let node = Node::relayed(&session, None, Origin::Harness, NOTE_AUTHOR, &text);
-        let (board, name, told) = (core.clone(), server.to_string(), session.clone());
+        let (board, name, told) = (core.clone(), server.to_string(), session);
         let write = move || match node.record().and_then(|r| core.store.append(&[r])) {
             Ok(_) => board.mcp.remember(&name, &told, true),
             Err(e) => {
