@@ -389,6 +389,7 @@ mod tests {
     fn wire_names_fall_into_their_families() {
         for (wire, want) in [
             ("fs_read", "files"),
+            ("fs_stat", "files"),
             ("git_diff", "files"),
             ("text_diff", "files"),
             ("file_read", "files"),

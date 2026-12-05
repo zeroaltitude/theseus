@@ -199,6 +199,7 @@ pub fn risk_of(req: &ConfirmRequest) -> &'static str {
     } else if [
         "fs.read",
         "fs.list",
+        "fs.stat",
         "fs.grep",
         "fs.glob",
         "git.log",

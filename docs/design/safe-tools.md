@@ -1,0 +1,52 @@
+# Default safe tools for common looks (issue 72, the owner's amendment to #230, 2026-12-05)
+
+The owner, 2026-12-05: "I don't think it's possible to actually close all holes in shell tricks. Shouldn't we instead
+focus on offering tools to replace common shell commands to improve both the performance and manageability of usual
+tool calls?" and, amending the build: "adds default safe tools for common use cases".
+
+**The evidence** is the ledger's 155 approval asks since 2026-09-26: 52 were `proc.run`, about 24 of them plain reads,
+listings and counts, 15 cargo or gate runs, a few git, its own command line or `sleep`, and 2 daemon lookups; at least 19
+asked only because the session was tightened. A shell line is the wrong way to look at a file, a repository, a process or
+the machine: it costs a process and a card, and no rule about its words can be complete. A tool is typed, fast, bounded,
+and never asks to run a program.
+
+## What a safe tool is here
+
+Every tool in this note is class `read`, and:
+
+- **It is in the default loaded set**, not behind `tools.find`: its family is `files` or `commands`, which
+  `[tools.defer] always_loaded` loads in every place, and its wire name is in `first_request::ALWAYS_LOADED` with the
+  evidence that put it there (a test fails a loaded tool that is not named, and a name nothing loads).
+- **It follows its family's place rules.** The file and git tools (`fs.stat`, `git.status`, `git.show`) are offered in a
+  shared place only under `[places] public_paths`, as `fs.read` and `git.log` are, and the gate judges the paths they name
+  as it judges those. The tools that map the machine (`proc.list`, `host.info`) keep `look.*`'s wall: the owner's own turn
+  in a private place only they write in.
+- **It is bounded, and says where it stopped.** A cap is a number in the tool and a sentence in its answer ("at least",
+  "the first 200 of 313"), never a smaller number given as if it were the whole.
+- **Every string it shows is cleaned and cut.** Text that came from the machine (a name, a path, a command line, a
+  journal line) has its control characters turned to spaces, so it cannot add a line or move a cursor, and is cut through
+  the call's cutter, which never falls inside a value the scrubber knows; the runtime masks every known secret value at
+  every exit as for any tool.
+- **It never shows a process's environment.** `proc.list` reads `stat` and `cmdline` of a process and no other file of
+  it; a test holds the sources to that.
+
+## `fs.stat` (`theseus-tools/src/fs_stat.rs`, `sys.rs`)
+
+`fs.stat` takes `path`, or `paths` (at most 20), and answers each in a block: the path as resolved, then
+
+- **a file**: its kind and size (with the bytes beyond a kilobyte), and for text its lines, counted as an editor counts
+  them through `Limits::line_bytes` (16 MiB, the whole of what `fs.read` reads) and, for the call, `call_bytes` (64 MiB).
+  A NUL in the first 8 KiB makes it binary, as `fs.read` takes it, and it is given no line count. A count that stopped
+  early says "at least N lines (counted the first X of the file)"; one whose budget was spent on earlier files says so;
+- **a directory**: its entries (every file, directory and link under it, hidden and ignored ones too, links never
+  followed), those directly inside it, and the bytes of its regular files, by a walk that stops at 50,000 entries or 3 s
+  and says which. What is under the gate's floor is not entered and is counted as left out;
+- **its modified time** in UTC with its age, its mode, and, when the path as named is a link, where it points;
+- **the free and total space** of its filesystem (`statvfs`; "free" is what a user who is not root can still use).
+
+A path that is not there is answered ("does not exist") in its place among the others, not refused: asking whether a
+path exists is the commonest use. A FIFO, a socket and a device are described and never opened. Its plan names every
+path as a read, so the gate's path checks (the roots, the floor, the guarded paths, the sealed directory) apply to each
+exactly as they do to `fs.read`.
+
+The shell lines it replaces: `ls -l`, `stat`, `wc -l`, `du -s`, `df`, and `test -e`.

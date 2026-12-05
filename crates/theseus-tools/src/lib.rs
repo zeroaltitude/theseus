@@ -24,6 +24,7 @@ pub mod fs;
 mod fs_lines;
 pub mod fs_read_cap;
 pub mod fs_stale;
+pub mod fs_stat;
 mod fs_walk;
 mod fs_window;
 pub mod git;
@@ -37,12 +38,15 @@ pub mod proc;
 pub mod reads;
 mod recount;
 pub mod rx;
+pub mod sys;
 #[cfg(test)]
 mod tests_binary;
 #[cfg(test)]
 mod tests_crlf;
 #[cfg(test)]
 mod tests_fs;
+#[cfg(test)]
+mod tests_fs_stat;
 #[cfg(test)]
 mod tests_hidden;
 #[cfg(test)]
@@ -568,6 +572,7 @@ pub fn default_registry() -> Registry {
     r.register(Arc::new(fs::Glob));
     r.register(Arc::new(fs::Grep));
     r.register(Arc::new(fs::List));
+    r.register(Arc::new(fs_stat::Stat));
     r.register(Arc::new(text::Diff));
     r.register(Arc::new(git::Diff));
     r.register(Arc::new(git::Log));

@@ -746,6 +746,7 @@ agent_processes = ["claude", "codex", "gemini", "aider", "opencode", "openclaw"]
 "fs.glob"   = "open"
 "fs.grep"   = "open"
 "fs.list"   = "open"
+"fs.stat"   = "open"
 "git.diff"  = "open"
 "git.log"   = "open"
 "text.diff" = "open"

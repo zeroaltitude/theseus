@@ -112,6 +112,13 @@ pub const ALWAYS_LOADED: &[(&str, &[&str], &str)] = &[
         "files: the work itself; always_loaded by default",
     ),
     ("fs_list", &["cli", "dm", "task", "headless"], "files: always_loaded by default"),
+    (
+        "fs_stat",
+        &["cli", "dm", "task", "headless"],
+        "files: what `ls -l`, `wc -l`, `du` and `df` were run in a shell for, as a read; the owner's amendment to #230 \
+         (2026-12-05), from the ledger's asks since 2026-09-26: about 24 of 52 `proc.run` asks were plain reads, \
+         listings and counts; always_loaded by default",
+    ),
     ("fs_glob", &["cli", "dm", "task", "headless"], "files: always_loaded by default"),
     ("fs_grep", &["cli", "dm", "task", "headless"], "files: always_loaded by default"),
     ("fs_edit", &["cli", "dm", "task", "headless"], "files: always_loaded by default"),

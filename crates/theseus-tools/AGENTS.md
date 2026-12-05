@@ -3,7 +3,7 @@
 Toollets (spec §3.23, §3.24): small, typed, in-process tools behind one contract (`Tool`, in `src/lib.rs`). Read by
 theseus-core, whose `toolrun.rs` runs every call as a kernel action, and by theseus-sandbox.
 
-Key modules: `fs.rs`, `git.rs`, `proc.rs`, `paths.rs`. Read by: core.
+Key modules: `fs.rs`, `fs_stat.rs`, `git.rs`, `proc.rs`, `paths.rs`, `sys.rs`. Read by: core.
 
 - `rx.rs` (theseus-f2r2b): `is_match`, a regular expression match with a size limit, for a pattern a person or a model wrote outside this crate (a watch's `matches`).
 
@@ -17,6 +17,12 @@ Key modules: `fs.rs`, `git.rs`, `proc.rs`, `paths.rs`. Read by: core.
   `src/fs_walk.rs` (`walk_builder`, `walker`, `not_walked`), `src/git.rs` (`git.diff`, `git.log`,
   through gitoxide, no git CLI), `src/text.rs` (`text.diff`), `src/proc.rs` (`proc.run`, the escape hatch), and
   `src/image.rs`.
+- `src/fs_stat.rs` (`fs.stat`) and `src/sys.rs` (the owner's amendment to #230, 2026-12-05; `docs/design/safe-tools.md`): what is
+  at one or more paths without reading them as text. A file's kind, size, modified time, mode and, for text, its lines, counted through
+  `Limits::line_bytes` (16 MiB) and the call's `call_bytes` (64 MiB); a directory's entries and total size by a walk that stops at
+  50,000 entries or 3 s; the filesystem's free and total space (`sys::space`, `statvfs`). A cut count says "at least" and which limit;
+  a missing path is answered, not refused; a FIFO, socket or device is described and never opened; the floor is never entered and is
+  counted as left out. `sys.rs` is the one place that words a size, a count, a moment and its age.
 - **The file tools' walk and line endings.** `fs.glob`, `fs.grep` and `fs.list` share one `all` flag and one walk
   (`walk_builder`): "ignored" is `.gitignore`, `.ignore`, parents and `.git/info/exclude`, the global gitignore is
   never read, hidden files are skipped, and `.git` is never walked, with or without `all`. `fs.edit` matches a quote
