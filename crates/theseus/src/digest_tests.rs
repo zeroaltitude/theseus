@@ -79,6 +79,7 @@ fn result() -> WorkDigestResult {
         more: None,
         google: None,
         promises: None,
+        flagged: None,
         look: None,
     }
 }
@@ -119,4 +120,26 @@ fn the_status_line_is_the_summary_and_where_to_read_more_or_nothing() {
     let mut r = result();
     r.lines.clear();
     assert_eq!(status_text(&r, at(18, 14), &hm), None);
+}
+
+/// Issue 72: `theseus digest` says how many calls Jev's labels flagged, after the promise line, and
+/// nothing when none was.
+#[test]
+fn the_digest_counts_the_calls_jevs_labels_flagged() {
+    let mut r = result();
+    r.flagged = Some(theseus_protocol::DigestFlagged {
+        calls: 2,
+        labels: vec![theseus_protocol::DigestLabel {
+            label: "secrets".into(),
+            calls: 2,
+        }],
+        capped: false,
+    });
+    let out = lines(&r, at(18, 14), &hm);
+    assert!(
+        out.contains(&"  🏷️ 2 calls flagged by Jev's labels: secrets 2".to_string()),
+        "{out:?}"
+    );
+    r.flagged = None;
+    assert!(!lines(&r, at(18, 14), &hm).join("\n").contains("flagged"));
 }

@@ -723,6 +723,28 @@ fn the_six_packs_ask_what_the_design_says() {
                 "rollback []",
             ],
         ),
+        // v3's eight questions word for word, and issue 72's five labels, none deciding.
+        // It names the rules the ladder's adoption gave v3, since it acts (notices).
+        (
+            "security.v4",
+            &[
+                "Gate Security2 Posture Notice",
+                "beyond_ask Noul",
+                "concealed Noul",
+                "destructive Noul",
+                "exfiltrates Noul",
+                "kind Choice [read_only local_edit local_exec remote_write publish credentials_or_config other]",
+                "persistence Noul",
+                "privilege Noul",
+                "risky Noul decides",
+                "safe Noul",
+                "secrets Noul",
+                "self Noul",
+                "steered Noul decides above 0.75",
+                "touches_credentials Noul",
+                "rollback [notices_per_day labels_per_day]",
+            ],
+        ),
         (
             "classify.v2",
             &[
@@ -1100,8 +1122,8 @@ fn the_loaders_rules_hold_on_all_the_packs() {
     let six: Vec<&(&str, &str)> = EMBEDDED.iter().filter(|(f, _)| *f != "probe.v1").collect();
     assert_eq!(
         six.len(),
-        27,
-        "loop.v2, security.v3, classify.v5, categorize.v1, rerank.v1, route.v14, \
+        28,
+        "loop.v2, security.v3, security.v4, classify.v5, categorize.v1, rerank.v1, route.v14, \
          effort.v2, work.v1, citation.v1, people.v1, people_seen.v1, compare.v1, heard.v1, directive.v2, \
          onto.v2, same_thing.v1, two_things.v1, same_kind.v1, name_it.v1, families.v1, \
          content.v4, split.v1, undo.v2, delay.v1, precedence.v1, allow_said.v1 and task_words.v1 (the \
@@ -1204,7 +1226,10 @@ fn decide_above_belongs_to_a_deciding_noul_within_its_thresholds() {
 /// checked definition: no bar, and a serialization without the field.
 #[test]
 fn a_pack_without_decide_above_serializes_as_before() {
-    for (file, text) in EMBEDDED.iter().filter(|(f, _)| *f != "security.v3") {
+    for (file, text) in EMBEDDED
+        .iter()
+        .filter(|(f, _)| !matches!(*f, "security.v3" | "security.v4"))
+    {
         let p = Pack::parse(text).unwrap();
         assert!(
             p.questions.iter().all(|q| q.decide_above.is_none()),

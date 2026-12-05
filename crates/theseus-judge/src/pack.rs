@@ -43,7 +43,9 @@ use crate::learn::RollbackRule;
 pub const EMBEDDED: &[(&str, &str)] = &[
     ("probe.v1", include_str!("../packs/probe.v1.toml")),
     ("loop.v2", include_str!("../packs/loop.v2.toml")),
+    // v3 stays for replay and its stored judgments; v4 is the gate's (issue 72's labels).
     ("security.v3", include_str!("../packs/security.v3.toml")),
+    ("security.v4", include_str!("../packs/security.v4.toml")),
     ("classify.v5", include_str!("../packs/classify.v5.toml")),
     ("directive.v2", include_str!("../packs/directive.v2.toml")),
     ("categorize.v1", include_str!("../packs/categorize.v1.toml")),

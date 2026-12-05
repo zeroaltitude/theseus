@@ -344,6 +344,7 @@ pub(super) fn scripted(jev: &FakeJev) {
             confidence: 0.95,
         },
     );
+    jev.script("security.v4/risky", Scripted::Noul(0.02));
     jev.script("security.v3/risky", Scripted::Noul(0.02));
     jev.script("security.v1/risky", Scripted::Noul(0.02));
 }

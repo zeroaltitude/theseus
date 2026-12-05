@@ -212,15 +212,22 @@ pub struct JudgePackConfig {
     /// own share when absent).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sample: Option<f64>,
-    /// `security.v3`'s live notices (step 24's notices): on by default
-    /// with the judge; `false` keeps v3 in shadow. Refused on any other
-    /// pack.
+    /// The gate pack's live notices (step 24's notices): on by default
+    /// with the judge; `false` keeps the pack in shadow. Refused on any other
+    /// pack but the one asked before it (`security.v3`), whose line still
+    /// switches them when the pack's own says nothing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notices: Option<bool>,
 }
 
-/// The one pack whose line may say `notices`.
-pub const NOTICES_PACK: &str = "security.v3";
+/// The one pack whose line may say `notices`: the gate's, whatever its
+/// version, so a new one cannot leave the switch on a pack nothing asks.
+pub const NOTICES_PACK: &str = crate::judge::gate::SECURITY_PACK;
+
+/// The pack the gate asked before issue 72: an operator's `notices` on its
+/// line still loads, and still switches the notices while the gate pack's
+/// own line says nothing; health's config check warns of it once.
+pub const PREVIOUS_NOTICES_PACK: &str = crate::judge::gate::PREVIOUS;
 
 /// The pack `stop_nudge` switches: the wired loop pack, whose learned
 /// versions its line binds too (`JudgeService::capped_by_root`). The judge's
@@ -382,7 +389,7 @@ impl JudgeConfig {
                     anyhow::bail!("judge.packs.{name:?}.sample must be between 0 and 1");
                 }
             }
-            if p.notices.is_some() && name != NOTICES_PACK {
+            if p.notices.is_some() && name != NOTICES_PACK && name != PREVIOUS_NOTICES_PACK {
                 anyhow::bail!("judge.packs.{name:?}.notices: only {NOTICES_PACK:?} posts notices");
             }
         }
@@ -390,8 +397,8 @@ impl JudgeConfig {
     }
 
     /// What `pack` may do: the lowest of the ladder's mode for it (`given`),
-    /// `max_mode`, and its own line: its `mode`, and for `security.v3` its
-    /// `notices`, whose `false` keeps it in shadow (step 24's notices; read
+    /// `max_mode`, and its own line: its `mode`, and for the gate's pack its
+    /// `notices` (or the previous pack's), whose `false` keeps it in shadow (step 24's notices; read
     /// here so the ladder's answer, health and the gate agree, 26a). Off
     /// whenever the judge is.
     pub fn mode_of(&self, pack: &str, given: PackMode) -> PackMode {
@@ -400,7 +407,12 @@ impl JudgeConfig {
         }
         let line = self.packs.get(pack);
         let own = line.and_then(|p| p.mode).unwrap_or(PackMode::Live);
-        let notices = match line.and_then(|p| p.notices) {
+        let said = line.and_then(|p| p.notices).or_else(|| {
+            (pack == NOTICES_PACK)
+                .then(|| self.packs.get(PREVIOUS_NOTICES_PACK)?.notices)
+                .flatten()
+        });
+        let notices = match said {
             Some(false) => PackMode::Shadow,
             _ => PackMode::Live,
         };
@@ -423,12 +435,13 @@ impl JudgeConfig {
             .min(undo)
     }
 
-    /// Whether `security.v3`'s notices are switched on: its line's
-    /// `notices`, on by default. Its mode still decides ([`Self::mode_of`]).
+    /// Whether the gate pack's notices are switched on: its line's
+    /// `notices`, else the previous pack's, on by default. Its mode still
+    /// decides ([`Self::mode_of`]).
     pub fn notices_on(&self) -> bool {
-        self.packs
-            .get(NOTICES_PACK)
-            .and_then(|p| p.notices)
+        [NOTICES_PACK, PREVIOUS_NOTICES_PACK]
+            .iter()
+            .find_map(|n| self.packs.get(*n)?.notices)
             .unwrap_or(true)
     }
 
@@ -454,6 +467,15 @@ impl JudgeConfig {
             .collect();
         if self.signals.is_some() {
             out.push("judge.signals".into());
+        }
+        // The previous gate pack's switch: it still counts, and moves to the
+        // gate pack's own line (issue 72).
+        if self
+            .packs
+            .get(PREVIOUS_NOTICES_PACK)
+            .is_some_and(|p| p.notices.is_some())
+        {
+            out.push(format!("judge.packs.{PREVIOUS_NOTICES_PACK:?}.notices"));
         }
         out
     }
@@ -659,15 +681,32 @@ mod tests {
             .unwrap()
             .validate(&secrets)
             .is_err());
-        let notices = cfg("[packs.\"security.v3\"]\nnotices = false").unwrap();
+        let notices = cfg("[packs.\"security.v4\"]\nnotices = false").unwrap();
         notices.validate(&secrets).unwrap();
         assert!(!notices.notices_on());
+        assert_eq!(
+            notices.mode_of(NOTICES_PACK, PackMode::Live),
+            PackMode::Shadow
+        );
         assert!(cfg("").unwrap().notices_on(), "on by default");
+        // An operator's switch on security.v3, set before issue 72, still loads and
+        // still switches the notices, unless the gate pack's own line says otherwise.
+        let old = cfg("[packs.\"security.v3\"]\nnotices = false").unwrap();
+        old.validate(&secrets).unwrap();
+        assert!(!old.notices_on());
+        assert_eq!(old.mode_of(NOTICES_PACK, PackMode::Live), PackMode::Shadow);
+        assert_eq!(old.retired(), ["judge.packs.\"security.v3\".notices"]);
+        let both = cfg(
+            "[packs.\"security.v3\"]\nnotices = false\n[packs.\"security.v4\"]\nnotices = true",
+        )
+        .unwrap();
+        assert!(both.notices_on());
+        assert_eq!(both.mode_of(NOTICES_PACK, PackMode::Live), PackMode::Live);
         let e = cfg("[packs.\"security.v1\"]\nnotices = true")
             .unwrap()
             .validate(&secrets)
             .unwrap_err();
-        assert!(format!("{e:#}").contains("only \"security.v3\""), "{e:#}");
+        assert!(format!("{e:#}").contains("only \"security.v4\""), "{e:#}");
         let s = cfg("[packs.\"loop.v2\"]\nsample = 0.25").unwrap();
         assert_eq!(s.sample_of("loop.v2", 1.0), 0.25);
         assert_eq!(s.sample_of("security.v1", 1.0), 1.0);

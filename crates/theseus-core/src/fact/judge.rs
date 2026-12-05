@@ -378,9 +378,9 @@ impl Fact for JudgeShed {
     }
 }
 
-/// A notified call's `security.v3` score landed, after its notice
+/// A notified call's security score landed, after its notice
 /// (`judge.scored`; step 24, design §2.8b): told to the turn's clients, who
-/// add `risk N% (live)` to the notice's line. No row: the judgment's
+/// add `risk N% (live)` to the notice's line, with the call's labels (issue 72). No row: the judgment's
 /// `judge.call` row is the record.
 pub struct JudgeScored<'a> {
     pub scored: &'a theseus_protocol::judge::JudgeScored,
@@ -546,8 +546,9 @@ impl Fact for ProposalLabel<'_> {
     }
 }
 
-/// `security.v3`'s live notice after an open call it was sure was risky
-/// (step 24's notices; design §2.8b with v3 in v1's place): a `tool.notified`
+/// The gate pack's live notice after an open call it was sure was risky, or
+/// (issue 72) after a call that ran unanswered with a label in its act band
+/// (step 24's notices; design §2.8b with the pack in v1's place): a `tool.notified`
 /// row with `by: judge` and the judgment, keyed `notice_<judgment>` and
 /// scoped `judge:security` by its writer, in the frame of the notice's
 /// post to the owner (never a turn's), and `judge.noticed` to the turn's
@@ -572,6 +573,8 @@ impl Fact for JudgeNotified<'_> {
             o.insert("risky".into(), json!(n.risky));
             o.insert("percent".into(), json!(n.percent));
             o.insert("reasons".into(), json!(n.reasons));
+            o.insert("labels".into(), json!(n.labels));
+            o.insert("for_labels".into(), json!(n.for_labels));
             o.insert("post".into(), json!(self.post));
             o.insert(
                 "id".into(),
@@ -598,13 +601,17 @@ impl Fact for JudgeNotified<'_> {
     }
 }
 
-/// `security.v3`'s notices paused for the rest of the local day: a rule of
+/// The gate pack's notices paused for the rest of the local day: a rule of
 /// the `security` pack's rollback rules fired (design §2.7's brake). A
 /// `judge.paused` row with `pack` and `what: "notices"`, unlike the shadow
 /// budget's, scoped `judge:security` by its writer; the pack still judges,
-/// in shadow. Step 26a's ladder reads it as the mode it sets.
+/// in shadow. Step 26a's ladder reads it as the mode it sets. Or (issue 72)
+/// `what: "label_notices"`: the label notices alone paused, on a key of their
+/// own that the ladder does not read, and `risky`'s go on.
 pub struct JudgeNoticesPaused<'a> {
     pub pack: &'a str,
+    /// `notices` or `label_notices`.
+    pub what: &'a str,
     /// The local day it pauses, and the day notices come back.
     pub day: &'a str,
     pub until: &'a str,
@@ -618,18 +625,27 @@ impl Fact for JudgeNoticesPaused<'_> {
     const KIND: Option<LedgerKind> = Some(LedgerKind::JudgePaused);
 
     fn row(&self) -> Value {
+        if self.what == "label_notices" {
+            return json!({"id": crate::judge::notice::label_paused_key(self.day), "pack": self.pack,
+                "what": self.what, "day": self.day, "until": self.until,
+                "rule": self.rule, "why": self.why, "short": self.short});
+        }
         json!({"id": crate::judge::notice::paused_key(self.day), "pack": self.pack,
             "what": "notices", "day": self.day, "until": self.until,
             "rule": self.rule, "why": self.why, "short": self.short, "mode": "shadow"})
     }
 
     fn narrate(&self, say: &mut Say<'_>) {
-        say.line(
-            NarrativePart::Session,
-            format!(
+        let line = match self.what {
+            "label_notices" => format!(
+                "Jev's label notices ({}) paused until tomorrow, {}: {}. Its risk notices go on.",
+                self.pack, self.until, self.short
+            ),
+            _ => format!(
                 "Jev's notices ({}) paused until tomorrow, {}: {}. It still judges in shadow.",
                 self.pack, self.until, self.short
             ),
-        );
+        };
+        say.line(NarrativePart::Session, line);
     }
 }

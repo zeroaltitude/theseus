@@ -1,13 +1,17 @@
-//! `security.v3`'s live notices (step 24's notices, theseus-0j2.13; design
-//! §2.8b with v3 in `security.v1`'s place, and §2.7's brake). The owner's
-//! decision of 2026-10-04: when v3, live, answers `risky` in its act band
-//! for a call the gate let run without asking, the owner hears of it after
-//! the call, which never waits on Jev.
+//! The gate pack's live notices (step 24's notices, theseus-0j2.13; design
+//! §2.8b with `security.v4` in `security.v1`'s place, and §2.7's brake). The
+//! owner's decision of 2026-10-04: when the pack, live, answers `risky` in its
+//! act band for a call the gate let run without asking, the owner hears of it
+//! after the call, which never waits on Jev. And issue 72 (the owner,
+//! 2026-12-05: labels "for operator interest"): a call that ran without the
+//! owner's answer, one of whose labels is in its act band, is told too.
 //!
 //! - **Which calls** ([`flagged`]): posture `open` (no notice of its own),
-//!   and v3's judgment answered
-//!   by its pinned model, `risky` act-true (at least the pack's `act`, 0.90).
-//!   Only `risky` decides; a skipped, failed, or shed judgment posts none.
+//!   and the judgment answered by its pinned model, `risky` act-true (at
+//!   least the pack's `act`, 0.90), as under v3. Else, a label notice
+//!   (`for_labels`): posture `open` or `notify` (it ran with nobody's
+//!   answer), and a label act-true. A skipped, failed, or shed judgment posts
+//!   none, and no label changes the call.
 //! - **Off the call's path.** The gate's spawned task posts it once the
 //!   judgments land, beside the running call: one frame holding the post to
 //!   the owner (`Outbox::stage_to_operator`, kind `jev_notice`, which the
@@ -22,7 +26,14 @@
 //!   notice is about to post and as each such label lands. When one fires,
 //!   that notice is not posted and notices stop until the next local day: one
 //!   `judge.paused` row (`what: "notices"`), one post that says so, and a
-//!   META mark health reads. v3 is still asked and recorded meanwhile.
+//!   META mark health reads. The pack is still asked and recorded meanwhile.
+//! - **The labels' day.** A label notice is braked by the same two rules on a
+//!   day of its own: its notices and the owner's `noise` on them, counted
+//!   apart, and a pause of its own (`what: "label_notices"`, keyed
+//!   [`label_paused_key`]), which the ladder does not read. It never lands a
+//!   notice event on the ladder. So a busy day of labels never pauses a
+//!   `risky` notice nor rolls the pack back, and `risky`'s notices go on
+//!   exactly as they did under v3.
 //! - **A restart** keeps it: the first use in a run reads today's rows in
 //!   `judge:security` (off every call's path: the gate's task, or a label).
 
@@ -38,7 +49,7 @@ use theseus_protocol::judge::{percent, JudgeNoticed};
 use theseus_protocol::{Notice, PolicyNotified};
 use theseus_store::{kinds, NewRecord};
 
-use super::gate::{GateCall, RISKY, SECURITY_PACK};
+use super::gate::{GateCall, PREVIOUS, RISKY, SECURITY_PACK};
 use super::{spend, JudgeService};
 use crate::bus::EventSink;
 use crate::config::PackMode;
@@ -52,7 +63,11 @@ pub const SCOPE: &str = "judge:security";
 /// The META mark of a pause, which health reads without a scan.
 pub const META_KEY: &str = "judge.notices";
 
-/// v3's other yes-or-no questions a notice gives as its reasons, in short words.
+/// The META mark of the label notices' pause (issue 72).
+pub const LABELS_META_KEY: &str = "judge.label_notices";
+
+/// v3's other yes-or-no questions (v4 asks them word for word) a notice gives
+/// as its reasons, in short words.
 const REASONS: [(&str, &str); 5] = [
     ("destructive", "destructive"),
     ("exfiltrates", "sends data out"),
@@ -71,11 +86,22 @@ pub fn paused_key(day: &str) -> String {
     format!("notices_paused_{day}")
 }
 
-/// The notice an open call's judgments earn, if any: `security.v3` live,
-/// answered by its pinned model, `risky` act-true, for a call that ran
-/// without anyone's say (posture `open`, no notice of its own).
+/// The label notices' pause's `judge.paused` row's key, by its day (issue 72):
+/// a key of its own, so the ladder, which reads [`paused_key`], never takes it
+/// for the pack's day brake.
+pub fn label_paused_key(day: &str) -> String {
+    format!("label_notices_paused_{day}")
+}
+
+/// The notice a call's judgments earn, if any: the pack live, answered by
+/// its pinned model, and either `risky` act-true for a call that ran without
+/// anyone's say (posture `open`, no notice of its own), as v3's notice was;
+/// or (issue 72) a label act-true for a call that ran without the owner's
+/// answer (posture `open` or `notify`), a notice for its labels.
 pub fn flagged(call: &GateCall, judgments: &[Judgment]) -> Option<JudgeNoticed> {
-    if call.posture != "open" || call.notified {
+    let open = call.posture == "open" && !call.notified;
+    let unanswered = matches!(call.posture.as_str(), "open" | "notify");
+    if !unanswered {
         return None;
     }
     let j = judgments
@@ -88,7 +114,10 @@ pub fn flagged(call: &GateCall, judgments: &[Judgment]) -> Option<JudgeNoticed> 
                 && j.actionable()
         })?;
     let risky = j.answer(RISKY)?;
-    if risky.band.band != Band::Act || risky.band.top != Top::Noul(true) {
+    let raised = super::labels::raised(j);
+    let risky_notice = open && risky.band.band == Band::Act && risky.band.top == Top::Noul(true);
+    let for_labels = !risky_notice && raised.iter().any(|r| r.act);
+    if !risky_notice && !for_labels {
         return None;
     }
     let reasons = REASONS
@@ -112,6 +141,8 @@ pub fn flagged(call: &GateCall, judgments: &[Judgment]) -> Option<JudgeNoticed> 
         risky: risky.band.value,
         percent: percent(risky.band.value),
         reasons,
+        labels: super::labels::words(&raised),
+        for_labels,
     })
 }
 
@@ -127,7 +158,8 @@ pub struct Paused {
     pub short: String,
 }
 
-/// The brake's day: what today holds, read once per run.
+/// The brake's day: what today holds, read once per run. `risky`'s notices
+/// and the labels' (issue 72) are counted and paused apart, by the same rules.
 #[derive(Debug, Default, PartialEq)]
 pub(crate) struct Day {
     pub day: String,
@@ -135,6 +167,30 @@ pub(crate) struct Day {
     pub notices: usize,
     pub noise: usize,
     pub paused: Option<Paused>,
+    /// The label notices' own day.
+    pub labels: Tally,
+}
+
+/// One kind of notice's count today, the owner's `noise` on it, and its pause.
+#[derive(Debug, Default, PartialEq)]
+pub(crate) struct Tally {
+    pub notices: usize,
+    pub noise: usize,
+    pub paused: Option<Paused>,
+}
+
+impl Day {
+    /// The counts of `risky`'s notices, or (`labels`) the label notices'.
+    fn of(&mut self, labels: bool) -> (&mut usize, &mut usize, &mut Option<Paused>) {
+        match labels {
+            false => (&mut self.notices, &mut self.noise, &mut self.paused),
+            true => (
+                &mut self.labels.notices,
+                &mut self.labels.noise,
+                &mut self.labels.paused,
+            ),
+        }
+    }
 }
 
 /// The notices' brake: today's count of each, and a pause. Tests move its
@@ -169,26 +225,28 @@ impl Brake {
     }
 }
 
-/// The design's brake on these notices (§2.7): `security.v3`'s rules as
-/// the ladder reads them (its file's, then the `security` adoption table's:
-/// more than 30 notices in a day, or 3 judgments labeled `noise`), so the
-/// brake and the ladder's rollback check can never disagree. These were
-/// `security.v1`'s `[[rollback]]` until theseus-rwpbg.6 (theseus-w4f).
+/// The design's brake on these notices (§2.7): the gate pack's rules as
+/// the ladder reads them (`security.v4`'s file names the two the `security`
+/// adoption table gave v3: more than 30 notices in a day, or 3 judgments
+/// labeled `noise`), so the brake and the ladder's rollback check can never
+/// disagree. These were `security.v1`'s `[[rollback]]` until theseus-rwpbg.6
+/// (theseus-w4f). The label notices are braked by the same rules on a day of
+/// their own.
 fn rules() -> Vec<RollbackRule> {
     super::ladder::rules::rules_of(SECURITY_PACK)
 }
 
-/// The day's events as the rules read them, with one more notice when a
-/// notice is about to post.
-fn events(d: &Day, one_more: bool) -> Vec<CanaryEvent> {
-    let notice = CanaryEvent::Notice { day: d.day.clone() };
-    let noise = CanaryEvent::Label {
-        day: d.day.clone(),
+/// The day's events of one kind of notice as the rules read them, with one
+/// more notice when a notice is about to post.
+fn events(day: &str, notices: usize, noise: usize, one_more: bool) -> Vec<CanaryEvent> {
+    let notice = CanaryEvent::Notice { day: day.into() };
+    let label = CanaryEvent::Label {
+        day: day.into(),
         label: "noise".into(),
     };
-    let n = d.notices + usize::from(one_more);
+    let n = notices + usize::from(one_more);
     std::iter::repeat_n(notice, n)
-        .chain(std::iter::repeat_n(noise, d.noise))
+        .chain(std::iter::repeat_n(label, noise))
         .collect()
 }
 
@@ -197,15 +255,23 @@ fn next_day(now_ms: u64) -> String {
     spend::local_day(crate::learning::local_midnight(now_ms) + 30 * 3600 * 1000)
 }
 
-/// A fired rule as a pause of `today`, in short words.
-fn paused_of(f: &Fired, d: &Day, now_ms: u64) -> Paused {
+/// A fired rule as a pause of `today`, in short words; `notices` and `noise`
+/// are the counts of the kind it pauses (`labels`: the label notices').
+fn paused_of(
+    f: &Fired,
+    day: &str,
+    (notices, noise): (usize, usize),
+    labels: bool,
+    now_ms: u64,
+) -> Paused {
+    let what = if labels { "label notices" } else { "notices" };
     let short = match f.rule.as_str() {
-        "labels_per_day" => format!("{} labeled noise today", d.noise),
-        "notices_per_day" => format!("{} notices today", d.notices + 1),
+        "labels_per_day" => format!("{noise} labeled noise today"),
+        "notices_per_day" => format!("{} {what} today", notices + 1),
         _ => f.why.clone(),
     };
     Paused {
-        day: d.day.clone(),
+        day: day.into(),
         until: next_day(now_ms),
         rule: f.rule.clone(),
         why: f.why.clone(),
@@ -225,12 +291,12 @@ pub(crate) struct DayRead {
     pub since_ms: Option<u64>,
 }
 
-/// Today's notices, the owner's noise labels on v3's judgments, and a pause,
-/// from the rows in `judge:security`: the pause by its key, and the day's
-/// `tool.notified` and `judge.label` rows by a page from `now_ms`'s local
-/// midnight, so the read costs the day's rows, not the scope's history
-/// (theseus-b8e2). While the index's shape is built after serving, the
-/// scope is scanned, as before.
+/// Today's notices, the owner's noise labels on the pack's judgments, and a
+/// pause, of each kind (`risky`'s, and the labels'), from the rows in
+/// `judge:security`: each pause by its key, and the day's `tool.notified` and
+/// `judge.label` rows by a page from `now_ms`'s local midnight, so the read
+/// costs the day's rows, not the scope's history (theseus-b8e2). While the
+/// index's shape is built after serving, the scope is scanned, as before.
 fn read_today(store: &crate::store::Store, today: &str, now_ms: u64) -> Day {
     match theseus_store::blocking(|| read_day(store, today, now_ms, true)) {
         Ok((d, _)) => d,
@@ -266,6 +332,7 @@ pub(crate) fn read_day(
     };
     let Some(records) = page else {
         cost = DayRead::default();
+        let mut rows = Vec::new();
         for r in store.scope_after(SCOPE, 0)? {
             if r.kind != kinds::LEDGER {
                 continue;
@@ -274,28 +341,37 @@ pub(crate) fn read_day(
             let Ok(row) = r.decode::<LedgerRow>() else {
                 continue;
             };
-            let x = &row.data;
-            if row.kind == "judge.paused" && x["what"] == "notices" && x["day"] == today {
-                d.paused = serde_json::from_value(x.clone()).ok();
-            }
-            count(&mut d, &row);
+            pause_of(&mut d, &row, today);
+            rows.push(row);
         }
+        count_all(&mut d, &rows);
         return Ok((d, cost));
     };
-    // The pause is one row keyed by its day, as the ladder reads it.
-    if let Some(r) = store.ledger_by_key(&paused_key(today))? {
-        cost.decoded += 1;
-        if let Ok(row) = r.decode::<LedgerRow>() {
-            let x = &row.data;
-            if row.kind == "judge.paused" && x["what"] == "notices" && x["day"] == today {
-                d.paused = serde_json::from_value(x.clone()).ok();
+    // Each pause is one row keyed by its day, as the ladder reads the first.
+    for key in [paused_key(today), label_paused_key(today)] {
+        if let Some(r) = store.ledger_by_key(&key)? {
+            cost.decoded += 1;
+            if let Ok(row) = r.decode::<LedgerRow>() {
+                pause_of(&mut d, &row, today);
             }
         }
     }
-    for row in &records {
-        count(&mut d, row);
-    }
+    count_all(&mut d, &records);
     Ok((d, cost))
+}
+
+/// A `judge.paused` row of today's notices or label notices, as the day's pause.
+fn pause_of(d: &mut Day, row: &LedgerRow, today: &str) {
+    let x = &row.data;
+    if row.kind != "judge.paused" || x["day"] != today {
+        return;
+    }
+    let p = || serde_json::from_value(x.clone()).ok();
+    match x["what"].as_str() {
+        Some("notices") => d.paused = p(),
+        Some("label_notices") => d.labels.paused = p(),
+        _ => {}
+    }
 }
 
 /// The day's `tool.notified` and `judge.label` rows in `judge:security`,
@@ -340,22 +416,48 @@ fn today_rows(
     }
 }
 
+/// The day's rows toward its counts: first the judgments whose notice today
+/// was for their labels, so an owner's `noise` on one counts toward the
+/// labels' day and every other toward `risky`'s.
+fn count_all(d: &mut Day, rows: &[LedgerRow]) {
+    let labelled: std::collections::BTreeSet<&str> = rows
+        .iter()
+        .filter(|r| {
+            r.kind == "tool.notified" && r.data["by"] == "judge" && r.data["for_labels"] == true
+        })
+        .filter_map(|r| r.data["judgment"].as_str())
+        .collect();
+    for row in rows {
+        count(d, row, &labelled);
+    }
+}
+
 /// A row toward the day's counts: a notice by the judge, or the owner's
-/// `noise` on a v3 judgment, each of `d`'s day by its own time.
-fn count(d: &mut Day, row: &LedgerRow) {
+/// `noise` on a judgment of the pack's line, each of `d`'s day by its own time
+/// and toward the kind of notice it was (`labelled`: the judgments whose
+/// notice was for their labels).
+fn count(d: &mut Day, row: &LedgerRow, labelled: &std::collections::BTreeSet<&str>) {
     let x = &row.data;
     match row.kind.as_str() {
         "tool.notified" | "judge.label" if spend::local_day(row.at_unix_ms) != d.day => {}
-        "tool.notified" if x["by"] == "judge" => d.notices += 1,
+        "tool.notified" if x["by"] == "judge" => *d.of(x["for_labels"] == true).0 += 1,
         "judge.label"
-            if (x["pack"] == SECURITY_PACK || learned_v3(x["pack"].as_str()))
+            if security_line(x["pack"].as_str())
                 && x["label"] == "noise"
                 && x["source"] == "operator" =>
         {
-            d.noise += 1
+            let labels = x["judgment"].as_str().is_some_and(|j| labelled.contains(j));
+            *d.of(labels).1 += 1;
         }
         _ => {}
     }
+}
+
+/// Whether a label's pack is the gate pack's line: the pack, the one before it
+/// ([`PREVIOUS`], whose judgments the owner may still label that day), or a
+/// learned version of the line.
+fn security_line(pack: Option<&str>) -> bool {
+    matches!(pack, Some(p) if p == SECURITY_PACK || p == PREVIOUS) || learned_v3(pack)
 }
 
 impl JudgeService {
@@ -375,38 +477,46 @@ impl JudgeService {
         d
     }
 
+    /// What the brake says of a notice of one kind (`labels`: a label
+    /// notice) about to post: posted, paused today, or the notice that trips
+    /// its rules, whose pause is then the day's.
+    fn verdict(&self, labels: bool, today: &str, now: u64) -> Verdict {
+        let mut d = self.brake_day(today, now);
+        let day = d.day.clone();
+        let (notices, noise, paused) = d.of(labels);
+        if paused.is_some() {
+            return Verdict::Paused;
+        }
+        match check_all(&rules(), &events(&day, *notices, *noise, true)).first() {
+            Some(f) => {
+                let p = paused_of(f, &day, (*notices, *noise), labels, now);
+                *paused = Some(p.clone());
+                Verdict::Trips(p)
+            }
+            None => {
+                *notices += 1;
+                Verdict::Post
+            }
+        }
+    }
+
     /// Post `n`'s notice to the owner, unless the brake holds it: the post
     /// and its `tool.notified` row in one frame, then `judge.noticed` to the
-    /// turn's clients. Blocking: the gate's task runs it off the runtime.
+    /// turn's clients. Blocking: the gate's task runs it off the runtime. A
+    /// notice for labels (issue 72) is braked on the labels' own day and
+    /// lands no event on the ladder: only `risky`'s notices are the pack's.
     pub(crate) fn post_notice(&self, call: &GateCall, n: &JudgeNoticed, sink: Option<&EventSink>) {
         let Some(core) = self.core() else { return };
         let now = self.brake.now_ms();
         let today = spend::local_day(now);
-        let verdict = {
-            let mut d = self.brake_day(&today, now);
-            match &d.paused {
-                Some(_) => Verdict::Paused,
-                None => match check_all(&rules(), &events(&d, true)).first() {
-                    Some(f) => {
-                        let p = paused_of(f, &d, now);
-                        d.paused = Some(p.clone());
-                        Verdict::Trips(p)
-                    }
-                    None => {
-                        d.notices += 1;
-                        Verdict::Post
-                    }
-                },
-            }
-        };
-        match verdict {
+        match self.verdict(n.for_labels, &today, now) {
             Verdict::Post => {}
             Verdict::Paused => {
-                tracing::debug!(judgment = %n.judgment, "judge: notices are paused today; not posted");
+                tracing::debug!(judgment = %n.judgment, labels = n.for_labels, "judge: notices are paused today; not posted");
                 return;
             }
             Verdict::Trips(p) => {
-                self.pause_notices(&core, Some(&call.session_id), &p);
+                self.pause_notices(&core, Some(&call.session_id), &p, n.for_labels);
                 return;
             }
         }
@@ -430,7 +540,8 @@ impl JudgeService {
         };
         let body = json!({"kind": "jev_notice", "judgment": n.judgment, "tool": n.tool,
             "summary": n.summary, "percent": n.percent, "reasons": n.reasons, "line": n.line(),
-            "call": n.correlation_id, "task": notice.task});
+            "call": n.correlation_id, "task": notice.task, "labels": n.labels,
+            "for_labels": n.for_labels});
         let written = (|| -> anyhow::Result<()> {
             let (a, mut frame) = core
                 .outbox
@@ -449,16 +560,18 @@ impl JudgeService {
         })();
         if let Err(e) = written {
             tracing::warn!(error = %format!("{e:#}"), "judge: a notice's frame was not written");
-            self.brake.lock().notices -= 1;
+            *self.brake.lock().of(n.for_labels).0 -= 1;
             return;
         }
-        // Each notice posted counts toward security's day brake on the
-        // ladder (26a: more than 30 in a day).
-        let day = self.today();
-        // Counted on the version standing in v3's place (25f), whose rules
-        // are v3's.
-        let placed = self.placed(SECURITY_PACK, &n.session_id);
-        self.land(&placed, CanaryEvent::Notice { day });
+        if !n.for_labels {
+            // Each `risky` notice posted counts toward security's day brake
+            // on the ladder (26a: more than 30 in a day).
+            let day = self.today();
+            // Counted on the version standing in the pack's place (25f),
+            // whose rules are the pack's.
+            let placed = self.placed(SECURITY_PACK, &n.session_id);
+            self.land(&placed, CanaryEvent::Notice { day });
+        }
         let f = JudgeNotified {
             notice: &notice,
             noticed: n,
@@ -481,25 +594,38 @@ impl JudgeService {
     }
 
     /// The brake fired: one frame with the `judge.paused` row, the post that
-    /// says so, and the META mark.
-    fn pause_notices(&self, core: &crate::rpc::Core, session: Option<&str>, p: &Paused) {
+    /// says so, and the META mark. `risky`'s pause is the ladder's day brake
+    /// too; the labels' (`labels`) is their own, under a key the ladder does
+    /// not read.
+    fn pause_notices(
+        &self,
+        core: &crate::rpc::Core,
+        session: Option<&str>,
+        p: &Paused,
+        labels: bool,
+    ) {
+        let (what, key, meta) = match labels {
+            false => ("notices", paused_key(&p.day), META_KEY),
+            true => ("label_notices", label_paused_key(&p.day), LABELS_META_KEY),
+        };
         let f = JudgeNoticesPaused {
             pack: SECURITY_PACK,
+            what,
             day: &p.day,
             until: &p.until,
             rule: &p.rule,
             why: &p.why,
             short: &p.short,
         };
-        let text = paused_text(&p.short);
+        let text = paused_text(&p.short, labels);
         let written = (|| -> anyhow::Result<()> {
             let body = json!({"kind": "jev_paused", "text": text, "rule": p.rule, "day": p.day,
-                "until": p.until});
+                "until": p.until, "what": what});
             let (a, mut frame) = core.outbox.stage_to_operator(session, body)?;
             let mut r = crate::fact::row(&f, None, None)?;
-            r.key = Some(paused_key(&p.day));
+            r.key = Some(key);
             frame.push(r.scoped(SCOPE));
-            frame.push(NewRecord::json(kinds::META, Some(META_KEY), p)?);
+            frame.push(NewRecord::json(kinds::META, Some(meta), p)?);
             self.store.append(&frame)?;
             core.outbox.posted(&a);
             Ok(())
@@ -507,23 +633,26 @@ impl JudgeService {
         match written {
             Ok(()) => {
                 self.announce(None, None, &f);
-                // The ladder reads this pause as security's day brake (26a,
-                // by its key): read it again now, so it says so today.
-                self.ladder().reload();
+                // The ladder reads `risky`'s pause as security's day brake
+                // (26a, by its key): read it again now, so it says so today.
+                if !labels {
+                    self.ladder().reload();
+                }
             }
             Err(e) => {
-                tracing::warn!(error = %format!("{e:#}"), "judge: the notices' pause was not written")
+                tracing::warn!(error = %format!("{e:#}"), what, "judge: the notices' pause was not written")
             }
         }
     }
 
     /// A label written on a judgment (`judge.label`, any surface): an
-    /// owner's `noise` on a v3 judgment counts toward the brake, and a label
-    /// on a noticed judgment shows on its post, whose buttons go.
+    /// owner's `noise` on a judgment of the pack's line counts toward the
+    /// brake of the notice it was given on (a label notice's, or `risky`'s),
+    /// and a label on a noticed judgment shows on its post, whose buttons go.
     pub(crate) fn after_label(&self, core: &crate::rpc::Core, label: &Labeled<'_>) {
         let session = label.session.unwrap_or_default();
-        let v3_line = label.pack == SECURITY_PACK || self.root_of(label.pack) == SECURITY_PACK;
-        if !v3_line
+        let line = security_line(Some(label.pack)) || self.root_of(label.pack) == SECURITY_PACK;
+        if !line
             || self
                 .mode_for(&self.placed(SECURITY_PACK, session), session)
                 .mode
@@ -531,7 +660,16 @@ impl JudgeService {
         {
             return;
         }
+        let noticed = self
+            .store
+            .ledger_by_key(&notice_key(label.judgment))
+            .ok()
+            .flatten()
+            .and_then(|r| r.decode::<LedgerRow>().ok());
         if *label.label == "noise" {
+            let labels = noticed
+                .as_ref()
+                .is_some_and(|r| r.data["for_labels"] == true);
             let now = self.brake.now_ms();
             let today = spend::local_day(now);
             let tripped = {
@@ -539,28 +677,25 @@ impl JudgeService {
                 // holds this label's row already: it counts once.
                 let read = !self.brake.lock().loaded;
                 let mut d = self.brake_day(&today, now);
+                let day = d.day.clone();
+                let (notices, noise, paused) = d.of(labels);
                 if !read {
-                    d.noise += 1;
+                    *noise += 1;
                 }
-                match (&d.paused, check_all(&rules(), &events(&d, false)).first()) {
+                let fired = check_all(&rules(), &events(&day, *notices, *noise, false));
+                match (&*paused, fired.first()) {
                     (None, Some(f)) => {
-                        let p = paused_of(f, &d, now);
-                        d.paused = Some(p.clone());
+                        let p = paused_of(f, &day, (*notices, *noise), labels, now);
+                        *paused = Some(p.clone());
                         Some(p)
                     }
                     _ => None,
                 }
             };
             if let Some(p) = tripped {
-                self.pause_notices(core, label.session, &p);
+                self.pause_notices(core, label.session, &p, labels);
             }
         }
-        let noticed = self
-            .store
-            .ledger_by_key(&notice_key(label.judgment))
-            .ok()
-            .flatten()
-            .and_then(|r| r.decode::<LedgerRow>().ok());
         let Some(row) = noticed else { return };
         let body = json!({"kind": "jev_labeled", "notice": row.data["post"], "judgment": label.judgment,
             "label": label.label, "who": label.who, "via": label.via});
@@ -570,8 +705,9 @@ impl JudgeService {
     }
 
     /// Health's word on the notices: `on`, `paused until <day>: <why>`, or
-    /// `off`. A read at most: the brake's day when this run has one, else
-    /// the META mark.
+    /// `off`, and the label notices' pause after it when they are paused
+    /// today (issue 72). A read at most: the brake's day when this run has
+    /// one, else the META marks.
     pub(crate) fn notices_state(&self) -> String {
         // The config's switches first (`mode_of`: the judge, `max_mode`, the
         // pack's line, `notices`), then the ladder, read only once loaded:
@@ -583,16 +719,18 @@ impl JudgeService {
         }
         let today = spend::local_day(self.brake.now_ms());
         let today = today.as_str();
-        let paused = {
+        let (paused, labels) = {
             let d = self.brake.lock();
-            match d.loaded && d.day == today {
-                true => d.paused.clone(),
-                false => self
-                    .store
-                    .get_meta::<Paused>(META_KEY)
+            let meta = |key: &str| {
+                self.store
+                    .get_meta::<Paused>(key)
                     .ok()
                     .flatten()
-                    .filter(|p| p.day == today),
+                    .filter(|p| p.day == today)
+            };
+            match d.loaded && d.day == today {
+                true => (d.paused.clone(), d.labels.paused.clone()),
+                false => (meta(META_KEY), meta(LABELS_META_KEY)),
             }
         };
         let acts = !self.ladder().is_loaded()
@@ -601,10 +739,17 @@ impl JudgeService {
                 .standing(&self.placed(SECURITY_PACK, ""))
                 .rung
                 .acts();
-        match paused {
+        let word = match paused {
             Some(p) => format!("paused until {}: {}", p.until, p.short),
             None if acts => "on".into(),
-            None => "off".into(),
+            None => return "off".into(),
+        };
+        match labels {
+            Some(l) => format!(
+                "{word}; label notices paused until {}: {}",
+                l.until, l.short
+            ),
+            None => word,
         }
     }
 
@@ -635,14 +780,23 @@ fn learned_v3(pack: Option<&str>) -> bool {
         .is_some_and(theseus_judge::propose::is_learned)
 }
 
-/// The brake's post (theseus-x8b9k).
-pub(crate) fn paused_text(why: &str) -> String {
-    crate::owner_note::note(
-        crate::owner_note::Kind::Fyi,
-        &format!("Theseus's warnings are paused until tomorrow: {why}"),
-        "the day's limit on how many warnings Theseus sends",
-        "",
-    )
+/// The brake's post (theseus-x8b9k); the label notices' (issue 72) says
+/// that `risky`'s warnings go on.
+pub(crate) fn paused_text(why: &str, labels: bool) -> String {
+    match labels {
+        false => crate::owner_note::note(
+            crate::owner_note::Kind::Fyi,
+            &format!("Theseus's warnings are paused until tomorrow: {why}"),
+            "the day's limit on how many warnings Theseus sends",
+            "",
+        ),
+        true => crate::owner_note::note(
+            crate::owner_note::Kind::Fyi,
+            &format!("Theseus's label notices are paused until tomorrow: {why}"),
+            "the day's limit on how many label notices Theseus sends; its risk warnings go on",
+            "",
+        ),
+    }
 }
 
 #[cfg(test)]

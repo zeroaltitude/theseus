@@ -195,7 +195,7 @@ function Notices({ state, onSession }: { state: string; onSession: (s: string) =
   const rows = useMemo(() => (data?.rows ?? []).filter((r) => (r.data as D)?.by === 'judge').reverse().slice(0, 20), [data])
   return (
     <Panel help="judgment.notices" className="shrink-0" title="Notices" icon={<BellRing size={14} />} actions={
-      <Pill tone={state === 'on' ? 'live' : state.startsWith('paused') ? 'wait' : 'idle'} title="security.v3's notices after an open call it is sure was risky">{state || 'not reported'}</Pill>
+      <Pill tone={state === 'on' ? 'live' : state.startsWith('paused') ? 'wait' : 'idle'} title="the security pack's notices: after an open call it is sure was risky, and after a call that ran unanswered whose label it is sure of">{state || 'not reported'}</Pill>
     }>
       {!rows.length ? <Empty>no notice yet</Empty> : rows.map((r) => {
         const d = r.data as D
@@ -204,7 +204,7 @@ function Notices({ state, onSession }: { state: string; onSession: (s: string) =
             <div className="num flex items-baseline gap-3">
               <span className="shrink-0 text-ink-faint">{stamp(r.at_unix_ms)}</span>
               <span className="shrink-0 text-tool">{String(d.tool ?? '')}</span>
-              <span className="min-w-0 flex-1 truncate text-wait">{noticeWords({ percent: Number(d.percent ?? 0), reasons: (d.reasons ?? []).map(String) })}</span>
+              <span className="min-w-0 flex-1 truncate text-wait">{noticeWords({ percent: Number(d.percent ?? 0), reasons: (d.reasons ?? []).map(String), labels: (d.labels ?? []).map(String), forLabels: d.for_labels === true })}</span>
               {r.session_id && <button className="shrink-0 text-ink-faint hover:text-live" onClick={() => onSession(r.session_id!)}>{short(r.session_id)}</button>}
             </div>
             <div className="truncate text-ink-dim">{String(d.summary ?? '')}</div>

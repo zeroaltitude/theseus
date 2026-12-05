@@ -30,6 +30,7 @@ fn result(lines: Vec<theseus_protocol::DigestLine>) -> WorkDigestResult {
         more: None,
         google: None,
         promises: None,
+        flagged: None,
         look: None,
     }
 }

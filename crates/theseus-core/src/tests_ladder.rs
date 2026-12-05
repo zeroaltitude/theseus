@@ -943,6 +943,7 @@ async fn the_notices_brake_is_read_by_its_key_and_lapses_at_midnight() {
     let paused = |key: Option<String>| {
         let f = crate::fact::judge::JudgeNoticesPaused {
             pack: "security.v3",
+            what: "notices",
             day: &day,
             until: "tomorrow",
             rule: "labels_per_day",

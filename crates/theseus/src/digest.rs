@@ -174,6 +174,12 @@ pub fn lines(res: &WorkDigestResult, since_ms: u64, hm: &dyn Fn(u64) -> String) 
             .and_then(|p| p.line())
             .map(|l| format!("  {l}")),
     );
+    out.extend(
+        res.flagged
+            .as_ref()
+            .and_then(theseus_protocol::DigestFlagged::line)
+            .map(|l| format!("  {l}")),
+    );
     let n = &res.now;
     let mut now = Vec::new();
     for (count, word) in [

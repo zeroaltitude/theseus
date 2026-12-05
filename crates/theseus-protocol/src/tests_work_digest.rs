@@ -164,6 +164,7 @@ fn the_ledger_note_says_where_the_read_stopped() {
         more: None,
         google: None,
         promises: None,
+        flagged: None,
         look: None,
     };
     assert_eq!(digest_more(&res, &hm), None);
@@ -306,5 +307,54 @@ fn an_agents_answers_fold_and_count_apart_from_the_owners() {
     assert_eq!(
         digest_summary(&lines, 0, &hm).as_deref(),
         Some("◆ 1 answered by you, 3 answered by an agent")
+    );
+}
+
+/// Issue 72: the flagged line counts the calls Jev's labels flagged and each label's share, says none when
+/// there were none, and says when the counts are the newest judgments' alone.
+#[test]
+fn the_flagged_line_counts_calls_and_each_label() {
+    let mut f = DigestFlagged::default();
+    assert_eq!(f.line(), None);
+    f.calls = 3;
+    f.labels = vec![
+        DigestLabel {
+            label: "secrets".into(),
+            calls: 2,
+        },
+        DigestLabel {
+            label: "self".into(),
+            calls: 1,
+        },
+    ];
+    assert_eq!(
+        f.line().as_deref(),
+        Some("🏷️ 3 calls flagged by Jev's labels: secrets 2 · self 1")
+    );
+    f.calls = 1;
+    f.labels.truncate(1);
+    f.labels[0].calls = 1;
+    f.capped = true;
+    assert_eq!(
+        f.line().as_deref(),
+        Some("🏷️ 1 call flagged by Jev's labels (of the newest judgments): secrets 1")
+    );
+    let res = WorkDigestResult {
+        from: 0,
+        to: 9,
+        lines: vec![],
+        from_ledger: false,
+        now: Default::default(),
+        questions: vec![],
+        more: None,
+        google: None,
+        promises: None,
+        flagged: Some(f),
+        look: None,
+    };
+    assert!(
+        digest_text(&res, 0, &hm, 2000).contains("🏷️ 1 call flagged by Jev's labels"),
+        "{}",
+        digest_text(&res, 0, &hm, 2000)
     );
 }

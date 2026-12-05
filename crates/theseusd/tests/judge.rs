@@ -152,7 +152,7 @@ fn a_start_with_the_judge_on_builds_nothing_of_it() {
         json!([
             // Live at a turn's stop while `[judge] stop_nudge` is on (theseus-fh0u).
             "loop.v2: live",
-            "security.v3: live (owner: decision of 2026-10-04)",
+            "security.v4: live (owner: decision of 2026-12-05 (issue 72): a Jev classifier labels suspicious commands for the operator's interest, beside the questions of the version before it, and a label never changes a call; a new compiled version goes live on landing (docs/development.md))",
             "classify.v5: off",
             "split.v1: off",
             "route.v14: off (the config's ceiling; on the ladder: live (owner: decision of 2026-12-02 15:43: an unsure answer leans up to Sonnet, and the hardest work goes to Fable before Opus at its utmost effort; a new compiled version goes live on landing (docs/development.md)))",

@@ -91,6 +91,7 @@ mod tests {
             more: None,
             google: None,
             promises: None,
+            flagged: None,
             look: None,
         };
         let without = digest_text(&res, 0, &hm, 2000);

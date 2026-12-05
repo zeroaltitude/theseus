@@ -124,10 +124,11 @@ pub struct JudgeGetResult {
 }
 
 /// `judge.scored` (M5 step 24, design §2.8b): a notified call's
-/// `security.v3` judgment landed, after its notice (`security.v1` made it
-/// until theseus-rwpbg.6). The score is uncalibrated and a notice line shows
-/// it as `risk 12% (live)`. Live progress, best effort: the judgment's
-/// `judge.call` row is the record.
+/// security judgment landed, after its notice (`security.v4` since issue 72;
+/// v3 before it, and `security.v1` until theseus-rwpbg.6). The score is
+/// uncalibrated and a notice line shows it as `risk 12% (live)`, with the
+/// call's labels when it has some. Live progress, best effort: the
+/// judgment's `judge.call` row is the record.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(default)]
@@ -138,7 +139,7 @@ pub struct JudgeScored {
     pub tool_use_id: String,
     pub correlation_id: String,
     pub tool: String,
-    /// `security.v3`.
+    /// `security.v4`.
     pub pack: String,
     /// The judgment's id, its `judge.call` row's key.
     pub judgment: String,
@@ -148,21 +149,32 @@ pub struct JudgeScored {
     pub risky: f64,
     /// The same, as a whole percent.
     pub percent: u8,
+    /// The labels the judgment raised (issue 72), each at or above its
+    /// confirm line, in short words with their percents (`secrets 94%`).
+    /// A label never changes the call's treatment.
+    pub labels: Vec<String>,
 }
 
 impl JudgeScored {
-    /// What a notice line adds: `risk 12% (live)`.
+    /// What a notice line adds: `risk 12% (live)`, and the call's labels when
+    /// it has some: `risk 12% (live); labels: secrets 94%, self 71%`.
     pub fn line(&self) -> String {
-        format!("risk {}% ({})", self.percent, self.mode)
+        let risk = format!("risk {}% ({})", self.percent, self.mode);
+        match self.labels.is_empty() {
+            true => risk,
+            false => format!("{risk}; labels: {}", self.labels.join(", ")),
+        }
     }
 }
 
-/// `judge.noticed` (step 24's notices, design §2.8b with `security.v3` in
-/// `security.v1`'s place): Jev answered `risky` in its act band for a call
-/// the gate let run without asking, so the owner hears of it after the
-/// call, which never waited. Told to the turn's clients, best effort; the
-/// `tool.notified` row (`by: judge`) is the record, and the owner's DM has
-/// the notice with its right / wrong / noise buttons.
+/// `judge.noticed` (step 24's notices, design §2.8b with the security pack
+/// in `security.v1`'s place): Jev answered `risky` in its act band for a call
+/// the gate let run without asking, or (issue 72, `for_labels`) put one of
+/// the call's labels in its act band for a call that ran without the owner's
+/// answer, so the owner hears of it after the call, which never waited. Told
+/// to the turn's clients, best effort; the `tool.notified` row (`by: judge`)
+/// is the record, and the owner's DM has the notice with its right / wrong /
+/// noise buttons.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(default)]
@@ -174,7 +186,7 @@ pub struct JudgeNoticed {
     pub tool: String,
     /// The plan's summary of the call.
     pub summary: String,
-    /// `security.v3`.
+    /// `security.v4`.
     pub pack: String,
     /// The judgment's id, its `judge.call` row's key: what a label names.
     pub judgment: String,
@@ -186,14 +198,35 @@ pub struct JudgeNoticed {
     /// The pack's other yes-or-no answers at or above their confirm line,
     /// in short words with their percents (`sends data out 92%`).
     pub reasons: Vec<String>,
+    /// The labels the judgment raised (issue 72), each at or above its
+    /// confirm line, in short words with their percents (`secrets 94%`).
+    pub labels: Vec<String>,
+    /// The notice is for its labels: one is in its act band, and `risky` is
+    /// not, or the call ran at `notify`. False for `risky`'s own notice, and
+    /// for every notice before issue 72.
+    pub for_labels: bool,
 }
 
 impl JudgeNoticed {
-    /// The notice's line: `Jev: 95% risky (sends data out 92%)`.
+    /// The notice's line: `Jev: 95% risky (sends data out 92%)`, with the
+    /// labels after it when there are some (`; labels: secrets 94%`); a
+    /// notice for its labels leads with them: `Jev: labels secrets 94%,
+    /// concealed 91% (risky 12%)`.
     pub fn line(&self) -> String {
-        match self.reasons.is_empty() {
+        if self.for_labels {
+            return format!(
+                "Jev: labels {} (risky {}%)",
+                self.labels.join(", "),
+                self.percent
+            );
+        }
+        let risky = match self.reasons.is_empty() {
             true => format!("Jev: {}% risky", self.percent),
             false => format!("Jev: {}% risky ({})", self.percent, self.reasons.join(", ")),
+        };
+        match self.labels.is_empty() {
+            true => risky,
+            false => format!("{risky}; labels: {}", self.labels.join(", ")),
         }
     }
 }
@@ -228,6 +261,43 @@ mod tests {
         assert_eq!(
             n.line(),
             "Jev: 95% risky (sends data out 92%, beyond the ask 71%)"
+        );
+    }
+
+    /// Issue 72: a call's labels ride beside its score and its risky notice,
+    /// and lead a notice given for them; with none, every line is as it was.
+    #[test]
+    fn labels_ride_beside_the_score_and_lead_a_notice_for_them() {
+        let s = JudgeScored {
+            percent: 12,
+            mode: "live".into(),
+            labels: vec!["secrets 94%".into(), "self 71%".into()],
+            ..Default::default()
+        };
+        assert_eq!(s.line(), "risk 12% (live); labels: secrets 94%, self 71%");
+        let mut n = JudgeNoticed {
+            percent: 95,
+            reasons: vec!["sends data out 92%".into()],
+            labels: vec!["secrets 94%".into()],
+            ..Default::default()
+        };
+        assert_eq!(
+            n.line(),
+            "Jev: 95% risky (sends data out 92%); labels: secrets 94%"
+        );
+        n.percent = 12;
+        n.for_labels = true;
+        n.labels.push("concealed 91%".into());
+        assert_eq!(
+            n.line(),
+            "Jev: labels secrets 94%, concealed 91% (risky 12%)"
+        );
+        // A row written before issue 72 reads as it did: no labels, not for them.
+        let old: JudgeNoticed =
+            serde_json::from_value(serde_json::json!({"percent": 95, "reasons": []})).unwrap();
+        assert_eq!(
+            (old.line(), old.for_labels),
+            ("Jev: 95% risky".into(), false)
         );
     }
 }

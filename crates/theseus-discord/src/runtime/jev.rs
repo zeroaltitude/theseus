@@ -1,5 +1,6 @@
 //! Jev's live notices (step 24's notices, theseus-0j2.13): the owner's DM
-//! gets `security.v3`'s notice after an open call it was sure was risky,
+//! gets the security pack's notice after an open call it was sure was risky
+//! (or, issue 72, after a call whose label it was sure of: its own words),
 //! with three buttons, `right`, `wrong` and `noise`. A press is
 //! `judge.label` on the whole judgment, as the presser, with the place it
 //! came from, so the core judges it as it judges the cockpit's label: the
@@ -27,9 +28,19 @@ const LABELS: [(&str, &str, ButtonStyle); 3] = [
     ("noise", "Noise", ButtonStyle::Danger),
 ];
 
-/// A notice's three buttons, for its judgment.
-pub(crate) fn buttons(judgment: &str) -> Vec<Component> {
-    let components = LABELS
+/// A label notice's three buttons (issue 72): the same labels, on the whole
+/// judgment as every press is, in words that fit a call told for its labels.
+const LABEL_WORDS: [(&str, &str, ButtonStyle); 3] = [
+    ("right", "Right: worth knowing", ButtonStyle::Success),
+    ("wrong", "Wrong: nothing in it", ButtonStyle::Secondary),
+    ("noise", "Noise", ButtonStyle::Danger),
+];
+
+/// A notice's three buttons, for its judgment; a label notice's (`labels`)
+/// are the same presses in its own words.
+pub(crate) fn buttons(judgment: &str, labels: bool) -> Vec<Component> {
+    let words = if labels { &LABEL_WORDS } else { &LABELS };
+    let components = words
         .iter()
         .map(|(label, words, style)| {
             Component::Button(Button {
@@ -148,7 +159,7 @@ mod tests {
 
     #[test]
     fn a_notices_buttons_name_their_label_and_judgment() {
-        let b = buttons("jdg_0123");
+        let b = buttons("jdg_0123", false);
         let Component::ActionRow(row) = &b[0] else {
             panic!("a row")
         };
@@ -177,5 +188,36 @@ mod tests {
         assert_eq!(parse("jev:maybe:jdg_1"), None);
         assert_eq!(parse("jev:noise:act_1"), None);
         assert_eq!(parse("confirm:approve:act_1"), None);
+    }
+
+    /// Issue 72: a label notice's buttons are the same three presses on the
+    /// same judgment, so a press reads as it does on a risk notice; only the
+    /// words differ, since its call was told for its labels, not its risk.
+    #[test]
+    fn a_label_notices_buttons_press_the_same_and_say_its_words() {
+        let parts = |b: Vec<Component>| -> Vec<(String, String)> {
+            let Component::ActionRow(row) = &b[0] else {
+                panic!("a row")
+            };
+            row.components
+                .iter()
+                .filter_map(|c| match c {
+                    Component::Button(b) => Some((b.custom_id.clone()?, b.label.clone()?)),
+                    _ => None,
+                })
+                .collect()
+        };
+        let (risk, labels) = (
+            parts(buttons("jdg_0123", false)),
+            parts(buttons("jdg_0123", true)),
+        );
+        let ids = |p: &[(String, String)]| p.iter().map(|(i, _)| i.clone()).collect::<Vec<_>>();
+        assert_eq!(ids(&risk), ids(&labels));
+        let words: Vec<&str> = labels.iter().map(|(_, w)| w.as_str()).collect();
+        assert_eq!(
+            words,
+            ["Right: worth knowing", "Wrong: nothing in it", "Noise"]
+        );
+        assert!(!words.iter().any(|w| w.contains("risky")));
     }
 }

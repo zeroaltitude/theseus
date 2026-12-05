@@ -1179,7 +1179,7 @@ impl ToolRuntime {
         }
     }
 
-    /// `security.v3` at `gate` (M5 step 24): the choice to judge the call,
+    /// The gate's security pack (`security.v4`, M5 step 24; issue 72's labels): the choice to judge the call,
     /// and the mark. Everything else is the judge's own
     /// task: the gate's decision stands as it was made.
     fn judge_at_gate(

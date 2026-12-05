@@ -1634,12 +1634,13 @@ output_mb = 64                          # the largest file an L1 job may write; 
 # TypeSafe's Jev. On when the Jev key resolves, off without it (below). On, every pack this build wires in judges in
 # shadow but three: each judgment is made, priced, and recorded in the ledger, and
 # nothing acts on one but the route pack's model and effort for a message ([routing], below), rerank.v1's
-# order of a recall in front of the model, and security.v3's notices (below). A judgment sends its state (your messages, the assistant's final
+# order of a recall in front of the model, and security.v4's notices (below). A judgment sends its state (your messages, the assistant's final
 # text, and its tool calls, trimmed and scrubbed of secrets) to TypeSafe. It
 # runs beside the turn and the turn never waits for it: a slow or failing Jev
 # changes no turn. Among the packs that judge: loop.v2, at each turn that ends
-# with no tool calls (where does the work on the ask stand?); security.v3, at
-# each call that acts once the gate has decided (how risky is it?); classify.v5, at each message a person sends
+# with no tool calls (where does the work on the ask stand?); security.v4, at
+# each call that acts once the gate has decided (how risky is it, and does it touch secrets, Theseus itself,
+# persistence or privilege, or hide what it runs?); classify.v5, at each message a person sends
 # (what kind of message is it?),
 # but not at a slash command, a wake's turn, a report's turn, or a task's first
 # turn; categorize.v1, at
@@ -1669,7 +1670,7 @@ output_mb = 64                          # the largest file an L1 job may write; 
 # no entry, an unset variable, or a placeholder. `theseusd check` and health
 # say which and why. `enabled = false` turns it off whatever the key; `true`
 # with no entry refuses to start. Each pack keeps its own mode: routing and
-# rerank act (and security.v3's notices, as above), and every other pack
+# rerank act (and security.v4's notices, as above), and every other pack
 # judges in shadow unless a pack line below says otherwise.
 [judge]
 # enabled = false                       # unset: on when the key resolves, off without it; false: off; true: on, and the key_secret entry must exist
@@ -1693,12 +1694,16 @@ reversibility = true                    # a tool call that would lose something 
 # sample = 0.5                          # the share of its events judged in shadow (default the pack's own, 1.0)
 # [judge.packs."rerank.v1"]            # recall's +rerank arm, live (M6 32d): its own 600 ms deadline and breaker
 # rung = "off"                          # "shadow" keeps Jev's order out of every request; "off" reranks nothing
-# security.v3 is live as notices: when it is at least 90% sure an open call
+# security.v4 is live as notices: when it is at least 90% sure an open call
 # (one that ran without asking) was risky, your DM gets a notice after the call,
 # which never waits, with right / wrong / noise buttons. More than 30 in a day,
-# or 3 labeled noise, pauses them until tomorrow; v3 still judges in shadow.
-# [judge.packs."security.v3"]
-# notices = true                        # false keeps security.v3 in shadow (only this pack takes the key)
+# or 3 labeled noise, pauses them until tomorrow; v4 still judges in shadow.
+# Its five labels (secrets, self, persistence, privilege, concealed) never hold
+# or delay a call: they show beside its risk, and one at least 90% sure on a
+# call that ran without your answer sends a notice of its own, under the same
+# daily limits counted apart, so they never pause a risk notice.
+# [judge.packs."security.v4"]
+# notices = true                        # false keeps security.v4 in shadow (only this pack takes the key; security.v3's, set before, still counts)
 # The learning loop (M5 25f): nightly, after the report, a pack version with
 # min_errors new wrong-labels of yours (on its train split, never the holdout) has
 # its wording rewritten by writer_profile, as a new version (classify.v101, …) that
