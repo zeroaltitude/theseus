@@ -143,7 +143,14 @@ pub(crate) fn connected_note(server: &str, since_ms: u64) -> String {
 /// Whether the last thing the conversation `session` was told of `server` is
 /// that it is not connected: its newest note about the server, read from the
 /// store, says so. False when it was told it is connected again, or nothing.
-fn told_down(store: &crate::store::Store, session: &str, server: &str) -> anyhow::Result<bool> {
+/// The board asks once per server and start, then keeps the answer
+/// (`McpBoard::remembered`).
+fn told_down(core: &crate::rpc::Core, session: &str, server: &str) -> anyhow::Result<bool> {
+    #[cfg(test)]
+    core.mcp
+        .last_word_reads
+        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let store = &core.store;
     let about = about(server);
     let said = |n: &Node| -> Option<bool> {
         let rest = match (&n.body, n.author.as_deref(), n.origin) {
@@ -165,23 +172,43 @@ fn told_down(store: &crate::store::Store, session: &str, server: &str) -> anyhow
 /// How many seconds a note waits for a running turn of its conversation.
 const NOTE_TRIES: u32 = 3_600;
 
-/// Write `node` into `session` once no turn of it runs: tried each second, up
-/// to [`NOTE_TRIES`], as a publish waits, so a turn's own transcript stays
-/// the store's.
-async fn write_when_free(core: Arc<crate::rpc::Core>, session: String, node: Node) {
-    for _ in 0..NOTE_TRIES {
+/// Write `node` into `session` once no turn of it runs, tried each second, as
+/// a publish waits, so a turn's own transcript stays the store's: true once
+/// written. A failure or a lost sign-in gives up after `tries` seconds, as
+/// on main; the note that a server is back (`tries` None) waits as long as
+/// the turn runs, until the daemon stops (`stop`), since it is the note the
+/// conversation needs and no other event would write it (issue 74).
+async fn write_when_free(
+    core: Arc<crate::rpc::Core>,
+    session: String,
+    node: Node,
+    tries: Option<u32>,
+    mut stop: tokio::sync::watch::Receiver<bool>,
+) -> bool {
+    let mut tried = 0u32;
+    loop {
         let (c, s, n) = (core.clone(), session.clone(), node.clone());
         match tokio::task::spawn_blocking(move || write_note(&c, &s, &n)).await {
-            Ok(Ok(false)) => tokio::time::sleep(std::time::Duration::from_secs(1)).await,
-            Ok(Ok(true)) => return,
+            Ok(Ok(true)) => return true,
+            Ok(Ok(false)) => {}
             Ok(Err(e)) => {
                 tracing::warn!(error = %format!("{e:#}"), "the note of an MCP server was not written");
-                return;
+                return false;
             }
-            Err(_) => return,
+            Err(_) => return false,
+        }
+        tried += 1;
+        if tries.is_some_and(|t| tried >= t) {
+            tracing::warn!(
+                "the note of an MCP server was not written: its conversation's turn ran on"
+            );
+            return false;
+        }
+        tokio::select! {
+            () = tokio::time::sleep(std::time::Duration::from_secs(1)) => {}
+            _ = stop.wait_for(|stopped| *stopped) => return false,
         }
     }
-    tracing::warn!("the note of an MCP server was not written: its conversation's turn ran on");
 }
 
 /// Write `node` into `session`, in a frame of its execution: false while a
@@ -319,8 +346,10 @@ impl McpBoard {
         };
         let text = failed_note(server, why);
         let node = Node::relayed(&session, None, Origin::Harness, NOTE_AUTHOR, &text);
-        let write = move || {
-            if let Err(e) = node.record().and_then(|r| core.store.append(&[r])) {
+        let (board, name, told) = (core.clone(), server.to_string(), session.clone());
+        let write = move || match node.record().and_then(|r| core.store.append(&[r])) {
+            Ok(_) => board.mcp.remember(&name, &told, true),
+            Err(e) => {
                 tracing::warn!(error = %format!("{e:#}"), "the note of a failed MCP server was not written");
             }
         };
@@ -337,6 +366,25 @@ impl McpBoard {
             }
             Err(_) => write(),
         }
+    }
+
+    /// Keep what `session` was last told of `server` (`down`: that it is not
+    /// connected), as a note about it is written.
+    fn remember(&self, server: &str, session: &str, down: bool) {
+        self.last_told
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(server.to_string(), (session.to_string(), down));
+    }
+
+    /// What `session` was last told of `server`, when this daemon knows it.
+    fn remembered(&self, server: &str, session: &str) -> Option<bool> {
+        self.last_told
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(server)
+            .filter(|(s, _)| s == session)
+            .map(|(_, down)| *down)
     }
 
     /// The conversation that attached `server`, when one did.
@@ -374,7 +422,9 @@ impl McpBoard {
     /// that it is not ([`told_down`]): once, since the note then says
     /// otherwise, and never for a server that comes up with nothing told. The
     /// last word is read from the conversation's notes in the store, so a
-    /// failure a daemon told before it restarted is answered by the next one.
+    /// failure a daemon told before it restarted is answered by the next one;
+    /// it is read once per server and start, and kept as notes are written.
+    /// The note waits for a running turn as long as the turn runs.
     pub(super) fn tell_ready(&self, server: &str) {
         let Some(session) = self.attaching_session(server) else {
             return;
@@ -386,25 +436,38 @@ impl McpBoard {
         let node = Node::relayed(&session, None, Origin::Harness, NOTE_AUTHOR, &text);
         let server = server.to_string();
         let Ok(rt) = tokio::runtime::Handle::try_current() else {
-            if told_down(&core.store, &session, &server).unwrap_or(false) {
-                let _ = write_note(&core, &session, &node);
+            let down = self
+                .remembered(&server, &session)
+                .unwrap_or_else(|| told_down(&core, &session, &server).unwrap_or(false));
+            if down && write_note(&core, &session, &node).unwrap_or(false) {
+                self.remember(&server, &session, false);
             }
             return;
         };
         let (before, done) = self.note_turn(&server);
+        let stop = self.stop.subscribe();
         rt.spawn(async move {
             let _done = done;
             if let Some(before) = before {
                 let _ = before.await;
             }
-            let (c, s) = (core.clone(), session.clone());
-            let down = tokio::task::spawn_blocking(move || told_down(&c.store, &s, &server)).await;
-            match down {
-                Ok(Ok(true)) => write_when_free(core, session, node).await,
-                Ok(Ok(false)) | Err(_) => {}
-                Ok(Err(e)) => {
-                    tracing::warn!(error = %format!("{e:#}"), "the notes of an MCP server's conversation were not read");
+            let down = match core.mcp.remembered(&server, &session) {
+                Some(down) => down,
+                None => {
+                    let (c, s, n) = (core.clone(), session.clone(), server.clone());
+                    match tokio::task::spawn_blocking(move || told_down(&c, &s, &n)).await {
+                        Ok(Ok(down)) => down,
+                        Ok(Err(e)) => {
+                            tracing::warn!(error = %format!("{e:#}"), "the notes of an MCP server's conversation were not read");
+                            return;
+                        }
+                        Err(_) => return,
+                    }
                 }
+            };
+            let back = !down || write_when_free(core.clone(), session.clone(), node, None, stop).await;
+            if back {
+                core.mcp.remember(&server, &session, false);
             }
         });
     }
@@ -434,19 +497,26 @@ impl McpBoard {
         };
         let node = Node::relayed(&session, None, Origin::Harness, NOTE_AUTHOR, &text);
         let Ok(rt) = tokio::runtime::Handle::try_current() else {
-            let _ = write_note(&core, &session, &node);
+            if write_note(&core, &session, &node).unwrap_or(false) {
+                self.remember(server, &session, true);
+            }
             return;
         };
         // A turn of that conversation may be running (a sign-in is most often
         // lost in a call of its own): the note waits for its end, as a publish
         // does, so the turn's own transcript stays the store's.
         let (before, done) = self.note_turn(server);
+        let stop = self.stop.subscribe();
+        let name = server.to_string();
         rt.spawn(async move {
             let _done = done;
             if let Some(before) = before {
                 let _ = before.await;
             }
-            write_when_free(core, session, node).await;
+            let told = session.clone();
+            if write_when_free(core.clone(), session, node, Some(NOTE_TRIES), stop).await {
+                core.mcp.remember(&name, &told, true);
+            }
         });
     }
 

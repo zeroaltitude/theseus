@@ -649,6 +649,9 @@ impl theseus_store::Store for TurnFrames {
     }
 }
 
+/// How many records [`Store::last_node_holding`] reads at a time.
+const NOTE_PAGE: usize = 256;
+
 impl Store {
     /// Open the store directory. A store whose manifest names another format
     /// or engine is refused.
@@ -1410,9 +1413,11 @@ impl Store {
             .collect()
     }
 
-    /// The newest node of a session whose stored bytes hold `needle` and that `keep` takes,
-    /// decoding only the nodes that hold it: a reader after one kind of note in a long session (the
-    /// MCP board's last word on a server, issue 74) decodes none of the rest.
+    /// The newest node of a session whose stored bytes hold `needle` and that `keep` takes. The
+    /// session is read in pages of [`NOTE_PAGE`] records, one held at a time, and only the nodes whose
+    /// bytes hold the needle are decoded: a reader after one kind of note in a long session (the MCP
+    /// board's last word on a server, issue 74) holds one page and decodes none of the rest. It still
+    /// reads the whole session, so its reader asks once and keeps the answer.
     pub fn last_node_holding(
         &self,
         session_id: &str,
@@ -1420,17 +1425,29 @@ impl Store {
         keep: impl Fn(&crate::node::Node) -> bool,
     ) -> Result<Option<crate::node::Node>> {
         let needle = needle.as_bytes();
-        for r in self.node_records(session_id)?.into_iter().rev() {
-            let holds = needle.is_empty() || r.payload.windows(needle.len()).any(|w| w == needle);
-            if !holds {
-                continue;
+        let mut found = None;
+        let mut after = 0u64;
+        loop {
+            let page = self.inner.scan_scope(session_id, after, NOTE_PAGE)?;
+            let Some(last) = page.last().map(|r| r.position) else {
+                break;
+            };
+            for r in page.iter().filter(|r| r.kind == kinds::NODE) {
+                let holds =
+                    needle.is_empty() || r.payload.windows(needle.len()).any(|w| w == needle);
+                if holds {
+                    let n = self.cache.node_once(r.position, &r.payload)?;
+                    if keep(&n) {
+                        found = Some(Arc::unwrap_or_clone(n));
+                    }
+                }
             }
-            let n = self.cache.node_once(r.position, &r.payload)?;
-            if keep(&n) {
-                return Ok(Some(Arc::unwrap_or_clone(n)));
+            if page.len() < NOTE_PAGE {
+                break;
             }
+            after = last;
         }
-        Ok(None)
+        Ok(found)
     }
 
     fn scan_nodes(&self, session_id: &str) -> Result<Vec<(u64, crate::node::Node)>> {

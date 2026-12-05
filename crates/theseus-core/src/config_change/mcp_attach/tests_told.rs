@@ -208,6 +208,13 @@ fn readies(core: &Core) -> usize {
         .count()
 }
 
+/// How many times the board read a conversation's notes for a server's last word.
+fn reads(core: &Core) -> u64 {
+    core.mcp
+        .last_word_reads
+        .load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// Issue 74: a server that failed and was told to its conversation comes back
 /// (the owner restarts it once it answers), and the conversation is told once
 /// that it is connected again, with when. Its next ready tells nothing more,
@@ -254,6 +261,8 @@ async fn a_server_ready_again_tells_its_conversation_once() {
         last_word(&r.core, &sid)
     );
     assert_eq!(told(&r, &sid).len(), 1);
+    // The board wrote both notes, so it knew the last word each time and read nothing back.
+    assert_eq!(reads(&r.core), 0, "the conversation was read back");
     let given = r.says(&sid, "is it up?").await;
     let (down, up) = (given.find(TOLD), given.find(BACK));
     assert!(matches!((down, up), (Some(d), Some(u)) if d < u), "{given}");
@@ -283,6 +292,8 @@ async fn a_failure_told_before_a_restart_is_answered_after_it() {
         said(&again, &sid, BACK).len() == 1
     })
     .await;
+    // Nothing of the first daemon's memory: the conversation is read once, at the first ready.
+    assert_eq!(reads(&again), 1);
     let before = readies(&again);
     assert!(again.mcp.restart("docs").is_some());
     until("ready again", || readies(&again) > before).await;
@@ -295,10 +306,45 @@ async fn a_failure_told_before_a_restart_is_answered_after_it() {
         "{}",
         last_word(&again, &sid)
     );
+    assert_eq!(reads(&again), 1, "read once per start, not once per ready");
     let s = docs(&again);
     assert_eq!(
         (s.state.as_str(), s.last_error.as_deref()),
         ("ready", None),
         "{s:?}"
     );
+}
+
+/// Issue 74, round 1's B5: a server back while its conversation's turn runs
+/// for longer than any other note waits (an hour) is still told, once, when
+/// the turn ends, with no other ready to write it; and never inside the turn.
+#[tokio::test]
+async fn a_return_waits_out_a_long_turn_and_is_told_when_it_ends() {
+    let r = rig();
+    let sid = attach(&r, "docs").await;
+    r.refuse("docs");
+    tokio::time::pause();
+    r.core.mcp.start();
+    until("the note", || told(&r, &sid).len() == 1).await;
+    let rec: crate::session::SessionRecord = r.core.store.get_session(&sid).unwrap().unwrap();
+    let exec = rec.execution_id.expect("the conversation's execution");
+    let held = r.core.kernel.hold_turn(&exec).expect("a turn holds it");
+    r.admit("docs");
+    let before = readies(&r.core);
+    assert!(r.core.mcp.restart("docs").is_some());
+    until("ready again", || readies(&r.core) > before).await;
+    tokio::time::sleep(Duration::from_secs(7_200)).await;
+    assert!(
+        said(&r.core, &sid, BACK).is_empty(),
+        "written inside the turn"
+    );
+    drop(held);
+    until("the note it is back", || {
+        said(&r.core, &sid, BACK).len() == 1
+    })
+    .await;
+    tokio::time::sleep(Duration::from_secs(3_600)).await;
+    tokio::time::resume();
+    assert_eq!(said(&r.core, &sid, BACK).len(), 1);
+    assert!(last_word(&r.core, &sid).contains(BACK));
 }

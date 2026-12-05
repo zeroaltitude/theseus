@@ -585,6 +585,13 @@ pub struct McpBoard {
     /// conversation that attached it reads them in the order they were asked
     /// for (`attached.rs` `note_turn`, issue 74).
     note_order: Mutex<BTreeMap<String, tokio::sync::oneshot::Receiver<()>>>,
+    /// What each server's attaching conversation was last told, as this daemon knows it:
+    /// `(session, not connected)`. Read from the conversation's notes once (`attached::told_down`),
+    /// then kept as each note is written, so a ready asks the store once per start (issue 74).
+    last_told: Mutex<BTreeMap<String, (String, bool)>>,
+    /// How many times a conversation's notes were read for a server's last word (tests).
+    #[cfg(test)]
+    pub(crate) last_word_reads: AtomicU64,
 }
 
 impl McpBoard {
@@ -622,6 +629,9 @@ impl McpBoard {
             login: tokio::sync::Mutex::new(None),
             fit_said: Mutex::default(),
             note_order: Mutex::default(),
+            last_told: Mutex::default(),
+            #[cfg(test)]
+            last_word_reads: AtomicU64::new(0),
         });
         board.rebuild();
         board
