@@ -322,7 +322,7 @@ narrate session session=ses_#1 turn=turn_#26 Parked until # background job finis
 
 -- the heartbeat takes the job's completion
 frame: completion act_#31 · action act_#31 · execution exe_#2 · ledger · ledger
-  ledger scope=ses_#1 {"at_unix_ms":#,"kind":"action.succeeded","session_id":"ses_#1","data":{"correlation_id":"act_#31","cost_usd":null,"duration_ms":#,"execution_id":"exe_#2","execution_state":"queued","outcome":"succeeded","producer":"wrapper:#"},"chain":"#.<sha#>"}
+  ledger scope=ses_#1 {"at_unix_ms":#,"kind":"action.succeeded","session_id":"ses_#1","data":{"correlation_id":"act_#31","cost_usd":null,"duration_ms":#,"execution_id":"exe_#2","execution_state":"queued","exit_code":#,"outcome":"succeeded","producer":"wrapper:#"},"chain":"#.<sha#>"}
   ledger scope=ses_#1 {"at_unix_ms":#,"kind":"execution.queued","session_id":"ses_#1","data":{"execution_id":"exe_#2","why":"result"},"chain":"#.<sha#>"}
 narrate job session=ses_#1 turn=- Job …#31 (proc.run) finished: succeeded, exit code #; its completion came from the spool.
 

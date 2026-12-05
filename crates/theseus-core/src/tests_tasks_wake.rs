@@ -372,7 +372,9 @@ const CLI_PERSON: [&str; 2] = ["commands", "files"];
 // And 7980 until the memory page's version 5, as in the DM: one token more. Measured on a box.
 // And 7981 until who am I headed the first user message (`view::who`): 70 more, as in the DM. Measured on
 // a box.
-const CLI_PERSON_TOKENS: u64 = 8051;
+// And 8051 until proc.run's description pointed root work at proc.sudo (lane D): its sentence, 35 more tokens in
+// the commands family, as in the DM.
+const CLI_PERSON_TOKENS: u64 = 8086;
 
 /// The shipped default (theseus-6su0y), which the rigs above turn off: a person's turn in a
 /// private place carries the tasks family without asking for one, and that is the whole of what
