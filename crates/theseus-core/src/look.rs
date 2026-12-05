@@ -44,6 +44,7 @@ use crate::secrets::OpReader;
 use crate::toolrun::TurnCtx;
 use crate::Core;
 
+pub(crate) mod machine;
 mod theseus;
 mod vault;
 pub(crate) mod view;
@@ -60,6 +61,11 @@ pub const FAMILY: &str = "look";
 /// The tools' names, as the config's `[policy.tools]` checks them.
 pub const NAMES: [&str; 3] = [THESEUS, VAULT, WORK];
 
+/// Whether `name` is a look: the three above, and the two that look at the machine (`machine.rs`), which keep their wall.
+pub fn is_look(name: &str) -> bool {
+    NAMES.contains(&name) || machine::is(name)
+}
+
 /// Register the three tools, in a daemon that was started from a config: a file
 /// (`config_file`) or the vault's note (`config_copy`), either of which a start
 /// sets and no TOML can. A default test config has neither, so no request a
@@ -73,6 +79,8 @@ pub fn register(cfg: &crate::Config, r: &mut Registry) {
         r.register(Arc::new(LookTheseus));
         r.register(Arc::new(LookVault));
         r.register(Arc::new(LookWork));
+        // What runs on this machine, and what the machine is: the looks' wall (`machine.rs`).
+        r.register(Arc::new(machine::ProcList));
     }
 }
 
@@ -81,6 +89,7 @@ fn about(tool: &str) -> &'static str {
     match tool {
         VAULT => "read the names in Theseus's vault",
         WORK => "read what work Theseus has going: its tasks, questions, projects, routines and reminders",
+        machine::PROC_LIST => "list the processes on this machine",
         _ => "look at what Theseus runs as",
     }
 }
@@ -114,7 +123,7 @@ fn worded(why: Option<&'static str>, tool: &str) -> Option<String> {
 /// from outside since the owner's last message, the call is put to the owner
 /// as any call that asks is, whatever its posture.
 pub(crate) fn ask_if_outside(tc: &TurnCtx<'_>, name: &str, plan: Plan) -> Plan {
-    if !NAMES.contains(&name) {
+    if !is_look(name) {
         return plan;
     }
     let (outside, steered) = outside_text(tc);
@@ -128,7 +137,7 @@ fn held(name: &str, outside: bool, steered: bool, way: &str, mut plan: Plan) -> 
         WORK => "read what work Theseus has going",
         n => about(n),
     };
-    if NAMES.contains(&name) {
+    if is_look(name) {
         if let Some(said) = hold_words(what, outside, steered, way) {
             plan.authority = Some(said);
         }
@@ -383,6 +392,7 @@ impl Board {
                         .map_err(ToolFailure::new)
                 })
             }
+            machine::PROC_LIST => machine::run_list(&core, tc, input),
             _ => {
                 let ask = match vault::ask_of(input) {
                     Ok(a) => a,

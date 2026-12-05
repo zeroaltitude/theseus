@@ -30,9 +30,9 @@ use crate::content::{Flag, OutsideMode};
 use crate::node::{Body, Node};
 use crate::toolrun::{ToolRuntime, TurnCtx};
 
-/// The tools whose held card offers "Approve and clear": the settings read, the three looks and
-/// the three profile tools.
-pub const CLEARS: [&str; 7] = [
+/// The tools whose held card offers "Approve and clear": the settings read, the three looks, the three profile
+/// tools and the look at the machine's processes.
+pub const CLEARS: [&str; 8] = [
     super::show::SHOW,
     crate::look::NAMES[0],
     crate::look::NAMES[1],
@@ -40,10 +40,11 @@ pub const CLEARS: [&str; 7] = [
     crate::profile_tool::NAMES[0],
     crate::profile_tool::NAMES[1],
     crate::profile_tool::NAMES[2],
+    crate::look::machine::PROC_LIST,
 ];
 
 /// The tools whose hold `outside` decides: [`CLEARS`] and the vault's two.
-pub const QUIET: [&str; 9] = [
+pub const QUIET: [&str; 10] = [
     CLEARS[0],
     CLEARS[1],
     CLEARS[2],
@@ -51,6 +52,7 @@ pub const QUIET: [&str; 9] = [
     CLEARS[4],
     CLEARS[5],
     CLEARS[6],
+    CLEARS[7],
     super::vault_use::USE,
     super::vault_keep::KEEP,
 ];
@@ -219,6 +221,7 @@ pub(crate) fn call_words(name: &str) -> &'static str {
         n if n == crate::look::NAMES[0] => "a look at what Theseus runs as",
         n if n == crate::look::NAMES[1] => "a look at the vault's names",
         n if n == crate::look::NAMES[2] => "a look at the work board",
+        n if n == crate::look::machine::PROC_LIST => "a look at the processes on this machine",
         n if n == crate::profile_tool::NAMES[0] => "a question to another profile",
         n if n == crate::profile_tool::NAMES[1] => "a change of this conversation's profile",
         n if n == crate::profile_tool::NAMES[2] => "work started on another profile",

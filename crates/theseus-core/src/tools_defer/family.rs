@@ -35,7 +35,7 @@ pub const FAMILIES: &[(&str, &str)] = &[
     ),
     (
         "commands",
-        "run programs and shell commands; read, wait for and stop their background jobs",
+        "run programs and shell commands; read, wait for and stop their background jobs; list processes",
     ),
     ("web", "search the web and fetch web pages"),
     (
@@ -179,7 +179,7 @@ pub fn of_wire(wire: &str) -> String {
         "context_history" => HISTORY,
         "file_read" => "files",
         "card_observed" => CARD,
-        "proc_run" => "commands",
+        "proc_run" | "proc_list" => "commands",
         "owner_ask" => "ask",
         // The files that are Theseus's own prompt text (issue 23) are a family
         // of their own: the settings' family is held to a token bound.
@@ -396,6 +396,7 @@ mod tests {
             ("text_diff", "files"),
             ("file_read", "files"),
             ("proc_run", "commands"),
+            ("proc_list", "commands"),
             ("plan_present", "plan"),
             ("plan_step", "plan"),
             ("job_wait", "commands"),

@@ -87,3 +87,32 @@ while a build or a commit runs.
 It stays under the root that holds the call's path, checks every path against the floor **before** its blob is read (a file
 on the floor is refused by name; a commit's floor paths are left out of the stat and the diff and counted), and every name and
 message line is one line. A result is cut at `fs.read`'s own cap through `Tool::result_max_chars`, at the last whole line.
+
+## `proc.list` (`theseus-core/src/look/machine.rs`, `theseus-tools/src/sys.rs`)
+
+`proc.list` takes `name` (a program's name, exact: the kernel's name for it, or the base name of its first argument, so a
+name the kernel cut at 15 characters is still found), `match` (text in its arguments) and `limit` (50, at most 200). Each
+row is the pid, the parent's pid, how long it has run, its resident memory, its state and its arguments; with neither
+filter the rows are the largest by resident memory, with either they are in pid order; what was left out is counted.
+
+**It is a look.** It keeps `look.*`'s wall (`look::refusal`): the owner's own turn, in a private place only they write in;
+a job, a task, the self loop, an MCP client's session and a shared place are refused in the tool's own words. A clean turn is
+told (an FYI note, once a span), not asked; a turn that has read text from outside since the owner's last message, or that
+carries the injection label, is asked first at `[content_based_security] outside = "ask"` and the card offers "Approve and
+clear" (`config_change/hold.rs`: `CLEARS`, `QUIET`, `call_words`). It is in `routine::grant::NEVER`. The family is `commands`
+(`first_request::ALWAYS_LOADED` names it for the cli, the DM, a task and a headless run; a shared channel is not offered it).
+Its `[policy.tools]` line is the config's: the template lists no line for a look, and this is one.
+
+**Never a process's environment.** Each process is read through `/proc/<pid>/stat` and `/proc/<pid>/cmdline` and no other file
+of it (`sys::processes_in`). A test describes a copy of `/proc` with a canary in an `environ` and a FIFO named `environ` that
+a reader which opened it would wait on, a second holds the source of `sys.rs` to the two file names, a third spawns a child
+with a canary in its environment and lists it, and the whole-core test looks for the canary in the answer, the nodes and
+the ledger.
+
+**What it shows of a command line is cleaned, masked and cut, in that order.** Control characters become spaces, so an
+argument cannot add a line or move a cursor; the runtime's scrubber then masks every value the vault has given, verbatim and
+in each encoding it reads; the row is cut at 200 characters at a known value's edge (`scrub::safe`). **`match` is read on the
+masked text** (to 4,096 characters), so it cannot be used to find out, one character at a time, whether a command line holds
+a known value: the value is not in the text it searches. What the scrubber does not know (a secret the vault never gave,
+typed on a command line) is not masked, as for every tool; that is what an environment-free listing and the owner's own wall
+are for.

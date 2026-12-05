@@ -100,6 +100,10 @@ impl ToolRuntime {
                 }
                 // A question put to a task (issue 44, step 8).
                 _ if tool.name() == crate::task_graph::ask::ASK => self.task_ask.run(tc, &input),
+                // What runs on this machine: the looks' wall, though the family is `proc`.
+                _ if crate::look::machine::is(tool.name()) => {
+                    self.look.run(tc, tool.name(), &input)
+                }
                 // Theseus and its vault, looked at by name (issue 26).
                 crate::look::FAMILY => self.look.run(tc, tool.name(), &input),
                 // A profile handed a piece of work, as a task (issue 28).

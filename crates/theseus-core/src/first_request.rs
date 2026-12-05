@@ -149,6 +149,12 @@ pub const ALWAYS_LOADED: &[(&str, &[&str], &str)] = &[
         &["cli", "dm", "task", "headless"],
         "commands: the work itself; always_loaded by default",
     ),
+    (
+        "proc_list",
+        &["cli", "dm", "task", "headless"],
+        "commands: what `ps`, `pgrep` and `pidof` were run in a shell for, as a read with the looks' wall (the owner's own \
+         turn); the owner's amendment to #230 (2026-12-05); always_loaded by default",
+    ),
     ("job_read", &["cli", "dm", "task", "headless"], "commands: reads a proc_run's job; always_loaded"),
     ("job_wait", &["cli", "dm", "task", "headless"], "commands: waits for a proc_run's job; always_loaded"),
     ("job_stop", &["cli", "dm", "task", "headless"], "commands: stops a proc_run's job; always_loaded"),
