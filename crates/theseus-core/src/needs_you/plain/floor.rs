@@ -90,8 +90,6 @@ mod tests {
         let state = dir.path().canonicalize().unwrap();
         let policy = crate::policy::ToolPolicy {
             roots: vec![state.clone()],
-            allow_argv: vec![],
-            notify_argv: vec![],
             enforcement: crate::policy::Posture::Open,
             tools: Default::default(),
             mcp: Default::default(),

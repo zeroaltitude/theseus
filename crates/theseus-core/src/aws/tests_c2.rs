@@ -71,8 +71,6 @@ fn tool(aws: &Arc<Aws>, name: &str) -> Arc<dyn Tool> {
 fn policy(aws: &[(&str, Posture)]) -> ToolPolicy {
     ToolPolicy {
         roots: vec![],
-        allow_argv: vec![],
-        notify_argv: vec![],
         enforcement: Posture::Notify,
         tools: BTreeMap::new(),
         mcp: BTreeMap::new(),

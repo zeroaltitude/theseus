@@ -2330,7 +2330,7 @@ fn policy_explain_prints_each_place_and_a_tool_in_full() {
         "layers": [
             layer("place", "a private place: every tool is offered", None, "offered", false),
             layer("ceiling", "#lab's ceiling narrows no tools", None, "offered", false),
-            layer("class", "L0: it runs on the host, under the floor, the lists, and its posture",
+            layer("class", "L0: it runs on the host, under the floor and its posture",
                   Some("[sandbox] default and l1_argv"), "l0", false),
             layer("posture", "the config's posture for the tool", Some("enforcement = notify"),
                   "notify", false),
@@ -2340,10 +2340,8 @@ fn policy_explain_prints_each_place_and_a_tool_in_full() {
             layer("floor", "#lab's ceiling sets a floor of approve", Some("#lab's posture_floor"),
                   "approve", false)],
         "conditions": [
-            {"layer": "floor", "when": "it touches Theseus's own binary or state, or the 1Password CLI or its token: at every posture",
-             "entries": ["/w/state/store", "theseusd", "op"], "then": "approve"},
-            {"layer": "allow_argv", "when": "its argv starts with an entry of the allow list, and every path argument is inside the roots",
-             "entries": ["ls", "pwd"], "then": "open"}],
+            {"layer": "floor", "when": "a path it is given (never its command's text) is Theseus's own state or the 1Password token: at every posture",
+             "entries": ["/w/state/store"], "then": "approve"}],
         "result": "approve",
         "reason": "a call of proc.run: proc.run — approve (tightened by cli; the config says enforcement = notify)"});
     let read = json!({"tool": "fs.read", "class": "read", "offered": true,

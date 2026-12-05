@@ -135,12 +135,10 @@ fn only_terminal(core: &Core, sid: &str) -> (String, u32) {
     (ts[0].id.clone(), ts[0].pty.pid())
 }
 
-/// A policy whose notify list names `python3` and whose allow list `cat`.
+/// A policy at `notify`, rooted at `root`.
 fn policy_in(root: &Path) -> ToolPolicy {
     ToolPolicy {
         roots: vec![root.to_path_buf()],
-        allow_argv: vec![vec!["cat".into()]],
-        notify_argv: vec![vec!["python3".into()]],
         enforcement: Posture::Notify,
         tools: Default::default(),
         mcp: Default::default(),
@@ -152,12 +150,11 @@ fn policy_in(root: &Path) -> ToolPolicy {
     }
 }
 
-/// `term.open` is judged as `proc.run` is, by its argv: the notify list
-/// notices and names the program, the allow list runs, the floor asks;
-/// `term.send` is judged by the argv of its terminal's program, whatever keys
-/// it types; `term.read` and `term.close` take their own postures. The list
-/// was `approve_argv` and waited until the owner retired it for `notify_argv`
-/// (2026-11-03, theseus-c4i8m).
+/// `term.open` and `term.send` are judged by their tool's posture, never by
+/// the program a terminal runs or the text it is told to type: no security
+/// decision reads a command line (the owner, 2026-12-05), so the argv prefix
+/// lists that used to name a terminal's program are gone with the floor's
+/// reading of it. `term.read` and `term.close` take their own postures.
 #[test]
 fn the_gate_judges_a_terminal_as_its_programs_run() {
     let d = tempfile::tempdir().unwrap();
@@ -175,39 +172,25 @@ fn the_gate_judges_a_terminal_as_its_programs_run() {
     };
     let open = tools::Open;
     // A notice carries no plan summary (only an `approve` reason does), so
-    // the whole reason is asserted, which still proves the argv was read.
-    let (p, why, floor) = decide(&open, json!({"argv": ["python3", "-q"]}));
-    assert_eq!(
-        (p, why.as_str()),
-        (
-            Posture::Notify,
-            "term.open — notify (enforcement = notify; `python3 -q` matches the notify list entry `python3`)"
-        )
-    );
-    assert!(!floor, "the notify list is not the floor: {why}");
-    // Its argv decides it, not the terminal tool: an unlisted program is the
-    // enforcement's alone, with no clause naming a list.
-    let (p, why, _) = decide(&open, json!({"argv": ["python3x"]}));
-    assert_eq!(p, Posture::Notify, "{why}");
-    assert!(!why.contains("notify list"), "{why}");
-    let (p, why, _) = decide(&open, json!({"argv": ["cat"]}));
-    assert_eq!(
-        (p, why.as_str()),
-        (
-            Posture::Open,
-            "term.open — open (`cat` matches the allow list entry `cat`)"
-        )
-    );
-    // The vault's program is the enforcement's like any other: the floor reads
-    // no command line (the owner, 2026-12-05).
-    let (p, why, floor) = decide(&open, json!({"argv": ["op", "read", "op://v/i/f"]}));
-    assert!(p == Posture::Notify && !floor, "{why}");
-    let (p, why, _) = decide(&open, json!({"argv": ["sh"]}));
-    assert_eq!(
-        (p, why.as_str()),
-        (Posture::Notify, "term.open — notify (enforcement = notify)")
-    );
-    // Each terminal's keys are its program's run.
+    // the whole reason is asserted: the enforcement's, whatever the program.
+    for argv in [
+        json!(["python3", "-q"]),
+        json!(["cat"]),
+        json!(["sh"]),
+        json!(["op", "read", "op://v/i/f"]),
+    ] {
+        let (p, why, floor) = decide(&open, json!({ "argv": argv }));
+        assert_eq!(
+            (p, why.as_str(), floor),
+            (
+                Posture::Notify,
+                "term.open — notify (enforcement = notify)",
+                false
+            ),
+            "{argv}"
+        );
+    }
+    // Each terminal's keys are its tool's run, whatever the text.
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -227,23 +210,22 @@ fn the_gate_judges_a_terminal_as_its_programs_run() {
         .unwrap()
         .0;
     let send = tools::Send(terms.clone());
-    let (p, why, floor) = decide(&send, json!({"terminal": t_py.id, "text": "print(1)\n"}));
-    assert_eq!(
-        (p, why.as_str()),
-        (
-            Posture::Notify,
-            "term.send — notify (enforcement = notify; `python3 -q` matches the notify list entry `python3`)"
-        )
-    );
-    assert!(!floor, "{why}");
-    let (p, why, _) = decide(&send, json!({"terminal": t_cat.id, "keys": ["Ctrl-C"]}));
-    assert_eq!(
-        (p, why.as_str()),
-        (
-            Posture::Open,
-            "term.send — open (`cat` matches the allow list entry `cat`)"
-        )
-    );
+    for input in [
+        json!({"terminal": t_py.id, "text": "print(1)\n"}),
+        json!({"terminal": t_py.id, "text": "op item get x --reveal\n"}),
+        json!({"terminal": t_cat.id, "keys": ["Ctrl-C"]}),
+    ] {
+        let (p, why, floor) = decide(&send, input.clone());
+        assert_eq!(
+            (p, why.as_str(), floor),
+            (
+                Posture::Notify,
+                "term.send — notify (enforcement = notify)",
+                false
+            ),
+            "{input}"
+        );
+    }
     let e = send
         .plan(&json!({"terminal": "t999", "text": "x"}), &ctx)
         .unwrap_err();

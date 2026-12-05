@@ -32,23 +32,14 @@
 //!    and the decision names the path as `<verb> outside your project folder:
 //!    <path> (roots: ...)`, a label and no gate. An `open` posture is raised
 //!    to `notify` there, never higher, so the access is never silent;
-//! 3. the operator's explicit allow (`allow_argv`) runs, when the call and
-//!    every path argument are inside the roots, and nothing on `notify_argv`
-//!    matches. An entry is a prefix (`["ls"]` also runs `ls -la src`), so
-//!    entries should be narrow. The notify list (`notify_argv`) is read first
-//!    and raises the posture to at least `notify`, never higher, with the
-//!    decision naming the program: it labels rather than gates, as the roots
-//!    do, since the environment Theseus is given is safe by definition, so
-//!    `sudo` is worth hearing about and is not worth waiting on (the owner,
-//!    2026-11-03 09:01);
-//! 4. otherwise the tool's posture: `[policy.tools]`, then for an MCP tool
+//! 3. otherwise the tool's posture: `[policy.tools]`, then for an MCP tool
 //!    `[policy.mcp]` "server/tool" and "server", for an AWS call
 //!    `[policy.aws]` "service:Operation", "service", and its class (AWS
 //!    design §3.9), then `[policy].enforcement`.
 //!    A runtime tightening ("should have asked", theseus-sgh) applies here,
 //!    after the config's posture, and the stricter of the two wins. So a
 //!    tightening never loosens anything, and a config that already asks is
-//!    unchanged. Like a config `approve`, it leaves the allow list alone.
+//!    unchanged.
 //!
 //! Reasons are written for the model and the operator to read
 //! ("proc.run — approve (enforcement = approve)").
@@ -245,12 +236,6 @@ pub struct ToolPolicy {
     /// Canonical workspace roots: what a call reaches outside them follows the
     /// posture and is labelled with its path (theseus-m9fdg).
     pub roots: Vec<PathBuf>,
-    /// `proc.run` argv prefixes that run (open) when every path argument is
-    /// inside the roots and no `notify_argv` entry matches.
-    pub allow_argv: Vec<Vec<String>>,
-    /// `proc.run` argv prefixes that run at a posture raised to at least
-    /// `notify`, with the program named.
-    pub notify_argv: Vec<Vec<String>>,
     /// The posture every tool and MCP inherits (`[policy].enforcement`).
     pub enforcement: Posture,
     /// Per-tool postures by canonical name (`[policy.tools]`).
@@ -281,11 +266,10 @@ pub const MCP_PREFIX: &str = "mcp:";
 /// What the floor's paths hold, in the operator's words.
 const FLOOR_STATE: &str = "Theseus's own state or the 1Password token";
 
-/// One word, as the path it names, resolved against `cwd`: absolute, `~`,
-/// `.`-relative, or containing a separator; `--opt=value` is judged by its
-/// value. Plain words (`status`, `-la`) are not paths. Two readers: the allow
-/// list's own condition, over a command's argv, and the floor, over each
-/// string an MCP call is given, judged whole as a typed argument.
+/// One string an MCP call is given, as the path it names, resolved against
+/// `cwd`: absolute, `~`, `.`-relative, or containing a separator;
+/// `--opt=value` is judged by its value. Plain words (`status`, `-la`) are not
+/// paths. The floor judges each such string whole, as a typed argument.
 fn path_word(a: &str, cwd: &Path) -> Option<PathBuf> {
     let v = match a.split_once('=') {
         Some((k, v)) if k.starts_with('-') => v,
@@ -305,27 +289,12 @@ fn path_word(a: &str, cwd: &Path) -> Option<PathBuf> {
     Some(paths::canonical_best_effort(&full))
 }
 
-/// The command's arguments that name paths, resolved against `cwd`: the allow
-/// list's condition (every one inside the roots), and nothing else. No layer
-/// holds or labels a call for what its command's text names (the owner,
-/// 2026-12-05: no security decision reads a command line).
-fn path_args(argv: &[String], cwd: &Path) -> Vec<(String, PathBuf)> {
-    argv.iter()
-        .skip(1)
-        .filter_map(|a| path_word(a, cwd).map(|p| (a.clone(), p)))
-        .collect()
-}
-
 /// What the gate reads of a call's plan (`ToolPolicy::view`).
 struct View {
     /// Its resources made canonical: the paths the call is GIVEN (a file
     /// tool's path, a command's working directory), which the roots label and
     /// the floor read.
     resources: Vec<PathBuf>,
-    /// Its own argv, the program by base name: the notify and allow lists.
-    nargv: Vec<String>,
-    /// The path words its own argv names: the allow list's condition.
-    args: Vec<(String, PathBuf)>,
     /// Each string an MCP call is given (`Plan::lines`), judged whole as the
     /// path it names, when it names one: the floor.
     handed: Vec<(String, PathBuf)>,
@@ -464,49 +433,12 @@ impl ToolPolicy {
     ) -> Decision {
         let name = tool.name();
         let v = self.view(plan);
-        let View {
-            ref resources,
-            ref nargv,
-            ref args,
-            ..
-        } = v;
-        let argv: &[String] = plan.argv.as_deref().unwrap_or(&[]);
         if let Some(d) = self.preempted(tool, plan, &v) {
             return d;
         }
         // Nothing outside the roots waits for that alone: the posture below
         // decides, and the decision names the path (theseus-m9fdg).
-        let outside = self.outside_roots(plan, resources);
-        // The notify list: the program runs, and is never silent about it.
-        // Read before the allow list, so an argv on both is still heard
-        // (the stricter of the two wins, as a tightening does).
-        let notify_listed = self
-            .notify_argv
-            .iter()
-            .find(|p| prefix_match(nargv, p))
-            .map(|p| {
-                format!(
-                    "`{}` matches the notify list entry `{}`",
-                    argv.join(" "),
-                    p.join(" ")
-                )
-            });
-        // The allow list runs a command outright when it and its path
-        // arguments stay inside the roots; otherwise the tool's posture
-        // decides.
-        if let Some(p) = self.allow_argv.iter().find(|p| prefix_match(nargv, p)) {
-            let inside = args.iter().all(|(_, p)| self.within_roots(p));
-            if outside.is_empty() && inside && notify_listed.is_none() {
-                return Decision::new(
-                    Posture::Open,
-                    format!(
-                        "{name} — open (`{}` matches the allow list entry `{}`)",
-                        argv.join(" "),
-                        p.join(" ")
-                    ),
-                );
-            }
-        }
+        let outside = self.outside_roots(plan, &v.resources);
         // An AWS call with no `[policy.tools]` line takes its operation's,
         // its service's, or its class's `[policy.aws]` line first.
         let line = plan
@@ -531,17 +463,6 @@ impl ToolPolicy {
         } else {
             now
         };
-        // A notify-listed program is at least a notice, for the same reason
-        // and in the same way: raised from `open` alone, never past `notify`,
-        // and the reason names the program (the owner, 2026-11-03 09:01).
-        let now = match (&notify_listed, now.posture) {
-            (Some(_), Posture::Open) => PostureNow {
-                posture: Posture::Notify,
-                setting: "[policy].notify_argv".into(),
-                ..now
-            },
-            _ => now,
-        };
         // A literal loopback or LAN address runs at the posture and is told,
         // so an `open` line cannot make it silent either (issue 57). A line
         // that asks asks, in its own words.
@@ -559,7 +480,6 @@ impl ToolPolicy {
         };
         let labels = outside.clone();
         let why = std::iter::once(now.why())
-            .chain(notify_listed)
             .chain(told)
             .chain(outside)
             .collect::<Vec<_>>()
@@ -583,17 +503,16 @@ impl ToolPolicy {
         }
     }
 
-    /// What the gate reads of a call's plan: its resources made canonical
-    /// (the paths it is given), its own argv with the program by base name
-    /// and the path words that argv names (the notify and allow lists), and
-    /// each string an MCP call is given, judged whole as a typed argument.
+    /// What the gate reads of a call's plan: its resources made canonical (the
+    /// paths it is given), and each string an MCP call is given, judged whole
+    /// as a typed argument.
     ///
-    /// It reads no command line for the floor. A shell can spell a program or
-    /// a path any number of ways, and a floor that read the spellings held the
-    /// common one and missed the next: the program floor, the shell-line
-    /// reader and issue 72's lookup exemption are gone (the owner,
-    /// 2026-12-05). What a command's text names is the posture's to decide,
-    /// as the rest of the command is.
+    /// It reads no command line. A shell can spell a program or a path any
+    /// number of ways, and a gate that read the spellings held the common one
+    /// and missed the next: the program floor, the shell-line reader, issue
+    /// 72's lookup exemption and the argv prefix lists are gone (the owner,
+    /// 2026-12-05). What a command's text names is the posture's to decide, as
+    /// the rest of the command is.
     fn view(&self, plan: &Plan) -> View {
         let resources: Vec<PathBuf> = plan
             .resources
@@ -613,13 +532,6 @@ impl ToolPolicy {
             .cloned()
             .or_else(|| self.roots.first().cloned())
             .unwrap_or_default();
-        let argv: &[String] = plan.argv.as_deref().unwrap_or(&[]);
-        let nargv = normalized_argv(argv);
-        let args = if argv.is_empty() {
-            vec![]
-        } else {
-            path_args(argv, &cwd)
-        };
         // An MCP call's arguments are typed: each string is a path only when
         // the whole of it is one, resolved against every directory the call
         // runs in. Nothing in it is read as a shell line.
@@ -635,15 +547,10 @@ impl ToolPolicy {
                     .filter_map(move |d| path_word(l, d).map(|p| (l.clone(), p)))
             })
             .collect();
-        View {
-            resources,
-            nargv,
-            args,
-            handed,
-        }
+        View { resources, handed }
     }
 
-    /// The answers that come before the allow list and the posture: the floor,
+    /// The answers that come before the posture: the floor,
     /// a layer-1 change, a private address, and an AWS call's own asks. Each
     /// waits for approval whatever the tool's posture says.
     fn preempted(&self, tool: &dyn Tool, plan: &Plan, v: &View) -> Option<Decision> {
@@ -711,7 +618,7 @@ impl ToolPolicy {
     }
 
     /// Whether only the tool's posture would decide this call: nothing the
-    /// floor, a layer-1 change, the approve lists or an AWS rule asks for
+    /// floor, a layer-1 change, a private address or an AWS rule asks for
     /// comes first. An edits mode (`modes`) loosens that alone.
     pub(crate) fn posture_only(&self, tool: &dyn Tool, plan: &Plan) -> bool {
         self.preempted(tool, plan, &self.view(plan)).is_none()
@@ -793,8 +700,8 @@ impl ToolPolicy {
     /// approve list of paths and of programs too; the owner retired both on
     /// 2026-11-03 ("why have a configurable list of special directories? We
     /// state that the environment theseus is presented is safe by
-    /// definition"), and `notify_argv` now notices the programs rather than
-    /// waiting on them. Nothing outside the roots is listed either: a read, a
+    /// definition"), and no program list stands in for them: a command runs at
+    /// its tool's posture. Nothing outside the roots is listed either: a read, a
     /// working directory or a write there follows the tool's posture,
     /// whichever tool makes it, and `outside_roots` names the path
     /// (theseus-ewi for writes, the owner, 2026-09-30: one rule for writes

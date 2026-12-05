@@ -526,11 +526,11 @@ task_depth = 10                         # levels of tasks below a conversation: 
 # roots) every path is outside it. The workspace labels and never blocks: any
 # access outside it (a read, a program run, a write) takes the tool's posture,
 # raised to at least notify, so you are told "outside your project folder" with
-# the path. A script through proc.run writes anywhere, which the gate can't
-# read, so the floor and the posture guard access, not the workspace.
+# the path. A script through proc.run writes anywhere, and the gate reads no
+# command line, so the posture guards a command, not the workspace.
 # approve_paths is retired (1.0.4): there is no configurable list of special
-# directories any more. The floor still refuses Theseus's own state and the
-# 1Password CLI and its token, at every posture.
+# directories any more. The floor still refuses a path of Theseus's own state
+# or the 1Password token that a call is given, at every posture.
 [tools]
 enabled = true
 projects_dir = "/home/zeroaltitude/projects"   # the operator's projects directory: the workspace, and where relative paths resolve
@@ -705,23 +705,17 @@ judge_wait_ms = 200                     # the most a turn waits for that judgmen
 #   notify    run, and post a notice (Discord, web UI, CLI, and a `tool.notified` ledger row)
 #   approve   wait for your Approve (Discord, web UI, or `theseus answer`)
 # approve is the strongest: nothing is turned away without asking you.
-# Before any posture, in this order:
-#   1. the floor always waits for your approval, at every posture, even open,
-#      and says so: Theseus's own binary, store, spool, and bindings file; the
-#      1Password CLI, its credentials, and the token file this daemon was given;
-#   2. your notify list raises the posture to at least notify, and names the
-#      program: notify_argv (the workspace roots only label the same way: an
-#      access outside them runs at the tool's posture, at least notify). It
-#      labels and never blocks, so a notify-listed program still runs;
-#   3. your allow list runs: allow_argv. An entry is a prefix: ["ls"] also runs
-#      `ls -la src`, so keep entries narrow. A program on both lists is heard
-#      about: notify_argv is read first.
-# approve_argv is retired (1.0.4) and notify_argv replaces it: the programs it
-# named now run with a notice instead of waiting for your approval.
+# Before any posture, the floor always waits for your approval, at every
+# posture, even open, and says so: a path a call is given (a file tool's path,
+# a command's working directory) that is Theseus's own store, spool, bindings
+# file or settings, or the 1Password CLI's credentials or the token file this
+# daemon was given. The gate reads no command line: a command runs at its
+# tool's posture whatever it names, and Jev's command labels tell you about one
+# worth hearing about. The workspace roots only label: an access outside them
+# runs at the tool's posture, at least notify.
+# approve_argv (1.0.4), allow_argv and notify_argv (2026-12-05) are retired.
 [policy]
 enforcement = "notify"                  # open | notify | approve: what every tool and MCP inherits (built-in default: open)
-allow_argv = [["ls"], ["pwd"]]          # proc.run runs these (open) when its working directory and every path argument are inside the roots (no git: its config can run programs; use git.diff / git.log)
-notify_argv = [["sudo"], ["su"], ["doas"], ["rm", "-rf", "/"], ["mkfs"], ["dd"], ["shutdown"], ["reboot"]]  # proc.run runs these at a posture raised to at least notify, naming the program (op and theseusd are on the floor, and wait)
 # A program that hosts an agent. `theseus answer` from a process under one, or
 # from a process with no controlling terminal, is recorded and shown as that
 # agent's answer ("answered by an agent (claude)"), never as yours, and an
@@ -789,10 +783,10 @@ agent_processes = ["claude", "codex", "gemini", "aider", "opencode", "openclaw"]
 # posture; out of a private place, or between two shared places, it waits for
 # your approval, as /publish does
 # "channel.post" = "notify"
-# terminals (a program on a pty: a REPL, an editor, a pager): term.open is
-# judged as proc.run is, by its program and arguments, and term.send as a run
-# of its terminal's program, so the floor and the approve and allow lists
-# apply to both. term.read and term.close are reads.
+# terminals (a program on a pty: a REPL, an editor, a pager): term.open and
+# term.send take their own postures, whatever program or text they carry, and
+# the floor holds a terminal whose working directory is on it. term.read and
+# term.close are reads.
 # "term.open" = "notify"
 # "term.send" = "notify"
 "term.read" = "open"
@@ -1606,7 +1600,7 @@ resident_mb = 128                         # the index's memory at rest, the mode
 
 [sandbox]
 default = "l0"                          # l0 | l1: the class of every proc.run (built-in l0; "l1" runs every job in the sandbox)
-# l1_argv = [["npm", "install"], ["cargo", "build"], ["cargo", "test"]]   # programs that always run in L1, matched as allow_argv matches (default none)
+# l1_argv = [["npm", "install"], ["cargo", "build"], ["cargo", "test"]]   # programs that always run in L1, each an argv prefix, the program by its base name (default none)
 ro_paths = ["~/.cargo", "~/.rustup"]    # more read-only paths, each at its own path: here Rust's toolchain and its offline registry (default none: the system's alone); one that does not exist is skipped
 pids = 512                              # an L1 job's processes
 scratch_mb = 1024                       # what an L1 job may write to scratch, and to each of its /tmp and HOME

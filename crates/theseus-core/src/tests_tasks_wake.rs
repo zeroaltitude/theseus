@@ -359,7 +359,10 @@ const DM_PERSON: [&str; 5] = ["commands", "files", "history", "reminders", "web"
 // Both: 10651.
 // And 10651 until the history tool's description named the every-place pager (`place: "*"`, issue 48): its
 // sentence, 17 more tokens in the history family, which a DM loads and the terminal defers. Measured on a box.
-const DM_PERSON_TOKENS: u64 = 10668;
+// And 10668 until `[policy] allow_argv` was retired (issue 72, 2026-12-05): the policy block's sentence naming
+// what `proc_run` ran open by its argv (` proc_run runs these as open: ls; pwd.`) went, 11 fewer tokens in both
+// places. Measured on a box.
+const DM_PERSON_TOKENS: u64 = 10657;
 const CLI_PERSON: [&str; 2] = ["commands", "files"];
 // And 7800 until the self card's look-before-asking sentence named `context_history` (issue 44): one
 // token more at the terminal, where the tool itself is deferred.
@@ -370,7 +373,9 @@ const CLI_PERSON: [&str; 2] = ["commands", "files"];
 // And 7980 until the memory page's version 5, as in the DM: one token more. Measured on a box.
 // And 7981 until who am I headed the first user message (`view::who`): 70 more, as in the DM. Measured on
 // a box.
-const CLI_PERSON_TOKENS: u64 = 8051;
+// And 8051 until `[policy] allow_argv` was retired (issue 72, 2026-12-05): 11 fewer, as in the DM. Measured on a
+// box.
+const CLI_PERSON_TOKENS: u64 = 8040;
 
 /// The shipped default (theseus-6su0y), which the rigs above turn off: a person's turn in a
 /// private place carries the tasks family without asking for one, and that is the whole of what

@@ -101,9 +101,8 @@ pub struct ExplainLayer {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct ExplainCondition {
-    /// `floor`, `outside_roots`, `private_address`, `notify_argv`,
-    /// `destructive`, `allow_argv`, `aws`, `l1`, `grant`, `lsp_start`,
-    /// `public_paths`.
+    /// `floor`, `outside_roots`, `private_address`, `session_mint`,
+    /// `destructive`, `aws`, `l1`, `grant`, `lsp_start`, `public_paths`.
     pub layer: String,
     /// When it applies, in words.
     pub when: String,
@@ -138,10 +137,10 @@ mod tests {
                         raised: true,
                     }],
                     conditions: vec![ExplainCondition {
-                        layer: "allow_argv".into(),
-                        when: "its argv starts with an entry".into(),
-                        entries: vec!["git status".into()],
-                        then: "open".into(),
+                        layer: "l1".into(),
+                        when: "its argv starts with an entry of l1_argv".into(),
+                        entries: vec!["npm install".into()],
+                        then: "notify".into(),
                     }],
                     result: "approve".into(),
                     reason: "a call of proc.run: proc.run — approve (enforcement = approve)".into(),
@@ -155,7 +154,7 @@ mod tests {
         let text = serde_json::to_string(&r).unwrap();
         assert_eq!(
             text,
-            r#"{"places":[{"place":"cli","name":"CLI","class":"private","tools":[{"tool":"proc.run","class":"run","offered":true,"layers":[{"layer":"posture","says":"the config's posture","setting":"enforcement = approve","result":"approve","raised":true}],"conditions":[{"layer":"allow_argv","when":"its argv starts with an entry","entries":["git status"],"then":"open"}],"result":"approve","reason":"a call of proc.run: proc.run — approve (enforcement = approve)"}]}],"roots":["/w"]}"#
+            r#"{"places":[{"place":"cli","name":"CLI","class":"private","tools":[{"tool":"proc.run","class":"run","offered":true,"layers":[{"layer":"posture","says":"the config's posture","setting":"enforcement = approve","result":"approve","raised":true}],"conditions":[{"layer":"l1","when":"its argv starts with an entry of l1_argv","entries":["npm install"],"then":"notify"}],"result":"approve","reason":"a call of proc.run: proc.run — approve (enforcement = approve)"}]}],"roots":["/w"]}"#
         );
         let back: PolicyExplainResult = serde_json::from_str(&text).unwrap();
         assert_eq!(back, r);

@@ -8,7 +8,7 @@ const tool = (name: string, result: string, layers: any[] = [], extra: Record<st
 
 const procRun = tool('proc.run', 'approve', [
   layer('place', 'open'), layer('posture', 'notify', true, 'enforcement = notify'), layer('tightening', 'approve', true, '[tightened] proc.run'),
-], { conditions: [{ layer: 'allow_argv', when: 'its argv starts with an entry', entries: ['git status'], then: 'open' }] })
+], { conditions: [{ layer: 'l1', when: 'its argv starts with an entry of l1_argv', entries: ['npm install'], then: 'notify' }] })
 const fsRead = tool('fs.read', 'open', [layer('place', 'open'), layer('posture', 'open')])
 const gone = tool('web.fetch', 'refused', [layer('place', 'refused', true)], { offered: false, refused: 'not offered in a shared place' })
 const mcp = tool('mcp:docs/search', 'notify', [layer('mcp_client', 'notify', true, '[policy.mcp] docs = notify')])

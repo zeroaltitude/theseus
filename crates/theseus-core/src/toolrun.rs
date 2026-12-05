@@ -551,8 +551,6 @@ impl ToolRuntime {
             // No tools to call; were one to appear, it would wait.
             policy: ToolPolicy {
                 roots: vec![],
-                allow_argv: vec![],
-                notify_argv: vec![],
                 enforcement: crate::policy::Posture::Approve,
                 tools: BTreeMap::new(),
                 mcp: BTreeMap::new(),
@@ -843,18 +841,16 @@ impl ToolRuntime {
             .iter()
             .map(|r| r.display().to_string())
             .collect();
-        let allowed: Vec<String> = self.policy.allow_argv.iter().map(|a| a.join(" ")).collect();
         format!(
             "Tools. You act through tools; every call is recorded, checked against policy, and may wait for the operator's confirmation.\n\
              - Workspace roots: {}. A read, write or run outside them takes its tool's posture, at least notify (the operator sees the path); being outside adds no wait. Theseus's own state and 1Password always wait.\n\
              - Relative paths resolve against the session's directory, which its own block names.\n\
-             - Postures (open runs; notify runs and tells the operator; approve waits for the operator's approval): {}.{}\n\
+             - Postures (open runs; notify runs and tells the operator; approve waits for the operator's approval): {}.\n\
              - Read a file before editing it; keep edits exact and minimal.\n\
              - {}\n\
              - A declined call is final for that request: tell the operator and do not route around it.{}",
             roots.join(", "),
             postures,
-            if allowed.is_empty() { String::new() } else { format!(" proc_run runs these as open: {}.", allowed.join("; ")) },
             crate::task_graph::PLAN_NOTE,
             self.mcp_note(offered) + &ceiling_note,
         )
@@ -2213,8 +2209,6 @@ pub fn build_runtime(
         registry,
         policy: ToolPolicy {
             roots: roots.clone(),
-            allow_argv: cfg.policy.allow_argv.clone(),
-            notify_argv: cfg.policy.notify_argv.clone(),
             enforcement: cfg.policy.enforcement,
             tools: cfg.policy.tools.clone(),
             mcp: cfg.policy.mcp.clone(),

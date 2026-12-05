@@ -50,8 +50,6 @@ fn answers(s: &Seen, n: usize) -> Reply {
 fn policy(aws: &[(&str, Posture)], tools: &[(&str, Posture)]) -> ToolPolicy {
     ToolPolicy {
         roots: vec![],
-        allow_argv: vec![],
-        notify_argv: vec![],
         enforcement: Posture::Open,
         tools: tools.iter().map(|(k, p)| (k.to_string(), *p)).collect(),
         mcp: BTreeMap::new(),

@@ -38,6 +38,7 @@ fn posture(p: Posture) -> impl FnOnce(&mut Config) {
 fn echoes() -> Arc<dyn Provider> {
     Arc::new(RunsOnce {
         argv: vec!["echo".into(), "hi".into()],
+        cwd: None,
     })
 }
 

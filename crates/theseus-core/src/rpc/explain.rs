@@ -1,9 +1,9 @@
 //! `policy.explain` (step 42a, theseus-ext.7): why a call waits, on one
 //! screen. For each tool, every layer of the gate in its order, what it
 //! says, the setting that says it, and the posture after it; and the layers
-//! that depend on the call (the floor's paths, the approve and
-//! allow lists, the roots, a private address, AWS operations, L1, a granted
-//! program, a language server's start) as conditions with their entries.
+//! that depend on the call (the floor's paths, the roots, a private address,
+//! AWS operations, L1, a granted program, a language server's start) as
+//! conditions with their entries.
 //!
 //! It is built on the gate's own functions, never a copy of its order: the
 //! place's refusal and the order (`toolrun::order`) run here on a call inside
@@ -369,9 +369,9 @@ impl Core {
                     "class",
                     match &l1 {
                         Some(why) => format!(
-                            "L1, a sandbox ({why}): it runs at notify whatever the floor and lists say, unless the operator's own line or a tightening asks"
+                            "L1, a sandbox ({why}): it runs at notify whatever the floor says, unless the operator's own line or a tightening asks"
                         ),
-                        None => "L0: it runs on the host, under the floor, the lists, and its posture".into(),
+                        None => "L0: it runs on the host, under the floor and its posture".into(),
                     },
                     Some("[sandbox] default and l1_argv".into()),
                 )
@@ -541,27 +541,10 @@ fn conditions(core: &Core, s: &Scene, tool: &dyn Tool) -> Vec<ExplainCondition> 
     out
 }
 
-/// The allow and notify lists' entries, and the programs granted secrets:
-/// the layers a command's argv decides.
+/// The programs granted secrets: the one layer a command's program decides,
+/// by its identity (the broker's), never by its command's text.
 fn argv_conditions(rt: &crate::toolrun::ToolRuntime) -> Vec<ExplainCondition> {
-    let p = &rt.policy;
     let mut out = Vec::new();
-    if !p.notify_argv.is_empty() {
-        out.push(cond(
-            "notify_argv",
-            "its argv starts with an entry of the notify list",
-            argvs(&p.notify_argv),
-            "the posture, at least notify, with the program named",
-        ));
-    }
-    if !p.allow_argv.is_empty() {
-        out.push(cond(
-            "allow_argv",
-            "its argv starts with an entry of the allow list, and every path argument is inside the roots",
-            argvs(&p.allow_argv),
-            "open",
-        ));
-    }
     let programs: Vec<String> = rt
         .broker
         .status()

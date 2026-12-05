@@ -332,7 +332,7 @@ pub fn scratch_config(
          [server]\ndisk_warn_mb = 0\ndisk_floor_mb = 0\n\
          [kernel]\nspend_limit_usd = {item_usd}\nspend_limit_mode = \"ask\"\n\
          [tools]\nprojects_dir = \"/tmp\"\nroots = [\"/tmp\"]\napprove_paths = []\n\
-         [policy]\nenforcement = \"open\"\nallow_argv = []\napprove_argv = []\n\
+         [policy]\nenforcement = \"open\"\napprove_argv = []\n\
          private_addresses = \"open\"\n\
          [sandbox]\ndefault = \"l0\"\n\
          [discord]\nenabled = false\n[web]\nenabled = false\n[index]\nenabled = false\n\

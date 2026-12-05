@@ -275,15 +275,16 @@ async fn a_batch_whose_steps_all_pass_runs_every_one() {
     assert_eq!(r.rows("tool.job_started").len(), 3);
 }
 
-/// Allow-listed steps run open; a batch with one step that is not runs at
-/// the tool's posture, its reason naming that step.
+/// Steps inside the roots run at an `open` posture; a batch with one step
+/// whose working directory is outside them runs at the notice that step's
+/// label raises it to, its reason naming that step.
 #[tokio::test]
 async fn a_batch_takes_its_strictest_steps_posture() {
-    let listed = json!({"steps": [{"argv": ["true"]}, {"argv": ["printf", "x"]}]});
-    let mixed = json!({"steps": [{"argv": ["true"]}, {"argv": ["ls"]}]});
-    for (batch, want) in [(listed, "open"), (mixed, "notify")] {
+    let inside = json!({"steps": [{"argv": ["true"]}, {"argv": ["printf", "x"]}]});
+    let mixed = json!({"steps": [{"argv": ["true"]}, {"argv": ["ls"], "cwd": "/"}]});
+    for (batch, want) in [(inside, "open"), (mixed, "notify")] {
         let r = rig(vec![run(batch), Scripted::text("Done.")], |c| {
-            c.policy.allow_argv = vec![vec!["true".into()], vec!["printf".into()]];
+            c.policy.enforcement = Posture::Open;
         });
         let res = r.turn("run").await;
         let (posture, floor, reason) = r.gate(&res.session_id);
@@ -493,7 +494,6 @@ async fn a_batch_whose_steps_differ_in_class_is_refused_and_one_class_runs() {
         ],
         |c| {
             c.sandbox.l1_argv = vec![vec!["true".into()]];
-            c.policy.notify_argv = vec![vec!["printf".into(), "two".into()]];
         },
         classes.clone(),
     );

@@ -196,9 +196,7 @@ async fn edits_runs_file_edits_in_the_directory_and_asks_for_everything_else() {
 
 #[tokio::test]
 async fn auto_is_notify_for_what_only_the_posture_asked_and_the_floor_still_asks() {
-    let r = rig_with(vec![], |cfg| {
-        cfg.policy.notify_argv = vec![vec!["echo".into(), "listed".into()]];
-    });
+    let r = rig_with(vec![], |_| {});
     let sid = new_session(&r);
     let dir = r.root.clone();
     put(&r, &sid, SessionMode::Auto);
@@ -222,11 +220,9 @@ async fn auto_is_notify_for_what_only_the_posture_asked_and_the_floor_still_asks
         &dir,
     );
     assert_eq!(d.posture, Posture::Notify, "{}", d.reason);
-    // A notify-listed program is lowered by auto mode like any call the
-    // posture alone asked about. It was an approve-listed one until
-    // 2026-11-03 (theseus-c4i8m), and `posture_only` was false for it, so
-    // auto mode left it waiting; `notify_argv` is not read by `preempted`,
-    // so auto mode reaches it now.
+    // A program that was once on a list (`approve_argv`, then `notify_argv`,
+    // both retired) is lowered by auto mode like any call the posture alone
+    // asked about.
     let d = ordered(
         &r,
         &sid,

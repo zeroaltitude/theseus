@@ -12,18 +12,21 @@ use super::*;
 use serde_json::{json, Value};
 use theseus_tools::{Resource, Retry, ToolClass, ToolCtx};
 
-/// A command's arguments reach it unexpanded (no shell), so the gate
-/// reads a leading `~` as a shell would have, as `shellexpand::tilde`
-/// did, and leaves `$HOME` as written: the relative path the program
-/// opens (review 2's consideration 5).
+/// A typed argument reaches the gate unexpanded (no shell), so the floor
+/// reads a leading `~` as a shell would have, as `shellexpand::tilde` did,
+/// and leaves `$HOME` as written: the relative path a program would open
+/// (review 2's consideration 5).
 #[test]
 fn a_path_argument_reads_its_tilde_and_not_its_variables() {
     let Ok(home) = std::env::var("HOME") else {
         return;
     };
     let cwd = Path::new("/invented/work");
-    let args = path_args(&["cat".into(), "~/x.txt".into(), "$HOME/y.txt".into()], cwd);
-    let at: Vec<&Path> = args.iter().map(|(_, p)| p.as_path()).collect();
+    let args: Vec<PathBuf> = ["~/x.txt", "$HOME/y.txt"]
+        .iter()
+        .filter_map(|a| path_word(a, cwd))
+        .collect();
+    let at: Vec<&Path> = args.iter().map(PathBuf::as_path).collect();
     assert_eq!(
         at,
         [
@@ -65,8 +68,6 @@ fn workspace() -> (tempfile::TempDir, PathBuf) {
 fn policy(root: &Path, enforcement: Posture) -> ToolPolicy {
     ToolPolicy {
         roots: vec![root.to_path_buf()],
-        allow_argv: vec![vec!["git".into(), "status".into()]],
-        notify_argv: vec![vec!["sudo".into()]],
         enforcement,
         tools: BTreeMap::new(),
         mcp: BTreeMap::new(),
@@ -87,8 +88,6 @@ fn policy(root: &Path, enforcement: Posture) -> ToolPolicy {
 fn a_private_address_waits_unless_the_policy_opens_it() {
     let (_d, root) = workspace();
     let bench = |private_addresses| ToolPolicy {
-        allow_argv: vec![],
-        notify_argv: vec![],
         private_addresses,
         ..policy(&root, Posture::Open)
     };
@@ -386,7 +385,7 @@ fn what_a_call_reaches_outside_the_roots_is_named_in_its_decision() {
     );
     // A command's argument is not read for the label: the label is for what
     // the call is given (the owner, 2026-12-05: no security decision reads a
-    // command line). The allow list still does not run it open.
+    // command line).
     let out = policy(&root, Posture::Notify).decide(
         &T("proc.run"),
         &plan(
@@ -434,8 +433,8 @@ fn a_per_tool_override_beats_the_global_posture() {
 /// "Should have asked" (theseus-sgh): a tightening applies after the
 /// config's posture, and the stricter one wins. Under a config that
 /// already asks, the decision and its reason are the config's. The floor
-/// and the approve lists ask with their own reasons, and the allow list
-/// still runs its commands, as it does under a config `approve`.
+/// asks with its own reason, and no list of programs stands between a
+/// command and the tightening.
 #[test]
 fn a_tightening_is_the_stricter_posture_and_never_loosens() {
     let (_d, root) = workspace();
@@ -467,8 +466,6 @@ fn a_tightening_is_the_stricter_posture_and_never_loosens() {
             e,
             "another tool keeps its posture"
         );
-        let allowed = p.decide_with(&T("proc.run"), &cmd(vec!["git", "status"]), Some(t));
-        assert_eq!(allowed.posture, Posture::Open, "{}", allowed.reason);
         // The vault's program is the tightening's like any command: the floor
         // reads no command line (the owner, 2026-12-05).
         let vault = p.decide_with(&T("proc.run"), &cmd(vec!["op", "read", "x"]), Some(t));
@@ -478,17 +475,18 @@ fn a_tightening_is_the_stricter_posture_and_never_loosens() {
             "{}",
             vault.reason
         );
-        // A notify-listed program keeps the tightening's posture and
-        // names the list: the tightening is the stricter of the two.
-        let listed = p.decide_with(&T("proc.run"), &cmd(vec!["sudo", "ls"]), Some(t));
-        assert_eq!(listed.posture, Posture::Approve, "{}", listed.reason);
-        assert!(
-            listed
-                .reason
-                .ends_with("`sudo ls` matches the notify list entry `sudo`)"),
-            "{}",
-            listed.reason
-        );
+        // No list stands between a command and the tightening any more: what
+        // the allow list ran open and the notify list named asks as any
+        // command does (the owner, 2026-12-05).
+        for argv in [vec!["git", "status"], vec!["sudo", "ls"]] {
+            let out = p.decide_with(&T("proc.run"), &cmd(argv), Some(t));
+            assert_eq!(
+                (out.posture, out.floor),
+                (Posture::Approve, false),
+                "{}",
+                out.reason
+            );
+        }
     }
     // A per-tool override is the config's posture too.
     let mut p = policy(&root, Posture::Notify);
@@ -811,106 +809,6 @@ fn a_self_sessions_soft_holds_fail_open_and_the_hard_ones_stay() {
         ..read(root.join("a"))
     };
     assert!(!ok(&layer1), "a layer-1 change");
-}
-
-#[test]
-fn the_notify_list_notices_and_the_allow_list_runs_at_every_posture() {
-    let (_d, root) = workspace();
-    let secret = format!("{}/secret/key", root.display());
-    for e in Posture::ALL {
-        let mut p = policy(&root, e);
-        // An override no longer meets an approve list here: nothing a path
-        // is or is under waits, so `open` means open.
-        p.tools.insert("fs.read".into(), Posture::Open);
-        let run = |argv: Vec<&str>| {
-            p.decide(
-                &T("proc.run"),
-                &plan(root.clone(), Access::Exec, Some(argv)),
-            )
-        };
-        let read = |path: PathBuf| p.decide(&T("fs.read"), &plan(path, Access::Read, None));
-        // A path that was on the approve list reads open now, at every
-        // posture, because the override says open and nothing preempts it.
-        let out = read(root.join("secret/key"));
-        assert_eq!(out.posture, Posture::Open, "{}", out.reason);
-        assert!(!out.floor && out.notify.is_none(), "{}", out.reason);
-        // A notify-listed program runs, and is never silent: raised from
-        // `open` to `notify`, never past it, and the reason names it.
-        for argv in [
-            vec!["/usr/bin/sudo", "ls"],
-            vec!["sudo", "-u", "root", "id"],
-        ] {
-            let shown = argv.join(" ");
-            let out = run(argv);
-            let want = e.max(Posture::Notify);
-            assert_eq!(out.posture, want, "at {}: {}", e.as_str(), out.reason);
-            assert!(!out.floor, "{}", out.reason);
-            assert_eq!(
-                out.notify.is_some(),
-                want == Posture::Notify,
-                "{}",
-                out.reason
-            );
-            assert!(
-                out.reason
-                    .contains(&format!("`{shown}` matches the notify list entry `sudo`")),
-                "{}",
-                out.reason
-            );
-        }
-        // A once-approve-listed path as an argument is the posture's too.
-        let out = run(vec!["cat", &secret]);
-        assert_eq!(out.posture, e.max(Posture::Open), "{}", out.reason);
-        assert!(!out.reason.contains("notify list"), "{}", out.reason);
-        // Outside the roots is a label, not a hold: an `open` override
-        // is raised to a notice, never higher, and the decision names
-        // the path.
-        let out = read("/etc/passwd".into());
-        assert_eq!(out.posture, Posture::Notify, "{}", out.reason);
-        assert!(out.notify.is_some(), "{}", out.reason);
-        assert!(
-            out.reason
-                .contains("read outside your project folder: /etc/passwd (roots: "),
-            "{}",
-            out.reason
-        );
-        // The allow list runs a command outright, even under approve.
-        for argv in [
-            vec!["git", "status", "-s"],
-            vec!["git", "status", "src/lib.rs"],
-        ] {
-            let out = run(argv);
-            assert_eq!(out.posture, Posture::Open);
-            assert!(out.notify.is_none());
-            assert!(
-                out.reason
-                    .contains("matches the allow list entry `git status`"),
-                "{}",
-                out.reason
-            );
-        }
-        // A path argument outside the roots, `--opt=value` included, leaves
-        // the command to its tool's posture, and is not labelled: the label is
-        // for what a call is given, never its command's text (the owner,
-        // 2026-12-05).
-        for argv in [
-            vec!["git", "status", "--output=/tmp/x"],
-            vec!["git", "status", "/etc"],
-            vec!["git", "status", ".."],
-        ] {
-            let out = run(argv);
-            assert_eq!(out.posture, e, "{}", out.reason);
-            assert!(
-                out.reason == format!("proc.run — {} (enforcement = {})", e.as_str(), e.as_str())
-                    || out.reason.ends_with(&format!(
-                        "proc.run — approve (enforcement = {})",
-                        e.as_str()
-                    )),
-                "{}",
-                out.reason
-            );
-        }
-    }
 }
 
 /// No reason the gate writes speaks of refusing: every answer runs,

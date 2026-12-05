@@ -77,8 +77,9 @@ pub struct SandboxConfig {
     /// nothing; `l1` runs every job in the sandbox.
     #[serde(default)]
     pub default: Class,
-    /// Programs that always run in L1, as argv prefixes matched as
-    /// `[policy] allow_argv` matches (`["npm", "install"]`).
+    /// Programs that always run in L1, as argv prefixes: an entry matches an
+    /// argv that begins with it, the program by its base name
+    /// (`["npm", "install"]`).
     #[serde(default)]
     pub l1_argv: Vec<Vec<String>>,
     /// More read-only paths in an L1 job's view (`~/.cargo`, `~/.rustup`),

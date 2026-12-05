@@ -382,15 +382,15 @@ fn example_template_lists_every_tool_under_policy_tools() {
 }
 
 /// The template's [policy] is the config to set (theseus-8az): notify
-/// everywhere, reads open, the default notify list, no retired keys, a
+/// everywhere, reads open, no retired keys (the argv lists among them), a
 /// commented [policy.mcp], and no word of a deny.
 #[test]
 fn example_template_is_the_policy_to_set() {
     let (cfg, warnings) = Config::parse(Config::EXAMPLE_TOML).unwrap();
     assert!(warnings.is_empty(), "{warnings:?}");
     assert_eq!(cfg.policy.enforcement, Posture::Notify);
-    assert_eq!(cfg.policy.allow_argv, default_allow_argv());
-    assert_eq!(cfg.policy.notify_argv, default_notify_argv());
+    assert!(!Config::EXAMPLE_TOML.contains("allow_argv ="));
+    assert!(!Config::EXAMPLE_TOML.contains("notify_argv ="));
     // The retired keys are named nowhere in the template, so it warns of none
     // (the `warnings.is_empty()` above is the assertion; this pins the text).
     assert!(
