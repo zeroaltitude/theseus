@@ -176,6 +176,39 @@ fn a_peer_is_classed_by_peer_procs_own_names() {
     assert_eq!(Peer::of(Surface::Mcp, &Behind::Owner), Peer::Unknown);
 }
 
+/// Whose turn it is, by its message's mark (issue 76): a chat author who is
+/// not the owner makes it another participant's; the owner's own message on
+/// a chat transport does not, nor does the terminal's. The submission's own
+/// mark answers before its record is read.
+#[tokio::test]
+async fn a_turn_a_chat_author_not_the_owner_wrote_is_another_participants() {
+    let r = rig(3, |_| {});
+    let c = &r.core;
+    let by = |user: &str, session: Option<&str>| {
+        json!({"session_id": session, "input": "is the gate green?",
+               "speaking": {"discord": {"user_id": user, "channel_id": "55"}}})
+    };
+    let dc = || Client::new("discord#1", Surface::Discord);
+    let res = |r: Response| -> TurnSubmitResult {
+        assert!(r.error.is_none(), "{:?}", r.error);
+        serde_json::from_value(r.result.unwrap()).unwrap()
+    };
+    let theirs = res(call(c, dc(), "turn.submit", by("77", None)).await);
+    let sid = theirs.session_id.clone();
+    let owners = res(call(c, dc(), "turn.submit", by("42", Some(&sid))).await);
+    let terminal = turn(c, owner_cli(), Some(&sid), "and from the terminal").await;
+    c.store.flush_waiting();
+    let nodes = c.store.transcript(&sid).unwrap();
+    assert!(others_in(&c.store, &nodes, &theirs.turn_id, None));
+    assert!(!others_in(&c.store, &nodes, &owners.turn_id, None));
+    assert!(!others_in(&c.store, &nodes, &terminal.turn_id, None));
+    let mark = mark(&c.store, &input_node(c, &theirs)).unwrap().unwrap();
+    assert!(
+        others_in(&c.store, &[], "turn_x", Some(&mark)),
+        "the submission's own mark"
+    );
+}
+
 #[tokio::test]
 async fn a_terminal_turn_writes_its_mark_exchange_touches_and_row() {
     let r = rig(2, |_| {});

@@ -50,6 +50,12 @@ impl Own {
             .and_then(|reply| nodes.iter().find(|(_, n)| n.id == reply))
             .and_then(|(_, n)| n.turn_id.clone())
             .unwrap_or_else(|| tc.turn_id.to_string());
+        // A turn another participant's message opened or joined is not the
+        // owner's own word: it starts no task (issue 76).
+        let opened = (made_in == tc.turn_id).then_some(tc.sink.arrival.as_deref());
+        if crate::exchange::others_in(tc.store, &nodes, &made_in, opened.flatten()) {
+            return Err(OTHERS.into());
+        }
         let owner_input = nodes.iter().any(|(_, n)| {
             n.turn_id.as_deref() == Some(made_in.as_str())
                 && n.kind == Kind::UserMessage
@@ -94,6 +100,10 @@ impl Own {
         }
     }
 }
+
+/// Why a `task.create` in another participant's turn is refused (issue 76).
+pub const OTHERS: &str = "Not started: a message in this turn is from someone who is not the \
+     owner, and a task starts only on the owner's own word. Say that the owner can ask for it.";
 
 /// Why a self-started `task.create` without a `because` is refused.
 pub const REFUSAL: &str = "Not started: no one asked for this turn, so the task starts itself \

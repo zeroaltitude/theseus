@@ -393,6 +393,11 @@ pub struct DiscordConfig {
     /// to the owner's DM, only when something did; empty is none.
     #[serde(default = "discord::default_digest_at")]
     pub digest_at: Vec<String>,
+    /// The other bots a place's `bots` lists (issue 76): at most this many of their messages in a
+    /// row in one place, with no person writing there between them, get turns; then none until a
+    /// person writes. At least 1.
+    #[serde(default = "discord::default_bot_turns_max")]
+    pub bot_turns_max: u32,
     /// A local stand-in for Discord's REST API, `host:port` over plain http
     /// (twilight's proxy base): tests and scratch daemons only, so that no
     /// request and no token leaves the machine (theseus-q4v).
@@ -1828,6 +1833,7 @@ impl Config {
         self.discord.calendar.validate()?;
         discord::validate_forum_channel(&self.discord.forum_channel)?;
         discord::validate_task_home(&self.discord.task_home)?;
+        discord::validate_bot_turns_max(self.discord.bot_turns_max)?;
         self.route_bench.validate()?;
         self.notify.validate()?;
         self.project.validate()?;

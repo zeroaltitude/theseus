@@ -212,10 +212,18 @@ impl super::McpBoard {
     }
 }
 
+/// Why an offer is refused in another participant's turn (issue 76): a sign-in, Google's consent
+/// and the alerts' confirmation are offered on the owner's own word alone.
+pub const OTHERS: &str = "a message in this turn is from someone who is not the owner, and this \
+     card is offered only on the owner's own word: say that the owner can ask for it";
+
 /// Run the offer: the card to the owner's direct messages, or why not.
 pub fn run(rt: &ToolRuntime, tc: &TurnCtx<'_>, input: &Value) -> Result<(String, Value), String> {
     if tc.class != PlaceClass::Private {
         return Err("a sign-in is offered only in a private place".into());
+    }
+    if tc.others_turn() {
+        return Err(OTHERS.into());
     }
     let i: Input = parse(input)?;
     let board = rt

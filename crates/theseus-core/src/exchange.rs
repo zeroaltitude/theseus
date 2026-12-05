@@ -404,6 +404,25 @@ pub fn mark(store: &Store, node: &str) -> anyhow::Result<Option<OwnerMark>> {
     store.get_meta(&format!("{SAID_PREFIX}{node}"))
 }
 
+/// Whether a person who is not the owner wrote the message that opened turn `turn` (`opened`, that
+/// submission's own mark) or one that joined it while it ran (the marks beside `nodes`), issue 76:
+/// a chat author by id, with no owner's mark (another agent's bot, or a guest). Such a turn is
+/// another participant's, and the acts that need the owner's own turn refuse in it.
+pub fn others_in(
+    store: &Store,
+    nodes: &[(u64, crate::stub::Stub)],
+    turn: &str,
+    opened: Option<&OwnerMark>,
+) -> bool {
+    let other = |m: &OwnerMark| m.person().is_some_and(|p| p != OWNER);
+    opened.is_some_and(other)
+        || nodes.iter().any(|(_, n)| {
+            n.turn_id.as_deref() == Some(turn)
+                && n.kind == crate::stub::Kind::UserMessage
+                && mark(store, &n.id).ok().flatten().is_some_and(|m| other(&m))
+        })
+}
+
 /// A mark's record.
 pub fn mark_record(m: &OwnerMark) -> anyhow::Result<NewRecord> {
     NewRecord::json(kinds::META, Some(&format!("{SAID_PREFIX}{}", m.node)), m)

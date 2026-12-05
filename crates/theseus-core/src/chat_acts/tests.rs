@@ -177,3 +177,48 @@ fn each_request_claims_only_its_own_staged_input_and_releases_it() {
         "first"
     );
 }
+
+/// Another person's words that join a turn end what the owner's message that
+/// started it may do in chat (issue 76): the turn claims nothing more and its
+/// offer is gone, so a chat act called in it finds none and is refused.
+/// Another session's claim stands.
+#[test]
+fn another_persons_steer_ends_the_turns_claim_and_its_offer() {
+    let board = Board::default();
+    let arrived = std::time::Instant::now();
+    let said = || Said {
+        text: "answer it".into(),
+        who: Answerer::from("owner"),
+        owner_input: true,
+    };
+    board.heard.stage("ses_1", arrived, said());
+    board.heard.stage("ses_2", arrived, said());
+    assert!(board.heard.claim("ses_1", arrived, "turn_1").is_some());
+    assert!(board.heard.claim("ses_2", arrived, "turn_9").is_some());
+    let offered = Offered {
+        turn: "turn_1".into(),
+        said: said(),
+        waiting: vec![],
+        held: vec![],
+        project: None,
+    };
+    board
+        .offered
+        .lock()
+        .unwrap()
+        .insert("ses_1".into(), offered);
+    assert!(board.offered("ses_1", "turn_1").is_some());
+    board.others_joined("ses_1", "turn_1");
+    assert!(
+        board.offered("ses_1", "turn_1").is_none(),
+        "its offer is gone"
+    );
+    assert!(
+        board.heard.claim("ses_1", arrived, "turn_1").is_none(),
+        "and its claim"
+    );
+    assert!(
+        board.heard.claim("ses_2", arrived, "turn_9").is_some(),
+        "another session's stands"
+    );
+}

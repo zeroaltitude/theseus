@@ -68,6 +68,23 @@ pub(super) fn default_task_channel_keep_days() -> u64 {
     14
 }
 
+/// `[discord] bot_turns_max`'s default (issue 76): twenty bots' messages in a row in one place.
+pub fn default_bot_turns_max() -> u32 {
+    20
+}
+
+/// `[discord] bot_turns_max`: at least 1. Hearing no bot is the bindings file's word (a place that
+/// lists none), not a limit of 0.
+pub fn validate_bot_turns_max(n: u32) -> anyhow::Result<()> {
+    if n == 0 {
+        anyhow::bail!(
+            "[discord] bot_turns_max is 0: it is at least 1; to hear no bot, list none in the \
+             bindings file"
+        );
+    }
+    Ok(())
+}
+
 /// `[discord] digest_at`'s default: eight in the morning and six in the evening.
 pub fn default_digest_at() -> Vec<String> {
     vec!["08:00".into(), "18:00".into()]
@@ -104,6 +121,7 @@ impl Default for DiscordConfig {
             task_channel_keep_days: default_task_channel_keep_days(),
             app_emojis: true,
             digest_at: default_digest_at(),
+            bot_turns_max: default_bot_turns_max(),
             rest_proxy: None,
             gateway_proxy: None,
             forum: true,
@@ -273,6 +291,27 @@ mod tests {
         let window = doc.replace("ping_window_secs = 0 ", "ping_window_secs = 30 ");
         let cfg = crate::Config::parse(&window).unwrap().0;
         assert_eq!(cfg.discord.ping_window_secs, 30);
+    }
+
+    /// `bot_turns_max` is 20 by default, in the template as in the code; a value of its own loads,
+    /// and 0 is refused, naming the way to hear no bot (issue 76).
+    #[test]
+    fn the_bots_limit_is_twenty_by_default_and_never_zero() {
+        assert_eq!(DiscordConfig::default().bot_turns_max, 20);
+        assert_eq!(crate::Config::example().discord.bot_turns_max, 20);
+        assert!(crate::Config::EXAMPLE_TOML.contains("\nbot_turns_max = 20 "));
+        let base = crate::Config::EXAMPLE_TOML;
+        let five = base.replace("\nbot_turns_max = 20 ", "\nbot_turns_max = 5 ");
+        assert_eq!(
+            crate::Config::parse(&five).unwrap().0.discord.bot_turns_max,
+            5
+        );
+        let zero = base.replace("\nbot_turns_max = 20 ", "\nbot_turns_max = 0 ");
+        let e = format!("{:#}", crate::Config::parse(&zero).unwrap_err());
+        assert!(
+            e.contains("bot_turns_max is 0") && e.contains("list none"),
+            "{e}"
+        );
     }
 
     /// `[[discord.thread]]` loads, and a bad id, a bad slug or a channel or

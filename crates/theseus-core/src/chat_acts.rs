@@ -220,6 +220,13 @@ impl Heard {
         }
     }
 
+    /// Whatever turn `turn` of `session` claimed is claimed no more: another
+    /// person's message joined it (issue 76; [`Board::others_joined`]).
+    fn release(&self, session: &str, turn: &str) {
+        self.lock()
+            .retain(|(s, _), p| !(s == session && p.turn.as_deref() == Some(turn)));
+    }
+
     /// The direct-run test rigs pass the staged request's arrival to their runner.
     #[cfg(test)]
     pub(crate) fn test_arrival(&self, session: &str) -> Option<std::time::Instant> {
@@ -279,6 +286,19 @@ impl Board {
 
     pub(crate) fn core(&self) -> Option<Arc<Core>> {
         self.core.get().and_then(Weak::upgrade)
+    }
+
+    /// A person who is not the owner spoke into `turn` while it ran (a steer;
+    /// issue 76): the message that started it no longer stands for the turn.
+    /// Nothing more is offered to it, and a chat act called in it from now on
+    /// finds no offer and is refused, as in a turn no message of the owner's
+    /// started; so another person's words never act under the owner's name.
+    pub(crate) fn others_joined(&self, session: &str, turn: &str) {
+        self.heard.release(session, turn);
+        let mut kept = self.offered.lock().unwrap_or_else(PoisonError::into_inner);
+        if kept.get(session).is_some_and(|o| o.turn == turn) {
+            kept.remove(session);
+        }
     }
 
     /// What `turn` in `session` was offered, when the offer step ran for it.

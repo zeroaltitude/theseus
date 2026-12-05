@@ -71,6 +71,18 @@ impl TurnCtx<'_> {
 }
 
 impl TurnCtx<'_> {
+    /// Whether this turn is another participant's (issue 76): a person who is
+    /// not the owner wrote the message that opened it, or one that joined it
+    /// (`exchange::others_in`). The acts that need the owner's own turn refuse
+    /// in one. A history that cannot be read counts as one.
+    pub fn others_turn(&self) -> bool {
+        let opened = self.sink.arrival.as_deref();
+        match self.store.transcript(self.session_id) {
+            Ok(nodes) => crate::exchange::others_in(self.store, &nodes, self.turn_id, opened),
+            Err(_) => true,
+        }
+    }
+
     /// Where this turn's facts go (`crate::fact`): its session and turn, its
     /// clients, and its next frame.
     pub fn rec(&self) -> crate::fact::Rec<'_> {
