@@ -1780,6 +1780,7 @@ impl ToolRuntime {
     /// DD7): its result node rides in its completion's frame, as an
     /// in-process tool's does. Run again after a restart, it finds what it did
     /// the first time instead of doing it twice.
+    #[expect(clippy::too_many_lines, reason = "shape budget: split it")]
     fn run_harness(
         &self,
         tc: &TurnCtx<'_>,
@@ -1855,9 +1856,8 @@ impl ToolRuntime {
             crate::config_change::show::SHOW => {
                 crate::config_change::show::run(self, tc, &call.input)
             }
-            // A Sign in button offered to the owner; it begins nothing (issue 59).
+            // A Sign in button, or Jev's people as cards, offered to the owner; none acts (59, p4k9).
             crate::mcp::offer::OFFER => crate::mcp::offer::run(self, tc, &call.input),
-            // Jev's waiting people offered as cards to the owner; it answers none (theseus-p4k9).
             crate::proposals_offer::OFFER => crate::proposals_offer::run(self, tc, &call.input),
             // A Connect Google button offered to the owner; it begins nothing (issue 59).
             crate::google::offer::OFFER => match &self.google {
