@@ -116,3 +116,21 @@ masked text** (to 4,096 characters), so it cannot be used to find out, one chara
 a known value: the value is not in the text it searches. What the scrubber does not know (a secret the vault never gave,
 typed on a command line) is not masked, as for every tool; that is what an environment-free listing and the owner's own wall
 are for.
+
+## `host.info` (`theseus-core/src/look/machine.rs`, `theseus-tools/src/sys.rs`)
+
+`host.info` takes no input (an input with anything in it is refused) and answers in five parts and a line for each disk:
+the time (the daemon's clock in its own zone, with the zone's name when the system gives one, and in UTC), the host (name, OS
+and kernel, architecture, CPUs), uptime and load, memory and swap, and the mounted disks with their free and total space and
+how full each is. It is what `date`, `uname`, `uptime`, `free` and `df` were run for.
+
+It has the same wall as `proc.list` and the other looks, the same hold and the same place in `routine::grant::NEVER`. Every
+part is read from a small file of the kernel's (`/proc/sys/kernel/hostname`, `osrelease`, `/etc/os-release`, `/proc/uptime`,
+`loadavg`, `meminfo`, `/proc/self/mounts`) by a parser in `sys.rs` that is total over any text, and a part the machine will not
+give is said ("unknown", "none found"), never guessed. A name from the machine is one line, cut at 120 characters.
+
+**Disks.** A mount is a disk when its type is one `df` lists besides memory-backed and kernel ones (`sys::is_disk`: the local
+file systems, the network ones, `overlay`, and `9p`, which is how a WSL machine's `C:` is mounted: that disk's free space is
+what a build must check, never `df /`). A device shows once, at its shortest mount point. **`statvfs` of a stale network mount
+blocks for good**, so each disk is asked on a thread of its own and given two seconds in all; a disk that did not answer says
+so ("space not read: it did not answer in time") and the call goes on. At most 30 disks are shown.

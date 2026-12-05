@@ -407,3 +407,140 @@ fn this_module_never_names_an_environment() {
         "{live}"
     );
 }
+
+// ------------------------------------------------------------------ host.info
+
+const GIB: u64 = 1024 * 1024 * 1024;
+
+fn facts() -> Facts {
+    Facts {
+        now_ms: 1_796_487_121_000,
+        zone: Some("America/Phoenix".into()),
+        host: Some("tank".into()),
+        os: Some("Ubuntu 24.04.3 LTS".into()),
+        kernel: Some("6.18.58.1-microsoft-standard-WSL2".into()),
+        cpus: Some(16),
+        uptime: Some(9.0 * 86_400.0 + 19.0 * 3600.0 + 5.0),
+        load: Some([12.31, 11.87, 7.05]),
+        mem: Some(sys::Mem {
+            total: 16 * GIB,
+            available: 8 * GIB,
+            swap_total: 4 * GIB,
+            swap_free: 2 * GIB,
+        }),
+        disks: vec![
+            sys::Disk {
+                mount: sys::Mount {
+                    device: "/dev/sdd".into(),
+                    point: "/".into(),
+                    fstype: "ext4".into(),
+                },
+                space: Ok(sys::Space {
+                    total: 800 * GIB,
+                    free: 200 * GIB,
+                }),
+            },
+            sys::Disk {
+                mount: sys::Mount {
+                    device: "C:\\".into(),
+                    point: "/mnt/c".into(),
+                    fstype: "9p".into(),
+                },
+                space: Err("it did not answer in time".into()),
+            },
+        ],
+    }
+}
+
+/// The machine in five short parts and a line a disk; the time is the daemon's clock in its zone and in UTC.
+#[test]
+fn the_host_is_said_in_five_parts_and_a_line_a_disk() {
+    std::env::set_var("TZ", "UTC");
+    let t = host_words(&facts());
+    let want = format!(
+        "Time: Sat 2026-12-05 16:12:01 +00:00 (America/Phoenix); 2026-12-05 16:12:01Z\n\
+         Host: tank · Ubuntu 24.04.3 LTS · Linux 6.18.58.1-microsoft-standard-WSL2 · {} · 16 CPUs\n\
+         Up: 9 d 19 h · load 12.31 11.87 7.05 (1, 5 and 15 minutes)\n\
+         Memory: 8.0 GB available of 16.0 GB · swap 2.0 GB used of 4.0 GB\n\
+         Disks (2):\n  / · ext4 · /dev/sdd · 200.0 GB free of 800.0 GB (75% used)\n  /mnt/c · 9p · C:\\ · space not read: it did not answer in time\n",
+        std::env::consts::ARCH
+    );
+    assert_eq!(t, want);
+}
+
+/// What the machine will not say is said so, never guessed; and what it says of itself is one line.
+#[test]
+fn a_part_the_machine_will_not_give_is_said_and_a_name_is_one_line() {
+    std::env::set_var("TZ", "UTC");
+    let bare = Facts {
+        zone: None,
+        host: None,
+        os: None,
+        kernel: None,
+        cpus: None,
+        uptime: None,
+        load: None,
+        mem: None,
+        disks: vec![],
+        ..facts()
+    };
+    let t = host_words(&bare);
+    assert!(
+        t.starts_with("Time: Sat 2026-12-05 16:12:01 +00:00; 2026-12-05 16:12:01Z\n"),
+        "{t}"
+    );
+    assert!(
+        t.contains(&format!("Host: {}\n", std::env::consts::ARCH)),
+        "{t}"
+    );
+    assert!(
+        t.contains("Up: unknown · load unknown\n") && t.contains("Memory: unknown\n"),
+        "{t}"
+    );
+    assert!(t.ends_with("Disks: none found\n"), "{t}");
+    let odd = Facts {
+        host: Some("evil\nhost\u{1b}[31m".into()),
+        ..facts()
+    };
+    let t = host_words(&odd);
+    assert!(t.contains("Host: evil host [31m · Ubuntu"), "{t:?}");
+    assert!(!t.contains('\u{1b}'));
+    assert_eq!(t.lines().count(), 5 + 2 + 1 - 1, "no name adds a line: {t}");
+}
+
+/// The real machine: every part is there, and none holds an environment.
+#[test]
+fn the_real_machine_reads_and_says_all_five_parts() {
+    let t = host_words(&Facts::read());
+    for part in ["Time: ", "Host: ", "Up: ", "Memory: ", "Disks"] {
+        assert!(t.contains(part), "{part} in {t}");
+    }
+    assert!(!t.contains("THESEUS_") && !t.contains("PATH="), "{t}");
+}
+
+#[test]
+fn the_host_tool_takes_no_input_and_is_a_read_for_the_owner() {
+    let t = HostInfo;
+    assert_eq!(
+        (t.class(), t.retry(), t.backend()),
+        (ToolClass::Read, Retry::SafeToRepeat, Backend::Async)
+    );
+    assert_eq!(t.wire_name(), "host_info");
+    let c = ToolCtx::for_tests(std::path::Path::new("/tmp"));
+    assert_eq!(
+        t.plan(&json!({}), &c).unwrap().summary,
+        "read this machine's facts"
+    );
+    assert!(t.plan(&Value::Null, &c).is_ok());
+    for bad in [json!({"name": "x"}), json!({"env": true}), json!([1])] {
+        assert!(t.plan(&bad, &c).is_err(), "{bad}");
+    }
+    let s = t.input_schema();
+    assert_eq!(s["additionalProperties"], false);
+    assert!(s["properties"].as_object().unwrap().is_empty());
+    let d = t.description();
+    assert!(
+        d.contains("Owner only, private place") && !d.contains("host.info"),
+        "{d}"
+    );
+}

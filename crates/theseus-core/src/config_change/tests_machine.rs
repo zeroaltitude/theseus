@@ -1,4 +1,4 @@
-//! `proc.list` played through the whole core (the owner's amendment to #230, 2026-12-05), on the settings rig: the
+//! `proc.list` and `host.info` played through the whole core (the owner's amendment to #230, 2026-12-05), on the settings rig: the
 //! owner's own turn lists what runs and is asked nothing; a task is refused in the tool's own words; the process
 //! environment of what it lists is nowhere in the answer, the nodes or the ledger; the tool is in the default
 //! loaded set of the owner's places and in no shared one; and a routine's grant can never name it. The listing's
@@ -132,30 +132,65 @@ fn the_tool_is_named_loaded_by_default_and_never_granted() {
         "[secrets]\nanthropic_api_key = \"env:A\"\n[policy.tools]\n\"proc.list\" = \"approve\"\n";
     assert!(crate::Config::parse(cfg).is_ok());
     assert!(crate::routine::grant::NEVER.contains(&"proc.list"));
+    assert!(crate::routine::grant::NEVER.contains(&"host.info"));
     assert_eq!(crate::tools_defer::family::of_wire("proc_list"), "commands");
+    assert_eq!(crate::tools_defer::family::of_wire("host_info"), "commands");
     let (core, _dir) = rig_started(OWNER_SHAPE);
     for place in ["cli", "dm", "task", "headless"] {
-        assert!(
-            core.first_request(place)
-                .unwrap()
-                .loaded
-                .contains(&"proc_list".to_string()),
-            "{place}"
-        );
+        let loaded = core.first_request(place).unwrap().loaded;
+        for tool in ["proc_list", "host_info"] {
+            assert!(loaded.contains(&tool.to_string()), "{place}: {tool}");
+        }
     }
+    let channel = core.first_request("channel").unwrap().loaded;
     assert!(
-        !core
-            .first_request("channel")
-            .unwrap()
-            .loaded
-            .contains(&"proc_list".to_string()),
+        !channel.contains(&"proc_list".to_string()) && !channel.contains(&"host_info".to_string()),
         "a shared channel is offered the public tools alone"
     );
     // A daemon with no settings file has no looks, as before.
     let (bare, _d) = crate::tests_first_request::rig_of(OWNER_SHAPE);
-    assert!(!bare
-        .first_request("cli")
-        .unwrap()
-        .loaded
-        .contains(&"proc_list".to_string()));
+    let loaded = bare.first_request("cli").unwrap().loaded;
+    assert!(
+        !loaded.contains(&"proc_list".to_string()) && !loaded.contains(&"host_info".to_string())
+    );
+}
+
+/// The owner's own clean turn reads the machine, and is asked nothing; a call with anything in it is refused, a
+/// task is refused in the tool's own words, and nothing of the daemon's environment is in the answer.
+#[tokio::test]
+async fn the_owner_reads_the_host_and_a_task_is_refused() {
+    let r = rig();
+    let sid = r.session();
+    r.turn_with("host_info", &sid, json!({})).await;
+    let (status, text) = r.result(&sid);
+    assert_eq!(status, ResultStatus::Ok, "{text}");
+    for part in ["Time: ", "Host: ", "Up: ", "Memory: ", "Disks"] {
+        assert!(text.contains(part), "{part} in {text}");
+    }
+    assert!(r.asked().is_empty(), "no card: {:?}", r.asked());
+    assert!(!everything(&r, &sid).contains("HOME="));
+    let sid = r.session();
+    r.turn_with("host_info", &sid, json!({"name": "x"})).await;
+    assert_eq!(r.result(&sid).0, ResultStatus::Error);
+
+    let parent = r.session();
+    let mut rec =
+        crate::session::SessionRecord::new(theseus_protocol::SessionKind::Conversation, None);
+    rec.task = Some(crate::session::TaskOf {
+        parent_session: parent,
+        parent_execution: "exe_x".into(),
+        by: "tool_x".into(),
+        target: None,
+        arrangement: None,
+        check: None,
+        notify_done: false,
+    });
+    r.core.store.put_session(&rec.session_id, &rec).unwrap();
+    r.turn_with("host_info", &rec.session_id, json!({})).await;
+    let (status, text) = r.result(&rec.session_id);
+    assert_eq!(status, ResultStatus::Error, "{text}");
+    assert!(
+        text.contains("host.info is not for a task's session"),
+        "{text}"
+    );
 }

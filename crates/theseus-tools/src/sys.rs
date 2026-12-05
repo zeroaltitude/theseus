@@ -1,5 +1,5 @@
 //! What the machine says of itself, for the tools that report it: `fs.stat`'s free space and times, how sizes,
-//! counts and moments are worded, and the processes `proc.list` lists. Small and total: a field the machine will
+//! counts and moments are worded, the processes `proc.list` lists, and the host `host.info` reads. Small and total: a field the machine will
 //! not give is an error the caller words, never a panic and never a guess.
 //!
 //! **Nothing here reads a process's environment.** A process is read through `stat` and `cmdline` and no other
@@ -248,6 +248,196 @@ pub fn elapsed(secs: u64) -> String {
     }
 }
 
+// ---------------------------------------------------------------- the host
+
+/// Memory and swap, in bytes (`/proc/meminfo`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Mem {
+    pub total: u64,
+    /// What a program can still use without swapping (`MemAvailable`).
+    pub available: u64,
+    pub swap_total: u64,
+    pub swap_free: u64,
+}
+
+/// `/proc/meminfo`'s text as [`Mem`]: each line is `Name:   1234 kB`. `None` when it holds no total.
+pub fn parse_meminfo(text: &str) -> Option<Mem> {
+    let mut m = Mem::default();
+    let mut seen_total = false;
+    for line in text.lines() {
+        let Some((name, rest)) = line.split_once(':') else {
+            continue;
+        };
+        let kb: u64 = rest
+            .split_ascii_whitespace()
+            .next()
+            .and_then(|n| n.parse().ok())
+            .unwrap_or(0);
+        let bytes = kb.saturating_mul(1024);
+        match name {
+            "MemTotal" => {
+                m.total = bytes;
+                seen_total = true;
+            }
+            "MemAvailable" => m.available = bytes,
+            "SwapTotal" => m.swap_total = bytes,
+            "SwapFree" => m.swap_free = bytes,
+            _ => {}
+        }
+    }
+    seen_total.then_some(m)
+}
+
+/// `/proc/loadavg`'s three averages, for 1, 5 and 15 minutes.
+pub fn parse_loadavg(text: &str) -> Option<[f64; 3]> {
+    let mut it = text.split_ascii_whitespace().map(str::parse::<f64>);
+    Some([it.next()?.ok()?, it.next()?.ok()?, it.next()?.ok()?])
+}
+
+/// The machine's name for itself, from `/etc/os-release`: `PRETTY_NAME`, else `NAME` and `VERSION`.
+pub fn parse_os_release(text: &str) -> Option<String> {
+    let get = |key: &str| {
+        text.lines().find_map(|l| {
+            let v = l.strip_prefix(key)?.strip_prefix('=')?;
+            Some(v.trim().trim_matches('"').trim_matches('\'').to_string())
+        })
+    };
+    get("PRETTY_NAME")
+        .filter(|s| !s.is_empty())
+        .or_else(|| match (get("NAME"), get("VERSION")) {
+            (Some(n), Some(v)) => Some(format!("{n} {v}")),
+            (Some(n), None) => Some(n),
+            _ => None,
+        })
+}
+
+/// One mounted filesystem, as `/proc/self/mounts` lists it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Mount {
+    pub device: String,
+    pub point: String,
+    pub fstype: String,
+}
+
+/// A mounts file's field, with the octal escapes the kernel writes in it (`\040` is a space).
+fn unescape(field: &str) -> String {
+    let mut out = String::new();
+    let b = field.as_bytes();
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'\\'
+            && i + 4 <= b.len()
+            && b[i + 1..i + 4].iter().all(|d| (b'0'..=b'7').contains(d))
+        {
+            let n = u32::from(b[i + 1] - b'0') * 64
+                + u32::from(b[i + 2] - b'0') * 8
+                + u32::from(b[i + 3] - b'0');
+            out.push(char::from_u32(n).unwrap_or('?'));
+            i += 4;
+        } else {
+            out.push(b[i] as char);
+            i += 1;
+        }
+    }
+    out
+}
+
+/// `/proc/self/mounts`'s text as mounts, in the order given.
+pub fn parse_mounts(text: &str) -> Vec<Mount> {
+    text.lines()
+        .filter_map(|l| {
+            let mut f = l.split_ascii_whitespace();
+            let (device, point, fstype) = (f.next()?, f.next()?, f.next()?);
+            Some(Mount {
+                device: unescape(device),
+                point: unescape(point),
+                fstype: fstype.to_string(),
+            })
+        })
+        .collect()
+}
+
+/// The filesystems that are disks, or stand for one: what `df` lists besides memory-backed and kernel ones. A
+/// WSL machine's `/mnt/c` is a `9p` mount and is one.
+pub fn is_disk(fstype: &str) -> bool {
+    matches!(
+        fstype,
+        "ext2"
+            | "ext3"
+            | "ext4"
+            | "xfs"
+            | "btrfs"
+            | "zfs"
+            | "f2fs"
+            | "jfs"
+            | "reiserfs"
+            | "vfat"
+            | "exfat"
+            | "ntfs"
+            | "ntfs3"
+            | "fuseblk"
+            | "nfs"
+            | "nfs4"
+            | "cifs"
+            | "smb3"
+            | "9p"
+            | "virtiofs"
+            | "overlay"
+    )
+}
+
+/// A disk and its space, or why its space is not known.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Disk {
+    pub mount: Mount,
+    pub space: Result<Space, String>,
+}
+
+/// The space of each disk among `mounts`, one device once (its shortest mount point), at most `limit` of them, each
+/// asked on a thread of its own and given `wait` to answer: a stale network mount blocks `statvfs` for good, and
+/// the call must not.
+pub fn disks(mounts: &[Mount], limit: usize, wait: std::time::Duration) -> Vec<Disk> {
+    let mut chosen: Vec<&Mount> = Vec::new();
+    for m in mounts.iter().filter(|m| is_disk(&m.fstype)) {
+        match chosen
+            .iter()
+            .position(|c| c.device == m.device && c.fstype == m.fstype)
+        {
+            Some(i) if chosen[i].point.len() > m.point.len() => chosen[i] = m,
+            Some(_) => {}
+            None => chosen.push(m),
+        }
+    }
+    chosen.truncate(limit);
+    let asked: Vec<_> = chosen
+        .iter()
+        .map(|m| {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let point = std::path::PathBuf::from(&m.point);
+            std::thread::spawn(move || {
+                let _ = tx.send(space(&point));
+            });
+            (m, rx)
+        })
+        .collect();
+    let deadline = std::time::Instant::now() + wait;
+    asked
+        .into_iter()
+        .map(|(m, rx)| {
+            let left = deadline.saturating_duration_since(std::time::Instant::now());
+            let space = match rx.recv_timeout(left) {
+                Ok(Ok(s)) => Ok(s),
+                Ok(Err(e)) => Err(clean(&e.to_string())),
+                Err(_) => Err("it did not answer in time".to_string()),
+            };
+            Disk {
+                mount: (*m).clone(),
+                space,
+            }
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -482,5 +672,135 @@ mod tests {
             );
         }
         assert!(joined.contains(&"stat") && joined.contains(&"cmdline"));
+    }
+
+    #[test]
+    fn memory_and_load_are_read_from_their_files() {
+        let meminfo = "MemTotal:       16384000 kB\nMemFree:         1000000 kB\nMemAvailable:    8192000 kB\nSwapTotal:       4096000 kB\nSwapFree:        2048000 kB\n";
+        let m = parse_meminfo(meminfo).unwrap();
+        assert_eq!(
+            (m.total, m.available, m.swap_total, m.swap_free),
+            (
+                16_384_000 * 1024,
+                8_192_000 * 1024,
+                4_096_000 * 1024,
+                2_048_000 * 1024
+            )
+        );
+        assert_eq!(
+            parse_meminfo("MemFree: 1 kB\n"),
+            None,
+            "no total, no answer"
+        );
+        assert_eq!(
+            parse_loadavg("0.52 0.58 0.59 1/602 12345\n"),
+            Some([0.52, 0.58, 0.59])
+        );
+        assert_eq!(parse_loadavg("x y z"), None);
+        assert_eq!(parse_loadavg(""), None);
+        assert!(parse_meminfo(&std::fs::read_to_string("/proc/meminfo").unwrap()).is_some());
+    }
+
+    #[test]
+    fn the_os_is_named_by_its_release_file() {
+        assert_eq!(
+            parse_os_release("NAME=\"Ubuntu\"\nPRETTY_NAME=\"Ubuntu 24.04.3 LTS\"\nID=ubuntu\n")
+                .as_deref(),
+            Some("Ubuntu 24.04.3 LTS")
+        );
+        assert_eq!(
+            parse_os_release("NAME='Alpine Linux'\nVERSION=3.20\n").as_deref(),
+            Some("Alpine Linux 3.20")
+        );
+        assert_eq!(parse_os_release("NAME=Arch\n").as_deref(), Some("Arch"));
+        assert_eq!(parse_os_release("ID=x\n"), None);
+        assert_eq!(parse_os_release(""), None);
+    }
+
+    /// The kernel writes a space, a tab, a newline and a backslash in a mounts file as octal escapes.
+    #[test]
+    fn mounts_are_read_with_their_escapes_and_only_disks_are_disks() {
+        let text = "/dev/sdd / ext4 rw,relatime 0 0\nC:\\134 /mnt/c 9p rw 0 0\n/dev/sda1 /mnt/my\\040disk vfat rw 0 0\nproc /proc proc rw 0 0\ntmpfs /run tmpfs rw 0 0\nbad\n";
+        let m = parse_mounts(text);
+        assert_eq!(m.len(), 5, "a line with too few fields is no mount");
+        assert_eq!(
+            (
+                m[0].device.as_str(),
+                m[0].point.as_str(),
+                m[0].fstype.as_str()
+            ),
+            ("/dev/sdd", "/", "ext4")
+        );
+        assert_eq!(
+            (m[1].device.as_str(), m[1].point.as_str()),
+            ("C:\\", "/mnt/c")
+        );
+        assert_eq!(m[2].point, "/mnt/my disk");
+        let disks: Vec<&str> = m
+            .iter()
+            .filter(|m| is_disk(&m.fstype))
+            .map(|m| m.point.as_str())
+            .collect();
+        assert_eq!(disks, ["/", "/mnt/c", "/mnt/my disk"]);
+        for pseudo in [
+            "proc",
+            "sysfs",
+            "tmpfs",
+            "devtmpfs",
+            "cgroup2",
+            "devpts",
+            "securityfs",
+            "autofs",
+            "fuse.portal",
+        ] {
+            assert!(!is_disk(pseudo), "{pseudo}");
+        }
+        for real in [
+            "ext4", "xfs", "btrfs", "9p", "overlay", "vfat", "nfs4", "ntfs3",
+        ] {
+            assert!(is_disk(real), "{real}");
+        }
+        assert_eq!(unescape("a\\012b\\"), "a\nb\\", "a lone backslash stays");
+    }
+
+    /// One disk a device (its shortest mount point), at most `limit`, each with its space or why not.
+    #[test]
+    fn disks_are_one_a_device_with_their_space_or_why_not() {
+        let d = tempfile::tempdir().unwrap();
+        let (a, b) = (d.path().join("a"), d.path().join("a/b"));
+        std::fs::create_dir_all(&b).unwrap();
+        let mount = |dev: &str, p: &std::path::Path, t: &str| Mount {
+            device: dev.into(),
+            point: p.to_string_lossy().into_owned(),
+            fstype: t.into(),
+        };
+        let mounts = [
+            mount("/dev/one", &b, "ext4"),
+            mount("/dev/one", &a, "ext4"),
+            mount("tmpfs", d.path(), "tmpfs"),
+            mount("/dev/two", &d.path().join("not-there"), "xfs"),
+        ];
+        let got = disks(&mounts, 10, std::time::Duration::from_secs(5));
+        assert_eq!(got.len(), 2, "{got:?}");
+        assert_eq!(
+            got[0].mount.point,
+            a.to_string_lossy(),
+            "the shortest mount point of a device"
+        );
+        let s = got[0].space.as_ref().unwrap();
+        assert!(s.total > 0 && s.free <= s.total);
+        assert!(
+            got[1].space.is_err(),
+            "a mount point that is not there has no space to read"
+        );
+        assert_eq!(
+            disks(&mounts, 1, std::time::Duration::from_secs(5)).len(),
+            1
+        );
+        // The machine's own mounts: at least one disk answers.
+        let real = parse_mounts(&std::fs::read_to_string("/proc/self/mounts").unwrap());
+        assert!(disks(&real, 30, std::time::Duration::from_secs(5))
+            .iter()
+            .any(|d| d.space.is_ok()));
     }
 }

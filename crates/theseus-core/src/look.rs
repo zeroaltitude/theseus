@@ -81,6 +81,7 @@ pub fn register(cfg: &crate::Config, r: &mut Registry) {
         r.register(Arc::new(LookWork));
         // What runs on this machine, and what the machine is: the looks' wall (`machine.rs`).
         r.register(Arc::new(machine::ProcList));
+        r.register(Arc::new(machine::HostInfo));
     }
 }
 
@@ -90,6 +91,7 @@ fn about(tool: &str) -> &'static str {
         VAULT => "read the names in Theseus's vault",
         WORK => "read what work Theseus has going: its tasks, questions, projects, routines and reminders",
         machine::PROC_LIST => "list the processes on this machine",
+        machine::HOST_INFO => "read this machine's facts: its time, host, load, memory and disks",
         _ => "look at what Theseus runs as",
     }
 }
@@ -393,6 +395,7 @@ impl Board {
                 })
             }
             machine::PROC_LIST => machine::run_list(&core, tc, input),
+            machine::HOST_INFO => machine::run_host(input),
             _ => {
                 let ask = match vault::ask_of(input) {
                     Ok(a) => a,

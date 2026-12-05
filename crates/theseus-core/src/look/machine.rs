@@ -1,8 +1,9 @@
-//! `proc.list` (the owner's amendment to #230, 2026-12-05: default safe tools for common looks): what runs on this
-//! machine, with no shell. It is what `ps`, `pgrep` and `pidof` were run for, and it keeps `look.*`'s wall: the
-//! owner's own turn in a private place only they write in (`look::refusal`), told and not asked in a clean turn, and
-//! asked first when the turn has read text from outside since the owner's last message (`look::ask_if_outside`). A
-//! process list maps what runs here; a tricked turn must not draw it unasked.
+//! `proc.list` and `host.info` (the owner's amendment to #230, 2026-12-05: default safe tools for common looks): what
+//! runs on this machine and what the machine is, with no shell. They are what `ps`, `pgrep`, `pidof`, `date`, `uname`,
+//! `uptime`, `free` and `df` were run for, and they keep `look.*`'s wall: the owner's own turn in a private place only
+//! they write in (`look::refusal`), told and not asked in a clean turn, and asked first when the turn has read text from
+//! outside since the owner's last message (`look::ask_if_outside`). A map of what runs here, and of how the machine is
+//! set up, is what a tricked turn must not draw unasked.
 //!
 //! **Never a process's environment.** `proc.list` reads each process's `stat` and `cmdline` (`theseus_tools::sys`)
 //! and no other file of it: the environment is where its secrets are. What it shows of a command line is cleaned (no
@@ -12,7 +13,8 @@
 //!
 //! **Bounded.** At most `limit` rows (50, and 200 at most); the rows left out are counted and said, and so is a scan
 //! that met its limit. With neither `name` nor `match` the rows are the largest by resident memory; with either,
-//! pid order.
+//! pid order. `host.info` reads a few small files and the space of at most 30 disks, each asked on a thread of its own
+//! and given two seconds to answer (a stale network mount blocks `statvfs` for good, and the call must not).
 
 use std::sync::Arc;
 
@@ -26,8 +28,9 @@ use crate::toolrun::TurnCtx;
 use crate::Core;
 
 pub const PROC_LIST: &str = "proc.list";
+pub const HOST_INFO: &str = "host.info";
 /// The tools' names.
-pub const NAMES: [&str; 1] = [PROC_LIST];
+pub const NAMES: [&str; 2] = [PROC_LIST, HOST_INFO];
 
 /// Whether `name` is one of them.
 pub fn is(name: &str) -> bool {
@@ -325,6 +328,202 @@ fn head_line(ask: &ListAsk, shown: usize, matched: usize, all: usize) -> String 
             sys::grouped(all as u64)
         ),
     }
+}
+
+// ---------------------------------------------------------------- host.info
+
+pub struct HostInfo;
+
+/// `host.info` takes no input: it is the machine, and nothing a call says changes what it reads.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NoInput {}
+
+impl Tool for HostInfo {
+    fn name(&self) -> &str {
+        HOST_INFO
+    }
+    fn description(&self) -> &str {
+        "This machine: the time and time zone, host name, OS and kernel, uptime, load, memory and swap, and each \
+         mounted disk's free and total space. For `date`, `uname`, `uptime`, `free` and `df`. Owner only, \
+         private place."
+    }
+    fn input_schema(&self) -> Value {
+        json!({"type": "object", "properties": {}, "additionalProperties": false})
+    }
+    fn class(&self) -> ToolClass {
+        ToolClass::Read
+    }
+    fn backend(&self) -> Backend {
+        Backend::Async
+    }
+    fn retry(&self) -> Retry {
+        Retry::SafeToRepeat
+    }
+    fn plan(&self, input: &Value, _ctx: &ToolCtx) -> Result<Plan, String> {
+        no_input(input)?;
+        Ok(Plan {
+            summary: "read this machine's facts".into(),
+            ..Default::default()
+        })
+    }
+    fn run_async(&self, _: &Value, _: &ToolCtx) -> theseus_tools::AsyncRun {
+        Box::pin(std::future::ready(Err(ToolFailure::new(
+            "host.info runs through the runtime, which reads the machine",
+        ))))
+    }
+}
+
+/// An input that is nothing: `{}`, or none.
+pub(super) fn no_input(input: &Value) -> Result<(), String> {
+    match input {
+        Value::Null => Ok(()),
+        v => serde_json::from_value::<NoInput>(v.clone())
+            .map(|_| ())
+            .map_err(|e| format!("bad input: {e}")),
+    }
+}
+
+/// The most mounts shown, and how long a disk has to answer.
+const DISKS_MAX: usize = 30;
+const DISK_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+/// A name from the machine is shown to this many characters.
+const NAME_CHARS: usize = 120;
+
+/// What the machine says of itself, each part `None` when it will not say.
+pub(super) struct Facts {
+    pub now_ms: u64,
+    /// The zone's name (`America/Phoenix`), when the system gives one.
+    pub zone: Option<String>,
+    pub host: Option<String>,
+    pub os: Option<String>,
+    pub kernel: Option<String>,
+    pub cpus: Option<usize>,
+    pub uptime: Option<f64>,
+    pub load: Option<[f64; 3]>,
+    pub mem: Option<sys::Mem>,
+    pub disks: Vec<sys::Disk>,
+}
+
+impl Facts {
+    /// Read them now.
+    pub(super) fn read() -> Self {
+        let text = |p: &str| {
+            std::fs::read_to_string(p)
+                .ok()
+                .map(|t| t.trim().to_string())
+        };
+        let mounts =
+            sys::parse_mounts(&std::fs::read_to_string("/proc/self/mounts").unwrap_or_default());
+        Self {
+            now_ms: theseus_protocol::now_unix_ms(),
+            zone: theseus_kernel::TimeZone::system()
+                .iana_name()
+                .map(str::to_string),
+            host: text("/proc/sys/kernel/hostname").or_else(|| text("/etc/hostname")),
+            os: std::fs::read_to_string("/etc/os-release")
+                .ok()
+                .and_then(|t| sys::parse_os_release(&t)),
+            kernel: text("/proc/sys/kernel/osrelease"),
+            cpus: std::thread::available_parallelism().ok().map(|n| n.get()),
+            uptime: sys::uptime_secs(),
+            load: std::fs::read_to_string("/proc/loadavg")
+                .ok()
+                .and_then(|t| sys::parse_loadavg(&t)),
+            mem: std::fs::read_to_string("/proc/meminfo")
+                .ok()
+                .and_then(|t| sys::parse_meminfo(&t)),
+            disks: sys::disks(&mounts, DISKS_MAX, DISK_WAIT),
+        }
+    }
+}
+
+/// The words of the facts: five short sections, each a line, and a line a disk.
+pub(super) fn host_words(f: &Facts) -> String {
+    let name = |s: &str| crate::scrub::safe::head_marked(&sys::clean(s), NAME_CHARS);
+    let local = crate::wake::local(f.now_ms);
+    let utc = sys::utc(i64::try_from(f.now_ms / 1000).unwrap_or(0));
+    let zone = f
+        .zone
+        .as_deref()
+        .map_or(String::new(), |z| format!(" ({})", name(z)));
+    let mut out = format!("Time: {} {}{zone}; {utc}\n", local.weekday(), local.full());
+    let kernel = f.kernel.as_deref().map(|k| format!("Linux {}", name(k)));
+    let parts: Vec<String> = [
+        f.host.as_deref().map(name),
+        f.os.as_deref().map(name),
+        kernel,
+        Some(std::env::consts::ARCH.to_string()),
+        f.cpus.map(|n| format!("{n} CPUs")),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    out.push_str(&format!("Host: {}\n", parts.join(" · ")));
+    let up = f
+        .uptime
+        .map_or("unknown".to_string(), |u| sys::elapsed(u as u64));
+    let load = f.load.map_or("unknown".to_string(), |l| {
+        format!("{:.2} {:.2} {:.2} (1, 5 and 15 minutes)", l[0], l[1], l[2])
+    });
+    out.push_str(&format!("Up: {up} · load {load}\n"));
+    out.push_str(&match &f.mem {
+        Some(m) => format!(
+            "Memory: {} available of {} · swap {} used of {}\n",
+            sys::size(m.available),
+            sys::size(m.total),
+            sys::size(m.swap_total.saturating_sub(m.swap_free)),
+            sys::size(m.swap_total)
+        ),
+        None => "Memory: unknown\n".to_string(),
+    });
+    out.push_str(&disks_words(&f.disks, &name));
+    out
+}
+
+fn disks_words(disks: &[sys::Disk], name: &dyn Fn(&str) -> String) -> String {
+    if disks.is_empty() {
+        return "Disks: none found\n".into();
+    }
+    let mut out = format!("Disks ({}):\n", disks.len());
+    for d in disks {
+        let space = match &d.space {
+            Ok(s) => {
+                let used = s.total.saturating_sub(s.free);
+                let pct = if s.total == 0 {
+                    0
+                } else {
+                    used * 100 / s.total
+                };
+                format!(
+                    "{} free of {} ({pct}% used)",
+                    sys::size(s.free),
+                    sys::size(s.total)
+                )
+            }
+            Err(why) => format!("space not read: {}", name(why)),
+        };
+        out.push_str(&format!(
+            "  {} · {} · {} · {space}\n",
+            name(&d.mount.point),
+            name(&d.mount.fstype),
+            name(&d.mount.device)
+        ));
+    }
+    out
+}
+
+/// The facts, read on a blocking thread, in the call's own task.
+pub(super) fn run_host(input: &Value) -> AsyncMediaRun {
+    if let Err(e) = no_input(input) {
+        return Box::pin(std::future::ready(Err(ToolFailure::new(e))));
+    }
+    Box::pin(async move {
+        let said = tokio::task::spawn_blocking(|| host_words(&Facts::read()))
+            .await
+            .map_err(|e| ToolFailure::new(format!("the machine could not be read: {e}")))?;
+        Ok((super::output(said, HOST_INFO), None, None))
+    })
 }
 
 #[cfg(test)]

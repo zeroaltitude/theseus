@@ -137,6 +137,7 @@ fn seven() -> Vec<(&'static str, &'static str, Value)> {
         ("look.vault", "look_vault", json!({})),
         ("look.work", "look_work", json!({})),
         ("proc.list", "proc_list", json!({"limit": 1})),
+        ("host.info", "host_info", json!({})),
         (
             "profile.ask",
             "profile_ask",
@@ -694,10 +695,10 @@ async fn at_ask_outside_texts_clear_ends_the_hold_until_more_is_read() {
     }
 }
 
-/// The freeze at `injection = "refuse"` refuses each of the ten in a flagged session at both
+/// The freeze at `injection = "refuse"` refuses each of the eleven in a flagged session at both
 /// `outside` settings, as it did before: nothing is asked, nothing is told, nothing is written.
 #[tokio::test]
-async fn the_freeze_refuses_all_ten_at_both_settings() {
+async fn the_freeze_refuses_all_eleven_at_both_settings() {
     let mut nine = seven();
     nine.push((
         "vault.use",
