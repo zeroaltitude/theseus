@@ -455,7 +455,7 @@ fn code_lines(argv: &[String]) -> Vec<&str> {
 /// parentheses and a substitution (`$(…)`, backticks) start a new command,
 /// whose own words are read in their turn. A substitution inside double
 /// quotes is one too: its commands are read unquoted, and the quote resumes
-/// after it (`a_substitution_inside_double_quotes_is_read`).
+/// after it (`tests_floor_lookups::a_substitution_inside_double_quotes_is_read`).
 ///
 /// It expands nothing and runs nothing: `$D/AGENTS.md` stays one word whose
 /// value only the shell knows. Every word it yields is judged by `path_word`,

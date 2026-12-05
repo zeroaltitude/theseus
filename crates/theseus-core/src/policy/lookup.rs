@@ -564,7 +564,7 @@ fn system_program(word: &str) -> bool {
 ///
 /// Why so strict: `ps` re-reads a whole command as BSD when its SysV reading fails, and then a dash
 /// cluster's `e` is the environment (`ps -ex`, `ps -ef -x`, both measured). Every word here is valid
-/// SysV, so that re-reading has nothing to start from. `tests_floor_shapes`'s oracle runs `ps` on a
+/// SysV, so that re-reading has nothing to start from. `tests_floor_lookups`'s oracle runs `ps` on a
 /// process whose environment holds a marker and holds this to every spelling that printed it
 /// (`every_ps_spelling_that_prints_an_environment_is_held`).
 pub(super) fn ps_prints_no_environment(args: &[String]) -> bool {
