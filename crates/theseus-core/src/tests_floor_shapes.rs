@@ -422,13 +422,17 @@ async fn a_wrapper_does_not_hide_a_floored_program() {
 /// figure a later floor row must reason from**, and it is written where the
 /// cost is, in `runs_program`.
 ///
-/// **Issue 72 moved it: the figure is now `30 of 46`.** A lookup that only
+/// **Issue 72 moved it: the figure is now `31 of 46`.** A lookup that only
 /// names the daemon's binary is no longer held (`policy::lookup`), which
 /// takes three of the 23 (`systemctl --user status theseusd`,
 /// `journalctl --user -u theseusd -f`, `pgrep -f theseusd`) and three of the
 /// 24 (`journalctl -eu theseusd -f`, `journalctl --user -eu theseusd`, and the
 /// first's argv spelling): **`15 of 23` and `16 of 24`**, the two rigs' own
 /// cases run per case on the issue-72 tree and with its change planted off.
+/// The double-quote reading of the same landing
+/// (`a_substitution_inside_double_quotes_is_read`) holds one more of the 23,
+/// `echo "op: $(command -v op) …"` (`setup.sh:381`), whose `op` it now reads:
+/// **`16 of 23`**.
 /// `systemctl --user restart theseusd` and `pkill theseusd` are still held, as
 /// they must be.
 #[tokio::test]
@@ -2119,5 +2123,74 @@ async fn every_ps_spelling_that_prints_an_environment_is_held() {
         let argv: Vec<&str> = plain.split(' ').collect();
         let (floor, _, reason) = decide(&r, "proc.run", json!({"argv": argv}));
         assert!(!floor, "{plain} is held: {reason}");
+    }
+}
+
+/// **A substitution inside double quotes runs its commands, and the floor reads
+/// them.** `shell_commands` kept a double quote open across `$(`, so
+/// `echo "$(op item get x --reveal)"` was one word to the floor, and the
+/// vault's CLI ran with nothing asked: `floor=false fails_open=true`, measured
+/// on `a758a340` while building issue 72. A backtick inside double quotes, the
+/// daemon's binary, and a floored path named inside one were the same. The
+/// quote now stops at the substitution and resumes after it, as a shell's does.
+#[tokio::test]
+async fn a_substitution_inside_double_quotes_is_read() {
+    let r = own_files(Posture::Open, |_, _, _| vec![]);
+    let floored = r.config.to_string_lossy().into_owned();
+    for (what, input) in [
+        (
+            "the vault's CLI",
+            json!({"command": "echo \"$(op item get x --reveal)\""}),
+        ),
+        (
+            "an assignment",
+            json!({"command": "X=\"$(op whoami)\"; echo $X"}),
+        ),
+        ("a backtick", json!({"command": "echo \"`op whoami`\""})),
+        (
+            "the daemon's binary",
+            json!({"command": "echo \"$(theseusd --config /tmp/x.toml check)\""}),
+        ),
+        (
+            "a floored path",
+            json!({"command": format!("echo \"$(cat {floored})\"")}),
+        ),
+        (
+            "text around it, and a nested quote",
+            json!({"command": "echo \"it says: $(op item get \"x\" --reveal) now\""}),
+        ),
+        (
+            "a subshell inside it",
+            json!({"command": "echo \"$( (op whoami) )\""}),
+        ),
+        (
+            "as the call's own argv",
+            json!({"argv": ["bash", "-c", "echo \"$(op whoami)\""]}),
+        ),
+    ] {
+        let (floor, fails_open, reason) = decide(&r, "proc.run", input);
+        assert!(floor, "{what} inside double quotes is not held: {reason}");
+        assert!(!fails_open, "a self session runs {what} anyway: {reason}");
+    }
+    // What it does not change: a quote with no substitution is one word, as
+    // `an_ordinary_command_still_runs_with_nothing_asked`'s commit message has
+    // it, and a substitution of an ordinary command, or of a lookup (issue
+    // 72), asks nothing.
+    for (what, input) in [
+        (
+            "a message naming the floored file",
+            json!({"command": format!("git commit -m \"floor {floored} properly\"")}),
+        ),
+        (
+            "an ordinary substitution",
+            json!({"command": "echo \"built $(date +%F) by op-style tooling\""}),
+        ),
+        (
+            "a lookup",
+            json!({"command": "echo \"daemon at $(pgrep -x theseusd)\""}),
+        ),
+    ] {
+        let (floor, _, reason) = decide(&r, "proc.run", input);
+        assert!(!floor, "{what} is held and should not be: {reason}");
     }
 }

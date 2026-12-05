@@ -453,7 +453,9 @@ fn code_lines(argv: &[String]) -> Vec<&str> {
 /// its argv: quoting (`'`, `"`, `\`) groups a word; whitespace and a
 /// redirect end a word; and `;`, `|`, `&`, a newline, a subshell's
 /// parentheses and a substitution (`$(…)`, backticks) start a new command,
-/// whose own words are read in their turn.
+/// whose own words are read in their turn. A substitution inside double
+/// quotes is one too: its commands are read unquoted, and the quote resumes
+/// after it (`a_substitution_inside_double_quotes_is_read`).
 ///
 /// It expands nothing and runs nothing: `$D/AGENTS.md` stays one word whose
 /// value only the shell knows. Every word it yields is judged by `path_word`,
@@ -485,6 +487,13 @@ fn shell_commands(line: &str) -> Vec<Vec<String>> {
     let mut argv: Vec<String> = vec![];
     let mut word = String::new();
     let mut quote: Option<char> = None;
+    // A substitution inside double quotes runs commands of its own, so they
+    // are read unquoted until it closes, and the quote resumes after it:
+    // `echo "$(op item get x --reveal)"` was one word to this reader, and the
+    // vault's CLI ran with nothing asked. Each entry is the count of open
+    // parentheses its `$(` made, or `None` for a backtick; `open` counts them.
+    let mut resume: Vec<Option<usize>> = vec![];
+    let mut open = 0usize;
     let mut chars = line.chars().peekable();
     macro_rules! end_word {
         () => {
@@ -512,8 +521,37 @@ fn shell_commands(line: &str) -> Vec<Vec<String>> {
             ('\'' | '"', None) => quote = Some(c),
             (c, Some(q)) if c == q => quote = None,
             ('$', q) if q != Some('\'') && matches!(chars.peek(), Some('(' | '{')) => {
-                chars.next();
+                let paren = chars.next() == Some('(');
                 end_command!();
+                if paren {
+                    open += 1;
+                    if q == Some('"') {
+                        resume.push(Some(open));
+                        quote = None;
+                    }
+                }
+            }
+            ('`', Some('"')) => {
+                end_command!();
+                resume.push(None);
+                quote = None;
+            }
+            ('`', None) if resume.last() == Some(&None) => {
+                end_command!();
+                resume.pop();
+                quote = Some('"');
+            }
+            ('(', None) => {
+                open += 1;
+                end_command!();
+            }
+            (')', None) => {
+                end_command!();
+                if open > 0 && resume.last() == Some(&Some(open)) {
+                    resume.pop();
+                    quote = Some('"');
+                }
+                open = open.saturating_sub(1);
             }
             (c, None)
                 if GROUP_ENDS.contains(&c) || c == '\n' || (chains && CHAIN_ENDS.contains(&c)) =>
@@ -699,8 +737,9 @@ fn hides_the_next_program(w: &str) -> bool {
 /// whole trade is `36 of 46` across both corpora** (46 distinct cases, one
 /// shared; `19` held → `36`, `+17`) — bought with twelve live
 /// `fails_open=true` paths to the credential tool closed. **Issue 72 took out
-/// the lookups that only name the daemon's binary (`lookup`): `15 of 23`,
-/// `16 of 24`, `30 of 46`** on the same rigs. Excluding a code flag's
+/// the lookups that only name the daemon's binary (`lookup`), and the
+/// double-quote reading held one line more: `16 of 23`, `16 of 24`, `31 of 46`**
+/// on the same rigs. Excluding a code flag's
 /// argument keeps that trade from growing (`grep -c theseusd <log>` is a
 /// pattern, four of round 2's seven false positives), but **which flag does
 /// the hiding is [`hides_the_next_program`]'s question, not
