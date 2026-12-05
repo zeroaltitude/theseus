@@ -937,11 +937,21 @@ async fn a_job_that_ends_during_the_last_answer_still_backs_the_promise() {
     // takes its result, and the driver runs the turn that reads it.
     let r = rig(true, |c| c.tools.proc_sync_secs = 1);
     let sid = r.owners();
+    // The heartbeat drains the spool as the daemon's notify loop does, so the job's completion is taken while
+    // the model answers: the turn's end then takes it as a late result (`take_late`), which is A5's path.
+    let core = r.core.clone();
+    let ticker = tokio::spawn(async move {
+        loop {
+            core.heartbeat("test");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    });
     r.turn(&sid, "slowjob", "Run the slow job.").await;
     until_within("the turn that reads the result", 30, || {
         rows(&r.core, "turn.ended").len() >= 2
     })
     .await;
+    ticker.abort();
     let read = (r.model.requests.lock().unwrap().iter()).any(|q| last_user(q).contains("reef-42"));
     assert!(read, "the continuation read the job's result");
     assert_eq!(r.guards(&sid), 0, "never held");
