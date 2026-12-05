@@ -319,6 +319,8 @@ struct Live {
     client: Option<Client>,
     pid: Option<u32>,
     started_at_ms: Option<u64>,
+    /// Why it last ended, or why it waits for a sign-in: cleared when it is
+    /// ready again (issue 74), so `ready` never stands beside an old error.
     last_error: Option<String>,
     protocol: Option<String>,
     /// The tools offered: the live list once it came, else the stored one.
@@ -579,6 +581,10 @@ pub struct McpBoard {
     /// The tools whose fit schema the log has said (`schema_fit.rs`), each
     /// by its wire name and the keys taken out.
     fit_said: Mutex<std::collections::BTreeSet<String>>,
+    /// Each server's last note's end, which its next note waits for, so the
+    /// conversation that attached it reads them in the order they were asked
+    /// for (`attached.rs` `note_turn`, issue 74).
+    note_order: Mutex<BTreeMap<String, tokio::sync::oneshot::Receiver<()>>>,
 }
 
 impl McpBoard {
@@ -615,6 +621,7 @@ impl McpBoard {
             signed: Mutex::default(),
             login: tokio::sync::Mutex::new(None),
             fit_said: Mutex::default(),
+            note_order: Mutex::default(),
         });
         board.rebuild();
         board
@@ -983,6 +990,7 @@ impl McpBoard {
             l.pid = pid;
             l.started_at_ms = Some(theseus_protocol::now_unix_ms());
             l.protocol = Some(protocol.clone());
+            l.last_error = None;
         });
         let digest = s.live().digest.clone();
         self.record(McpReady {
@@ -993,6 +1001,8 @@ impl McpBoard {
             protocol,
             digest,
         });
+        // A conversation told it was not connected is told it is again, once.
+        self.tell_ready(&s.name);
     }
 
     /// A crash, counted in its window: the backoff, then true to start

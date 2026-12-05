@@ -1410,6 +1410,29 @@ impl Store {
             .collect()
     }
 
+    /// The newest node of a session whose stored bytes hold `needle` and that `keep` takes,
+    /// decoding only the nodes that hold it: a reader after one kind of note in a long session (the
+    /// MCP board's last word on a server, issue 74) decodes none of the rest.
+    pub fn last_node_holding(
+        &self,
+        session_id: &str,
+        needle: &str,
+        keep: impl Fn(&crate::node::Node) -> bool,
+    ) -> Result<Option<crate::node::Node>> {
+        let needle = needle.as_bytes();
+        for r in self.node_records(session_id)?.into_iter().rev() {
+            let holds = needle.is_empty() || r.payload.windows(needle.len()).any(|w| w == needle);
+            if !holds {
+                continue;
+            }
+            let n = self.cache.node_once(r.position, &r.payload)?;
+            if keep(&n) {
+                return Ok(Some(Arc::unwrap_or_clone(n)));
+            }
+        }
+        Ok(None)
+    }
+
     fn scan_nodes(&self, session_id: &str) -> Result<Vec<(u64, crate::node::Node)>> {
         self.node_records(session_id)?
             .into_iter()

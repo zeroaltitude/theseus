@@ -295,6 +295,46 @@ impl Rig {
         self.fakes.refusing.lock().unwrap().push(name.into());
     }
 
+    /// From now on, the server `name` answers again, as one that came back.
+    pub(super) fn admit(&self, name: &str) {
+        self.fakes.refusing.lock().unwrap().retain(|n| n != name);
+    }
+
+    /// The daemon started again over a copy of this one's store, taken now
+    /// (this core keeps the original open), as a restart finds it: the servers
+    /// the file holds now configured, who attached which read back from the
+    /// store (`seed_attached`), the same secret held, and its servers reached
+    /// through the same fakes. Nothing of this core's memory goes with it.
+    pub(super) fn restarted(&self) -> Arc<Core> {
+        let to = self.state.join("store-restarted");
+        let copied = std::process::Command::new("cp")
+            .arg("-r")
+            .arg(self.state.join("store"))
+            .arg(&to)
+            .status()
+            .unwrap()
+            .success();
+        assert!(copied, "copied the store");
+        let mut cfg = (*self.core.cfg).clone();
+        let (written, _) = Config::parse(&self.file_text()).unwrap();
+        cfg.mcp.servers.extend(written.mcp.servers);
+        let store = Store::open(&to).unwrap();
+        let mut parts = crate::rpc::Parts::for_tests(cfg, self.model.clone(), store);
+        let secrets = crate::secrets::SecretBoard::new(
+            ["anthropic_api_key".to_string(), "wc_key".to_string()],
+            std::time::Instant::now(),
+        );
+        secrets.hold(
+            "anthropic_api_key",
+            crate::secrets::Secret::new("not-a-key".into()),
+        );
+        secrets.hold("wc_key", crate::secrets::Secret::new(WC_VALUE.into()));
+        parts.secrets = secrets;
+        let core = Core::build(parts).unwrap();
+        core.mcp.set_connect(self.fakes.clone());
+        core
+    }
+
     /// From now on, the server `name` is reached at its address by the real
     /// HTTP client.
     pub(super) fn real(&self, name: &str) {
