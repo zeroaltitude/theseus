@@ -457,7 +457,8 @@ const GREP_LONG: [&str; 22] = [
 /// of the long option's name ([`abbreviates`]).
 fn reads_no_computed_word(n: &[String]) -> bool {
     let cluster_has = |w: &str, cs: &str| {
-        w.starts_with('-') && !w.starts_with("--") && w.chars().skip(1).any(|c| cs.contains(c))
+        w.strip_prefix('-')
+            .is_some_and(|f| !f.starts_with('-') && f.chars().any(|c| cs.contains(c)))
     };
     let refused = |w: &String| match n[0].as_str() {
         "date" => cluster_has(w, "f") || abbreviates(w, "--file"),
