@@ -102,8 +102,9 @@ impl Own {
 }
 
 /// Why a `task.create` in another participant's turn is refused (issue 76).
-pub const OTHERS: &str = "Not started: a message in this turn is from someone who is not the \
-     owner, and a task starts only on the owner's own word. Say that the owner can ask for it.";
+pub const OTHERS: &str = "Not started: this turn is someone else's, not the owner's (a message in \
+     it, or the last one in this conversation before it, is from someone who is not the owner), and a \
+     task starts only on the owner's own word. Say that the owner can ask for it.";
 
 /// Why a self-started `task.create` without a `because` is refused.
 pub const REFUSAL: &str = "Not started: no one asked for this turn, so the task starts itself \

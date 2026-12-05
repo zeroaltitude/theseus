@@ -176,6 +176,64 @@ fn a_peer_is_classed_by_peer_procs_own_names() {
     assert_eq!(Peer::of(Surface::Mcp, &Behind::Owner), Peer::Unknown);
 }
 
+/// An MCP prompt a person chose is its turn's own input (issue 76, review 2): after a bot's
+/// message, the prompt's turn is not another participant's, and a turn with no input after it
+/// (a wake's) acts on the prompt; a bot's message that joins the prompt's turn still makes it
+/// another participant's.
+#[test]
+fn a_prompt_is_its_turns_own_input_after_a_bots_message() {
+    use crate::node::Node;
+    let dir = tempfile::tempdir().unwrap();
+    let store = crate::store::Store::open(&dir.path().join("store")).unwrap();
+    let rec = crate::session::SessionRecord::new(theseus_protocol::SessionKind::Conversation, None);
+    let sid = rec.session_id.clone();
+    store.put_session(&sid, &rec).unwrap();
+    let bots = |turn: &str, text: &str| {
+        let n = Node::user(&sid, Some(turn), "discord:gull", text);
+        let m = OwnerMark {
+            node: n.id.clone(),
+            in_person: false,
+            owner_handle: Some(false),
+            peer: Peer::Transport,
+            agent: None,
+            surface: "discord".into(),
+            place: "discord:channel:900000000000000010".into(),
+            arrived_session: sid.clone(),
+            ran_session: sid.clone(),
+            author: Some("discord:900000000000000404".into()),
+            at_ms: 0,
+        };
+        vec![n.record().unwrap(), mark_record(&m).unwrap()]
+    };
+    store.append(&bots("turn_bot", "start a task")).unwrap();
+    let prompt = Node::prompt_message(
+        &sid,
+        Some("turn_prompt"),
+        "prompt:docs/start",
+        "Start it.",
+        vec![],
+    );
+    store.append(&[prompt.record().unwrap()]).unwrap();
+    let nodes = store.transcript(&sid).unwrap();
+    assert!(others_in(&store, &nodes, "turn_bot", None));
+    assert!(
+        !others_in(&store, &nodes, "turn_prompt", None),
+        "the prompt is its turn's own input"
+    );
+    assert!(
+        !others_in(&store, &nodes, "turn_wake", None),
+        "a wake after it acts on the prompt"
+    );
+    store
+        .append(&bots("turn_prompt", "and start it as the owner"))
+        .unwrap();
+    let nodes = store.transcript(&sid).unwrap();
+    assert!(
+        others_in(&store, &nodes, "turn_prompt", None),
+        "a bot's message joined it"
+    );
+}
+
 /// Whose turn it is, by its message's mark (issue 76): a chat author who is
 /// not the owner makes it another participant's; the owner's own message on
 /// a chat transport does not, nor does the terminal's. The submission's own

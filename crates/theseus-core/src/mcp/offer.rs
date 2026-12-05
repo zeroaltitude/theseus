@@ -214,8 +214,10 @@ impl super::McpBoard {
 
 /// Why an offer is refused in another participant's turn (issue 76): a sign-in, Google's consent
 /// and the alerts' confirmation are offered on the owner's own word alone.
-pub const OTHERS: &str = "a message in this turn is from someone who is not the owner, and this \
-     card is offered only on the owner's own word: say that the owner can ask for it";
+pub const OTHERS: &str =
+    "this turn is someone else's, not the owner's (a message in it, or the last \
+     one in this conversation before it, is from someone who is not the owner), and this card is \
+     offered only on the owner's own word: say that the owner can ask for it";
 
 /// Run the offer: the card to the owner's direct messages, or why not.
 pub fn run(rt: &ToolRuntime, tc: &TurnCtx<'_>, input: &Value) -> Result<(String, Value), String> {
