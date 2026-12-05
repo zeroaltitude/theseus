@@ -28,6 +28,7 @@ pub mod fs_stat;
 mod fs_walk;
 mod fs_window;
 pub mod git;
+pub mod git_show;
 pub mod git_state;
 pub mod git_status;
 pub mod image;
@@ -48,6 +49,8 @@ mod tests_crlf;
 mod tests_fs;
 #[cfg(test)]
 mod tests_fs_stat;
+#[cfg(test)]
+mod tests_git_show;
 #[cfg(test)]
 mod tests_git_status;
 #[cfg(test)]
@@ -580,6 +583,7 @@ pub fn default_registry() -> Registry {
     r.register(Arc::new(git::Diff));
     r.register(Arc::new(git::Log));
     r.register(Arc::new(git_status::Status));
+    r.register(Arc::new(git_show::Show));
     r.register(Arc::new(proc::Run::default()));
     for t in jobs::all() {
         r.register(t);

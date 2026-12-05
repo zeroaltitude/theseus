@@ -750,6 +750,7 @@ agent_processes = ["claude", "codex", "gemini", "aider", "opencode", "openclaw"]
 "git.diff"  = "open"
 "git.log"   = "open"
 "git.status" = "open"
+"git.show"   = "open"
 "text.diff" = "open"
 # writers: inherit enforcement; raise or lower per taste
 # "fs.edit"  = "notify"

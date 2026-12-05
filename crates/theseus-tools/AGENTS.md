@@ -3,7 +3,7 @@
 Toollets (spec §3.23, §3.24): small, typed, in-process tools behind one contract (`Tool`, in `src/lib.rs`). Read by
 theseus-core, whose `toolrun.rs` runs every call as a kernel action, and by theseus-sandbox.
 
-Key modules: `fs.rs`, `fs_stat.rs`, `git.rs`, `git_status.rs`, `proc.rs`, `paths.rs`, `sys.rs`. Read by: core.
+Key modules: `fs.rs`, `fs_stat.rs`, `git.rs`, `git_status.rs`, `git_show.rs`, `proc.rs`, `paths.rs`, `sys.rs`. Read by: core.
 
 - `rx.rs` (theseus-f2r2b): `is_match`, a regular expression match with a size limit, for a pattern a person or a model wrote outside this crate (a watch's `matches`).
 
@@ -33,6 +33,13 @@ Key modules: `fs.rs`, `fs_stat.rs`, `git.rs`, `git_status.rs`, `proc.rs`, `paths
   repository, no path on the floor (counted as left out), and it never writes, refreshes the index or runs a hook. A group lists
   `max` files (50, at most 500) and says how many more; a scan that meets its time or entry limit says so. Renames are an
   add and a delete, a mode change is not seen, and a checkout that converts line endings can show a file as changed.
+- `src/git_show.rs` (`git.show`; the same amendment): one revision. A commit's hash, parents, author and date (and the committer
+  when it is someone else), its message (60 lines, 6,000 characters) and its stat against its first parent (a merge says so; a
+  root commit is against the empty tree): the stat covers 300 files and says how many more, `diff` adds the diff to 40,000
+  characters (one file's to 8,000), whole files first, with the `git_diff` call that reads the rest; or `file` at the revision as
+  `fs.read` gives a file, numbered, in a window (`offset`, `limit` to 2,000 lines, the footer that names the offset to read
+  on), over a blob of at most 16 MiB (its size is read first), a binary, a link and a submodule said in words. The floor and the
+  root are checked before a blob is read, in history too (`Repo::check`); what it left out is counted.
 - **The file tools' walk and line endings.** `fs.glob`, `fs.grep` and `fs.list` share one `all` flag and one walk
   (`walk_builder`): "ignored" is `.gitignore`, `.ignore`, parents and `.git/info/exclude`, the global gitignore is
   never read, hidden files are skipped, and `.git` is never walked, with or without `all`. `fs.edit` matches a quote

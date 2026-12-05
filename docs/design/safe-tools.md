@@ -67,3 +67,23 @@ checkout converts line endings or runs a filter shows those files as changed. Th
 of a file whose stat moved up to 4 MiB (`git_state`'s limit) and marks a larger one `?`. It stays under the root that holds
 the call's path, reads no path on the floor (counted as left out), and takes no lock and writes nothing, so it can run
 while a build or a commit runs.
+
+## `git.show` (`theseus-tools/src/git_show.rs`)
+
+`git.show` takes `rev` (a hash, a branch, a tag, `HEAD~2`; HEAD by default), `path`, and either of two forms.
+
+- **A commit** (the default): `commit <hash>`, its parents (eight characters each), the author and date and, when it is
+  someone else, the committer and date (UTC, to the minute), its message indented, and the changed files with their +/-
+  counts against the first parent (`(a merge: against its first parent)`, `(a root commit: against the empty tree)`). The
+  stat covers 300 files, and says how many more. `diff: true` adds the diffs, whole files first up to 40,000 characters, one
+  file's diff cut at 8,000 with a line that says so, and names the `git_diff` call (`PARENT..REV`, with paths) that reads
+  what was left out.
+- **A file at the revision** (`file`, with `offset` and `limit`): as `fs.read` gives a working file, with the same rows
+  (`{n:>6}\t{line}`), the same line cut and the same footer (`[showing lines 1-400 of 1,200; pass offset=401 to read on]`),
+  so a model reads one as it reads the other. The blob's size is read first, and a blob over 16 MiB is refused with the way to
+  see what changed in it. A binary, a link (its target's path, never what it points at) and a submodule are said in words; a
+  directory is refused. The working tree is never consulted.
+
+It stays under the root that holds the call's path, checks every path against the floor **before** its blob is read (a file
+on the floor is refused by name; a commit's floor paths are left out of the stat and the diff and counted), and every name and
+message line is one line. A result is cut at `fs.read`'s own cap through `Tool::result_max_chars`, at the last whole line.

@@ -198,8 +198,8 @@ fn example_template_uncommented_still_parses() {
     // batvg.2), drive.* (four, batvg.3), sheets.* and slides.* (three, batvg.4) and calendar.*
     // (two, batvg.5), task.wait (theseus-z9mze.2) and task.fan_out (theseus-z9mze.3), and the
     // tag tool-let family: aws.tag.list, .set and .clear (three, theseus-mgw.15); channel.read
-    // went (issue 46), and memory.lookup (D6 step 6); and fs.stat and git.status (issue 72, the amendment to #230).
-    assert_eq!(cfg.policy.tools.len(), 79);
+    // went (issue 46), and memory.lookup (D6 step 6); and fs.stat, git.status and git.show (issue 72, the amendment to #230).
+    assert_eq!(cfg.policy.tools.len(), 80);
     assert_eq!(cfg.policy.tools["aws.tag.list"], Posture::Approve);
     assert_eq!(cfg.policy.tools["aws.tag.set"], Posture::Approve);
     assert_eq!(cfg.policy.tools["aws.tag.clear"], Posture::Approve);
@@ -370,6 +370,7 @@ fn example_template_lists_every_tool_under_policy_tools() {
         "git.diff",
         "git.log",
         "git.status",
+        "git.show",
         "text.diff",
         "aws.describe",
         "term.read",

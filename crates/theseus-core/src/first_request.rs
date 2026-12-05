@@ -132,6 +132,12 @@ pub const ALWAYS_LOADED: &[(&str, &[&str], &str)] = &[
         "files: what `git status` was run in a shell for, as a read, natively; the owner's amendment to #230 (2026-12-05); \
          always_loaded by default",
     ),
+    (
+        "git_show",
+        &["cli", "dm", "task", "headless"],
+        "files: what `git show` and `git show REV:PATH` were run in a shell for, as a read, natively; the owner's amendment \
+         to #230 (2026-12-05); always_loaded by default",
+    ),
     ("text_diff", &["cli", "dm", "task", "headless"], "files: always_loaded by default"),
     (
         "file_read",
