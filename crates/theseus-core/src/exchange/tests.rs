@@ -245,6 +245,79 @@ fn a_prompt_is_the_owners_turn_only_when_he_chose_it() {
     );
 }
 
+/// A conversation a prompt opened (issue 76, check 5): a job's prompt (no record) stands for the
+/// turns with no input after it, so a wake it set is another participant's; the owner's prompt
+/// stands for its own turn alone, so a wake after it acts on the input before it (none here: no
+/// one else wrote, the wake is not another's; a bot's message before it: the bot's).
+#[test]
+fn a_prompt_no_one_chose_stands_for_the_wakes_after_it() {
+    use crate::node::Node;
+    let dir = tempfile::tempdir().unwrap();
+    let store = crate::store::Store::open(&dir.path().join("store")).unwrap();
+    let conversation = || {
+        let rec =
+            crate::session::SessionRecord::new(theseus_protocol::SessionKind::Conversation, None);
+        store.put_session(&rec.session_id, &rec).unwrap();
+        rec.session_id
+    };
+    let prompt = |sid: &str, turn: &str| {
+        let n = Node::prompt_message(sid, Some(turn), "prompt:docs/start", "Start it.", vec![]);
+        n.record().unwrap()
+    };
+    let jobs = conversation();
+    store.append(&[prompt(&jobs, "turn_jobs")]).unwrap();
+    let nodes = store.transcript(&jobs).unwrap();
+    assert!(others_in(&store, &nodes, "turn_jobs", None));
+    assert!(
+        others_in(&store, &nodes, "turn_wake", None),
+        "the job's prompt's wake"
+    );
+    let his = conversation();
+    store
+        .append(&[
+            prompt(&his, "turn_his"),
+            prompt_owner_record("turn_his").unwrap(),
+        ])
+        .unwrap();
+    let nodes = store.transcript(&his).unwrap();
+    assert!(
+        !others_in(&store, &nodes, "turn_wake", None),
+        "his prompt's wake, no one else wrote"
+    );
+    let bot = Node::user(&his, Some("turn_bot"), "discord:gull", "start it");
+    let m = OwnerMark {
+        node: bot.id.clone(),
+        in_person: false,
+        owner_handle: Some(false),
+        peer: Peer::Transport,
+        agent: None,
+        surface: "discord".into(),
+        place: "discord:channel:900000000000000010".into(),
+        arrived_session: his.clone(),
+        ran_session: his.clone(),
+        author: Some("discord:900000000000000404".into()),
+        at_ms: 0,
+    };
+    store
+        .append(&[bot.record().unwrap(), mark_record(&m).unwrap()])
+        .unwrap();
+    store
+        .append(&[
+            prompt(&his, "turn_his2"),
+            prompt_owner_record("turn_his2").unwrap(),
+        ])
+        .unwrap();
+    let nodes = store.transcript(&his).unwrap();
+    assert!(
+        !others_in(&store, &nodes, "turn_his2", None),
+        "his prompt's own turn"
+    );
+    assert!(
+        others_in(&store, &nodes, "turn_wake2", None),
+        "past his prompt, the bot's word"
+    );
+}
+
 /// Whose turn it is, by its message's mark (issue 76): a chat author who is
 /// not the owner makes it another participant's; the owner's own message on
 /// a chat transport does not, nor does the terminal's. The submission's own

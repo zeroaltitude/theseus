@@ -18,6 +18,34 @@ use crate::peer_proc::Behind;
 use crate::provider::{ProviderRequest, Scripted};
 use crate::Core;
 
+/// Whether the request answers a call: its last message ends with a tool's result.
+fn answers_a_call(req: &ProviderRequest) -> bool {
+    let last = req.messages.last().and_then(|m| m["content"].as_array());
+    // Its last block: what the view laid beside a message (a recall's result) comes before it.
+    last.and_then(|c| c.last())
+        .is_some_and(|b| b["type"] == "tool_result")
+}
+
+/// A prompt to Wake sets a one-second wake; the wake's turn starts a task of its own, with a reason.
+fn wake_script(req: &ProviderRequest) -> Scripted {
+    let last = req
+        .messages
+        .last()
+        .map(|m| m.to_string())
+        .unwrap_or_default();
+    if answers_a_call(req) {
+        return Scripted::text("Done.");
+    }
+    if last.contains("\u{23f0} wake") {
+        let task = json!({"title": "Wake task", "because": "the wake's note asked for it"});
+        return Scripted::tools("", &[("t", "task_create", task)]);
+    }
+    Scripted::tools(
+        "",
+        &[("w", "wake_at", json!({"after": "1s", "note": "start it"}))],
+    )
+}
+
 /// A prompt's turn starts the task its words name; a call's result is answered.
 fn script(req: &ProviderRequest) -> Scripted {
     let last = req
@@ -25,7 +53,7 @@ fn script(req: &ProviderRequest) -> Scripted {
         .last()
         .map(|m| m.to_string())
         .unwrap_or_default();
-    if last.contains("tool_result") {
+    if answers_a_call(req) {
         return Scripted::text("Done.");
     }
     let name = ["Ada", "Bo"]
@@ -139,5 +167,66 @@ async fn the_owners_own_prompt_starts_a_task_after_a_bot_spoke_and_a_jobs_does_n
         !titled(&r.core, "Greet Bo"),
         "a job's prompt starts no task"
     );
+    r.core.mcp.stop();
+}
+
+/// A job's prompt opens a conversation of its own (`theseus prompt` with no `--session`) and sets a
+/// wake: the wake's turn has no input, and the conversation's last input is the job's prompt, so its
+/// task is refused (check 5). The owner's own prompt doing the same: his wake's task opens,
+/// self-started, as a wake's does.
+#[tokio::test]
+async fn a_wake_a_jobs_prompt_set_starts_no_task_and_his_does() {
+    let r = rig_build(
+        InProcess::with(&[("fake", Mode::Ok)]),
+        server_cfg(&[]),
+        Box::new(wake_script),
+        |_| {},
+    );
+    r.core.mcp.start();
+    let up = r
+        .core
+        .mcp
+        .server("fake")
+        .unwrap()
+        .client(Duration::from_secs(10))
+        .await;
+    up.map(|_| ()).unwrap();
+    let driver = tokio::spawn(crate::harness::drive(r.core.clone()));
+    let owner = || Client::new("sock#1", Surface::Cli).behind(Behind::Owner);
+    let method = theseus_protocol::method::TURN_SUBMIT;
+    let opened = |out: &Value| out["result"]["session_id"].as_str().unwrap().to_string();
+    let mut jobs = prompt_params(None, "fake", "greet", &[("name", "Wake")]);
+    jobs["opened_from"] = json!("ses_some_job");
+    let out = rpc_as(&r.core, owner(), method, jobs).await;
+    assert!(out.get("error").is_none(), "{out}");
+    let sid = opened(&out);
+    let t0 = std::time::Instant::now();
+    while creates(&r.core, &sid).is_empty() {
+        assert!(
+            t0.elapsed() < Duration::from_secs(20),
+            "the job's wake's call"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let refused = creates(&r.core, &sid).pop().unwrap();
+    assert!(refused.contains(crate::task_self::OTHERS), "{refused}");
+    assert!(
+        !titled(&r.core, "Wake task"),
+        "the job's prompt's wake starts no task"
+    );
+    let his = prompt_params(None, "fake", "greet", &[("name", "Wake")]);
+    let out = rpc_as(&r.core, owner(), method, his).await;
+    assert!(out.get("error").is_none(), "{out}");
+    let sid = opened(&out);
+    let t0 = std::time::Instant::now();
+    while !titled(&r.core, "Wake task") {
+        assert!(
+            t0.elapsed() < Duration::from_secs(20),
+            "his wake's task: {:?}",
+            creates(&r.core, &sid)
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    driver.abort();
     r.core.mcp.stop();
 }

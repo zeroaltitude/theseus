@@ -431,9 +431,11 @@ pub fn prompt_owned(store: &Store, turn: &str) -> bool {
 ///   word, whoever's turn started the job);
 /// - its input is an MCP prompt (the server's words, origin `mcp`, no mark) that the owner did not
 ///   choose himself ([`prompt_owned`]): a job's, a guest's, an agent's;
-/// - it has no input of its own (a wake's, a report's, a job's continuation) and another wrote the
-///   conversation's last person's message, so a wake a bot's message had set never acts as the
-///   owner's (a prompt is no person's word there, whoever chose it).
+/// - it has no input of its own (a wake's, a report's, a job's continuation) and the conversation's
+///   last input is another's: a person's message by its mark, or a prompt the owner did not choose
+///   (so a wake a bot's message or a job's prompt had set never acts as the owner's, a fresh
+///   conversation a job's prompt opened included). A prompt he chose stands for its own turn alone:
+///   the look-back passes over it to the input before.
 ///
 /// The acts that need the owner's own turn refuse in one.
 pub fn others_in(
@@ -451,23 +453,24 @@ pub fn others_in(
         n.kind == crate::stub::Kind::UserMessage && n.origin == o
     };
     let mine = |n: &crate::stub::Stub| n.turn_id.as_deref() == Some(turn);
-    let others =
-        |n: &crate::stub::Stub| mark(store, &n.id).ok().flatten().is_some_and(|m| other(&m));
-    // A prompt's turn: his own only when he chose it, whatever joined it after.
-    let prompt = nodes.iter().any(|(_, n)| said(n, Origin::Mcp) && mine(n));
-    if prompt && !prompt_owned(store, turn) {
-        return true;
-    }
-    let mut people = nodes
-        .iter()
-        .map(|(_, n)| n)
-        .filter(|n| said(n, Origin::Operator));
-    let mut this_turn = people.clone().filter(|n| mine(n)).peekable();
+    // A prompt he chose himself (its record, written at its submission).
+    let his_prompt = |n: &crate::stub::Stub| {
+        n.origin == Origin::Mcp && n.turn_id.as_deref().is_some_and(|t| prompt_owned(store, t))
+    };
+    // Another's input: a person's message by its mark, a prompt by whether he chose it.
+    let others = |n: &crate::stub::Stub| match n.origin {
+        Origin::Mcp => !his_prompt(n),
+        _ => mark(store, &n.id).ok().flatten().is_some_and(|m| other(&m)),
+    };
+    let input = |n: &&crate::stub::Stub| said(n, Origin::Operator) || said(n, Origin::Mcp);
+    let inputs = nodes.iter().map(|(_, n)| n).filter(input);
+    let mut this_turn = inputs.clone().filter(|n| mine(n)).peekable();
     if this_turn.peek().is_some() {
+        // Its own input: another's when any of it is, a prompt he did not choose whatever joined it.
         return this_turn.any(others);
     }
-    // No person's message of its own: a prompt he chose is his; else the last person's word.
-    !prompt && people.next_back().is_some_and(others)
+    // None: the conversation's last input, read from the end, past the prompts he chose.
+    inputs.rev().find(|n| !his_prompt(n)).is_some_and(others)
 }
 
 /// A mark's record.
