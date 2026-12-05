@@ -101,6 +101,16 @@ Key modules: `kernel.rs`, `tx.rs`, `locks.rs`, `job.rs`, `cgroup.rs`, `children.
   the task asked for, up to the parent's whole limit. At `KernelConfig::spend_hard_multiple` (10) times the limit a
   provider call whose reservation would pass it is refused anyway, `KernelError::HardStop`, nothing written
   (theseus-jse4). Tests: `tests_overdraw.rs`.
+- `spend_window.rs` (issue 75): a conversation's limit (no parent, unpinned) counts its spend in the trailing
+  `KernelConfig::spend_window_ms` (`[kernel] spend_window_hours`, 168; the kernel's own default 0 counts the whole
+  spend). `Kernel::limit_spent` / `room` / `limit_window_ms` are what `plan`'s gate, `hard_stop`, the carves
+  (`open_task`, `open_retry`), the budget question and the core read; `recent_spend` is the footer's last 24 hours
+  and window. The count is in memory, fed in `Kernel::commit` (real commits only, never a transaction's staging): what
+  each conversation's `spent_micros` grew by since its record before, by the minute, at the kernel's clock; a drop or
+  another `resets` empties it. A record of a conversation the count does not know is read before the append, so its
+  first change counts what it added. The first read of a window after a start rebuilds the count from the execution
+  records of the window and a day before it, up to the position the store had when the kernel was made (`Once`, in
+  `theseus_store::blocking`), and puts the live count after it. Tests: `tests_spend_window.rs`.
 - `day_ceiling.rs` (theseus-kp20, softened by theseus-9e02): the daemon's day ceiling, `[kernel] daily_spend_ceiling_usd`
   ($200), one counter for every model call by the local day of `KernelConfig::zone`, in memory (no store read or write).
   A provider call's reservation holds on it in `plan` and is refused with `KernelError::DayCeiling`, nothing written, past

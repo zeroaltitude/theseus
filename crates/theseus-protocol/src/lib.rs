@@ -152,6 +152,7 @@ pub use card::*;
 pub use check::{CheckOverlap, CheckPiece, TaskCheck};
 pub use config_history::{ConfigHistoryParams, ConfigHistoryResult};
 pub use config_whole::{has_whole_text, ConfigWholeParams, ConfigWholeResult, CONFIG_ACK};
+pub use cost::{window_words, RecentSpend};
 pub use diff::{ConfirmPreview, ToolDiff};
 pub use events::*;
 pub use exec_list::{ExecutionListParams, ExecutionListResult};

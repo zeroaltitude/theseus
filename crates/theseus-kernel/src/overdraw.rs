@@ -17,7 +17,9 @@
 //! reservation would take the spend, with what calls in flight hold, past
 //! that multiple is refused with `KernelError::HardStop`, nothing written, as
 //! a reservation over a limit that asks is: money is a gate, so the spend
-//! never passes it. The core ends the turn and says why.
+//! never passes it. The core ends the turn and says why. A conversation's
+//! spend is its spend in the limit's window (issue 75, `spend_window.rs`), so
+//! its calls go on once enough of it leaves the window.
 
 use crate::kernel::{Kernel, KernelError};
 use crate::types::*;
@@ -58,19 +60,18 @@ impl Kernel {
             return Ok(());
         }
         let cap = b.limit_micros.saturating_mul(multiple);
-        let after = b
-            .spent_micros
-            .saturating_add(b.reserved_micros)
-            .saturating_add(need);
+        let spent = self.limit_spent(e);
+        let after = spent.saturating_add(b.reserved_micros).saturating_add(need);
         if after <= cap {
             return Ok(());
         }
         Err(KernelError::HardStop(Box::new(HardStop {
             multiple,
             limit: b.limit_micros,
-            spent: b.spent_micros,
+            spent,
             held: b.reserved_micros,
             needed: need,
+            window_ms: self.limit_window_ms(e),
         })))
     }
 }
@@ -85,10 +86,13 @@ pub fn default_hard_multiple() -> u64 {
 pub struct HardStop {
     pub multiple: u64,
     pub limit: Micros,
+    /// Its spend in the limit's window, or its whole spend (`window_ms` 0).
     pub spent: Micros,
     /// What its other calls in flight hold.
     pub held: Micros,
     pub needed: Micros,
+    /// The limit's window (issue 75); 0 judges the whole spend.
+    pub window_ms: u64,
 }
 
 impl HardStop {
@@ -100,6 +104,24 @@ impl HardStop {
 
 impl std::fmt::Display for HardStop {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.window_ms > 0 {
+            let w = crate::spend_window::window_words(self.window_ms);
+            return write!(
+                f,
+                "its spend in the last {w} reached its hard stop, {} times its {} limit ({}): {} \
+                 spent in the last {w}, {} held by calls in flight, and this call needs {}, so the \
+                 call was not made and the turn ends; below the stop the limit only notifies, its \
+                 calls go on once enough of that spend is more than {w} old, and a higher \
+                 `[kernel] spend_limit_usd` or `spend_limit_hard_multiple` lets it go on from the \
+                 daemon's next start",
+                self.multiple,
+                usd(self.limit),
+                usd(self.cap()),
+                usd(self.spent),
+                usd(self.held),
+                usd(self.needed),
+            );
+        }
         write!(
             f,
             "the session's spend reached its hard stop, {} times its {} limit ({}): {} spent, {} \
