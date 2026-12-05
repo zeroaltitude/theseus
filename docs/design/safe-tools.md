@@ -71,8 +71,9 @@ can go back to the cli and to the owner shape.
 - **its modified time** in UTC with its age, its mode, and, when the path as named is a link, where it points;
 - **the free and total space** of its filesystem (`statvfs`; "free" is what a user who is not root can still use), asked
   on a probe of its own that is given two seconds: `statvfs` of a stale network mount blocks for good, so a probe that did not
-  answer is said in this place ("filesystem: space not read: it did not answer in time"), is counted until its thread
-  returns, and once eight are left behind no new one starts (`sys::STUCK_MAX`), whoever asks. (The path's own first `stat`
+  answer is said in this place ("filesystem: space not read: it did not answer in time"), and keeps its place until its thread
+  returns: at most 64 probes are alive in the daemon at once (`sys::LIVE_MAX`, taken atomically before a thread starts), whoever
+  asks and however many ask together, and past that none starts. (The path's own first `stat`
   can still block on such a mount, as every file tool's does: that is the runtime's deadline to bound, not this tool's.)
 
 A path that is not there is answered ("does not exist") in its place among the others, not refused: asking whether a
@@ -173,9 +174,9 @@ give is said ("unknown", "none found"), never guessed. A name from the machine i
 file systems, the network ones, `overlay`, and `9p`, which is how a WSL machine's `C:` is mounted: that disk's free space is
 what a build must check, never `df /`). A device shows once, at its shortest mount point. **`statvfs` of a stale network mount
 blocks for good**, so each disk is asked on a thread of its own and given two seconds in all; a disk that did not answer says
-so ("space not read: it did not answer in time") and the call goes on. Each is a probe that is counted until it returns, and
-once eight are left behind no new probe starts (`sys::STUCK_MAX`; the disk says "earlier reads of disks that did not answer
-are still waiting"): a hung mount costs a few threads, however often it is asked about. At most 30 disks are shown, and a cut
+so ("space not read: it did not answer in time") and the call goes on. Each is a probe that keeps its place until it returns, and
+at most 64 probes are alive at once (`sys::LIVE_MAX`, a place taken before a thread starts and given back when it returns; a disk past it says "earlier reads of disks that did not answer
+are still waiting"): a hung mount costs at most that many threads, however often it is asked about. At most 30 disks are shown, and a cut
 is said ("Disks (30 of 41; the others are not shown)").
 
 ## `time.wait` (`theseus-tools/src/time_wait.rs`, `theseus-core/src/toolrun/time_wait.rs`)

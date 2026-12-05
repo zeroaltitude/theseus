@@ -285,8 +285,8 @@ fn linked(ctx: &ToolCtx, name: &str) -> Option<String> {
 /// link whose target is not there.
 ///
 /// **Asked on a probe of its own** (`sys::space_within`, two seconds): `statvfs` of a stale network mount blocks for
-/// good, and the call's worker must not be the one that waits. A probe that did not answer is said, in this place, and
-/// a few of them left behind stop new probes from starting (`sys::STUCK_MAX`).
+/// good, and the call's worker must not be the one that waits. A probe that did not answer is said, in this place; the
+/// probes alive are bounded for the whole daemon (`sys::LIVE_MAX`), so a hung mount cannot leave more threads than that.
 fn filesystem(at: &Path, meta: &mut Value) -> Option<String> {
     let asked = |p: &Path| sys::space_within(p, sys::SPACE_WAIT);
     let s = match asked(at) {

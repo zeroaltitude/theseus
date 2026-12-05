@@ -6,8 +6,7 @@
 //! file of it (`processes_in`), and `tests::no_reader_opens_a_processs_environment` holds this file's source to that.
 
 use std::path::Path;
-use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 /// The free and total space of the filesystem that holds a path, in bytes.
@@ -452,77 +451,61 @@ impl std::fmt::Display for NoSpace {
     }
 }
 
-/// Probes that were given up on and have not returned. A probe is a thread, and a stale mount holds it for good; past
-/// [`STUCK_MAX`] no new probe is started, so a hung mount costs this many threads and no more, whoever asks and
-/// however often, and no tool worker is ever held by one.
-static STUCK: AtomicUsize = AtomicUsize::new(0);
-pub const STUCK_MAX: usize = 8;
+/// The probes alive: each is a thread, and a stale mount holds it for good. A probe's place is reserved before its thread
+/// is started and given back only when the thread has returned, whether or not anyone still waits for it, so past
+/// [`LIVE_MAX`] none starts, at once, whoever asks and however many ask together. A hung mount costs this many threads
+/// and no more, and no tool worker is ever held by one.
+static LIVE: AtomicUsize = AtomicUsize::new(0);
+/// Room for two `host.info` calls at once, each with its 30 disks, and a few more.
+pub const LIVE_MAX: usize = 64;
 
-/// How many probes are given up on and still waiting.
-pub fn stuck_probes() -> usize {
-    STUCK.load(Ordering::SeqCst)
+/// How many probes are alive: asked, and their threads not yet returned.
+pub fn live_probes() -> usize {
+    LIVE.load(Ordering::SeqCst)
 }
 
-const RUNNING: u8 = 0;
-const DONE: u8 = 1;
-const GAVE_UP: u8 = 2;
+/// A probe's place, given back when its thread drops it (also if the question panics).
+struct Place;
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        LIVE.fetch_sub(1, Ordering::SeqCst);
+    }
+}
 
 /// One question put to the kernel on a thread of its own, answered or given up on.
 pub struct Probe<T> {
     rx: std::sync::mpsc::Receiver<std::io::Result<T>>,
-    state: Arc<AtomicU8>,
 }
 
 impl<T: Send + 'static> Probe<T> {
-    /// Start `ask` on its own thread, unless [`STUCK_MAX`] earlier probes are still waiting.
+    /// Start `ask` on its own thread, unless [`LIVE_MAX`] probes are alive: the place is taken first, atomically.
     pub fn start(
         ask: impl FnOnce() -> std::io::Result<T> + Send + 'static,
     ) -> Result<Self, NoSpace> {
-        if STUCK.load(Ordering::SeqCst) >= STUCK_MAX {
-            return Err(NoSpace::Backlog);
-        }
+        LIVE.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| {
+            (n < LIVE_MAX).then_some(n + 1)
+        })
+        .map_err(|_| NoSpace::Backlog)?;
+        let place = Place;
         let (tx, rx) = std::sync::mpsc::channel();
-        let state = Arc::new(AtomicU8::new(RUNNING));
-        let theirs = state.clone();
         std::thread::Builder::new()
             .name("probe".into())
             .spawn(move || {
+                let _place = place;
                 let _ = tx.send(ask());
-                // Done in time, or done after it was given up on: then it was one of the stuck, and is not now.
-                if theirs
-                    .compare_exchange(RUNNING, DONE, Ordering::SeqCst, Ordering::SeqCst)
-                    .is_err()
-                {
-                    STUCK.fetch_sub(1, Ordering::SeqCst);
-                }
             })
+            // The closure, and the place in it, is dropped when the thread could not be started.
             .map_err(|e| NoSpace::Failed(clean(&e.to_string())))?;
-        Ok(Self { rx, state })
+        Ok(Self { rx })
     }
 
-    /// Its answer, waiting at most `wait` for it. A probe not answered in time is given up on and counted as stuck
-    /// until its thread returns.
+    /// Its answer, waiting at most `wait` for it. A probe not answered in time is given up on: its thread keeps its
+    /// place until it returns.
     pub fn finish(self, wait: Duration) -> Result<T, NoSpace> {
-        let said = |r: std::io::Result<T>| r.map_err(|e| NoSpace::Failed(clean(&e.to_string())));
         match self.rx.recv_timeout(wait) {
-            Ok(r) => said(r),
-            Err(_) => {
-                // Counted before the state changes, so the thread's own decrement can never come first.
-                STUCK.fetch_add(1, Ordering::SeqCst);
-                match self.state.compare_exchange(
-                    RUNNING,
-                    GAVE_UP,
-                    Ordering::SeqCst,
-                    Ordering::SeqCst,
-                ) {
-                    Ok(_) => Err(NoSpace::Slow),
-                    Err(_) => {
-                        // It finished while this was deciding: what it said is in the channel.
-                        STUCK.fetch_sub(1, Ordering::SeqCst);
-                        self.rx.try_recv().map_or(Err(NoSpace::Slow), said)
-                    }
-                }
-            }
+            Ok(r) => r.map_err(|e| NoSpace::Failed(clean(&e.to_string()))),
+            Err(_) => Err(NoSpace::Slow),
         }
     }
 }
@@ -579,6 +562,17 @@ pub fn disks(mounts: &[Mount], limit: usize, wait: Duration) -> Disks {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Arc;
+
+    /// Wait until every probe thread has returned and given its place back.
+    fn settle() {
+        for _ in 0..300 {
+            if live_probes() == 0 {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
 
     #[test]
     fn sizes_and_counts_read_the_way_a_person_says_them() {
@@ -789,9 +783,10 @@ mod tests {
         assert_eq!(held[0], 7);
     }
 
-    /// A probe that never returns is given up on after its time and counted until it does; past `STUCK_MAX` of them
-    /// no new one starts and a call answers at once, so a hung mount costs a few threads and no worker, however often it
-    /// is asked about; when they return the count falls and probes start again.
+    /// A probe that never returns is given up on after its time and keeps its place until its thread returns; at most
+    /// `LIVE_MAX` are alive at once, however they are asked (a batch started before any is finished, as `host.info`
+    /// does, as much as one at a time), so a hung mount costs a bounded number of threads and no worker, a call past
+    /// the bound answers at once, and when the threads return the places are free and probes start again.
     #[test]
     fn a_probe_that_never_returns_is_bounded() {
         use std::sync::atomic::AtomicBool;
@@ -805,19 +800,25 @@ mod tests {
                 Ok(Space { total: 1, free: 1 })
             })
         };
-        assert_eq!(stuck_probes(), 0);
-        for i in 0..STUCK_MAX {
-            let p = stuck().unwrap_or_else(|e| panic!("probe {i} refused: {e}"));
-            assert_eq!(
-                p.finish(Duration::from_millis(20)),
-                Err(NoSpace::Slow),
-                "{i}"
-            );
-            assert_eq!(stuck_probes(), i + 1);
+        assert_eq!(live_probes(), 0);
+        // A batch, started before any is finished: it fills the places and no more.
+        let (mut started, mut refused) = (Vec::new(), 0);
+        for _ in 0..LIVE_MAX + 20 {
+            match stuck() {
+                Ok(p) => started.push(p),
+                Err(NoSpace::Backlog) => refused += 1,
+                Err(e) => panic!("{e}"),
+            }
         }
-        // Past the bound nothing starts, and the call is at once, with the words that say why.
+        assert_eq!((started.len(), refused), (LIVE_MAX, 20));
+        assert_eq!(live_probes(), LIVE_MAX);
+        // Given up on, they keep their places: the count does not fall until their threads return.
         let t0 = std::time::Instant::now();
-        assert!(matches!(stuck(), Err(NoSpace::Backlog)));
+        for p in started {
+            assert_eq!(p.finish(Duration::from_millis(1)), Err(NoSpace::Slow));
+        }
+        assert_eq!(live_probes(), LIVE_MAX);
+        // Past the bound nothing starts, and a call is at once, with the words that say why.
         assert_eq!(
             space_within(Path::new("/"), Duration::from_secs(30)),
             Err(NoSpace::Backlog)
@@ -836,17 +837,45 @@ mod tests {
             "{got:?}"
         );
         assert!(t0.elapsed() < Duration::from_secs(5), "{:?}", t0.elapsed());
-        assert_eq!(stuck_probes(), STUCK_MAX, "refused probes add no thread");
-        // They return: the count falls to nothing, and a probe starts and answers.
+        assert_eq!(live_probes(), LIVE_MAX, "refused probes add no thread");
+        // They return: every place is free, and a probe starts and answers.
         release.store(true, Ordering::SeqCst);
-        for _ in 0..300 {
-            if stuck_probes() == 0 {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        assert_eq!(stuck_probes(), 0);
+        settle();
+        assert_eq!(live_probes(), 0);
         assert!(space_within(Path::new("/"), Duration::from_secs(10)).is_ok());
+    }
+
+    /// Callers that ask together share the bound too: threads of several callers started at once never pass it.
+    #[test]
+    fn callers_asking_together_share_the_bound() {
+        use std::sync::atomic::AtomicBool;
+        let release = Arc::new(AtomicBool::new(false));
+        let callers: Vec<_> = (0..8)
+            .map(|_| {
+                let release = release.clone();
+                std::thread::spawn(move || {
+                    let mut got = Vec::new();
+                    for _ in 0..16 {
+                        let r = release.clone();
+                        if let Ok(p) = Probe::start(move || {
+                            while !r.load(Ordering::SeqCst) {
+                                std::thread::sleep(Duration::from_millis(5));
+                            }
+                            Ok(Space { total: 1, free: 1 })
+                        }) {
+                            got.push(p);
+                        }
+                    }
+                    got.len()
+                })
+            })
+            .collect();
+        let started: usize = callers.into_iter().map(|c| c.join().unwrap()).sum();
+        assert_eq!(started, LIVE_MAX, "128 asked, and only the bound started");
+        assert_eq!(live_probes(), LIVE_MAX);
+        release.store(true, Ordering::SeqCst);
+        settle();
+        assert_eq!(live_probes(), 0);
     }
 
     /// A probe that answers in time is counted as nothing, and a refusal by the kernel is its words, cleaned.
@@ -860,7 +889,8 @@ mod tests {
             panic!("a failure");
         };
         assert!(!why.chars().any(char::is_control), "{why:?}");
-        assert_eq!(stuck_probes(), 0);
+        settle();
+        assert_eq!(live_probes(), 0);
         assert_eq!(
             space_within(Path::new("/definitely/not/here"), Duration::from_secs(5))
                 .map_err(|e| matches!(e, NoSpace::Failed(_))),
