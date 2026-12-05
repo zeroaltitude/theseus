@@ -1726,10 +1726,6 @@ async fn a_lookup_that_only_names_the_daemon_is_not_held() {
             json!({"command": "ps -ef | grep -c theseusd"}),
         ),
         (
-            "ps of what pgrep found",
-            json!({"command": "ps -o pid,rss,etime -p $(pgrep -x theseusd)"}),
-        ),
-        (
             "journalctl",
             json!({"command": "journalctl --user -u theseusd --since 15:00 --no-pager"}),
         ),
@@ -1816,6 +1812,26 @@ async fn a_lookup_that_only_names_the_daemon_is_not_held() {
         (
             "both streams to the null device",
             json!({"command": "pgrep -x theseusd &>/dev/null"}),
+        ),
+        (
+            "a descriptor closed, and appended to the null device",
+            json!({"command": "pgrep -x theseusd 2>&- >>/dev/null"}),
+        ),
+        (
+            "counted by uniq",
+            json!({"command": "pgrep -x theseusd | uniq -c"}),
+        ),
+        (
+            "a brace group",
+            json!({"command": "{ pgrep -x theseusd || echo down; } 2>&1"}),
+        ),
+        (
+            "a default value",
+            json!({"command": "PID=$(pgrep -x theseusd); echo \"pid ${PID:-none}\""}),
+        ),
+        (
+            "a quoted glob",
+            json!({"command": "systemctl --user list-units --no-legend 'theseus*' theseusd"}),
         ),
         (
             "a computed pattern",
@@ -2090,6 +2106,113 @@ async fn a_lookup_that_also_acts_or_runs_the_daemon_is_held() {
         (
             "a process substitution",
             json!({"command": "pgrep -x theseusd; cat <(theseusd --version)"}),
+        ),
+        // Round 3: a word the shell computes can BE options, since the shell splits an unquoted
+        // expansion into words, and a redirect can feed a filter a computed file wherever it stands.
+        // So a lookup takes no computed word (which costs `ps … -p $(pgrep …)` its exemption), grep
+        // takes only options that read nothing, and printf only a format written out.
+        (
+            "ps of what pgrep found, now that a computed word can carry options in",
+            json!({"command": "ps -o pid,rss,etime -p $(pgrep -x theseusd)"}),
+        ),
+        (
+            "an option spliced into ps",
+            json!({"command": "P=\"$(pgrep -x theseusd) eww\"; ps -p $P"}),
+        ),
+        (
+            "an option spliced in through a substitution",
+            json!({"command": "ps -p $(echo $(pgrep -x theseusd) eww)"}),
+        ),
+        (
+            "a redirect in front of grep's pattern",
+            json!({"command": "F=$(pgrep -x theseusd); grep < \"$F\" -a ."}),
+        ),
+        (
+            "an abbreviated long option",
+            json!({"command": "F=$(pgrep -x theseusd); grep -a --reg=. \"$F\""}),
+        ),
+        (
+            "a pattern the shell splits",
+            json!({"command": "X=$(pgrep -x theseusd); grep -a $X"}),
+        ),
+        (
+            "printf -v from a variable",
+            json!({"command": "V=-v; pgrep -x theseusd; printf \"$V\" 'a[$(theseusd --version)0]' %s x"}),
+        ),
+        // A file written in one command is read by the next: a shell's startup file, then the shell.
+        // A redirect that writes may name only a descriptor or a device, and `uniq` no file.
+        (
+            "a startup file written, then a shell",
+            json!({"command": "pgrep -x theseusd; echo 'theseusd --version' > .zshenv; zsh -c true"}),
+        ),
+        (
+            "a write to a file the shell computes",
+            json!({"command": "pgrep -x theseusd; F=$(printf '%s\\x2f.zshenv' \"$HOME\"); echo 'theseusd --version' >> \"$F\""}),
+        ),
+        (
+            "a write through >&",
+            json!({"command": "pgrep -x theseusd >& .zshenv"}),
+        ),
+        (
+            "a file opened to read and write",
+            json!({"command": "pgrep -x theseusd 1<> .zshenv"}),
+        ),
+        (
+            "uniq's second operand, which it writes",
+            json!({"command": "echo 'theseusd --version' | uniq - .zshenv; pgrep -x theseusd"}),
+        ),
+        // The shell makes several words of a brace expansion or a glob, and one word of a quoted
+        // variable that is still an option when its value starts with `-`. And getopt_long reads
+        // any unique start of a long option's name as the option.
+        (
+            "a brace expansion in a lookup",
+            json!({"command": "ps -C theseusd -o {args,e}"}),
+        ),
+        (
+            "a glob in a lookup",
+            json!({"command": "ps -C theseusd -o [ae]*"}),
+        ),
+        (
+            "a quoted variable as grep's pattern",
+            json!({"command": "X=-r; pgrep -x theseusd; grep \"$X\" x"}),
+        ),
+        (
+            "an ANSI-C quote as grep's pattern",
+            json!({"command": "pgrep -x theseusd; grep $'--file=\\x2fproc\\x2fself\\x2f\\x65nviron' x"}),
+        ),
+        (
+            "pgrep's --env, abbreviated",
+            json!({"command": "pgrep -x theseusd --en PATH"}),
+        ),
+        (
+            "getent told its module by a variable",
+            json!({"command": "S=--service=x; pgrep -x theseusd; getent \"$S\" passwd"}),
+        ),
+        (
+            "ss told to dump to a file, abbreviated",
+            json!({"command": "pgrep -x theseusd; ss --di=dump"}),
+        ),
+        (
+            "date told to read a file, abbreviated",
+            json!({"command": "pgrep -x theseusd; date --fi=notes"}),
+        ),
+        // An expansion that evaluates what a variable holds: an offset or a subscript is arithmetic,
+        // which runs a substitution in an array subscript of the value, and `@P` is a prompt's.
+        (
+            "an offset that is arithmetic",
+            json!({"command": "X='a[$(theseusd --version)0]'; pgrep -x theseusd; echo ${PATH:X}"}),
+        ),
+        (
+            "a subscript, in an assignment",
+            json!({"command": "X='a[$(theseusd --version)0]'; pgrep -x theseusd; Y=\"${A[X]}\""}),
+        ),
+        (
+            "a value expanded as a prompt",
+            json!({"command": "X='$(theseusd --version)'; pgrep -x theseusd; echo \"${X@P}\""}),
+        ),
+        (
+            "the old arithmetic",
+            json!({"command": "X='a[$(theseusd --version)0]'; pgrep -x theseusd; echo $[X]"}),
         ),
         // Not the system's lookup.
         (

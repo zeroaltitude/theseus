@@ -31,7 +31,15 @@
 //! a name nobody listed, only made to ask more often than it must. Round 2 then held each program on the
 //! list to what it can do with what it is handed: `test`, `[` and `[[` evaluate a subscript in a quoted
 //! argument and are off it, and a filter that can read a file may not be named one the shell computes
-//! ([`FILE_READERS`]), nor carry a closing word's redirect from one ([`CLOSERS`]).
+//! ([`FILE_READERS`]), nor carry a closing word's redirect from one ([`CLOSERS`]). Round 3 found that a
+//! computed word can BE options (the shell splits an unquoted expansion into words): a word the shell
+//! computes, or a glob or a brace expansion the shell makes words of, is allowed only where it is inert,
+//! as data to `echo`, `printf` (after a format written out) and the like, as `grep`'s quoted pattern
+//! that starts written out, and as an assignment's value; a lookup takes none, a long option is read
+//! under any start of its name, and a redirect may read only a file written out ([`SPLIT`], [`READS`]). Nor may an exempted call write a
+//! file, since a file written in one command is read by the next (a shell's startup file, then the
+//! shell): a redirect that writes may name only a descriptor or a device ([`WRITES`]), and `uniq` no
+//! file at all.
 //!
 //! **What this never was, said plainly.** The floor holds a NAME. A lookup in one call and `kill <pid>`
 //! in a later one was never held (`ps -ef`, then `kill N`, needs no floored word), and nor was a lookup
@@ -183,6 +191,22 @@ const DEPTH: usize = 8;
 /// parenthesis, so `shell_commands` reads it as text.
 const SUBSTITUTED: &str = "…";
 
+/// What an expansion outside quotes leaves beside itself in its word (`$P`, `$(…)`, `${…}`): the shell
+/// splits and globs such a word, so it may become several words, options among them (review round 3:
+/// `P="<pid> eww"; ps -p $P` prints the environment).
+const SPLIT: char = '⧖';
+
+/// What an input redirect leaves in front of the word it reads from (`cat < "$F"`, `grep < "$F" -a .`):
+/// that word is a file the command reads, wherever it stands among the others.
+const READS: char = '⇐';
+
+/// What a redirect that writes leaves in front of the word it names (`>`, `>>`, `>|`, `>&`, `&>`, `<>`):
+/// a file the command writes, or a descriptor.
+const WRITES: char = '⇒';
+
+/// What `${` becomes, since `shell_commands` would end a command at it: the expansion stays one word.
+const BRACE: char = '⦃';
+
 /// The shell's reserved words a command follows (`if pgrep -x theseusd; then …`): not the command's
 /// program. `for` and `case` are not here, since a WORD follows them (`WORDS_NO_COMMAND_FOLLOWS`), and a
 /// call holding either is not exempted.
@@ -258,7 +282,15 @@ fn reserved(name: &str) -> bool {
 fn alongside(c: &[String]) -> bool {
     let vars = &c[..c.len() - command_of(c).len()];
     let cmd = proper(command_of(c));
-    if c.iter().any(|w| w.contains("environ")) {
+    // A redirect may feed a command only a file named outright, since a computed one is any file at
+    // all, and may write only to a descriptor or a device.
+    if c.iter().any(|w| {
+        w.contains("environ")
+            || !plain_expansions(w)
+            || w.strip_prefix(READS).is_some_and(|f| computed(f))
+            || w.strip_prefix(WRITES)
+                .is_some_and(|f| !descriptor_or_device(f))
+    }) {
         return false;
     }
     let Some(program) = cmd.first() else {
@@ -291,59 +323,179 @@ fn alongside(c: &[String]) -> bool {
     match n[0].as_str() {
         p if SHELLS.contains(&p) => one_line(&n),
         "set" => n[1..].iter().all(|w| stops_on_errors(w)),
-        // `printf -v NAME` assigns, as `NAME=` does, and past `RESERVED`.
-        "printf" => !n[1..].iter().any(|w| w.starts_with("-v")),
+        "printf" => printf_inert(&n[1..]),
+        "grep" | "egrep" | "fgrep" => grep_inert(&n[1..]),
         p if CLOSERS.contains(&p) => n[1..]
             .iter()
-            .all(|w| digits(w) || DEVICES.contains(&w.as_str())),
-        p if FILE_READERS.contains(&p) => reads_no_named_file(&n),
+            .all(|w| descriptor_or_device(w.trim_start_matches([READS, WRITES]))),
+        // `uniq`'s second operand is a file it writes (`uniq - F`).
+        "uniq" => reads_no_computed_word(&n) && names_no_file(&n[1..]),
+        p if FILE_READERS.contains(&p) => reads_no_computed_word(&n),
+        // `getent -s` names the module that answers: a computed word could be that option.
+        "getent" => !n[1..].iter().any(|w| computed(w)),
         p if ALONGSIDE.contains(&p) => true,
-        _ => is_lookup(&n),
+        // A lookup is given no computed word: one can carry options in (`ps -p $P`).
+        _ => !n[1..].iter().any(|w| computed(w)) && is_lookup(&n),
     }
 }
 
-/// Whether a file reader of [`FILE_READERS`] is named no file the shell computes, and is told to read
-/// no patterns or dates from a file. `grep`'s pattern, its first word that is no option when no option
-/// gives it one, may be computed; every other computed word (a file, an option's value) keeps the call
-/// asking.
-fn reads_no_named_file(n: &[String]) -> bool {
-    let grep = matches!(n[0].as_str(), "grep" | "egrep" | "fgrep");
-    let cluster_has =
-        |w: &str, c: char| w.starts_with('-') && !w.starts_with("--") && w.contains(c);
-    // A file to read patterns from (`grep -f`, `--file`) or dates from (`date -f`, `--file`).
-    let from_a_file = n[1..]
-        .iter()
-        .any(|w| cluster_has(w, 'f') || w.starts_with("--file"));
-    if (grep || n[0] == "date") && from_a_file {
-        return false;
-    }
-    // A pattern given by an option leaves no pattern among the other words.
-    let mut pattern_left = grep
-        && !n[1..]
-            .iter()
-            .any(|w| cluster_has(w, 'e') || w.starts_with("--regexp"));
-    for w in &n[1..] {
-        let is_option = w.starts_with('-');
-        if !computed(w) {
-            pattern_left &= is_option;
+/// `printf` whose format is written out: a computed first word can be `-v`, which assigns, and
+/// evaluates a subscript in the name it assigns (`V=-v; printf "$V" 'a[$(…)0]' x`). Its other words
+/// are data: printf evaluates none of them (measured for every conversion).
+fn printf_inert(args: &[String]) -> bool {
+    let args = match args.first() {
+        Some(w) if w == "--" => &args[1..],
+        _ => args,
+    };
+    args.first()
+        .is_none_or(|format| !computed(format) && !format.starts_with('-'))
+}
+
+/// `grep` with only options that read nothing and take no value ([`GREP_LETTERS`], [`GREP_LONG`]),
+/// written out; its pattern, the first other word, written out or computed inside quotes; and any
+/// file after it written out. Not `-e`/`-f` (a pattern or a file of them by option), not `-r`, not an
+/// abbreviated long option (`--reg=.` is `--regexp`), and not a pattern the shell splits into options.
+fn grep_inert(args: &[String]) -> bool {
+    let mut pattern_seen = false;
+    for w in args {
+        if w.starts_with(READS) {
             continue;
         }
-        if is_option || !pattern_left {
+        if w.starts_with('-') && w.len() > 1 {
+            let known = match w.strip_prefix("--") {
+                Some(_) => GREP_LONG.contains(&w.as_str()),
+                None => w[1..].chars().all(|c| GREP_LETTERS.contains(c)),
+            };
+            if !known || computed(w) {
+                return false;
+            }
+            continue;
+        }
+        // A computed pattern is one word only inside quotes, and an option still when its value
+        // starts with `-` (`grep "$X"`, `X=--file=…`): it must start written out.
+        let as_pattern = !pattern_seen && !w.contains(SPLIT) && !starts_computed(w);
+        if computed(w) && !as_pattern {
             return false;
         }
-        pattern_left = false;
+        pattern_seen = true;
     }
     true
 }
 
-/// A program word the shell computes: a variable, a substitution, or a quote around one.
-fn computed(program: &str) -> bool {
-    program.contains('$') || program.contains('`') || program.contains(SUBSTITUTED)
+/// Whether every `${…}` in a word is a plain one, `${NAME}` or `${NAME-…}`, `${NAME:-…}`, `${NAME+…}`,
+/// `${NAME:+…}`, and it holds no `$[…]`. The others can evaluate what a variable holds: an offset
+/// (`${S:X}`) or a subscript (`${A[X]}`) is arithmetic, and arithmetic runs a command substitution in
+/// an array subscript of the value (`X='a[$(…)]'; echo ${S:X}`); `${X@P}` expands the value as a
+/// prompt, substitutions included; `$[…]` is arithmetic. (`$((…))` is read as commands, and asks.)
+fn plain_expansions(w: &str) -> bool {
+    if w.replace(SPLIT, "").contains("$[") {
+        return false;
+    }
+    let mut rest = w;
+    while let Some(at) = rest.find(BRACE) {
+        let after = &rest[at + BRACE.len_utf8()..];
+        let end = after
+            .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+            .unwrap_or(after.len());
+        let (name, op) = after.split_at(end);
+        if name.is_empty()
+            || !["}", "-", ":-", "+", ":+"]
+                .iter()
+                .any(|o| op.starts_with(o))
+        {
+            return false;
+        }
+        rest = op;
+    }
+    true
+}
+
+/// Whether a word's first character is the shell's to choose (`$X`, `$'…'`, a substitution).
+fn starts_computed(w: &str) -> bool {
+    w.starts_with(['$', '`', SPLIT]) || w.starts_with(SUBSTITUTED)
+}
+
+/// Whether `w` is a long option that `getopt_long` reads as `long`: any unique start of it, a value
+/// after `=` included (`--reg=.` is `--regexp=.`, `--di=F` is `--diag=F`).
+fn abbreviates(w: &str, long: &str) -> bool {
+    let name = w.split_once('=').map_or(w, |(n, _)| n);
+    name.len() > 2 && long.starts_with(name)
+}
+
+/// grep's short options that read nothing and take no value.
+const GREP_LETTERS: &str = "acEFGhHiIlLnoPqsvwxzZ";
+
+/// grep's long options that read nothing and take no value, each spelled whole.
+const GREP_LONG: [&str; 22] = [
+    "--color",
+    "--colour",
+    "--color=auto",
+    "--color=never",
+    "--color=always",
+    "--count",
+    "--extended-regexp",
+    "--fixed-strings",
+    "--basic-regexp",
+    "--perl-regexp",
+    "--ignore-case",
+    "--invert-match",
+    "--word-regexp",
+    "--line-regexp",
+    "--line-number",
+    "--no-filename",
+    "--with-filename",
+    "--only-matching",
+    "--quiet",
+    "--silent",
+    "--text",
+    "--files-with-matches",
+];
+
+/// A file reader of [`FILE_READERS`] given no computed word at all (a file, or an option's value), and
+/// not told to read dates (`date -f`) or socket filters (`ss -F`) from a file, nor to write one
+/// (`ss -D`) or kill sockets (`ss -K`), under any start of the long option's name ([`abbreviates`]).
+fn reads_no_computed_word(n: &[String]) -> bool {
+    let cluster_has = |w: &str, cs: &str| {
+        w.starts_with('-') && !w.starts_with("--") && w.chars().skip(1).any(|c| cs.contains(c))
+    };
+    let refused = |w: &String| match n[0].as_str() {
+        "date" => cluster_has(w, "f") || abbreviates(w, "--file"),
+        "ss" => {
+            cluster_has(w, "FDK")
+                || ["--filter", "--diag", "--kill"]
+                    .iter()
+                    .any(|l| abbreviates(w, l))
+        }
+        _ => false,
+    };
+    !n[1..].iter().any(|w| computed(w) || refused(w))
+}
+
+/// Whether a redirect's word is a descriptor (`2`, or `-` to close one) or a device ([`DEVICES`]).
+fn descriptor_or_device(w: &str) -> bool {
+    digits(w) || w == "-" || DEVICES.contains(&w)
+}
+
+/// A program given options and no operand (`uniq -c`): every word an option, a count after one that
+/// takes it, or a redirect's, and no `--` after which an option's spelling names a file.
+fn names_no_file(args: &[String]) -> bool {
+    let mut count_next = false;
+    args.iter().all(|w| {
+        let counted = std::mem::take(&mut count_next) && digits(w);
+        count_next = matches!(w.as_str(), "-f" | "-s" | "-w");
+        counted || w.starts_with([READS, WRITES]) || (w.starts_with('-') && w != "-" && w != "--")
+    })
+}
+
+/// A word the shell computes: a variable, a substitution, or a quote around one.
+fn computed(w: &str) -> bool {
+    w.contains('$') || w.contains('`') || w.contains(SUBSTITUTED) || w.contains(SPLIT)
 }
 
 /// Whether a word names a path other than a device ([`DEVICES`]): one with a `/` in it or that starts
 /// with `~`, judged by its value when it is `NAME=value` or `--flag=value`.
 fn names_a_path(w: &str) -> bool {
+    let w = w.trim_start_matches([READS, WRITES]);
     let v = w.split_once('=').map_or(w, |(_, v)| v);
     (v.contains('/') || v.starts_with('~') || w.contains('/')) && !DEVICES.contains(&v)
 }
@@ -382,7 +534,11 @@ pub(super) fn is_lookup(argv: &[String]) -> bool {
     let Some((program, args)) = argv.split_first() else {
         return false;
     };
-    let asks_the_environment = || args.iter().any(|w| w.to_ascii_lowercase().contains("env"));
+    // `--env` matches on a process's environment, under any start of its name (`--en`).
+    let asks_the_environment = || {
+        args.iter()
+            .any(|w| w.to_ascii_lowercase().contains("env") || abbreviates(w, "--env"))
+    };
     match program.as_str() {
         "pgrep" | "pidof" => !asks_the_environment(),
         "journalctl" => true,
@@ -604,11 +760,52 @@ fn lift(line: &str) -> (String, Vec<String>) {
                     _ => until_close(&chars, i + 2),
                 };
                 inner.push(text);
+                if quote.is_none() {
+                    outer.push(SPLIT);
+                }
                 outer.push_str(SUBSTITUTED);
                 i = end;
                 continue;
             }
-            ('<' | '>' | '|', Some('&'), None) => {
+            // A variable (`$P`, `${P}`, `$1`, `$@`): computed, and split and globbed outside quotes.
+            ('$', Some(&n), q)
+                if q != Some('\'')
+                    && (n == '{' || n.is_ascii_alphanumeric() || "_@*#?$!-".contains(n)) =>
+            {
+                if q.is_none() {
+                    outer.push(SPLIT);
+                }
+                outer.push('$');
+                i += 1;
+                if n == '{' {
+                    outer.push(BRACE);
+                    i += 1;
+                }
+                continue;
+            }
+            // A redirect (`<`, `<&`; `>`, `>>`, `>|`, `>&`, `<>`; not `<<`, nor `<(` or `>(`, opened
+            // above): the word after it is a file read or written, or a descriptor. A `&` or `|` in
+            // the operator is taken out, so it neither ends the command nor chains another.
+            ('<' | '>', n, None) if !(c == '<' && n == Some(&'<')) => {
+                let mut mark = if c == '<' { READS } else { WRITES };
+                outer.push(c);
+                i += 1;
+                match chars.get(i) {
+                    Some('>') => {
+                        outer.push('>');
+                        mark = WRITES;
+                        i += 1;
+                    }
+                    Some('&' | '|') => i += 1,
+                    _ => {}
+                }
+                while matches!(chars.get(i), Some(' ' | '\t')) {
+                    i += 1;
+                }
+                outer.push(mark);
+                continue;
+            }
+            ('|', Some('&'), None) => {
                 outer.push(c);
                 i += 2;
                 continue;
@@ -620,6 +817,11 @@ fn lift(line: &str) -> (String, Vec<String>) {
             }
             ('\'' | '"', _, None) => quote = Some(c),
             (_, _, Some(q)) if c == q => quote = None,
+            // A glob or a brace expansion outside quotes: the shell may make several words of it,
+            // options among them (`ps -o {args,e}` is `ps -o args e`). A brace group's `{` stands
+            // alone.
+            ('*' | '?' | '[', _, None) => outer.push(SPLIT),
+            ('{', Some(n), None) if !n.is_whitespace() => outer.push(SPLIT),
             _ => {}
         }
         outer.push(c);
