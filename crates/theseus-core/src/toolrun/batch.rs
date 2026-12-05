@@ -74,11 +74,13 @@ impl ToolRuntime {
         self.ordered(at, tool, &admits, seen)
     }
 
-    /// The outright refusals, and nothing else: the sealed holdout on the
-    /// call's raw input, then, for a call and for every step of a batch, the
-    /// place rule, the place's ceiling, plan mode, a helper's set and the
-    /// injection freeze (`ToolRuntime::refusal_at`). Nothing here reads a
-    /// model, so a refused call's content never leaves the daemon.
+    /// The outright refusals, and nothing else: for a call and for every step
+    /// of a batch, the sealed holdout (a path the call is given), the place
+    /// rule, the place's ceiling, plan mode, a helper's set and the injection
+    /// freeze (`ToolRuntime::refusal_at`). Nothing here reads a model, so a
+    /// refused call's content never leaves the daemon; and nothing here reads
+    /// a call's raw input as text (the owner, 2026-12-05: no security decision
+    /// reads a command line).
     pub(crate) fn refusals(
         &self,
         at: &At<'_>,
@@ -86,9 +88,6 @@ impl ToolRuntime {
         plan: &Plan,
         input: &Value,
     ) -> Result<Admits, Turned> {
-        if let Some(why) = self.sealed.refusal_of_input(input) {
-            return Err(Turned::Place(why));
-        }
         let Some(steps) = tool.steps(input) else {
             if let Some(why) = self.refusal_at(at, tool, plan) {
                 return Err(Turned::Place(why));

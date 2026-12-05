@@ -322,7 +322,7 @@ pub struct ToolRuntime {
     /// file tools reach (the place rule, theseus-nbsh).
     pub public_roots: Vec<PathBuf>,
     /// The sealed holdout sets' path, which the gate refuses every call that
-    /// reaches (theseus-pw1q.5).
+    /// is given it as a path (theseus-pw1q.5; a command's text is not read).
     pub sealed: crate::rsi::sealed::Guard,
     /// The jobs turns wait on (Tier 7.1): the drain leaves each one's
     /// completion to its turn, and wakes it.
