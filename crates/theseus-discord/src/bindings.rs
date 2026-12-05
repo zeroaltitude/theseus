@@ -62,6 +62,12 @@ pub struct ChannelBinding {
     pub id: String,
     pub name: Option<String>,
     pub users: Vec<String>,
+    /// Other bots Theseus hears here (issue 76), by user id: the owner's other
+    /// agents. One is heard only when it addresses Theseus (an @mention of the
+    /// bot or its role, or a reply to a message it posted), as another
+    /// participant and never the owner, within `[discord] bot_turns_max`.
+    /// Every other bot stays unheard. None by default; a `[[dm]]` has none.
+    pub bots: Vec<String>,
     /// Answer only messages that @mention Theseus or reply to one of its
     /// messages. On by default: a channel shared with people or other bots
     /// should not get a turn per message.
@@ -129,6 +135,8 @@ struct RawChannel {
     #[serde(default)]
     name: Option<String>,
     users: Vec<String>,
+    #[serde(default)]
+    bots: Vec<String>,
     #[serde(default = "yes")]
     mention_only: bool,
     #[serde(default)]
@@ -400,6 +408,16 @@ impl Bindings {
         let mut dm = Vec::new();
         for d in raw.dm {
             snowflake("dm user", &d.user)?;
+            // A bound DM's user is an owner unless `[places] owner` says who is:
+            // a bot is never one (issue 76).
+            if let Some(c) = channel.iter().find(|c| c.bots.contains(&d.user)) {
+                bail!(
+                    "{} lists {} as a bot, and a [[dm]] binds it: a bot is never an owner, and a \
+                     DM's user is one",
+                    c.label(),
+                    d.user
+                );
+            }
             let label = format!("DM @{}", d.name.as_deref().unwrap_or(&d.user));
             let ceiling = d.ceiling.map(|x| x.check(&label)).transpose()?.flatten();
             dm.push(DmBinding {
@@ -506,6 +524,15 @@ impl Bindings {
             snowflake("user id", u)?;
         }
         let label = format!("#{}", c.name.as_deref().unwrap_or(&id));
+        for b in &c.bots {
+            snowflake("bot id", b)?;
+            if c.users.contains(b) {
+                bail!("{label}: {b} is in both users and bots: a bot is heard as a bot, never as a user");
+            }
+        }
+        if !c.bots.is_empty() && c.kind.as_deref().map(str::trim) == Some("forum") {
+            bail!("{label}: a forum takes no message, so it hears no bot (bots = [...])");
+        }
         let forum = match c.kind.as_deref().map(str::trim) {
             None | Some("text") => false,
             Some("forum") if c.voice => {
@@ -520,6 +547,7 @@ impl Bindings {
             id,
             name: c.name,
             users: c.users,
+            bots: c.bots,
             mention_only: c.mention_only,
             private: c.private,
             voice: c.voice,
@@ -583,6 +611,53 @@ mod tests {
                 .to_string();
             assert!(e.contains("no announcement place"), "{extra}: {e}");
         }
+    }
+
+    /// A channel's `bots` (issue 76): none by default; listed ids load; a bot
+    /// that is also a user, a forum's bots, a bad id, a `[[dm]]`'s bots and a
+    /// bot that a `[[dm]]` binds (a DM's user is an owner) are refused. The
+    /// example's commented line, uncommented, loads.
+    #[test]
+    fn a_channel_lists_its_bots_and_a_bot_is_never_a_user_or_an_owner() {
+        const OWNER: &str = "100000000000000007";
+        const BOT: &str = "100000000000000099";
+        let chan = |extra: &str| {
+            format!(
+                "guild_id = \"123456789012345678\"\n[[channel]]\nid = \"223456789012345671\"\n\
+                 users = [\"{OWNER}\"]\n{extra}"
+            )
+        };
+        assert!(Bindings::parse(&chan("")).unwrap().channel[0]
+            .bots
+            .is_empty());
+        let b = Bindings::parse(&chan(&format!("bots = [\"{BOT}\"]\n"))).unwrap();
+        assert_eq!(b.channel[0].bots, vec![BOT.to_string()]);
+        for (extra, says) in [
+            (format!("bots = [\"{OWNER}\"]\n"), "in both users and bots"),
+            (
+                format!("kind = \"forum\"\nbots = [\"{BOT}\"]\n"),
+                "hears no bot",
+            ),
+            ("bots = [\"gull\"]\n".to_string(), "is not a Discord id"),
+            (
+                format!("bots = [\"{BOT}\"]\n[[dm]]\nuser = \"{BOT}\"\n"),
+                "a bot is never an owner",
+            ),
+            (
+                format!("[[dm]]\nuser = \"{OWNER}\"\nbots = [\"{BOT}\"]\n"),
+                "unknown field `bots`",
+            ),
+        ] {
+            let e = format!("{:#}", Bindings::parse(&chan(&extra)).unwrap_err());
+            assert!(e.contains(says), "{extra}: {e}");
+        }
+        let open = EXAMPLE_BINDINGS.replace("# bots = [", "bots = [");
+        assert_ne!(open, EXAMPLE_BINDINGS, "the example shows the line");
+        let b = Bindings::parse(&open).unwrap();
+        assert_eq!(b.channel[0].bots, vec!["000000000000000001".to_string()]);
+        assert!(Bindings::parse(EXAMPLE_BINDINGS).unwrap().channel[0]
+            .bots
+            .is_empty());
     }
 
     #[test]

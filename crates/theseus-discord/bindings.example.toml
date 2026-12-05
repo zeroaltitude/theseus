@@ -4,10 +4,12 @@
 # Discord snowflakes written as strings (Discord: User Settings > Advanced >
 # Developer Mode, then right-click > Copy ID).
 #
-# Everyone listed acts as the operator: this says who may start turns and press
-# Approve, not a separate permission model (that arrives with roles). Messages
-# from anyone else are ignored and counted in health. Read at startup; restart
-# theseusd after editing. The file's digest is the binding revision.
+# Everyone a place's users lists acts as the operator: this says who may start
+# turns and press Approve, not a separate permission model (that arrives with
+# roles). The bots a channel's bots lists are heard as other participants,
+# never as you. Messages from anyone else are ignored and counted in health.
+# Read at startup; restart theseusd after editing. The file's digest is the
+# binding revision.
 #
 # The bot's About Me (the developer portal: General Information) is not set from
 # here. Suggested: "I run your tasks. The 📋 board pinned in our DM shows what's
@@ -30,6 +32,14 @@ guild = "000000000000000000"       # the [[guild]] it is in
 id = "000000000000000000"          # a text channel in that guild
 name = "theseus"                   # a label for health, the web UI, and the session
 users = ["000000000000000000"]     # who may drive turns and press Approve here
+# bots = ["000000000000000001"]    # other bots Theseus hears here, by user id (your other agents). One is heard
+                                   # only when it @mentions Theseus or its role, or replies to its message;
+                                   # anything else a bot posts stays unheard. Its words are another person's,
+                                   # never yours: it starts no task, changes no setting, answers no card or
+                                   # approval, runs no typed command, and its message waits for the turn
+                                   # running here to end and runs as a turn of its own. At most [discord]
+                                   # bot_turns_max of their messages in a row get turns until a person writes
+                                   # here. A bot is never in users, nor a [[dm]]'s user. None by default
 mention_only = true                # answer only when @mentioned or replied to; false for a channel of its own
 # private = false                  # true: only you can view it, so it gets everything, as your DM does.
                                    # false (shared): its own conversation, the public tools, files only

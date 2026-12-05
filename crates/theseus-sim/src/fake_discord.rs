@@ -941,16 +941,22 @@ impl FakeDiscord {
     /// it, and kept with the channel's messages. Its id, or why it could
     /// not be sent.
     pub fn say(&self, t: &Typed<'_>) -> Result<String, String> {
-        self.say_to(t, None)
+        self.say_to(t, None, false)
     }
 
     /// `say`, as a reply to the message `reply_to` (theseus-sjzm): the
     /// gateway's payload carries the message reference, as Discord's does.
     pub fn say_reply(&self, t: &Typed<'_>, reply_to: &str) -> Result<String, String> {
-        self.say_to(t, Some(reply_to))
+        self.say_to(t, Some(reply_to), false)
     }
 
-    fn say_to(&self, t: &Typed<'_>, reply_to: Option<&str>) -> Result<String, String> {
+    /// `say` or `say_reply` by a bot account (issue 76): the gateway's author
+    /// carries `bot: true`, as Discord's does for another bot's message.
+    pub fn say_bot(&self, t: &Typed<'_>, reply_to: Option<&str>) -> Result<String, String> {
+        self.say_to(t, reply_to, true)
+    }
+
+    fn say_to(&self, t: &Typed<'_>, reply_to: Option<&str>, bot: bool) -> Result<String, String> {
         let gw = self.gateway.get().ok_or("the fake serves no gateway")?;
         let file = match t.file {
             Some(p) => Some((
@@ -1006,6 +1012,9 @@ impl FakeDiscord {
             .map(|u| (u, u == BOT_ID))
             .collect();
         let mut d = fake_gateway::message_create(id, at, (t.user, t.name), t.content, &mentioned);
+        if bot {
+            d["author"]["bot"] = json!(true);
+        }
         if let Some(to) = reply_to {
             d["type"] = json!(19);
             d["message_reference"] =
@@ -1111,6 +1120,17 @@ impl FakeDiscord {
     /// A pick in a select menu: `p.button` names the menu by its custom id (or
     /// its placeholder), `values` the options chosen.
     pub fn press_values(&self, p: &Pressed<'_>, values: &[&str]) -> Result<String, String> {
+        self.press_with(p, values, false)
+    }
+
+    /// `press` by a bot account (issue 76): the interaction's user carries
+    /// `bot: true`. Discord lets no bot press a button; the binding must
+    /// count such a press for nothing all the same.
+    pub fn press_as_bot(&self, p: &Pressed<'_>) -> Result<String, String> {
+        self.press_with(p, &[], true)
+    }
+
+    fn press_with(&self, p: &Pressed<'_>, values: &[&str], bot: bool) -> Result<String, String> {
         let gw = self.gateway.get().ok_or("the fake serves no gateway")?;
         let (msg, at, iid) = {
             let mut st = self.state.lock().unwrap();
@@ -1158,7 +1178,14 @@ impl FakeDiscord {
                 kind = c["type"].as_u64().unwrap_or(2);
             }
         });
-        let d = fake_gateway::component_press_with(&i, message, &button.custom_id, kind, values);
+        let mut d =
+            fake_gateway::component_press_with(&i, message, &button.custom_id, kind, values);
+        if bot {
+            match d.get_mut("member") {
+                Some(m) => m["user"]["bot"] = json!(true),
+                None => d["user"]["bot"] = json!(true),
+            }
+        }
         if !gw.dispatch("INTERACTION_CREATE", d) {
             return Err("no client is connected to the gateway".into());
         }

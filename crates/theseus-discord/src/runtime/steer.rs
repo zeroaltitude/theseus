@@ -153,5 +153,7 @@ impl Place {
                 self.say(&format!("⚠️ {}", e.message), None);
             }
         }
+        // The place may be free now: a bot's message that waited goes (issue 76).
+        self.bot_next();
     }
 }
