@@ -421,6 +421,24 @@ fn old_proposals_hide(core: &Arc<Core>, owner: &str) {
         ),
         "Tern, an agent now, hidden too"
     );
+    // The answering cards read the by-person listing: the same people, the same hidden count, so
+    // the owner, his agents and the house are never carded.
+    let r = core
+        .ontology_proposals(&OntologyProposalsParams {
+            by_person: true,
+            ..Default::default()
+        })
+        .unwrap();
+    let mut carded: Vec<String> = r.people.iter().map(|g| g.name.clone()).collect();
+    carded.sort();
+    assert_eq!(
+        (carded, r.hidden),
+        (
+            vec!["Orrin Vale".to_string(), "Wren Halloway".to_string()],
+            3
+        ),
+        "the by-person listing hides what the plain one hides"
+    );
 
     let done = core
         .ontology_proposal_accept_all(

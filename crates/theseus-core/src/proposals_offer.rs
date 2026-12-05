@@ -17,7 +17,6 @@ use serde_json::{json, Value};
 use theseus_protocol::{OntologyPersonProposals, OntologyProposalsParams};
 use theseus_tools::{parse, Backend, Plan, Retry, Tool, ToolClass, ToolCtx};
 
-use crate::places::PlaceClass;
 use crate::toolrun::{ToolRuntime, TurnCtx};
 
 pub const OFFER: &str = "ontology.proposals_offer";
@@ -181,7 +180,6 @@ impl Tool for Offer {
     }
 }
 
-/// Run the offer: the cards to the owner's direct messages, or why not.
 /// The one arm the dispatcher keeps for both offers: a Sign in button, or Jev's people.
 pub fn offer(
     rt: &ToolRuntime,
@@ -195,9 +193,34 @@ pub fn offer(
     }
 }
 
+/// Why this call may not offer cards, or `None` when it may: the wall `config.show` keeps, so
+/// cards go out on the owner's own turn in a place only he writes in, never a task's, a shared
+/// place's or another participant's.
+pub(crate) fn refusal(tc: &TurnCtx<'_>) -> Option<String> {
+    worded(crate::config_change::wall::refusal(tc))
+}
+
+/// The wall's refusal, in this tool's own words: cards name people.
+fn worded(why: Option<&'static str>) -> Option<String> {
+    use crate::config_change::wall;
+    Some(match why? {
+        w if w == wall::NOT_PRIVATE => {
+            "proposal cards name people, so they are only for the owner's own private place".into()
+        }
+        w if w == wall::NOT_ALONE => {
+            "proposal cards name people, so they are for a place only the owner writes in: this one is shared with others".into()
+        }
+        w if w == wall::NOT_A_TASK => {
+            "proposal cards are not for a task's session: report what is needed and the owner asks for them".into()
+        }
+        _ => "proposal cards are only for the owner's own conversation: this session belongs to a job, the self-improvement loop or a connected client".into(),
+    })
+}
+
+/// Run the offer: the cards to the owner's direct messages, or why not.
 pub fn run(rt: &ToolRuntime, tc: &TurnCtx<'_>, input: &Value) -> Result<(String, Value), String> {
-    if tc.class != PlaceClass::Private {
-        return Err("proposal cards are offered only in a private place".into());
+    if let Some(why) = refusal(tc) {
+        return Err(why);
     }
     let i: Input = parse(input)?;
     let core = rt
@@ -244,6 +267,23 @@ pub fn run(rt: &ToolRuntime, tc: &TurnCtx<'_>, input: &Value) -> Result<(String,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every refusal of the wall is said in the cards' own words, and none says a setting changes.
+    #[test]
+    fn every_refusal_is_in_the_cards_own_words() {
+        use crate::config_change::wall;
+        for w in [
+            wall::NOT_PRIVATE,
+            wall::NOT_ALONE,
+            wall::NOT_A_TASK,
+            wall::NOT_THE_OWNER,
+        ] {
+            let said = worded(Some(w)).unwrap();
+            assert!(said.starts_with("proposal cards"), "{said}");
+            assert!(!said.contains("config.propose"), "{said}");
+        }
+        assert_eq!(worded(None), None);
+    }
 
     fn group(over: Value) -> OntologyPersonProposals {
         let mut v = json!({
