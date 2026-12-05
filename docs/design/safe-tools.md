@@ -35,14 +35,16 @@ Every tool in this note is class `read`, and:
 The six tools in the default loaded set (`fs.stat`, `git.status`, `git.show`, `proc.list`, `host.info`, `time.wait`) and
 `proc.run`'s pointer to them add **1,369 tokens** to every first request of the owner's cli, a DM, a task and a headless run
 (`tests_tasks_wake`'s pinned figures: a DM's person turn 10,668 to 12,037, the cli's 8,051 to 9,420; a daemon started from a
-file registers `proc.list` and `host.info` too, which that rig does not, and the deferred looks). By definition's bytes the
+file registers `proc.list` and `host.info` too, which that rig does not, and the deferred looks). By the bytes of their definitions the
 file and git tools are `fs.stat` 696, `git.status` 770, `git.show` 1,065 and `time.wait` 505, each about the size of the tool
 it sits beside (`fs.edit` 768, `git.diff` 989, `job.wait` 525). A shared place is offered the three file and git tools only.
 
 That is inside the first-request budgets read as guidelines (the budget and the 4,000 of headroom the owner gave on 2026-11-22),
 and `every_kind_of_place_is_within_its_budget` passes. A daemon started from a file, as the owner's is, with his shape, reads a
-cli 9,910 tokens (budget 9,500), a DM 15,817 (15,000), a shared channel 12,468 (9,700) and a headless run 11,171 (10,100). It is not inside the **tool-loading budgets** (`first_request::TOOLS_*`,
-which learned families are held to, `tools_defer/fit.rs`), and three things moved:
+cli 9,910 tokens (budget 9,500), a DM 15,817 (15,000), a shared channel 12,468 (9,700) and a headless run 11,171 (10,100).
+
+It is not inside the **tool-loading budgets** (`first_request::TOOLS_*`, which learned families are held to,
+`tools_defer/fit.rs`), and three things moved:
 
 - **The cli and a task have no room left for a learned family.** Their request is about 9,430 tokens against a tool-loading
   budget of 8,000, so even `projects` (153 tokens) is demoted, one search away. Two `tests_defer` tests that promote a learned
@@ -50,12 +52,14 @@ which learned families are held to, `tools_defer/fit.rs`), and three things move
 - **The owner's DM, with his personas, reads 15,337 tokens** (budget 15,000), and its learned `aws` family (1,194 tokens) is
   demoted. Without the personas the DM reads 13,197 and `aws` fits, which is how `tests_trim_tokens` keeps its case.
 - **The look family's tripwire** (`tests_look`: a family loaded by default only if it costs under 400 tokens, its cost bounded
-  above) read 1,350; `look.theseus`'s two parts brought it to 1,523, so the bound is 1,550.
+  above) read 1,350; `look.theseus`'s two parts brought it to 1,523, so the bound is 1,550. **That is a ceiling raised, which
+  the keel guard does not see (a range literal) and which waits for the owner's yes and a keel ack**; the other way is to
+  take about 175 tokens out of the look family's other descriptions.
 
 **For the owner, not decided here:** raise the tool-loading budgets by what the tools cost (the cli and task 8,000, the DM
 15,000 and a headless run 8,600, each by about 1,400, and a channel's 8,900 by about 850; a keel finding, which needs his
-quoted yes and his ack), or accept the cli's and the DM's lost promotion. If he raises them, the two `tests_defer` tests and the case in `tests_trim_tokens`
-can go back to the cli and to the owner shape.
+quoted yes and his ack), or accept the cli's and the DM's lost promotion. If he raises them, the two `tests_defer` tests and the case in `tests_trim_tokens` can go back to the cli
+and to the owner shape.
 
 ## `fs.stat` (`theseus-tools/src/fs_stat.rs`, `sys.rs`)
 
