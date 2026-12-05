@@ -92,7 +92,7 @@ mod live_board;
 mod orders;
 mod place_in;
 pub(crate) mod presence;
-mod proposal_press;
+pub(crate) mod proposal_press;
 pub(crate) mod reply;
 mod reply_turn;
 mod source;

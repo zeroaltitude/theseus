@@ -1,16 +1,19 @@
-//! A press on one of Jev's waiting proposals (theseus-p4k9): the owner's DM
-//! card for one proposal has **Accept** and **Reject**. A press is
-//! `ontology.proposal.accept` or `ontology.proposal.reject` as the presser,
-//! from where they pressed, so the core judges it as it judges the cockpit's:
-//! the owner, from a private place. Nothing is answered without a press. A
-//! proposal whose name is ambiguous carries no Accept: it names the
-//! candidates, and the owner answers it by hand. A child of `runtime`, apart
-//! from it for the shape budget's file ceiling.
+//! A person Jev proposes, as a card in the owner's DM (theseus-p4k9): one
+//! card per person, however many sessions proposed them, with **Accept** and
+//! **Reject**. A press is `ontology.proposal.accept_all` or `.reject_all`
+//! for that person's proposals, as the presser, from where they pressed, so
+//! the core judges it as it judges the cockpit's: the owner, from a private
+//! place. Nothing is answered without a press. The button carries only a
+//! short hash of the person's key; a press reads the live group again, so a
+//! card that went stale answers nothing it did not name. A person whose first
+//! name is ambiguous carries **Reject** alone: it is never accepted in bulk.
+//! A child of `runtime`, apart from it for the shape budget's file ceiling.
 
 use serde_json::{json, Value};
 use theseus_protocol::{
-    method, DiscordOrigin, LedgerKind, OntologyProposalAcceptParams, OntologyProposalAnswered,
-    OntologyProposalRejectParams,
+    method, DiscordOrigin, LedgerKind, OntologyPersonProposals, OntologyProposalAcceptAllParams,
+    OntologyProposalAcceptAllResult, OntologyProposalRejectAllParams,
+    OntologyProposalRejectAllResult, OntologyProposalsParams, OntologyProposalsResult,
 };
 use twilight_model::application::interaction::Interaction;
 use twilight_model::channel::message::component::{ActionRow, Button, ButtonStyle, Component};
@@ -18,8 +21,11 @@ use twilight_model::http::interaction::InteractionResponseType;
 
 use super::Shared;
 
-/// A proposal button's custom id: `prop:<accept|reject>:<judgment>`.
+/// A card button's custom id: `prop:<a|r>:<hash of the person's key>`.
 const PREFIX: &str = "prop";
+
+/// The most groups a press reads to find its person.
+const SCAN: u32 = 1000;
 
 /// What a press answers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,18 +35,36 @@ pub(crate) enum Answer {
 }
 
 impl Answer {
+    fn letter(self) -> char {
+        match self {
+            Self::Accept => 'a',
+            Self::Reject => 'r',
+        }
+    }
+
     fn word(self) -> &'static str {
         match self {
-            Self::Accept => "accept",
-            Self::Reject => "reject",
+            Self::Accept => "accepted",
+            Self::Reject => "rejected",
         }
     }
 }
 
-fn button(answer: Answer, judgment: &str, words: &str, style: ButtonStyle) -> Component {
+/// A person's key as sixteen hex digits (FNV-1a): short enough for a custom
+/// id, and the same wherever it is computed.
+pub(crate) fn hash_of(key: &str) -> String {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in key.as_bytes() {
+        h ^= u64::from(*b);
+        h = h.wrapping_mul(0x0100_0000_01b3);
+    }
+    format!("{h:016x}")
+}
+
+fn button(answer: Answer, key: &str, words: &str, style: ButtonStyle) -> Component {
     Component::Button(Button {
         id: None,
-        custom_id: Some(format!("{PREFIX}:{}:{judgment}", answer.word())),
+        custom_id: Some(format!("{PREFIX}:{}:{}", answer.letter(), hash_of(key))),
         disabled: false,
         emoji: None,
         label: Some(words.to_string()),
@@ -50,54 +74,55 @@ fn button(answer: Answer, judgment: &str, words: &str, style: ButtonStyle) -> Co
     })
 }
 
-/// A proposal's buttons. An ambiguous one offers Reject alone: an accept of a
-/// bare first name is never taken without the owner naming the person.
-pub(crate) fn buttons(judgment: &str, ambiguous: bool) -> Vec<Component> {
+/// A person card's buttons, for the person's key. An ambiguous person offers
+/// Reject alone.
+pub(crate) fn buttons(key: &str, ambiguous: bool) -> Vec<Component> {
     let mut row = Vec::new();
     if !ambiguous {
-        row.push(button(
-            Answer::Accept,
-            judgment,
-            "Accept",
-            ButtonStyle::Success,
-        ));
+        row.push(button(Answer::Accept, key, "Accept", ButtonStyle::Success));
     }
-    row.push(button(
-        Answer::Reject,
-        judgment,
-        "Reject",
-        ButtonStyle::Danger,
-    ));
+    row.push(button(Answer::Reject, key, "Reject", ButtonStyle::Danger));
     vec![Component::ActionRow(ActionRow {
         id: None,
         components: row,
     })]
 }
 
-/// A press: its answer and the judgment it answers.
+/// A press: its answer and the hash of the person's key.
 pub(crate) fn parse(custom_id: &str) -> Option<(Answer, String)> {
     let rest = custom_id.strip_prefix(PREFIX)?.strip_prefix(':')?;
-    let (word, judgment) = rest.split_once(':')?;
-    let answer = match word {
-        "accept" => Answer::Accept,
-        "reject" => Answer::Reject,
+    let (letter, hash) = rest.split_once(':')?;
+    let answer = match letter {
+        "a" => Answer::Accept,
+        "r" => Answer::Reject,
         _ => return None,
     };
-    (judgment.starts_with("jdg_")
-        && judgment
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'))
-    .then(|| (answer, judgment.to_string()))
+    (hash.len() == 16 && hash.chars().all(|c| c.is_ascii_hexdigit()))
+        .then(|| (answer, hash.to_string()))
+}
+
+/// The key a card is for, from the core's `proposal_card` post.
+pub(crate) fn key_of(body: &Value) -> String {
+    body["key"].as_str().unwrap_or("").to_string()
+}
+
+/// Whether the card's person is ambiguous, from the post.
+pub(crate) fn ambiguous_of(body: &Value) -> bool {
+    body["ambiguous"] == true
+}
+
+/// The group a hash names, among the live groups.
+fn find<'a>(r: &'a OntologyProposalsResult, hash: &str) -> Option<&'a OntologyPersonProposals> {
+    r.people.iter().find(|g| hash_of(&g.key) == hash)
 }
 
 impl Shared {
-    /// A proposal's button: the answer goes to the core as the presser, from
-    /// where they pressed. A refused press tells only the presser why; an
-    /// answered one says what was written.
+    /// A person card's button: the person's live proposals are answered as
+    /// the presser's act. A refused press tells only the presser why.
     pub(super) async fn proposal_press(
         &self,
         i: &Interaction,
-        (answer, judgment): (Answer, String),
+        (answer, hash): (Answer, String),
         who: &str,
         discord: Option<DiscordOrigin>,
     ) {
@@ -108,40 +133,97 @@ impl Shared {
             false,
         )
         .await;
-        let r = match answer {
+        let text = self.proposal_answer(answer, &hash, who, discord).await;
+        self.followup(i, &text).await;
+    }
+
+    async fn proposal_answer(
+        &self,
+        answer: Answer,
+        hash: &str,
+        who: &str,
+        discord: Option<DiscordOrigin>,
+    ) -> String {
+        let read = self
+            .rpc
+            .call::<_, OntologyProposalsResult>(
+                method::ONTOLOGY_PROPOSALS,
+                OntologyProposalsParams {
+                    limit: Some(SCAN),
+                    by_person: true,
+                    ..Default::default()
+                },
+            )
+            .await;
+        let Ok(read) = read else {
+            return "⚠️ The proposals could not be read just now, so nothing was answered.".into();
+        };
+        let Some(group) = find(&read, hash) else {
+            return "That person has no waiting proposal now: it was answered already, or Jev \
+                    withdrew it. Nothing was changed."
+                .into();
+        };
+        if answer == Answer::Accept && !group.ambiguous.is_empty() {
+            return format!(
+                "🔒 {} is a bare first name of {}. It is never accepted in bulk: name the person \
+                 in the cockpit.",
+                group.name,
+                group.ambiguous.join(" or ")
+            );
+        }
+        let judgments = group.judgments.clone();
+        let (ok, summary) = match answer {
             Answer::Accept => {
-                self.rpc
-                    .call::<_, OntologyProposalAnswered>(
-                        method::ONTOLOGY_PROPOSAL_ACCEPT,
-                        OntologyProposalAcceptParams {
-                            judgment: judgment.clone(),
+                let r = self
+                    .rpc
+                    .call::<_, OntologyProposalAcceptAllResult>(
+                        method::ONTOLOGY_PROPOSAL_ACCEPT_ALL,
+                        OntologyProposalAcceptAllParams {
+                            judgments: judgments.clone(),
+                            as_person: Some(group.as_person.clone()),
                             discord,
                             ..Default::default()
                         },
                     )
-                    .await
+                    .await;
+                match r {
+                    Ok(done) => (
+                        Ok(()),
+                        format!("{} of {}", done.accepted.len(), judgments.len()),
+                    ),
+                    Err(e) => (Err(e), String::new()),
+                }
             }
             Answer::Reject => {
-                self.rpc
-                    .call::<_, OntologyProposalAnswered>(
-                        method::ONTOLOGY_PROPOSAL_REJECT,
-                        OntologyProposalRejectParams {
-                            judgment: judgment.clone(),
+                let r = self
+                    .rpc
+                    .call::<_, OntologyProposalRejectAllResult>(
+                        method::ONTOLOGY_PROPOSAL_REJECT_ALL,
+                        OntologyProposalRejectAllParams {
+                            judgments: judgments.clone(),
                             discord,
                             ..Default::default()
                         },
                     )
-                    .await
+                    .await;
+                match r {
+                    Ok(done) => (
+                        Ok(()),
+                        format!("{} of {}", done.rejected.len(), judgments.len()),
+                    ),
+                    Err(e) => (Err(e), String::new()),
+                }
             }
         };
         self.core.binding_ledger(
             LedgerKind::DiscordLabel,
             None,
-            json!({"judgment": judgment, "label": answer.word(), "by": who, "ok": r.is_ok(),
-                   "error": r.as_ref().err().map(|e| e.message.clone())}),
+            json!({"person": group.key, "label": answer.word(), "by": who, "ok": ok.is_ok(),
+                   "proposals": judgments.len(),
+                   "error": ok.as_ref().err().map(|e| e.message.clone())}),
         );
-        let text = match r {
-            Ok(done) => format!("✅ {} recorded as **{}**.", done.judgment, done.label),
+        match ok {
+            Ok(()) => format!("✅ {}: {summary} proposals {}.", group.name, answer.word()),
             Err(e) => {
                 let why = e
                     .data
@@ -153,8 +235,7 @@ impl Shared {
                     false => format!("⚠️ The answer was not written: {}", e.message),
                 }
             }
-        };
-        self.followup(i, &text).await;
+        }
     }
 }
 
@@ -175,35 +256,66 @@ mod tests {
             .collect()
     }
 
+    fn group(key: &str, ambiguous: &[&str]) -> OntologyPersonProposals {
+        serde_json::from_value(json!({
+            "key": key, "name": "Marlo Quill", "new": false, "as_person": "per_1",
+            "judgments": ["jdg_1", "jdg_2"], "sessions": 2,
+            "confidence_min": 0.6, "confidence_max": 0.7, "bands": ["confirm"],
+            "handles": [], "role_line": null, "titles": [], "first_names": [],
+            "ambiguous": ambiguous, "at_ms": 0
+        }))
+        .unwrap()
+    }
+
     #[test]
-    fn a_proposal_has_accept_and_reject_and_parses_back() {
-        let got = ids(&buttons("jdg_0123", false));
-        assert_eq!(got, ["prop:accept:jdg_0123", "prop:reject:jdg_0123"]);
+    fn a_person_has_accept_and_reject_and_parses_back() {
+        let key = "person:per_1";
+        let got = ids(&buttons(key, false));
+        let h = hash_of(key);
+        assert_eq!(got, [format!("prop:a:{h}"), format!("prop:r:{h}")]);
         for id in &got {
             assert!(id.len() <= 100, "Discord's limit");
         }
+        assert_eq!(parse(&got[0]), Some((Answer::Accept, h.clone())));
+        assert_eq!(parse(&got[1]), Some((Answer::Reject, h)));
+    }
+
+    #[test]
+    fn an_ambiguous_person_offers_reject_alone() {
+        let got = ids(&buttons("name:eric", true));
+        assert_eq!(got.len(), 1);
+        assert!(got[0].starts_with("prop:r:"));
+    }
+
+    #[test]
+    fn the_hash_is_stable_and_tells_keys_apart() {
+        assert_eq!(hash_of("name:eric"), hash_of("name:eric"));
+        assert_ne!(hash_of("name:eric"), hash_of("name:erin"));
         assert_eq!(
-            parse("prop:accept:jdg_0123"),
-            Some((Answer::Accept, "jdg_0123".into()))
-        );
-        assert_eq!(
-            parse("prop:reject:jdg_0123"),
-            Some((Answer::Reject, "jdg_0123".into()))
+            hash_of("name:a very long name ".repeat(20).as_str()).len(),
+            16
         );
     }
 
     #[test]
-    fn an_ambiguous_name_offers_reject_alone() {
-        assert_eq!(ids(&buttons("jdg_9", true)), ["prop:reject:jdg_9"]);
-    }
-
-    #[test]
-    fn a_press_that_is_not_a_proposals_does_not_parse() {
-        assert_eq!(parse("prop:maybe:jdg_1"), None);
-        assert_eq!(parse("prop:accept:act_1"), None);
-        assert_eq!(parse("prop:accept:"), None);
-        assert_eq!(parse("prop:accept:jdg_1;drop"), None);
+    fn a_press_that_is_not_a_persons_does_not_parse() {
+        assert_eq!(parse("prop:x:0123456789abcdef"), None);
+        assert_eq!(parse("prop:a:0123"), None);
+        assert_eq!(parse("prop:a:0123456789abcdeg"), None);
+        assert_eq!(parse("prop:a:zzzzzzzzzzzzzzzz"), None);
         assert_eq!(parse("jev:right:jdg_1"), None);
-        assert_eq!(parse("confirm:approve:act_1"), None);
+    }
+
+    #[test]
+    fn a_press_finds_its_group_by_hash_and_no_other() {
+        let r = OntologyProposalsResult {
+            people: vec![
+                group("person:per_1", &[]),
+                group("name:eric", &["Eric A", "Eric B"]),
+            ],
+            ..Default::default()
+        };
+        assert_eq!(find(&r, &hash_of("name:eric")).unwrap().key, "name:eric");
+        assert!(find(&r, &hash_of("name:nobody")).is_none());
     }
 }
