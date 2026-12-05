@@ -96,7 +96,12 @@ async fn before_the_warm_read_a_judged_turn_reads_and_writes_nothing_of_the_ladd
     assert_eq!(res.tool_calls, 1, "{res:?}");
     // Every point judged: the inbound batch's two, the gate's one, and
     // the loop's end.
-    let want = ["classify.v5", "route.v14", "security.v3", "loop.v2"];
+    let want = [
+        "classify.v5",
+        "route.v14",
+        crate::judge::gate::SECURITY_PACK,
+        "loop.v2",
+    ];
     let judged = || -> Vec<String> {
         crate::tests_judge::kinds(&c.store, "judge.call")
             .iter()
@@ -117,7 +122,7 @@ async fn before_the_warm_read_a_judged_turn_reads_and_writes_nothing_of_the_ladd
     assert_eq!(j.ladder().reads(), 0, "nothing of the ladder was read");
     assert_eq!(pack_modes(&c), before, "no pack.mode row written");
     // What would act judges in shadow until the read.
-    for p in ["route.v14", "rerank.v1", "security.v3"] {
+    for p in ["route.v14", "rerank.v1", crate::judge::gate::SECURITY_PACK] {
         assert_eq!(j.mode_for(p, &res.session_id).mode, PackMode::Shadow, "{p}");
     }
     assert!(

@@ -99,9 +99,10 @@ impl Core {
         if self.runner.judge.config().enabled {
             self.runner.judge.read_ladder();
         }
-        // v3's notices: a noise label counts toward their brake, and a
-        // noticed judgment's post shows the label.
-        self.runner.judge.after_label(
+        // The gate pack's notices: a noise label counts toward the brake of
+        // the notice it was given on, and a noticed judgment's post shows the
+        // label.
+        let for_labels = self.runner.judge.after_label(
             self,
             &crate::judge::notice::Labeled {
                 pack: &pack_name,
@@ -113,8 +114,12 @@ impl Core {
             },
         );
         // The ladder's rules count a day's labels (26a: `noise`, `wrong role`),
-        // after the notices' brake has read this one.
-        self.runner.judge.land_label(&pack_name, &label);
+        // after the notices' brake has read this one; but not a label on a
+        // notice given for a call's labels (issue 72), which is the label
+        // notices' own: it never rolls the pack back, so never stops `risky`.
+        if !for_labels {
+            self.runner.judge.land_label(&pack_name, &label);
+        }
         Ok(JudgeLabelResult {
             id,
             judgment: p.judgment.clone(),

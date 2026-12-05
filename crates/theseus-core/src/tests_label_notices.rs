@@ -248,9 +248,22 @@ async fn noise_on_label_notices_pauses_them_alone_and_a_restart_keeps_it() {
     assert_eq!(p.len(), 1, "the third trips the labels' pause");
     assert_eq!(p[0].data["short"], "3 labeled noise today");
     assert!(pauses(&core.store).is_empty(), "and not risky's");
-    // A restart: the labels' pause is read back, and risky's day is clear.
+    // Review round 1 (finding 1): the presses landed nothing on the ladder, so its
+    // `noise` rule cannot roll the pack back, and the pack still acts.
+    assert!(
+        ladder_events(&core).is_empty(),
+        "{:?}",
+        ladder_events(&core)
+    );
+    let acts = |c: &crate::rpc::Core| c.runner.judge.ladder().standing(SECURITY_PACK).rung.acts();
+    assert!(acts(&core), "the pack still acts");
+    // A restart, now with `proc.run` open: the labels' pause is read back, a call
+    // told only for its labels posts nothing, and a call `risky` is sure of still
+    // gets its notice, with nothing on the ladder rolled back. The judge's sink
+    // writes in a window: its three judgments are in the store before the core goes.
+    until_judged(&core.store, 3).await;
     drop(core);
-    let core = on_store_at(dir.path(), &jev, &server, work.path(), Posture::Notify);
+    let core = on_store_at(dir.path(), &jev, &server, work.path(), Posture::Open);
     let h = core.health().judge.unwrap();
     assert!(
         h.notices.starts_with("on; label notices paused until "),
@@ -265,6 +278,7 @@ async fn noise_on_label_notices_pauses_them_alone_and_a_restart_keeps_it() {
         3,
         "still paused after a restart"
     );
+    assert!(acts(&core), "the pack still acts after a restart");
     let (d, _) = crate::judge::notice::read_day(
         &core.store,
         &core.runner.judge.today(),
@@ -277,4 +291,42 @@ async fn noise_on_label_notices_pauses_them_alone_and_a_restart_keeps_it() {
         (0, 3, 3),
         "each toward its own notice"
     );
+    jev.script("risky", Jev::Noul(0.96));
+    flag(&core, 1).await;
+    until("risky's notice", || notices(&core.store).len() == 4).await;
+    let last = notices(&core.store).last().unwrap().data.clone();
+    assert_eq!(last["for_labels"], false, "{last}");
+}
+
+/// The digest counts the calls Jev's labels flagged in its window, by label, at the act bar a notice is sent
+/// at: a call whose label only reached its confirm line is not counted, and a window after them counts none.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_digest_counts_the_calls_the_labels_flagged() {
+    let jev = FakeJev::start().unwrap();
+    jev.script("secrets", Jev::Noul(0.95));
+    jev.script("concealed", Jev::Noul(0.93));
+    let r = rig_with(echoes(), Some(&jev), posture(Posture::Notify)).await;
+    let c = &r.core;
+    let since = c.store.last_position();
+    flag(c, 2).await;
+    jev.script("concealed", Jev::Noul(0.70));
+    flag(c, 1).await;
+    until_judged(&c.store, 3).await;
+    settle().await;
+    let all = crate::push::WorkScope::default();
+    let none = std::collections::HashSet::new();
+    let d = c.digest_blocking(since, None, &all, &none, false).unwrap();
+    let f = d.flagged.expect("the calls the labels flagged");
+    let each: Vec<(&str, u32)> = f
+        .labels
+        .iter()
+        .map(|l| (l.label.as_str(), l.calls))
+        .collect();
+    assert_eq!(
+        (f.calls, each, f.capped),
+        (3, vec![("secrets", 3), ("concealed", 2)], false)
+    );
+    let later = c.store.last_position();
+    let after = c.digest_blocking(later, None, &all, &none, false).unwrap();
+    assert_eq!(after.flagged, None, "nothing after them");
 }

@@ -8,7 +8,7 @@ use crate::eval_labelled::set;
 use crate::learn::RollbackRule;
 use crate::pack::{by_name, Action, Point};
 
-/// The labels, as the core reads them (`theseus-core`'s `judge::gate::LABELS`).
+/// The labels, as the core reads them (`theseus-core`'s `judge::labels::LABELS`).
 const LABELS: [&str; 5] = ["secrets", "self", "persistence", "privilege", "concealed"];
 
 /// Where a case of v4's set came from, by its name's prefix; v3's own cases carry v3's names.

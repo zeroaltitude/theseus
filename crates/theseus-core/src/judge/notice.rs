@@ -344,7 +344,7 @@ pub(crate) fn read_day(
             pause_of(&mut d, &row, today);
             rows.push(row);
         }
-        count_all(&mut d, &rows);
+        cost.decoded += count_all(&mut d, &rows, store);
         return Ok((d, cost));
     };
     // Each pause is one row keyed by its day, as the ladder reads the first.
@@ -356,7 +356,7 @@ pub(crate) fn read_day(
             }
         }
     }
-    count_all(&mut d, &records);
+    cost.decoded += count_all(&mut d, &records, store);
     Ok((d, cost))
 }
 
@@ -416,27 +416,63 @@ fn today_rows(
     }
 }
 
-/// The day's rows toward its counts: first the judgments whose notice today
-/// was for their labels, so an owner's `noise` on one counts toward the
-/// labels' day and every other toward `risky`'s.
-fn count_all(d: &mut Day, rows: &[LedgerRow]) {
-    let labelled: std::collections::BTreeSet<&str> = rows
+/// The day's rows toward its counts: first the judgments whose notice was
+/// for their labels, so an owner's `noise` on one counts toward the labels'
+/// day and every other toward `risky`'s. A notice among the rows says so
+/// itself; a `noise` today on a notice of an earlier day, which a page of
+/// today's rows does not hold, is asked of that notice's own row, by its key,
+/// once per judgment (`after_label` reads the same row as the label lands).
+/// Returns the rows it read for that.
+fn count_all(d: &mut Day, rows: &[LedgerRow], store: &crate::store::Store) -> usize {
+    let notices: Vec<&LedgerRow> = rows
         .iter()
-        .filter(|r| {
-            r.kind == "tool.notified" && r.data["by"] == "judge" && r.data["for_labels"] == true
-        })
-        .filter_map(|r| r.data["judgment"].as_str())
+        .filter(|r| r.kind == "tool.notified" && r.data["by"] == "judge")
         .collect();
+    let mut labelled: std::collections::BTreeSet<String> = notices
+        .iter()
+        .filter(|r| r.data["for_labels"] == true)
+        .filter_map(|r| r.data["judgment"].as_str().map(str::to_string))
+        .collect();
+    // A notice among the rows was asked already: only an earlier day's is read.
+    let mut asked: std::collections::BTreeSet<String> = notices
+        .iter()
+        .filter_map(|r| r.data["judgment"].as_str().map(str::to_string))
+        .collect();
+    let seen = asked.len();
+    let today = |r: &&LedgerRow| r.kind == "judge.label" && spend::local_day(r.at_unix_ms) == d.day;
+    for r in rows.iter().filter(today) {
+        let Some(j) = r.data["judgment"].as_str() else {
+            continue;
+        };
+        if r.data["label"] == "noise"
+            && !labelled.contains(j)
+            && asked.insert(j.to_string())
+            && noticed_for_labels(store, j)
+        {
+            labelled.insert(j.to_string());
+        }
+    }
     for row in rows {
         count(d, row, &labelled);
     }
+    asked.len() - seen
+}
+
+/// Whether `judgment`'s notice, by its key, was for its labels.
+fn noticed_for_labels(store: &crate::store::Store, judgment: &str) -> bool {
+    store
+        .ledger_by_key(&notice_key(judgment))
+        .ok()
+        .flatten()
+        .and_then(|r| r.decode::<LedgerRow>().ok())
+        .is_some_and(|row| row.data["for_labels"] == true)
 }
 
 /// A row toward the day's counts: a notice by the judge, or the owner's
 /// `noise` on a judgment of the pack's line, each of `d`'s day by its own time
 /// and toward the kind of notice it was (`labelled`: the judgments whose
 /// notice was for their labels).
-fn count(d: &mut Day, row: &LedgerRow, labelled: &std::collections::BTreeSet<&str>) {
+fn count(d: &mut Day, row: &LedgerRow, labelled: &std::collections::BTreeSet<String>) {
     let x = &row.data;
     match row.kind.as_str() {
         "tool.notified" | "judge.label" if spend::local_day(row.at_unix_ms) != d.day => {}
@@ -560,7 +596,9 @@ impl JudgeService {
         })();
         if let Err(e) = written {
             tracing::warn!(error = %format!("{e:#}"), "judge: a notice's frame was not written");
-            *self.brake.lock().of(n.for_labels).0 -= 1;
+            let mut d = self.brake.lock();
+            let counted = d.of(n.for_labels).0;
+            *counted = counted.saturating_sub(1);
             return;
         }
         if !n.for_labels {
@@ -649,16 +687,14 @@ impl JudgeService {
     /// owner's `noise` on a judgment of the pack's line counts toward the
     /// brake of the notice it was given on (a label notice's, or `risky`'s),
     /// and a label on a noticed judgment shows on its post, whose buttons go.
-    pub(crate) fn after_label(&self, core: &crate::rpc::Core, label: &Labeled<'_>) {
+    /// True when the judgment's notice was for its labels (issue 72): its
+    /// label is the label notices' alone, and the caller lands nothing of it
+    /// on the ladder, whose rules are `risky`'s notices'.
+    pub(crate) fn after_label(&self, core: &crate::rpc::Core, label: &Labeled<'_>) -> bool {
         let session = label.session.unwrap_or_default();
         let line = security_line(Some(label.pack)) || self.root_of(label.pack) == SECURITY_PACK;
-        if !line
-            || self
-                .mode_for(&self.placed(SECURITY_PACK, session), session)
-                .mode
-                != PackMode::Live
-        {
-            return;
+        if !line {
+            return false;
         }
         let noticed = self
             .store
@@ -666,10 +702,17 @@ impl JudgeService {
             .ok()
             .flatten()
             .and_then(|r| r.decode::<LedgerRow>().ok());
+        let labels = noticed
+            .as_ref()
+            .is_some_and(|r| r.data["for_labels"] == true);
+        if self
+            .mode_for(&self.placed(SECURITY_PACK, session), session)
+            .mode
+            != PackMode::Live
+        {
+            return labels;
+        }
         if *label.label == "noise" {
-            let labels = noticed
-                .as_ref()
-                .is_some_and(|r| r.data["for_labels"] == true);
             let now = self.brake.now_ms();
             let today = spend::local_day(now);
             let tripped = {
@@ -696,12 +739,13 @@ impl JudgeService {
                 self.pause_notices(core, label.session, &p, labels);
             }
         }
-        let Some(row) = noticed else { return };
+        let Some(row) = noticed else { return labels };
         let body = json!({"kind": "jev_labeled", "notice": row.data["post"], "judgment": label.judgment,
             "label": label.label, "who": label.who, "via": label.via});
         if let Err(e) = core.outbox.to_operator(None, body) {
             tracing::warn!(error = %format!("{e:#}"), "judge: a notice's label was not posted");
         }
+        labels
     }
 
     /// Health's word on the notices: `on`, `paused until <day>: <why>`, or
@@ -801,7 +845,57 @@ pub(crate) fn paused_text(why: &str, labels: bool) -> String {
 
 #[cfg(test)]
 mod tests {
+    use theseus_protocol::LedgerKind;
+
     use super::*;
+
+    /// Review round 1 (finding 2): a `noise` today on a label notice of an
+    /// earlier day counts toward the labels' day, as it did when it landed:
+    /// its notice, which a page of today's rows does not hold, is read by its
+    /// key, once per judgment. A noise on a `risky` notice counts toward
+    /// `risky`'s day.
+    #[test]
+    fn todays_noise_on_an_earlier_label_notice_counts_toward_the_labels_day() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = crate::store::Store::open(&dir.path().join("store")).unwrap();
+        let notice = |j: &str, labels: bool| {
+            let data =
+                json!({"id": notice_key(j), "by": "judge", "judgment": j, "for_labels": labels});
+            let row = LedgerRow::new(LedgerKind::ToolNotified, Some("ses_heron"), None, data);
+            let mut r = NewRecord::json(kinds::LEDGER, Some(&notice_key(j)), &row).unwrap();
+            r.key = Some(notice_key(j));
+            r.scoped(SCOPE)
+        };
+        store
+            .append(&[
+                notice("jdg_y1", true),
+                notice("jdg_y2", true),
+                notice("jdg_y3", false),
+            ])
+            .unwrap();
+        let now = theseus_protocol::now_unix_ms();
+        let noise = |j: &str| {
+            let data = json!({"judgment": j, "pack": SECURITY_PACK, "label": "noise", "source": "operator"});
+            let mut row = LedgerRow::new(LedgerKind::JudgeLabel, Some("ses_heron"), None, data);
+            row.at_unix_ms = now;
+            row
+        };
+        // Today's rows alone: the three notices are yesterday's, not among them.
+        let rows = [
+            noise("jdg_y1"),
+            noise("jdg_y2"),
+            noise("jdg_y3"),
+            noise("jdg_y1"),
+        ];
+        let mut d = Day {
+            day: spend::local_day(now),
+            loaded: true,
+            ..Day::default()
+        };
+        let read = count_all(&mut d, &rows, &store);
+        assert_eq!((d.labels.noise, d.noise), (3, 1), "{d:?}");
+        assert_eq!(read, 3, "each earlier notice read once, by its key");
+    }
 
     /// The brake's rules are v3's, as the ladder reads them, and are the
     /// numbers `security.v1`'s file gave it: nothing was lost in the move.

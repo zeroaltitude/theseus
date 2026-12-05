@@ -344,7 +344,7 @@ async fn run_eval(
         return run_labelled_eval(name, from, only, client, fake, (tally, cap)).await;
     }
     if name == "heard.v1" {
-        return run_heard_eval(only, client, fake, tally).await;
+        return run_heard_eval(only, client, fake, (tally, cap)).await;
     }
     let pack = eval::pack_of(name)?;
     let mut cases = eval::set(name)?;
@@ -442,7 +442,7 @@ async fn run_heard_eval(
     only: &[String],
     client: JevClient,
     fake: Option<&FakeJev>,
-    tally: &mut Tally,
+    (tally, cap): (&mut Tally, Option<u64>),
 ) -> Result<()> {
     let pack = eval::pack_of("heard.v1")?;
     let mut cases = crate::eval_heard::set()?;
@@ -469,6 +469,9 @@ async fn run_heard_eval(
             Mode::Shadow,
             json!({"eval": case.name}),
         );
+        if stops(cap, tally, &judge, &ask, &case.name) {
+            break;
+        }
         let judgments = judge
             .judge(DecisionPoint {
                 asks: vec![ask.clone()],
