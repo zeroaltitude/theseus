@@ -257,12 +257,10 @@ fn seed_use(core: &Core, kind: &str, family: &str, turns: u32) {
     }
 }
 
-/// The owner's DM. A learned family is promoted here, and not in the cli, since the default safe tools (issue 72) took
-/// the cli's room under its tool-loading budget (`docs/design/safe-tools.md`).
-const DM: &str = "dm:271828182845904523";
-
 /// On the view every turn is where a request is compiled afresh (issue 44): a family the ledger
-/// learned loads at the session's next turn, and a new conversation starts from the learned set.
+/// learned loads at the session's next turn, and a new conversation starts from the learned set. In the owner's DM
+/// (`DM`, below): a learned family is promoted there and not in the cli, since the default safe tools (issue 72) took the
+/// cli's room under its tool-loading budget (`docs/design/safe-tools.md`).
 #[tokio::test]
 async fn the_loaded_set_holds_across_a_conversation_and_changes_where_it_recompiles() {
     let r = rig();
