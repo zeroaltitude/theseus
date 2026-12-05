@@ -590,13 +590,18 @@ async fn refused(r: &Rig, sid: &str, res: &TurnSubmitResult, says: &str, who: &s
     assert!(r.jobs().is_empty(), "{who}: it ran");
 }
 
-/// Only the owner's own turn, in a place only he writes in, may call it:
-/// a shared place, a private guild channel, a task, the self loop, an MCP
-/// client's session, an agent's or a job's submission and a bot's turn are
-/// each refused before any card. The owner's own DM asks.
+/// The script of a call that is refused before it runs.
+fn refused_call() -> Vec<Scripted> {
+    vec![sudo(json!({"argv": ["true"]})), Scripted::text("Refused.")]
+}
+
+/// Only the owner's own turn, in a place only he writes in, may call it: a
+/// shared place, a private guild channel and a task are each refused before
+/// any card (the rest of the callers who may not: the next test). The owner's
+/// own DM asks.
 #[tokio::test]
 async fn only_the_owners_own_private_turn_may_call_it() {
-    let call = || vec![sudo(json!({"argv": ["true"]})), Scripted::text("Refused.")];
+    let call = refused_call;
     // A shared channel and a private one in a guild.
     for (place, says) in [
         ("channel:900000000000000077", "not offered in a shared one"),
@@ -639,6 +644,19 @@ async fn only_the_owners_own_private_turn_may_call_it() {
         "task",
     )
     .await;
+    // The owner's own DM asks.
+    let r = rig(call(), |_| {});
+    let sid = r.session(Some(&format!("dm:{OWNER}")));
+    let res = r.owners_turn(&sid, "do it").await;
+    assert_eq!(res.stop_reason, "awaiting_confirm", "{res:?}");
+}
+
+/// Nor may the self loop, an MCP client's session, an agent's or a job's
+/// submission or a bot's turn call it, each refused before any card; and no
+/// routine's grant names it.
+#[tokio::test]
+async fn no_loop_client_agent_job_or_bot_may_call_it() {
+    let call = refused_call;
     // The self loop's and an MCP client's executions.
     for principal in [crate::rsi::backlog::PRINCIPAL, crate::mcp_server::PRINCIPAL] {
         let r = rig(call(), |c| {
@@ -709,11 +727,6 @@ async fn only_the_owners_own_private_turn_may_call_it() {
     refused(&r, &sid, &res, "another participant's", "a bot").await;
     // The routines' grants never name it.
     assert!(crate::routine::grant::NEVER.contains(&TOOL));
-    // The owner's own DM asks.
-    let r = rig(call(), |_| {});
-    let sid = r.session(Some(&format!("dm:{OWNER}")));
-    let res = r.owners_turn(&sid, "do it").await;
-    assert_eq!(res.stop_reason, "awaiting_confirm", "{res:?}");
 }
 
 /// Only the owner's own press approves: an agent's process on the CLI is
