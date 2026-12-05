@@ -50,6 +50,9 @@ mod vault;
 pub(crate) mod view;
 mod work;
 
+/// The two programs `look.theseus`'s `process` and `log` parts ask, which a test points at stand-ins.
+#[cfg(test)]
+pub(crate) use theseus::System;
 pub(crate) use vault::vault_named;
 pub(crate) use work::clip1;
 
@@ -157,7 +160,9 @@ impl Tool for LookTheseus {
 
     fn description(&self) -> &str {
         "Look at Theseus itself: its model profiles and which is live, each provider and whether its key \
-         resolved, its health and the build that runs; when asked for (`ontology`), its kinds, categories \
+         resolved, its health and the build that runs; `process`: the daemon as a process (pid, uptime, \
+         memory, binary, unit state); `log`: its journal (`since`, `match`, `limit`); when asked for \
+         (`ontology`), its kinds, categories \
          and pending proposals, and the people it holds by name; `proposals`: Jev's waiting ones, paged, \
          a person once, to go through with the owner. Use this for such questions; Theseus's \
          own command line in a shell is not the way, and the floor holds it. Never a key's value. Changes \
@@ -304,6 +309,9 @@ fn output(text: String, look: &str) -> ToolOutput {
 pub struct Board {
     core: OnceLock<Weak<Core>>,
     vault: OnceLock<Arc<OpReader>>,
+    /// Where `look.theseus`'s `process` and `log` parts find the two programs they ask: the system's, unless a
+    /// test says otherwise.
+    system: OnceLock<theseus::System>,
 }
 
 impl Board {
@@ -315,6 +323,16 @@ impl Board {
     /// it: it is read here, in the daemon, for the look alone.
     pub fn set_vault(&self, op: Arc<OpReader>) {
         let _ = self.vault.set(op);
+    }
+
+    /// Point the `process` and `log` parts at other programs (a test's stand-ins).
+    #[cfg(test)]
+    pub(crate) fn set_system(&self, system: theseus::System) {
+        let _ = self.system.set(system);
+    }
+
+    fn system(&self) -> theseus::System {
+        self.system.get().cloned().unwrap_or_default()
     }
 
     /// The daemon's reader of the vault, for the one other thing that checks an
@@ -351,8 +369,15 @@ impl Board {
                     Err(e) => return fail(e),
                 };
                 let (session, turn) = (tc.session_id.to_string(), tc.turn_id.to_string());
+                // What the parts that run a program need: where they are, the input, and the scrubber and its
+                // cuts for the journal's lines (as `proc.list`'s rows).
+                let (system, input) = (self.system(), input.clone());
+                let (scrubber, cuts) = (core.tools.scrubber.clone(), tc.scrubber.cuts());
                 Box::pin(async move {
                     let mut said = theseus::words(&core, target.as_ref(), &parts, &ask);
+                    let (more, log) =
+                        theseus::programs(&core, &system, &parts, &input, scrubber, cuts).await;
+                    said.push_str(&more);
                     if parts.contains(&"view") {
                         // Its proof walks the store: on the blocking pool, as the owner's `view.show`.
                         let read = tokio::task::spawn_blocking(move || {
@@ -364,7 +389,11 @@ impl Board {
                             }),
                         );
                     }
-                    Ok((output(said, THESEUS), None, None))
+                    let mut out = output(said, THESEUS);
+                    if let Some(counts) = log {
+                        out.meta["log"] = counts;
+                    }
+                    Ok((out, None, None))
                 })
             }
             WORK => {

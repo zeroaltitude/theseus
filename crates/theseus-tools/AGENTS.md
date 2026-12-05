@@ -22,7 +22,9 @@ Key modules: `fs.rs`, `fs_stat.rs`, `git.rs`, `git_status.rs`, `git_show.rs`, `t
   `Limits::line_bytes` (16 MiB) and the call's `call_bytes` (64 MiB); a directory's entries and total size by a walk that stops at
   50,000 entries or 3 s; the filesystem's free and total space (`sys::space`, `statvfs`). A cut count says "at least" and which limit;
   a missing path is answered, not refused; a FIFO, socket or device is described and never opened; the floor is never entered and is
-  counted as left out. `sys.rs` is the one place that words a size, a count, a moment and its age.
+  counted as left out. `sys.rs` is the one place that words a size, a count, a moment and its age. It also reads the machine for
+  `proc.list` and `host.info` (core's `look/machine.rs`) and this process's own memory for `look.theseus`'s `process` part (`own_rss`
+  from `/proc/self/stat`, `own_peak_rss` from `getrusage`): never a process's environment, and a test holds the source to that.
 - `src/git_status.rs` (`git.status`; the same amendment): the branch (or the commit a detached head is at), its upstream with
   the commits ahead and behind (counted to 10,000, `branch_remote_tracking_ref_name` maps the config's remote and merge ref
   through the remote's fetch refspecs), a merge, rebase, cherry-pick, revert or bisect in progress, and the staged (index

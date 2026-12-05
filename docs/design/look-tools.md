@@ -16,7 +16,8 @@ sub-commands exists.
 - **`look.theseus`** (`look/theseus.rs`): the profiles and which is live and why; each provider and whether its key is
   `ready`, `still resolving` or `not resolved`, with where it is read from (`vault`, `environment`, `file`), as health says;
   the daemon's health in a few lines; the build. It never gives a key's value, the vault item a key comes from, or the text
-  of a failure.
+  of a failure. Named in `what` (and in no default look), it also gives the daemon as a process (`process`) and the journal
+  of the theseus user units (`log`): `docs/design/safe-tools.md`.
 - **`look.vault`** (`look/vault.rs`, `secrets/look.rs`): the daemon, with its own token and its existing time limit
   (`OP_TIMEOUT`), asks the vault's program who the token is, which vaults it sees, and the items of one vault or of all, and
   joins that with `[secrets]`: which setting reads which item, resolved or not. An item is its id, its title, its category

@@ -155,3 +155,59 @@ waits: to wait for something that changes on its own, `job.wait` on that job end
 
 **To the rest of the turn it is a loop like any other.** The repeat guard counts a loop in which nothing ran, and a wait runs;
 the progress step counts a loop that read nothing new, as it counts one that ran `sleep`. Neither is changed.
+
+## `look.theseus`: `process` and `log` (`theseus-core/src/look/theseus/`: `process.rs`, `journal.rs`, `system.rs`)
+
+`look.theseus` gains two parts, named in `what` and in no default look (a call that names neither is as it was). They keep
+the tool's wall (the owner's own turn in a private place only they write in; told, and asked first when the turn has read
+outside text), and answer, in the order of the parts, after the words of the others.
+
+**`process`** is the daemon as a process, for `pgrep theseusd`, `ps -o rss`, `ls -l` of the installed binary and `systemctl
+--user status`: its pid; how long it has run and since when; its memory now and at most (`sys::own_rss` reads its own `stat`
+and `sys::own_peak_rss` its resource usage); the binary it runs, with "that file has been replaced since this daemon started:
+a restart runs another build" when the kernel says its file is gone; its build (version and the first 12 characters of the
+commit); and its user unit's state, last start and how many times systemd restarted it. The unit is the `.service` that this
+process's own cgroup names (`/proc/self/cgroup`: the deepest such component that is not the user manager's `user@N.service`),
+and only when its name is plain (letters, digits and `:_.@\-`, 128 characters, none starting with `-`), because it is the one
+word handed to a program. A process a shell or a session started says so and asks nothing.
+
+**`log`** is the journal of the theseus user units, for `journalctl --user -u 'theseus*'`, with three arguments:
+
+- `since`: a span (`90s`, `30m`, `2h`, `1d`, `1w`) or a time in UTC (`2026-12-05`, `2026-12-05 09:00`, `2026-12-05T09:00:30Z`);
+  anything else is refused, in words that give the shapes back. It is worded in the answer as the instant it was and how
+  long ago.
+- `match`: a substring of the line (case matters; at most 200 characters; an empty one is refused rather than read as none).
+- `limit`: 1 to 500 lines, 100 by default. **`limit` is also `proposals`' page** (1 to 100, 25), so a call that names both
+  parts and gives it is refused, in words that say to ask twice; and `since`, `match`, `limit` and `min_confidence` without
+  their part are refused, as `limit` and `min_confidence` already were without `proposals`.
+
+It reads the newest 5,000 lines of the units since `since`, and says so when there were that many ("the newest 5,000, which is
+all it reads: `since` narrows it"). Each line is cleaned (a control character is a space, so a line cannot add a line or move a
+cursor), cut at a known value's edge, and masked by the scrubber for every value the vault has given. **`match` is read on the
+masked text**, so it cannot be used to find out, one character at a time, whether a line holds a known value: the echo of the
+`match` in the header is masked too. The newest `limit` matching lines are shown oldest first, each to 500 characters and all
+to 40,000 (the older ones go first, and the footer says how many and why), and the answer says how many lines it read, how many
+matched and how many it showed, and puts the three in the result's meta (`log: {read, matched, shown}`). The program's own
+banners ("-- No entries --") are not lines.
+
+**No shell, no `PATH`, one fixed program for each** (`system.rs`). `systemctl --user --no-pager show -p ActiveState -p SubState
+-p ActiveEnterTimestamp -p NRestarts -- <unit>` and `journalctl --user --no-pager --quiet --output=short-iso -u 'theseus*' -n
+5000 [--since '<UTC>']` are run by absolute path (`/usr/bin`, else `/bin`) with an argument list built from parts the code
+checked: the unit's validated name, an instant it computed, a count. Nothing a model typed is a word of it; `match` is applied
+here, to what came back. The child gets **none of the daemon's environment** (`env_clear`) but `XDG_RUNTIME_DIR`,
+`DBUS_SESSION_BUS_ADDRESS` and `HOME`, which a user's tools need to find their bus, and `LC_ALL=C`; its standard input is
+`/dev/null`; it is killed when the call is dropped; it has eight seconds to answer; and its answer is read to 4 MiB, past which
+its pipe is closed and it is stopped. A program that gave no answer is **said in the part's place, in one line**, by class
+(not on this machine, did not answer in time, stopped with its first line of complaint, said too much), and costs the rest of
+the call nothing.
+
+**Never the daemon's environment, arguments, files or sockets.** `process` asks for four properties of one unit by name, never
+`Environment` or `ExecStart`; the daemon's own numbers come from its `stat` and its resource usage, not from `status` or
+`environ`; the journal's lines are what the daemon logged, scrubbed. A test hands each program a canary in the daemon's
+environment and holds that it never arrives and is in no answer, node or ledger row.
+
+Tests: the parser, the program's argument list, the words (order, `match` before `limit`, masking, control characters, cuts,
+the cap, banners, the 5,000 note), the unit's name and its refusals, and the program runner (answer, complaint, missing, slow,
+over the cap without waiting for the child, no environment) are `look/theseus/tests_parts.rs`; the whole core, behind the wall,
+with stand-ins for the two programs, is `config_change/tests_look_parts.rs`.
+

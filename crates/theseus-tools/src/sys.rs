@@ -229,6 +229,30 @@ pub fn page_size() -> u64 {
     u64::try_from(n).ok().filter(|n| *n > 0).unwrap_or(4096)
 }
 
+/// This process's resident memory now, in bytes, from its own `stat` (`/proc/self/stat`: no other file of it is
+/// read). `None` when the kernel will not say.
+pub fn own_rss() -> Option<u64> {
+    let text = std::fs::read_to_string("/proc/self/stat").ok()?;
+    let (.., pages) = parse_stat(&text)?;
+    Some(pages.saturating_mul(page_size()))
+}
+
+/// The most resident memory this process has held, in bytes, as the kernel counts it for it (`getrusage`). `None`
+/// when the kernel will not say.
+pub fn own_peak_rss() -> Option<u64> {
+    // SAFETY: `getrusage` only writes the zeroed struct it is given.
+    let mut usage: libc::rusage = unsafe { std::mem::zeroed() };
+    // SAFETY: `usage` is a writable `rusage` that outlives the call.
+    if unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut usage) } != 0 {
+        return None;
+    }
+    // `ru_maxrss` is in kibibytes on Linux.
+    u64::try_from(usage.ru_maxrss)
+        .ok()
+        .filter(|k| *k > 0)
+        .map(|k| k.saturating_mul(1024))
+}
+
 /// How long the machine has been up, in seconds (`/proc/uptime`).
 pub fn uptime_secs() -> Option<f64> {
     uptime_of(&std::fs::read_to_string("/proc/uptime").ok()?)
@@ -637,6 +661,18 @@ mod tests {
         assert_eq!(elapsed(2 * 86_400 + 4 * 3600 + 59), "2 d 4 h");
         assert_eq!(uptime_of("12345.67 54321.00\n"), Some(12345.67));
         assert_eq!(uptime_of(""), None);
+    }
+
+    /// This process's own memory is read from its own `stat` and its resource usage: both are something, and the
+    /// most it has held is not less than a fraction of what it holds.
+    #[test]
+    fn this_process_reports_its_own_memory() {
+        let held = vec![7u8; 8 << 20];
+        let now = own_rss().expect("this process's stat");
+        let peak = own_peak_rss().expect("this process's usage");
+        assert!(now >= 8 << 20, "{now}");
+        assert!(peak >= now / 2, "{peak} of {now}");
+        assert_eq!(held[0], 7);
     }
 
     /// No code in this file opens a process's environment: no reader names it, and the only files joined onto a
