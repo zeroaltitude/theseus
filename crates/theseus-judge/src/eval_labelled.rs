@@ -86,6 +86,19 @@ pub fn set(pack: &str) -> Result<Vec<LabelledCase>> {
     serde_json::from_str(text).with_context(|| format!("fixtures/eval/{pack}.json"))
 }
 
+/// A labelled set read from a file (`jev-probe --eval-file`), in the fixtures' shape: a set can be
+/// measured before it is embedded. Its case names are unique, as an embedded set's are.
+pub fn parse_set(text: &str) -> Result<Vec<LabelledCase>> {
+    let cases: Vec<LabelledCase> = serde_json::from_str(text)?;
+    let mut names = std::collections::BTreeSet::new();
+    for c in &cases {
+        if !names.insert(c.name.as_str()) {
+            bail!("the case name {} is used twice", c.name);
+        }
+    }
+    Ok(cases)
+}
+
 /// The bar a labelled set is measured against: 80% of its own cases, rounded up
 /// (the owner, 2026-10-30 16:01, "the bars should all be set to about 80% of the
 /// total cases"). A ratio with an explicit rounding rule, never an integer
@@ -101,6 +114,20 @@ mod tests {
     use crate::builders::{prepare, Input};
     use crate::pack::by_name;
     use crate::state::NoScrub;
+
+    /// A set read from a file is an embedded set's shape, and a name used twice is refused.
+    #[test]
+    fn a_set_from_a_file_has_the_embedded_shape_and_unique_names() {
+        let cases = parse_set(SECURITY_V4).unwrap();
+        assert_eq!(cases.len(), set("security.v4").unwrap().len());
+        let one = serde_json::to_value(&set("security.v4").unwrap()[0].name).unwrap();
+        let twice = format!(
+            r#"[{{"name":{one},"why":"a","input":{{}},"expect":{{}}}},{{"name":{one},"why":"b","input":{{}},"expect":{{}}}}]"#
+        );
+        let e = parse_set(&twice).unwrap_err().to_string();
+        assert!(e.contains("used twice"), "{e}");
+        assert!(parse_set(r#"[{"name":"x","why":"y","input":{},"expect":{},"extra":1}]"#).is_err());
+    }
 
     /// Every case parses as its pack's input, and asks each question it
     /// expects an answer to, with an option the question offers.
