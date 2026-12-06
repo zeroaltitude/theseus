@@ -26,11 +26,19 @@ The turn resolves `n` against that request's `tools`, and for an MCP tool:
 - `theseus mcp` lists it under its server with who set it aside and why, health's line counts it (`McpServerStatus.aside`),
   and `mcp.list` carries it (`McpListResult.aside`). Neither field is on the wire when nothing is set aside.
 
+**The 400 is about the definition that was sent**, so a tool is set aside only if it is still offered as that definition
+(`McpTool::offers_as`): a server that listed it differently while the call was in flight (a corrected one) has a tool the
+refusal says nothing of, which stays offered, while the turn that sent the old one leaves it out and asks again.
+
 It is held while the server lists the tool with the definition that was refused (`aside::definition_digest`): a changed
 listing offers it again, and a restart forgets it, so the first request that carries it meets the 400 again and sets it
 aside again. Nothing else is read this way: a 400 about anything else in the request (`tools.2.cache_control`, a
-message), or about a built-in tool, fails the turn as it did. For a server that signs in, the provider's words are shown
-as fixed words when they hold a value Theseus keeps (`McpTool::safe_words`).
+message), or about a built-in tool, fails the turn as it did.
+
+**Every word that says a tool is not offered is one line, bounded, and masked of every value Theseus keeps, whatever
+the server's sign-in** (`McpTool::masked`): the provider's words, the check's reason, and the tool's own name, since a
+server chooses its tools' names and its schema's fields and the provider echoes some. A reason is at most 300 characters
+and each name in its path 40; what is remembered of tools already said is a digest each, and at most 4,096 of them.
 
 ## Line 3: the listing is checked when it is listed
 

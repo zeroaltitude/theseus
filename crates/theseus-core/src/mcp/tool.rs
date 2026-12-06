@@ -117,20 +117,22 @@ impl McpTool {
         &self.server.name
     }
 
-    /// `words` as a place that shows them may (issue 71): a server that signs in is shown no value Theseus keeps
-    /// (the provider's words about a tool may echo what the request held), and [`super::aside::WITHHELD`] takes
-    /// the place of those that hold one. Any other server's are shown as they are.
-    pub(super) fn safe_words(&self, words: &str) -> String {
-        if self.server.cfg.oauth.is_none() {
-            return words.to_string();
-        }
-        match crate::scrub::Scrubber::from_board(self.secrets.clone())
-            .scrub(words)
-            .1
-        {
-            0 => words.to_string(),
-            _ => super::aside::WITHHELD.to_string(),
-        }
+    /// `text` as a place that shows it may (issue 71): every value Theseus keeps is masked in it, whatever the
+    /// server's sign-in. What says a tool is not offered (the provider's words, the check's reason, the tool's own
+    /// name) may echo what a request held, or hold a value a server chose to put there.
+    pub(super) fn masked(&self, text: &str) -> String {
+        crate::scrub::Scrubber::from_board(self.secrets.clone())
+            .scrub(text)
+            .0
+    }
+
+    /// Whether the definition a request sent for this tool (its `tools[n]`) is the one the tool is offered with now.
+    /// A provider's 400 is about what was sent: a server that listed the tool differently since has a tool that
+    /// 400 says nothing of.
+    pub(super) fn offers_as(&self, sent: &Value) -> bool {
+        sent["name"].as_str() == Some(self.wire.as_str())
+            && sent["description"].as_str() == Some(self.description.as_str())
+            && sent["input_schema"] == self.schema
     }
 
     /// The server's own hints, shown and never acted on.

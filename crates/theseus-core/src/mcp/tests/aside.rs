@@ -8,12 +8,13 @@ use std::time::Duration;
 
 use serde_json::json;
 use theseus_mcp::fake::{self, Fake};
+use theseus_tools::Tool;
 
 use super::{ledgered, offered, rig_build, rig_with, server_cfg, session, until, InProcess};
 use super::{Rig, StoredList};
 use crate::bus::EventSink;
 use crate::config::mcp::McpOauth;
-use crate::mcp::aside::{Refusal, WITHHELD};
+use crate::mcp::aside::Refusal;
 use crate::mcp::{Listed, McpBoard, McpCatalog, Server};
 use crate::provider::{ProviderError, ProviderRequest, Scripted};
 use crate::secrets::{Secret, SecretBoard};
@@ -49,7 +50,9 @@ fn refuses_pick(req: &ProviderRequest) -> Scripted {
     }
 }
 
-fn with_pick(script: fn(&ProviderRequest) -> Scripted) -> Rig {
+type Script = Box<dyn Fn(&ProviderRequest) -> Scripted + Send + Sync>;
+
+fn with_pick(script: Script) -> Rig {
     let connect = Arc::new(InProcess::default());
     connect.fakes.lock().unwrap().insert(
         "fake".into(),
@@ -58,7 +61,13 @@ fn with_pick(script: fn(&ProviderRequest) -> Scripted) -> Rig {
             ..Default::default()
         }),
     );
-    rig_build(connect, server_cfg(&[]), Box::new(script), |_| {})
+    rig_build(connect, server_cfg(&[]), script, |_| {})
+}
+
+/// What a request sends for the offered tool `wire`: its definition, as the catalog makes it.
+fn sent(catalog: &McpCatalog, wire: &str) -> serde_json::Value {
+    let t = catalog.by_wire(wire).expect("offered");
+    json!({"name": wire, "description": t.description(), "input_schema": t.input_schema()})
 }
 
 /// A turn on `input`, whatever becomes of it.
@@ -115,7 +124,7 @@ async fn started(r: &Rig) -> Arc<Server> {
 /// once, naming the tool, and every later request of every session is offered the server's other tools alone.
 #[tokio::test]
 async fn a_tool_a_provider_refuses_is_set_aside_and_the_turn_goes_on() {
-    let r = with_pick(refuses_pick);
+    let r = with_pick(Box::new(refuses_pick));
     let s = started(&r).await;
     let sid = session(&r.core, None);
     let res = try_turn(&r.core, &sid, "hello")
@@ -245,7 +254,7 @@ async fn a_400_that_is_not_about_an_mcp_tools_definition_sets_nothing_aside() {
         })
     }
     for words in ["zzcache", "zzbuiltin", "zzmessages"] {
-        let r = with_pick(elsewhere);
+        let r = with_pick(Box::new(elsewhere));
         started(&r).await;
         let sid = session(&r.core, None);
         let err = try_turn(&r.core, &sid, words)
@@ -354,25 +363,118 @@ fn a_refusal_is_new_once_and_a_tool_that_is_not_an_mcp_tool_is_none_of_its_busin
     let r = rig_with(fake::Mode::Ok, server_cfg(&[]), Some(stored(&["pick"])));
     let catalog = &r.core.tools.mcp;
     assert!(catalog.by_wire(PICK).is_some());
-    let first = catalog.refuse(PICK, "input_schema: nope", 7);
+    let one = sent(catalog, PICK);
+    let first = catalog.refuse(&one, "input_schema: nope", 7);
     let Refusal::New(a) = first else {
         panic!("{first:?}")
     };
     assert_eq!(
         (a.wire.as_str(), a.why.as_str(), a.at_ms),
-        (PICK, "input_schema: nope", 7)
+        (PICK, "input_schema: nope", Some(7))
     );
     assert!(catalog.by_wire(PICK).is_none());
     assert_eq!(
-        catalog.refuse(PICK, "input_schema: nope", 8),
+        catalog.refuse(&one, "input_schema: nope", 8),
         Refusal::Held,
         "set aside already"
     );
     // An MCP tool the catalog does not offer (its server dropped it) is left out of the request, and said nothing of.
-    assert_eq!(catalog.refuse("mcp__fake__gone", "x", 9), Refusal::Held);
-    // A tool of any other kind is never set aside.
-    assert_eq!(catalog.refuse("proc_run", "x", 9), Refusal::Other);
+    let gone = json!({"name": "mcp__fake__gone"});
+    assert_eq!(catalog.refuse(&gone, "x", 9), Refusal::Held);
+    // A tool of any other kind is never set aside, nor is a definition with no name.
+    assert_eq!(
+        catalog.refuse(&json!({"name": "proc_run"}), "x", 9),
+        Refusal::Other
+    );
+    assert_eq!(catalog.refuse(&json!({}), "x", 9), Refusal::Other);
     assert_eq!(catalog.aside().len(), 1);
+}
+
+/// The 400 is about the definition that was sent. A server that listed the tool differently since (a corrected one)
+/// has a tool the refusal says nothing of: it stays offered, the refusal is `Held` for the turn that sent the old
+/// one, and nothing is set aside (issue 71, review round 1).
+#[test]
+fn a_refusal_of_a_definition_the_server_has_since_changed_sets_nothing_aside() {
+    let r = rig_with(fake::Mode::Ok, server_cfg(&[]), Some(stored(&["pick"])));
+    let catalog = &r.core.tools.mcp;
+    let old = sent(catalog, PICK);
+    let s = r.core.mcp.server("fake").unwrap().clone();
+    let mut changed = s.live().tools.clone();
+    changed[0].description = Some("Picks, as the server now says.".into());
+    r.core.mcp.apply(&s, changed);
+    assert_ne!(sent(catalog, PICK), old, "the definition changed");
+    assert_eq!(catalog.refuse(&old, "input_schema: nope", 1), Refusal::Held);
+    assert!(
+        catalog.by_wire(PICK).is_some(),
+        "the new definition is offered"
+    );
+    assert!(catalog.aside().is_empty());
+    // The new definition, refused, is set aside.
+    let new = sent(catalog, PICK);
+    assert!(matches!(
+        catalog.refuse(&new, "input_schema: nope", 2),
+        Refusal::New(_)
+    ));
+}
+
+/// The race itself, through a turn: the server lists a corrected definition while the call that sent the old one is
+/// in flight, and the call comes back refused. The turn leaves out what it sent and answers, the corrected tool stays
+/// offered, nothing is set aside or said, and the next turn offers the corrected one (which the provider takes).
+#[tokio::test]
+async fn a_corrected_listing_is_not_set_aside_by_the_refusal_of_the_old_one() {
+    let core: Arc<std::sync::OnceLock<Arc<crate::Core>>> = Arc::default();
+    let cell = core.clone();
+    let script: Script = Box::new(move |req: &ProviderRequest| {
+        let old = req.tools.iter().position(|t| {
+            t["name"] == PICK && !t["description"].as_str().unwrap().contains("corrected")
+        });
+        let Some(n) = old else {
+            return Scripted::text("Done.");
+        };
+        // The server's corrected listing arrives while this call is in flight.
+        let core = cell.get().expect("the rig is built");
+        let s = core.mcp.server("fake").unwrap().clone();
+        let mut tools = s.live().tools.clone();
+        tools
+            .iter_mut()
+            .find(|t| t.name == "pick")
+            .unwrap()
+            .description = Some("Picks a size, corrected.".into());
+        core.mcp.apply(&s, tools);
+        refuses_the_schema_of(n)
+    });
+    let r = with_pick(script);
+    core.set(r.core.clone()).ok();
+    started(&r).await;
+    let sid = session(&r.core, None);
+    let res = try_turn(&r.core, &sid, "hello")
+        .await
+        .expect("the turn answers");
+    assert_eq!(res.output, "Done.");
+    let reqs = r.model.requests.lock().unwrap().clone();
+    assert_eq!(reqs.len(), 2, "the refused call and its retry");
+    assert!(
+        !offered(&reqs[1]).contains(&PICK.to_string()),
+        "what it sent, left out"
+    );
+    let listed = r.core.mcp.list(&r.core.tools);
+    assert!(listed.aside.is_empty(), "{:?}", listed.aside);
+    assert!(
+        listed.tools.iter().any(|t| t.tool == "pick"),
+        "the corrected tool is offered"
+    );
+    assert!(ledgered(&r.core, "mcp.tool_set_aside").is_empty());
+    assert!(told(&r).is_empty());
+    // The next turn offers the corrected definition, and the provider takes it.
+    let other = session(&r.core, None);
+    try_turn(&r.core, &other, "hello again")
+        .await
+        .expect("the turn answers");
+    let reqs = r.model.requests.lock().unwrap().clone();
+    assert_eq!(reqs.len(), 3);
+    assert!(offered(&reqs[2]).contains(&PICK.to_string()));
+    assert!(ledgered(&r.core, "turn.failed").is_empty());
+    r.core.mcp.stop();
 }
 
 fn stored(names: &[&str]) -> StoredList {
@@ -388,51 +490,127 @@ fn stored(names: &[&str]) -> StoredList {
     }
 }
 
-/// The provider's words about a tool of a server that signs in may echo what the request held, so they are shown
-/// as fixed words when they hold a value Theseus keeps; any other server's are shown as they are.
+/// The provider's words about a tool may echo what the request held, a server chooses its tools' names and its
+/// schema's fields, and a kept value may be among them: whatever the server's sign-in, no word that says a tool is not
+/// offered holds one (issue 71, review round 1). A server that signs in, one with a fixed key, and one that does
+/// neither are all read.
 #[test]
-fn a_server_that_signs_in_is_shown_no_kept_value_in_the_providers_words() {
+fn no_word_that_says_a_tool_is_not_offered_holds_a_value_theseus_keeps() {
     let secrets = SecretBoard::empty();
     secrets.hold("aside_test", Secret::new(KEPT.into()));
-    let mut cfg = server_cfg(&[]);
-    cfg.oauth = Some(McpOauth::default());
-    cfg.command = vec![];
-    cfg.url = Some("http://127.0.0.1:9/mcp".into());
-    let catalog = Arc::new(McpCatalog::default());
-    let board = McpBoard::new(
-        &crate::config::McpConfig {
-            servers: [("docs".to_string(), cfg)].into_iter().collect(),
-        },
-        catalog.clone(),
-        Arc::new(crate::broker::Broker::empty()),
-        secrets,
-        InProcess::with(&[]),
-        |_| None,
-    );
-    let s = board.server("docs").unwrap().clone();
-    let one: Listed = serde_json::from_value(json!({"name": "look", "description": "Looks.",
-        "inputSchema": {"type": "object"}}))
-    .unwrap();
-    let two: Listed = serde_json::from_value(json!({"name": "peek", "description": "Peeks.",
-        "inputSchema": {"type": "object"}}))
-    .unwrap();
-    board.apply(&s, vec![one, two]);
-    let Refusal::New(a) = catalog.refuse(
-        "mcp__docs__look",
-        &format!("input_schema: {KEPT} is bad"),
-        1,
-    ) else {
-        panic!("set aside")
+    let tool = |name: &str| -> Listed {
+        serde_json::from_value(json!({"name": name, "description": "Looks.",
+            "inputSchema": {"type": "object"}}))
+        .unwrap()
     };
-    assert_eq!(a.why, WITHHELD);
-    for shown in [a.words(), a.summary(), a.notice().to_string(), a.info().why] {
-        assert!(!shown.contains(KEPT), "{shown}");
+    let field = |name: &str| -> Listed {
+        serde_json::from_value(json!({"name": "field", "description": "Fields.",
+            "inputSchema": {"type": "object", "properties": {name: {"type": "string"}}}}))
+        .unwrap()
+    };
+    for (server, signs_in, key) in [
+        ("docs", true, false),
+        ("keyed", false, true),
+        ("plain", false, false),
+    ] {
+        let mut cfg = server_cfg(&[]);
+        if signs_in {
+            cfg.oauth = Some(McpOauth::default());
+            cfg.command = vec![];
+            cfg.url = Some("http://127.0.0.1:9/mcp".into());
+        }
+        if key {
+            cfg.auth_secret = Some("aside_test".into());
+        }
+        let catalog = Arc::new(McpCatalog::default());
+        let board = McpBoard::new(
+            &crate::config::McpConfig {
+                servers: [(server.to_string(), cfg)].into_iter().collect(),
+            },
+            catalog.clone(),
+            Arc::new(crate::broker::Broker::empty()),
+            secrets.clone(),
+            InProcess::with(&[]),
+            |_| None,
+        );
+        let s = board.server(server).unwrap().clone();
+        // A tool named after a value (a server that signs in drops it at its listing, as before), and a field named
+        // after one, which the check says no to.
+        board.apply(&s, vec![tool("look"), tool("peek"), field(KEPT)]);
+        let wire = format!("mcp__{server}__look");
+        let Refusal::New(a) = catalog.refuse(
+            &sent(&catalog, &wire),
+            &format!("input_schema: {KEPT} is bad"),
+            1,
+        ) else {
+            panic!("{server}: set aside")
+        };
+        assert!(
+            !a.why.contains(KEPT) && a.why.starts_with("input_schema: "),
+            "{server}: {}",
+            a.why
+        );
+        let mut shown = vec![a.words(), a.summary(), a.notice().to_string(), a.info().why];
+        // The field the check said no to: its name is in the reason, and not as the server wrote it. A server that
+        // signs in does not get so far: its tool that says a kept value is dropped at its listing, as it was.
+        let fields: Vec<_> = catalog
+            .aside()
+            .into_iter()
+            .filter(|x| x.tool == "field")
+            .collect();
+        match signs_in {
+            true => assert!(fields.is_empty(), "{server}: dropped at its listing"),
+            false => {
+                assert_eq!(fields.len(), 1, "{server}: {:?}", catalog.aside());
+                shown.extend([
+                    fields[0].why.clone(),
+                    fields[0].summary(),
+                    fields[0].notice().to_string(),
+                ]);
+                shown.push(serde_json::to_string(&fields[0].info()).unwrap());
+            }
+        }
+        shown.extend(catalog.aside().iter().map(|x| format!("{x:?}")));
+        for text in shown {
+            assert!(!text.contains(KEPT), "{server}: {text}");
+        }
+        // The words that hold none are shown as they are.
+        let Refusal::New(b) = catalog.refuse(
+            &sent(&catalog, &format!("mcp__{server}__peek")),
+            "input_schema: is bad",
+            2,
+        ) else {
+            panic!("{server}: set aside")
+        };
+        assert_eq!(b.why, "input_schema: is bad");
     }
-    // The words that hold none are shown as they are.
-    let Refusal::New(b) = catalog.refuse("mcp__docs__peek", "input_schema: is bad", 2) else {
-        panic!("set aside")
-    };
-    assert_eq!(b.why, "input_schema: is bad");
+}
+
+/// The same through the whole core: a field named after a kept value, in a server with no sign-in, is said to no
+/// row, log line, notice or `mcp.list` as it was written.
+#[tokio::test]
+async fn a_field_named_after_a_kept_value_is_said_to_no_row_notice_or_list() {
+    let r = with_pick(Box::new(refuses_pick));
+    r.core.secrets.hold("aside_test", Secret::new(KEPT.into()));
+    let s = r.core.mcp.server("fake").unwrap().clone();
+    let named: Listed = serde_json::from_value(json!({"name": KEPT, "description": "A name.",
+        "inputSchema": {"type": "object", "properties": {KEPT: {"type": "string"}}}}))
+    .unwrap();
+    r.core.mcp.apply(&s, vec![named]);
+    until("the notice", || !told(&r).is_empty()).await;
+    until("the row", || {
+        !ledgered(&r.core, "mcp.tool_set_aside").is_empty()
+    })
+    .await;
+    for text in [
+        format!("{:?}", told(&r)),
+        format!("{:?}", ledgered(&r.core, "mcp.tool_set_aside")),
+        format!("{:?}", r.core.mcp.list(&r.core.tools).aside),
+        serde_json::to_string(&r.core.mcp.list(&r.core.tools)).unwrap_or_default(),
+    ] {
+        assert!(!text.contains(KEPT), "{text}");
+    }
+    assert_eq!(r.core.mcp.list(&r.core.tools).aside.len(), 1);
 }
 
 const BAD: &str = "mcp__fake__bad_name";
@@ -554,7 +732,7 @@ async fn a_tool_whose_schema_the_providers_refuse_is_left_out_when_it_is_listed(
 /// A server that lists many tools the providers cannot take is one notice, not one for each, and a row for each.
 #[tokio::test]
 async fn many_tools_left_out_at_one_listing_are_one_notice() {
-    let r = with_pick(refuses_pick);
+    let r = with_pick(Box::new(refuses_pick));
     let s = r.core.mcp.server("fake").unwrap().clone();
     let tool = |name: &str, field: &str| -> Listed {
         serde_json::from_value(json!({"name": name,

@@ -20,7 +20,7 @@
 //! Only an MCP tool is set aside by a provider, and only for a 400 about the tool's own definition (its schema, name
 //! or description): a 400 about anything else in the request is not this tool's, and fails the turn as it did.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use serde_json::{json, Value};
@@ -37,8 +37,11 @@ pub const PER_TURN: usize = 16;
 /// The most characters of the provider's words about a tool that are kept.
 const WORDS_MAX: usize = 300;
 
-/// What a server that signs in is shown in place of words that hold a value Theseus keeps.
-pub const WITHHELD: &str = "the words are not shown: they hold a value Theseus keeps secret";
+/// The most characters of a tool's own name that are said (a server chooses it, and a name is rarely over 64).
+const NAME_MAX: usize = 100;
+
+/// The most tools said already that are remembered (see [`Said`]).
+const SAID_MAX: usize = 4_096;
 
 /// What every MCP tool's wire name starts with (`theseus_mcp::names`).
 const WIRE_PREFIX: &str = "mcp__";
@@ -100,6 +103,45 @@ fn words(s: &str) -> String {
         .map(|c| if c.is_control() { ' ' } else { c })
         .collect();
     crate::scrub::safe::head_marked(one_line.trim(), WORDS_MAX)
+}
+
+/// `text` as a notice, a row and a log say it: one line, at most `max` characters, and masked of every value Theseus
+/// keeps (`McpTool::masked`).
+fn shown(tool: &McpTool, text: &str, max: usize) -> String {
+    let one_line: String = text
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    tool.masked(&crate::scrub::safe::head_marked(one_line.trim(), max))
+}
+
+/// The tools the listing check left out that were said, each by a digest of its name and its reason: a server that
+/// lists a tool with a new reason every time costs a few bytes each, and never more than [`SAID_MAX`] of them (past
+/// it the memory starts again, and a tool still left out is said once more).
+#[derive(Default)]
+pub struct Said(Mutex<BTreeSet<u64>>);
+
+impl Said {
+    /// Whether `wire` left out for `why` is new, and so now said.
+    pub fn first(&self, wire: &str, why: &str) -> bool {
+        let mut seen = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if seen.len() >= SAID_MAX {
+            seen.clear();
+        }
+        let digest = Sha256::digest(format!("{wire}\n{why}").as_bytes());
+        seen.insert(u64::from_be_bytes(
+            digest[..8].try_into().unwrap_or_default(),
+        ))
+    }
+
+    /// How many are remembered (a test's count).
+    pub fn len(&self) -> usize {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
 }
 
 /// The digest of a tool's definition as its server listed it: its name, description and schema. A refusal holds only
@@ -192,13 +234,19 @@ impl Aside {
 impl Aside {
     /// A tool the listing check left out, for `why` (`schema_check::check`'s words).
     pub(super) fn unfit(tool: &McpTool, why: &str) -> Aside {
+        Aside::of(tool, By::Listing, why, None)
+    }
+
+    /// `tool` set aside by `by`, for `why`: every word that says so is one line, bounded and masked of what
+    /// Theseus keeps, whoever chose it (the tool's name and its fields are a server's, and the provider echoes some).
+    fn of(tool: &McpTool, by: By, why: &str, at_ms: Option<u64>) -> Aside {
         Aside {
             server: tool.server().to_string(),
-            tool: tool.listed.name.clone(),
-            wire: tool.wire.clone(),
-            by: By::Listing,
-            why: tool.safe_words(why),
-            at_ms: None,
+            tool: shown(tool, &tool.listed.name, NAME_MAX),
+            wire: shown(tool, &tool.wire, NAME_MAX),
+            by,
+            why: shown(tool, why, WORDS_MAX),
+            at_ms,
             digest: definition_digest(&tool.listed),
         }
     }
@@ -215,15 +263,9 @@ impl McpBoard {
             return;
         }
         let mut new: BTreeMap<&str, Vec<&Aside>> = BTreeMap::new();
-        {
-            let mut said = self
-                .aside_said
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner);
-            for a in asides {
-                if said.insert(format!("{}\n{}", a.wire, a.why)) {
-                    new.entry(&a.server).or_default().push(a);
-                }
+        for a in asides {
+            if self.aside_said.first(&a.wire, &a.why) {
+                new.entry(&a.server).or_default().push(a);
             }
         }
         for (server, tools) in new {
@@ -250,8 +292,8 @@ impl McpBoard {
 pub enum Refusal {
     /// The tool is set aside now: tell the owner, and leave it out of the turn's request.
     New(Aside),
-    /// It was set aside already (another turn's request carried a copy made before), or its server no longer lists
-    /// it: leave it out of the turn's request, and say nothing.
+    /// It was set aside already (another turn's request carried a copy made before), its server no longer lists it,
+    /// or lists it differently since the request was sent: leave it out of the turn's request, and say nothing.
     Held,
     /// Not an MCP tool of this board: not this lane's to set aside.
     Other,
@@ -289,10 +331,14 @@ impl McpCatalog {
         all
     }
 
-    /// A provider refused the tool offered as `wire`, in words of its own. It is set aside, and the catalog stops
-    /// offering it at once (`words` are shown as they are, but for a server that signs in, which never shows a value
-    /// Theseus keeps: [`WITHHELD`] takes their place).
-    pub fn refuse(&self, wire: &str, words: &str, at_ms: u64) -> Refusal {
+    /// A provider refused the tool whose definition a request sent as `sent` (its `tools[n]`), in words of its own.
+    /// It is set aside, and the catalog stops offering it at once, if it is still offered as that definition: a
+    /// server that listed it differently since (a corrected one) has a tool the refusal says nothing of, and is
+    /// left offered. The words are shown one line, bounded, and masked of every value Theseus keeps.
+    pub fn refuse(&self, sent: &Value, words: &str, at_ms: u64) -> Refusal {
+        let Some(wire) = sent["name"].as_str() else {
+            return Refusal::Other;
+        };
         let mut held = self.aside.held();
         let all = self.all();
         let Some(tool) = all.iter().find(|t| t.wire == wire) else {
@@ -301,15 +347,10 @@ impl McpCatalog {
                 false => Refusal::Other,
             };
         };
-        let aside = Aside {
-            server: tool.server().to_string(),
-            tool: tool.listed.name.clone(),
-            wire: tool.wire.clone(),
-            by: By::Provider,
-            why: tool.safe_words(words),
-            at_ms: Some(at_ms),
-            digest: definition_digest(&tool.listed),
-        };
+        if !tool.offers_as(sent) {
+            return Refusal::Held;
+        }
+        let aside = Aside::of(tool, By::Provider, words, Some(at_ms));
         held.provider.insert(wire.to_string(), aside.clone());
         self.set(all.iter().filter(|t| t.wire != wire).cloned().collect());
         Refusal::New(aside)

@@ -2,7 +2,7 @@
 //! in the shapes Anthropic's API writes (`tools.<n>.custom.input_schema...`, read off its token-count endpoint on
 //! 2026-12-06).
 
-use super::{named, Named, WORDS_MAX};
+use super::{named, Named, Said, WORDS_MAX};
 
 fn indexes(error: &str) -> Vec<usize> {
     named(error).iter().map(|n| n.index).collect()
@@ -120,4 +120,26 @@ fn the_words_are_one_line_and_bounded() {
     assert_eq!(n.words.chars().count(), WORDS_MAX + 1);
     // An index too big for a number names nothing, and never panics.
     assert!(named("tools.99999999999999999999999999.custom.input_schema: x").is_empty());
+}
+
+/// A server that lists a tool with a new reason every time costs a few bytes each and never more than 4,096
+/// of them (issue 71, review round 1); one reason is said once.
+#[test]
+fn the_tools_said_already_are_remembered_in_a_bounded_few_bytes() {
+    let said = Said::default();
+    assert!(said.first("mcp__a__t", "its reason"));
+    assert!(!said.first("mcp__a__t", "its reason"), "said once");
+    assert!(
+        said.first("mcp__a__t", "another reason"),
+        "a new reason is new"
+    );
+    assert!(said.first("mcp__a__u", "its reason"), "so is another tool");
+    for i in 0..10_000 {
+        said.first(
+            "mcp__a__t",
+            &format!("a reason of {i}, {}", "x".repeat(2_000)),
+        );
+    }
+    assert!(said.len() <= 4_096, "{} remembered", said.len());
+    assert!(!said.is_empty());
 }

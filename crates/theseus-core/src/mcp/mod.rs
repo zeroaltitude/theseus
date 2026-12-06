@@ -587,8 +587,8 @@ pub struct McpBoard {
     /// by its wire name and the keys taken out.
     fit_said: Mutex<std::collections::BTreeSet<String>>,
     /// The tools the listing check left out that were said (`aside.rs`, issue
-    /// 71), each by its wire name and why.
-    aside_said: Mutex<std::collections::BTreeSet<String>>,
+    /// 71): a digest of each tool's name and reason, never many.
+    aside_said: aside::Said,
     /// Each server's last note's end, which its next note waits for, so the
     /// conversation that attached it reads them in the order they were asked
     /// for (`attached.rs` `note_turn`, issue 74).
@@ -636,7 +636,7 @@ impl McpBoard {
             signed: Mutex::default(),
             login: tokio::sync::Mutex::new(None),
             fit_said: Mutex::default(),
-            aside_said: Mutex::default(),
+            aside_said: aside::Said::default(),
             note_order: Mutex::default(),
             last_told: Mutex::default(),
             #[cfg(test)]

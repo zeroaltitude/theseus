@@ -41,6 +41,9 @@ const NAME_MAX: usize = 64;
 /// The most characters of a name or a value a reason quotes.
 const QUOTE_MAX: usize = 40;
 
+/// The most characters of a whole reason: a path of long names and a quoted value, cut.
+const REASON_MAX: usize = 300;
+
 /// The JSON Schema types.
 const TYPES: [&str; 7] = [
     "array", "boolean", "integer", "null", "number", "object", "string",
@@ -50,6 +53,10 @@ const TYPES: [&str; 7] = [
 /// part of the schema (`properties.mode.type must be ...`), never quoting more than [`QUOTE_MAX`] characters of
 /// any name or value in it.
 pub fn check(schema: &Value) -> Result<(), String> {
+    verdict(schema).map_err(|why| crate::scrub::safe::head_marked(&why, REASON_MAX))
+}
+
+fn verdict(schema: &Value) -> Result<(), String> {
     let Some(root) = schema.as_object() else {
         return Err("its schema is not an object".into());
     };
@@ -74,7 +81,7 @@ pub fn check(schema: &Value) -> Result<(), String> {
     }
     root_properties(root)?;
     if !matches!(root.get("required"), None | Some(Value::Null)) {
-        names("required", &root["required"])?;
+        names(&[Part::Key("required")], &root["required"])?;
     }
     match root.get("$schema") {
         None | Some(Value::Null) => {}
@@ -96,7 +103,7 @@ pub fn check(schema: &Value) -> Result<(), String> {
             ))
         }
     }
-    walk(root, "", true)
+    walk(root, &mut Vec::new(), true)
 }
 
 /// Whether `uri` names a dialect the providers take, and if so whether it is the default, 2020-12.
@@ -208,91 +215,138 @@ fn kind(key: &str) -> Kind {
     }
 }
 
+/// Where in a schema a keyword is: the keys and the positions above it. A reason says it, and only a reason builds
+/// the words, so a schema that passes costs no string.
+#[derive(Clone, Copy)]
+enum Part<'s> {
+    Key(&'s str),
+    Item(usize),
+}
+
+/// The way from the root to the keyword being read.
+type Path<'s> = Vec<Part<'s>>;
+
+/// `path` in words: `properties.a.anyOf[1].minLength`, each key one line and at most [`QUOTE_MAX`] characters.
+fn at(path: &[Part<'_>]) -> String {
+    let mut out = String::new();
+    for part in path {
+        match part {
+            Part::Key(k) if out.is_empty() => out.push_str(&line(k)),
+            Part::Key(k) => {
+                out.push('.');
+                out.push_str(&line(k));
+            }
+            Part::Item(i) => out.push_str(&format!("[{i}]")),
+        }
+    }
+    out
+}
+
 /// The keywords of one schema (an object) at `path`, each read as the kind of value it holds. At the root, a
 /// `null` is read as absent.
-fn walk(schema: &Map<String, Value>, path: &str, root: bool) -> Result<(), String> {
+fn walk<'s>(schema: &'s Map<String, Value>, path: &mut Path<'s>, root: bool) -> Result<(), String> {
     for (key, value) in schema {
         if !(root && value.is_null()) {
-            read(kind(key), value, &join(path, key))?;
+            path.push(Part::Key(key));
+            let done = read(kind(key), value, path);
+            path.pop();
+            done?;
         }
     }
     Ok(())
 }
 
-/// `value`, at `at`, as a keyword of `kind` holds it.
-fn read(kind: Kind, value: &Value, at: &str) -> Result<(), String> {
+/// `value`, at `path` (which ends in its keyword), as a keyword of `kind` holds it.
+fn read<'s>(kind: Kind, value: &'s Value, path: &mut Path<'s>) -> Result<(), String> {
     let is_names = |v: &Value| v.as_object().is_some_and(|m| m.values().all(unique_names));
     match kind {
-        Kind::Schema => one(value, at),
-        Kind::Schemas => many(value, at),
-        Kind::SchemaMap => map(value, at),
-        Kind::Type => type_names(value, at),
-        Kind::Names => names(at, value),
-        Kind::NamesMap => must(is_names(value), at, "map names to lists of names"),
-        Kind::List => must(value.is_array(), at, "be a list"),
-        Kind::Count => must(is_count(value), at, "be a whole number, 0 or more"),
-        Kind::Number => must(value.is_number(), at, "be a number"),
+        Kind::Schema => one(value, path),
+        Kind::Schemas => many(value, path),
+        Kind::SchemaMap => map(value, path),
+        Kind::Type => type_names(value, path),
+        Kind::Names => names(path, value),
+        Kind::NamesMap => must(is_names(value), path, "map names to lists of names"),
+        Kind::List => must(value.is_array(), path, "be a list"),
+        Kind::Count => must(is_count(value), path, "be a whole number, 0 or more"),
+        Kind::Number => must(value.is_number(), path, "be a number"),
         Kind::OverZero => must(
             value.as_f64().is_some_and(|n| n > 0.0),
-            at,
+            path,
             "be a number over 0",
         ),
-        Kind::Text => must(value.is_string(), at, "be a string"),
-        Kind::Flag => must(value.is_boolean(), at, "be true or false"),
+        Kind::Text => must(value.is_string(), path, "be a string"),
+        Kind::Flag => must(value.is_boolean(), path, "be true or false"),
         Kind::Id => must(
             value.as_str().is_some_and(no_fragment),
-            at,
+            path,
             "be a string with no fragment",
         ),
         Kind::Anchor => must(
             value.as_str().is_some_and(anchor_ok),
-            at,
+            path,
             "be a name of letters, digits, _, . and -",
         ),
         Kind::Free => Ok(()),
     }
 }
 
-/// `at` held what it must (`ok`), or says it must `be`.
-fn must(ok: bool, at: &str, be: &str) -> Result<(), String> {
+/// The keyword at `path` held what it must (`ok`), or the reason says it must `be`.
+fn must(ok: bool, path: &[Part<'_>], be: &str) -> Result<(), String> {
     match ok {
         true => Ok(()),
-        false => Err(format!("{at} must {be}")),
+        false => Err(format!("{} must {be}", at(path))),
     }
 }
 
 /// A schema: an object read by [`walk`], or true or false.
-fn one(v: &Value, at: &str) -> Result<(), String> {
+fn one<'s>(v: &'s Value, path: &mut Path<'s>) -> Result<(), String> {
     match v {
         Value::Bool(_) => Ok(()),
-        Value::Object(m) => walk(m, at, false),
+        Value::Object(m) => walk(m, path, false),
         _ => Err(format!(
-            "{at} must be a schema (an object, or true or false)"
+            "{} must be a schema (an object, or true or false)",
+            at(path)
         )),
     }
 }
 
 /// A list of one or more schemas.
-fn many(v: &Value, at: &str) -> Result<(), String> {
+fn many<'s>(v: &'s Value, path: &mut Path<'s>) -> Result<(), String> {
     let list = v.as_array().filter(|a| !a.is_empty());
     let Some(list) = list else {
-        return Err(format!("{at} must be a list of one or more schemas"));
+        return Err(format!(
+            "{} must be a list of one or more schemas",
+            at(path)
+        ));
     };
-    list.iter()
-        .enumerate()
-        .try_for_each(|(i, s)| one(s, &format!("{at}[{i}]")))
+    for (i, s) in list.iter().enumerate() {
+        path.push(Part::Item(i));
+        let done = one(s, path);
+        path.pop();
+        done?;
+    }
+    Ok(())
 }
 
 /// An object whose values are schemas.
-fn map(v: &Value, at: &str) -> Result<(), String> {
+fn map<'s>(v: &'s Value, path: &mut Path<'s>) -> Result<(), String> {
     let Some(m) = v.as_object() else {
-        return Err(format!("{at} must be an object whose values are schemas"));
+        return Err(format!(
+            "{} must be an object whose values are schemas",
+            at(path)
+        ));
     };
-    m.iter().try_for_each(|(k, s)| one(s, &join(at, k)))
+    for (k, s) in m {
+        path.push(Part::Key(k));
+        let done = one(s, path);
+        path.pop();
+        done?;
+    }
+    Ok(())
 }
 
 /// A type name, or a list of one or more, none twice.
-fn type_names(v: &Value, at: &str) -> Result<(), String> {
+fn type_names(v: &Value, path: &[Part<'_>]) -> Result<(), String> {
     let one_name = |t: &Value| t.as_str().is_some_and(|t| TYPES.contains(&t));
     let ok = match v {
         Value::String(_) => one_name(v),
@@ -304,14 +358,14 @@ fn type_names(v: &Value, at: &str) -> Result<(), String> {
     };
     must(
         ok,
-        at,
+        path,
         "be one of array, boolean, integer, null, number, object, string, or a list of them",
     )
 }
 
 /// A list of names, none twice (`required`).
-fn names(at: &str, v: &Value) -> Result<(), String> {
-    must(unique_names(v), at, "be a list of names, none twice")
+fn names(path: &[Part<'_>], v: &Value) -> Result<(), String> {
+    must(unique_names(v), path, "be a list of names, none twice")
 }
 
 fn unique_names(v: &Value) -> bool {
@@ -350,23 +404,18 @@ fn anchor_ok(a: &str) -> bool {
         && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
 }
 
-fn join(path: &str, key: &str) -> String {
-    match path.is_empty() {
-        true => key.to_string(),
-        false => format!("{path}.{key}"),
-    }
-}
-
-/// `s`, cut to [`QUOTE_MAX`] characters, saying so.
-fn cut(s: &str) -> String {
+/// `s` as one line, cut to [`QUOTE_MAX`] characters, saying so.
+fn line(s: &str) -> String {
     let one_line: String = s
         .chars()
         .map(|c| if c.is_control() { ' ' } else { c })
         .collect();
-    format!(
-        "\"{}\"",
-        crate::scrub::safe::head_marked(&one_line, QUOTE_MAX)
-    )
+    crate::scrub::safe::head_marked(&one_line, QUOTE_MAX)
+}
+
+/// `s` quoted: one line, cut to [`QUOTE_MAX`] characters.
+fn cut(s: &str) -> String {
+    format!("\"{}\"", line(s))
 }
 
 /// A value as a reason quotes it: a string quoted, anything else as its JSON, both cut.

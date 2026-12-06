@@ -196,6 +196,29 @@ fn a_reason_quotes_at_most_a_line_of_what_the_server_wrote() {
     assert!(!said.contains('\n'), "{said}");
     let said = why(&json!({"type": "x".repeat(500)}));
     assert!(said.len() < 200 && !said.contains('\n'), "{said}");
+    // A name below the root, in the path of a reason, is bounded too, and so is the whole of it (issue 71, review
+    // round 1): a megabyte of key is a line.
+    let huge = "k\n".repeat(500_000);
+    for schema in [
+        root(json!({"$defs": {huge.clone(): {"type": "foo"}}})),
+        field(json!({"properties": {huge.clone(): {"type": "foo"}}})),
+        field(json!({"anyOf": [{"properties": {huge.clone(): {"minLength": -1}}}]})),
+    ] {
+        let said = why(&schema);
+        assert!(said.chars().count() <= 301, "{} characters", said.len());
+        assert!(!said.contains('\n'), "{said}");
+        assert!(
+            said.contains("must "),
+            "the reason is still a reason: {said}"
+        );
+    }
+    // A path of deep long names is cut as a whole.
+    let mut deep = json!({"type": "foo"});
+    for _ in 0..30 {
+        deep = json!({"properties": {"n".repeat(60): deep}});
+    }
+    let said = why(&field(deep));
+    assert!(said.chars().count() <= 301, "{} characters", said.len());
 }
 
 #[test]

@@ -35,15 +35,14 @@ impl TurnRunner {
         let at_ms = theseus_protocol::now_unix_ms();
         let mut left_out: Vec<String> = Vec::new();
         for named in aside::named(message) {
-            let Some(wire) = compiled
-                .request
-                .tools
-                .get(named.index)
-                .and_then(|d| d["name"].as_str())
-            else {
+            // What the request sent for the tool: the 400 is about that definition.
+            let Some(sent) = compiled.request.tools.get(named.index) else {
                 continue;
             };
-            match self.tools.mcp.refuse(wire, &named.words, at_ms) {
+            let Some(wire) = sent["name"].as_str() else {
+                continue;
+            };
+            match self.tools.mcp.refuse(sent, &named.words, at_ms) {
                 Refusal::New(a) => {
                     self.told_aside(t, &a);
                     left_out.push(wire.to_string());
