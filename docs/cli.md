@@ -173,7 +173,9 @@ A wake is a turn scheduled for a time; a reminder is a wake that posts a note.
   Jev each raise them. `theseus content SESSION` lists them, each with its source and how to call it wrong;
   `theseus content remove SESSION FLAG` (or `--all`) removes one, and is yours alone to run. In Discord, `/trust`
   removes the conversation's `injection` label and nothing else.
-- **`mcp`**: the MCP servers the config attaches: state, tools, postures. `theseus mcp`; `mcp restart NAME`;
+- **`mcp`**: the MCP servers the config attaches: state, tools, postures. `theseus mcp`; `mcp restart NAME` (the same
+  restart is the `mcp.restart` tool in your own private conversation, for a server parked `failed`, so a fixed cause needs
+  no terminal: `docs/design/mcp-restart.md`);
   `mcp login NAME [--manual]` signs in to a server that signs in in a browser (its table has `oauth`; its address is
   `https`): it prints the host you sign in at, and every place of its endpoints not its issuer's own (then you type
   `yes` at the terminal), then the address to open, waits for the redirect on 127.0.0.1 (or takes the whole address

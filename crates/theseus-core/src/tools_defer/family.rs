@@ -158,6 +158,10 @@ pub const FAMILIES: &[(&str, &str)] = &[
         "offer the owner a Sign in button for an MCP server that signs in; only his own press begins one",
     ),
     (
+        "mcp-restart",
+        "start an MCP server again that failed or is stuck, on the owner's word, and see whether it came up; it changes no setting",
+    ),
+    (
         "self",
         "propose and inspect changes to Theseus itself, and list what is open on its own development",
     ),
@@ -193,6 +197,9 @@ pub fn of_wire(wire: &str) -> String {
         // The owner's Sign in button for an MCP server (issue 59): its own
         // family, for the same bound.
         "mcp_sign_in_offer" | "google_sign_in_offer" | "alerts_confirm_offer" => "sign-in",
+        // An MCP server started again (issue 70): its own family, since the settings' is held to a
+        // token bound and this tool is the owner's one line, not a setting.
+        "mcp_restart" => "mcp-restart",
         "task_wait" | "task_fan_out" => HELPERS,
         // A request with a key from the vault loads with the vault's tools (issue 65).
         "http_request" => "vault",
@@ -450,6 +457,7 @@ mod tests {
             ("mcp_sign_in_offer", "sign-in"),
             ("google_sign_in_offer", "sign-in"),
             ("alerts_confirm_offer", "sign-in"),
+            ("mcp_restart", "mcp-restart"),
             ("daemon_restart", "settings"),
             ("mcp_attach", "settings"),
             ("mcp_detach", "settings"),

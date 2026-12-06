@@ -183,7 +183,8 @@ auth_secret = "docs_mcp_token"          # sent as a bearer token
     `notifications/initialized`, `tools/list`, and `prompts/list` when the server has prompts.
 - **States:** `starting`, `ready`, `exited`, `restarting`, `failed`. A crash restarts after 1 s, then 5 s,
   then 30 s. A third crash within 10 minutes leaves it `failed`, with the reason, until
-  `theseus mcp restart <name>`.
+  `theseus mcp restart <name>`, or the owner's asking for it in his own private conversation (the `mcp.restart`
+  tool, issue 70; `docs/design/mcp-restart.md`).
 - **Stop.** `theseus shutdown` sends SIGTERM to each server's process group and does not wait, because
   shutdown never waits. A server whose stdin closes ends on its own.
 - **`list_changed`** makes the board list again. The new list applies from the next turn's start, never
@@ -255,7 +256,7 @@ auth_secret = "docs_mcp_token"          # sent as a bearer token
 - **Health:** `mcp[]` gives each server's transport, state, pid, tools, prompts, calls, errors, last error,
   and start time. `theseus health` gets an `mcp:` line.
 - **CLI:** `theseus mcp` lists the servers and their tools, with postures and classes.
-  `theseus mcp restart <name>` restarts one.
+  `theseus mcp restart <name>` restarts one; the `mcp.restart` tool does the same from the owner's own chat.
 - **Observatory:** an MCP section. It shows each server, each tool's posture, class, and description, the
   stored and live digests, and a restart button. _(The Observatory retired, Part III Item 86. 36b left the cockpit's MCP view as a list of what it should show, not built: Part III Item 106.)_
 - **Ledger:** `mcp.started`, `mcp.ready`, `mcp.exited`, `mcp.failed`, `mcp.tools_changed`, and

@@ -66,7 +66,7 @@ fn about(server: &str) -> String {
 /// How a server refused, in the daemon's words, from the client's error
 /// (`theseus_mcp::Error`): the HTTP status and a standard code from its body,
 /// or a JSON-RPC error's number. None for any other failure.
-fn refusal(why: &str) -> Option<String> {
+pub(crate) fn refusal(why: &str) -> Option<String> {
     if let Some(rest) = why.strip_prefix("HTTP ") {
         let (status, body) = rest.split_once(": ").unwrap_or((rest, ""));
         let status: u16 = status.parse().ok()?;
@@ -109,7 +109,8 @@ pub(crate) fn failed_note(server: &str, why: &str) -> String {
     };
     format!(
         "{}{DOWN}: {how}, and after {CRASHES_TO_FAIL} tries Theseus stopped trying. The owner \
-         can start it again with `theseus mcp restart {server}`{sign_in}.",
+         can start it again from their own conversation (the `mcp_restart` tool) or with \
+         `theseus mcp restart {server}`{sign_in}.",
         about(server)
     )
 }

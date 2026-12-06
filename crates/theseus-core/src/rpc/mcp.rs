@@ -92,34 +92,18 @@ impl Core {
         })
     }
 
+    /// `mcp.restart`: the one road `theseus mcp restart` and the `mcp.restart` tool share
+    /// (`McpBoard::restart_named`), so a refusal reads the same from either door.
     pub(super) fn mcp_restart(&self, p: McpRestartParams) -> Result<McpRestartResult, RpcFailure> {
-        match self.mcp.restart(&p.name) {
-            Some(crate::mcp::State::Disabled) => Err(RpcFailure::new(
-                error_code::INVALID_PARAMS,
-                format!(
-                    "MCP server {} is disabled (enabled = false in its [mcp.servers] table)",
-                    p.name
-                ),
-            )),
-            Some(was) => Ok(McpRestartResult {
+        match self.mcp.restart_named(&p.name) {
+            Ok(was) => Ok(McpRestartResult {
                 name: p.name,
                 was: was.as_str().into(),
             }),
-            None => {
-                let known: Vec<String> = self.mcp.status().into_iter().map(|s| s.name).collect();
-                Err(RpcFailure::new(
-                    error_code::INVALID_PARAMS,
-                    format!(
-                        "no MCP server {:?} is configured (the servers: {})",
-                        p.name,
-                        if known.is_empty() {
-                            "none".into()
-                        } else {
-                            known.join(", ")
-                        }
-                    ),
-                ))
-            }
+            Err(refused) => Err(RpcFailure::new(
+                error_code::INVALID_PARAMS,
+                refused.words(&p.name),
+            )),
         }
     }
 }

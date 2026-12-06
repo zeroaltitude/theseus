@@ -1794,6 +1794,7 @@ impl ToolRuntime {
             }
             Backend::Harness
                 if tool.name() == crate::extend::PROPOSE
+                    || tool.name() == crate::mcp::restart::RESTART
                     || crate::config_change::mcp_attach::is_async(tool.name()) =>
             {
                 self.run_extend(tc, correlation_id, tool.as_ref(), call)
@@ -1880,6 +1881,9 @@ impl ToolRuntime {
             }
             // Run again after a restart: a request that was out is never sent again (issue 65).
             crate::web::request::REQUEST => crate::web::request::again(),
+            // Run again after a restart: whether the server was started again is not known, and it is
+            // never asked again (issue 70).
+            crate::mcp::restart::RESTART => crate::mcp::restart::again(),
             // The history of those changes, and the undo of one (issue 22).
             crate::config_change::history::HISTORY => {
                 crate::config_change::history::run(self, tc, &call.input)
@@ -1914,17 +1918,7 @@ impl ToolRuntime {
             }
             crate::rsi::pr::PROPOSE => Err(crate::rsi::pr::INTERRUPTED.into()),
             // Read-only, and for a self session alone (theseus-cudar).
-            crate::rsi::evidence::EVIDENCE => {
-                match crate::rsi::own_tree::is_self(self, tc.session_id) {
-                    true => crate::rsi::evidence::run(
-                        self.self_pr.state_dir(),
-                        tc.store,
-                        theseus_protocol::now_unix_ms(),
-                        &call.input,
-                    ),
-                    false => Err("only a self session may read its evidence".into()),
-                }
-            }
+            crate::rsi::evidence::EVIDENCE => self.run_evidence(tc, &call.input),
             name if crate::task_graph::tools::is_edit(name) => {
                 let said_yes = ran_at == Posture::Approve;
                 let approved = said_yes
@@ -1970,8 +1964,11 @@ impl ToolRuntime {
             Err(why) => (ResultStatus::Error, why, Value::Null),
         };
         // A request's answer is outside text, a 4xx or 5xx is an error, and one that may have
-        // reached its server unanswered is unknown (issue 65).
-        let (status, external) = match tool.name() == crate::web::request::REQUEST {
+        // reached its server unanswered is unknown (issue 65); so is a restart a stop cut short
+        // (issue 70), which says no more than that.
+        let (status, external) = match tool.name() == crate::web::request::REQUEST
+            || tool.name() == crate::mcp::restart::RESTART
+        {
             true => result_node::sent(status, &meta),
             false => (status, None),
         };
@@ -2169,6 +2166,8 @@ pub fn build_runtime(
         crate::config_change::register(cfg, &mut r);
         // The owner's Sign in button for an MCP server, offered (issue 59).
         r.register(Arc::new(crate::mcp::offer::Offer));
+        // An MCP server started again from the owner's own conversation (issue 70), where one can exist.
+        crate::mcp::restart::register(cfg, &mut r);
         // The owner's Confirm alerts button, offered where an AWS account is bound (issue 59).
         aws.iter()
             .map(|_| crate::aws::offer::tool())

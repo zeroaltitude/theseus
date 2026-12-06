@@ -42,6 +42,7 @@ pub mod oauth;
 pub mod offer;
 pub mod offered;
 pub mod prompts;
+pub mod restart;
 pub mod schema_check;
 pub mod schema_fit;
 mod sign_in;
@@ -342,6 +343,11 @@ struct Live {
     crashes: VecDeque<Instant>,
     /// Crashes since the last start that stayed up, or the last restart.
     crash_count: u64,
+    /// How many times it came up, and how many connections or starts of it ended without staying
+    /// up (a crash, or a wait for a sign-in). Never reset: `mcp.restart` reads what its start
+    /// came to by their change (`restart.rs`).
+    ups: u64,
+    downs: u64,
 }
 
 impl Live {
@@ -434,7 +440,8 @@ impl Server {
                     (State::Ready, Some(c)) => return Ok(c.clone()),
                     (State::Failed, _) => {
                         return Err(format!(
-                        "MCP server {} has failed ({}); `theseus mcp restart {}` starts it again",
+                        "MCP server {} has failed ({}); the `mcp_restart` tool starts it again in \
+                         the owner's own conversation, and so does `theseus mcp restart {}`",
                         self.name,
                         l.last_error.as_deref().unwrap_or("it crashed"),
                         self.name
@@ -1022,6 +1029,7 @@ impl McpBoard {
             l.started_at_ms = Some(theseus_protocol::now_unix_ms());
             l.protocol = Some(protocol.clone());
             l.last_error = None;
+            l.ups += 1;
         });
         let digest = s.live().digest.clone();
         self.record(McpReady {
@@ -1047,6 +1055,7 @@ impl McpBoard {
             l.pid = None;
             l.last_error = Some(why.clone());
             l.crash_count += 1;
+            l.downs += 1;
             l.crashes.push_back(now);
             while l
                 .crashes
@@ -1103,6 +1112,7 @@ impl McpBoard {
             l.pid = None;
             l.last_error = Some(why.to_string());
             l.forget_crashes();
+            l.downs += 1;
         });
         if tell {
             tracing::warn!(server = %s.name, why, "MCP server needs a sign-in");
