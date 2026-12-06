@@ -202,11 +202,12 @@ pub fn risk_of(req: &ConfirmRequest) -> &'static str {
         "spends"
     } else if t.starts_with("http.") || t.starts_with("web.") || t.starts_with("mcp:") {
         "network"
-    } else if t.starts_with("proc.") || t.starts_with("term.") {
+    } else if (t.starts_with("proc.") && t != "proc.list") || t.starts_with("term.") {
         "runs a program"
     } else if [
         "fs.read",
         "fs.list",
+        "fs.stat",
         "fs.grep",
         "fs.glob",
         "git.log",
@@ -219,6 +220,9 @@ pub fn risk_of(req: &ConfirmRequest) -> &'static str {
         "look.theseus",
         "look.vault",
         "look.work",
+        "proc.list",
+        "host.info",
+        "time.wait",
     ]
     .contains(&t)
     {

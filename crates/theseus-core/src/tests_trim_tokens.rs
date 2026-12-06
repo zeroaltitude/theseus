@@ -76,10 +76,13 @@ fn the_owner_shaped_cli_with_learned_tasks_fits_8000() {
     }
 }
 
-/// A place with room keeps what it learned: the demotion is for the budget, not for the family.
+/// A place with room keeps what it learned: the demotion is for the budget, not for the family. Without the
+/// owner shape's personas (as `the_dm_default_keeps_wake_at_and_defers_tasks` below): with them the DM reads 15,337
+/// tokens since the default safe tools (issue 72), over its 15,000, and has no room for a learned family; whether to
+/// raise the tool-loading budgets by what those tools cost is the owner's (`docs/design/safe-tools.md`).
 #[test]
 fn a_learned_family_that_fits_stays_loaded() {
-    let (core, _dir) = rig_of(OWNER_SHAPE);
+    let (core, _dir) = rig_of(&crate::tests_first_request::without_personas(OWNER_SHAPE));
     seed(&core, "dm", &["aws"]);
     assert!(first(&core, "dm").loaded.contains(&"aws_call".to_string()));
 }

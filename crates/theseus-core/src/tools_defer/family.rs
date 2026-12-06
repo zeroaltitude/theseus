@@ -35,7 +35,7 @@ pub const FAMILIES: &[(&str, &str)] = &[
     ),
     (
         "commands",
-        "run programs and shell commands; read, wait for and stop their background jobs",
+        "run programs and shell commands; read, wait for and stop their background jobs; list processes, read the machine's facts, pause a while",
     ),
     ("web", "search the web and fetch web pages"),
     (
@@ -183,7 +183,7 @@ pub fn of_wire(wire: &str) -> String {
         "context_history" => HISTORY,
         "file_read" => "files",
         "card_observed" => CARD,
-        "proc_run" => "commands",
+        "proc_run" | "proc_list" | "host_info" | "time_wait" => "commands",
         // A command as root loads only when asked for (lane D).
         "proc_sudo" => "sudo",
         "owner_ask" => "ask",
@@ -395,10 +395,16 @@ mod tests {
     fn wire_names_fall_into_their_families() {
         for (wire, want) in [
             ("fs_read", "files"),
+            ("fs_stat", "files"),
             ("git_diff", "files"),
+            ("git_status", "files"),
+            ("git_show", "files"),
             ("text_diff", "files"),
             ("file_read", "files"),
             ("proc_run", "commands"),
+            ("proc_list", "commands"),
+            ("host_info", "commands"),
+            ("time_wait", "commands"),
             ("plan_present", "plan"),
             ("plan_step", "plan"),
             ("job_wait", "commands"),

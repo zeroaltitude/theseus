@@ -3,7 +3,7 @@
 Toollets (spec §3.23, §3.24): small, typed, in-process tools behind one contract (`Tool`, in `src/lib.rs`). Read by
 theseus-core, whose `toolrun.rs` runs every call as a kernel action, and by theseus-sandbox.
 
-Key modules: `fs.rs`, `git.rs`, `proc.rs`, `paths.rs`. Read by: core.
+Key modules: `fs.rs`, `fs_stat.rs`, `git.rs`, `git_status.rs`, `git_show.rs`, `time_wait.rs`, `proc.rs`, `paths.rs`, `sys.rs`. Read by: core.
 
 - `rx.rs` (theseus-f2r2b): `is_match`, a regular expression match with a size limit, for a pattern a person or a model wrote outside this crate (a watch's `matches`).
 
@@ -17,6 +17,35 @@ Key modules: `fs.rs`, `git.rs`, `proc.rs`, `paths.rs`. Read by: core.
   `src/fs_walk.rs` (`walk_builder`, `walker`, `not_walked`), `src/git.rs` (`git.diff`, `git.log`,
   through gitoxide, no git CLI), `src/text.rs` (`text.diff`), `src/proc.rs` (`proc.run`, the escape hatch), and
   `src/image.rs`.
+- `src/fs_stat.rs` (`fs.stat`) and `src/sys.rs` (the owner's amendment to #230, 2026-12-05; `docs/design/safe-tools.md`): what is
+  at one or more paths without reading them as text. A file's kind, size, modified time, mode and, for text, its lines, counted through
+  `Limits::line_bytes` (16 MiB) and the call's `call_bytes` (64 MiB); a directory's entries and total size by a walk that stops at
+  50,000 entries or 3 s; the filesystem's free and total space (`sys::space`, `statvfs`). A cut count says "at least" and which limit;
+  a missing path is answered, not refused; a FIFO, socket or device is described and never opened; the floor is never entered and is
+  counted as left out. `sys.rs` is the one place that words a size, a count, a moment and its age. It also reads the machine for
+  `proc.list` and `host.info` (core's `look/machine.rs`) and this process's own memory for `look.theseus`'s `process` part (`own_rss`
+  from `/proc/self/stat`, `own_peak_rss` from `getrusage`): never a process's environment, and a test holds the source to that.
+- `src/git_status.rs` (`git.status`; the same amendment): the branch (or the commit a detached head is at), its upstream with
+  the commits ahead and behind (counted to 10,000, `branch_remote_tracking_ref_name` maps the config's remote and merge ref
+  through the remote's fetch refspecs), a merge, rebase, cherry-pick, revert or bisect in progress, and the staged (index
+  against the head's tree), unstaged (working tree against the index: git's stat shortcut, then the bytes to 4 MiB as
+  `git_state` reads them; `?` is a changed stat on a file too large to compare), untracked (a walk that honours `.gitignore`
+  and `.git/info/exclude`, never the global ignore file; a directory with nothing tracked is `dir/`; a nested repository is
+  `dir/`) and conflicted (index stages 1 to 3) files. It reads under the same rules as `git.diff`: the root's part of a larger
+  repository, no path on the floor (counted as left out), and it never writes, refreshes the index or runs a hook. A group lists
+  `max` files (50, at most 500) and says how many more; a scan that meets its time or entry limit says so. Renames are an
+  add and a delete, a mode change is not seen, and a checkout that converts line endings can show a file as changed.
+- `src/git_show.rs` (`git.show`; the same amendment): one revision. A commit's hash, parents, author and date (and the committer
+  when it is someone else), its message (60 lines, 6,000 characters) and its stat against its first parent (a merge says so; a
+  root commit is against the empty tree): the stat covers 300 files and says how many more, `diff` adds the diff to 40,000
+  characters (one file's to 8,000), whole files first, with the `git_diff` call that reads the rest; or `file` at the revision as
+  `fs.read` gives a file, numbered, in a window (`offset`, `limit` to 2,000 lines, the footer that names the offset to read
+  on), over a blob of at most 16 MiB (its size is read first), a binary, a link and a submodule said in words. The floor and the
+  root are checked before a blob is read, in history too (`Repo::check`); what it left out is counted.
+- `src/time_wait.rs` (`time.wait`; the same amendment): a bounded pause, as the job tools are: its schema and plan are here and the
+  core runs it (`toolrun/time_wait.rs`), since it hears a person's message through the turn's session (`Steer`), which ends it at
+  once. It waits `secs` and at most `[tools] job_wait_max_secs`, and says when it cut the ask; `why` is the plan's summary. Its
+  family is `time`, which `tools_defer::family` puts in `commands`.
 - **The file tools' walk and line endings.** `fs.glob`, `fs.grep` and `fs.list` share one `all` flag and one walk
   (`walk_builder`): "ignored" is `.gitignore`, `.ignore`, parents and `.git/info/exclude`, the global gitignore is
   never read, hidden files are skipped, and `.git` is never walked, with or without `all`. `fs.edit` matches a quote

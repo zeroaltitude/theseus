@@ -88,7 +88,7 @@ impl Unread {
 /// Whether an I/O error says the path the call named is not there to read:
 /// no such file, or a parent that is a file. That is the call's own mistake
 /// (a guessed or stale path), not a fault of the tool.
-fn names_nothing(e: &std::io::Error) -> bool {
+pub(crate) fn names_nothing(e: &std::io::Error) -> bool {
     e.kind() == std::io::ErrorKind::NotFound || e.raw_os_error() == Some(libc::ENOTDIR)
 }
 
@@ -124,7 +124,7 @@ impl From<std::io::Error> for Unread {
 }
 
 /// What a file type is, when it is not a regular file.
-fn not_regular(t: fs::FileType) -> Option<&'static str> {
+pub(crate) fn not_regular(t: fs::FileType) -> Option<&'static str> {
     use std::os::unix::fs::FileTypeExt;
     if t.is_file() {
         None

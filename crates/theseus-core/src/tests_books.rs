@@ -263,11 +263,10 @@ async fn a_fault_on_the_second_answers_frame_books_both_calls_and_holds_nothing(
 }
 
 /// The template's live profile reserves its 128,000-token output cap at $10
-/// per million ($1.28) and its input estimate (about $0.12 for the first
-/// call): a $1.50 limit fits the first call, not the second once the first's
-/// 30,000 tokens out ($0.30) are spent. The second loop asks the budget
-/// question, and its frame fails. ($1.40 fitted the first call by a few dozen
-/// tokens, so a longer tool description in the request tipped it.)
+/// per million ($1.28) and its input estimate at $2 per million (about 62,000 tokens, $0.12): a $1.50 limit
+/// fits the first call, not the second once the first's 30,000 tokens out ($0.30) are spent. The second loop asks
+/// the budget question, and its frame fails. ($1.40 fitted the first call by a few dozen tokens until proc.run's
+/// longer description (lane D's proc_sudo line) and the default safe tools of issue 72 took that room.)
 #[tokio::test]
 async fn a_fault_on_the_budget_question_books_the_loop_that_fit() {
     let first = billed(

@@ -44,11 +44,15 @@ use crate::secrets::OpReader;
 use crate::toolrun::TurnCtx;
 use crate::Core;
 
+pub(crate) mod machine;
 mod theseus;
 mod vault;
 pub(crate) mod view;
 mod work;
 
+/// The two programs `look.theseus`'s `process` and `log` parts ask, which a test points at stand-ins.
+#[cfg(test)]
+pub(crate) use theseus::System;
 pub(crate) use vault::vault_named;
 pub(crate) use work::clip1;
 
@@ -59,6 +63,11 @@ pub const WORK: &str = "look.work";
 pub const FAMILY: &str = "look";
 /// The tools' names, as the config's `[policy.tools]` checks them.
 pub const NAMES: [&str; 3] = [THESEUS, VAULT, WORK];
+
+/// Whether `name` is a look: the three above, and the two that look at the machine (`machine.rs`), which keep their wall.
+pub fn is_look(name: &str) -> bool {
+    NAMES.contains(&name) || machine::is(name)
+}
 
 /// Register the three tools, in a daemon that was started from a config: a file
 /// (`config_file`) or the vault's note (`config_copy`), either of which a start
@@ -73,6 +82,9 @@ pub fn register(cfg: &crate::Config, r: &mut Registry) {
         r.register(Arc::new(LookTheseus));
         r.register(Arc::new(LookVault));
         r.register(Arc::new(LookWork));
+        // What runs on this machine, and what the machine is: the looks' wall (`machine.rs`).
+        r.register(Arc::new(machine::ProcList));
+        r.register(Arc::new(machine::HostInfo));
     }
 }
 
@@ -81,6 +93,8 @@ fn about(tool: &str) -> &'static str {
     match tool {
         VAULT => "read the names in Theseus's vault",
         WORK => "read what work Theseus has going: its tasks, questions, projects, routines and reminders",
+        machine::PROC_LIST => "list the processes on this machine",
+        machine::HOST_INFO => "read this machine's facts: its time, host, load, memory and disks",
         _ => "look at what Theseus runs as",
     }
 }
@@ -114,7 +128,7 @@ fn worded(why: Option<&'static str>, tool: &str) -> Option<String> {
 /// from outside since the owner's last message, the call is put to the owner
 /// as any call that asks is, whatever its posture.
 pub(crate) fn ask_if_outside(tc: &TurnCtx<'_>, name: &str, plan: Plan) -> Plan {
-    if !NAMES.contains(&name) {
+    if !is_look(name) {
         return plan;
     }
     let (outside, steered) = outside_text(tc);
@@ -128,7 +142,7 @@ fn held(name: &str, outside: bool, steered: bool, way: &str, mut plan: Plan) -> 
         WORK => "read what work Theseus has going",
         n => about(n),
     };
-    if NAMES.contains(&name) {
+    if is_look(name) {
         if let Some(said) = hold_words(what, outside, steered, way) {
             plan.authority = Some(said);
         }
@@ -146,7 +160,9 @@ impl Tool for LookTheseus {
 
     fn description(&self) -> &str {
         "Look at Theseus itself: its model profiles and which is live, each provider and whether its key \
-         resolved, its health and the build that runs; when asked for (`ontology`), its kinds, categories \
+         resolved, its health and the build that runs; `process`: the daemon as a process (pid, uptime, \
+         memory, binary, unit state); `log`: its journal (`since`, `match`, `limit`); when asked for \
+         (`ontology`), its kinds, categories \
          and pending proposals, and the people it holds by name; `proposals`: Jev's waiting ones, paged, \
          a person once, to go through with the owner. Use this for such questions; Theseus's \
          own command line in a shell is not the way, and the floor holds it. Never a key's value. Changes \
@@ -293,6 +309,9 @@ fn output(text: String, look: &str) -> ToolOutput {
 pub struct Board {
     core: OnceLock<Weak<Core>>,
     vault: OnceLock<Arc<OpReader>>,
+    /// Where `look.theseus`'s `process` and `log` parts find the two programs they ask: the system's, unless a
+    /// test says otherwise.
+    system: OnceLock<theseus::System>,
 }
 
 impl Board {
@@ -304,6 +323,16 @@ impl Board {
     /// it: it is read here, in the daemon, for the look alone.
     pub fn set_vault(&self, op: Arc<OpReader>) {
         let _ = self.vault.set(op);
+    }
+
+    /// Point the `process` and `log` parts at other programs (a test's stand-ins).
+    #[cfg(test)]
+    pub(crate) fn set_system(&self, system: theseus::System) {
+        let _ = self.system.set(system);
+    }
+
+    fn system(&self) -> theseus::System {
+        self.system.get().cloned().unwrap_or_default()
     }
 
     /// The daemon's reader of the vault, for the one other thing that checks an
@@ -340,8 +369,15 @@ impl Board {
                     Err(e) => return fail(e),
                 };
                 let (session, turn) = (tc.session_id.to_string(), tc.turn_id.to_string());
+                // What the parts that run a program need: where they are, the input, and the scrubber and its
+                // cuts for the journal's lines (as `proc.list`'s rows).
+                let (system, input) = (self.system(), input.clone());
+                let (scrubber, cuts) = (core.tools.scrubber.clone(), tc.scrubber.cuts());
                 Box::pin(async move {
                     let mut said = theseus::words(&core, target.as_ref(), &parts, &ask);
+                    let (more, log) =
+                        theseus::programs(&core, &system, &parts, &input, scrubber, cuts).await;
+                    said.push_str(&more);
                     if parts.contains(&"view") {
                         // Its proof walks the store: on the blocking pool, as the owner's `view.show`.
                         let read = tokio::task::spawn_blocking(move || {
@@ -353,7 +389,11 @@ impl Board {
                             }),
                         );
                     }
-                    Ok((output(said, THESEUS), None, None))
+                    let mut out = output(said, THESEUS);
+                    if let Some(counts) = log {
+                        out.meta["log"] = counts;
+                    }
+                    Ok((out, None, None))
                 })
             }
             WORK => {
@@ -383,6 +423,8 @@ impl Board {
                         .map_err(ToolFailure::new)
                 })
             }
+            machine::PROC_LIST => machine::run_list(&core, tc, input),
+            machine::HOST_INFO => machine::run_host(input),
             _ => {
                 let ask = match vault::ask_of(input) {
                     Ok(a) => a,

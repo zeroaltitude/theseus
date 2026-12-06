@@ -198,8 +198,9 @@ fn example_template_uncommented_still_parses() {
     // batvg.2), drive.* (four, batvg.3), sheets.* and slides.* (three, batvg.4) and calendar.*
     // (two, batvg.5), task.wait (theseus-z9mze.2) and task.fan_out (theseus-z9mze.3), and the
     // tag tool-let family: aws.tag.list, .set and .clear (three, theseus-mgw.15); channel.read
-    // went (issue 46), and memory.lookup (D6 step 6); proc.sudo's line (lane D).
-    assert_eq!(cfg.policy.tools.len(), 78);
+    // went (issue 46), and memory.lookup (D6 step 6); proc.sudo's line (lane D); and fs.stat, git.status,
+    // git.show and time.wait (issue 72, the amendment to #230).
+    assert_eq!(cfg.policy.tools.len(), 82);
     assert_eq!(cfg.policy.tools["proc.sudo"], Posture::Approve);
     assert_eq!(cfg.policy.tools["aws.tag.list"], Posture::Approve);
     assert_eq!(cfg.policy.tools["aws.tag.set"], Posture::Approve);
@@ -375,14 +376,18 @@ fn example_template_lists_every_tool_under_policy_tools() {
         "fs.glob",
         "fs.grep",
         "fs.list",
+        "fs.stat",
         "git.diff",
         "git.log",
+        "git.status",
+        "git.show",
         "text.diff",
         "aws.describe",
         "term.read",
         "term.close",
         "job.read",
         "job.wait",
+        "time.wait",
     ];
     for r in reads {
         assert_eq!(set.get(r), Some(&Posture::Open), "{r}");

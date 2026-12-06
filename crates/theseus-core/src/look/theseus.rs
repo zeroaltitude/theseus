@@ -12,28 +12,47 @@
 //! `not resolved`, and where it is read from is `vault`, `environment` or
 //! `file`, as health says it. Paths, references and the settings file's text
 //! are not here; `config.show` reads settings.
+//!
+//! **`process` and `log`** (the owner's amendment to #230, 2026-12-05) look at the daemon as a process (`process.rs`:
+//! its pid, uptime and memory, the binary and build it runs, and its user unit's state and last start) and at the
+//! journal lines of the theseus user units (`journal.rs`: `since`, `match` and `limit`): what `pgrep`, `ps`,
+//! `systemctl --user status` and `journalctl --user` were run for. Neither is in "everything": a call names them.
+//! Each asks one fixed program (`system.rs`) with an argument list no model text reaches, a line of the journal is
+//! cleaned, cut and masked for every value the vault has given, and the daemon's environment is in neither.
 
 use std::fmt::Write;
+use std::sync::Arc;
 
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use crate::scrub::{Cuts, Scrubber};
 use crate::secrets::{SecretState, Source};
 use crate::turn::Target;
 use crate::Core;
 
+mod journal;
+mod process;
+mod system;
+
+pub(crate) use system::System;
+
 /// The parts of the look, in the order they are given.
 const PARTS: [&str; 4] = ["profiles", "providers", "health", "build"];
 /// What may be asked for: the four, and the ontology, which only a call that names it gets (it lists
-/// the owner's topics and people, so it is not part of "everything"); and this turn's view (issue 44,
-/// `look/view.rs`), which the look reads with the turn's own presence.
-const ASKABLE: [&str; 7] = [
+/// the owner's topics and people, so it is not part of "everything"); the daemon as a process and its journal
+/// (`process.rs`, `journal.rs`), which a call names; and this turn's view (issue 44, `look/view.rs`), which the
+/// look reads with the turn's own presence. The parts that run a program (`process`, `log`) and `view` come last,
+/// in this order, after the words the others give.
+const ASKABLE: [&str; 9] = [
     "profiles",
     "providers",
     "health",
     "build",
     "ontology",
     "proposals",
+    "process",
+    "log",
     "view",
 ];
 
@@ -48,6 +67,12 @@ struct Input {
     /// The `proposals` part: only those whose best proposal reaches this.
     #[serde(default)]
     min_confidence: Option<f64>,
+    /// The `log` part: only lines since this (`30m`, `2h`, `1d`, or a time in UTC).
+    #[serde(default)]
+    since: Option<String>,
+    /// The `log` part: only lines that hold this text.
+    #[serde(default, rename = "match")]
+    contains: Option<String>,
 }
 
 /// What the `proposals` part is asked: a page, and a floor on Jev's confidence.
@@ -62,21 +87,33 @@ const PROPOSALS_PAGE: u32 = 25;
 /// The most one call lists: the answer is words in the model's context.
 const PROPOSALS_CEILING: u32 = 100;
 
-/// The `proposals` part's page and floor, checked. They mean something only for that part, so a call
-/// that gives them without naming it is refused rather than answered with them dropped.
+/// Whether a call names a part.
+fn names(i: &Input, part: &str) -> bool {
+    i.what
+        .as_ref()
+        .is_some_and(|w| w.iter().any(|p| p.trim() == part))
+}
+
+/// What the `proposals` and `log` parts are asked, checked. A page, a floor and a window mean something for their
+/// own part only, so a call that gives them without naming it is refused rather than answered with them dropped;
+/// and `limit` is a page of proposals or of lines, so a call that names both parts and gives it is refused too.
 pub(super) fn ask_of(input: &Value) -> Result<Ask, String> {
     let i: Input = serde_json::from_value(input.clone()).map_err(|e| format!("bad input: {e}"))?;
-    let named = i
-        .what
-        .as_ref()
-        .is_some_and(|w| w.iter().any(|p| p.trim() == "proposals"));
-    if !named && (i.limit.is_some() || i.min_confidence.is_some()) {
-        return Err(
-            "`limit` and `min_confidence` are for the `proposals` part: name it in `what`".into(),
-        );
+    let (proposals, log) = (names(&i, "proposals"), names(&i, "log"));
+    if i.min_confidence.is_some() && !proposals {
+        return Err("`min_confidence` is for the `proposals` part: name it in `what`".into());
+    }
+    if (i.since.is_some() || i.contains.is_some()) && !log {
+        return Err("`since` and `match` are for the `log` part: name it in `what`".into());
+    }
+    if i.limit.is_some() && !proposals && !log {
+        return Err("`limit` is for the `proposals` and `log` parts: name one in `what`".into());
+    }
+    if i.limit.is_some() && proposals && log {
+        return Err("`limit` is a page of proposals or of log lines, and this call asks for both: ask for them in two calls".into());
     }
     let limit = i.limit.unwrap_or(PROPOSALS_PAGE);
-    if !(1..=PROPOSALS_CEILING).contains(&limit) {
+    if proposals && !(1..=PROPOSALS_CEILING).contains(&limit) {
         return Err(format!("`limit` is 1 to {PROPOSALS_CEILING}"));
     }
     if let Some(c) = i.min_confidence {
@@ -84,10 +121,47 @@ pub(super) fn ask_of(input: &Value) -> Result<Ask, String> {
             return Err("`min_confidence` is a probability, 0 to 1".into());
         }
     }
+    if log {
+        window(&i)?;
+    }
     Ok(Ask {
         limit,
         min_confidence: i.min_confidence,
     })
+}
+
+/// The `log` part's window, checked: `limit` 1 to 500 (100), `since` a span or a time in UTC, `match` some text.
+fn window(i: &Input) -> Result<journal::LogAsk, String> {
+    let limit = i.limit.unwrap_or(journal::DEFAULT);
+    if !(1..=journal::CEILING).contains(&limit) {
+        return Err(format!(
+            "`limit` is 1 to {} for the `log` part",
+            journal::CEILING
+        ));
+    }
+    let since = i.since.as_deref().map(journal::since_of).transpose()?;
+    let contains = match i.contains.as_deref().map(str::trim) {
+        None => None,
+        Some("") => return Err("`match` is empty: name the text to look for, or drop it".into()),
+        Some(m) if m.chars().count() > journal::MATCH_CHARS => {
+            return Err(format!(
+                "`match` is at most {} characters",
+                journal::MATCH_CHARS
+            ));
+        }
+        Some(m) => Some(m.to_string()),
+    };
+    Ok(journal::LogAsk {
+        since,
+        contains,
+        limit,
+    })
+}
+
+/// The `log` part's window, when the call names the part.
+fn log_ask_of(input: &Value) -> Result<Option<journal::LogAsk>, String> {
+    let i: Input = serde_json::from_value(input.clone()).map_err(|e| format!("bad input: {e}"))?;
+    names(&i, "log").then(|| window(&i)).transpose()
 }
 
 /// The parts asked for: all of them when none is named.
@@ -117,8 +191,9 @@ pub(super) fn words(core: &Core, target: Option<&Target>, parts: &[&str], ask: &
     let mut out = String::new();
     for p in parts {
         let part = match *p {
-            // Read with the turn's presence, by the look itself (`look/view.rs`).
-            "view" => continue,
+            // Read with the turn's presence, by the look itself (`look/view.rs`); and the two that run a
+            // program, which `programs` answers.
+            "view" | "process" | "log" => continue,
             "profiles" => profiles(core, target),
             "providers" => providers(core),
             "health" => health(core),
@@ -130,6 +205,63 @@ pub(super) fn words(core: &Core, target: Option<&Target>, parts: &[&str], ask: &
         out.push('\n');
     }
     out
+}
+
+/// The words of the parts that run a program, `process` then `log`, as they are given (after the others' words, as
+/// `view`'s are), and the log's counts. The journal is asked for on this task and read, cleaned and masked on a
+/// blocking thread, with the scrubber and the cuts the call was given. A program that gave no answer is said in
+/// the part's place and costs the call nothing else.
+pub(super) async fn programs(
+    core: &Core,
+    system: &System,
+    parts: &[&str],
+    input: &Value,
+    scrubber: Arc<Scrubber>,
+    cuts: Cuts,
+) -> (String, Option<Value>) {
+    let mut out = String::new();
+    if parts.contains(&"process") {
+        out.push_str(&process::words(core, system).await);
+        out.push('\n');
+    }
+    let mut meta = None;
+    if parts.contains(&"log") {
+        // The window was checked by `ask_of` before the call ran.
+        let Ok(Some(ask)) = log_ask_of(input) else {
+            return (out, meta);
+        };
+        let now = i64::try_from(theseus_protocol::now_unix_ms() / 1000).unwrap_or(0);
+        let args = journal::journal_args(ask.since.map(|s| journal::since_secs(s, now)));
+        match system::run(&system.journalctl, &args, system.wait).await {
+            Err(f) => {
+                let _ = writeln!(
+                    out,
+                    "Journal of the theseus user units: not read, {}.",
+                    f.words("journalctl")
+                );
+            }
+            Ok(raw) => {
+                let read = tokio::task::spawn_blocking(move || {
+                    journal::words(&raw, &ask, now, &|s| scrubber.scrub(s).0, &cuts)
+                })
+                .await;
+                match read {
+                    Ok((said, counts)) => {
+                        out.push_str(&said);
+                        meta = Some(counts);
+                    }
+                    Err(e) => {
+                        let _ = writeln!(
+                            out,
+                            "Journal of the theseus user units: it could not be read: {e}"
+                        );
+                    }
+                }
+            }
+        }
+        out.push('\n');
+    }
+    (out, meta)
 }
 
 /// The most of each list the ontology part gives.
@@ -452,16 +584,24 @@ pub(super) fn schema() -> Value {
         "properties": {
             "what": {
                 "type": "array",
-                "description": "Parts: profiles, providers, health, build, ontology, proposals, view (this turn's context). Omit: all but ontology, proposals, view.",
+                "description": "Parts: profiles, providers, health, build, ontology, proposals, process (the daemon's pid, uptime, memory, binary, unit), log (its journal), view (this turn's context). Omit: profiles, providers, health, build.",
                 "items": {"type": "string", "enum": ASKABLE}
             },
             "limit": {
                 "type": "integer",
-                "description": "proposals: at most this many (1-100, 25)."
+                "description": "proposals: at most this many (1-100, 25). log: at most this many lines (1-500, 100)."
             },
             "min_confidence": {
                 "type": "number",
                 "description": "proposals: only those at least this sure (0-1)."
+            },
+            "since": {
+                "type": "string",
+                "description": "log: only lines since this: 30m, 2h, 1d, or a UTC time such as 2026-12-05 09:00."
+            },
+            "match": {
+                "type": "string",
+                "description": "log: only lines that hold this text (case matters)."
             }
         },
         "additionalProperties": false
@@ -470,3 +610,5 @@ pub(super) fn schema() -> Value {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_parts;

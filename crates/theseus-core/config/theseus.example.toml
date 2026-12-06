@@ -747,8 +747,11 @@ agent_processes = ["claude", "codex", "gemini", "aider", "opencode", "openclaw"]
 "fs.glob"   = "open"
 "fs.grep"   = "open"
 "fs.list"   = "open"
+"fs.stat"   = "open"
 "git.diff"  = "open"
 "git.log"   = "open"
+"git.status" = "open"
+"git.show"   = "open"
 "text.diff" = "open"
 # writers: inherit enforcement; raise or lower per taste
 # "fs.edit"  = "notify"
@@ -806,6 +809,8 @@ agent_processes = ["claude", "codex", "gemini", "aider", "opencode", "openclaw"]
 # job.stop is judged as a run of the job's own program, as term.send is
 "job.read" = "open"
 "job.wait" = "open"
+# time.wait pauses for a few seconds, ended at once by a person's message (sleep, as a read)
+"time.wait" = "open"
 # "job.stop" = "notify"
 # a proposed extension (M7 43a): its directory frozen, started in L1, and tested;
 # nothing loads until you ack its card. Inherits enforcement, so each proposal is

@@ -79,6 +79,7 @@ pub(crate) mod reversible;
 mod self_pr;
 pub(crate) mod session_dir;
 mod steps;
+mod time_wait;
 pub(crate) mod told;
 mod turn_ctx;
 pub mod waits;

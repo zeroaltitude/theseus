@@ -1959,6 +1959,7 @@ impl Config {
                 .chain(crate::lsp::NAMES)
                 .chain(crate::history_tool::NAMES)
                 .chain(crate::look::NAMES)
+                .chain(crate::look::machine::NAMES)
                 .chain(crate::profile_tool::NAMES)
                 .chain(crate::card::tool::NAMES)
                 .chain(crate::rsi::pr::NAMES)

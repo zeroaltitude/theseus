@@ -15,10 +15,10 @@ use crate::turn::TurnRequest;
 use crate::{Config, Core};
 
 /// The template's live profile reserves its 128,000-token output cap at $10
-/// per million ($1.28) and its input estimate (about $0.12 for the first
-/// call): a $1.50 limit fits the first call, not the second once the first's
-/// 30,000 tokens out ($0.30) are spent. ($1.40 fitted the first call by a few
-/// dozen tokens, so a longer tool description in the request tipped it.)
+/// per million ($1.28) and its input estimate at $2 per million (about 62,000 tokens of every tool a test core
+/// loads, $0.12): a $1.50 limit fits the first call, not the second once the first's 30,000 tokens out are spent
+/// ($1.71). It was $1.40 until proc.run's longer description (lane D's proc_sudo line) and the default safe
+/// tools (issue 72) took the room the estimate had under it.
 #[tokio::test]
 async fn the_loop_that_asks_the_budget_question_writes_its_loop_ended_row() {
     let dir = tempfile::tempdir().unwrap();

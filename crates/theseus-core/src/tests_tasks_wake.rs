@@ -361,7 +361,11 @@ const DM_PERSON: [&str; 5] = ["commands", "files", "history", "reminders", "web"
 // sentence, 17 more tokens in the history family, which a DM loads and the terminal defers. Measured on a box.
 // And 10668 until proc.run's description pointed root work at proc.sudo (lane D): its sentence, 35 more tokens in
 // the commands family, which every place loads.
-const DM_PERSON_TOKENS: u64 = 10703;
+// And 10703 until the default safe tools (the owner's amendment to #230, issue 72): `fs_stat`, `git_status`,
+// `git_show`, `proc_list`, `host_info` and `time_wait` in the files and commands families that every private
+// place loads, and `proc_run`'s pointer to them: 1369 more tokens on their own (12037 without lane D).
+// Measured by this test on the merge of the two (land train 2).
+const DM_PERSON_TOKENS: u64 = 12072;
 const CLI_PERSON: [&str; 2] = ["commands", "files"];
 // And 7800 until the self card's look-before-asking sentence named `context_history` (issue 44): one
 // token more at the terminal, where the tool itself is deferred.
@@ -374,7 +378,9 @@ const CLI_PERSON: [&str; 2] = ["commands", "files"];
 // a box.
 // And 8051 until proc.run's description pointed root work at proc.sudo (lane D): its sentence, 35 more tokens in
 // the commands family, as in the DM.
-const CLI_PERSON_TOKENS: u64 = 8086;
+// And 8086 until the default safe tools (issue 72), as in the DM: 1369 more on their own (9420 without lane D).
+// Measured by this test on the merge of the two (land train 2).
+const CLI_PERSON_TOKENS: u64 = 9455;
 
 /// The shipped default (theseus-6su0y), which the rigs above turn off: a person's turn in a
 /// private place carries the tasks family without asking for one, and that is the whole of what
