@@ -242,7 +242,7 @@ pub async fn watch(
         sid: sid.clone(),
         json,
         interactive,
-        printer: Printer::new(Mode::Watch, thinking),
+        printer: Printer::new(Mode::Watch, thinking).reporting(interactive && !json),
         reporter: pane.map(|env| Reporter::start(env, &sid, kind, label, title)),
         questions: Vec::new(),
         asked: None,
@@ -277,6 +277,7 @@ pub async fn watch(
         for l in w.tasks.snapshot(b) {
             eprintln!("{l}");
         }
+        w.printer.children(w.tasks.views());
     }
     for n in early {
         w.on_note(conn, n).await?;
@@ -341,6 +342,7 @@ pub async fn watch(
         }
     }
     w.printer.settle();
+    w.printer.finish_reports();
     if let Some(r) = w.reporter.take() {
         r.release().await;
     }
@@ -516,6 +518,7 @@ impl Watch {
             for l in self.tasks.snapshot(b) {
                 eprintln!("{l}");
             }
+            self.printer.children(self.tasks.views());
         }
         for n in early.drain(..) {
             self.on_note(conn, n).await?;
@@ -548,11 +551,18 @@ impl Watch {
                 None => rep.observe_none(),
             }
         }
+        let working = r
+            .execution
+            .as_ref()
+            .is_some_and(|v| v.attention.level == theseus_protocol::Level::Working);
         self.questions = r
             .confirms
             .into_iter()
             .filter(|c| c.session_id == self.sid && !self.resolved.contains(&c.correlation_id))
             .collect();
+        // The terminal is told what this read says, at the start and again after
+        // lost events (issue 78).
+        self.printer.observed(working, &self.questions);
         if self
             .asked
             .as_ref()
@@ -635,6 +645,7 @@ impl Watch {
             }
             Some(Event::WorkChanged(c)) => {
                 let lines = self.tasks.changed(&c);
+                self.printer.children(self.tasks.views());
                 if !lines.is_empty() {
                     self.printer.settle();
                 }

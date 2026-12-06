@@ -159,7 +159,7 @@ pub(crate) async fn stream_turn(
         (false, true) => Mode::Text,
         (false, false) => Mode::Quiet,
     };
-    let mut printer = Printer::new(mode, thinking);
+    let mut printer = Printer::new(mode, thinking).reporting(true);
     if stream {
         printer.mark_cites();
     }
@@ -174,7 +174,7 @@ pub(crate) async fn stream_turn(
                 .await
         }
     };
-    printer.settle();
+    printer.call_returned(&call);
     let result = match call {
         Ok(v) => v,
         Err(err) => {

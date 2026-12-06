@@ -12,8 +12,11 @@ use std::time::Duration;
 
 use anyhow::Result;
 use crossterm::event::Event as TermEvent;
+use theseus_client::program_status::Reporter;
 use theseus_client::Conn;
-use theseus_protocol::{Id, Message};
+use theseus_protocol::{
+    ConfirmRequest, Id, Message, RpcError, SessionHistoryResult, TurnSubmitResult,
+};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 use tokio::time::Instant;
 
@@ -36,6 +39,16 @@ pub const FRAME: Duration = Duration::from_millis(33);
 /// A finished `@` listing.
 type Listing = Result<Walked, String>;
 type ImagesRead = Result<Vec<theseus_protocol::Attachment>, String>;
+
+/// A read of the conversation, taken from a `session.history` answer before the
+/// chat consumes it (issue 78): whether a turn runs and which cards wait.
+struct Seen {
+    sid: String,
+    /// A recovery, and whether the chat was waiting for it.
+    recovery: Option<bool>,
+    running: bool,
+    confirms: Vec<ConfirmRequest>,
+}
 
 enum Woke {
     Daemon(Result<Option<Message>>),
@@ -65,6 +78,9 @@ pub struct Runner {
     screen: Screen,
     /// Where the terminal's bytes go: stdout in the binary, a buffer in tests.
     pub out: Box<dyn Write + Send>,
+    /// The conversation's state as the terminal's records (issue 78): off in a
+    /// test, and in the binary where colour is and stdout is a terminal.
+    pub reporter: Reporter,
     /// The frame's interval: `FRAME`, or zero in tests.
     pub frame: Duration,
     last_draw: Option<Instant>,
@@ -107,6 +123,7 @@ impl Runner {
             recovery_retries: HashMap::new(),
             screen: Screen::default(),
             out: Box::new(std::io::sink()),
+            reporter: Reporter::off(),
             frame: FRAME,
             last_draw: None,
             draw_at: None,
@@ -127,6 +144,12 @@ impl Runner {
     #[cfg(test)]
     pub fn quitting(&self) -> bool {
         self.quit
+    }
+
+    /// The way out a quit takes, for a test that reads its bytes.
+    #[cfg(test)]
+    pub fn leave(&mut self) {
+        self.finish();
     }
 
     /// Run until the person leaves. The first frame is drawn before anything
@@ -164,6 +187,8 @@ impl Runner {
     pub async fn start(&mut self) {
         self.chat.now_ms = (self.clock)();
         self.draw();
+        let idle = self.reporter.idle();
+        self.write(&idle);
         if self.conn.is_some() {
             let effects = self.chat.connected((self.clock)());
             self.apply(effects).await;
@@ -326,7 +351,84 @@ impl Runner {
         self.chat.disconnected();
     }
 
+    /// Tell the terminal the conversation's state (issue 78): its own events
+    /// (a task's, shown in a view, are not), and a turn's result as
+    /// `turn.submit` answers it, which a lost notification cannot take away.
+    fn report(&mut self, msg: &Message) {
+        if !self.reporter.is_on() {
+            return;
+        }
+        if let Some(sid) = self.chat.main_session() {
+            self.reporter.follow(&sid);
+        }
+        let bytes = match msg {
+            Message::Notification(n) => self.reporter.notification(&n.method, &n.params),
+            Message::Response(r) => match (self.pending.get(&r.id), &r.result) {
+                (Some(Purpose::Submit(_)), Some(v)) => {
+                    serde_json::from_value::<TurnSubmitResult>(v.clone())
+                        .map(|t| self.reporter.ended(&t))
+                        .unwrap_or_default()
+                }
+                _ => Vec::new(),
+            },
+            Message::Request(_) => Vec::new(),
+        };
+        self.write(&bytes);
+    }
+
+    /// The work running under the conversation, as records of its own: a task or a
+    /// job each, from the board this chat already holds (issue 78).
+    fn report_children(&mut self) {
+        if self.reporter.is_on() {
+            let bytes = self.reporter.children(self.chat.board.views.values());
+            self.write(&bytes);
+        }
+    }
+
+    /// What a `session.history` answer says of the conversation, for a client that
+    /// opens one already under way or that read it again after a gap.
+    fn seen(
+        &self,
+        purpose: &Purpose,
+        result: &Result<serde_json::Value, RpcError>,
+    ) -> Option<Seen> {
+        if !self.reporter.is_on() {
+            return None;
+        }
+        let (sid, recovery) = match purpose {
+            Purpose::History(sid) => (sid, None),
+            Purpose::Recover(sid, _) => (sid, Some(self.chat.recovering.contains(sid))),
+            _ => return None,
+        };
+        let h =
+            serde_json::from_value::<SessionHistoryResult>(result.as_ref().ok()?.clone()).ok()?;
+        Some(Seen {
+            sid: sid.clone(),
+            recovery,
+            running: h.turn_running?,
+            confirms: h.pending_confirms,
+        })
+    }
+
+    /// Tell the terminal what a read says, once the chat has taken it: a task's
+    /// history is not the conversation's, and a recovery the chat found stale (an
+    /// event came after it was asked for) is read again, not told.
+    fn report_seen(&mut self, seen: &Seen) {
+        if self.chat.main_session().as_deref() != Some(seen.sid.as_str()) {
+            return;
+        }
+        let accepted = match seen.recovery {
+            Some(was_waiting) => was_waiting && !self.chat.recovering.contains(&seen.sid),
+            None => true,
+        };
+        if accepted {
+            let bytes = self.reporter.observed(seen.running, &seen.confirms);
+            self.write(&bytes);
+        }
+    }
+
     async fn message(&mut self, msg: Message) {
+        self.report(&msg);
         let effects = match msg {
             Message::Notification(n) => self.chat.notified(&n.method, &n.params),
             Message::Response(r) => match self.pending.remove(&r.id) {
@@ -335,13 +437,19 @@ impl Runner {
                         Some(e) => Err(e),
                         None => Ok(r.result.unwrap_or(serde_json::Value::Null)),
                     };
-                    self.chat.answered(purpose, result)
+                    let seen = self.seen(&purpose, &result);
+                    let effects = self.chat.answered(purpose, result);
+                    if let Some(seen) = &seen {
+                        self.report_seen(seen);
+                    }
+                    effects
                 }
                 None => Vec::new(),
             },
             Message::Request(_) => Vec::new(),
         };
         self.apply(effects).await;
+        self.report_children();
         self.recovery_retries
             .retain(|sid, _| self.chat.recovering.contains(sid));
         self.dirty = true;
@@ -401,6 +509,11 @@ impl Runner {
                     };
                     match conn.send(call.method, call.params).await {
                         Ok(id) => {
+                            // The owner interrupted: nothing runs now (issue 78).
+                            if matches!(call.purpose, Purpose::Stop) {
+                                let idle = self.reporter.interrupted();
+                                self.write(&idle);
+                            }
                             self.pending.insert(id, call.purpose);
                         }
                         Err(_) => self.lost_connection(),
@@ -475,6 +588,8 @@ impl Runner {
         }
         let _ = width;
         self.write(text.as_bytes());
+        let cleared = self.reporter.finish();
+        self.write(&cleared);
     }
 }
 

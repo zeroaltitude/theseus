@@ -17,6 +17,8 @@ use theseus_protocol::{
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 
+use theseus_client::program_status::Reporter;
+
 use super::env::shown_dir;
 use super::run::{Connector, Runner};
 use super::state::{Cfg, Chat};
@@ -117,6 +119,18 @@ impl Rig {
         script: Script,
         change: impl FnOnce(&mut Cfg),
     ) -> Self {
+        Self::with_all(width, height, script, change, Reporter::off()).await
+    }
+
+    /// The same, with `reporter` telling its terminal the conversation's state
+    /// from the first frame on (issue 78).
+    pub async fn with_all(
+        width: u16,
+        height: u16,
+        script: Script,
+        change: impl FnOnce(&mut Cfg),
+        reporter: Reporter,
+    ) -> Self {
         BASE.with(|b| b.set(Some(Instant::now())));
         let dir = tempfile::tempdir().unwrap();
         let history = dir.path().join("history");
@@ -140,6 +154,7 @@ impl Rig {
         let mut runner = Runner::new(chat, Some(conn), connect, events, clock);
         runner.frame = Duration::ZERO;
         runner.out = Box::new(Sink(term.clone()));
+        runner.reporter = reporter;
         runner.start().await;
         Self {
             runner,

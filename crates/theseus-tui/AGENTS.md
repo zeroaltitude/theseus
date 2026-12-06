@@ -120,6 +120,15 @@ new lines, the dock again, in synchronized-output mode 2026).
   a fork the chat goes on in it: the screen is cleared (`screen::CLEAR`, a finished line written raw), the fork's
   history is read and shown, and the message is back in the input. The first message has no node before it, so `f` and
   `c` refuse it. Tests: `chat/tests_rewind.rs`.
+- Program status (issue 78; `docs/program-status.md`): the chat tells a terminal that reads OSC 7501 what its conversation is doing.
+  `Runner::reporter` (`theseus_client::program_status`) is off in a test and in the binary where colour is and stdout is a terminal
+  (`Cfg.color`, `stdout().is_terminal()`); the runner feeds it each daemon message of the conversation's own session
+  (`Chat::main_session`, so a task shown in a view is not the conversation), a `turn.submit` answer, the conversation's
+  `session.history` answers (`Runner::seen`, `report_seen`: an open as it is, a recovery only once the chat accepted it, as
+  `reconcile.rs` decides), the owner's stop (`Purpose::Stop`: idle at once; a `turn.failed` of class `stopped` that follows is no
+  error), the board's views after every message (a record for each running task and job), and `finish` clears it. It writes the
+  bytes with `Runner::write`, beside the frames. Not the board (`theseus tui`). Tests: `chat/tests_program_status.rs`, the rig's
+  `Rig::with_all`.
 - `chat/render_seam.rs`: the one place a reply and a tool call are worded: `reply_lines` is term-render's markdown
   renderer, `tool_line` tool-words' `summarize`; nothing else renders text.
 - `chat/editor.rs`: the multi-line input (Ctrl-J, Alt/Shift-Enter, `\` then Enter), this directory's history

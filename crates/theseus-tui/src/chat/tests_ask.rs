@@ -63,7 +63,7 @@ fn stop_result(killed: Option<u32>) -> Value {
 
 /// The quiet daemon of `tests.rs`, whose session has an execution and whose
 /// stop answers with two processes ended.
-fn script() -> Script {
+pub(super) fn script() -> Script {
     script_stopping(stop_result(Some(2)))
 }
 

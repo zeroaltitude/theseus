@@ -83,7 +83,7 @@ pub(super) fn board(views: &[WorkView]) -> Value {
     json!({"position": 5, "views": views, "total": 1})
 }
 
-fn script_with(snapshot: Value) -> Script {
+pub(super) fn script_with(snapshot: Value) -> Script {
     let base = script();
     Arc::new(move |m, p| {
         match m {

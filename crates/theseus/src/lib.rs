@@ -19,6 +19,8 @@
 //! - [`names`]: what a session is called, in every client (theseus-0n1v).
 //! - [`notify`]: how a ping reaches the owner (a toast under WSL, OSC 9, the
 //!   bell), and the notices that make one (theseus-f0bi9).
+//! - [`program_status`]: Theseus's state as the Program Status Protocol's
+//!   records (OSC 7501), for a terminal that reads them (issue 78).
 //! - [`resolve`]: the one rule by which a command names a session, an
 //!   execution or a question: its id, or a unique end of it (theseus-0n1v).
 
@@ -29,6 +31,7 @@ pub mod mcp_lines;
 pub mod names;
 pub mod notify;
 pub mod outcome;
+pub mod program_status;
 pub mod render;
 pub mod resolve;
 pub mod rewind;

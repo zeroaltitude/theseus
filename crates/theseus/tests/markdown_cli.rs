@@ -228,6 +228,9 @@ fn no_stream_draws_the_whole_reply_on_a_terminal_too() {
         },
         script.clone(),
     );
+    // A terminal is told the turn's end (issue 78) before the reply is drawn, a
+    // zero-width sequence that is no part of the drawing.
+    let out = without_reports(&out);
     assert!(
         out.starts_with("\x1b[1;4mPort Wenlow tides\x1b[0m\n\n"),
         "{out:?}"
@@ -291,6 +294,20 @@ fn history_draws_a_reply_on_a_terminal_and_prints_the_text_on_a_pipe() {
         piped.contains("Theseus (glm-x): # Port Wenlow tides ⏎  ⏎ A **small library**"),
         "{piped:?}"
     );
+}
+
+/// A capture without the reports a terminal is told of the conversation's state
+/// (issue 78: `ESC ] 7501 ; … BEL`).
+fn without_reports(s: &str) -> String {
+    let mut out = String::new();
+    let mut rest = s;
+    while let Some(at) = rest.find("\x1b]7501;") {
+        out.push_str(&rest[..at]);
+        let tail = &rest[at..];
+        rest = tail.find('\x07').map_or("", |end| &tail[end + 1..]);
+    }
+    out.push_str(rest);
+    out
 }
 
 /// The text of a capture without its SGR and OSC 8 sequences.
