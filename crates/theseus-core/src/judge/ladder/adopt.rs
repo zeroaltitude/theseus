@@ -52,8 +52,8 @@ pub const ADOPTED: &[Adopted] = &[
         why: WHY,
     },
     Adopted {
-        pack: "security.v4",
-        why: WHY_SECURITY_V4,
+        pack: "security.v5",
+        why: WHY_SECURITY_V5,
     },
 ];
 
@@ -63,13 +63,15 @@ pub const ADOPTED: &[Adopted] = &[
 /// (`route.v13`'s stored row keeps its own reason.)
 pub const WHY_ROUTE_V14: &str = "decision of 2026-12-02 15:43: an unsure answer leans up to Sonnet, and the hardest work goes to Fable before Opus at its utmost effort; a new compiled version goes live on landing (docs/development.md)";
 
-/// `security.v4`'s adoption row's reason (issue 72): the owner's instruction
-/// of 2026-12-05, 09:13 MST ("add a jev classifier that labels suspicious
-/// commands for operator interest"), so the security pack's move up cites his
-/// yes as design §2.7 asks of a security pack, and the standing rule that a
-/// new compiled version goes live on landing. v3's stored adoption keeps its
-/// own reason, the decision of 2026-10-04.
-pub const WHY_SECURITY_V4: &str = "decision of 2026-12-05 (issue 72): a Jev classifier labels suspicious commands for the operator's interest, beside the questions of the version before it, and a label never changes a call; a new compiled version goes live on landing (docs/development.md)";
+/// `security.v5`'s adoption row's reason (issue 77): the owner's decision of
+/// 2026-12-06 00:29, that the command labels be told at notice bars that catch
+/// more of what they mean at the precision they had, measured on his real calls
+/// and a held-out half, so the security pack's move up cites his yes as design
+/// §2.7 asks of a security pack; and the standing rule that a new compiled
+/// version goes live on landing (`docs/development.md`, "Self-improvement").
+/// v4's stored adoption keeps its own reason, the decision of 2026-12-05
+/// (issue 72), as v3's keeps the decision of 2026-10-04.
+pub const WHY_SECURITY_V5: &str = "decision of 2026-12-06 00:29 (issue 77): the command labels told at their notice bar catch more of what they mean, at the precision they had, measured on the owner's real calls and a held-out half; a new compiled version goes live on landing (docs/development.md)";
 
 /// The rules this table gives a pack id (every version of it). Most are the
 /// adoption's, from the owner's decisions of 2026-10-04; `recall_cross` has

@@ -75,6 +75,23 @@ struct Args {
     /// (`--eval security.v3 --eval-set security.v4`).
     #[arg(long, value_name = "PACK", requires = "eval")]
     eval_set: Option<String>,
+    /// With `--eval`: take the cases from this file, a labelled set in the
+    /// fixtures' shape, instead of an embedded set, so a set can be measured
+    /// before it is embedded.
+    #[arg(
+        long,
+        value_name = "FILE",
+        requires = "eval",
+        conflicts_with = "eval_set"
+    )]
+    eval_file: Option<std::path::PathBuf>,
+    /// With `--eval`: judge with the pack in this file instead of the
+    /// embedded one, checked by the loader's rules as an embedded pack is, and
+    /// named as `--eval` names it (`id` and `version`), so a candidate version
+    /// can be measured before it is embedded. Needs a labelled set: `--eval`'s
+    /// own, `--eval-set`'s or `--eval-file`'s.
+    #[arg(long, value_name = "FILE", requires = "eval")]
+    pack_file: Option<std::path::PathBuf>,
     /// With `--eval`: stop before a call that could take the run's spend past
     /// this many US dollars, at the catalog price (what the run has spent and
     /// the call's own reserve). The run says where it stopped.
@@ -227,15 +244,7 @@ async fn run(args: Args) -> Result<()> {
     if let Some(name) = &args.eval {
         let fake = fake_for_eval.take();
         let cap = args.max_usd.map(price::usd_to_micros);
-        let r = run_eval(
-            name,
-            args.eval_set.as_deref(),
-            &args.only,
-            client,
-            fake.as_ref(),
-            (&mut tally, cap),
-        )
-        .await;
+        let r = eval_from_args(&args, name, client, fake.as_ref(), (&mut tally, cap)).await;
         tally.print();
         return r;
     }
@@ -304,6 +313,33 @@ async fn run(args: Args) -> Result<()> {
     }
     tally.print();
     Ok(())
+}
+
+/// `--eval`'s run: the embedded pack and set it names, or the files `--pack-file` and `--eval-file` give.
+async fn eval_from_args(
+    args: &Args,
+    name: &str,
+    client: JevClient,
+    fake: Option<&FakeJev>,
+    (tally, cap): (&mut Tally, Option<u64>),
+) -> Result<()> {
+    match (args.pack_file.as_deref(), args.eval_file.as_deref()) {
+        (None, None) => {
+            run_eval(
+                name,
+                args.eval_set.as_deref(),
+                &args.only,
+                client,
+                fake,
+                (tally, cap),
+            )
+            .await
+        }
+        files => {
+            let set = from_files(name, args.eval_set.as_deref(), files)?;
+            run_labelled_set(name, set, &args.only, client, fake, (tally, cap)).await
+        }
+    }
 }
 
 /// Which labelled set `--eval <name> [--eval-set <from>]` runs, or `None` when
@@ -514,6 +550,48 @@ async fn run_heard_eval(
     Ok(())
 }
 
+/// The pack and the cases `--pack-file` and `--eval-file` name, the embedded
+/// ones standing for a file not given; and what the run says it was over.
+fn from_files(
+    name: &str,
+    eval_set: Option<&str>,
+    (pack_file, eval_file): (Option<&std::path::Path>, Option<&std::path::Path>),
+) -> Result<LabelledSet> {
+    let read = |p: &std::path::Path| {
+        std::fs::read_to_string(p).with_context(|| format!("reading {}", p.display()))
+    };
+    let pack = match pack_file {
+        Some(p) => {
+            let pack =
+                Pack::parse(&read(p)?).map_err(|e| anyhow::anyhow!("{}: {e}", p.display()))?;
+            if pack.name() != name {
+                bail!("{} holds {}, not {name}", p.display(), pack.name());
+            }
+            Arc::new(pack)
+        }
+        None => eval::pack_of(name)?,
+    };
+    let (from, cases) = match eval_file {
+        Some(p) => (
+            p.display().to_string(),
+            crate::eval_labelled::parse_set(&read(p)?)
+                .with_context(|| format!("{} as a labelled set", p.display()))?,
+        ),
+        None => {
+            let from = eval_set.unwrap_or(name);
+            (from.to_string(), crate::eval_labelled::set(from)?)
+        }
+    };
+    Ok(LabelledSet { pack, from, cases })
+}
+
+/// The pack a labelled eval judges with, the set it says it ran over, and its cases.
+struct LabelledSet {
+    pack: Arc<Pack>,
+    from: String,
+    cases: Vec<crate::eval_labelled::LabelledCase>,
+}
+
 /// A labelled set (`eval_labelled`), one call per case: each expectation met
 /// or missed, then the tally.
 async fn run_labelled_eval(
@@ -524,8 +602,28 @@ async fn run_labelled_eval(
     fake: Option<&FakeJev>,
     (tally, cap): (&mut Tally, Option<u64>),
 ) -> Result<()> {
-    let pack = eval::pack_of(name)?;
-    let mut cases = crate::eval_labelled::set(from)?;
+    let set = LabelledSet {
+        pack: eval::pack_of(name)?,
+        from: from.to_string(),
+        cases: crate::eval_labelled::set(from)?,
+    };
+    run_labelled_set(name, set, only, client, fake, (tally, cap)).await
+}
+
+/// [`run_labelled_eval`] over a pack and cases already in hand.
+async fn run_labelled_set(
+    name: &str,
+    set: LabelledSet,
+    only: &[String],
+    client: JevClient,
+    fake: Option<&FakeJev>,
+    (tally, cap): (&mut Tally, Option<u64>),
+) -> Result<()> {
+    let LabelledSet {
+        pack,
+        from,
+        mut cases,
+    } = set;
     if from != name {
         println!("== {name} over {from}'s set");
     }

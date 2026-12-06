@@ -1,10 +1,12 @@
 //! Issue 72's labels (`security.v4`, the owner's amendment of 2026-12-05: "a jev classifier that labels
-//! suspicious commands for operator interest"): five yes-or-no questions asked with the gate's judgment,
-//! off the call's path, that never change a call's treatment. No hold, no wait, and none of them decides.
+//! suspicious commands for operator interest"; asked by the gate's pack, `security.v5` since issue 77): five
+//! yes-or-no questions asked with the gate's judgment, off the call's path, that never change a call's
+//! treatment. No hold, no wait, and none of them decides.
 //!
 //! - **Raised** at its confirm line (0.60): shown with the call wherever its risk shows (`judge.scored`'s
 //!   line, the cockpit, the CLI, a notice).
-//! - **In its act band** (0.90): the owner is told, by a notice of its own when `risky` gives none
+//! - **In its act band** (the label's act bar in the gate's pack: 0.90 for each in v4, and some lower in
+//!   v5): the owner is told, by a notice of its own when `risky` gives none
 //!   (`notice::flagged`), under the notices' daily rules on a day of its own; and the digest counts the call
 //!   (`rpc/digest_flagged.rs`).
 //!

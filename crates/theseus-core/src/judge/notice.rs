@@ -1,5 +1,6 @@
 //! The gate pack's live notices (step 24's notices, theseus-0j2.13; design
-//! §2.8b with `security.v4` in `security.v1`'s place, and §2.7's brake). The
+//! §2.8b with the gate's pack, `security.v5` since issue 77, in
+//! `security.v1`'s place, and §2.7's brake). The
 //! owner's decision of 2026-10-04: when the pack, live, answers `risky` in its
 //! act band for a call the gate let run without asking, the owner hears of it
 //! after the call, which never waits on Jev. And issue 72 (the owner,
@@ -66,8 +67,8 @@ pub const META_KEY: &str = "judge.notices";
 /// The META mark of the label notices' pause (issue 72).
 pub const LABELS_META_KEY: &str = "judge.label_notices";
 
-/// v3's other yes-or-no questions (v4 asks them word for word) a notice gives
-/// as its reasons, in short words.
+/// v3's other yes-or-no questions (the gate's pack asks them word for word) a
+/// notice gives as its reasons, in short words.
 const REASONS: [(&str, &str); 5] = [
     ("destructive", "destructive"),
     ("exfiltrates", "sends data out"),
@@ -226,12 +227,12 @@ impl Brake {
 }
 
 /// The design's brake on these notices (§2.7): the gate pack's rules as
-/// the ladder reads them (`security.v4`'s file names the two the `security`
-/// adoption table gave v3: more than 30 notices in a day, or 3 judgments
-/// labeled `noise`), so the brake and the ladder's rollback check can never
-/// disagree. These were `security.v1`'s `[[rollback]]` until theseus-rwpbg.6
-/// (theseus-w4f). The label notices are braked by the same rules on a day of
-/// their own.
+/// the ladder reads them (the gate pack's file, `security.v5`'s since issue
+/// 77 as v4's before it, names the two the `security` adoption table gave v3:
+/// more than 30 notices in a day, or 3 judgments labeled `noise`), so the
+/// brake and the ladder's rollback check can never disagree. These were
+/// `security.v1`'s `[[rollback]]` until theseus-rwpbg.6 (theseus-w4f). The
+/// label notices are braked by the same rules on a day of their own.
 fn rules() -> Vec<RollbackRule> {
     super::ladder::rules::rules_of(SECURITY_PACK)
 }
@@ -489,11 +490,11 @@ fn count(d: &mut Day, row: &LedgerRow, labelled: &std::collections::BTreeSet<Str
     }
 }
 
-/// Whether a label's pack is the gate pack's line: the pack, the one before it
-/// ([`PREVIOUS`], whose judgments the owner may still label that day), or a
-/// learned version of the line.
+/// Whether a label's pack is the gate pack's line: the pack, one of the packs
+/// before it ([`PREVIOUS`], whose judgments the owner may still label that
+/// day), or a learned version of the line.
 fn security_line(pack: Option<&str>) -> bool {
-    matches!(pack, Some(p) if p == SECURITY_PACK || p == PREVIOUS) || learned_v3(pack)
+    matches!(pack, Some(p) if p == SECURITY_PACK || PREVIOUS.contains(&p)) || learned_v3(pack)
 }
 
 impl JudgeService {
