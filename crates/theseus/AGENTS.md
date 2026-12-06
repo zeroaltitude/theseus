@@ -282,6 +282,19 @@ Key modules: `main.rs`, `cmd.rs`, `render.rs`, `client.rs`. Read by: (a binary).
   calls with what ran, what was stubbed and what was refused, the paths changed, the test runs, the caveats and the routing label;
   the report adds each cell's whole-turn columns and the machine labels fed). The replay is in `client::OPERATORS` (it spends money). The words are pure functions
   (`report_lines`, `replay_lines`, tested in the file).
+- `src/program_status/` (issue 78; `docs/program-status.md` is the guide): the Program Status Protocol (OSC 7501), which tells a
+  terminal that reads it what the conversation is doing. `wire.rs` is a report as bytes and the protocol's rules (base64 of one
+  line, a message at most 2,048 bytes decoded and a title 192, a key a state does not take left out, under 4,096 bytes, an id
+  `jobs/<id>` or `tasks/<id>`), `records.rs` what each record last said (a report that changes nothing sends nothing; at most 256
+  records), `status.rs` the root record from the daemon's events (idle, working with the call in words, blocked on an approval or
+  a question, done with the reply's first line, error) and a record for each running task and job from the work board's views,
+  and `mod.rs` the `Sink` (nothing unless the terminal can show it: `styled_stdout`, so never a pipe, `NO_COLOR`, `TERM=dumb`,
+  `--plain`; wrapped for tmux) and the `Reporter` a client holds. The library holds no I/O: `print.rs`'s `Printer` writes the
+  bytes on stdout in order with the reply (`reporting(true)` for `ask`, `prompt`, `answer` and an interactive watch; `call_returned`
+  takes the turn's result as the last word), and the terminal UI's chat runner writes them beside its frames. Tests: the
+  module's `tests_*.rs`, `print.rs`'s, `tests/program_status_cli.rs` (the binary on a pseudo-terminal, a pipe, `NO_COLOR`,
+  `TERM=dumb`, `--plain`, `--json`, tmux, and an interactive watch). Not reported: `theseus watch SESSION`, the board
+  (`theseus tui`), and `status --watch` (its own `--tab`).
 - `src/print.rs`: the `Printer`, which writes the library's lines in one of four modes: `Text` (`ask`), `Quiet`
   (`ask --no-stream`), `Watch` (`watch`), and `Json`. On a terminal (`render::style::styled_stdout`: stdout a tty,
   `NO_COLOR` unset or empty, `TERM` not `dumb`, no `--plain`) `Text` and `Watch` draw the reply as markdown, by

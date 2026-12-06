@@ -43,6 +43,9 @@
   server, the restart and its way back, the install setting, and what none of this protects against.
 - **[user-service.md](user-service.md)**: running the daemon as a systemd user service. It covers why, the one
   command (`scripts/user-service.sh install`), what each step does, daily use, undoing it, and the WSL notes.
+- **[program-status.md](program-status.md)**: Theseus in a terminal that reads the Program Status Protocol (OSC 7501):
+  each state it reports and when, the record for each running task and job, where it is not sent, and the
+  protocol's rules as Theseus keeps them.
 - **[development.md](development.md)**: how Theseus is developed, by agents and by itself: tracking, the gate, the
   keel, review, joins, installs, version cuts and releases, and what self-improvement may change without asking.
 - **[privacy.md](privacy.md)**: what Theseus does with data, Google's included, and how to revoke access.
