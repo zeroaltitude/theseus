@@ -4,9 +4,12 @@
 //! for that person's proposals, as the presser, from where they pressed, so
 //! the core judges it as it judges the cockpit's: the owner, from a private
 //! place. Nothing is answered without a press. The button carries only a
-//! short hash of the person's key; a press reads the live group again, so a
-//! card that went stale answers nothing it did not name. A person whose first
-//! name is ambiguous carries **Reject** alone: it is never accepted in bulk.
+//! short hash of the person's key and a hash of the proposals the card showed
+//! (its snapshot); a press reads the live group again and answers only when
+//! the group's proposals are exactly that snapshot, so a card that went stale
+//! (a proposal added, or answered, since) answers nothing and says so. A
+//! person whose first name is ambiguous carries **Reject** alone: it is never
+//! accepted in bulk.
 //! A child of `runtime`, apart from it for the shape budget's file ceiling.
 
 use serde_json::{json, Value};
@@ -21,7 +24,7 @@ use twilight_model::http::interaction::InteractionResponseType;
 
 use super::Shared;
 
-/// A card button's custom id: `prop:<a|r>:<hash of the person's key>`.
+/// A card button's custom id: `prop:<a|r>:<hash of the person's key>:<hash of its snapshot>`.
 const PREFIX: &str = "prop";
 
 /// The most groups a press reads to find its person.
@@ -61,10 +64,23 @@ pub(crate) fn hash_of(key: &str) -> String {
     format!("{h:016x}")
 }
 
-fn button(answer: Answer, key: &str, words: &str, style: ButtonStyle) -> Component {
+/// The proposals a card showed, as one hash: the judgments sorted, so the same set is the same
+/// snapshot wherever it is computed, and a set with one more or one fewer is not.
+pub(crate) fn snapshot_of(judgments: &[String]) -> String {
+    let mut ids: Vec<&str> = judgments.iter().map(String::as_str).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    hash_of(&ids.join("\n"))
+}
+
+fn button(answer: Answer, key: &str, snap: &str, words: &str, style: ButtonStyle) -> Component {
     Component::Button(Button {
         id: None,
-        custom_id: Some(format!("{PREFIX}:{}:{}", answer.letter(), hash_of(key))),
+        custom_id: Some(format!(
+            "{PREFIX}:{}:{}:{snap}",
+            answer.letter(),
+            hash_of(key)
+        )),
         disabled: false,
         emoji: None,
         label: Some(words.to_string()),
@@ -74,42 +90,64 @@ fn button(answer: Answer, key: &str, words: &str, style: ButtonStyle) -> Compone
     })
 }
 
-/// A person card's buttons, for the person's key. An ambiguous person offers
-/// Reject alone.
-pub(crate) fn buttons((key, ambiguous): &(String, bool)) -> Vec<Component> {
+/// A person card's buttons, for the person's key and the snapshot of what the card showed. An
+/// ambiguous person offers Reject alone.
+pub(crate) fn buttons((key, ambiguous, snap): &(String, bool, String)) -> Vec<Component> {
     let (key, ambiguous) = (key.as_str(), *ambiguous);
     let mut row = Vec::new();
     if !ambiguous {
-        row.push(button(Answer::Accept, key, "Accept", ButtonStyle::Success));
+        row.push(button(
+            Answer::Accept,
+            key,
+            snap,
+            "Accept",
+            ButtonStyle::Success,
+        ));
     }
-    row.push(button(Answer::Reject, key, "Reject", ButtonStyle::Danger));
+    row.push(button(
+        Answer::Reject,
+        key,
+        snap,
+        "Reject",
+        ButtonStyle::Danger,
+    ));
     vec![Component::ActionRow(ActionRow {
         id: None,
         components: row,
     })]
 }
 
-/// A press: its answer and the hash of the person's key.
-pub(crate) fn parse(custom_id: &str) -> Option<(Answer, String)> {
+/// A press: its answer, the hash of the person's key, and the hash of the card's snapshot.
+pub(crate) fn parse(custom_id: &str) -> Option<(Answer, String, String)> {
     let rest = custom_id.strip_prefix(PREFIX)?.strip_prefix(':')?;
-    let (letter, hash) = rest.split_once(':')?;
-    let answer = match letter {
+    let mut parts = rest.splitn(3, ':');
+    let answer = match parts.next()? {
         "a" => Answer::Accept,
         "r" => Answer::Reject,
         _ => return None,
     };
-    (hash.len() == 16 && hash.chars().all(|c| c.is_ascii_hexdigit()))
-        .then(|| (answer, hash.to_string()))
+    let (hash, snap) = (parts.next()?, parts.next()?);
+    let hex = |h: &str| h.len() == 16 && h.chars().all(|c| c.is_ascii_hexdigit());
+    (hex(hash) && hex(snap)).then(|| (answer, hash.to_string(), snap.to_string()))
 }
 
 /// The courier's draw of the core's `proposal_card` post: its words, its custom-id stem, and the
-/// person's key with whether they are ambiguous.
+/// person's key, whether they are ambiguous, and the snapshot of the proposals the post named
+/// (a post that names none has the empty snapshot, which no live group matches).
 pub(crate) fn card(body: &Value, correlation_id: &str) -> (String, String, crate::render::Buttons) {
     let key = body["key"].as_str().unwrap_or("").to_string();
+    let shown: Vec<String> = body["judgments"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|j| j.as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default();
     (
         body["text"].as_str().unwrap_or("").to_string(),
         format!("prop:{correlation_id}"),
-        crate::render::Buttons::Proposal((key, body["ambiguous"] == true)),
+        crate::render::Buttons::Proposal((key, body["ambiguous"] == true, snapshot_of(&shown))),
     )
 }
 
@@ -124,8 +162,7 @@ impl Shared {
     pub(super) async fn proposal_press(
         &self,
         i: &Interaction,
-        (answer, hash): (Answer, String),
-        who: &str,
+        (answer, hash, snap): (Answer, String, String),
         discord: Option<DiscordOrigin>,
     ) {
         self.respond(
@@ -135,7 +172,7 @@ impl Shared {
             false,
         )
         .await;
-        let text = self.proposal_answer(answer, &hash, who, discord).await;
+        let text = self.proposal_answer(answer, &hash, &snap, discord).await;
         self.followup(i, &text).await;
     }
 
@@ -143,7 +180,7 @@ impl Shared {
         &self,
         answer: Answer,
         hash: &str,
-        who: &str,
+        snap: &str,
         discord: Option<DiscordOrigin>,
     ) -> String {
         let read = self
@@ -165,6 +202,11 @@ impl Shared {
                     withdrew it. Nothing was changed."
                 .into();
         };
+        if snapshot_of(&group.judgments) != snap {
+            return "This card is out of date: that person's proposals changed since it was \
+                    posted. Nothing was answered; ask for fresh cards."
+                .into();
+        }
         if answer == Answer::Accept && !group.ambiguous.is_empty() {
             return format!(
                 "🔒 {} is a bare first name of {}. It is never accepted in bulk: name the person \
@@ -220,9 +262,9 @@ impl Shared {
         self.core.binding_ledger(
             LedgerKind::DiscordLabel,
             None,
-            json!({"person": group.key, "label": answer.word(), "by": who, "ok": ok.is_ok(),
-                   "proposals": judgments.len(),
-                   "error": ok.as_ref().err().map(|e| e.message.clone())}),
+            json!({"person": group.key, "label": answer.word(), "by": "card press",
+                   "ok": ok.is_ok(), "proposals": judgments.len(),
+                   "error": ok.as_ref().err().map(|e| e.code)}),
         );
         match ok {
             Ok(()) => format!("✅ {}: {summary} proposals {}.", group.name, answer.word()),
@@ -269,22 +311,74 @@ mod tests {
         .unwrap()
     }
 
+    fn ids3(key: &str, ambiguous: bool, shown: &[&str]) -> Vec<String> {
+        let shown: Vec<String> = shown.iter().map(|s| s.to_string()).collect();
+        ids(&buttons(&(key.to_string(), ambiguous, snapshot_of(&shown))))
+    }
+
     #[test]
     fn a_person_has_accept_and_reject_and_parses_back() {
         let key = "person:per_1";
-        let got = ids(&buttons(&(key.to_string(), false)));
-        let h = hash_of(key);
-        assert_eq!(got, [format!("prop:a:{h}"), format!("prop:r:{h}")]);
+        let got = ids3(key, false, &["jdg_1", "jdg_2"]);
+        let (h, snap) = (
+            hash_of(key),
+            snapshot_of(&["jdg_1".to_string(), "jdg_2".to_string()]),
+        );
+        assert_eq!(
+            got,
+            [format!("prop:a:{h}:{snap}"), format!("prop:r:{h}:{snap}")]
+        );
         for id in &got {
             assert!(id.len() <= 100, "Discord's limit");
         }
-        assert_eq!(parse(&got[0]), Some((Answer::Accept, h.clone())));
-        assert_eq!(parse(&got[1]), Some((Answer::Reject, h)));
+        assert_eq!(
+            parse(&got[0]),
+            Some((Answer::Accept, h.clone(), snap.clone()))
+        );
+        assert_eq!(parse(&got[1]), Some((Answer::Reject, h, snap)));
+    }
+
+    #[test]
+    fn a_card_is_tied_to_the_proposals_it_showed() {
+        let shown = |v: &[&str]| snapshot_of(&v.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        // The order a group lists them in does not matter; a proposal more or fewer does.
+        assert_eq!(shown(&["jdg_1", "jdg_2"]), shown(&["jdg_2", "jdg_1"]));
+        assert_ne!(shown(&["jdg_1"]), shown(&["jdg_1", "jdg_2"]), "one added");
+        assert_ne!(
+            shown(&["jdg_1", "jdg_2"]),
+            shown(&["jdg_2"]),
+            "one answered"
+        );
+        assert_ne!(shown(&["jdg_1"]), shown(&["jdg_3"]), "a later batch");
+        assert_ne!(shown(&[]), shown(&["jdg_1"]));
+    }
+
+    #[test]
+    fn a_post_without_a_snapshot_has_the_empty_one_that_no_live_group_matches() {
+        let body = json!({"key": "person:per_1", "ambiguous": false, "text": "t"});
+        let (_, _, crate::render::Buttons::Proposal((_, _, snap))) = card(&body, "c1") else {
+            panic!("a proposal card")
+        };
+        assert_eq!(snap, snapshot_of(&[]));
+        assert_ne!(snap, snapshot_of(&["jdg_1".to_string()]));
+        let with = json!({"key": "person:per_1", "judgments": ["jdg_1", "jdg_2"], "text": "t"});
+        let (_, stem, crate::render::Buttons::Proposal((key, amb, snap))) = card(&with, "c1")
+        else {
+            panic!("a proposal card")
+        };
+        assert_eq!(
+            (key.as_str(), amb, stem.as_str()),
+            ("person:per_1", false, "prop:c1")
+        );
+        assert_eq!(
+            snap,
+            snapshot_of(&["jdg_2".to_string(), "jdg_1".to_string()])
+        );
     }
 
     #[test]
     fn an_ambiguous_person_offers_reject_alone() {
-        let got = ids(&buttons(&("name:eric".to_string(), true)));
+        let got = ids3("name:eric", true, &["jdg_1"]);
         assert_eq!(got.len(), 1);
         assert!(got[0].starts_with("prop:r:"));
     }
@@ -301,10 +395,17 @@ mod tests {
 
     #[test]
     fn a_press_that_is_not_a_persons_does_not_parse() {
-        assert_eq!(parse("prop:x:0123456789abcdef"), None);
-        assert_eq!(parse("prop:a:0123"), None);
-        assert_eq!(parse("prop:a:0123456789abcdeg"), None);
-        assert_eq!(parse("prop:a:zzzzzzzzzzzzzzzz"), None);
+        let h = "0123456789abcdef";
+        assert_eq!(parse(&format!("prop:x:{h}:{h}")), None);
+        assert_eq!(
+            parse(&format!("prop:a:{h}")),
+            None,
+            "no snapshot: a card of the old form"
+        );
+        assert_eq!(parse(&format!("prop:a:0123:{h}")), None);
+        assert_eq!(parse(&format!("prop:a:{h}:0123")), None);
+        assert_eq!(parse(&format!("prop:a:0123456789abcdeg:{h}")), None);
+        assert_eq!(parse(&format!("prop:a:zzzzzzzzzzzzzzzz:{h}")), None);
         assert_eq!(parse("jev:right:jdg_1"), None);
     }
 

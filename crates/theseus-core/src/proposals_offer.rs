@@ -248,7 +248,7 @@ pub fn run(rt: &ToolRuntime, tc: &TurnCtx<'_>, input: &Value) -> Result<(String,
             .stage_to_operator(
                 None,
                 json!({"kind": "proposal_card", "key": g.key, "ambiguous": !g.ambiguous.is_empty(),
-                       "text": card_text(g)}),
+                       "judgments": g.judgments, "text": card_text(g)}),
             )
             .map_err(|e| format!("a card was not posted: {e:#}"))?;
         tc.store

@@ -615,14 +615,25 @@ pub(super) fn topic_of(
 /// candidate, a held one by its id (the owner's) or its name.
 fn excluded(o: &Ontology, not: &people::NotPeople, d: &Decided) -> bool {
     match &d.whom {
-        Whom::New => not.excludes(&d.candidate),
-        Whom::Held(id) => {
-            not.excludes_held(id)
-                || o.categories()
-                    .find(|c| c.kind() == theseus_ontology::person::KIND && c.id.local() == id)
-                    .is_some_and(|c| not.excludes_person(c))
+        // A new person's candidate may pass by its own name and handles and yet be, by now, a
+        // held person an exclusion holds (a second handle of the owner's, an agent's name
+        // held as a `name:` handle): the listing would name that person, so it is hidden too.
+        Whom::New => {
+            not.excludes(&d.candidate)
+                || held_for(o, &d.candidate.name, &d.candidate.handles)
+                    .is_some_and(|id| held_excluded(o, not, id.local()))
         }
+        Whom::Held(id) => held_excluded(o, not, id),
     }
+}
+
+/// Whether the exclusions exclude a held person, by local id: by the owner's handles it holds, or
+/// by its name.
+pub(super) fn held_excluded(o: &Ontology, not: &people::NotPeople, id: &str) -> bool {
+    not.excludes_held(id)
+        || o.categories()
+            .find(|c| c.kind() == theseus_ontology::person::KIND && c.id.local() == id)
+            .is_some_and(|c| not.excludes_person(c))
 }
 
 /// A new person's proposal's person when the ontology holds one by now: by

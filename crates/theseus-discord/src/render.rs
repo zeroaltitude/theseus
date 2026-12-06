@@ -106,8 +106,9 @@ pub enum Buttons {
     PersonaSoul(String),
     /// An MCP server's sign-in card (issue 59): Sign in and Sign out, for this server.
     McpSignIn(String),
-    /// Accept and Reject for one proposed person: their key, and whether it is ambiguous.
-    Proposal((String, bool)),
+    /// Accept and Reject for one proposed person: their key, whether it is ambiguous, and the
+    /// snapshot of the proposals the card showed.
+    Proposal((String, bool, String)),
     /// Google's consent card (issue 59): Connect Google and Revoke Google.
     Consent(String),
     /// A self note's Drop for each started item `(id, title)` and its Halt (theseus-o1h3f.7).

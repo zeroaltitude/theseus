@@ -214,6 +214,27 @@ fn listed(core: &Core) -> (Vec<theseus_protocol::OntologyProposal>, u32) {
     (r.proposals, r.hidden)
 }
 
+/// A new person's proposal as an older pass made it: Wren's judgment again, under another name
+/// and carrying `handles`, its match a new person.
+fn plant_new(core: &Core, id: &str, name: &str, handles: &[&str]) {
+    let mut row = rows(&core.store, "judge.call")
+        .into_iter()
+        .find(|r| r.data["context"]["candidate"]["name"] == "Wren Halloway")
+        .unwrap();
+    row.data["id"] = json!(id);
+    row.data["context"]["candidate"]["name"] = json!(name);
+    row.data["context"]["candidate"]["handles"] = json!(handles);
+    for a in row.data["answers"].as_array_mut().unwrap() {
+        if a["question"] == "match" {
+            a["answer"]["choice"] = json!("new_person");
+        }
+    }
+    let rec = NewRecord::json(kinds::LEDGER, Some(id), &row)
+        .unwrap()
+        .scoped(SCOPE);
+    core.store.append(&[rec]).unwrap();
+}
+
 /// The owner's held match as the backfill made it before the exclusions:
 /// Wren's judgment again, its match the owner's person.
 fn plant_owner_match(core: &Core, owner: &str) {
@@ -249,7 +270,11 @@ async fn the_owner_his_agents_and_the_house_are_never_proposed_and_old_proposals
     let owner = hold(
         &r.core,
         "@sable",
-        &[&format!("discord:{OWNER}"), "name:Sable Thorn"],
+        &[
+            &format!("discord:{OWNER}"),
+            "name:Sable Thorn",
+            "slack:U0REEFRD",
+        ],
     );
     let orrin = hold(&r.core, "Orrin Vale", &["slack:U0ORRIN1"]);
     import(&r.core, 0);
@@ -421,8 +446,9 @@ fn old_proposals_hide(core: &Arc<Core>, owner: &str) {
         ),
         "Tern, an agent now, hidden too"
     );
+    second_handles_hide(core);
     // The answering cards read the by-person listing: the same people, the same hidden count, so
-    // the owner, his agents and the house are never carded.
+    // the owner, his agents and the house are never carded, nor named in an ambiguity.
     let r = core
         .ontology_proposals(&OntologyProposalsParams {
             by_person: true,
@@ -435,10 +461,17 @@ fn old_proposals_hide(core: &Arc<Core>, owner: &str) {
         (carded, r.hidden),
         (
             vec!["Orrin Vale".to_string(), "Wren Halloway".to_string()],
-            3
+            5
         ),
         "the by-person listing hides what the plain one hides"
     );
+    for g in &r.people {
+        for name in g.ambiguous.iter().chain(&g.first_names).chain([&g.name]) {
+            for never in ["Sable", "Thorn", "@sable", "Tern"] {
+                assert!(!name.contains(never), "{never} in a card: {g:?}");
+            }
+        }
+    }
 
     let done = core
         .ontology_proposal_accept_all(
@@ -451,11 +484,44 @@ fn old_proposals_hide(core: &Arc<Core>, owner: &str) {
         .unwrap();
     assert_eq!(done.accepted.len(), 2, "{done:?}");
     let (all, hidden) = listed(core);
-    assert_eq!((all.len(), hidden), (0, 3));
-    assert_eq!(rows(&core.store, "judge.call").len(), 5, "nothing deleted");
+    assert_eq!((all.len(), hidden), (0, 5));
+    assert_eq!(rows(&core.store, "judge.call").len(), 7, "nothing deleted");
     assert_eq!(
         rows(&core.store, "judge.label").len(),
         2,
         "the two accepts' labels alone"
+    );
+}
+
+/// Older new-person proposals whose candidate passes by its own name and handles, yet whose handle
+/// the owner's person holds by now (a second handle), or a person held under an agent's name:
+/// hidden, never listed under the excluded person's name.
+fn second_handles_hide(core: &Core) {
+    hold(core, "Tern", &["slack:U0TERN1"]);
+    plant_new(
+        core,
+        "jdg_0p1r0000000000000000000000000001",
+        "Kestrel",
+        &["slack:U0REEFRD"],
+    );
+    plant_new(
+        core,
+        "jdg_0p1r0000000000000000000000000002",
+        "Plover",
+        &["slack:U0TERN1"],
+    );
+    let (all, hidden) = listed(core);
+    let mut shown: Vec<String> = all
+        .iter()
+        .map(|p| p.person.as_ref().unwrap().name.clone())
+        .collect();
+    shown.sort();
+    assert_eq!(
+        (shown, hidden),
+        (
+            vec!["Orrin Vale".to_string(), "Wren Halloway".to_string()],
+            5
+        ),
+        "reached through a second handle, the owner and the agent stay hidden"
     );
 }

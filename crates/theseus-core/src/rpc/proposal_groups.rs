@@ -85,6 +85,14 @@ pub(super) fn group(
             .members
             .push(p);
     }
+    // A row of a held person the exclusions exclude is never listed, nor a word of its name an
+    // ambiguity: the listing hides such proposals already, and this keeps the grouping itself
+    // from naming them however a proposal reached it.
+    rows.retain(|_, r| {
+        r.held
+            .as_ref()
+            .is_none_or(|id| !super::proposals::held_excluded(o, not, id.local()))
+    });
     first_names(o, not, &mut rows);
     let mut out: Vec<OntologyPersonProposals> = rows
         .into_iter()
