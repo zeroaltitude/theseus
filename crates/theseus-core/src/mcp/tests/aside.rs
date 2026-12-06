@@ -8,15 +8,17 @@ use std::time::Duration;
 
 use serde_json::json;
 use theseus_mcp::fake::{self, Fake};
-use theseus_tools::Tool;
 
+use super::oauth_exits::capture;
 use super::{ledgered, offered, rig_build, rig_with, server_cfg, session, until, InProcess};
 use super::{Rig, StoredList};
 use crate::bus::EventSink;
 use crate::config::mcp::McpOauth;
-use crate::mcp::aside::Refusal;
+use crate::fact::Fact;
+use crate::mcp::aside::{By, Refusal, SAY_MAX, WITHHELD, WITHHELD_NAME};
 use crate::mcp::{Listed, McpBoard, McpCatalog, Server};
 use crate::provider::{ProviderError, ProviderRequest, Scripted};
+use crate::scrub::Scrubber;
 use crate::secrets::{Secret, SecretBoard};
 use crate::session::SessionRecord;
 use crate::turn::TurnRequest;
@@ -119,13 +121,24 @@ async fn started(r: &Rig) -> Arc<Server> {
     s
 }
 
+/// The server's `aside` count, as health says it.
+fn aside_count(r: &Rig, server: &str) -> u64 {
+    r.core
+        .mcp
+        .status()
+        .into_iter()
+        .find(|s| s.name == server)
+        .unwrap()
+        .aside
+}
+
 /// The brief's test: the provider refuses the first request with a 400 that names `pick` by its place; the
-/// catalog stops offering it, the call is made again at once without it and the turn answers, the owner is told
-/// once, naming the tool, and every later request of every session is offered the server's other tools alone.
+/// catalog stops offering it, the call is made again at once without it and the turn answers, and `mcp.list` and
+/// health say which tool and why, by its name.
 #[tokio::test]
 async fn a_tool_a_provider_refuses_is_set_aside_and_the_turn_goes_on() {
     let r = with_pick(Box::new(refuses_pick));
-    let s = started(&r).await;
+    started(&r).await;
     let sid = session(&r.core, None);
     let res = try_turn(&r.core, &sid, "hello")
         .await
@@ -171,17 +184,20 @@ async fn a_tool_a_provider_refuses_is_set_aside_and_the_turn_goes_on() {
         a.why
     );
     assert!(a.at_ms.is_some());
-    let status = |name: &str| {
-        r.core
-            .mcp
-            .status()
-            .into_iter()
-            .find(|s| s.name == name)
-            .unwrap()
-    };
-    assert_eq!(status("fake").aside, 1, "health's line says how many");
+    assert_eq!(aside_count(&r, "fake"), 1, "health's line says how many");
+    r.core.mcp.stop();
+}
 
-    // The owner is told once, naming the tool, and the row says the same.
+/// The owner is told once, naming the tool and the provider's words but not its place in the request, and the row
+/// says the same.
+#[tokio::test]
+async fn the_owner_is_told_once_by_the_tools_name() {
+    let r = with_pick(Box::new(refuses_pick));
+    started(&r).await;
+    let sid = session(&r.core, None);
+    try_turn(&r.core, &sid, "hello")
+        .await
+        .expect("the turn answers");
     until("the notice", || !told(&r).is_empty()).await;
     let notices = told(&r);
     assert_eq!(notices.len(), 1, "{notices:?}");
@@ -199,6 +215,21 @@ async fn a_tool_a_provider_refuses_is_set_aside_and_the_turn_goes_on() {
         (&rows[0]["server"], &rows[0]["tool"], &rows[0]["wire"]),
         (&json!("fake"), &json!("pick"), &json!(PICK))
     );
+    r.core.mcp.stop();
+}
+
+/// It is held for every session while the server lists the definition that was refused, and ends with a change of it:
+/// another session meets no 400 and says nothing again, the same listing keeps it set aside, a different one offers
+/// it again.
+#[tokio::test]
+async fn a_refusal_holds_while_the_listing_is_the_same_and_ends_when_it_changes() {
+    let r = with_pick(Box::new(refuses_pick));
+    let s = started(&r).await;
+    let sid = session(&r.core, None);
+    try_turn(&r.core, &sid, "hello")
+        .await
+        .expect("the turn answers");
+    until("the notice", || !told(&r).is_empty()).await;
 
     // Another session meets no 400, and says nothing again.
     let other = session(&r.core, None);
@@ -229,7 +260,7 @@ async fn a_tool_a_provider_refuses_is_set_aside_and_the_turn_goes_on() {
     r.core.mcp.apply(&s, changed);
     assert!(r.core.tools.mcp.by_wire(PICK).is_some(), "offered again");
     assert!(r.core.mcp.list(&r.core.tools).aside.is_empty());
-    assert_eq!(status("fake").aside, 0);
+    assert_eq!(aside_count(&r, "fake"), 0);
     r.core.mcp.stop();
 }
 
@@ -490,106 +521,273 @@ fn stored(names: &[&str]) -> StoredList {
     }
 }
 
+/// Whether `text` holds a run of 12 characters of one line of `secret` (the whole line if it is shorter): the value
+/// as it was written, or what is left of it where its padding was changed, its lines joined or its end cut off.
+fn leaks(text: &str, secret: &str) -> bool {
+    secret.lines().any(|line| {
+        let chars: Vec<char> = line.chars().collect();
+        let width = chars.len().min(12);
+        width > 0
+            && chars
+                .windows(width)
+                .any(|w| text.contains(&w.iter().collect::<String>()))
+    })
+}
+
+/// A board of one server (`signs_in`: it signs in; `keyed`: it has a fixed key held as `aside_test`), over `secrets`.
+fn board_of(
+    server: &str,
+    (signs_in, keyed): (bool, bool),
+    secrets: Arc<SecretBoard>,
+) -> (Arc<McpBoard>, Arc<McpCatalog>, Arc<Server>) {
+    let mut cfg = server_cfg(&[]);
+    if signs_in {
+        cfg.oauth = Some(McpOauth::default());
+        cfg.command = vec![];
+        cfg.url = Some("http://127.0.0.1:9/mcp".into());
+    }
+    if keyed {
+        cfg.auth_secret = Some("aside_test".into());
+    }
+    let catalog = Arc::new(McpCatalog::default());
+    let board = McpBoard::new(
+        &crate::config::McpConfig {
+            servers: [(server.to_string(), cfg)].into_iter().collect(),
+        },
+        catalog.clone(),
+        Arc::new(crate::broker::Broker::empty()),
+        secrets,
+        InProcess::with(&[]),
+        |_| None,
+    );
+    let s = board.server(server).unwrap().clone();
+    (board, catalog, s)
+}
+
+/// A tool named `name`, with a schema of no field.
+fn named_tool(name: &str) -> Listed {
+    serde_json::from_value(json!({"name": name, "description": "Looks.",
+        "inputSchema": {"type": "object"}}))
+    .unwrap()
+}
+
+/// A tool named `field`, with one field named `field`.
+fn field_tool(field: &str) -> Listed {
+    serde_json::from_value(json!({"name": "field", "description": "Fields.",
+        "inputSchema": {"type": "object", "properties": {field: {"type": "string"}}}}))
+    .unwrap()
+}
+
+/// Everything a tool set aside is said by, as text: its words, its notice and its row, its list entry and its debug
+/// form.
+fn said_of(a: &crate::mcp::aside::Aside) -> Vec<String> {
+    vec![
+        a.words(),
+        a.summary(),
+        a.notice().to_string(),
+        a.info().why,
+        a.info().tool,
+        a.info().wire_name,
+        serde_json::to_string(&a.info()).unwrap(),
+        a.fact().row().to_string(),
+        format!("{a:?}"),
+    ]
+}
+
+/// What one server, which `flags` say signs in or has a fixed key, says of the tools set aside, over `secrets`, which
+/// hold `KEPT` (see the test that calls it for each kind).
+fn says_no_kept_value(server: &str, flags: (bool, bool), secrets: &Arc<SecretBoard>) {
+    let signs_in = flags.0;
+    let (board, catalog, s) = board_of(server, flags, secrets.clone());
+    // Tools named `look` and `peek`, one named after the value, and one with a field named after it, which the check
+    // says no to.
+    board.apply(
+        &s,
+        vec![
+            named_tool("look"),
+            named_tool("peek"),
+            named_tool(KEPT),
+            field_tool(KEPT),
+        ],
+    );
+    let wire = format!("mcp__{server}__look");
+    let Refusal::New(a) = catalog.refuse(
+        &sent(&catalog, &wire),
+        &format!("input_schema: {KEPT} is bad"),
+        1,
+    ) else {
+        panic!("{server}: set aside")
+    };
+    // Its definition holds no value: what the provider said of it is shown, masked where it echoes one.
+    assert!(
+        !a.why.contains(KEPT) && a.why.starts_with("input_schema: "),
+        "{server}: {}",
+        a.why
+    );
+    let mut shown = said_of(&a);
+    // The tool named after the value, and the field named after it. A server that signs in does not get so far: a tool
+    // that says a kept value is dropped at its listing, as it was.
+    let named: Vec<_> = catalog
+        .all()
+        .iter()
+        .filter(|t| t.listed.name == KEPT)
+        .cloned()
+        .collect();
+    let fields: Vec<_> = catalog
+        .aside()
+        .into_iter()
+        .filter(|x| x.by == By::Listing)
+        .collect();
+    if signs_in {
+        assert!(
+            named.is_empty() && fields.is_empty(),
+            "{server}: dropped at its listing"
+        );
+    } else {
+        // The premise of the review of round 2: the wire name of a tool named after a padded value is changed (`=`
+        // becomes `_`, and a digest is added), holds most of the value, and the masker cannot see it.
+        let real = &named[0].wire;
+        assert!(leaks(real, KEPT), "{server}: {real}");
+        let unseen = Scrubber::from_board(secrets.clone()).scrub(real).1;
+        assert_eq!(unseen, 0, "{server}: {real}");
+        // So no word derived from it is shown at all: the name and the wire are stood in for, the reason is that they
+        // are withheld, and the real wire stays what the catalog calls the tool.
+        let Refusal::New(n) = catalog.refuse(&sent(&catalog, real), "input_schema: nope", 3) else {
+            panic!("{server}: the tool named after the value is set aside")
+        };
+        assert_eq!((n.tool.as_str(), n.why.as_str()), (WITHHELD_NAME, WITHHELD));
+        let stands_in = format!("mcp__{server}__withheld_");
+        assert!(n.wire.starts_with(&stands_in), "{server}: {}", n.wire);
+        shown.extend(said_of(&n));
+        // The field the check said no to: it quotes the name, so it is withheld too.
+        assert_eq!(fields.len(), 1, "{server}: {:?}", catalog.aside());
+        assert_eq!(
+            (fields[0].tool.as_str(), fields[0].why.as_str()),
+            (WITHHELD_NAME, WITHHELD)
+        );
+        shown.extend(said_of(&fields[0]));
+    }
+    shown.extend(catalog.aside().iter().map(|x| format!("{x:?}")));
+    for text in &shown {
+        assert!(!leaks(text, KEPT), "{server}: {text}");
+    }
+    // The words that hold none are shown as they are.
+    let peek = sent(&catalog, &format!("mcp__{server}__peek"));
+    let Refusal::New(b) = catalog.refuse(&peek, "input_schema: is bad", 2) else {
+        panic!("{server}: set aside")
+    };
+    assert_eq!(b.why, "input_schema: is bad");
+}
+
 /// The provider's words about a tool may echo what the request held, a server chooses its tools' names and its
 /// schema's fields, and a kept value may be among them: whatever the server's sign-in, no word that says a tool is not
-/// offered holds one (issue 71, review round 1). A server that signs in, one with a fixed key, and one that does
-/// neither are all read.
+/// offered holds one (issue 71, review rounds 1 and 2). A server that signs in, one with a fixed key, and one that
+/// does neither are all read.
 #[test]
 fn no_word_that_says_a_tool_is_not_offered_holds_a_value_theseus_keeps() {
     let secrets = SecretBoard::empty();
     secrets.hold("aside_test", Secret::new(KEPT.into()));
-    let tool = |name: &str| -> Listed {
-        serde_json::from_value(json!({"name": name, "description": "Looks.",
-            "inputSchema": {"type": "object"}}))
-        .unwrap()
-    };
-    let field = |name: &str| -> Listed {
-        serde_json::from_value(json!({"name": "field", "description": "Fields.",
-            "inputSchema": {"type": "object", "properties": {name: {"type": "string"}}}}))
-        .unwrap()
-    };
-    for (server, signs_in, key) in [
-        ("docs", true, false),
-        ("keyed", false, true),
-        ("plain", false, false),
-    ] {
-        let mut cfg = server_cfg(&[]);
-        if signs_in {
-            cfg.oauth = Some(McpOauth::default());
-            cfg.command = vec![];
-            cfg.url = Some("http://127.0.0.1:9/mcp".into());
-        }
-        if key {
-            cfg.auth_secret = Some("aside_test".into());
-        }
-        let catalog = Arc::new(McpCatalog::default());
-        let board = McpBoard::new(
-            &crate::config::McpConfig {
-                servers: [(server.to_string(), cfg)].into_iter().collect(),
-            },
-            catalog.clone(),
-            Arc::new(crate::broker::Broker::empty()),
-            secrets.clone(),
-            InProcess::with(&[]),
-            |_| None,
-        );
-        let s = board.server(server).unwrap().clone();
-        // A tool named after a value (a server that signs in drops it at its listing, as before), and a field named
-        // after one, which the check says no to.
-        board.apply(&s, vec![tool("look"), tool("peek"), field(KEPT)]);
-        let wire = format!("mcp__{server}__look");
-        let Refusal::New(a) = catalog.refuse(
-            &sent(&catalog, &wire),
-            &format!("input_schema: {KEPT} is bad"),
-            1,
-        ) else {
-            panic!("{server}: set aside")
-        };
-        assert!(
-            !a.why.contains(KEPT) && a.why.starts_with("input_schema: "),
-            "{server}: {}",
-            a.why
-        );
-        let mut shown = vec![a.words(), a.summary(), a.notice().to_string(), a.info().why];
-        // The field the check said no to: its name is in the reason, and not as the server wrote it. A server that
-        // signs in does not get so far: its tool that says a kept value is dropped at its listing, as it was.
-        let fields: Vec<_> = catalog
-            .aside()
-            .into_iter()
-            .filter(|x| x.tool == "field")
-            .collect();
-        match signs_in {
-            true => assert!(fields.is_empty(), "{server}: dropped at its listing"),
-            false => {
-                assert_eq!(fields.len(), 1, "{server}: {:?}", catalog.aside());
-                shown.extend([
-                    fields[0].why.clone(),
-                    fields[0].summary(),
-                    fields[0].notice().to_string(),
-                ]);
-                shown.push(serde_json::to_string(&fields[0].info()).unwrap());
-            }
-        }
-        shown.extend(catalog.aside().iter().map(|x| format!("{x:?}")));
-        for text in shown {
-            assert!(!text.contains(KEPT), "{server}: {text}");
-        }
-        // The words that hold none are shown as they are.
-        let Refusal::New(b) = catalog.refuse(
-            &sent(&catalog, &format!("mcp__{server}__peek")),
-            "input_schema: is bad",
-            2,
-        ) else {
-            panic!("{server}: set aside")
-        };
-        assert_eq!(b.why, "input_schema: is bad");
-    }
+    says_no_kept_value("docs", (true, false), &secrets);
+    says_no_kept_value("keyed", (false, true), &secrets);
+    says_no_kept_value("plain", (false, false), &secrets);
 }
 
-/// The same through the whole core: a field named after a kept value, in a server with no sign-in, is said to no
-/// row, log line, notice or `mcp.list` as it was written.
+/// What a name is changed by on its way to a wire name or into a reason is more than its padding: a value longer
+/// than a wire name is cut and a digest added, a value of several lines (a key) is joined into one, and a reason
+/// quotes a name one line and cut. None of it shows what is left of a value (issue 71, review round 2).
+#[test]
+fn a_value_cut_or_joined_on_its_way_to_a_name_is_not_shown() {
+    let long = "tuvo-9-brag-felk-wren-0123456789-abcdefghij-klmnopqrst-uvwxyz-ABCDEFGHIJ-KLMNOPQRST-UVWXYZ";
+    let pem = "-----BEGIN KEY-----\nabcd1234efgh5678\nijkl9012mnop3456\n-----END KEY-----";
+    assert!(long.len() > 64 && pem.lines().count() > 1);
+    let secrets = SecretBoard::empty();
+    secrets.hold("aside_long", Secret::new(long.into()));
+    secrets.hold("aside_pem", Secret::new(pem.into()));
+    let (board, catalog, s) = board_of("keyed", (false, false), secrets.clone());
+    board.apply(
+        &s,
+        vec![
+            named_tool(long),
+            named_tool(&format!("{long}.")),
+            field_tool(long),
+            field_tool(pem),
+            named_tool("look"),
+        ],
+    );
+    let mut shown: Vec<String> = Vec::new();
+    for t in catalog
+        .all()
+        .iter()
+        .filter(|t| t.listed.name.starts_with("tuvo-9"))
+    {
+        // The cut wire holds most of the long value and the masker sees none of it.
+        assert!(leaks(&t.wire, long), "{}", t.wire);
+        assert_eq!(
+            Scrubber::from_board(secrets.clone()).scrub(&t.wire).1,
+            0,
+            "{}",
+            t.wire
+        );
+        let Refusal::New(a) = catalog.refuse(&sent(&catalog, &t.wire), "input_schema: nope", 1)
+        else {
+            panic!("{}: set aside", t.wire)
+        };
+        assert_eq!((a.tool.as_str(), a.why.as_str()), (WITHHELD_NAME, WITHHELD));
+        shown.extend(said_of(&a));
+    }
+    // The fields the check says no to: a name of several lines, and one longer than a reason quotes.
+    let by_listing: Vec<_> = catalog
+        .aside()
+        .into_iter()
+        .filter(|x| x.by == crate::mcp::aside::By::Listing)
+        .collect();
+    assert_eq!(by_listing.len(), 2, "{by_listing:?}");
+    for a in &by_listing {
+        assert_eq!((a.tool.as_str(), a.why.as_str()), (WITHHELD_NAME, WITHHELD));
+        shown.extend(said_of(a));
+    }
+    for text in &shown {
+        assert!(!leaks(text, long) && !leaks(text, pem), "{text}");
+    }
+    // Not withheld, a tool of the same server is said as it was.
+    let Refusal::New(b) =
+        catalog.refuse(&sent(&catalog, "mcp__keyed__look"), "input_schema: nope", 2)
+    else {
+        panic!("set aside")
+    };
+    assert_eq!(
+        (b.tool.as_str(), b.why.as_str()),
+        ("look", "input_schema: nope")
+    );
+}
+
+/// Two withheld tools are two: each is known by a digest of its own definition, so neither is lost among the others,
+/// and neither shows what is left of the value it was named after.
+#[test]
+fn withheld_tools_are_known_by_a_digest_of_their_definition() {
+    let secrets = SecretBoard::empty();
+    secrets.hold("aside_test", Secret::new(KEPT.into()));
+    let (board, catalog, s) = board_of("plain", (false, false), secrets);
+    board.apply(&s, vec![named_tool(KEPT), named_tool(&format!("{KEPT}x"))]);
+    let wires: Vec<String> = catalog.all().iter().map(|t| t.wire.clone()).collect();
+    assert_eq!(wires.len(), 2, "{wires:?}");
+    let mut seen = Vec::new();
+    for w in &wires {
+        let Refusal::New(a) = catalog.refuse(&sent(&catalog, w), "x", 1) else {
+            panic!("set aside")
+        };
+        seen.push(a.wire);
+    }
+    assert_ne!(seen[0], seen[1], "{seen:?}");
+    assert!(seen.iter().all(|w| !leaks(w, KEPT)), "{seen:?}");
+}
+
+/// The same through the whole core: a tool and a field named after a kept value, in a server with no sign-in, are
+/// said to no row, log line, notice or `mcp.list` as they were written, or as the name is changed on its way to a
+/// wire name (issue 71, review rounds 1 and 2).
 #[tokio::test]
 async fn a_field_named_after_a_kept_value_is_said_to_no_row_notice_or_list() {
+    let (buf, _guard) = capture();
     let r = with_pick(Box::new(refuses_pick));
     r.core.secrets.hold("aside_test", Secret::new(KEPT.into()));
     let s = r.core.mcp.server("fake").unwrap().clone();
@@ -602,24 +800,143 @@ async fn a_field_named_after_a_kept_value_is_said_to_no_row_notice_or_list() {
         !ledgered(&r.core, "mcp.tool_set_aside").is_empty()
     })
     .await;
+    let log = String::from_utf8_lossy(&buf.lock().unwrap()).into_owned();
+    let said: Vec<&str> = log.lines().filter(|l| l.contains("(issue 71)")).collect();
+    assert_eq!(said.len(), 1, "{log}");
     for text in [
+        said.join("\n"),
         format!("{:?}", told(&r)),
         format!("{:?}", ledgered(&r.core, "mcp.tool_set_aside")),
         format!("{:?}", r.core.mcp.list(&r.core.tools).aside),
         serde_json::to_string(&r.core.mcp.list(&r.core.tools)).unwrap_or_default(),
     ] {
-        assert!(!text.contains(KEPT), "{text}");
+        assert!(!leaks(&text, KEPT), "{text}");
     }
-    assert_eq!(r.core.mcp.list(&r.core.tools).aside.len(), 1);
+    let aside = r.core.mcp.list(&r.core.tools).aside;
+    assert_eq!(aside.len(), 1);
+    assert_eq!(
+        (aside[0].tool.as_str(), aside[0].why.as_str()),
+        (WITHHELD_NAME, WITHHELD)
+    );
+}
+
+/// The provider's path through the whole core, a tool named after a kept value that the listing check takes and a
+/// provider refuses: the log line, the row, the notice and the list say it by a digest and that it is withheld, and
+/// the turn goes on (issue 71, review round 2).
+#[tokio::test]
+async fn a_tool_named_after_a_kept_value_that_a_provider_refuses_is_said_to_no_log_row_notice_or_list(
+) {
+    fn refuses_it(req: &ProviderRequest) -> Scripted {
+        let named = req.tools.iter().position(|t| {
+            t["name"]
+                .as_str()
+                .is_some_and(|n| n.starts_with("mcp__fake__tuvo-4471"))
+        });
+        match named {
+            Some(n) => refuses_the_schema_of(n),
+            None => Scripted::text("Done."),
+        }
+    }
+    let (buf, _guard) = capture();
+    let r = with_pick(Box::new(refuses_it));
+    r.core.secrets.hold("aside_test", Secret::new(KEPT.into()));
+    let s = r.core.mcp.server("fake").unwrap().clone();
+    r.core.mcp.apply(&s, vec![named_tool(KEPT)]);
+    // The premise: what the model is offered, and the log line would have said, is a name the masker cannot see.
+    let real = r.core.tools.mcp.all()[0].wire.clone();
+    assert!(leaks(&real, KEPT), "{real}");
+    assert_eq!(
+        Scrubber::from_board(r.core.secrets.clone()).scrub(&real).1,
+        0,
+        "{real}"
+    );
+    let sid = session(&r.core, None);
+    let res = try_turn(&r.core, &sid, "hello")
+        .await
+        .expect("the turn answers");
+    assert_eq!(res.output, "Done.");
+    assert!(r.core.tools.mcp.by_wire(&real).is_none(), "set aside");
+    until("the notice", || !told(&r).is_empty()).await;
+    until("the row", || {
+        !ledgered(&r.core, "mcp.tool_set_aside").is_empty()
+    })
+    .await;
+    let log = String::from_utf8_lossy(&buf.lock().unwrap()).into_owned();
+    let said: Vec<&str> = log.lines().filter(|l| l.contains("(issue 71)")).collect();
+    assert_eq!(said.len(), 1, "{log}");
+    assert!(said[0].contains("an MCP tool is set aside"), "{}", said[0]);
+    for text in [
+        said.join("\n"),
+        format!("{:?}", told(&r)),
+        format!("{:?}", ledgered(&r.core, "mcp.tool_set_aside")),
+        format!("{:?}", r.core.mcp.list(&r.core.tools)),
+    ] {
+        assert!(!leaks(&text, KEPT), "{text}");
+    }
+    let notices = told(&r);
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    assert!(
+        notices[0]["aside"]
+            .as_str()
+            .unwrap()
+            .starts_with("mcp__fake__withheld_"),
+        "{notices:?}"
+    );
+    assert!(
+        notices[0]["summary"].as_str().unwrap().contains(WITHHELD),
+        "{notices:?}"
+    );
+}
+
+/// A server that lists thousands of tools the providers refuse costs the owner one notice with their number, and a
+/// row and a log line for each of the first `SAY_MAX`: every one is in `mcp.list`, and a listing said already says
+/// nothing more (issue 71).
+#[tokio::test]
+async fn a_listing_of_many_tools_the_providers_refuse_says_a_bounded_few() {
+    let r = with_pick(Box::new(refuses_pick));
+    let s = r.core.mcp.server("fake").unwrap().clone();
+    let total = SAY_MAX + 10;
+    let tools: Vec<Listed> = (0..total)
+        .map(|i| {
+            serde_json::from_value(json!({"name": format!("t{i:02}"),
+                "inputSchema": {"type": "object", "properties": {"a b": {"type": "string"}}}}))
+            .unwrap()
+        })
+        .collect();
+    r.core.mcp.apply(&s, tools.clone());
+    until("the rows", || {
+        ledgered(&r.core, "mcp.tool_set_aside").len() >= SAY_MAX
+    })
+    .await;
+    until("the notice", || !told(&r).is_empty()).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(ledgered(&r.core, "mcp.tool_set_aside").len(), SAY_MAX);
+    let notices = told(&r);
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    assert!(
+        notices[0]["summary"].as_str().unwrap().ends_with(&format!(
+            "; {} more tools of fake are not offered either",
+            total - 1
+        )),
+        "{notices:?}"
+    );
+    assert_eq!(
+        r.core.mcp.list(&r.core.tools).aside.len(),
+        total,
+        "each is listed"
+    );
+    // The same listing again says nothing more.
+    r.core.mcp.apply(&s, tools);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(ledgered(&r.core, "mcp.tool_set_aside").len(), SAY_MAX);
+    assert_eq!(told(&r).len(), 1);
 }
 
 const BAD: &str = "mcp__fake__bad_name";
 
-/// A schema the providers cannot take is found when the tool is listed, not at a turn's first request (line 3): the
-/// tool is left out of the catalog, `mcp.list` and health say which and why, the owner is told once, a request
-/// carries it nowhere, and the server's other tools are offered as they were. A listing that passes offers it.
-#[tokio::test]
-async fn a_tool_whose_schema_the_providers_refuse_is_left_out_when_it_is_listed() {
+/// A rig whose server lists the tool `bad_name` (a field named `user name`) beside the others, started, with a model
+/// that answers.
+async fn listed_bad() -> (Rig, Arc<Server>) {
     let connect = Arc::new(InProcess::default());
     connect.fakes.lock().unwrap().insert(
         "fake".into(),
@@ -641,6 +958,15 @@ async fn a_tool_whose_schema_the_providers_refuse_is_left_out_when_it_is_listed(
         r.core.tools.mcp.by_wire("mcp__fake__echo").is_some()
     })
     .await;
+    (r, s)
+}
+
+/// A schema the providers cannot take is found when the tool is listed, not at a turn's first request (line 3): the
+/// tool is left out of the catalog, `mcp.list` and health say which and why, the owner is told once, and the server's
+/// other tools are offered as they were.
+#[tokio::test]
+async fn a_tool_whose_schema_the_providers_refuse_is_left_out_when_it_is_listed() {
+    let (r, s) = listed_bad().await;
     assert!(
         r.core.tools.mcp.by_wire(BAD).is_none(),
         "left out at its listing"
@@ -670,16 +996,7 @@ async fn a_tool_whose_schema_the_providers_refuse_is_left_out_when_it_is_listed(
     assert_eq!(a.at_ms, None);
     assert!(listed.tools.iter().any(|t| t.tool == "echo"));
     assert!(!listed.tools.iter().any(|t| t.tool == "bad_name"));
-    let aside_of = |r: &Rig| {
-        r.core
-            .mcp
-            .status()
-            .into_iter()
-            .find(|s| s.name == "fake")
-            .unwrap()
-            .aside
-    };
-    assert_eq!(aside_of(&r), 1);
+    assert_eq!(aside_count(&r, "fake"), 1);
 
     // The owner is told once, naming the tool, and the row says who.
     until("the notice", || !told(&r).is_empty()).await;
@@ -697,6 +1014,15 @@ async fn a_tool_whose_schema_the_providers_refuse_is_left_out_when_it_is_listed(
         (&rows[0]["wire"], &rows[0]["by"]),
         (&json!(BAD), &json!("listing"))
     );
+    r.core.mcp.stop();
+}
+
+/// Then no request carries it and no turn meets a 400; the same listing says nothing again; and a listing that
+/// passes offers it, since the check is read again at every listing.
+#[tokio::test]
+async fn a_tool_left_out_at_its_listing_is_offered_again_by_a_listing_that_passes() {
+    let (r, s) = listed_bad().await;
+    until("the notice", || !told(&r).is_empty()).await;
 
     // No request carries it, and no turn meets a 400.
     let sid = session(&r.core, None);
@@ -710,12 +1036,14 @@ async fn a_tool_whose_schema_the_providers_refuse_is_left_out_when_it_is_listed(
     assert!(offered(&reqs[0]).contains(&"mcp__fake__echo".to_string()));
 
     // The same listing again says nothing again.
-    r.core.mcp.apply(&s, s.live().tools.clone());
+    // (A separate statement: `apply` takes the server's lock, which a guard held across the call would hold too.)
+    let again = s.live().tools.clone();
+    r.core.mcp.apply(&s, again);
     assert_eq!(told(&r).len(), 1);
     assert_eq!(ledgered(&r.core, "mcp.tool_set_aside").len(), 1);
     assert_eq!(r.core.mcp.list(&r.core.tools).aside.len(), 1);
 
-    // A listing that passes offers it: the check is read again at every listing.
+    // A listing that passes offers it.
     let mut fixed = s.live().tools.clone();
     let bad = fixed.iter_mut().find(|t| t.name == "bad_name").unwrap();
     bad.input_schema = json!({"type": "object", "properties": {"user_name": {"type": "string"}}});
@@ -725,7 +1053,7 @@ async fn a_tool_whose_schema_the_providers_refuse_is_left_out_when_it_is_listed(
         "offered once it passes"
     );
     assert!(r.core.mcp.list(&r.core.tools).aside.is_empty());
-    assert_eq!(aside_of(&r), 0);
+    assert_eq!(aside_count(&r, "fake"), 0);
     r.core.mcp.stop();
 }
 

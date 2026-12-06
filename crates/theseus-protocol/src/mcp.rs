@@ -100,13 +100,13 @@ fn is_zero(n: &u64) -> bool {
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct McpToolAside {
     pub server: String,
-    /// The tool's own name, at its server.
+    /// The tool's own name, at its server: `(withheld)` where its definition holds a value Theseus keeps.
     pub tool: String,
-    /// `mcp__<server>__<tool>`: what the model would have called it.
+    /// `mcp__<server>__<tool>`: what the model would have called it, or a digest of a withheld tool's definition.
     pub wire_name: String,
     /// `listing` (read when the server listed it) or `provider` (a provider's 400 named it).
     pub by: String,
-    /// What is wrong with it, in words.
+    /// What is wrong with it, in words (not shown where the tool's definition holds a value Theseus keeps).
     pub why: String,
     /// When a provider refused it, in ms since the epoch.
     #[serde(default, skip_serializing_if = "Option::is_none")]

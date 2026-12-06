@@ -852,7 +852,7 @@ impl McpBoard {
                         .insert(t.name.clone());
                     return None;
                 };
-                match schema_check::check(&theseus_tools::Tool::input_schema(&tool)) {
+                match schema_check::check(tool.fit_schema()) {
                     Ok(()) => Some(Arc::new(tool)),
                     Err(why) => {
                         unfit.push(aside::Aside::unfit(&tool, &why));

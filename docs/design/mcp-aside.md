@@ -40,6 +40,20 @@ the server's sign-in** (`McpTool::masked`): the provider's words, the check's re
 server chooses its tools' names and its schema's fields and the provider echoes some. A reason is at most 300 characters
 and each name in its path 40; what is remembered of tools already said is a digest each, and at most 4,096 of them.
 
+**A tool whose own definition holds a value Theseus keeps is withheld whole.** A name made of a value is changed on its
+way to a wire name (`=` is no character of one; a long one is cut and a digest added), and a reason quotes a field one
+line and cut, so what is left of the value matches nothing to mask and shows most of it (the review of round 2). So where
+anything the server said of the tool (its name, the canonical and wire names, its description, every key and value of its
+schema) holds a value, in the form the server wrote it (`McpTool::holds_a_kept_value`), no word derived from it is
+shown: the tool is `(withheld)`, a digest of its definition stands for its wire name (`mcp__<server>__withheld_<digest>`,
+which is not the name the catalog calls it by), and the reason is `not shown: its definition holds a value Theseus
+keeps`. It is still set aside, counted and listed. A part of a value is not a value: the masker matches whole values
+and their encodings, so a name made of a fragment of one is shown, as it is wherever else a server's own names are shown.
+
+**A listing says a bounded few.** A server may list thousands of tools the providers refuse. One listing says the first 20
+of a server as a row and a log line each, the owner is told once with the number of the rest, and `theseus mcp` lists
+every one (`aside::SAY_MAX`).
+
 ## Line 3: the listing is checked when it is listed
 
 `mcp/schema_check.rs`, called by `McpBoard::rebuild` on the schema each tool would be offered with (`fit`'s). A tool
@@ -68,8 +82,8 @@ What the provider enforces, which that fixture shows:
 
 **What it does not do.** A schema that names another dialect is read for its root alone, since draft 4, 6, 7 and 2019-09
 differ from 2020-12 keyword by keyword (`items` as a list, `exclusiveMinimum: true`, `required` of one name or more, ...),
-and the provider reads each by its own metaschema. The fixture names the 18 such cases the check takes and the provider
-refuses. A pattern is never compiled, and a format is never checked: the provider does neither. Any refusal the check
+and the provider reads each by its own metaschema. The check's first test names the 18 such cases the check takes and the
+provider refuses. A pattern is never compiled, and a format is never checked: the provider does neither. Any refusal the check
 did not foresee is line 2's: the turn that meets it sets the tool aside then.
 
 ## Choices

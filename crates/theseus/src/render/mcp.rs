@@ -239,7 +239,7 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            mcp_line(&[server.clone()]).unwrap(),
+            mcp_line(std::slice::from_ref(&server)).unwrap(),
             "mcp: fake ready (4 tools, 2 set aside)"
         );
         let aside = |tool: &str, by: &str, why: &str| McpToolAside {

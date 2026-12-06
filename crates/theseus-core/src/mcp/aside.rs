@@ -40,6 +40,16 @@ const WORDS_MAX: usize = 300;
 /// The most characters of a tool's own name that are said (a server chooses it, and a name is rarely over 64).
 const NAME_MAX: usize = 100;
 
+/// The most tools of one server one listing says a row and a log line of: a server may list thousands the providers
+/// refuse, and the owner is told once, with their number, and finds each in `theseus mcp`.
+pub const SAY_MAX: usize = 20;
+
+/// What stands for a tool's name where something its server said of it holds a value Theseus keeps.
+pub const WITHHELD_NAME: &str = "(withheld)";
+
+/// What is said in place of the words about such a tool.
+pub const WITHHELD: &str = "not shown: its definition holds a value Theseus keeps";
+
 /// The most tools said already that are remembered (see [`Said`]).
 const SAID_MAX: usize = 4_096;
 
@@ -237,17 +247,34 @@ impl Aside {
         Aside::of(tool, By::Listing, why, None)
     }
 
-    /// `tool` set aside by `by`, for `why`: every word that says so is one line, bounded and masked of what
-    /// Theseus keeps, whoever chose it (the tool's name and its fields are a server's, and the provider echoes some).
+    /// `tool` set aside by `by`, for `why`. Every word that says so is one line, bounded and masked of what Theseus
+    /// keeps, whoever chose it (the tool's name and its fields are a server's, and the provider echoes some). Where
+    /// anything the server said of the tool holds such a value, no word derived from it is shown at all: a name made
+    /// of a value is changed on its way to a wire name, and a reason quotes a field one line and cut, so what is
+    /// left of it matches no value to mask and shows most of it (the review of round 2). The tool is known by a
+    /// digest of its definition instead, and what is said is that it is withheld.
     fn of(tool: &McpTool, by: By, why: &str, at_ms: Option<u64>) -> Aside {
+        let digest = definition_digest(&tool.listed);
+        let (name, wire, why) = match tool.holds_a_kept_value() {
+            true => (
+                WITHHELD_NAME.to_string(),
+                theseus_mcp::names::wire_name(tool.server(), &format!("withheld_{}", &digest[..8])),
+                WITHHELD.to_string(),
+            ),
+            false => (
+                shown(tool, &tool.listed.name, NAME_MAX),
+                shown(tool, &tool.wire, NAME_MAX),
+                shown(tool, why, WORDS_MAX),
+            ),
+        };
         Aside {
             server: tool.server().to_string(),
-            tool: shown(tool, &tool.listed.name, NAME_MAX),
-            wire: shown(tool, &tool.wire, NAME_MAX),
+            tool: name,
+            wire,
             by,
-            why: shown(tool, why, WORDS_MAX),
+            why,
             at_ms,
-            digest: definition_digest(&tool.listed),
+            digest,
         }
     }
 }
@@ -269,10 +296,15 @@ impl McpBoard {
             }
         }
         for (server, tools) in new {
-            for a in &tools {
+            for a in tools.iter().take(SAY_MAX) {
                 tracing::warn!(server = %a.server, tool = %a.wire, why = %a.why,
                     "an MCP tool's schema breaks a rule the providers hold, so it is not offered (issue 71)");
                 self.record(a.fact());
+            }
+            if tools.len() > SAY_MAX {
+                tracing::warn!(server, tools = tools.len() - SAY_MAX,
+                    "more MCP tools of this server break a rule the providers hold, and are not offered either; \
+                     `theseus mcp` lists each (issue 71)");
             }
             let mut body = tools[0].notice();
             if tools.len() > 1 {

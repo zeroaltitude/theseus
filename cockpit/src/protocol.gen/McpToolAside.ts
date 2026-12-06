@@ -6,11 +6,11 @@
  */
 export type McpToolAside = { server: string, 
 /**
- * The tool's own name, at its server.
+ * The tool's own name, at its server: `(withheld)` where its definition holds a value Theseus keeps.
  */
 tool: string, 
 /**
- * `mcp__<server>__<tool>`: what the model would have called it.
+ * `mcp__<server>__<tool>`: what the model would have called it, or a digest of a withheld tool's definition.
  */
 wire_name: string, 
 /**
@@ -18,7 +18,7 @@ wire_name: string,
  */
 by: string, 
 /**
- * What is wrong with it, in words.
+ * What is wrong with it, in words (not shown where the tool's definition holds a value Theseus keeps).
  */
 why: string, 
 /**

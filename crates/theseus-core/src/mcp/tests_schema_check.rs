@@ -202,7 +202,7 @@ fn a_reason_quotes_at_most_a_line_of_what_the_server_wrote() {
     for schema in [
         root(json!({"$defs": {huge.clone(): {"type": "foo"}}})),
         field(json!({"properties": {huge.clone(): {"type": "foo"}}})),
-        field(json!({"anyOf": [{"properties": {huge.clone(): {"minLength": -1}}}]})),
+        field(json!({"anyOf": [{"properties": {huge: {"minLength": -1}}}]})),
     ] {
         let said = why(&schema);
         assert!(said.chars().count() <= 301, "{} characters", said.len());
@@ -315,17 +315,20 @@ fn a_schema_nests_no_more_than_the_providers_take() {
     for _ in 0..MAX_DEPTH - 2 {
         list = json!([list]);
     }
-    assert_eq!(
-        check(&json!({"type": "object", "default": list.clone()})),
-        Ok(())
-    );
+    assert_eq!(check(&json!({"type": "object", "default": list})), Ok(()));
     assert!(check(&json!({"type": "object", "default": [list]})).is_err());
-    // A hostile depth is refused at the bound, not walked.
-    let mut deep = json!(1);
-    for _ in 0..2_000 {
-        deep = json!({ "x": deep });
+    // The deepest the wire carries (serde_json refuses a document over 128 levels) is refused at the bound, not walked.
+    // (Built level by level without `json!`, which copies what it is given as deep as it goes.)
+    let mut deep = Value::Null;
+    for _ in 0..120 {
+        let mut level = serde_json::Map::new();
+        level.insert("x".into(), deep);
+        deep = Value::Object(level);
     }
-    assert!(check(&json!({"type": "object", "x": deep})).is_err());
+    let mut hostile = serde_json::Map::new();
+    hostile.insert("type".into(), json!("object"));
+    hostile.insert("x".into(), deep);
+    assert!(check(&Value::Object(hostile)).is_err());
 }
 
 #[test]
@@ -389,136 +392,129 @@ fn a_defect_is_read_wherever_a_schema_sits_and_nowhere_else() {
     let bad = json!({"type": "foo"});
     let places = [
         field(bad.clone()),
-        root(json!({"$defs": {"x": bad.clone()}})),
-        root(json!({"definitions": {"x": bad.clone()}})),
-        field(json!({"type": "array", "items": bad.clone()})),
-        root(json!({"additionalProperties": bad.clone()})),
-        field(json!({"anyOf": [bad.clone()]})),
-        field(json!({"oneOf": [{}, bad.clone()]})),
-        field(json!({"allOf": [bad.clone()]})),
-        field(json!({"not": bad.clone()})),
-        field(json!({"if": bad.clone()})),
-        field(json!({"then": bad.clone()})),
-        field(json!({"else": bad.clone()})),
-        field(json!({"type": "array", "contains": bad.clone()})),
-        field(json!({"type": "object", "propertyNames": bad.clone()})),
-        field(json!({"type": "object", "patternProperties": {"^x": bad.clone()}})),
-        field(json!({"type": "object", "dependentSchemas": {"x": bad.clone()}})),
-        field(json!({"type": "array", "prefixItems": [bad.clone()]})),
-        field(json!({"type": "object", "unevaluatedProperties": bad.clone()})),
-        field(json!({"type": "array", "unevaluatedItems": bad.clone()})),
-        field(json!({"type": "string", "contentSchema": bad.clone()})),
+        root(json!({"$defs": {"x": bad}})),
+        root(json!({"definitions": {"x": bad}})),
+        field(json!({"type": "array", "items": bad})),
+        root(json!({"additionalProperties": bad})),
+        field(json!({"anyOf": [bad]})),
+        field(json!({"oneOf": [{}, bad]})),
+        field(json!({"allOf": [bad]})),
+        field(json!({"not": bad})),
+        field(json!({"if": bad})),
+        field(json!({"then": bad})),
+        field(json!({"else": bad})),
+        field(json!({"type": "array", "contains": bad})),
+        field(json!({"type": "object", "propertyNames": bad})),
+        field(json!({"type": "object", "patternProperties": {"^x": bad}})),
+        field(json!({"type": "object", "dependentSchemas": {"x": bad}})),
+        field(json!({"type": "array", "prefixItems": [bad]})),
+        field(json!({"type": "object", "unevaluatedProperties": bad})),
+        field(json!({"type": "array", "unevaluatedItems": bad})),
+        field(json!({"type": "string", "contentSchema": bad})),
         field(
-            json!({"type": "object", "properties": {"b": {"type": "object", "properties": {"c": bad.clone()}}}}),
+            json!({"type": "object", "properties": {"b": {"type": "object", "properties": {"c": bad}}}}),
         ),
-        root(json!({"not": bad.clone()})),
+        root(json!({"not": bad})),
     ];
     for place in places {
         assert!(check(&place).is_err(), "{place}");
     }
     let data = [
-        field(json!({"type": "string", "default": bad.clone()})),
-        field(json!({"const": bad.clone()})),
-        field(json!({"enum": [bad.clone()]})),
-        field(json!({"type": "string", "examples": [bad.clone()]})),
-        field(json!({"type": "string", "x-vendor": bad.clone()})),
-        root(json!({"x-vendor": bad.clone()})),
+        field(json!({"type": "string", "default": bad})),
+        field(json!({"const": bad})),
+        field(json!({"enum": [bad]})),
+        field(json!({"type": "string", "examples": [bad]})),
+        field(json!({"type": "string", "x-vendor": bad})),
+        root(json!({"x-vendor": bad})),
     ];
     for place in data {
         assert_eq!(check(&place), Ok(()), "{place}");
     }
 }
 
-/// Each kind of keyword, with a value it takes and ones it does not, as the provider took them.
+/// `keyword`, in a field's schema, takes each of `takes` and refuses each of `refuses`, as the provider took them.
+fn holds(keyword: &str, takes: &[Value], refuses: &[Value]) {
+    for v in takes {
+        let s = field(json!({ keyword: v }));
+        assert_eq!(check(&s), Ok(()), "{s}");
+    }
+    for v in refuses {
+        let s = field(json!({ keyword: v }));
+        assert!(check(&s).is_err(), "{s}");
+    }
+}
+
 #[test]
-fn a_keyword_holds_the_kind_of_value_the_metaschema_says() {
-    let kinds: [(&[&str], &[Value], &[Value]); 8] = [
-        (
-            &[
-                "minLength",
-                "maxLength",
-                "minItems",
-                "maxItems",
-                "minProperties",
-                "maxProperties",
-                "minContains",
-                "maxContains",
-            ],
-            &[json!(0), json!(3), json!(3.0)],
-            &[json!(-1), json!("1"), json!(1.5), json!(null), json!(true)],
-        ),
-        (
-            &["minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum"],
-            &[json!(0), json!(-1.5), json!(1e300)],
-            &[json!("0"), json!(true), json!(null)],
-        ),
-        (
-            &["multipleOf"],
-            &[json!(0.5), json!(2)],
-            &[json!(0), json!(-1), json!("2"), json!(true)],
-        ),
-        (
-            &[
-                "pattern",
-                "format",
-                "title",
-                "description",
-                "$comment",
-                "contentEncoding",
-                "contentMediaType",
-                "$ref",
-                "$dynamicRef",
-            ],
-            &[json!(""), json!("text"), json!("[")],
-            &[json!(5), json!(null), json!([]), json!({}), json!(true)],
-        ),
-        (
-            &["uniqueItems", "deprecated", "readOnly", "writeOnly"],
-            &[json!(true), json!(false)],
-            &[json!("true"), json!(1), json!(null)],
-        ),
-        (
-            &["enum"],
-            &[json!([]), json!([1, "a", null, {}]), json!(["x", "x"])],
-            &[json!("x"), json!(null), json!({}), json!(5)],
-        ),
-        (
-            &["examples"],
-            &[json!([]), json!(["a", 1])],
-            &[json!("x"), json!(5), json!(null), json!({})],
-        ),
-        (
-            &["dependentRequired"],
-            &[json!({}), json!({"a": ["b"]})],
-            &[
-                json!({"a": "b"}),
-                json!({"a": ["b", "b"]}),
-                json!({"a": [1]}),
-                json!([]),
-            ],
-        ),
+fn a_count_a_number_and_a_multiple_hold_the_kind_of_value_the_metaschema_says() {
+    let counts = [
+        "minLength",
+        "maxLength",
+        "minItems",
+        "maxItems",
+        "minProperties",
+        "maxProperties",
+        "minContains",
+        "maxContains",
     ];
-    for (keywords, takes, refuses) in kinds {
-        for k in keywords {
-            for v in takes {
-                let s = field(json!({ *k: v }));
-                assert_eq!(check(&s), Ok(()), "{s}");
-            }
-            for v in refuses {
-                let s = field(json!({ *k: v }));
-                assert!(check(&s).is_err(), "{s}");
-            }
-        }
+    for k in counts {
+        let wrong = [json!(-1), json!("1"), json!(1.5), json!(null), json!(true)];
+        holds(k, &[json!(0), json!(3), json!(3.0)], &wrong);
     }
-    // `type`, `required`, a subschema, a list of them, a map of them, an id and an anchor.
-    for v in [
-        json!("string"),
-        json!(["string", "null"]),
-        json!(["array", "boolean", "integer", "null", "number", "object", "string"]),
-    ] {
-        assert_eq!(check(&field(json!({ "type": v }))), Ok(()));
+    for k in ["minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum"] {
+        let wrong = [json!("0"), json!(true), json!(null)];
+        holds(k, &[json!(0), json!(-1.5), json!(1e300)], &wrong);
     }
-    for v in [
+    let wrong = [json!(0), json!(-1), json!("2"), json!(true)];
+    holds("multipleOf", &[json!(0.5), json!(2)], &wrong);
+}
+
+#[test]
+fn a_text_a_flag_and_a_list_hold_the_kind_of_value_the_metaschema_says() {
+    let texts = [
+        "pattern",
+        "format",
+        "title",
+        "description",
+        "$comment",
+        "contentEncoding",
+        "contentMediaType",
+        "$ref",
+        "$dynamicRef",
+    ];
+    for k in texts {
+        let wrong = [json!(5), json!(null), json!([]), json!({}), json!(true)];
+        holds(k, &[json!(""), json!("text"), json!("[")], &wrong);
+    }
+    for k in ["uniqueItems", "deprecated", "readOnly", "writeOnly"] {
+        let wrong = [json!("true"), json!(1), json!(null)];
+        holds(k, &[json!(true), json!(false)], &wrong);
+    }
+    let takes = [json!([]), json!([1, "a", null, {}]), json!(["x", "x"])];
+    holds(
+        "enum",
+        &takes,
+        &[json!("x"), json!(null), json!({}), json!(5)],
+    );
+    let wrong = [json!("x"), json!(5), json!(null), json!({})];
+    holds("examples", &[json!([]), json!(["a", 1])], &wrong);
+    let wrong = [
+        json!({"a": "b"}),
+        json!({"a": ["b", "b"]}),
+        json!({"a": [1]}),
+        json!([]),
+    ];
+    holds(
+        "dependentRequired",
+        &[json!({}), json!({"a": ["b"]})],
+        &wrong,
+    );
+}
+
+#[test]
+fn a_type_and_a_required_hold_what_the_metaschema_says() {
+    let all_seven = json!(["array", "boolean", "integer", "null", "number", "object", "string"]);
+    let takes = [json!("string"), json!(["string", "null"]), all_seven];
+    let wrong = [
         json!("any"),
         json!("int"),
         json!("String"),
@@ -527,29 +523,22 @@ fn a_keyword_holds_the_kind_of_value_the_metaschema_says() {
         json!(["string", 1]),
         json!(null),
         json!({}),
-    ] {
-        assert!(check(&field(json!({ "type": v }))).is_err(), "{v}");
-    }
-    for v in [json!([]), json!(["x", "y"])] {
-        assert_eq!(
-            check(&field(json!({"type": "object", "required": v}))),
-            Ok(())
-        );
-    }
-    for v in [
+    ];
+    holds("type", &takes, &wrong);
+    let wrong = [
         json!(true),
         json!("a"),
         json!(["a", "a"]),
         json!([1]),
         json!(null),
         json!({}),
-    ] {
-        assert!(
-            check(&field(json!({"type": "object", "required": v}))).is_err(),
-            "{v}"
-        );
-    }
-    for k in [
+    ];
+    holds("required", &[json!([]), json!(["x", "y"])], &wrong);
+}
+
+#[test]
+fn a_subschema_a_list_of_them_and_a_map_of_them_hold_what_the_metaschema_says() {
+    let one = [
         "additionalProperties",
         "items",
         "contains",
@@ -561,23 +550,18 @@ fn a_keyword_holds_the_kind_of_value_the_metaschema_says() {
         "unevaluatedProperties",
         "unevaluatedItems",
         "contentSchema",
-    ] {
-        for v in [json!(true), json!(false), json!({})] {
-            assert_eq!(check(&field(json!({ k: v }))), Ok(()), "{k}");
-        }
-        for v in [json!("x"), json!(5), json!(null), json!([])] {
-            assert!(check(&field(json!({ k: v }))).is_err(), "{k}");
-        }
+    ];
+    for k in one {
+        let wrong = [json!("x"), json!(5), json!(null), json!([])];
+        holds(k, &[json!(true), json!(false), json!({})], &wrong);
     }
     for k in ["allOf", "anyOf", "oneOf", "prefixItems"] {
-        for v in [
+        let takes = [
             json!([{}]),
             json!([true, false]),
             json!([{"type": "string"}, {"type": "number"}]),
-        ] {
-            assert_eq!(check(&field(json!({ k: v }))), Ok(()), "{k}");
-        }
-        for v in [
+        ];
+        let wrong = [
             json!([]),
             json!({}),
             json!("x"),
@@ -585,59 +569,54 @@ fn a_keyword_holds_the_kind_of_value_the_metaschema_says() {
             json!([5]),
             json!([null]),
             json!(["x"]),
-        ] {
-            assert!(check(&field(json!({ k: v }))).is_err(), "{k}");
-        }
+        ];
+        holds(k, &takes, &wrong);
     }
     for k in ["properties", "patternProperties", "dependentSchemas"] {
-        for v in [
+        let takes = [
             json!({}),
             json!({"x": true}),
             json!({"x": {"type": "string"}}),
-        ] {
-            assert_eq!(check(&field(json!({ k: v }))), Ok(()), "{k}");
-        }
-        for v in [
+        ];
+        let wrong = [
             json!([]),
             json!("x"),
             json!(null),
             json!({"x": 5}),
             json!({"x": null}),
             json!({"x": "string"}),
-        ] {
-            assert!(check(&field(json!({ k: v }))).is_err(), "{k}");
-        }
+        ];
+        holds(k, &takes, &wrong);
     }
-    for (id, ok) in [
+}
+
+#[test]
+fn an_id_an_anchor_and_what_no_metaschema_knows() {
+    let ids = [
         ("https://example.test/x", true),
         ("x", true),
         ("https://example.test/x#", true),
         ("https://example.test/x#frag", false),
         ("a#b#", false),
-    ] {
+    ];
+    for (id, ok) in ids {
         assert_eq!(check(&field(json!({"$id": id}))).is_ok(), ok, "{id}");
     }
     assert!(check(&field(json!({"$id": 5}))).is_err());
-    for (anchor, ok) in [
+    let anchors = [
         ("a1", true),
         ("_a", true),
         ("a-b.c_d", true),
         ("1a", false),
         ("a b", false),
         ("", false),
-    ] {
-        assert_eq!(
-            check(&field(json!({"$anchor": anchor}))).is_ok(),
-            ok,
-            "{anchor}"
-        );
+    ];
+    for (anchor, ok) in anchors {
+        let said = check(&field(json!({ "$anchor": anchor })));
+        assert_eq!(said.is_ok(), ok, "{anchor}");
     }
     assert!(check(&field(json!({"$anchor": 5}))).is_err());
     // A keyword the metaschema does not know is no one's business, and a pattern is never compiled.
-    assert_eq!(
-        check(&field(
-            json!({"x-vendor": 5, "madeUp": [1], "pattern": "(", "format": "nonesuch"})
-        )),
-        Ok(())
-    );
+    let unknown = json!({"x-vendor": 5, "madeUp": [1], "pattern": "(", "format": "nonesuch"});
+    assert_eq!(check(&field(unknown)), Ok(()));
 }
