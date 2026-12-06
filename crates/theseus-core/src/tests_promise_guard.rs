@@ -7,7 +7,9 @@
 //! before checking X, with the rule off, or for the session's nudges off. A
 //! `progress_stop` goes straight to the wake; a task parks on it; a nudged turn
 //! is still held, at most two calls past its natural end; the wakes come one
-//! at a time a conversation and at most two in a row.
+//! at a time a conversation and at most two in a row. Issue 79: a promise a
+//! wake, a moved wake or a routine of the same turn backs is neither nudged nor
+//! held, and counts as kept.
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -206,6 +208,15 @@ fn after_call(req: &ProviderRequest, id: &str, mode: &str, last: &str) -> Script
         ),
         "j_slow" if last.contains("reef-42") => Scripted::text("The slow job finished: reef-42."),
         "j_slow" => Scripted::text("Started; I'll report back."),
+        // Issue 79: the follow-up set first, then promised.
+        "w_first" => Scripted::text(
+            "The key is still locked, so nothing is committed yet. I'll check again at 01:54.",
+        ),
+        "w_one" => Scripted::text("Set a check on the cache for an hour from now."),
+        "w_move" => Scripted::text("Moved it. I'll check the cache at the new time."),
+        "t_routine" => {
+            Scripted::text("It is set up. I'll check the tide table each weekday at 08:00.")
+        }
         _ => Scripted::text("Noted."),
     }
 }
@@ -255,6 +266,39 @@ fn opening(mode: &str, last: &str) -> Scripted {
                 "w_set",
                 "wake_at",
                 json!({"after": "1h", "note": "check the cache"}),
+            )],
+        ),
+        "wake_first" => Scripted::tools(
+            "Setting the next check.",
+            &[(
+                "w_first",
+                "wake_at",
+                json!({"after": "2h", "note": "check the signing key again"}),
+            )],
+        ),
+        "setonly" => Scripted::tools(
+            "Setting a check.",
+            &[(
+                "w_one",
+                "wake_at",
+                json!({"after": "1h", "note": "check the cache"}),
+            )],
+        ),
+        m if m.starts_with("move:") => Scripted::tools(
+            "Moving it.",
+            &[(
+                "w_move",
+                "wake_move",
+                json!({"id": &m["move:".len()..], "after": "3h"}),
+            )],
+        ),
+        "routine" => Scripted::tools(
+            "Setting it up.",
+            &[(
+                "t_routine",
+                "routine_create",
+                json!({"title": "Tide table", "schedule": "weekdays 08:00",
+                       "brief": "Read the tide table and say when the next high tide is."}),
             )],
         ),
         "slowjob" if last.contains("reef-42") => Scripted::text("The slow job finished: reef-42."),
@@ -1054,4 +1098,106 @@ async fn a_plain_turn_writes_nothing_of_the_rule() {
     assert!(res.harness_lines().is_empty());
     // The guard's text is the harness's own: no sentence of the model's is in its node.
     assert!(!GUARD_TEXT.contains(SAID));
+}
+
+/// Issue 79, line 1 (2026-12-05 23:54): the turn set its wake, then said "I'll check again at 01:54". loop.v2
+/// called that announced work (p 0.9, its act line) and the stop nudge sent the turn on, so the reply went out
+/// twice. A promise the turn already backs is neither nudged nor held, and counts as kept; Jev's view of the stop
+/// is still recorded, after the turn, in shadow.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_promise_its_turn_set_a_wake_for_is_neither_nudged_nor_held() {
+    let jev = FakeJev::start().unwrap();
+    jev.script("announced_unfinished", Jev::Noul(0.97));
+    let r = rig_with_jev(script, &jev, false);
+    let sid = r.owners();
+    let (res, calls) = r
+        .turn(&sid, "wake_first", "Is the signing key unlocked yet?")
+        .await;
+    assert_eq!(
+        calls, 2,
+        "the wake's call and its answer: no nudge, no guard"
+    );
+    assert!(res.nudged.is_none(), "{:?}", res.nudged);
+    assert!(rows(&r.core, "turn.nudged").is_empty());
+    assert_eq!(r.guards(&sid), 0);
+    let kept = rows(&r.core, "promise.kept");
+    assert_eq!(kept.len(), 1, "{kept:?}");
+    assert_eq!(said(&kept[0]), ("I'll check again at 01:54", "i'll check"));
+    assert_eq!(kept[0]["scheduled"].as_u64(), Some(1));
+    assert!(rows(&r.core, "promise.unkept").is_empty());
+    assert!(
+        res.promised.is_none(),
+        "the harness did nothing, so no line"
+    );
+    assert!(
+        res.output.ends_with("I'll check again at 01:54."),
+        "said once: {}",
+        res.output
+    );
+    let js = crate::tests_judge::until_judged(&r.core.store, 1).await;
+    assert!(
+        js.iter().all(|(_, j)| j.data["mode"] == "shadow"),
+        "no live judgment of the stop: {js:#?}"
+    );
+}
+
+/// Issue 79: a wake the turn moved is one it set; it keeps the promise.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_promise_backed_by_a_wake_the_turn_moved_is_kept() {
+    let r = rig(false, |_| {});
+    let sid = r.owners();
+    r.turn(&sid, "setonly", "Set a check on the cache.").await;
+    let set = r.wakes(&sid);
+    assert_eq!(set.len(), 1, "{set:?}");
+    let short = crate::task::short(&set[0].id);
+    let (res, calls) = r
+        .turn(&sid, &format!("move:{short}"), "Make it later.")
+        .await;
+    assert_eq!(calls, 2, "the move and its answer: nothing held");
+    assert_eq!(r.guards(&sid), 0);
+    assert!(res.promised.is_none());
+    let kept = rows(&r.core, "promise.kept");
+    assert_eq!(kept.len(), 1, "{kept:?}");
+    assert_eq!(kept[0]["said"], "I'll check the cache at the new time");
+    assert!(rows(&r.core, "promise.unkept").is_empty());
+    let now = r.wakes(&sid);
+    assert_eq!(
+        (now.len(), now[0].id.as_str()),
+        (1, set[0].id.as_str()),
+        "the one wake, moved"
+    );
+    assert!(now[0].due_at_ms > set[0].due_at_ms);
+}
+
+/// Issue 79: a routine the turn made keeps its promise, as a wake does. Its card is the owner's; the turn that
+/// runs it after the yes promises, and nothing holds it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_promise_backed_by_a_routine_the_turn_made_is_kept() {
+    let r = rig(true, |_| {});
+    let sid = r.owners();
+    r.turn(
+        &sid,
+        "routine",
+        "Read me the tide table each weekday morning.",
+    )
+    .await;
+    let card = (r.core.confirm_list().unwrap().into_iter())
+        .find(|c| c.tool == "routine.create")
+        .expect("the routine's card");
+    r.core
+        .confirm_action(&card.correlation_id, true, None, "cli")
+        .unwrap();
+    until_within("the turn after the yes promised", 30, || {
+        !rows(&r.core, "promise.kept").is_empty() || !rows(&r.core, "promise.guarded").is_empty()
+    })
+    .await;
+    assert_eq!(r.guards(&sid), 0, "the routine keeps it");
+    let kept = rows(&r.core, "promise.kept");
+    assert_eq!(kept.len(), 1, "{kept:?}");
+    assert_eq!(
+        kept[0]["said"],
+        "I'll check the tide table each weekday at 08:00"
+    );
+    assert!(rows(&r.core, "promise.unkept").is_empty());
+    assert!(r.wakes(&sid).is_empty(), "no wake of the harness's");
 }

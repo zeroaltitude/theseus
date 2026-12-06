@@ -202,6 +202,12 @@ pub fn run(
     new.grant = crate::routine::grant::check(&new.grant, known)?;
     let prepared = prepare(tc.kernel, &book.cfg, &new, &by, Some(tc.session_id))?;
     let spec = create(tc.kernel, tc.store, book, prepared, &by).map_err(|e| format!("{e:#}"))?;
+    // A routine this turn made backs the turn's promise, as a wake does (issue 79).
+    tc.commitments
+        .scheduled_one(crate::commitments::Scheduled::routine(
+            &spec.execution_id,
+            format!("routine {} made", crate::routine::short(&spec.session_id)),
+        ));
     let zone = &tc.kernel.config().zone;
     let first = tc
         .kernel

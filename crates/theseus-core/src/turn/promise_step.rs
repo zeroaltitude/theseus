@@ -8,8 +8,9 @@
 //!
 //! **What is behind it** (`TurnRunner::behind`): something this turn set
 //! that starts a turn later and is still there, a wake or a watch still
-//! pending, a task not ended (`Pending::scheduled_items`; one cancelled in the
-//! same turn keeps nothing);
+//! pending (one the turn moved counts as one it set), a task not ended, a
+//! routine it made that still holds a wake (`Pending::scheduled_items`; one
+//! cancelled in the same turn keeps nothing);
 //! a call or a budget question of this turn waiting on the operator (the turn
 //! resumes when it is answered); a job of this turn still running, or one
 //! that ended while the turn ran (its result starts the next turn); in a task,
@@ -39,6 +40,9 @@
 //!    surface shows under the reply when the harness acted. A turn whose
 //!    reply promises nothing writes nothing here, and no frame of its own.
 //!
+//! The stop nudge reads the same `behind` (issue 79): a turn whose wake, task,
+//! routine or job already backs what it said is not nudged to say it again.
+//!
 //! `loop.v2`'s `announced_unfinished` is the rule's other signal (the design's
 //! §3.3), and here it is shadow only: the guard's row carries the live verdict
 //! on the same stop when the stop nudge asked for one, and a guarded turn's
@@ -55,6 +59,7 @@ use theseus_protocol::TurnSubmitResult;
 
 use super::progress_step::PROGRESS_STOP;
 use super::{fact, nudge_step, Node, Result, Turn, TurnRunner};
+use crate::commitments::Kind;
 use crate::initiative::promise::{closing, Promise};
 
 /// The guard's author on its node.
@@ -192,13 +197,18 @@ impl TurnRunner {
 
     /// What keeps the turn's promise, in words, or none: what it scheduled, a
     /// question of it waiting on the operator, a job of it still running, or,
-    /// in a task, a wake the task holds.
-    fn behind(&self, t: &Turn<'_>) -> Result<Option<String>> {
+    /// in a task, a wake the task holds. The stop nudge asks it too (issue 79).
+    pub(super) fn behind(&self, t: &Turn<'_>) -> Result<Option<String>> {
         let pending = t.tc.commitments.get();
         for s in t.tc.commitments.scheduled_items().iter().rev() {
-            let live = match s.task {
-                true => (t.tc.kernel.execution(&s.id)?).is_some_and(|e| !e.state.is_terminal()),
-                false => pending.iter().any(|w| w.id == s.id),
+            let live = match s.kind {
+                Kind::Wake => pending.iter().any(|w| w.id == s.id),
+                Kind::Task => {
+                    (t.tc.kernel.execution(&s.id)?).is_some_and(|e| !e.state.is_terminal())
+                }
+                Kind::Routine => (t.tc.kernel.execution(&s.id)?).is_some_and(|e| {
+                    !e.state.is_terminal() && e.wakes.iter().any(|w| w.paused_at_ms.is_none())
+                }),
             };
             if live {
                 return Ok(Some(s.what.clone()));

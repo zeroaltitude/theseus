@@ -44,27 +44,41 @@ const TITLE_CHARS: usize = 50;
 #[derive(Default)]
 pub struct Pending(
     Mutex<Vec<PendingWake>>,
-    /// What this turn scheduled: wakes, watches and tasks it set, which keep
-    /// a promise to follow up (`initiative::promise`), each by its id, so the
-    /// promise rule can tell one still pending from one cancelled since (issue 73).
+    /// What this turn scheduled: wakes, watches, tasks and routines it set,
+    /// and wakes it moved, which keep a promise to follow up
+    /// (`initiative::promise`), each by its id, so the promise rule can tell
+    /// one still pending from one cancelled since (issue 73; issue 79 added
+    /// routines and moved wakes).
     Mutex<Vec<Scheduled>>,
 );
 
 /// One thing a turn scheduled (issue 73).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Scheduled {
-    /// A wake's id (a check-in, a reminder, a watch), or a task's execution.
+    /// A wake's id (a check-in, a reminder, a watch), or a task's or a
+    /// routine's execution.
     pub id: String,
-    pub task: bool,
+    pub kind: Kind,
     /// In words, as the promise's line says it: `task 4f2a1b started`.
     pub what: String,
+}
+
+/// What a turn scheduled, and so how the promise rule tells it is still there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    /// A wake on the conversation's own execution: there while it is pending.
+    Wake,
+    /// A task's execution: there until it ends.
+    Task,
+    /// A routine's execution: there while it holds a wake that is not paused.
+    Routine,
 }
 
 impl Scheduled {
     pub fn wake(id: &str, what: String) -> Self {
         Self {
             id: id.into(),
-            task: false,
+            kind: Kind::Wake,
             what,
         }
     }
@@ -72,7 +86,15 @@ impl Scheduled {
     pub fn task(execution_id: &str, what: String) -> Self {
         Self {
             id: execution_id.into(),
-            task: true,
+            kind: Kind::Task,
+            what,
+        }
+    }
+
+    pub fn routine(execution_id: &str, what: String) -> Self {
+        Self {
+            id: execution_id.into(),
+            kind: Kind::Routine,
             what,
         }
     }
