@@ -385,6 +385,69 @@ async fn a_wake_after_profile_use_is_pinned_as_the_message_was() {
     }
 }
 
+/// A `profile use` taken after the wake was set, with no message since, pins the wake as it would pin the owner's
+/// next message (review r1 of issue 79 line 3): the wake, set on the turn Jev sent to Sonnet, runs on the Haiku the
+/// operator named after it, though Jev now says Opus, and its row says the pin. Before the fix the driver kept the
+/// conversation's last profile, Sonnet, saw it was not the live one, pinned nothing, and Jev moved the wake.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_profile_use_after_the_wake_was_set_pins_the_wake() {
+    use crate::provider::{FakeProvider, Scripted};
+    let jev = FakeJev::start().unwrap();
+    says(&jev, "sonnet", "high", 0.97);
+    let claude = std::sync::Arc::new(FakeProvider::scripted(vec![
+        Scripted::tools(
+            "Setting it.",
+            &[(
+                "t_wake",
+                "wake_at",
+                serde_json::json!({"after": "3s", "note": "check the tide tables"}),
+            )],
+        ),
+        Scripted::text("Wake set."),
+        Scripted::text("Checked the tide tables."),
+    ]));
+    let provider = claude.clone();
+    let r = crate::tests_route::rig_parts(
+        Some(&jev),
+        0,
+        |c| c.policy.enforcement = crate::policy::Posture::Notify,
+        move |p| {
+            p.providers.insert("anthropic".into(), provider);
+        },
+    );
+    tokio::spawn(crate::harness::drive(r.core.clone()));
+    let msgs = roundtrip(
+        r.core.clone(),
+        vec![ask(2, "Wake me to check the tide tables.", None)],
+    )
+    .await;
+    assert_eq!(
+        result(&msgs, 2).profile,
+        "sonnet",
+        "Jev sent the message there"
+    );
+    // Before it fires: Jev would now say Opus, and the operator names Haiku.
+    says(&jev, "opus", "high", 0.97);
+    let used = roundtrip(r.core.clone(), vec![use_profile(3, "haiku")]).await;
+    assert!(used
+        .iter()
+        .any(|m| matches!(m, Message::Response(r) if r.error.is_none())));
+    crate::test_support::until_event("the wake's turn", || claude.requests().len() == 3).await;
+    let models: Vec<String> = claude.requests().iter().map(|q| q.model.clone()).collect();
+    assert_eq!(
+        models[2], "claude-haiku-5-5",
+        "the wake ran where profile use put it: {models:?}"
+    );
+    crate::test_support::until_event("the wake's route row", || decided(&r.core.store).len() == 2)
+        .await;
+    let wake = &decided(&r.core.store)[1];
+    assert_eq!(
+        (wake["reason"].clone(), wake["detail"].clone()),
+        (Value::from("pinned"), Value::from("profile use haiku")),
+        "{wake}"
+    );
+}
+
 /// An explicit profile for the turn beats the pin, as it beats the live one.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_named_profile_beats_the_live_pin() {
