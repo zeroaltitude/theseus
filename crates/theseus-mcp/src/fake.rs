@@ -128,6 +128,9 @@ pub struct Config {
     /// root's own fields, which a provider refuses (issue 71): two forms of
     /// its `mode`, the second needing `size`.
     pub root_combinator: bool,
+    /// A tool `bad_name` whose one field is named `user name`, which the providers refuse (issue 71, line 3): a
+    /// schema no fit changes, that a check of the listing says no to.
+    pub bad_schema: bool,
 }
 
 impl Default for Config {
@@ -152,6 +155,7 @@ impl Default for Config {
             prompt_only: None,
             bare_tool: false,
             root_combinator: false,
+            bad_schema: false,
         }
     }
 }
@@ -559,6 +563,13 @@ impl Fake {
                         {"properties": {"mode": {"const": "any"}}, "required": ["mode"]},
                         {"properties": {"mode": {"const": "sized"}, "size": {"type": "integer"}},
                             "required": ["mode", "size"]}]}}));
+        }
+        if self.config().bad_schema {
+            tools.push(
+                json!({"name": "bad_name", "description": "Looks a user up.",
+                "inputSchema": {"type": "object",
+                    "properties": {"user name": {"type": "string"}}}}),
+            );
         }
         if let Some(v) = self.config().schema_holds {
             tools.push(json!({"name": "holds_in_schema", "description": "a schema holds a string",

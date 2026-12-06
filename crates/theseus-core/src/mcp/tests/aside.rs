@@ -434,3 +434,155 @@ fn a_server_that_signs_in_is_shown_no_kept_value_in_the_providers_words() {
     };
     assert_eq!(b.why, "input_schema: is bad");
 }
+
+const BAD: &str = "mcp__fake__bad_name";
+
+/// A schema the providers cannot take is found when the tool is listed, not at a turn's first request (line 3): the
+/// tool is left out of the catalog, `mcp.list` and health say which and why, the owner is told once, a request
+/// carries it nowhere, and the server's other tools are offered as they were. A listing that passes offers it.
+#[tokio::test]
+async fn a_tool_whose_schema_the_providers_refuse_is_left_out_when_it_is_listed() {
+    let connect = Arc::new(InProcess::default());
+    connect.fakes.lock().unwrap().insert(
+        "fake".into(),
+        Fake::new(fake::Config {
+            bad_schema: true,
+            ..Default::default()
+        }),
+    );
+    let r = rig_build(
+        connect,
+        server_cfg(&[]),
+        Box::new(|_: &ProviderRequest| Scripted::text("Done.")),
+        |_| {},
+    );
+    r.core.mcp.start();
+    let s = r.core.mcp.server("fake").unwrap().clone();
+    assert!(s.client(Duration::from_secs(10)).await.is_ok());
+    until("echo in the catalog", || {
+        r.core.tools.mcp.by_wire("mcp__fake__echo").is_some()
+    })
+    .await;
+    assert!(
+        r.core.tools.mcp.by_wire(BAD).is_none(),
+        "left out at its listing"
+    );
+    assert!(
+        s.live().tools.iter().any(|t| t.name == "bad_name"),
+        "the server's own list is kept as it is"
+    );
+
+    // `mcp.list` and health say which, by whom, and why; the others are offered, and are not in it.
+    let listed = r.core.mcp.list(&r.core.tools);
+    assert_eq!(listed.aside.len(), 1, "{:?}", listed.aside);
+    let a = &listed.aside[0];
+    assert_eq!(
+        (
+            a.server.as_str(),
+            a.tool.as_str(),
+            a.wire_name.as_str(),
+            a.by.as_str()
+        ),
+        ("fake", "bad_name", BAD, "listing")
+    );
+    assert_eq!(
+        a.why,
+        "the property name \"user name\" is not 1 to 64 of letters, digits, _, . and -"
+    );
+    assert_eq!(a.at_ms, None);
+    assert!(listed.tools.iter().any(|t| t.tool == "echo"));
+    assert!(!listed.tools.iter().any(|t| t.tool == "bad_name"));
+    let aside_of = |r: &Rig| {
+        r.core
+            .mcp
+            .status()
+            .into_iter()
+            .find(|s| s.name == "fake")
+            .unwrap()
+            .aside
+    };
+    assert_eq!(aside_of(&r), 1);
+
+    // The owner is told once, naming the tool, and the row says who.
+    until("the notice", || !told(&r).is_empty()).await;
+    let notices = told(&r);
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    assert_eq!(notices[0]["aside"], BAD);
+    let said = notices[0]["summary"].as_str().unwrap();
+    assert!(
+        said.starts_with("its schema breaks a rule the providers hold (the property name"),
+        "{said}"
+    );
+    let rows = ledgered(&r.core, "mcp.tool_set_aside");
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(
+        (&rows[0]["wire"], &rows[0]["by"]),
+        (&json!(BAD), &json!("listing"))
+    );
+
+    // No request carries it, and no turn meets a 400.
+    let sid = session(&r.core, None);
+    let res = try_turn(&r.core, &sid, "hello")
+        .await
+        .expect("the turn answers");
+    assert_eq!(res.output, "Done.");
+    let reqs = r.model.requests.lock().unwrap().clone();
+    assert_eq!(reqs.len(), 1);
+    assert!(!offered(&reqs[0]).contains(&BAD.to_string()));
+    assert!(offered(&reqs[0]).contains(&"mcp__fake__echo".to_string()));
+
+    // The same listing again says nothing again.
+    r.core.mcp.apply(&s, s.live().tools.clone());
+    assert_eq!(told(&r).len(), 1);
+    assert_eq!(ledgered(&r.core, "mcp.tool_set_aside").len(), 1);
+    assert_eq!(r.core.mcp.list(&r.core.tools).aside.len(), 1);
+
+    // A listing that passes offers it: the check is read again at every listing.
+    let mut fixed = s.live().tools.clone();
+    let bad = fixed.iter_mut().find(|t| t.name == "bad_name").unwrap();
+    bad.input_schema = json!({"type": "object", "properties": {"user_name": {"type": "string"}}});
+    r.core.mcp.apply(&s, fixed);
+    assert!(
+        r.core.tools.mcp.by_wire(BAD).is_some(),
+        "offered once it passes"
+    );
+    assert!(r.core.mcp.list(&r.core.tools).aside.is_empty());
+    assert_eq!(aside_of(&r), 0);
+    r.core.mcp.stop();
+}
+
+/// A server that lists many tools the providers cannot take is one notice, not one for each, and a row for each.
+#[tokio::test]
+async fn many_tools_left_out_at_one_listing_are_one_notice() {
+    let r = with_pick(refuses_pick);
+    let s = r.core.mcp.server("fake").unwrap().clone();
+    let tool = |name: &str, field: &str| -> Listed {
+        serde_json::from_value(json!({"name": name,
+            "inputSchema": {"type": "object", "properties": {field: {"type": "string"}}}}))
+        .unwrap()
+    };
+    r.core.mcp.apply(
+        &s,
+        vec![
+            tool("good", "fine"),
+            tool("one", "a b"),
+            tool("two", "$filter"),
+            tool("three", ""),
+        ],
+    );
+    assert!(r.core.tools.mcp.by_wire("mcp__fake__good").is_some());
+    let aside = r.core.mcp.list(&r.core.tools).aside;
+    let tools: Vec<&str> = aside.iter().map(|a| a.tool.as_str()).collect();
+    assert_eq!(tools, ["one", "three", "two"], "{aside:?}");
+    until("the notice", || !told(&r).is_empty()).await;
+    let notices = told(&r);
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    assert!(
+        notices[0]["summary"]
+            .as_str()
+            .unwrap()
+            .ends_with("; 2 more tools of fake are not offered either"),
+        "{notices:?}"
+    );
+    assert_eq!(ledgered(&r.core, "mcp.tool_set_aside").len(), 3);
+}

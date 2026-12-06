@@ -1,28 +1,33 @@
-//! The tools a server lists that are not offered (issue 71, line 2).
+//! The tools a server lists that are not offered (issue 71, lines 2 and 3).
 //!
 //! A provider that cannot take one tool's schema refuses the whole request, and names the tool only by its place in
 //! the request (`tools.17.custom.input_schema: ...`). The refusal is not transient, so every later turn that offered
-//! the tool failed the same way, in every private place, and nothing said which tool or why. Now:
+//! the tool failed the same way, in every private place, and nothing said which tool or why. Now a tool is set
+//! aside, and the others carry on, in either of two ways:
 //!
-//! - **A provider's 400 that names a tool of the request it refused** sets that one tool aside ([`named`] reads the
-//!   places, [`McpCatalog::refuse`] sets it aside). The catalog stops offering it, from the next request of every
-//!   session, and the turn that met the 400 goes on without it (`turn/aside_step.rs`). The owner is told once, naming
-//!   the tool; `theseus mcp` and health say which tools are set aside and why.
-//! - **It is offered again** when its server lists it with a different definition, since the listing is the one thing
-//!   that can have changed what the provider refused. A restart forgets it, and the first request that carries it
-//!   meets the 400 again, which sets it aside again.
+//! - **A provider's 400 names it** (line 2): [`named`] reads the places a 400 names, [`McpCatalog::refuse`] sets that
+//!   one tool aside, and the turn that met the 400 goes on without it (`turn/aside_step.rs`).
+//! - **Its listing breaks a rule the providers hold** (line 3): when a server lists its tools the catalog is rebuilt,
+//!   and a tool whose schema `schema_check::check` says no to is left out of it, with the reason.
 //!
-//! Only an MCP tool is set aside, and only for a 400 about the tool's own definition (its schema, name or
-//! description): a 400 about anything else in the request is not this tool's, and fails the turn as it did.
+//! Either way the catalog stops offering the tool to every session, the owner is told once (the tool's name and why,
+//! never its place in a request), and `theseus mcp` and health say which tools are set aside and why.
+//!
+//! One a provider refused is held while its server lists it with the definition that was refused: a changed listing
+//! offers it again, and a restart forgets it (the first request that carries it meets the 400 again). One the
+//! listing check refused is read again at every listing, so it is offered again as soon as the listing passes.
+//!
+//! Only an MCP tool is set aside by a provider, and only for a 400 about the tool's own definition (its schema, name
+//! or description): a 400 about anything else in the request is not this tool's, and fails the turn as it did.
 
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use theseus_protocol::mcp::McpToolAside;
 
-use super::{Listed, McpCatalog, McpTool};
+use super::{Listed, McpBoard, McpCatalog, McpTool};
 use crate::fact::mcp::McpToolSetAside;
 
 /// The most tools one turn sets aside before it fails as it did: a provider names one tool a 400, so a server whose
@@ -104,6 +109,24 @@ pub fn definition_digest(t: &Listed) -> String {
     hex::encode(&Sha256::digest(one.to_string().as_bytes())[..8])
 }
 
+/// Who set a tool aside.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum By {
+    /// Its schema breaks a rule the providers hold, read when its server listed it.
+    Listing,
+    /// A provider's 400 named it.
+    Provider,
+}
+
+impl By {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            By::Listing => "listing",
+            By::Provider => "provider",
+        }
+    }
+}
+
 /// A tool a server lists that is not offered.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Aside {
@@ -112,10 +135,11 @@ pub struct Aside {
     pub tool: String,
     /// `mcp__<server>__<tool>`.
     pub wire: String,
+    pub by: By,
     /// What the provider said of it, or what is wrong with it, in words.
     pub why: String,
-    /// When the provider refused it, in ms since the epoch.
-    pub at_ms: u64,
+    /// When the provider refused it, in ms since the epoch: none for a listing's.
+    pub at_ms: Option<u64>,
     /// The digest of the definition it was set aside under ([`definition_digest`]).
     pub digest: String,
 }
@@ -123,7 +147,10 @@ pub struct Aside {
 impl Aside {
     /// What follows "<tool> is not offered": the clause that says why.
     pub fn summary(&self) -> String {
-        format!("the provider refused it ({})", self.why)
+        match self.by {
+            By::Provider => format!("the provider refused it ({})", self.why),
+            By::Listing => format!("its schema breaks a rule the providers hold ({})", self.why),
+        }
     }
 
     /// One sentence, as the ledger's narrative and the log say it.
@@ -137,9 +164,9 @@ impl Aside {
             server: self.server.clone(),
             tool: self.tool.clone(),
             wire_name: self.wire.clone(),
-            by: "provider".into(),
+            by: self.by.as_str().into(),
             why: self.why.clone(),
-            at_ms: Some(self.at_ms),
+            at_ms: self.at_ms,
         }
     }
 
@@ -149,6 +176,7 @@ impl Aside {
             server: self.server.clone(),
             tool: self.tool.clone(),
             wire: self.wire.clone(),
+            by: self.by.as_str(),
             why: self.why.clone(),
         }
     }
@@ -158,6 +186,62 @@ impl Aside {
     pub fn notice(&self) -> Value {
         json!({"kind": "mcp_changed", "server": self.server, "aside": self.wire,
             "summary": self.summary()})
+    }
+}
+
+impl Aside {
+    /// A tool the listing check left out, for `why` (`schema_check::check`'s words).
+    pub(super) fn unfit(tool: &McpTool, why: &str) -> Aside {
+        Aside {
+            server: tool.server().to_string(),
+            tool: tool.listed.name.clone(),
+            wire: tool.wire.clone(),
+            by: By::Listing,
+            why: tool.safe_words(why),
+            at_ms: None,
+            digest: definition_digest(&tool.listed),
+        }
+    }
+}
+
+impl McpBoard {
+    /// Say each tool the listing check left out, once for a tool and a reason: a row and a line of the daemon's log
+    /// each, and the owner, once a server (an `mcp_changed` notice that words it as a tool that is not offered, and
+    /// counts the server's others), so that a server that lists many such tools is one notice, not many. Nothing
+    /// is said before the board has a core to say it to (the stored lists are read as it is built): the rebuild at
+    /// the server's first listing says it.
+    pub(super) fn say_unfit(&self, asides: &[Aside]) {
+        if asides.is_empty() || self.core.get().and_then(Weak::upgrade).is_none() {
+            return;
+        }
+        let mut new: BTreeMap<&str, Vec<&Aside>> = BTreeMap::new();
+        {
+            let mut said = self
+                .aside_said
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            for a in asides {
+                if said.insert(format!("{}\n{}", a.wire, a.why)) {
+                    new.entry(&a.server).or_default().push(a);
+                }
+            }
+        }
+        for (server, tools) in new {
+            for a in &tools {
+                tracing::warn!(server = %a.server, tool = %a.wire, why = %a.why,
+                    "an MCP tool's schema breaks a rule the providers hold, so it is not offered (issue 71)");
+                self.record(a.fact());
+            }
+            let mut body = tools[0].notice();
+            if tools.len() > 1 {
+                body["summary"] = Value::String(format!(
+                    "{}; {} more tools of {server} are not offered either",
+                    tools[0].summary(),
+                    tools.len() - 1
+                ));
+            }
+            self.notice(body);
+        }
     }
 }
 
@@ -179,6 +263,8 @@ pub struct Asides(Mutex<Held>);
 
 #[derive(Default)]
 struct Held {
+    /// What the last rebuild found wrong with the listings (`schema_check`), all of it every time.
+    listing: Vec<Aside>,
     /// What providers refused, by wire name, kept while the listing's definition is the one refused.
     provider: BTreeMap<String, Aside>,
 }
@@ -192,7 +278,13 @@ impl Asides {
 impl McpCatalog {
     /// Everything set aside now, by server and tool.
     pub fn aside(&self) -> Vec<Aside> {
-        let mut all: Vec<Aside> = self.aside.held().provider.values().cloned().collect();
+        let held = self.aside.held();
+        let mut all: Vec<Aside> = held
+            .listing
+            .iter()
+            .chain(held.provider.values())
+            .cloned()
+            .collect();
         all.sort_by(|a, b| (&a.server, &a.tool).cmp(&(&b.server, &b.tool)));
         all
     }
@@ -213,8 +305,9 @@ impl McpCatalog {
             server: tool.server().to_string(),
             tool: tool.listed.name.clone(),
             wire: tool.wire.clone(),
+            by: By::Provider,
             why: tool.safe_words(words),
-            at_ms,
+            at_ms: Some(at_ms),
             digest: definition_digest(&tool.listed),
         };
         held.provider.insert(wire.to_string(), aside.clone());
@@ -222,9 +315,9 @@ impl McpCatalog {
         Refusal::New(aside)
     }
 
-    /// The tools a rebuild made, less those a provider refused and the listing still says as it did; a refusal of
-    /// a tool the listing now says differently, or no longer lists, is forgotten.
-    pub(super) fn offer(&self, tools: Vec<Arc<McpTool>>) {
+    /// The tools a rebuild made, less those a provider refused and the listing still says as it did (a refusal of
+    /// a tool the listing now says differently, or no longer lists, is forgotten), and the tools its check left out.
+    pub(super) fn offer(&self, tools: Vec<Arc<McpTool>>, listing: Vec<Aside>) {
         let mut held = self.aside.held();
         let (refused, offered): (Vec<_>, Vec<_>) = tools.into_iter().partition(|t| {
             held.provider
@@ -233,6 +326,7 @@ impl McpCatalog {
         });
         held.provider
             .retain(|wire, _| refused.iter().any(|t| &t.wire == wire));
+        held.listing = listing;
         self.set(offered);
     }
 }

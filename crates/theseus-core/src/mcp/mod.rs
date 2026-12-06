@@ -42,6 +42,7 @@ pub mod oauth;
 pub mod offer;
 pub mod offered;
 pub mod prompts;
+pub mod schema_check;
 pub mod schema_fit;
 mod sign_in;
 #[cfg(test)]
@@ -585,6 +586,9 @@ pub struct McpBoard {
     /// The tools whose fit schema the log has said (`schema_fit.rs`), each
     /// by its wire name and the keys taken out.
     fit_said: Mutex<std::collections::BTreeSet<String>>,
+    /// The tools the listing check left out that were said (`aside.rs`, issue
+    /// 71), each by its wire name and why.
+    aside_said: Mutex<std::collections::BTreeSet<String>>,
     /// Each server's last note's end, which its next note waits for, so the
     /// conversation that attached it reads them in the order they were asked
     /// for (`attached.rs` `note_turn`, issue 74).
@@ -632,6 +636,7 @@ impl McpBoard {
             signed: Mutex::default(),
             login: tokio::sync::Mutex::new(None),
             fit_said: Mutex::default(),
+            aside_said: Mutex::default(),
             note_order: Mutex::default(),
             last_told: Mutex::default(),
             #[cfg(test)]
@@ -830,6 +835,8 @@ impl McpBoard {
         // description's note, issue 71): a tool either drops is counted with
         // the rest of its server's (`offered.rs`).
         let mut at_wire: BTreeMap<String, std::collections::BTreeSet<String>> = BTreeMap::new();
+        // The tools whose schema the providers' rules say no to (`schema_check`, issue 71): left out, and said.
+        let mut unfit: Vec<aside::Aside> = Vec::new();
         let tools: Vec<Arc<McpTool>> = pairs
             .iter()
             .zip(wires)
@@ -838,13 +845,20 @@ impl McpBoard {
                     .may_offer(s, t, &wire)
                     .then(|| McpTool::new(s.clone(), t.clone(), wire, self.secrets.clone()))
                     .filter(|tool| self.may_offer_built(s, tool));
-                if tool.is_none() {
+                let Some(tool) = tool else {
                     at_wire
                         .entry(s.name.clone())
                         .or_default()
                         .insert(t.name.clone());
+                    return None;
+                };
+                match schema_check::check(&theseus_tools::Tool::input_schema(&tool)) {
+                    Ok(()) => Some(Arc::new(tool)),
+                    Err(why) => {
+                        unfit.push(aside::Aside::unfit(&tool, &why));
+                        None
+                    }
                 }
-                tool.map(Arc::new)
             })
             .collect();
         for t in &tools {
@@ -853,7 +867,8 @@ impl McpBoard {
             }
         }
         self.say_fit(&tools);
-        self.catalog.offer(tools);
+        self.say_unfit(&unfit);
+        self.catalog.offer(tools, unfit);
         let none = std::collections::BTreeSet::new();
         for s in self.servers.values().cloned().chain(self.loaded_servers()) {
             self.tell_withheld(&s, at_wire.get(&s.name).unwrap_or(&none));
