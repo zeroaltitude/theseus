@@ -242,7 +242,7 @@ pub async fn watch(
         sid: sid.clone(),
         json,
         interactive,
-        printer: Printer::new(Mode::Watch, thinking),
+        printer: Printer::new(Mode::Watch, thinking).reporting(interactive && !json),
         reporter: pane.map(|env| Reporter::start(env, &sid, kind, label, title)),
         questions: Vec::new(),
         asked: None,
@@ -341,6 +341,7 @@ pub async fn watch(
         }
     }
     w.printer.settle();
+    w.printer.finish_reports();
     if let Some(r) = w.reporter.take() {
         r.release().await;
     }
@@ -548,11 +549,18 @@ impl Watch {
                 None => rep.observe_none(),
             }
         }
+        let working = r
+            .execution
+            .as_ref()
+            .is_some_and(|v| v.attention.level == theseus_protocol::Level::Working);
         self.questions = r
             .confirms
             .into_iter()
             .filter(|c| c.session_id == self.sid && !self.resolved.contains(&c.correlation_id))
             .collect();
+        // The terminal is told what this read says, at the start and again after
+        // lost events (issue 78).
+        self.printer.observed(working, &self.questions);
         if self
             .asked
             .as_ref()

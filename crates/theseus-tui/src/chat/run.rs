@@ -12,8 +12,9 @@ use std::time::Duration;
 
 use anyhow::Result;
 use crossterm::event::Event as TermEvent;
+use theseus_client::program_status::Reporter;
 use theseus_client::Conn;
-use theseus_protocol::{Id, Message};
+use theseus_protocol::{Id, Message, TurnSubmitResult};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 use tokio::time::Instant;
 
@@ -65,6 +66,9 @@ pub struct Runner {
     screen: Screen,
     /// Where the terminal's bytes go: stdout in the binary, a buffer in tests.
     pub out: Box<dyn Write + Send>,
+    /// The conversation's state as the terminal's records (issue 78): off in a
+    /// test, and in the binary wherever colour is.
+    pub reporter: Reporter,
     /// The frame's interval: `FRAME`, or zero in tests.
     pub frame: Duration,
     last_draw: Option<Instant>,
@@ -107,6 +111,7 @@ impl Runner {
             recovery_retries: HashMap::new(),
             screen: Screen::default(),
             out: Box::new(std::io::sink()),
+            reporter: Reporter::off(),
             frame: FRAME,
             last_draw: None,
             draw_at: None,
@@ -127,6 +132,12 @@ impl Runner {
     #[cfg(test)]
     pub fn quitting(&self) -> bool {
         self.quit
+    }
+
+    /// The way out a quit takes, for a test that reads its bytes.
+    #[cfg(test)]
+    pub fn leave(&mut self) {
+        self.finish();
     }
 
     /// Run until the person leaves. The first frame is drawn before anything
@@ -164,6 +175,8 @@ impl Runner {
     pub async fn start(&mut self) {
         self.chat.now_ms = (self.clock)();
         self.draw();
+        let idle = self.reporter.idle();
+        self.write(&idle);
         if self.conn.is_some() {
             let effects = self.chat.connected((self.clock)());
             self.apply(effects).await;
@@ -326,7 +339,33 @@ impl Runner {
         self.chat.disconnected();
     }
 
+    /// Tell the terminal the conversation's state (issue 78): its own events
+    /// (a task's, shown in a view, are not), and a turn's result as
+    /// `turn.submit` answers it, which a lost notification cannot take away.
+    fn report(&mut self, msg: &Message) {
+        if !self.reporter.is_on() {
+            return;
+        }
+        if let Some(sid) = self.chat.main_session() {
+            self.reporter.follow(&sid);
+        }
+        let bytes = match msg {
+            Message::Notification(n) => self.reporter.notification(&n.method, &n.params),
+            Message::Response(r) => match (self.pending.get(&r.id), &r.result) {
+                (Some(Purpose::Submit(_)), Some(v)) => {
+                    serde_json::from_value::<TurnSubmitResult>(v.clone())
+                        .map(|t| self.reporter.ended(&t))
+                        .unwrap_or_default()
+                }
+                _ => Vec::new(),
+            },
+            Message::Request(_) => Vec::new(),
+        };
+        self.write(&bytes);
+    }
+
     async fn message(&mut self, msg: Message) {
+        self.report(&msg);
         let effects = match msg {
             Message::Notification(n) => self.chat.notified(&n.method, &n.params),
             Message::Response(r) => match self.pending.remove(&r.id) {
@@ -401,6 +440,11 @@ impl Runner {
                     };
                     match conn.send(call.method, call.params).await {
                         Ok(id) => {
+                            // The owner interrupted: nothing runs now (issue 78).
+                            if matches!(call.purpose, Purpose::Stop) {
+                                let idle = self.reporter.interrupted();
+                                self.write(&idle);
+                            }
                             self.pending.insert(id, call.purpose);
                         }
                         Err(_) => self.lost_connection(),
@@ -475,6 +519,8 @@ impl Runner {
         }
         let _ = width;
         self.write(text.as_bytes());
+        let cleared = self.reporter.finish();
+        self.write(&cleared);
     }
 }
 

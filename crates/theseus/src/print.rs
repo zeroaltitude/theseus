@@ -6,10 +6,11 @@
 use std::io::{self, IsTerminal, Stderr, Stdout, Write};
 
 use serde_json::Value;
+use theseus_client::program_status::{Reporter, Sink};
 use theseus_client::render::md::Markdown;
 use theseus_client::render::style::{self, Mode as Look, StyledLine};
 use theseus_client::render::{self, Line, Show, Tag};
-use theseus_protocol::Event;
+use theseus_protocol::{ConfirmRequest, Event, TurnSubmitResult};
 
 /// What a `Printer` shows of a session's events.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -88,6 +89,11 @@ pub struct Printer<O: Write = Stdout, E: Write = Stderr> {
     /// A diff's rows are painted (theseus-z6au): only on a terminal that
     /// takes colour.
     colour: bool,
+    /// The conversation's state, told to the terminal (issue 78): the bytes of
+    /// its reports go out on `out` in order with the reply, and none go
+    /// anywhere the terminal cannot show them. Off unless `reporting` turned it
+    /// on.
+    report: Reporter,
 }
 
 /// Colour on `err`: a terminal, `NO_COLOR` unset or empty, `TERM` not `dumb`,
@@ -115,6 +121,17 @@ impl Printer {
         }
         p.colour = colour_on(&io::stderr());
         p
+    }
+
+    /// Tell the terminal the conversation's state as this printer hears it
+    /// (issue 78): `working` while a turn runs, `blocked` on a card, `done` or
+    /// `error` at its end. Only where stdout shows styles, and never under
+    /// `--json`, whose stdout is for machines.
+    pub fn reporting(mut self, on: bool) -> Self {
+        if on && self.show.is_some() {
+            self.report = Reporter::new(Sink::stdout(), None);
+        }
+        self
     }
 }
 
@@ -145,6 +162,7 @@ impl<O: Write, E: Write> Printer<O, E> {
             md: None,
             printed: 0,
             colour: false,
+            report: Reporter::off(),
         }
     }
 
@@ -158,6 +176,13 @@ impl<O: Write, E: Write> Printer<O, E> {
     #[cfg(test)]
     pub fn markdown(&mut self, width: usize) {
         self.md = Some(Markdown::new(width, Look::Ansi));
+    }
+
+    /// Tell the terminal the conversation's state on `out`, through `sink` (a
+    /// test's choice; `reporting` decides for a terminal).
+    #[cfg(test)]
+    pub fn reports_to(&mut self, sink: Sink) {
+        self.report = Reporter::new(sink, None);
     }
 
     /// Write rendered lines, each complete.
@@ -215,6 +240,56 @@ impl<O: Write, E: Write> Printer<O, E> {
         }
     }
 
+    /// The turn's call came back: settle what is open, and say how the turn
+    /// ended. The result is the one thing a lost notification cannot take away.
+    pub fn call_returned(&mut self, call: &anyhow::Result<Value>) {
+        self.settle();
+        if !self.report.is_on() {
+            return;
+        }
+        let bytes = match call {
+            Ok(v) => serde_json::from_value::<TurnSubmitResult>(v.clone())
+                .map(|r| self.report.ended(&r))
+                .unwrap_or_default(),
+            // A second signal ended the run: the owner interrupted.
+            Err(e)
+                if e.downcast_ref::<theseus_client::outcome::Signalled>()
+                    .is_some() =>
+            {
+                self.report.interrupted()
+            }
+            // The daemon's own words for a refusal, without its class and code.
+            Err(e) => {
+                let why = e
+                    .downcast_ref::<theseus_client::CallError>()
+                    .map_or_else(|| e.to_string(), |c| c.message.clone());
+                self.report.failed(&why)
+            }
+        };
+        self.reported(&bytes);
+    }
+
+    /// A read of the conversation (a watch's start, or after lost events): whether
+    /// a turn runs and which cards wait.
+    pub fn observed(&mut self, working: bool, confirms: &[ConfirmRequest]) {
+        let bytes = self.report.observed(working, confirms);
+        self.reported(&bytes);
+    }
+
+    /// The screen is leaving: its records are cleared.
+    pub fn finish_reports(&mut self) {
+        let bytes = self.report.finish();
+        self.reported(&bytes);
+    }
+
+    /// Write the bytes of a report, in order with the reply.
+    fn reported(&mut self, bytes: &[u8]) {
+        if !bytes.is_empty() {
+            let _ = self.out.write_all(bytes);
+            let _ = self.out.flush();
+        }
+    }
+
     /// One notification, as the connection hands it over.
     pub fn on(&mut self, m: &str, p: &Value) {
         if let Ok(Some(e)) = Event::from_notification(m, p) {
@@ -223,6 +298,8 @@ impl<O: Write, E: Write> Printer<O, E> {
     }
 
     pub fn on_event(&mut self, e: &Event) {
+        let bytes = self.report.event(e);
+        self.reported(&bytes);
         let Some(show) = self.show else {
             return;
         };
@@ -586,5 +663,140 @@ mod tests {
         assert!(!colour_for(false, None, s("xterm")), "a pipe");
         assert!(!colour_for(true, s("1"), s("xterm")), "NO_COLOR");
         assert!(!colour_for(true, None, s("dumb")), "TERM=dumb");
+    }
+
+    // ------------------------------------------------------------ the status
+
+    fn reports_of(out: &[u8]) -> Vec<String> {
+        let text = String::from_utf8(out.to_vec()).unwrap();
+        let mut found = Vec::new();
+        let mut rest = text.as_str();
+        while let Some(at) = rest.find("\x1b]7501;") {
+            let tail = &rest[at..];
+            let end = tail.find('\x07').unwrap() + 1;
+            found.push(tail[..end].to_string());
+            rest = &tail[end..];
+        }
+        found
+    }
+
+    fn turn_result(output: &str) -> serde_json::Value {
+        serde_json::json!({"session_id": "ses_a", "turn_id": "turn_a", "loops": 1,
+            "output": output, "stop_reason": "end_turn", "provider_stop_reason": "end_turn",
+            "model": "m", "usage": {"input_tokens": 1, "output_tokens": 1}, "elapsed_ms": 1})
+    }
+
+    /// A printer that reports writes each state on `out`, in order with the
+    /// reply: `working` as the turn starts, the reply's own text, then `done`
+    /// with its first line when the call returns; and its stderr is unchanged.
+    #[test]
+    fn a_reporting_printer_writes_each_state_in_order_with_the_reply() {
+        let mut p = Printer::to(Mode::Text, false, Vec::new(), Vec::new());
+        p.reports_to(Sink::new(true, false));
+        p.on(
+            notify::TURN_STARTED,
+            &serde_json::json!({"session_id": "ses_a", "turn_id": "turn_a"}),
+        );
+        p.on(
+            notify::MODEL_DELTA,
+            &serde_json::json!({"turn_id": "turn_a", "loop_index": 0, "text": "Hello\n"}),
+        );
+        p.call_returned(&Ok(turn_result("Hello\nMore\n")));
+        let (out, err) = p.into_parts();
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            "\x1b]7501;state=working:app=theseus:msg=dGhpbmtpbmc=\x07\
+             Hello\n\
+             \x1b]7501;state=done:app=theseus:msg=SGVsbG8=\x07"
+        );
+        assert_eq!(err, b"");
+    }
+
+    /// The call's result is the one thing a lost notification cannot take away: with
+    /// no event at all, a returned turn is `done`, and said once if the end also
+    /// came as a notification.
+    #[test]
+    fn a_returned_turn_is_reported_whether_or_not_its_events_came() {
+        let mut p = Printer::to(Mode::Quiet, false, Vec::new(), Vec::new());
+        p.reports_to(Sink::new(true, false));
+        p.call_returned(&Ok(turn_result("Hello")));
+        let (out, _) = p.into_parts();
+        assert_eq!(
+            reports_of(&out),
+            ["\x1b]7501;state=done:app=theseus:msg=SGVsbG8=\x07"]
+        );
+        let mut p = Printer::to(Mode::Quiet, false, Vec::new(), Vec::new());
+        p.reports_to(Sink::new(true, false));
+        p.on(notify::TURN_ENDED, &turn_result("Hello"));
+        p.call_returned(&Ok(turn_result("Hello")));
+        let (out, _) = p.into_parts();
+        assert_eq!(reports_of(&out).len(), 1, "said once");
+    }
+
+    /// A call that came back with an error is `error` in the daemon's own words,
+    /// with no class and no code; a run a second signal ended is `idle`.
+    #[test]
+    fn a_failed_call_is_error_and_a_signalled_run_is_idle() {
+        let mut p = Printer::to(Mode::Text, false, Vec::new(), Vec::new());
+        p.reports_to(Sink::new(true, false));
+        let refused = theseus_client::CallError {
+            code: -32000,
+            message: "provider overloaded, try again".into(),
+            data: serde_json::json!({"class": "overloaded", "transient": true}),
+        };
+        p.call_returned(&Err(refused.into()));
+        let (out, _) = p.into_parts();
+        assert_eq!(
+            reports_of(&out),
+            ["\x1b]7501;state=error:app=theseus:msg=cHJvdmlkZXIgb3ZlcmxvYWRlZCwgdHJ5IGFnYWlu\x07"]
+        );
+        let mut p = Printer::to(Mode::Text, false, Vec::new(), Vec::new());
+        p.reports_to(Sink::new(true, false));
+        p.call_returned(&Err(theseus_client::outcome::Signalled { signal: 2 }.into()));
+        let (out, _) = p.into_parts();
+        assert_eq!(reports_of(&out), ["\x1b]7501;state=idle:app=theseus\x07"]);
+    }
+
+    /// A read of the conversation says what it is doing now, and leaving clears the
+    /// record.
+    #[test]
+    fn a_read_and_the_leaving_are_reported() {
+        let mut p = Printer::to(Mode::Watch, false, Vec::new(), Vec::new());
+        p.reports_to(Sink::new(true, false));
+        p.observed(true, &[]);
+        p.observed(true, &[]);
+        p.finish_reports();
+        p.finish_reports();
+        let (out, _) = p.into_parts();
+        assert_eq!(
+            reports_of(&out),
+            [
+                "\x1b]7501;state=working:app=theseus:msg=dGhpbmtpbmc=\x07",
+                "\x1b]7501;state=clear:app=theseus\x07",
+            ]
+        );
+    }
+
+    /// A printer that was not asked to report writes none, and `--json`'s stdout is
+    /// for machines: nothing there either, whatever was asked.
+    #[test]
+    fn a_printer_that_was_not_asked_writes_no_report() {
+        for mode in [Mode::Text, Mode::Quiet, Mode::Watch] {
+            let mut p = Printer::to(mode, false, Vec::new(), Vec::new());
+            p.on(
+                notify::TURN_STARTED,
+                &serde_json::json!({"session_id": "ses_a", "turn_id": "turn_a"}),
+            );
+            p.call_returned(&Ok(turn_result("Hello")));
+            p.finish_reports();
+            let (out, _) = p.into_parts();
+            assert!(
+                !String::from_utf8(out).unwrap().contains("\x1b]7501"),
+                "{mode:?}"
+            );
+        }
+        // `reporting` never switches a Json printer on (its mode shows nothing).
+        let json = Printer::new(Mode::Json, false).reporting(true);
+        assert!(!json.report.is_on());
     }
 }

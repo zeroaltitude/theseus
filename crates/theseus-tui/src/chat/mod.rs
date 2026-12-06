@@ -62,6 +62,8 @@ mod tests_mode;
 #[cfg(test)]
 mod tests_pin;
 #[cfg(test)]
+mod tests_program_status;
+#[cfg(test)]
 mod tests_reopen;
 #[cfg(test)]
 mod tests_rewind;
@@ -81,6 +83,7 @@ mod tests_welcome;
 mod tests_why;
 
 use anyhow::{anyhow, Result};
+use theseus_client::program_status::{Reporter, Sink};
 use theseus_client::Conn;
 
 use self::run::{Connector, Runner};
@@ -158,6 +161,9 @@ pub async fn run(args: Args) -> Result<()> {
     let mut guard = guard::Guard::enter()?;
     let mut runner = Runner::new(chat, Some(conn), connect, rx, theseus_protocol::now_unix_ms);
     runner.out = Box::new(std::io::stdout());
+    // The conversation's state, told to a terminal that reads it (issue 78),
+    // wherever colour is: a terminal, and not under NO_COLOR or TERM=dumb.
+    runner.reporter = Reporter::new(Sink::here(runner.chat.cfg.color), None);
     runner.signals = Some(signals);
     let ran = runner.run().await;
     guard.restore();

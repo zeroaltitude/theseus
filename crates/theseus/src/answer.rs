@@ -92,7 +92,8 @@ pub async fn answer(conn: &mut Conn, json: bool, a: AnswerArgs) -> Result<()> {
         code: code.map(theseus_protocol::owner_proof::ProofCode::new),
         ..Default::default()
     };
-    let mut printer = Printer::new(if json { Mode::Json } else { Mode::Text }, false);
+    let mode = if json { Mode::Json } else { Mode::Text };
+    let mut printer = Printer::new(mode, false).reporting(true);
     let v = conn
         .call(
             method::WORK_ANSWER,
