@@ -197,6 +197,54 @@ impl Cuts {
             .map_or(text.len(), |(a, _)| a)
     }
 
+    /// `text` masked as the exits mask it, but with every line break kept
+    /// (`splice_lines`): each known value, in every form the scrubber reads,
+    /// read on the whole text (all values together, and each board's alone
+    /// when there is more than one, as [`Cuts::spans`]), replaced by
+    /// `[redacted:<name>]` on each of its lines; and where each replaced part
+    /// was and is. What a reader that numbers lines shows is masked so before
+    /// it is numbered (issue 77, line 5).
+    pub fn mask<'t>(&self, text: &'t str) -> theseus_tools::Masked<'t> {
+        if self.values.is_empty() {
+            return theseus_tools::Masked::plain(text);
+        }
+        let mut found = spans_of(text, &self.values);
+        let mut from = 0;
+        let groups: Vec<_> = self
+            .boards
+            .iter()
+            .filter_map(|&to| {
+                let g = (to > from).then(|| &self.values[from..to]);
+                from = to;
+                g
+            })
+            .collect();
+        if groups.len() > 1 {
+            for group in groups {
+                found.extend(spans_of(text, group));
+            }
+        }
+        match super::splice_lines(text, found) {
+            Some((out, parts)) => theseus_tools::Masked::new(out, parts),
+            None => theseus_tools::Masked::plain(text),
+        }
+    }
+
+    /// How far a known value reaches in text, for a reader that holds part of
+    /// a text ([`theseus_tools::Cut::reach`]): eight times the longest value's
+    /// length and a little more, which its verbatim, base64 (wrapped or not),
+    /// percent-encoded and once-escaped forms stay within; an escape of an
+    /// escape (36 bytes a character at most) or a folded escape may reach
+    /// further, which only a reader of the whole text masks. 0 when none is
+    /// known, and a reader masks nothing.
+    pub fn reach(&self) -> usize {
+        self.values
+            .iter()
+            .map(|(v, _)| v.len())
+            .max()
+            .map_or(0, |n| n * 8 + 64)
+    }
+
     /// `text`'s first `max` characters, ending where [`Cuts::before`] says,
     /// and whether anything was cut.
     pub fn head<'t>(&self, text: &'t str, max: usize) -> (&'t str, bool) {
@@ -243,6 +291,14 @@ impl theseus_tools::Cut for Cuts {
 
     fn first_line<'t>(&self, text: &'t str, max: usize, keep: usize) -> (&'t str, bool) {
         Cuts::first_line(self, text, max, keep)
+    }
+
+    fn mask<'t>(&self, text: &'t str) -> theseus_tools::Masked<'t> {
+        Cuts::mask(self, text)
+    }
+
+    fn reach(&self) -> usize {
+        Cuts::reach(self)
     }
 }
 

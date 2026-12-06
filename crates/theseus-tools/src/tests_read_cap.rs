@@ -79,9 +79,10 @@ fn a_300_kb_file_is_a_contiguous_window_with_its_footer() {
 fn a_window_of_a_file_over_the_size_cap_stops_at_the_cap_too() {
     let d = tempfile::tempdir().unwrap();
     let p = lines(&d, "huge.log", 3_000);
-    let out = crate::fs_window::read_bounded(&p, 10, 100_000, 1 << 20, u64::MAX)
-        .unwrap()
-        .unwrap();
+    let out =
+        crate::fs_window::read_bounded(&p, 10, 100_000, 1 << 20, u64::MAX, &crate::cut::Plain)
+            .unwrap()
+            .unwrap();
     let shown = rows(&out.text);
     let last = *shown.last().unwrap();
     assert_eq!(shown, (10..=last).collect::<Vec<_>>());

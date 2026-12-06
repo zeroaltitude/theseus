@@ -287,3 +287,146 @@ async fn a_retractions_card_stops_before_a_known_value() {
     assert!(card.ends_with(&format!("{}…", "x".repeat(1_300))), "{card}");
     whole_or_absent("the card", card, &long);
 }
+
+/// A known value over three lines in a file `fs_read` reads (issue 77, line 5): the numbered rows
+/// split it, so the exit mask alone, reading the rows, would find no copy of it whole; the rows are
+/// masked before they are numbered, so the result as stored and as sent holds a stand-in on each of
+/// the value's rows and no part of it, and every row keeps its number.
+#[tokio::test]
+async fn a_value_over_lines_in_a_read_file_is_masked_on_each_row() {
+    let key = "kqzv-0417-wjxp\n9932-hmfb-ylno\nrt58-ccmd-4410";
+    let r = knowing_core(
+        key,
+        |_| {},
+        |req| {
+            if answers_a_call(req) {
+                return Scripted::text("Done.");
+            }
+            Scripted::tools(
+                "Reading.",
+                &[("r1", "fs_read", json!({"path": "keys.txt"}))],
+            )
+        },
+    );
+    std::fs::write(
+        r.root.join("keys.txt"),
+        format!("one\nkey: {key} end\nafter\n"),
+    )
+    .unwrap();
+    let sid = session(&r.core, None);
+    turn(&r.core, &sid, "read it").await;
+    let stored = result_of(&r.core, &sid, "r1");
+    let sent: Vec<String> = r.requests().iter().flat_map(tool_results).collect();
+    assert!(!sent.is_empty());
+    let texts = std::iter::once(("the stored result", &stored));
+    for (what, text) in texts.chain(sent.iter().map(|s| ("the request's result", s))) {
+        let rest = text.replace("[redacted:cut_test]", "");
+        for part in key.split('\n') {
+            let chars: Vec<char> = part.chars().collect();
+            for w in chars.windows(4) {
+                let w: String = w.iter().collect();
+                assert!(!rest.contains(&w), "{what} holds {w:?}: {text}");
+            }
+        }
+        // The request carries the rows JSON-escaped: a tab is `\t` there.
+        let tab = |row: &str| text.contains(row) || text.contains(&row.replace('\t', "\\t"));
+        for row in [
+            "2\tkey: [redacted:cut_test]",
+            "3\t[redacted:cut_test]",
+            "4\t[redacted:cut_test] end",
+            "5\tafter",
+        ] {
+            assert!(tab(row), "{what}: {row:?} in {text}");
+        }
+    }
+}
+
+/// A value written as an escape of an escape (each character `\u…`, 36 bytes for one) and
+/// one folded over lines by YAML's escaped line break: review round 1 of issue 77 line 5 (B2). A
+/// numbered reader that held the text whole masks all of it before numbering it, so each value is
+/// found as the exit mask finds it in the whole text, however long its form, and no part of either
+/// reaches a row, through `fs.read` or `git.show`'s file form; without the runtime's cut the rows show
+/// the forms, so the test is not empty.
+#[test]
+fn a_value_escaped_twice_or_folded_over_lines_reaches_no_row() {
+    use theseus_tools::{Cutter, Tool, ToolCtx};
+    let value = "A7b9".repeat(128);
+    let twice: String = value
+        .chars()
+        .flat_map(|c| format!("\\u{:04x}", c as u32).chars().collect::<Vec<_>>())
+        .map(|d| format!("\\u{:04x}", d as u32))
+        .collect();
+    assert_eq!(twice.len(), 36 * value.len());
+    let folded = "kelp-ferry-0417-vault-token";
+    let fold = "key: \"kelp-fe\\\n    rry-0417-vault-token\"";
+    let known = Scrubber::with_values(vec![
+        (value, "twice".into()),
+        (folded.into(), "folded".into()),
+    ]);
+    assert!(
+        known.scrub(&twice).1 > 0,
+        "the exit mask reads the form whole"
+    );
+    assert!(known.scrub(fold).1 > 0, "and the fold");
+    let text = format!("start\n{twice}\n{fold}\nafter\n");
+    let d = tempfile::tempdir().unwrap();
+    let root = d.path().canonicalize().unwrap();
+    std::fs::write(root.join("f.txt"), &text).unwrap();
+    let git = |args: &[&str]| {
+        let ok = std::process::Command::new("git")
+            .args(args)
+            .current_dir(&root)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_AUTHOR_NAME", "Tester")
+            .env("GIT_AUTHOR_EMAIL", "t@example.com")
+            .env("GIT_COMMITTER_NAME", "Tester")
+            .env("GIT_COMMITTER_EMAIL", "t@example.com")
+            .status()
+            .is_ok_and(|s| s.success());
+        assert!(ok, "git {args:?}");
+    };
+    git(&["init", "-q", "-b", "main"]);
+    git(&["add", "f.txt"]);
+    git(&["commit", "-q", "-m", "a file"]);
+    let read = |ctx: &ToolCtx| {
+        let fs = theseus_tools::fs::Read
+            .run(&json!({"path": "f.txt"}), ctx)
+            .unwrap()
+            .text;
+        let show = theseus_tools::git_show::Show
+            .run(&json!({"file": "f.txt"}), ctx)
+            .unwrap()
+            .text;
+        [fs, show]
+    };
+    let mut ctx = ToolCtx::for_tests(&root);
+    ctx.cut = Cutter::new(std::sync::Arc::new(known.cuts()));
+    for out in read(&ctx) {
+        assert!(
+            !out.contains("\\u005c"),
+            "a part of the escaped form: {}",
+            &out[..out.len().min(600)]
+        );
+        for part in ["kelp-fe", "rry-0417"] {
+            assert!(!out.contains(part), "{part}: {out}");
+        }
+        assert!(
+            out.contains("[redacted:twice]") && out.contains("[redacted:folded]"),
+            "{}",
+            &out[..out.len().min(600)]
+        );
+        assert!(
+            out.contains("     5\tafter\n"),
+            "the rows keep their numbers: {}",
+            &out[..out.len().min(600)]
+        );
+    }
+    for out in read(&ToolCtx::for_tests(&root)) {
+        assert!(
+            out.contains("\\u005c") && out.contains("rry-0417"),
+            "{}",
+            &out[..out.len().min(600)]
+        );
+    }
+}

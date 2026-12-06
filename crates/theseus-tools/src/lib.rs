@@ -39,6 +39,7 @@ pub mod paths;
 pub mod proc;
 pub mod reads;
 mod recount;
+mod rows;
 pub mod rx;
 pub mod sys;
 #[cfg(test)]
@@ -71,7 +72,7 @@ pub mod text;
 pub mod time_wait;
 
 pub use busy::{bound_factor, busy_factor, Busy, BOUND_CAP};
-pub use cut::{Cut, Cutter};
+pub use cut::{Cut, Cutter, Masked};
 /// Read, write, or run: the protocol's type, since a call's plan carries its
 /// own (an `aws.call` is a read or a write by its operation).
 pub use theseus_protocol::ToolClass;

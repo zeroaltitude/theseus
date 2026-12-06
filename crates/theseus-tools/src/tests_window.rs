@@ -9,8 +9,18 @@ use crate::{fs::Read, Tool, ToolCtx};
 #[test]
 fn a_long_line_is_not_kept_past_what_its_cut_needs() {
     let mut r = std::io::Cursor::new(vec![b'x'; 5 * MIB]);
-    let (mut line, mut scanned) = (Vec::new(), 0);
-    let l = super::fs_window::next_line(&mut r, &mut line, true, &mut scanned, u64::MAX).unwrap();
+    let (mut line, mut tail, mut scanned) = (Vec::new(), Vec::new(), 0);
+    let caps = (crate::fs::MAX_LINE_CHARS * 4 + 2, 0);
+    let l = super::fs_window::next_line(
+        &mut r,
+        &mut line,
+        &mut tail,
+        true,
+        caps,
+        &mut scanned,
+        u64::MAX,
+    )
+    .unwrap();
     assert!(
         l.cut && l.n == 5 * MIB && line.len() < 10_000,
         "{}",
@@ -80,9 +90,16 @@ fn one_huge_line_is_cut_and_its_bytes_are_not_kept() {
 fn an_offset_past_the_scan_bound_says_so_and_points_at_grep() {
     let d = tempfile::tempdir().unwrap();
     let p = numbered(&d, "big", 17 * MIB);
-    let r = super::fs_window::read_bounded(&p, 900_000, 3, 256 * 1024, 4 * MIB as u64)
-        .unwrap()
-        .unwrap();
+    let r = super::fs_window::read_bounded(
+        &p,
+        900_000,
+        3,
+        256 * 1024,
+        4 * MIB as u64,
+        &crate::cut::Plain,
+    )
+    .unwrap()
+    .unwrap();
     assert!(r.text.contains("not scanned that far"), "{}", r.text);
     assert!(r.text.contains("fs_grep"));
     let scanned = r.meta["scanned"].as_u64().unwrap();
@@ -138,9 +155,10 @@ fn one_line_with_no_newline_costs_the_scan_bound_not_the_file() {
     }
     drop(w);
     let p = d.path().join("flat");
-    let r = super::fs_window::read_bounded(&p, 1, 6, 256 * 1024, 4 * MIB as u64)
-        .unwrap()
-        .unwrap();
+    let r =
+        super::fs_window::read_bounded(&p, 1, 6, 256 * 1024, 4 * MIB as u64, &crate::cut::Plain)
+            .unwrap()
+            .unwrap();
     let scanned = r.meta["scanned"].as_u64().unwrap();
     assert!(scanned < 5 * MIB as u64, "{scanned}");
     assert!(r.text.contains("[line truncated]"), "{}", r.text.len());
@@ -153,7 +171,7 @@ fn a_window_that_runs_into_the_scan_bound_says_where_it_stopped() {
     let d = tempfile::tempdir().unwrap();
     let p = numbered(&d, "big", 17 * MIB);
     // A bound whose rows stay under fs_read's own cap (theseus-v73m).
-    let r = super::fs_window::read_bounded(&p, 1, 1_000_000, MIB, 32 * 1024)
+    let r = super::fs_window::read_bounded(&p, 1, 1_000_000, MIB, 32 * 1024, &crate::cut::Plain)
         .unwrap()
         .unwrap();
     let scanned = r.meta["scanned"].as_u64().unwrap();

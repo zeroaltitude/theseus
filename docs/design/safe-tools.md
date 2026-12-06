@@ -122,11 +122,24 @@ while a build or a commit runs.
   either is "not counted" in the stat and "not shown" in the diff, with the reason, and `not_counted` in the meta, so a
   commit that imports a tree is never read whole into the daemon.
 - **A file at the revision** (`file`, with `offset` and `limit`): as `fs.read` gives a working file, with the same rows
-  (`{n:>6}\t{line}`), the same line cut (through the call's cutter, which never falls inside a value the runtime knows) and
-  the same footer (`[showing lines 1-400 of 1,200; pass offset=401 to read on]`),
+  (`{n:>6}\t{line}`), the same line cut (through the call's cutter, which never falls inside a value the runtime knows),
+  the same mask before the rows are numbered (below) and the same footer
+  (`[showing lines 1-400 of 1,200; pass offset=401 to read on]`),
   so a model reads one as it reads the other. The blob's size is read first, and a blob over 16 MiB is refused with the way to
   see what changed in it. A binary, a link (its target's path, never what it points at) and a submodule are said in words; a
   directory is refused. The working tree is never consulted.
+
+**A value across the rows (issue 77, line 5).** A row puts its number before each line, so a value the runtime knows that
+spans lines is split by the rows, and the exit mask, which reads them, never sees it whole. Every numbered reader asks the
+call's cut to mask what it shows first (`Cut::mask`, the runtime's `Cuts::mask`): each known value, in every form the exits
+find it in, becomes `[redacted:<name>]` on each of its lines, so the rows keep their numbers. `fs.read` and this file form
+hold the whole text (16 MiB at most) and mask all of it before numbering it, so a value is found however long its form is
+(an escape of an escape takes 36 bytes a character; YAML's folded escape runs over any number of lines), and a long row is
+cut before a stand-in, never through it. The window of a file over the cap holds only part of it: it masks its lines with a
+margin of the text before and after them (eight times the longest value's length, at least 64 KiB); a long line is kept as
+its head and its last margin of bytes, and its row ends where its raw head does; rows within a margin of the scan's bound
+are not shown. A known value whose form is longer than that margin and crosses a big file's window edge is not seen there.
+Knowing no value, the rows are as they were. `crates/theseus-tools/src/rows.rs`.
 
 It stays under the root that holds the call's path, checks every path against the floor **before** its blob is read (a file
 on the floor is refused by name; a commit's floor paths are left out of the stat and the diff and counted), and every name and
