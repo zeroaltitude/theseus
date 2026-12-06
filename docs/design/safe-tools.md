@@ -52,9 +52,9 @@ It is not inside the **tool-loading budgets** (`first_request::TOOLS_*`, which l
 - **The owner's DM, with his personas, reads 15,337 tokens** (budget 15,000), and its learned `aws` family (1,194 tokens) is
   demoted. Without the personas the DM reads 13,197 and `aws` fits, which is how `tests_trim_tokens` keeps its case.
 - **The look family's tripwire** (`tests_look`: a family loaded by default only if it costs under 400 tokens, its cost bounded
-  above) read 1,350; `look.theseus`'s two parts brought it to 1,523, so the bound is 1,550. **That is a ceiling raised, which
-  the keel guard does not see (a range literal) and which waits for the owner's yes and a keel ack**; the other way is to
-  take about 175 tokens out of the look family's other descriptions.
+  above) read 1,350; `look.theseus`'s two parts brought it to 1,523, so the bound is 1,550. **That is a ceiling raised, and
+  the owner said yes to it: "Option 1, all yes here", 2026-12-05 17:00 MST.** The keel guard does not see a range literal, so
+  that yes, and this line, are the record (there is no `Keel:` trailer for it).
 
 **For the owner, not decided here:** raise the tool-loading budgets by what the tools cost (the cli and task 8,000, the DM
 15,000 and a headless run 8,600, each by about 1,400, and a channel's 8,900 by about 850; a keel finding, which needs his

@@ -423,6 +423,8 @@ fn the_look_family_is_deferred_and_its_cost_is_measured() {
         "{dm_added} {cli_added}"
     );
     // Re-measured 2026-12-05 at 1,523, with `look_theseus`'s `process` and `log` parts, their `since` and `match`, and a
-    // longer description (issue 72, the owner's amendment to #230): still above the 400 and still deferred.
+    // longer description (issue 72, the owner's amendment to #230): still above the 400 and still deferred. The ceiling
+    // went from 1,350 to 1,550 with the owner's yes ("Option 1, all yes here", 2026-12-05 17:00 MST); the keel guard does
+    // not see a range literal, so that yes is the record.
     assert!((401..=1_550).contains(&fam.tokens), "{}", fam.tokens);
 }
