@@ -1,7 +1,7 @@
 # Tasking: a promise is kept by something that runs (issue 73)
 
-*Phase 1, the promise rule, as built. Phases 2 (the pursuit: the owner's yes becomes a task a driver keeps moving)
-and 3 (recognition by Jev) are designed and not built; this page grows with them.*
+*Phase 1, the promise rule, and Phase 2, the pursuit, as built (Phase 1b widened the reader). Phase 3 (recognition by
+Jev) is designed and not built; this page grows with it.*
 
 ## Why
 
@@ -40,7 +40,10 @@ A turn in a private place that ends on a promise of undone work must end with so
   nothing of the model's) and its `promise.guarded` row in one frame, and one more model call. The model starts a
   task, sets a wake, or says it stopped; or, when its message promised nothing, answers with the one word `none`
   (Phase 1b's decline): that answer was the harness's, so it is posted nowhere, the turn's output is the reply as
-  it was, no line shows, and nothing is counted kept or unkept. An answer after another tool call is no decline.
+  it was, no line shows, the cockpit's transcript shows neither the guard's line nor the answer (`declinedNodes`,
+  in `cockpit/src/lib/nudge.ts`: the first assistant message after the guard, the harness's own lines allowed
+  between), and nothing is counted kept or unkept. An answer after another tool call is no
+  decline. (`theseus history` and the terminal UI show the session's nodes as stored, the answer included.)
 - **The fallback wake.** A promise still unbacked where the turn ends (the guard spent, a strict loop cap, a
   `progress_stop`, which is never sent back to work, or an answer of the turn cut at the window, after which no
   request of the turn may grow) gets a one-shot wake 15 minutes out on its conversation,
@@ -85,3 +88,67 @@ moved wake and routine; Phase 1b's decline), `tests_issue73.rs` (the afternoon r
 the guard fires once; branch A keeps the promise with a wake, branch B gets the harness's wake, whose turn quotes
 it; the corpus's negatives fire nothing), the reader's table in `initiative/promise.rs`, and
 `crates/theseusd/tests/promise_guard.rs` (a socket daemon and a one-run ask).
+
+## Phase 2: the pursuit (the owner's yes, pursued to its end)
+
+Code: `crates/theseus-core/src/pursuit.rs` (the record, the yes, the limits, the lines' words),
+`turn/pursuit_step.rs` (the driver at a turn's end), `pursuit_lines.rs` (the conversation's lines), `[tasks] pursue`
+(`config/tasks.rs`, on by default).
+
+- **Opening.** `task_create` with `pursue: true` and `approval`, the owner's yes quoted exactly. The quote must match
+  one message of the conversation, and that message must be the owner's own (its `said.<node>` mark): the yes on
+  the record is provable, not the model's say-so. A shared place, a pursuit opening a pursuit, a fourth open pursuit
+  in one conversation or a seventh in all are refused with the reason; the same yes quoted again is told the pursuit
+  it opened, and a yes whose pursuit ended opens no other (a new pursuit needs a new yes). `plan` becomes plan items under the pursuit's record, in the frame that opens it; `lane` and `scope`
+  ride its record. The budget is `budget_usd`, else a sum the yes names ("Please do, $40"), else the task default
+  (a quarter of what the conversation has left). The brief opens with the yes and the rule: don't ask whether to
+  start or continue; ask only about what the yes did not cover (merging, installing, restarting), a choice that
+  changes what is built, or spend past the budget, with `owner_ask`.
+- **The record:** META `pursuit.<task session>` (no store-format step): the yes and the reply it answered, scope,
+  lane, budget, state (`in_progress`, `waiting_human`, `ended`), and the driver's counters.
+- **The driver.** A pursuit's turn that would end and report (nothing to wait on) is decided at its end, with the
+  turn's guard held, just before `task_end`:
+  1. it closed itself (`task_close` on its own record: done, or abandoned, which reads `failed`): it reports, once;
+  2. it spent its budget: it waits on the owner ("▶️ adds $10 and goes on; 🛑 stops it"). It asks before it goes
+     past the budget: a call whose reservation (its worst case) could carry the spend past it is not made, and at each
+     loop boundary, where a held task parks, a pursuit whose spend reached its budget stops (`pursuit_budget`). The
+     kernel's own carve and hard multiple stand beside it, as for any task;
+  3. its 40 driven turns of the day are spent, or 3 idle turns in a row, or delay.v1's adviser (asked on the second
+     idle turn, `DelayKind::Pursuit`) said stop: it waits on one named question;
+  4. otherwise a one-shot wake on its own execution, 60 s out after a turn that moved (a plan item closed, a file
+     written, a command run), 5 minutes after one that did not; the task parks on it (37b) instead of reporting,
+     and the wake's turn reads the yes, the plan done, the spend, the adviser's course, and the rule again.
+  A failed turn (a provider's, transient) is tried again 1, 5 and 15 minutes out; past that, or for any other failure
+  but a stop, the day's line or a budget's hard stop, it waits on the owner, naming it. Those three end the task, which
+  reports as before, and the pursuit with it (`failed`). Each decision is taken under the task's lock against the
+  record as it stands and written at once: a Stop that landed meanwhile (its cancel closes the pursuit under the same
+  lock) wins, and nothing is written over it.
+- **Waiting on the owner** is the task hold (`task.paused.<session>`): his ▶️ (`task.resume`) goes on, in the
+  resume's own frame: the record is `in_progress` again with a fresh count, and after a budget question $10 more, from
+  that moment (`pursuit::resumed`). His 🛑 stops it. The board shows it paused,
+  and the line names the question. (A real `owner_ask` card raised by the harness, which would read
+  `waiting_human` on the board, needs a node-less card in the confirm path and the answer delivered as a node:
+  not built.)
+- **Ending.** The owner's Stop (`/cancel`, `theseus cancel`, 🛑's Yes, `/stop all:true`) closes the pursuit
+  `abandoned` in the cancel's own frame, under the task's lock: its record, its graph record (a cancel alone leaves
+  a task reading `suspended`) and its `pursuit.ended` row. `task_close` on a pursuit from its conversation stops its
+  session too (spawned after the tool's frame); a pursuit that closes itself is not cancelled, its turn reports.
+- **After a restart.** Its wakes, record and execution are in the WAL. Once after serving (off the start path), a
+  pursuit in progress whose task is parked on input with nothing to wake it gets its next turn, and a record still
+  open beside a task that ended is closed as the task ended (`catch_up`), so it backs no promise and holds no slot.
+- **What the owner sees.** One line to the conversation per change of state (opened with its budget and lane, an
+  item done at most one per 5 minutes, waiting on you, going on, done, stopped; only waiting and ending ping, the
+  rest are `quiet`), each a `notice` that
+  names the task's work, so ⏸, ▶️ and 🛑 on it act on the task (`fold_note.rs` registers it). Its task view says
+  `purpose: pursuit`: the agenda keeps it (`▶ Tide card · 2 of 4 done · next: …`), `theseus status` counts
+  `▶ N pursuing`, and the driver's own wakes are on no list (`wake::is_pursuit`). A promise of its conversation
+  while it goes on is backed by it (`pursuit::driving`).
+- **Rows:** `pursuit.opened`, `pursuit.driven` (progress, idle, items, next turn, the adviser's course),
+  `pursuit.asked`, `pursuit.ended`.
+- **Not built here:** the "listed, nothing runs it" label for plan items, the cockpit's ▶ row, the Discord board's
+  ▶ mark, and a `blocked` state; Phase 3's inbound yes and the re-ask check.
+
+Tests: `tests_pursuit.rs` (the yes opens one pursuit with its plan, lane and budget; four items driven to done with
+no word from the owner and one report; a stall waits on one named question and ▶️ goes on; Stop closes it
+`abandoned`; the same yes twice; no pursuit without the owner's yes, in a shared place or with the switch off; an
+open pursuit backs its conversation's promise), and the unit tests in `pursuit.rs` and `pursuit_lines.rs`.

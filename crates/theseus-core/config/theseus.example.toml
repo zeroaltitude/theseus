@@ -1263,6 +1263,16 @@ resident_mb = 128                         # the index's memory at rest, the mode
 # morning_hour = 8                        # the local hour from which the day's one morning note may go
 # promise_guard = true                    # a private turn whose reply ends on a promise of undone work with nothing set to do it is held once to back it; still unbacked, a wake is set 15 minutes out; false only counts it
 
+# ---------------------------------------------------------------- tasks
+# The owner's yes pursued to its end (issue 73). Work you approve in a
+# conversation that outlasts a turn becomes one task (`task_create` with
+# `pursue: true` and your yes quoted), which the harness drives turn after turn
+# until it is done, fails, you stop it, or it waits on one named question to
+# you. Its budget is the task default (a quarter of what the conversation has
+# left) unless your yes names a sum; at most 3 open in a conversation, 6 in all.
+# [tasks]
+# pursue = true                           # false: task_create refuses `pursue`, and every task reports once, as before
+
 # The owner's other agents come over as personas (theseus-a8n7): `theseus persona
 # import --from <workspace> --name <persona>` copies the files below byte for
 # byte into <state>/personas/<persona>/ and points [personas.<persona>] at them.

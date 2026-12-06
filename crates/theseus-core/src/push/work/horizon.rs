@@ -64,13 +64,15 @@ pub(super) struct WatchIn {
     pub end: Option<&'static str>,
 }
 
-/// Whether a view belongs to the future: dated, or a routine, a watch or a
-/// project.
+/// Whether a view belongs to the future: dated, or a routine, a watch, a
+/// project or a pursuit (issue 73, Phase 2: it goes on with no one in the
+/// conversation).
 pub(super) fn is_future(v: &WorkView) -> bool {
     matches!(
         v.kind,
         WorkKind::Routine | WorkKind::Watch | WorkKind::Project
     ) || v.next_at_ms.is_some()
+        || v.purpose.as_deref() == Some(crate::pursuit::PURPOSE)
 }
 
 /// A wake's view kind by its purpose.

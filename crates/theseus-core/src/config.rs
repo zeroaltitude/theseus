@@ -59,6 +59,7 @@ pub(crate) mod renamed;
 pub mod retired_keys;
 mod sessions;
 mod standing;
+mod tasks;
 mod threads;
 mod wake_limits;
 pub use cockpit::CockpitConfig;
@@ -73,6 +74,7 @@ pub use prefix::PrefixConfig;
 pub use route::RouteConfig;
 pub use sessions::SessionsConfig;
 pub use standing::StandingConfig;
+pub use tasks::TasksConfig;
 pub use threads::{PersonaEngage, ThreadsConfig};
 pub use watches::WatchesConfig;
 pub mod defer;
@@ -247,6 +249,9 @@ pub struct Config {
     /// `[initiative]`: what Theseus says first, in its persona's voice (theseus-slvl.9), `config/initiative.rs`.
     #[serde(default, skip_serializing_if = "InitiativeConfig::is_default")]
     pub initiative: InitiativeConfig,
+    /// `[tasks]`: the owner's yes pursued to its end (issue 73, Phase 2), `config/tasks.rs`.
+    #[serde(default, skip_serializing_if = "TasksConfig::is_default")]
+    pub tasks: TasksConfig,
     /// `[watch_for]`: checks with no model until a condition holds (theseus-f2r2b), `config/watches.rs`.
     #[serde(default, skip_serializing_if = "WatchesConfig::is_default")]
     pub watch_for: WatchesConfig,
@@ -1805,6 +1810,7 @@ impl Config {
         self.routines.validate()?;
         self.watch_for.validate()?;
         self.initiative.validate()?;
+        self.tasks.validate()?;
         discord::ThreadBind::validate_all(&self.discord.thread)?;
         discord::digest_slots(&self.discord.digest_at)?;
         self.discord.calendar.validate()?;

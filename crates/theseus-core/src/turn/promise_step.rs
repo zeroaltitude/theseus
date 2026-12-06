@@ -253,7 +253,9 @@ impl TurnRunner {
         if t.tc.task.is_some() && crate::task::parks_on_wake(t.tc.kernel, t.tc.execution_id) {
             return Ok(Some("the task holds a wake and parks on it".into()));
         }
-        Ok(None)
+        // A pursuit's driver keeps its work going, and the work of the conversation that opened it (issue 73,
+        // Phase 2): the design's "an open pursuit of the conversation with its driver pending".
+        crate::pursuit::driving(t.tc.store, t.tc.session_id)
     }
 
     /// The guard: its row and its node in one frame (the row waits for the

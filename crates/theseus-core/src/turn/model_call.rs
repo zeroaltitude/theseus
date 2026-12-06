@@ -58,6 +58,10 @@ impl TurnRunner {
         if let Err(f) = self.self_reserved(t, reserve) {
             return Ok(Called::Failed(f));
         }
+        // A pursuit asks before it goes past its budget: a call that could is not made (issue 73).
+        if Self::pursuit_would_pass(t, reserve) {
+            return Ok(Called::PursuitSpent);
+        }
         // It never needs a confirm, so its plan, authorization, and dispatch
         // are one frame, with the loop's rows in front (theseus-qa0), and
         // a recall's node and edges (M6 30b).

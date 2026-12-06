@@ -45,6 +45,8 @@ pub async fn run(core: Arc<Core>) {
         c.heartbeat("bind");
         c.settle_gone_jobs();
         c.answer_earlier_cancels();
+        // A pursuit left with nothing to wake it gets its next turn (issue 73, Phase 2).
+        c.pursuits_left();
     })
     .await;
     tracing::info!(heartbeat_secs = period.as_secs(), notify = %path.display(), "harness loop parked");

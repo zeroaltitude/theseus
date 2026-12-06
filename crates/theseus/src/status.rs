@@ -121,7 +121,7 @@ pub async fn run(socket: &str, spawn: Option<&str>, json: bool, a: &StatusArgs) 
             HashMap::new()
         } else {
             board.read_due(&mut conn).await;
-            board.progress = crate::status_progress::lines(&mut conn).await;
+            (board.progress, board.pursuing) = crate::status_progress::lines(&mut conn).await;
             titles(&mut conn, &board).await.unwrap_or_default()
         };
         let forecasts = if a.short || json {
@@ -280,6 +280,7 @@ fn short_summary_with(r: &StatusShortResult, new: u32, shown: &HashMap<String, u
         next_due_ms: r.next_due_ms,
         routines_failed: r.routines_failed,
         promises_unkept: 0,
+        pursuing: 0,
     }
 }
 
@@ -310,6 +311,8 @@ pub struct Board {
     /// Each session's progress line from the work board, when the long form
     /// read it (theseus-xlias).
     pub progress: HashMap<String, String>,
+    /// The pursuits that go on, from the same read (issue 73).
+    pub pursuing: u32,
     /// The next reminder and the failed routines, read with the board
     /// (`status.short`; an older daemon answers none).
     due: (Option<u64>, u32),
@@ -419,6 +422,7 @@ impl Board {
             next_due_ms: self.due.0,
             routines_failed: self.due.1,
             promises_unkept: 0,
+            pursuing: self.pursuing,
         }
     }
 
@@ -485,6 +489,9 @@ pub struct Summary {
     /// store's look (issue 73): the long form reads it from `work.digest`.
     #[serde(skip)]
     pub promises_unkept: u32,
+    /// The pursuits that go on (issue 73): the long form reads them from the work board.
+    #[serde(skip)]
+    pub pursuing: u32,
 }
 
 impl Summary {
@@ -527,6 +534,7 @@ pub fn header_line(s: &Summary, now_ms: u64, hm: &dyn Fn(u64) -> String) -> Stri
     for (text, n) in [
         ("● {} needs you", s.needs_you),
         ("◐ {} working", s.working),
+        ("▶ {} pursuing", s.pursuing),
         ("✗ {} failed", s.failed),
         ("◆ {} new", s.new),
     ] {

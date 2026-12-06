@@ -14,6 +14,43 @@ impl ToolRuntime {
     /// the node is in its transcript. Six modules end a call this way; it
     /// lives here, beside the completion frame it follows, rather than in
     /// `toolrun.rs`, which is at its shape ceiling.
+    /// `task.create` for call `correlation_id`; with `[tasks] pursue` off, a
+    /// call that asks to pursue is refused (issue 73, Phase 2).
+    pub(super) fn task_create<'a>(
+        &self,
+        tc: &TurnCtx<'a>,
+        input: &serde_json::Value,
+        correlation_id: &str,
+    ) -> std::result::Result<crate::task_graph::tools::Done<'a>, String> {
+        if !self.pursue && input["pursue"] == true {
+            return Err(crate::pursuit::OFF.into());
+        }
+        crate::task::create_call(
+            tc,
+            input,
+            correlation_id,
+            (&self.profiles, (&self.routines, &self.projects)),
+            &self.forecasts,
+        )
+    }
+
+    /// What follows a harness tool's changes to the task graph, once its frame is written and its locks let
+    /// go: the claims noted, the changes announced, a project's reminders and a plan's moves; and `task_close`
+    /// on a pursuit from its conversation stops its session too (issue 73, Phase 2).
+    pub(super) fn changes_made(
+        &self,
+        tc: &TurnCtx<'_>,
+        changes: &[(&'static str, crate::fact::task_graph::Change)],
+    ) {
+        crate::pursuit::closed_elsewhere(self.jobs.core(), tc, changes);
+        for (_, c) in changes {
+            self.leases.note(&c.task);
+        }
+        crate::task_graph::tools::announce(tc, changes);
+        crate::project::remind::after(self, tc, changes);
+        self.plan_moved(tc, changes);
+    }
+
     pub(super) fn announce_end(tc: &TurnCtx<'_>, node: &Node) {
         super::flow_result::written(node);
         tc.record(&fact::tool::ToolEnded {

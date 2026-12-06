@@ -340,6 +340,8 @@ pub struct ToolRuntime {
     pub watches: Arc<crate::watch::Board>,
     /// `[watch_for]`, for the tool's bounds.
     pub watches_cfg: crate::config::WatchesConfig,
+    /// `[tasks] pursue` (issue 73, Phase 2): off, `task_create` refuses `pursue`.
+    pub pursue: bool,
     /// The finished tasks a new task's forecast is made from, and the work
     /// board's view of it (theseus-zz752).
     pub forecasts: Arc<crate::forecast::Book>,
@@ -626,6 +628,7 @@ impl ToolRuntime {
             leases: crate::task_graph::lease::Leases::new(30 * 60_000),
             watches: Default::default(),
             watches_cfg: Default::default(),
+            pursue: true,
             forecasts: Default::default(),
             sandbox: Arc::new(Sandbox::new(&Default::default(), &[], &[])),
             stops: Default::default(),
@@ -1833,14 +1836,9 @@ impl ToolRuntime {
         // task's lock (39a).
         let mut edit = crate::task_graph::tools::Done::default();
         let done = match tool.name() {
-            crate::task::CREATE => crate::task::create_call(
-                tc,
-                &call.input,
-                correlation_id,
-                (&self.profiles, (&self.routines, &self.projects)),
-                &self.forecasts,
-            )
-            .map(|c| edit.take(c)),
+            crate::task::CREATE => self
+                .task_create(tc, &call.input, correlation_id)
+                .map(|c| edit.take(c)),
             crate::project_tool::ATTACH => crate::project_tool::attach(tc, &call.input),
             crate::wake::AT => crate::wake::set(tc, &call.input, correlation_id),
             crate::wake_tools::CANCEL => crate::wake_tools::cancel(tc, &call.input),
@@ -2005,12 +2003,7 @@ impl ToolRuntime {
         records.append(&mut edit.records);
         tc.kernel.accept_completion_with(&c, records)?;
         drop(edit.locks);
-        for (_, c) in &edit.changes {
-            self.leases.note(&c.task);
-        }
-        crate::task_graph::tools::announce(tc, &edit.changes);
-        crate::project::remind::after(self, tc, &edit.changes);
-        self.plan_moved(tc, &edit.changes);
+        self.changes_made(tc, &edit.changes);
         Self::announce_end(tc, &node);
         // A harness tool's result is an item like any other tool's
         // (theseus-sh1n3): this site wrote one and queued nothing, so a
@@ -2317,6 +2310,7 @@ pub fn build_runtime(
         leases: crate::task_graph::lease::Leases::new(cfg.kernel.task_lease_ms()),
         watches: Default::default(),
         watches_cfg: cfg.watch_for.clone(),
+        pursue: cfg.tasks.pursue,
         forecasts: Default::default(),
         sandbox,
         stops: Default::default(),

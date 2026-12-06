@@ -37,7 +37,8 @@ impl TurnRunner {
         if held {
             t.stop_reason = "paused".into();
         }
-        held
+        // A pursuit that spent its budget makes no call past it (issue 73, Phase 2).
+        held || Self::pursuit_spent(t)
     }
 
     /// A task's turn that the owner's input began is a message it took.

@@ -1,0 +1,692 @@
+//! The pursuit (issue 73, Phase 2) through a whole core, with a stand-in model,
+//! the driver running, a paused clock and invented names: the owner's yes in
+//! his DM opens one task that carries the yes, its plan, its lane and its
+//! budget; the harness drives it turn after turn, with no word from him,
+//! until it closes itself and reports; a stall waits on one named question,
+//! his ▶️ goes on; his Stop closes it `abandoned`; the same yes opens one
+//! pursuit; a quote that is not his, a shared place and the switch off open
+//! none.
+
+use serde_json::{json, Value};
+use theseus_kernel::ExecState;
+
+use crate::approval::{Answerer, Surface};
+use crate::provider::{ProviderRequest, Scripted};
+use crate::pursuit::{self, Pursuit, State};
+use crate::test_support::{rows_100k as rows, until_within, ClockPin};
+use crate::tests_promise_guard::{answered, first_user, last_user, rig_parts, Rig};
+
+/// The reply the owner says yes to, and his yes.
+const PROPOSAL: &str =
+    "I can build the tide card for the Wrenfield lane in four items. Should I start?";
+const YES: &str = "Please do, $4";
+/// A yes whose budget cannot cover one call's worst case.
+const SMALL_YES: &str = "Please do, $1";
+/// The task's brief, which its turns are known by.
+const BRIEF: &str = "TASKBRIEF Build the tide card for the Wrenfield lane, item by item.";
+
+fn cli() -> Answerer {
+    Answerer {
+        label: "the CLI".into(),
+        surface: Surface::Cli,
+        discord: None,
+        agent: None,
+    }
+}
+
+/// The opening call: the yes quoted, the plan, the lane.
+fn open_call(id: &str, approval: &str) -> Scripted {
+    Scripted::tools(
+        "Opening it.",
+        &[(
+            id,
+            "task_create",
+            json!({
+                "brief": BRIEF,
+                "title": "Tide card",
+                "pursue": true,
+                "approval": approval,
+                "plan": ["item one", "item two", "item three", "item four"],
+                "lane": "~/lanes/tide on feat/tide",
+                "fidelity_ack": true,
+                "arrangement": {"pieces": [{"quote": "the tide card for the Wrenfield lane in four items", "role": "objective"}]},
+            }),
+        )],
+    )
+}
+
+/// The task view's lines in a request: `(id, title, state, version)`.
+fn view_lines(req: &ProviderRequest) -> Vec<(String, String, String, u64)> {
+    let text = serde_json::to_string(&req.messages).unwrap_or_default();
+    let mut out = Vec::new();
+    for seg in text.split("tsk_").skip(1) {
+        let id: String = seg
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '.' || *c == '_')
+            .collect();
+        let line = seg.split("\\n").next().unwrap_or("");
+        let Some(state) = line.split('[').nth(1).and_then(|s| s.split(']').next()) else {
+            continue;
+        };
+        let Some(title) = line.split("\\\"").nth(1) else {
+            continue;
+        };
+        let Some(v) = line.rsplit(", v").next().and_then(|v| {
+            v.chars()
+                .take_while(char::is_ascii_digit)
+                .collect::<String>()
+                .parse()
+                .ok()
+        }) else {
+            continue;
+        };
+        out.push((format!("tsk_{id}"), title.to_string(), state.to_string(), v));
+    }
+    out
+}
+
+/// `task_close` on `(id, version)`, done.
+fn close(id: &str, v: u64) -> Scripted {
+    Scripted::tools(
+        "Closing it.",
+        &[(
+            &format!("c_{id}"),
+            "task_close",
+            json!({"id": id, "version": v, "outcome": "done",
+                   "evidence": [{"identity": "written and checked"}]}),
+        )],
+    )
+}
+
+/// The task's turns: in `work`, each turn closes the next plan item, and the
+/// last closes the task itself; in `stall`, nothing moves.
+fn task_turn(req: &ProviderRequest, mode: &str) -> Scripted {
+    if answered(req).is_some() {
+        return Scripted::text("That step is closed.");
+    }
+    if mode == "stall" {
+        return Scripted::text("Still thinking about the tide card.");
+    }
+    if mode == "spend" {
+        // One call billed past the $4 budget, with a call to answer: no second call is made (review R1).
+        let usage = theseus_protocol::Usage {
+            input_tokens: 1_000,
+            output_tokens: 450_000,
+            ..Default::default()
+        };
+        let write = json!({"path": "card.txt", "content": "tide"});
+        return Scripted::Billed {
+            usage,
+            then: Box::new(Scripted::tools(
+                "Writing the card.",
+                &[("w_card", "fs_write", write)],
+            )),
+        };
+    }
+    if mode == "fail" {
+        return Scripted::Fail(crate::provider::ProviderError::Overloaded {
+            message: "overloaded_error".into(),
+        });
+    }
+    let lines = view_lines(req);
+    if let Some((id, _, _, v)) = lines
+        .iter()
+        .find(|(_, t, s, _)| t.starts_with("item ") && s == "accepted")
+    {
+        return close(id, *v);
+    }
+    match lines
+        .iter()
+        .find(|(_, t, s, _)| t == "Tide card" && s == "in_progress")
+    {
+        Some((id, _, _, v)) => close(id, *v),
+        None => Scripted::text("Nothing is left of the tide card."),
+    }
+}
+
+fn script(req: &ProviderRequest, mode: &str) -> Scripted {
+    let (first, last) = (first_user(req), last_user(req));
+    if first.contains("TASKBRIEF") {
+        return task_turn(req, mode);
+    }
+    if answered(req).is_some() {
+        return Scripted::text("It is under way.");
+    }
+    if last.contains("PROPOSAL") {
+        return Scripted::text(PROPOSAL);
+    }
+    match mode {
+        "small" if last.contains(SMALL_YES) => open_call("t_open", SMALL_YES),
+        "again" => open_call("t_again", YES),
+        "not_owners" => open_call(
+            "t_open",
+            "the tide card for the Wrenfield lane in four items",
+        ),
+        _ if last.contains(YES) => open_call("t_open", YES),
+        _ => Scripted::text("Noted."),
+    }
+}
+
+/// A rig on the template, the driver running when `driven`, `tweak` applied.
+fn rig(driven: bool, tweak: impl FnOnce(&mut crate::Config)) -> Rig {
+    rig_parts(script, driven, tweak, |_| {})
+}
+
+/// The owner's DM, with the proposal made and his yes given: the result of
+/// the yes's turn.
+async fn said_yes(r: &Rig, mode: &str) -> (String, theseus_protocol::TurnSubmitResult) {
+    let sid = r.owners();
+    r.turn(&sid, "plain", "PROPOSAL for the tide card?").await;
+    let (res, _) = r.turn(&sid, mode, YES).await;
+    (sid, res)
+}
+
+fn pursuits(r: &Rig) -> Vec<Pursuit> {
+    pursuit::all(&r.core.store).unwrap()
+}
+
+/// The lines the pursuit posted to its conversation's place.
+fn lines(r: &Rig) -> Vec<Value> {
+    (r.core.kernel.outbox_actions().unwrap().into_iter())
+        .filter(|a| crate::outbox::kind_of(a) == "notice")
+        .map(|a| crate::outbox::body_of(&a).clone())
+        .filter(|b| b.get("pursuit").is_some())
+        .collect()
+}
+
+fn graph(r: &Rig) -> Vec<crate::task_graph::TaskRecord> {
+    crate::task_graph::all(&r.core.store).unwrap()
+}
+
+/// What a test that timed out saw: the pursuit, its execution, its session's nodes, its rows and its requests.
+fn dump(r: &Rig, p: &Pursuit) {
+    eprintln!("META {:?}", pursuit::read(&r.core.store, &p.session));
+    let e = r.core.kernel.execution(&p.execution).unwrap();
+    eprintln!(
+        "EXEC {:?}",
+        e.map(|e| (
+            e.state,
+            e.wake,
+            e.wakes.len(),
+            e.queued_results.len(),
+            e.outstanding.len()
+        ))
+    );
+    for (_, n) in r.core.store.transcript(&p.session).unwrap() {
+        let body = serde_json::to_string(&n.body).unwrap_or_default();
+        let body: String = body.chars().take(300).collect();
+        eprintln!("NODE {:?} {:?} {body}", n.kind, n.author);
+    }
+    for k in [
+        "pursuit.driven",
+        "pursuit.asked",
+        "pursuit.ended",
+        "task.ended",
+        "task.paused",
+        "task.resumed",
+    ] {
+        eprintln!("ROWS {k}: {:?}", rows(&r.core, k));
+    }
+    for t in graph(r) {
+        eprintln!(
+            "GRAPH {} {:?} {:?} v{} parent {:?}",
+            t.id, t.title, t.state, t.version, t.parent
+        );
+    }
+    for q in
+        (r.model.requests.lock().unwrap().iter()).filter(|q| first_user(q).contains("TASKBRIEF"))
+    {
+        let last: String = last_user(q).chars().take(600).collect();
+        let tools: Vec<String> = q.tools.iter().map(|t| t["name"].to_string()).collect();
+        eprintln!("REQ last {last}\nREQ tools {tools:?}");
+    }
+}
+
+/// `until_within`, with the pursuit's state dumped before the panic.
+async fn until_or_dump(r: &Rig, p: &Pursuit, what: &str, f: impl Fn() -> bool) {
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while std::time::Instant::now() < end {
+        if f() {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    dump(r, p);
+    panic!("no {what} in 30 s");
+}
+
+/// The owner's yes opens one pursuit: its record holds the yes (his own
+/// message, proved), the reply it answered, the lane and the budget the yes
+/// named; its plan is four plan items under its record; its first line goes
+/// to the DM, naming the budget and the lane; its brief opens with the yes and
+/// "don't ask whether to start or continue".
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_owners_yes_opens_one_pursuit_with_its_plan_lane_and_budget() {
+    let r = rig(false, |_| {});
+    let (sid, res) = said_yes(&r, "yes").await;
+    assert!(res.output.ends_with("It is under way."), "{}", res.output);
+    let ps = pursuits(&r);
+    assert_eq!(ps.len(), 1, "{ps:?}");
+    let p = &ps[0];
+    assert_eq!(
+        (p.conversation.as_str(), p.title.as_str()),
+        (sid.as_str(), "Tide card")
+    );
+    assert_eq!(p.yes.quote, YES);
+    assert!(p.yes.proposal.is_some(), "the reply it answered");
+    assert_eq!(p.lane.as_deref(), Some("~/lanes/tide on feat/tide"));
+    assert_eq!(p.budget_micros, 4_000_000, "the yes named $4");
+    assert_eq!((p.state, p.items), (State::InProgress, 4));
+    // The yes is the owner's message, as its mark says.
+    let mark = crate::exchange::mark(&r.core.store, &p.yes.node)
+        .unwrap()
+        .unwrap();
+    assert_eq!(mark.person().as_deref(), Some(crate::exchange::OWNER));
+    // Its plan, under its own record.
+    let g = graph(&r);
+    let items: Vec<_> = g
+        .iter()
+        .filter(|t| t.parent.as_deref() == Some(p.record.as_str()))
+        .collect();
+    assert_eq!(items.len(), 4, "{g:#?}");
+    assert!(items
+        .iter()
+        .all(|t| t.state == crate::task_graph::TaskState::Accepted));
+    // Its first line, to the DM.
+    let ls = lines(&r);
+    assert_eq!(ls.len(), 1, "{ls:?}");
+    let text = ls[0]["text"].as_str().unwrap();
+    assert!(
+        text.contains("pursuing it on your yes (\"Please do, $4\")"),
+        "{text}"
+    );
+    assert!(
+        text.contains("$4.00") && text.contains("~/lanes/tide on feat/tide"),
+        "{text}"
+    );
+    assert_eq!(ls[0]["pursuit"], p.execution.as_str());
+    assert_eq!(rows(&r.core, "pursuit.opened").len(), 1);
+    // Its brief opens with the yes, and the rule against asking again.
+    let brief = r.core.store.transcript(&p.session).unwrap();
+    let first = brief
+        .iter()
+        .find_map(|(_, n)| match &n.body {
+            crate::node::Body::UserMessage { text, .. } => Some(text.clone()),
+            _ => None,
+        })
+        .unwrap_or_default();
+    assert!(
+        first.contains("Don't ask whether to start or continue"),
+        "{first}"
+    );
+    assert!(
+        first.contains("\"Please do, $4\"") && first.contains("TASKBRIEF"),
+        "{first}"
+    );
+}
+
+/// With no word from the owner, the driver keeps it moving: each turn closes a
+/// plan item and parks on the driver's wake (60 s out) instead of reporting;
+/// the fifth closes the task, which reports once and ends `done`. The DM hears
+/// the opening, the items (paced), and the end.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn four_items_are_driven_to_done_with_no_word_from_the_owner() {
+    let _clock = ClockPin;
+    let r = rig(true, |_| {});
+    said_yes(&r, "yes").await;
+    let p = pursuits(&r).pop().unwrap();
+    let task = || r.core.kernel.execution(&p.execution).unwrap().unwrap();
+    for n in 1..=4u32 {
+        until_or_dump(&r, &p, "the task parks on the driver's wake", || {
+            let e = task();
+            let done = pursuit::read(&r.core.store, &p.session)
+                .unwrap()
+                .unwrap()
+                .items_done;
+            done >= n && e.state == ExecState::Waiting && !e.wakes.is_empty()
+        })
+        .await;
+        let e = task();
+        assert_eq!(e.wakes.len(), 1, "item {n}: {:?}", e.wakes);
+        assert!(crate::wake::is_pursuit(&e.wakes[0]), "{}", e.wakes[0].by);
+        let now = pursuit::read(&r.core.store, &p.session).unwrap().unwrap();
+        assert_eq!((now.items_done, now.state), (n, State::InProgress));
+        assert!(
+            rows(&r.core, "task.ended").is_empty(),
+            "parked, not reported"
+        );
+        r.fire(e.wakes[0].due_at_ms).await;
+    }
+    until_within("the pursuit reports", 30, || {
+        !rows(&r.core, "task.ended").is_empty()
+    })
+    .await;
+    let done = pursuit::read(&r.core.store, &p.session).unwrap().unwrap();
+    assert_eq!(
+        (done.state, done.ended.as_deref()),
+        (State::Ended, Some("done"))
+    );
+    assert_eq!(rows(&r.core, "task.ended").len(), 1, "one report");
+    assert_eq!(rows(&r.core, "pursuit.ended").len(), 1);
+    assert!(rows(&r.core, "pursuit.driven").len() >= 4);
+    assert_eq!(task().state, ExecState::Complete);
+    let ls: Vec<String> = lines(&r)
+        .iter()
+        .map(|l| l["text"].as_str().unwrap().to_string())
+        .collect();
+    assert!(
+        ls.first().unwrap().contains("pursuing it on your yes"),
+        "{ls:?}"
+    );
+    assert!(
+        ls.last().unwrap().ends_with("is done; its report follows."),
+        "{ls:?}"
+    );
+    // No turn of the DM ran but the two the owner started: nobody asked again.
+    let dm_turns = (r.model.requests.lock().unwrap().iter())
+        .filter(|q| !first_user(q).contains("TASKBRIEF"))
+        .count();
+    assert_eq!(dm_turns, 3, "the proposal, the yes and its call's answer");
+}
+
+/// A pursuit that moves nothing: the first idle turn parks 5 minutes, the
+/// second asks delay.v1's adviser (none here: it goes on), the third waits on
+/// one named question, held, with its line. The owner's ▶️ (`task.resume`)
+/// goes on: its turn's end is a fresh count, and the DM hears it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stall_waits_on_one_named_question_and_the_owners_resume_goes_on() {
+    let _clock = ClockPin;
+    let r = rig(true, |_| {});
+    said_yes(&r, "stall").await;
+    let p = pursuits(&r).pop().unwrap();
+    let task = || r.core.kernel.execution(&p.execution).unwrap().unwrap();
+    let read = || pursuit::read(&r.core.store, &p.session).unwrap().unwrap();
+    for idle in 1..=2u32 {
+        until_within("an idle turn parks", 30, || {
+            read().idle >= idle && !task().wakes.is_empty()
+        })
+        .await;
+        let e = task();
+        let opened = read().opened_ms;
+        assert!(
+            e.wakes[0].due_at_ms >= opened + pursuit::IDLE_NEXT_MS,
+            "5 minutes out"
+        );
+        r.fire(e.wakes[0].due_at_ms).await;
+    }
+    until_within("it waits on the owner", 30, || {
+        read().state == State::WaitingHuman
+    })
+    .await;
+    let w = read();
+    assert!(
+        w.question.as_deref().unwrap().contains("no progress"),
+        "{w:?}"
+    );
+    assert!(r.core.runner.task_paused(&p.session), "held");
+    assert!(task().wakes.is_empty(), "no driver's wake while it waits");
+    assert_eq!(rows(&r.core, "pursuit.asked").len(), 1);
+    assert!(lines(&r)
+        .iter()
+        .any(|l| l["text"].as_str().unwrap().contains("waits on you")));
+    // The owner says go on.
+    r.model.mode("yes");
+    r.core.task_hold(&p.session, false, &cli()).unwrap();
+    until_or_dump(&r, &p, "it goes on", || read().state == State::InProgress).await;
+    assert!(lines(&r)
+        .iter()
+        .any(|l| l["text"].as_str().unwrap().ends_with("going on.")));
+    assert!(rows(&r.core, "task.ended").is_empty(), "never reported");
+}
+
+/// The owner's Stop closes it `abandoned`: its record, its graph record, its
+/// row and its line, in the cancel's frame (a cancel alone leaves a task
+/// reading `suspended`).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_owners_stop_closes_it_abandoned() {
+    let r = rig(false, |_| {});
+    said_yes(&r, "yes").await;
+    let p = pursuits(&r).pop().unwrap();
+    r.core
+        .cancel_execution(&p.execution, "the owner")
+        .await
+        .unwrap();
+    let ended = pursuit::read(&r.core.store, &p.session).unwrap().unwrap();
+    assert_eq!(
+        (ended.state, ended.ended.as_deref()),
+        (State::Ended, Some("abandoned"))
+    );
+    let rec = graph(&r).into_iter().find(|t| t.id == p.record).unwrap();
+    assert_eq!(rec.state, crate::task_graph::TaskState::Abandoned);
+    assert!(rec
+        .evidence
+        .iter()
+        .any(|e| e.note.as_deref() == Some("stopped by the owner")));
+    assert_eq!(rows(&r.core, "pursuit.ended")[0]["how"], "abandoned");
+    assert!(lines(&r).last().unwrap()["text"]
+        .as_str()
+        .unwrap()
+        .ends_with("was stopped."));
+}
+
+/// The same yes opens one pursuit: a second call that quotes it is told the
+/// first, and nothing new starts.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_same_yes_twice_opens_one_pursuit() {
+    let r = rig(false, |_| {});
+    let (sid, _) = said_yes(&r, "yes").await;
+    r.turn(&sid, "again", "And again, please.").await;
+    assert_eq!(pursuits(&r).len(), 1);
+    let said = (r.model.requests.lock().unwrap().iter())
+        .any(|q| last_user(q).contains("That yes is already pursued"));
+    assert!(said, "the call was told the first");
+    let tasks = r.core.kernel.tasks(None).unwrap();
+    assert_eq!(tasks.len(), 1, "{tasks:?}");
+}
+
+/// A quote that is not the owner's own message opens nothing, and says why;
+/// so does a shared place, and `[tasks] pursue = false`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn no_pursuit_without_the_owners_yes_in_a_private_place_with_the_switch_on() {
+    let r = rig(false, |_| {});
+    let (_, _) = said_yes(&r, "not_owners").await;
+    assert!(pursuits(&r).is_empty());
+    let refused = (r.model.requests.lock().unwrap().iter())
+        .any(|q| last_user(q).contains("is not his message"));
+    assert!(refused, "the model read why");
+
+    let r = rig(false, |c| c.tasks.pursue = false);
+    said_yes(&r, "yes").await;
+    assert!(pursuits(&r).is_empty());
+    let off = (r.model.requests.lock().unwrap().iter())
+        .any(|q| last_user(q).contains("pursuits are off here"));
+    assert!(off);
+
+    let r = rig(false, |_| {});
+    let shared = r.session(&format!("dm:{}", 222_222_222_222_222_222_u64));
+    r.turn(&shared, "plain", "PROPOSAL for the tide card?")
+        .await;
+    r.turn(&shared, "yes", YES).await;
+    assert!(pursuits(&r).is_empty(), "a shared place opens none");
+}
+
+/// A pursuit backs a promise of its conversation's: "I'll tell you when it
+/// lands" in the DM while it goes on is kept, and the guard holds nothing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_open_pursuit_backs_its_conversations_promise() {
+    let r = rig(false, |_| {});
+    let (sid, _) = said_yes(&r, "yes").await;
+    let p = pursuits(&r).pop().unwrap();
+    let back = crate::pursuit::driving(&r.core.store, &sid).unwrap();
+    assert_eq!(back, Some(format!("the pursuit {} goes on", p.short())));
+    assert!(crate::pursuit::driving(&r.core.store, &p.session)
+        .unwrap()
+        .is_some());
+    assert!(crate::pursuit::driving(&r.core.store, "ses_elsewhere")
+        .unwrap()
+        .is_none());
+}
+
+/// Review R1: a pursuit that spent its budget makes no call past it. The call that crossed it is the last; the
+/// turn stops at the loop boundary and waits on the owner's one question. His ▶️ adds $10 at that moment.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_spent_budget_stops_the_calls_and_the_owners_resume_adds_ten_dollars() {
+    let r = rig(true, |_| {});
+    said_yes(&r, "spend").await;
+    let p = pursuits(&r).pop().unwrap();
+    let read = || pursuit::read(&r.core.store, &p.session).unwrap().unwrap();
+    until_or_dump(&r, &p, "it waits on its budget", || {
+        read().state == State::WaitingHuman
+    })
+    .await;
+    let w = read();
+    assert_eq!(w.asked_for.as_deref(), Some("budget"), "{w:?}");
+    let task_calls = (r.model.requests.lock().unwrap().iter())
+        .filter(|q| first_user(q).contains("TASKBRIEF"))
+        .count();
+    assert_eq!(task_calls, 1, "no call past the budget");
+    assert!(lines(&r).iter().any(|l| l["text"]
+        .as_str()
+        .unwrap()
+        .contains("has spent its budget of $4.00")));
+    assert!(r.core.runner.task_paused(&p.session), "held");
+    r.core.task_hold(&p.session, false, &cli()).unwrap();
+    let on = read();
+    assert_eq!(
+        (on.state, on.budget_micros),
+        (State::InProgress, 14_000_000),
+        "{on:?}"
+    );
+}
+
+/// Review R2: a Stop that lands while the turn's end waits on the adviser wins. The end finds the pursuit ended
+/// and writes nothing over it: no hold, no question, no wake.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stop_while_the_turns_end_waits_on_the_adviser_wins() {
+    let _clock = ClockPin;
+    let jev = theseus_judge::fake::FakeJev::start().unwrap();
+    jev.hold_when("pursuit");
+    let r = crate::tests_promise_guard::rig_with_jev(script, &jev, true);
+    said_yes(&r, "stall").await;
+    let p = pursuits(&r).pop().unwrap();
+    let read = || pursuit::read(&r.core.store, &p.session).unwrap().unwrap();
+    let task = || r.core.kernel.execution(&p.execution).unwrap().unwrap();
+    until_or_dump(&r, &p, "the first idle turn parks", || {
+        read().idle >= 1 && !task().wakes.is_empty()
+    })
+    .await;
+    r.fire(task().wakes[0].due_at_ms).await;
+    let asked = || {
+        jev.seen()
+            .iter()
+            .any(|s| s.body.to_string().contains("pursuit"))
+    };
+    until_or_dump(&r, &p, "the adviser is asked", asked).await;
+    r.core
+        .cancel_execution(&p.execution, "the owner")
+        .await
+        .unwrap();
+    jev.release();
+    until_or_dump(&r, &p, "the turn ends", || {
+        !r.core.kernel.is_held(&p.execution)
+    })
+    .await;
+    let ended = read();
+    assert_eq!(
+        (ended.state, ended.ended.as_deref()),
+        (State::Ended, Some("abandoned")),
+        "{ended:?}"
+    );
+    assert!(!r.core.runner.task_paused(&p.session), "no hold");
+    assert!(task().wakes.is_empty(), "no wake");
+    assert!(!lines(&r)
+        .iter()
+        .any(|l| l["text"].as_str().unwrap().contains("waits on you")));
+}
+
+/// Review R3: a transient failure is tried again a minute out instead of ending the task; and a record left open
+/// beside a task that ended is closed after a restart, so it backs no promise and holds no slot.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_failed_turn_is_tried_again_and_a_stale_record_is_closed() {
+    let r = rig(true, |c| c.model.retries.transient = 0);
+    said_yes(&r, "fail").await;
+    let p = pursuits(&r).pop().unwrap();
+    let read = || pursuit::read(&r.core.store, &p.session).unwrap().unwrap();
+    let task = || r.core.kernel.execution(&p.execution).unwrap().unwrap();
+    until_or_dump(&r, &p, "the failed turn waits on a retry", || {
+        read().retries == 1 && !task().wakes.is_empty()
+    })
+    .await;
+    let e = task();
+    assert_eq!(e.state, ExecState::Waiting);
+    assert!(crate::wake::is_pursuit(&e.wakes[0]));
+    assert!(rows(&r.core, "task.ended").is_empty(), "not reported");
+
+    let r = rig(false, |_| {});
+    let (sid, _) = said_yes(&r, "yes").await;
+    let p = pursuits(&r).pop().unwrap();
+    // Cancelled by the kernel alone, as if the path that closes it had been missed.
+    r.core
+        .kernel
+        .cancel_execution_with(&p.execution, "test", |_| Ok(vec![]))
+        .unwrap();
+    assert!(read_open(&r, &p));
+    let woke = pursuit::catch_up(&r.core.store, &r.core.kernel, &|_| false).unwrap();
+    assert_eq!(woke, 0);
+    let p2 = pursuit::read(&r.core.store, &p.session).unwrap().unwrap();
+    assert_eq!(
+        (p2.state, p2.ended.as_deref()),
+        (State::Ended, Some("abandoned"))
+    );
+    assert!(pursuit::open(&r.core.store).unwrap().is_empty());
+    assert!(pursuit::driving(&r.core.store, &sid).unwrap().is_none());
+}
+
+fn read_open(r: &Rig, p: &Pursuit) -> bool {
+    pursuit::read(&r.core.store, &p.session)
+        .unwrap()
+        .is_some_and(|p| p.is_open())
+}
+
+/// Review R4: a yes whose pursuit ended does not open another; a new pursuit needs a new yes.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_yes_whose_pursuit_ended_opens_no_other() {
+    let r = rig(false, |_| {});
+    let (sid, _) = said_yes(&r, "yes").await;
+    let p = pursuits(&r).pop().unwrap();
+    r.core
+        .cancel_execution(&p.execution, "the owner")
+        .await
+        .unwrap();
+    r.turn(&sid, "again", "Start it again, please.").await;
+    assert_eq!(pursuits(&r).len(), 1, "no second pursuit");
+    let refused = (r.model.requests.lock().unwrap().iter())
+        .any(|q| last_user(q).contains("that yes was pursued already"));
+    assert!(refused, "the call read why");
+}
+
+/// Review R1, round 2: the pursuit asks before it goes past its budget. A call whose worst case could take it past
+/// is not made: a $1 pursuit, which no call's reservation fits, makes none and waits on its budget's question.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_call_that_could_pass_the_budget_is_not_made() {
+    let r = rig(true, |_| {});
+    let sid = r.owners();
+    r.turn(&sid, "plain", "PROPOSAL for the tide card?").await;
+    r.turn(&sid, "small", SMALL_YES).await;
+    let p = pursuits(&r).pop().expect("the pursuit");
+    assert_eq!(p.budget_micros, 1_000_000, "the yes named $1");
+    let read = || pursuit::read(&r.core.store, &p.session).unwrap().unwrap();
+    until_or_dump(&r, &p, "it waits on its budget", || {
+        read().state == State::WaitingHuman
+    })
+    .await;
+    assert_eq!(read().asked_for.as_deref(), Some("budget"));
+    let task_calls = (r.model.requests.lock().unwrap().iter())
+        .filter(|q| first_user(q).contains("TASKBRIEF"))
+        .count();
+    assert_eq!(task_calls, 0, "no call that could pass the budget");
+    assert!(
+        rows(&r.core, "task.ended").is_empty(),
+        "it waits; it does not report"
+    );
+}

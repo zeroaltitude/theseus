@@ -81,6 +81,7 @@ pub mod place;
 pub mod privacy;
 pub mod progress;
 pub mod project;
+pub mod pursuit;
 pub mod recall;
 pub mod resident;
 pub mod retract;
@@ -616,6 +617,10 @@ facts![
     initiative::PromiseGuarded<'static>,
     initiative::PromiseKept<'static>,
     initiative::PromiseUnkept<'static>,
+    pursuit::PursuitOpened<'static>,
+    pursuit::PursuitDriven<'static>,
+    pursuit::PursuitAsked<'static>,
+    pursuit::PursuitEnded<'static>,
     initiative::InitiativeSpoke<'static>,
     initiative::InitiativeRated<'static>,
     card::CardProposed<'static>,

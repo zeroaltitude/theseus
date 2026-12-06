@@ -191,10 +191,18 @@ impl Core {
         by: &str,
     ) -> Result<(Execution, Vec<String>, Vec<theseus_protocol::CancelVerdict>)> {
         let mut reports = Vec::new();
+        let mut stopped_pursuit = None;
+        // A pursuit's record closes in the cancel's frame, so its task's lock is taken first, as a turn's end
+        // and `task_close` take it: never inside the frame (issue 73, Phase 2).
+        let task_lock = self.pursuit_lock(id)?;
         let cancel = self.kernel.cancel_execution_with(id, by, |end| {
             let (mut records, posts) =
                 crate::task::cancelled_reports(&self.outbox, &self.store, end.execution)?;
             reports = posts;
+            // A pursuit the owner stopped reads `abandoned`, not `suspended` (issue 73, Phase 2).
+            let (ended, p) = crate::pursuit::abandoned(&self.store, end.execution, by)?;
+            records.extend(ended);
+            stopped_pursuit = p;
             if !end.turn_running {
                 records.extend(crate::toolrun::not_run_results(
                     &self.store,
@@ -204,11 +212,13 @@ impl Core {
             }
             Ok(records)
         })?;
+        drop(task_lock);
         // Marked: the next request on its client's lane may run (theseus-klo2).
         super::ordered::applied();
         for post in reports {
             self.outbox.posted(&post);
         }
+        crate::pursuit_lines::stopped(&self.outbox, &self.store, stopped_pursuit.as_ref());
         for a in &cancel.not_run {
             if let Some(how) = crate::outbox::Closed::of(a) {
                 if let Err(e) = self.outbox.closed(&a.correlation_id, how) {

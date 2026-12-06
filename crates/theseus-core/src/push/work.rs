@@ -159,6 +159,8 @@ struct ExecIn {
     expect: Option<theseus_protocol::task_start::Expect>,
     /// The owner holds this task (`task.pause`).
     paused: bool,
+    /// The task is a pursuit (issue 73, Phase 2): its view's `purpose` says so.
+    pursuit: bool,
 }
 
 /// An action the board shows: a question, or a job.
@@ -1019,16 +1021,21 @@ impl WorkBoard {
                 ei.exec_pos = pos;
                 ei.parent = e.parent.clone();
                 ei.ended_reason = e.ended_reason.clone();
+                // A pursuit driver's wakes are on no list (issue 73, Phase 2).
+                let shown: Vec<PendingWake> = (e.wakes.iter())
+                    .filter(|w| !crate::wake::is_pursuit(w))
+                    .cloned()
+                    .collect();
                 let old: Vec<String> = ei.wakes.iter().map(|w| w.id.clone()).collect();
-                let new: Vec<String> = e.wakes.iter().map(|w| w.id.clone()).collect();
+                let new: Vec<String> = shown.iter().map(|w| w.id.clone()).collect();
                 let gone: Vec<PendingWake> = ei
                     .wakes
                     .iter()
                     .filter(|w| !new.contains(&w.id))
                     .cloned()
                     .collect();
-                ei.wakes = e.wakes.clone();
-                for w in e.wakes.iter().filter(|w| !old.contains(&w.id)) {
+                ei.wakes = shown.clone();
+                for w in shown.iter().filter(|w| !old.contains(&w.id)) {
                     // A fired or cancelled one-shot that is pending again under
                     // its own id (a snooze of a fired reminder, `wake.snooze
                     // { fired: true }`) has not ended: its view is the pending
@@ -1036,7 +1043,7 @@ impl WorkBoard {
                     self.ended_wakes.remove(&w.id);
                     d.wakes.insert(w.id.clone());
                 }
-                for w in e.wakes.iter().filter(|w| w.id.is_empty()) {
+                for w in shown.iter().filter(|w| w.id.is_empty()) {
                     let _ = w;
                 }
                 for w in gone {
@@ -1108,7 +1115,10 @@ impl WorkBoard {
                     SessionKind::Task => WorkKind::Task,
                 },
                 parent: e.parent.clone(),
-                wakes: e.wakes.clone(),
+                wakes: (e.wakes.iter())
+                    .filter(|w| !crate::wake::is_pursuit(w))
+                    .cloned()
+                    .collect(),
                 created_at_ms: e.created_at_ms,
                 ended_reason: e.ended_reason.clone(),
                 title,
@@ -1133,6 +1143,11 @@ impl WorkBoard {
                     .ok()
                     .flatten(),
                 paused: e.kind == SessionKind::Task && core.runner.task_paused(&e.session_id),
+                pursuit: e.kind == SessionKind::Task
+                    && crate::pursuit::read(&core.store, &e.session_id)
+                        .ok()
+                        .flatten()
+                        .is_some(),
             },
         );
         self.ensure_forecast(core, &e.id);

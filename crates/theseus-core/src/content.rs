@@ -1551,6 +1551,11 @@ mod tests {
             ),
             ("turn/nudge_step.rs", NOTE, "the stop nudge"),
             ("turn/promise_step.rs", NOTE, "the promise guard (issue 73)"),
+            (
+                "pursuit.rs",
+                NOTE,
+                "a pursuit's header: its brief's first lines and its driven turns' note (issue 73)",
+            ),
             ("turn/helper_step.rs", NOTE, "the helper's report note"),
             (
                 "turn/progress_step.rs",

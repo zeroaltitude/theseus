@@ -131,7 +131,10 @@ pub fn view(
         limit_usd: usd(e.budget.limit_micros),
         ended_reason: e.ended_reason.clone(),
         why: None,
-        wake_at_ms: e.wakes.iter().map(|w| w.due_at_ms).min(),
+        wake_at_ms: (e.wakes.iter())
+            .filter(|w| !crate::wake::is_pursuit(w))
+            .map(|w| w.due_at_ms)
+            .min(),
         dismissed: e.dismissal().is_some(),
         retry_of: e.retry_of.clone(),
         attention: Attention {

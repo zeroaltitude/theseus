@@ -238,6 +238,10 @@ impl Lane {
         a: &Action,
         w: &Write,
     ) -> Result<Option<(u64, u64)>, SendErr> {
+        // A pursuit's line (issue 73): the owner's ⏸, ▶️ and 🛑 on it act on its task (`task_react`).
+        if let Some(task) = body_of(a)["pursuit"].as_str() {
+            self.shared.replies.tasks().expect(w.key.clone(), task);
+        }
         let channel = self.effective(w);
         if !self.may_fold(a, w, channel) {
             return self.write(w).await;

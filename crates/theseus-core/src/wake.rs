@@ -638,6 +638,35 @@ pub fn set_for_promise(
     Ok(set)
 }
 
+/// The prefix of the `by` of the wake the pursuit's driver sets (issue 73,
+/// Phase 2): its turn is the next driven one.
+pub const PURSUIT_BY: &str = "psu";
+
+/// Whether `w` is a pursuit driver's wake: the board, the agenda and the
+/// status leave it out (the pursuit's own row says what comes next), so a
+/// turn every minute or five is not a check-in on every list.
+pub fn is_pursuit(w: &PendingWake) -> bool {
+    w.by.strip_prefix(PURSUIT_BY)
+        .is_some_and(|t| t.starts_with('_'))
+}
+
+/// Set the pursuit's next driven turn (issue 73, Phase 2; `turn/pursuit_step.rs`):
+/// a one-shot wake on the task's own execution at `due_ms`, whose turn reads
+/// `note`. The task parks on it instead of reporting (37b). Not the turn's own
+/// scheduling (`Pending::scheduled`), which would read as a promise it kept.
+pub fn set_for_pursuit(tc: &TurnCtx<'_>, due_ms: u64, note: &str) -> anyhow::Result<WakeSet> {
+    let by = theseus_kernel::new_id(PURSUIT_BY);
+    let new = NewWake {
+        due_at_ms: due_ms,
+        note: note.into(),
+        target: tc.outbox.target(tc.session_id),
+        ..Default::default()
+    };
+    let set = tc.kernel.set_wake_as(tc.guard, &by, new)?;
+    tc.commitments.set(set.list.clone());
+    Ok(set)
+}
+
 /// A series as people say it: `every 1d`, `every 1d on mon–fri`, `every 1h
 /// until 2026-10-09 18:00:00 -07:00`.
 pub fn series_of(r: &Repeat) -> String {

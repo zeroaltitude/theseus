@@ -145,7 +145,8 @@ retry_of?: string,
  */
 forum_url?: string, 
 /**
- * Why a wake exists: `remind`, `check`, `routine`, `watch`.
+ * Why a wake exists: `remind`, `check`, `routine`, `watch`; for a task,
+ * `pursuit` when it pursues the owner's yes (issue 73).
  */
 purpose?: string, 
 /**
