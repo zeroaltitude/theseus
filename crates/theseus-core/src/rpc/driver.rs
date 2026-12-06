@@ -836,9 +836,9 @@ impl Core {
             && session.task.is_none()
             && self.place_own_profile(&session.session_id).is_none()
         {
-            if target.profile != live {
-                target = self.runner.resolve_target(&live, None, None, None)?;
-            }
+            // The live profile's own provider and model, never a name it shares with a target that kept
+            // another's: a retired profile's fallback is the live name with its old model (review r2 of line 3).
+            target = self.runner.resolve_target(&live, None, None, None)?;
             target.chosen = self.live_pin(true);
         }
         let ran_on = (
