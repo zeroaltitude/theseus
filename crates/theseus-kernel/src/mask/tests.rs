@@ -9,6 +9,8 @@ use std::os::fd::AsRawFd;
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::net::UnixListener;
 
+mod veil;
+
 /// A stand-in for Theseus's state: a directory, a file and a socket to hide,
 /// each holding a canary, and a file beside them that is not hidden.
 struct Floor {
@@ -88,7 +90,7 @@ fn run(mask: Option<&Mask>, script: &str, cwd: &Path) -> (String, i32) {
 fn hiding(paths: &[&Path]) -> MaskSpec {
     MaskSpec {
         hide: paths.iter().map(|p| p.to_path_buf()).collect(),
-        private: vec![],
+        ..MaskSpec::default()
     }
 }
 
@@ -316,6 +318,7 @@ fn a_private_directory_is_the_childs_own_and_empty() {
     let spec = MaskSpec {
         hide: vec![f.dir.clone()],
         private: vec![run_dir.clone()],
+        ..MaskSpec::default()
     };
     let m = Mask::new(&spec).unwrap();
     assert!(m.covered.contains(&run_dir), "{:?}", m.covered);

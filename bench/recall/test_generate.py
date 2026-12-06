@@ -334,7 +334,8 @@ class TheRustRule(unittest.TestCase):
         m = re.search(r"fn default_result_max_chars\(\) -> usize \{\s*([\d_]+)\s*\}",
                       self.src("theseus-core/src/config.rs"))
         self.assertEqual(int(m.group(1).replace("_", "")), tk.RESULT_MAX_CHARS)
-        self.assertIn('let row = format!("{:>6}\\t{}\\n", i + 1, l);', self.src("theseus-tools/src/fs.rs"))
+        # The numbered rows are built in `rows.rs` since issue 77 (a reader masks before it numbers).
+        self.assertIn('format!("{n:>6}\\t{l}\\n")', self.src("theseus-tools/src/rows.rs"))
         self.assertEqual(tk.FS_READ_PREFIX, len(f"{1:>6}\t"))
         self.assertEqual(tk.fs_read_bytes("ab\nc\n"), (7 + 3) + (7 + 2))
 

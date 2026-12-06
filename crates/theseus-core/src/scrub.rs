@@ -6,7 +6,10 @@
 //!
 //! It runs on a copy that leaves the machine, never on the record: a node, a
 //! kept output, an imported episode and a watch's row are what the tool
-//! printed, so the operator can read what was exposed. Nothing is guessed
+//! printed, so the operator can read what was exposed. One kind of tool prints
+//! masked text itself: a reader that numbers lines masks what it shows before
+//! it numbers it (`Cuts::mask`, issue 77 line 5), since its rows split a value
+//! that spans lines, so its record holds the stand-ins. Nothing is guessed
 //! here: a value the vault never gave is text, whatever its shape.
 //!
 //! The values are read from the secret board at each scrub, so a value is
@@ -217,6 +220,47 @@ fn merged<'a>(text: &str, mut spans: Vec<Span<'a>>) -> (Vec<Span<'a>>, Vec<&'a s
         }
     }
     (kept, names)
+}
+
+/// `text` with each span replaced by its stand-in, as [`splice`] does, but each
+/// line break inside a span kept, with a stand-in for each line's piece of it
+/// (a `\r` before a kept `\n` kept too), so the text has the lines it had: what
+/// a reader that numbers lines masks before it numbers them (issue 77, line
+/// 5). With each span's `[raw start, raw end, masked start, masked end]`, in
+/// order. `None` when no span was kept.
+fn splice_lines(text: &str, spans: Vec<Span<'_>>) -> Option<(String, Vec<[usize; 4]>)> {
+    let (kept, _) = merged(text, spans);
+    if kept.is_empty() {
+        return None;
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut parts = Vec::with_capacity(kept.len());
+    let mut copied = 0;
+    for (a, b, name) in kept {
+        out.push_str(&text[copied..a]);
+        let at = out.len();
+        let mut pieces = text[a..b].split('\n').peekable();
+        while let Some(piece) = pieces.next() {
+            let last = pieces.peek().is_none();
+            let (body, cr) = match piece.strip_suffix('\r') {
+                Some(body) if !last => (body, "\r"),
+                _ => (piece, ""),
+            };
+            if !body.is_empty() {
+                out.push_str("[redacted:");
+                out.push_str(name);
+                out.push(']');
+            }
+            out.push_str(cr);
+            if !last {
+                out.push('\n');
+            }
+        }
+        parts.push([a, b, at, out.len()]);
+        copied = b;
+    }
+    out.push_str(&text[copied..]);
+    Some((out, parts))
 }
 
 /// `text` with each span replaced by its stand-in, overlapping spans merged

@@ -605,26 +605,18 @@ fn window(head: String, rel: &str, data: &[u8], link: bool, ctx: &ToolCtx, a: &S
         };
     }
     let text = String::from_utf8_lossy(data);
-    let lines: Vec<&str> = text.lines().collect();
-    let total = lines.len();
+    let total = text.lines().count();
     let from = a.offset.unwrap_or(1).max(1);
     let limit = a.limit.unwrap_or(LINES_DEFAULT);
     let mut out = format!("{head}\n");
     let mut room = crate::fs_read_cap::Room::new(ctx.max_read_bytes);
-    let mut last = from.saturating_sub(1);
-    for (i, line) in lines.iter().enumerate().skip(from - 1).take(limit) {
-        // Cut through the call's cutter, which never falls inside a value the runtime knows (`fs.read` cuts plainly).
-        let l = match ctx.cut.get().head(line, LINE_CHARS) {
-            (head, true) => format!("{head}… [line truncated]"),
-            (head, false) => head.to_string(),
-        };
-        let row = format!("{:>6}\t{l}\n", i + 1);
-        if !room.takes(&row) {
-            break;
-        }
-        out.push_str(&row);
-        last = i + 1;
-    }
+    // Numbered as `fs.read` numbers: the whole blob masked first when the call's cut knows values
+    // (issue 77, line 5), and a long line cut by the call's cut, or before a stand-in, never through
+    // a value it knows.
+    let (rows, shown) =
+        crate::rows::whole(&text, from, limit, LINE_CHARS, ctx.cut.get(), &mut room);
+    out.push_str(&rows);
+    let last = shown.unwrap_or(from.saturating_sub(1));
     if total == 0 {
         out.push_str("(empty file)\n");
     } else if from > total {

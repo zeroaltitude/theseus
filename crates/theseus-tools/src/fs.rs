@@ -347,7 +347,9 @@ impl Tool for Read {
                     a.offset.unwrap_or(1).max(1),
                     a.limit.unwrap_or(DEFAULT_READ_LINES),
                 );
-                if let Some(out) = crate::fs_window::read(&path, from, limit, ctx.max_read_bytes)? {
+                if let Some(out) =
+                    crate::fs_window::read(&path, from, limit, ctx.max_read_bytes, ctx.cut.get())?
+                {
                     // A WINDOW of a file over the cap: the session was handed
                     // part of it, so the stale guard arms, and `undo.v1`'s
                     // resolver must not read it as holding a copy.
@@ -427,8 +429,7 @@ impl Tool for Read {
             return Ok((binary_said(&path, &bytes), None));
         }
         let text = String::from_utf8_lossy(&bytes);
-        let lines: Vec<&str> = text.lines().collect();
-        let total = lines.len();
+        let total = text.lines().count();
         let from = a.offset.unwrap_or(1).max(1);
         // A read that names neither offset nor limit takes the turn's own
         // default window (theseus-tdkcn); the schema's "Default 2000" is unchanged.
@@ -437,25 +438,13 @@ impl Tool for Read {
             false => DEFAULT_READ_LINES,
         };
         let limit = a.limit.unwrap_or(default);
-        let mut out = String::new();
         let mut room = crate::fs_read_cap::Room::new(ctx.max_read_bytes);
-        let mut last = from.saturating_sub(1);
-        for (i, line) in lines.iter().enumerate().skip(from - 1).take(limit) {
-            let l = if line.chars().count() > MAX_LINE_CHARS {
-                format!(
-                    "{}… [line truncated]",
-                    line.chars().take(MAX_LINE_CHARS).collect::<String>()
-                )
-            } else {
-                line.to_string()
-            };
-            let row = format!("{:>6}\t{}\n", i + 1, l);
-            if !room.takes(&row) {
-                break;
-            }
-            out.push_str(&row);
-            last = i + 1;
-        }
+        // The rows are masked before they are numbered when the call's cut knows values, the whole
+        // text at once, so a value that spans lines is never split by them past the exit mask's sight
+        // (issue 77, line 5).
+        let (mut out, shown) =
+            crate::rows::whole(&text, from, limit, MAX_LINE_CHARS, ctx.cut.get(), &mut room);
+        let last = shown.unwrap_or(from.saturating_sub(1));
         if total == 0 {
             out.push_str("(empty file)\n");
         } else if from > total {

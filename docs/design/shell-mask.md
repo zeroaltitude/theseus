@@ -42,11 +42,31 @@ commands"); sudo is its own tool (`proc.sudo`), outside the mask.
 - **other agents' credentials and control files** (`sandbox::agent_credentials`; Tabitha's ruling of 16:45, the same
   class carried to files): with one, a command could have something outside the mask act for it over a port, which
   no cover reaches (OpenClaw's gateway runs commands for whoever holds the token in its config), or act as another
-  agent. Covered: OpenClaw's homes, `~/.openclaw` and every `~/.openclaw-*` (each agent's state and workspace, the
-  gateway's config and tokens, a vault service token file), with `~/.config/openclaw` and `~/.cache/openclaw`; Claude
-  Code's credentials (`~/.claude/.credentials.json`) and its daemon's control key and dispatch directory
-  (`~/.claude/daemon`); Codex's credentials (`~/.codex/auth.json`) and its app server's control and daemon
-  directories. Their settings, transcripts and caches are not covered;
+  agent. Covered: every one of OpenClaw's other homes whole, `~/.openclaw-*` (other agents' state and workspaces,
+  copies of the state, a vault service token file) and `~/.openclaw.*` (the update captures: copies of the config and
+  its databases), with `~/.config/openclaw` and `~/.cache/openclaw`; Claude Code's credentials
+  (`~/.claude/.credentials.json`) and its daemon's control key and dispatch directory (`~/.claude/daemon`); Codex's
+  credentials (`~/.codex/auth.json`) and its app server's control and daemon directories. Their settings, transcripts
+  and caches are not covered;
+- **OpenClaw's own home, veiled** (`sandbox::doors::openclaw_veil`, `MaskSpec::veil`; issue 77, line 1, 2026-12-06):
+  until then it was covered whole, so a job whose working directory was under it (the owner's workspace, or a
+  temporary directory there, as the lifecycle bench's was) could not start. Now its workspaces (`workspace`,
+  `workspace-<id>`) are shown and nothing else of it is. OpenClaw keeps its credentials in its config and its stores
+  (read off its source: its database, the client's keys and tokens, `credentials`, `identity`, `devices`, `secrets`,
+  a browser's cookies, each agent's directory, the exec approvals' and control sockets) and writes them into its
+  history too: on the owner's host a cron run's log holds the live chat bot's token, transcripts hold what passed
+  through them, and its backups hold copies of the config. So the veil shows what a job works in. Below what it
+  shows, an entry at a workspace's top named as a credential (`credential_name`: the config or a copy, an
+  environment or key file, a name holding `token`, `secret`, `credential` or `password`) is covered, and so is the
+  workspace's own repository (its `.git`: the owner's history holds 67 objects with a live value, so git in that
+  repository does not work in a masked job; a nested repository's does), and every copy of one of OpenClaw's
+  credential files at any depth (`credential_copy`: `openclaw.json*`, `clawdbot.json*`,
+  `gateway.systemd.env*`, `node.systemd.env*`, `*auth-profiles*`, `openclaw.sqlite*`, `exec-approvals.json*`) and the
+  1Password CLI's session directories (`com.agilebits.op.*`), found by a walk (`copies_below`) that follows no link,
+  passes over `.git`, `node_modules` and `target`, stops at 300,000 entries, and is taken at most once every 30
+  seconds for one home: on the owner's host it covers the config at the workspace's top and three archived copies,
+  each holding the live gateway token. The cover is the directory's (below, "How"), so OpenClaw rewriting its config
+  by a rename does not lift it;
 - **the runtime directory and tmux's, made the child's own** (`sandbox::private_dirs`, `MaskSpec::private`):
   `$XDG_RUNTIME_DIR` holds the user manager's socket and the session bus (`systemd-run --user` would start a service
   outside the mask), gpg-agent's, the keyring's, Claude Code's and 1Password's sockets and whatever else the owner's
@@ -70,11 +90,19 @@ In the child, between its clone (`theseus_kernel::spawn`, a wrapper's L0 command
 
 1. `unshare(CLONE_NEWUSER | CLONE_NEWNS)`; `setgroups` denied; the uid and the gid each mapped to themselves; `/`
    made recursively private, so no mount of the host reaches the child after it starts and none of its leaves it.
-2. A small tmpfs on the first directory to hide; an empty file made in it and bound read-only over each file to hide
+2. Each veil first (`mask::Veil`): a descriptor of the real directory taken (`O_PATH`), a fresh tmpfs over the
+   directory (`nosuid,nodev,noexec`, the directory's mode), and for each entry the veil shows, one made in the tmpfs
+   (a directory, an empty file, or the link made again with its target) and the real entry, opened through that
+   descriptor without following a link and checked to be still the kind it was, bound over it with its own mounts
+   (`MS_BIND | MS_REC`, through `/proc/self/fd/<n>`); then the descriptor closed and the tmpfs made read-only. An entry
+   it does not show, one made after the child starts, and anything not a directory, a file or a link are not there;
+   every other place the directory is seen at is covered whole. Then a small tmpfs on the first directory to hide; an empty file made in it and bound read-only over each file to hide
    (a socket is a file here), then unlinked; that tmpfs made read-only, the first directory's cover. A fresh read-only
    tmpfs over each other directory. Every cover is `nosuid,nodev,noexec`. Then a fresh writable tmpfs
    (`nosuid,nodev`, 64 MB) over each private directory.
-3. `PR_SET_NO_NEW_PRIVS`, then the working directory taken again (a directory the mask hides is its cover there),
+3. The working directory the child was cloned with taken again by its path, under the covers (`/` when a cover hides
+   it), so it keeps no hold on a real directory under a cover and `..` from it climbs the child's view; then
+   `PR_SET_NO_NEW_PRIVS`, then a job's own working directory taken (a directory the mask hides is its cover there),
    then the exec, which drops every capability the user namespace gave: the uid is not 0 in it.
 
 The wrapper that does this runs outside every mask and sandbox, so it never starts with a variable that steers the
@@ -101,7 +129,9 @@ What the doors' covers stop inside a masked child, by design: `systemctl --user`
 manager: `look.theseus` tells the daemon's unit's state), `docker`, a Windows program (`cmd.exe`, any `*.exe`), the
 owner's gpg-agent (`git commit -S`) and ssh agents (a key with a passphrase), an X11 window, the keyring's Secret
 Service, the owner's tmux and screen servers (a job's own tmux works, in its own directory), and the `openclaw`,
-`claude` and `codex` programs as the owner (their credentials are covered), or anything kept under `~/.openclaw`.
+`claude` and `codex` programs as the owner (their credentials are covered). Under `~/.openclaw` a job works in the
+workspaces as at L0, sees nothing else of the home, writes no new entry at its top (the veil's tmpfs is read-only) and
+sees no entry made there after it started.
 
 ## What it does not do
 
@@ -125,6 +155,21 @@ Service, the owner's tmux and screen servers (a job's own tmux works, in its own
   is bound on the owner's host (checked 2026-12-05); an X server or a bus that listens on one is reachable.
 - **A second name**: a cover is over a path, not an inode, so a hard link to a hidden file or socket made elsewhere,
   outside the mask, is not covered (the theseusd `job_approval` tests make one on purpose).
+- **A file's cover and a rename** (found 2026-12-06): a file's own cover is a mount on its path, and Linux detaches
+  such a mount when a process outside the child's namespace renames another file over that path or unlinks it. So a
+  covered FILE that its owner replaces by a rename while a masked child runs is readable in that child from then on
+  (a long-lived terminal sees a rotated credential). A directory's cover, a veil's included, is not lifted so: the
+  rename changes the directory under the cover, which the child does not see. Every other file cover (the floor's
+  files, `~/.claude/.credentials.json`, `~/.codex/auth.json`, the vault token file) holds only while its writer
+  rewrites the file in place; one written by an atomic rename is lifted at that write. A veil of the directory each is
+  in would close it.
+- **What the veil's walk does not find**: a copy of a credential under another name, a hard link to one, a file
+  that merely holds one (a note, a log the agent wrote in its workspace), one inside a nested repository's history or
+  an archive, a copy behind a linked directory or past the walk's 300,000 entries, and one made within 30 seconds of
+  the last walk, or after a child started, are readable in the workspaces, as any file of the owner's outside the
+  covered list is; a covered copy is a file's cover, which an outside rename lifts. On the owner's host no other file
+  in the workspaces, no object of the nested repositories and no zip member holds a value of the live config or of
+  its services' environment files (13,617 files, 11 objects, 12 members compared, counts only, 2026-12-06).
 - **Writes that something outside acts on later**: writes outside the covers are as at L0, so a command can still
   change what the owner's shell, his user manager or another agent runs later (a shell's rc file, a user unit and
   its `wants` link, an agent's hooks or settings, a repository's git hooks). That is persistence, which lane B's
@@ -144,5 +189,7 @@ covers against `umount`, a nested namespace and `/proc/<pid>/root`, ordinary com
 mount, the mount table's exposures, a private directory, and a part of a hidden directory bound elsewhere, made in a
 namespace of the test's own); `theseus-core`'s `tests_mask.rs` (a real `proc.run` naming the floor and the sealed
 sets), `term/tests_mask.rs` (a terminal's typed commands, and a terminal opened inside a hidden directory),
-`sandbox/doors.rs` and `sandbox`'s list test; `theseusd`'s `job_wrapper` (no loader variable reaches the real
+`sandbox/doors.rs` and `sandbox`'s list test; the veil's (`mask/tests/veil.rs`: what it shows and hides, a job's
+working directory in it, a rename from outside, a bind of it elsewhere; `tests_mask.rs`: a real `proc.run` in a
+stand-in of OpenClaw's workspace starts, and the old whole cover would not let it); `theseusd`'s `job_wrapper` (no loader variable reaches the real
 wrapper: an `LD_DEBUG` trace and an `LD_AUDIT` canary) and `job_approval` (the daemon's own socket, from a real job).

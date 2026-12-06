@@ -750,6 +750,13 @@ impl crate::Cut for Avoid {
     fn first_line<'t>(&self, text: &'t str, max: usize, keep: usize) -> (&'t str, bool) {
         crate::cut::Plain.first_line(text, max, keep)
     }
+    // A cut that only places cuts: it masks nothing, so the rows are as they were.
+    fn mask<'t>(&self, text: &'t str) -> crate::Masked<'t> {
+        crate::Masked::plain(text)
+    }
+    fn reach(&self) -> usize {
+        0
+    }
 }
 
 #[test]

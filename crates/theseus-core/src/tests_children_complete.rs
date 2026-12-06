@@ -182,6 +182,16 @@ const BARE: &[(&str, &str)] = &[
          has no sweep",
     ),
     ("theseus-core/src/telemetry/tests_cancel.rs", "test-only"),
+    (
+        "theseus-core/src/tests_cut_sites.rs",
+        "test-only: a hermetic git builds the fixture repository a numbered \
+         read masks",
+    ),
+    (
+        "theseus-core/src/tests_mask.rs",
+        "test-only: a hermetic git builds the fixture repository the light \
+         mask's history cases read",
+    ),
     ("theseus-core/src/tests_pace.rs", "test-only"),
     ("theseus-core/src/tests_m3.rs", "test-only"),
     (

@@ -272,3 +272,43 @@ fn a_cut_stops_at_the_edge_of_values_read_together() {
     let text = "abcdefgh12345678ij and more";
     assert_eq!((cuts.before(text, 12), cuts.after(text, 12)), (0, 18));
 }
+
+/// The mask a numbered reader asks for (issue 77, line 5): every known value replaced as the exits
+/// replace it, but with each line break it holds kept and a stand-in on each of its lines (a carriage
+/// return before a kept line break too), so the text keeps its lines; base64 wrapped across lines the
+/// same; where each part was and is, so a raw position maps into the masked text; and the reach a
+/// reader masks around what it shows.
+#[test]
+fn a_mask_keeps_the_lines_a_value_holds() {
+    let key = "kqzv-0417-wjxp\r\n9932-hmfb-ylno";
+    let cuts = knowing(&[key]).cuts();
+    let text = format!("one\r\nkey: {key} end\r\nafter");
+    let m = cuts.mask(&text);
+    assert_eq!(
+        m.text(),
+        "one\r\nkey: [redacted:v0]\r\n[redacted:v0] end\r\nafter"
+    );
+    assert_eq!(m.text().lines().count(), text.lines().count());
+    let at = text.find("9932").unwrap();
+    let end = m.text().find(" end").unwrap();
+    assert_eq!(m.at(at), end, "inside a part: its end");
+    assert_eq!(
+        m.at(text.find("after").unwrap()),
+        m.text().find("after").unwrap()
+    );
+    assert_eq!(cuts.reach(), key.len() * 8 + 64);
+    assert_eq!(Cuts::none().reach(), 0);
+    assert_eq!(Cuts::none().mask(&text).text(), text);
+    // A value's base64, wrapped at 40 characters, is masked on each line it takes.
+    let long = "ferry-0417-kelp-vault-token-9932-hmfb-ylno-rt58";
+    let b64 = base64::engine::general_purpose::STANDARD.encode(long);
+    let wrapped = format!("{}\n{}", &b64[..40], &b64[40..]);
+    let cuts = knowing(&[long]).cuts();
+    let text = format!("cert:\n{wrapped}\nend");
+    let m = cuts.mask(&text);
+    assert_eq!(
+        m.text(),
+        "cert:\n[redacted:v0]\n[redacted:v0]\nend",
+        "{wrapped}"
+    );
+}
