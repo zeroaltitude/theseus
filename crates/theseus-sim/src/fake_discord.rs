@@ -710,7 +710,8 @@ impl FakeDiscord {
             .insert(id.to_string(), then);
     }
 
-    /// Discord keeps a nonce for a few minutes; the fake, forever unless told.
+    /// Discord keeps a nonce for a few minutes; the fake, forever unless told: `ms` after a create, its
+    /// nonce is no longer honored, and 0 honors none ([`nonce_honored`]).
     pub fn set_nonce_window_ms(&self, ms: u64) {
         self.state.lock().unwrap().nonce_window_ms = Some(ms);
     }
@@ -1495,7 +1496,7 @@ impl FakeDiscord {
                 st.messages.iter().find(|m| {
                     m.channel == channel
                         && m.nonce.as_ref() == Some(n)
-                        && window.is_none_or(|w| now.saturating_sub(m.created_ms) <= w)
+                        && nonce_honored(m.created_ms, now, window)
                 })
             });
             match first {
@@ -2266,6 +2267,17 @@ fn member_json(m: &Member) -> Value {
     json!({"user": fake_gateway::user_json(m.id, &m.name, m.bot), "roles": roles,
         "joined_at": "2026-09-30T00:00:00.000000+00:00", "deaf": false, "mute": false, "flags": 0,
         "nick": null, "communication_disabled_until": null})
+}
+
+/// Whether a create at `now` gets back the message made at `created_ms` under the same nonce. The window
+/// opens at the first create's own millisecond and shuts `window` milliseconds later, so a window of 0
+/// honors no nonce at all, which is what a test that sets it to say "the window has closed" means; with no
+/// window it never shuts. It used to read `<=`, which kept a window of 0 open through the first create's
+/// own millisecond: on a fast host a second create in that millisecond got the first message back, and a
+/// lane's text board, whose nonce is the V2 board's (one key), was taken for the V2 one (issue 77, line 2:
+/// `courier::tests_v2::a_recorded_v2_board_is_not_taken_for_the_text_board`).
+fn nonce_honored(created_ms: u64, now: u64, window: Option<u64>) -> bool {
+    window.is_none_or(|w| now.saturating_sub(created_ms) < w)
 }
 
 fn now_ms() -> u64 {

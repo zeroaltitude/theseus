@@ -355,3 +355,43 @@ fn the_control_routes_drive_and_read_the_fake() {
     assert_eq!(ctl("GET", "nothing", Value::Null).0, 404);
     assert!(fake.seen().is_empty(), "{:?}", fake.seen());
 }
+
+/// A nonce is honored from its create's own millisecond for the window's length, and a window of 0 honors
+/// none: a test that sets it says "the window has closed" (issue 77, line 2). It used to read `<=`, so a
+/// window of 0 still returned the first message to a second create in the first one's millisecond, which a
+/// fast host makes often: twenty creates back to back under one nonce, with the window shut, are twenty
+/// messages.
+#[test]
+fn a_shut_nonce_window_honors_no_create_not_even_in_its_own_millisecond() {
+    assert!(!nonce_honored(1_000, 1_000, Some(0)), "0 honors none");
+    assert!(nonce_honored(1_000, 1_000, Some(1)));
+    assert!(
+        !nonce_honored(1_000, 1_001, Some(1)),
+        "shut at the window's end"
+    );
+    assert!(nonce_honored(1_000, 1_299, Some(300)));
+    assert!(!nonce_honored(1_000, 1_300, Some(300)));
+    assert!(
+        nonce_honored(1_000, 9_000_000, None),
+        "no window: never shut"
+    );
+    let fake = FakeDiscord::start();
+    fake.set_nonce_window_ms(0);
+    let path = format!("/api/v10/channels/{LAB}/messages");
+    let body = json!({"content": "the board", "nonce": "n-board", "enforce_nonce": true});
+    let ids: Vec<String> = (0..20)
+        .map(|_| {
+            let (s, m) = http(&fake.addr, "POST", &path, &body);
+            assert_eq!(s, 200, "{m}");
+            m["id"].as_str().unwrap().to_string()
+        })
+        .collect();
+    assert_eq!(fake.messages(LAB).len(), 20, "each create posts: {ids:?}");
+    // With the window open, the same twenty are one message.
+    let fake = FakeDiscord::start();
+    let ids: Vec<String> = (0..20)
+        .map(|_| http(&fake.addr, "POST", &path, &body).1["id"].to_string())
+        .collect();
+    assert_eq!(fake.messages(LAB).len(), 1, "{ids:?}");
+    assert!(ids.iter().all(|i| *i == ids[0]), "{ids:?}");
+}
