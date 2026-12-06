@@ -202,6 +202,39 @@ impl Fact for McpToolsWithheld {
     }
 }
 
+/// A tool is not offered (issue 71): its server, its own name, what the model would call it, who set it aside
+/// (`provider`: a provider refused it; `listing`: its schema breaks a rule the providers hold) and why.
+pub struct McpToolSetAside {
+    pub server: String,
+    pub tool: String,
+    pub wire: String,
+    pub by: &'static str,
+    pub why: String,
+}
+
+impl Fact for McpToolSetAside {
+    const KIND: Option<LedgerKind> = Some(LedgerKind::McpToolSetAside);
+
+    fn row(&self) -> Value {
+        json!({"server": self.server, "tool": self.tool, "wire": self.wire, "by": self.by,
+            "why": self.why})
+    }
+
+    fn narrate(&self, say: &mut Say<'_>) {
+        let clause = match self.by {
+            "listing" => "its schema breaks a rule the providers hold",
+            _ => "the provider refused it",
+        };
+        say.line(
+            Tool,
+            format!(
+                "MCP tool {} is not offered: {clause} ({}). `theseus mcp` lists what is set aside.",
+                self.wire, self.why
+            ),
+        );
+    }
+}
+
 /// A prompt whose definition changed since its last use (36c): a
 /// description or an argument. The use goes ahead; the operator is told.
 pub struct McpPromptChanged {

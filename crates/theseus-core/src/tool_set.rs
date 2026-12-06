@@ -148,6 +148,25 @@ impl Tools {
     }
 }
 
+impl Tools {
+    /// This set without the tools named in `wires`: a new set, so what is kept of this one (digest, length, resolved
+    /// deferrals) cannot go stale. A turn's spec leaves out an MCP tool a provider refused (issue 71).
+    pub fn without(&self, wires: &[String]) -> Tools {
+        let left: Vec<Value> = self
+            .0
+            .list
+            .iter()
+            .filter(|d| {
+                d["name"]
+                    .as_str()
+                    .is_none_or(|n| !wires.iter().any(|w| w == n))
+            })
+            .cloned()
+            .collect();
+        Tools::from(left)
+    }
+}
+
 impl<'a> IntoIterator for &'a Tools {
     type Item = &'a Value;
     type IntoIter = std::slice::Iter<'a, Value>;

@@ -399,6 +399,7 @@ export type * from './McpRestartResult';
 export type * from './McpServerHealth';
 export type * from './McpServerRefusals';
 export type * from './McpServerStatus';
+export type * from './McpToolAside';
 export type * from './McpToolInfo';
 export type * from './MemoryCitesParams';
 export type * from './MemoryCitesResult';

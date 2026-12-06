@@ -117,6 +117,42 @@ impl McpTool {
         &self.server.name
     }
 
+    /// `text` as a place that shows it may (issue 71): every value Theseus keeps is masked in it, whatever the
+    /// server's sign-in. What says a tool is not offered (the provider's words, the check's reason, the tool's own
+    /// name) may echo what a request held, or hold a value a server chose to put there.
+    pub(super) fn masked(&self, text: &str) -> String {
+        crate::scrub::Scrubber::from_board(self.secrets.clone())
+            .scrub(text)
+            .0
+    }
+
+    /// Whether anything its server said of this tool holds a value Theseus keeps, whatever the server's sign-in: its
+    /// name, the canonical and wire names made of it, its description, and every key and value of its schema, each
+    /// read as the server wrote it (`offered.rs`). A name is changed on its way to a wire name (`=` is no character of
+    /// one) and a reason quotes a field's name one line and cut, so what is said of a tool made of such a value cannot
+    /// be masked after the change: nothing derived from it is shown (`aside.rs`).
+    pub(super) fn holds_a_kept_value(&self) -> bool {
+        let scrubber = crate::scrub::Scrubber::from_board(self.secrets.clone());
+        // One scan of everything the server said, the texts joined by a character no value holds: a value is whole in
+        // one of them or in none, and a server that lists thousands of such tools costs one pass each.
+        let said = super::offered::tool_texts(&self.server.name, &self.listed).join("\u{0}");
+        scrubber.scrub(&said).1 > 0
+    }
+
+    /// The schema this tool is offered with, as `Tool::input_schema` gives it, without a copy.
+    pub(super) fn fit_schema(&self) -> &Value {
+        &self.schema
+    }
+
+    /// Whether the definition a request sent for this tool (its `tools[n]`) is the one the tool is offered with now.
+    /// A provider's 400 is about what was sent: a server that listed the tool differently since has a tool that
+    /// 400 says nothing of.
+    pub(super) fn offers_as(&self, sent: &Value) -> bool {
+        sent["name"].as_str() == Some(self.wire.as_str())
+            && sent["description"].as_str() == Some(self.description.as_str())
+            && sent["input_schema"] == self.schema
+    }
+
     /// The server's own hints, shown and never acted on.
     pub fn hints(&self) -> Vec<String> {
         let Some(a) = &self.listed.annotations else {

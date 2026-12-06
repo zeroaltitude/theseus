@@ -48,6 +48,10 @@ protocol?: string,
  */
 digest: string, 
 /**
+ * How many tools it lists that are not offered (`McpListResult::aside` says which, and why).
+ */
+aside?: number, 
+/**
  * `read` entries the server does not list.
  */
 unknown_read?: Array<string>, 

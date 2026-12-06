@@ -1729,6 +1729,7 @@ mod tests {
         "rule_notice.rs",
         "sweep_notice.rs",
         "turn/admission.rs",
+        "turn/aside_step.rs",
         "turn/ceiling_step.rs",
     ];
 

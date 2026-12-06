@@ -48,6 +48,9 @@ pub struct McpServerStatus {
     /// The digest of the tool list offered.
     #[serde(default)]
     pub digest: String,
+    /// How many tools it lists that are not offered (`McpListResult::aside` says which, and why).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub aside: u64,
     /// `read` entries the server does not list.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unknown_read: Vec<String>,
@@ -87,6 +90,30 @@ pub struct McpToolInfo {
     pub calls: u64,
 }
 
+fn is_zero(n: &u64) -> bool {
+    *n == 0
+}
+
+/// A tool a server lists that is not offered (issue 71): its schema breaks a rule the providers hold, or a provider
+/// refused it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct McpToolAside {
+    pub server: String,
+    /// The tool's own name, at its server: `(withheld)` where its definition holds a value Theseus keeps.
+    pub tool: String,
+    /// `mcp__<server>__<tool>`: what the model would have called it, or a digest of a withheld tool's definition.
+    pub wire_name: String,
+    /// `listing` (read when the server listed it) or `provider` (a provider's 400 named it).
+    pub by: String,
+    /// What is wrong with it, in words (not shown where the tool's definition holds a value Theseus keeps).
+    pub why: String,
+    /// When a provider refused it, in ms since the epoch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub at_ms: Option<u64>,
+}
+
 /// `mcp.list`: every configured server and the tools offered.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
@@ -96,6 +123,9 @@ pub struct McpListResult {
     /// Every server's prompts (36c), the stored lists included.
     #[serde(default)]
     pub prompts: Vec<McpPromptInfo>,
+    /// The tools its servers list that are not offered, and why (issue 71).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub aside: Vec<McpToolAside>,
 }
 
 /// One argument a prompt takes.
@@ -327,4 +357,56 @@ pub struct McpLogoutResult {
     /// daemon next starts.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub kept_remains: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// A daemon with no tool set aside says what it said before the field (issue 71): neither the count nor the list
+    /// is on the wire, and a client that never heard of them reads the old shapes. One that has is said whole.
+    #[test]
+    fn nothing_set_aside_is_nothing_on_the_wire_and_the_old_shapes_still_read() {
+        let status = McpServerStatus {
+            name: "a".into(),
+            ..Default::default()
+        };
+        assert!(serde_json::to_value(&status)
+            .unwrap()
+            .get("aside")
+            .is_none());
+        let list = McpListResult::default();
+        assert!(serde_json::to_value(&list).unwrap().get("aside").is_none());
+        // The shapes an older daemon wrote.
+        let old: McpListResult =
+            serde_json::from_value(json!({"servers": [], "tools": []})).unwrap();
+        assert!(old.aside.is_empty());
+        let old: McpServerStatus =
+            serde_json::from_value(json!({"name": "a", "transport": "stdio",
+            "state": "ready", "tools": 1, "prompts": 0, "calls": 0, "errors": 0, "digest": ""}))
+            .unwrap();
+        assert_eq!(old.aside, 0);
+        // And what is set aside.
+        let counted = McpServerStatus { aside: 2, ..status };
+        assert_eq!(serde_json::to_value(&counted).unwrap()["aside"], 2);
+        let set = McpListResult {
+            aside: vec![McpToolAside {
+                server: "a".into(),
+                tool: "t".into(),
+                wire_name: "mcp__a__t".into(),
+                by: "provider".into(),
+                why: "w".into(),
+                at_ms: Some(5),
+            }],
+            ..Default::default()
+        };
+        let v = serde_json::to_value(&set).unwrap();
+        assert_eq!(
+            v["aside"][0],
+            json!({"server": "a", "tool": "t", "wire_name": "mcp__a__t", "by": "provider",
+                "why": "w", "at_ms": 5})
+        );
+        assert_eq!(serde_json::from_value::<McpListResult>(v).unwrap(), set);
+    }
 }

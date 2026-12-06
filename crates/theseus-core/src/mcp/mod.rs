@@ -33,6 +33,7 @@
 //!
 //! Each start, ready, exit, failure, and change is a fact (`fact::mcp`).
 
+pub mod aside;
 pub mod attached;
 pub mod doors;
 pub mod ext;
@@ -41,6 +42,7 @@ pub mod oauth;
 pub mod offer;
 pub mod offered;
 pub mod prompts;
+pub mod schema_check;
 pub mod schema_fit;
 mod sign_in;
 #[cfg(test)]
@@ -497,6 +499,7 @@ impl Server {
             started_at_ms: l.started_at_ms,
             protocol: l.protocol.clone(),
             digest: l.digest.clone(),
+            aside: 0,
             unknown_read: if l.stored && l.tools.is_empty() {
                 Vec::new()
             } else {
@@ -513,6 +516,8 @@ impl Server {
 #[derive(Default)]
 pub struct McpCatalog {
     tools: RwLock<Arc<Vec<Arc<McpTool>>>>,
+    /// The tools their servers list that are not offered, and why (`aside.rs`, issue 71).
+    aside: aside::Asides,
 }
 
 impl McpCatalog {
@@ -581,6 +586,9 @@ pub struct McpBoard {
     /// The tools whose fit schema the log has said (`schema_fit.rs`), each
     /// by its wire name and the keys taken out.
     fit_said: Mutex<std::collections::BTreeSet<String>>,
+    /// The tools the listing check left out that were said (`aside.rs`, issue
+    /// 71): a digest of each tool's name and reason, never many.
+    aside_said: aside::Said,
     /// Each server's last note's end, which its next note waits for, so the
     /// conversation that attached it reads them in the order they were asked
     /// for (`attached.rs` `note_turn`, issue 74).
@@ -628,6 +636,7 @@ impl McpBoard {
             signed: Mutex::default(),
             login: tokio::sync::Mutex::new(None),
             fit_said: Mutex::default(),
+            aside_said: aside::Said::default(),
             note_order: Mutex::default(),
             last_told: Mutex::default(),
             #[cfg(test)]
@@ -683,6 +692,7 @@ impl McpBoard {
     /// Health's `mcp[]`.
     pub fn status(&self) -> Vec<theseus_protocol::mcp::McpServerStatus> {
         let trials = self.trials.lock().unwrap_or_else(PoisonError::into_inner);
+        let aside = self.catalog.aside();
         self.servers
             .values()
             .cloned()
@@ -691,6 +701,7 @@ impl McpBoard {
             .map(|s| {
                 let mut status = s.status();
                 self.mark_attached(&mut status);
+                status.aside = aside.iter().filter(|a| a.server == status.name).count() as u64;
                 status
             })
             .collect()
@@ -824,6 +835,8 @@ impl McpBoard {
         // description's note, issue 71): a tool either drops is counted with
         // the rest of its server's (`offered.rs`).
         let mut at_wire: BTreeMap<String, std::collections::BTreeSet<String>> = BTreeMap::new();
+        // The tools whose schema the providers' rules say no to (`schema_check`, issue 71): left out, and said.
+        let mut unfit: Vec<aside::Aside> = Vec::new();
         let tools: Vec<Arc<McpTool>> = pairs
             .iter()
             .zip(wires)
@@ -832,13 +845,20 @@ impl McpBoard {
                     .may_offer(s, t, &wire)
                     .then(|| McpTool::new(s.clone(), t.clone(), wire, self.secrets.clone()))
                     .filter(|tool| self.may_offer_built(s, tool));
-                if tool.is_none() {
+                let Some(tool) = tool else {
                     at_wire
                         .entry(s.name.clone())
                         .or_default()
                         .insert(t.name.clone());
+                    return None;
+                };
+                match schema_check::check(tool.fit_schema()) {
+                    Ok(()) => Some(Arc::new(tool)),
+                    Err(why) => {
+                        unfit.push(aside::Aside::unfit(&tool, &why));
+                        None
+                    }
                 }
-                tool.map(Arc::new)
             })
             .collect();
         for t in &tools {
@@ -847,7 +867,8 @@ impl McpBoard {
             }
         }
         self.say_fit(&tools);
-        self.catalog.set(tools);
+        self.say_unfit(&unfit);
+        self.catalog.offer(tools, unfit);
         let none = std::collections::BTreeSet::new();
         for s in self.servers.values().cloned().chain(self.loaded_servers()) {
             self.tell_withheld(&s, at_wire.get(&s.name).unwrap_or(&none));
@@ -1230,6 +1251,12 @@ impl McpBoard {
             servers: self.status(),
             tools,
             prompts: self.prompt_infos(None),
+            aside: self
+                .catalog
+                .aside()
+                .iter()
+                .map(aside::Aside::info)
+                .collect(),
         }
     }
 }
