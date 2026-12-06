@@ -278,6 +278,7 @@ impl Core {
         if p.judgments.is_empty() {
             bail!("name the proposals to never propose again: a row's `judgments`");
         }
+        let _one = super::proposals::answering();
         let (mut by, _, _) = self.listed_now()?;
         let note = p.note.as_deref().unwrap_or("never propose this");
         let mut out = OntologyProposalNeverResult::default();

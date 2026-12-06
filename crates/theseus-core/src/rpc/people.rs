@@ -319,6 +319,7 @@ impl Core {
                 what: &what,
             },
         )?;
+        let _one = super::proposals::answering();
         let (mut by, o, not) = self.listed_now()?;
         let mut out = super::proposals::Bulk::default();
         if !p.judgments.is_empty() {
@@ -411,6 +412,7 @@ impl Core {
         if p.judgments.is_empty() {
             bail!("name the proposals to reject: a person's row's `judgments`");
         }
+        let _one = super::proposals::answering();
         let (mut by, _, _) = self.listed_now()?;
         let note = p.note.as_deref().unwrap_or("rejected in bulk");
         let mut out = OntologyProposalRejectAllResult::default();

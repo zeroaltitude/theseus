@@ -28,6 +28,7 @@ pub(crate) mod fold_note;
 mod held;
 mod mcp_note;
 mod notices;
+pub(crate) use notices::mcp_note;
 mod offer;
 mod press;
 pub(crate) use press::{NoteAsk, NotePress, Press, Told};
@@ -1077,7 +1078,7 @@ impl Lane {
             | "home_size" | "link_card" | "persona_soul" | "card_question" | "told"
             | "mcp_sign_in" | "google_sign_in" | "aws_alerts" => self.jev_post(a, &body).await,
             // The self-build halt's note, to the owner's DM alone, pinging (theseus-6s7ll).
-            "self_halt" => self.jev_post(a, &body).await,
+            "self_halt" | "proposal_card" => self.jev_post(a, &body).await,
             "jev_labeled" => Ok(self.jev_labeled(&body)),
             // An open question pinged the owner's DM (theseus-j7cje).
             "needs_you" => self.needs_you_post(&body).await,
@@ -1759,6 +1760,7 @@ impl Lane {
                 Buttons::McpSignIn(crate::runtime::mcp_sign_in::server_of(body)),
             ),
             k @ ("google_sign_in" | "aws_alerts") => consent::card(k, body, &a.correlation_id),
+            "proposal_card" => crate::runtime::proposal_press::card(body, &a.correlation_id),
             // A persona added without a soul asks for it (theseus-utfnl).
             "persona_soul" => (
                 body["text"].as_str().unwrap_or("").to_string(),
@@ -2082,6 +2084,7 @@ impl Lane {
             Buttons::Told(post) => crate::runtime::told_buttons(post),
             Buttons::PersonaSoul(key) => crate::runtime::persona_soul::buttons(key),
             Buttons::McpSignIn(server) => crate::runtime::mcp_sign_in::buttons(server),
+            Buttons::Proposal(p) => crate::runtime::proposal_press::buttons(p),
             Buttons::Consent(kind) => consent::card_buttons(kind),
             Buttons::SelfNote(items) => crate::runtime::self_note::buttons(items),
             Buttons::SelfResume => crate::runtime::self_note::resume_buttons(),
@@ -2163,6 +2166,7 @@ impl Lane {
             Buttons::Told(post) => Some(crate::runtime::told_buttons(post)),
             Buttons::PersonaSoul(key) => Some(crate::runtime::persona_soul::buttons(key)),
             Buttons::McpSignIn(server) => Some(crate::runtime::mcp_sign_in::buttons(server)),
+            Buttons::Proposal(p) => Some(crate::runtime::proposal_press::buttons(p)),
             Buttons::Consent(kind) => Some(consent::card_buttons(kind)),
             Buttons::SelfNote(items) => Some(crate::runtime::self_note::buttons(items)),
             Buttons::SelfResume => Some(crate::runtime::self_note::resume_buttons()),

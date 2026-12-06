@@ -455,6 +455,7 @@ impl Core {
                 what: &what,
             },
         )?;
+        let _one = answering();
         let pr = self.open_proposal(&p.judgment)?;
         self.accept_open(pr, p, &who)
     }
@@ -474,6 +475,7 @@ impl Core {
                 what: &what,
             },
         )?;
+        let _one = answering();
         let pr = self.open_proposal(&p.judgment)?;
         self.reject_open(pr, p.note.as_deref(), &who)
     }
@@ -522,6 +524,20 @@ impl Core {
         let o = self.runner.ontology.snapshot(&self.store)?;
         Ok(answered(&o, &pr, label_id, "rejected", None))
     }
+}
+
+/// One proposal answer at a time (a card pressed twice, a card and the cockpit at once): the check
+/// that a proposal is still open and the label that answers it are one step, so two overlapping
+/// answers write one label and the later finds it answered (theseus-p4k9). Taken by the five
+/// answering methods (accept, reject, never and the bulk accept and reject) once they are judged,
+/// and by nothing else; none of them awaits, so nothing that holds it waits on anything.
+static ANSWERING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// The turn to answer proposals, held until the answer is written.
+pub(super) fn answering() -> std::sync::MutexGuard<'static, ()> {
+    ANSWERING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// The topic an accept joins, and the topic it makes: the proposal's own;
@@ -615,14 +631,25 @@ pub(super) fn topic_of(
 /// candidate, a held one by its id (the owner's) or its name.
 fn excluded(o: &Ontology, not: &people::NotPeople, d: &Decided) -> bool {
     match &d.whom {
-        Whom::New => not.excludes(&d.candidate),
-        Whom::Held(id) => {
-            not.excludes_held(id)
-                || o.categories()
-                    .find(|c| c.kind() == theseus_ontology::person::KIND && c.id.local() == id)
-                    .is_some_and(|c| not.excludes_person(c))
+        // A new person's candidate may pass by its own name and handles and yet be, by now, a
+        // held person an exclusion holds (a second handle of the owner's, an agent's name
+        // held as a `name:` handle): the listing would name that person, so it is hidden too.
+        Whom::New => {
+            not.excludes(&d.candidate)
+                || held_for(o, &d.candidate.name, &d.candidate.handles)
+                    .is_some_and(|id| held_excluded(o, not, id.local()))
         }
+        Whom::Held(id) => held_excluded(o, not, id),
     }
+}
+
+/// Whether the exclusions exclude a held person, by local id: by the owner's handles it holds, or
+/// by its name.
+pub(super) fn held_excluded(o: &Ontology, not: &people::NotPeople, id: &str) -> bool {
+    not.excludes_held(id)
+        || o.categories()
+            .find(|c| c.kind() == theseus_ontology::person::KIND && c.id.local() == id)
+            .is_some_and(|c| not.excludes_person(c))
 }
 
 /// A new person's proposal's person when the ontology holds one by now: by

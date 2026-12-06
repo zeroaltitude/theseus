@@ -241,6 +241,28 @@ impl Lane {
     }
 }
 
+/// What the owner is told when an MCP server's tools (`mcp_changed`) or a
+/// prompt's definition (`mcp_prompt_changed`) changed.
+pub(crate) fn mcp_note(body: &Value) -> String {
+    use theseus_core::owner_note::{note, Kind};
+    let server = body["server"].as_str().unwrap_or("?");
+    let summary = body["summary"].as_str().unwrap_or("");
+    match body["prompt"].as_str() {
+        Some(prompt) => note(
+            Kind::Fyi,
+            &format!("MCP server {server}'s prompt {prompt} changed"),
+            &format!("it changed since you last used it ({summary})"),
+            "This use went ahead.",
+        ),
+        None => note(
+            Kind::Fyi,
+            &format!("MCP server {server} changed its tools"),
+            &format!("the server sent a new list ({summary})"),
+            "The new list is offered from the next turn.",
+        ),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use theseus_core::owner_note::{note, Kind};

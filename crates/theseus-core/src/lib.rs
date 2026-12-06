@@ -122,6 +122,7 @@ pub mod profile_tool;
 pub mod project;
 pub mod project_context;
 pub mod project_tool;
+pub mod proposals_offer;
 pub mod provider;
 pub mod pursuit;
 pub mod pursuit_lines;

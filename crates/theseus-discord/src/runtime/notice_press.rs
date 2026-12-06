@@ -18,6 +18,8 @@ impl Shared {
     ) -> bool {
         if let Some(press) = super::jev::parse(custom_id) {
             self.jev_press(i, press, who, discord).await;
+        } else if let Some(press) = super::proposal_press::parse(custom_id) {
+            self.proposal_press(i, press, discord).await;
         } else if let Some(press) = super::capture_card::parse(custom_id) {
             self.standing_press(i, press, who, discord).await;
         } else if let Some(press) = super::card_question::parse(custom_id) {

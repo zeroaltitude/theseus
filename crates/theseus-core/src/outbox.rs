@@ -112,6 +112,8 @@ pub const OPERATOR_KINDS: &[&str] = &[
     "told",
     // The owner's Sign in button for an MCP server, which a turn offers (issue 59).
     "mcp_sign_in",
+    // A person Jev proposes, as a card with Accept and Reject (theseus-p4k9).
+    "proposal_card",
     // The owner's Connect Google button, which a turn offers (issue 59).
     "google_sign_in",
     // The owner's Confirm alerts button, which a turn offers (issue 59).

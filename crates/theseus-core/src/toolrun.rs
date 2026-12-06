@@ -1825,6 +1825,7 @@ impl ToolRuntime {
         call: &ToolUse,
         ran_at: Posture,
     ) -> Result<CallOutcome> {
+        use crate::config_change::{history, show};
         // A glide's post rides in its completion's frame, and a read from a
         // shared place is marked outside text there (38b).
         if crate::glide::is_glide(tool.name()) {
@@ -1883,15 +1884,13 @@ impl ToolRuntime {
             // never asked again (issue 70).
             crate::mcp::restart::RESTART => crate::mcp::restart::again(),
             // The history of those changes, and the undo of one (issue 22).
-            crate::config_change::history::HISTORY => {
-                crate::config_change::history::run(self, tc, &call.input)
-            }
+            history::HISTORY => history::run(self, tc, &call.input),
             // Its own settings, by name (issue 22): the gate asked first when the turn read outside text.
-            crate::config_change::show::SHOW => {
-                crate::config_change::show::run(self, tc, &call.input)
+            show::SHOW => show::run(self, tc, &call.input),
+            // A Sign in button, or Jev's people as cards, offered to the owner; none acts (59, p4k9).
+            crate::mcp::offer::OFFER | crate::proposals_offer::OFFER => {
+                crate::proposals_offer::offer(self, tc, tool.name(), &call.input)
             }
-            // A Sign in button offered to the owner; it begins nothing (issue 59).
-            crate::mcp::offer::OFFER => crate::mcp::offer::run(self, tc, &call.input),
             // A Connect Google button offered to the owner; it begins nothing (issue 59).
             crate::google::offer::OFFER => match &self.google {
                 Some(g) => crate::google::offer::run(g.account(), tc),
@@ -2161,6 +2160,8 @@ pub fn build_runtime(
         r.register(Arc::new(crate::mcp::offer::Offer));
         // An MCP server started again from the owner's own conversation (issue 70), where one can exist.
         crate::mcp::restart::register(cfg, &mut r);
+        // Jev's waiting people, offered as cards the owner answers with a press (theseus-p4k9).
+        crate::proposals_offer::register(cfg, &mut r);
         // The owner's Confirm alerts button, offered where an AWS account is bound (issue 59).
         aws.iter()
             .map(|_| crate::aws::offer::tool())

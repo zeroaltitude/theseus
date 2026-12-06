@@ -944,6 +944,8 @@ mod tests_profile_run_more;
 #[cfg(test)]
 mod tests_proof;
 #[cfg(test)]
+mod tests_proposals_offer;
+#[cfg(test)]
 mod tests_quiet;
 #[cfg(test)]
 mod tests_source;

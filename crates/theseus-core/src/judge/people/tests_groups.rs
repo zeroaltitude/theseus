@@ -367,3 +367,73 @@ async fn proposals_are_one_row_per_person_with_first_names_inside() {
     a_rows_answers(&r, &f);
     the_bulk_yes(&r, &f);
 }
+
+/// Two presses at once (a card double-clicked, a card and the cockpit) answer a proposal once
+/// (theseus-p4k9): nine callers race to accept, to reject and to reject one by one the same
+/// person's fourteen proposals at the same moment, and each proposal ends with exactly one label,
+/// written by exactly one caller. Without the turn `answering()` gives them, every caller finds
+/// the proposals open and each writes its own.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn overlapping_answers_to_one_persons_proposals_write_one_label_each() {
+    use super::tests::rows;
+    use theseus_protocol::OntologyProposalRejectParams;
+
+    const CALLERS: usize = 9;
+    let (_jev, r, _f) = fixture().await;
+    let all = by_person(&r, None, u32::MAX);
+    let m = row(&all.people, "Marlo Quill");
+    let (js, as_person) = (m.judgments.clone(), m.as_person.clone());
+    assert_eq!(js.len(), 14);
+    let before = rows(&r.core.store, "judge.label").len();
+    let go = std::sync::Arc::new(std::sync::Barrier::new(CALLERS));
+    let hands: Vec<_> = (0..CALLERS)
+        .map(|k| {
+            let (core, go) = (r.core.clone(), go.clone());
+            let (js, as_person) = (js.clone(), as_person.clone());
+            tokio::task::spawn_blocking(move || {
+                go.wait();
+                match k % 3 {
+                    0 => {
+                        let yes = OntologyProposalAcceptAllParams {
+                            judgments: js,
+                            as_person: Some(as_person),
+                            ..Default::default()
+                        };
+                        let done = core.ontology_proposal_accept_all(&yes, "the CLI");
+                        done.unwrap().accepted.len()
+                    }
+                    1 => {
+                        let no = OntologyProposalRejectAllParams {
+                            judgments: js,
+                            ..Default::default()
+                        };
+                        let done = core.ontology_proposal_reject_all(&no, "the CLI");
+                        done.unwrap().rejected.len()
+                    }
+                    _ => {
+                        let one = OntologyProposalRejectParams {
+                            judgment: js[0].clone(),
+                            ..Default::default()
+                        };
+                        usize::from(core.ontology_proposal_reject(&one, "the CLI").is_ok())
+                    }
+                }
+            })
+        })
+        .collect();
+    let mut taken = Vec::new();
+    for h in hands {
+        taken.push(h.await.unwrap());
+    }
+    assert_eq!(
+        taken.iter().sum::<usize>(),
+        js.len(),
+        "each proposal is answered by one caller: {taken:?}"
+    );
+    let labels = rows(&r.core.store, "judge.label").len() - before;
+    assert_eq!(
+        labels,
+        js.len(),
+        "one label per proposal, however many callers: {taken:?}"
+    );
+}
