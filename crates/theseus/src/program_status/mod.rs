@@ -154,9 +154,10 @@ impl Reporter {
         self.say(|s| s.ended(r))
     }
 
-    /// A turn that failed, in the daemon's words.
-    pub fn failed(&mut self, why: &str) -> Vec<u8> {
-        self.say(|s| s.failed(why))
+    /// A turn that failed, in the daemon's words and its class when it has one;
+    /// a stop that aborted the turn is the owner's interrupt, not a failure.
+    pub fn failed(&mut self, class: Option<&str>, why: &str) -> Vec<u8> {
+        self.say(|s| s.failed(class, why))
     }
 
     /// The work running now, from the views a client holds of its conversation's

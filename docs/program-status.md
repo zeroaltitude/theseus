@@ -15,13 +15,17 @@ changes, never the same one twice in a row.
 
 | state | sent when | the message |
 | --- | --- | --- |
-| `idle` | a screen you sit at starts and nothing runs; and when you interrupt (Esc in the chat, which stops the turn; a turn that ends `stopped`); and when a spend limit you declined leaves nothing to run | none |
+| `idle` | a screen you sit at starts and nothing runs; and when you interrupt (Esc in the chat, which stops the turn; a turn that ends `stopped`, which the daemon tells as a result or as a failure of class `stopped`); and when a spend limit you declined leaves nothing to run | none |
 | `working` | a turn runs | the call in flight, in words (`Read README.md`, `Edit tides.py`), else `thinking` |
 | `blocked`, kind `permission` | an approval waits: a call, a spend limit, a change to Theseus's own settings | the card's one line (`Theseus wants to run cargo test`) |
 | `blocked`, kind `question` | the model's own question to you waits | the question |
 | `done` | a turn ends | the reply's first line that says anything |
 | `error` | a turn fails; or ends refused, or cut short by a limit | why, in the daemon's own words, or the words `theseus ask` exits with |
 | `clear` | a screen leaves (the chat, an interactive watch) | none |
+
+A screen that opens a conversation already under way, or reads it again after lost events (`theseus chat -c`, an
+interactive watch at its start and when its daemon comes back), is told how it stands: `working` if a turn runs,
+`blocked` on the cards that wait, and a card answered elsewhere meanwhile is gone from the read.
 
 With two cards waiting, the one asked first shows, and the turn goes on only when none waits. A turn that parked on a
 card, or on a spend limit, ends `blocked` on it. `theseus ask` leaves its last state in place when it exits: its
@@ -46,7 +50,7 @@ Queued and waiting work counts as running. A one-shot `theseus ask` has no work 
 
 Nothing is sent where a terminal cannot show it, by the rule the command line already uses for any escape: the
 stream must be a terminal (never a pipe or a file), `NO_COLOR` unset or empty, `TERM` not `dumb`, and no `--plain`.
-`--json` sends none, since its stdout is for machines. Inside tmux each report is wrapped in tmux's passthrough, as
+`--json` sends none where its stdout carries the JSON (`ask`, `answer`, the interactive watch); `theseus chat` is a screen and ignores it. The chat reports only where its stdout is a terminal. Inside tmux each report is wrapped in tmux's passthrough, as
 `theseus status --tab` writes its own sequence; tmux drops it unless you turned passthrough on.
 
 | it reports | it does not |

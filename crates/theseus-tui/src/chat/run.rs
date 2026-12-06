@@ -14,7 +14,9 @@ use anyhow::Result;
 use crossterm::event::Event as TermEvent;
 use theseus_client::program_status::Reporter;
 use theseus_client::Conn;
-use theseus_protocol::{Id, Message, TurnSubmitResult};
+use theseus_protocol::{
+    ConfirmRequest, Id, Message, RpcError, SessionHistoryResult, TurnSubmitResult,
+};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 use tokio::time::Instant;
 
@@ -37,6 +39,16 @@ pub const FRAME: Duration = Duration::from_millis(33);
 /// A finished `@` listing.
 type Listing = Result<Walked, String>;
 type ImagesRead = Result<Vec<theseus_protocol::Attachment>, String>;
+
+/// A read of the conversation, taken from a `session.history` answer before the
+/// chat consumes it (issue 78): whether a turn runs and which cards wait.
+struct Seen {
+    sid: String,
+    /// A recovery, and whether the chat was waiting for it.
+    recovery: Option<bool>,
+    running: bool,
+    confirms: Vec<ConfirmRequest>,
+}
 
 enum Woke {
     Daemon(Result<Option<Message>>),
@@ -67,7 +79,7 @@ pub struct Runner {
     /// Where the terminal's bytes go: stdout in the binary, a buffer in tests.
     pub out: Box<dyn Write + Send>,
     /// The conversation's state as the terminal's records (issue 78): off in a
-    /// test, and in the binary wherever colour is.
+    /// test, and in the binary where colour is and stdout is a terminal.
     pub reporter: Reporter,
     /// The frame's interval: `FRAME`, or zero in tests.
     pub frame: Duration,
@@ -373,6 +385,48 @@ impl Runner {
         }
     }
 
+    /// What a `session.history` answer says of the conversation, for a client that
+    /// opens one already under way or that read it again after a gap.
+    fn seen(
+        &self,
+        purpose: &Purpose,
+        result: &Result<serde_json::Value, RpcError>,
+    ) -> Option<Seen> {
+        if !self.reporter.is_on() {
+            return None;
+        }
+        let (sid, recovery) = match purpose {
+            Purpose::History(sid) => (sid, None),
+            Purpose::Recover(sid, _) => (sid, Some(self.chat.recovering.contains(sid))),
+            _ => return None,
+        };
+        let h =
+            serde_json::from_value::<SessionHistoryResult>(result.as_ref().ok()?.clone()).ok()?;
+        Some(Seen {
+            sid: sid.clone(),
+            recovery,
+            running: h.turn_running?,
+            confirms: h.pending_confirms,
+        })
+    }
+
+    /// Tell the terminal what a read says, once the chat has taken it: a task's
+    /// history is not the conversation's, and a recovery the chat found stale (an
+    /// event came after it was asked for) is read again, not told.
+    fn report_seen(&mut self, seen: &Seen) {
+        if self.chat.main_session().as_deref() != Some(seen.sid.as_str()) {
+            return;
+        }
+        let accepted = match seen.recovery {
+            Some(was_waiting) => was_waiting && !self.chat.recovering.contains(&seen.sid),
+            None => true,
+        };
+        if accepted {
+            let bytes = self.reporter.observed(seen.running, &seen.confirms);
+            self.write(&bytes);
+        }
+    }
+
     async fn message(&mut self, msg: Message) {
         self.report(&msg);
         let effects = match msg {
@@ -383,7 +437,12 @@ impl Runner {
                         Some(e) => Err(e),
                         None => Ok(r.result.unwrap_or(serde_json::Value::Null)),
                     };
-                    self.chat.answered(purpose, result)
+                    let seen = self.seen(&purpose, &result);
+                    let effects = self.chat.answered(purpose, result);
+                    if let Some(seen) = &seen {
+                        self.report_seen(seen);
+                    }
+                    effects
                 }
                 None => Vec::new(),
             },

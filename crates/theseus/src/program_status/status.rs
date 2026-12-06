@@ -13,7 +13,7 @@
 //! | the owner's question waits | `blocked`, kind `question`, the question |
 //! | the turn ends | `done`, the reply's first line |
 //! | the turn fails, is refused or is cut | `error`, why |
-//! | the owner interrupts | `idle` |
+//! | the owner interrupts (a stop that ends the turn as `stopped`, as a result or as a failure) | `idle` |
 //!
 //! A record for each running task and job sits under the root (`children`, line
 //! 2): `tasks/<id>` and `jobs/<id>`, a title, a progress when the plan has one,
@@ -238,7 +238,7 @@ impl Status {
             }
             Event::ConfirmResolved(r) => self.resolved(r),
             Event::TurnEnded(r) => return self.ended(r),
-            Event::TurnFailed(f) => return self.failed(&f.error),
+            Event::TurnFailed(f) => return self.failed(f.class.as_deref(), &f.error),
             _ => return Vec::new(),
         }
         self.sync()
@@ -264,8 +264,15 @@ impl Status {
         self.sync()
     }
 
-    /// A turn failed, with the daemon's words for why.
-    pub fn failed(&mut self, why: &str) -> Vec<Report> {
+    /// A turn failed, with the daemon's words for why and its `class` when it
+    /// names one. A stop is no failure, though the daemon tells an aborted turn
+    /// as one: `stopped` is an operator's or the owner's stop and `stopping` the
+    /// daemon's own, and both leave nothing running, so the owner's interrupt is
+    /// idle however it arrives.
+    pub fn failed(&mut self, class: Option<&str>, why: &str) -> Vec<Report> {
+        if matches!(class, Some("stopped" | "stopping")) {
+            return self.interrupted();
+        }
         self.flight.clear();
         self.phase = Phase::Failed(why.to_string());
         self.sync()

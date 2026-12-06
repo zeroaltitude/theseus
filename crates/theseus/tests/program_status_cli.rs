@@ -50,7 +50,11 @@ fn pty() -> (std::fs::File, OwnedFd) {
 
 /// What the daemon sends for one request: notifications first, then the
 /// answer, a result or a JSON-RPC error.
-type Step = (&'static str, Result<Value, (i64, &'static str)>, Vec<Value>);
+type Step = (
+    &'static str,
+    Result<Value, (i64, &'static str, Value)>,
+    Vec<Value>,
+);
 
 /// A daemon on `sock` that answers each request of `script` in order. An
 /// `ask` is over in one answer, so the daemon leaves 400 ms after the last; a
@@ -81,7 +85,9 @@ fn daemon(sock: &Path, script: Vec<Step>, patient: bool) -> std::thread::JoinHan
                 }
                 match result {
                     Ok(v) => json!({"result": v}),
-                    Err((code, message)) => json!({"error": {"code": code, "message": message}}),
+                    Err((code, message, data)) => {
+                        json!({"error": {"code": code, "message": message, "data": data}})
+                    }
                 }
             };
             let mut reply = json!({"jsonrpc": "2.0", "id": req["id"]});
@@ -220,7 +226,7 @@ fn a_terminal_is_told_each_state_of_a_turn_in_order() {
 fn a_failed_turn_is_error_with_the_daemons_words() {
     let script = vec![(
         "turn.submit",
-        Err((-32000, "provider overloaded, try again")),
+        Err((-32000, "provider overloaded, try again", Value::Null)),
         vec![note(
             "turn.started",
             json!({"session_id": S, "turn_id": T, "execution_id": "exe_1"}),
@@ -447,4 +453,33 @@ fn an_interactive_watch_under_json_tells_its_terminal_nothing() {
     let out = watch(watched(), &["--json"], "\"method\":\"tool.proposed\"");
     assert!(out.contains("\"method\":\"turn.started\""), "{out:?}");
     assert!(!out.contains("\x1b]7501"), "{out:?}");
+}
+
+/// A turn a stop aborted comes back as the daemon's `stopped`: the owner's
+/// interrupt, so the terminal is told `idle`, not `error`.
+#[test]
+fn a_stopped_turn_is_idle_not_error() {
+    let script = vec![(
+        "turn.submit",
+        Err((-32000, "stopped by discord:dm", json!({"class": "stopped"}))),
+        vec![note(
+            "turn.started",
+            json!({"session_id": S, "turn_id": T, "execution_id": "exe_1"}),
+        )],
+    )];
+    let out = run(
+        &Run {
+            tty: true,
+            env: &[],
+            args: &["ask", "tides?"],
+        },
+        script,
+    );
+    assert_eq!(
+        reports(&out),
+        [
+            seq(&format!("state=working:app=theseus:msg={THINKING}")),
+            seq("state=idle:app=theseus"),
+        ]
+    );
 }

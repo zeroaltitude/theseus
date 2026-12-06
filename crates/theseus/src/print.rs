@@ -259,12 +259,20 @@ impl<O: Write, E: Write> Printer<O, E> {
             {
                 self.report.interrupted()
             }
-            // The daemon's own words for a refusal, without its class and code.
+            // The daemon's own words for a refusal, without its class and code; its
+            // class says a stop (`stopped`), which is no failure.
             Err(e) => {
-                let why = e
-                    .downcast_ref::<theseus_client::CallError>()
-                    .map_or_else(|| e.to_string(), |c| c.message.clone());
-                self.report.failed(&why)
+                let (class, why) = match e.downcast_ref::<theseus_client::CallError>() {
+                    Some(c) => (
+                        c.data
+                            .get("class")
+                            .and_then(Value::as_str)
+                            .map(str::to_string),
+                        c.message.clone(),
+                    ),
+                    None => (None, e.to_string()),
+                };
+                self.report.failed(class.as_deref(), &why)
             }
         };
         self.reported(&bytes);
@@ -761,6 +769,22 @@ mod tests {
         let mut p = Printer::to(Mode::Text, false, Vec::new(), Vec::new());
         p.reports_to(Sink::new(true, false));
         p.call_returned(&Err(theseus_client::outcome::Signalled { signal: 2 }.into()));
+        let (out, _) = p.into_parts();
+        assert_eq!(reports_of(&out), ["\x1b]7501;state=idle:app=theseus\x07"]);
+    }
+
+    /// A call that came back as the daemon's `stopped` (an owner's or an operator's
+    /// stop, which `ask` exits 9 on) is the interrupt: `idle`, never `error`.
+    #[test]
+    fn a_stopped_call_is_idle_not_error() {
+        let mut p = Printer::to(Mode::Text, false, Vec::new(), Vec::new());
+        p.reports_to(Sink::new(true, false));
+        let stopped = theseus_client::CallError {
+            code: -32000,
+            message: "stopped by discord:dm".into(),
+            data: serde_json::json!({"class": "stopped"}),
+        };
+        p.call_returned(&Err(stopped.into()));
         let (out, _) = p.into_parts();
         assert_eq!(reports_of(&out), ["\x1b]7501;state=idle:app=theseus\x07"]);
     }

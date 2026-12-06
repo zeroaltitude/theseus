@@ -3,16 +3,21 @@
 //! from what the chat wrote, in order with its own frames. A rig reports only
 //! when it is given a reporter, as the binary gives one wherever colour is.
 
+use std::sync::Arc;
+
 use crossterm::event::KeyCode;
 use serde_json::json;
 use theseus_client::program_status::{Reporter, Sink};
 use theseus_protocol::{
-    ConfirmRequest, ConfirmResolved, Event, ToolEnded, ToolProposed, TurnStarted,
+    ConfirmRequest, ConfirmResolved, Event, EventsLost, ToolEnded, ToolProposed, TurnFailed,
+    TurnStarted,
 };
 
+use super::state::Start;
 use super::tests::{Rig, SID, T0};
 use super::tests_ask::script;
 use super::tests_tasks::{asking, board, conversation, push, script_with, task, view};
+use crate::tests::{Answer, Script};
 
 const EXE: &str = "exe_0123456789ab";
 
@@ -189,6 +194,14 @@ async fn the_owners_interrupt_is_idle() {
     r.shows("◐ thinking").await;
     r.press(KeyCode::Esc).await;
     r.asked("execution.stop", 1).await;
+    // The daemon tells the aborted turn as a failure of class `stopped`: no error.
+    r.tell(Event::TurnFailed(TurnFailed {
+        session_id: SID.into(),
+        class: Some("stopped".into()),
+        error: "stopped by theseus chat".into(),
+        ..Default::default()
+    }));
+    r.settle().await;
     assert_eq!(
         reports(&r),
         [
@@ -233,6 +246,105 @@ async fn leaving_clears_the_record_and_a_quiet_rig_writes_none() {
     quiet.settle().await;
     quiet.runner.leave();
     assert!(reports(&quiet).is_empty());
+}
+
+/// A conversation this directory's last one, as `session.list` answers it.
+fn earlier() -> serde_json::Value {
+    json!({
+        "session_id": SID, "kind": "conversation", "label": null, "title": "the earlier work",
+        "created_at_unix_ms": T0 - 1000, "last_active_ms": T0 - 500, "turns": 3,
+        "cost_usd": 0.42, "dir": "/home/ada/work/harbour-tides", "started_on": "cli",
+        "first_text": "the earlier work", "last_text": "done",
+    })
+}
+
+/// A daemon whose session list holds that conversation and whose history says
+/// whether a turn runs and which cards wait.
+fn reading(running: bool, cards: Vec<ConfirmRequest>) -> Script {
+    let base = script();
+    Arc::new(move |m, p| -> Answer {
+        match m {
+            "session.list" => Ok(json!({"sessions": [earlier()]})),
+            "session.history" => Ok(json!({
+                "session": earlier(), "nodes": [], "pending_confirms": cards,
+                "turn_running": running,
+            })),
+            _ => base(m, p),
+        }
+    })
+}
+
+/// A chat that continues a conversation already under way tells the terminal what
+/// the read says, not `idle`: a turn that runs is `working`, a card that waits is
+/// `blocked` on it.
+#[tokio::test(start_paused = true)]
+async fn a_conversation_opened_under_way_is_told_as_it_stands() {
+    let reporter = || Reporter::new(Sink::new(true, false), None);
+    let card = approval("act_1", "proc.run", json!({"argv": ["cargo", "test"]}));
+    for (running, cards, want) in [
+        (true, vec![], working(THINKING)),
+        (
+            true,
+            vec![card.clone()],
+            seq(&format!(
+                "state=blocked:kind=permission:app=theseus:msg={WANTS_TO_RUN}"
+            )),
+        ),
+        (
+            false,
+            vec![card],
+            seq(&format!(
+                "state=blocked:kind=permission:app=theseus:msg={WANTS_TO_RUN}"
+            )),
+        ),
+    ] {
+        let mut r = Rig::with_all(
+            100,
+            30,
+            reading(running, cards),
+            |c| c.start = Start::Continue,
+            reporter(),
+        )
+        .await;
+        r.asked("session.watch", 1).await;
+        r.settle().await;
+        assert_eq!(reports(&r), [seq("state=idle:app=theseus"), want]);
+    }
+}
+
+/// Events were lost while a card waited, and the owner answered it elsewhere: the
+/// chat reads the conversation again and takes that read, and the record that
+/// said `blocked` says what the read does, here `idle`.
+#[tokio::test(start_paused = true)]
+async fn a_card_answered_elsewhere_while_events_were_lost_is_cleared_by_the_read() {
+    let reporter = Reporter::new(Sink::new(true, false), None);
+    let mut r = Rig::with_all(100, 24, reading(false, vec![]), |_| {}, reporter).await;
+    r.ready().await;
+    r.starts_turn("trn_1");
+    r.settle().await;
+    r.tell(Event::ConfirmRequested(approval(
+        "act_1",
+        "proc.run",
+        json!({"argv": ["cargo", "test"]}),
+    )));
+    r.shows("y yes").await;
+    let lost: EventsLost =
+        serde_json::from_value(json!({"dropped": 1, "streams": [format!("session:{SID}")]}))
+            .unwrap();
+    r.tell(Event::EventsLost(lost));
+    r.asked("session.history", 1).await;
+    r.settle().await;
+    assert_eq!(
+        reports(&r),
+        [
+            seq("state=idle:app=theseus"),
+            working(THINKING),
+            seq(&format!(
+                "state=blocked:kind=permission:app=theseus:msg={WANTS_TO_RUN}"
+            )),
+            seq("state=idle:app=theseus"),
+        ]
+    );
 }
 
 // ------------------------------------------------------------ children

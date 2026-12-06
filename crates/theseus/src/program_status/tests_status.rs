@@ -267,6 +267,44 @@ fn an_interrupt_is_idle() {
     );
 }
 
+/// The daemon tells a turn that a stop aborted as a failure of class `stopped`
+/// (an owner's or an operator's stop) or `stopping` (its own): the interrupt is
+/// `idle`, not `error`, and a real failure's class is still an error.
+#[test]
+fn a_stop_that_arrives_as_a_failure_is_idle_not_error() {
+    let failed = |class: Option<&str>| {
+        Event::TurnFailed(TurnFailed {
+            session_id: SES.into(),
+            class: class.map(str::to_string),
+            error: "stopped by theseus chat".into(),
+            ..Default::default()
+        })
+    };
+    for class in ["stopped", "stopping"] {
+        let mut s = Status::new(Some(SES));
+        s.event(&started());
+        assert_eq!(
+            said(s.event(&failed(Some(class)))),
+            bytes("state=idle:app=theseus"),
+            "{class}"
+        );
+    }
+    // The owner's Esc said idle already; the failure that follows says nothing more.
+    let mut s = Status::new(Some(SES));
+    s.event(&started());
+    assert_eq!(said(s.interrupted()), bytes("state=idle:app=theseus"));
+    assert_eq!(said(s.event(&failed(Some("stopped")))), "");
+    // A failure of another class, or of none, is an error.
+    for class in [Some("overloaded"), None] {
+        let mut s = Status::new(Some(SES));
+        s.event(&started());
+        assert!(
+            said(s.event(&failed(class))).starts_with("\x1b]7501;state=error:"),
+            "{class:?}"
+        );
+    }
+}
+
 /// A turn that returned without the model ending it: a limit or a refusal is an
 /// `error` in the words `ask` exits with; a turn parked on a card, or on a spend
 /// limit, is `blocked` on it.
