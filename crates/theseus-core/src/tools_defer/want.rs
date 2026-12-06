@@ -408,11 +408,18 @@ mod tests {
         }
     }
 
+    /// The sizes the tests below give were written for the cli's budget of the time, 8,000 tokens. `scaled` keeps their
+    /// proportions at the budget the cli has now (`first_request::TOOLS_CLI_TASK_TOKENS`), so what each test holds does not
+    /// move with the figure (issue 77: it was raised, and these tests were the ones that read it as 8,000).
+    fn scaled(n: usize) -> usize {
+        n * PlaceKind::Cli.tools_budget_tokens() as usize / 8_000
+    }
+
     #[test]
     fn a_family_that_would_pass_the_places_budget_is_not_added() {
-        // The aws tool is about 25 KB, over 8,000 tokens (19 KB) with the rest,
-        // under a direct message's 15,000.
-        let catalog = vec![def("fs_read", 100), def("aws_call", 25_000)];
+        // The aws tool is about 25 KB at the 8,000-token scale, over the cli's budget (19 KB of it) with the rest,
+        // under a direct message's.
+        let catalog = vec![def("fs_read", 100), def("aws_call", scaled(25_000))];
         let loaded: BTreeSet<String> = ["files".to_string()].into();
         let ask = "who am I on aws";
         let at = |kind| extra(ask, &catalog, &loaded, &fit_of(kind, &catalog, 0));
@@ -430,8 +437,9 @@ mod tests {
     /// The budget is the whole request's: the system's tokens come off it before the tools are counted.
     #[test]
     fn the_systems_tokens_come_off_the_budget() {
-        // About 7,300 tokens of tools in all: under 8,000 alone, over it beside a 1,300-token system.
-        let catalog = vec![def("fs_read", 100), def("aws_call", 17_300)];
+        // About 7,300 tokens of tools in all at the 8,000-token scale: under the budget alone, over it beside a
+        // 1,300-token system.
+        let catalog = vec![def("fs_read", 100), def("aws_call", scaled(17_300))];
         let loaded: BTreeSet<String> = ["files".to_string()].into();
         let ask = "who am I on aws";
         let at = |system| {
@@ -443,7 +451,7 @@ mod tests {
             )
         };
         assert_eq!(at(0).len(), 1);
-        assert!(at(1_300).is_empty());
+        assert!(at(scaled(1_300) as u64).is_empty());
     }
 
     /// theseus-3bs4e: the budget is the whole first request's. A family whose tools fit the budget alone
@@ -451,27 +459,28 @@ mod tests {
     /// fits is, whatever its rank.
     #[test]
     fn a_named_family_is_counted_on_the_whole_request() {
-        // The aws family is about 7,250 tokens and the terminals' about 410; `files` is loaded (100).
+        // The aws family is about 7,250 tokens and the terminals' about 410 at the 8,000-token scale; `files` is
+        // loaded (100).
         let catalog = vec![
             def("fs_read", 100),
-            def("aws_call", 17_300),
-            def("term_open", 900),
+            def("aws_call", scaled(17_300)),
+            def("term_open", scaled(900)),
         ];
         let loaded: BTreeSet<String> = ["files".to_string()].into();
         let ask = "who am I on aws, and open a terminal";
-        // With no system, both fit the cli's 8,000.
+        // With no system, both fit the cli's budget.
         let alone = fit_of(PlaceKind::Cli, &catalog, 0);
         let both = ["aws".to_string(), "terminals".to_string()].into();
         assert_eq!(extra(ask, &catalog, &loaded, &alone), both);
         // The tools alone fit; beside a 1,300-token system the best-ranked family does not, so it is
         // skipped and the smaller one is tried and kept.
-        let beside = fit_of(PlaceKind::Cli, &catalog, 1_300);
+        let beside = fit_of(PlaceKind::Cli, &catalog, scaled(1_300) as u64);
         assert_eq!(
             extra(ask, &catalog, &loaded, &beside),
             ["terminals".to_string()].into()
         );
         // With a system that leaves room for neither, nothing is added.
-        let full = fit_of(PlaceKind::Cli, &catalog, 7_800);
+        let full = fit_of(PlaceKind::Cli, &catalog, scaled(7_800) as u64);
         assert!(extra(ask, &catalog, &loaded, &full).is_empty());
     }
 
@@ -527,8 +536,9 @@ mod tests {
         let loaded_aws: BTreeSet<String> = ["files".to_string(), "aws".to_string()].into();
         let none = super::extra("", &[("aws".into(), 0.9)], &catalog, &loaded_aws, &fit);
         assert!(none.is_empty());
-        // A base over the budget admits nothing, however high the ceiling.
-        let over = fit_of(PlaceKind::Cli, &catalog, 8_100);
+        // A base over the budget admits nothing, however high the ceiling (8,100 tokens of system at the
+        // 8,000-token scale).
+        let over = fit_of(PlaceKind::Cli, &catalog, scaled(8_100) as u64);
         let over = Fit {
             ceiling: 16_000,
             ..over

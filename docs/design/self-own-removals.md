@@ -44,8 +44,10 @@ Three kinds of call are covered, each because the code can say what it removes:
 3. **`rm` as a `proc.run` `argv`**, with no `env`, flags from `-r -R -f -v -d` and their long forms, and every
    operand its own. An `argv` has no shell, so an operand is the literal path. The program must be the system's
    `rm`: `/bin/rm`, `/usr/bin/rm`, or a bare `rm` that is the first on the `PATH` a job is given (`job_base_env`) and
-   resolves to one of them; a `PATH` with an empty or relative entry fails closed, and a call that sets `env` is not
-   read. A shell line (`bash -c`) outside the sandbox, a batch of `steps`, `git worktree remove`, `mv`, `git clean` and
+   resolves to the file one of them leads to (links followed on both sides: on Ubuntu 26.04 `/usr/bin/rm` is itself a
+   link, to `gnurm` or into `/usr/lib/cargo/bin/coreutils`, and the first `rm` on a `PATH` resolves to that file, not to
+   the name; `own_removals::is_system_rm`); a `PATH` with an empty or relative entry fails closed, and a call that sets
+   `env` is not read. A shell line (`bash -c`) outside the sandbox, a batch of `steps`, `git worktree remove`, `mv`, `git clean` and
    every other program are held exactly as before: the code cannot say what they remove.
 
 **Its own** is: strictly inside its working copy (`<state>/self/trees/<its task>`, never the copy itself, which the
