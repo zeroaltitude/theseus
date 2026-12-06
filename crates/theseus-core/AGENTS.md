@@ -1176,7 +1176,9 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
 - **MCP servers** (M7 36b): `mcp/`. `McpBoard` tends each `[mcp.servers]` server (`config/mcp.rs`) after serving,
   never before: a stdio server through `children::spawn(Kind::Owned)` in its own process group (stderr to
   `<state>/mcp/<name>.log`, capped), with the job's environment and its `env` secrets; an HTTP one over reqwest.
-  States, the crash backoff (1 s, 5 s, 30 s; a third crash in 10 minutes is `failed` until `mcp.restart`), and a
+  States, the crash backoff (1 s, 5 s, 30 s; a third crash in 10 minutes is `failed` until `mcp.restart`: `theseus mcp
+  restart`, or the tool of that name in the owner's own conversation, `mcp/restart.rs`, one road under both, issue 70,
+  `docs/design/mcp-restart.md`), and a
   stop that sends SIGTERM and never waits. Each server's last list is a META record, `mcp.tools.<server>`, read at
   the start (one key each), so a start offers it at once and a call waits for its own server alone. `McpTool`
   (`mcp/tool.rs`): canonical `mcp:<server>/<tool>` for the gate, wire `mcp__<server>__<tool>`, `Run` and
