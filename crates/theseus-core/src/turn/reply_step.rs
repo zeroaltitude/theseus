@@ -65,6 +65,10 @@ impl TurnRunner {
         if !reports.is_empty() {
             body["reports"] = json!(reports);
         }
+        // A message the re-ask check withdrew after it streamed: the place's copy reads that it was (issue 73).
+        if let Some(held) = t.reask.withdrawn() {
+            body["withdrawn"] = json!([held]);
+        }
         if let Some(brief) = self.offer_for(t, &target) {
             body["offer"] = json!({"brief": brief});
         }

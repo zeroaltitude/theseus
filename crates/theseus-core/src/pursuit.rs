@@ -368,6 +368,25 @@ pub fn driving(store: &Store, session: &str) -> anyhow::Result<Option<String>> {
         .map(|p| format!("the pursuit {} goes on", p.short())))
 }
 
+/// The pursuits whose yes covers the work of `session` while they go on
+/// (issue 73, Phase 3), newest first: `session`'s own when it is one's task,
+/// else those of the conversation that opened them. One whose record waits on
+/// the owner is not among them: its own question to him is the open one, and a
+/// reply that relays it asks nothing again (the re-ask check, which reads them,
+/// also asks each task's live wait: `turn/reask_step.rs`).
+pub fn going_here(store: &Store, session: &str) -> anyhow::Result<Vec<Pursuit>> {
+    let going = |p: &Pursuit| p.state == State::InProgress;
+    if let Some(p) = read(store, session)? {
+        return Ok(going(&p).then_some(p).into_iter().collect());
+    }
+    let mut here: Vec<Pursuit> = open(store)?
+        .into_iter()
+        .filter(|p| p.conversation == session && going(p))
+        .collect();
+    here.sort_by_key(|p| std::cmp::Reverse(p.opened_ms));
+    Ok(here)
+}
+
 /// A sum the owner's yes names, in dollars: "Please do, $40" is 40.
 pub fn named_sum(quote: &str) -> Option<f64> {
     let at = quote.find('$')?;

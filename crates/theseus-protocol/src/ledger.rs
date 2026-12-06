@@ -270,6 +270,8 @@ ledger_kinds! {
     PursuitDriven = "pursuit.driven",
     PursuitEnded = "pursuit.ended",
     PursuitOpened = "pursuit.opened",
+    ReaskHeld = "reask.held",
+    ReaskPassed = "reask.passed",
     RecallRan = "recall.ran",
     RecallShadow = "recall.shadow",
     Reconcile = "reconcile",

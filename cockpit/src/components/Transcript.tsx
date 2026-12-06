@@ -14,7 +14,7 @@ import { cn, ms, stamp, tokens, usd } from '@/lib/format'
 import type { TurnRow } from '@/lib/derive'
 import { inspectCallHref, inspectMsgHref } from '@/lib/explorer'
 import { fallbackLine } from '@/lib/fallback'
-import { declinedNodes, nudgeLine, promiseLine, promiseShown } from '@/lib/nudge'
+import { declinedNodes, heldNodes, nudgeLine, promiseLine, promiseShown } from '@/lib/nudge'
 import { chipEffort, chipHead, type TurnRouted } from '@/lib/route'
 import { byteWords, callSummary, diffLines, l1Words, looksLikeDiff, resultWords, wireToName } from '@/lib/toolwords'
 import { JsonView } from './JsonView'
@@ -32,7 +32,7 @@ type D = Record<string, any>
 /** A call the model asked for, from its message's `tool_calls`. */
 interface Use { id: string; name: string; input: unknown }
 
-interface Item { kind: 'user' | 'assistant' | 'tool' | 'queued' | 'subagent'; node: NodeInfo; result?: NodeInfo; use?: Use }
+interface Item { kind: 'user' | 'assistant' | 'tool' | 'queued' | 'subagent'; node: NodeInfo; result?: NodeInfo; use?: Use; held?: boolean }
 
 function items(nodes: NodeInfo[]): Item[] {
   const results = new Map<string, NodeInfo>()
@@ -48,8 +48,10 @@ function items(nodes: NodeInfo[]): Item[] {
   // the calls it made, before whatever comes next.
   let queued: Item[] = []
   const flush = () => { out.push(...queued); queued = [] }
-  // A promise guard declined with `none` (issue 73): neither its line nor the answer is shown.
+  // A guard declined with its one word (issue 73): neither its line nor the answer is shown. A message the re-ask
+  // check withdrew is shown marked: it never reached the person.
   const declinedHere = declinedNodes(nodes)
+  const heldHere = heldNodes(nodes)
   for (const n of nodes) {
     const d = (n.detail ?? {}) as D
     if (declinedHere.has(n)) continue
@@ -57,7 +59,7 @@ function items(nodes: NodeInfo[]): Item[] {
     if (n.kind === 'user_message' || n.kind === 'arrangement') { flush(); out.push({ kind: 'user', node: n }) }
     else if (n.kind === 'assistant_message') {
       flush()
-      out.push({ kind: 'assistant', node: n })
+      out.push({ kind: 'assistant', node: n, held: heldHere.has(n) })
       queued = ((Array.isArray(d.tool_calls) ? d.tool_calls : []) as Use[])
         .filter((u) => !planned.has(u.id) && !results.has(u.id))
         .map((u): Item => ({ kind: 'queued', node: n, use: u }))
@@ -146,7 +148,7 @@ export function Transcript({ nodes, turns, live, asking, tightened, scores, noti
             <div className="flex flex-col gap-2">
               {g.turn_id && !g.items.some((it) => it.kind === 'user') && <Continuation late={late.get(g.turn_id) ?? []} callOf={callOf} />}
               {g.items.map((it, ix) => it.kind === 'user' ? <UserItem key={it.node.node_id} n={it.node} steered={g.items.slice(0, ix).some((x) => x.kind === 'user')} />
-                : it.kind === 'assistant' ? <AssistantItem key={it.node.node_id} n={it.node} cites={cites} away={away} />
+                : it.kind === 'assistant' ? <AssistantItem key={it.node.node_id} n={it.node} cites={cites} away={away} held={it.held} />
                 : it.kind === 'subagent' ? <SubagentItem key={`${it.node.node_id}:subagent`} n={it.node} />
                 : it.kind === 'queued' ? (waits && it.use ? <QueuedItem key={`${it.node.node_id}:${it.use.id}`} at={it.node.at_unix_ms} use={it.use} /> : null)
                 : <ToolItem key={it.node.node_id} call={it.node} result={it.result} asking={asking} tightened={tightened} scores={scores} noticed={noticed} away={away} />)}
@@ -309,7 +311,7 @@ function InspectMark({ away, press, title, tone }: { away: string | null; press:
     : <button onClick={press} title={title} className={cls}><ScanSearch size={13} /></button>
 }
 
-function AssistantItem({ n, cites, away }: { n: NodeInfo; cites?: Citation[]; away?: string | null }) {
+function AssistantItem({ n, cites, away, held }: { n: NodeInfo; cites?: Citation[]; away?: string | null; held?: boolean }) {
   const d = (n.detail ?? {}) as D
   const [think, setThink] = useState(false)
   const [params, setParams] = useSearchParams()
@@ -331,7 +333,8 @@ function AssistantItem({ n, cites, away }: { n: NodeInfo; cites?: Citation[]; aw
           </button>
         )}
         {think && n.thinking && <div className="mb-2 whitespace-pre-wrap rounded-md bg-think/5 px-2.5 py-1.5 text-[12px] italic text-ink-dim ring-1 ring-think/15">{n.thinking}</div>}
-        {n.text ? <ReplyMarkdown text={n.text} cites={cites} />
+        {held && <div className="mb-1 text-[11px] italic text-ink-faint" title="the re-ask check withdrew it (issue 73): a pursuit carries the owner's yes">withdrawn: the owner had already said yes</div>}
+        {n.text ? (held ? <div className="opacity-50"><ReplyMarkdown text={n.text} cites={cites} /></div> : <ReplyMarkdown text={n.text} cites={cites} />)
           : !n.thinking && <div className="text-[12px] text-ink-faint">(no text: tool calls only)</div>}
         <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-ink-faint">
           <span className="font-medium text-model">{replySpeaker(d.model).name}</span>
