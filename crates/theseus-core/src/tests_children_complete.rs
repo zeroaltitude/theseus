@@ -209,6 +209,11 @@ const BARE: &[(&str, &str)] = &[
         "theseusd/src/mcp/trace.rs",
         "test-only: a job's process found by its socket, and the `kill` that ends it",
     ),
+    (
+        "theseus-core/src/tests_signing.rs",
+        "test-only: the stand-in for a job wrapper a restart left running, killed and waited \
+         for when dropped; no serve path's sweep runs in the test",
+    ),
 ];
 
 /// The `Command` methods that fork a child and wait for it. Each is matched

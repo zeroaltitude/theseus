@@ -248,6 +248,7 @@ async fn a_tasks_wake_turn_is_neither_routed_nor_started_small() {
     let l = life_with(dir.path(), |p| {
         p.cfg.judge.enabled = true;
         p.cfg.judge.api_base = jev.base();
+        p.cfg.judge.total_secs = 15;
         crate::tests_inbound::inbound_only(&mut p.cfg);
         // The route pack asked, as the build asks it: a wake judged for its route would show.
         p.cfg.judge.packs.remove(crate::judge::inbound::ROUTE_PACK);

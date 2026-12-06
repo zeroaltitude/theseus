@@ -175,6 +175,9 @@ impl Agent {
                 }
                 let words = String::from_utf8_lossy(&got[4..]);
                 let words = words.split_once(' ').map_or("", |(_, w)| w).trim();
+                // The agent's own error words: no request argument and no secret (the door never
+                // sends a value the agent could echo), kept short for a row, by characters.
+                // plain cut: the agent's error words, never a value
                 return Ok(Ended::Err(words.chars().take(120).collect()));
             }
             if got.starts_with(b"INQUIRE") {
