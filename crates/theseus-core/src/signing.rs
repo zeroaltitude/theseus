@@ -23,13 +23,22 @@
 //! configuration, and its `signing.preset` row says so when the agent refuses.
 //!
 //! How it is set up, after serving ([`crate::Core::signing_after_serving`]): the daemon asks gpg,
-//! with a job's environment (`ToolRuntime::job_base_env`), where a job's gpg finds its agent
-//! (`gpgconf --list-dirs agent-socket`) and what the key's parts are (`gpg --list-secret-keys
-//! --with-colons --with-keygrip`); binds the door at `<state_dir>/signing/door.sock`, in a directory
-//! every mask hides (so no job can put a socket of its own there for the next one); and gives the
-//! mask the door when the agent's socket is inside a directory a job gets of its own
-//! (`sandbox::private_dirs`, the runtime directory). The startup phase `signing` and the
-//! `signing.ready` row say what was found, or why there is no door.
+//! with a job's environment (`ToolRuntime::job_base_env`), where a job's gpg finds its agent and
+//! its home (`gpgconf --list-dirs agent-socket homedir`) and what the key's parts are (`gpg
+//! --list-secret-keys --with-colons --with-keygrip`); binds the door at
+//! `<state_dir>/signing/door.sock`; and gives the mask the door, with the socket file's device and
+//! inode, when the agent's socket is inside a directory a job gets of its own
+//! (`sandbox::private_dirs`, the runtime directory). A child binds the door only when what is at its
+//! path is that very socket (`theseus_kernel::mask`), so no job can swap another in. The startup
+//! phase `signing` and the `signing.ready` row say what was found, or why there is no door.
+//!
+//! What the setup covers is covered before it runs too, from the daemon's first job on
+//! ([`covers_from_the_start`], review r1's B1): the door's directory, made when the runtime is
+//! built, and in the job's GnuPG home the agent's key files (`private-keys-v1.d`: the agent does
+//! every secret-key operation, so a job's gpg never needs them) and the sockets the agent keeps
+//! there where there is no runtime directory. When the agent's socket is not inside a directory a
+//! job gets of its own, there is no door, its sockets are covered for every later job, and the
+//! daemon presets nothing (review r1's B2): it never unlocks an agent a job could reach.
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -316,16 +325,106 @@ async fn find(key: &str, env: &[(String, String)]) -> Result<Found, String> {
     Ok(Found { agent, home, parts })
 }
 
-/// The door's socket, bound at `<state>/signing/door.sock`: its directory this user's alone
-/// (0700), and a socket an earlier run left there removed first.
-fn bind(state: &Path) -> Result<(PathBuf, PathBuf, tokio::net::UnixListener), String> {
-    use std::os::unix::fs::{FileTypeExt, PermissionsExt};
+/// The agent's key files, in its GnuPG home.
+const KEYS: &str = "private-keys-v1.d";
+
+/// The agent's sockets, as gpg names them in the directory it puts them in.
+const AGENT_SOCKETS: [&str; 4] = [
+    "S.gpg-agent",
+    "S.gpg-agent.extra",
+    "S.gpg-agent.browser",
+    "S.gpg-agent.ssh",
+];
+
+/// What the mask covers from the daemon's first job on when `[signing]` names a key, before the
+/// door's setup has asked gpg anything (review r1's B1: a job started before the setup kept its
+/// view of all of it): the door's own directory, made now so its cover holds from the start; and,
+/// in the GnuPG home a job's environment names (`GNUPGHOME`, else `~/.gnupg`), the agent's key
+/// files and the sockets the agent keeps there where there is no runtime directory. None is
+/// anything a job's gpg needs; a path that is not there is not covered (the mask covers what is
+/// there), and the setup covers what gpg itself then names (`open_door`).
+pub fn covers_from_the_start(state: &Path, env: &[(String, String)]) -> Vec<PathBuf> {
+    let dir = state.join(DIR);
+    if let Err(e) = make_dir(&dir) {
+        tracing::warn!(error = %e, "signing door: its directory");
+    }
+    let mut out = vec![dir];
+    let var = |k: &str| {
+        env.iter()
+            .find(|(n, _)| n == k)
+            .map(|(_, v)| PathBuf::from(v))
+            .filter(|p| p.is_absolute())
+    };
+    if let Some(home) = var("GNUPGHOME").or_else(|| var("HOME").map(|h| h.join(".gnupg"))) {
+        out.push(home.join(KEYS));
+        out.extend(AGENT_SOCKETS.iter().map(|s| home.join(s)));
+    }
+    out
+}
+
+/// [`covers_from_the_start`] given to `sandbox`, when `[signing]` names a key; nothing otherwise.
+pub(crate) fn cover_from_the_start(
+    cfg: &crate::Config,
+    env: &[(String, String)],
+    sandbox: &crate::sandbox::Sandbox,
+) {
+    if cfg.signing.key.is_none() {
+        return;
+    }
+    for p in covers_from_the_start(&cfg.state_dir(), env) {
+        sandbox.hide(p);
+    }
+}
+
+/// The agent's sockets beside its main one, `agent`, whatever it is named.
+fn sockets_beside(agent: &Path) -> Vec<PathBuf> {
+    let name = agent.file_name().map(|n| n.to_string_lossy().into_owned());
+    let mut out = vec![agent.to_path_buf()];
+    if let Some(name) = name {
+        for more in ["extra", "browser", "ssh"] {
+            out.push(agent.with_file_name(format!("{name}.{more}")));
+        }
+    }
+    out
+}
+
+/// The door's directory, this user's alone (0700), made when it is not there; refused when what is
+/// there is a link or not a directory.
+fn make_dir(dir: &Path) -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt;
+    match std::fs::symlink_metadata(dir) {
+        Ok(m) if m.file_type().is_symlink() || !m.is_dir() => {
+            return Err(format!(
+                "{} is not a directory of its own (a link, or something else): it is left alone, \
+                 and there is no door",
+                dir.display()
+            ))
+        }
+        Ok(_) => {}
+        Err(_) => std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?,
+    }
+    std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))
+        .map_err(|e| format!("{}: {e}", dir.display()))
+}
+
+/// The door's socket as bound: its directory and path, the socket file's device and inode (what a
+/// child checks before it binds it), and the listener.
+struct Bound {
+    dir: PathBuf,
+    sock: PathBuf,
+    dev: u64,
+    ino: u64,
+    listener: tokio::net::UnixListener,
+}
+
+/// The door's socket, bound at `<state>/signing/door.sock`: its directory this user's alone (0700,
+/// never through a link), and a socket an earlier run left there removed first.
+fn bind(state: &Path) -> Result<Bound, String> {
+    use std::os::unix::fs::{FileTypeExt, MetadataExt};
     let dir = state.join(DIR);
     let sock = dir.join(SOCKET);
     theseus_store::blocking(|| -> Result<(), String> {
-        std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))
-            .map_err(|e| format!("{}: {e}", dir.display()))?;
+        make_dir(&dir)?;
         match std::fs::symlink_metadata(&sock) {
             Ok(m) if m.file_type().is_socket() => {
                 std::fs::remove_file(&sock).map_err(|e| format!("{}: {e}", sock.display()))
@@ -339,7 +438,22 @@ fn bind(state: &Path) -> Result<(PathBuf, PathBuf, tokio::net::UnixListener), St
     })?;
     let listener = tokio::net::UnixListener::bind(&sock)
         .map_err(|e| format!("the door's socket {}: {e}", sock.display()))?;
-    Ok((dir, sock, listener))
+    let m = std::fs::symlink_metadata(&sock)
+        .ok()
+        .filter(|m| m.file_type().is_socket())
+        .ok_or_else(|| {
+            format!(
+                "the door's socket {} is not there once bound",
+                sock.display()
+            )
+        })?;
+    Ok(Bound {
+        dir,
+        sock,
+        dev: m.dev(),
+        ino: m.ino(),
+        listener,
+    })
 }
 
 /// The door's desk: the core, a job's environment, the agent's socket and the key's parts.
@@ -399,7 +513,8 @@ impl crate::Core {
         }
         let core = self.clone();
         let env = self.tools.job_base_env();
-        tokio::spawn(async move { core.set_up_signing(env).await });
+        let private = crate::sandbox::private_dirs();
+        tokio::spawn(async move { core.set_up_signing(env, private).await });
     }
 
     /// A signing fact's row, written now, unless the stop's last checkpoint is written
@@ -411,14 +526,20 @@ impl crate::Core {
     }
 
     /// Find the agent and the key as a job with the environment `env` would, bind the door, give
-    /// it to the mask, say so, and preset.
-    pub(crate) async fn set_up_signing(self: Arc<Self>, env: Vec<(String, String)>) {
+    /// it to the mask when the agent's socket is inside one of `private` (the directories a job gets
+    /// of its own), say so, and preset. With no door, nothing is preset: an agent a job could reach
+    /// is never unlocked by the daemon (review r1's B2).
+    pub(crate) async fn set_up_signing(
+        self: Arc<Self>,
+        env: Vec<(String, String)>,
+        private: Vec<PathBuf>,
+    ) {
         let Some(key) = self.tools.signing.key.clone() else {
             return;
         };
         let phase = self.startup_log.begin("signing", true, Instant::now());
         let key_id = self.tools.signing.key_id();
-        let set = self.open_door(&key, &env).await;
+        let set = self.open_door(&key, &env, &private).await;
         let (door, at, parts, why) = match &set {
             Ok((found, None)) => (
                 true,
@@ -448,7 +569,7 @@ impl crate::Core {
             signing_parts: parts,
             why: why.as_deref(),
         });
-        if let Ok((found, _)) = set {
+        if let Ok((found, None)) = set {
             self.tools
                 .signing
                 .preset(&self, &found.agent, &found.parts, "start")
@@ -457,30 +578,39 @@ impl crate::Core {
     }
 
     /// What `find` found, and the door bound and given to the mask; with why the mask got no door
-    /// when the agent's socket is not inside a directory a job gets of its own.
+    /// when the agent's socket is not inside one of `private`. Either way the agent's key files are
+    /// covered for every job from here on, and with no door so are its sockets (review r1's B2).
     async fn open_door(
         self: &Arc<Self>,
         key: &str,
         env: &[(String, String)],
+        private: &[PathBuf],
     ) -> Result<(Found, Option<String>), String> {
         let found = find(key, env).await?;
         // The agent's own key files: a job's gpg never needs them (the agent does every secret-key
         // operation), and a job that read one would carry the key, if protected, into a turn.
-        self.tools
-            .sandbox
-            .hide(found.home.join("private-keys-v1.d"));
-        let inside = crate::sandbox::private_dirs()
+        self.tools.sandbox.hide(found.home.join(KEYS));
+        let inside = private
             .iter()
             .any(|p| found.agent.starts_with(p) && found.agent != *p);
         if !inside {
+            for s in sockets_beside(&found.agent) {
+                self.tools.sandbox.hide(s);
+            }
             let why = format!(
-                "gpg's agent socket {} is not inside the runtime directory a job gets of its own, \
-                 so the mask has nowhere to show a job the door",
+                "gpg's agent socket {} is not inside a directory a job gets of its own, so there is \
+                 no door, its sockets are covered for every job, and nothing is preset",
                 found.agent.display()
             );
             return Ok((found, Some(why)));
         }
-        let (dir, sock, listener) = bind(&self.cfg.state_dir())?;
+        let Bound {
+            dir,
+            sock,
+            dev,
+            ino,
+            listener,
+        } = bind(&self.cfg.state_dir())?;
         let desk = Arc::new(Desk {
             core: self.clone(),
             env: env.to_vec(),
@@ -497,6 +627,8 @@ impl crate::Core {
             theseus_kernel::mask::MaskDoor {
                 from: sock,
                 at: found.agent.clone(),
+                dev,
+                ino,
             },
             dir,
         );

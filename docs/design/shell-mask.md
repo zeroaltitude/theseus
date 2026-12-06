@@ -62,8 +62,10 @@ read the passphrase back or change the agent. With `[signing] key` set, the daem
 `<state>/signing/door.sock`, in a directory every mask hides, and the mask shows it to the child where its gpg looks for
 the agent, inside the private runtime directory (`MaskSpec::doors`): the child takes the socket by an `O_PATH`
 descriptor right after its namespaces are made, before any cover can hide where it is, and binds it once the private
-directories are made, the directories between made its own (0700), the bind read-only. A door that cannot be made is
-passed over, and the child starts without it.
+directories are made, the directories between made its own (0700), the bind read-only where the filesystem allows it.
+It binds only the daemon's socket itself: the path opened without following a link in its last part, and the file of
+the device and inode the daemon recorded when it bound it (`MaskDoor::dev`, `ino`), so a socket swapped in at the path
+shows the child nothing. A door that cannot be made is passed over, and the child starts without it.
 
 The door (`theseus_core::signing`) judges each line the job's gpg sends on its own, against an allow list read off
 the agent's own log for gpg 2.2 and 2.4: `RESET`, `NOP`, `BYE`, `GETINFO version`, `HAVEKEY` and `KEYINFO` for the
@@ -76,9 +78,12 @@ decrypting, a smartcard's requests, the agent's value store, reloading or killin
 again from what was read. With `[signing] passphrase` set too, the daemon presets the passphrase into gpg-agent itself
 (the request `gpg-preset-passphrase` sends, on its own connection), once it serves and whenever a signature finds the
 key locked. Rows: `signing.ready`, `signing.preset`, `signing.signed` (no hash, no signature) and `signing.refused` (the
-request's word alone). With `[signing]` set, the mask also hides the agent's key files (`private-keys-v1.d` in the
-GnuPG home a job's gpg uses: the agent does every secret-key operation, so a job's gpg never needs them) and the door's
-own directory from the first job on.
+request's word alone). With `[signing]` set, the mask also hides, from the daemon's first job on (before the door's
+setup has run: review r1's B1), the door's own directory (made when the runtime is built) and, in the GnuPG home a job's
+gpg uses, the agent's key files (`private-keys-v1.d`: the agent does every secret-key operation, so a job's gpg never
+needs them) and the sockets the agent keeps there where there is no runtime directory. Where the agent's socket is not
+inside a directory a job gets of its own, there is no door, its sockets are covered for every later job, and the daemon
+presets nothing: it never unlocks an agent a job could reach (review r1's B2).
 
 What a job can still do: have that key, and no other, sign anything while it is unlocked.
 

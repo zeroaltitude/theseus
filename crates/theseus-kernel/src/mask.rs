@@ -29,8 +29,12 @@
 //! gpg-agent, and which passes on only what signing needs (`theseus_core::signing`). The child takes
 //! the door's socket by an `O_PATH` descriptor right after its namespaces are made, before any
 //! cover can hide where it is, and binds it once the private directories are made, the directories
-//! between made its own (0700). A door that cannot be made is passed over: the child starts without
-//! it, as it would with no door, since a door is something a job may use, never a cover.
+//! between made its own (0700). The descriptor is bound only when it is the daemon's socket itself:
+//! opened without following a link in its last part, and of the device and inode the daemon
+//! recorded when it bound it (`MaskDoor::dev`, `ino`), so a path swapped since, for another socket or
+//! a link to one, shows the child nothing (review r1's B1). A door that cannot be made is passed
+//! over: the child starts without it, as it would with no door, since a door is something a job may
+//! use, never a cover.
 //!
 //! A path is hidden wherever the child could see it ([`Mounts::exposures`]): the same directory or
 //! file seen through another mount of its filesystem (WSL shows its root filesystem a second time
@@ -66,11 +70,20 @@ pub struct MaskSpec {
 
 /// A socket the daemon serves (`from`, its path in the daemon's view), shown to the child at `at`,
 /// which is inside one of the spec's private directories: the directories between are made the
-/// child's own (0700), and the socket is bound over an empty file made there.
+/// child's own (0700), and the socket is bound over an empty file made there. `dev` and `ino` are
+/// the socket file's own, as the daemon read them once it had bound it: the child binds nothing
+/// else.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct MaskDoor {
     pub from: PathBuf,
     pub at: PathBuf,
+    pub dev: u64,
+    pub ino: u64,
+}
+
+/// A `stat` field as the spec's u64: the same type on the targets built here, not by definition.
+fn wide<T: Into<u64>>(n: T) -> u64 {
+    n.into()
 }
 
 /// How many doors one child gets, at most: the child holds their descriptors on its stack.
@@ -167,6 +180,9 @@ struct Door {
     /// The directories to make between the private directory and `at`, outermost first.
     dirs: Vec<CString>,
     at: CString,
+    /// The socket file's device and inode, as the daemon bound it.
+    dev: u64,
+    ino: u64,
 }
 
 impl Door {
@@ -205,7 +221,33 @@ impl Door {
             from: c(&from)?,
             dirs,
             at: c(&at)?,
+            dev: d.dev,
+            ino: d.ino,
         }))
+    }
+
+    /// The door's socket opened `O_PATH` in the child, its last part never followed as a link, or
+    /// -1 when what is there is not the daemon's socket itself (a socket of another device or
+    /// inode, a link, anything else).
+    ///
+    /// # Safety
+    /// In the child, as [`Mask::apply`]: raw system calls on what `new` made.
+    unsafe fn open(&self) -> libc::c_int {
+        let flags = libc::O_PATH | libc::O_NOFOLLOW | libc::O_CLOEXEC;
+        let fd = libc::open(self.from.as_ptr(), flags);
+        if fd < 0 {
+            return -1;
+        }
+        let mut st: libc::stat = std::mem::zeroed();
+        let it = libc::fstat(fd, &mut st) == 0
+            && st.st_mode & libc::S_IFMT == libc::S_IFSOCK
+            && wide(st.st_dev) == self.dev
+            && wide(st.st_ino) == self.ino;
+        if !it {
+            libc::close(fd);
+            return -1;
+        }
+        fd
     }
 }
 
@@ -330,7 +372,7 @@ impl Mask {
         // takes its source from the child's own mounts, so it is opened after the unshare.
         let mut held: [libc::c_int; MAX_DOORS] = [-1; MAX_DOORS];
         for (fd, d) in held.iter_mut().zip(&self.doors) {
-            *fd = libc::open(d.from.as_ptr(), libc::O_PATH | libc::O_CLOEXEC);
+            *fd = d.open();
         }
         if let Some(stage) = &self.stage {
             self.staged(stage)?;
@@ -481,9 +523,10 @@ unsafe fn own_dir(d: &CStr) -> Result<(), (Step, libc::c_int)> {
 
 /// The door `d`, its socket held at `fd`, bound where the child is shown it: the directories
 /// between made its own (0700), an empty file made there, the socket bound over it, and the bind
-/// made read-only, so the child cannot change the socket's mode for the daemon. Passed over at the
-/// first step that fails (the file it made is removed): a door is what a job may use, never what
-/// hides something from it, so the child starts without it.
+/// made read-only where the filesystem's locked flags allow it, so the child cannot change the
+/// socket's mode for the daemon. Passed over at the first step that fails (the file it made is
+/// removed): a door is what a job may use, never what hides something from it, so the child starts
+/// without it.
 unsafe fn bind_door(fd: libc::c_int, d: &Door) {
     for dir in &d.dirs {
         if libc::mkdir(dir.as_ptr(), 0o700) != 0 && errno() != libc::EEXIST {

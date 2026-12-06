@@ -348,6 +348,91 @@ fn a_private_directory_is_the_childs_own_and_empty() {
     std::fs::remove_file(run_dir.join("mine.txt")).unwrap();
 }
 
+/// A door from the socket at `from`, shown at `at`, with the socket file's device and inode as the
+/// daemon reads them once it has bound it.
+fn door(from: &Path, at: &Path) -> MaskDoor {
+    let m = std::fs::symlink_metadata(from).unwrap();
+    MaskDoor {
+        from: from.to_path_buf(),
+        at: at.to_path_buf(),
+        dev: m.dev(),
+        ino: m.ino(),
+    }
+}
+
+/// A door whose path does not hold the daemon's socket when the child opens it is not bound (review
+/// r1's B1): another socket at the path, a link to another socket (the mask, made by the wrapper,
+/// takes the link's target as the path, and that is not the daemon's socket), and, after the mask
+/// was made, the daemon's socket swapped for a link to another socket (opened without following a
+/// link in its last part) or for another socket. The child starts all the same, and sees nothing
+/// at the door's place; the door that is the daemon's socket is bound.
+#[test]
+fn a_door_whose_socket_is_not_the_daemons_own_is_not_bound() {
+    let f = floor();
+    let run_dir = f.base.join("run");
+    let doors = f.base.join("doors");
+    std::fs::create_dir(&run_dir).unwrap();
+    std::fs::create_dir(&doors).unwrap();
+    let real = doors.join("door.sock");
+    let daemon = UnixListener::bind(&real).unwrap();
+    let other = doors.join("other.sock");
+    let _other = UnixListener::bind(&other).unwrap();
+    let link = doors.join("link.sock");
+    std::os::unix::fs::symlink(&other, &link).unwrap();
+    let theirs = door(&real, &run_dir.join("x"));
+    let as_daemons = |from: &Path, at: &str| MaskDoor {
+        from: from.to_path_buf(),
+        at: run_dir.join(at).join("S.gpg-agent"),
+        ..theirs.clone()
+    };
+    let spec = MaskSpec {
+        hide: vec![doors],
+        private: vec![run_dir.clone()],
+        doors: vec![
+            as_daemons(&other, "another"),
+            as_daemons(&link, "linked"),
+            as_daemons(&real, "real"),
+        ],
+    };
+    let m = Mask::new(&spec).unwrap();
+    let script = format!(
+        "for d in another linked real; do if test -S {r}/$d/S.gpg-agent; then echo bound-$d; \
+         else echo none-$d; fi; done; echo started",
+        r = run_dir.display()
+    );
+    let (out, code) = run(Some(&m), &script, &f.base);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        out.contains("none-another\n"),
+        "another socket at the path: {out}"
+    );
+    assert!(
+        out.contains("none-linked\n"),
+        "a link to another socket: {out}"
+    );
+    assert!(
+        out.contains("bound-real\n"),
+        "the daemon's own socket: {out}"
+    );
+    // After the mask was made, the daemon's socket is swapped for a link to another socket.
+    drop(daemon);
+    std::fs::remove_file(&real).unwrap();
+    std::os::unix::fs::symlink(&other, &real).unwrap();
+    let (out, code) = run(Some(&m), &script, &f.base);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("none-real\n"), "swapped for a link: {out}");
+    // And for another socket at the same path.
+    std::fs::remove_file(&real).unwrap();
+    let _swapped = UnixListener::bind(&real).unwrap();
+    let (out, code) = run(Some(&m), &script, &f.base);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        out.contains("none-real\n"),
+        "swapped for another socket: {out}"
+    );
+    assert!(out.trim_end().ends_with("started"), "{out}");
+}
+
 /// A door (issue 79): a socket the daemon serves, in a directory the mask hides, shown inside a
 /// private directory at a place whose directories the child gets of its own (0700). The child finds
 /// a socket there and reaches the door's listener through it, while the door's own directory lists
@@ -367,17 +452,13 @@ fn a_door_is_shown_inside_a_private_directory_and_its_own_place_stays_hidden() {
         hide: vec![doors.clone()],
         private: vec![run_dir.clone()],
         doors: vec![
-            MaskDoor {
-                from: from.clone(),
-                at: at.clone(),
-            },
-            MaskDoor {
-                from: from.clone(),
-                at: f.base.join("elsewhere/S.gpg-agent"),
-            },
+            door(&from, &at),
+            door(&from, &f.base.join("elsewhere/S.gpg-agent")),
             MaskDoor {
                 from: doors.join("gone.sock"),
                 at: run_dir.join("gone/S.gpg-agent"),
+                dev: 0,
+                ino: 0,
             },
         ],
     };

@@ -2088,16 +2088,15 @@ pub fn build_runtime(
         .unwrap_or_else(std::env::temp_dir);
     // No L1 view shows the floor's paths (M4 17b).
     let sandbox = Arc::new(Sandbox::new(&cfg.sandbox, &roots, &floor_paths));
-    // The signing door's directory, hidden from the first job on, before the door is up (issue 79).
-    if cfg.signing.key.is_some() {
-        sandbox.hide(cfg.state_dir().join(crate::signing::DIR));
-    }
     let cpu = crate::cpu::CpuPool::for_host();
     // AWS (row 29, C1): its tools when the config binds an account. Nothing
     // runs until a call, or the daemon's check after serving.
     let aws = crate::aws::Aws::from_config(&cfg.aws, secrets.clone()).filter(|_| t.enabled);
     let google = crate::google::build(cfg, &secrets, t.enabled);
     let proc_env = job_env(&t.proc_env);
+    // With a signing key, what the door's setup will cover, covered from the first job on (issue 79,
+    // review r1's B1): the door's directory, made now, and the agent's key files and home sockets.
+    crate::signing::cover_from_the_start(cfg, &proc_env, &sandbox);
     // The language servers (L2): their tools when [lsp] is on. Nothing
     // starts until a call for a file of a server's language.
     let lsp = (t.enabled && cfg.lsp.enabled)

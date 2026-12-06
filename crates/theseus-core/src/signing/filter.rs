@@ -66,7 +66,10 @@ fn keygrip(w: &[u8]) -> Option<String> {
 
 /// Whether `w` is a hash for `SETHASH`: an even count of hex digits, 2 to 128 (SHA-512's).
 fn is_hash(w: &[u8]) -> bool {
-    !w.is_empty() && w.len() <= 128 && w.len() % 2 == 0 && w.iter().all(u8::is_ascii_hexdigit)
+    !w.is_empty()
+        && w.len() <= 128
+        && w.len().is_multiple_of(2)
+        && w.iter().all(u8::is_ascii_hexdigit)
 }
 
 /// Whether `w` is `SETHASH`'s algorithm: libgcrypt's number, one to three digits.
