@@ -455,6 +455,7 @@ impl Core {
                 what: &what,
             },
         )?;
+        let _one = answering();
         let pr = self.open_proposal(&p.judgment)?;
         self.accept_open(pr, p, &who)
     }
@@ -474,6 +475,7 @@ impl Core {
                 what: &what,
             },
         )?;
+        let _one = answering();
         let pr = self.open_proposal(&p.judgment)?;
         self.reject_open(pr, p.note.as_deref(), &who)
     }
@@ -522,6 +524,20 @@ impl Core {
         let o = self.runner.ontology.snapshot(&self.store)?;
         Ok(answered(&o, &pr, label_id, "rejected", None))
     }
+}
+
+/// One proposal answer at a time (a card pressed twice, a card and the cockpit at once): the check
+/// that a proposal is still open and the label that answers it are one step, so two overlapping
+/// answers write one label and the later finds it answered (theseus-p4k9). Taken by the five
+/// answering methods (accept, reject, never and the bulk accept and reject) once they are judged,
+/// and by nothing else; none of them awaits, so nothing that holds it waits on anything.
+static ANSWERING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// The turn to answer proposals, held until the answer is written.
+pub(super) fn answering() -> std::sync::MutexGuard<'static, ()> {
+    ANSWERING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// The topic an accept joins, and the topic it makes: the proposal's own;
