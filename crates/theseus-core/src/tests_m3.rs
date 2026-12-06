@@ -2297,13 +2297,13 @@ async fn a_per_tool_override_makes_the_same_command_wait_under_notify() {
 
 #[tokio::test]
 async fn under_open_a_floor_path_still_waits_and_is_never_refused() {
-    // The rig's store is `<state>/store`, beside the workspace `<state>/work`.
+    // A path the call is given: the floor reads no command line (the owner,
+    // 2026-12-05), so the floored path is a file tool's, the 1Password CLI's
+    // credentials under the test's own home.
+    let creds = format!("{}/.config/op/config", std::env::var("HOME").unwrap());
     let r = rig_with(
         vec![
-            Scripted::tools(
-                "",
-                &[("t1", "proc_run", json!({"argv": ["cat", "../store/any"]}))],
-            ),
+            Scripted::tools("", &[("t1", "fs_read", json!({ "path": creds }))]),
             Scripted::text("Understood, I will not read it."),
         ],
         |cfg| cfg.policy.enforcement = Posture::Open,
@@ -2317,9 +2317,10 @@ async fn under_open_a_floor_path_still_waits_and_is_never_refused() {
     let pending = r.core.pending_confirms(&res.session_id).unwrap();
     assert!(pending[0].floor, "the card is marked as the floor");
     assert!(
-        pending[0].reason.contains(
-            "proc.run — approve (floor: argument `../store/any` is Theseus's own state or the 1Password token)"
-        ),
+        pending[0].reason.contains("fs.read — approve (floor: ")
+            && pending[0]
+                .reason
+                .ends_with("is Theseus's own state or the 1Password token)"),
         "{}",
         pending[0].reason
     );

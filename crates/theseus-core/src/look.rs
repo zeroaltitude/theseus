@@ -4,11 +4,12 @@
 //!
 //! Asked whether a model's profile was set up and whether its key was in the
 //! vault, a turn ran Theseus's own command line and the vault's program in the
-//! shell. The floor holds a shell command that names either, at every setting
-//! (`policy.rs`, `runs_program`), so each was a card the owner had to press;
-//! and the vault's program in a shell has no session by design (the daemon's
-//! token is never given to a command a turn runs), so it could not have
-//! answered. The floor is as it was. These tools are the way to look:
+//! shell. Each was a card the owner had to press, and the vault's program in a
+//! shell has no session by design (the daemon's token is never given to a
+//! command a turn runs), so it could not have answered. Since 2026-12-05 no
+//! security decision reads a command line, so such a command is judged by its
+//! posture like any other; it still cannot answer. These tools are the way to
+//! look:
 //!
 //! - **`look.theseus`** (`look/theseus.rs`): the profiles and the live one,
 //!   each provider and whether its key resolved, the daemon's health, the
@@ -165,7 +166,7 @@ impl Tool for LookTheseus {
          (`ontology`), its kinds, categories \
          and pending proposals, and the people it holds by name; `proposals`: Jev's waiting ones, paged, \
          a person once, to go through with the owner. Use this for such questions; Theseus's \
-         own command line in a shell is not the way, and the floor holds it. Never a key's value. Changes \
+         own command line in a shell is not the way. Never a key's value. Changes \
          nothing. Offered only to the owner, in a private place."
     }
 

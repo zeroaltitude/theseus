@@ -744,8 +744,9 @@ fn decision(r: &OwnFiles, tool: &str, input: &Value) -> crate::policy::Decision 
 ///   consulting `Access` (`ToolPolicy::floor`), so a **read** of the config
 ///   waits too -- the one real cost, which the owner was told of in as many
 ///   words and accepted (Discord DM, 2026-11-10 14:53).
-/// - `proc.run` naming either path as an argument waits, by the floor's
-///   `path_args` branch, so `cat` and `sed` are no way round it.
+/// - `proc.run` naming either path in its command is the posture's: no
+///   security decision reads a command line (the owner, 2026-12-05), and a
+///   shell can spell a path any number of ways.
 /// - `open`, `notify` and `approve` all wait: the floor is read in
 ///   `preempted`, before the allow list and before the posture, so no
 ///   `[policy]` line and no allow-list entry can open it.
@@ -758,7 +759,6 @@ async fn neither_file_is_reachable_at_any_posture_or_by_argument() {
             for (tool, input) in [
                 ("fs.write", json!({"path": &p, "content": "x\n"})),
                 ("fs.read", json!({"path": &p})),
-                ("proc.run", json!({"argv": ["cat", &p]})),
             ] {
                 let d = decision(&r, tool, &input);
                 assert_eq!(
@@ -772,13 +772,23 @@ async fn neither_file_is_reachable_at_any_posture_or_by_argument() {
                 assert!(d.notify.is_none(), "{tool} on {what}: {}", d.reason);
             }
         }
-        // Not vacuous: the same three calls on an ordinary path inside the
-        // roots are the posture's, and none of them is the floor's.
+        // Not vacuous: the same calls on an ordinary path inside the roots
+        // are the posture's, and none of them is the floor's; nor is a
+        // command that names either floored file in its text.
         let other = r.root.join("notes.txt").to_string_lossy().into_owned();
+        let (config, agents) = (
+            r.config.to_string_lossy().into_owned(),
+            r.agents.to_string_lossy().into_owned(),
+        );
         for (tool, input) in [
             ("fs.write", json!({"path": &other, "content": "x\n"})),
             ("fs.read", json!({"path": &other})),
             ("proc.run", json!({"argv": ["cat", &other]})),
+            ("proc.run", json!({"argv": ["cat", &config]})),
+            (
+                "proc.run",
+                json!({"command": format!("sed -n 1p {agents}")}),
+            ),
         ] {
             let rt = &r.core.tools;
             let t = rt.registry.get(tool).unwrap().clone();

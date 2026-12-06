@@ -3,9 +3,9 @@
 //! whether each one's key resolved, the daemon's health and the build.
 //!
 //! A turn used to run Theseus's own command line for this, and the shell is
-//! the wrong way to look: a command that names a program the floor protects is
-//! held at every setting, and a card for a look is a question the owner should
-//! not be asked. The daemon knows all of it already; this words it.
+//! the wrong way to look: its answer comes back as terminal text, and a card
+//! for a look is a question the owner should not be asked. The daemon knows
+//! all of it already; this words it.
 //!
 //! **What it never gives.** A key's value, the vault item it comes from, and
 //! the text of a failure: a provider's key is `ready`, `still resolving` or

@@ -204,7 +204,7 @@ function SandboxSettings({ s, now }: { s?: SandboxHealth; now: number }) {
         <Pill tone={s.default === 'l1' ? 'ok' : 'idle'}>{s.default}</Pill>
       </Setting>
       <Setting label="jobs since the start">{jobsWords(s)}</Setting>
-      <Setting label="always in L1" hint="[sandbox] l1_argv: the programs that always run in L1, matched as allow_argv matches">
+      <Setting label="always in L1" hint="[sandbox] l1_argv: the programs that always run in L1, each an argv prefix">
         {s.l1_argv.length
           ? <span className="flex flex-wrap gap-1">{s.l1_argv.map((a) => <code key={a} className="rounded bg-black/30 px-1.5 py-0.5 text-[11px] text-tool">{a}</code>)}</span>
           : <span className="text-ink-faint">none listed: a job runs in L1 when its call asks for it</span>}

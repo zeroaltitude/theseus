@@ -437,7 +437,9 @@ fn check_runs_the_l1_self_test_on_demand() {
 
 /// The contract, by a probe script in L1 (design §3, 17b's tests), and the
 /// same script at L0 beside it. The store is named only in L1: at L0 its
-/// path is on the floor, which asks.
+/// path is on the floor, which asks. Since 2026-12-05 the daemon's socket is
+/// not there at L0 either: every L0 command runs under the light mask, which
+/// covers it (`docs/design/shell-mask.md`); the rest of L0 is the contrast.
 #[test]
 fn a_probe_script_in_l1_shows_the_contract_and_l0_the_contrast() {
     let r = Rig::start(|_| {});
@@ -460,11 +462,16 @@ fn a_probe_script_in_l1_shows_the_contract_and_l0_the_contrast() {
     assert_eq!(said(l1, "gh"), "out", "gh is not logged in");
     assert_eq!(said(l1, "sock"), "no", "the daemon's socket is not there");
     assert_eq!(said(l1, "store"), "0", "the store is not there");
-    // At L0, the same uid, but the operator's HOME, host, and socket.
+    // At L0, the same uid, the operator's HOME and host, and no socket: the
+    // light mask covers it.
     assert_eq!(said(l0, "uid"), uid);
     assert_eq!(said(l0, "home"), "1");
     assert_ne!(said(l0, "host"), "theseus-l1");
-    assert_eq!(said(l0, "sock"), "yes");
+    assert_eq!(
+        said(l0, "sock"),
+        "no",
+        "the mask covers the daemon's socket"
+    );
     assert!(!l0.contains("L1"), "{l0}");
     // The surfaces: the gate's record, the job's start, the ledger.
     let started = r.ledger("sandbox.started");
@@ -988,6 +995,7 @@ fn the_jobs_bench_l1_row() {
                 ..Default::default()
             }),
             cgroup: None,
+            mask: None,
         };
         job::spawn_detached(&theseusd, &[job::WRAPPER_MODE], &spool, &args).unwrap();
         let t0 = Instant::now();

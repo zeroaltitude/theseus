@@ -240,25 +240,9 @@ impl Tool for Send {
                 access: Access::Exec,
             }],
             argv: Some(t.argv.clone()),
-            // The text itself, which the terminal's program reads and the
-            // argv above does not name: the gate reads the paths its words
-            // name, so a floored path typed into a shell is held as the same
-            // path in a `proc.run` argv is (the floor reviewer's F1,
-            // 2026-11-10, proven as `b6floor-probe.sh`). Until this line,
-            // `term.open {argv:["bash"]}` and then a typed command reached
-            // Theseus's own state with nothing asked and nothing said.
-            //
-            // Since B6c's floor-reads-programs row it gives the floor the
-            // PROGRAMS of the commands in the text too, at a command's first
-            // word: with everything above already in place,
-            // `term.send {text:"op item get x --reveal\n"}` was still
-            // `floor=false fails_open=true`, because the floor saw the paths
-            // the text NAMES and not the programs it RUNS (the round-3
-            // reviewer's R3-E; `policy::floor_view` is where the width of
-            // each is decided). The terminal's own `argv` is NOT what answers
-            // that — keying on it is the list of shell names the floor-shapes
-            // row deleted — so nothing here reads it for that purpose.
-            lines: a.text.iter().cloned().collect(),
+            // The text it types is not read by the gate: no security decision
+            // reads a command line (the owner, 2026-12-05), and a terminal's
+            // typed line is one. Its program's posture decides.
             ..Default::default()
         })
     }

@@ -35,8 +35,8 @@ use crate::scrub::{Cuts, Scrubber};
 
 mod guarded;
 pub(crate) mod prompt_floor;
-pub(crate) use guarded::floor_without_prompt_files;
 pub use guarded::sandbox_for;
+pub(crate) use guarded::{copies_beside, floor_without_prompt_files, in_a_copy};
 use guarded::{guarded_paths, state_dir_in_use};
 pub(crate) mod batch;
 mod calls;
@@ -351,7 +351,7 @@ pub struct ToolRuntime {
     /// file tools reach (the place rule, theseus-nbsh).
     pub public_roots: Vec<PathBuf>,
     /// The sealed holdout sets' path, which the gate refuses every call that
-    /// reaches (theseus-pw1q.5).
+    /// is given it as a path (theseus-pw1q.5; a command's text is not read).
     pub sealed: crate::rsi::sealed::Guard,
     /// The jobs turns wait on (Tier 7.1): the drain leaves each one's
     /// completion to its turn, and wakes it.
@@ -444,8 +444,10 @@ fn forbidden_env(name: &str) -> bool {
         || n.contains("SECRET")
         || n.contains("PASSWORD")
         || n.contains("KEY")
-        || n == "LD_PRELOAD"
-        || n == "LD_LIBRARY_PATH"
+        // What steers the dynamic loader (`LD_AUDIT`, `LD_PRELOAD`, every other `LD_*`,
+        // `GLIBC_TUNABLES`, `GCONV_PATH`): it would load code into the job's wrapper, which runs
+        // outside the light mask and L1 (review r1's B1, 2026-12-05).
+        || theseus_kernel::job::loader_var(&n)
 }
 
 /// The job environment from `[tools] proc_env`: each configured name the
@@ -582,8 +584,6 @@ impl ToolRuntime {
             // No tools to call; were one to appear, it would wait.
             policy: ToolPolicy {
                 roots: vec![],
-                allow_argv: vec![],
-                notify_argv: vec![],
                 enforcement: crate::policy::Posture::Approve,
                 tools: BTreeMap::new(),
                 mcp: BTreeMap::new(),
@@ -591,7 +591,6 @@ impl ToolRuntime {
                 confirmer: "operator".into(),
                 floor_paths: vec![],
                 prompt: Default::default(),
-                floor_argv: crate::policy::floor_argv(),
                 private_addresses: Default::default(),
             },
             ctx: ToolCtx::for_tests(&tmp),
@@ -878,18 +877,16 @@ impl ToolRuntime {
             .iter()
             .map(|r| r.display().to_string())
             .collect();
-        let allowed: Vec<String> = self.policy.allow_argv.iter().map(|a| a.join(" ")).collect();
         format!(
             "Tools. You act through tools; every call is recorded, checked against policy, and may wait for the operator's confirmation.\n\
              - Workspace roots: {}. A read, write or run outside them takes its tool's posture, at least notify (the operator sees the path); being outside adds no wait. Theseus's own state and 1Password always wait.\n\
              - Relative paths resolve against the session's directory, which its own block names.\n\
-             - Postures (open runs; notify runs and tells the operator; approve waits for the operator's approval): {}.{}\n\
+             - Postures (open runs; notify runs and tells the operator; approve waits for the operator's approval): {}.\n\
              - Read a file before editing it; keep edits exact and minimal.\n\
              - {}\n\
              - A declined call is final for that request: tell the operator and do not route around it.{}",
             roots.join(", "),
             postures,
-            if allowed.is_empty() { String::new() } else { format!(" proc_run runs these as open: {}.", allowed.join("; ")) },
             crate::task_graph::PLAN_NOTE,
             self.mcp_note(offered) + &ceiling_note,
         )
@@ -2207,7 +2204,8 @@ pub fn build_runtime(
     // Terminals (theseus-n88g.4): each program gets the job environment.
     let terms = Arc::new(
         crate::term::Terms::new(proc_env.clone())
-            .configured(t.term.keep_background, t.proc_sync_secs),
+            .configured(t.term.keep_background, t.proc_sync_secs)
+            .masked_by(sandbox.clone()),
     );
     if t.enabled {
         for tool in crate::term::tools::all(&terms) {
@@ -2253,8 +2251,6 @@ pub fn build_runtime(
         registry,
         policy: ToolPolicy {
             roots: roots.clone(),
-            allow_argv: cfg.policy.allow_argv.clone(),
-            notify_argv: cfg.policy.notify_argv.clone(),
             enforcement: cfg.policy.enforcement,
             tools: cfg.policy.tools.clone(),
             mcp: cfg.policy.mcp.clone(),
@@ -2262,7 +2258,6 @@ pub fn build_runtime(
             confirmer: crate::turn::OPERATOR.into(),
             floor_paths: floor_paths.clone(),
             prompt: prompt_floor::PromptFloor::of(cfg, &state),
-            floor_argv: crate::policy::floor_argv(),
             private_addresses: cfg.policy.private_addresses,
         },
         ctx: ToolCtx {

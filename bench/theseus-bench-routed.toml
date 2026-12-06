@@ -70,8 +70,6 @@ proc_sync_secs = 900                    # set by the adapter
 
 [policy]
 enforcement = "open"
-allow_argv = []
-notify_argv = []
 private_addresses = "open"
 
 [sandbox]

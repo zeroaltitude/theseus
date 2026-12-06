@@ -69,6 +69,8 @@ mod tests_idle;
 #[cfg(test)]
 mod tests_keep;
 #[cfg(test)]
+mod tests_mask;
+#[cfg(test)]
 mod tests_slots;
 #[cfg(test)]
 mod tests_wait;
@@ -254,6 +256,11 @@ pub struct Terms {
     /// A person's messages queued behind a turn, which a terminal's wait
     /// yields to (theseus-qu1lc): the tool runtime's.
     pub steers: Arc<crate::toolrun::waits::steer::Steers>,
+    /// What a terminal's program is masked from (2026-12-05): the runtime's
+    /// L1 state, whose `mask` names the floor, the daemon's socket and the
+    /// owner's multiplexers. Every terminal a daemon opens has it; a test's
+    /// `Terms` may go without.
+    pub mask: Option<Arc<crate::sandbox::Sandbox>>,
 }
 
 /// The terminal type a program is told it has: the subset `vt` models.
@@ -269,7 +276,14 @@ impl Terms {
             idle_max_ms: MAX_WAIT_MS,
             left: left::Book::default(),
             steers: Arc::default(),
+            mask: None,
         }
+    }
+
+    /// Every program these terminals start, under the light mask of `sandbox`.
+    pub fn masked_by(mut self, sandbox: Arc<crate::sandbox::Sandbox>) -> Self {
+        self.mask = Some(sandbox);
+        self
     }
 
     /// The config's terminal settings.
@@ -346,6 +360,7 @@ impl Terms {
             env.retain(|(ek, _)| ek != k);
             env.push((k.into(), v.into()));
         }
+        let mask = self.mask.as_ref().map(|s| s.mask());
         let pty = pty::Pty::spawn(&pty::Spawn {
             argv,
             cwd: &cwd,
@@ -353,6 +368,7 @@ impl Terms {
             rows,
             cols,
             umask,
+            mask: mask.as_ref(),
         })
         .map_err(|e| format!("could not start {}: {e}", program(argv)))?;
         let id = format!("t{}", self.next.fetch_add(1, Ordering::Relaxed));

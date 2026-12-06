@@ -27,6 +27,6 @@ export function waitedLabel(c: ConfirmRequest, now: number): string | null {
   return `waiting ${waited}`
 }
 
-/** Why the floor holds a call, in the daemon's own words (`needs_you::plain`): which program or path, and where the look is.
+/** Why the floor holds a call, in the daemon's own words (`needs_you::plain`): what it was given, and where the look is.
  *  None for a question the floor did not hold, or one from a daemon that sent no words. */
 export const floorWords = (c: ConfirmRequest): string | null => (c.floor ? c.plain?.held || null : null)

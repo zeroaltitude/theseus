@@ -180,9 +180,11 @@ pub fn what_of(req: &ConfirmRequest, g: &Gloss) -> String {
     }
 }
 
-/// The risk badge: what the call can do, from the tool and what it holds. A
-/// floor hold touches secrets, unless Theseus's own program is the whole of
-/// why it asks (issue 72): that call is badged by what it does, as any other.
+/// The risk badge: what the call can do, from the tool and what it is given.
+/// A floor hold touches secrets. A command's text is never read for the badge
+/// (the owner, 2026-12-05: no security decision reads a command line): a
+/// program's or a terminal's call is read for its working directory alone, and
+/// is otherwise badged by what it does.
 pub fn risk_of(req: &ConfirmRequest) -> &'static str {
     let t = req.tool.as_str();
     // A command run as root has its own badge, whatever it names (lane D).
@@ -194,9 +196,15 @@ pub fn risk_of(req: &ConfirmRequest) -> &'static str {
             .iter()
             .any(|k| s.contains(k))
     };
-    let named = req.input.to_string();
-    let floor_secret = req.floor && !floor::only_the_own_program(&req.reason);
-    if floor_secret || secret(&named) {
+    let given = match t.starts_with("proc.") || t.starts_with("term.") {
+        true => req
+            .input
+            .get("cwd")
+            .map(Value::to_string)
+            .unwrap_or_default(),
+        false => req.input.to_string(),
+    };
+    if req.floor || secret(&given) {
         "touches secrets"
     } else if t == theseus_kernel::BUDGET_TOOL {
         "spends"

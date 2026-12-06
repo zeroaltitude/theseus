@@ -48,6 +48,7 @@ pub fn self_test(l1: &L1) -> Value {
         output_max_bytes: 0,
         sandbox: None,
         cgroup: None,
+        mask: None,
     };
     let null = || -> std::io::Result<OwnedFd> {
         Ok(std::fs::OpenOptions::new()

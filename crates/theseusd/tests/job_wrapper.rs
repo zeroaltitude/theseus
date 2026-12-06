@@ -85,6 +85,7 @@ impl Rig {
             output_max_bytes,
             sandbox: None,
             cgroup: None,
+            mask: None,
         };
         job::spawn_detached(
             Path::new(env!("CARGO_BIN_EXE_theseusd")),
@@ -957,6 +958,7 @@ impl Rig {
             output_max_bytes: job::DEFAULT_OUTPUT_MAX_BYTES,
             sandbox: None,
             cgroup: None,
+            mask: None,
         };
         job::spawn_detached(
             Path::new(env!("CARGO_BIN_EXE_theseusd")),
@@ -1024,4 +1026,128 @@ fn a_descendant_holding_the_output_does_not_hold_the_report_and_its_late_print_i
         std::fs::read_to_string(rig.spool.result_path("act_late")).unwrap(),
         format!("early\nlate {GRANTED}\n")
     );
+}
+
+/// A caller's loader variables never reach the wrapper (review r1's B1, 2026-12-05): the wrapper
+/// runs outside the light mask and L1, so what `LD_AUDIT` or `LD_PRELOAD` names would load there
+/// before any mask is made. The job's environment carries `LD_DEBUG=files` with an
+/// `LD_DEBUG_OUTPUT`, and, where a C compiler is here, an `LD_AUDIT` canary that leaves a file when
+/// a loader takes it: no process the job started leaves either, and its command runs. Each is first
+/// shown to work in a plain `sh` given the same variable, so the test is not empty.
+#[test]
+fn no_loader_variable_reaches_the_wrapper_or_its_command() {
+    let rig = Rig::new();
+    let fired = rig.path("audit-fired");
+    let control = std::process::Command::new("sh")
+        .args(["-c", "true"])
+        .env("LD_DEBUG", "files")
+        .env("LD_DEBUG_OUTPUT", rig.path("control-debug"))
+        .status()
+        .unwrap();
+    assert!(control.success());
+    assert!(
+        traces(&rig, "control-debug") > 0,
+        "the loader writes where the variable reaches"
+    );
+    let mut env = vec![
+        (
+            "PATH".to_string(),
+            std::env::var("PATH").unwrap_or_default(),
+        ),
+        ("LD_DEBUG".to_string(), "files".to_string()),
+        (
+            "LD_DEBUG_OUTPUT".to_string(),
+            rig.path("job-debug").display().to_string(),
+        ),
+    ];
+    match audit_canary(&rig, &fired) {
+        Some(so) => {
+            let plain = std::process::Command::new("sh")
+                .args(["-c", "true"])
+                .env("LD_AUDIT", &so)
+                .status()
+                .unwrap();
+            assert!(
+                plain.success() && fired.exists(),
+                "the canary loads in a plain sh"
+            );
+            std::fs::remove_file(&fired).unwrap();
+            env.push(("LD_AUDIT".to_string(), so.display().to_string()));
+        }
+        None => eprintln!(
+            "no C compiler here: the LD_AUDIT canary is not built; LD_DEBUG alone is checked"
+        ),
+    }
+    let args = WrapperArgs {
+        spool_dir: rig.spool.dir().to_path_buf(),
+        correlation_id: "act_loader".into(),
+        deadline_ms: 60_000,
+        notify_socket: None,
+        argv: vec!["sh".into(), "-c".into(), "echo ran-$((1+1))".into()],
+        cwd: Some(rig.dir.path().to_path_buf()),
+        env,
+        umask: None,
+        redact: vec![],
+        output_max_bytes: job::DEFAULT_OUTPUT_MAX_BYTES,
+        sandbox: None,
+        cgroup: None,
+        mask: None,
+    };
+    job::spawn_detached(
+        Path::new(env!("CARGO_BIN_EXE_theseusd")),
+        &[job::WRAPPER_MODE],
+        &rig.spool,
+        &args,
+    )
+    .unwrap();
+    wait_for("the job's completion", || {
+        rig.spool.read_completion("act_loader").unwrap()
+    });
+    let out = std::fs::read_to_string(rig.spool.result_path("act_loader")).unwrap();
+    assert!(out.contains("ran-2"), "the command ran: {out}");
+    assert_eq!(
+        traces(&rig, "job-debug"),
+        0,
+        "a loader variable reached a process of the job"
+    );
+    assert!(
+        !fired.exists(),
+        "the audit canary was loaded by a process of the job"
+    );
+}
+
+/// How many files the loader wrote as `<stem>.<pid>` in the rig's directory.
+fn traces(rig: &Rig, stem: &str) -> usize {
+    std::fs::read_dir(rig.dir.path())
+        .unwrap()
+        .flatten()
+        .filter(|e| {
+            e.file_name()
+                .to_string_lossy()
+                .starts_with(&format!("{stem}."))
+        })
+        .count()
+}
+
+/// A shared object whose `la_version` leaves `fired` when a loader takes it as an audit module,
+/// built with the C compiler `cc` when there is one.
+fn audit_canary(rig: &Rig, fired: &Path) -> Option<PathBuf> {
+    let (src, so) = (rig.path("canary.c"), rig.path("canary.so"));
+    let code = format!(
+        "#include <fcntl.h>\n#include <unistd.h>\n\
+         unsigned int la_version(unsigned int v) {{\n\
+           int fd = open(\"{}\", O_WRONLY | O_CREAT | O_APPEND, 0600);\n\
+           if (fd >= 0) close(fd);\n\
+           return v;\n\
+         }}\n",
+        fired.display()
+    );
+    std::fs::write(&src, code).ok()?;
+    let built = std::process::Command::new("cc")
+        .args(["-shared", "-fPIC", "-o"])
+        .arg(&so)
+        .arg(&src)
+        .status()
+        .ok()?;
+    built.success().then_some(so)
 }

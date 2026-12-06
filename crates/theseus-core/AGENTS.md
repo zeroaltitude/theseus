@@ -2620,7 +2620,7 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   (`Core::warm_modes`, `load_modes`: each session's newest row, a retired session's none; an older row's `steps` is
   ignored). The gate's step is
   `modes::gate`, run inside `Layer::Mode` right after the policy's step and under its conditions (a call the tool's posture
-  alone made wait, private place, no L1, no floor, no `env`, no tightening, `args_within_roots`): `edits` runs `fs.edit`,
+  alone made wait, private place, no L1, no floor, no `env`, no tightening): `edits` runs `fs.edit`,
   `fs.write` and `fs.patch` whose every canonical resource is under the session's directory at `notify` (it asks
   `grants::covers` with an edits grant it holds for the call), `auto` runs any such call at `notify`; the notice says
   `ran in edits mode: edits under <dir>, this conversation`. `plan` is a refusal, not a posture: `ToolRuntime::refusal_at`

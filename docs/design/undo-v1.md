@@ -45,7 +45,7 @@ One judgment, two consumption points, on opposite sides of the order.
 ```
 ToolRuntime::judge  (crates/theseus-core/src/toolrun/batch.rs:35)
   |
-  |-- the outright refusals: sealed.refusal_of_input, then refusal_at
+  |-- the outright refusals: sealed.refusal_of_input (gone 2026-12-05), then refusal_at
   |     (the sealed holdout, the place rule, the place ceiling, plan mode,
   |      the helper's set, the injection freeze)
   |
@@ -193,7 +193,8 @@ A call the gate was going to refuse outright must not have its content, its targ
 terminal tail and the bytes it was about to write serialised and sent to a model first. The set that
 refuses outright is, in `crates/theseus-core/src/toolrun/batch.rs:35 ToolRuntime::judge`:
 
-1. `self.sealed.refusal_of_input(input)` — the sealed holdout sets, on the call's raw input;
+1. `self.sealed.refusal_of_input(input)` — the sealed holdout sets, on the call's raw input (removed on 2026-12-05:
+   no security decision reads a command line; the plan's check in 2 remains, and the mask covers the sets in a shell child);
 2. `self.refusal_at(at, tool, plan)` (`crates/theseus-core/src/policy/modes.rs:136`), which is
    `ToolRuntime::refusal` (`crates/theseus-core/src/toolrun/order.rs:73`: the sealed holdout again on
    the plan, then `places::refusal`, then the place's ceiling) followed by `plan_refusal`,

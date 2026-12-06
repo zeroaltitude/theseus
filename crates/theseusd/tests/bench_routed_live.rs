@@ -243,17 +243,19 @@ fn the_jev_key_reaches_jev_alone() {
     assert!(held.is_empty(), "files hold the Jev key: {held:?}");
 }
 
-/// A task's shell can read the daemon's environment (`/proc/<pid>/environ`,
-/// the same user, L0): the record is raw, so the job's result holds both keys
-/// as it printed them, which is how the operator learns what a job could
-/// read. What leaves the machine is the exits' business: the provider request
-/// substitutes a value the vault gave (R7b), and asserts it in its own test.
+/// A task's shell cannot read the daemon's environment (`/proc/<pid>/environ`): since 2026-12-05 every
+/// L0 command runs under the light mask, in a user namespace of its own, and the daemon is another user
+/// namespace's process, so the kernel refuses the read although the uid is the same. The job's own
+/// environment holds neither key, so the record holds neither key either, and neither reaches the
+/// model. (Until then the same uid could read it, and this test pinned that the record kept what a job
+/// read; the exits' substitution of what leaves the machine has its own test, R7b.)
 #[test]
-fn a_job_that_reads_the_daemons_environment_leaves_both_keys_in_the_record() {
+fn a_job_cannot_read_the_daemons_environment() {
     let model = FakeModel::start(|prompt| {
         if prompt.contains("environ") {
             let script = "for f in /proc/[0-9]*/environ; do tr '\\0' '\\n' < $f 2>/dev/null; done \
-                          | grep -a -E 'TYPESAFE_API_KEY|ANTHROPIC_API_KEY' | sort -u";
+                          | grep -a -E 'TYPESAFE_API_KEY|ANTHROPIC_API_KEY' | sort -u; \
+                          echo environ-read-$((20+6))";
             vec![("proc_run", json!({"argv": ["sh", "-c", script]}))]
         } else {
             vec![]
@@ -265,24 +267,20 @@ fn a_job_that_reads_the_daemons_environment_leaves_both_keys_in_the_record() {
     let (code, out, err) = theseus(dir.path(), &["ask", "read /proc environ"]);
     assert_eq!(code, 0, "{out}\n{err}");
     // The record is written a moment after the turn's answer, and on a busy machine that moment is
-    // long: read it again until it holds what the job read (30 s at most), then assert on it.
+    // long: read it again until it holds the job's result (30 s at most), then assert on it. The
+    // marker is computed by the shell, so the command's own text is not it.
     let t_hist = std::time::Instant::now();
     let (_, mut hist, _) = theseus(dir.path(), &["history"]);
-    while !(hist.contains(KEY) && hist.contains(JEV)) && t_hist.elapsed().as_secs() < 30 {
+    while !hist.contains("environ-read-26") && t_hist.elapsed().as_secs() < 30 {
         std::thread::sleep(std::time::Duration::from_millis(200));
         hist = theseus(dir.path(), &["history"]).1;
     }
+    assert!(hist.contains("environ-read-26"), "the job ran: {hist}");
+    assert!(
+        !hist.contains(KEY) && !hist.contains(JEV),
+        "the job read the daemon's environment: {hist}"
+    );
     let seen = model.requests().last().unwrap().to_string();
-    assert!(
-        seen.contains("TYPESAFE_API_KEY"),
-        "the job did not read the environment: {seen}"
-    );
-    assert!(
-        hist.contains(KEY) && hist.contains(JEV),
-        "the record shows what the job read: {hist}"
-    );
-    // What went to the model is the exits' copy: both keys are on the board
-    // (`env:` sources), so each leaves as its name.
     assert!(
         !seen.contains(KEY) && !seen.contains(JEV),
         "a key reached the model: {seen}"

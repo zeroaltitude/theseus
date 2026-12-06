@@ -41,6 +41,7 @@ pub(crate) fn posture(p: Posture) -> impl FnOnce(&mut Config) {
 pub(crate) fn echoes() -> Arc<dyn Provider> {
     Arc::new(RunsOnce {
         argv: vec!["echo".into(), "hi".into()],
+        cwd: None,
     })
 }
 

@@ -1071,8 +1071,8 @@ pub struct ConfirmRequest {
     /// When the question stops holding; 0 for a budget question, which
     /// holds until it is answered or a newer one replaces it.
     pub expires_at_ms: u64,
-    /// The floor asks: the call touches Theseus's own binary or state, or the
-    /// 1Password CLI or token. It asks at every posture.
+    /// The floor asks: a path the call is given is Theseus's own state or the
+    /// 1Password token. It asks at every posture.
     #[serde(default)]
     pub floor: bool,
     /// Set on a budget question (`tool` is `budget.reset`): the figures it

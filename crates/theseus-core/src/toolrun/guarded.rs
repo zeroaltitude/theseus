@@ -102,6 +102,73 @@ pub(crate) fn beside(p: &std::path::Path, files: &[PathBuf]) -> bool {
     })
 }
 
+/// Whether `p` is a copy kept beside one of the floor's own paths, or inside
+/// one: an entry of the same directory named as a floor path with a `.` and
+/// more after it (a backup or a temporary file, as a hand's
+/// `bindings.toml.bak-<when>` beside `bindings.toml` is, and as the prompt
+/// files' copies are, [`beside`]), or a store's cold copy, named as the store
+/// with `-cold-` and more after it (an install's
+/// `store-cold-<when>-format<n>` beside `store`). A copy holds what its
+/// original holds, so the floor holds it too (Tabitha's ruling of 2026-12-05
+/// 13:35 on the floor's gaps, issue 72). It reads the name, not a list made at
+/// the start, so a copy made since is held as well. A name that only begins
+/// the same way is not a copy (`crashes-old` beside `crashes`,
+/// `tests_floor_crash`).
+pub(crate) fn in_a_copy(p: &std::path::Path, floor: &[PathBuf]) -> bool {
+    p.ancestors().any(|a| copy_beside(a, floor))
+}
+
+/// Whether `a` itself is named as a copy of one of `floor`, in its directory.
+fn copy_beside(a: &std::path::Path, floor: &[PathBuf]) -> bool {
+    let (Some(dir), Some(name)) = (a.parent(), a.file_name().and_then(|n| n.to_str())) else {
+        return false;
+    };
+    floor.iter().any(|f| {
+        f.parent() == Some(dir)
+            && f.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| named_after(name, n))
+    })
+}
+
+/// `name` is `original` with a `.` and something more after it, or, when
+/// `original` is a store's name, the store's with `-cold-` and something more.
+fn named_after(name: &str, original: &str) -> bool {
+    let Some(rest) = name.strip_prefix(original) else {
+        return false;
+    };
+    let more = |sep: &str| rest.len() > sep.len() && rest.starts_with(sep);
+    more(".") || (crate::rpc::STORE_DIR_NAMES.contains(&original) && more("-cold-"))
+}
+
+/// The copies beside `floor`'s paths that are there now ([`in_a_copy`]), each
+/// once and none of `floor` itself: what an L1 view and the light mask, which
+/// cover only what exists, cover beside the floor.
+pub(crate) fn copies_beside(floor: &[PathBuf]) -> Vec<PathBuf> {
+    let mut dirs: Vec<&std::path::Path> = Vec::new();
+    for d in floor.iter().filter_map(|f| f.parent()) {
+        if !dirs.contains(&d) {
+            dirs.push(d);
+        }
+    }
+    let mut out: Vec<PathBuf> = Vec::new();
+    for dir in dirs {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            continue;
+        };
+        for p in entries.flatten().map(|e| dir.join(e.file_name())) {
+            if !floor.contains(&p) && !out.contains(&p) && copy_beside(&p, floor) {
+                out.push(p);
+            }
+        }
+    }
+    out
+}
+
+/// The file the key of Theseus's own MCP server is kept in, in the state dir
+/// (Tabitha's ruling of 2026-12-05 13:35: one of the floor's gaps).
+const MCP_SERVER_KEY: &str = "mcp-server-key";
+
 /// The workspace's roots and the floor's paths from `cfg` alone, over the
 /// state dir in use ([`state_dir_in_use`]): what the gate guards, and what no
 /// L1 view shows (M4 17b). The prompt files are on it (issue 23).
@@ -159,12 +226,17 @@ fn base_paths(cfg: &crate::Config) -> (Vec<PathBuf>, Vec<PathBuf>) {
     // list with two readers, or the next mode's store name diverges them
     // again -- which is the ruling this project already made one level up,
     // for the state dir itself (theseus-3i6d1, the floor review's F2).
+    // The index beside each store (`index`, `index-stdio`: the tender's
+    // index of the whole history, and its socket) is the store's own text in
+    // another shape, so it is floored with it (2026-12-05).
     let mut floor_paths: Vec<PathBuf> = Vec::new();
     for name in crate::rpc::STORE_DIR_NAMES {
         let store = state.join(name);
         let spool = crate::rpc::spool_dir(&store);
+        let index = crate::tender::index_dir(&store);
         floor_paths.push(canon_path(store));
         floor_paths.push(canon_path(spool));
+        floor_paths.push(canon_path(index));
     }
     floor_paths.extend([
         // The directory a config change keeps its candidates, the copies
@@ -188,6 +260,9 @@ fn base_paths(cfg: &crate::Config) -> (Vec<PathBuf>, Vec<PathBuf>) {
         canon_path(crate::crash::file(&state, "socket")),
         canon_path(crate::crash::file(&state, "stdio")),
         canon_path(state.join(crate::crash::DIR)),
+        // The key file of Theseus's own MCP server: whoever reads it is a
+        // client of that server (2026-12-05).
+        canon_path(state.join(MCP_SERVER_KEY)),
         canon("~/.config/op"),
     ]);
     // The token file the daemon was given, by flag or by environment, the
@@ -223,6 +298,11 @@ fn base_paths(cfg: &crate::Config) -> (Vec<PathBuf>, Vec<PathBuf>) {
             .into_iter()
             .map(canon_path),
     );
+    // The copies kept beside any of them that are there now, by name
+    // (`store-cold-*`, `bindings.toml.bak-*`): no L1 view shows them either.
+    // The gate holds one made later by its name ([`in_a_copy`]).
+    let copies = copies_beside(&floor_paths);
+    floor_paths.extend(copies);
     (roots, floor_paths)
 }
 
@@ -519,6 +599,96 @@ mod tests {
             without.contains(&state.join("store")),
             "the rest of the floor is"
         );
+    }
+
+    /// The floor's gaps of 2026-12-05 (Tabitha's ruling of 13:35): the MCP
+    /// server's key file and the index beside each store are floored and
+    /// hidden from every L1 view, each by its own name, written as words on
+    /// purpose: a rename that moved one off the floor reds here.
+    #[test]
+    fn the_mcp_servers_key_and_the_index_are_floored_and_hidden() {
+        let state = std::path::Path::new("/nonexistent/theseus-guarded/gaps");
+        let cfg = cfg_over(state);
+        let floor = guarded_paths(&cfg).1;
+        let hidden = super::sandbox_for(&cfg).job_view().hidden;
+        for name in ["mcp-server-key", "index", "index-stdio"] {
+            let path = state.join(name);
+            assert!(floor.contains(&path), "{name} is not floored: {floor:?}");
+            assert!(hidden.contains(&path), "{name} is not hidden: {hidden:?}");
+        }
+    }
+
+    /// A copy kept beside a floor path is the floor's too: a cold copy of a
+    /// store, a bindings file's backups. Those there when the floor is made
+    /// are on its list (and so hidden from every L1 view); the gate holds one
+    /// made later by its name. A name that only begins the same way, or the
+    /// same name in another directory, is not a copy.
+    #[test]
+    fn a_copy_kept_beside_a_floor_path_is_floored() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = dir.path().canonicalize().unwrap();
+        for d in [
+            "store",
+            "store-cold-20261112-2355-format58",
+            "storefront",
+            "x",
+        ] {
+            std::fs::create_dir_all(state.join(d)).unwrap();
+        }
+        for f in [
+            "bindings.toml",
+            "bindings.toml.bak-20261115-2322-notify",
+            "bindings.toml.pre-voice",
+            "bindings.tomlx",
+            "x/store-cold-1",
+        ] {
+            std::fs::write(state.join(f), "").unwrap();
+        }
+        let cfg = cfg_over(&state);
+        let floor = guarded_paths(&cfg).1;
+        let hidden = super::sandbox_for(&cfg).job_view().hidden;
+        for name in [
+            "store-cold-20261112-2355-format58",
+            "bindings.toml.bak-20261115-2322-notify",
+            "bindings.toml.pre-voice",
+        ] {
+            let path = state.join(name);
+            assert!(floor.contains(&path), "{name} is not floored: {floor:?}");
+            assert!(hidden.contains(&path), "{name} is not hidden: {hidden:?}");
+        }
+        for name in ["storefront", "bindings.tomlx", "x", "x/store-cold-1"] {
+            assert!(!floor.contains(&state.join(name)), "{name}: {floor:?}");
+        }
+        // By name, for a copy made after the floor was: inside one too.
+        let held = |p: &str| super::in_a_copy(&state.join(p), &floor);
+        for yes in [
+            "store-cold-20261201-0101-format60/wal/0001",
+            "store-stdio-cold-1",
+            "store.bak",
+            "spool.old/x",
+            "bindings.toml.bak-2",
+            "mcp-server-key.old",
+            "index.copy/sock",
+        ] {
+            assert!(held(yes), "{yes}");
+        }
+        // A name that only begins the same way is not a copy: the crash
+        // files' own control (`tests_floor_crash`) reads `crashes-old` as
+        // before, and only a store's cold copy is named with a dash.
+        for no in [
+            "storefront/x",
+            "store",
+            "store.",
+            "store-cold-",
+            "store-old",
+            "spool-cold-1",
+            "crashes-old/crash-1000-42.json",
+            "bindings.tomlx",
+            "x/store-cold-1",
+            "notes.txt",
+        ] {
+            assert!(!held(no), "{no}");
+        }
     }
 
     /// A copy beside a prompt file is a file of its directory named as the file

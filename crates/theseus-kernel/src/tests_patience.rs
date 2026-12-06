@@ -34,6 +34,7 @@ fn run_in(
         output_max_bytes: DEFAULT_OUTPUT_MAX_BYTES,
         sandbox: None,
         cgroup: None,
+        mask: None,
     };
     let t0 = Instant::now();
     run_wrapper(&args).unwrap();

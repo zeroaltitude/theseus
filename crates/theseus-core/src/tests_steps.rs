@@ -275,15 +275,16 @@ async fn a_batch_whose_steps_all_pass_runs_every_one() {
     assert_eq!(r.rows("tool.job_started").len(), 3);
 }
 
-/// Allow-listed steps run open; a batch with one step that is not runs at
-/// the tool's posture, its reason naming that step.
+/// Steps inside the roots run at an `open` posture; a batch with one step
+/// whose working directory is outside them runs at the notice that step's
+/// label raises it to, its reason naming that step.
 #[tokio::test]
 async fn a_batch_takes_its_strictest_steps_posture() {
-    let listed = json!({"steps": [{"argv": ["true"]}, {"argv": ["printf", "x"]}]});
-    let mixed = json!({"steps": [{"argv": ["true"]}, {"argv": ["ls"]}]});
-    for (batch, want) in [(listed, "open"), (mixed, "notify")] {
+    let inside = json!({"steps": [{"argv": ["true"]}, {"argv": ["printf", "x"]}]});
+    let mixed = json!({"steps": [{"argv": ["true"]}, {"argv": ["ls"], "cwd": "/"}]});
+    for (batch, want) in [(inside, "open"), (mixed, "notify")] {
         let r = rig(vec![run(batch), Scripted::text("Done.")], |c| {
-            c.policy.allow_argv = vec![vec!["true".into()], vec!["printf".into()]];
+            c.policy.enforcement = Posture::Open;
         });
         let res = r.turn("run").await;
         let (posture, floor, reason) = r.gate(&res.session_id);
@@ -296,13 +297,21 @@ async fn a_batch_takes_its_strictest_steps_posture() {
     }
 }
 
+/// The 1Password CLI's credentials directory, which is on the floor: a step
+/// run in it is a path the call is given (the floor reads no command line).
+fn op_dir() -> String {
+    format!("{}/.config/op", std::env::var("HOME").unwrap())
+}
+
 /// A step on the floor makes the whole batch wait as the floor does, its
 /// reason naming the step; nothing runs before the answer.
 #[tokio::test]
 async fn a_step_on_the_floor_makes_the_batch_wait_as_the_floor() {
     let r = rig(
         vec![
-            run(json!({"steps": [{"argv": ["touch", "first"]}, {"argv": ["op", "whoami"]}]})),
+            run(
+                json!({"steps": [{"argv": ["touch", "first"]}, {"argv": ["ls"], "cwd": op_dir()}]}),
+            ),
             Scripted::text("Done."),
         ],
         |c| c.policy.enforcement = Posture::Open,
@@ -312,10 +321,7 @@ async fn a_step_on_the_floor_makes_the_batch_wait_as_the_floor() {
     let (posture, floor, reason) = r.gate(&res.session_id);
     assert_eq!(posture, "approve");
     assert!(floor, "{reason}");
-    assert!(
-        reason.starts_with("step 2 of 2 (`op whoami`): "),
-        "{reason}"
-    );
+    assert!(reason.starts_with("step 2 of 2 (`ls`): "), "{reason}");
     assert!(
         !r.root.join("first").exists(),
         "a step ran before the answer"
@@ -333,7 +339,9 @@ async fn a_step_on_the_floor_makes_the_batch_wait_as_the_floor() {
 async fn a_floor_step_outranks_an_earlier_step_at_the_same_posture() {
     let r = rig(
         vec![
-            run(json!({"steps": [{"argv": ["touch", "first"]}, {"argv": ["op", "whoami"]}]})),
+            run(
+                json!({"steps": [{"argv": ["touch", "first"]}, {"argv": ["ls"], "cwd": op_dir()}]}),
+            ),
             Scripted::text("Done."),
         ],
         |c| c.policy.enforcement = Posture::Approve,
@@ -343,10 +351,7 @@ async fn a_floor_step_outranks_an_earlier_step_at_the_same_posture() {
     let (posture, floor, reason) = r.gate(&res.session_id);
     assert_eq!(posture, "approve");
     assert!(floor, "the floor step sets the batch's gate: {reason}");
-    assert!(
-        reason.starts_with("step 2 of 2 (`op whoami`): "),
-        "{reason}"
-    );
+    assert!(reason.starts_with("step 2 of 2 (`ls`): "), "{reason}");
     assert!(
         !r.root.join("first").exists(),
         "a step ran before the answer"
@@ -489,7 +494,6 @@ async fn a_batch_whose_steps_differ_in_class_is_refused_and_one_class_runs() {
         ],
         |c| {
             c.sandbox.l1_argv = vec![vec!["true".into()]];
-            c.policy.notify_argv = vec![vec!["printf".into(), "two".into()]];
         },
         classes.clone(),
     );

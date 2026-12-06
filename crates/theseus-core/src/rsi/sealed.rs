@@ -626,9 +626,17 @@ impl Guard {
         self.dirs.iter().any(|d| theseus_tools::paths::within(p, d))
     }
 
-    /// Why the gate refuses a plan: it reaches the sealed dir, by a resource
-    /// (resolved, so a link into it is caught) or by a path or the dir's own
-    /// text in its argv, steps, url or summary. No path in the answer.
+    /// Why the gate refuses a plan: a path it is GIVEN reaches the sealed dir.
+    /// That is a resource of its plan (a file tool's path, a command's or a
+    /// terminal's working directory; resolved, so a link into it is caught),
+    /// an MCP call's string argument judged whole as a path
+    /// (`policy::typed_path`), or its URL. No path in the answer.
+    ///
+    /// A command's text is not read, nor any other text of a call's input (the
+    /// owner, 2026-12-05: no security decision reads a command line; the
+    /// inventory's E6). A shell child cannot open the dir whatever its line
+    /// says: the mask covers every floor path, the sealed dir among them, in
+    /// every `proc.run` and terminal child at L0, and L1's view hides it.
     pub fn refusal(&self, plan: &Plan) -> Option<String> {
         if self.is_none() {
             return None;
@@ -638,51 +646,29 @@ impl Guard {
             .iter()
             .find(|r| r.access == theseus_tools::Access::Exec)
             .map(|r| theseus_tools::paths::canonical_best_effort(&r.path));
-        let argvs = plan.argv.iter().chain(plan.steps.iter().flatten());
-        let hit = plan
+        let given = plan
             .resources
             .iter()
-            .any(|r| self.inside(&theseus_tools::paths::canonical_best_effort(&r.path)))
-            || argvs
-                .flatten()
-                .any(|a| self.names(a) || self.argument_reaches(a, cwd.as_deref()))
-            || plan.url.as_deref().is_some_and(|u| self.names(u));
-        hit.then(|| REFUSAL.to_string())
+            .any(|r| self.inside(&theseus_tools::paths::canonical_best_effort(&r.path)));
+        let handed = plan
+            .lines
+            .iter()
+            .any(|s| self.typed_reaches(s, cwd.as_deref()));
+        let url = plan.url.as_deref().is_some_and(|u| self.names(u));
+        (given || handed || url).then(|| REFUSAL.to_string())
     }
 
-    /// Why the gate refuses a call's input: it writes the sealed dir's path
-    /// anywhere, in a shell string or a terminal's keys too.
-    pub fn refusal_of_input(&self, input: &serde_json::Value) -> Option<String> {
-        if self.is_none() {
-            return None;
-        }
-        let text = input.to_string();
-        // JSON escapes a `/` never, but a `\"` or a `\\` could split a
-        // needle; compare against the unescaped strings too.
-        let hit = self.names(&text) || strings_of(input).any(|s| self.names(s));
-        hit.then(|| REFUSAL.to_string())
-    }
-
-    /// Whether a command's argument is a path (`--opt=value` by its value)
-    /// that resolves into the sealed dir from `cwd`, `..` and links followed.
-    fn argument_reaches(&self, arg: &str, cwd: Option<&Path>) -> bool {
-        let v = match arg.split_once('=') {
-            Some((k, v)) if k.starts_with('-') => v,
-            _ if arg.starts_with('-') => return false,
-            _ => arg,
-        };
-        if v.is_empty() || !(v.starts_with(['/', '~', '.']) || v.contains('/')) {
-            return false;
-        }
-        let expanded = crate::config::expand_home(v);
-        let full = if expanded.is_absolute() {
-            expanded
-        } else if let Some(c) = cwd {
-            c.join(expanded)
-        } else {
+    /// Whether a typed string, judged whole as a path, is inside the sealed
+    /// dir: one that is absolute once `~` is read as it is, a relative one from
+    /// the call's working directory when it has one. A relative string with no
+    /// directory to resolve against is the floor's to judge (the sealed dir is
+    /// on the floor, which resolves it against the first root).
+    fn typed_reaches(&self, s: &str, cwd: Option<&Path>) -> bool {
+        let absolute = crate::config::expand_home(s).is_absolute();
+        let Some(dir) = cwd.or(absolute.then_some(Path::new("/"))) else {
             return false;
         };
-        self.inside(&theseus_tools::paths::canonical_best_effort(&full))
+        crate::policy::typed_path(s, dir).is_some_and(|p| self.inside(&p))
     }
 
     /// Whether `text` holds a guarded path (or a relative path that resolves
@@ -692,15 +678,6 @@ impl Guard {
             d.to_str()
                 .is_some_and(|d| !d.is_empty() && d != "/" && text.contains(d))
         })
-    }
-}
-
-fn strings_of(v: &serde_json::Value) -> Box<dyn Iterator<Item = &str> + '_> {
-    match v {
-        serde_json::Value::String(s) => Box::new(std::iter::once(s.as_str())),
-        serde_json::Value::Array(a) => Box::new(a.iter().flat_map(strings_of)),
-        serde_json::Value::Object(o) => Box::new(o.values().flat_map(strings_of)),
-        _ => Box::new(std::iter::empty()),
     }
 }
 

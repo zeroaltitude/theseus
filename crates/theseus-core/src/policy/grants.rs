@@ -21,9 +21,6 @@ use theseus_tools::{paths, Plan};
 
 use super::normalized_argv;
 
-/// The tool `modes` reads a command's `args_within_roots` for.
-pub const RUN_TOOL: &str = "proc.run";
-
 /// The tools an edits grant covers.
 pub const EDIT_TOOLS: [&str; 3] = ["fs.edit", "fs.write", "fs.patch"];
 

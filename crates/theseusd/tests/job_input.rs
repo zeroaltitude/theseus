@@ -28,6 +28,7 @@ fn args(spool: &Spool, id: &str, argv: &[&str]) -> WrapperArgs {
         output_max_bytes: job::DEFAULT_OUTPUT_MAX_BYTES,
         sandbox: None,
         cgroup: None,
+        mask: None,
     }
 }
 

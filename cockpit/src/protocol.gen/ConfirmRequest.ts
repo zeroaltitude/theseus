@@ -28,8 +28,8 @@ reason: string, by: string, requested_at_ms: number,
  */
 expires_at_ms: number, 
 /**
- * The floor asks: the call touches Theseus's own binary or state, or the
- * 1Password CLI or token. It asks at every posture.
+ * The floor asks: a path the call is given is Theseus's own state or the
+ * 1Password token. It asks at every posture.
  */
 floor: boolean, 
 /**

@@ -298,10 +298,11 @@ fn files_holding(p: &Path, needle: &[u8], out: &mut Vec<PathBuf>) {
 
 /// Every setting that would let another call run unasked is set, and each
 /// call of one response still asks on its own card, with no second yes to
-/// offer, worded as root's: an `open` enforcement, an allow list that names
-/// the program, no notify list, the session in auto mode, and the sandbox as
-/// every job's class. Nothing runs before its own press, and one press runs
-/// one call: the second card comes once the first is answered.
+/// offer, worded as root's: an `open` enforcement, the session in auto mode,
+/// and the sandbox as every job's class (the allow and notify lists this test
+/// also set until the command-line floor went are retired, issue 72). Nothing
+/// runs before its own press, and one press runs one call: the second card
+/// comes once the first is answered.
 #[tokio::test]
 async fn every_call_asks_whatever_would_let_another_run_unasked() {
     let script = vec![
@@ -320,8 +321,6 @@ async fn every_call_asks_whatever_would_let_another_run_unasked() {
     ];
     let r = rig(script, |c| {
         c.policy.enforcement = Posture::Open;
-        c.policy.allow_argv = vec![vec!["true".into()], vec!["/bin/bash".into()]];
-        c.policy.notify_argv = vec![];
         c.sandbox.default = crate::sandbox::Class::L1;
     });
     let sid = r.session(Some(&format!("dm:{OWNER}")));

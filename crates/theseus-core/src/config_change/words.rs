@@ -123,12 +123,12 @@ pub const BY_PRESS: &str = "a settings card is answered by its own button, or wi
      in the owner's own terminal: it is never answered in their name from a conversation. Nothing changed";
 
 /// What a yes from words is told for a call the floor holds.
-pub const FLOOR_BY_PRESS: &str = "a call held by the floor (it reaches a protected file or program) is approved by its own button, or with \
+pub const FLOOR_BY_PRESS: &str = "a call held by the floor (it reaches a protected file) is approved by its own button, or with \
      `theseus answer <id> approve` in the owner's own terminal: it is never approved in their name from a conversation. Nothing ran";
 
 /// What a yes from an agent's process (on the CLI or the web socket, not typed
 /// words) is told for a call the floor holds.
-pub const FLOOR_BY_AGENT: &str = "an agent's process cannot approve a call held by the floor (it reaches a protected file or program); \
+pub const FLOOR_BY_AGENT: &str = "an agent's process cannot approve a call held by the floor (it reaches a protected file); \
      the owner approves it by its own button, or with `theseus answer <id> approve` in the owner's own terminal. Nothing ran";
 
 /// What a yes from words is told for the card of `profile.hold`: the owner's yes to it is the

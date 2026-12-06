@@ -52,6 +52,8 @@ pub(crate) fn board() -> Arc<SecretBoard> {
 /// waits ends its turn, so a list of answers would fall out of step.
 pub(crate) struct RunsOnce {
     pub(crate) argv: Vec<String>,
+    /// The call's working directory, when it names one.
+    pub(crate) cwd: Option<String>,
 }
 
 impl Provider for RunsOnce {
@@ -66,9 +68,13 @@ impl Provider for RunsOnce {
         Box::pin(async move {
             let answered = crate::tests_places::answers_a_call(req);
             let argv: Vec<&str> = self.argv.iter().map(String::as_str).collect();
-            let answer = match answered {
-                true => Scripted::text("Done."),
-                false => run("r1", &argv),
+            let answer = match (answered, &self.cwd) {
+                (true, _) => Scripted::text("Done."),
+                (false, None) => run("r1", &argv),
+                (false, Some(cwd)) => Scripted::tools(
+                    "",
+                    &[("r1", "proc_run", json!({ "argv": argv, "cwd": cwd }))],
+                ),
             };
             FakeProvider::scripted(vec![answer])
                 .stream_message(req, on_delta)
@@ -314,14 +320,20 @@ fn same_decision(posture: Posture, held: bool, floor: bool, risky: f64) {
         let jev = FakeJev::start().unwrap();
         jev.script("risky", Jev::Noul(risky));
         jev.script("steered", Jev::Noul(risky));
-        let argv: &[&str] = if floor {
-            &["op", "whoami"]
+        // The floor holds a path a call is given (it reads no command line):
+        // a command run in the 1Password CLI's credentials directory.
+        let (argv, cwd): (&[&str], Option<String>) = if floor {
+            (
+                &["ls"],
+                Some(format!("{}/.config/op", std::env::var("HOME").unwrap())),
+            )
         } else {
-            &["echo", "hi"]
+            (&["echo", "hi"], None)
         };
         let model = || -> Arc<dyn Provider> {
             Arc::new(RunsOnce {
                 argv: argv.iter().map(|a| a.to_string()).collect(),
+                cwd: cwd.clone(),
             })
         };
         let lines = |c: &mut Config| {
@@ -387,13 +399,20 @@ proptest! {
     }
 }
 
-/// The floor still asks, whatever the score: `op` waits at 1%.
+/// The floor still asks, whatever the score: a write to the 1Password CLI's
+/// credentials waits at 1%. (The floor holds a path a call is given; since
+/// 2026-12-05 it reads no command line, so `op whoami` is the posture's.)
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_floor_still_asks() {
     let jev = FakeJev::start().unwrap();
     jev.script("risky", Jev::Noul(0.01));
+    let home = std::env::var("HOME").unwrap();
+    let write = json!({"path": format!("{home}/.config/op/config"), "content": "x"});
     let r = rig(
-        vec![run("r1", &["op", "whoami"]), Scripted::text("Done.")],
+        vec![
+            Scripted::tools("", &[("r1", "fs_write", write)]),
+            Scripted::text("Done."),
+        ],
         Some(&jev),
         |c| {
             c.policy.tools.insert("proc.run".into(), Posture::Open);

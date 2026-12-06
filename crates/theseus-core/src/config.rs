@@ -807,19 +807,12 @@ pub struct PolicyConfig {
     /// The posture every tool and MCP inherits: open | notify | approve.
     #[serde(default)]
     pub enforcement: crate::policy::Posture,
-    /// `proc.run` argv prefixes that run (open) when every path argument is
-    /// inside the roots. A prefix covers any arguments after it.
-    #[serde(default = "default_allow_argv")]
-    pub allow_argv: Vec<Vec<String>>,
-    /// `proc.run` argv prefixes that run at a posture raised to at least
-    /// `notify`, with the program named. A prefix covers any arguments after
-    /// it. It replaces `approve_argv`, which waited for approval (the owner,
-    /// 2026-11-03 09:01: "I want notify_argv instead of approve_argv").
-    #[serde(default = "default_notify_argv")]
-    pub notify_argv: Vec<Vec<String>>,
     /// `approve_argv` named `proc.run` argv prefixes that waited for approval.
-    /// Retired in 1.0.4 for `notify_argv`: read, warned of
-    /// ([`Self::retired`]), ignored and never written back.
+    /// Retired in 1.0.4: read, warned of ([`Self::retired`]), ignored and never
+    /// written back. `allow_argv` and `notify_argv`, the prefix lists that ran a
+    /// command open or raised it to a notice, were retired outright on
+    /// 2026-12-05 (`config/renamed.rs`): no security decision reads a command
+    /// line.
     #[serde(default, skip_serializing)]
     approve_argv: Option<toml::Value>,
     /// Per-tool postures by canonical name, e.g. `"proc.run" = "approve"`.
@@ -853,30 +846,6 @@ pub struct PolicyConfig {
     pub earned: Option<toml::Table>,
 }
 
-fn argvs(v: &[&[&str]]) -> Vec<Vec<String>> {
-    v.iter()
-        .map(|a| a.iter().map(|s| s.to_string()).collect())
-        .collect()
-}
-fn default_allow_argv() -> Vec<Vec<String>> {
-    // No git: its config and attributes can run programs (fsmonitor, textconv,
-    // external diff), and the native git.diff / git.log toollets read history
-    // without the git binary.
-    argvs(&[&["ls"], &["pwd"]])
-}
-fn default_notify_argv() -> Vec<Vec<String>> {
-    // No `op` or `theseusd`: the floor asks for those whatever the lists say.
-    argvs(&[
-        &["sudo"],
-        &["su"],
-        &["doas"],
-        &["rm", "-rf", "/"],
-        &["mkfs"],
-        &["dd"],
-        &["shutdown"],
-        &["reboot"],
-    ])
-}
 fn default_agent_processes() -> Vec<String> {
     ["claude", "codex", "gemini", "aider", "opencode", "openclaw"]
         .map(String::from)
@@ -899,8 +868,6 @@ impl Default for PolicyConfig {
     fn default() -> Self {
         Self {
             enforcement: Default::default(),
-            allow_argv: default_allow_argv(),
-            notify_argv: default_notify_argv(),
             approve_argv: None,
             tools: BTreeMap::new(),
             mcp: BTreeMap::new(),
@@ -1615,20 +1582,19 @@ impl Config {
                 }
             ));
         }
-        // The approve lists (the owner, 2026-11-03 09:01). Their own warning,
-        // because what replaces each one differs: `approve_paths` is gone with
-        // nothing in its place (the floor already refuses what it guarded),
-        // and `approve_argv` became `notify_argv`, which notices rather than
-        // waits — a config left unrenamed loses the notice, so the warning
-        // says so rather than only naming the key.
+        // The approve lists (the owner, 2026-11-03 09:01). Their own warning:
+        // `approve_paths` is gone with nothing in its place (the floor already
+        // refuses what it guarded), and `approve_argv` became `notify_argv`,
+        // which was retired in its turn on 2026-12-05 with `allow_argv`: no
+        // security decision reads a command line, and Jev's command labels
+        // tell the operator about a command worth hearing about.
         let mut gone = cfg.tools.retired();
         gone.extend(cfg.policy.retired());
         if !gone.is_empty() {
             warnings.push(format!(
                 "{} retired in 1.0.4 (the approve lists are gone): read and ignored, remove {}. \
-                 The floor still refuses Theseus's own state and the 1Password CLI and its token; \
-                 `[policy] notify_argv` names the programs that run at a posture raised to at \
-                 least notify",
+                 The floor still refuses a path of Theseus's own state or the 1Password token, \
+                 and a command runs at its tool's posture",
                 gone.join(", "),
                 match gone.len() {
                     1 => "it",
@@ -1918,17 +1884,6 @@ impl Config {
         for name in self.broker.secrets.keys() {
             if !self.secrets.contains_key(name) {
                 anyhow::bail!("broker.secrets.{name} has no matching entry under [secrets]");
-            }
-        }
-        for (k, argv) in self
-            .policy
-            .allow_argv
-            .iter()
-            .chain(&self.policy.notify_argv)
-            .enumerate()
-        {
-            if argv.is_empty() {
-                anyhow::bail!("policy argv entry {k} is empty");
             }
         }
         let registry = theseus_tools::default_registry();

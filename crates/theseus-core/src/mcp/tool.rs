@@ -196,19 +196,15 @@ impl Tool for McpTool {
 
     /// The gate decides by name, as it always does: the plan names the
     /// server and the tool, and reads no meaning into the arguments — except
-    /// the paths they name, which the floor holds (the floor reviewer's F1,
+    /// a string that is a path whole, which the floor holds when it is
+    /// Theseus's own state or the vault's token (the floor reviewer's F1,
     /// 2026-11-10: an MCP call's plan carried no resource, no argv and no
     /// line, so there was nothing of it for the floor to read at all).
     ///
-    /// Its arguments go in `lines` because that is what they are to us: text
-    /// only the server's own schema understands. We do not know its grammar,
-    /// so a string of it that names a floored path holds the call. That is
-    /// blunter than the shell line's reading — a path mentioned in an MCP
-    /// argument is held where the same words quoted in a `bash -c` line are
-    /// not — and deliberately so: of the two, only bash's grammar is one we
-    /// can read. It costs nothing on the owner's config today, which
-    /// configures no MCP client server at all, and it is right the day one
-    /// is.
+    /// Its arguments go in `lines` as the typed values they are: the floor
+    /// judges each string whole, as it judges a file tool's path, and never
+    /// reads one as a shell line (no security decision reads a command line;
+    /// the owner, 2026-12-05).
     fn plan(&self, input: &Value, _ctx: &ToolCtx) -> Result<Plan, String> {
         if !(input.is_object() || input.is_null()) {
             return Err(format!(

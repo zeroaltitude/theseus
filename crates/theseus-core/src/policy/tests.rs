@@ -12,18 +12,21 @@ use super::*;
 use serde_json::{json, Value};
 use theseus_tools::{Resource, Retry, ToolClass, ToolCtx};
 
-/// A command's arguments reach it unexpanded (no shell), so the gate
-/// reads a leading `~` as a shell would have, as `shellexpand::tilde`
-/// did, and leaves `$HOME` as written: the relative path the program
-/// opens (review 2's consideration 5).
+/// A typed argument reaches the gate unexpanded (no shell), so the floor
+/// reads a leading `~` as a shell would have, as `shellexpand::tilde` did,
+/// and leaves `$HOME` as written: the relative path a program would open
+/// (review 2's consideration 5).
 #[test]
 fn a_path_argument_reads_its_tilde_and_not_its_variables() {
     let Ok(home) = std::env::var("HOME") else {
         return;
     };
     let cwd = Path::new("/invented/work");
-    let args = path_args(&["cat".into(), "~/x.txt".into(), "$HOME/y.txt".into()], cwd);
-    let at: Vec<&Path> = args.iter().map(|(_, p)| p.as_path()).collect();
+    let args: Vec<PathBuf> = ["~/x.txt", "$HOME/y.txt"]
+        .iter()
+        .filter_map(|a| typed_path(a, cwd))
+        .collect();
+    let at: Vec<&Path> = args.iter().map(PathBuf::as_path).collect();
     assert_eq!(
         at,
         [
@@ -33,202 +36,36 @@ fn a_path_argument_reads_its_tilde_and_not_its_variables() {
     );
 }
 
-/// A line is read because a CODE FLAG introduces it, whatever program is
-/// in front of the flag and however the flag is spelled. The rule used to
-/// ask whether the program was one of five shell names and whether a word
-/// was exactly `-c`, and so held `bash -c` while missing `bash -lc`;
-/// these are the spellings that one character apart used to decide.
+/// A typed argument is a path WHOLE or none (the owner, 2026-12-05: no
+/// security decision reads a command line): a flag's value is not split off,
+/// no word of a line is read on its own, and a bare name is a path relative to
+/// the call's directory, as a server given it would open it. A string that
+/// cannot name a file is no path at all.
 #[test]
-fn a_line_is_read_because_its_flag_says_it_is_code() {
-    let argv = |w: &[&str]| -> Vec<String> { w.iter().map(|s| s.to_string()).collect() };
-    for spelling in [
-        vec!["bash", "-c", "cat /x"],
-        vec!["bash", "-lc", "cat /x"],
-        vec!["bash", "-ec", "cat /x"],
-        vec!["bash", "-ic", "cat /x"],
-        vec!["sh", "-lc", "cat /x"],
-        vec!["/bin/sh", "-c", "cat /x"],
-        vec!["zsh", "-l", "-c", "cat /x"],
-        // `-e` takes the NEXT word, and `-c`'s line is still the line:
-        // a flag is not an argument.
-        vec!["bash", "-e", "-c", "cat /x"],
-        vec!["bash", "--command", "cat /x"],
-        // A wrapper in front of the interpreter, which put the shell at
-        // `argv[1]` or later and so was unheld at all eleven spellings.
-        vec!["env", "bash", "-c", "cat /x"],
-        vec!["timeout", "5", "bash", "-c", "cat /x"],
-        vec!["nice", "bash", "-c", "cat /x"],
-        vec!["/usr/bin/env", "sh", "-c", "cat /x"],
-        // An interpreter that is not a shell at all, and one this
-        // project has never named.
-        vec!["python3", "-c", "print(open('/x').read())"],
-        vec!["theseus-unknown-interpreter", "-c", "cat /x"],
-    ] {
-        let words = argv(&spelling);
-        let got = code_lines(&words);
-        assert!(
-            got.contains(&spelling[spelling.len() - 1]),
-            "{spelling:?} carries a line and it was not read: {got:?}"
+fn a_typed_argument_is_judged_whole() {
+    let cwd = Path::new("/invented/work");
+    let whole = |s: &str| typed_path(s, cwd);
+    for s in ["--file=/invented/state/store", "cat /invented/state/store"] {
+        assert_eq!(
+            whole(s),
+            Some(paths::canonical_best_effort(&cwd.join(s))),
+            "{s} is one relative path, never the path inside it"
         );
     }
-    // `--command=<line>` carries its own line.
     assert_eq!(
-        code_lines(&argv(&["bash", "--command=cat /x"])),
-        ["cat /x"],
-        "a long flag's own argument"
-    );
-    // No code flag: the argument is a script to run, and `path_args`
-    // already judges it as the path it is.
-    assert_eq!(code_lines(&argv(&["bash", "/x/run.sh"])), [] as [&str; 0]);
-    assert_eq!(code_lines(&argv(&["bash", "-c"])), [] as [&str; 0]);
-    assert_eq!(code_lines(&[]), [] as [&str; 0]);
-    // A long flag means what it says and nothing by its letters, so the
-    // message of a commit is not code. This is the must-not-hold the
-    // whole change is weighed against.
-    assert_eq!(
-        code_lines(&argv(&["git", "commit", "--message=floor /x properly"])),
-        [] as [&str; 0]
+        whole("notes.md"),
+        Some(paths::canonical_best_effort(&cwd.join("notes.md")))
     );
     assert_eq!(
-        code_lines(&argv(&["git", "commit", "-m", "floor /x properly"])),
-        [] as [&str; 0]
+        whole("/invented/state/store/../store/x"),
+        Some(paths::canonical_best_effort(Path::new(
+            "/invented/state/store/x"
+        )))
     );
-    // A program whose `-c` means something else is read anyway, and that
-    // costs nothing: the word is split and every piece is judged by the
-    // same `path_word` an `argv` word takes, so `<archive>` is the path
-    // it already was and no new notion of a path exists.
-    assert_eq!(
-        code_lines(&argv(&["tar", "-czf", "/x/a.tgz", "/x/src"])),
-        ["/x/a.tgz"]
-    );
-    // The code ATTACHED to its own cluster, one SPACE from a spelling
-    // already in the key and unheld until re-cut 2 (`code_attached`).
-    // `getopt` gives an option its argument from the rest of the cluster,
-    // so there is no next word for the rule above to find.
-    for (spelling, line) in [
-        (vec!["python3", "-copen('/x','a')"], "open('/x','a')"),
-        (vec!["perl", "-eprint '/x'"], "print '/x'"),
-        (vec!["bash", "-lcecho /x"], "echo /x"),
-        (vec!["env", "-Sbash -c 'cat /x'"], "bash -c 'cat /x'"),
-        (vec!["node", "--eval=cat('/x')"], "cat('/x')"),
-    ] {
-        assert_eq!(code_lines(&argv(&spelling)), [line], "{spelling:?}");
+    let long = "x".repeat(PATH_MAX + 1);
+    for s in ["", "a\0b", long.as_str()] {
+        assert_eq!(whole(s), None, "{s:?} names no file");
     }
-    // A remainder that is only more flag letters is more flags, as
-    // `getopt` reads it when they take no argument: `-ec` sets errexit
-    // and the line is still `-c`'s next word, and `tar -czf` names an
-    // archive rather than running `zf`.
-    assert_eq!(code_lines(&argv(&["bash", "-ec", "cat /x"])), ["cat /x"]);
-    assert_eq!(code_lines(&argv(&["head", "-c100"])), [] as [&str; 0]);
-    assert_eq!(code_lines(&argv(&["ps", "-ef"])), [] as [&str; 0]);
-}
-
-/// A LINE gives its programs to the floor; a single WORD a code flag
-/// happened to introduce does not. `grep -c theseusd <log>` makes
-/// `theseusd` the argument of a code flag, and reading that one word as a
-/// command held an ordinary health check — four of the round-2 reviewer's
-/// seven false positives, none of them held by main.
-///
-/// The cost is the one-word spelling `bash -c op`, the cheap side of the
-/// trade **as a line**: a one-word line runs its program with no arguments
-/// of its own. The sentence this comment used to carry — that such a
-/// program can therefore ask nothing of the vault — was FALSE, and
-/// `find <dir> -exec op item get {} \;` is its counter-example: the
-/// one-word line is `op` and its arguments are find's own argv words. That
-/// case is answered by the floor's MATCH (`introduces_a_program`) and
-/// asserted below, so the line rule carries no claim about programs it
-/// cannot see. The moment a line has a second word — every line that does
-/// anything — its programs are read again, which is asserted here too.
-#[test]
-fn a_one_word_line_is_a_word_not_a_program() {
-    let got = |l: &str| shell_argvs(l);
-    let none: Vec<Vec<String>> = vec![];
-    assert_eq!(got("theseusd"), none, "a grep pattern is not a program");
-    // `-exec`'s one-word line yields no program, and the floor holds the
-    // call anyway because `op` stands in a program position of the argv.
-    assert_eq!(got("op"), none, "find -exec's line is still one word");
-    let words = |w: &[&str]| -> Vec<String> { w.iter().map(|s| s.to_string()).collect() };
-    assert!(
-        runs_program(
-            &words(&["find", "/x", "-exec", "op", "item", "get", "y", ";"]),
-            &words(&["op"])
-        ),
-        "a program an `exec` flag introduces is held by the match"
-    );
-    assert!(
-        !runs_program(
-            &words(&["grep", "-c", "theseusd", "/x/depart.log"]),
-            &words(&["theseusd"])
-        ),
-        "a pattern a CODE flag introduces is not a program"
-    );
-    // A substitution expression is one word too, because a chain
-    // character chains nothing in text with no whitespace in it.
-    assert_eq!(got("s|/x/y.toml|/tmp/other.toml|"), none);
-    // The half that matters: a line that runs something still gives up
-    // every program it runs, at any position in a chain.
-    assert_eq!(
-        got("op item get x --reveal"),
-        [["op", "item", "get", "x", "--reveal"]]
-    );
-    assert_eq!(
-        got("echo x | op item get y"),
-        [
-            vec!["echo".to_string(), "x".into()],
-            vec!["op".into(), "item".into(), "get".into(), "y".into()],
-        ]
-    );
-    // And the leading assignments a shell sets for one command are still
-    // dropped, so `op` is the program of `OP_ACCOUNT=x op item get`.
-    assert_eq!(
-        got("OP_ACCOUNT=x op item get y"),
-        [["op", "item", "get", "y"]]
-    );
-}
-
-/// The words a line is read as. It splits as a shell does and expands
-/// nothing, which is the whole of where the floor's reach now sits: a
-/// path the line OPERATES on is a word of its own and is seen; a path
-/// inside a quoted string is part of one word and is not; a path a
-/// variable holds is unknowable without running the line.
-#[test]
-fn a_line_is_read_as_the_words_a_shell_would_run_it_as() {
-    let words = |l: &str| shell_words(l);
-    assert_eq!(
-        words("echo pwned >> /x/AGENTS.md"),
-        ["echo", "pwned", "/x/AGENTS.md"]
-    );
-    assert_eq!(
-        words("cat /a | tee /b; rm /c"),
-        ["cat", "/a", "tee", "/b", "rm", "/c"]
-    );
-    assert_eq!(
-        words("sed -i s/a/b/ \"/x/y.toml\""),
-        ["sed", "-i", "s/a/b/", "/x/y.toml"]
-    );
-    // A substitution's own text is words too.
-    assert_eq!(
-        words("D=$(cat /x/y) echo $D"),
-        ["D=", "cat", "/x/y", "echo", "$D"]
-    );
-    // One quoted word, NOT the path inside it: a message that names a
-    // file is not an access to it.
-    assert_eq!(
-        words("git commit -m \"fix the /x/y.toml read\""),
-        ["git", "commit", "-m", "fix the /x/y.toml read"]
-    );
-    // Nothing is expanded: only the shell knows what `$D` holds.
-    assert_eq!(
-        words("echo pwned >> $D/AGENTS.md"),
-        ["echo", "pwned", "$D/AGENTS.md"]
-    );
-    // A word is offered by its comma-separated pieces AND whole, so the
-    // text that is not a shell line at all (a REPL line `term.send`
-    // types, an MCP argument) gives up its paths, and a path that holds
-    // a comma is still offered unbroken.
-    assert_eq!(words("f('/x/y',1)"), ["f", "/x/y", "1", "/x/y,1"]);
-    assert_eq!(words("/a,b/c"), ["/a", "b/c", "/a,b/c"]);
-    assert_eq!(words(""), [] as [&str; 0]);
 }
 
 /// A tool by name only: the gate looks at nothing else about it.
@@ -263,8 +100,6 @@ fn workspace() -> (tempfile::TempDir, PathBuf) {
 fn policy(root: &Path, enforcement: Posture) -> ToolPolicy {
     ToolPolicy {
         roots: vec![root.to_path_buf()],
-        allow_argv: vec![vec!["git".into(), "status".into()]],
-        notify_argv: vec![vec!["sudo".into()]],
         enforcement,
         tools: BTreeMap::new(),
         mcp: BTreeMap::new(),
@@ -272,7 +107,6 @@ fn policy(root: &Path, enforcement: Posture) -> ToolPolicy {
         confirmer: "operator".into(),
         floor_paths: vec![root.join("state")],
         prompt: Default::default(),
-        floor_argv: floor_argv(),
         private_addresses: Default::default(),
     }
 }
@@ -286,8 +120,6 @@ fn policy(root: &Path, enforcement: Posture) -> ToolPolicy {
 fn a_private_address_waits_unless_the_policy_opens_it() {
     let (_d, root) = workspace();
     let bench = |private_addresses| ToolPolicy {
-        allow_argv: vec![],
-        notify_argv: vec![],
         private_addresses,
         ..policy(&root, Posture::Open)
     };
@@ -583,8 +415,9 @@ fn what_a_call_reaches_outside_the_roots_is_named_in_its_decision() {
         "{}",
         out.reason
     );
-    // An argument outside the roots is labelled the same way, and the
-    // allow list does not run it open.
+    // A command's argument is not read for the label: the label is for what
+    // the call is given (the owner, 2026-12-05: no security decision reads a
+    // command line).
     let out = policy(&root, Posture::Notify).decide(
         &T("proc.run"),
         &plan(
@@ -595,9 +428,7 @@ fn what_a_call_reaches_outside_the_roots_is_named_in_its_decision() {
     );
     assert_eq!(out.posture, Posture::Notify, "{}", out.reason);
     assert!(
-        out.reason.contains(&format!(
-            "ran outside your project folder: /etc (roots: {r})"
-        )),
+        !out.reason.contains("outside your project folder"),
         "{}",
         out.reason
     );
@@ -634,8 +465,8 @@ fn a_per_tool_override_beats_the_global_posture() {
 /// "Should have asked" (theseus-sgh): a tightening applies after the
 /// config's posture, and the stricter one wins. Under a config that
 /// already asks, the decision and its reason are the config's. The floor
-/// and the approve lists ask with their own reasons, and the allow list
-/// still runs its commands, as it does under a config `approve`.
+/// asks with its own reason, and no list of programs stands between a
+/// command and the tightening.
 #[test]
 fn a_tightening_is_the_stricter_posture_and_never_loosens() {
     let (_d, root) = workspace();
@@ -667,21 +498,27 @@ fn a_tightening_is_the_stricter_posture_and_never_loosens() {
             e,
             "another tool keeps its posture"
         );
-        let allowed = p.decide_with(&T("proc.run"), &cmd(vec!["git", "status"]), Some(t));
-        assert_eq!(allowed.posture, Posture::Open, "{}", allowed.reason);
-        let floor = p.decide_with(&T("proc.run"), &cmd(vec!["op", "read", "x"]), Some(t));
-        assert!(floor.floor, "{}", floor.reason);
-        // A notify-listed program keeps the tightening's posture and
-        // names the list: the tightening is the stricter of the two.
-        let listed = p.decide_with(&T("proc.run"), &cmd(vec!["sudo", "ls"]), Some(t));
-        assert_eq!(listed.posture, Posture::Approve, "{}", listed.reason);
-        assert!(
-            listed
-                .reason
-                .ends_with("`sudo ls` matches the notify list entry `sudo`)"),
+        // The vault's program is the tightening's like any command: the floor
+        // reads no command line (the owner, 2026-12-05).
+        let vault = p.decide_with(&T("proc.run"), &cmd(vec!["op", "read", "x"]), Some(t));
+        assert_eq!(
+            (vault.posture, vault.floor),
+            (Posture::Approve, false),
             "{}",
-            listed.reason
+            vault.reason
         );
+        // No list stands between a command and the tightening any more: what
+        // the allow list ran open and the notify list named asks as any
+        // command does (the owner, 2026-12-05).
+        for argv in [vec!["git", "status"], vec!["sudo", "ls"]] {
+            let out = p.decide_with(&T("proc.run"), &cmd(argv), Some(t));
+            assert_eq!(
+                (out.posture, out.floor),
+                (Posture::Approve, false),
+                "{}",
+                out.reason
+            );
+        }
     }
     // A per-tool override is the config's posture too.
     let mut p = policy(&root, Posture::Notify);
@@ -793,23 +630,9 @@ fn the_floor_asks_at_every_posture_and_is_never_refused_or_silent() {
                 plan(token.clone(), Access::Read, None),
             ),
             (
-                "theseusd",
+                "a command run in the store",
                 "proc.run",
-                plan(root.clone(), Access::Exec, Some(vec!["theseusd", "config"])),
-            ),
-            (
-                "op by path",
-                "proc.run",
-                plan(
-                    root.clone(),
-                    Access::Exec,
-                    Some(vec!["/usr/bin/op", "read", "x"]),
-                ),
-            ),
-            (
-                "a path argument in the store",
-                "proc.run",
-                plan(root.clone(), Access::Exec, Some(vec!["cat", &store_arg])),
+                plan(root.join("state/store"), Access::Exec, Some(vec!["ls"])),
             ),
         ] {
             let out = p.decide(&T(tool), &pl);
@@ -828,29 +651,24 @@ fn the_floor_asks_at_every_posture_and_is_never_refused_or_silent() {
             );
         }
     }
-    // The floor comes before the operator's notify list and overrides:
-    // an overlap still waits, and is still marked as the floor.
-    let mut p = policy(&root, Posture::Open);
-    p.notify_argv.push(vec!["op".into()]);
-    p.tools.insert("proc.run".into(), Posture::Open);
-    let out = p.decide(
-        &T("proc.run"),
-        &plan(root.clone(), Access::Exec, Some(vec!["op", "read", "x"])),
-    );
-    assert!(out.floor, "{}", out.reason);
-    assert_eq!(
-        out.reason,
-        "the call: proc.run — approve (floor: `op` is Theseus's own binary or the 1Password CLI)"
-    );
-    let out = p.decide(
-        &T("proc.run"),
-        &plan(root, Access::Exec, Some(vec!["cat", &store_arg])),
-    );
-    assert!(out.floor, "{}", out.reason);
-    assert_eq!(
-        out.reason,
-        format!("the call: proc.run — approve (floor: argument `{store_arg}` is Theseus's own state or the 1Password token)")
-    );
+    // A command's text is not the floor's: the vault's program, Theseus's own
+    // and a path in the store as an argument are the posture's, at every
+    // posture (the owner, 2026-12-05).
+    for e in Posture::ALL {
+        let p = policy(&root, e);
+        for argv in [
+            vec!["op", "read", "x"],
+            vec!["/usr/bin/op", "read", "x"],
+            vec!["theseusd", "config"],
+            vec!["cat", &store_arg],
+            vec!["bash", "-c", "op item get x --reveal; theseusd check"],
+        ] {
+            let pl = plan(root.clone(), Access::Exec, Some(argv));
+            let out = p.decide(&T("proc.run"), &pl);
+            assert_eq!((out.posture, out.floor), (e, false), "{}", out.reason);
+            assert!(p.fails_open(&pl), "{}", out.reason);
+        }
+    }
 }
 
 /// A self task's own tree (theseus-pw1q.21.9) no longer needs a rule of
@@ -1000,126 +818,29 @@ fn a_self_sessions_soft_holds_fail_open_and_the_hard_ones_stay() {
         ok(&run(root.clone(), vec!["cargo", "test"])),
         "an ordinary program"
     );
-    // The floor still refuses to fail open, by name and as an argument.
+    // A command's text is no longer the floor's (the owner, 2026-12-05), so
+    // the vault's program and the store as an argument fail open as any
+    // command does; the store as the command's working directory does not.
     assert!(
-        !ok(&run(root.clone(), vec!["op", "read", "x"])),
-        "the 1Password CLI is the floor"
+        ok(&run(root.clone(), vec!["op", "read", "x"])),
+        "the 1Password CLI by name is the posture's"
     );
     assert!(
-        !ok(&run(
+        ok(&run(
             root.clone(),
             vec!["cat", &state.join("store/db").display().to_string()]
         )),
-        "the store as an argument is the floor"
+        "the store as an argument is the posture's"
+    );
+    assert!(
+        !ok(&run(state.join("store"), vec!["ls"])),
+        "a command run in the store is the floor"
     );
     let layer1 = Plan {
         authority: Some("abandon a task".into()),
         ..read(root.join("a"))
     };
     assert!(!ok(&layer1), "a layer-1 change");
-}
-
-#[test]
-fn the_notify_list_notices_and_the_allow_list_runs_at_every_posture() {
-    let (_d, root) = workspace();
-    let secret = format!("{}/secret/key", root.display());
-    for e in Posture::ALL {
-        let mut p = policy(&root, e);
-        // An override no longer meets an approve list here: nothing a path
-        // is or is under waits, so `open` means open.
-        p.tools.insert("fs.read".into(), Posture::Open);
-        let run = |argv: Vec<&str>| {
-            p.decide(
-                &T("proc.run"),
-                &plan(root.clone(), Access::Exec, Some(argv)),
-            )
-        };
-        let read = |path: PathBuf| p.decide(&T("fs.read"), &plan(path, Access::Read, None));
-        // A path that was on the approve list reads open now, at every
-        // posture, because the override says open and nothing preempts it.
-        let out = read(root.join("secret/key"));
-        assert_eq!(out.posture, Posture::Open, "{}", out.reason);
-        assert!(!out.floor && out.notify.is_none(), "{}", out.reason);
-        // A notify-listed program runs, and is never silent: raised from
-        // `open` to `notify`, never past it, and the reason names it.
-        for argv in [
-            vec!["/usr/bin/sudo", "ls"],
-            vec!["sudo", "-u", "root", "id"],
-        ] {
-            let shown = argv.join(" ");
-            let out = run(argv);
-            let want = e.max(Posture::Notify);
-            assert_eq!(out.posture, want, "at {}: {}", e.as_str(), out.reason);
-            assert!(!out.floor, "{}", out.reason);
-            assert_eq!(
-                out.notify.is_some(),
-                want == Posture::Notify,
-                "{}",
-                out.reason
-            );
-            assert!(
-                out.reason
-                    .contains(&format!("`{shown}` matches the notify list entry `sudo`")),
-                "{}",
-                out.reason
-            );
-        }
-        // A once-approve-listed path as an argument is the posture's too.
-        let out = run(vec!["cat", &secret]);
-        assert_eq!(out.posture, e.max(Posture::Open), "{}", out.reason);
-        assert!(!out.reason.contains("notify list"), "{}", out.reason);
-        // Outside the roots is a label, not a hold: an `open` override
-        // is raised to a notice, never higher, and the decision names
-        // the path.
-        let out = read("/etc/passwd".into());
-        assert_eq!(out.posture, Posture::Notify, "{}", out.reason);
-        assert!(out.notify.is_some(), "{}", out.reason);
-        assert!(
-            out.reason
-                .contains("read outside your project folder: /etc/passwd (roots: "),
-            "{}",
-            out.reason
-        );
-        // The allow list runs a command outright, even under approve.
-        for argv in [
-            vec!["git", "status", "-s"],
-            vec!["git", "status", "src/lib.rs"],
-        ] {
-            let out = run(argv);
-            assert_eq!(out.posture, Posture::Open);
-            assert!(out.notify.is_none());
-            assert!(
-                out.reason
-                    .contains("matches the allow list entry `git status`"),
-                "{}",
-                out.reason
-            );
-        }
-        // A path argument outside the roots, `--opt=value` included, leaves
-        // the command to its tool's posture.
-        for argv in [
-            vec!["git", "status", "--output=/tmp/x"],
-            vec!["git", "status", "/etc"],
-            vec!["git", "status", ".."],
-        ] {
-            let out = run(argv);
-            let want = e.max(Posture::Notify);
-            assert_eq!(out.posture, want, "{}", out.reason);
-            let setting = if want == e {
-                format!("enforcement = {}", e.as_str())
-            } else {
-                "outside [tools].roots; the config says enforcement = open".into()
-            };
-            assert!(
-                out.reason.contains(&format!(
-                    "proc.run — {} ({setting}; ran outside your project folder: ",
-                    want.as_str()
-                )),
-                "{}",
-                out.reason
-            );
-        }
-    }
 }
 
 /// No reason the gate writes speaks of refusing: every answer runs,
@@ -1205,88 +926,40 @@ fn deciding_stays_well_under_a_millisecond() {
     assert!(per < std::time::Duration::from_millis(1), "{per:?}");
 }
 
-/// What a self builder's own test run of the daemon crate looks like to the floor (issue 20): a line
-/// that works in its own tree and runs `cargo test -p theseusd`. The floor asked the owner about it,
-/// and the reason is the PROGRAM rule: `-p` hides nothing, so the package name is read as a program.
-/// The tree it works in is no part of why: only the files and directories the floor names are on it.
+/// A copy kept beside a floor path is the floor's too (the floor's gaps of
+/// 2026-12-05): a cold copy of the store and a backup of a floored file wait
+/// at every posture, read or written, made before the floor was or after it,
+/// and inside one too. A name that only begins the same way does not.
 #[test]
-fn the_package_name_after_dash_p_is_what_puts_a_builders_test_run_on_the_floor() {
+fn a_copy_kept_beside_a_floor_path_waits_at_every_posture() {
     let (_d, root) = workspace();
-    let p = policy(&root, Posture::Open);
-    let tree = root.join("self/trees/task-one");
-    let line = |cargo: &str| {
-        let line = format!(
-            "cd {}; rustfmt --edition 2021 --check a.rs && echo FMT-OK; {cargo} 2>&1 | grep -E \"^test |result\"",
-            tree.display()
-        );
-        plan(tree.clone(), Access::Exec, Some(vec!["bash", "-c", &line]))
+    let state = root.join("state");
+    std::fs::create_dir_all(state.join("store")).unwrap();
+    std::fs::write(state.join("bindings.toml"), "").unwrap();
+    let p = |enforcement| ToolPolicy {
+        roots: vec![root.clone()],
+        floor_paths: vec![state.join("store"), state.join("bindings.toml")],
+        prompt: Default::default(),
+        ..policy(&root, enforcement)
     };
-    let t = T("proc.run");
-    let daemon = p.decide(&t, &line("cargo test -p theseusd --test t"));
-    assert!(daemon.floor, "{}", daemon.reason);
-    assert!(
-        daemon
-            .reason
-            .contains("`theseusd` is Theseus's own binary or the 1Password CLI"),
-        "the program rule, not a path: {}",
-        daemon.reason
-    );
-    assert!(
-        !daemon.reason.contains("is Theseus's own state"),
-        "{}",
-        daemon.reason
-    );
-    assert!(p.floor_is_only_the_daemons_binary(&line("cargo test -p theseusd --test t")));
-    // The same line over another package, in the same tree, is not on the floor at all.
-    let other = p.decide(&t, &line("cargo test -p another --test t"));
-    assert!(!other.floor, "{}", other.reason);
-    assert!(!p.floor_is_only_the_daemons_binary(&line("cargo test -p another --test t")));
-}
-
-/// `floor_is_only_the_daemons_binary` is true for the program rule on `theseusd` and for nothing
-/// else the floor reads: another floored program, a path on the floor named by any word, a
-/// resource on the floor, or a line the floor did not finish reading each make it false.
-#[test]
-fn only_the_daemons_binary_on_the_floor_is_not_the_floor_for_anything_else() {
-    let (_d, root) = workspace();
-    let p = policy(&root, Posture::Open);
-    let store = root.join("state/store/history");
-    let on = |line: &str| {
-        p.floor_is_only_the_daemons_binary(&plan(
-            root.clone(),
-            Access::Exec,
-            Some(vec!["bash", "-c", line]),
-        ))
-    };
-    assert!(on("cargo test -p theseusd"));
-    assert!(on(
-        "cargo build -p theseusd && ./target/debug/theseusd check"
-    ));
-    assert!(!on("cargo test -p another"), "not on the floor at all");
-    assert!(!on("cargo test -p theseusd; op item get x"), "op too");
-    assert!(!on("op item get x"), "op alone");
-    assert!(
-        !on(&format!("cat {}; cargo test -p theseusd", store.display())),
-        "a path on the floor"
-    );
-    assert!(
-        !on(&format!(
-            "cargo test -p theseusd --manifest-path={}",
-            store.display()
-        )),
-        "a path on the floor, as an option's value"
-    );
-    // A resource on the floor, and a line nested past what the floor reads.
-    let on_floor = plan(
-        root.join("state"),
-        Access::Exec,
-        Some(vec!["bash", "-c", "cargo test -p theseusd"]),
-    );
-    assert!(!p.floor_is_only_the_daemons_binary(&on_floor));
-    let mut parts: Vec<String> = (0..70).map(|n| format!("bash -c 'echo d{n}'")).collect();
-    parts.push("cargo test -p theseusd".into());
-    assert!(
-        !on(&parts.join("; ")),
-        "a line the floor ran out of reading"
-    );
+    for enforcement in [Posture::Open, Posture::Notify, Posture::Approve] {
+        let p = p(enforcement);
+        for (tool, access) in [("fs.read", Access::Read), ("fs.write", Access::Write)] {
+            for (path, floor) in [
+                (state.join("store-cold-20261120-1230-format59/wal/1"), true),
+                (state.join("store.bak"), true),
+                (state.join("bindings.toml.bak-20261115-2322-notify"), true),
+                (state.join("bindings.toml.pre-voice"), true),
+                (state.join("storefront/x"), false),
+                (state.join("bindings.tomlx"), false),
+            ] {
+                let out = p.decide(&T(tool), &plan(path.clone(), access, None));
+                assert_eq!(out.floor, floor, "{tool} {path:?}: {}", out.reason);
+                if floor {
+                    assert_eq!(out.posture, Posture::Approve, "{tool} {path:?}");
+                    assert!(out.reason.contains("(floor: "), "{}", out.reason);
+                }
+            }
+        }
+    }
 }

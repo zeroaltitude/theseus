@@ -387,8 +387,6 @@ mod tests_floor_config_copies;
 #[cfg(test)]
 mod tests_floor_crash;
 #[cfg(test)]
-mod tests_floor_lookups;
-#[cfg(test)]
 mod tests_floor_shapes;
 #[cfg(test)]
 mod tests_floor_stdio;
@@ -474,6 +472,8 @@ mod tests_m3;
 mod tests_manifest_harness;
 #[cfg(test)]
 mod tests_marker;
+#[cfg(test)]
+mod tests_mask;
 #[cfg(test)]
 mod tests_mcp_history;
 #[cfg(test)]
