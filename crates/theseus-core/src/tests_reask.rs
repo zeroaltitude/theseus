@@ -1,14 +1,16 @@
 //! The re-ask check (issue 73, Phase 3) through a whole core, with a stand-in
 //! model and invented names: once the owner's yes opened a pursuit, a reply of
 //! its conversation that asks him again whether to start or go on is held and
-//! never reaches him (its words leave the output and the post, and the place's
-//! streamed copy reads that it was withdrawn); a question his yes did not cover
-//! goes to him as it was when the model says `new`; with no yes on record, with
-//! the pursuit waiting on him, or with the session's nudges off, nothing is
-//! held; and in the pursuit's own turn a held question turns into the next step.
+//! never reaches him (its words leave the output and the post, and the places
+//! that streamed it are told it was withdrawn); a question his yes did not
+//! cover goes to him as it was when the model says `new`, an end note after it
+//! or not; with no yes on record, with the pursuit waiting on him or paused by
+//! him, or with the session's nudges off, nothing is held; and in the pursuit's
+//! own turn a held question turns into the next step.
 
 use serde_json::{json, Value};
 
+use crate::approval::{Answerer, Surface};
 use crate::provider::{ProviderRequest, Scripted};
 use crate::pursuit::{self, Pursuit, State};
 use crate::test_support::{rows_100k as rows, until_within, ClockPin};
@@ -30,6 +32,8 @@ const REWRITE: &str =
     "Item 1 is done; the pursuit is on item 2, and its line will say when it moves.";
 /// A question the yes did not cover: merging stays his.
 const MERGE: &str = "Item 4 is done. Should I merge it to main?";
+/// The answer to the end note that follows a pass (review B1).
+const CLOSED_OUT: &str = "The card is written after the command ran; nothing else is left.";
 /// The task's brief, which its turns are known by.
 const BRIEF: &str = "TASKBRIEF Build the tide card for the Wrenfield lane, item by item.";
 
@@ -74,12 +78,23 @@ fn script(req: &ProviderRequest, mode: &str) -> Scripted {
     }
     if last.contains(GUARD) {
         return match mode {
-            "merge" => Scripted::text("`new`"),
+            "merge" | "closeout" => Scripted::text("`new`"),
             _ => Scripted::text(REWRITE),
         };
     }
-    if answered(req).is_some() {
-        return Scripted::text("It is under way.");
+    if last.contains("this turn would end here") {
+        return Scripted::text(CLOSED_OUT);
+    }
+    if let Some(id) = answered(req) {
+        // A command, then an edit after it: the turn's end has an end note to say (review B1).
+        return match id.as_str() {
+            "p_run" => {
+                let write = json!({"path": "card4.txt", "content": "tide"});
+                Scripted::tools("Writing the card.", &[("w_card4", "fs_write", write)])
+            }
+            "w_card4" => Scripted::text(MERGE),
+            _ => Scripted::text("It is under way."),
+        };
     }
     if last.contains("PROPOSAL") {
         return Scripted::text(PROPOSAL);
@@ -90,8 +105,44 @@ fn script(req: &ProviderRequest, mode: &str) -> Scripted {
     match mode {
         "asks" => Scripted::text(ASKS),
         "merge" => Scripted::text(MERGE),
+        "closeout" => {
+            let run = json!({"argv": ["sh", "-c", "echo tide"]});
+            Scripted::tools("Running it.", &[("p_run", "proc_run", run)])
+        }
         _ => Scripted::text("Noted."),
     }
+}
+
+fn cli() -> Answerer {
+    Answerer {
+        label: "the CLI".into(),
+        surface: Surface::Cli,
+        discord: None,
+        agent: None,
+    }
+}
+
+/// Watch `sid`'s events: what each `model.answered` of the turns after this
+/// call said, by loop, in order.
+fn watch(r: &Rig, sid: &str) -> tokio::sync::mpsc::UnboundedReceiver<theseus_protocol::Message> {
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    r.core.bus.watch(sid, "watcher", tx);
+    rx
+}
+
+fn answered_events(
+    rx: &mut tokio::sync::mpsc::UnboundedReceiver<theseus_protocol::Message>,
+) -> Vec<(u64, String)> {
+    let mut out = vec![];
+    while let Ok(m) = rx.try_recv() {
+        if let theseus_protocol::Message::Notification(n) = m {
+            if n.method == theseus_protocol::notify::MODEL_ANSWERED {
+                let text = n.params["text"].as_str().unwrap_or("").to_string();
+                out.push((n.params["loop_index"].as_u64().unwrap_or(99), text));
+            }
+        }
+    }
+    out
 }
 
 /// A rig on the template, the driver running when `driven`.
@@ -138,8 +189,21 @@ fn guards(r: &Rig, sid: &str) -> usize {
 async fn a_question_his_yes_answered_is_held_and_never_reaches_him() {
     let r = rig(false);
     let (sid, p) = said_yes(&r).await;
+    let mut rx = watch(&r, &sid);
     let (res, calls) = r.turn(&sid, "asks", "How is the tide card going?").await;
     assert_eq!(calls, 2, "the reply, and the one more call the hold makes");
+    // The places that showed the question as it streamed are told it was withdrawn (review B2); the rewrite is
+    // quiet as it streams, and its post shows it.
+    let told = answered_events(&mut rx);
+    assert_eq!(
+        told,
+        [
+            (0, ASKS.to_string()),
+            (0, WITHDRAWN.to_string()),
+            (1, String::new())
+        ],
+        "the question, its withdrawal, and the quiet answer"
+    );
     assert_eq!(
         res.output, REWRITE,
         "the rewrite alone is the turn's output"
@@ -183,9 +247,16 @@ async fn a_question_his_yes_answered_is_held_and_never_reaches_him() {
 async fn a_question_his_yes_did_not_cover_still_reaches_him() {
     let r = rig(false);
     let (sid, _) = said_yes(&r).await;
+    let mut rx = watch(&r, &sid);
     let (res, calls) = r.turn(&sid, "merge", "Is the tide card finished?").await;
     assert_eq!(calls, 2, "held once, then passed on");
     assert_eq!(res.output, MERGE, "the question goes as it was");
+    // Withdrawn while the model was asked, then told again as it was.
+    let told: Vec<String> = (answered_events(&mut rx).into_iter())
+        .filter(|(l, _)| *l == 0)
+        .map(|(_, t)| t)
+        .collect();
+    assert_eq!(told, [MERGE, WITHDRAWN, MERGE]);
     assert_eq!(rows(&r.core, "reask.held").len(), 1);
     let passed = rows(&r.core, "reask.passed");
     assert_eq!(passed.len(), 1, "{passed:?}");
@@ -197,6 +268,37 @@ async fn a_question_his_yes_did_not_cover_still_reaches_him() {
         [(0, MERGE.to_string())],
         "the place reads the question, and no `new`"
     );
+}
+
+/// Review B1: the turn worked (a command, then an edit after it), so the end
+/// note has something to say at the stop after the hold. The `new` is read at
+/// that stop first: the question comes back as it was and goes out with the
+/// answer to the end note, `reask.passed` says so, and the `new` is nowhere.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_pass_holds_when_an_end_note_follows_it() {
+    let r = rig(false);
+    let (sid, _) = said_yes(&r).await;
+    let (res, calls) = r.turn(&sid, "closeout", "Finish the card.").await;
+    assert_eq!(
+        calls, 5,
+        "the command, the edit, the question, the `new`, the end note's answer"
+    );
+    assert!(res.output.contains(MERGE), "{}", res.output);
+    assert!(res.output.ends_with(CLOSED_OUT), "{}", res.output);
+    assert!(!res.output.contains("`new`"), "{}", res.output);
+    assert_eq!(rows(&r.core, "reask.passed").len(), 1);
+    let body = reply_of(&r, &res.turn_id);
+    assert!(body.get("withdrawn").is_none(), "{body}");
+    let texts: Vec<String> = r
+        .core
+        .outbox
+        .reply_texts(&body)
+        .into_iter()
+        .map(|(_, t)| t)
+        .collect();
+    assert!(texts.iter().any(|t| t == MERGE), "{texts:?}");
+    assert!(texts.iter().all(|t| !t.contains("`new`")), "{texts:?}");
+    assert_eq!(texts.last().map(String::as_str), Some(CLOSED_OUT));
 }
 
 /// With no yes on record (no pursuit), the same question goes out as it was:
@@ -212,10 +314,12 @@ async fn with_no_yes_on_record_a_question_is_not_held() {
 }
 
 /// A pursuit that waits on the owner holds nothing: its own question is the
-/// open one, and a reply that relays it asks nothing again. Nor does a session
+/// open one, and a reply that relays it asks nothing again. So for its record
+/// waiting on him, and for his pause of its task (review B3: its task's card or
+/// budget question is the same rule, `waits_on_owner`). Nor does a session
 /// whose nudges are off.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_waiting_pursuit_or_nudges_off_hold_nothing() {
+async fn a_waiting_or_paused_pursuit_or_nudges_off_hold_nothing() {
     let r = rig(false);
     let (sid, mut p) = said_yes(&r).await;
     p.state = State::WaitingHuman;
@@ -226,6 +330,10 @@ async fn a_waiting_pursuit_or_nudges_off_hold_nothing() {
     p.state = State::InProgress;
     p.question = None;
     r.core.store.append(&[p.record().unwrap()]).unwrap();
+    r.core.task_hold(&p.session, true, &cli()).unwrap();
+    let (res, calls) = r.turn(&sid, "asks", "Is it still going?").await;
+    assert_eq!((calls, res.output.as_str()), (1, ASKS), "paused: not held");
+    r.core.task_hold(&p.session, false, &cli()).unwrap();
     let key = crate::turn::nudge_step::session_key(&sid);
     r.core.store.put_meta(&key, &json!({"on": false})).unwrap();
     let (res, calls) = r.turn(&sid, "asks", "And now?").await;

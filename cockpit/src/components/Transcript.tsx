@@ -333,7 +333,7 @@ function AssistantItem({ n, cites, away, held }: { n: NodeInfo; cites?: Citation
           </button>
         )}
         {think && n.thinking && <div className="mb-2 whitespace-pre-wrap rounded-md bg-think/5 px-2.5 py-1.5 text-[12px] italic text-ink-dim ring-1 ring-think/15">{n.thinking}</div>}
-        {held && <div className="mb-1 text-[11px] italic text-ink-faint" title="the re-ask check withdrew it (issue 73): a pursuit carries the owner's yes">withdrawn: never sent, the owner had already said yes</div>}
+        {held && <div className="mb-1 text-[11px] italic text-ink-faint" title="the re-ask check withdrew it (issue 73): a pursuit carries the owner's yes">withdrawn: the owner had already said yes</div>}
         {n.text ? (held ? <div className="opacity-50"><ReplyMarkdown text={n.text} cites={cites} /></div> : <ReplyMarkdown text={n.text} cites={cites} />)
           : !n.thinking && <div className="text-[12px] text-ink-faint">(no text: tool calls only)</div>}
         <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-ink-faint">

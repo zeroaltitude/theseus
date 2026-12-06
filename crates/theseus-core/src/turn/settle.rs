@@ -428,8 +428,6 @@ impl TurnRunner {
             labels,
         };
         result.raised = self.defer_ended(&mut t);
-        // A question the re-ask check held and the model passed on goes out as it was (issue 73, Phase 3).
-        Self::reask_end(&mut t, &mut result);
         self.initiative_rows(&mut t, &mut result, late);
         // A pursuit's turn that would report is driven on instead (issue 73, Phase 2).
         self.pursue(&mut t, &end, late, &result);

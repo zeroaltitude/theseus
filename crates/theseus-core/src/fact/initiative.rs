@@ -6,8 +6,8 @@
 //! harness did to the kept and unkept ones.
 
 use serde_json::{json, Value};
-use theseus_protocol::LedgerKind;
 use theseus_protocol::NarrativePart::Context;
+use theseus_protocol::{notify, Event, LedgerKind};
 
 use super::{Fact, Say};
 
@@ -147,6 +147,29 @@ impl Fact for ReaskPassed<'_> {
             "Context: the held question was new, as the model answered; it went to the owner as it was."
                 .to_string(),
         );
+    }
+}
+
+/// A held loop's words, told again to the places that showed them as they
+/// streamed (issue 73, Phase 3; review B2): `model.answered` once more for the
+/// loop, which a Discord place or a task's channel edits its message to. The
+/// re-ask check tells it `WITHDRAWN` at the hold, and the words again when the
+/// model passes the message on. No row: `reask.held` and `reask.passed` are.
+pub struct LoopRetold<'a> {
+    pub turn_id: &'a str,
+    pub loop_index: u32,
+    pub text: &'a str,
+}
+
+impl Fact for LoopRetold<'_> {
+    const METHOD: Option<&'static str> = Some(notify::MODEL_ANSWERED);
+
+    fn event(&self) -> Option<Event> {
+        Some(Event::ModelAnswered(theseus_protocol::ModelDelta {
+            turn_id: self.turn_id.into(),
+            loop_index: self.loop_index,
+            text: self.text.into(),
+        }))
     }
 }
 

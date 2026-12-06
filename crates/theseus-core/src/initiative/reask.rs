@@ -18,6 +18,13 @@
 //! then goes to him as it was. 23 of the 25 re-asks were about work a pursuit
 //! carries (11 to go on to the next step, 7 to pick it back up, 5 how to run
 //! it), which is why the guard acts where a pursuit holds the yes.
+//!
+//! Measured after that choice, on the same labelled replies: this reader finds
+//! 23 of the 25 re-asks (17 of them offers with no question mark), and fires
+//! on 53 of the 54 new questions and on 41 of the 74 replies that asked
+//! nothing (a sentence of scope, "nothing ships without your yes", holds a
+//! phrase that waits on him). Each such hold costs one more call, which the
+//! model answers `new`: the price of a reader that cannot tell them apart.
 
 use super::promise::{sentences, shown, WAITS};
 

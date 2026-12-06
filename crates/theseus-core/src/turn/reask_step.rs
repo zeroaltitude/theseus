@@ -3,11 +3,14 @@
 //! whether to start it.
 //!
 //! **Where his yes is on record.** A pursuit (Phase 2) holds it, proved: the
-//! owner's own message, quoted. While one goes on (`pursuit::yes_here`), the
+//! owner's own message, quoted. While one goes on (`pursuit::going_here`), the
 //! check acts on its own turns and on the conversation that opened it. Its
 //! driver keeps the work moving and picks it up after a stall, a failure or a
 //! restart, which is what 18 of the replay's 25 re-asks asked to be allowed to
-//! do (`initiative/reask.rs` has the numbers).
+//! do (`initiative/reask.rs` has the numbers). A pursuit that waits on the
+//! owner holds nothing: its question to him (the driver's, a card of its task,
+//! a budget question) or his pause is the open one, and a reply that relays it
+//! asks nothing again.
 //!
 //! **What it does**, in a place that is not shared, with `[tasks] pursue` on
 //! and the session's nudges not off, under `may_continue`, once a turn, at a
@@ -15,18 +18,21 @@
 //! words put a question or an offer to the owner (`initiative::reask`), that
 //! message is held. One harness node, [`GUARD_TEXT`], and its `reask.held` row
 //! in one frame, and one more model call. The held words leave the turn's
-//! output and its post; where they streamed into a place already, the post
-//! shows [`WITHDRAWN`] under their keys (`outbox::reply_texts`). The model
-//! writes its reply again without the question and goes on, or, when its
-//! question is about something his yes did not cover, answers the one word
-//! [`NEW`]: that answer was the harness's, so it goes nowhere, and the held
-//! message goes to him as it was (`reask.passed`). A question the turn asks
-//! again after the hold goes out: the turn's last words always do.
+//! output and its post, and every place that showed them as they streamed is
+//! told the loop's words are now [`WITHDRAWN`] (a second `model.answered` for
+//! the loop, which a Discord place or a task's channel edits its message to).
+//! The model writes its reply again without the question and goes on, or,
+//! when its message asks nothing of the kind, answers the one word [`NEW`]. The
+//! answer is read at the very next stop, before any other note of that stop
+//! can send the turn on (review B1): passed, the held message comes back as it
+//! was, in the output, the post and the places (`reask.passed`), and the `new`
+//! goes nowhere. A question the turn asks again after the hold goes out: the
+//! turn's last words always do.
 //!
 //! The stop nudge and the promise guard never act here: an open pursuit backs
 //! its conversation's promises (`promise_step::behind`).
 
-use theseus_protocol::TurnSubmitResult;
+use theseus_kernel::Wake;
 
 use super::promise_step::closing_of;
 use super::{fact, nudge_step, Node, Result, Turn, TurnRunner};
@@ -41,56 +47,67 @@ pub const GUARD_AUTHOR: &str = "harness:reask";
 /// is in the row, never in the node.
 pub const GUARD_TEXT: &str = concat!(
     "[The harness: the owner already said yes to the work a pursuit carries here, and your last \
-     message asks him something. If it asks whether to start, go on with or pick up that work, or \
-     how to run it, it is withdrawn: write your reply again without that question, keeping \
-     anything else he needs, and go on (in the pursuit's own turns, take the next step now). Ask \
-     him only about what his yes did not cover: merging, installing and restarting stay his, and \
-     so does a choice that changes what is built or spending past the budget. If your question is \
-     about one of those or about other work, answer with the one word `new`, and your message \
-     goes to him as it was. ",
+     message may ask him about it again. If it asks whether to start, go on with or pick up that \
+     work, or how to run it, that question is withdrawn: write your reply again without it, \
+     keeping anything else he needs, and go on (in the pursuit's own turns, take the next step \
+     now). Ask him only about what his yes did not cover: merging, installing and restarting stay \
+     his, and so does a choice that changes what is built or spending past the budget. If your \
+     message asks nothing of that kind (no question to him, or only one about what his yes did not \
+     cover or about other work), answer with the one word `new`, and it goes to him as it was. ",
     crate::content::not_for_the_person!(),
     "]"
 );
 
-/// The word that passes a held question to the owner: it is new.
+/// The word that passes a held message on to the owner as it was.
 pub const NEW: &str = "new";
 
-/// What a place shows where a withdrawn message had streamed already: its
-/// post's part under the same key edits the streamed text (the Discord
-/// binding's live messages, which a post edits and nothing deletes).
+/// What a place shows where a withdrawn message had streamed already: the
+/// loop's words, told again (`model.answered`) and, in a conversation, its
+/// post's part under the same key (`outbox::reply_texts`).
 pub const WITHDRAWN: &str = "*(Withdrawn: it asked again about work you had already said yes to.)*";
 
-/// Whether the words the model answered the guard with pass the question on:
+/// Whether the words the model answered the guard with pass the message on:
 /// none at all, or [`NEW`] alone, its marks aside (`` `new`. ``).
 pub fn passes(answer: &str) -> bool {
     let w = answer.trim_matches(|c: char| !c.is_alphanumeric());
     w.is_empty() || w.eq_ignore_ascii_case(NEW)
 }
 
-/// What the turn holds of the check: the message it held, once a turn.
+/// Whether a task waiting on `wake` waits on the owner: a card of it (an
+/// `owner_ask`, an approval) or a budget question (review B3).
+pub fn waits_on_owner(wake: Option<&Wake>) -> bool {
+    matches!(wake, Some(Wake::Confirm { .. } | Wake::Budget { .. }))
+}
+
+/// What the turn holds of the check, once a turn.
 #[derive(Default)]
 pub(super) struct Held {
+    /// The guard was sent this turn.
+    spent: bool,
+    /// The held message, while it stays withdrawn.
     guard: Option<Guarded>,
 }
 
 /// A held message: what asked, its loop, its words and its entries of the
-/// post, kept to put back if the model passes it.
+/// post, kept to put back if the model passes it on.
 struct Guarded {
     asked: Asked,
     loop_index: u32,
-    /// Where its words began in the output, and the words, the break before
-    /// them included.
+    /// Where its words began in the output, the words (the break before them
+    /// included), and the loop's own text, as the places were told it.
     from: usize,
     words: String,
+    text: String,
     said: Vec<(u32, String)>,
     /// The turn's tool calls when it was held: an answer after another call
     /// passes nothing.
     calls: u32,
+    /// The answer was read, at the first stop after the hold.
+    read: bool,
 }
 
 impl Held {
-    /// The loop a post shows withdrawn: the held one, unless it was passed
-    /// on at the turn's end (`reask_end` takes it then).
+    /// The loop a post shows withdrawn: the held one, unless it was passed on.
     pub(super) fn withdrawn(&self) -> Option<u32> {
         self.guard.as_ref().map(|g| g.loop_index)
     }
@@ -99,9 +116,15 @@ impl Held {
 impl TurnRunner {
     /// At a stop, before the stop's other notes: true when the turn goes on
     /// once more because its closing words asked the owner something while a
-    /// pursuit carries his yes. `i` is the loop's index.
+    /// pursuit carries his yes. At the first stop after that hold, the
+    /// model's answer is read instead, and nothing else is done. `i` is the
+    /// loop's index.
     pub(super) fn reask_guard(&self, t: &mut Turn<'_>, i: u32) -> Result<bool> {
-        if t.stop_reason != "no_tool_calls" || t.reask.guard.is_some() {
+        if t.stop_reason != "no_tool_calls" {
+            return Ok(false);
+        }
+        if t.reask.spent {
+            Self::reask_answered(t);
             return Ok(false);
         }
         // The words first, which read nothing: most stops ask the owner nothing.
@@ -111,13 +134,19 @@ impl TurnRunner {
         if !self.reask_here(t)? {
             return Ok(false);
         }
-        let Some(p) = crate::pursuit::yes_here(t.tc.store, t.tc.session_id)? else {
+        let going = crate::pursuit::going_here(t.tc.store, t.tc.session_id)?;
+        let Some(p) = going.first() else {
             return Ok(false);
         };
+        for q in &going {
+            if self.pursuit_waits_on_owner(t, q)? {
+                return Ok(false);
+            }
+        }
         if !self.may_continue(t)? {
             return Ok(false);
         }
-        Self::hold_reask(t, a, &p, i)?;
+        Self::hold_reask(t, a, p, i)?;
         Ok(true)
     }
 
@@ -132,9 +161,20 @@ impl TurnRunner {
         Ok(!own.is_some_and(|v| v["on"] == false))
     }
 
+    /// Whether pursuit `p` waits on the owner now, though its record says it
+    /// goes on (review B3): its task held by his pause, or waiting on a card of
+    /// it or a budget question.
+    fn pursuit_waits_on_owner(&self, t: &Turn<'_>, p: &Pursuit) -> Result<bool> {
+        if self.task_paused(&p.session) {
+            return Ok(true);
+        }
+        let e = t.tc.kernel.execution(&p.execution)?;
+        Ok(e.is_some_and(|e| waits_on_owner(e.wake.as_ref())))
+    }
+
     /// The hold: its row and its node in one frame (the row waits for the
-    /// node's), the held words out of the output and the post, and the turn
-    /// goes on.
+    /// node's), the held words out of the output and the post, the places told
+    /// they are withdrawn, and the turn goes on.
     fn hold_reask(t: &mut Turn<'_>, a: Asked, p: &Pursuit, i: u32) -> Result<()> {
         t.record(&fact::initiative::ReaskHeld {
             said: &a.said,
@@ -160,44 +200,58 @@ impl TurnRunner {
         let words = t.output.split_off(from);
         let said = t.said.iter().filter(|(l, _)| *l == i).cloned().collect();
         t.said.retain(|(l, _)| *l != i);
+        let text = t.last.as_ref().map(|r| r.text.clone()).unwrap_or_default();
+        t.record(&fact::initiative::LoopRetold {
+            turn_id: t.tc.turn_id,
+            loop_index: i,
+            text: WITHDRAWN,
+        });
+        t.reask.spent = true;
         t.reask.guard = Some(Guarded {
             asked: a,
             loop_index: i,
             from,
             words,
+            text,
             said,
             calls: t.tool_calls,
+            read: false,
         });
         t.stop_reason.clear();
         Ok(())
     }
 
-    /// At the turn's end, before its promise is read and its post staged: a
-    /// held message the model passed on (`new`, or no words, and no call
-    /// since) comes back as it was, and the answer leaves the output and the
-    /// post; `reask.passed` says so. Otherwise the held words stay out.
-    pub(super) fn reask_end(t: &mut Turn<'_>, result: &mut TurnSubmitResult) {
-        let Some(g) = t.reask.guard.as_ref() else {
+    /// The first stop after the hold, before any other note of it (review
+    /// B1): the model passed the message on (`new`, or no words, and no call
+    /// since), so it comes back as it was, in the output, the post and the
+    /// places, `reask.passed` says so, and the answer is out of all three;
+    /// otherwise the held words stay out.
+    fn reask_answered(t: &mut Turn<'_>) {
+        let Some(g) = t.reask.guard.as_mut().filter(|g| !g.read) else {
             return;
         };
-        let out = &mut result.output;
-        let at = out.floor_char_boundary(g.from.min(out.len()));
-        let ended = result.stop_reason == "no_tool_calls";
-        if !(ended && t.tool_calls == g.calls && passes(&out[at..])) {
+        g.read = true;
+        let at = t.output.floor_char_boundary(g.from.min(t.output.len()));
+        if t.tool_calls != g.calls || !passes(&t.output[at..]) {
             return;
         }
         let Some(g) = t.reask.guard.take() else {
             return;
         };
         // plain cut: the turn's own output where the answer to the guard began; no value is cut
-        out.truncate(at);
-        out.push_str(&g.words);
+        t.output.truncate(at);
+        t.output.push_str(&g.words);
         t.said.retain(|(l, _)| *l < g.loop_index);
         t.said.extend(g.said);
         t.promise.closing = at;
         t.record(&fact::initiative::ReaskPassed {
             said: &g.asked.said,
             loop_index: g.loop_index,
+        });
+        t.record(&fact::initiative::LoopRetold {
+            turn_id: t.tc.turn_id,
+            loop_index: g.loop_index,
+            text: &g.text,
         });
     }
 }
@@ -207,7 +261,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_new_or_nothing_passes_the_question_on() {
+    fn only_new_or_nothing_passes_the_message_on() {
         for a in ["new", "`new`.", " New ", "", "**new**"] {
             assert!(passes(a), "{a:?}");
         }
@@ -226,5 +280,22 @@ mod tests {
         assert!(GUARD_TEXT.contains(crate::content::NOT_FOR_THE_PERSON));
         assert!(GUARD_TEXT.contains("the one word `new`"));
         assert!(GUARD_TEXT.ends_with(']'));
+    }
+
+    /// A card of the task or a budget question waits on the owner; its own
+    /// input, a due time or a job's action does not (review B3).
+    #[test]
+    fn a_card_or_a_budget_question_waits_on_the_owner() {
+        let confirm = Wake::Confirm {
+            confirm_id: "cnf_1".into(),
+        };
+        let budget = Wake::Budget {
+            correlation_id: "cor_1".into(),
+        };
+        assert!(waits_on_owner(Some(&confirm)) && waits_on_owner(Some(&budget)));
+        for w in [Wake::Input, Wake::DueAt { at_ms: 1 }] {
+            assert!(!waits_on_owner(Some(&w)), "{w:?}");
+        }
+        assert!(!waits_on_owner(None));
     }
 }

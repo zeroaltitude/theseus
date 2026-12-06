@@ -368,20 +368,23 @@ pub fn driving(store: &Store, session: &str) -> anyhow::Result<Option<String>> {
         .map(|p| format!("the pursuit {} goes on", p.short())))
 }
 
-/// The pursuit whose yes covers the work of `session`, while it goes on (issue
-/// 73, Phase 3): `session` is its task, or the conversation that opened it (the
-/// newest, when it opened more than one). One that waits on the owner is not:
-/// its own question to him is the open one, and a reply that relays it asks
-/// nothing again. The re-ask check (`turn/reask_step.rs`) reads it.
-pub fn yes_here(store: &Store, session: &str) -> anyhow::Result<Option<Pursuit>> {
+/// The pursuits whose yes covers the work of `session` while they go on
+/// (issue 73, Phase 3), newest first: `session`'s own when it is one's task,
+/// else those of the conversation that opened them. One whose record waits on
+/// the owner is not among them: its own question to him is the open one, and a
+/// reply that relays it asks nothing again (the re-ask check, which reads them,
+/// also asks each task's live wait: `turn/reask_step.rs`).
+pub fn going_here(store: &Store, session: &str) -> anyhow::Result<Vec<Pursuit>> {
     let going = |p: &Pursuit| p.state == State::InProgress;
-    if let Some(p) = read(store, session)?.filter(going) {
-        return Ok(Some(p));
+    if let Some(p) = read(store, session)? {
+        return Ok(going(&p).then_some(p).into_iter().collect());
     }
-    Ok(open(store)?
+    let mut here: Vec<Pursuit> = open(store)?
         .into_iter()
         .filter(|p| p.conversation == session && going(p))
-        .max_by_key(|p| p.opened_ms))
+        .collect();
+    here.sort_by_key(|p| std::cmp::Reverse(p.opened_ms));
+    Ok(here)
 }
 
 /// A sum the owner's yes names, in dollars: "Please do, $40" is 40.

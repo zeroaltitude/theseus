@@ -156,7 +156,7 @@ open pursuit backs its conversation's promise), and the unit tests in `pursuit.r
 ## Phase 3: the re-ask check (once he said yes, no asking again)
 
 Code: `crates/theseus-core/src/turn/reask_step.rs`, the reader in `crates/theseus-core/src/initiative/reask.rs`,
-`pursuit::yes_here`.
+`pursuit::going_here`.
 
 - **What the replay measured** (read only, the owner's Discord conversations from 10-18 to 12-06; private case files
   outside the repository, labels by two blind raters and a blind adjudicator, κ 0.92 on the closings):
@@ -168,31 +168,41 @@ Code: `crates/theseus-core/src/turn/reask_step.rs`, the reader in `crates/theseu
   - so phrases cannot find them: the best pre-registered phrase reader kept 7 of 25 at a precision of 18%, and a
     reader of his yes found 13 of the 50 approvals at a precision of 72%. Telling a re-ask from a new question takes
     what he said yes to.
-- **The rule.** While a pursuit carries his yes and goes on (`yes_here`: the turn is its own, or of the conversation
-  that opened it; one that waits on him is not), a reply whose closing words put a question or an offer to him is
+- **The rule.** While a pursuit carries his yes and goes on (`going_here`: the turn is its own, or of the
+  conversation that opened it; not while one of them waits on him, by its record, by his pause, or by a card or a
+  budget question of its task), a reply whose closing words put a question or an offer to him is
   held once, at a stop with no tool calls, first among the stop's notes, under `may_continue`, with `[tasks] pursue`
   on, outside a shared place and with the session's nudges not off. The reader takes every question or offer (the
   sentences the promise reader skips as waiting on the person); the model, which reads the conversation, decides.
+  Measured on the labelled replies after that choice: it finds 23 of the 25 re-asks (17 are offers with no question
+  mark), and fires on 53 of 54 new questions and on 41 of 74 replies that asked nothing (a sentence of scope such as
+  "nothing ships without your yes"); each such hold is one more call, answered `new`. While a pursuit goes on, most
+  of its conversation's replies pay that call.
 - **The hold.** One harness node (`harness:reask`, a constant text) and its `reask.held` row in one frame, and one
   more model call. The held words leave the turn's output and its post. The model writes its reply again without
-  the question and goes on (in the pursuit's own turn, it takes the step), or answers the one word `new` for a
-  question his yes did not cover (merging, installing, restarting, a choice that changes what is built, spending
-  past the budget, other work): that answer goes nowhere, the held message goes to him as it was, and `reask.passed`
-  says so. A question asked again after the hold goes out: the turn's last words always do.
-- **What a place shows.** Discord streams each loop's words as they come and edits them with the post, and nothing
-  deletes a message: so the post carries `withdrawn` with the held loop, and `outbox::reply_texts` puts one line
-  under its key, `(Withdrawn: it asked again about work you had already said yes to.)`, which edits the streamed
-  copy (its first part; a held message long enough to stream in several parts keeps the later ones). The cockpit's
-  transcript keeps the held message, marked "withdrawn: never sent", and shows neither the guard nor a `new`
-  (`heldNodes`, `declinedNodes` in `cockpit/src/lib/nudge.ts`). The CLI's and the terminal UI's live text, and
-  `theseus history`, show the nodes as they streamed and as stored.
+  the question and goes on (in the pursuit's own turn, it takes the step), or answers the one word `new` when its
+  message asks nothing of the kind (no question to him, or one his yes did not cover: merging, installing,
+  restarting, a choice that changes what is built, spending past the budget, other work). The answer is read at the
+  very next stop, before any other note of that stop (an end note, the deliverable hint) can send the turn on: a
+  `new` brings the held message back as it was, in the output, the post and the places, `reask.passed` says so, and
+  the `new` goes nowhere. A question asked again after the hold goes out: the turn's last words always do.
+- **What a place shows.** Discord streams each loop's words as they come, a task's channel too, and edits them when
+  told again; nothing deletes a message. So the hold tells every place the loop's words once more
+  (`model.answered`, `fact::initiative::LoopRetold`): `(Withdrawn: it asked again about work you had already said
+  yes to.)`, and a pass tells them the words again. A conversation's post carries `withdrawn` too, and
+  `outbox::reply_texts` puts the same line under the held loop's key, so the post that ends the turn keeps it. A held
+  message long enough to stream in several parts keeps its later parts. The cockpit's transcript keeps the held
+  message, marked "withdrawn", and shows neither the guard nor a `new` (`heldNodes`, `declinedNodes` in
+  `cockpit/src/lib/nudge.ts`). The terminal UI adds the withdrawal as a line after the streamed words; the CLI's
+  live text and `theseus history` show the nodes as they streamed and as stored.
 - **What it does not cover.** A yes the agent never turns into a pursuit: with no pursuit, his yes is on no record
   the code can read, and the replay found no phrase rule that recovers it. Jev's inbound yes (designed above, shadow
   first) is that remainder. An `owner_ask` card a pursuit raises is not read either: its header tells it to ask that
   way only about what the yes did not cover.
 
 Tests: `tests_reask.rs` (the design's acceptance line: "Should I start item 2 as a background task?" held, the
-rewrite the output and the post, the streamed copy withdrawn, the row naming the pursuit; a merge question passed on
-with `new` and posted as it was; nothing held with no yes on record, with the pursuit waiting on the owner, or with
-the session's nudges off; in the pursuit's own turn the held question becomes the next step, counted as progress),
-the reader's table in `initiative/reask.rs`, and `cockpit/test/nudge.test.ts`.
+rewrite the output and the post, the streamed copy withdrawn by a second `model.answered`, the row naming the
+pursuit; a merge question passed on with `new` and posted and retold as it was; a pass that an end note follows;
+nothing held with no yes on record, with the pursuit waiting on the owner or paused by him, or with the session's
+nudges off; in the pursuit's own turn the held question becomes the next step, counted as progress), the reader's
+table in `initiative/reask.rs`, `waits_on_owner`'s in `turn/reask_step.rs`, and `cockpit/test/nudge.test.ts`.
