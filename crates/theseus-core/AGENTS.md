@@ -806,6 +806,15 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   (`Tool::result_max_chars`, 100,000), cut as a contiguous head, never head and tail. Tests: `tests_kept.rs`. The gate's parts are
   `policy.rs` (postures and the floor), `external.rs` (the `external` marker on a result node, and what reads it: `is_outside`, `first`, `read_any`; `Listed`/`PROGRAMS` mark `gh`'s job and terminal output with no config; it holds nothing, R6, theseus-gyjyo.8), `broker.rs` (granted
   secrets), `approval.rs` (who answers, and from where), `peer.rs` (the web UI's other-uid check at accept), and `peer_proc.rs` (who is behind a CLI answer).
+  The signing door (issue 79; `signing.rs`, `signing/filter.rs`, `signing/door.rs`, `config/signing.rs`): with
+  `[signing] key`, a masked shell job reaches gpg-agent only through a daemon socket the mask binds where its gpg
+  looks (`MaskSpec::doors`, `Sandbox::open_door`), which passes on what signing with that key needs (an allow list
+  read off gpg 2.2's and 2.4's own traffic, each line made again) and refuses the rest at the door (reading a
+  passphrase back, presets, exports, decryption, a smartcard's requests); with `[signing] passphrase` the daemon
+  presets the key's passphrase on its own agent connection (`PRESET_PASSPHRASE`, no program) once it serves and
+  whenever a signature finds the key locked. Rows `signing.ready`, `.preset`, `.signed`, `.refused`; startup phase
+  `signing`. Tests: `signing/tests.rs` (a stand-in agent that records what reaches it), `tests_signing.rs` (the
+  real gpg-agent and a masked `git commit -S`; it says why and runs nothing with no gpg or no `/run/user/<uid>`).
   A URL whose host is a private address waits for approval (`listed`) and only an approved fetch reaches it,
   unless `[policy] private_addresses = "open"` (theseus-7gir.20, the bench profile's), which lifts both
   (`web::net::PrivateAddresses`, `Web.private`). A literal loopback or LAN address is told, not asked

@@ -51,7 +51,36 @@ commands"); sudo is its own tool (`proc.sudo`), outside the mask.
   `$XDG_RUNTIME_DIR` holds the user manager's socket and the session bus (`systemd-run --user` would start a service
   outside the mask), gpg-agent's, the keyring's, Claude Code's and 1Password's sockets and whatever else the owner's
   services keep; `/tmp/tmux-<uid>` holds his tmux servers'. Each is covered by an empty, writable tmpfs of the child's
-  own: nothing of the owner's is in it, and a job may still keep a lock there or start a server of its own.
+  own: nothing of the owner's is in it, and a job may still keep a lock there or start a server of its own. Where
+  `$XDG_RUNTIME_DIR` names another directory, `/run/user/<uid>` is made the child's own too (issue 79): gpg finds its
+  agent there whatever the variable says.
+
+## The signing door (issue 79, 2026-12-06)
+
+The owner's ruling of 10:39 (option 1): a masked command may sign, through a door the daemon filters, and can never
+read the passphrase back or change the agent. With `[signing] key` set, the daemon serves a socket at
+`<state>/signing/door.sock`, in a directory every mask hides, and the mask shows it to the child where its gpg looks for
+the agent, inside the private runtime directory (`MaskSpec::doors`): the child takes the socket by an `O_PATH`
+descriptor right after its namespaces are made, before any cover can hide where it is, and binds it once the private
+directories are made, the directories between made its own (0700), the bind read-only. A door that cannot be made is
+passed over, and the child starts without it.
+
+The door (`theseus_core::signing`) judges each line the job's gpg sends on its own, against an allow list read off
+the agent's own log for gpg 2.2 and 2.4: `RESET`, `NOP`, `BYE`, `GETINFO version`, `HAVEKEY` and `KEYINFO` for the
+key's own parts (`HAVEKEY --list` answered at the door with them alone), `SIGKEY` for a part that may sign,
+`SETKEYDESC`, `SETHASH` and `PKSIGN`. Every `OPTION` is answered at the door, which sets `pinentry-mode=error` on the
+agent itself, so no pinentry ever asks the owner for a job and the loopback mode, which would ask the job, is never on;
+an inquiry from the agent is cancelled at the door, never relayed. Everything else is refused ("Forbidden") and never
+reaches the agent: reading a passphrase back, presetting or clearing one, exporting, importing or reading a key,
+decrypting, a smartcard's requests, the agent's value store, reloading or killing it. Each line that passes is made
+again from what was read. With `[signing] passphrase` set too, the daemon presets the passphrase into gpg-agent itself
+(the request `gpg-preset-passphrase` sends, on its own connection), once it serves and whenever a signature finds the
+key locked. Rows: `signing.ready`, `signing.preset`, `signing.signed` (no hash, no signature) and `signing.refused` (the
+request's word alone). With `[signing]` set, the mask also hides the agent's key files (`private-keys-v1.d` in the
+GnuPG home a job's gpg uses: the agent does every secret-key operation, so a job's gpg never needs them) and the door's
+own directory from the first job on.
+
+What a job can still do: have that key, and no other, sign anything while it is unlocked.
 
 Not `[sandbox]`'s `CREDENTIALS` (`~/.aws`, cargo's): L0 keeps the operator's own credentials, as it always has. A
 path that does not exist when the child starts is not covered (a bind needs a target); one that is there is covered
@@ -99,7 +128,8 @@ was masked from.
 
 What the doors' covers stop inside a masked child, by design: `systemctl --user` and `systemd-run --user` (no user
 manager: `look.theseus` tells the daemon's unit's state), `docker`, a Windows program (`cmd.exe`, any `*.exe`), the
-owner's gpg-agent (`git commit -S`) and ssh agents (a key with a passphrase), an X11 window, the keyring's Secret
+owner's gpg-agent (`git commit -S` signs only through the signing door, when `[signing]` names a key) and ssh agents
+(a key with a passphrase), an X11 window, the keyring's Secret
 Service, the owner's tmux and screen servers (a job's own tmux works, in its own directory), and the `openclaw`,
 `claude` and `codex` programs as the owner (their credentials are covered), or anything kept under `~/.openclaw`.
 

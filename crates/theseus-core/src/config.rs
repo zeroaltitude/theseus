@@ -103,6 +103,7 @@ pub mod mcp;
 pub mod mcp_server;
 pub mod owner_proof;
 pub mod sensitivity;
+pub mod signing;
 pub mod sudo;
 pub mod tui;
 pub mod vault;
@@ -216,6 +217,9 @@ pub struct Config {
     /// `[sudo]` (lane D): the `[secrets]` entry of `proc.sudo`'s password, if any.
     #[serde(default, skip_serializing_if = "sudo::SudoConfig::is_default")]
     pub sudo: sudo::SudoConfig,
+    /// `[signing]` (issue 79): the key masked jobs sign with through the door, and its passphrase.
+    #[serde(default, skip_serializing_if = "signing::SigningConfig::is_default")]
+    pub signing: signing::SigningConfig,
     /// `[lsp]`: the language-server board and its tools (L2), off by default, in `config/lsp.rs`.
     #[serde(default, skip_serializing_if = "LspConfig::is_default")]
     pub lsp: LspConfig,
@@ -1823,6 +1827,7 @@ impl Config {
         self.validate_voice()?;
         self.validate_mcp_server()?;
         self.validate_sudo()?;
+        self.validate_signing()?;
         if let Some(name) = &self.context.default_persona {
             if !self.personas.contains_key(name) {
                 anyhow::bail!(

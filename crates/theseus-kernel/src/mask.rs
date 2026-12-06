@@ -24,6 +24,14 @@
 //! gets a fresh, empty, WRITABLE tmpfs instead: what the owner's services keep there is hidden, and
 //! the child may make its own (a lock, a server's socket) where nothing of the owner's is.
 //!
+//! A door (`MaskSpec::doors`, issue 79) is a socket the daemon serves, shown inside one of those
+//! private directories: the signing door, which a job's gpg finds where it looks for the owner's
+//! gpg-agent, and which passes on only what signing needs (`theseus_core::signing`). The child takes
+//! the door's socket by an `O_PATH` descriptor right after its namespaces are made, before any
+//! cover can hide where it is, and binds it once the private directories are made, the directories
+//! between made its own (0700). A door that cannot be made is passed over: the child starts without
+//! it, as it would with no door, since a door is something a job may use, never a cover.
+//!
 //! A path is hidden wherever the child could see it ([`Mounts::exposures`]): the same directory or
 //! file seen through another mount of its filesystem (WSL shows its root filesystem a second time
 //! at `/mnt/wslg/distro`), a mount elsewhere whose root is a part of it (a bind of a file or a
@@ -50,7 +58,23 @@ pub struct MaskSpec {
     /// Directories covered by an empty, writable tmpfs of the child's own.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub private: Vec<PathBuf>,
+    /// Sockets the daemon serves, each bound inside one of `private` once it is made
+    /// ([`MaskDoor`]); at most [`MAX_DOORS`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub doors: Vec<MaskDoor>,
 }
+
+/// A socket the daemon serves (`from`, its path in the daemon's view), shown to the child at `at`,
+/// which is inside one of the spec's private directories: the directories between are made the
+/// child's own (0700), and the socket is bound over an empty file made there.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct MaskDoor {
+    pub from: PathBuf,
+    pub at: PathBuf,
+}
+
+/// How many doors one child gets, at most: the child holds their descriptors on its stack.
+pub const MAX_DOORS: usize = 4;
 
 /// Why a daemon that runs as root starts no masked child.
 pub const ROOT_REFUSED: &str = "the daemon runs as root, who keeps every capability over a \
@@ -127,8 +151,62 @@ pub struct Mask {
     files: Vec<CString>,
     /// The directories given an empty, writable tmpfs of the child's own.
     own: Vec<CString>,
+    /// The doors, bound once `own` is made ([`MAX_DOORS`] at most).
+    doors: Vec<Door>,
     /// Every path covered, each alias included, for the job's record and the tests.
     pub covered: Vec<PathBuf>,
+    /// Where each door is shown in the child, for the tests.
+    pub shown: Vec<PathBuf>,
+}
+
+/// A door made ready before the clone.
+#[derive(Debug)]
+struct Door {
+    /// The daemon's socket, opened `O_PATH` in the child before any cover.
+    from: CString,
+    /// The directories to make between the private directory and `at`, outermost first.
+    dirs: Vec<CString>,
+    at: CString,
+}
+
+impl Door {
+    /// `d`, when its socket is there and `at` is inside one of `private` (as given, or as made
+    /// canonical: the door is bound under the canonical path, where the tmpfs is mounted), with no
+    /// `.` or `..` in what is below it. None otherwise: that door is not made.
+    fn new(d: &MaskDoor, private: &[(PathBuf, PathBuf)]) -> io::Result<Option<Door>> {
+        let Some((from, false)) = there(&d.from) else {
+            return Ok(None);
+        };
+        let Some((root, rest)) = private.iter().find_map(|(given, real)| {
+            let rest =
+                d.at.strip_prefix(given)
+                    .or_else(|_| d.at.strip_prefix(real))
+                    .ok()?;
+            Some((real, rest.to_path_buf()))
+        }) else {
+            return Ok(None);
+        };
+        let plain = rest
+            .components()
+            .all(|c| matches!(c, std::path::Component::Normal(_)));
+        if !plain || rest.as_os_str().is_empty() {
+            return Ok(None);
+        }
+        let mut dirs = Vec::new();
+        let mut at = root.clone();
+        let parts: Vec<_> = rest.components().collect();
+        for (i, part) in parts.iter().enumerate() {
+            at.push(part);
+            if i + 1 < parts.len() {
+                dirs.push(c(&at)?);
+            }
+        }
+        Ok(Some(Door {
+            from: c(&from)?,
+            dirs,
+            at: c(&at)?,
+        }))
+    }
 }
 
 /// The covers a spec comes to, each path once.
@@ -186,6 +264,7 @@ impl Mask {
                 covers.add(at, is_dir);
             }
         }
+        let mut private: Vec<(PathBuf, PathBuf)> = Vec::new();
         for p in spec.private.iter().filter(|p| p.is_absolute()) {
             let Some((real, true)) = there(p) else {
                 continue;
@@ -193,10 +272,21 @@ impl Mask {
             for (at, is_dir) in mounts.exposed(&real) {
                 covers.add(at, is_dir);
             }
+            private.push((p.clone(), real.clone()));
             if !covers.own.contains(&real) {
                 covers.own.push(real);
             }
         }
+        let mut doors = Vec::new();
+        for d in spec.doors.iter().take(MAX_DOORS) {
+            if let Some(door) = Door::new(d, &private)? {
+                doors.push(door);
+            }
+        }
+        let shown = doors
+            .iter()
+            .map(|d| PathBuf::from(std::ffi::OsStr::from_bytes(d.at.as_bytes())))
+            .collect();
         let Covers { dirs, files, own } = covers;
         let stage = dirs.first().cloned();
         if !files.is_empty() && stage.is_none() {
@@ -221,7 +311,9 @@ impl Mask {
                 .collect::<io::Result<_>>()?,
             files: files.iter().map(|f| c(f)).collect::<io::Result<_>>()?,
             own: own.iter().map(|d| c(d)).collect::<io::Result<_>>()?,
+            doors,
             covered,
+            shown,
         })
     }
 
@@ -234,6 +326,12 @@ impl Mask {
     /// namespaces and credentials for good.
     pub unsafe fn apply(&self) -> Result<(), (Step, libc::c_int)> {
         self.namespaces()?;
+        // Each door's socket, taken in this namespace before any cover hides where it is: a bind
+        // takes its source from the child's own mounts, so it is opened after the unshare.
+        let mut held: [libc::c_int; MAX_DOORS] = [-1; MAX_DOORS];
+        for (fd, d) in held.iter_mut().zip(&self.doors) {
+            *fd = libc::open(d.from.as_ptr(), libc::O_PATH | libc::O_CLOEXEC);
+        }
         if let Some(stage) = &self.stage {
             self.staged(stage)?;
         }
@@ -242,6 +340,12 @@ impl Mask {
         }
         for d in &self.own {
             own_dir(d)?;
+        }
+        for (fd, d) in held.into_iter().zip(&self.doors) {
+            if fd >= 0 {
+                bind_door(fd, d);
+                libc::close(fd);
+            }
         }
         let (on, none): (libc::c_ulong, libc::c_ulong) = (1, 0);
         if libc::prctl(libc::PR_SET_NO_NEW_PRIVS, on, none, none, none) != 0 {
@@ -373,6 +477,58 @@ unsafe fn own_dir(d: &CStr) -> Result<(), (Step, libc::c_int)> {
         };
     }
     Ok(())
+}
+
+/// The door `d`, its socket held at `fd`, bound where the child is shown it: the directories
+/// between made its own (0700), an empty file made there, the socket bound over it, and the bind
+/// made read-only, so the child cannot change the socket's mode for the daemon. Passed over at the
+/// first step that fails (the file it made is removed): a door is what a job may use, never what
+/// hides something from it, so the child starts without it.
+unsafe fn bind_door(fd: libc::c_int, d: &Door) {
+    for dir in &d.dirs {
+        if libc::mkdir(dir.as_ptr(), 0o700) != 0 && errno() != libc::EEXIST {
+            return;
+        }
+    }
+    let flags = libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_CLOEXEC;
+    let mode: libc::c_uint = 0o600;
+    let target = libc::open(d.at.as_ptr(), flags, mode);
+    if target < 0 {
+        return;
+    }
+    libc::close(target);
+    let mut path = [0u8; 32];
+    let from = fd_path(fd, &mut path);
+    if libc::mount(from, d.at.as_ptr(), NULL, libc::MS_BIND, NULL.cast()) != 0 {
+        libc::unlink(d.at.as_ptr());
+        return;
+    }
+    // A filesystem whose locked flags a remount may not change keeps the bind writable: the
+    // socket is the door either way.
+    let _ = read_only(&d.at);
+}
+
+/// `/proc/self/fd/<fd>` written into `buf`, NUL-ended, without allocating: a bind's source by the
+/// descriptor the child holds.
+fn fd_path(fd: libc::c_int, buf: &mut [u8; 32]) -> *const libc::c_char {
+    const HEAD: &[u8] = b"/proc/self/fd/";
+    buf[..HEAD.len()].copy_from_slice(HEAD);
+    let mut digits = [0u8; 10];
+    let mut n = fd.unsigned_abs();
+    let mut len = 0;
+    loop {
+        digits[len] = b'0' + (n % 10) as u8;
+        len += 1;
+        n /= 10;
+        if n == 0 {
+            break;
+        }
+    }
+    for i in 0..len {
+        buf[HEAD.len() + i] = digits[len - 1 - i];
+    }
+    buf[HEAD.len() + len] = 0;
+    buf.as_ptr().cast()
 }
 
 /// `bytes` into the file at `path`: open, one write, close. The errno when it was not all written.

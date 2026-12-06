@@ -102,6 +102,7 @@ pub mod rsi_pr;
 pub mod rsi_revert;
 pub mod rsi_sealed;
 pub mod sandbox;
+pub mod signing;
 pub mod situation;
 pub mod standing;
 pub mod start;
@@ -451,6 +452,10 @@ facts![
     disk::DiskLow<'static>,
     disk::DiskBelowFloor<'static>,
     disk::DiskOk<'static>,
+    signing::SigningReady<'static>,
+    signing::SigningPreset<'static>,
+    signing::SigningSigned<'static>,
+    signing::SigningRefused<'static>,
     driver::SpooledCompletion<'static>,
     driver::QuestionCancelled<'static>,
     driver::ExecutionCancelled<'static>,

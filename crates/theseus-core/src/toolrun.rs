@@ -414,6 +414,8 @@ pub struct ToolRuntime {
     pub self_pr: Arc<crate::rsi::pr::Board>,
     /// `proc.sudo`'s password and its sudo (lane D).
     pub sudo: crate::sudo::Board,
+    /// The signing door's key and passphrase (issue 79): `crate::signing`.
+    pub signing: crate::signing::Signing,
     /// The configured profiles, each what it runs on: a check's `profile`
     /// names one (M5 28a).
     pub profiles: BTreeMap<String, crate::session::TargetRef>,
@@ -654,6 +656,7 @@ impl ToolRuntime {
             jobs: Default::default(),
             self_pr: Arc::new(crate::rsi::pr::Board::new(tmp.join("state"))),
             sudo: Default::default(),
+            signing: Default::default(),
             extend: Arc::new(crate::extend::Extensions::new(
                 tmp.join("extensions"),
                 vec![],
@@ -2085,6 +2088,10 @@ pub fn build_runtime(
         .unwrap_or_else(std::env::temp_dir);
     // No L1 view shows the floor's paths (M4 17b).
     let sandbox = Arc::new(Sandbox::new(&cfg.sandbox, &roots, &floor_paths));
+    // The signing door's directory, hidden from the first job on, before the door is up (issue 79).
+    if cfg.signing.key.is_some() {
+        sandbox.hide(cfg.state_dir().join(crate::signing::DIR));
+    }
     let cpu = crate::cpu::CpuPool::for_host();
     // AWS (row 29, C1): its tools when the config binds an account. Nothing
     // runs until a call, or the daemon's check after serving.
@@ -2232,6 +2239,7 @@ pub fn build_runtime(
             .unwrap_or_default(),
     });
     let sudo = crate::sudo::Board::new(cfg, secrets.clone());
+    let signing = crate::signing::Signing::new(cfg, secrets.clone());
     // A program's name is resolved on the daemon's own PATH (theseus-dcy).
     let broker = Broker::new(&cfg.broker, secrets, std::env::var("PATH").ok());
     // web.search's key: its calls run at no looser a posture than the
@@ -2347,6 +2355,7 @@ pub fn build_runtime(
         jobs: Default::default(),
         self_pr,
         sudo,
+        signing,
         profiles: cfg
             .all_profiles()
             .iter()

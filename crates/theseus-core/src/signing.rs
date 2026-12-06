@@ -1,0 +1,505 @@
+//! The signing door (issue 79, line 4): the owner's decision of 2026-12-06 00:31 ("he should
+//! generally be able to self unlock -- that's how openclaw works, why would it be different in
+//! theseus?") and his ruling of 10:39, option (1): a SIGNING-ONLY door.
+//!
+//! Since build 231 every shell child at L0 runs under the light mask, whose private runtime
+//! directory hides the owner's gpg-agent, so no job's `git commit -S` could sign, however the key
+//! was unlocked. With `[signing] key` set, the daemon serves a door ([`door`]) that the mask binds
+//! where a job's gpg looks for its agent (`theseus_kernel::mask::MaskDoor`): the job's gpg works
+//! unchanged, and the door passes on only what signing with that key needs ([`filter`]). No request
+//! that reads a passphrase back, presets or clears one, exports, imports or changes a key, decrypts
+//! or reaches a smartcard gets through, so neither the passphrase nor the key can reach a job, and
+//! so neither can reach a turn. What a job can do is have that key, and no other, sign while it is
+//! unlocked: each signature is a `signing.signed` row, each refusal a `signing.refused` row.
+//!
+//! With `[signing] passphrase` set too, the daemon unlocks the key itself, as the owner's other
+//! agents do (`unlock-gpg.sh`): once it serves, and again whenever a signature through the door
+//! finds the key locked, it presets the passphrase into gpg-agent for each part of the key that may
+//! sign. The preset is the request `gpg-preset-passphrase` sends (`PRESET_PASSPHRASE <keygrip> -1
+//! <hex>`), on the daemon's own connection to the agent: no program is started, and the passphrase
+//! goes from the secrets board to the agent and nowhere else (no argv, environment, file, row, log
+//! or result; the scrubber knows it besides, as every `[secrets]` value). The agent must allow
+//! presets (`allow-preset-passphrase` in its gpg-agent.conf): the daemon never changes the agent's
+//! configuration, and its `signing.preset` row says so when the agent refuses.
+//!
+//! How it is set up, after serving ([`crate::Core::signing_after_serving`]): the daemon asks gpg,
+//! with a job's environment (`ToolRuntime::job_base_env`), where a job's gpg finds its agent
+//! (`gpgconf --list-dirs agent-socket`) and what the key's parts are (`gpg --list-secret-keys
+//! --with-colons --with-keygrip`); binds the door at `<state_dir>/signing/door.sock`, in a directory
+//! every mask hides (so no job can put a socket of its own there for the next one); and gives the
+//! mask the door when the agent's socket is inside a directory a job gets of its own
+//! (`sandbox::private_dirs`, the runtime directory). The startup phase `signing` and the
+//! `signing.ready` row say what was found, or why there is no door.
+
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use futures_util::future::BoxFuture;
+use serde_json::json;
+use zeroize::Zeroizing;
+
+use crate::fact::signing::{SigningPreset, SigningReady, SigningRefused, SigningSigned};
+use crate::secrets::{SecretBoard, Waited};
+
+pub mod door;
+pub mod filter;
+
+#[cfg(test)]
+mod tests;
+
+/// A key's parts, by keygrip (40 hex digits, upper case).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Parts {
+    /// Every part: the primary key and each subkey.
+    pub all: Vec<String>,
+    /// Those that may sign (their own usage holds `s`).
+    pub sign: Vec<String>,
+}
+
+/// How long gpg and gpgconf have, each run.
+const GPG_WAIT: Duration = Duration::from_secs(10);
+
+/// The door's directory under the state directory, and its socket's name in it.
+pub const DIR: &str = "signing";
+pub const SOCKET: &str = "door.sock";
+
+/// What the runtime holds for the door: the configured key (upper case) and its passphrase's
+/// `[secrets]` name, the board that resolves it, and one preset at a time.
+#[derive(Default)]
+pub struct Signing {
+    key: Option<String>,
+    passphrase: Option<String>,
+    secrets: Option<Arc<SecretBoard>>,
+    presetting: tokio::sync::Mutex<()>,
+}
+
+impl Signing {
+    pub fn new(cfg: &crate::Config, secrets: Arc<SecretBoard>) -> Self {
+        Self {
+            key: cfg.signing.key.as_ref().map(|k| k.to_ascii_uppercase()),
+            passphrase: cfg.signing.passphrase.clone(),
+            secrets: Some(secrets),
+            presetting: tokio::sync::Mutex::default(),
+        }
+    }
+
+    /// The key's id as the rows name it: the fingerprint's last 16 digits.
+    pub fn key_id(&self) -> String {
+        self.key
+            .as_deref()
+            .map(|k| k[k.len().saturating_sub(16)..].to_string())
+            .unwrap_or_default()
+    }
+
+    /// Preset the passphrase into the agent at `agent` for each part of `parts` that may sign, and
+    /// record it (`because`: `start` or `locked`). One at a time. True when it was set.
+    async fn preset(&self, core: &crate::Core, agent: &Path, parts: &Parts, because: &str) -> bool {
+        let Some(name) = &self.passphrase else {
+            return false;
+        };
+        let _one = self.presetting.lock().await;
+        let outcome = self.preset_now(name, agent, parts).await;
+        core.signing_row(&SigningPreset {
+            key: &self.key_id(),
+            parts: parts.sign.len(),
+            because,
+            error: outcome.as_ref().err().map(String::as_str),
+        });
+        outcome.is_ok()
+    }
+
+    async fn preset_now(&self, name: &str, agent: &Path, parts: &Parts) -> Result<(), String> {
+        let value = self.passphrase_value(name).await?;
+        let hex = Zeroizing::new(hex::encode_upper(value.as_bytes()));
+        for part in &parts.sign {
+            let line = Zeroizing::new(format!("PRESET_PASSPHRASE {part} -1 {}", hex.as_str()));
+            if line.len() > filter::LINE_MAX {
+                return Err("the passphrase is too long for the agent's protocol".into());
+            }
+            let mut a = door::Agent::open(agent)
+                .await
+                .map_err(|e| format!("the agent did not answer: {e}"))?;
+            match a.ask(line.as_bytes(), None::<&mut Vec<u8>>).await {
+                Ok(door::Ended::Ok) => {}
+                Ok(door::Ended::Err(words)) => {
+                    return Err(format!(
+                        "the agent refused the preset ({words}): it takes one only with \
+                         allow-preset-passphrase in its gpg-agent.conf"
+                    ))
+                }
+                Err(e) => return Err(format!("the agent did not answer: {e}")),
+            }
+        }
+        Ok(())
+    }
+
+    /// The passphrase, waited for as a turn waits for its secrets; refused when it did not
+    /// resolve, is too short for the scrubber to keep out of what Theseus shows, or is not one line.
+    async fn passphrase_value(&self, name: &str) -> Result<Zeroizing<String>, String> {
+        let board = self
+            .secrets
+            .as_ref()
+            .ok_or_else(|| format!("no secrets board holds [secrets] {name}"))?;
+        let value = match board.wait(name, crate::turn::SECRET_WAIT).await {
+            Waited::Ready(s) => Zeroizing::new(s.expose().to_string()),
+            Waited::Failed(why) => {
+                return Err(format!(
+                    "the passphrase, the [secrets] entry {name}, did not resolve ({why})"
+                ))
+            }
+            Waited::Resolving => {
+                return Err(format!(
+                    "the passphrase, the [secrets] entry {name}, is still resolving"
+                ))
+            }
+            Waited::Absent => {
+                return Err(format!(
+                    "the passphrase names [secrets] {name}, which is not configured"
+                ))
+            }
+        };
+        if !crate::scrub::protectable(&value) {
+            return Err(format!(
+                "the passphrase, the [secrets] entry {name}, is shorter than {} characters, too \
+                 short for Theseus to keep out of what it shows, so it is not used",
+                crate::scrub::MIN_VALUE
+            ));
+        }
+        if value.contains(['\n', '\r', '\0']) {
+            return Err(format!(
+                "the passphrase, the [secrets] entry {name}, holds a line break, which ends a \
+                 preset; it is not used"
+            ));
+        }
+        Ok(value)
+    }
+}
+
+/// A program run as a job would run it: `env` alone (the job's environment), no input, its output
+/// read, under [`GPG_WAIT`], registered with the daemon's children before anything waits for it.
+async fn run(program: &str, args: &[&str], env: &[(String, String)]) -> Result<String, String> {
+    use theseus_kernel::children::{self, Kind};
+    let mut cmd = tokio::process::Command::new(program);
+    cmd.args(args)
+        .env_clear()
+        .envs(env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+    let child = children::spawn(Kind::Owned, || cmd.spawn(), tokio::process::Child::id)
+        .map_err(|e| format!("{program} did not start: {e}"))?;
+    match tokio::time::timeout(GPG_WAIT, child.wait_with_output()).await {
+        Err(_) => Err(format!("{program} took over {GPG_WAIT:?}")),
+        Ok(Err(e)) => Err(format!("{program} could not be waited for: {e}")),
+        Ok(Ok(o)) if !o.status.success() => Err(format!("{program} exited {}", o.status)),
+        Ok(Ok(o)) => Ok(String::from_utf8_lossy(&o.stdout).into_owned()),
+    }
+}
+
+/// Whether `g` is a keygrip: 40 hex digits.
+fn is_keygrip(g: &str) -> bool {
+    g.len() == 40 && g.chars().all(|c| c.is_ascii_hexdigit())
+}
+
+/// The parts of the key whose primary fingerprint is `key`, from `gpg --with-colons --with-keygrip
+/// --list-secret-keys`: each `sec` and `ssb` record's own usage (field 12, its lower-case letters)
+/// and the keygrip on the `grp` line after it. None when that key is not listed.
+pub fn parts_of(listing: &str, key: &str) -> Option<Parts> {
+    let mut parts = Parts::default();
+    let (mut in_key, mut primary_fpr, mut found) = (false, false, false);
+    let mut usage: Option<String> = None;
+    for line in listing.lines() {
+        let f: Vec<&str> = line.split(':').collect();
+        match f.first().copied() {
+            Some("sec") => {
+                in_key = false;
+                primary_fpr = true;
+                usage = f.get(11).map(|u| (*u).to_string());
+            }
+            Some("ssb") => usage = f.get(11).filter(|_| in_key).map(|u| (*u).to_string()),
+            Some("fpr") if primary_fpr => {
+                primary_fpr = false;
+                in_key = f.get(9).is_some_and(|x| x.eq_ignore_ascii_case(key));
+                found |= in_key;
+                if !in_key {
+                    usage = None;
+                }
+            }
+            Some("grp") => {
+                if let (true, Some(u), Some(g)) = (in_key, usage.take(), f.get(9)) {
+                    if is_keygrip(g) {
+                        let g = g.to_ascii_uppercase();
+                        if u.contains('s') && !parts.sign.contains(&g) {
+                            parts.sign.push(g.clone());
+                        }
+                        if !parts.all.contains(&g) {
+                            parts.all.push(g);
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    found.then_some(parts)
+}
+
+/// What the setup found: where a job's gpg finds its agent, its GnuPG home, and the key's parts.
+struct Found {
+    agent: PathBuf,
+    home: PathBuf,
+    parts: Parts,
+}
+
+/// A path as `gpgconf --list-dirs` prints it, its `%XX` escapes (a colon, a percent sign) read back.
+fn unescaped(s: &str) -> PathBuf {
+    let b = s.trim().as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        let hex = b.get(i + 1..i + 3).and_then(|h| {
+            std::str::from_utf8(h)
+                .ok()
+                .and_then(|h| u8::from_str_radix(h, 16).ok())
+        });
+        match (b[i], hex) {
+            (b'%', Some(byte)) => {
+                out.push(byte);
+                i += 3;
+            }
+            (c, _) => {
+                out.push(c);
+                i += 1;
+            }
+        }
+    }
+    use std::os::unix::ffi::OsStringExt;
+    PathBuf::from(std::ffi::OsString::from_vec(out))
+}
+
+/// Ask gpg, with a job's environment, where the agent listens, where its home is, and what the
+/// key's parts are.
+async fn find(key: &str, env: &[(String, String)]) -> Result<Found, String> {
+    let dirs = run("gpgconf", &["--list-dirs", "agent-socket", "homedir"], env).await?;
+    let mut lines = dirs.lines().map(unescaped);
+    let (Some(agent), Some(home)) = (lines.next(), lines.next()) else {
+        return Err(format!("gpgconf named no agent socket and home ({dirs:?})"));
+    };
+    if !agent.is_absolute() || !home.is_absolute() {
+        return Err(format!(
+            "gpgconf named no agent socket and home ({} and {})",
+            agent.display(),
+            home.display()
+        ));
+    }
+    let listing = run(
+        "gpg",
+        &[
+            "--batch",
+            "--no-tty",
+            "--with-colons",
+            "--with-keygrip",
+            "--list-secret-keys",
+            key,
+        ],
+        env,
+    )
+    .await?;
+    let parts = parts_of(&listing, key)
+        .ok_or_else(|| format!("gpg lists no secret key whose fingerprint is {key}"))?;
+    if parts.sign.is_empty() {
+        return Err(format!("the key {key} has no part that may sign"));
+    }
+    Ok(Found { agent, home, parts })
+}
+
+/// The door's socket, bound at `<state>/signing/door.sock`: its directory this user's alone
+/// (0700), and a socket an earlier run left there removed first.
+fn bind(state: &Path) -> Result<(PathBuf, PathBuf, tokio::net::UnixListener), String> {
+    use std::os::unix::fs::{FileTypeExt, PermissionsExt};
+    let dir = state.join(DIR);
+    let sock = dir.join(SOCKET);
+    theseus_store::blocking(|| -> Result<(), String> {
+        std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))
+            .map_err(|e| format!("{}: {e}", dir.display()))?;
+        match std::fs::symlink_metadata(&sock) {
+            Ok(m) if m.file_type().is_socket() => {
+                std::fs::remove_file(&sock).map_err(|e| format!("{}: {e}", sock.display()))
+            }
+            Ok(_) => Err(format!(
+                "{} is there and is not a socket: it is left alone, and there is no door",
+                sock.display()
+            )),
+            Err(_) => Ok(()),
+        }
+    })?;
+    let listener = tokio::net::UnixListener::bind(&sock)
+        .map_err(|e| format!("the door's socket {}: {e}", sock.display()))?;
+    Ok((dir, sock, listener))
+}
+
+/// The door's desk: the core, a job's environment, the agent's socket and the key's parts.
+struct Desk {
+    core: Arc<crate::Core>,
+    env: Vec<(String, String)>,
+    agent: PathBuf,
+    parts: Parts,
+}
+
+impl door::Desk for Desk {
+    fn unlock<'a>(&'a self, part: &'a str) -> BoxFuture<'a, ()> {
+        Box::pin(async move {
+            let signing = &self.core.tools.signing;
+            if signing.passphrase.is_none() {
+                return;
+            }
+            let cached = match door::Agent::open(&self.agent).await {
+                Ok(mut a) => a.cached(part).await.unwrap_or(false),
+                Err(_) => false,
+            };
+            if !cached {
+                signing
+                    .preset(&self.core, &self.agent, &self.parts, "locked")
+                    .await;
+            }
+        })
+    }
+
+    fn launch(&self) -> BoxFuture<'_, ()> {
+        Box::pin(async move {
+            if let Err(e) = run("gpgconf", &["--launch", "gpg-agent"], &self.env).await {
+                tracing::warn!(error = %e, "signing door: gpg-agent could not be started");
+            }
+        })
+    }
+
+    fn signed(&self, part: &str, pid: Option<u32>, error: Option<&str>) {
+        self.core.signing_row(&SigningSigned {
+            key: &self.core.tools.signing.key_id(),
+            part,
+            pid,
+            error,
+        });
+    }
+
+    fn refused(&self, request: &str, pid: Option<u32>) {
+        self.core.signing_row(&SigningRefused { request, pid });
+    }
+}
+
+impl crate::Core {
+    /// After serving: the signing door set up in the background, when `[signing] key` is set.
+    pub fn signing_after_serving(self: &Arc<Self>) {
+        if self.tools.signing.key.is_none() {
+            return;
+        }
+        let core = self.clone();
+        let env = self.tools.job_base_env();
+        tokio::spawn(async move { core.set_up_signing(env).await });
+    }
+
+    /// A signing fact's row, written now, unless the stop's last checkpoint is written
+    /// (`ledger_unless_closed`): a door's rows come at any time, a stop's included.
+    pub(crate) fn signing_row<F: crate::fact::Fact>(&self, f: &F) {
+        if let Some(kind) = F::KIND {
+            self.ledger_unless_closed(&crate::ledger::LedgerRow::new(kind, None, None, f.row()));
+        }
+    }
+
+    /// Find the agent and the key as a job with the environment `env` would, bind the door, give
+    /// it to the mask, say so, and preset.
+    pub(crate) async fn set_up_signing(self: Arc<Self>, env: Vec<(String, String)>) {
+        let Some(key) = self.tools.signing.key.clone() else {
+            return;
+        };
+        let phase = self.startup_log.begin("signing", true, Instant::now());
+        let key_id = self.tools.signing.key_id();
+        let set = self.open_door(&key, &env).await;
+        let (door, at, parts, why) = match &set {
+            Ok((found, None)) => (
+                true,
+                Some(found.agent.display().to_string()),
+                found.parts.sign.len(),
+                None,
+            ),
+            Ok((found, Some(why))) => (
+                false,
+                Some(found.agent.display().to_string()),
+                found.parts.sign.len(),
+                Some(why.clone()),
+            ),
+            Err(why) => (false, None, 0, Some(why.clone())),
+        };
+        if let Some(w) = &why {
+            tracing::warn!(why = %w, "signing door: masked jobs get no door");
+        }
+        self.startup_log.end(
+            phase,
+            json!({"key": key_id, "door": door, "at": at, "signing_parts": parts, "why": why}),
+        );
+        self.signing_row(&SigningReady {
+            key: &key_id,
+            door,
+            at: at.as_deref(),
+            signing_parts: parts,
+            why: why.as_deref(),
+        });
+        if let Ok((found, _)) = set {
+            self.tools
+                .signing
+                .preset(&self, &found.agent, &found.parts, "start")
+                .await;
+        }
+    }
+
+    /// What `find` found, and the door bound and given to the mask; with why the mask got no door
+    /// when the agent's socket is not inside a directory a job gets of its own.
+    async fn open_door(
+        self: &Arc<Self>,
+        key: &str,
+        env: &[(String, String)],
+    ) -> Result<(Found, Option<String>), String> {
+        let found = find(key, env).await?;
+        // The agent's own key files: a job's gpg never needs them (the agent does every secret-key
+        // operation), and a job that read one would carry the key, if protected, into a turn.
+        self.tools
+            .sandbox
+            .hide(found.home.join("private-keys-v1.d"));
+        let inside = crate::sandbox::private_dirs()
+            .iter()
+            .any(|p| found.agent.starts_with(p) && found.agent != *p);
+        if !inside {
+            let why = format!(
+                "gpg's agent socket {} is not inside the runtime directory a job gets of its own, \
+                 so the mask has nowhere to show a job the door",
+                found.agent.display()
+            );
+            return Ok((found, Some(why)));
+        }
+        let (dir, sock, listener) = bind(&self.cfg.state_dir())?;
+        let desk = Arc::new(Desk {
+            core: self.clone(),
+            env: env.to_vec(),
+            agent: found.agent.clone(),
+            parts: found.parts.clone(),
+        });
+        let served = Arc::new(door::Door {
+            agent: found.agent.clone(),
+            parts: found.parts.clone(),
+            desk,
+        });
+        tokio::spawn(door::serve(served, listener));
+        self.tools.sandbox.open_door(
+            theseus_kernel::mask::MaskDoor {
+                from: sock,
+                at: found.agent.clone(),
+            },
+            dir,
+        );
+        Ok((found, None))
+    }
+}

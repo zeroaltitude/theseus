@@ -377,6 +377,7 @@ brave_api_key = "op://<your vault>/<Brave Search API key item>/notesPlain"   # w
 # docs_mcp_token = "op://<your vault>/<docs MCP key item>/notesPlain"   # an MCP server's key ([mcp.servers])
 # mcp_server_key = "op://<your vault>/<MCP server key item>/password"   # the MCP server's key ([mcp_server])
 # sudo_password = "op://<your vault>/<sudo password item>/password"   # the password proc.sudo gives sudo ([sudo])
+# signing_passphrase = "op://<your vault>/<signing key item>/password"   # the signing key's passphrase, preset into gpg-agent ([signing])
 
 # ---------------------------------------------------------------- broker
 # What a job can get, plainly: only a secret a program's grant in this
@@ -1124,6 +1125,26 @@ keep_by_discord = true
 # commented out too.
 # [sudo]
 # password = "sudo_password"            # the [secrets] entry holding the sudo password (8 characters or more)
+
+# ---------------------------------------------------------------- signing
+# A shell command's `git commit -S` signs through the signing door. The light
+# mask hides your gpg-agent from every shell command, so without this section
+# none can sign. With a key named here, every masked command finds the door
+# where gpg looks for its agent: the daemon passes on only what signing with
+# that key needs (choosing the key, the hash, the signature) and refuses the
+# rest, reading a passphrase back, presetting or clearing one, exporting or
+# importing a key, decrypting, a smartcard's commands. So a command can sign
+# while the key is unlocked, and can never get the passphrase or the key.
+# With a passphrase named too, the daemon unlocks the key itself: once it
+# serves, and again whenever a signature finds it locked, it presets the
+# passphrase into gpg-agent (which needs `allow-preset-passphrase` in its
+# gpg-agent.conf). The passphrase goes to the agent and nowhere else: it is in
+# no turn, row, result or log. Each signature is a signing.signed row, and
+# each refused request a signing.refused row naming the request alone. The
+# secret's line in the secrets section is commented out too.
+# [signing]
+# key = "0123456789ABCDEF0123456789ABCDEF01234567"   # the signing key's whole fingerprint
+# passphrase = "signing_passphrase"     # the [secrets] entry holding its passphrase; unset, a command signs only while your own unlock holds
 
 # ---------------------------------------------------------------- index
 # The index tender (M6): `theseus-index`, installed beside theseusd. It starts

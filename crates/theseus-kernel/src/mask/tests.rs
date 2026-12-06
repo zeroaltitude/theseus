@@ -88,7 +88,7 @@ fn run(mask: Option<&Mask>, script: &str, cwd: &Path) -> (String, i32) {
 fn hiding(paths: &[&Path]) -> MaskSpec {
     MaskSpec {
         hide: paths.iter().map(|p| p.to_path_buf()).collect(),
-        private: vec![],
+        ..MaskSpec::default()
     }
 }
 
@@ -316,6 +316,7 @@ fn a_private_directory_is_the_childs_own_and_empty() {
     let spec = MaskSpec {
         hide: vec![f.dir.clone()],
         private: vec![run_dir.clone()],
+        ..MaskSpec::default()
     };
     let m = Mask::new(&spec).unwrap();
     assert!(m.covered.contains(&run_dir), "{:?}", m.covered);
@@ -345,6 +346,93 @@ fn a_private_directory_is_the_childs_own_and_empty() {
         "{plain}"
     );
     std::fs::remove_file(run_dir.join("mine.txt")).unwrap();
+}
+
+/// A door (issue 79): a socket the daemon serves, in a directory the mask hides, shown inside a
+/// private directory at a place whose directories the child gets of its own (0700). The child finds
+/// a socket there and reaches the door's listener through it, while the door's own directory lists
+/// nothing; nothing is made on the host. A door whose place is not inside a private directory, or
+/// whose socket is not there, is not made, and the child starts all the same.
+#[test]
+fn a_door_is_shown_inside_a_private_directory_and_its_own_place_stays_hidden() {
+    let f = floor();
+    let run_dir = f.base.join("run");
+    let doors = f.base.join("doors");
+    std::fs::create_dir(&run_dir).unwrap();
+    std::fs::create_dir(&doors).unwrap();
+    let from = doors.join("door.sock");
+    let listener = UnixListener::bind(&from).unwrap();
+    let at = run_dir.join("gnupg/d.abc/S.gpg-agent");
+    let spec = MaskSpec {
+        hide: vec![doors.clone()],
+        private: vec![run_dir.clone()],
+        doors: vec![
+            MaskDoor {
+                from: from.clone(),
+                at: at.clone(),
+            },
+            MaskDoor {
+                from: from.clone(),
+                at: f.base.join("elsewhere/S.gpg-agent"),
+            },
+            MaskDoor {
+                from: doors.join("gone.sock"),
+                at: run_dir.join("gone/S.gpg-agent"),
+            },
+        ],
+    };
+    let m = Mask::new(&spec).unwrap();
+    assert_eq!(m.shown, vec![at.clone()]);
+    let talk = has("python3");
+    let server = talk.then(|| {
+        std::thread::spawn(move || {
+            use std::io::Write;
+            if let Ok((mut c, _)) = listener.accept() {
+                let _ = c.write_all(b"DOOR-ANSWER\n");
+            }
+        })
+    });
+    let connect = if talk {
+        "python3 -c 'import socket,sys; s=socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); \
+         print(s.recv(64).decode().strip())' {a}"
+    } else {
+        "true"
+    };
+    let script = format!(
+        "if test -S {a}; then echo door-socket; fi; stat -c '%a %n' {r}/gnupg {r}/gnupg/d.abc; \
+         echo '[doors]'; ls -A {d}; echo '[/doors]'; test -e {r}/gone && echo made-gone; \
+         test -e {b}/elsewhere && echo made-elsewhere; {connect}; echo started",
+        a = at.display(),
+        r = run_dir.display(),
+        d = doors.display(),
+        b = f.base.display(),
+        connect = connect.replace("{a}", &at.to_string_lossy()),
+    );
+    let (out, code) = run(Some(&m), &script, &f.base);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("door-socket\n"), "{out}");
+    assert!(
+        out.contains(&format!("700 {}/gnupg\n", run_dir.display())),
+        "{out}"
+    );
+    assert!(
+        out.contains(&format!("700 {}/gnupg/d.abc\n", run_dir.display())),
+        "{out}"
+    );
+    assert!(
+        out.contains("[doors]\n[/doors]\n"),
+        "its own place is hidden: {out}"
+    );
+    assert!(!out.contains("made-"), "{out}");
+    assert!(out.trim_end().ends_with("started"), "{out}");
+    if let Some(s) = server {
+        assert!(out.contains("DOOR-ANSWER\n"), "the door answered: {out}");
+        s.join().unwrap();
+    }
+    assert!(
+        !run_dir.join("gnupg").exists(),
+        "nothing is made on the host"
+    );
 }
 
 /// A part of a hidden directory bound elsewhere before the child starts is covered there too

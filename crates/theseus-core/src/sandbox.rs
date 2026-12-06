@@ -708,6 +708,9 @@ pub struct Sandbox {
     /// socket, a soul the book names). Not `CREDENTIALS`: L0 keeps the
     /// operator's own credentials, as it always has.
     mask: Mutex<Vec<PathBuf>>,
+    /// The signing door every masked shell child gets, once the daemon serves it (issue 79,
+    /// `crate::signing`): shown where its gpg looks for the agent.
+    door: Mutex<Option<theseus_kernel::mask::MaskDoor>>,
 }
 
 impl Sandbox {
@@ -760,7 +763,15 @@ impl Sandbox {
             telemetry: std::sync::OnceLock::new(),
             mask: Mutex::new(mask),
             running: Mutex::default(),
+            door: Mutex::default(),
         }
+    }
+
+    /// The signing door, from now on in every mask (`crate::signing`); `dir`, where its socket
+    /// is, is hidden from every masked child and view, so no job can put a socket of its own there.
+    pub fn open_door(&self, door: theseus_kernel::mask::MaskDoor, dir: PathBuf) {
+        self.hide(dir);
+        *self.door.lock().unwrap() = Some(door);
     }
 
     /// List `job` as running until the returned guard drops.
@@ -867,7 +878,9 @@ impl Sandbox {
     /// terminal multiplexers' control sockets ([`multiplexers`]) and every
     /// other door to something outside the mask that would run or read for it
     /// ([`doors`]); and the runtime and tmux directories, which it gets empty
-    /// and of its own ([`private_dirs`]). Paths only; the wrapper makes the
+    /// and of its own ([`private_dirs`]), with the signing door shown in the
+    /// runtime directory once the daemon serves one (`open_door`, issue 79).
+    /// Paths only; the wrapper makes the
     /// covers of those that are there when the child starts
     /// (`theseus_kernel::mask`).
     pub fn mask(&self) -> theseus_kernel::mask::MaskSpec {
@@ -885,6 +898,7 @@ impl Sandbox {
         theseus_kernel::mask::MaskSpec {
             hide,
             private: private_dirs(),
+            doors: self.door.lock().unwrap().iter().cloned().collect(),
         }
     }
 

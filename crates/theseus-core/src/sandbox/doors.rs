@@ -108,12 +108,23 @@ fn agent_homes(home: &Path, prefix: &str) -> Vec<PathBuf> {
 /// user manager and the session bus, gpg-agent, the keyring, Claude Code's and 1Password's sockets and
 /// whatever else the owner's services keep are; and tmux's (`tmux-<uid>` in `$TMUX_TMPDIR`, or in
 /// `/tmp`). A job may start a server of its own or keep a lock there, and nothing of the owner's is in
-/// it.
+/// it. And `/run/user/<uid>` too where `$XDG_RUNTIME_DIR` names another directory (issue 79): gpg
+/// finds its agent there whatever the variable says, so the owner's gpg-agent is hidden, and the
+/// signing door shown, wherever a job's gpg looks.
 pub fn private_dirs() -> Vec<PathBuf> {
     // SAFETY: geteuid cannot fail.
     let uid = unsafe { libc::geteuid() };
     let tmux = env_path("TMUX_TMPDIR").unwrap_or_else(|| PathBuf::from("/tmp"));
-    let mut out = vec![runtime_dir(), tmux.join(format!("tmux-{uid}"))];
+    private_dirs_of(runtime_dir(), &tmux, uid)
+}
+
+/// [`private_dirs`] from what it reads: the runtime directory, tmux's temporary directory, the uid.
+fn private_dirs_of(runtime: PathBuf, tmux: &Path, uid: libc::uid_t) -> Vec<PathBuf> {
+    let mut out = vec![runtime, tmux.join(format!("tmux-{uid}"))];
+    let run_user = PathBuf::from(format!("/run/user/{uid}"));
+    if !out.contains(&run_user) {
+        out.push(run_user);
+    }
     out.retain(|p| p.is_absolute());
     out
 }
@@ -249,8 +260,22 @@ mod tests {
         let p = private_dirs();
         assert!(p.contains(&runtime_dir()), "{p:?}");
         assert!(
+            p.contains(&PathBuf::from(format!("/run/user/{uid}"))),
+            "{p:?}"
+        );
+        assert!(
             p.iter().any(|d| d.ends_with(format!("tmux-{uid}"))),
             "{p:?}"
         );
+        // Where XDG_RUNTIME_DIR names another directory (the gate's, a container's), gpg's
+        // `/run/user/<uid>` is the child's own too (issue 79); where it names that one, once.
+        let other = private_dirs_of(PathBuf::from("/scratch/run"), Path::new("/tmp"), 1000);
+        let want: Vec<PathBuf> = ["/scratch/run", "/tmp/tmux-1000", "/run/user/1000"]
+            .iter()
+            .map(PathBuf::from)
+            .collect();
+        assert_eq!(other, want);
+        let same = private_dirs_of(PathBuf::from("/run/user/1000"), Path::new("/tmp"), 1000);
+        assert_eq!(same.len(), 2, "{same:?}");
     }
 }

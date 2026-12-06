@@ -144,6 +144,7 @@ pub mod scrub;
 pub mod secrets;
 pub mod self_card;
 pub mod session;
+pub mod signing;
 pub mod standing;
 pub mod standing_ack;
 pub mod standing_proposals;
@@ -694,6 +695,8 @@ mod tests_self_wide;
 mod tests_send_path;
 #[cfg(test)]
 mod tests_session_dir;
+#[cfg(test)]
+mod tests_signing;
 #[cfg(test)]
 mod tests_sink_backlog;
 #[cfg(test)]
