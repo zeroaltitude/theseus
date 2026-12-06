@@ -14,7 +14,7 @@ import { cn, ms, stamp, tokens, usd } from '@/lib/format'
 import type { TurnRow } from '@/lib/derive'
 import { inspectCallHref, inspectMsgHref } from '@/lib/explorer'
 import { fallbackLine } from '@/lib/fallback'
-import { nudgeLine, promiseLine } from '@/lib/nudge'
+import { declinedNodes, nudgeLine, promiseLine, promiseShown } from '@/lib/nudge'
 import { chipEffort, chipHead, type TurnRouted } from '@/lib/route'
 import { byteWords, callSummary, diffLines, l1Words, looksLikeDiff, resultWords, wireToName } from '@/lib/toolwords'
 import { JsonView } from './JsonView'
@@ -48,8 +48,11 @@ function items(nodes: NodeInfo[]): Item[] {
   // the calls it made, before whatever comes next.
   let queued: Item[] = []
   const flush = () => { out.push(...queued); queued = [] }
+  // A promise guard declined with `none` (issue 73): neither its line nor the answer is shown.
+  const declinedHere = declinedNodes(nodes)
   for (const n of nodes) {
     const d = (n.detail ?? {}) as D
+    if (declinedHere.has(n)) continue
     // A task's arrangement reads as its brief's next part (M5 27).
     if (n.kind === 'user_message' || n.kind === 'arrangement') { flush(); out.push({ kind: 'user', node: n }) }
     else if (n.kind === 'assistant_message') {
@@ -398,7 +401,7 @@ function TurnNudged({ t }: { t: TurnRow }) {
 /** A promise the reply ended on with nothing set to keep it (issue 73): what the harness did, in the line every surface
  *  shows, the harness's and never the person's words. */
 function TurnPromised({ t }: { t: TurnRow }) {
-  if (!t.promised) return null
+  if (!t.promised || !promiseShown(t.promised)) return null
   return (
     <div className="ml-[76px] px-3 py-1 text-[12px] text-ink-faint" title={`found by ${t.promised.by}`}>
       {promiseLine(t.promised)}

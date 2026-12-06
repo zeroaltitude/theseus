@@ -92,6 +92,9 @@ pub enum PromiseOutcome {
     Stopped,
     /// Nothing keeps it, and no wake could be set (`why`).
     Unbacked,
+    /// Told once, the reply said its message promised nothing (Phase 1b: the
+    /// broad reader's false hit). Recorded, never shown: no line.
+    Declined,
 }
 
 /// The wake the harness set for a promise nothing kept.
@@ -126,7 +129,18 @@ impl TurnPromise {
                 "Promised \"{said}\": nothing is set to do it ({}).",
                 self.why.as_deref().unwrap_or("no wake could be set")
             ),
+            PromiseOutcome::Declined => {
+                format!(
+                    "Promised \"{said}\": asked to back it, the reply said it promised nothing."
+                )
+            }
         }
+    }
+
+    /// Whether a surface shows the line: not for a decline, the reader's own
+    /// false hit, which the person never needs to read.
+    pub fn shown(&self) -> bool {
+        self.outcome != PromiseOutcome::Declined
     }
 }
 
@@ -137,7 +151,9 @@ impl TurnSubmitResult {
     pub fn harness_lines(&self) -> Vec<String> {
         let fell = self.fallback.as_ref().map(|f| f.line(&self.stop_reason));
         let nudged = self.nudged.as_ref().map(TurnNudge::line);
-        let promised = self.promised.as_ref().map(TurnPromise::line);
+        let promised = (self.promised.as_ref())
+            .filter(|p| p.shown())
+            .map(TurnPromise::line);
         fell.into_iter()
             .chain(nudged)
             .chain(promised)

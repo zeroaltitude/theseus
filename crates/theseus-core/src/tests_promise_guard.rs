@@ -42,6 +42,8 @@ pub(crate) const GUARD: &str = "your last message says you will do more";
 pub(crate) const PROMISE: &str = "Item 1 of 4 is written. I'll continue with item 2 next.";
 /// The sentence of it the rows and the line quote.
 pub(crate) const SAID: &str = "I'll continue with item 2 next";
+/// A reply the broad reader takes for a promise and the model declines (Phase 1b).
+const DECLINED: &str = "Item 2 is done. I'll leave the branch as it is.";
 
 /// How a stand-in model answers a request in a mode.
 pub(crate) type Script = fn(&ProviderRequest, &str) -> Scripted;
@@ -245,6 +247,7 @@ fn held(mode: &str) -> Scripted {
         "stop" => Scripted::text("I've stopped here: item 2 needs your call on the cache."),
         "nudged" => Scripted::text("I've stopped here: the docs are yours to schedule."),
         "again" => Scripted::text("I'll continue with item 3 next."),
+        "decline" => Scripted::text("`none`"),
         _ => Scripted::text(PROMISE),
     }
 }
@@ -253,6 +256,8 @@ fn held(mode: &str) -> Scripted {
 fn opening(mode: &str, last: &str) -> Scripted {
     match mode {
         "waits" => Scripted::text("Tell me when the card is approved and I'll continue."),
+        // Phase 1b: the broad reader's false hit, which the model declines.
+        "decline" => Scripted::text(DECLINED),
         "check" => Scripted::tools(
             "I'll check the config first.",
             &[("r_cfg", "fs_read", json!({"path": "tides.toml"}))],
@@ -1200,4 +1205,53 @@ async fn a_promise_backed_by_a_routine_the_turn_made_is_kept() {
     );
     assert!(rows(&r.core, "promise.unkept").is_empty());
     assert!(r.wakes(&sid).is_empty(), "no wake of the harness's");
+}
+
+/// The loops of the turns' reply posts, in order.
+fn posted_loops(core: &Core) -> Vec<u64> {
+    (core.kernel.outbox_actions().unwrap().into_iter())
+        .filter(|a| crate::outbox::kind_of(a) == "reply")
+        .flat_map(|a| (crate::outbox::body_of(&a)["loops"].as_array().cloned()).unwrap_or_default())
+        .filter_map(|l| l[0].as_u64())
+        .collect()
+}
+
+/// Phase 1b: the broad reader takes "I'll leave the branch as it is" for a promise; held, the model answers
+/// `none`. That answer was the harness's: the post and the output hold the reply alone, no line shows, the turn
+/// records `declined`, and nothing counts as unkept or kept. Its row of the guard stays: it was held.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_guard_declined_with_none_posts_nothing_and_counts_nothing() {
+    let r = rig(false, |_| {});
+    let sid = r.owners();
+    let (res, calls) = r.turn(&sid, "decline", "Is the branch ready?").await;
+    assert_eq!(calls, 2, "the reply and the guard's answer");
+    assert_eq!(r.guards(&sid), 1);
+    assert_eq!(res.output, DECLINED, "the decline left the output");
+    let p = res.promised.clone().expect("recorded");
+    assert_eq!(
+        (p.outcome, p.guarded, p.said.as_str()),
+        (
+            PromiseOutcome::Declined,
+            true,
+            "I'll leave the branch as it is"
+        )
+    );
+    assert!(res.harness_lines().is_empty(), "{:?}", res.harness_lines());
+    let held = rows(&r.core, "promise.guarded");
+    assert_eq!(
+        (held.len(), held[0]["phrase"].as_str()),
+        (1, Some(crate::initiative::promise::WILL))
+    );
+    assert!(rows(&r.core, "promise.unkept").is_empty());
+    assert!(rows(&r.core, "promise.kept").is_empty());
+    assert!(r.wakes(&sid).is_empty());
+    let ended = rows(&r.core, "turn.ended");
+    assert_eq!(ended.last().unwrap()["promised"]["outcome"], "declined");
+    assert_eq!(
+        posted_loops(&r.core),
+        vec![0],
+        "the guard's answer goes to no place"
+    );
+    assert!(crate::turn::promise_step::declines(" `none`. "));
+    assert!(!crate::turn::promise_step::declines("none of it is done"));
 }

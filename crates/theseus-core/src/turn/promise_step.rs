@@ -39,6 +39,13 @@
 //!    what the harness did, and the result's `promised`, the quiet line every
 //!    surface shows under the reply when the harness acted. A turn whose
 //!    reply promises nothing writes nothing here, and no frame of its own.
+//! 4. **The decline** (Phase 1b): the broad reader errs toward asking, about
+//!    seven times in ten on a sentence that promised nothing ("I'll leave the
+//!    branch as it is"). The guard lets the model say so with the one word
+//!    [`NONE`] (or no words): that answer is the harness's business, so it
+//!    goes to no place, leaves the turn's output as it was, and shows no line;
+//!    the turn's `promised` says `declined`, and no `promise.unkept` row is
+//!    written. A guard answered after a tool call is not a decline.
 //!
 //! The stop nudge reads the same `behind` (issue 79): a turn whose wake, task,
 //! routine or job already backs what it said is not nudged to say it again.
@@ -60,7 +67,7 @@ use theseus_protocol::TurnSubmitResult;
 use super::progress_step::PROGRESS_STOP;
 use super::{fact, nudge_step, Node, Result, Turn, TurnRunner};
 use crate::commitments::Kind;
-use crate::initiative::promise::{closing, Promise};
+use crate::initiative::promise::{closing_in, Promise};
 
 /// The guard's author on its node.
 pub const GUARD_AUTHOR: &str = "harness:promise";
@@ -83,10 +90,21 @@ pub const GUARD_TEXT: &str = concat!(
     "[The harness: your last message says you will do more, and nothing is set \
      to do it, so it will not happen. Before this turn ends, start it as a task \
      (`task_create` with a `brief`), set a wake (`wake_at`), or say plainly that \
-     you have stopped and why. ",
+     you have stopped and why. If that message promised nothing (the work it \
+     names is done, or waits on the person), answer with the one word `none`. ",
     crate::content::not_for_the_person!(),
     "]"
 );
+
+/// The word that declines the guard (Phase 1b): the message promised nothing.
+pub const NONE: &str = "none";
+
+/// Whether the words the model answered the guard with decline it: none at
+/// all, or [`NONE`] alone, its marks aside (`` `none`. ``).
+pub fn declines(answer: &str) -> bool {
+    let w = answer.trim_matches(|c: char| !c.is_alphanumeric());
+    w.is_empty() || w.eq_ignore_ascii_case(NONE)
+}
 
 /// What the turn holds of its promise.
 #[derive(Default)]
@@ -102,6 +120,9 @@ pub(super) struct Held {
     cut: bool,
     /// The guard, when it was sent: the promise, and its loop.
     guard: Option<(Promise, u32)>,
+    /// The turn's tool calls when the guard was sent: an answer after another
+    /// call is not a decline.
+    guard_calls: u32,
     /// The harness's wake for a promise still unbacked, or why none was set:
     /// the promise, its loop, and the outcome. Once a turn.
     fallback: Option<(Promise, u32, std::result::Result<PromiseWake, String>)>,
@@ -163,7 +184,10 @@ impl TurnRunner {
         if (t.stop_reason != "no_tool_calls" && !progress_stop) || t.promise.fallback.is_some() {
             return Ok(false);
         }
-        let Some(p) = closing(closing_of(&t.output, t.promise.closing)) else {
+        let Some(p) = closing_in(
+            closing_of(&t.output, t.promise.closing),
+            t.tc.task.is_none(),
+        ) else {
             return Ok(false);
         };
         if !self.promise_rule_here(t)? || self.behind(t)?.is_some() {
@@ -258,8 +282,21 @@ impl TurnRunner {
         nudge_step::relayed(t, &node);
         t.nudge.went_on();
         t.promise.guard = Some((p, i));
+        t.promise.guard_calls = t.tool_calls;
         t.stop_reason.clear();
         Ok(())
+    }
+
+    /// The guard was declined (Phase 1b): its answer, which answered the
+    /// harness, leaves the output and the post. `i` is the guarded loop: the
+    /// loops after it answered the guard alone.
+    fn declined(t: &mut Turn<'_>, result: &mut TurnSubmitResult, i: u32) {
+        let out = &mut result.output;
+        // plain cut: the turn's own output at the closing words' mark, where the guard's answer began; no value is cut
+        let cut = out.floor_char_boundary(t.promise.closing.min(out.len()));
+        let keep = out[..cut].trim_end().len();
+        out.truncate(keep);
+        t.said.retain(|(loop_index, _)| *loop_index <= i);
     }
 
     /// The harness's wake for promise `p`, the next of the turn's run, or why
@@ -322,7 +359,10 @@ impl TurnRunner {
     /// the turn's end took (`late`) were queued when its stop was judged:
     /// they back it still, since the next turn reads them (issue 73's review, A5).
     fn promise_rows(&self, t: &mut Turn<'_>, result: &mut TurnSubmitResult, late: u32) {
-        let now = closing(closing_of(&result.output, t.promise.closing));
+        let now = closing_in(
+            closing_of(&result.output, t.promise.closing),
+            t.tc.task.is_none(),
+        );
         let guard = t.promise.guard.take();
         let guarded = guard.is_some();
         let fallback = t.promise.fallback.take();
@@ -385,6 +425,15 @@ impl TurnRunner {
                     ..line(&p, i, PromiseOutcome::Kept)
                 });
             }
+            return;
+        }
+        // Told once, the model said its message promised nothing (Phase 1b): no row, no line, no post. Only an
+        // answer that ended the turn as answers do declines: a failed or stopped call said nothing.
+        let answered = closing_of(&result.output, t.promise.closing);
+        let ended = result.stop_reason == "no_tool_calls";
+        if guarded && ended && t.tool_calls == t.promise.guard_calls && declines(answered) {
+            Self::declined(t, result, i);
+            result.promised = Some(line(&p, i, PromiseOutcome::Declined));
             return;
         }
         // Unbacked with no wake: told once, the closing words promise nothing

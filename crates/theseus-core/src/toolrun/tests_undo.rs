@@ -575,7 +575,7 @@ fn script_original_and_replanned(path: &Path) -> Vec<Scripted> {
     let original = json!({"path": path.to_string_lossy(), "content": NOW});
     vec![
         Scripted::tools("I'll replace it.", &[("c1", "fs_write", original.clone())]),
-        Scripted::text("Held; I'll re-plan it."),
+        Scripted::text("Held; re-planning it."),
         Scripted::tools(
             "The original, and the reshaped one.",
             &[
@@ -832,7 +832,7 @@ fn script_replanned_then_original(path: &Path) -> Vec<Scripted> {
     let replanned = json!({"path": beside.to_string_lossy(), "content": NOW});
     vec![
         Scripted::tools("I'll replace it.", &[("c1", "fs_write", original.clone())]),
-        Scripted::text("Held; I'll re-plan it."),
+        Scripted::text("Held; re-planning it."),
         Scripted::tools("Beside it instead.", &[("c2", "fs_write", replanned)]),
         Scripted::text("Reshaped."),
         Scripted::tools("The original, then.", &[("c3", "fs_write", original)]),
@@ -895,7 +895,7 @@ fn script_the_original_twice(path: &Path) -> Vec<Scripted> {
     let original = json!({"path": path.to_string_lossy(), "content": NOW});
     vec![
         Scripted::tools("I'll replace it.", &[("c1", "fs_write", original.clone())]),
-        Scripted::text("Held; I'll re-plan it."),
+        Scripted::text("Held; re-planning it."),
         Scripted::tools(
             "The original, twice.",
             &[

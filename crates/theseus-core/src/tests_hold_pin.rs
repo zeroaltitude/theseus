@@ -327,7 +327,7 @@ async fn a_held_conversations_continuation_runs_on_the_hold_at_its_effort() {
         Scripted::Fail(ProviderError::Overloaded {
             message: "overloaded_error".into(),
         }),
-        Scripted::text("Back on it."),
+        Scripted::text("Back with the tide table."),
     ]));
     // A failed turn is the driver's to retry: none inside the turn.
     let r = rig_with(&jev, &claude, |c| c.model.retries.transient = 0);
@@ -356,7 +356,7 @@ async fn a_held_conversations_continuation_runs_on_the_hold_at_its_effort() {
     assert!(retry.continuation);
     assert_eq!(
         (retry.profile.as_str(), retry.output.as_str()),
-        ("haiku", "Back on it.")
+        ("haiku", "Back with the tide table.")
     );
     assert_eq!(ran(&claude), on_haiku_low(2));
 }
@@ -375,7 +375,7 @@ async fn a_held_continuation_keeps_routings_move_and_its_base() {
         Scripted::Fail(ProviderError::Overloaded {
             message: "overloaded_error".into(),
         }),
-        Scripted::text("Back on it."),
+        Scripted::text("Back with the tide table."),
         Scripted::text("Sure."),
     ]));
     let r = rig_with(&jev, &claude, |c| c.model.retries.transient = 0);
