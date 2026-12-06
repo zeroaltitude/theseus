@@ -779,6 +779,11 @@ pub fn resumed(store: &Store, session: &str) -> anyhow::Result<Option<(Pursuit, 
     if p.asked_for.as_deref() == Some("budget") {
         p.budget_micros = p.budget_micros.saturating_add(MORE_MICROS);
     }
+    // The day's question: ▶️ grants the day's turns afresh, else the next turn's end (the record is `InProgress`
+    // now, so the driven turn's own resume branch no longer fires) asks the same question again (review B1).
+    if p.asked_for.as_deref() == Some("day") {
+        p.today = 0;
+    }
     (p.state, p.question, p.asked_for) = (State::InProgress, None, None);
     (p.idle, p.retries) = (0, 0);
     let r = p.record()?;
@@ -891,5 +896,32 @@ mod tests {
             "{w}"
         );
         assert!(w.contains("Spent $3.10 of $25.00"), "{w}");
+    }
+
+    /// Review B1: the owner's ▶️ on the day's question grants the day's turns afresh; on another question it
+    /// leaves the day's count alone.
+    #[test]
+    fn the_resume_of_the_days_question_resets_the_days_count() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = crate::store::Store::open(&dir.path().join("store")).unwrap();
+        let waiting = |n: usize, asked: &str| {
+            let q = Pursuit {
+                state: State::WaitingHuman,
+                asked_for: Some(asked.into()),
+                question: Some("Keep going, or stop?".into()),
+                day: "2026-12-06".into(),
+                today: MAX_DRIVEN_A_DAY,
+                ..p("ses_dm", n)
+            };
+            store.put_meta(&key(&q.session), &q).unwrap();
+            q.session
+        };
+        let day = waiting(1, "day");
+        let (on, _) = resumed(&store, &day).unwrap().expect("a waiting pursuit");
+        assert_eq!((on.state, on.today), (State::InProgress, 0), "{on:?}");
+        assert!(on.asked_for.is_none() && on.question.is_none(), "{on:?}");
+        let idle = waiting(2, "idle");
+        let (on, _) = resumed(&store, &idle).unwrap().expect("a waiting pursuit");
+        assert_eq!(on.today, MAX_DRIVEN_A_DAY, "{on:?}");
     }
 }
