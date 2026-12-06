@@ -1723,7 +1723,7 @@ impl Lane {
                 (
                     t,
                     format!("jev:{judgment}"),
-                    Buttons::JevLabel(judgment.to_string()),
+                    Buttons::JevLabel(judgment.to_string(), body["for_labels"] == true),
                 )
             }
             // What Theseus said first, in its persona's voice (theseus-slvl.9):
@@ -2075,7 +2075,7 @@ impl Lane {
             Buttons::ConfirmGrant(corr, o) => crate::runtime::grant::grant_buttons(corr, o),
             Buttons::Accept(corr) => crate::runtime::accept_buttons(corr),
             Buttons::ShouldHaveAsked(options) => asked_controls(options),
-            Buttons::JevLabel(judgment) => crate::runtime::jev_buttons(judgment),
+            Buttons::JevLabel(j, labels) => crate::runtime::jev_buttons(j, *labels),
             Buttons::Reminder(wake) => crate::runtime::remind_buttons(wake),
             Buttons::Horizon(wake, answers) => crate::runtime::horizon_buttons(wake, answers),
             Buttons::OntoUndo(write) => crate::runtime::onto_buttons(write),
@@ -2157,7 +2157,7 @@ impl Lane {
             Buttons::ConfirmGrant(corr, o) => Some(crate::runtime::grant::grant_buttons(corr, o)),
             Buttons::Accept(corr) => Some(crate::runtime::accept_buttons(corr)),
             Buttons::ShouldHaveAsked(options) => Some(asked_controls(options)),
-            Buttons::JevLabel(judgment) => Some(crate::runtime::jev_buttons(judgment)),
+            Buttons::JevLabel(j, labels) => Some(crate::runtime::jev_buttons(j, *labels)),
             Buttons::Reminder(wake) => Some(crate::runtime::remind_buttons(wake)),
             Buttons::Horizon(wake, answers) => Some(crate::runtime::horizon_buttons(wake, answers)),
             Buttons::OntoUndo(write) => Some(crate::runtime::onto_buttons(write)),

@@ -152,6 +152,7 @@ pub mod startup;
 pub mod store;
 pub mod stub;
 pub mod succession;
+pub mod sudo;
 pub mod surface;
 pub mod sweep;
 pub mod sweep_notice;
@@ -272,6 +273,8 @@ mod tests_binding;
 mod tests_binding_routed;
 #[cfg(test)]
 mod tests_books;
+#[cfg(test)]
+mod tests_bot_turns;
 #[cfg(test)]
 mod tests_budget_loop;
 #[cfg(test)]
@@ -417,6 +420,8 @@ mod tests_initiative;
 #[cfg(test)]
 mod tests_injection_tiers;
 #[cfg(test)]
+mod tests_issue73;
+#[cfg(test)]
 mod tests_item_labels;
 #[cfg(test)]
 mod tests_job_ask;
@@ -440,6 +445,8 @@ mod tests_judge_surfaces;
 mod tests_kept;
 #[cfg(test)]
 mod tests_label_keys;
+#[cfg(test)]
+mod tests_label_notices;
 #[cfg(test)]
 mod tests_ladder;
 #[cfg(test)]
@@ -466,6 +473,8 @@ mod tests_m3;
 mod tests_manifest_harness;
 #[cfg(test)]
 mod tests_marker;
+#[cfg(test)]
+mod tests_mask;
 #[cfg(test)]
 mod tests_mcp_history;
 #[cfg(test)]
@@ -572,6 +581,8 @@ mod tests_project_context;
 mod tests_project_tasks;
 #[cfg(test)]
 mod tests_projects;
+#[cfg(test)]
+mod tests_promise_guard;
 #[cfg(test)]
 mod tests_prove;
 #[cfg(test)]
@@ -699,6 +710,8 @@ mod tests_sink_off_turn;
 #[cfg(test)]
 mod tests_situation;
 #[cfg(test)]
+mod tests_spend_window;
+#[cfg(test)]
 mod tests_split_shadow;
 #[cfg(test)]
 mod tests_stack;
@@ -716,6 +729,8 @@ mod tests_stop_nudge;
 mod tests_stopping;
 #[cfg(test)]
 mod tests_stub_kinds;
+#[cfg(test)]
+mod tests_sudo;
 #[cfg(test)]
 mod tests_task_brief;
 #[cfg(test)]

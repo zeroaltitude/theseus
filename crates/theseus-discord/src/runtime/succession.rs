@@ -154,11 +154,13 @@ impl Place {
         }
     }
 
-    /// After a turn: a voice turn that waited, on a session that is ready for it.
+    /// After a turn: a voice turn that waited, on a session that is ready for
+    /// it; then a bot's message that waited (issue 76).
     pub(super) async fn next_after_turn(&mut self) {
         if self.inflight || !self.voice_waits() || self.ready().await {
             self.voice_next();
         }
+        self.bot_next();
         self.report();
     }
 

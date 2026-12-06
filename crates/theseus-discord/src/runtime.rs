@@ -77,6 +77,7 @@ pub(crate) use onto_card::{buttons as onto_buttons, write_of as onto_write};
 pub(crate) use remind::{buttons as remind_buttons, text as remind_text};
 pub(crate) use source::source_buttons;
 pub(crate) use told::buttons as told_buttons;
+pub(crate) mod bots;
 mod bound_before;
 pub(crate) mod default_forum;
 mod extensions;
@@ -420,6 +421,7 @@ async fn connect(
         task_threads: Default::default(),
         task_posts: Default::default(),
         consents: Default::default(),
+        bots: Default::default(),
     });
     // The lanes first: what the outbox holds for these places needs only
     // REST, so it goes out while the rest connects, or while the gateway is
@@ -650,6 +652,8 @@ pub(crate) struct Shared {
     pub(crate) task_posts: forum::TaskPosts,
     /// The sign-ins begun here, and the interactions acted on (issue 59).
     pub(crate) consents: consent::Records,
+    /// The other bots each place hears, and their runs (issue 76).
+    bots: bots::Bots,
 }
 
 #[derive(Default)]
@@ -1193,8 +1197,18 @@ impl Shared {
     }
 
     fn on_message(self: Arc<Self>, m: &twilight_model::channel::Message) {
-        if m.author.bot || m.author.id.get() == self.bot_id() || self.heard(m) {
-            return; // an answer to a needs-you question is no turn (theseus-suvpe)
+        // A bot answers no question by a reply, and a webhook's message is never
+        // heard: the binding's own persona posts are webhooks' (issue 76).
+        let bot = m.author.bot;
+        if m.author.id.get() == self.bot_id() || (bot && m.webhook_id.is_some()) {
+            return;
+        }
+        if !bot {
+            // A person wrote, an answer to a card too: the bots' run starts again.
+            self.bots.person_wrote(m.channel_id.get());
+            if self.heard(m) {
+                return; // an answer to a needs-you question is no turn (theseus-suvpe)
+            }
         }
         let (found, bot_roles) = {
             let r = self.routes.lock().unwrap();
@@ -1213,29 +1227,15 @@ impl Shared {
         else {
             return; // not a place of ours
         };
-        if mention_only {
-            let mentions: Vec<u64> = m.mentions.iter().map(|u| u.id.get()).collect();
-            let roles: Vec<u64> = m.mention_roles.iter().map(|r| r.get()).collect();
-            // A reply to a message this binding posted counts.
-            let said = m.reference.as_ref().and_then(|r| r.message_id);
-            let said = said.or(m.referenced_message.as_ref().map(|r| r.id));
-            let ours = said.is_some_and(|id| self.replies.turn(id.get()).is_some());
-            let replied = match ours {
-                true => Some(self.bot_id()),
-                false => m.referenced_message.as_ref().map(|r| r.author.id.get()),
-            };
-            if !addressed(
-                &m.content,
-                &mentions,
-                &roles,
-                replied,
-                self.bot_id(),
-                &bot_roles,
-            ) {
-                return; // talk in a shared channel that is not for Theseus
-            }
+        // A bot must address Theseus wherever it is (issue 76).
+        if (mention_only || bot) && !self.addressed_to_us(m, &bot_roles) {
+            return; // talk in a shared channel that is not for Theseus
         }
-        if !allowed {
+        if bot {
+            if !self.bot_heard(m) {
+                return; // unlisted, an owner's id, or past the bots' limit (issue 76)
+            }
+        } else if !allowed {
             self.board.update(|s| s.ignored += 1);
             self.core.binding_ledger(
                 LedgerKind::DiscordIgnored,
@@ -1247,10 +1247,14 @@ impl Shared {
         if m.guild_id.is_none() {
             let _ = tx.send(PlaceMsg::DmChannel(m.channel_id));
         }
-        let text = if mention_only {
-            strip_mentions(&m.content, self.bot_id(), &bot_roles)
-        } else {
-            m.content.clone()
+        let text = match (bot, mention_only) {
+            (true, _) => bots::words(
+                &m.author.name,
+                &strip_mentions(&m.content, self.bot_id(), &bot_roles),
+                !m.attachments.is_empty(),
+            ),
+            (false, true) => strip_mentions(&m.content, self.bot_id(), &bot_roles),
+            (false, false) => m.content.clone(),
         };
         if text.trim().is_empty() && m.attachments.is_empty() {
             return;
@@ -1278,12 +1282,18 @@ impl Shared {
             guild: m.guild_id,
             reply_turn: self.reply_turn_of(m),
             reply_unheld: self.reply_unheld_of(m),
-            task: self.reply_task_of(m),
+            // A bot speaks to no task through its Follow mirror (issue 76).
+            task: self.reply_task_of(m).filter(|_| !bot),
+            bot,
         }));
     }
 
     #[expect(clippy::too_many_lines, reason = "shape budget: split it")]
     async fn on_interaction(self: Arc<Self>, i: Interaction) {
+        // A bot's press answers nothing: no bot is the one who answers (issue 76).
+        if i.author().is_some_and(|u| u.bot) {
+            return;
+        }
         let user = i.author().map(|u| (u.id.get(), u.name.clone()));
         let channel = i.channel.as_ref().map(|c| c.id.get());
         // Its place is found as a message's is (theseus-e89), so a command in
@@ -1996,7 +2006,8 @@ impl Place {
                     Some(&self.session_id),
                     row,
                 );
-                if let Some(cmd) = parse_control(&m.text) {
+                // A bot's words run no control (issue 76): they are a turn's.
+                if let Some(cmd) = parse_control(&m.text).filter(|_| !m.bot) {
                     let cmd = match cmd {
                         Control::Trust(None) => Control::Trust(Some(m.origin())),
                         Control::HaltSelf(why, None) => Control::HaltSelf(why, Some(m.origin())),
@@ -2221,6 +2232,8 @@ impl Place {
                 self.voice_stop();
                 self.stopping = self.inflight;
                 self.steering.stopped();
+                // The bots' waiting messages go too (issue 76).
+                self.shared.bots.forget(&self.key, None);
                 // The stopped turn's stream stops here, where Discord last
                 // saw it; it posts no reply.
                 if let Some(turn) = self.renderer.running_turn() {
@@ -2469,6 +2482,7 @@ pub(crate) fn shared_for_tests(core: &Arc<Core>) -> Arc<Shared> {
         task_threads: Default::default(),
         task_posts: Default::default(),
         consents: Default::default(),
+        bots: Default::default(),
     })
 }
 

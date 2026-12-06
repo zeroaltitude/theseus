@@ -85,6 +85,8 @@ impl ToolRuntime {
         let ctx = &ctx;
         let mut p = match tool {
             "proc.run" => command(input, ctx),
+            // A command as root: its line, directory and time limit (lane D).
+            crate::sudo::TOOL => crate::sudo::preview(input, ctx),
             // The plan is the question (theseus-lyxy): the steps, numbered.
             crate::policy::modes::PLAN_PRESENT => plan_text(input),
             crate::google::mail::SEND => mail(self, tool, input, ctx),

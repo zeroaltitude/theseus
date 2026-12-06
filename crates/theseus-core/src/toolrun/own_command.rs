@@ -16,8 +16,8 @@
 //!   only look they have;
 //! - only where the tool is registered (a daemon started from a config).
 //!
-//! It is not the floor and touches no part of `policy.rs`: a shell command that names the daemon's
-//! program or the vault's is held as it was, and this runs before the gate is asked.
+//! It is not the floor and touches no part of `policy.rs`: this runs before the gate is asked, and
+//! a command it does not answer is judged by the gate as any other.
 
 use anyhow::Result;
 use serde_json::json;

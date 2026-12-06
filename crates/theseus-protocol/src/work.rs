@@ -407,7 +407,7 @@ pub struct Question {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub expires_at_ms: Option<u64>,
-    /// The floor asks: the call touches Theseus's own binary or state.
+    /// The floor asks: a path the call is given is Theseus's own state.
     pub floor: bool,
     /// This connection may answer it (the place rule).
     pub may_answer: bool,

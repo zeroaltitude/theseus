@@ -58,8 +58,11 @@ impl Kernel {
                 }
             }
         }
+        // What the limit judged: a conversation's spend in its window (issue 75).
+        let spent = self.limit_spent(&e);
+        let window_hours = self.limit_window_ms(&e) / 3_600_000;
         let b = &e.budget;
-        let mut args = json!({"spent_micros": b.spent_micros, "limit_micros": b.limit_micros, "needed_micros": needed_micros, "resets": b.resets});
+        let mut args = json!({"spent_micros": spent, "limit_micros": b.limit_micros, "needed_micros": needed_micros, "resets": b.resets});
         if !call.is_null() {
             args["call"] = call;
         }
@@ -100,10 +103,11 @@ impl Kernel {
         let asked = json!({
             "execution_id": e.id,
             "correlation_id": q.correlation_id,
-            "spent_usd": micros_to_usd(b.spent_micros),
+            "spent_usd": micros_to_usd(spent),
             "limit_usd": micros_to_usd(b.limit_micros),
             "needed_usd": micros_to_usd(needed_micros),
-            "available_usd": micros_to_usd(b.available()),
+            "available_usd": micros_to_usd(b.available_with(spent)),
+            "window_hours": window_hours,
             "resets": b.resets,
             "exceeds_limit": needed_micros > b.limit_micros,
             // What a reset leaves held (theseus-6g6): when the call cannot

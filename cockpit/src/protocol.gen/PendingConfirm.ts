@@ -15,7 +15,7 @@ tool: string,
  */
 reason: string, 
 /**
- * The floor asked: the call touches Theseus's own binary or state.
+ * The floor asked: a path the call is given is Theseus's own state.
  */
 floor: boolean, 
 /**

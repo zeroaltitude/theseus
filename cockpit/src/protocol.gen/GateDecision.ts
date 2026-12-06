@@ -19,8 +19,8 @@ mode?: string, reason: string,
  */
 notify?: Notice, 
 /**
- * The floor asked: the call touches Theseus's own binary or state, or the
- * 1Password CLI or token. No setting makes it run unasked.
+ * The floor asked: a path the call is given is Theseus's own state or the
+ * 1Password token. No setting makes it run unasked.
  */
 floor?: boolean, 
 /**

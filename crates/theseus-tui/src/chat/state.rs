@@ -198,6 +198,9 @@ pub struct Chat {
     /// The model in the status line and the turn lines.
     pub model: Option<String>,
     pub cost: f64,
+    /// What the conversation spent in the last 24 hours and in its limit's
+    /// window (issue 75): the status line says it in place of `cost`.
+    pub recent: Option<theseus_protocol::RecentSpend>,
     /// The last request's tokens and the window it compiled against.
     pub fill: Option<(u64, u64)>,
     /// What each turn this chat saw end cost.
@@ -312,6 +315,7 @@ impl Chat {
             profile: None,
             model: None,
             cost: 0.0,
+            recent: None,
             fill: None,
             turn_costs: Vec::new(),
             why: None,

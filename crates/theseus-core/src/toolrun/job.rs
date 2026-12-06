@@ -468,6 +468,36 @@ impl ToolRuntime {
             .iter()
             .find(|(k, _)| k == "PATH")
             .map(|(_, v)| v.clone());
+        // `proc.sudo` (lane D): sudo's argv and its password, made here and
+        // nowhere else; the job runs at L0, outside any shell child's mask, and
+        // is given nothing of the broker's.
+        let sudo = match tool.name() == crate::sudo::TOOL {
+            false => None,
+            true if class.l1() => {
+                return self
+                    .settle_job_failure(tc, correlation_id, tool.name(), call, crate::sudo::AT_L1)
+                    .map(Err);
+            }
+            true => match self.sudo.prepare(&spec.argv, path.as_deref()).await {
+                Ok(p) => Some(p),
+                Err(why) => {
+                    return self
+                        .settle_job_failure(tc, correlation_id, tool.name(), call, &why)
+                        .map(Err);
+                }
+            },
+        };
+        let as_run;
+        let spec = match &sudo {
+            Some(p) => {
+                as_run = JobSpec {
+                    argv: p.argv.clone(),
+                    ..spec.clone()
+                };
+                &as_run
+            }
+            None => spec,
+        };
         let set: Vec<&str> = spec.env.iter().map(|(k, _)| k.as_str()).collect();
         // A self builder's L1 command keeps one directory, its item's build
         // folder, and cargo builds in it (`rsi::builder_dir`).
@@ -499,16 +529,21 @@ impl ToolRuntime {
                 ));
             }
         }
-        let (mut brokered, sandbox) = sandbox::for_job(
-            self,
-            class,
-            spec,
-            &set,
-            path.as_deref(),
-            ran_at,
-            correlation_id,
-        )
-        .await;
+        let (mut brokered, sandbox) = match sudo {
+            Some(_) => (crate::broker::ForJob::default(), None),
+            None => {
+                sandbox::for_job(
+                    self,
+                    class,
+                    spec,
+                    &set,
+                    path.as_deref(),
+                    ran_at,
+                    correlation_id,
+                )
+                .await
+            }
+        };
         // A one-run grant of this turn (issue 64): never to a run in the background.
         let background = call.input.get("background").and_then(Value::as_bool) == Some(true);
         let turn = crate::config_change::vault_use::once::held_turn(self, tc);
@@ -521,8 +556,10 @@ impl ToolRuntime {
             background,
             correlation_id,
         };
-        self.broker
-            .once_for_job((tc.session_id, &turn), &run, &mut brokered);
+        if sudo.is_none() {
+            self.broker
+                .once_for_job((tc.session_id, &turn), &run, &mut brokered);
+        }
         // The view a self builder's command runs in keeps one more directory (`builder_view`).
         let sandbox = match (&build, sandbox) {
             (Some(dir), Some(view)) => {
@@ -558,6 +595,11 @@ impl ToolRuntime {
         // A git given a secret, or the git a gh given one runs: no hooks and
         // no fsmonitor program (theseus-ur1t).
         brokered.pin(&mut env);
+        // The light mask (2026-12-05): an L0 `proc.run` command is born unable to see Theseus's
+        // floor, its socket or the owner's multiplexers (`Sandbox::mask`). An L1 job has a view of
+        // its own, and no other tool's job is a shell's (`proc.sudo`'s, for one, stays outside).
+        let mask = (sandbox.is_none() && tool.name() == crate::sandbox::PROC_RUN)
+            .then(|| self.sandbox.mask());
         let mut args = WrapperArgs {
             spool_dir: spool.dir().to_path_buf(),
             correlation_id: correlation_id.into(),
@@ -579,6 +621,7 @@ impl ToolRuntime {
             sandbox,
             // The daemon's cgroup, once it is readied (theseus-a5nv).
             cgroup: theseus_kernel::cgroup::ready_jobs().cloned(),
+            mask,
         };
         // The values go with the spawn, as its environment, or nowhere; the
         // copies here are wiped either way.
@@ -599,7 +642,15 @@ impl ToolRuntime {
         }
         // What lies beside the work, for its result's `[new files]` line.
         beside::before(tc.execution_id, correlation_id, &spec.cwd);
-        let launched = self.launcher.launch(spool, &args, waiting.done());
+        // A sudo job's password goes with the spawn, as its input, or nowhere;
+        // its copy here is wiped as it is dropped.
+        let launched = match sudo.as_ref().and_then(|p| p.stdin.as_ref()) {
+            Some(bytes) => self
+                .launcher
+                .launch_fed(spool, &args, waiting.done(), bytes),
+            None => self.launcher.launch(spool, &args, waiting.done()),
+        };
+        drop(sudo);
         wipe(&mut args);
         let pid = match launched {
             Ok(p) => p,
@@ -987,6 +1038,9 @@ impl ToolRuntime {
         } = read_result_file(self.raw_output(a).as_deref());
         // A value a one-run grant gave this job is not kept in its result (issue 64).
         let out = self.broker.scrub_once(&a.correlation_id, out);
+        // Nor a sudo job's password (lane D), by the action's own tool: the job
+        // tools deliver a job's result under `proc.run`'s name.
+        let out = self.sudo.scrubbed(&a.tool, out);
         let exit = detail.get("exit_code").and_then(Value::as_i64);
         let header = match (
             status,
@@ -1141,8 +1195,9 @@ impl ToolRuntime {
             clamp.as_ref().map_or("", |(_, line)| line),
             sandbox::result_lines(&detail)
         );
-        // Where its output is, kept whole should the cap cut it (theseus-v73m).
-        let kept = (!out.is_empty()).then(|| super::kept::Source {
+        // Where its output is, kept whole should the cap cut it (theseus-v73m);
+        // never a sudo job's, whose raw output is not scrubbed (lane D).
+        let kept = (!out.is_empty() && a.tool != crate::sudo::TOOL).then(|| super::kept::Source {
             raw: self.raw_output(a),
             unread,
             from_end: out.len(),
@@ -1167,7 +1222,10 @@ impl ToolRuntime {
             bytes_total: Some(total),
             external: egress.or_else(|| listed.as_ref().map(crate::external::Listed::marker)),
             meta,
-            hint: self.native_hint(input),
+            hint: self
+                .sudo
+                .hint(&a.tool, &out)
+                .or_else(|| self.native_hint(input)),
             kept,
             ..ResultNode::new(tool_use_id, tool, status, raw)
         }

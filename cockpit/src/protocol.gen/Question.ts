@@ -17,7 +17,7 @@ prompt: string, detail?: string, input?: unknown, options: Array<AnswerOption>,
  */
 on_expiry?: string, expires_at_ms?: number, 
 /**
- * The floor asks: the call touches Theseus's own binary or state.
+ * The floor asks: a path the call is given is Theseus's own state.
  */
 floor: boolean, 
 /**

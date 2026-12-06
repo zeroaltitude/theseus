@@ -83,6 +83,10 @@ fn what_of(tool: &str, input: &Value) -> String {
         ("fs.patch", Some(p), _) => format!("patch `{p}`"),
         ("fs.read", Some(p), _) => format!("read `{p}`"),
         ("proc.run", _, Some(a)) => format!("run `{a}`"),
+        // A command as root (lane D): the line or the argv, whichever it gave.
+        (crate::sudo::TOOL, ..) => {
+            format!("run `{}` as root", short(&crate::sudo::shown(input), 110))
+        }
         ("http.fetch", ..) => match text(input, "url") {
             Some(u) => format!("fetch `{}`", short(u, 100)),
             None => "fetch a page".into(),

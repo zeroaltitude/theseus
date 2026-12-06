@@ -34,6 +34,16 @@ pub const RENAMED: &[(&str, &str)] = &[
 /// and a config that still names it would otherwise believe a mechanism is there that is not.
 pub const RETIRED: &[(&str, &str)] = &[
     (
+        "policy.allow_argv",
+        "no security decision reads a command line any more (the owner, 2026-12-05): a command runs at its \
+         tool's posture (`[policy.tools]`, then `[policy] enforcement`), and no prefix of its argv runs it open",
+    ),
+    (
+        "policy.notify_argv",
+        "no security decision reads a command line any more (the owner, 2026-12-05): a command runs at its \
+         tool's posture, and Jev's command labels tell the operator about one worth hearing about",
+    ),
+    (
         "policy.external_text",
         "the `injection` label replaced it: reading outside text no longer holds a session, and a session that \
          carries `injection` runs its calls and tells the operator — only `[content_based_security] injection = \

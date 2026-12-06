@@ -33,8 +33,9 @@ use crate::toolrun::ToolRuntime;
 /// Tools no grant names: a program or a prompt the model writes runs whatever
 /// it is given, and these change what may run or who may act. A routine that
 /// needs one asks, as any task does.
-pub const NEVER: [&str; 28] = [
+pub const NEVER: [&str; 31] = [
     "proc.run",
+    "proc.sudo",
     "term.open",
     "term.send",
     "routine.create",
@@ -45,6 +46,8 @@ pub const NEVER: [&str; 28] = [
     "look.theseus",
     "look.vault",
     "look.work",
+    "proc.list",
+    "host.info",
     "profile.ask",
     "profile.hold",
     "profile.run",

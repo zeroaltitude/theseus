@@ -113,6 +113,9 @@ impl Exec {
 /// What the child needs, made before the clone: it only reads it.
 struct Child<'a> {
     exec: &'a Exec,
+    /// The light mask, made before the clone (`crate::mask`): applied before the child's
+    /// working directory is taken, so a directory it hides is the cover there too.
+    mask: Option<&'a crate::mask::Mask>,
     argv: *const *const libc::c_char,
     envp: *const *const libc::c_char,
     stdio: [RawFd; 3],
@@ -134,15 +137,17 @@ fn env_of(own: &[*const libc::c_char]) -> *const *const libc::c_char {
     }
 }
 
-/// Start `e` with `stdio` as its descriptors 0, 1, and 2, under `umask`, and
-/// in `cgroup` when there is one; its pid. Each of `stdio` is 3 or above: a
-/// wrapper's own 0 to 2 are /dev/null. An exec that fails is this call's
-/// error, as with std's spawn.
+/// Start `e` with `stdio` as its descriptors 0, 1, and 2, under `umask`, in
+/// `cgroup` when there is one, and under `mask` when there is one; its pid.
+/// Each of `stdio` is 3 or above: a wrapper's own 0 to 2 are /dev/null. An
+/// exec that fails is this call's error, as with std's spawn, and so is a mask
+/// that could not be made, with the step that failed.
 pub(crate) fn spawn(
     e: &Exec,
     stdio: [RawFd; 3],
     umask: Option<u32>,
     cgroup: Option<BorrowedFd<'_>>,
+    mask: Option<&crate::mask::Mask>,
 ) -> io::Result<u32> {
     let argv: Vec<*const libc::c_char> = e
         .argv
@@ -163,6 +168,7 @@ pub(crate) fn spawn(
     let envp = e.envp();
     let mut c = Child {
         exec: e,
+        mask,
         argv: argv.as_ptr(),
         envp: env_of(&envp),
         stdio,
@@ -254,13 +260,37 @@ pub(crate) fn spawn(
     if pid < 0 {
         return Err(io::Error::from_raw_os_error(-pid as i32));
     }
-    let mut errno = [0u8; 4];
-    if err_r.read_exact(&mut errno).is_ok() {
+    if let Some(e) = what_the_child_said(&mut err_r) {
         // SAFETY: the child exited after writing its errno; reaped here.
         unsafe { libc::waitpid(pid as libc::pid_t, &mut 0, 0) };
-        return Err(io::Error::from_raw_os_error(i32::from_ne_bytes(errno)));
+        return Err(e);
     }
     Ok(pid as u32)
+}
+
+/// [`child_error`] of what the child wrote on its error pipe, read to its end: the exec closes
+/// the pipe, and a child that did not exec wrote before it exited.
+fn what_the_child_said(err_r: &mut impl Read) -> Option<io::Error> {
+    let mut said = Vec::new();
+    let _ = err_r.read_to_end(&mut said);
+    child_error(&said)
+}
+
+/// What a child that did not exec wrote before it exited: its errno, and after it the mask's
+/// step when the mask is what failed. None when it wrote nothing: it execed.
+fn child_error(said: &[u8]) -> Option<io::Error> {
+    let word = |at: usize| Some(i32::from_ne_bytes(said.get(at..at + 4)?.try_into().ok()?));
+    let errno = io::Error::from_raw_os_error(word(0)?);
+    match word(4).and_then(crate::mask::Step::from_code) {
+        Some(step) => Some(io::Error::new(
+            errno.kind(),
+            format!(
+                "the mask over Theseus's own state could not be made ({}): {errno}",
+                step.doing()
+            ),
+        )),
+        None => Some(errno),
+    }
 }
 
 /// The child, until its exec, on the wrapper's memory: raw system calls only,
@@ -289,6 +319,13 @@ unsafe fn child(c: &Child<'_>) -> ! {
     for (fd, &from) in (0..).zip(&c.stdio) {
         if libc::dup2(from, fd) == -1 {
             fail(c.err, *libc::__errno_location());
+        }
+    }
+    if let Some(m) = c.mask {
+        if let Err((step, n)) = m.apply() {
+            let said: [libc::c_int; 2] = [n, step as libc::c_int];
+            libc::write(c.err, said.as_ptr().cast(), 8);
+            libc::_exit(127);
         }
     }
     if let Some(d) = &c.exec.cwd {
@@ -333,7 +370,7 @@ mod tests {
         let (mut r, w) = std::io::pipe()?;
         let null = File::open("/dev/null")?;
         let stdio = [null.as_raw_fd(), w.as_raw_fd(), w.as_raw_fd()];
-        let pid = spawn(&e, stdio, umask, None)?;
+        let pid = spawn(&e, stdio, umask, None, None)?;
         drop(w);
         let mut out = String::new();
         r.read_to_string(&mut out)?;

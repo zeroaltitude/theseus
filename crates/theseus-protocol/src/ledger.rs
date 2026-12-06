@@ -254,6 +254,7 @@ ledger_kinds! {
     ProfileChanged = "profile.changed",
     ProjectChanged = "project.changed",
     ProjectTrust = "project.trust",
+    PromiseGuarded = "promise.guarded",
     PromiseKept = "promise.kept",
     PromiseUnkept = "promise.unkept",
     ProviderCall = "provider.call",

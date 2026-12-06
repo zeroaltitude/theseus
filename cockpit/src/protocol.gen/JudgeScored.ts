@@ -2,10 +2,11 @@
 
 /**
  * `judge.scored` (M5 step 24, design §2.8b): a notified call's
- * `security.v3` judgment landed, after its notice (`security.v1` made it
- * until theseus-rwpbg.6). The score is uncalibrated and a notice line shows
- * it as `risk 12% (live)`. Live progress, best effort: the judgment's
- * `judge.call` row is the record.
+ * security judgment landed, after its notice (`security.v4` since issue 72;
+ * v3 before it, and `security.v1` until theseus-rwpbg.6). The score is
+ * uncalibrated and a notice line shows it as `risk 12% (live)`, with the
+ * call's labels when it has some. Live progress, best effort: the
+ * judgment's `judge.call` row is the record.
  */
 export type JudgeScored = { session_id: string, turn_id: string, 
 /**
@@ -13,7 +14,7 @@ export type JudgeScored = { session_id: string, turn_id: string,
  */
 tool_use_id: string, correlation_id: string, tool: string, 
 /**
- * `security.v3`.
+ * `security.v4`.
  */
 pack: string, 
 /**
@@ -31,4 +32,10 @@ risky: number,
 /**
  * The same, as a whole percent.
  */
-percent: number, };
+percent: number, 
+/**
+ * The labels the judgment raised (issue 72), each at or above its
+ * confirm line, in short words with their percents (`secrets 94%`).
+ * A label never changes the call's treatment.
+ */
+labels: Array<string>, };

@@ -261,6 +261,7 @@ fn one(
         output_max_bytes: job::DEFAULT_OUTPUT_MAX_BYTES,
         sandbox,
         cgroup,
+        mask: None,
     };
     let ms = |t0: Instant, at: Instant| (at - t0).as_secs_f64() * 1000.0;
     let t0 = Instant::now();

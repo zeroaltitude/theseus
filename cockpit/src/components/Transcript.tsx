@@ -14,7 +14,7 @@ import { cn, ms, stamp, tokens, usd } from '@/lib/format'
 import type { TurnRow } from '@/lib/derive'
 import { inspectCallHref, inspectMsgHref } from '@/lib/explorer'
 import { fallbackLine } from '@/lib/fallback'
-import { nudgeLine } from '@/lib/nudge'
+import { nudgeLine, promiseLine } from '@/lib/nudge'
 import { chipEffort, chipHead, type TurnRouted } from '@/lib/route'
 import { byteWords, callSummary, diffLines, l1Words, looksLikeDiff, resultWords, wireToName } from '@/lib/toolwords'
 import { JsonView } from './JsonView'
@@ -150,6 +150,7 @@ export function Transcript({ nodes, turns, live, asking, tightened, scores, noti
               {running && live && <LiveItem live={live} />}
               {t?.fallback && <TurnFellBack t={t} />}
               {t?.nudged && <TurnNudged t={t} />}
+              {t?.promised && <TurnPromised t={t} />}
               {t?.failed && <TurnFailed t={t} />}
             </div>
           </section>
@@ -394,6 +395,17 @@ function TurnNudged({ t }: { t: TurnRow }) {
   )
 }
 
+/** A promise the reply ended on with nothing set to keep it (issue 73): what the harness did, in the line every surface
+ *  shows, the harness's and never the person's words. */
+function TurnPromised({ t }: { t: TurnRow }) {
+  if (!t.promised) return null
+  return (
+    <div className="ml-[76px] px-3 py-1 text-[12px] text-ink-faint" title={`found by ${t.promised.by}`}>
+      {promiseLine(t.promised)}
+    </div>
+  )
+}
+
 /** A failed turn, as the Observatory said it: its class, and the error (the daemon's words, not ours). */
 function TurnFailed({ t }: { t: TurnRow }) {
   if (!t.error && !t.errorClass) return null
@@ -470,10 +482,10 @@ function ToolItem({ call, result, asking, tightened, scores, noticed, away }: { 
             ? <Pill tone="idle" title="a /stop ended this call">stopped by {words.stoppedBy}</Pill>
             : <Pill tone={waiting ? 'wait' : tone}>{denied ? <OctagonX size={11} /> : failed ? <OctagonX size={11} /> : result ? <CircleCheck size={11} /> : null}{waiting ? 'waits for you' : denied ? 'not run' : failed ? 'error' : result ? (r.status ?? 'ok') : 'pending'}</Pill>}
         </button>
-        {notice && <div className="flex items-center gap-2 px-3 pb-1 pl-9">{score && <Pill tone="wait" title={`security score: uncalibrated; the score only joins this notice\n${score.judgment}`}>{scoreWords(score)}</Pill>}<ShouldHaveAsked tool={tool} corr={corr} tightened={tightened?.get(tool)} /></div>}
+        {notice && <div className="flex items-center gap-2 px-3 pb-1 pl-9">{score && <Pill tone="wait" title={`security score: uncalibrated; the score and the call's labels only join this notice, and a label never changes the call\n${score.judgment}`}>{scoreWords(score)}</Pill>}<ShouldHaveAsked tool={tool} corr={corr} tightened={tightened?.get(tool)} /></div>}
         {jev && (
           <div className="flex flex-wrap items-center gap-2 px-3 pb-1 pl-9">
-            <Pill tone="wait" title={`security.v3, live: posted to the owner after the call ran; the call never waited\n${jev.judgment}`}>🔔 {jev.line}</Pill>
+            <Pill tone="wait" title={`the security pack, live: posted to the owner after the call ran; the call never waited\n${jev.judgment}`}>🔔 {jev.line}</Pill>
             <JudgmentLabels id={jev.judgment} answers={[]} />
           </div>
         )}

@@ -273,8 +273,13 @@ impl Budget {
     }
     /// What may still be reserved.
     pub fn available(&self) -> Micros {
+        self.available_with(self.spent_micros)
+    }
+    /// What may still be reserved when the limit is judged on `spent`: a
+    /// conversation's spend in its window (issue 75, `Kernel::room`).
+    pub fn available_with(&self, spent: Micros) -> Micros {
         self.limit_micros
-            .saturating_sub(self.spent_micros)
+            .saturating_sub(spent)
             .saturating_sub(self.reserved_micros)
             .saturating_sub(self.held_unknown_micros)
     }

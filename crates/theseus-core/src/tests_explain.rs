@@ -418,18 +418,29 @@ async fn a_batch_is_judged_as_its_strictest_step() {
     let core = &r.core;
     let sid = session(core, None);
     let tool = core.tools.registry.get("proc.run").unwrap().clone();
+    // A step run in Theseus's own store is the floor's: its working directory
+    // is a path the call is given (the floor reads no command line).
+    let store = core
+        .tools
+        .policy
+        .floor_paths
+        .iter()
+        .find(|p| p.is_dir())
+        .expect("the store is on the floor")
+        .display()
+        .to_string();
     let alone = gated(
         core,
         &sid,
         tool.as_ref(),
-        &json!({"argv": ["op", "whoami"]}),
+        &json!({"argv": ["ls"], "cwd": &store}),
     )
     .unwrap();
-    let batch = json!({"steps": [{"argv": ["wc", "-l"]}, {"argv": ["op", "whoami"]}]});
+    let batch = json!({"steps": [{"argv": ["wc", "-l"]}, {"argv": ["ls"], "cwd": &store}]});
     let (posture, reason) = gated(core, &sid, tool.as_ref(), &batch).unwrap();
     assert_eq!(posture, alone.0);
     assert_eq!(posture, "approve");
-    assert_eq!(reason, format!("step 2 of 2 (`op whoami`): {}", alone.1));
+    assert_eq!(reason, format!("step 2 of 2 (`ls`): {}", alone.1));
     let row = explained(core, &sid)
         .into_iter()
         .find(|t| t.tool == "proc.run")

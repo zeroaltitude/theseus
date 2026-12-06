@@ -45,7 +45,9 @@ pub fn canonical_best_effort(p: &Path) -> PathBuf {
     }
 }
 
-pub fn resolve(cwd: &Path, p: &str) -> PathBuf {
+/// The path a call named, made absolute and normalized, with no link resolved: `~/` is the home, a relative path
+/// joins `cwd`. [`resolve`] canonicalizes this; a tool that reports a link as itself reads it first.
+pub fn lexical(cwd: &Path, p: &str) -> PathBuf {
     let raw = if let Some(rest) = p.strip_prefix("~/") {
         std::env::var_os("HOME")
             .map(PathBuf::from)
@@ -59,7 +61,11 @@ pub fn resolve(cwd: &Path, p: &str) -> PathBuf {
     } else {
         cwd.join(raw)
     };
-    canonical_best_effort(&joined)
+    normalize(&joined)
+}
+
+pub fn resolve(cwd: &Path, p: &str) -> PathBuf {
+    canonical_best_effort(&lexical(cwd, p))
 }
 
 /// Is `p` equal to or under `root`? Both must already be resolved.

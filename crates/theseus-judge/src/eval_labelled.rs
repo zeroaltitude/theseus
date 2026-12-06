@@ -28,9 +28,14 @@ const UNDO_V1: &str = include_str!("../fixtures/eval/undo.v1.json");
 const PRECEDENCE_V1: &str = include_str!("../fixtures/eval/precedence.v1.json");
 const DIRECTIVE_V1: &str = include_str!("../fixtures/eval/directive.v1.json");
 const TASK_WORDS_V1: &str = include_str!("../fixtures/eval/task_words.v1.json");
+/// `security.v4`'s labels (issue 72): v3's 21 cases verbatim with the labels added, the floor's own
+/// spellings and the review's bypasses (copied from `theseus-core`'s floor tests at ffdaff098, which issue
+/// 72 retires), a sample of the `ps` oracle labelled by a real run, real `proc.run` lines neutralized for a
+/// public repository, and a small hand-written supplement. Each case's name says its source.
+const SECURITY_V4: &str = include_str!("../fixtures/eval/security.v4.json");
 
 /// The packs with a labelled set.
-pub const PACKS: [&str; 13] = [
+pub const PACKS: [&str; 14] = [
     "classify.v4",
     "recall_cross.v1",
     "families.v1",
@@ -44,6 +49,7 @@ pub const PACKS: [&str; 13] = [
     "directive.v1",
     "directive.v2",
     "task_words.v1",
+    "security.v4",
 ];
 
 #[derive(Debug, Clone, Deserialize)]
@@ -74,6 +80,7 @@ pub fn set(pack: &str) -> Result<Vec<LabelledCase>> {
         // v2 is measured on v1's set: the same sentences, so the two versions are scored alike.
         "directive.v1" | "directive.v2" => DIRECTIVE_V1,
         "task_words.v1" => TASK_WORDS_V1,
+        "security.v4" => SECURITY_V4,
         other => bail!("no labelled set for {other} (have: {})", PACKS.join(", ")),
     };
     serde_json::from_str(text).with_context(|| format!("fixtures/eval/{pack}.json"))

@@ -212,7 +212,7 @@ impl Kernel {
         }
         let _w = self.lock(&ids);
         let (mut failed, mut parent) = self.failed_and_parent(failed_id)?;
-        let available_before = parent.budget.available();
+        let available_before = self.room(&parent);
         if let Some(task) = self.execution(&task_id)? {
             return Ok(RetryOpen {
                 task,
@@ -248,7 +248,7 @@ impl Kernel {
         if limit == 0 {
             return Err(KernelError::NothingToCarve {
                 available: available_before,
-                spent: parent.budget.spent_micros,
+                spent: self.limit_spent(&parent),
                 limit: parent.budget.limit_micros,
             }
             .into());
@@ -279,7 +279,7 @@ impl Kernel {
             json!({"execution_id": parent.id, "task": task.id, "carved_usd": micros_to_usd(limit),
                    "asked_usd": micros_to_usd(want), "retry_of": failed.id,
                    "available_before_usd": micros_to_usd(available_before),
-                   "available_after_usd": micros_to_usd(parent.budget.available())}),
+                   "available_after_usd": micros_to_usd(self.room(&parent))}),
         )?);
         frame.push(self.start_row(&task, None)?);
         frame.push(self.dismissed_row(&failed, "retry", Some(&task.id))?);

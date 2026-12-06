@@ -233,41 +233,38 @@ fn a_card_that_needs_the_second_proof_says_so() {
     assert!(!fresh.contains("goes through"), "{fresh}");
 }
 
-/// A shell command the floor holds because it names the vault's program or
-/// Theseus's own (issue 26) is drawn with which program it names and that a
-/// look has a tool: the daemon's own words, from the floor's own reason, as the
-/// card draws them.
+/// A call the floor holds for an argument it is given (an MCP call's) is drawn
+/// with where the look is: the daemon's own words, from the floor's own reason,
+/// as the card draws them. No floor sentence names a program: the floor reads
+/// no command line (2026-12-05).
 #[test]
-fn a_floor_hold_names_its_program_and_says_where_the_look_is() {
+fn a_floor_hold_for_an_argument_says_where_the_look_is() {
     let gloss = theseus_core::needs_you::Gloss {
         state: std::path::PathBuf::from("/state"),
         who: "the session".into(),
         own_task: None,
-        model_why: Some("Checking whether the key is in the vault.".into()),
+        model_why: Some("Checking the settings.".into()),
     };
-    for (program, tool) in [("op", "look.vault"), ("theseusd", "look.theseus")] {
-        let mut req = request(json!({
-            "floor": true, "task": null, "tool": "proc.run",
-            "input": {"argv": ["bash", "-c", format!("{program} whoami")]},
-            "reason": format!("run `bash -c {program} whoami` in /w: proc.run — approve (floor: `{program}` is Theseus's own binary or the 1Password CLI)"),
-        }));
-        req.task = None;
-        req.plain = Some(theseus_core::needs_you::plain(&req, &gloss));
-        let c = card(&req, &Route::Here, "");
-        assert!(c.content.starts_with("🔒 **Approve?** "), "{}", c.content);
-        assert!(
-            c.content.contains(&format!("(`{program}`)"))
-                && c.content.contains(&format!("`{tool}`")),
-            "{}",
-            c.content
-        );
-        assert!(
-            !c.content
-                .contains("touches Theseus's own state or a secret"),
-            "{}",
-            c.content
-        );
-    }
+    let mut req = request(json!({
+        "floor": true, "task": null, "tool": "mcp:files/read",
+        "input": {"path": "/state/theseus.toml"},
+        "reason": "mcp:files/read {\"path\":\"/state/theseus.toml\"}: mcp:files/read — approve (floor: argument `/state/theseus.toml` is Theseus's own state or the 1Password token)",
+    }));
+    req.task = None;
+    req.plain = Some(theseus_core::needs_you::plain(&req, &gloss));
+    let c = card(&req, &Route::Here, "");
+    assert!(c.content.starts_with("🔒 **Approve?** "), "{}", c.content);
+    assert!(
+        c.content.contains("`config.show`") && c.content.contains("`look.theseus`"),
+        "{}",
+        c.content
+    );
+    assert!(
+        !c.content
+            .contains("touches Theseus's own state or a secret"),
+        "{}",
+        c.content
+    );
 }
 
 /// A held call's card says its cause whole (the Discord card cuts `why it asks` at

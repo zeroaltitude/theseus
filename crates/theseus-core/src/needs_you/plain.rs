@@ -146,6 +146,10 @@ pub fn what_of(req: &ConfirmRequest, g: &Gloss) -> String {
             format!("look at the git {} in {p}", tool.trim_start_matches("git."))
         }
         ("proc.run", _, Some(a), _) => format!("run `{a}`"),
+        // A command as root (lane D): the line or the argv, whichever it gave.
+        (crate::sudo::TOOL, ..) => {
+            format!("run `{}` as root", short(&crate::sudo::shown(input), 110))
+        }
         ("self.evidence", ..) => match text(input, "kind") {
             Some("cause") => format!(
                 "read the ledger rows of `{}`",
@@ -176,26 +180,42 @@ pub fn what_of(req: &ConfirmRequest, g: &Gloss) -> String {
     }
 }
 
-/// The risk badge: what the call can do, from the tool and what it holds.
+/// The risk badge: what the call can do, from the tool and what it is given.
+/// A floor hold touches secrets. A command's text is never read for the badge
+/// (the owner, 2026-12-05: no security decision reads a command line): a
+/// program's or a terminal's call is read for its working directory alone, and
+/// is otherwise badged by what it does.
 pub fn risk_of(req: &ConfirmRequest) -> &'static str {
     let t = req.tool.as_str();
+    // A command run as root has its own badge, whatever it names (lane D).
+    if t == crate::sudo::TOOL {
+        return "runs as root";
+    }
     let secret = |s: &str| {
         ["/.ssh", "/.aws", "/.gnupg", "/.config/op", "service-token"]
             .iter()
             .any(|k| s.contains(k))
     };
-    let named = req.input.to_string();
-    if req.floor || secret(&named) {
+    let given = match t.starts_with("proc.") || t.starts_with("term.") {
+        true => req
+            .input
+            .get("cwd")
+            .map(Value::to_string)
+            .unwrap_or_default(),
+        false => req.input.to_string(),
+    };
+    if req.floor || secret(&given) {
         "touches secrets"
     } else if t == theseus_kernel::BUDGET_TOOL {
         "spends"
     } else if t.starts_with("http.") || t.starts_with("web.") || t.starts_with("mcp:") {
         "network"
-    } else if t.starts_with("proc.") || t.starts_with("term.") {
+    } else if (t.starts_with("proc.") && t != "proc.list") || t.starts_with("term.") {
         "runs a program"
     } else if [
         "fs.read",
         "fs.list",
+        "fs.stat",
         "fs.grep",
         "fs.glob",
         "git.log",
@@ -208,6 +228,9 @@ pub fn risk_of(req: &ConfirmRequest) -> &'static str {
         "look.theseus",
         "look.vault",
         "look.work",
+        "proc.list",
+        "host.info",
+        "time.wait",
     ]
     .contains(&t)
     {

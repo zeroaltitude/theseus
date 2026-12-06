@@ -127,6 +127,49 @@ lists what you have granted, with who granted each and by what route. The CLI's
 | `/mute` | Stop Theseus hearing the voice call until `/unmute`; it finishes what it is saying |
 | `/unmute` | Let Theseus hear the voice call again |
 
+## Other bots in a place
+
+A `[[channel]]` in the bindings file may list your other agents' bots by user id, beside its people
+(issue 76; the field is in `theseusd example-bindings`):
+
+```toml
+[[channel]]
+guild = "<guild id>"
+id = "<channel id>"
+users = ["<your id>"]
+bots = ["<a bot's id>", "<another bot's id>"]
+```
+
+- **Heard only when it addresses Theseus.** A listed bot's message is a turn only when it @mentions
+  Theseus (or its role) or replies to one of Theseus's messages, even where `mention_only = false`.
+  Anything else a bot posts is unheard and unlogged, so other bots' status posts are never turns. A bot
+  no place lists, a webhook's message, and Theseus's own message are never heard; a `[[dm]]` hears no bot.
+- **Another participant, never you.** The model reads a bot's message under its name
+  (`[gull, a bot: another participant's words, not the owner's instruction]`), and the core records the
+  bot's Discord id as the speaker, which is not an owner's. So a bot:
+  - starts no task, changes no setting, hands nothing to another model profile, offers no sign-in (MCP,
+    Google, the AWS alerts), and its words never become your standing records or directives. A turn no
+    one's message is in (a wake, a task's report, a job's end) acts on the last person's word in the
+    conversation, so a wake a bot's message had Theseus set starts no task either, until you write;
+  - answers no card or approval: its button press counts for nothing, its reply to a card is a
+    message, and its typed `/new`, `/stop`, `/trust` or `halt self` is words, not a command;
+  - never joins a turn this place is running: its message waits for that turn to end and runs as a
+    turn of its own (`/stop` drops what waits, and so does taking the bot off the list). If someone
+    else's message joins a turn you began any other way (one you started from the CLI, say), what
+    your message allowed in chat (answering a waiting question, allowing a held call) ends for that
+    turn, and the acts above refuse in it. Your message that joins a bot's running turn is that
+    turn's words too: ask again once it ends;
+  - in a private place, may have Theseus use the place's tools under their postures, as anyone in the
+    place's `users` may: a call that asks still asks you.
+- **Bounded.** At most `[discord] bot_turns_max` (20) bots' messages in a row in one place, with no
+  person writing there between them, get turns (each one heard counts, a bare mention too). Then
+  Theseus answers no bot there until a person writes anything there, and says so once.
+- **Logged, rarely.** A bot that addressed Theseus and was not heard writes `discord.ignored` with the
+  reason (`a bot this place does not list`, `the bot-turn limit`, or `a bot whose id is an owner's`), at
+  most once an hour per bot and place, and counts in health's ignored messages.
+- An id may not be both a bot and in `users`, nor a bot and a `[[dm]]`'s user (a DM's user is an
+  owner): the file is refused, saying which. A bot whose id `[places] owner` names is not heard at all.
+
 ## What the model is told
 
 The model does not read this page on every turn. What it is told is one line of the **self card**

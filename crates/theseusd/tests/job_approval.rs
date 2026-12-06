@@ -16,7 +16,16 @@
 //!
 //! The marker is a speed bump, not a boundary: a job can strip its
 //! environment, and L1, whose view has no route to the daemon, is the
-//! boundary. The CLI is the `theseus` binary beside `theseusd`, which `cargo
+//! boundary.
+//!
+//! Since 2026-12-05 every L0 command runs under the light mask, which covers
+//! the daemon's socket: a job's CLI finds no daemon there
+//! (`the_daemons_own_socket_is_masked_from_a_job`). So each job here is handed a
+//! second name of the socket, a hard link the rig makes (the mask covers a
+//! path, not an inode), standing for any other way a job reaches the daemon:
+//! its loopback web port is network, which the mask leaves as at L0, and there
+//! the daemon's own refusal (`peer.rs`, theseus-6qy) is what holds. What these
+//! tests prove is unchanged: the CLI's and the daemon's refusals. The CLI is the `theseus` binary beside `theseusd`, which `cargo
 //! nextest run --workspace` builds for the CLI's own tests. The operator's
 //! commands run with the marker removed, so a test run inside a Theseus job
 //! still has an operator.
@@ -162,7 +171,13 @@ impl Rig {
             _model: model,
         };
         r.until("the secrets", |h| h["secrets"]["state"] == "ready");
+        std::fs::hard_link(r.sock(), r.job_sock()).unwrap();
         r
+    }
+
+    /// The socket's second name, which a job is handed (the module's doc).
+    fn job_sock(&self) -> PathBuf {
+        self.path("projects/job-sock")
     }
 
     fn out(&self, file: &str) -> PathBuf {
@@ -255,8 +270,9 @@ impl Rig {
             .collect()
     }
 
-    /// `proc.run` of `sh -c script`, whose `$1` is the CLI, `$2` the socket,
-    /// `$3` where it writes what it saw, and `$4…` the rest.
+    /// `proc.run` of `sh -c script`, whose `$1` is the CLI, `$2` the socket
+    /// (by its second name: the module's doc), `$3` where it writes what it
+    /// saw, and `$4…` the rest.
     fn job(&self, script: &str, rest: &[&str]) -> (&'static str, Value) {
         let mut argv = vec![
             "sh".to_string(),
@@ -264,7 +280,7 @@ impl Rig {
             script.into(),
             "job".into(),
             self.path("projects/bin/theseus").display().to_string(),
-            self.path("projects/sock").display().to_string(),
+            self.job_sock().display().to_string(),
             self.path(OUT).display().to_string(),
         ];
         argv.extend(rest.iter().map(|s| s.to_string()));
@@ -622,6 +638,34 @@ cat "$O/tighten" "$O/untighten"
 /// what stayed in its group, and a descendant in its own session, which a
 /// cancel by the group never reached. The wrapper stops them and says how:
 /// the cancel's answer and the action carry its verdict, verified at once.
+/// The light mask (2026-12-05) on the real daemon and its real wrappers: a
+/// job's command finds no socket at the daemon's own path, so its CLI reaches
+/// no daemon there and nothing it asks is answered or recorded. (Every other
+/// test here hands the job a second name of the socket: the module's doc.)
+#[test]
+fn the_daemons_own_socket_is_masked_from_a_job() {
+    let r = Rig::start();
+    let script = r#"T="$1"; O="$3"; real="$4"
+if [ -S "$real" ]; then echo socket; else echo no-socket; fi > "$O/seen"
+"$T" --socket "$real" health > "$O/health" 2>&1; echo "exit=$?" >> "$O/health"; touch "$O/health.done"
+cat "$O/seen" "$O/health"
+"#;
+    let real = r.sock().display().to_string();
+    r.asks("look for the socket", vec![r.job(script, &[&real])]);
+    r.turn("look for the socket");
+    let health = r.read_done("health");
+    let seen = std::fs::read_to_string(r.out("seen")).unwrap();
+    assert_eq!(seen, "no-socket\n", "{seen}");
+    assert!(
+        health.contains("connecting to theseusd at") && !health.trim_end().ends_with("exit=0"),
+        "{health}"
+    );
+    assert!(r.ledger("approval.refused").is_empty());
+    // The operator's own CLI, outside every job, still reaches it.
+    let h = r.cli(&["health"]);
+    assert!(h.status.success(), "{h:?}");
+}
+
 #[test]
 fn a_cancel_kills_the_jobs_whole_tree_a_setsid_descendant_too() {
     let r = Rig::start();

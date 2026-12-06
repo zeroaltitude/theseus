@@ -100,6 +100,10 @@ impl ToolRuntime {
                 }
                 // A question put to a task (issue 44, step 8).
                 _ if tool.name() == crate::task_graph::ask::ASK => self.task_ask.run(tc, &input),
+                // What runs on this machine: the looks' wall, though the family is `proc`.
+                _ if crate::look::machine::is(tool.name()) => {
+                    self.look.run(tc, tool.name(), &input)
+                }
                 // Theseus and its vault, looked at by name (issue 26).
                 crate::look::FAMILY => self.look.run(tc, tool.name(), &input),
                 // A profile handed a piece of work, as a task (issue 28).
@@ -126,6 +130,10 @@ impl ToolRuntime {
                     self.self_pause.run(tc, &input)
                 }
                 crate::tools_defer::FAMILY => self.defer.run(tc.session_id, &input),
+                // A pause, ended at once by a person's message (issue 72).
+                _ if tool.name() == theseus_tools::time_wait::WAIT => {
+                    self.run_time_wait(tc, &input)
+                }
                 // A job's handle needs its session (theseus-n8gk).
                 f if Self::core(f) => self.run_job_tool(tc, tool.name(), &input, correlation_id),
                 _ => t.run_async_with_media(&input, &ctx),
@@ -327,7 +335,7 @@ impl ToolRuntime {
             .map_or(u64::MAX, |e| match tc.kernel.overdraws(&e) {
                 // A limit that notifies stops no transcript (theseus-usei).
                 true => u64::MAX,
-                false => e.budget.available(),
+                false => tc.kernel.room(&e),
             });
         let shared = tc.class != crate::places::PlaceClass::Private;
         self.files.run(

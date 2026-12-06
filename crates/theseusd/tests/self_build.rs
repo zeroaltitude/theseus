@@ -222,6 +222,7 @@ impl Rig {
             output_max_bytes: job::DEFAULT_OUTPUT_MAX_BYTES,
             sandbox: Some(view),
             cgroup: None,
+            mask: None,
         };
         let theseusd = PathBuf::from(env!("CARGO_BIN_EXE_theseusd"));
         job::spawn_detached(&theseusd, &[job::WRAPPER_MODE], &self.spool, &args).unwrap();
@@ -263,6 +264,7 @@ impl Rig {
             output_max_bytes: job::DEFAULT_OUTPUT_MAX_BYTES,
             sandbox: Some(self.sandbox.builder_view(&folder)),
             cgroup: None,
+            mask: None,
         };
         let theseusd = PathBuf::from(env!("CARGO_BIN_EXE_theseusd"));
         job::spawn_detached(&theseusd, &[job::WRAPPER_MODE], &self.spool, &args).unwrap();

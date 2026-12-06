@@ -65,6 +65,7 @@ pub(super) struct Stash {
     profile: Option<String>,
     model: Option<String>,
     cost: f64,
+    recent: Option<theseus_protocol::RecentSpend>,
     mode: SessionMode,
     plan: Vec<PlanItem>,
     live: Live,
@@ -138,6 +139,7 @@ impl Chat {
             profile: self.profile.take(),
             model: self.model.take(),
             cost: std::mem::take(&mut self.cost),
+            recent: self.recent.take(),
             mode: std::mem::take(&mut self.mode),
             plan: std::mem::take(&mut self.plan),
             live: std::mem::take(&mut self.live),
@@ -158,6 +160,7 @@ impl Chat {
         self.profile = s.profile;
         self.model = s.model;
         self.cost = s.cost;
+        self.recent = s.recent;
         self.mode = s.mode;
         self.plan = s.plan;
         self.live = s.live;
@@ -693,6 +696,9 @@ impl Chat {
                 }
                 if let Some(cost) = r.session_cost_usd {
                     v.main.cost = cost;
+                }
+                if r.recent_spend.is_some() {
+                    v.main.recent = r.recent_spend;
                 }
             }
             Event::TurnFailed(f) if Some(f.session_id.as_str()) == main => {

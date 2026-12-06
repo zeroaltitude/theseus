@@ -162,7 +162,7 @@ impl Tool for Run {
         "proc.run"
     }
     fn description(&self) -> &'static str {
-        "Run a program: builds, tests, linters, git commands the git tools do not cover. `argv` runs one program with no shell; `command` runs a line in bash. Returns combined stdout and stderr with the exit code and the directory it ran in. The proc_run calls of one response run at once, each its own job, except that one naming a file or other thing (a service, a container) an earlier one names waits for it; programs that must run in order go in one call as `steps`. Prefer the fs, text, and git tools when they can do the job. Not for `theseus` or the vault's program: look_theseus, look_vault, config_show do that. A run past its time limit goes on as a background job that job_read, job_wait and job_stop take, and its result arrives by itself when it ends; `background` starts one so at once."
+        "Run a program: builds, tests, linters, git commands the git tools do not cover. `argv` runs one program with no shell; `command` runs a line in bash. Returns combined stdout and stderr with the exit code and the directory it ran in. The proc_run calls of one response run at once, each its own job, except that one naming a file or other thing (a service, a container) an earlier one names waits for it; programs that must run in order go in one call as `steps`. Prefer the fs, text, and git tools when they can do the job. Not for `theseus` or the vault's program: look_theseus, look_vault, config_show do that. A run past its time limit goes on as a background job that job_read, job_wait and job_stop take, and its result arrives by itself when it ends; `background` starts one so at once. Work as root goes through proc_sudo (tools_find loads it), never sudo in a command. To look instead of run: fs_stat (stat, wc, du, df), git_status, git_show, proc_list (ps, pgrep), host_info (date, uname, uptime, free, df), time_wait (sleep), look_theseus (process, log: systemctl status, journalctl)."
     }
     fn input_schema(&self) -> Value {
         let mut schema = json!({
@@ -453,6 +453,41 @@ mod tests {
             "{}",
             Run::default().description()
         );
+    }
+
+    /// The description points at the tools that look instead of run (issue 72, the owner's amendment to #230), by the
+    /// names the model calls them: the four this crate registers exist, and the three core registers are named as
+    /// they are in `look/theseus/tests_parts.rs`.
+    #[test]
+    fn the_pointer_to_the_looks_names_tools_that_exist() {
+        let run = Run::default();
+        let pointer = run
+            .description()
+            .split("To look instead of run:")
+            .nth(1)
+            .expect("the pointer");
+        let names: Vec<&str> = pointer
+            .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+            .filter(|w| w.contains('_'))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "fs_stat",
+                "git_status",
+                "git_show",
+                "proc_list",
+                "host_info",
+                "time_wait",
+                "look_theseus"
+            ]
+        );
+        let registry = crate::default_registry();
+        for n in ["fs_stat", "git_status", "git_show", "time_wait"] {
+            let dotted = n.replacen('_', ".", 1);
+            let tool = registry.get(&dotted).unwrap_or_else(|| panic!("{dotted}"));
+            assert_eq!(tool.wire_name(), n);
+        }
     }
 
     /// A host that cannot run the sandboxed tier does not offer it

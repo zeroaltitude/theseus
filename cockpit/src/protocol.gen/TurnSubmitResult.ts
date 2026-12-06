@@ -3,11 +3,13 @@ import type { Citation } from "./Citation";
 import type { FilesLeft } from "./FilesLeft";
 import type { LabelLink } from "./LabelLink";
 import type { Later } from "./Later";
+import type { RecentSpend } from "./RecentSpend";
 import type { Span } from "./Span";
 import type { ThreadTag } from "./ThreadTag";
 import type { ToolsRaised } from "./ToolsRaised";
 import type { TurnFallback } from "./TurnFallback";
 import type { TurnNudge } from "./TurnNudge";
+import type { TurnPromise } from "./TurnPromise";
 import type { TurnRoute } from "./TurnRoute";
 import type { Usage } from "./Usage";
 
@@ -44,6 +46,13 @@ cost_usd: number | null,
  * What the session has cost in all, this turn included (theseus-c0bb).
  */
 session_cost_usd?: number, 
+/**
+ * What its conversation spent in the last 24 hours and in its limit's
+ * window, this turn included (issue 75); the terminal UI's status line says
+ * it in place of the total. Unset where the limit counts the whole spend (a
+ * task, a pinned limit, no window), and from a daemon before it.
+ */
+recent_spend?: RecentSpend, 
 /**
  * The last loop's request, in tokens as the compiler estimated it, and the
  * window it compiled against (theseus-wy6v.2): how full the context is.
@@ -86,6 +95,11 @@ outside_roots?: Array<string>,
  * The harness nudged the turn once after an announced stop (theseus-fh0u); absent when it did not.
  */
 nudged?: TurnNudge, 
+/**
+ * What the harness did about a promise the reply ended on with nothing set to keep it (issue 73): held the turn
+ * once, set a wake, or both; absent when it did neither.
+ */
+promised?: TurnPromise, 
 /**
  * What the turn's file tools changed and its commands left (theseus-53ujg.1); none in a shared place.
  */

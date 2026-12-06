@@ -98,6 +98,11 @@ pub struct KernelConfig {
     /// (theseus-tecj5, `task_depth.rs`).
     #[serde(default = "default_task_depth")]
     pub task_depth_limit: u32,
+    /// The window a conversation's limit is judged over (issue 75,
+    /// `spend_window.rs`); 0, the kernel's own default, judges its whole
+    /// spend.
+    #[serde(default)]
+    pub spend_window_ms: u64,
 }
 
 fn default_task_depth() -> u32 {
@@ -140,6 +145,7 @@ impl Default for KernelConfig {
             burn_line_micros: 0,
             wakes: Default::default(),
             task_depth_limit: default_task_depth(),
+            spend_window_ms: 0,
         }
     }
 }
@@ -512,6 +518,9 @@ pub struct Kernel {
     pub(crate) earlier: Arc<Mutex<crate::earlier::Earlier>>,
     /// The day ceiling's counter (theseus-kp20). Shared with every view.
     pub(crate) ceiling: Arc<crate::day_ceiling::DayCeiling>,
+    /// The conversations' spend over the limit's window (issue 75). Shared
+    /// with every view.
+    pub(crate) window: Arc<crate::spend_window::SpendWindow>,
 }
 
 /// A turn's own results (theseus-l6y): what a turn's view settles for the
@@ -577,6 +586,7 @@ impl Kernel {
             cfg.daily_step_micros,
             cfg.burn_line_micros,
         );
+        let window = crate::spend_window::SpendWindow::new(cfg.spend_window_ms, store.clone());
         Self {
             store,
             clock: clock.clone(),
@@ -589,6 +599,7 @@ impl Kernel {
             tx: None,
             earlier: Arc::default(),
             ceiling: Arc::new(ceiling),
+            window: Arc::new(window),
             cfg,
         }
     }
@@ -612,6 +623,7 @@ impl Kernel {
             tx: None,
             earlier: self.earlier.clone(),
             ceiling: self.ceiling.clone(),
+            window: self.window.clone(),
         }
     }
 
@@ -632,6 +644,7 @@ impl Kernel {
             tx: Some(tx),
             earlier: self.earlier.clone(),
             ceiling: self.ceiling.clone(),
+            window: self.window.clone(),
         }
     }
 
@@ -848,7 +861,16 @@ impl Kernel {
             None => crate::tx::once_each(frame),
         };
         let frame = once.as_deref().unwrap_or(frame);
+        // What each conversation's spend grows by, counted once the frame is
+        // written (issue 75); a transaction's view only stages. A record
+        // before that cannot be read fails the frame: nothing is counted
+        // from a guess.
+        let noted = match self.tx() {
+            Some(_) => Vec::new(),
+            None => self.window.peek(frame)?,
+        };
         let positions = self.store.append(frame).context("kernel frame")?;
+        self.window.note(noted, self.now_ms());
         if let Some(observe) = self.observer.get() {
             observe(Committed {
                 records: frame,
@@ -1514,12 +1536,14 @@ impl Kernel {
         let mut frame = Vec::new();
         let mut reservation_id = None;
         if reserve_micros > 0 {
-            let available = e.budget.available();
+            // A conversation's limit reads its spend in the window (issue 75).
+            let spent = self.limit_spent(&e);
+            let available = e.budget.available_with(spent);
             if reserve_micros > available && !self.overdraws_for(&e, &proposal.tool) {
                 return Err(KernelError::OverBudget {
                     needed: reserve_micros,
                     available,
-                    spent: e.budget.spent_micros,
+                    spent,
                     limit: e.budget.limit_micros,
                 }
                 .into());

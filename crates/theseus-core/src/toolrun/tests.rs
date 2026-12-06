@@ -19,6 +19,28 @@ fn cap_keeps_head_and_tail_and_forbidden_env_names() {
     assert!(!forbidden_env("RUST_LOG"));
 }
 
+/// What steers the dynamic loader is never a call's to set (review r1's B1, 2026-12-05): it would
+/// load code into the job's wrapper, which runs outside the light mask and L1. A linker's
+/// `LDFLAGS` is not the loader's.
+#[test]
+fn a_call_may_not_set_what_steers_the_dynamic_loader() {
+    for name in [
+        "LD_AUDIT",
+        "ld_audit",
+        "LD_PRELOAD",
+        "LD_LIBRARY_PATH",
+        "LD_DEBUG_OUTPUT",
+        "LD_PROFILE",
+        "GLIBC_TUNABLES",
+        "GCONV_PATH",
+    ] {
+        assert!(forbidden_env(name), "{name}");
+    }
+    for name in ["LDFLAGS", "RUSTFLAGS", "CC", "PATH_EXTRA"] {
+        assert!(!forbidden_env(name), "{name}");
+    }
+}
+
 fn fake_env(pairs: &'static [(&'static str, &'static str)]) -> impl Fn(&str) -> Option<String> {
     move |k| {
         pairs

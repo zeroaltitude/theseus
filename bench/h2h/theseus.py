@@ -71,8 +71,6 @@ roots = ["/"]
 
 [policy]
 enforcement = "open"
-allow_argv = []
-notify_argv = []
 private_addresses = "open"
 
 [sandbox]

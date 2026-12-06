@@ -93,6 +93,7 @@ pub fn run_with(
         output_max_bytes: 0,
         sandbox: None,
         cgroup: None,
+        mask: None,
     };
     let (out, err) = match (pipe(), pipe()) {
         (Ok(o), Ok(e)) => (o, e),
@@ -219,6 +220,7 @@ pub fn run_logged(
         output_max_bytes: 0,
         sandbox: None,
         cgroup: None,
+        mask: None,
     };
     let err = match log.try_clone() {
         Ok(f) => f,

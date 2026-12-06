@@ -417,7 +417,7 @@ fn afford(core: &Core, tc: &TurnCtx<'_>, profile: &str, on: &TargetRef) -> Resul
         "Not started: this conversation has {} left, so a task's share of it is {}, and one call of \
          {profile}'s model ({}) needs at least {}. Nothing was started. Hand the work to a profile that \
          costs less, or do it when this conversation has more left.",
-        usd(parent.budget.available()),
+        usd(tc.kernel.room(&parent)),
         usd(carve),
         on.model,
         usd(floor)

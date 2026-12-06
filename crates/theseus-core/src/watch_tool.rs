@@ -199,7 +199,9 @@ pub fn set(
     let w = &set.wake;
     tc.commitments.set(set.list.clone());
     if set.set {
-        tc.commitments.scheduled_one();
+        let what = format!("watch {} set", crate::task::short(&w.id));
+        tc.commitments
+            .scheduled_one(crate::commitments::Scheduled::wake(&w.id, what));
     }
     let s = crate::task::short(&w.id);
     let spec = Spec::of(w).map_err(|e| format!("Not set: {e}"))?;

@@ -137,3 +137,9 @@ export function bytes(n: number | null | undefined): string {
   if (n < 1024 ** 3) return `${(n / 1024 ** 2).toFixed(1)} MiB`
   return `${(n / 1024 ** 3).toFixed(2)} GiB`
 }
+
+/** A spend limit's window in words, as the daemon says it (issue 75): `7 days`, `1 day`, `36 hours`, `1 hour`. */
+export function windowWords(hours: number): string {
+  if (hours % 24 === 0 && hours >= 24) return hours === 24 ? '1 day' : `${hours / 24} days`
+  return hours === 1 ? '1 hour' : `${hours} hours`
+}

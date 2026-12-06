@@ -129,10 +129,14 @@ async fn a_task_is_not_answered_with_a_tool_it_is_refused() {
 }
 
 /// A daemon with no such tool (started from no config) answers nothing: the command is the only
-/// look it has.
+/// look it has. Its commands run in its own state directory, as [`rig`]'s do: the example's
+/// `projects_dir` is a path of a developer's machine, and where it is missing the job never starts.
 #[tokio::test]
 async fn a_daemon_without_the_tool_answers_nothing() {
-    let r = rig_with(|cfg, _| cfg.config_file = None);
+    let r = rig_with(|cfg, state| {
+        cfg.tools.cwd = Some(state.to_string_lossy().into_owned());
+        cfg.config_file = None;
+    });
     let sid = r.session();
     let (status, text, _) = shell(&r, &sid, json!({"command": "theseus health"})).await;
     assert!(!answered(status, &text), "{status:?} {text}");

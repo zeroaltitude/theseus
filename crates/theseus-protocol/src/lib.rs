@@ -152,6 +152,7 @@ pub use card::*;
 pub use check::{CheckOverlap, CheckPiece, TaskCheck};
 pub use config_history::{ConfigHistoryParams, ConfigHistoryResult};
 pub use config_whole::{has_whole_text, ConfigWholeParams, ConfigWholeResult, CONFIG_ACK};
+pub use cost::{window_words, RecentSpend};
 pub use diff::{ConfirmPreview, ToolDiff};
 pub use events::*;
 pub use exec_list::{ExecutionListParams, ExecutionListResult};
@@ -400,7 +401,15 @@ pub struct BudgetInfo {
     pub spent_usd: f64,
     pub reserved_usd: f64,
     pub held_unknown_usd: f64,
+    /// What may still be reserved: for a conversation's limit, of what its
+    /// window leaves (issue 75).
     pub available_usd: f64,
+    /// A conversation's spend in the last 24 hours and in its limit's window
+    /// (issue 75); unset where the limit counts the whole spend (a task, a
+    /// pinned limit, `spend_window_hours = 0`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub recent: Option<RecentSpend>,
     /// Approved resets of the spend to $0.
     #[serde(default)]
     pub resets: u32,
@@ -902,6 +911,13 @@ pub struct TurnSubmitResult {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub session_cost_usd: Option<f64>,
+    /// What its conversation spent in the last 24 hours and in its limit's
+    /// window, this turn included (issue 75); the terminal UI's status line says
+    /// it in place of the total. Unset where the limit counts the whole spend (a
+    /// task, a pinned limit, no window), and from a daemon before it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub recent_spend: Option<RecentSpend>,
     /// The last loop's request, in tokens as the compiler estimated it, and the
     /// window it compiled against (theseus-wy6v.2): how full the context is.
     /// Absent from a daemon before it, and from a turn that made no request.
@@ -946,6 +962,11 @@ pub struct TurnSubmitResult {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub nudged: Option<nudge::TurnNudge>,
+    /// What the harness did about a promise the reply ended on with nothing set to keep it (issue 73): held the turn
+    /// once, set a wake, or both; absent when it did neither.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub promised: Option<nudge::TurnPromise>,
     /// What the turn's file tools changed and its commands left (theseus-53ujg.1); none in a shared place.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
@@ -1050,8 +1071,8 @@ pub struct ConfirmRequest {
     /// When the question stops holding; 0 for a budget question, which
     /// holds until it is answered or a newer one replaces it.
     pub expires_at_ms: u64,
-    /// The floor asks: the call touches Theseus's own binary or state, or the
-    /// 1Password CLI or token. It asks at every posture.
+    /// The floor asks: a path the call is given is Theseus's own state or the
+    /// 1Password token. It asks at every posture.
     #[serde(default)]
     pub floor: bool,
     /// Set on a budget question (`tool` is `budget.reset`): the figures it

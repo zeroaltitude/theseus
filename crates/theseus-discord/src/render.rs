@@ -90,8 +90,9 @@ pub enum Buttons {
     ConfirmGrant(String, theseus_protocol::grants::GrantOffer),
     /// A "Should I have asked?" select menu (theseus-sgh): an option per notified tool, `MAX_ASKED`.
     ShouldHaveAsked(Vec<Asked>),
-    /// A Jev notice's right / wrong / noise, for this judgment.
-    JevLabel(String),
+    /// A Jev notice's right / wrong / noise, for this judgment; `true` for a
+    /// notice of its labels (issue 72): the same presses, in its own words.
+    JevLabel(String, bool),
     /// A reminder's Done and three snoozes, for this wake (theseus-8ux6x).
     Reminder(String),
     /// A routine's or a watch's post: this wake, and the answers `(id, label)` it offers (theseus-j90w2).

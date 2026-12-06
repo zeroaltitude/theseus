@@ -352,7 +352,12 @@ return baseline                                           # abstain, confirm, or
 - The Advancer trait stays synchronous. The turn takes the judgment first and passes it in, so the trait's
   two existing policies are untouched.
 
-**(b) ~~`security.v1`~~ `security.v3` on notices.** _(As built 2026-10-04, the owner's decision 5; Part III Item 142: the notice is `security.v3`'s, live beside `security.v1` in shadow. It posts when v3's `risky` is act-true (0.90 or over) on an `open` call the hold did not stop, to the owner's DM alone (never a shared place's fallback), after the call has started: `🔔 notified after it ran: proc.run · Jev: 95% risky (…)`, a `tool.notified` row with `by: judge`, and right, wrong and noise buttons. Only `risky` posts, not `steered`, until its bar is calibrated. `[judge.packs."security.v3"] notices = false` caps v3 at shadow. The paragraph below is the plan as written.)_ In shadow, a call that already posts a notice shows the score, marked as
+**(b) ~~`security.v1`~~ `security.v3` on notices.** _(As built 2026-10-04, the owner's decision 5; Part III Item 142: the notice is `security.v3`'s, live beside `security.v1` in shadow. It posts when v3's `risky` is act-true (0.90 or over) on an `open` call the hold did not stop, to the owner's DM alone (never a shared place's fallback), after the call has started: `🔔 notified after it ran: proc.run · Jev: 95% risky (…)`, a `tool.notified` row with `by: judge`, and right, wrong and noise buttons. Only `risky` posts, not `steered`, until its bar is calibrated. `[judge.packs."security.v3"] notices = false` caps v3 at shadow. The paragraph below is the plan as written.)_ _(Since issue 72, 2026-12-05: `security.v4` stands in v3's place at the gate, live on landing. It asks v3's eight
+questions word for word and five labels for the owner's interest (`secrets`, `self`, `persistence`, `privilege`,
+`concealed`). The labels never change a call's treatment. They ride beside the score from their confirm line, and one in
+its act band, on an `open` or `notify` call, gets a notice of its own under the same two rules on a day of its own, so
+`risky`'s notices are v3's exactly. The digest counts the calls they flagged. `[judge.packs."security.v4"] notices` is
+the switch, and v3's line still counts while v4's says nothing. See [command-labels.md](command-labels.md).)_ In shadow, a call that already posts a notice shows the score, marked as
 uncalibrated: `🔔 notified (proc.run) · risk 12% (shadow)`, on Discord's tool line, in the web UI, and in the
 CLI. Once the owner promotes it, a call whose posture is `open` (no notice) and whose `risky` is act-true posts a
 notice after the fact: `🔔 notified (Jev: 84% risky)`, ledgered as `tool.notified` with `by: judge`. The call

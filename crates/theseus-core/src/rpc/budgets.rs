@@ -63,7 +63,7 @@ impl Core {
         for (_, id) in &order {
             executions.extend(budget_tree(id, &mut rows, &children));
         }
-        let totals = totals(&open, &executions);
+        let totals = totals(&self.kernel, &open, &executions);
         let j = self.runner.judge.health();
         Ok(BudgetListResult {
             executions,
@@ -127,7 +127,8 @@ impl Core {
             spent_usd: usd(b.spent_micros),
             reserved_usd: usd(b.reserved_micros),
             held_unknown_usd: usd(b.held_unknown_micros),
-            available_usd: usd(b.available()),
+            available_usd: usd(self.kernel.room(e)),
+            recent: self.kernel.recent_spend(e).map(|r| r.usd()),
             lifetime_usd: session.as_ref().map_or(0.0, |s| s.cost_usd),
             resets: b.resets,
             last_reset,
@@ -228,7 +229,7 @@ fn budget_tree(
 /// The totals: the money of the top-level rows (a task's spend is its
 /// parent's, and its carve its parent's reservation), each session's
 /// lifetime, and the questions waiting. Added in micro-dollars.
-fn totals(open: &[Execution], top: &[BudgetRow]) -> BudgetTotals {
+fn totals(kernel: &theseus_kernel::Kernel, open: &[Execution], top: &[BudgetRow]) -> BudgetTotals {
     let by_id: BTreeMap<&str, &Execution> = open.iter().map(|e| (e.id.as_str(), e)).collect();
     let mut t = BudgetTotals::default();
     let (mut limit, mut spent, mut reserved, mut held, mut available): (
@@ -247,7 +248,7 @@ fn totals(open: &[Execution], top: &[BudgetRow]) -> BudgetTotals {
             spent += b.spent_micros;
             reserved += b.reserved_micros;
             held += b.held_unknown_micros;
-            available += b.available();
+            available += kernel.room(e);
         }
         let mut pending = vec![row];
         while let Some(r) = pending.pop() {

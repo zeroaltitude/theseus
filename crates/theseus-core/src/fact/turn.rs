@@ -1975,6 +1975,10 @@ impl Fact for TurnBooked<'_> {
         if let Some(n) = &result.nudged {
             row["nudged"] = json!(n);
         }
+        // The promise rule (issue 73): what the harness did about the promise the reply ended on.
+        if let Some(p) = &result.promised {
+            row["promised"] = json!(p);
+        }
         // The end note and what the turn left (theseus-53ujg.1), for the measure.
         if let Some(f) = &result.files {
             row["files"] = json!({"changed": f.changed.paths.len() as u32 + f.changed.more, "left": f.left.paths.len() as u32 + f.left.more, "end_note": f.end_note});

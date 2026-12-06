@@ -408,7 +408,7 @@ impl TurnRunner {
             .execution(t.tc.execution_id)
             .ok()
             .flatten()
-            .map_or(u64::MAX, |e| e.budget.available());
+            .map_or(u64::MAX, |e| self.kernel.room(&e));
         if left < RESERVE_MICROS {
             self.record_checkpoint(t, a, Skipped(&trigger), index);
             return;

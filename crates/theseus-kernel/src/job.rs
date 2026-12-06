@@ -66,6 +66,11 @@ pub struct WrapperArgs {
     /// born in a cgroup of its own there, with its cap. `None`: no cgroup,
     /// and a stop finds the job's processes by its tree.
     pub cgroup: Option<crate::cgroup::Jobs>,
+    /// The light mask over an L0 command (2026-12-05, `crate::mask`): what it
+    /// is born unable to see. Paths only, so it rides on the wrapper's command
+    /// line (`--mask <json>`). `None`: no mask, as for every job that is not a
+    /// shell's (an L1 job has its own view).
+    pub mask: Option<crate::mask::MaskSpec>,
 }
 
 /// An L1 job's view and limits (M4 17b; design §2.2): what the wrapper
@@ -135,14 +140,27 @@ impl std::fmt::Debug for WrapperArgs {
             .field("umask", &self.umask.map(crate::umask::format))
             .field("redact", &self.redact)
             .field("output_max_bytes", &self.output_max_bytes)
+            .field("mask", &self.mask.as_ref().map(|m| m.hide.len()))
             .field("sandbox", &self.sandbox)
             .field("cgroup", &self.cgroup)
             .finish()
     }
 }
 
+/// Whether `name` steers the dynamic loader of the program it reaches
+/// (`LD_AUDIT`, `LD_PRELOAD` and every other `LD_*`, `GLIBC_TUNABLES`,
+/// `GCONV_PATH`). A job wrapper runs outside every mask and sandbox, so it never
+/// starts with one ([`spawn_detached`]): what such a variable loads would run
+/// there, before the mask is made (review r1's B1, 2026-12-05). The core
+/// refuses a call that sets one (`toolrun::forbidden_env`).
+pub fn loader_var(name: &str) -> bool {
+    name.starts_with("LD_") || name == "GLIBC_TUNABLES" || name == "GCONV_PATH"
+}
+
 /// Start `self_exe` in wrapper mode, detached. Returns the wrapper's pid,
 /// which is also written to the spool so a restarted harness can find it.
+/// The wrapper's environment, which its command inherits, is the job's
+/// without any loader variable ([`loader_var`]).
 /// `self_exe_args` is the prefix that puts the binary into wrapper mode
 /// (e.g. `["job-wrapper"]`); the wrapper flags follow.
 pub fn spawn_detached(
@@ -151,6 +169,36 @@ pub fn spawn_detached(
     spool: &Spool,
     args: &WrapperArgs,
 ) -> Result<u32> {
+    spawn_detached_fed(self_exe, self_exe_args, spool, args, None)
+}
+
+/// The most bytes a job may be given to read (`spawn_detached_fed`): what a
+/// pipe takes whole, in one write, with no reader yet.
+pub const FED_MAX: usize = 4096;
+
+/// [`spawn_detached`], with `stdin` the bytes the job's command reads first,
+/// and then the end of its input (the sudo tool's password, lane D). They go
+/// into a pipe that becomes the wrapper's own standard input, whose write end
+/// is closed before the wrapper starts; the wrapper hands that input to the
+/// command (`spawn_l0`). So they are never on a command line, in an
+/// environment, in the spool or in the store, and a job given none reads
+/// /dev/null, as every job always has. An L0 job's only: an L1 job's command
+/// reads its sandbox's /dev/null.
+pub fn spawn_detached_fed(
+    self_exe: &Path,
+    self_exe_args: &[&str],
+    spool: &Spool,
+    args: &WrapperArgs,
+    stdin: Option<&[u8]>,
+) -> Result<u32> {
+    anyhow::ensure!(
+        stdin.is_none() || args.sandbox.is_none(),
+        "a job's input is given to an L0 job only"
+    );
+    let input = match stdin {
+        Some(bytes) => Stdio::from(fed(bytes)?),
+        None => Stdio::null(),
+    };
     let mut cmd = Command::new(self_exe);
     cmd.args(self_exe_args)
         .arg("--spool")
@@ -183,15 +231,22 @@ pub fn spawn_detached(
             .arg("--pids-max")
             .arg(cg.pids_max.to_string());
     }
+    if let Some(m) = &args.mask {
+        cmd.arg("--mask")
+            .arg(serde_json::to_string(m).context("encoding the mask")?);
+    }
     // The job's argv goes by the spool, not by this command line: its text
     // would sit on the wrapper's command line, where `pkill -f` finds it.
     spool.write_argv(&args.correlation_id, &args.argv)?;
     cmd.arg("--");
     cmd.env_clear();
-    cmd.envs(args.env.iter().map(|(k, v)| (k.as_str(), v.as_str())));
-    cmd.stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
+    cmd.envs(
+        args.env
+            .iter()
+            .filter(|(k, _)| !loader_var(k))
+            .map(|(k, v)| (k.as_str(), v.as_str())),
+    );
+    cmd.stdin(input).stdout(Stdio::null()).stderr(Stdio::null());
     // Spawned as /proc/self/exe, it still shows as theseusd in ps. No
     // `pre_exec`, so std spawns it by posix_spawn, which copies nothing of
     // the daemon, whatever its size (theseus-ypqg): the wrapper makes its own
@@ -211,6 +266,21 @@ pub fn spawn_detached(
     // Nothing waits here: it is detached by design, and the sweep reaps it.
     std::mem::forget(child);
     Ok(pid)
+}
+
+/// A pipe holding `bytes`, its write end already closed: its read end, which
+/// reads them and then the end of input. At most [`FED_MAX`], so the one write
+/// never waits for a reader.
+fn fed(bytes: &[u8]) -> Result<std::io::PipeReader> {
+    anyhow::ensure!(
+        bytes.len() <= FED_MAX,
+        "a job's input is at most {FED_MAX} bytes, not {}",
+        bytes.len()
+    );
+    let (reader, mut writer) = std::io::pipe().context("a pipe for the job's input")?;
+    std::io::Write::write_all(&mut writer, bytes).context("writing the job's input")?;
+    drop(writer);
+    Ok(reader)
 }
 
 /// The mode word that puts a binary into wrapper mode. A wrapper's command
@@ -686,7 +756,10 @@ fn cgroup_usage(args: &WrapperArgs, detail: &mut serde_json::Value) {
 /// The L0 command's pid, and on a test's thread its `Child`. A wrapper
 /// process starts it by `crate::spawn`, which copies nothing of the wrapper
 /// (theseus-ypqg), in the job's cgroup when it has one (theseus-a5nv); a test's
-/// thread by std, with the job's environment and the operator's umask.
+/// thread by std, with the job's environment and the operator's umask. Under
+/// the light mask when the job has one (`crate::mask`), in both: a mask that
+/// cannot be made is a command that does not start, never one that runs
+/// without it. The completion's `detail.mask` counts what it covered.
 fn spawn_l0(
     args: &WrapperArgs,
     reap: Reap,
@@ -694,6 +767,18 @@ fn spawn_l0(
     detail: &mut serde_json::Value,
 ) -> std::io::Result<(u32, Option<std::process::Child>)> {
     use std::os::fd::AsRawFd;
+    let mask = match args.mask.as_ref().map(crate::mask::Mask::new) {
+        Some(Ok(m)) => {
+            detail["mask"] = serde_json::json!({ "covered": m.covered.len() });
+            Some(m)
+        }
+        Some(Err(e)) => {
+            return Err(std::io::Error::other(format!(
+                "the mask over Theseus's own state could not be made: {e}"
+            )))
+        }
+        None => None,
+    };
     if matches!(reap, Reap::Descendants) {
         let cgroup = match args
             .cgroup
@@ -707,12 +792,24 @@ fn spawn_l0(
             }
             None => None,
         };
-        let null = std::fs::File::open("/dev/null")?;
+        // The command reads the wrapper's own input: /dev/null, as
+        // `spawn_detached` starts every wrapper, or the pipe of what
+        // `spawn_detached_fed` was given (lane D). A copy at 3 or above, as
+        // `spawn` wants each of its descriptors. A wrapper started with no
+        // input at all reads /dev/null, as before.
+        let input = match std::io::stdin().as_fd().try_clone_to_owned() {
+            Ok(fd) => fd,
+            Err(_) => std::fs::File::open("/dev/null")?.into(),
+        };
         let (argv, line) = crate::job_line::runner(&args.argv);
         let exec = crate::spawn::Exec::new(&argv, args.cwd.as_deref())?.with_env(line)?;
-        let stdio = [null.as_raw_fd(), write.as_raw_fd(), err.as_raw_fd()];
-        let pid =
-            crate::spawn::spawn(&exec, stdio, args.umask, cgroup.map(crate::cgroup::Job::fd))?;
+        let stdio = [input.as_raw_fd(), write.as_raw_fd(), err.as_raw_fd()];
+        let cgroup = cgroup.map(crate::cgroup::Job::fd);
+        let pid = crate::spawn::spawn(&exec, stdio, args.umask, cgroup, mask.as_ref())?;
+        // The wrapper keeps no copy of a fed input once its command has it:
+        // its own reads /dev/null from here on.
+        drop(input);
+        input_to_null();
         // Made by the older call where `clone3` is refused (theseus-f7tz).
         if crate::spawn::by_clone() {
             detail["spawn_fallback"] = serde_json::json!(crate::spawn::FALLBACK);
@@ -732,18 +829,53 @@ fn spawn_l0(
     if let Some(c) = &args.cwd {
         command.current_dir(c);
     }
-    if let Some(u) = args.umask {
+    let umask = args.umask;
+    // std takes the working directory before `pre_exec`: the mask takes it again, under the covers.
+    let cwd = args
+        .cwd
+        .as_ref()
+        .map(|c| std::ffi::CString::new(c.as_os_str().as_encoded_bytes()))
+        .transpose()
+        .map_err(|_| std::io::Error::other("the working directory holds a NUL byte"))?;
+    if umask.is_some() || mask.is_some() {
         use std::os::unix::process::CommandExt;
-        // SAFETY: umask is async-signal-safe and touches only the child.
+        // SAFETY: umask, chdir and the mask's raw system calls are async-signal-safe, allocate
+        // nothing, and touch only the child.
         unsafe {
             command.pre_exec(move || {
-                libc::umask(u);
+                if let Some(m) = &mask {
+                    m.apply()
+                        .map_err(|(_, n)| std::io::Error::from_raw_os_error(n))?;
+                    if let Some(d) = &cwd {
+                        if libc::chdir(d.as_ptr()) != 0 {
+                            return Err(std::io::Error::last_os_error());
+                        }
+                    }
+                }
+                if let Some(u) = umask {
+                    libc::umask(u);
+                }
                 Ok(())
             });
         }
     }
     let child = command.spawn()?;
     Ok((child.id(), Some(child)))
+}
+
+/// Point the wrapper process's own standard input at /dev/null, once its
+/// command holds a copy of what it was: a fed input (the sudo tool's
+/// password, lane D) then lives only in the command's processes. A wrapper
+/// started with /dev/null is left as it was.
+fn input_to_null() {
+    use std::os::fd::AsRawFd;
+    if let Ok(null) = std::fs::File::open("/dev/null") {
+        // SAFETY: dup2 onto this process's descriptor 0, which nothing in
+        // the wrapper reads; the command has its own copy already.
+        unsafe {
+            libc::dup2(null.as_raw_fd(), 0);
+        }
+    }
 }
 
 /// Stop this wrapper's whole job (M4 18a) and put its verdict in
@@ -1529,6 +1661,7 @@ pub fn parse_wrapper_args<I: IntoIterator<Item = String>>(args: I) -> Result<Wra
     let mut redact = Vec::new();
     let mut output_max_bytes = DEFAULT_OUTPUT_MAX_BYTES;
     let mut sandbox = None;
+    let mut mask = None;
     let mut cgroup = None;
     let mut pids_max = 0;
     let mut argv = Vec::new();
@@ -1543,6 +1676,10 @@ pub fn parse_wrapper_args<I: IntoIterator<Item = String>>(args: I) -> Result<Wra
                 let v = it.next().unwrap_or_default();
                 sandbox =
                     Some(serde_json::from_str(&v).with_context(|| format!("bad --sandbox {v:?}"))?);
+            }
+            "--mask" => {
+                let v = it.next().unwrap_or_default();
+                mask = Some(serde_json::from_str(&v).with_context(|| format!("bad --mask {v:?}"))?);
             }
             "--output-max-bytes" => {
                 let v = it.next().unwrap_or_default();
@@ -1602,6 +1739,7 @@ pub fn parse_wrapper_args<I: IntoIterator<Item = String>>(args: I) -> Result<Wra
         output_max_bytes,
         sandbox,
         cgroup: cgroup.map(|dir| crate::cgroup::Jobs { dir, pids_max }),
+        mask,
     })
 }
 
@@ -1629,6 +1767,7 @@ mod tests {
             output_max_bytes: DEFAULT_OUTPUT_MAX_BYTES,
             sandbox: None,
             cgroup: None,
+            mask: None,
         }
     }
 
@@ -1684,6 +1823,7 @@ mod tests {
             output_max_bytes: DEFAULT_OUTPUT_MAX_BYTES,
             sandbox: None,
             cgroup: None,
+            mask: None,
         };
         run_wrapper(&args).unwrap();
         assert_eq!(std::fs::read_to_string(&out).unwrap(), "out\n");
@@ -1753,6 +1893,7 @@ mod tests {
             output_max_bytes: DEFAULT_OUTPUT_MAX_BYTES,
             sandbox: None,
             cgroup: None,
+            mask: None,
         };
         run_wrapper(&args).unwrap();
         let out = std::fs::read(spool.result_path("act_grant")).unwrap();
@@ -1820,6 +1961,7 @@ mod tests {
             output_max_bytes: 4096,
             sandbox: None,
             cgroup: None,
+            mask: None,
         };
         run_wrapper(&args).unwrap();
         assert!(after.exists(), "the job ran to its end");
@@ -1891,6 +2033,7 @@ mod tests {
             output_max_bytes: 4096,
             sandbox: None,
             cgroup: None,
+            mask: None,
         };
         run_wrapper(&args).unwrap();
         let out = std::fs::read(spool.result_path("act_run")).unwrap();

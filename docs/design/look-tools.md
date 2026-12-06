@@ -11,12 +11,15 @@ The cure is the one issue 22 used for settings (`config.show`, `config_change/sh
 Theseus is given proper ways to look.** Nothing here loosens, narrows or reinterprets the floor, and no allow-list of safe
 sub-commands exists.
 
+_(2026-12-05: the floor reads no command line any more (the owner: "removals of any pattern matching for commands to see security"). A shell command that names `theseusd` or `op` runs at `proc.run`'s posture; it still cannot look, and these tools are still the way to look.)_
+
 ## The two tools (family `look`, deferred, owner's own private turn)
 
 - **`look.theseus`** (`look/theseus.rs`): the profiles and which is live and why; each provider and whether its key is
   `ready`, `still resolving` or `not resolved`, with where it is read from (`vault`, `environment`, `file`), as health says;
   the daemon's health in a few lines; the build. It never gives a key's value, the vault item a key comes from, or the text
-  of a failure.
+  of a failure. Named in `what` (and in no default look), it also gives the daemon as a process (`process`) and the journal
+  of the theseus user units (`log`): `docs/design/safe-tools.md`.
 - **`look.vault`** (`look/vault.rs`, `secrets/look.rs`): the daemon, with its own token and its existing time limit
   (`OP_TIMEOUT`), asks the vault's program who the token is, which vaults it sees, and the items of one vault or of all, and
   joins that with `[secrets]`: which setting reads which item, resolved or not. An item is its id, its title, its category
@@ -54,8 +57,9 @@ lists where each `[secrets]` entry is read from.
 
 ## The card
 
-A held shell command that names a floored program says which one, and that a look has a tool
-(`needs_you/plain/floor.rs`): the vault's program ("a shell has no vault session by design; `look.vault`"), Theseus's own
+_(Until 2026-12-05; since then no command is held for its text, so the card speaks only of a path a call is given,
+an MCP argument's or a file tool's, and where the look is.)_ A held shell command that names a floored program says
+which one, and that a look has a tool (`needs_you/plain/floor.rs`): the vault's program ("a shell has no vault session by design; `look.vault`"), Theseus's own
 program (`look.theseus`, `config.show`), or Theseus's own state named by an argument (`config.show`, `look.theseus`). The
 words are `PlainWords::held` (what Discord's card draws as "why it asks") and `PlainWords::why` (what the terminal's card
 prints); the cockpit and `theseus answer` print the same. The floor's own reason is read, so the words follow it, and a

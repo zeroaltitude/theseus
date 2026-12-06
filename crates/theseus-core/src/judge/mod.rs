@@ -22,12 +22,14 @@
 //! - **Priced, inside the shadow budget** (`spend`): an unpriced model is
 //!   never called, and a judgment that would pass the day's limit is skipped
 //!   and counted, never queued.
-//! - **At the gate** (step 24, `gate`): `security.v3`, asked of every call
-//!   that acts once the gate has decided; the call never waits on it.
-//!   It is live as notices (`notice`, the owner's decision of 2026-10-04):
-//!   after an open call it is sure was risky, the owner hears of it, under
-//!   the `security` pack's brake. `security.v1` was asked beside it until
-//!   theseus-rwpbg.6 and is unwired.
+//! - **At the gate** (step 24, `gate`): `security.v4` (v3's questions and
+//!   issue 72's labels, `labels`), asked of every call that acts once the
+//!   gate has decided; the call never waits on it. It is live as notices
+//!   (`notice`, the owner's decision of 2026-10-04): after an open call it is
+//!   sure was risky, the owner hears of it, under the `security` pack's
+//!   brake; and after a call that ran unanswered with a label it is sure of,
+//!   under the same rules on a day of their own. `security.v3` is unwired
+//!   since issue 72, and `security.v1` since theseus-rwpbg.6.
 
 pub mod allow_said;
 pub mod categorize;
@@ -39,6 +41,7 @@ pub mod gate;
 pub mod heard;
 pub mod inbound;
 pub(crate) mod job;
+pub mod labels;
 pub mod ladder;
 pub mod lineage;
 pub mod loop_end;
@@ -98,8 +101,9 @@ use spend::{Class, Reserve, ShadowBudget};
 /// `route.v2` from 2026-10-07, theseus-3okf, `route.v3` since that
 /// evening, theseus-qe3v, and `route.v4` since 2026-10-11, theseus-p8dy),
 /// `rerank.v1`, and
-/// `security.v3` as notices while `[judge.packs."security.v3"] notices` is
-/// on ([`crate::config::JudgeConfig::mode_of`]); and `loop.v1`, live at a
+/// the gate's security pack (`security.v3` then, `security.v4` since issue
+/// 72) as notices while its `[judge.packs."<pack>"] notices` is on
+/// ([`crate::config::JudgeConfig::mode_of`]); and `loop.v1`, live at a
 /// turn's stop while `[judge] stop_nudge` is on (`stop`, theseus-fh0u, the
 /// owner's D8 of 2026-10-10: live, not shadow).
 pub const WIRED: &[(&str, PackMode)] = &[
@@ -252,8 +256,8 @@ pub struct JudgeService {
     /// meaning what it means.
     #[cfg(test)]
     stand_ins: Mutex<BTreeMap<String, Arc<Pack>>>,
-    /// `security.v3`'s notices' brake (`notice`): today's notices and
-    /// noise labels, and a pause.
+    /// The gate pack's notices' brake (`notice`): today's notices and
+    /// noise labels, and a pause, of `risky`'s notices and of the labels'.
     brake: notice::Brake,
     me: Weak<JudgeService>,
     /// Where the judge's facts say their sentences, and their metrics go

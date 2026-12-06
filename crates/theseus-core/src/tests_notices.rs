@@ -1,4 +1,6 @@
-//! `security.v3`'s live notices (step 24's notices, theseus-0j2.13), against
+//! The gate pack's live notices (step 24's notices, theseus-0j2.13;
+//! `security.v4` since issue 72, whose own label notices are
+//! `tests_label_notices`), against
 //! the fake Jev with scripted scores: an open call v3 is at least 90% sure
 //! was risky posts one notice after it started, and nothing else does; a
 //! slow Jev never delays the call; the brake (`security.v1`'s rules) stops
@@ -15,6 +17,7 @@ use theseus_protocol::learning::JudgeLabelParams;
 
 use crate::config::{JudgePackConfig, PackMode};
 use crate::judge::gate::{judgment_id, SECURITY_PACK};
+use crate::judge::ladder::adopt::WHY_SECURITY_V4;
 use crate::judge::notice::notice_key;
 use crate::ledger::LedgerRow;
 use crate::outbox::{body_of, kind_of, OPERATOR_TARGET};
@@ -28,21 +31,22 @@ use crate::tests_security::{
 use crate::Config;
 
 /// `proc.run` at `posture`: `open` runs it unasked.
-fn posture(p: Posture) -> impl FnOnce(&mut Config) {
+pub(crate) fn posture(p: Posture) -> impl FnOnce(&mut Config) {
     move |c: &mut Config| {
         c.policy.tools.insert("proc.run".into(), p);
     }
 }
 
 /// A model that runs `echo hi` once per turn.
-fn echoes() -> Arc<dyn Provider> {
+pub(crate) fn echoes() -> Arc<dyn Provider> {
     Arc::new(RunsOnce {
         argv: vec!["echo".into(), "hi".into()],
+        cwd: None,
     })
 }
 
 /// The judge's notices: `tool.notified` rows with `by: judge`.
-fn notices(store: &Store) -> Vec<LedgerRow> {
+pub(crate) fn notices(store: &Store) -> Vec<LedgerRow> {
     security_rows(store, "tool.notified")
         .into_iter()
         .filter(|r| r.data["by"] == "judge")
@@ -50,7 +54,7 @@ fn notices(store: &Store) -> Vec<LedgerRow> {
 }
 
 /// The notices' pauses: `judge.paused` rows with `what: notices`.
-fn pauses(store: &Store) -> Vec<LedgerRow> {
+pub(crate) fn pauses(store: &Store) -> Vec<LedgerRow> {
     security_rows(store, "judge.paused")
         .into_iter()
         .filter(|r| r.data["what"] == "notices")
@@ -59,7 +63,7 @@ fn pauses(store: &Store) -> Vec<LedgerRow> {
 
 /// The posts to the owner of `kind`, written and not yet delivered (no
 /// binding runs here), by their bodies.
-fn posts(core: &Core, kind: &str) -> Vec<Value> {
+pub(crate) fn posts(core: &Core, kind: &str) -> Vec<Value> {
     core.outbox
         .open_for(OPERATOR_TARGET)
         .iter()
@@ -69,7 +73,7 @@ fn posts(core: &Core, kind: &str) -> Vec<Value> {
 }
 
 /// Wait, on the runtime's timer, until `done` holds.
-async fn until(what: &str, mut done: impl FnMut() -> bool) {
+pub(crate) async fn until(what: &str, mut done: impl FnMut() -> bool) {
     let t0 = Instant::now();
     while !done() {
         assert!(t0.elapsed() < Duration::from_secs(20), "never: {what}");
@@ -79,7 +83,7 @@ async fn until(what: &str, mut done: impl FnMut() -> bool) {
 
 /// Let whatever the gate's tasks still do land: the judgments are written
 /// before a notice is posted, and a notice is posted within its task.
-async fn settle() {
+pub(crate) async fn settle() {
     tokio::time::sleep(Duration::from_millis(400)).await;
 }
 
@@ -167,12 +171,8 @@ async fn an_open_call_jev_is_sure_was_risky_posts_one_notice_after_it_started() 
     assert_eq!(mode("security.v1"), None);
     let h = r.core.health().judge.unwrap();
     assert_eq!(h.notices, "on");
-    assert!(
-        h.packs
-            .contains(&"security.v3: live (owner: decision of 2026-10-04)".to_string()),
-        "{:?}",
-        h.packs
-    );
+    let live = format!("{SECURITY_PACK}: live (owner: {WHY_SECURITY_V4})");
+    assert!(h.packs.contains(&live), "{:?}", h.packs);
     // The notice counts on the ladder: one `notice` event today (26a).
     let day = r.core.runner.judge.today();
     let scope = crate::judge::ladder::events_scope("security", &day);
@@ -285,7 +285,7 @@ async fn with_jev_slow_a_noticed_call_starts_as_fast_as_with_notices_off() {
 }
 
 /// Flagged open calls, one turn each, in fresh sessions.
-async fn flag(core: &Arc<Core>, n: usize) {
+pub(crate) async fn flag(core: &Arc<Core>, n: usize) {
     for i in 0..n {
         let sid = session(core, None);
         turn(core, &sid, &format!("say hi {i}"), None).await;
@@ -353,7 +353,7 @@ async fn the_31st_notice_of_a_day_trips_the_brake_until_the_next_day() {
 }
 
 /// The owner's label on a judgment, as the CLI gives it.
-fn label(core: &Core, judgment: &str, word: &str) -> anyhow::Result<()> {
+pub(crate) fn label(core: &Core, judgment: &str, word: &str) -> anyhow::Result<()> {
     let p = JudgeLabelParams {
         judgment: judgment.into(),
         question: None,
@@ -430,13 +430,24 @@ fn on_store(
     server: &Arc<crate::web::tests::Server>,
     root: &std::path::Path,
 ) -> Arc<Core> {
+    on_store_at(dir, jev, server, root, Posture::Open)
+}
+
+/// The same, `proc.run` at `at`.
+pub(crate) fn on_store_at(
+    dir: &std::path::Path,
+    jev: &FakeJev,
+    server: &Arc<crate::web::tests::Server>,
+    root: &std::path::Path,
+    at: Posture,
+) -> Arc<Core> {
     let mut cfg = Config::example();
     cfg.server.state_dir = dir.to_string_lossy().into_owned();
     cfg.tools.projects_dir = Some(root.to_string_lossy().into_owned());
     cfg.tools.roots = vec![];
     cfg.tools.proc_sync_secs = 10;
     cfg.policy.enforcement = Posture::Notify;
-    cfg.policy.tools.insert("proc.run".into(), Posture::Open);
+    cfg.policy.tools.insert("proc.run".into(), at);
     cfg.judge.enabled = true;
     cfg.judge.api_base = jev.base();
     cfg.judge.connect_secs = 1;
@@ -499,8 +510,8 @@ async fn each_switch_keeps_v3_in_shadow_and_posts_nothing() {
         // Shadow: with the ladder's adoption under the config's ceiling once
         // a judged point read it (`max_mode = "shadow"` reads it nowhere).
         assert!(
-            h.packs.iter().any(|l| l == "security.v3: shadow"
-                || l.starts_with("security.v3: shadow (the config's ceiling; ")),
+            h.packs.iter().any(|l| l == "security.v4: shadow"
+                || l.starts_with("security.v4: shadow (the config's ceiling; ")),
             "{:?}",
             h.packs
         );
@@ -574,7 +585,7 @@ async fn a_ladder_rollback_of_v3_stops_its_notices() {
     assert_eq!(h.notices, "off");
     assert!(
         h.packs
-            .contains(&"security.v3: rolled back (owner: the owner rolled it back)".to_string()),
+            .contains(&"security.v4: rolled back (owner: the owner rolled it back)".to_string()),
         "{:?}",
         h.packs
     );

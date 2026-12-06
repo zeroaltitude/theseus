@@ -702,12 +702,13 @@ pub enum Hand {
 ///
 /// Each entry is the write site's own constant rather than a copy of it, so a
 /// rename fails to compile instead of silently ending the exemption.
-pub const HARNESS_AUTHORS: [&str; 5] = [
+pub const HARNESS_AUTHORS: [&str; 6] = [
     crate::turn::clock_step::CLOCK_AUTHOR, // "[The harness: 9 minutes left …]"
     crate::turn::progress_step::PROGRESS_AUTHOR, // the time and budget share
     crate::turn::ceiling_step::NOTE_AUTHOR, // the day's ceiling and its turnover
     crate::turn::helper_step::NOTE_AUTHOR, // its one NOTE constant
     crate::turn::nudge_step::NUDGE_AUTHOR, // its one NUDGE_TEXT constant
+    crate::turn::promise_step::GUARD_AUTHOR, // its one GUARD_TEXT constant (issue 73)
 ];
 
 /// Whether a node is the harness's own words ([`HARNESS_AUTHORS`]). Both the
@@ -773,10 +774,11 @@ pub const CONTEXT_NOT_THE_OWNERS: &str = context_not_the_owners!();
 /// site's own constant, as [`HARNESS_AUTHORS`]' are, so a rename fails to
 /// compile. `every_harness_nudge_is_the_harnesss_own_words` keeps this list
 /// inside that one.
-pub const HARNESS_NUDGE_AUTHORS: [&str; 3] = [
+pub const HARNESS_NUDGE_AUTHORS: [&str; 4] = [
     crate::turn::progress_step::PROGRESS_AUTHOR, // the steer, the stop, the doubt, the hint
     crate::turn::nudge_step::NUDGE_AUTHOR,       // "continue, or say that you are done"
     crate::turn::helper_step::NOTE_AUTHOR,       // "write your report now"
+    crate::turn::promise_step::GUARD_AUTHOR,     // "start a task, set a wake, or say you stopped"
 ];
 
 /// Whether a node is a harness nudge ([`HARNESS_NUDGE_AUTHORS`]): the
@@ -1350,6 +1352,10 @@ mod tests {
                 "the stop nudge",
                 msg(Origin::Harness, "harness:stop_nudge", "[The harness: …]"),
             ),
+            (
+                "the promise guard",
+                msg(Origin::Harness, "harness:promise", "[The harness: …]"),
+            ),
             ("task.update's acknowledgement", result("task.update", "ok")),
             ("task.close's", result("task.close", "ok")),
             ("a message with no text", msg(Origin::Operator, "cli", "  ")),
@@ -1437,12 +1443,13 @@ mod tests {
     /// keeps them from drifting.
     #[test]
     fn every_harness_nudge_says_not_to_answer_it_in_the_place() {
-        use crate::turn::{close_out_step, helper_step, nudge_step, progress_step};
+        use crate::turn::{close_out_step, helper_step, nudge_step, progress_step, promise_step};
         let mut texts = vec![
             close_out_step::DOUBT_TEXT.to_string(),
             close_out_step::DELIVERABLE_HINT.to_string(),
             nudge_step::NUDGE_TEXT.to_string(),
             helper_step::NOTE.to_string(),
+            promise_step::GUARD_TEXT.to_string(),
         ];
         texts.extend(progress_step::every_note());
         for t in &texts {
@@ -1543,6 +1550,7 @@ mod tests {
                 "the doubt and the deliverable hint",
             ),
             ("turn/nudge_step.rs", NOTE, "the stop nudge"),
+            ("turn/promise_step.rs", NOTE, "the promise guard (issue 73)"),
             ("turn/helper_step.rs", NOTE, "the helper's report note"),
             (
                 "turn/progress_step.rs",

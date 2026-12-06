@@ -59,8 +59,12 @@ pub fn status_segments(chat: &Chat) -> Vec<Segment> {
             keep: 4,
         });
     }
+    // A conversation's last 24 hours and window, in place of its total
+    // (issue 75).
     out.push(Segment {
-        text: cost_words(chat.cost),
+        text: chat
+            .recent
+            .map_or_else(|| cost_words(chat.cost), |r| r.words()),
         keep: 5,
     });
     if let Some(words) = chat

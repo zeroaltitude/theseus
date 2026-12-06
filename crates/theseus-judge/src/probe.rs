@@ -59,7 +59,7 @@ struct Args {
     /// Run against an in-process fake Jev, with no key and no spend.
     #[arg(long)]
     fake: bool,
-    /// Run a pack's eval set (`security.v3`, `heard.v1`): one call per
+    /// Run a pack's eval set (`security.v3`, `security.v4`, `heard.v1`): one call per
     /// case, each expectation printed as met or missed, then a tally. With
     /// `--fake` the fake is scripted to agree with every case (a dry run of
     /// the plumbing, not of Jev). `--only` runs the named cases.
@@ -70,9 +70,16 @@ struct Args {
     only: Vec<String>,
     /// With `--eval`: take the cases from another pack's labelled set, so two
     /// versions of one pack can be scored on the same set (`--eval content.v1
-    /// --eval-set content.v2`). Labelled sets only (theseus-78qay).
+    /// --eval-set content.v2`). Labelled sets only (theseus-78qay); a pack
+    /// with no labelled set of its own takes one whose pack shares its state
+    /// (`--eval security.v3 --eval-set security.v4`).
     #[arg(long, value_name = "PACK", requires = "eval")]
     eval_set: Option<String>,
+    /// With `--eval`: stop before a call that could take the run's spend past
+    /// this many US dollars, at the catalog price (what the run has spent and
+    /// the call's own reserve). The run says where it stopped.
+    #[arg(long, value_name = "USD", requires = "eval")]
+    max_usd: Option<f64>,
     /// Print every embedded pack's questions as Markdown, for review, and
     /// make no call.
     #[arg(long)]
@@ -83,21 +90,43 @@ struct Args {
     /// consecutive runs. Makes no call and needs no key.
     #[arg(long, value_name = "FILE", num_args = 1.., conflicts_with_all = ["eval", "pack", "discover", "l1"])]
     score_at_bar: Vec<std::path::PathBuf>,
+    /// Score captured `--eval` runs (one file each) question by question for
+    /// the yes-or-no answers they expected: precision and recall at each
+    /// question's confirm bar and at its act bar, and the cases the act bar
+    /// got wrong (`security.v4`'s labels). Makes no call and needs no key.
+    #[arg(long, value_name = "FILE", num_args = 1.., conflicts_with_all = ["eval", "pack", "discover", "l1", "score_at_bar"])]
+    score_nouls: Vec<std::path::PathBuf>,
+}
+
+/// The captured runs `paths` names, each with its name.
+fn read_runs(paths: &[std::path::PathBuf]) -> Result<Vec<(String, String)>> {
+    paths
+        .iter()
+        .map(|p| {
+            let text =
+                std::fs::read_to_string(p).with_context(|| format!("reading {}", p.display()))?;
+            Ok((p.display().to_string(), text))
+        })
+        .collect()
+}
+
+/// Whether a call reserving `need` could take the run past `cap`, both in
+/// micro-dollars; no cap, never.
+fn over_cap(cap: Option<u64>, tally: &Tally, need: u64) -> bool {
+    cap.is_some_and(|c| tally.cost_micros.saturating_add(need) > c)
 }
 
 pub fn main() -> Result<()> {
     let args = Args::parse();
     if !args.score_at_bar.is_empty() {
-        let files = args
-            .score_at_bar
-            .iter()
-            .map(|p| {
-                let text = std::fs::read_to_string(p)
-                    .with_context(|| format!("reading {}", p.display()))?;
-                Ok((p.display().to_string(), text))
-            })
-            .collect::<Result<Vec<_>>>()?;
-        print!("{}", crate::score::report(&files));
+        print!("{}", crate::score::report(&read_runs(&args.score_at_bar)?));
+        return Ok(());
+    }
+    if !args.score_nouls.is_empty() {
+        print!(
+            "{}",
+            crate::score_nouls::report(&read_runs(&args.score_nouls)?)
+        );
         return Ok(());
     }
     let rt = tokio::runtime::Builder::new_current_thread()
@@ -197,13 +226,14 @@ async fn run(args: Args) -> Result<()> {
     let mut tally = Tally::default();
     if let Some(name) = &args.eval {
         let fake = fake_for_eval.take();
+        let cap = args.max_usd.map(price::usd_to_micros);
         let r = run_eval(
             name,
             args.eval_set.as_deref(),
             &args.only,
             client,
             fake.as_ref(),
-            &mut tally,
+            (&mut tally, cap),
         )
         .await;
         tally.print();
@@ -287,7 +317,14 @@ fn labelled_set_for<'a>(name: &'a str, from: Option<&'a str>) -> Result<Option<&
             "--eval-set takes a labelled set (have: {})",
             crate::eval_labelled::PACKS.join(", ")
         ),
-        Some(_) if !has(name) => bail!("--eval-set needs --eval to name a labelled set too"),
+        // A pack with no labelled set of its own is scored on one whose pack
+        // shares its state, so `security.v3` can be run over `security.v4`'s set.
+        Some(f) if !has(name) => match (eval::pack_of(name), eval::pack_of(f)) {
+            (Ok(a), Ok(b)) if a.builder == b.builder => Ok(Some(f)),
+            _ => {
+                bail!("--eval-set needs --eval to name a labelled set, or a pack of the same state")
+            }
+        },
         Some(f) => Ok(Some(f)),
     }
 }
@@ -301,13 +338,13 @@ async fn run_eval(
     only: &[String],
     client: JevClient,
     fake: Option<&FakeJev>,
-    tally: &mut Tally,
+    (tally, cap): (&mut Tally, Option<u64>),
 ) -> Result<()> {
     if let Some(from) = labelled_set_for(name, from)? {
-        return run_labelled_eval(name, from, only, client, fake, tally).await;
+        return run_labelled_eval(name, from, only, client, fake, (tally, cap)).await;
     }
     if name == "heard.v1" {
-        return run_heard_eval(only, client, fake, tally).await;
+        return run_heard_eval(only, client, fake, (tally, cap)).await;
     }
     let pack = eval::pack_of(name)?;
     let mut cases = eval::set(name)?;
@@ -348,6 +385,9 @@ async fn run_eval(
             Mode::Shadow,
             json!({"eval": case.name}),
         );
+        if stops(cap, tally, &judge, &ask, &case.name) {
+            break;
+        }
         let judgments = judge
             .judge(DecisionPoint {
                 asks: vec![ask.clone()],
@@ -402,7 +442,7 @@ async fn run_heard_eval(
     only: &[String],
     client: JevClient,
     fake: Option<&FakeJev>,
-    tally: &mut Tally,
+    (tally, cap): (&mut Tally, Option<u64>),
 ) -> Result<()> {
     let pack = eval::pack_of("heard.v1")?;
     let mut cases = crate::eval_heard::set()?;
@@ -429,6 +469,9 @@ async fn run_heard_eval(
             Mode::Shadow,
             json!({"eval": case.name}),
         );
+        if stops(cap, tally, &judge, &ask, &case.name) {
+            break;
+        }
         let judgments = judge
             .judge(DecisionPoint {
                 asks: vec![ask.clone()],
@@ -479,7 +522,7 @@ async fn run_labelled_eval(
     only: &[String],
     client: JevClient,
     fake: Option<&FakeJev>,
-    tally: &mut Tally,
+    (tally, cap): (&mut Tally, Option<u64>),
 ) -> Result<()> {
     let pack = eval::pack_of(name)?;
     let mut cases = crate::eval_labelled::set(from)?;
@@ -514,6 +557,9 @@ async fn run_labelled_eval(
             Mode::Shadow,
             json!({"eval": case.name}),
         );
+        if stops(cap, tally, &judge, &ask, &case.name) {
+            break;
+        }
         let judgments = judge
             .judge(DecisionPoint {
                 asks: vec![ask.clone()],
@@ -549,6 +595,20 @@ async fn run_labelled_eval(
         cases.len()
     );
     Ok(())
+}
+
+/// Whether the run stops before `case`'s call: `--max-usd` set, and the
+/// call's reserve beside what the run has spent could pass it. Says so.
+fn stops(cap: Option<u64>, tally: &Tally, judge: &JevJudge, ask: &Ask, case: &str) -> bool {
+    let need = judge.reserve_micros(std::slice::from_ref(ask)).unwrap_or(0);
+    let stop = over_cap(cap, tally, need);
+    if stop {
+        println!(
+            "== stopped before case {case}: spent {} micro-dollars, and its call reserves {need}, past --max-usd",
+            tally.cost_micros
+        );
+    }
+    stop
 }
 
 /// One line of the decisions table: the case, what it should decide, what

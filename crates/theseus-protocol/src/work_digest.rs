@@ -174,11 +174,106 @@ pub struct WorkDigestResult {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub google: Option<crate::digest_google::DigestGoogle>,
+    /// The promises the harness acted on in the window (issue 73): replies it held once to back one, and those
+    /// that ended unkept. None when both counts are 0, and for a digest of named roots.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub promises: Option<DigestPromises>,
+    /// The calls Jev's labels flagged in the window (issue 72): those whose security judgment put a label in
+    /// its act band, and how many each label took. None when there were none, and for a digest of named roots.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub flagged: Option<DigestFlagged>,
     /// The store's look as this read found it, before any look the caller
     /// sends after: what "since 18:14" is worded from. None before the first.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub look: Option<Looked>,
+}
+
+/// The digest's promise line (issue 73), counted from the daemon's own `promise.guarded` and `promise.unkept`
+/// rows, so every surface that prints a digest says it in the same words.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct DigestPromises {
+    /// Replies held once and told to back the promise they ended on.
+    pub guarded: u32,
+    /// Replies that ended on a promise nothing the turn set keeps.
+    pub unkept: u32,
+    /// Of `unkept`, those the harness set a wake for.
+    pub woken: u32,
+}
+
+impl DigestPromises {
+    /// Every count is 0: nothing to say.
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// `🤝 promises: guarded 2 · unkept 1 (a wake set for 1)`, the counts above 0 alone; none when there is none.
+    pub fn line(&self) -> Option<String> {
+        let mut parts = Vec::new();
+        if self.guarded > 0 {
+            parts.push(format!("guarded {}", self.guarded));
+        }
+        if self.unkept > 0 {
+            let woken = match self.woken {
+                0 => String::new(),
+                n => format!(" (a wake set for {n})"),
+            };
+            parts.push(format!("unkept {}{woken}", self.unkept));
+        }
+        (!parts.is_empty()).then(|| format!("🤝 promises: {}", parts.join(" · ")))
+    }
+}
+
+/// The digest's flagged line (issue 72), counted from the window's `security.v4` judgments: the calls with a
+/// label in its act band, the bar a label's notice is sent at. A label never changed any of those calls.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct DigestFlagged {
+    /// Calls with at least one label in its act band.
+    pub calls: u32,
+    /// Each label that flagged some, with its count, in the labels' order.
+    pub labels: Vec<DigestLabel>,
+    /// The judgments read stopped at the digest's limit: the counts are the newest ones'.
+    #[serde(default)]
+    pub capped: bool,
+}
+
+/// One label's count in the flagged line.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct DigestLabel {
+    pub label: String,
+    pub calls: u32,
+}
+
+impl DigestFlagged {
+    /// `🏷️ 3 calls flagged by Jev's labels: secrets 2 · self 1`; none when no call was.
+    pub fn line(&self) -> Option<String> {
+        if self.calls == 0 {
+            return None;
+        }
+        let each: Vec<String> = self
+            .labels
+            .iter()
+            .map(|l| format!("{} {}", l.label, l.calls))
+            .collect();
+        let calls = match self.calls {
+            1 => "1 call".to_string(),
+            n => format!("{n} calls"),
+        };
+        let newest = if self.capped {
+            " (of the newest judgments)"
+        } else {
+            ""
+        };
+        Some(format!(
+            "🏷️ {calls} flagged by Jev's labels{newest}: {}",
+            each.join(" · ")
+        ))
+    }
 }
 
 /// Where a digest read from the ledger stopped (`WorkDigestResult.more`).
@@ -474,6 +569,8 @@ pub fn digest_text(
     }
     let mut out = vec![header];
     out.extend(res.google.and_then(|g| g.line()));
+    out.extend(res.promises.and_then(|p| p.line()));
+    out.extend(res.flagged.as_ref().and_then(DigestFlagged::line));
     if from > 0 {
         out.push(format!("… and {from} earlier"));
     }

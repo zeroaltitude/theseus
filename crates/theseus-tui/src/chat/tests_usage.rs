@@ -87,6 +87,36 @@ async fn the_status_line_shows_the_share_at_80_and_120_columns() {
     }
 }
 
+/// A conversation's status line says what it spent in the last 24 hours and
+/// in its limit's window, in place of its lifetime total (issue 75).
+#[tokio::test(start_paused = true)]
+async fn the_status_line_says_a_conversations_last_day_and_window() {
+    let mut r = Rig::new(120, 24).await;
+    r.ready().await;
+    r.tell(Event::TurnEnded(TurnSubmitResult {
+        session_id: SID.into(),
+        turn_id: "trn_1".into(),
+        model: "claude-sonnet-5-5".into(),
+        elapsed_ms: 1000,
+        cost_usd: Some(0.0123),
+        session_cost_usd: Some(200.09),
+        recent_spend: Some(theseus_protocol::RecentSpend {
+            day_usd: 12.15,
+            window_usd: 41.2,
+            window_hours: 168,
+        }),
+        stop_reason: "done".into(),
+        ..Default::default()
+    }));
+    r.until("the windows", |r| {
+        r.screen().last().unwrap().contains("$41.20 in 7 days")
+    })
+    .await;
+    let last = r.screen().last().unwrap().clone();
+    assert!(last.contains("$12.15 in 24 h"), "{last:?}");
+    assert!(!last.contains("$200.09"), "no lifetime total: {last:?}");
+}
+
 #[tokio::test(start_paused = true)]
 async fn context_lists_the_parts_with_amounts_and_the_free_space() {
     let mut r = Rig::with(100, 40, metered()).await;

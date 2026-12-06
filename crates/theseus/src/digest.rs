@@ -111,38 +111,40 @@ pub fn looked_at(res: &WorkDigestResult, old: Option<u64>) -> Option<u64> {
 }
 
 /// The status line: `◆ 2 reported, 1 answered by you since 18:14 · theseus digest`,
-/// printed when there is something since the store's look. Best effort: a
-/// daemon that does not answer, or has no `work.digest`, prints nothing.
-/// `quiet` (`--short`, `--json`) prints nothing at all.
-pub async fn status_line(conn: &mut Conn, quiet: bool) {
-    if quiet {
-        return;
+/// printed when there is something since the store's look (`read_since_look`'s
+/// read; none prints nothing, as `--short` and `--json` ask none).
+pub fn status_line(read: Option<&(WorkDigestResult, u64)>) {
+    if let Some(l) = read.and_then(|(res, since)| status_text(res, *since, &local_hm)) {
+        println!("{l}");
     }
+}
+
+/// The unkept promises a digest read counts (issue 73), 0 with none.
+pub fn unkept(read: Option<&(WorkDigestResult, u64)>) -> u32 {
+    read.and_then(|(r, _)| r.promises).map_or(0, |p| p.unkept)
+}
+
+/// The digest since the store's look, with the time it reads from. Best
+/// effort: a daemon that does not answer, or has no `work.digest`, gives none,
+/// and so does a store never looked at (status is not the place to start one).
+pub async fn read_since_look(conn: &mut Conn) -> Option<(WorkDigestResult, u64)> {
     let old = seen::Seen::default_path()
         .as_deref()
         .and_then(seen::old_look_time);
     // Never looked, the store reads from now: nothing, and nothing is said.
     let params = since_look(old.unwrap_or_else(now_unix_ms));
-    let Ok(v) = conn
+    let v = conn
         .call(
             method::WORK_DIGEST,
             serde_json::to_value(&params).unwrap_or_default(),
             |_, _| {},
         )
         .await
-    else {
-        return;
-    };
-    let Ok(res) = serde_json::from_value::<WorkDigestResult>(v) else {
-        return;
-    };
+        .ok()?;
+    let res = serde_json::from_value::<WorkDigestResult>(v).ok()?;
     // Never looked: there is no "since", and status is not the place to start one.
-    let Some(since) = looked_at(&res, old) else {
-        return;
-    };
-    if let Some(l) = status_text(&res, since, &local_hm) {
-        println!("{l}");
-    }
+    let since = looked_at(&res, old)?;
+    Some((res, since))
 }
 
 /// The status line's text; none when nothing happened.
@@ -167,6 +169,17 @@ pub fn lines(res: &WorkDigestResult, since_ms: u64, hm: &dyn Fn(u64) -> String) 
         out.push(format!("  {}  {}", hm(l.at_ms), l.words));
     }
     out.extend(digest_more(res, hm).map(|m| format!("  {m}")));
+    out.extend(
+        res.promises
+            .and_then(|p| p.line())
+            .map(|l| format!("  {l}")),
+    );
+    out.extend(
+        res.flagged
+            .as_ref()
+            .and_then(theseus_protocol::DigestFlagged::line)
+            .map(|l| format!("  {l}")),
+    );
     let n = &res.now;
     let mut now = Vec::new();
     for (count, word) in [

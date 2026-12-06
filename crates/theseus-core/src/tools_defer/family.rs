@@ -35,7 +35,7 @@ pub const FAMILIES: &[(&str, &str)] = &[
     ),
     (
         "commands",
-        "run programs and shell commands; read, wait for and stop their background jobs",
+        "run programs and shell commands; read, wait for and stop their background jobs; list processes, read the machine's facts, pause a while",
     ),
     ("web", "search the web and fetch web pages"),
     (
@@ -74,6 +74,10 @@ pub const FAMILIES: &[(&str, &str)] = &[
     (
         "terminals",
         "interactive programs on a terminal: open, send keys, read the screen, close",
+    ),
+    (
+        "sudo",
+        "run one command as root with sudo; each call waits for the owner's own press of Approve",
     ),
     (
         "code",
@@ -135,7 +139,7 @@ pub const FAMILIES: &[(&str, &str)] = &[
     ),
     (
         "look",
-        "look at Theseus itself (models, provider keys, health, build) and at the vault's names, with no shell: a command naming Theseus's own program or the vault's is held, and the vault's has no session by design",
+        "look at Theseus itself (models, provider keys, health, build) and at the vault's names, with no shell: the vault's program has no session by design",
     ),
     (
         "profile",
@@ -179,7 +183,9 @@ pub fn of_wire(wire: &str) -> String {
         "context_history" => HISTORY,
         "file_read" => "files",
         "card_observed" => CARD,
-        "proc_run" => "commands",
+        "proc_run" | "proc_list" | "host_info" | "time_wait" => "commands",
+        // A command as root loads only when asked for (lane D).
+        "proc_sudo" => "sudo",
         "owner_ask" => "ask",
         // The files that are Theseus's own prompt text (issue 23) are a family
         // of their own: the settings' family is held to a token bound.
@@ -390,10 +396,16 @@ mod tests {
     fn wire_names_fall_into_their_families() {
         for (wire, want) in [
             ("fs_read", "files"),
+            ("fs_stat", "files"),
             ("git_diff", "files"),
+            ("git_status", "files"),
+            ("git_show", "files"),
             ("text_diff", "files"),
             ("file_read", "files"),
             ("proc_run", "commands"),
+            ("proc_list", "commands"),
+            ("host_info", "commands"),
+            ("time_wait", "commands"),
             ("plan_present", "plan"),
             ("plan_step", "plan"),
             ("job_wait", "commands"),
@@ -409,6 +421,7 @@ mod tests {
             ("watch", "routines"),
             ("project_attach", "projects"),
             ("term_open", "terminals"),
+            ("proc_sudo", "sudo"),
             ("lsp_definition", "code"),
             ("channel_post", "channels"),
             ("aws_call", "aws"),

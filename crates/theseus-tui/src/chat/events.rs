@@ -760,6 +760,9 @@ impl Chat {
         {
             self.cost = c;
         }
+        if r.recent_spend.is_some() {
+            self.recent = r.recent_spend;
+        }
         // A held turn ran no model: its line says so, and the status line
         // keeps the last real one (theseus-fzt4v).
         let held = r.stop_reason == "held";

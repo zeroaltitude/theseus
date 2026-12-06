@@ -67,7 +67,7 @@ impl Core {
     /// tool carries, `Rides::typed`) answers a question that is only the
     /// owner's own: a settings question (a change, an undo, an attached or
     /// removed server, a restart, an install) or a call the floor holds (it
-    /// reaches a protected file or program, held for the moment a turn may have
+    /// reaches a protected file, held for the moment a turn may have
     /// been steered). Those are answered by the owner's own press, or their own
     /// terminal, never by a conversation in their name, whoever's message
     /// started the turn. A floor hold's yes is refused to an agent's process on
@@ -90,6 +90,9 @@ impl Core {
         // the button, or their own terminal).
         let why = if typed && crate::config_change::vault_keep::is_keep(a) {
             crate::config_change::vault_keep::KEEP_BY_PRESS
+        } else if typed && a.tool == crate::sudo::TOOL {
+            // A command run as root (lane D): the owner's press, never words.
+            crate::sudo::BY_PRESS
         } else if typed && crate::config_change::words::is_settings_action(a) {
             crate::config_change::words::BY_PRESS
         } else if (typed || who.agent.is_some()) && a.tool == crate::profile_tool::HOLD {

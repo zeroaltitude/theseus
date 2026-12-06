@@ -106,7 +106,7 @@ pub(crate) fn inbound_only(c: &mut crate::Config) {
 /// config's ceiling (26a).
 const INBOUND_ALONE: [&str; 21] = [
     "loop.v2: off",
-    "security.v3: off (the config's ceiling; on the ladder: live (owner: decision of 2026-10-04))",
+    "security.v4: off (the config's ceiling; on the ladder: live (owner: decision of 2026-12-05 (issue 72): a Jev classifier labels suspicious commands for the operator's interest, beside the questions of the version before it, and a label never changes a call; a new compiled version goes live on landing (docs/development.md)))",
     "classify.v5: live",
     "split.v1: shadow",
     "route.v14: off (the config's ceiling; on the ladder: live (owner: decision of 2026-12-02 15:43: an unsure answer leans up to Sonnet, and the hardest work goes to Fable before Opus at its utmost effort; a new compiled version goes live on landing (docs/development.md)))",

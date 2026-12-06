@@ -127,6 +127,65 @@ fn the_risk_badge_follows_the_call() {
     assert_eq!(risk_of(&floor), "touches secrets");
 }
 
+/// A command's text never sets the badge (the owner, 2026-12-05): a program
+/// or a terminal naming the vault's program, Theseus's own, or a secret's path
+/// in its line runs a program, as any other does. What a call is GIVEN still
+/// does: a file tool's path, a command's working directory, and a floor hold.
+#[test]
+fn a_commands_text_never_sets_the_badge_and_what_a_call_is_given_does() {
+    let mk = |tool: &str, input| ConfirmRequest {
+        tool: tool.into(),
+        input,
+        ..Default::default()
+    };
+    for (tool, input) in [
+        (
+            "proc.run",
+            json!({"argv": ["op", "item", "get", "x", "--reveal"]}),
+        ),
+        (
+            "proc.run",
+            json!({"argv": ["theseusd", "--config", "/tmp/x.toml", "check"]}),
+        ),
+        ("proc.run", json!({"command": "cat ~/.aws/credentials"})),
+        (
+            "proc.run",
+            json!({"steps": [{"argv": ["cat", "/home/x/.ssh/id_ed25519"]}]}),
+        ),
+        (
+            "term.send",
+            json!({"terminal": "t1", "text": "op whoami\n"}),
+        ),
+        (
+            "term.open",
+            json!({"argv": ["bash", "-c", "cat ~/.config/op/config"]}),
+        ),
+    ] {
+        assert_eq!(
+            risk_of(&mk(tool, input.clone())),
+            "runs a program",
+            "{tool} {input}"
+        );
+    }
+    for (tool, input) in [
+        ("fs.read", json!({"path": "/home/x/.aws/credentials"})),
+        ("proc.run", json!({"argv": ["ls"], "cwd": "/home/x/.ssh"})),
+        (
+            "term.open",
+            json!({"argv": ["bash"], "cwd": "/home/x/.gnupg"}),
+        ),
+    ] {
+        assert_eq!(
+            risk_of(&mk(tool, input.clone())),
+            "touches secrets",
+            "{tool} {input}"
+        );
+    }
+    let mut held = mk("proc.run", json!({"argv": ["ls"], "cwd": "/s/store"}));
+    held.floor = true;
+    assert_eq!(risk_of(&held), "touches secrets");
+}
+
 /// The model's reason is the last line it wrote before the call, one line.
 #[test]
 fn the_models_reason_is_its_last_line_before_the_call() {

@@ -37,6 +37,7 @@ Key modules: `kernel.rs`, `tx.rs`, `locks.rs`, `job.rs`, `cgroup.rs`, `children.
   theseus-g11i). The stop wherever a job has no cgroup. Where the host refuses `pidfd_open` (ENOSYS, or an older
   profile's EPERM), each process is signalled by `kill` after the same start-time check, and its end seen by the
   scans (theseus-f7tz).
+- `mask.rs` (2026-12-05): the light mask over an L0 command and a terminal's program (`WrapperArgs.mask`, `--mask <json>`): a user and mount namespace of its own, the paths it is told to hide covered by empty read-only tmpfs files and directories wherever the child could see them (`Mounts::exposures`: another mount that shows them or a place above them, a mount whose root is a part of them, a filesystem mounted below them), the private directories (the runtime directory, tmux's) given an empty writable tmpfs of the child's own, `no_new_privs`; made in the parent (`Mask::new`), applied in the child by raw system calls only (`Mask::apply`), before the working directory is taken. A mask that cannot be made is a command that does not start (`spawn::child_error` names the step); a root daemon gets none. A wrapper never starts with a loader variable (`job::loader_var`): it runs outside the mask. `docs/design/shell-mask.md`.
 - `spawn.rs` (theseus-ypqg): an L0 command started by its wrapper with `clone3(CLONE_VM | CLONE_VFORK)`, as
   posix_spawn clones, so nothing is copied; the child sets the operator's umask, which std's `Command` could set only
   by `pre_exec`, a fork. With a cgroup, `CLONE_INTO_CGROUP`: born inside, since a move by `cgroup.procs` waits for an
@@ -101,6 +102,22 @@ Key modules: `kernel.rs`, `tx.rs`, `locks.rs`, `job.rs`, `cgroup.rs`, `children.
   the task asked for, up to the parent's whole limit. At `KernelConfig::spend_hard_multiple` (10) times the limit a
   provider call whose reservation would pass it is refused anyway, `KernelError::HardStop`, nothing written
   (theseus-jse4). Tests: `tests_overdraw.rs`.
+- `spend_window.rs` (issue 75): a conversation's limit (no parent, unpinned) counts its spend in the trailing
+  `KernelConfig::spend_window_ms` (`[kernel] spend_window_hours`, 168; the kernel's own default 0 counts the whole
+  spend). `Kernel::limit_spent` / `room` / `limit_window_ms` are what `plan`'s gate, `hard_stop`, the carves
+  (`open_task`, `open_retry`), the budget question and the core read; `recent_spend` is the footer's last 24 hours
+  and window. The count is in memory, fed in `Kernel::commit` (real commits only, never a transaction's staging): what
+  each conversation's `spent_micros` grew by since its record before, by the minute, at the kernel's clock; a drop or
+  another `resets` empties it. A record of a conversation the count does not know is read before the append, so its
+  first change counts what it added; a read that fails fails the frame. The first read of a window after a start
+  rebuilds the count from the execution records of the window and a day before it, up to the position the store had
+  when the kernel was made (one at a time, in `theseus_store::blocking`), and puts the live count after it; a
+  conversation whose first record read is inside the window has its record before found through its session's scope
+  (`record_before`), so that change counts too. Until a rebuild lands (a failed one is tried again a minute later),
+  `limit_spent` is the whole spend since a reset and `notice_spend` is `None`: the gate errs closed and no notice is
+  judged. Each live addition notes the least the window held just before it (`Track::low`), which `notice_spend`
+  hands the notice check, so a band fallen below and regained between two checks is told again. Tests:
+  `tests_spend_window.rs`.
 - `day_ceiling.rs` (theseus-kp20, softened by theseus-9e02): the daemon's day ceiling, `[kernel] daily_spend_ceiling_usd`
   ($200), one counter for every model call by the local day of `KernelConfig::zone`, in memory (no store read or write).
   A provider call's reservation holds on it in `plan` and is refused with `KernelError::DayCeiling`, nothing written, past

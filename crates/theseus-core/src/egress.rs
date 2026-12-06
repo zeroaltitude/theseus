@@ -4,8 +4,8 @@
 //! job's completion says of its egress (`detail.egress`): its rows, its lines
 //! in the result, and whether the result is outside text.
 //!
-//! - **The list.** `[sandbox] egress` is the operator's stated will, as
-//!   `allow_argv` is: every L1 job may reach those hosts. Empty by default, so
+//! - **The list.** `[sandbox] egress` is the operator's stated will: every L1
+//!   job may reach those hosts. Empty by default, so
 //!   L1 has no network. A call may name more:
 //!   `proc.run { sandbox: { egress: ["pypi.org:443"] } }`.
 //! - **A host beyond the list is a notice** (R6, theseus-gyjyo.8): the call

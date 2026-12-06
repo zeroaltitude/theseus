@@ -124,6 +124,11 @@ impl TurnRunner {
             steers.join(sid, u32::try_from(nodes.len()).unwrap_or(u32::MAX));
         }
         for (node, author, owner, arrival) in &nodes {
+            if !*owner {
+                // Another person's words in the turn: what the owner's message
+                // that started it may do in chat ends here (issue 76).
+                self.tools.chat_acts.others_joined(sid, turn_id);
+            }
             t.tc.node_written(node);
             Self::exchange_heard(t, node, arrival.as_deref(), true);
             self.inbound_point(t, node, author, true);

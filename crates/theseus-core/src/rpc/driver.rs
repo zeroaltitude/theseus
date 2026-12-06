@@ -538,7 +538,7 @@ impl Core {
             .execution(id)?
             .ok_or_else(|| anyhow::anyhow!("execution {id} vanished"))?;
         Ok(theseus_protocol::ExecutionStopResult {
-            execution: Self::execution_info(&e),
+            execution: self.execution_info(&e),
             stopped: false,
             stopped_actions: vec![],
             verdicts: vec![],
@@ -649,7 +649,7 @@ impl Core {
                 cancelling,
             });
         Ok(theseus_protocol::ExecutionStopResult {
-            execution: Self::execution_info(&e),
+            execution: self.execution_info(&e),
             stopped: true,
             stopped_actions: stop.to_kill,
             declined: stop

@@ -1055,6 +1055,13 @@ impl Core {
                 p.speaking.as_ref().map(|s| s.discord.clone()),
             ),
         ))
+        .from_owner_prompt(self.owner_prompt(
+            &p,
+            &conn.answerer(
+                p.author.clone(),
+                p.speaking.as_ref().map(|s| s.discord.clone()),
+            ),
+        ))
         .from_agent(conn.answerer(None, None).agent)
         .with_arrival(arrival);
         self.note_agent_input(&session.session_id, sink.agent.as_deref());
@@ -1750,7 +1757,7 @@ impl Core {
             .cancel_execution_judged(&p.execution_id, &conn.actor(p.author.as_deref()))
             .await?;
         Ok(theseus_protocol::ExecutionCancelResult {
-            execution: Self::execution_info(&e),
+            execution: self.execution_info(&e),
             cancelled_actions: cancelled,
             verdicts,
         })

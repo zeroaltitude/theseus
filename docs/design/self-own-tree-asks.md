@@ -1,5 +1,9 @@
 # A self builder is not stopped at the owner for working in its own folder, and a question does not outlive its build (issue 20)
 
+_(Superseded in part on 2026-12-05: the floor reads no command line, so `cargo test -p theseusd` is not held for the
+program's name, and nothing is moved to L1 for it; `l1_instead_of_floor` and `floor_is_only_the_daemons_binary` are
+gone, and `l1_of` is `Sandbox::l1_for`. The rest of this record stands.)_
+
 Two lines of issue 20, found on 2026-11-17 from one unattended build. Its code is `rsi/own_tree.rs`
 (`l1_of`, `l1_instead_of_floor`), `policy.rs` (`floor_is_only_the_daemons_binary`), `rsi/pipeline/parked.rs`
 with `queues.rs`, `rpc/question_waits.rs` and one check in `rpc/confirms.rs`. The earlier, related line is

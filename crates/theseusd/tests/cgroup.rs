@@ -148,6 +148,7 @@ impl Rig {
             output_max_bytes: job::DEFAULT_OUTPUT_MAX_BYTES,
             sandbox: None,
             cgroup: Some(jobs.clone()),
+            mask: None,
         };
         let theseusd = Path::new(env!("CARGO_BIN_EXE_theseusd"));
         job::spawn_detached(theseusd, &[job::WRAPPER_MODE], &self.spool, &args).unwrap()

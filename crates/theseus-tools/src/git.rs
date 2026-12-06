@@ -27,22 +27,22 @@ use crate::{
 };
 
 /// A repository as a call may read it (theseus-bsc).
-struct Repo {
-    repo: gix::Repository,
+pub(crate) struct Repo {
+    pub(crate) repo: gix::Repository,
     /// Its working tree, canonical.
-    wd: PathBuf,
+    pub(crate) wd: PathBuf,
     /// The root that holds the call's path.
-    root: PathBuf,
+    pub(crate) root: PathBuf,
     /// The root's path in the repository, when the working tree is above the
     /// root: both tools see only what is under it.
-    prefix: Option<String>,
+    pub(crate) prefix: Option<String>,
     /// The floor's paths (`ToolCtx::floor`).
-    floor: Vec<PathBuf>,
+    pub(crate) floor: Vec<PathBuf>,
 }
 
 /// Why the diff leaves a path out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Out {
+pub(crate) enum Out {
     /// Not under the root: a tree path that is not plain names (`..`, `.`,
     /// or absolute), which git refuses to check out but a fetched tree can
     /// hold.
@@ -51,7 +51,7 @@ enum Out {
     Floor,
 }
 
-fn open(ctx: &ToolCtx, path: Option<&str>) -> Result<Repo, ToolFailure> {
+pub(crate) fn open(ctx: &ToolCtx, path: Option<&str>) -> Result<Repo, ToolFailure> {
     let dir = path
         .map(|p| ctx.resolve(p))
         .unwrap_or_else(|| ctx.cwd.clone());
@@ -102,7 +102,7 @@ fn open(ctx: &ToolCtx, path: Option<&str>) -> Result<Repo, ToolFailure> {
 
 impl Repo {
     /// The result's first line, when the tools are limited to the root.
-    fn note(&self) -> Option<String> {
+    pub(crate) fn note(&self) -> Option<String> {
         self.prefix.as_ref().map(|_| {
             format!(
                 "limited to {}, inside the repository at {}",
@@ -115,7 +115,7 @@ impl Repo {
     /// Whether the diff may read the tree path `p`: in the working tree,
     /// under the root, and not on the floor. Checked before anything at `p`
     /// is read, in the working tree or in history.
-    fn check(&self, p: &str) -> Result<(), Out> {
+    pub(crate) fn check(&self, p: &str) -> Result<(), Out> {
         let rel = Path::new(p);
         if !rel.components().all(|c| matches!(c, Component::Normal(_))) {
             return Err(Out::Roots);
@@ -134,8 +134,17 @@ impl Repo {
         self.floor.iter().any(|f| paths::within(at, f))
     }
 
+    /// Whether the repository-relative `path` is the root's part: under its prefix when the root is inside a
+    /// larger repository, any path otherwise.
+    pub(crate) fn within(&self, path: &str) -> bool {
+        match &self.prefix {
+            None => true,
+            Some(pre) => Path::new(path).starts_with(pre),
+        }
+    }
+
     /// The meta's account of what the call could not see.
-    fn annotate(&self, meta: &mut Value, out: &NotShown) {
+    pub(crate) fn annotate(&self, meta: &mut Value, out: &NotShown) {
         if self.prefix.is_some() {
             meta["limited_to"] = json!(self.root);
         }
@@ -147,13 +156,13 @@ impl Repo {
 
 /// The paths the diff left out, by why.
 #[derive(Default)]
-struct NotShown {
-    roots: BTreeSet<String>,
-    floor: BTreeSet<String>,
+pub(crate) struct NotShown {
+    pub(crate) roots: BTreeSet<String>,
+    pub(crate) floor: BTreeSet<String>,
 }
 
 impl NotShown {
-    fn add(&mut self, p: &str, why: Out) {
+    pub(crate) fn add(&mut self, p: &str, why: Out) {
         match why {
             Out::Roots => self.roots.insert(p.to_string()),
             Out::Floor => self.floor.insert(p.to_string()),
@@ -161,7 +170,7 @@ impl NotShown {
     }
 
     /// `2 paths outside the roots not shown`, and the floor's count.
-    fn line(&self) -> Option<String> {
+    pub(crate) fn line(&self) -> Option<String> {
         let n = |k: usize| format!("{k} path{}", if k == 1 { "" } else { "s" });
         let mut parts = Vec::new();
         if !self.roots.is_empty() {
@@ -183,7 +192,7 @@ impl NotShown {
 /// path → blob id, for every blob (and symlink) in a tree, or only in its
 /// subtree at `prefix` (the root's part of a larger repository): nothing
 /// beside that subtree is read.
-fn tree_blobs(
+pub(crate) fn tree_blobs(
     repo: &gix::Repository,
     rev: &str,
     prefix: Option<&str>,
@@ -230,7 +239,10 @@ fn tree_blobs(
     Ok(out)
 }
 
-fn blob_text(repo: &gix::Repository, id: gix::ObjectId) -> Result<Option<String>, ToolFailure> {
+pub(crate) fn blob_text(
+    repo: &gix::Repository,
+    id: gix::ObjectId,
+) -> Result<Option<String>, ToolFailure> {
     let obj = repo
         .find_object(id)
         .map_err(|e| ToolFailure::new(e.to_string()))?;
@@ -291,7 +303,7 @@ fn worktree_bytes(wd: &Path, p: &str, real_dirs: &mut BTreeMap<PathBuf, bool>) -
     crate::fs::read_regular(&path, u64::MAX, false).ok()
 }
 
-fn file_diff(
+pub(crate) fn file_diff(
     path: &str,
     old: Option<&str>,
     new: Option<&str>,
@@ -636,7 +648,7 @@ struct LogArgs {
     file: Option<String>,
 }
 
-fn fmt_date(secs: i64) -> String {
+pub(crate) fn fmt_date(secs: i64) -> String {
     let (y, mo, d) = civil_from_days(secs.div_euclid(86_400));
     let rem = secs.rem_euclid(86_400);
     format!(

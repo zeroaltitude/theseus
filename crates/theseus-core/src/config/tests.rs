@@ -198,8 +198,10 @@ fn example_template_uncommented_still_parses() {
     // batvg.2), drive.* (four, batvg.3), sheets.* and slides.* (three, batvg.4) and calendar.*
     // (two, batvg.5), task.wait (theseus-z9mze.2) and task.fan_out (theseus-z9mze.3), and the
     // tag tool-let family: aws.tag.list, .set and .clear (three, theseus-mgw.15); channel.read
-    // went (issue 46), and memory.lookup (D6 step 6).
-    assert_eq!(cfg.policy.tools.len(), 77);
+    // went (issue 46), and memory.lookup (D6 step 6); proc.sudo's line (lane D); and fs.stat, git.status,
+    // git.show and time.wait (issue 72, the amendment to #230).
+    assert_eq!(cfg.policy.tools.len(), 82);
+    assert_eq!(cfg.policy.tools["proc.sudo"], Posture::Approve);
     assert_eq!(cfg.policy.tools["aws.tag.list"], Posture::Approve);
     assert_eq!(cfg.policy.tools["aws.tag.set"], Posture::Approve);
     assert_eq!(cfg.policy.tools["aws.tag.clear"], Posture::Approve);
@@ -240,6 +242,13 @@ fn example_template_uncommented_still_parses() {
     // [mcp_server] and its key's line are real too (step 41b).
     assert!(cfg.mcp_server.enabled && cfg.secrets.contains_key(&cfg.mcp_server.key_secret));
     assert_eq!(cfg.mcp_server.posture_floor, Posture::Approve);
+    // [sudo] and its password's line are real too (lane D).
+    let sudo = cfg
+        .sudo
+        .password
+        .as_deref()
+        .expect("the template's [sudo] password");
+    assert!(cfg.secrets.contains_key(sudo));
     crate::sandbox::the_templates_sandbox_section(&cfg.sandbox);
     memory::the_templates_memory_section(&cfg.memory);
     judge::the_templates_judge_section(&cfg);
@@ -347,6 +356,7 @@ fn example_template_lists_every_tool_under_policy_tools() {
         .chain(crate::term::NAMES.map(String::from))
         .chain(crate::lsp::NAMES.map(String::from))
         .chain(crate::rsi::pr::NAMES.map(String::from))
+        .chain(crate::sudo::NAMES.map(String::from))
         .collect();
     for t in &tools {
         assert!(
@@ -366,14 +376,18 @@ fn example_template_lists_every_tool_under_policy_tools() {
         "fs.glob",
         "fs.grep",
         "fs.list",
+        "fs.stat",
         "git.diff",
         "git.log",
+        "git.status",
+        "git.show",
         "text.diff",
         "aws.describe",
         "term.read",
         "term.close",
         "job.read",
         "job.wait",
+        "time.wait",
     ];
     for r in reads {
         assert_eq!(set.get(r), Some(&Posture::Open), "{r}");
@@ -382,15 +396,15 @@ fn example_template_lists_every_tool_under_policy_tools() {
 }
 
 /// The template's [policy] is the config to set (theseus-8az): notify
-/// everywhere, reads open, the default notify list, no retired keys, a
+/// everywhere, reads open, no retired keys (the argv lists among them), a
 /// commented [policy.mcp], and no word of a deny.
 #[test]
 fn example_template_is_the_policy_to_set() {
     let (cfg, warnings) = Config::parse(Config::EXAMPLE_TOML).unwrap();
     assert!(warnings.is_empty(), "{warnings:?}");
     assert_eq!(cfg.policy.enforcement, Posture::Notify);
-    assert_eq!(cfg.policy.allow_argv, default_allow_argv());
-    assert_eq!(cfg.policy.notify_argv, default_notify_argv());
+    assert!(!Config::EXAMPLE_TOML.contains("allow_argv ="));
+    assert!(!Config::EXAMPLE_TOML.contains("notify_argv ="));
     // The retired keys are named nowhere in the template, so it warns of none
     // (the `warnings.is_empty()` above is the assertion; this pins the text).
     assert!(
@@ -759,22 +773,6 @@ fn an_unknown_tool_name_still_fails_to_load() {
     assert!(policy_only("[policy.mcp]\n\"a/b/c\" = \"approve\"").is_err());
 }
 
-/// `op` and `theseusd` are not on the default notify list: the floor asks
-/// for them whatever the lists say, and a notice is not an ask.
-#[test]
-fn the_default_notify_argv_leaves_op_and_theseusd_to_the_floor() {
-    let d = default_notify_argv();
-    assert!(
-        !d.iter().any(|a| a[0] == "op" || a[0] == "theseusd"),
-        "{d:?}"
-    );
-    assert!(d.contains(&vec!["sudo".to_string()]), "{d:?}");
-    assert_eq!(
-        crate::policy::floor_argv(),
-        argvs(&[&["theseusd"], &["op"]])
-    );
-}
-
 /// The template holds no copy of the prices (theseus-vwar): its one
 /// [catalog] table is the commented new model, so a config from it runs
 /// every model at the code's figures, which `theseus catalog` lists, and
@@ -1138,6 +1136,7 @@ fn a_policy_tools_line_loads_for_every_tool() {
         .chain(crate::extend::NAMES.map(String::from))
         .chain(crate::aws::NAMES.map(String::from))
         .chain(crate::google::NAMES.map(String::from))
+        .chain(crate::sudo::NAMES.map(String::from))
         .collect();
     for n in &names {
         policy_only(&format!("[policy.tools]\n\"{n}\" = \"approve\""))
@@ -1172,6 +1171,8 @@ fn example_template_mentions_every_key() {
         "system =",
         "otlp_endpoint =",
         "headers_secret =",
+        "[sudo]",
+        "password = \"sudo_password\"",
         "[policy.mcp]",
         "default_persona =",
         "[personas.",

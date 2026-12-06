@@ -62,6 +62,9 @@ fn rig(script: Vec<Scripted>, jev: &FakeJev, tweak: impl FnOnce(&mut Config)) ->
         cfg.judge.packs.insert(p.into(), crate::tests_judge::off());
     }
     assert!(cfg.judge.stop_nudge, "on by default");
+    // The stop nudge alone: these turns end on "Next I'll run the tests" with nothing set, which the
+    // promise rule (issue 73) holds once more; its own tests are `tests_promise_guard.rs`.
+    cfg.initiative.promise_guard = false;
     tweak(&mut cfg);
     cfg.validate().unwrap();
     let store = Store::open(&dir.path().join("store")).unwrap();

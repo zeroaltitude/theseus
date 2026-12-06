@@ -196,7 +196,8 @@ impl Kernel {
         let mut parent = self
             .execution(parent_id)?
             .ok_or_else(|| KernelError::UnknownExecution(parent_id.to_string()))?;
-        let available_before = parent.budget.available();
+        // A conversation's left is in its window (issue 75).
+        let available_before = self.room(&parent);
         if let Some(task) = self.execution(&task_id)? {
             return Ok(TaskOpen {
                 task,
@@ -229,7 +230,7 @@ impl Kernel {
         if limit == 0 {
             return Err(KernelError::NothingToCarve {
                 available: available_before,
-                spent: parent.budget.spent_micros,
+                spent: self.limit_spent(&parent),
                 limit: parent.budget.limit_micros,
             }
             .into());
@@ -711,7 +712,7 @@ impl Kernel {
             json!({"execution_id": parent.id, "task": task.id, "carved_usd": micros_to_usd(limit),
                    "asked_usd": micros_to_usd(want_micros),
                    "available_before_usd": micros_to_usd(available_before),
-                   "available_after_usd": micros_to_usd(parent.budget.available())}),
+                   "available_after_usd": micros_to_usd(self.room(parent))}),
         )?);
         frame.push(self.start_row(&task, start_at_ms)?);
         Ok((task, frame))

@@ -94,6 +94,19 @@ pub(super) fn default_hard_multiple() -> u64 {
     theseus_kernel::default_hard_multiple()
 }
 
+/// `[kernel] spend_window_hours` (issue 75): a conversation's limit is judged
+/// on what it spent in the last week (the owner, 2026-12-04: "168?"), not in
+/// its whole life. 0 judges its whole spend, as before.
+pub(super) fn default_spend_window_hours() -> u64 {
+    theseus_kernel::spend_window::DEFAULT_WINDOW_HOURS
+}
+
+/// The window the kernel keeps, in milliseconds (`check_dollars` holds it
+/// to a year).
+pub(super) fn spend_window_ms(hours: u64) -> u64 {
+    hours.min(theseus_kernel::spend_window::MAX_WINDOW_HOURS) * 3_600_000
+}
+
 /// `[kernel] daily_spend_ceiling_usd` (theseus-kp20): the daemon's backstop
 /// over every model call it makes in a local day, $200 (the owner,
 /// 2026-10-08: "It's OK as long as it's high -- like 200 per day"). Under
@@ -140,6 +153,13 @@ pub(super) fn check_dollars(k: &super::KernelSection) -> anyhow::Result<()> {
         if !v.is_finite() || v < 0.0 {
             anyhow::bail!("kernel.{key} = {v} must be a dollar amount, or 0");
         }
+    }
+    let (hours, max) = (
+        k.spend_window_hours,
+        theseus_kernel::spend_window::MAX_WINDOW_HOURS,
+    );
+    if hours > max {
+        anyhow::bail!("kernel.spend_window_hours = {hours} must be at most {max} (a year), or 0");
     }
     Ok(())
 }

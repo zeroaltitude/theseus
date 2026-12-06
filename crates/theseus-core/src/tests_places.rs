@@ -449,7 +449,8 @@ impl Rig {
 }
 
 /// What a shared place is offered: the public tools, and the file tools
-/// for the public tree.
+/// for the public tree (`fs.stat`, `git.status` and `git.show` among them since the owner's amendment to #230,
+/// issue 72: they follow the file family's place rule, as `fs.read` and `git.log` do).
 pub(crate) const SHARED_TOOLS: &[&str] = &[
     "channel_post",
     "context_history",
@@ -459,9 +460,12 @@ pub(crate) const SHARED_TOOLS: &[&str] = &[
     "fs_list",
     "fs_patch",
     "fs_read",
+    "fs_stat",
     "fs_write",
     "git_diff",
     "git_log",
+    "git_show",
+    "git_status",
     "http_fetch",
     "task_ask",
     "task_claim",

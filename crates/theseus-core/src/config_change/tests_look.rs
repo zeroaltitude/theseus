@@ -328,10 +328,11 @@ async fn a_task_is_not_given_either_look() {
     }
 }
 
-/// The floor is as it was: the shell naming the vault's program, or Theseus's
-/// own, is still held, and held as a floor hold.
+/// The shell naming the vault's program, or Theseus's own, is no longer the
+/// floor's (the owner, 2026-12-05: no security decision reads a command line):
+/// whatever its posture says of it, no question it gets is a floor hold.
 #[tokio::test]
-async fn the_shell_on_the_vaults_program_is_still_held_by_the_floor() {
+async fn the_shell_on_the_vaults_program_is_not_the_floors() {
     let r = rig();
     let sid = r.session();
     r.turn_with(
@@ -341,9 +342,7 @@ async fn the_shell_on_the_vaults_program_is_still_held_by_the_floor() {
     )
     .await;
     let asks = r.asked();
-    assert_eq!(asks.len(), 1, "{asks:?}");
-    assert!(asks[0].floor, "{asks:?}");
-    assert_eq!(asks[0].tool, "proc.run");
+    assert!(asks.iter().all(|a| !a.floor), "{asks:?}");
 }
 
 /// A core as a daemon has it: deferral on (a test's core has it off), started
@@ -362,6 +361,17 @@ pub(super) fn deferred_core(vault_note: bool) -> (Arc<crate::Core>, tempfile::Te
     let mut parts = crate::rpc::Parts::for_tests(cfg, fake, store);
     // Tests build with deferral off; a daemon has it on.
     parts.cfg.tools.defer.enabled = true;
+    // `proc.list` and `host.info` are looks that are loaded by default (issue 72, the owner's amendment to #230) wherever
+    // the looks are registered at all; a daemon with no looks is given them here, so that what two daemons differ by
+    // is the deferred looks alone.
+    if !vault_note {
+        parts
+            .toollets
+            .push(Arc::new(crate::look::machine::ProcList));
+        parts
+            .toollets
+            .push(Arc::new(crate::look::machine::HostInfo));
+    }
     (crate::Core::build(parts).unwrap(), dir)
 }
 
@@ -411,5 +421,9 @@ fn the_look_family_is_deferred_and_its_cost_is_measured() {
         dm_added <= 400 && cli_added <= 400,
         "{dm_added} {cli_added}"
     );
-    assert!((401..=1_350).contains(&fam.tokens), "{}", fam.tokens);
+    // Re-measured 2026-12-05 at 1,523, with `look_theseus`'s `process` and `log` parts, their `since` and `match`, and a
+    // longer description (issue 72, the owner's amendment to #230): still above the 400 and still deferred. The ceiling
+    // went from 1,350 to 1,550 with the owner's yes ("Option 1, all yes here", 2026-12-05 17:00 MST); the keel guard does
+    // not see a range literal, so that yes is the record.
+    assert!((401..=1_550).contains(&fam.tokens), "{}", fam.tokens);
 }

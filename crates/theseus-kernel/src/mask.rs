@@ -1,0 +1,524 @@
+//! The light mask (2026-12-05; the owner's yes of 09:53 to the design of 09:40). A shell child at
+//! L0, a `proc.run` job's command or a terminal's program, starts in a user and mount namespace of
+//! its own. In it, each path it is told to hide (Theseus's floor, the daemon's socket, the owner's
+//! terminal multiplexers' control sockets) is covered: an empty read-only directory over a
+//! directory, an empty read-only file over anything else. Nothing else of L1 is applied: the
+//! network, writes elsewhere and `/proc` are as at L0, and the child runs as the operator's own uid
+//! and gid. Since the gate reads no command line (the same day), this is what keeps a shell's
+//! command from reading Theseus's own state, whatever the command says.
+//!
+//! How, in the child, between its clone (or fork) and its exec:
+//! 1. `unshare(CLONE_NEWUSER | CLONE_NEWNS)`, `setgroups` denied, the uid and the gid each mapped
+//!    to itself, and `/` made recursively private, so no mount of the host reaches the child after
+//!    it starts and none of its own leaves it;
+//! 2. a small tmpfs on the first directory to hide, an empty file made in it and bound read-only
+//!    over each file to hide, then unlinked, and that tmpfs made read-only: the first directory's
+//!    cover. A fresh read-only tmpfs over each other directory;
+//! 3. `PR_SET_NO_NEW_PRIVS` (no setuid program and no file capability raises the child again),
+//!    then the exec, which drops every capability the namespace gave, since the uid is not 0 in
+//!    it. So the child cannot unmount a cover; a namespace it makes of its own gets the covers
+//!    locked (`MNT_LOCKED`), so it cannot lift one there either; and `/proc/<pid>/root` of a
+//!    process outside is refused, being another user namespace's.
+//!
+//! A directory the spec calls private (`MaskSpec::private`: the owner's runtime directory, tmux's)
+//! gets a fresh, empty, WRITABLE tmpfs instead: what the owner's services keep there is hidden, and
+//! the child may make its own (a lock, a server's socket) where nothing of the owner's is.
+//!
+//! A path is hidden wherever the child could see it ([`Mounts::exposures`]): the same directory or
+//! file seen through another mount of its filesystem (WSL shows its root filesystem a second time
+//! at `/mnt/wslg/distro`), a mount elsewhere whose root is a part of it (a bind of a file or a
+//! directory inside it), and the same for each filesystem mounted below it.
+//!
+//! What it does not do: signals still reach the daemon (the same uid); a path that does not exist
+//! when the child starts is not covered if it appears later (a bind needs a target); and a daemon
+//! that runs as root gets no mask, since root keeps every capability over its own namespace
+//! ([`ROOT_REFUSED`]): the job does not start.
+//!
+//! Everything the child does is a raw system call on memory made before ([`Mask::new`]): nothing
+//! is allocated there.
+
+use std::ffi::{CStr, CString};
+use std::io;
+use std::os::unix::ffi::OsStrExt;
+use std::path::{Path, PathBuf};
+
+/// What a wrapper is told to hide (`--mask <json>`): absolute paths, nothing else.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct MaskSpec {
+    /// Covered read-only: an empty directory over a directory, an empty file over anything else.
+    pub hide: Vec<PathBuf>,
+    /// Directories covered by an empty, writable tmpfs of the child's own.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub private: Vec<PathBuf>,
+}
+
+/// Why a daemon that runs as root starts no masked child.
+pub const ROOT_REFUSED: &str = "the daemon runs as root, who keeps every capability over a \
+     namespace of its own, so the mask over Theseus's own state could not hold: run theseusd as \
+     an ordinary user";
+
+/// Why no mask can be made for a daemon of `uid`, or None.
+pub fn refusal(uid: libc::uid_t) -> Option<&'static str> {
+    (uid == 0).then_some(ROOT_REFUSED)
+}
+
+/// Why no mask can be made in this process at all, or None.
+pub fn refused_here() -> Option<&'static str> {
+    // SAFETY: geteuid cannot fail.
+    refusal(unsafe { libc::geteuid() })
+}
+
+/// The step of the mask that failed in the child, as its spawn reports it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Step {
+    Namespaces = 1,
+    Setgroups,
+    UidMap,
+    GidMap,
+    Private,
+    Stage,
+    Empty,
+    File,
+    Dir,
+    NoNewPrivs,
+    Own,
+}
+
+impl Step {
+    pub fn from_code(n: i32) -> Option<Step> {
+        use Step::*;
+        [
+            Namespaces, Setgroups, UidMap, GidMap, Private, Stage, Empty, File, Dir, NoNewPrivs,
+            Own,
+        ]
+        .into_iter()
+        .find(|s| *s as i32 == n)
+    }
+
+    /// What it was doing, in words.
+    pub fn doing(self) -> &'static str {
+        match self {
+            Step::Namespaces => "making its user and mount namespace",
+            Step::Setgroups => "denying setgroups",
+            Step::UidMap => "mapping the uid",
+            Step::GidMap => "mapping the gid",
+            Step::Private => "making its mounts private",
+            Step::Stage => "mounting the first cover",
+            Step::Empty => "making the empty file",
+            Step::File => "covering a file",
+            Step::Dir => "covering a directory",
+            Step::NoNewPrivs => "setting no_new_privs",
+            Step::Own => "mounting a directory of its own",
+        }
+    }
+}
+
+/// A mask made ready before the clone: the child only reads it.
+#[derive(Debug)]
+pub struct Mask {
+    uid_map: CString,
+    gid_map: CString,
+    /// The first directory to hide: a tmpfs is mounted there, the empty file each file's cover
+    /// is bound from is made in it, and then it is made read-only.
+    stage: Option<CString>,
+    /// `<stage>/.theseus-mask`, when there is a file to cover.
+    empty: Option<CString>,
+    dirs: Vec<CString>,
+    files: Vec<CString>,
+    /// The directories given an empty, writable tmpfs of the child's own.
+    own: Vec<CString>,
+    /// Every path covered, each alias included, for the job's record and the tests.
+    pub covered: Vec<PathBuf>,
+}
+
+/// The covers a spec comes to, each path once.
+#[derive(Default)]
+struct Covers {
+    dirs: Vec<PathBuf>,
+    files: Vec<PathBuf>,
+    own: Vec<PathBuf>,
+}
+
+impl Covers {
+    fn add(&mut self, at: PathBuf, is_dir: bool) {
+        let list = if is_dir {
+            &mut self.dirs
+        } else {
+            &mut self.files
+        };
+        if !list.contains(&at) {
+            list.push(at);
+        }
+    }
+}
+
+/// `p` made canonical, when it is there and is not `/`, and whether it is a directory.
+fn there(p: &Path) -> Option<(PathBuf, bool)> {
+    let real = std::fs::canonicalize(p).ok()?;
+    let meta = std::fs::metadata(&real).ok()?;
+    (real != Path::new("/")).then_some((real, meta.is_dir()))
+}
+
+fn c(p: &Path) -> io::Result<CString> {
+    CString::new(p.as_os_str().as_bytes()).map_err(|_| io::Error::other("a path holds a NUL byte"))
+}
+
+impl Mask {
+    /// The mask of `spec`: each path to hide that is there now, as a directory or as anything else,
+    /// each private directory that is there, and every other place either is seen at
+    /// ([`Mounts::exposed`]), covered read-only. A path that is not there has nothing to hide, and
+    /// `/` is never covered. An error when this process is root ([`ROOT_REFUSED`]), or when there
+    /// are files to cover and no directory to make their empty file in.
+    pub fn new(spec: &MaskSpec) -> io::Result<Mask> {
+        if let Some(why) = refused_here() {
+            return Err(io::Error::other(why));
+        }
+        // SAFETY: neither can fail.
+        let (uid, gid) = unsafe { (libc::geteuid(), libc::getegid()) };
+        let mounts = Mounts::read();
+        let mut covers = Covers::default();
+        for p in spec.hide.iter().filter(|p| p.is_absolute()) {
+            let Some((real, is_dir)) = there(p) else {
+                continue;
+            };
+            covers.add(real.clone(), is_dir);
+            for (at, is_dir) in mounts.exposed(&real) {
+                covers.add(at, is_dir);
+            }
+        }
+        for p in spec.private.iter().filter(|p| p.is_absolute()) {
+            let Some((real, true)) = there(p) else {
+                continue;
+            };
+            for (at, is_dir) in mounts.exposed(&real) {
+                covers.add(at, is_dir);
+            }
+            if !covers.own.contains(&real) {
+                covers.own.push(real);
+            }
+        }
+        let Covers { dirs, files, own } = covers;
+        let stage = dirs.first().cloned();
+        if !files.is_empty() && stage.is_none() {
+            return Err(io::Error::other(
+                "the mask has files to cover and no directory to make their cover in",
+            ));
+        }
+        let empty = match (&stage, files.is_empty()) {
+            (Some(s), false) => Some(c(&s.join(".theseus-mask"))?),
+            _ => None,
+        };
+        let covered = dirs.iter().chain(&files).chain(&own).cloned().collect();
+        Ok(Mask {
+            uid_map: CString::new(format!("{uid} {uid} 1")).expect("digits"),
+            gid_map: CString::new(format!("{gid} {gid} 1")).expect("digits"),
+            stage: stage.as_deref().map(c).transpose()?,
+            empty,
+            dirs: dirs
+                .iter()
+                .skip(1)
+                .map(|d| c(d))
+                .collect::<io::Result<_>>()?,
+            files: files.iter().map(|f| c(f)).collect::<io::Result<_>>()?,
+            own: own.iter().map(|d| c(d)).collect::<io::Result<_>>()?,
+            covered,
+        })
+    }
+
+    /// The mask, in the child before its exec: raw system calls on what `new` made. The step that
+    /// failed and its errno. A cover whose target is gone (ENOENT: it was removed, or an earlier
+    /// cover hides it) is passed over; anything else ends the child.
+    ///
+    /// # Safety
+    /// Only in a child that is about to exec (or exit), single-threaded: it changes this process's
+    /// namespaces and credentials for good.
+    pub unsafe fn apply(&self) -> Result<(), (Step, libc::c_int)> {
+        self.namespaces()?;
+        if let Some(stage) = &self.stage {
+            self.staged(stage)?;
+        }
+        for d in &self.dirs {
+            cover_dir(d)?;
+        }
+        for d in &self.own {
+            own_dir(d)?;
+        }
+        let (on, none): (libc::c_ulong, libc::c_ulong) = (1, 0);
+        if libc::prctl(libc::PR_SET_NO_NEW_PRIVS, on, none, none, none) != 0 {
+            return Err((Step::NoNewPrivs, errno()));
+        }
+        Ok(())
+    }
+
+    /// A user and mount namespace of its own, the uid and gid mapped to themselves, and every
+    /// mount private.
+    unsafe fn namespaces(&self) -> Result<(), (Step, libc::c_int)> {
+        if libc::unshare(libc::CLONE_NEWUSER | libc::CLONE_NEWNS) != 0 {
+            return Err((Step::Namespaces, errno()));
+        }
+        write_file(c"/proc/self/setgroups", b"deny").map_err(|e| (Step::Setgroups, e))?;
+        write_file(c"/proc/self/uid_map", self.uid_map.as_bytes())
+            .map_err(|e| (Step::UidMap, e))?;
+        write_file(c"/proc/self/gid_map", self.gid_map.as_bytes())
+            .map_err(|e| (Step::GidMap, e))?;
+        let flags = libc::MS_REC | libc::MS_PRIVATE;
+        if libc::mount(NULL, c"/".as_ptr(), NULL, flags, NULL.cast()) != 0 {
+            return Err((Step::Private, errno()));
+        }
+        Ok(())
+    }
+
+    /// The first directory's cover, and every file's from the empty file made in it.
+    unsafe fn staged(&self, stage: &CStr) -> Result<(), (Step, libc::c_int)> {
+        let data = c"mode=0700,size=16k";
+        if libc::mount(
+            TMPFS_NAME.as_ptr(),
+            stage.as_ptr(),
+            TMPFS.as_ptr(),
+            HARD,
+            data.as_ptr().cast(),
+        ) != 0
+        {
+            return Err((Step::Stage, errno()));
+        }
+        if let Some(empty) = &self.empty {
+            let flags = libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_CLOEXEC;
+            let mode: libc::c_uint = 0o444;
+            let fd = libc::open(empty.as_ptr(), flags, mode);
+            if fd < 0 {
+                return Err((Step::Empty, errno()));
+            }
+            libc::close(fd);
+            for f in &self.files {
+                cover_file(empty, f)?;
+            }
+            // The binds hold the file; the stage keeps nothing.
+            if libc::unlink(empty.as_ptr()) != 0 {
+                return Err((Step::Empty, errno()));
+            }
+        }
+        read_only(stage).map_err(|e| (Step::Stage, e))
+    }
+}
+
+const NULL: *const libc::c_char = std::ptr::null();
+const TMPFS: &CStr = c"tmpfs";
+/// A cover's name in the child's mountinfo.
+const TMPFS_NAME: &CStr = c"theseus-mask";
+/// Every cover: nothing set-user-id, no device, nothing run from it.
+const HARD: libc::c_ulong = libc::MS_NOSUID | libc::MS_NODEV | libc::MS_NOEXEC;
+
+fn errno() -> libc::c_int {
+    // SAFETY: this thread's errno.
+    unsafe { *libc::__errno_location() }
+}
+
+/// The mount at `at` made read-only, as every cover is.
+unsafe fn read_only(at: &CStr) -> Result<(), libc::c_int> {
+    let flags = libc::MS_REMOUNT | libc::MS_BIND | libc::MS_RDONLY | HARD;
+    match libc::mount(NULL, at.as_ptr(), NULL, flags, NULL.cast()) {
+        0 => Ok(()),
+        _ => Err(errno()),
+    }
+}
+
+/// `empty` bound read-only over the file at `f`; passed over when `f` is gone.
+unsafe fn cover_file(empty: &CStr, f: &CStr) -> Result<(), (Step, libc::c_int)> {
+    if libc::mount(empty.as_ptr(), f.as_ptr(), NULL, libc::MS_BIND, NULL.cast()) != 0 {
+        return match errno() {
+            libc::ENOENT => Ok(()),
+            n => Err((Step::File, n)),
+        };
+    }
+    read_only(f).map_err(|e| (Step::File, e))
+}
+
+/// A fresh, empty, read-only tmpfs over the directory at `d`; passed over when `d` is gone.
+unsafe fn cover_dir(d: &CStr) -> Result<(), (Step, libc::c_int)> {
+    let data = c"mode=0555,size=4k";
+    let flags = libc::MS_RDONLY | HARD;
+    if libc::mount(
+        TMPFS_NAME.as_ptr(),
+        d.as_ptr(),
+        TMPFS.as_ptr(),
+        flags,
+        data.as_ptr().cast(),
+    ) != 0
+    {
+        return match errno() {
+            libc::ENOENT => Ok(()),
+            n => Err((Step::Dir, n)),
+        };
+    }
+    Ok(())
+}
+
+/// A fresh, empty, writable tmpfs over the directory at `d`, the child's own: what it makes there
+/// is seen by its own processes alone, and nothing of what was there is. Passed over when `d` is
+/// gone.
+unsafe fn own_dir(d: &CStr) -> Result<(), (Step, libc::c_int)> {
+    let data = c"mode=0700,size=64m";
+    let flags = libc::MS_NOSUID | libc::MS_NODEV;
+    if libc::mount(
+        TMPFS_NAME.as_ptr(),
+        d.as_ptr(),
+        TMPFS.as_ptr(),
+        flags,
+        data.as_ptr().cast(),
+    ) != 0
+    {
+        return match errno() {
+            libc::ENOENT => Ok(()),
+            n => Err((Step::Own, n)),
+        };
+    }
+    Ok(())
+}
+
+/// `bytes` into the file at `path`: open, one write, close. The errno when it was not all written.
+unsafe fn write_file(path: &CStr, bytes: &[u8]) -> Result<(), libc::c_int> {
+    let fd = libc::open(path.as_ptr(), libc::O_WRONLY | libc::O_CLOEXEC);
+    if fd < 0 {
+        return Err(errno());
+    }
+    let n = libc::write(fd, bytes.as_ptr().cast(), bytes.len());
+    let e = errno();
+    libc::close(fd);
+    match n {
+        n if n == bytes.len() as isize => Ok(()),
+        n if n < 0 => Err(e),
+        _ => Err(libc::EIO),
+    }
+}
+
+/// The mounts this process sees (`/proc/self/mountinfo`): for each, its filesystem's device, the
+/// path inside that filesystem it shows, and where.
+struct Mounts(Vec<Mounted>);
+
+struct Mounted {
+    dev: String,
+    root: PathBuf,
+    at: PathBuf,
+}
+
+/// A mountinfo field, with its octal escapes (`\040` for a space) read back.
+fn unescape(s: &str) -> PathBuf {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        let octal = |j: usize| {
+            b.get(j)
+                .filter(|c| (b'0'..=b'7').contains(c))
+                .map(|c| c - b'0')
+        };
+        if b[i] == b'\\' {
+            if let (Some(x), Some(y), Some(z)) = (octal(i + 1), octal(i + 2), octal(i + 3)) {
+                out.push(x * 64 + y * 8 + z);
+                i += 4;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    use std::os::unix::ffi::OsStringExt;
+    PathBuf::from(std::ffi::OsString::from_vec(out))
+}
+
+impl Mounts {
+    fn read() -> Mounts {
+        let text = std::fs::read_to_string("/proc/self/mountinfo").unwrap_or_default();
+        Mounts(text.lines().filter_map(Mounted::parse).collect())
+    }
+
+    /// Every other place what is at `real` can be seen ([`Self::exposures`]) that this process
+    /// can reach now, with whether it is a directory. The mount table says what each shows, and the
+    /// files are not asked to agree: a filesystem mounted over the path a part of the hidden
+    /// directory came from changes what that path shows, not what its bind elsewhere shows (review
+    /// r2's B3), and a file's device need not be its mount's on every filesystem (overlayfs,
+    /// btrfs). So a place is covered whatever it shows now, which hides more, never less; one this
+    /// process cannot reach, the child cannot reach either.
+    fn exposed(&self, real: &Path) -> Vec<(PathBuf, bool)> {
+        self.exposures(real)
+            .into_iter()
+            .filter_map(|(at, _)| Some((at.clone(), std::fs::metadata(&at).ok()?.is_dir())))
+            .collect()
+    }
+
+    /// Where what is at `real` can be seen other than at `real` and below it, read off the mount
+    /// table alone: each place with the path in this process's view that shows the same object.
+    /// What `real` covers is its own place in the filesystem it is on (the deepest mount that
+    /// holds it, of those at one place the last mounted) and the whole of each filesystem mounted
+    /// below it. Another mount of the same filesystem shows one of those either whole, when its
+    /// root is the place or above it (the place is then at the same path under that mount), or in
+    /// part, when its root is inside the place (that mount is then a part of it, whatever its
+    /// name).
+    fn exposures(&self, real: &Path) -> Vec<(PathBuf, PathBuf)> {
+        let mut hidden: Vec<(&str, PathBuf, PathBuf)> = Vec::new();
+        if let Some(on) = self
+            .0
+            .iter()
+            .filter(|m| real.starts_with(&m.at))
+            .max_by_key(|m| m.at.components().count())
+        {
+            if let Ok(rel) = real.strip_prefix(&on.at) {
+                hidden.push((on.dev.as_str(), under(&on.root, rel), real.to_path_buf()));
+            }
+        }
+        for m in self
+            .0
+            .iter()
+            .filter(|m| m.at != real && m.at.starts_with(real))
+        {
+            hidden.push((m.dev.as_str(), m.root.clone(), m.at.clone()));
+        }
+        let mut out: Vec<(PathBuf, PathBuf)> = Vec::new();
+        for (dev, place, seen) in &hidden {
+            for m in self
+                .0
+                .iter()
+                .filter(|m| m.dev == *dev && !m.at.starts_with(real))
+            {
+                let found = if let Ok(rest) = place.strip_prefix(&m.root) {
+                    Some((under(&m.at, rest), seen.clone()))
+                } else if let Ok(rest) = m.root.strip_prefix(place) {
+                    Some((m.at.clone(), under(seen, rest)))
+                } else {
+                    None
+                };
+                if let Some((at, same)) = found {
+                    if at != *seen && !at.starts_with(real) && !out.iter().any(|(a, _)| *a == at) {
+                        out.push((at, same));
+                    }
+                }
+            }
+        }
+        out
+    }
+}
+
+/// `rest` under `base`, and `base` itself when `rest` is empty: `Path::join("")` would add a
+/// trailing slash, which a file's path cannot have.
+fn under(base: &Path, rest: &Path) -> PathBuf {
+    if rest.as_os_str().is_empty() {
+        base.to_path_buf()
+    } else {
+        base.join(rest)
+    }
+}
+
+impl Mounted {
+    /// One line: `id parent major:minor root mount-point options ... - type source super`.
+    fn parse(line: &str) -> Option<Mounted> {
+        let f: Vec<&str> = line.split(' ').collect();
+        Some(Mounted {
+            dev: (*f.get(2)?).to_string(),
+            root: unescape(f.get(3)?),
+            at: unescape(f.get(4)?),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests;

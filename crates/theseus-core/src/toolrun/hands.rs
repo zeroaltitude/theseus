@@ -124,15 +124,17 @@ impl ToolRuntime {
             return Ok(None);
         };
         let b = &e.budget;
-        if need <= b.available() {
+        // A conversation's limit counts its window, as the kernel's gate does (issue 75).
+        let (spent, available) = (tc.kernel.limit_spent(&e), tc.kernel.room(&e));
+        if need <= available {
             return Ok(None);
         }
         aws.hands.over_budget(
             tc.execution_id,
             OverBudget {
                 needed: need,
-                available: b.available(),
-                spent: b.spent_micros,
+                available,
+                spent,
                 limit: b.limit_micros,
             },
         );
@@ -144,7 +146,7 @@ impl ToolRuntime {
             crate::narrative::dollars(need),
             if n == 1 { "" } else { "s" },
             crate::narrative::dollars(need / n.max(1) as u64),
-            crate::narrative::dollars(b.available()),
+            crate::narrative::dollars(available),
             crate::narrative::dollars(b.limit_micros),
         )))
     }

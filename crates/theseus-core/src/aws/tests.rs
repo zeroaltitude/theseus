@@ -817,8 +817,6 @@ async fn a_call_waits_for_the_key_then_fails_closed() {
 fn policy_aws_gives_each_call_its_posture() {
     let policy = |aws: &[(&str, Posture)], tools: &[(&str, Posture)]| ToolPolicy {
         roots: vec![],
-        allow_argv: vec![],
-        notify_argv: vec![],
         enforcement: Posture::Notify,
         tools: tools.iter().map(|(k, p)| (k.to_string(), *p)).collect(),
         mcp: BTreeMap::new(),
@@ -826,7 +824,6 @@ fn policy_aws_gives_each_call_its_posture() {
         confirmer: "operator".into(),
         floor_paths: vec![],
         prompt: Default::default(),
-        floor_argv: crate::policy::floor_argv(),
         private_addresses: Default::default(),
     };
     let plan = |service: &str, operation: &str| Plan {

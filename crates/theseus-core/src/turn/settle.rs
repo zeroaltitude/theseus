@@ -403,6 +403,9 @@ impl TurnRunner {
             // The record in hand, its books closed above: no store read
             // (theseus-c0bb), and the total `session.list` will answer.
             session_cost_usd: Some(session.cost_usd),
+            // What its conversation spent lately, this turn included: the
+            // footer's windows in place of the total (issue 75).
+            recent_spend: recent_spend(t.tc.kernel, t.tc.execution_id),
             context_tokens: t.fill.tokens,
             context_window: t.fill.window,
             tool_calls: t.tool_calls,
@@ -415,6 +418,7 @@ impl TurnRunner {
             later: self.later_of(&t, jobs, late > 0 && t.stop_reason != "stopped"),
             outside_roots: None,
             nudged: t.nudge.result(t.tool_calls),
+            promised: None,
             files: self.files_left(&t),
             raised: None,
             cites,
@@ -424,7 +428,7 @@ impl TurnRunner {
             labels,
         };
         result.raised = self.defer_ended(&mut t);
-        self.initiative_rows(&mut t, &result);
+        self.initiative_rows(&mut t, &mut result, late);
         t.record(&fact::turn::TurnBooked {
             result: &result,
             session_usage: &session.usage,
@@ -521,4 +525,14 @@ impl TurnRunner {
         }
         Ok(())
     }
+}
+
+/// What a conversation spent in the last 24 hours and in its limit's window
+/// (issue 75), for the footer: `None` for a task, or with no window kept.
+pub(crate) fn recent_spend(
+    kernel: &theseus_kernel::Kernel,
+    execution_id: &str,
+) -> Option<theseus_protocol::RecentSpend> {
+    let e = kernel.execution(execution_id).ok().flatten()?;
+    kernel.recent_spend(&e).map(|r| r.usd())
 }

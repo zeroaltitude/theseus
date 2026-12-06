@@ -44,6 +44,11 @@ impl Place {
             }
             // A reply to a Follow mirror of a task that has a session joins it.
             PlaceMsg::Inbound(i) if self.mirrors_a_task(&i) => self.task_reply(i),
+            // A bot's message never joins a turn already running here (issue
+            // 76): it waits for the turn to end and runs as a turn of its own.
+            PlaceMsg::Inbound(i) if i.bot && self.turning() => {
+                self.shared.bots.wait(&self.key, i);
+            }
             // A task's thread is the task's own conversation: `/new` would
             // take it off the task (theseus-i3do6).
             PlaceMsg::Control {

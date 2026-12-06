@@ -472,6 +472,24 @@ fn the_first_line_says_the_daemons_own_jobs_running() {
     assert_eq!(short_line(&s), "●1 ◐2 ✗1");
 }
 
+/// Unkept promises since the store's look (issue 73) are counted in the long
+/// form's first line, last; none, and the line is as it was; the short line
+/// never says them.
+#[test]
+fn the_first_line_counts_unkept_promises() {
+    let b = five();
+    let mut s = b.summary(T0, 0, &HashMap::new());
+    let plain = header_line(&s, T0, &hm);
+    s.promises_unkept = 1;
+    assert_eq!(
+        header_line(&s, T0, &hm),
+        format!("{plain} · 🤝 1 promise unkept")
+    );
+    s.promises_unkept = 3;
+    assert!(header_line(&s, T0, &hm).ends_with("🤝 3 promises unkept"));
+    assert_eq!(short_line(&s), "●1 ◐2 ✗1");
+}
+
 #[test]
 fn displayed_positions_include_only_the_rendered_rows() {
     let views: Vec<_> = (0..21).map(|i| asking(&i.to_string(), i, i + 1)).collect();

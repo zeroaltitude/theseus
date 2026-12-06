@@ -120,9 +120,9 @@ fit, else a summary, and the whole value readable by `config.whole`. A short val
 
 ## What the floor holds (the floor commit)
 
-The prompt files are on the floor, `toolrun/guarded.rs` (a keel file: this is the owner's to sign), so no file tool,
-no shell naming one and no L1 job reaches them. It holds a path a call NAMES, as it does for the settings file and the
-stores. A search over a directory that holds one, a shell glob (`sed -i dir/*.md`) and a parent directory moved or copied
+The prompt files are on the floor, `toolrun/guarded.rs` (a keel file: this is the owner's to sign), so no file tool
+and no L1 job reaches them. It holds a path a call is GIVEN, as it does for the settings file and the stores; since
+2026-12-05 it reads no command line, so a shell naming one is the posture's. A search over a directory that holds one, a shell glob (`sed -i dir/*.md`) and a parent directory moved or copied
 whole name no protected file, so they are not stopped; that is the floor's own model, not this commit's:
 
 - `prompt_static`: every file `[context] files` names, and both default homes of a soul, whole: `<state>/personas/`

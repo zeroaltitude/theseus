@@ -16,7 +16,7 @@ import { deckRows, wholeHistory } from '@/lib/sessionrows'
 import { admitted, dropDraft, useDrafts } from '@/lib/drafts'
 import { summarize } from '@/lib/summary'
 import { noticesOf, scoresOf } from '@/lib/scores'
-import { ago, cn, ms, pct, short, stamp, tokens, us, usd, clock } from '@/lib/format'
+import { ago, cn, ms, pct, short, stamp, tokens, us, usd, clock, windowWords } from '@/lib/format'
 import { contextHref } from '@/lib/explorer'
 import { cacheBy, pricing } from '@/lib/money'
 import { ledgerKind, toneHex } from '@/lib/taxonomy'
@@ -291,12 +291,21 @@ function Header({ s, exec, onBack }: { s: SessionHistory['session']; exec?: Exec
         <Stat label="tokens in" value={tokens(u.input_tokens + u.cache_read_input_tokens + u.cache_creation_input_tokens)} />
         <Stat label="cache read" value={tokens(u.cache_read_input_tokens)} tone="think" />
         <Stat label="out" value={tokens(u.output_tokens)} />
-        <Stat label="cost" value={usd(s.cost_usd)} tone="money" />
+        {/* A conversation's last 24 hours and its limit's window, in place of its lifetime total (issue 75). */}
+        {b?.recent
+          ? <>
+              <Stat label="24 h" value={usd(b.recent.day_usd)} tone="money" />
+              <Stat label={windowWords(b.recent.window_hours)} value={usd(b.recent.window_usd)} tone="money" />
+            </>
+          : <Stat label="cost" value={usd(s.cost_usd)} tone="money" />}
       </div>
       {b && (
         <div className="w-56">
-          <div className="mb-1 flex justify-between text-[11px]"><span className="text-ink-faint">budget</span><span className="num text-ink">{usd(b.spent_usd)} / {usd(b.limit_usd)}</span></div>
-          <Meter value={b.spent_usd + b.reserved_usd} max={b.limit_usd} tone={b.available_usd > b.limit_usd * 0.2 ? 'ok' : b.available_usd > 0 ? 'wait' : 'fault'} />
+          <div className="mb-1 flex justify-between text-[11px]">
+            <span className="text-ink-faint">{b.recent ? `budget · ${windowWords(b.recent.window_hours)}` : 'budget'}</span>
+            <span className="num text-ink">{usd(b.recent ? b.recent.window_usd : b.spent_usd)} / {usd(b.limit_usd)}</span>
+          </div>
+          <Meter value={(b.recent ? b.recent.window_usd : b.spent_usd) + b.reserved_usd} max={b.limit_usd} tone={b.available_usd > b.limit_usd * 0.2 ? 'ok' : b.available_usd > 0 ? 'wait' : 'fault'} />
           <div className="num mt-1 text-[10px] text-ink-faint">reserved {usd(b.reserved_usd)} · held {usd(b.held_unknown_usd)} · {usd(b.available_usd)} left</div>
         </div>
       )}

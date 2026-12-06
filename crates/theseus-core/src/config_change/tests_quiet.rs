@@ -129,13 +129,15 @@ fn flag_of(r: &Rig, sid: &str) -> bool {
     rec.data.is_some_and(|d| d.frozen())
 }
 
-/// Each of the seven tools, with an input it takes.
+/// Each of the seven tools, with an input it takes, and the look at the machine's processes (issue 72).
 fn seven() -> Vec<(&'static str, &'static str, Value)> {
     vec![
         ("config.show", "config_show", json!({"paths": ["policy"]})),
         ("look.theseus", "look_theseus", json!({})),
         ("look.vault", "look_vault", json!({})),
         ("look.work", "look_work", json!({})),
+        ("proc.list", "proc_list", json!({"limit": 1})),
+        ("host.info", "host_info", json!({})),
         (
             "profile.ask",
             "profile_ask",
@@ -693,10 +695,10 @@ async fn at_ask_outside_texts_clear_ends_the_hold_until_more_is_read() {
     }
 }
 
-/// The freeze at `injection = "refuse"` refuses each of the nine in a flagged session at both
+/// The freeze at `injection = "refuse"` refuses each of the eleven in a flagged session at both
 /// `outside` settings, as it did before: nothing is asked, nothing is told, nothing is written.
 #[tokio::test]
-async fn the_freeze_refuses_all_nine_at_both_settings() {
+async fn the_freeze_refuses_all_eleven_at_both_settings() {
     let mut nine = seven();
     nine.push((
         "vault.use",
@@ -755,4 +757,40 @@ async fn an_unknown_outside_is_refused_at_a_settings_change() {
         .unwrap_err()
     );
     assert!(e.contains("loud"), "{e}");
+}
+
+/// `proc.list` is held as the looks are: at `ask` a flagged session is asked first, in the flag's words, and the
+/// card offers "Approve and clear"; the press runs the call (issue 72).
+#[tokio::test]
+async fn the_list_of_processes_is_asked_at_ask_and_a_clear_runs_it() {
+    let r = at(OutsideMode::Ask);
+    let sid = flagged(&r);
+    r.steps(&sid, vec![("proc_list", json!({"limit": 1}))])
+        .await;
+    let asks = r.asked();
+    assert_eq!(asks.len(), 1, "{asks:?}");
+    assert_eq!(asks[0].tool, "proc.list");
+    assert!(
+        asks[0].reason.contains(crate::config_change::FLAG_HOLD),
+        "{}",
+        asks[0].reason
+    );
+    assert_eq!(asks[0].grant_offer, Some(GrantOffer::clear(true)));
+    let done = r
+        .core
+        .confirm_granting(
+            &asks[0].correlation_id,
+            None,
+            owner_in_dm(),
+            &GrantAnswer {
+                pattern: CLEAR_FLAG.into(),
+            },
+        )
+        .unwrap();
+    assert!(done.approved);
+    assert!(!flag_of(&r, &sid), "the press removed the flag");
+    continue_turn(&r, &sid).await;
+    let (status, text) = r.result(&sid);
+    assert_eq!(status, ResultStatus::Ok, "{text}");
+    assert!(text.contains("PID"), "{text}");
 }

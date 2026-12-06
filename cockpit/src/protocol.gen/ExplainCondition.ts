@@ -5,9 +5,8 @@
  */
 export type ExplainCondition = { 
 /**
- * `floor`, `outside_roots`, `private_address`, `notify_argv`,
- * `destructive`, `allow_argv`, `aws`, `l1`, `grant`, `lsp_start`,
- * `public_paths`.
+ * `floor`, `outside_roots`, `private_address`, `session_mint`,
+ * `destructive`, `aws`, `l1`, `grant`, `lsp_start`, `public_paths`.
  */
 layer: string, 
 /**

@@ -27,6 +27,7 @@ mod job_line;
 mod job_wait;
 pub mod kernel;
 mod locks;
+pub mod mask;
 pub mod mcp_l1;
 pub mod outbox;
 mod overdraw;
@@ -42,6 +43,7 @@ pub mod retry;
 pub mod routines;
 mod spawn;
 pub mod spend;
+pub mod spend_window;
 pub mod spool;
 pub mod stops;
 pub mod task_depth;
@@ -100,6 +102,8 @@ mod tests_routines;
 #[cfg(test)]
 mod tests_runaway;
 #[cfg(test)]
+mod tests_spend_window;
+#[cfg(test)]
 mod tests_spool;
 #[cfg(test)]
 mod tests_stops;
@@ -135,6 +139,7 @@ pub use outbox::{Post, Settled, OUTBOX_TOOL};
 pub use overdraw::{default_hard_multiple, HardStop};
 pub use repeat::{Day, Every, Repeat, TimeZone};
 pub use routines::{Reschedule, RoutineDue, RoutineFired, RoutinePlan, RunPlan};
+pub use spend_window::{window_words, NoticeSpend, Rebuilt, Recent, SpendWindow};
 pub use spool::Spool;
 pub use stops::Stop;
 pub use tasks::{carve_key, task_ids, Opening, TakenReports, TaskOpen};

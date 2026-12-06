@@ -1,12 +1,14 @@
-//! Out of reach (theseus-pw1q.5): no tool call, job's shell, extension or
-//! link can open the sealed dir. Each is the gate's or the L1 view's own
-//! refusal, read off a real core built with `[self.sealed] dir` set.
+//! Out of reach (theseus-pw1q.5): no tool call given the sealed dir as a path,
+//! extension or link can open it, each refused by the gate or hidden by the L1
+//! view, read off a real core built with `[self.sealed] dir` set. A job's shell
+//! is kept out by the mask (since 2026-12-05 the gate reads no command line).
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde_json::{json, Map, Value};
-use theseus_tools::Tool;
+use theseus_tools::{Plan, Tool};
 
 use crate::ceiling::PlaceView;
 use crate::places::PlaceClass;
@@ -87,7 +89,9 @@ fn judge(core: &Core, tool: &dyn Tool, input: &Value) -> Result<String, String> 
 }
 
 /// An input that names `path` in every string the schema offers, and a value
-/// for what it requires.
+/// for what it requires. A string the schema limits to a list of words (an
+/// `enum`, as `fs.grep`'s `output_mode`) takes its first word, so the call is
+/// a valid one and is judged by what it is given, not refused as invalid.
 fn naming(tool: &dyn Tool, path: &Path) -> Value {
     let schema = tool.input_schema();
     let required: Vec<String> = schema["required"]
@@ -101,6 +105,7 @@ fn naming(tool: &dyn Tool, path: &Path) -> Value {
     let mut input = Map::new();
     for (name, prop) in schema["properties"].as_object().into_iter().flatten() {
         let v = match prop["type"].as_str() {
+            _ if prop["enum"].is_array() => prop["enum"][0].clone(),
             Some("array") => json!([path]),
             Some("integer" | "number") if required.contains(name) => json!(1),
             Some("boolean" | "integer" | "number") => continue,
@@ -112,26 +117,51 @@ fn naming(tool: &dyn Tool, path: &Path) -> Value {
     Value::Object(input)
 }
 
+/// Whether `plan` is GIVEN `sealed` as a path: a resource inside it, an MCP
+/// string that is a path inside it whole, or a URL that names it.
+fn given(plan: &Plan, sealed: &Path) -> bool {
+    let inside = |p: &Path| theseus_tools::paths::within(p, sealed);
+    plan.resources
+        .iter()
+        .any(|r| inside(&theseus_tools::paths::canonical_best_effort(&r.path)))
+        || plan.lines.iter().any(|l| inside(Path::new(l)))
+        || plan
+            .url
+            .as_deref()
+            .is_some_and(|u| u.contains(sealed.to_str().unwrap()))
+}
+
+/// Every tool GIVEN the sealed dir as a path is refused: a resource of its
+/// plan (a file tool's path, a command's or a terminal's working directory),
+/// an MCP string that is the path whole, or a URL. A tool that only carries
+/// the dir's name as text (a query, a note, a command's words) is judged by
+/// its posture: no security decision reads a command line (the owner,
+/// 2026-12-05), and a shell child is masked from the dir.
 #[test]
-fn every_tool_is_refused_a_call_that_names_the_sealed_dir() {
+fn every_tool_given_the_sealed_dir_as_a_path_is_refused() {
     let r = rig();
     let inside = r.sealed.join("core").join("fact");
-    let mut refused = 0;
+    let mut refused = BTreeSet::new();
     for tool in r.core.tools.registry.all() {
         let name = tool.name().to_string();
         for path in [r.sealed.clone(), inside.clone()] {
             let input = naming(tool.as_ref(), &path);
+            let to = tool
+                .plan(&input, &r.core.tools.ctx)
+                .is_ok_and(|p| given(&p, &r.sealed));
             match judge(&r.core, tool.as_ref(), &input) {
-                Err(why) if why.starts_with("sealed:") => refused += 1,
+                Err(why) if why.starts_with("sealed:") => {
+                    assert!(to, "{name} is refused for text it was not given: {why}");
+                    refused.insert(name.clone());
+                }
                 Err(why) => assert!(why.starts_with("invalid"), "{name}: {why}"),
-                Ok(p) => panic!("{name} named the sealed dir and was judged {p}"),
+                Ok(p) => assert!(!to, "{name} was given the sealed dir and was judged {p}"),
             }
         }
     }
-    assert!(
-        refused >= 20,
-        "the file, git, search, proc and term tools were all refused: {refused}"
-    );
+    for name in ["fs.read", "fs.write", "fs.list", "fs.grep", "fs.glob"] {
+        assert!(refused.contains(name), "{name}: {refused:?}");
+    }
     let tool = r.core.tools.registry.get("fs.read").unwrap();
     let why = judge(
         &r.core,
@@ -145,34 +175,59 @@ fn every_tool_is_refused_a_call_that_names_the_sealed_dir() {
     );
 }
 
+/// A command, a shell line or a batch step that only NAMES the sealed dir is
+/// judged by its posture as any command is (the owner, 2026-12-05: no security
+/// decision reads a command line); its child cannot open the dir, since the
+/// mask covers it (`sandbox`'s mask tests). A command RUN in the dir is still
+/// refused: its working directory is a path the call is given.
 #[test]
-fn a_job_a_shell_string_and_a_terminals_keys_are_refused_too() {
+fn a_command_naming_the_sealed_dir_is_judged_and_one_run_in_it_is_refused() {
     let r = rig();
     let s = r.sealed.to_string_lossy().into_owned();
     let proc = r.core.tools.registry.get("proc.run").unwrap();
     for input in [
         json!({"argv": ["cat", format!("{s}/core/fact/x.item")]}),
         json!({"argv": ["sh", "-c", format!("cat {s}/core/fact/*.item | head")]}),
-        json!({"argv": ["ls"], "cwd": s}),
         json!({"steps": [{"argv": ["true"]}, {"argv": ["cat", format!("{s}/a")]}]}),
         json!({"argv": ["ls", "../sealed"], "cwd": r.work.to_string_lossy()}),
     ] {
-        let why = judge(&r.core, proc.as_ref(), &input).unwrap_err();
-        assert!(why.starts_with("sealed:"), "{input}: {why}");
+        let judged = judge(&r.core, proc.as_ref(), &input);
+        assert!(judged.is_ok(), "{input}: {judged:?}");
     }
-    // A terminal's keys are text: the input scan sees the path in them.
-    let g = r.core.tools.sealed.clone();
-    assert!(g
-        .refusal_of_input(&json!({"keys": format!("cat {s}/core/fact/x.item\n")}))
-        .is_some());
-    assert!(g.refusal_of_input(&json!({"keys": "ls\n"})).is_none());
-    // And a call that does not name it is judged as before.
-    let fine = judge(
-        &r.core,
-        proc.as_ref(),
-        &json!({"argv": ["ls"], "cwd": r.work.to_string_lossy()}),
-    );
-    assert!(fine.is_ok(), "{fine:?}");
+    let why = judge(&r.core, proc.as_ref(), &json!({"argv": ["ls"], "cwd": s})).unwrap_err();
+    assert!(why.starts_with("sealed:"), "{why}");
+}
+
+/// An MCP call's string that is the sealed dir, or a path inside it, WHOLE is
+/// refused, as a file tool's path is: absolute, or relative to the call's
+/// working directory. One that only mentions it is not (the inventory's E4 and
+/// E6, 2026-12-05): a shell line, a flag's value, a word.
+#[test]
+fn an_mcp_string_that_is_a_path_in_the_sealed_dir_is_refused() {
+    let r = rig();
+    let g = &r.core.tools.sealed;
+    let s = r.sealed.to_string_lossy().into_owned();
+    let plan = |l: &str| Plan {
+        resources: vec![theseus_tools::Resource {
+            path: r.work.clone(),
+            access: theseus_tools::Access::Exec,
+        }],
+        lines: vec![l.to_string()],
+        ..Default::default()
+    };
+    let inside = format!("{s}/core/fact/x.item");
+    for l in [s.as_str(), inside.as_str(), "../sealed/core"] {
+        assert!(g.refusal(&plan(l)).is_some(), "{l}");
+    }
+    let mentions = [
+        format!("cat {s}/core"),
+        format!("--dir={s}"),
+        format!("see {s}"),
+        "core/fact".to_string(),
+    ];
+    for l in &mentions {
+        assert!(g.refusal(&plan(l)).is_none(), "{l}");
+    }
 }
 
 #[test]

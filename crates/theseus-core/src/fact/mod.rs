@@ -613,6 +613,7 @@ facts![
     rsi_pipeline::Cleared,
     rsi_pipeline::Ended,
     persona::PersonaEngaged<'static>,
+    initiative::PromiseGuarded<'static>,
     initiative::PromiseKept<'static>,
     initiative::PromiseUnkept<'static>,
     initiative::InitiativeSpoke<'static>,

@@ -103,6 +103,7 @@ pub mod mcp;
 pub mod mcp_server;
 pub mod owner_proof;
 pub mod sensitivity;
+pub mod sudo;
 pub mod tui;
 pub mod vault;
 pub use mcp::{McpConfig, McpServerConfig};
@@ -212,6 +213,9 @@ pub struct Config {
         skip_serializing_if = "mcp_server::McpServerConfig::is_default"
     )]
     pub mcp_server: mcp_server::McpServerConfig,
+    /// `[sudo]` (lane D): the `[secrets]` entry of `proc.sudo`'s password, if any.
+    #[serde(default, skip_serializing_if = "sudo::SudoConfig::is_default")]
+    pub sudo: sudo::SudoConfig,
     /// `[lsp]`: the language-server board and its tools (L2), off by default, in `config/lsp.rs`.
     #[serde(default, skip_serializing_if = "LspConfig::is_default")]
     pub lsp: LspConfig,
@@ -393,6 +397,11 @@ pub struct DiscordConfig {
     /// to the owner's DM, only when something did; empty is none.
     #[serde(default = "discord::default_digest_at")]
     pub digest_at: Vec<String>,
+    /// The other bots a place's `bots` lists (issue 76): at most this many of their messages in a
+    /// row in one place, with no person writing there between them, get turns; then none until a
+    /// person writes. At least 1.
+    #[serde(default = "discord::default_bot_turns_max")]
+    pub bot_turns_max: u32,
     /// A local stand-in for Discord's REST API, `host:port` over plain http
     /// (twilight's proxy base): tests and scratch daemons only, so that no
     /// request and no token leaves the machine (theseus-q4v).
@@ -798,19 +807,12 @@ pub struct PolicyConfig {
     /// The posture every tool and MCP inherits: open | notify | approve.
     #[serde(default)]
     pub enforcement: crate::policy::Posture,
-    /// `proc.run` argv prefixes that run (open) when every path argument is
-    /// inside the roots. A prefix covers any arguments after it.
-    #[serde(default = "default_allow_argv")]
-    pub allow_argv: Vec<Vec<String>>,
-    /// `proc.run` argv prefixes that run at a posture raised to at least
-    /// `notify`, with the program named. A prefix covers any arguments after
-    /// it. It replaces `approve_argv`, which waited for approval (the owner,
-    /// 2026-11-03 09:01: "I want notify_argv instead of approve_argv").
-    #[serde(default = "default_notify_argv")]
-    pub notify_argv: Vec<Vec<String>>,
     /// `approve_argv` named `proc.run` argv prefixes that waited for approval.
-    /// Retired in 1.0.4 for `notify_argv`: read, warned of
-    /// ([`Self::retired`]), ignored and never written back.
+    /// Retired in 1.0.4: read, warned of ([`Self::retired`]), ignored and never
+    /// written back. `allow_argv` and `notify_argv`, the prefix lists that ran a
+    /// command open or raised it to a notice, were retired outright on
+    /// 2026-12-05 (`config/renamed.rs`): no security decision reads a command
+    /// line.
     #[serde(default, skip_serializing)]
     approve_argv: Option<toml::Value>,
     /// Per-tool postures by canonical name, e.g. `"proc.run" = "approve"`.
@@ -844,30 +846,6 @@ pub struct PolicyConfig {
     pub earned: Option<toml::Table>,
 }
 
-fn argvs(v: &[&[&str]]) -> Vec<Vec<String>> {
-    v.iter()
-        .map(|a| a.iter().map(|s| s.to_string()).collect())
-        .collect()
-}
-fn default_allow_argv() -> Vec<Vec<String>> {
-    // No git: its config and attributes can run programs (fsmonitor, textconv,
-    // external diff), and the native git.diff / git.log toollets read history
-    // without the git binary.
-    argvs(&[&["ls"], &["pwd"]])
-}
-fn default_notify_argv() -> Vec<Vec<String>> {
-    // No `op` or `theseusd`: the floor asks for those whatever the lists say.
-    argvs(&[
-        &["sudo"],
-        &["su"],
-        &["doas"],
-        &["rm", "-rf", "/"],
-        &["mkfs"],
-        &["dd"],
-        &["shutdown"],
-        &["reboot"],
-    ])
-}
 fn default_agent_processes() -> Vec<String> {
     ["claude", "codex", "gemini", "aider", "opencode", "openclaw"]
         .map(String::from)
@@ -890,8 +868,6 @@ impl Default for PolicyConfig {
     fn default() -> Self {
         Self {
             enforcement: Default::default(),
-            allow_argv: default_allow_argv(),
-            notify_argv: default_notify_argv(),
             approve_argv: None,
             tools: BTreeMap::new(),
             mcp: BTreeMap::new(),
@@ -935,6 +911,10 @@ pub struct KernelSection {
     /// (theseus-jse4); 0 never.
     #[serde(default = "limits::default_hard_multiple")]
     pub spend_limit_hard_multiple: u64,
+    /// A conversation's limit is judged on what it spent in this many trailing
+    /// hours (issue 75); 0 judges its whole spend.
+    #[serde(default = "limits::default_spend_window_hours")]
+    pub spend_window_hours: u64,
     /// The daemon's day ceiling over every model call (theseus-kp20).
     #[serde(default = "limits::default_daily_ceiling_usd")]
     pub daily_spend_ceiling_usd: f64,
@@ -1030,6 +1010,7 @@ impl Default for KernelSection {
             spend_limit_usd: limits::default_spend_limit_usd(),
             spend_limit_mode: SpendLimitMode::default(),
             spend_limit_hard_multiple: limits::default_hard_multiple(),
+            spend_window_hours: limits::default_spend_window_hours(),
             daily_spend_ceiling_usd: limits::default_daily_ceiling_usd(),
             daily_spend_ceiling_mode: DailyCeilingMode::default(),
             daily_runaway_usd: limits::default_daily_runaway_usd(),
@@ -1088,6 +1069,7 @@ impl KernelSection {
             task_depth_limit: self
                 .task_depth
                 .clamp(1, theseus_kernel::task_depth::DEPTH_LIMIT_MAX),
+            spend_window_ms: limits::spend_window_ms(self.spend_window_hours),
             // The system's zone.
             ..Default::default()
         }
@@ -1600,20 +1582,19 @@ impl Config {
                 }
             ));
         }
-        // The approve lists (the owner, 2026-11-03 09:01). Their own warning,
-        // because what replaces each one differs: `approve_paths` is gone with
-        // nothing in its place (the floor already refuses what it guarded),
-        // and `approve_argv` became `notify_argv`, which notices rather than
-        // waits — a config left unrenamed loses the notice, so the warning
-        // says so rather than only naming the key.
+        // The approve lists (the owner, 2026-11-03 09:01). Their own warning:
+        // `approve_paths` is gone with nothing in its place (the floor already
+        // refuses what it guarded), and `approve_argv` became `notify_argv`,
+        // which was retired in its turn on 2026-12-05 with `allow_argv`: no
+        // security decision reads a command line, and Jev's command labels
+        // tell the operator about a command worth hearing about.
         let mut gone = cfg.tools.retired();
         gone.extend(cfg.policy.retired());
         if !gone.is_empty() {
             warnings.push(format!(
                 "{} retired in 1.0.4 (the approve lists are gone): read and ignored, remove {}. \
-                 The floor still refuses Theseus's own state and the 1Password CLI and its token; \
-                 `[policy] notify_argv` names the programs that run at a posture raised to at \
-                 least notify",
+                 The floor still refuses a path of Theseus's own state or the 1Password token, \
+                 and a command runs at its tool's posture",
                 gone.join(", "),
                 match gone.len() {
                     1 => "it",
@@ -1623,7 +1604,8 @@ impl Config {
         }
         // The research arms and the canary mode (the owner, 2026-11-21):
         // what each retired key now does, in one line.
-        warnings.extend(cfg.memory.retirement());
+        // And the previous gate pack's line, which still stands for the gate's (issue 72).
+        warnings.extend(cfg.memory.retirement().into_iter().chain(cfg.judge.moved()));
         // What the trim of unused judge questions and modes retired (issue 44):
         // nothing reads any of it now. Where a value the file sets did
         // something, the one line says what changes with it.
@@ -1828,6 +1810,7 @@ impl Config {
         self.discord.calendar.validate()?;
         discord::validate_forum_channel(&self.discord.forum_channel)?;
         discord::validate_task_home(&self.discord.task_home)?;
+        discord::validate_bot_turns_max(self.discord.bot_turns_max)?;
         self.route_bench.validate()?;
         self.notify.validate()?;
         self.project.validate()?;
@@ -1839,6 +1822,7 @@ impl Config {
         self.import.validate()?;
         self.validate_voice()?;
         self.validate_mcp_server()?;
+        self.validate_sudo()?;
         if let Some(name) = &self.context.default_persona {
             if !self.personas.contains_key(name) {
                 anyhow::bail!(
@@ -1902,17 +1886,6 @@ impl Config {
                 anyhow::bail!("broker.secrets.{name} has no matching entry under [secrets]");
             }
         }
-        for (k, argv) in self
-            .policy
-            .allow_argv
-            .iter()
-            .chain(&self.policy.notify_argv)
-            .enumerate()
-        {
-            if argv.is_empty() {
-                anyhow::bail!("policy argv entry {k} is empty");
-            }
-        }
         let registry = theseus_tools::default_registry();
         let mcp_key = |k: &str| {
             let parts: Vec<&str> = k.split('/').collect();
@@ -1941,10 +1914,12 @@ impl Config {
                 .chain(crate::lsp::NAMES)
                 .chain(crate::history_tool::NAMES)
                 .chain(crate::look::NAMES)
+                .chain(crate::look::machine::NAMES)
                 .chain(crate::profile_tool::NAMES)
                 .chain(crate::card::tool::NAMES)
                 .chain(crate::rsi::pr::NAMES)
                 .chain(crate::rsi::evidence::NAMES)
+                .chain(crate::sudo::NAMES)
         };
         for name in self.policy.tools.keys() {
             let known = match name.strip_prefix(crate::policy::MCP_PREFIX) {
