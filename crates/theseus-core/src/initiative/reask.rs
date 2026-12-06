@@ -1,4 +1,4 @@
-//! A question put to the owner, found in a reply's closing words (issue 73,
+//! A question put to the owner, found in the message a stop ends on (issue 73,
 //! Phase 3: once the owner has said yes to a piece of work, the agent does not
 //! ask again whether to start it). `turn/reask_step.rs` holds such a reply
 //! once while a pursuit carries his yes.
@@ -33,7 +33,7 @@ pub const QUESTION: &str = "question";
 /// A sentence offers to act once the person says so: `asked`'s `form`.
 pub const OFFER: &str = "offer";
 
-/// A question or an offer the closing words put to the person.
+/// A question or an offer a stop's message puts to the person.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Asked {
     /// The sentence, as the reply wrote it, its spaces collapsed and cut to

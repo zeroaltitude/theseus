@@ -34,6 +34,9 @@ const REWRITE: &str =
 const MERGE: &str = "Item 4 is done. Should I merge it to main?";
 /// The answer to the end note that follows a pass (review B1).
 const CLOSED_OUT: &str = "The card is written after the command ran; nothing else is left.";
+/// A stop that asks nothing, and the end note's answer that then asks again.
+const WRITTEN: &str = "Item 4 is written.";
+const NOTE_ASKS: &str = "Done. Want me to go on with item 5?";
 /// The task's brief, which its turns are known by.
 const BRIEF: &str = "TASKBRIEF Build the tide card for the Wrenfield lane, item by item.";
 
@@ -83,7 +86,10 @@ fn script(req: &ProviderRequest, mode: &str) -> Scripted {
         };
     }
     if last.contains("this turn would end here") {
-        return Scripted::text(CLOSED_OUT);
+        return match mode {
+            "noteask" => Scripted::text(NOTE_ASKS),
+            _ => Scripted::text(CLOSED_OUT),
+        };
     }
     if let Some(id) = answered(req) {
         // A command, then an edit after it: the turn's end has an end note to say (review B1).
@@ -92,6 +98,7 @@ fn script(req: &ProviderRequest, mode: &str) -> Scripted {
                 let write = json!({"path": "card4.txt", "content": "tide"});
                 Scripted::tools("Writing the card.", &[("w_card4", "fs_write", write)])
             }
+            "w_card4" if mode == "noteask" => Scripted::text(WRITTEN),
             "w_card4" => Scripted::text(MERGE),
             _ => Scripted::text("It is under way."),
         };
@@ -105,7 +112,7 @@ fn script(req: &ProviderRequest, mode: &str) -> Scripted {
     match mode {
         "asks" => Scripted::text(ASKS),
         "merge" => Scripted::text(MERGE),
-        "closeout" => {
+        "closeout" | "noteask" => {
             let run = json!({"argv": ["sh", "-c", "echo tide"]});
             Scripted::tools("Running it.", &[("p_run", "proc_run", run)])
         }
@@ -286,6 +293,12 @@ async fn a_pass_holds_when_an_end_note_follows_it() {
     assert!(res.output.contains(MERGE), "{}", res.output);
     assert!(res.output.ends_with(CLOSED_OUT), "{}", res.output);
     assert!(!res.output.contains("`new`"), "{}", res.output);
+    let held = rows(&r.core, "reask.held");
+    assert_eq!(held.len(), 1, "{held:?}");
+    assert_eq!(
+        held[0]["loop"], 2,
+        "held at the question's own stop, before the end note"
+    );
     assert_eq!(rows(&r.core, "reask.passed").len(), 1);
     let body = reply_of(&r, &res.turn_id);
     assert!(body.get("withdrawn").is_none(), "{body}");
@@ -299,6 +312,36 @@ async fn a_pass_holds_when_an_end_note_follows_it() {
     assert!(texts.iter().any(|t| t == MERGE), "{texts:?}");
     assert!(texts.iter().all(|t| !t.contains("`new`")), "{texts:?}");
     assert_eq!(texts.last().map(String::as_str), Some(CLOSED_OUT));
+}
+
+/// The end note comes first (the stop asked nothing), and its answer asks
+/// again. That answer is no harness nudge, so the closing words run from the
+/// stop that asked nothing through the answer: the hold takes the asking
+/// loop's words alone, and the words before it stay in the output and the post.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_question_after_an_end_note_is_held_alone() {
+    let r = rig(false);
+    let (sid, _) = said_yes(&r).await;
+    let (res, calls) = r.turn(&sid, "noteask", "Finish the card.").await;
+    assert_eq!(
+        calls, 5,
+        "the command, the edit, the report, the end note's answer, the rewrite"
+    );
+    assert!(res.output.contains(WRITTEN), "{}", res.output);
+    assert!(res.output.ends_with(REWRITE), "{}", res.output);
+    assert!(!res.output.contains(NOTE_ASKS), "{}", res.output);
+    let held = rows(&r.core, "reask.held");
+    assert_eq!(held.len(), 1, "{held:?}");
+    assert_eq!(
+        (held[0]["loop"].as_u64(), held[0]["said"].as_str()),
+        (Some(3), Some("Want me to go on with item 5?"))
+    );
+    let body = reply_of(&r, &res.turn_id);
+    assert_eq!(body["withdrawn"], json!([3]));
+    let texts = r.core.outbox.reply_texts(&body);
+    assert!(texts.contains(&(2, WRITTEN.to_string())), "{texts:?}");
+    assert!(texts.contains(&(3, WITHDRAWN.to_string())), "{texts:?}");
+    assert!(texts.iter().all(|(_, t)| t != NOTE_ASKS), "{texts:?}");
 }
 
 /// With no yes on record (no pursuit), the same question goes out as it was:

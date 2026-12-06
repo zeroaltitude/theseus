@@ -14,9 +14,9 @@
 //!
 //! **What it does**, in a place that is not shared, with `[tasks] pursue` on
 //! and the session's nudges not off, under `may_continue`, once a turn, at a
-//! stop with no tool calls, first among the stop's notes: when the closing
-//! words put a question or an offer to the owner (`initiative::reask`), that
-//! message is held. One harness node, [`GUARD_TEXT`], and its `reask.held` row
+//! stop with no tool calls, first among the stop's notes: when the stop's own
+//! message (the loop that just answered) puts a question or an offer to the
+//! owner (`initiative::reask`), that message is held. One harness node, [`GUARD_TEXT`], and its `reask.held` row
 //! in one frame, and one more model call. The held words leave the turn's
 //! output and its post, and every place that showed them as they streamed is
 //! told the loop's words are now [`WITHDRAWN`] (a second `model.answered` for
@@ -34,7 +34,6 @@
 
 use theseus_kernel::Wake;
 
-use super::promise_step::closing_of;
 use super::{fact, nudge_step, Node, Result, Turn, TurnRunner};
 use crate::initiative::reask::{asked, Asked};
 use crate::pursuit::Pursuit;
@@ -79,6 +78,20 @@ pub fn waits_on_owner(wake: Option<&Wake>) -> bool {
     matches!(wake, Some(Wake::Confirm { .. } | Wake::Budget { .. }))
 }
 
+/// Where the asking loop's words begin in the turn's output, the break before
+/// them included: the output ends with them, since the loop that just answered
+/// wrote last. None when it does not (then nothing is held).
+fn held_from(output: &str, text: &str) -> Option<usize> {
+    let at = output.len().checked_sub(text.len())?;
+    if text.is_empty() || !output.is_char_boundary(at) || &output[at..] != text {
+        return None;
+    }
+    Some(match output[..at].strip_suffix("\n\n") {
+        Some(before) => before.len(),
+        None => at,
+    })
+}
+
 /// What the turn holds of the check, once a turn.
 #[derive(Default)]
 pub(super) struct Held {
@@ -96,6 +109,8 @@ struct Guarded {
     /// Where its words began in the output, the words (the break before them
     /// included), and the loop's own text, as the places were told it.
     from: usize,
+    /// Where the closing words began when it was held, for a pass to put back.
+    closing: usize,
     words: String,
     text: String,
     said: Vec<(u32, String)>,
@@ -115,10 +130,16 @@ impl Held {
 
 impl TurnRunner {
     /// At a stop, before the stop's other notes: true when the turn goes on
-    /// once more because its closing words asked the owner something while a
-    /// pursuit carries his yes. At the first stop after that hold, the
+    /// once more because the stop's own message asked the owner something
+    /// while a pursuit carries his yes. At the first stop after that hold, the
     /// model's answer is read instead, and nothing else is done. `i` is the
     /// loop's index.
+    ///
+    /// The stop's own message is the loop that just answered, whose words are
+    /// the output's last: each stop's message is read at its own stop, this
+    /// check first, so no question waits for a later one. An end note's answer
+    /// is no harness nudge and does not move the closing words' mark, so those
+    /// can span two loops; the hold takes the asking loop's words alone.
     pub(super) fn reask_guard(&self, t: &mut Turn<'_>, i: u32) -> Result<bool> {
         if t.stop_reason != "no_tool_calls" {
             return Ok(false);
@@ -128,7 +149,11 @@ impl TurnRunner {
             return Ok(false);
         }
         // The words first, which read nothing: most stops ask the owner nothing.
-        let Some(a) = asked(closing_of(&t.output, t.promise.closing)) else {
+        let text = t.last.as_ref().map(|r| r.text.as_str()).unwrap_or_default();
+        let Some(a) = asked(text) else {
+            return Ok(false);
+        };
+        let Some(from) = held_from(&t.output, text) else {
             return Ok(false);
         };
         if !self.reask_here(t)? {
@@ -146,7 +171,7 @@ impl TurnRunner {
         if !self.may_continue(t)? {
             return Ok(false);
         }
-        Self::hold_reask(t, a, p, i)?;
+        Self::hold_reask(t, a, p, (i, from))?;
         Ok(true)
     }
 
@@ -175,7 +200,7 @@ impl TurnRunner {
     /// The hold: its row and its node in one frame (the row waits for the
     /// node's), the held words out of the output and the post, the places told
     /// they are withdrawn, and the turn goes on.
-    fn hold_reask(t: &mut Turn<'_>, a: Asked, p: &Pursuit, i: u32) -> Result<()> {
+    fn hold_reask(t: &mut Turn<'_>, a: Asked, p: &Pursuit, (i, from): (u32, usize)) -> Result<()> {
         t.record(&fact::initiative::ReaskHeld {
             said: &a.said,
             form: a.form,
@@ -193,10 +218,7 @@ impl TurnRunner {
         t.tc.store.append(&[node.record()?])?;
         nudge_step::relayed(t, &node);
         t.nudge.went_on();
-        // plain cut: the turn's own output at the closing words' mark, where the held message began
-        let from = t
-            .output
-            .floor_char_boundary(t.promise.closing.min(t.output.len()));
+        // plain cut: the turn's own output where the asking loop's words began (`held_from`)
         let words = t.output.split_off(from);
         let said = t.said.iter().filter(|(l, _)| *l == i).cloned().collect();
         t.said.retain(|(l, _)| *l != i);
@@ -211,6 +233,7 @@ impl TurnRunner {
             asked: a,
             loop_index: i,
             from,
+            closing: t.promise.closing.min(from),
             words,
             text,
             said,
@@ -243,7 +266,7 @@ impl TurnRunner {
         t.output.push_str(&g.words);
         t.said.retain(|(l, _)| *l < g.loop_index);
         t.said.extend(g.said);
-        t.promise.closing = at;
+        t.promise.closing = g.closing;
         t.record(&fact::initiative::ReaskPassed {
             said: &g.asked.said,
             loop_index: g.loop_index,
@@ -280,6 +303,22 @@ mod tests {
         assert!(GUARD_TEXT.contains(crate::content::NOT_FOR_THE_PERSON));
         assert!(GUARD_TEXT.contains("the one word `new`"));
         assert!(GUARD_TEXT.ends_with(']'));
+    }
+
+    /// The asking loop's words are the output's last, the break before them
+    /// included; anything else is not held.
+    #[test]
+    fn the_held_words_are_the_asking_loops_alone() {
+        assert_eq!(
+            held_from("Item 4 is written.\n\nWant more?", "Want more?"),
+            Some(18)
+        );
+        assert_eq!(held_from("Want more?", "Want more?"), Some(0));
+        assert_eq!(
+            held_from("Item 4 is written.\n\nWant more?", "Other?"),
+            None
+        );
+        assert_eq!(held_from("", ""), None);
     }
 
     /// A card of the task or a budget question waits on the owner; its own

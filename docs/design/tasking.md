@@ -168,16 +168,16 @@ Code: `crates/theseus-core/src/turn/reask_step.rs`, the reader in `crates/theseu
   - so phrases cannot find them: the best pre-registered phrase reader kept 7 of 25 at a precision of 18%, and a
     reader of his yes found 13 of the 50 approvals at a precision of 72%. Telling a re-ask from a new question takes
     what he said yes to.
-- **The rule.** While a pursuit carries his yes and goes on (`going_here`: the turn is its own, or of the
-  conversation that opened it; not while one of them waits on him, by its record, by his pause, or by a card or a
-  budget question of its task), a reply whose closing words put a question or an offer to him is
-  held once, at a stop with no tool calls, first among the stop's notes, under `may_continue`, with `[tasks] pursue`
-  on, outside a shared place and with the session's nudges not off. The reader takes every question or offer (the
+- **The rule.** While a pursuit carries his yes and goes on (`going_here`: the turn is its own, or of the conversation
+  that opened it; not while one of them waits on him, by its record, by his pause, or by a card or a budget question
+  of its task), a reply whose stop message (the loop that just answered) puts a question or an offer to him is held
+  once, at a stop with no tool calls, first among the stop's notes, under `may_continue`, with `[tasks] pursue` on,
+  outside a shared place and with the session's nudges not off. The reader takes every question or offer (the
   sentences the promise reader skips as waiting on the person); the model, which reads the conversation, decides.
   Measured on the labelled replies after that choice: it finds 23 of the 25 re-asks (17 are offers with no question
   mark), and fires on 53 of 54 new questions and on 41 of 74 replies that asked nothing (a sentence of scope such as
-  "nothing ships without your yes"); each such hold is one more call, answered `new`. While a pursuit goes on, most
-  of its conversation's replies pay that call.
+  "nothing ships without your yes"); each such hold is one more call, answered `new`. While a pursuit goes on, most of
+  its conversation's replies pay that call.
 - **The hold.** One harness node (`harness:reask`, a constant text) and its `reask.held` row in one frame, and one
   more model call. The held words leave the turn's output and its post. The model writes its reply again without
   the question and goes on (in the pursuit's own turn, it takes the step), or answers the one word `new` when its
