@@ -90,6 +90,26 @@ runs with the view the build that started it gave it: it never unlocks an agent 
 B2 and B1). What the mask cannot do is change the view of a job that is already running: a job started before an install
 keeps the view its own build gave it until it ends.
 
+A cover holds only for a path there when a child starts (review r3's B2): a directory made later shows in the child.
+So the daemon makes what it covers of a GnuPG home that is a directory and not there yet, this user's alone (0700, as
+gpg makes them), before it starts a job: the home and its key files' directory (`private-keys-v1.d`, there before the
+key's first import), or the whole home where it is covered whole; at its start for the job environment's home, and for
+each child's own home as its mask is made (`signing::make_covered_dirs`, `Sandbox::mask_for`). What this user cannot
+make there, this user's agent cannot make either. The agent's sockets are asked for, not assumed (review r3's B3):
+every `*-socket` entry `gpgconf --list-dirs` lists (the agent's four and dirmngr's), every `*-socket` option of the
+home's `gpg-agent.conf` (an `extra-socket` or `browser-socket` there is in no gpgconf listing), and, at the setup,
+where the running agent itself listens (its pid from `GETINFO pid`, its sockets from `/proc/<pid>/fd` and
+`/proc/net/unix`). A socket inside a directory a job gets of its own needs no cover; one in the GnuPG home has the
+whole home covered; any other is covered by its name, from the daemon's start on, and since such a cover holds only
+while the socket is there (an agent that makes it again unlinks the covered one), there is then no door and nothing
+is preset. Where the agent's own sockets cannot be read, there is no door either.
+
+**Installing the first build with the door (#232, review r3's B1).** A job started under #231 and still running at the
+restart keeps #231's view, which covers nothing of the GnuPG home: it can read the encrypted key files, and no mask can
+change a running process's view. The daemon holds its preset while such a job runs, but that does not hide the files.
+So the #232 restart is done with no Theseus job running (the operator checks, or lets them end first); every job after
+it gets the covers.
+
 What a job can still do: have that key, and no other, sign anything while it is unlocked.
 
 Not `[sandbox]`'s `CREDENTIALS` (`~/.aws`, cargo's): L0 keeps the operator's own credentials, as it always has. A

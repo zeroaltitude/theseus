@@ -503,19 +503,31 @@ fn a_homes_covers_follow_where_the_agent_keeps_its_sockets_and_the_childs_own_ho
 #[test]
 fn a_childs_own_gnupg_home_is_covered_once_signing_names_a_key() {
     let sandbox = crate::sandbox::Sandbox::new(&Default::default(), &[], &[]);
-    let env = vec![("GNUPGHOME".to_string(), "/elsewhere/gnupg".to_string())];
+    // mask_for makes what it covers that is not there yet (review r3's B2): a scratch home.
+    let dir = tempfile::tempdir().unwrap();
+    let elsewhere = dir.path().canonicalize().unwrap().join("elsewhere");
+    let home = elsewhere.join("gnupg");
+    let env = vec![("GNUPGHOME".to_string(), home.to_string_lossy().into_owned())];
     let before = sandbox.mask_for(&env);
     assert!(
-        !before.hide.iter().any(|p| p.starts_with("/elsewhere")),
+        !before.hide.iter().any(|p| p.starts_with(&elsewhere)),
         "{:?}",
         before.hide
+    );
+    assert!(
+        !elsewhere.exists(),
+        "nothing is made before signing names a key"
     );
     sandbox.cover_gnupg_homes();
     let after = sandbox.mask_for(&env);
     assert!(
-        after.hide.iter().any(|p| p.starts_with("/elsewhere/gnupg")),
+        after.hide.iter().any(|p| p.starts_with(&home)),
         "{:?}",
         after.hide
+    );
+    assert!(
+        home.is_dir(),
+        "the covered home is made before the child starts"
     );
     assert_eq!(
         sandbox.mask().hide,
@@ -557,4 +569,184 @@ fn a_wrapper_of_this_spool_is_told_from_any_other_process() {
         "a job's own command line after -- is not the wrapper's"
     );
     assert!(super::started(std::process::id()).is_some());
+}
+
+/// A stand-in `gpgconf` in a scratch `bin`, whose `--list-dirs` prints `listing`; the environment
+/// a job would run it with.
+fn fake_gpgconf(bin: &Path, listing: &str) -> Vec<(String, String)> {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::create_dir_all(bin).unwrap();
+    let path = bin.join("gpgconf");
+    std::fs::write(
+        &path,
+        format!("#!/bin/sh\ncat <<'LISTING'\n{listing}LISTING\n"),
+    )
+    .unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    vec![(
+        "PATH".to_string(),
+        format!("{}:/usr/bin:/bin", bin.display()),
+    )]
+}
+
+/// gpg's standard listing: its five sockets under the socket directory `sd`, and the home `h`.
+fn standard_listing(sd: &Path, h: &Path) -> String {
+    let (sd, h) = (sd.display(), h.display());
+    format!(
+        "sysconfdir:/etc/gnupg\nbindir:/usr/bin\nhomedir:{h}\nsocketdir:{sd}\n\
+         dirmngr-socket:{sd}/S.dirmngr\nagent-ssh-socket:{sd}/S.gpg-agent.ssh\n\
+         agent-extra-socket:{sd}/S.gpg-agent.extra\nagent-browser-socket:{sd}/S.gpg-agent.browser\n\
+         agent-socket:{sd}/S.gpg-agent\n"
+    )
+}
+
+/// The agent's sockets are what gpgconf lists (every `*-socket` entry, its escapes read back) and
+/// what its `gpg-agent.conf` names, which no gpgconf lists (review r3's B3); not names assumed.
+#[test]
+fn the_agents_sockets_are_asked_for_not_assumed() {
+    let sd = Path::new("/run/user/1000/gnupg");
+    let listed = super::listed_sockets(&standard_listing(sd, Path::new("/h/.gnupg")));
+    let five: Vec<PathBuf> = [
+        "S.dirmngr",
+        "S.gpg-agent.ssh",
+        "S.gpg-agent.extra",
+        "S.gpg-agent.browser",
+        "S.gpg-agent",
+    ]
+    .iter()
+    .map(|s| sd.join(s))
+    .collect();
+    assert_eq!(listed, five);
+    assert_eq!(
+        super::listed_sockets("agent-extra-socket:/odd%3aplace/x.sock\nhomedir:/h\n"),
+        vec![PathBuf::from("/odd:place/x.sock")]
+    );
+    let conf = "# extra-socket /commented/out\nallow-preset-passphrase\n\
+                extra-socket /srv/shared/custom-extra.sock\n  browser-socket \"/srv/b.sock\"\n\
+                default-cache-ttl 600\nssh-socket relative.sock\n";
+    assert_eq!(
+        super::configured_sockets(conf),
+        vec![
+            PathBuf::from("/srv/shared/custom-extra.sock"),
+            PathBuf::from("/srv/b.sock"),
+            PathBuf::from("/relative.sock"),
+        ]
+    );
+}
+
+/// A socket inside a directory a job gets of its own needs no cover; one in the GnuPG home has the
+/// whole home covered; any other is covered by its name and is a shared one: no door.
+#[test]
+fn a_socket_in_a_shared_directory_is_covered_and_named() {
+    let private = vec![PathBuf::from("/run/user/1000")];
+    let home = Path::new("/h/.gnupg");
+    let sockets = vec![
+        PathBuf::from("/run/user/1000/gnupg/S.gpg-agent"),
+        home.join("custom.sock"),
+        home.join("S.gpg-agent.extra"),
+        PathBuf::from("/srv/shared/custom-extra.sock"),
+    ];
+    let (covers, shared) = super::socket_covers(&sockets, home, &private);
+    assert_eq!(
+        covers,
+        vec![
+            home.to_path_buf(),
+            PathBuf::from("/srv/shared/custom-extra.sock")
+        ]
+    );
+    assert_eq!(shared, vec![PathBuf::from("/srv/shared/custom-extra.sock")]);
+    let (covers, shared) = super::socket_covers(&sockets[..1], home, &private);
+    assert!(covers.is_empty() && shared.is_empty());
+}
+
+/// The sockets a process holds are read off `/proc`: this test's own listener, at its path.
+#[test]
+fn a_processs_own_sockets_are_read_off_proc() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().canonicalize().unwrap().join("listening.sock");
+    let _l = std::os::unix::net::UnixListener::bind(&path).unwrap();
+    let held = super::sockets_of(std::process::id());
+    assert!(held.contains(&path), "{held:?}");
+    assert!(super::sockets_of(u32::MAX).is_empty());
+}
+
+/// With a stand-in gpgconf giving the extra socket a custom name in a shared directory, the
+/// daemon's start covers it for the first job, beside the standard ones it lists under the socket
+/// directory; a custom socket gpg-agent.conf names in the home has the whole home covered.
+#[test]
+fn a_custom_socket_name_from_gpgconf_or_the_agents_conf_is_covered_from_the_start() {
+    let dir = tempfile::tempdir().unwrap();
+    let base = dir.path().canonicalize().unwrap();
+    let (home, shared) = (base.join("gnupg"), base.join("shared"));
+    let sd = base.join("sockets");
+    let listing = standard_listing(&sd, &home).replace(
+        &format!("agent-extra-socket:{}/S.gpg-agent.extra", sd.display()),
+        &format!("agent-extra-socket:{}/custom-extra.sock", shared.display()),
+    );
+    let mut env = fake_gpgconf(&base.join("bin"), &listing);
+    env.push(("GNUPGHOME".into(), home.to_string_lossy().into_owned()));
+    let found = super::sockets_before(&home, &env);
+    assert!(
+        found.contains(&shared.join("custom-extra.sock")),
+        "{found:?}"
+    );
+    for s in [
+        "S.dirmngr",
+        "S.gpg-agent.ssh",
+        "S.gpg-agent.browser",
+        "S.gpg-agent",
+    ] {
+        assert!(found.contains(&sd.join(s)), "{s}: {found:?}");
+    }
+    assert!(!found.contains(&sd.join("S.gpg-agent.extra")), "{found:?}");
+
+    let mut cfg = crate::Config::example();
+    cfg.server.state_dir = base.join("state").to_string_lossy().into_owned();
+    cfg.signing.key = Some("0123456789ABCDEF0123456789ABCDEF01234567".into());
+    let sandbox = crate::sandbox::Sandbox::new(&Default::default(), &[], &[]);
+    super::cover_from_the_start(&cfg, &env, &sandbox);
+    let hide = sandbox.mask().hide;
+    assert!(hide.contains(&shared.join("custom-extra.sock")), "{hide:?}");
+    assert!(home.is_dir(), "the home is made before the first job");
+
+    // gpg-agent.conf's own socket, in the home: the home is covered whole.
+    std::fs::write(
+        home.join("gpg-agent.conf"),
+        format!("browser-socket {}/custom-browser.sock\n", home.display()),
+    )
+    .unwrap();
+    let sandbox = crate::sandbox::Sandbox::new(&Default::default(), &[], &[]);
+    super::cover_from_the_start(&cfg, &env, &sandbox);
+    assert!(
+        sandbox.mask().hide.contains(&home),
+        "{:?}",
+        sandbox.mask().hide
+    );
+}
+
+/// What is covered of a GnuPG home that is a directory and not there yet is made, this user's
+/// alone, before a child starts (review r3's B2): the home and its key files' directory where the
+/// sockets are in the runtime directory, the whole home where they are in it. A link is left be.
+#[test]
+fn a_covered_directory_not_there_yet_is_made_owner_only() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let base = dir.path().canonicalize().unwrap();
+    let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+    let runtime = base.join("a/gnupg");
+    super::make_covered_dirs(&runtime, true).unwrap();
+    assert_eq!(mode(&runtime), 0o700);
+    assert_eq!(mode(&runtime.join(super::KEYS)), 0o700);
+    let whole = base.join("b/gnupg");
+    super::make_covered_dirs(&whole, false).unwrap();
+    assert_eq!(mode(&whole), 0o700);
+    assert!(!whole.join(super::KEYS).exists());
+    let target = base.join("target");
+    std::fs::create_dir(&target).unwrap();
+    std::os::unix::fs::symlink(&target, base.join("link")).unwrap();
+    super::make_covered_dirs(&base.join("link"), false).unwrap();
+    assert!(std::fs::symlink_metadata(base.join("link"))
+        .unwrap()
+        .file_type()
+        .is_symlink());
 }

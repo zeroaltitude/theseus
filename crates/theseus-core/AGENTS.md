@@ -814,7 +814,11 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   presets the key's passphrase on its own agent connection (`PRESET_PASSPHRASE`, no program) once it serves and
   whenever a signature finds the key locked, and never when there is no door. From the first job on
   (`covers_from_the_start`, at the runtime's build) the mask hides the door's directory, the agent's key files and its
-  home sockets. Rows `signing.ready`, `.preset`, `.signed`, `.refused`; startup phase `signing`. Tests: `signing/tests.rs` (a stand-in agent that records what reaches it), `tests_signing.rs` (the
+  home sockets; a covered directory not there yet is made 0700 before any child starts (`make_covered_dirs`, also in
+  `Sandbox::mask_for`), and the agent's sockets are asked for (gpgconf's `*-socket` entries, `gpg-agent.conf`'s
+  `*-socket` options, the running agent's own via `GETINFO pid` and `/proc`), never assumed: one in a shared
+  directory means no door and no preset. A job started before the first build with the door keeps its old view: that
+  install's restart is done with no job running (docs/design/shell-mask.md). Rows `signing.ready`, `.preset`, `.signed`, `.refused`; startup phase `signing`. Tests: `signing/tests.rs` (a stand-in agent that records what reaches it), `tests_signing.rs` (the
   real gpg-agent and a masked `git commit -S`; it says why and runs nothing with no gpg or no `/run/user/<uid>`).
   A URL whose host is a private address waits for approval (`listed`) and only an approved fetch reaches it,
   unless `[policy] private_addresses = "open"` (theseus-7gir.20, the bench profile's), which lifts both

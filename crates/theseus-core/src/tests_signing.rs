@@ -365,16 +365,75 @@ async fn the_covers_hold_from_the_first_job_before_the_setup() {
     assert!(made.is_dir(), "the door's directory is made with the core");
     let hide = r.core.tools.sandbox.mask().hide;
     assert!(hide.contains(&made), "{hide:?}");
-    let home = PathBuf::from(std::env::var("HOME").unwrap()).join(".gnupg");
-    for p in ["private-keys-v1.d", "S.gpg-agent", "S.gpg-agent.ssh"] {
-        assert!(hide.contains(&home.join(p)), "{p}: {hide:?}");
+    // Placement-aware (review r3's B4): the same host placement production picks;
+    // `signing/tests.rs` checks both placements' covers explicitly.
+    let env = r.core.tools.job_base_env();
+    for p in crate::signing::env_covers(&env) {
+        assert!(hide.contains(&p), "{p:?}: {hide:?}");
     }
-    let named = crate::signing::covers_from_the_start(
-        &r.state,
-        &[("GNUPGHOME".to_string(), "/elsewhere/gnupg".to_string())],
+    let env = vec![("GNUPGHOME".to_string(), "/elsewhere/gnupg".to_string())];
+    let named = crate::signing::covers_from_the_start(&r.state, &env);
+    for p in crate::signing::env_covers(&env) {
+        assert!(named.contains(&p), "{p:?}: {named:?}");
+    }
+}
+
+/// A masked job whose GnuPG home has no key files' directory yet when it starts (before a first
+/// import) never sees the key a later import puts there (review r3's B2): the daemon made the
+/// directory, this user's alone, before the job started, so its cover held from the job's first
+/// moment. The home itself stays in view: a file made there later is seen, the control.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_key_directory_made_after_a_job_started_stays_out_of_its_view() {
+    if !can_run() {
+        return;
+    }
+    let (dir, base) = base();
+    let home = base.join("fresh-gnupg");
+    let watch = base.join("work");
+    let late = format!(
+        "touch {w}/started; for i in $(seq 1 200); do [ -e {w}/go ] && break; sleep 0.05; done; \
+         echo '[late]'; ls -A \"$GNUPGHOME/private-keys-v1.d\"; \
+         cat \"$GNUPGHOME/private-keys-v1.d/canary.key\" 2>/dev/null; cat \"$GNUPGHOME/seen.txt\"; \
+         echo '[/late]'",
+        w = watch.display()
     );
-    assert!(named.contains(&PathBuf::from("/elsewhere/gnupg/private-keys-v1.d")));
-    assert!(named.contains(&PathBuf::from("/elsewhere/gnupg/S.gpg-agent.extra")));
+    let steps = vec![json!({
+        "command": late,
+        "env": {"GNUPGHOME": home.to_string_lossy()},
+        "timeout_secs": 30,
+    })];
+    let r = rig(dir, base, "0123456789ABCDEF0123456789ABCDEF01234567", steps);
+    let host = async {
+        for _ in 0..400 {
+            if watch.join("started").exists() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        }
+        assert!(watch.join("started").exists(), "the job started");
+        // The host's first import: the key files' directory and a key in it, after the job began.
+        std::fs::create_dir_all(home.join("private-keys-v1.d")).unwrap();
+        std::fs::write(home.join("private-keys-v1.d/canary.key"), "CANARY-KEY-FILE").unwrap();
+        std::fs::write(home.join("seen.txt"), "SEEN-IN-HOME").unwrap();
+        std::fs::write(watch.join("go"), "").unwrap();
+    };
+    let ((out, _), ()) = tokio::join!(r.step("wait for the import"), host);
+    assert!(out.contains("[late]") && out.contains("[/late]"), "{out}");
+    assert!(
+        out.contains("SEEN-IN-HOME"),
+        "the home itself stays in view: {out}"
+    );
+    assert!(
+        !out.contains("CANARY-KEY-FILE"),
+        "a later key file is out of view: {out}"
+    );
+    assert!(!out.contains("canary.key"), "{out}");
+    use std::os::unix::fs::PermissionsExt;
+    let mode = std::fs::metadata(home.join("private-keys-v1.d"))
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o777, 0o700, "made this user's alone");
 }
 
 /// The job's output: the commit signed and verified, every other request refused, and neither the

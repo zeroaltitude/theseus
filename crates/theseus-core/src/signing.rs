@@ -275,11 +275,13 @@ pub fn parts_of(listing: &str, key: &str) -> Option<Parts> {
     found.then_some(parts)
 }
 
-/// What the setup found: where a job's gpg finds its agent, its GnuPG home, and the key's parts.
+/// What the setup found: where a job's gpg finds its agent, its GnuPG home, the key's parts, and
+/// every socket `gpgconf --list-dirs` lists.
 struct Found {
     agent: PathBuf,
     home: PathBuf,
     parts: Parts,
+    sockets: Vec<PathBuf>,
 }
 
 /// A path as `gpgconf --list-dirs` prints it, its `%XX` escapes (a colon, a percent sign) read back.
@@ -311,9 +313,12 @@ fn unescaped(s: &str) -> PathBuf {
 /// Ask gpg, with a job's environment, where the agent listens, where its home is, and what the
 /// key's parts are.
 async fn find(key: &str, env: &[(String, String)]) -> Result<Found, String> {
-    let dirs = run("gpgconf", &["--list-dirs", "agent-socket", "homedir"], env).await?;
-    let mut lines = dirs.lines().map(unescaped);
-    let (Some(agent), Some(home)) = (lines.next(), lines.next()) else {
+    let dirs = run("gpgconf", &["--list-dirs"], env).await?;
+    let entry = |name: &str| {
+        dirs.lines()
+            .find_map(|l| l.strip_prefix(name)?.strip_prefix(':').map(unescaped))
+    };
+    let (Some(agent), Some(home)) = (entry("agent-socket"), entry("homedir")) else {
         return Err(format!("gpgconf named no agent socket and home ({dirs:?})"));
     };
     if !agent.is_absolute() || !home.is_absolute() {
@@ -341,7 +346,186 @@ async fn find(key: &str, env: &[(String, String)]) -> Result<Found, String> {
     if parts.sign.is_empty() {
         return Err(format!("the key {key} has no part that may sign"));
     }
-    Ok(Found { agent, home, parts })
+    let sockets = listed_sockets(&dirs);
+    Ok(Found {
+        agent,
+        home,
+        parts,
+        sockets,
+    })
+}
+
+/// Every socket `gpgconf --list-dirs`, asked for all of it, lists: its `*-socket` entries (the
+/// agent's own four and dirmngr's, wherever this gpg puts them), absolute paths alone.
+pub fn listed_sockets(dirs: &str) -> Vec<PathBuf> {
+    dirs.lines()
+        .filter_map(|l| l.split_once(':'))
+        .filter(|(name, _)| name.ends_with("-socket"))
+        .map(|(_, v)| unescaped(v))
+        .filter(|p| p.is_absolute())
+        .collect()
+}
+
+/// The sockets a `gpg-agent.conf` names for the agent (`extra-socket`, `browser-socket`, and any
+/// other `*-socket` option), which no `gpgconf --list-dirs` reports (review r3's B3). A relative
+/// name is the agent's, which runs from `/`.
+pub fn configured_sockets(conf: &str) -> Vec<PathBuf> {
+    conf.lines()
+        .map(str::trim)
+        .filter(|l| !l.starts_with('#'))
+        .filter_map(|l| l.split_once(|c: char| c.is_ascii_whitespace()))
+        .filter(|(name, _)| name.ends_with("-socket"))
+        .map(|(_, v)| v.trim().trim_matches('"'))
+        .filter(|v| !v.is_empty())
+        .map(|v| Path::new("/").join(v))
+        .collect()
+}
+
+/// The paths of the Unix sockets process `pid` holds (`/proc/<pid>/fd` read against
+/// `/proc/net/unix`): an agent's own listening sockets, whatever named them (review r3's B3).
+pub fn sockets_of(pid: u32) -> Vec<PathBuf> {
+    let Ok(fds) = std::fs::read_dir(format!("/proc/{pid}/fd")) else {
+        return Vec::new();
+    };
+    let inodes: std::collections::HashSet<String> = fds
+        .flatten()
+        .filter_map(|e| std::fs::read_link(e.path()).ok())
+        .filter_map(|l| {
+            let l = l.to_str()?;
+            Some(l.strip_prefix("socket:[")?.strip_suffix(']')?.to_string())
+        })
+        .collect();
+    let table = std::fs::read_to_string("/proc/net/unix").unwrap_or_default();
+    let mut out: Vec<PathBuf> = Vec::new();
+    for line in table.lines().skip(1) {
+        // Num RefCount Protocol Flags Type St Inode Path
+        let f: Vec<&str> = line.splitn(8, ' ').filter(|s| !s.is_empty()).collect();
+        let (Some(inode), Some(path)) = (f.get(6), f.get(7)) else {
+            continue;
+        };
+        let path = PathBuf::from(path.trim_end());
+        if inodes.contains(*inode) && path.is_absolute() && !out.contains(&path) {
+            out.push(path);
+        }
+    }
+    out
+}
+
+/// What covers the sockets `sockets` for every job: none for a socket inside one of `private` (a
+/// directory each job gets of its own, covered whole), the whole home `home` for one inside it, its
+/// own name for any other; and the sockets of that last kind, in a directory every job shares,
+/// where a cover of a name holds only while the socket is there (an agent that makes it again
+/// unlinks the covered one) and so is no boundary: with one, there is no door and no preset.
+pub fn socket_covers(
+    sockets: &[PathBuf],
+    home: &Path,
+    private: &[PathBuf],
+) -> (Vec<PathBuf>, Vec<PathBuf>) {
+    let (mut covers, mut shared) = (Vec::new(), Vec::new());
+    for s in sockets {
+        let cover = if private.iter().any(|p| s.starts_with(p) && s != p) {
+            continue;
+        } else if s.starts_with(home) {
+            home.to_path_buf()
+        } else {
+            shared.push(s.clone());
+            s.clone()
+        };
+        if !covers.contains(&cover) {
+            covers.push(cover);
+        }
+    }
+    (covers, shared)
+}
+
+/// The sockets of the agent of the GnuPG home `home` known before it runs, for the daemon's first
+/// job: what `gpgconf --list-dirs` lists with the job environment `env`, and what the home's
+/// `gpg-agent.conf` names.
+fn sockets_before(home: &Path, env: &[(String, String)]) -> Vec<PathBuf> {
+    let mut out = run_now("gpgconf", &["--list-dirs"], env)
+        .map(|d| listed_sockets(&d))
+        .unwrap_or_else(|e| {
+            tracing::warn!(error = %e, "signing: gpgconf's sockets");
+            Vec::new()
+        });
+    if let Ok(conf) = std::fs::read_to_string(home.join("gpg-agent.conf")) {
+        out.extend(configured_sockets(&conf));
+    }
+    out
+}
+
+/// [`run`], waited for here: at the daemon's start, before any job.
+fn run_now(program: &str, args: &[&str], env: &[(String, String)]) -> Result<String, String> {
+    use std::io::Read;
+    use theseus_kernel::children::{self, Kind};
+    let mut cmd = std::process::Command::new(program);
+    cmd.args(args)
+        .env_clear()
+        .envs(env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    let mut child = children::spawn(Kind::Owned, || cmd.spawn(), |c| Some(c.id()))
+        .map_err(|e| format!("{program} did not start: {e}"))?;
+    let until = Instant::now() + GPG_WAIT;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(s)) => break s,
+            Ok(None) if Instant::now() < until => {
+                std::thread::sleep(std::time::Duration::from_millis(10))
+            }
+            Ok(None) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!("{program} took over {GPG_WAIT:?}"));
+            }
+            Err(e) => return Err(format!("{program} could not be waited for: {e}")),
+        }
+    };
+    if !status.success() {
+        return Err(format!("{program} exited {status}"));
+    }
+    let mut out = String::new();
+    if let Some(mut o) = child.stdout.take() {
+        o.read_to_string(&mut out)
+            .map_err(|e| format!("{program}'s output: {e}"))?;
+    }
+    Ok(out)
+}
+
+/// Make what [`home_covers`] covers of `home` that is a directory and not there yet, this user's
+/// alone (0700) as gpg makes it: the whole home where it is covered whole (`runtime` false), the
+/// home and its key files' directory otherwise. A cover of a path not there when a child starts
+/// holds nothing, and the path, made later, would show in that child (review r3's B2); so these are
+/// made before a child starts. What this user cannot make, this user's agent cannot make either.
+pub fn make_covered_dirs(home: &Path, runtime: bool) -> Result<(), String> {
+    use std::os::unix::fs::DirBuilderExt;
+    let dirs = if runtime {
+        vec![home.to_path_buf(), home.join(KEYS)]
+    } else {
+        vec![home.to_path_buf()]
+    };
+    for d in dirs {
+        if std::fs::symlink_metadata(&d).is_ok() {
+            continue;
+        }
+        std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&d)
+            .map_err(|e| format!("{}: {e}", d.display()))?;
+    }
+    Ok(())
+}
+
+/// [`make_covered_dirs`] for the GnuPG home `env` names, where gpg would put the agent's sockets
+/// on this host.
+pub fn make_env_dirs(env: &[(String, String)]) {
+    if let Some(h) = gnupg_home(env) {
+        if let Err(e) = make_covered_dirs(&h, runtime_dir_usable()) {
+            tracing::warn!(error = %e, "signing: a covered GnuPG directory");
+        }
+    }
 }
 
 /// The agent's key files, in its GnuPG home.
@@ -380,8 +564,16 @@ pub(crate) fn cover_from_the_start(
     if cfg.signing.key.is_none() {
         return;
     }
+    make_env_dirs(env);
     for p in covers_from_the_start(&cfg.state_dir(), env) {
         sandbox.hide(p);
+    }
+    if let Some(home) = gnupg_home(env) {
+        let private = crate::sandbox::private_dirs();
+        let (covers, _) = socket_covers(&sockets_before(&home, env), &home, &private);
+        for p in covers {
+            sandbox.hide(p);
+        }
     }
     sandbox.cover_gnupg_homes();
 }
@@ -487,16 +679,31 @@ fn started(pid: u32) -> Option<u64> {
         .ok()
 }
 
-/// The agent's sockets beside its main one, `agent`, whatever it is named.
-fn sockets_beside(agent: &Path) -> Vec<PathBuf> {
-    let name = agent.file_name().map(|n| n.to_string_lossy().into_owned());
-    let mut out = vec![agent.to_path_buf()];
-    if let Some(name) = name {
-        for more in ["extra", "browser", "ssh"] {
-            out.push(agent.with_file_name(format!("{name}.{more}")));
-        }
+/// The agent's own answer to where it listens: its pid (`GETINFO pid`), then the sockets that
+/// process holds ([`sockets_of`]); refused when its main socket, `agent`, is not among them.
+async fn agent_sockets(agent: &Path) -> Result<Vec<PathBuf>, String> {
+    let mut a = door::Agent::open(agent)
+        .await
+        .map_err(|e| format!("the agent did not answer: {e}"))?;
+    let mut lines: Vec<u8> = Vec::new();
+    let ended = a
+        .ask(b"GETINFO pid", Some(&mut lines))
+        .await
+        .map_err(|e| format!("the agent did not answer: {e}"))?;
+    let pid = String::from_utf8_lossy(&lines)
+        .lines()
+        .find_map(|l| l.strip_prefix("D ")?.trim().parse::<u32>().ok());
+    let (door::Ended::Ok, Some(pid)) = (ended, pid) else {
+        return Err("the agent did not say its pid".into());
+    };
+    let found = sockets_of(pid);
+    if !found.iter().any(|s| s == agent) {
+        return Err(format!(
+            "the agent's sockets could not be read (pid {pid} holds no {})",
+            agent.display()
+        ));
     }
-    out
+    Ok(found)
 }
 
 /// The door's directory, this user's alone (0700), made when it is not there; refused when what is
@@ -700,23 +907,50 @@ impl crate::Core {
         let found = find(key, env).await?;
         // The agent's own key files: a job's gpg never needs them (the agent does every secret-key
         // operation), and a job that read one would carry the key, if protected, into a turn.
+        if let Err(e) = make_covered_dirs(&found.home, true) {
+            tracing::warn!(error = %e, "signing: a covered GnuPG directory");
+        }
         self.tools.sandbox.hide(found.home.join(KEYS));
+        // Every socket the agent has, by what gpgconf lists, what its gpg-agent.conf names and
+        // where the running agent itself listens, not the names gpg uses by default (review r3's
+        // B3). One whose listening could not be read leaves every listed socket covered, no door.
+        let mut sockets = vec![found.agent.clone()];
+        sockets.extend(found.sockets.iter().cloned());
+        if let Ok(conf) = std::fs::read_to_string(found.home.join("gpg-agent.conf")) {
+            sockets.extend(configured_sockets(&conf));
+        }
+        let heard = agent_sockets(&found.agent).await;
+        if let Ok(own) = &heard {
+            sockets.extend(own.iter().cloned());
+        }
+        let (covers, shared) = socket_covers(&sockets, &found.home, private);
+        for c in covers {
+            self.tools.sandbox.hide(c);
+        }
         let inside = private
             .iter()
             .any(|p| found.agent.starts_with(p) && found.agent != *p);
-        if !inside {
-            // A cover of the socket's name holds only for a socket there when a child starts: where
-            // the agent keeps its sockets in its home, the whole home is covered (review r2's B2).
-            if found.agent.parent() == Some(found.home.as_path()) {
-                self.tools.sandbox.hide(found.home.clone());
-            }
-            for s in sockets_beside(&found.agent) {
-                self.tools.sandbox.hide(s);
-            }
-            let why = format!(
-                "gpg's agent socket {} is not inside a directory a job gets of its own, so there is \
-                 no door, its sockets are covered for every job, and nothing is preset",
+        let why = if !inside {
+            Some(format!(
+                "gpg's agent socket {} is not inside a directory a job gets of its own",
                 found.agent.display()
+            ))
+        } else if !shared.is_empty() {
+            Some(format!(
+                "the agent also listens at {}, in a directory every job shares",
+                shared
+                    .iter()
+                    .map(|s| s.display().to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ))
+        } else {
+            heard.err()
+        };
+        if let Some(why) = why {
+            let why = format!(
+                "{why}: so there is no door, the agent's sockets are covered for every job, and \
+                 nothing is preset"
             );
             return Ok((found, Some(why)));
         }
