@@ -599,7 +599,7 @@ impl ToolRuntime {
         // floor, its socket or the owner's multiplexers (`Sandbox::mask`). An L1 job has a view of
         // its own, and no other tool's job is a shell's (`proc.sudo`'s, for one, stays outside).
         let mask = (sandbox.is_none() && tool.name() == crate::sandbox::PROC_RUN)
-            .then(|| self.sandbox.mask());
+            .then(|| self.sandbox.mask_for(&env));
         let mut args = WrapperArgs {
             spool_dir: spool.dir().to_path_buf(),
             correlation_id: correlation_id.into(),

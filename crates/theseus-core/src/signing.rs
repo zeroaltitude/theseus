@@ -34,11 +34,15 @@
 //!
 //! What the setup covers is covered before it runs too, from the daemon's first job on
 //! ([`covers_from_the_start`], review r1's B1): the door's directory, made when the runtime is
-//! built, and in the job's GnuPG home the agent's key files (`private-keys-v1.d`: the agent does
-//! every secret-key operation, so a job's gpg never needs them) and the sockets the agent keeps
-//! there where there is no runtime directory. When the agent's socket is not inside a directory a
-//! job gets of its own, there is no door, its sockets are covered for every later job, and the
-//! daemon presets nothing (review r1's B2): it never unlocks an agent a job could reach.
+//! built; and in the GnuPG home each masked child's own environment names (`Sandbox::mask_for`,
+//! review r2's B1: its login shell's, or one its call sets), the agent's key files
+//! (`private-keys-v1.d`: the agent does every secret-key operation, so a job's gpg never needs
+//! them) and the sockets the agent keeps there, or the whole home where gpg keeps the agent's
+//! sockets in it for want of a usable runtime directory (review r2's B2: a socket made after a
+//! child started would be outside a cover of its name). When the agent's socket is not inside a
+//! directory a job gets of its own, there is no door and the daemon presets nothing (review r1's
+//! B2); nor does it preset while a job a restart left running still runs, under the view the build
+//! that started it gave it (review r2's B1): it never unlocks an agent a job could reach.
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -82,6 +86,9 @@ pub struct Signing {
     passphrase: Option<String>,
     secrets: Option<Arc<SecretBoard>>,
     presetting: tokio::sync::Mutex<()>,
+    /// When the runtime was built, in clock ticks since boot: a job wrapper of this daemon's spool
+    /// started before it is a job a restart left running ([`jobs_from_before`]).
+    since: Option<u64>,
 }
 
 impl Signing {
@@ -91,6 +98,7 @@ impl Signing {
             passphrase: cfg.signing.passphrase.clone(),
             secrets: Some(secrets),
             presetting: tokio::sync::Mutex::default(),
+            since: now_ticks(),
         }
     }
 
@@ -103,13 +111,24 @@ impl Signing {
     }
 
     /// Preset the passphrase into the agent at `agent` for each part of `parts` that may sign, and
-    /// record it (`because`: `start` or `locked`). One at a time. True when it was set.
+    /// record it (`because`: `start` or `locked`). One at a time, and never while a job of this
+    /// daemon's spool that started before it still runs ([`jobs_from_before`]). True when it was
+    /// set.
     async fn preset(&self, core: &crate::Core, agent: &Path, parts: &Parts, because: &str) -> bool {
         let Some(name) = &self.passphrase else {
             return false;
         };
         let _one = self.presetting.lock().await;
-        let outcome = self.preset_now(name, agent, parts).await;
+        let spool = core.tools.spool.as_ref().map(|s| s.dir().to_path_buf());
+        let since = self.since;
+        let before = theseus_store::blocking(|| jobs_from_before(spool.as_deref(), since));
+        let outcome = match before {
+            0 => self.preset_now(name, agent, parts).await,
+            n => Err(format!(
+                "{n} job(s) a restart left running are still running, each with the view of the \
+                 agent the build that started it gave it: the daemon presets nothing until they end"
+            )),
+        };
         core.signing_row(&SigningPreset {
             key: &self.key_id(),
             parts: parts.sign.len(),
@@ -338,31 +357,21 @@ const AGENT_SOCKETS: [&str; 4] = [
 
 /// What the mask covers from the daemon's first job on when `[signing]` names a key, before the
 /// door's setup has asked gpg anything (review r1's B1: a job started before the setup kept its
-/// view of all of it): the door's own directory, made now so its cover holds from the start; and,
-/// in the GnuPG home a job's environment names (`GNUPGHOME`, else `~/.gnupg`), the agent's key
-/// files and the sockets the agent keeps there where there is no runtime directory. None is
-/// anything a job's gpg needs; a path that is not there is not covered (the mask covers what is
-/// there), and the setup covers what gpg itself then names (`open_door`).
+/// view of all of it): the door's own directory, made now so its cover holds from the start, and
+/// what [`env_covers`] names for the daemon's job environment. Each child's own environment adds its
+/// own home's (`Sandbox::mask_for`), and the setup what gpg itself names (`open_door`).
 pub fn covers_from_the_start(state: &Path, env: &[(String, String)]) -> Vec<PathBuf> {
     let dir = state.join(DIR);
     if let Err(e) = make_dir(&dir) {
         tracing::warn!(error = %e, "signing door: its directory");
     }
     let mut out = vec![dir];
-    let var = |k: &str| {
-        env.iter()
-            .find(|(n, _)| n == k)
-            .map(|(_, v)| PathBuf::from(v))
-            .filter(|p| p.is_absolute())
-    };
-    if let Some(home) = var("GNUPGHOME").or_else(|| var("HOME").map(|h| h.join(".gnupg"))) {
-        out.push(home.join(KEYS));
-        out.extend(AGENT_SOCKETS.iter().map(|s| home.join(s)));
-    }
+    out.extend(env_covers(env));
     out
 }
 
-/// [`covers_from_the_start`] given to `sandbox`, when `[signing]` names a key; nothing otherwise.
+/// [`covers_from_the_start`] given to `sandbox`, and every child's own GnuPG home covered from now
+/// on (`Sandbox::cover_gnupg_homes`), when `[signing]` names a key; nothing otherwise.
 pub(crate) fn cover_from_the_start(
     cfg: &crate::Config,
     env: &[(String, String)],
@@ -374,6 +383,108 @@ pub(crate) fn cover_from_the_start(
     for p in covers_from_the_start(&cfg.state_dir(), env) {
         sandbox.hide(p);
     }
+    sandbox.cover_gnupg_homes();
+}
+
+/// The GnuPG home an environment names: `GNUPGHOME`, else `$HOME/.gnupg`; absolute paths alone.
+fn gnupg_home(env: &[(String, String)]) -> Option<PathBuf> {
+    let var = |k: &str| {
+        env.iter()
+            .rev()
+            .find(|(n, _)| n == k)
+            .map(|(_, v)| PathBuf::from(v))
+            .filter(|p| p.is_absolute())
+    };
+    var("GNUPGHOME").or_else(|| var("HOME").map(|h| h.join(".gnupg")))
+}
+
+/// What is covered of the GnuPG home `env` names ([`home_covers`]), where gpg would put the agent's
+/// sockets on this host ([`runtime_dir_usable`]).
+pub fn env_covers(env: &[(String, String)]) -> Vec<PathBuf> {
+    gnupg_home(env)
+        .map(|h| home_covers(&h, runtime_dir_usable()))
+        .unwrap_or_default()
+}
+
+/// What is covered of the GnuPG home `home`: the agent's key files and the sockets it keeps there,
+/// none of which a job's gpg needs (the agent does every secret-key operation); or, where gpg keeps
+/// the agent's sockets in the home itself (`runtime` false: no usable runtime directory), the whole
+/// home, since a socket the agent makes there after a job has started would be outside a cover of
+/// its name (review r2's B2). A job's gpg is then of no use, and there is no door either.
+pub fn home_covers(home: &Path, runtime: bool) -> Vec<PathBuf> {
+    if !runtime {
+        return vec![home.to_path_buf()];
+    }
+    let mut out = vec![home.join(KEYS)];
+    out.extend(AGENT_SOCKETS.iter().map(|s| home.join(s)));
+    out
+}
+
+/// Whether gpg puts this user's agent sockets in `/run/user/<uid>`, a directory every masked child
+/// gets of its own (`sandbox::private_dirs`): gpg's own test, a directory this user owns that no one
+/// else may enter. Where it does not, gpg keeps them in its home.
+fn runtime_dir_usable() -> bool {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    // SAFETY: geteuid cannot fail.
+    let uid = unsafe { libc::geteuid() };
+    std::fs::metadata(format!("/run/user/{uid}"))
+        .is_ok_and(|m| m.is_dir() && m.uid() == uid && m.permissions().mode() & 0o077 == 0)
+}
+
+/// How many job wrappers of this daemon's spool run that started before `since`, when the runtime
+/// was built: jobs a restart left running (an exec onto a new image included, which keeps the pid),
+/// each with the view of the agent the build that started it gave it, or none (review r2's B1).
+/// The daemon presets nothing while one runs.
+fn jobs_from_before(spool: Option<&Path>, since: Option<u64>) -> usize {
+    let (Some(spool), Some(since)) = (spool, since) else {
+        return 0;
+    };
+    let Ok(rd) = std::fs::read_dir("/proc") else {
+        return 0;
+    };
+    rd.flatten()
+        .filter_map(|e| e.file_name().to_str()?.parse::<u32>().ok())
+        .filter(|&pid| started(pid).is_some_and(|s| s < since))
+        .filter(|&pid| {
+            std::fs::read(format!("/proc/{pid}/cmdline")).is_ok_and(|c| wrapper_of(&c, spool))
+        })
+        .count()
+}
+
+/// Whether `cmdline` (NUL-separated, as `/proc` gives it) is a job wrapper's whose `--spool`, among
+/// the wrapper's own arguments (those before `--`), is `spool`.
+pub fn wrapper_of(cmdline: &[u8], spool: &Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    use theseus_kernel::job::{job_in_cmdline, WrapperIdentity};
+    if !matches!(job_in_cmdline(cmdline), WrapperIdentity::Job(_)) {
+        return false;
+    }
+    let whole = cmdline.strip_suffix(&[0]).unwrap_or(cmdline);
+    let own: Vec<&[u8]> = whole
+        .split(|&b| b == 0)
+        .take_while(|a| *a != b"--")
+        .collect();
+    own.windows(2)
+        .any(|w| w[0] == b"--spool" && Path::new(std::ffi::OsStr::from_bytes(w[1])) == spool)
+}
+
+/// Now, in clock ticks since boot, as `/proc/<pid>/stat` counts a process's start.
+fn now_ticks() -> Option<u64> {
+    let text = std::fs::read_to_string("/proc/uptime").ok()?;
+    let secs: f64 = text.split_whitespace().next()?.parse().ok()?;
+    // SAFETY: sysconf has no preconditions.
+    let hz = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
+    (hz > 0).then_some((secs * hz as f64) as u64)
+}
+
+/// When `pid` started, in clock ticks since boot (`/proc/<pid>/stat`'s 22nd field).
+fn started(pid: u32) -> Option<u64> {
+    let text = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    text.get(text.rfind(')')? + 1..)?
+        .split_whitespace()
+        .nth(19)?
+        .parse()
+        .ok()
 }
 
 /// The agent's sockets beside its main one, `agent`, whatever it is named.
@@ -594,6 +705,11 @@ impl crate::Core {
             .iter()
             .any(|p| found.agent.starts_with(p) && found.agent != *p);
         if !inside {
+            // A cover of the socket's name holds only for a socket there when a child starts: where
+            // the agent keeps its sockets in its home, the whole home is covered (review r2's B2).
+            if found.agent.parent() == Some(found.home.as_path()) {
+                self.tools.sandbox.hide(found.home.clone());
+            }
             for s in sockets_beside(&found.agent) {
                 self.tools.sandbox.hide(s);
             }

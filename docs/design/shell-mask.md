@@ -79,11 +79,16 @@ again from what was read. With `[signing] passphrase` set too, the daemon preset
 (the request `gpg-preset-passphrase` sends, on its own connection), once it serves and whenever a signature finds the
 key locked. Rows: `signing.ready`, `signing.preset`, `signing.signed` (no hash, no signature) and `signing.refused` (the
 request's word alone). With `[signing]` set, the mask also hides, from the daemon's first job on (before the door's
-setup has run: review r1's B1), the door's own directory (made when the runtime is built) and, in the GnuPG home a job's
-gpg uses, the agent's key files (`private-keys-v1.d`: the agent does every secret-key operation, so a job's gpg never
-needs them) and the sockets the agent keeps there where there is no runtime directory. Where the agent's socket is not
-inside a directory a job gets of its own, there is no door, its sockets are covered for every later job, and the daemon
-presets nothing: it never unlocks an agent a job could reach (review r1's B2).
+setup has run: review r1's B1), the door's own directory (made when the runtime is built) and, in the GnuPG home each
+child's own environment names (`Sandbox::mask_for`: its login shell's or its call's `GNUPGHOME`, else `~/.gnupg`; review
+r2's B1), the agent's key files (`private-keys-v1.d`: the agent does every secret-key operation, so a job's gpg never
+needs them) and the sockets the agent keeps there, or the whole home where gpg keeps the agent's sockets in it for want of
+a usable `/run/user/<uid>` (review r2's B2: a socket made after a child started would be outside a cover of its name;
+a job's gpg is then of no use there, and there is no door). Where the agent's socket is not inside a directory a job gets
+of its own, there is no door and the daemon presets nothing; nor does it preset while a job a restart left running still
+runs with the view the build that started it gave it: it never unlocks an agent a job could reach (reviews r1 and r2,
+B2 and B1). What the mask cannot do is change the view of a job that is already running: a job started before an install
+keeps the view its own build gave it until it ends.
 
 What a job can still do: have that key, and no other, sign anything while it is unlocked.
 

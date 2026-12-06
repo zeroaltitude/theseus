@@ -711,6 +711,9 @@ pub struct Sandbox {
     /// The signing door every masked shell child gets, once the daemon serves it (issue 79,
     /// `crate::signing`): shown where its gpg looks for the agent.
     door: Mutex<Option<theseus_kernel::mask::MaskDoor>>,
+    /// With `[signing]` naming a key: each masked child's GnuPG home, as its own environment names
+    /// it, has its agent's key files and sockets covered (`mask_for`; review r2's B1).
+    gnupg: AtomicBool,
 }
 
 impl Sandbox {
@@ -764,7 +767,34 @@ impl Sandbox {
             mask: Mutex::new(mask),
             running: Mutex::default(),
             door: Mutex::default(),
+            gnupg: AtomicBool::new(false),
         }
+    }
+
+    /// From now on, every masked child's GnuPG home has its agent's key files and sockets covered
+    /// (`mask_for`): `[signing]` names a key (issue 79).
+    pub fn cover_gnupg_homes(&self) {
+        self.gnupg.store(true, Ordering::Relaxed);
+    }
+
+    /// [`Self::mask`] for a child whose environment is `env`: with `[signing]` naming a key, the
+    /// GnuPG home `env` names covered too, its agent's key files and sockets, or the whole home
+    /// where the agent keeps its sockets there (`signing::home_covers`). So whatever home a job runs
+    /// with, from its login shell or its own call, is covered from its first moment (review r2's
+    /// B1), and not only the one the setup found.
+    pub fn mask_for(&self, env: &[(String, String)]) -> theseus_kernel::mask::MaskSpec {
+        let mut spec = self.mask();
+        if self.gnupg.load(Ordering::Relaxed) {
+            for p in crate::signing::env_covers(env) {
+                let Ok(p) = std::path::absolute(&p) else {
+                    continue;
+                };
+                if !spec.hide.contains(&p) {
+                    spec.hide.push(p);
+                }
+            }
+        }
+        spec
     }
 
     /// The signing door, from now on in every mask (`crate::signing`); `dir`, where its socket

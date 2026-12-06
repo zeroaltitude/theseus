@@ -469,3 +469,92 @@ async fn a_line_over_the_limit_closes_the_connection_and_reaches_no_agent() {
         vec![OWN_OPTION.to_string()]
     );
 }
+
+/// A GnuPG home's covers (review r2): its key files and agent sockets where the agent keeps its
+/// sockets in the runtime directory; the whole home where it keeps them in the home, since a
+/// socket made there after a child started would be outside a cover of its name. The home a
+/// child's environment names wins over the default one.
+#[test]
+fn a_homes_covers_follow_where_the_agent_keeps_its_sockets_and_the_childs_own_home() {
+    let home = Path::new("/h/.gnupg");
+    let with_runtime = super::home_covers(home, true);
+    assert!(with_runtime.contains(&home.join("private-keys-v1.d")));
+    assert!(with_runtime.contains(&home.join("S.gpg-agent.browser")));
+    assert!(!with_runtime.contains(&home.to_path_buf()));
+    assert_eq!(super::home_covers(home, false), vec![home.to_path_buf()]);
+    let env = |pairs: &[(&str, &str)]| -> Vec<(String, String)> {
+        pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect()
+    };
+    let named = super::env_covers(&env(&[("HOME", "/h"), ("GNUPGHOME", "/g")]));
+    assert!(named.iter().all(|p| p.starts_with("/g")), "{named:?}");
+    let default = super::env_covers(&env(&[("HOME", "/h")]));
+    assert!(
+        default.iter().all(|p| p.starts_with("/h/.gnupg")),
+        "{default:?}"
+    );
+    assert!(super::env_covers(&env(&[("GNUPGHOME", "relative")])).is_empty());
+}
+
+/// Each masked child's own GnuPG home is covered once `[signing]` names a key, whatever home its
+/// environment names (review r2's B1), and not before.
+#[test]
+fn a_childs_own_gnupg_home_is_covered_once_signing_names_a_key() {
+    let sandbox = crate::sandbox::Sandbox::new(&Default::default(), &[], &[]);
+    let env = vec![("GNUPGHOME".to_string(), "/elsewhere/gnupg".to_string())];
+    let before = sandbox.mask_for(&env);
+    assert!(
+        !before.hide.iter().any(|p| p.starts_with("/elsewhere")),
+        "{:?}",
+        before.hide
+    );
+    sandbox.cover_gnupg_homes();
+    let after = sandbox.mask_for(&env);
+    assert!(
+        after.hide.iter().any(|p| p.starts_with("/elsewhere/gnupg")),
+        "{:?}",
+        after.hide
+    );
+    assert_eq!(
+        sandbox.mask().hide,
+        before.hide,
+        "mask() alone names no child's home"
+    );
+}
+
+/// A job wrapper of this daemon's spool is told from another daemon's and from any other program
+/// (review r2's B1: the daemon presets nothing while one a restart left running still runs).
+#[test]
+fn a_wrapper_of_this_spool_is_told_from_any_other_process() {
+    let line = |spool: &str| -> Vec<u8> {
+        let mut v = Vec::new();
+        for a in [
+            "/x/theseusd",
+            "job-wrapper",
+            "--spool",
+            spool,
+            "--correlation-id",
+            "c1",
+            "--deadline-ms",
+            "100",
+        ] {
+            v.extend_from_slice(a.as_bytes());
+            v.push(0);
+        }
+        v
+    };
+    assert!(super::wrapper_of(&line("/s/spool"), Path::new("/s/spool")));
+    assert!(!super::wrapper_of(&line("/t/spool"), Path::new("/s/spool")));
+    assert!(!super::wrapper_of(
+        b"/bin/sh\0-c\0--spool\0/s/spool\0",
+        Path::new("/s/spool")
+    ));
+    let after_dashes = b"/x/theseusd\0job-wrapper\0--correlation-id\0c1\0--\0--spool\0/s/spool\0";
+    assert!(
+        !super::wrapper_of(after_dashes, Path::new("/s/spool")),
+        "a job's own command line after -- is not the wrapper's"
+    );
+    assert!(super::started(std::process::id()).is_some());
+}

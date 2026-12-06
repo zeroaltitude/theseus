@@ -447,20 +447,26 @@ async fn a_masked_job_signs_through_the_door_and_never_gets_the_passphrase_back(
     let g = gnupg(&base);
     let home = g.home.to_string_lossy().into_owned();
     let state = base.join("state");
-    // A job before the setup cannot claim the door's directory (review r1's B1).
+    // A job before the setup cannot claim the door's directory (review r1's B1), nor read the key
+    // files of the GnuPG home its own environment names (review r2's B1).
     let early = format!(
-        "mkdir -p {d} && touch {d}/planted && echo planted; echo early-end",
+        "mkdir -p {d} && touch {d}/planted && echo planted; echo '[early-keys]'; \
+         ls -A \"$GNUPGHOME/private-keys-v1.d\"; echo '[/early-keys]'; echo early-end",
         d = state.join(crate::signing::DIR).display()
     );
     let steps = vec![
-        json!({"command": early, "timeout_secs": 30}),
-        json!({"command": job(&base.join("work"), &g), "env": {"GNUPGHOME": home}, "timeout_secs": 60}),
+        json!({"command": early, "env": {"GNUPGHOME": home.as_str()}, "timeout_secs": 30}),
+        json!({"command": job(&base.join("work"), &g), "env": {"GNUPGHOME": home.as_str()}, "timeout_secs": 60}),
     ];
     let r = rig(dir, base, &g.fpr, steps);
     let (out, _) = r.step("look first").await;
     assert!(
         out.contains("early-end") && !out.contains("planted\n"),
         "{out}"
+    );
+    assert!(
+        out.contains("[early-keys]\n[/early-keys]\n"),
+        "the key files of its own home are out of view before any setup: {out}"
     );
     assert!(!state.join(crate::signing::DIR).join("planted").exists());
 
@@ -526,4 +532,83 @@ async fn with_no_directory_of_its_own_for_the_agent_there_is_no_door_and_nothing
         assert!(spec.hide.contains(&p), "{p:?}: {:?}", spec.hide);
     }
     assert!(spec.hide.contains(&g.home.join("private-keys-v1.d")));
+}
+
+/// A stand-in for a job wrapper a restart left running: `sh` runs a script named `job-wrapper`, so
+/// its command line reads as a wrapper's of `spool` (`job_in_cmdline`). Killed when dropped.
+struct LeftRunning(std::process::Child);
+
+impl LeftRunning {
+    fn start(dir: &Path, spool: &Path) -> LeftRunning {
+        std::fs::create_dir_all(dir).unwrap();
+        // `sleep` is not the script's last command, so `sh` keeps its own command line.
+        std::fs::write(dir.join("job-wrapper"), "sleep 60\n:\n").unwrap();
+        let child = Command::new("sh")
+            .arg("job-wrapper")
+            .arg("--spool")
+            .arg(spool)
+            .args(["--correlation-id", "c-before", "--deadline-ms", "60000"])
+            .current_dir(dir)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        LeftRunning(child)
+    }
+}
+
+impl Drop for LeftRunning {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// A job wrapper of this daemon's spool that started before the runtime was built (a job a restart
+/// left running, with the view its own build gave it) holds the daemon's preset until it ends
+/// (review r2's B1): the start's preset is refused and says why, the key stays locked; once it has
+/// ended, the next signature through the door unlocks the key, and the commit is signed.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_job_a_restart_left_running_holds_the_preset_until_it_ends() {
+    if !can_run() {
+        return;
+    }
+    let (dir, base) = base();
+    let g = gnupg(&base);
+    g.ok("gpg-connect-agent", &["RELOADAGENT", "/bye"]);
+    let spool = crate::rpc::spool_dir(&base.join("state").join("store"));
+    let before = LeftRunning::start(&base.join("left"), &spool);
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    let commit = format!(
+        "cd {w} && git init -q again && cd again && git -c user.name='Door Tester' \
+         -c user.email=door@example.invalid -c user.signingkey={fpr} -c gpg.program=gpg \
+         commit -q -S --allow-empty -m signed && echo COMMITTED",
+        w = base.join("work").display(),
+        fpr = g.fpr,
+    );
+    let home = g.home.to_string_lossy().into_owned();
+    let steps =
+        vec![json!({"command": commit, "env": {"GNUPGHOME": home.as_str()}, "timeout_secs": 60})];
+    let r = rig(dir, base, &g.fpr, steps);
+    r.core
+        .clone()
+        .set_up_signing(r.env(&g), crate::sandbox::private_dirs())
+        .await;
+    let preset = rows(&r.core, "signing.preset");
+    assert_eq!(preset.len(), 1, "{preset:?}");
+    assert_eq!(preset[0]["ok"], false, "{preset:?}");
+    let error = preset[0]["error"].as_str().unwrap_or_default();
+    assert!(error.contains("still running"), "{error}");
+    assert!(!cached(&g), "nothing preset while it runs");
+    drop(before);
+    let (out, _) = r.step("commit it signed").await;
+    assert!(out.contains("COMMITTED"), "{out}");
+    let preset = rows(&r.core, "signing.preset");
+    let outcome: Vec<(&str, bool)> = preset
+        .iter()
+        .filter_map(|p| Some((p["because"].as_str()?, p["ok"].as_bool()?)))
+        .collect();
+    assert_eq!(outcome, [("start", false), ("locked", true)], "{preset:?}");
+    assert!(cached(&g));
 }
