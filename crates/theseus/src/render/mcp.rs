@@ -1,7 +1,7 @@
 //! The MCP servers (M7 36b): health's `mcp:` line, and `theseus mcp`'s
 //! servers, tools, and prompts (36c).
 
-use theseus_protocol::mcp::{McpListResult, McpPromptInfo, McpServerStatus};
+use theseus_protocol::mcp::{McpListResult, McpPromptInfo, McpServerStatus, McpToolAside};
 
 /// `mcp: github ready (23 tools, 41 calls) · docs failed (crashed 3 times: …)`,
 /// or None without a server.
@@ -30,6 +30,10 @@ fn server_words(s: &McpServerStatus) -> String {
     }
     if !s.unknown_read.is_empty() {
         parts.push(format!("read names no tool: {}", s.unknown_read.join(", ")));
+    }
+    // Tools it lists that are not offered (issue 71): `theseus mcp` says which.
+    if s.aside > 0 {
+        parts.push(format!("{} set aside", s.aside));
     }
     let why = match (&s.last_error, s.state.as_str()) {
         (Some(e), "failed" | "restarting" | "starting") => format!(": {e}"),
@@ -90,11 +94,23 @@ pub fn mcp_lines(l: &McpListResult) -> Vec<String> {
                 t.wire_name, t.class, t.posture, t.calls
             ));
         }
+        for a in l.aside.iter().filter(|a| a.server == s.name) {
+            out.push(aside_line(a));
+        }
         for p in l.prompts.iter().filter(|p| p.server == s.name) {
             out.push(prompt_line(p));
         }
     }
     out
+}
+
+/// One tool that is not offered (issue 71): its name as the model would call it, who set it aside, and why.
+fn aside_line(a: &McpToolAside) -> String {
+    let who = match a.by.as_str() {
+        "listing" => "its schema breaks a rule the providers hold",
+        _ => "a provider refused it",
+    };
+    format!("  {:<32} set aside, {who}: {}", a.wire_name, a.why)
 }
 
 /// One prompt: `  prompt fake/greet (name*, topic) · Greets someone.`, a
@@ -194,6 +210,7 @@ mod tests {
                 ],
                 ..Default::default()
             }],
+            ..Default::default()
         });
         assert_eq!(
             lines[0],
@@ -207,6 +224,63 @@ mod tests {
             lines[2],
             "  prompt fake/greet (name*, tone) · Greets someone."
         );
+    }
+
+    /// A tool that is not offered is counted in health's line and named under its server in `theseus mcp`, with who
+    /// set it aside and why (issue 71); a server with none says nothing of the kind.
+    #[test]
+    fn a_tool_set_aside_is_counted_in_health_and_named_under_its_server() {
+        let server = McpServerStatus {
+            name: "fake".into(),
+            transport: "stdio".into(),
+            state: "ready".into(),
+            tools: 4,
+            aside: 2,
+            ..Default::default()
+        };
+        assert_eq!(
+            mcp_line(&[server.clone()]).unwrap(),
+            "mcp: fake ready (4 tools, 2 set aside)"
+        );
+        let aside = |tool: &str, by: &str, why: &str| McpToolAside {
+            server: "fake".into(),
+            tool: tool.into(),
+            wire_name: format!("mcp__fake__{tool}"),
+            by: by.into(),
+            why: why.into(),
+            at_ms: None,
+        };
+        let lines = mcp_lines(&McpListResult {
+            servers: vec![server],
+            aside: vec![
+                aside("pick", "provider", "input_schema: JSON schema is invalid."),
+                aside("size", "listing", "root type is not \"object\""),
+            ],
+            ..Default::default()
+        });
+        assert_eq!(lines.len(), 3, "{lines:?}");
+        assert!(lines[1].starts_with("  mcp__fake__pick "), "{}", lines[1]);
+        assert!(
+            lines[1].ends_with(
+                "set aside, a provider refused it: input_schema: JSON schema is invalid."
+            ),
+            "{}",
+            lines[1]
+        );
+        assert!(
+            lines[2].ends_with(
+                "set aside, its schema breaks a rule the providers hold: root type is not \"object\""
+            ),
+            "{}",
+            lines[2]
+        );
+        let quiet = McpServerStatus {
+            name: "other".into(),
+            state: "ready".into(),
+            tools: 1,
+            ..Default::default()
+        };
+        assert_eq!(mcp_line(&[quiet]).unwrap(), "mcp: other ready (1 tool)");
     }
 
     /// `theseus mcp` says which servers were attached by asking, by whom, and
@@ -234,6 +308,7 @@ mod tests {
             servers: vec![by_asking, in_the_file],
             tools: vec![],
             prompts: vec![],
+            ..Default::default()
         });
         let said: Vec<&String> = lines
             .iter()

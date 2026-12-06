@@ -527,6 +527,7 @@ facts![
     mcp::McpFailed,
     mcp::McpToolsChanged,
     mcp::McpToolsWithheld,
+    mcp::McpToolSetAside,
     crate::aws::hands::group::Launched<'static>,
     crate::aws::hands::group::Settled<'static>,
     crate::aws::hands::poller::Quarantined<'static>,

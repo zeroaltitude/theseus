@@ -210,6 +210,7 @@ ledger_kinds! {
     McpServerCall = "mcp_server.call",
     McpServerRefused = "mcp_server.refused",
     McpStarted = "mcp.started",
+    McpToolSetAside = "mcp.tool_set_aside",
     McpToolsChanged = "mcp.tools_changed",
     McpToolsWithheld = "mcp.tools_withheld",
     MemoryArm = "memory.arm",

@@ -33,6 +33,7 @@
 //!
 //! Each start, ready, exit, failure, and change is a fact (`fact::mcp`).
 
+pub mod aside;
 pub mod attached;
 pub mod doors;
 pub mod ext;
@@ -497,6 +498,7 @@ impl Server {
             started_at_ms: l.started_at_ms,
             protocol: l.protocol.clone(),
             digest: l.digest.clone(),
+            aside: 0,
             unknown_read: if l.stored && l.tools.is_empty() {
                 Vec::new()
             } else {
@@ -513,6 +515,8 @@ impl Server {
 #[derive(Default)]
 pub struct McpCatalog {
     tools: RwLock<Arc<Vec<Arc<McpTool>>>>,
+    /// The tools their servers list that are not offered, and why (`aside.rs`, issue 71).
+    aside: aside::Asides,
 }
 
 impl McpCatalog {
@@ -683,6 +687,7 @@ impl McpBoard {
     /// Health's `mcp[]`.
     pub fn status(&self) -> Vec<theseus_protocol::mcp::McpServerStatus> {
         let trials = self.trials.lock().unwrap_or_else(PoisonError::into_inner);
+        let aside = self.catalog.aside();
         self.servers
             .values()
             .cloned()
@@ -691,6 +696,7 @@ impl McpBoard {
             .map(|s| {
                 let mut status = s.status();
                 self.mark_attached(&mut status);
+                status.aside = aside.iter().filter(|a| a.server == status.name).count() as u64;
                 status
             })
             .collect()
@@ -847,7 +853,7 @@ impl McpBoard {
             }
         }
         self.say_fit(&tools);
-        self.catalog.set(tools);
+        self.catalog.offer(tools);
         let none = std::collections::BTreeSet::new();
         for s in self.servers.values().cloned().chain(self.loaded_servers()) {
             self.tell_withheld(&s, at_wire.get(&s.name).unwrap_or(&none));
@@ -1230,6 +1236,12 @@ impl McpBoard {
             servers: self.status(),
             tools,
             prompts: self.prompt_infos(None),
+            aside: self
+                .catalog
+                .aside()
+                .iter()
+                .map(aside::Aside::info)
+                .collect(),
         }
     }
 }

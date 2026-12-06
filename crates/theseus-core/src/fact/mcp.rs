@@ -202,6 +202,34 @@ impl Fact for McpToolsWithheld {
     }
 }
 
+/// A tool a provider refused is not offered from now on (issue 71): its server, its own name, what the model called
+/// it, and what the provider said of it.
+pub struct McpToolSetAside {
+    pub server: String,
+    pub tool: String,
+    pub wire: String,
+    pub why: String,
+}
+
+impl Fact for McpToolSetAside {
+    const KIND: Option<LedgerKind> = Some(LedgerKind::McpToolSetAside);
+
+    fn row(&self) -> Value {
+        json!({"server": self.server, "tool": self.tool, "wire": self.wire, "why": self.why})
+    }
+
+    fn narrate(&self, say: &mut Say<'_>) {
+        say.line(
+            Tool,
+            format!(
+                "MCP tool {} is not offered from now on: the provider refused it ({}). `theseus mcp` \
+                 lists what is set aside.",
+                self.wire, self.why
+            ),
+        );
+    }
+}
+
 /// A prompt whose definition changed since its last use (36c): a
 /// description or an argument. The use goes ahead; the operator is told.
 pub struct McpPromptChanged {

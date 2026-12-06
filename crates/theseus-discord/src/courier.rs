@@ -26,6 +26,7 @@ mod board;
 mod catchup;
 pub(crate) mod fold_note;
 mod held;
+mod mcp_note;
 mod notices;
 mod offer;
 mod press;
@@ -55,6 +56,7 @@ use twilight_model::id::Id;
 use crate::policy::{self, Event};
 use crate::render::{self, Buttons, NoticeCard, Op, Route};
 use crate::runtime::{asked_button, asked_controls, confirm_buttons, consent, Shared};
+pub(crate) use mcp_note::mcp_note;
 
 /// How long Discord is taken to honor a nonce. Past it, a create sent again
 /// after a send that may have landed says it may be a copy (`render::RESENT`);
@@ -2447,28 +2449,6 @@ fn glide(body: &Value, corr: &str, channel: u64, ping: bool) -> Plan {
     Plan {
         writes,
         extra: json!({"glide": call}),
-    }
-}
-
-/// What the owner is told when an MCP server's tools (`mcp_changed`) or a
-/// prompt's definition (`mcp_prompt_changed`) changed.
-pub(crate) fn mcp_note(body: &Value) -> String {
-    use theseus_core::owner_note::{note, Kind};
-    let server = body["server"].as_str().unwrap_or("?");
-    let summary = body["summary"].as_str().unwrap_or("");
-    match body["prompt"].as_str() {
-        Some(prompt) => note(
-            Kind::Fyi,
-            &format!("MCP server {server}'s prompt {prompt} changed"),
-            &format!("it changed since you last used it ({summary})"),
-            "This use went ahead.",
-        ),
-        None => note(
-            Kind::Fyi,
-            &format!("MCP server {server} changed its tools"),
-            &format!("the server sent a new list ({summary})"),
-            "The new list is offered from the next turn.",
-        ),
     }
 }
 

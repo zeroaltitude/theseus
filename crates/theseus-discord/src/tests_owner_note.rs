@@ -29,6 +29,11 @@ fn every_unasked_discord_message_starts_with_a_kind_and_a_title() {
             crate::courier::mcp_note(&json!({"server": "tide", "prompt": "p", "summary": "s"})),
         ),
         (
+            "mcp tool set aside",
+            crate::courier::mcp_note(&json!({"server": "tide", "aside": "mcp__tide__pick",
+                "summary": "the provider refused it (input_schema: nope)"})),
+        ),
+        (
             "jev notice",
             crate::runtime::jev_notice_text(&json!({"tool": "proc.run", "line": "Jev: 95% risky",
                 "summary": "rm -r build", "judgment": "jdg_1"})),
@@ -52,6 +57,27 @@ fn every_unasked_discord_message_starts_with_a_kind_and_a_title() {
         "families without a head:\n{}",
         bad.join("\n")
     );
+}
+
+/// A tool a provider refused, or whose schema the providers cannot take, is told by its name and why (issue 71);
+/// a note with no `aside` reads as it did.
+#[test]
+fn a_tool_set_aside_is_told_by_its_name_and_why() {
+    let said = crate::courier::mcp_note(&json!({"kind": "mcp_changed", "server": "tide",
+        "aside": "mcp__tide__pick", "summary": "the provider refused it (input_schema: nope)"}));
+    assert_eq!(
+        said,
+        "ℹ️ FYI · MCP tool mcp__tide__pick is not offered\n\
+         the provider refused it (input_schema: nope)\n\
+         `theseus mcp` lists what is set aside. A changed listing from the server offers it again."
+    );
+    assert!(is_headed(&said));
+    let changed = crate::courier::mcp_note(&json!({"server": "tide", "summary": "+1 tool"}));
+    assert!(
+        changed.contains("MCP server tide changed its tools"),
+        "{changed}"
+    );
+    assert!(!changed.contains("not offered"), "{changed}");
 }
 
 /// Theseus is the one who flags a call (theseus-nzwa5): the notice's heading

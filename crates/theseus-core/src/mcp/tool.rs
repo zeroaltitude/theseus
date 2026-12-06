@@ -117,6 +117,22 @@ impl McpTool {
         &self.server.name
     }
 
+    /// `words` as a place that shows them may (issue 71): a server that signs in is shown no value Theseus keeps
+    /// (the provider's words about a tool may echo what the request held), and [`super::aside::WITHHELD`] takes
+    /// the place of those that hold one. Any other server's are shown as they are.
+    pub(super) fn safe_words(&self, words: &str) -> String {
+        if self.server.cfg.oauth.is_none() {
+            return words.to_string();
+        }
+        match crate::scrub::Scrubber::from_board(self.secrets.clone())
+            .scrub(words)
+            .1
+        {
+            0 => words.to_string(),
+            _ => super::aside::WITHHELD.to_string(),
+        }
+    }
+
     /// The server's own hints, shown and never acted on.
     pub fn hints(&self) -> Vec<String> {
         let Some(a) = &self.listed.annotations else {

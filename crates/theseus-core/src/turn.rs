@@ -57,6 +57,7 @@ mod admit_step;
 mod admit_wait;
 pub use admit_wait::AdmitWaiting;
 pub(crate) mod advance_step;
+mod aside_step;
 #[cfg(test)]
 pub(crate) use admit_step::admit_hook;
 pub(crate) mod brief_step;
@@ -1866,6 +1867,8 @@ impl TurnRunner {
         // next compilation to drop the thinking the change sat under.
         let mut image_retried = false;
         let mut effort_asked = false;
+        // The MCP tools a provider's 400 named in this turn, which were set aside (issue 71).
+        let mut tools_set_aside = 0usize;
         // A transient failure's retries in this turn (`[model.retries]`).
         let mut retried = retry_step::Retried::default();
         let mut strip: Option<&'static str> = None;
@@ -1988,6 +1991,10 @@ impl TurnRunner {
                         &failure,
                         &mut effort_asked,
                     ) {
+                        continue;
+                    }
+                    if self.tool_set_aside(t, &mut spec, &compiled, &failure, &mut tools_set_aside)
+                    {
                         continue;
                     }
                     if !image_retried {
