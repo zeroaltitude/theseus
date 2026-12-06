@@ -1201,6 +1201,7 @@ mod oauth_offer_card;
 mod oauth_offered;
 mod offer_turn;
 mod prompt_owner;
+mod restart;
 mod schema_fit;
 
 #[tokio::test]

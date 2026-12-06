@@ -810,6 +810,10 @@ agent_processes = ["claude", "codex", "gemini", "aider", "opencode", "openclaw"]
 # nothing loads until you ack its card. Inherits enforcement, so each proposal is
 # a notice
 # "extend.propose" = "notify"
+# an MCP server started again from your own conversation (issue 70): it starts one connection and changes no
+# setting, so it asks nothing and inherits enforcement, each restart a notice; only your own turn in a private
+# place may call it (`theseus mcp restart NAME` does the same from a terminal)
+# "mcp.restart" = "notify"
 # a self branch (theseus-pw1q.8), only while [self] mode = "act" and only in a self
 # session: Theseus's own source changed in a tree of its own, gated, reported and
 # pushed to self/*. Inherits enforcement, so each call is a notice
@@ -1858,7 +1862,8 @@ min_loops_between = 4                   # at most one verdict per this many loop
 # daemon serves, never before; a restart offers the tools it listed last time
 # at once, and a call waits for its own server alone. A crash restarts after
 # 1 s, 5 s, then 30 s; a third crash within 10 minutes leaves it failed until
-# `theseus mcp restart <name>`. `theseus mcp` lists the servers and tools.
+# it is started again: `theseus mcp restart <name>`, or your asking for it in a
+# private chat (the mcp.restart tool). `theseus mcp` lists the servers and tools.
 # A changed tool (its name, schema, or description) is ledgered and noticed.
 # [mcp.servers.github]                  # a server Theseus starts, over stdio
 # command = ["github-mcp-server", "stdio"]   # its argv, run with no shell, in its own process group; stderr to <state>/mcp/github.log

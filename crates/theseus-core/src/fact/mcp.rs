@@ -100,7 +100,8 @@ impl Fact for McpExited {
     }
 }
 
-/// A server crashed too often: it stays down until `theseus mcp restart`.
+/// A server crashed too often: it stays down until it is started again (`mcp.restart`: `theseus mcp
+/// restart`, or the tool of the same name in the owner's own conversation).
 pub struct McpFailed {
     pub server: String,
     pub why: String,
@@ -118,8 +119,9 @@ impl Fact for McpFailed {
         say.line(
             Tool,
             format!(
-                "MCP server {} failed: {} within 10 minutes, the last {}. It stays down until \
-                 `theseus mcp restart {}`.",
+                "MCP server {} failed: {} within 10 minutes, the last {}. It stays down until it \
+                 is started again: ask Theseus for it in a private chat (the `mcp_restart` tool), \
+                 or run `theseus mcp restart {}`.",
                 self.server,
                 count(self.crashes, "crash", "crashes"),
                 self.why,

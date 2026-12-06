@@ -11,8 +11,9 @@ use super::{CallOutcome, ResultNode, ToolRuntime, TurnCtx};
 use crate::provider::ToolUse;
 
 impl ToolRuntime {
-    /// `extend.propose` (M7 43a), and `mcp.attach` and `mcp.detach` (issue 22,
-    /// whose trial waits on its server the same way): a harness call that
+    /// `extend.propose` (M7 43a), `mcp.attach` and `mcp.detach` (issue 22,
+    /// whose trial waits on its server the same way), and `mcp.restart` (issue 70,
+    /// whose start the call waits for): a harness call that
     /// waits on its server, so it is awaited here, as an async tool is, and
     /// never on a core; its result is written as any harness call's.
     pub(super) async fn run_extend(
@@ -51,6 +52,10 @@ impl ToolRuntime {
                     correlation_id,
                 )
                 .await
+            }
+            // An MCP server started again, and what the start came to (issue 70).
+            crate::mcp::restart::RESTART => {
+                crate::mcp::restart::run(self, tc, &call.input, correlation_id).await
             }
             _ => crate::extend::propose(self, tc, &call.input, correlation_id).await,
         };
