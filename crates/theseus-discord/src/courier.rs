@@ -28,7 +28,6 @@ pub(crate) mod fold_note;
 mod held;
 mod mcp_note;
 mod notices;
-pub(crate) use notices::mcp_note;
 mod offer;
 mod press;
 pub(crate) use press::{NoteAsk, NotePress, Press, Told};
