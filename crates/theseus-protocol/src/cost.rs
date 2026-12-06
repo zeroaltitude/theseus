@@ -1,8 +1,9 @@
-//! A turn's cost as every surface says it (theseus-c0bb): what its session has
-//! cost in all, with this reply's own cost beside it. The Discord reply's footer
-//! and the CLI's status line (the terminal UI's too, which shares it) print
-//! [`TurnSubmitResult::cost_words`]. What a conversation spent lately (issue
-//! 75), [`RecentSpend`], is the terminal UI's status line and the cockpit's.
+//! A turn's cost as every surface says it (theseus-c0bb): this reply's own
+//! cost, and what its conversation spent in the last 24 hours and in its
+//! limit's window (issue 75: a conversation is continuous, so its lifetime
+//! total said little). The Discord reply's footer and the CLI's status line
+//! (the terminal UI's too, which shares it) print
+//! [`TurnSubmitResult::cost_words`].
 
 use serde::{Deserialize, Serialize};
 
@@ -43,14 +44,18 @@ pub fn window_words(hours: u64) -> String {
 }
 
 impl TurnSubmitResult {
-    /// `$47.52 total ($7.86 this reply)`. A daemon from before the session's
-    /// total sends none: then the turn's cost alone, `$7.86`. None when the
-    /// catalog priced none of the turn's calls.
+    /// `$7.86 this reply · $12.15 in 24 h · $41.20 in 7 days` for a
+    /// conversation whose limit counts a window (issue 75). Where there is
+    /// none (a task, a pinned limit, no window) the session's total: `$47.52
+    /// total ($7.86 this reply)`; a daemon from before the session's total
+    /// sends none: then the turn's cost alone, `$7.86`. None when the catalog
+    /// priced none of the turn's calls.
     pub fn cost_words(&self) -> Option<String> {
         let turn = usd(self.cost_usd?);
-        Some(match self.session_cost_usd {
-            Some(total) => format!("{} total ({turn} this reply)", usd(total)),
-            None => turn,
+        Some(match (&self.recent_spend, self.session_cost_usd) {
+            (Some(r), _) => format!("{turn} this reply · {}", r.words()),
+            (None, Some(total)) => format!("{} total ({turn} this reply)", usd(total)),
+            (None, None) => turn,
         })
     }
 }
@@ -114,6 +119,27 @@ mod tests {
         assert_eq!(window_words(24), "1 day");
         assert_eq!(window_words(1), "1 hour");
         assert_eq!(window_words(720), "30 days");
+    }
+
+    /// A conversation's reply says this reply's cost, then what the
+    /// conversation spent in the last 24 hours and in its window (issue 75),
+    /// in place of its lifetime total.
+    #[test]
+    fn a_conversations_words_give_this_reply_and_its_last_day_and_window() {
+        let r = TurnSubmitResult {
+            cost_usd: Some(0.0123),
+            session_cost_usd: Some(200.09),
+            recent_spend: Some(RecentSpend {
+                day_usd: 12.15,
+                window_usd: 41.2,
+                window_hours: 168,
+            }),
+            ..Default::default()
+        };
+        assert_eq!(
+            r.cost_words().as_deref(),
+            Some("$0.0123 this reply · $12.15 in 24 h · $41.20 in 7 days")
+        );
     }
 
     /// An older daemon's result has no total: the turn's cost alone. A turn

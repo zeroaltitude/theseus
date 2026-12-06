@@ -1307,7 +1307,8 @@ fn footer_in(r: &TurnSubmitResult, task: bool) -> String {
             if r.tool_calls == 1 { "" } else { "s" }
         ));
     }
-    // The session's total with this reply's cost (theseus-c0bb).
+    // This reply's cost and the conversation's last 24 hours and window (issue 75),
+    // or the session's total with this reply's cost (theseus-c0bb).
     bits.extend(r.cost_words());
     bits.push(format!("{:.1} s", r.elapsed_ms as f64 / 1000.0));
     if r.continuation {
