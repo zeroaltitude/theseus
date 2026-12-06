@@ -32,7 +32,7 @@ mod self_build;
 pub use builder_view::{
     env as builder_env, BUILDER_OUTPUT_MB, BUILDER_PIDS, BUILDER_SCRATCH_MB, BUILDER_TMP_MB,
 };
-pub use doors::{doors, private_dirs};
+pub use doors::{agent_credentials, doors, private_dirs};
 pub use self_build::{env as self_build_env, node_home, supply_chain, SelfBuild, NODE_PIN};
 
 use std::path::{Path, PathBuf};
@@ -1090,6 +1090,13 @@ mod tests {
         assert!(!hide.contains(&state.join("storefront")), "{hide:?}");
         // The runtime and tmux directories are the child's own, empty and writable.
         assert_eq!(spec.private, private_dirs());
+        // The other agents' credentials and control files of this process's home, by their names
+        // (`doors::agent_credentials`; Tabitha's ruling of 16:45).
+        if let Some(home) = env_path("HOME") {
+            for p in agent_credentials(&home) {
+                assert!(hide.contains(&p), "{p:?}: {hide:?}");
+            }
+        }
         assert_eq!(
             vault_daemon_socket().file_name(),
             Some(std::ffi::OsStr::new("op-daemon.sock"))

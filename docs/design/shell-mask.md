@@ -39,6 +39,14 @@ commands"); sudo is its own tool (`proc.sudo`), outside the mask.
   WSLg's: a client can type into another's window), the installer's (`/run/subiquity`), and in the temporary
   directory the owner's ssh agents (`ssh-*`), a Codex daemon's (`codex-daemon-<uid>`) and an OpenClaw browser's
   (`oc-br-*`) directories, and the agent `SSH_AUTH_SOCK` names;
+- **other agents' credentials and control files** (`sandbox::agent_credentials`; Tabitha's ruling of 16:45, the same
+  class carried to files): with one, a command could have something outside the mask act for it over a port, which
+  no cover reaches (OpenClaw's gateway runs commands for whoever holds the token in its config), or act as another
+  agent. Covered: OpenClaw's homes, `~/.openclaw` and every `~/.openclaw-*` (each agent's state and workspace, the
+  gateway's config and tokens, a vault service token file), with `~/.config/openclaw` and `~/.cache/openclaw`; Claude
+  Code's credentials (`~/.claude/.credentials.json`) and its daemon's control key and dispatch directory
+  (`~/.claude/daemon`); Codex's credentials (`~/.codex/auth.json`) and its app server's control and daemon
+  directories. Their settings, transcripts and caches are not covered;
 - **the runtime directory and tmux's, made the child's own** (`sandbox::private_dirs`, `MaskSpec::private`):
   `$XDG_RUNTIME_DIR` holds the user manager's socket and the session bus (`systemd-run --user` would start a service
   outside the mask), gpg-agent's, the keyring's, Claude Code's and 1Password's sockets and whatever else the owner's
@@ -92,7 +100,8 @@ was masked from.
 What the doors' covers stop inside a masked child, by design: `systemctl --user` and `systemd-run --user` (no user
 manager: `look.theseus` tells the daemon's unit's state), `docker`, a Windows program (`cmd.exe`, any `*.exe`), the
 owner's gpg-agent (`git commit -S`) and ssh agents (a key with a passphrase), an X11 window, the keyring's Secret
-Service, and the owner's tmux and screen servers (a job's own tmux works, in its own directory).
+Service, the owner's tmux and screen servers (a job's own tmux works, in its own directory), and the `openclaw`,
+`claude` and `codex` programs as the owner (their credentials are covered), or anything kept under `~/.openclaw`.
 
 ## What it does not do
 
@@ -116,6 +125,12 @@ Service, and the owner's tmux and screen servers (a job's own tmux works, in its
   is bound on the owner's host (checked 2026-12-05); an X server or a bus that listens on one is reachable.
 - **A second name**: a cover is over a path, not an inode, so a hard link to a hidden file or socket made elsewhere,
   outside the mask, is not covered (the theseusd `job_approval` tests make one on purpose).
+- **Writes that something outside acts on later**: writes outside the covers are as at L0, so a command can still
+  change what the owner's shell, his user manager or another agent runs later (a shell's rc file, a user unit and
+  its `wants` link, an agent's hooks or settings, a repository's git hooks). That is persistence, which lane B's
+  `persistence` label tells the owner about; the mask does not stop it.
+- **Other secrets of the home**: the operator's own credentials stay readable at L0, as they always were (`~/.aws`,
+  cargo's, `gh`'s); so does any key file of his that is not an agent's credential or control file named above.
 
 ## Cost
 
