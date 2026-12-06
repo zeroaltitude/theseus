@@ -384,18 +384,41 @@ async fn the_covers_hold_from_the_first_job_before_the_setup() {
 /// moment. The home itself stays in view: a file made there later is seen, the control.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_key_directory_made_after_a_job_started_stays_out_of_its_view() {
+    a_later_key_stays_out_of_view(false).await;
+}
+
+/// The same with the key files' directory a link to a directory not there yet (a restore's
+/// layout): what the link leads to is made before the job starts, so a key a later restore puts
+/// there is out of view, by the link and by its own path (review r4's B1).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_key_directory_linked_to_nothing_yet_stays_out_of_view() {
+    a_later_key_stays_out_of_view(true).await;
+}
+
+/// A long-lived masked job, the key files' directory (`linked`: a link to one) not there at its
+/// start; a key and a control file written by the host after it started; what the job then sees.
+async fn a_later_key_stays_out_of_view(linked: bool) {
     if !can_run() {
         return;
     }
     let (dir, base) = base();
     let home = base.join("fresh-gnupg");
     let watch = base.join("work");
+    let keys = if linked {
+        let to = base.join("restored-keys");
+        std::fs::create_dir_all(&home).unwrap();
+        std::os::unix::fs::symlink(&to, home.join("private-keys-v1.d")).unwrap();
+        to
+    } else {
+        home.join("private-keys-v1.d")
+    };
     let late = format!(
         "touch {w}/started; for i in $(seq 1 200); do [ -e {w}/go ] && break; sleep 0.05; done; \
          echo '[late]'; ls -A \"$GNUPGHOME/private-keys-v1.d\"; \
-         cat \"$GNUPGHOME/private-keys-v1.d/canary.key\" 2>/dev/null; cat \"$GNUPGHOME/seen.txt\"; \
-         echo '[/late]'",
-        w = watch.display()
+         cat \"$GNUPGHOME/private-keys-v1.d/canary.key\" 2>/dev/null; cat {k}/canary.key 2>/dev/null; \
+         cat \"$GNUPGHOME/seen.txt\"; echo '[/late]'",
+        w = watch.display(),
+        k = keys.display()
     );
     let steps = vec![json!({
         "command": late,
@@ -411,9 +434,10 @@ async fn a_key_directory_made_after_a_job_started_stays_out_of_its_view() {
             tokio::time::sleep(std::time::Duration::from_millis(25)).await;
         }
         assert!(watch.join("started").exists(), "the job started");
-        // The host's first import: the key files' directory and a key in it, after the job began.
-        std::fs::create_dir_all(home.join("private-keys-v1.d")).unwrap();
-        std::fs::write(home.join("private-keys-v1.d/canary.key"), "CANARY-KEY-FILE").unwrap();
+        // The host's first import or restore: the key files' directory and a key in it, after
+        // the job began.
+        std::fs::create_dir_all(&keys).unwrap();
+        std::fs::write(keys.join("canary.key"), "CANARY-KEY-FILE").unwrap();
         std::fs::write(home.join("seen.txt"), "SEEN-IN-HOME").unwrap();
         std::fs::write(watch.join("go"), "").unwrap();
     };
@@ -429,10 +453,7 @@ async fn a_key_directory_made_after_a_job_started_stays_out_of_its_view() {
     );
     assert!(!out.contains("canary.key"), "{out}");
     use std::os::unix::fs::PermissionsExt;
-    let mode = std::fs::metadata(home.join("private-keys-v1.d"))
-        .unwrap()
-        .permissions()
-        .mode();
+    let mode = std::fs::metadata(&keys).unwrap().permissions().mode();
     assert_eq!(mode & 0o777, 0o700, "made this user's alone");
 }
 
@@ -587,9 +608,9 @@ async fn with_no_directory_of_its_own_for_the_agent_there_is_no_door_and_nothing
     let agent = PathBuf::from(g.ok("gpgconf", &["--list-dirs", "agent-socket"]).trim());
     let spec = r.core.tools.sandbox.mask();
     assert!(spec.doors.is_empty(), "{:?}", spec.doors);
-    for p in [agent.clone(), agent.with_file_name("S.gpg-agent.extra")] {
-        assert!(spec.hide.contains(&p), "{p:?}: {:?}", spec.hide);
-    }
+    // The directory the agent's sockets are in, not their names (review r4's B2).
+    let sockets = crate::signing::resolved(agent.parent().unwrap());
+    assert!(spec.hide.contains(&sockets), "{sockets:?}: {:?}", spec.hide);
     assert!(spec.hide.contains(&g.home.join("private-keys-v1.d")));
 }
 

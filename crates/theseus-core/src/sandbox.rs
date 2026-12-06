@@ -782,13 +782,13 @@ impl Sandbox {
     /// where the agent keeps its sockets there (`signing::home_covers`). So whatever home a job runs
     /// with, from its login shell or its own call, is covered from its first moment (review r2's
     /// B1), and not only the one the setup found. What of it is a directory not there yet is made
-    /// first (`signing::make_covered_dirs`), so a cover holds from the child's start and no path
-    /// appears in it later (review r3's B2).
+    /// first (`signing::settled_env_covers`: a link's directory too), so a cover holds from the
+    /// child's start and no path appears in it later (reviews r3's and r4's B2).
     pub fn mask_for(&self, env: &[(String, String)]) -> theseus_kernel::mask::MaskSpec {
         let mut spec = self.mask();
         if self.gnupg.load(Ordering::Relaxed) {
-            crate::signing::make_env_dirs(env);
-            for p in crate::signing::env_covers(env) {
+            let covered = spec.hide.clone();
+            for p in crate::signing::settled_env_covers(env, &covered) {
                 let Ok(p) = std::path::absolute(&p) else {
                     continue;
                 };

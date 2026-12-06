@@ -635,44 +635,88 @@ fn the_agents_sockets_are_asked_for_not_assumed() {
 }
 
 /// A socket inside a directory a job gets of its own needs no cover; one in the GnuPG home has the
-/// whole home covered; any other is covered by its name and is a shared one: no door.
+/// whole home covered; any other has the directory it is in covered, made 0700 when it is not
+/// there, never its own name (review r4's B2). Each is judged by where it leads: a `..` out of the
+/// home, a link, a name ending in a space (review r4's B3).
 #[test]
-fn a_socket_in_a_shared_directory_is_covered_and_named() {
-    let private = vec![PathBuf::from("/run/user/1000")];
-    let home = Path::new("/h/.gnupg");
+fn a_socket_outside_its_own_directories_has_its_directory_covered() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let base = dir.path().canonicalize().unwrap();
+    let (run, home) = (base.join("run"), base.join("h"));
+    for d in [&run, &home, &base.join("beside"), &base.join("spaced")] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    std::os::unix::fs::symlink(base.join("beside"), base.join("via-link")).unwrap();
     let sockets = vec![
-        PathBuf::from("/run/user/1000/gnupg/S.gpg-agent"),
+        run.join("gnupg/S.gpg-agent"),
         home.join("custom.sock"),
-        home.join("S.gpg-agent.extra"),
-        PathBuf::from("/srv/shared/custom-extra.sock"),
+        home.join("../beside/extra.sock"),
+        base.join("absent/custom-extra.sock"),
+        base.join("via-link/browser.sock"),
+        base.join("spaced/browser.sock "),
     ];
-    let (covers, shared) = super::socket_covers(&sockets, home, &private);
+    let covers = super::socket_covers(&sockets, &home, std::slice::from_ref(&run));
     assert_eq!(
         covers,
         vec![
-            home.to_path_buf(),
-            PathBuf::from("/srv/shared/custom-extra.sock")
+            home.clone(),
+            base.join("beside"),
+            base.join("absent"),
+            base.join("spaced"),
         ]
     );
-    assert_eq!(shared, vec![PathBuf::from("/srv/shared/custom-extra.sock")]);
-    let (covers, shared) = super::socket_covers(&sockets[..1], home, &private);
-    assert!(covers.is_empty() && shared.is_empty());
+    let mode = std::fs::metadata(base.join("absent"))
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o777, 0o700, "made this user's alone");
+    assert!(super::socket_covers(&sockets[..1], &home, &[run]).is_empty());
 }
 
-/// The sockets a process holds are read off `/proc`: this test's own listener, at its path.
+/// A running agent's command line names its sockets (review r4's B4: its `/proc/<pid>/fd` is
+/// closed to its own user): `--opt=value` and `--opt value`, the bytes as given (a final space
+/// kept), and what its `--options` file names, else its `--homedir`'s `gpg-agent.conf`.
 #[test]
-fn a_processs_own_sockets_are_read_off_proc() {
+fn an_agents_command_line_names_its_sockets() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().canonicalize().unwrap().join("listening.sock");
-    let _l = std::os::unix::net::UnixListener::bind(&path).unwrap();
-    let held = super::sockets_of(std::process::id());
-    assert!(held.contains(&path), "{held:?}");
-    assert!(super::sockets_of(u32::MAX).is_empty());
+    let base = dir.path().canonicalize().unwrap();
+    std::fs::write(
+        base.join("gpg-agent.conf"),
+        "browser-socket /from/home.conf\n",
+    )
+    .unwrap();
+    std::fs::write(base.join("other.conf"), "extra-socket /from/options\n").unwrap();
+    let line = |more: &str| -> Vec<u8> {
+        format!(
+            "gpg-agent\0--homedir\0{h}\0--use-standard-socket\0--extra-socket=/x/e.sock\0\
+             --browser-socket\0/y/b.sock \0{more}--daemon\0",
+            h = base.display()
+        )
+        .into_bytes()
+    };
+    let found = super::command_line_sockets(&line(""));
+    assert_eq!(
+        found,
+        vec![
+            PathBuf::from("/x/e.sock"),
+            PathBuf::from("/y/b.sock "),
+            PathBuf::from("/from/home.conf"),
+        ]
+    );
+    let opts = format!("--options\0{}\0", base.join("other.conf").display());
+    let found = super::command_line_sockets(&line(&opts));
+    assert!(found.contains(&PathBuf::from("/from/options")), "{found:?}");
+    assert!(
+        !found.contains(&PathBuf::from("/from/home.conf")),
+        "{found:?}"
+    );
 }
 
 /// With a stand-in gpgconf giving the extra socket a custom name in a shared directory, the
-/// daemon's start covers it for the first job, beside the standard ones it lists under the socket
-/// directory; a custom socket gpg-agent.conf names in the home has the whole home covered.
+/// daemon's start covers that directory for the first job, made when it is not there, beside the
+/// standard sockets it lists; a custom socket gpg-agent.conf names in the home has the whole home
+/// covered.
 #[test]
 fn a_custom_socket_name_from_gpgconf_or_the_agents_conf_is_covered_from_the_start() {
     let dir = tempfile::tempdir().unwrap();
@@ -706,7 +750,12 @@ fn a_custom_socket_name_from_gpgconf_or_the_agents_conf_is_covered_from_the_star
     let sandbox = crate::sandbox::Sandbox::new(&Default::default(), &[], &[]);
     super::cover_from_the_start(&cfg, &env, &sandbox);
     let hide = sandbox.mask().hide;
-    assert!(hide.contains(&shared.join("custom-extra.sock")), "{hide:?}");
+    assert!(hide.contains(&shared), "{hide:?}");
+    assert!(
+        shared.is_dir(),
+        "the socket's directory is made before the first job"
+    );
+    assert!(hide.contains(&sd), "{hide:?}");
     assert!(home.is_dir(), "the home is made before the first job");
 
     // gpg-agent.conf's own socket, in the home: the home is covered whole.
@@ -726,7 +775,9 @@ fn a_custom_socket_name_from_gpgconf_or_the_agents_conf_is_covered_from_the_star
 
 /// What is covered of a GnuPG home that is a directory and not there yet is made, this user's
 /// alone, before a child starts (review r3's B2): the home and its key files' directory where the
-/// sockets are in the runtime directory, the whole home where they are in it. A link is left be.
+/// sockets are in the runtime directory, the whole home where they are in it. A key files'
+/// directory that is a link to nothing yet has what it leads to made (review r4's B1). Nothing is
+/// made inside what is covered already; what cannot be made has the directory above it covered.
 #[test]
 fn a_covered_directory_not_there_yet_is_made_owner_only() {
     use std::os::unix::fs::PermissionsExt;
@@ -734,19 +785,42 @@ fn a_covered_directory_not_there_yet_is_made_owner_only() {
     let base = dir.path().canonicalize().unwrap();
     let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
     let runtime = base.join("a/gnupg");
-    super::make_covered_dirs(&runtime, true).unwrap();
+    let covers = super::settled_covers(&runtime, true, &[]);
+    assert!(covers.contains(&runtime.join(super::KEYS)), "{covers:?}");
     assert_eq!(mode(&runtime), 0o700);
     assert_eq!(mode(&runtime.join(super::KEYS)), 0o700);
     let whole = base.join("b/gnupg");
-    super::make_covered_dirs(&whole, false).unwrap();
+    assert_eq!(
+        super::settled_covers(&whole, false, &[]),
+        vec![whole.clone()]
+    );
     assert_eq!(mode(&whole), 0o700);
     assert!(!whole.join(super::KEYS).exists());
-    let target = base.join("target");
-    std::fs::create_dir(&target).unwrap();
-    std::os::unix::fs::symlink(&target, base.join("link")).unwrap();
-    super::make_covered_dirs(&base.join("link"), false).unwrap();
-    assert!(std::fs::symlink_metadata(base.join("link"))
+
+    let linked = base.join("c/gnupg");
+    std::fs::create_dir_all(&linked).unwrap();
+    std::os::unix::fs::symlink(base.join("later-keys"), linked.join(super::KEYS)).unwrap();
+    let covers = super::settled_covers(&linked, true, &[]);
+    assert!(covers.contains(&linked.join(super::KEYS)), "{covers:?}");
+    assert_eq!(
+        mode(&base.join("later-keys")),
+        0o700,
+        "what the link leads to is made"
+    );
+    assert!(std::fs::symlink_metadata(linked.join(super::KEYS))
         .unwrap()
         .file_type()
         .is_symlink());
+
+    let hidden = base.join("d");
+    super::settled_covers(&hidden.join("gnupg"), true, std::slice::from_ref(&hidden));
+    assert!(!hidden.exists(), "nothing is made inside a cover");
+
+    std::fs::write(base.join("file"), "").unwrap();
+    let blocked = base.join("file/gnupg").join(super::KEYS);
+    assert_eq!(
+        super::settle_dir(&blocked, &[]),
+        base,
+        "the directory above it"
+    );
 }

@@ -93,16 +93,23 @@ keeps the view its own build gave it until it ends.
 A cover holds only for a path there when a child starts (review r3's B2): a directory made later shows in the child.
 So the daemon makes what it covers of a GnuPG home that is a directory and not there yet, this user's alone (0700, as
 gpg makes them), before it starts a job: the home and its key files' directory (`private-keys-v1.d`, there before the
-key's first import), or the whole home where it is covered whole; at its start for the job environment's home, and for
-each child's own home as its mask is made (`signing::make_covered_dirs`, `Sandbox::mask_for`). What this user cannot
-make there, this user's agent cannot make either. The agent's sockets are asked for, not assumed (review r3's B3):
-every `*-socket` entry `gpgconf --list-dirs` lists (the agent's four and dirmngr's), every `*-socket` option of the
-home's `gpg-agent.conf` (an `extra-socket` or `browser-socket` there is in no gpgconf listing), and, at the setup,
-where the running agent itself listens (its pid from `GETINFO pid`, its sockets from `/proc/<pid>/fd` and
-`/proc/net/unix`). A socket inside a directory a job gets of its own needs no cover; one in the GnuPG home has the
-whole home covered; any other is covered by its name, from the daemon's start on, and since such a cover holds only
-while the socket is there (an agent that makes it again unlinks the covered one), there is then no door and nothing
-is preset. Where the agent's own sockets cannot be read, there is no door either.
+key's first import), or the whole home where it is covered whole; where the key files' directory is a link to a
+directory not there yet, that directory is made, so the cover the kernel reads through the link holds it (review r4's
+B1). It does so at its start for the job environment's home, and for each child's own home as its mask is made
+(`signing::settle_dir`, `settled_covers`, `Sandbox::mask_for`); nothing is made inside what the mask already covers,
+and where a directory cannot be made the one above it is covered. The agent's sockets are asked for, not assumed
+(review r3's B3): every `*-socket` entry `gpgconf --list-dirs` lists (the agent's four and dirmngr's), every
+`*-socket` option of the home's `gpg-agent.conf` (an `extra-socket` or `browser-socket` there is in no gpgconf
+listing, nor in gpg 2.2's `GETINFO`), and what the running agent's own command line names (`--extra-socket`,
+`--browser-socket`, its `--options` file: its pid from `GETINFO pid`, then `/proc/<pid>/cmdline`, which its user may
+read; its `/proc/<pid>/fd` it may not, review r4's B4), at the daemon's start when an agent already runs and at the
+setup. A socket inside a directory a job gets of its own needs no cover; one in the GnuPG home has the whole home
+covered; any other has the directory it is in covered, made 0700 first when it is not there, never the socket's own
+name, since such a cover holds only while that socket is there and an agent that makes it again unlinks the covered
+one (review r4's B2). Each is judged by where its directory leads, links and `..` read through, not by how it is
+spelled (review r4's B3). A directory jobs need that holds such a socket is covered all the same: the agent's sockets
+belong in the runtime directory or the GnuPG home. Where the running agent's command line cannot be read, what is
+known is covered and there is no door.
 
 **Installing the first build with the door (#232, review r3's B1).** A job started under #231 and still running at the
 restart keeps #231's view, which covers nothing of the GnuPG home: it can read the encrypted key files, and no mask can
