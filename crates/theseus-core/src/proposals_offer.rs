@@ -142,7 +142,8 @@ impl Tool for Offer {
          person, each with Accept and Reject, when they ask in words to go through them. At most \
          25 cards a call; `min_confidence` narrows. It answers nothing: only the owner's own \
          press does. The owner's own and his agents' names are never carded, and a bare first \
-         name that two people hold carries Reject alone. Offered in a private place."
+         name that two people hold carries Reject alone. Offered only in the owner's own \
+         conversation, in a private place only the owner writes in."
     }
 
     fn input_schema(&self) -> Value {
