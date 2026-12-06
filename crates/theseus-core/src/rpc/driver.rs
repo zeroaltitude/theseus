@@ -816,8 +816,20 @@ impl Core {
         };
         self.session_rec(&session.session_id)
             .record(&fact::driver::DriverResumes { execution: &e });
-        let (live, _) = self.live_profile();
-        let target = self.runner.target_for_session(&session, &live)?;
+        let (live, live_from) = self.live_profile();
+        let mut target = self.runner.target_for_session(&session, &live)?;
+        // A wake's turn is routed as a message is (issue 79, `turn/wake_step.rs`), so the owner's `profile use`
+        // pins it as it pins his message (`turn_submit`): when the turn runs on that live profile, nothing holds
+        // or names its model, its place has no profile of its own, and it is no task's.
+        if target.chosen.is_none()
+            && live_from == "runtime"
+            && target.profile == live
+            && session.task.is_none()
+            && self.place_own_profile(&session.session_id).is_none()
+            && e.wakes.iter().any(|w| w.turn_due(self.kernel.now_ms()))
+        {
+            target.chosen = self.live_pin(true);
+        }
         let ran_on = (
             target.profile.clone(),
             target.provider.clone(),

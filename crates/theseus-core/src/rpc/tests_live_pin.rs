@@ -323,6 +323,68 @@ async fn profile_use_pins_a_session_routing_had_moved() {
     assert_eq!(again.profile, "haiku");
 }
 
+/// A wake's turn is routed as a message is since issue 79, so `profile use` pins it as it pins the owner's
+/// message: the wake the turn set runs on the profile the operator named, Jev's Sonnet moves it nowhere, and its row
+/// says the pin. Without the driver's pin, the wake would have gone where Jev said.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_wake_after_profile_use_is_pinned_as_the_message_was() {
+    use crate::provider::{FakeProvider, Scripted};
+    let jev = FakeJev::start().unwrap();
+    says(&jev, "sonnet", "high", 0.97);
+    let claude = std::sync::Arc::new(FakeProvider::scripted(vec![
+        Scripted::tools(
+            "Setting it.",
+            &[(
+                "t_wake",
+                "wake_at",
+                serde_json::json!({"after": "2s", "note": "check the tide tables"}),
+            )],
+        ),
+        Scripted::text("Wake set."),
+        Scripted::text("Checked the tide tables."),
+    ]));
+    let provider = claude.clone();
+    let r = crate::tests_route::rig_parts(
+        Some(&jev),
+        0,
+        |c| c.policy.enforcement = crate::policy::Posture::Notify,
+        move |p| {
+            p.providers.insert("anthropic".into(), provider);
+        },
+    );
+    tokio::spawn(crate::harness::drive(r.core.clone()));
+    let res = after_use(
+        &r.core,
+        "opus",
+        ask(2, "Wake me to check the tide tables.", None),
+    )
+    .await;
+    assert_eq!(res.route.as_ref().unwrap().reason, "pinned");
+    crate::test_support::until_event("the wake's turn", || claude.requests().len() == 3).await;
+    let models: Vec<String> = claude.requests().iter().map(|q| q.model.clone()).collect();
+    assert_eq!(
+        models, ["claude-opus-5-5"; 3],
+        "the wake stayed where profile use put it"
+    );
+    crate::test_support::until_event("the wake's route row", || decided(&r.core.store).len() == 2)
+        .await;
+    for d in decided(&r.core.store) {
+        assert_eq!(
+            (
+                d["reason"].clone(),
+                d["detail"].clone(),
+                d["switch"].clone()
+            ),
+            (
+                Value::from("pinned"),
+                Value::from("profile use opus"),
+                Value::from(false)
+            ),
+            "{d}"
+        );
+    }
+}
+
 /// An explicit profile for the turn beats the pin, as it beats the live one.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_named_profile_beats_the_live_pin() {

@@ -167,7 +167,10 @@ impl TurnRunner {
     ) -> anyhow::Result<()> {
         let (sid, turn, store) = (t.tc.session_id, t.tc.turn_id, t.tc.store);
         let was = t.view.take().filter(|f| f.turn_id == turn);
-        let room = room.or(was.as_ref().map(|f| f.room)).unwrap_or_default();
+        // A turn's first view starts from the whole allowance, but a conversation's wake turn's (issue 79).
+        let room = room
+            .or(was.as_ref().map(|f| f.room))
+            .unwrap_or_else(|| crate::turn::wake_step::opening(t));
         let fit = was.as_ref().map(|f| f.fit).unwrap_or_default();
         let cut = was.as_ref().map(|f| f.cut.clone()).unwrap_or_default();
         // The turn's renderings hold for the turn, but one that read a node erased since (issue 49).

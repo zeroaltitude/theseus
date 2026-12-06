@@ -447,6 +447,20 @@ async fn a_held_conversations_wake_runs_on_the_hold_at_its_effort() {
     let wake = serde_json::to_string(&claude.requests()[2].messages).unwrap();
     assert!(wake.contains("⏰ wake"), "the wake's turn: {wake}");
     assert_eq!(ran(&claude), on_haiku_low(3));
+    // Since issue 79 a conversation's wake is judged as a message is: held, its row says so, as the message's
+    // does, and Jev's Opus moved nothing.
+    until_event("the wake's route row", || decided(&r.core.store).len() == 2).await;
+    for d in decided(&r.core.store) {
+        assert_eq!(
+            (
+                d["reason"].as_str(),
+                d["detail"].as_str(),
+                d["switch"].as_bool()
+            ),
+            (Some("pinned"), Some("held to haiku"), Some(false)),
+            "{d}"
+        );
+    }
 }
 
 /// A task the owner started with no profile (its brief would pick its model, its checkpoints move it), held before it

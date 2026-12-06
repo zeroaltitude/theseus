@@ -8,7 +8,9 @@
 //!   then waits at most `[routing] max_wait_ms` more. A verdict later than
 //!   that applies to the next message alone (theseus-6n5j), and this turn says `late`. The
 //!   judge off, Jev's breaker open, a slash command, a continuation, a pinned
-//!   turn, or `route.v1` in shadow: no wait.
+//!   turn, or `route.v1` in shadow: no wait. Two continuations are asked, and
+//!   wait as a message does: a task's first turn about its brief (`brief_step`)
+//!   and a conversation's wake turn about the wake's line (`wake_step`, issue 79).
 //! - **A switch** rebuilds the spec and compiles again on the routed profile;
 //!   the first compile's compilation is persisted, and its `context.compiled`
 //!   and `loop.started` recorded, only when the call uses it (theseus-d13v).
@@ -21,7 +23,9 @@
 //!   on the turn's result (`TurnSubmitResult.route`).
 //! - **No pick sends a smaller request** (the detour, retired at 1.0.4): every
 //!   turn compiles the whole working context, and the recall's row, held until
-//!   the route is known, is recorded then (`TurnRunner::recall_routed`).
+//!   the route is known, is recorded then (`TurnRunner::recall_routed`). A
+//!   conversation's wake turn starts from a smaller one whatever the pick
+//!   (`wake_step`, issue 79).
 //! - **The trace's root follows the move** (theseus-490i): `route_to` sets
 //!   its `profile`, `provider` and `model` to the routed target's, so the
 //!   exported root and the turn's metrics name the model the call went to.

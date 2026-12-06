@@ -1906,6 +1906,14 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
     pick the task's base (`last_target`, no `routed`), a `short` context included; no verdict
     in time, under the bar, or no usable profile leaves the parent's. A profile asked for pins. The row says `source: task brief`.
     Tests: `routing::tests`, `routing::tests_model`.
+    **A conversation's wake turn** (issue 79 line 3; `turn/wake_step.rs`): a continuation that took a wake (not a task's,
+    not a promise wake, `Turn::wake_opened`) asks the route pack alone about the newest wake's line (`JudgeService::at_wake`,
+    `Point::Brief`), in the mode `route_mode` gives it (shadow under a hold or a pin), waits for it as a message does, and
+    `decide_route` moves it as it moves a message, with its `route.decided` row. The driver pins a due wake's turn to a
+    runtime `profile use` as `turn_submit` pins a message (`continue_execution`). Its first view starts from slot G held to
+    `WAKE_HERE_TOKENS` (8,000; `wake_step::opening`, through `view_refrozen`): the floor stands, the rest gives way to its
+    lines, and the view record keeps the room (`Room::made`, `made` 0). Tests: `tests_wake_route.rs`, `tests_hold_pin.rs`,
+    `rpc/tests_live_pin.rs`, `tests_issue73.rs` (a promise wake keeps the whole allowance).
     **A running task's checkpoints** (theseus-ypnxt.9; `turn/checkpoint_step.rs`, `routing/checkpoint.rs`, `[routing.task_checkpoints]`
     in `config/routing_checkpoints.rs`; on by default): a task started with no profile (the brief's mark, `brief_step::marked`; a
     pinned one has no state and asks nothing), and since theseus-a1wvq a conversation's turn the route placed (not the owner's

@@ -69,8 +69,10 @@ pub struct ViewRecord {
     pub dropped: Vec<Dropped>,
     pub residue: Vec<Residue>,
     pub tokens: u64,
-    /// The room the turn made when its request passed the budget (`turn::view_step::room`); none when it
-    /// made none. A record written before it reads as none.
+    /// The room the turn made when its request passed the budget (`turn::view_step::room`), or the smaller
+    /// room a conversation's wake turn started from (`made` 0, `here` its allowance; `turn::wake_step`, issue
+    /// 79); none when it made none and started from the whole allowance. A record written before it reads as
+    /// none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub room: Option<Room>,
     /// What a replay needs beyond the session, by blob digest (`compiler::view::kept`); none for a view
@@ -110,9 +112,10 @@ pub struct Room {
 }
 
 impl Room {
-    /// The room as a record says it, with the results the newest pass cleared; none when none was made.
+    /// The room as a record says it, with the results the newest pass cleared; none when none was made and
+    /// slot G kept its whole allowance (a wake turn's opening lowers it with none made, issue 79).
     pub fn made(self, cleared: u64) -> Option<Self> {
-        (self.made > 0).then_some(Self { cleared, ..self })
+        (self.made > 0 || self.here.is_some()).then_some(Self { cleared, ..self })
     }
 }
 

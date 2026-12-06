@@ -17,7 +17,10 @@
 //!   web UI, a Discord message, a spoken one), once its input node is
 //!   written. Never a continuation (a wake's turn, a report's, a task's
 //!   first turn, whose brief its parent wrote: none has an input) or a slash
-//!   command.
+//!   command. Two continuations ask the route pack alone, with the effort and
+//!   the work beside it (`Point::Brief`): a task's first turn about its brief
+//!   (`JudgeService::at_brief`), and a conversation's wake turn about the
+//!   wake's line (`JudgeService::at_wake`, issue 79).
 //! - **Off the turn's path.** The turn mints each judgment's id, marks its
 //!   trace (a zero-length `judge` span naming the pack, the point, the mode,
 //!   and the id its row will carry), spawns the point, and goes on. The
@@ -357,6 +360,14 @@ impl JudgeService {
     /// (and, once it asks `model`, the effort and the work beside it) alone judges it (no `classify`,
     /// no `role`), so the verdict can pick the task's model (theseus-ypnxt.7, `turn/brief_step.rs`).
     pub fn at_brief(&self, trace: &mut Trace, msg: Inbound) -> Option<RouteWait> {
+        self.inbound_early_of(msg, Point::Brief)?.adopt(trace, None)
+    }
+
+    /// A conversation's wake turn, which no person's message opened (issue 79, `turn/wake_step.rs`): the route
+    /// pack (and the effort and the work beside it) alone judges the wake's line, as it judges a task's brief,
+    /// so the turn is routed as a message's is. No `classify`, no split: the line is the harness's, no
+    /// person's ask.
+    pub fn at_wake(&self, trace: &mut Trace, msg: Inbound) -> Option<RouteWait> {
         self.inbound_early_of(msg, Point::Brief)?.adopt(trace, None)
     }
 
