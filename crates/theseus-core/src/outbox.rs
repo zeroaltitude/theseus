@@ -1348,6 +1348,14 @@ impl Outbox {
                 out.push((i as u32, text));
             }
         }
+        // A loop the re-ask check withdrew (issue 73, Phase 3): its words streamed into the place
+        // already, so its key reads that they were withdrawn, in its place among the loops.
+        for i in body["withdrawn"].as_array().into_iter().flatten() {
+            if let Some(i) = i.as_u64().and_then(|i| u32::try_from(i).ok()) {
+                out.push((i, crate::turn::reask_step::WITHDRAWN.to_string()));
+            }
+        }
+        out.sort_by_key(|(i, _)| *i);
         out
     }
 

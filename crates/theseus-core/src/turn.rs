@@ -106,6 +106,7 @@ mod project_step;
 pub(crate) mod promise_step;
 mod prompt_input;
 mod pursuit_step;
+pub(crate) mod reask_step;
 mod recall_step;
 pub mod repeat_step;
 mod reply_step;
@@ -458,6 +459,8 @@ struct Turn<'a> {
     nudge: nudge_step::Nudge,
     /// Where its closing words begin, the promise guard and the harness's wake (issue 73).
     promise: promise_step::Held,
+    /// The message the re-ask check held, once a turn (issue 73, Phase 3).
+    reask: reask_step::Held,
     /// The pursuit this task turn drives, read before its end (issue 73, Phase 2).
     pursuit: Option<pursuit_step::Read>,
     /// The one end note, and the drop of the turn's files at its end (theseus-53ujg.1).
@@ -615,6 +618,7 @@ impl<'a> Turn<'a> {
             again: Default::default(),
             nudge: nudge_step::Nudge::default(),
             promise: promise_step::Held::default(),
+            reask: reask_step::Held::default(),
             pursuit: None,
             end_note: end_note_step::Held::of(execution_id),
             exchange: exchange_step::Held::default(),
@@ -2142,6 +2146,8 @@ impl TurnRunner {
             };
             self.checkpoint_ended(t, session, ended);
             t.last = Some(resp);
+            // A stop that asks the owner while a pursuit carries his yes: held once, first (issue 73, Phase 3).
+            run_model = run_model || (window_failed.is_none() && self.reask_guard(t, i)?);
             // A stop that announced more work goes on once (theseus-fh0u).
             run_model = run_model || (window_failed.is_none() && self.stop_nudge(t, i).await?);
             // A stop that would leave command outputs or unrun edits, once (theseus-53ujg.1).

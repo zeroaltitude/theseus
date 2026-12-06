@@ -368,6 +368,22 @@ pub fn driving(store: &Store, session: &str) -> anyhow::Result<Option<String>> {
         .map(|p| format!("the pursuit {} goes on", p.short())))
 }
 
+/// The pursuit whose yes covers the work of `session`, while it goes on (issue
+/// 73, Phase 3): `session` is its task, or the conversation that opened it (the
+/// newest, when it opened more than one). One that waits on the owner is not:
+/// its own question to him is the open one, and a reply that relays it asks
+/// nothing again. The re-ask check (`turn/reask_step.rs`) reads it.
+pub fn yes_here(store: &Store, session: &str) -> anyhow::Result<Option<Pursuit>> {
+    let going = |p: &Pursuit| p.state == State::InProgress;
+    if let Some(p) = read(store, session)?.filter(going) {
+        return Ok(Some(p));
+    }
+    Ok(open(store)?
+        .into_iter()
+        .filter(|p| p.conversation == session && going(p))
+        .max_by_key(|p| p.opened_ms))
+}
+
 /// A sum the owner's yes names, in dollars: "Please do, $40" is 40.
 pub fn named_sum(quote: &str) -> Option<f64> {
     let at = quote.find('$')?;

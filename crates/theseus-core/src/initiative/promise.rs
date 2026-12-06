@@ -185,16 +185,17 @@ pub fn promised(text: &str) -> Option<&'static str> {
 
 /// One sentence of the closing words: as the reply wrote it, and as the table
 /// reads it (what a quote or a code span holds blanked, lower case, emphasis
-/// marks gone, runs of space one).
-struct Sentence {
-    said: String,
-    words: String,
+/// marks gone, runs of space one). The re-ask reader cuts the same sentences
+/// (`initiative::reask`, issue 73 Phase 3).
+pub(crate) struct Sentence {
+    pub(crate) said: String,
+    pub(crate) words: String,
 }
 
 /// `text`'s sentences as the reader cuts them: fenced blocks and quoted lines
 /// left out, the lines of a paragraph joined, a blank line or a list item
 /// ending a sentence as a full stop does.
-fn sentences(text: &str) -> Vec<Sentence> {
+pub(crate) fn sentences(text: &str) -> Vec<Sentence> {
     let text = text
         .replace(['\u{2019}', '\u{2018}'], "'")
         .replace(['\u{201c}', '\u{201d}'], "\"");
@@ -400,7 +401,7 @@ fn bounded(hay: &str, needle: &str, end: bool) -> Vec<usize> {
 
 /// A sentence as a row and the line quote it: its list mark and its closing
 /// full stop gone, its spaces collapsed, at most [`SAID_CHARS`] characters.
-fn shown(sentence: &str) -> String {
+pub(crate) fn shown(sentence: &str) -> String {
     let t = sentence.trim_start();
     let t = ["- ", "* ", "• "]
         .iter()

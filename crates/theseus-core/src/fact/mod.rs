@@ -617,6 +617,8 @@ facts![
     initiative::PromiseGuarded<'static>,
     initiative::PromiseKept<'static>,
     initiative::PromiseUnkept<'static>,
+    initiative::ReaskHeld<'static>,
+    initiative::ReaskPassed<'static>,
     pursuit::PursuitOpened<'static>,
     pursuit::PursuitDriven<'static>,
     pursuit::PursuitAsked<'static>,

@@ -3,7 +3,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { NodeInfo, TurnNudge, TurnPromise } from '@protocol'
-import { declined, declinedNodes, nudgeLine, promiseLine, promiseShown } from '../src/lib/nudge.ts'
+import { declined, declinedNodes, heldNodes, nudgeLine, promiseLine, promiseShown } from '../src/lib/nudge.ts'
 
 test("a nudge's line says whether the model went on", () => {
   const n: TurnNudge = { judgment: 'jdg_1', by: 'announced_unfinished', p: 0.97, loop: 0, acted: true }
@@ -62,5 +62,27 @@ test('a declined guard and its answer are found across a harness line, and nothi
   const owner = node({ kind: 'user_message', author: 'discord:owner', text: 'none of that' })
   assert.equal(declinedNodes([reply, guard, owner, none]).size, 0, "a person's message between is no decline")
   assert.equal(declinedNodes([reply, guard, node({ text: "I've stopped: the docs are yours." })]).size, 0)
+})
+
+// Issue 73, phase 3: a question the re-ask check held is shown marked as withdrawn; one the model passed on with `new`
+// is shown as any reply, and the guard and its `new` are hidden as a declined promise guard's are.
+test('a held question is marked withdrawn, and one passed on with `new` is not', () => {
+  const node = (over: Partial<NodeInfo>): NodeInfo => ({ ...({} as NodeInfo), kind: 'assistant_message', text: '', ...over })
+  const asks = node({ text: 'Item 2 is done. Want me to go on with item 3?' })
+  const guard = node({ kind: 'user_message', author: 'harness:reask', text: '[The harness: …]' })
+  const rewrite = node({ text: 'Item 2 is done; the pursuit is on item 3.' })
+  assert.deepEqual([...heldNodes([asks, guard, rewrite])], [asks])
+  assert.equal(declinedNodes([asks, guard, rewrite]).size, 0, 'a rewrite is no decline')
+  // `none` declines the promise guard alone; `new` the re-ask guard alone.
+  assert.equal(declined(guard, node({ text: 'none' })), false)
+  assert.equal(declined(guard, node({ text: '`new`.' })), true)
+  assert.equal(declined(node({ kind: 'user_message', author: 'harness:promise' }), node({ text: 'new' })), false)
+  const merge = node({ text: 'Item 4 is done. Should I merge it to main?' })
+  const passed = node({ text: 'new' })
+  assert.equal(heldNodes([merge, guard, passed]).size, 0, 'passed on: not withdrawn')
+  assert.deepEqual([...declinedNodes([merge, guard, passed])], [guard, passed])
+  // A person's message between the reply and the guard: that reply was not the held one.
+  const owner = node({ kind: 'user_message', author: 'discord:owner', text: 'ok' })
+  assert.equal(heldNodes([asks, owner, guard, rewrite]).size, 0)
 })
 

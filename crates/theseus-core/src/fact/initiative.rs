@@ -90,6 +90,66 @@ impl Fact for PromiseUnkept<'_> {
     }
 }
 
+/// `reask.held` (issue 73, Phase 3): a reply of a conversation whose work a
+/// pursuit carries on the owner's yes (or of the pursuit's own turn) ended on
+/// a question or an offer to him, and was held once: withdrawn unless the
+/// model says it is new. The row and the harness's node ride one frame.
+pub struct ReaskHeld<'a> {
+    /// The sentence, and whether it was a question or an offer
+    /// (`initiative::reask`).
+    pub said: &'a str,
+    pub form: &'a str,
+    /// The loop whose answer asked.
+    pub loop_index: u32,
+    /// The pursuit whose yes covers the work: its task's short id, and when
+    /// the owner said yes.
+    pub pursuit: &'a str,
+    pub yes_at_ms: u64,
+}
+
+impl Fact for ReaskHeld<'_> {
+    const KIND: Option<LedgerKind> = Some(LedgerKind::ReaskHeld);
+
+    fn row(&self) -> Value {
+        json!({"said": self.said, "form": self.form, "loop": self.loop_index,
+               "pursuit": self.pursuit, "yes_at_ms": self.yes_at_ms})
+    }
+
+    fn narrate(&self, say: &mut Say<'_>) {
+        say.line(
+            Context,
+            format!(
+                "Context: the reply ended on a {} to the owner while a pursuit carries his yes; the turn was held once.",
+                self.form
+            ),
+        );
+    }
+}
+
+/// `reask.passed` (issue 73, Phase 3): a held reply's question was about
+/// something the owner's yes did not cover, as the model answered (`new`), so
+/// it went to him as it was.
+pub struct ReaskPassed<'a> {
+    pub said: &'a str,
+    pub loop_index: u32,
+}
+
+impl Fact for ReaskPassed<'_> {
+    const KIND: Option<LedgerKind> = Some(LedgerKind::ReaskPassed);
+
+    fn row(&self) -> Value {
+        json!({"said": self.said, "loop": self.loop_index})
+    }
+
+    fn narrate(&self, say: &mut Say<'_>) {
+        say.line(
+            Context,
+            "Context: the held question was new, as the model answered; it went to the owner as it was."
+                .to_string(),
+        );
+    }
+}
+
 /// `promise.guarded` (issue 73): a turn in a private place ended on a promise
 /// of undone work with nothing set to do it, and was held once, told to back
 /// it or say it stopped. The row and the harness's node ride one frame.
