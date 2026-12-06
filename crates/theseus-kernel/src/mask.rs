@@ -11,18 +11,28 @@
 //! 1. `unshare(CLONE_NEWUSER | CLONE_NEWNS)`, `setgroups` denied, the uid and the gid each mapped
 //!    to itself, and `/` made recursively private, so no mount of the host reaches the child after
 //!    it starts and none of its own leaves it;
-//! 2. a small tmpfs on the first directory to hide, an empty file made in it and bound read-only
-//!    over each file to hide, then unlinked, and that tmpfs made read-only: the first directory's
-//!    cover. A fresh read-only tmpfs over each other directory;
-//! 3. `PR_SET_NO_NEW_PRIVS` (no setuid program and no file capability raises the child again),
-//!    then the exec, which drops every capability the namespace gave, since the uid is not 0 in
-//!    it. So the child cannot unmount a cover; a namespace it makes of its own gets the covers
+//! 2. each veil (below), so the covers after it are made on what it shows; then a small tmpfs on
+//!    the first directory to hide, an empty file made in it and bound read-only over each file to
+//!    hide, then unlinked, and that tmpfs made read-only: the first directory's cover. A fresh
+//!    read-only tmpfs over each other directory;
+//! 3. the working directory taken again, under the covers (`/` if it is hidden), so the child
+//!    keeps no hold on a directory under one; `PR_SET_NO_NEW_PRIVS` (no setuid program and no file
+//!    capability raises the child again), then the exec, which drops every capability the
+//!    namespace gave, since the uid is not 0 in it. So the child cannot unmount a cover; a namespace it makes of its own gets the covers
 //!    locked (`MNT_LOCKED`), so it cannot lift one there either; and `/proc/<pid>/root` of a
 //!    process outside is refused, being another user namespace's.
 //!
 //! A directory the spec calls private (`MaskSpec::private`: the owner's runtime directory, tmux's)
 //! gets a fresh, empty, WRITABLE tmpfs instead: what the owner's services keep there is hidden, and
 //! the child may make its own (a lock, a server's socket) where nothing of the owner's is.
+//!
+//! A directory the spec veils (`MaskSpec::veil`, issue 77 line 1: another agent's home, which holds
+//! its credentials beside a workspace a job may work in) is shown but for some of its entries: a
+//! fresh tmpfs over it, and each entry it shows bound back into it from the real directory, through
+//! a descriptor of it taken before the tmpfs (a directory, a file, or a link made again); every other
+//! entry, a socket, and one made after the child starts are not there. The cover is the directory's,
+//! so the owner's program replacing a hidden file by a rename does not lift it, as it lifts a file's
+//! own cover (a mount on a path another namespace renames over or unlinks is detached).
 //!
 //! A path is hidden wherever the child could see it ([`Mounts::exposures`]): the same directory or
 //! file seen through another mount of its filesystem (WSL shows its root filesystem a second time
@@ -50,6 +60,22 @@ pub struct MaskSpec {
     /// Directories covered by an empty, writable tmpfs of the child's own.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub private: Vec<PathBuf>,
+    /// Directories shown but for some of their entries ([`Veil`]), made before every other cover.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub veil: Vec<Veil>,
+}
+
+/// A directory shown but for some of its entries (issue 77, line 1): a read-only tmpfs over it,
+/// into which each entry `show` names is bound back from the real directory as it is (a directory
+/// or a file, writable as it was; a link made again with its target). Any other entry is not there,
+/// nor one made after the child starts, nor anything that is not a directory, a file or a link (a
+/// socket). Every other place the directory is seen at is covered whole.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Veil {
+    /// The directory, absolute.
+    pub dir: PathBuf,
+    /// The names of the entries shown, one path component each.
+    pub show: Vec<PathBuf>,
 }
 
 /// Why a daemon that runs as root starts no masked child.
@@ -82,6 +108,8 @@ pub enum Step {
     Dir,
     NoNewPrivs,
     Own,
+    Veil,
+    Shown,
 }
 
 impl Step {
@@ -89,7 +117,7 @@ impl Step {
         use Step::*;
         [
             Namespaces, Setgroups, UidMap, GidMap, Private, Stage, Empty, File, Dir, NoNewPrivs,
-            Own,
+            Own, Veil, Shown,
         ]
         .into_iter()
         .find(|s| *s as i32 == n)
@@ -109,6 +137,8 @@ impl Step {
             Step::Dir => "covering a directory",
             Step::NoNewPrivs => "setting no_new_privs",
             Step::Own => "mounting a directory of its own",
+            Step::Veil => "veiling a directory",
+            Step::Shown => "showing a veiled directory's entry",
         }
     }
 }
@@ -127,8 +157,36 @@ pub struct Mask {
     files: Vec<CString>,
     /// The directories given an empty, writable tmpfs of the child's own.
     own: Vec<CString>,
+    /// The veils, in the spec's order, each made before any other cover.
+    veils: Vec<Veiled>,
+    /// The working directory the child takes again once the covers are made.
+    cwd: Option<CString>,
     /// Every path covered, each alias included, for the job's record and the tests.
     pub covered: Vec<PathBuf>,
+}
+
+/// A veil made ready: the directory, its tmpfs's options, and what is shown in it.
+#[derive(Debug)]
+struct Veiled {
+    dir: CString,
+    data: CString,
+    shown: Vec<Shown>,
+}
+
+/// An entry a veil shows: its name in the directory, its path, and what it is.
+#[derive(Debug)]
+struct Shown {
+    name: CString,
+    at: CString,
+    kind: Kind,
+}
+
+#[derive(Debug)]
+enum Kind {
+    Dir,
+    File,
+    /// A link, made again in the veil with this target.
+    Link(CString),
 }
 
 /// The covers a spec comes to, each path once.
@@ -177,6 +235,7 @@ impl Mask {
         let (uid, gid) = unsafe { (libc::geteuid(), libc::getegid()) };
         let mounts = Mounts::read();
         let mut covers = Covers::default();
+        let (veils, veiled) = veils_of(spec, &mounts, &mut covers)?;
         for p in spec.hide.iter().filter(|p| p.is_absolute()) {
             let Some((real, is_dir)) = there(p) else {
                 continue;
@@ -198,6 +257,7 @@ impl Mask {
             }
         }
         let Covers { dirs, files, own } = covers;
+        let cwd = std::env::current_dir().ok().map(|d| c(&d)).transpose()?;
         let stage = dirs.first().cloned();
         if !files.is_empty() && stage.is_none() {
             return Err(io::Error::other(
@@ -208,7 +268,13 @@ impl Mask {
             (Some(s), false) => Some(c(&s.join(".theseus-mask"))?),
             _ => None,
         };
-        let covered = dirs.iter().chain(&files).chain(&own).cloned().collect();
+        let covered = veiled
+            .iter()
+            .chain(&dirs)
+            .chain(&files)
+            .chain(&own)
+            .cloned()
+            .collect();
         Ok(Mask {
             uid_map: CString::new(format!("{uid} {uid} 1")).expect("digits"),
             gid_map: CString::new(format!("{gid} {gid} 1")).expect("digits"),
@@ -221,6 +287,8 @@ impl Mask {
                 .collect::<io::Result<_>>()?,
             files: files.iter().map(|f| c(f)).collect::<io::Result<_>>()?,
             own: own.iter().map(|d| c(d)).collect::<io::Result<_>>()?,
+            veils,
+            cwd,
             covered,
         })
     }
@@ -234,6 +302,9 @@ impl Mask {
     /// namespaces and credentials for good.
     pub unsafe fn apply(&self) -> Result<(), (Step, libc::c_int)> {
         self.namespaces()?;
+        for v in &self.veils {
+            veil(v)?;
+        }
         if let Some(stage) = &self.stage {
             self.staged(stage)?;
         }
@@ -242,6 +313,14 @@ impl Mask {
         }
         for d in &self.own {
             own_dir(d)?;
+        }
+        // A working directory the clone kept is the real one, under any cover over it, and `..` from
+        // it climbs the real tree: it is taken again by its path, now under the covers, or `/` when
+        // a cover hides it. A caller that names one (a job's `cwd`) takes that one after this.
+        if let Some(cwd) = &self.cwd {
+            if libc::chdir(cwd.as_ptr()) != 0 {
+                libc::chdir(c"/".as_ptr());
+            }
         }
         let (on, none): (libc::c_ulong, libc::c_ulong) = (1, 0);
         if libc::prctl(libc::PR_SET_NO_NEW_PRIVS, on, none, none, none) != 0 {
@@ -373,6 +452,174 @@ unsafe fn own_dir(d: &CStr) -> Result<(), (Step, libc::c_int)> {
         };
     }
     Ok(())
+}
+
+/// The veils of `spec` whose directories are there, made ready, and those directories; every other
+/// place one is seen at (WSL's second mount of the root, a bind of it) goes into `covers`, whole.
+fn veils_of(
+    spec: &MaskSpec,
+    mounts: &Mounts,
+    covers: &mut Covers,
+) -> io::Result<(Vec<Veiled>, Vec<PathBuf>)> {
+    let (mut veils, mut veiled) = (Vec::new(), Vec::new());
+    for v in spec.veil.iter().filter(|v| v.dir.is_absolute()) {
+        let Some((real, true)) = there(&v.dir) else {
+            continue;
+        };
+        for (at, is_dir) in mounts.exposed(&real) {
+            covers.add(at, is_dir);
+        }
+        veils.push(veiled_dir(&real, &v.show)?);
+        veiled.push(real);
+    }
+    Ok((veils, veiled))
+}
+
+/// The veil of the directory at `real`, made ready: its tmpfs takes the real directory's mode, and
+/// each name `show` gives that is one path component and an entry there now, a directory, a file or
+/// a link, is shown. Anything else (a socket, a device, a name that is not there) is not.
+fn veiled_dir(real: &Path, show: &[PathBuf]) -> io::Result<Veiled> {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = std::fs::metadata(real)?.permissions().mode() & 0o7777;
+    let mut shown = Vec::new();
+    for name in show {
+        let mut parts = name.components();
+        let (Some(std::path::Component::Normal(one)), None) = (parts.next(), parts.next()) else {
+            continue;
+        };
+        let at = real.join(one);
+        let Ok(meta) = std::fs::symlink_metadata(&at) else {
+            continue;
+        };
+        let kind = if meta.is_dir() {
+            Kind::Dir
+        } else if meta.is_file() {
+            Kind::File
+        } else if meta.is_symlink() {
+            Kind::Link(c(&std::fs::read_link(&at)?)?)
+        } else {
+            continue;
+        };
+        shown.push(Shown {
+            name: c(Path::new(one))?,
+            at: c(&at)?,
+            kind,
+        });
+    }
+    Ok(Veiled {
+        dir: c(real)?,
+        data: CString::new(format!("mode={mode:o},size=1m")).expect("digits"),
+        shown,
+    })
+}
+
+/// The veil `v`: a descriptor of the real directory taken first, a tmpfs over the directory, each
+/// entry shown made in it and the real one bound over it through that descriptor, then the tmpfs
+/// made read-only. Passed over when the directory is gone.
+unsafe fn veil(v: &Veiled) -> Result<(), (Step, libc::c_int)> {
+    let flags = libc::O_PATH | libc::O_DIRECTORY | libc::O_CLOEXEC;
+    let real = libc::open(v.dir.as_ptr(), flags);
+    if real < 0 {
+        return match errno() {
+            libc::ENOENT => Ok(()),
+            n => Err((Step::Veil, n)),
+        };
+    }
+    if libc::mount(
+        TMPFS_NAME.as_ptr(),
+        v.dir.as_ptr(),
+        TMPFS.as_ptr(),
+        HARD,
+        v.data.as_ptr().cast(),
+    ) != 0
+    {
+        let n = errno();
+        libc::close(real);
+        return Err((Step::Veil, n));
+    }
+    for s in &v.shown {
+        if let Err(n) = show(real, s) {
+            libc::close(real);
+            return Err((Step::Shown, n));
+        }
+    }
+    // The child keeps no descriptor of the real directory: `..` from one climbs the real tree.
+    libc::close(real);
+    read_only(&v.dir).map_err(|e| (Step::Veil, e))
+}
+
+/// One entry of a veil: its stand-in made in the veil's tmpfs, and the real entry (opened through
+/// `real`, the real directory's descriptor, never following a link) bound over it, its own mounts
+/// with it. A link is made again instead. An entry gone since, or no longer of the kind it was, is
+/// passed over: its stand-in stays, empty.
+unsafe fn show(real: libc::c_int, s: &Shown) -> Result<(), libc::c_int> {
+    let want = match &s.kind {
+        Kind::Link(target) => {
+            return match libc::symlink(target.as_ptr(), s.at.as_ptr()) {
+                0 => Ok(()),
+                _ => Err(errno()),
+            };
+        }
+        Kind::Dir => {
+            if libc::mkdir(s.at.as_ptr(), 0o700) != 0 {
+                return Err(errno());
+            }
+            libc::S_IFDIR
+        }
+        Kind::File => {
+            let flags = libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_CLOEXEC;
+            let fd = libc::open(s.at.as_ptr(), flags, 0o600 as libc::c_uint);
+            if fd < 0 {
+                return Err(errno());
+            }
+            libc::close(fd);
+            libc::S_IFREG
+        }
+    };
+    let flags = libc::O_PATH | libc::O_NOFOLLOW | libc::O_CLOEXEC;
+    let fd = libc::openat(real, s.name.as_ptr(), flags);
+    if fd < 0 {
+        return match errno() {
+            libc::ENOENT => Ok(()),
+            n => Err(n),
+        };
+    }
+    let mut st: libc::stat = std::mem::zeroed();
+    if libc::fstat(fd, &mut st) != 0 || st.st_mode & libc::S_IFMT != want {
+        libc::close(fd);
+        return Ok(());
+    }
+    let mut buf = [0u8; 32];
+    let from = fd_path(&mut buf, fd);
+    let flags = libc::MS_BIND | libc::MS_REC;
+    let done = libc::mount(from, s.at.as_ptr(), NULL, flags, NULL.cast());
+    let n = errno();
+    libc::close(fd);
+    match done {
+        0 => Ok(()),
+        _ => Err(n),
+    }
+}
+
+/// `/proc/self/fd/<fd>`, written into `buf`, NUL-ended: the path a mount takes a descriptor by.
+fn fd_path(buf: &mut [u8; 32], fd: libc::c_int) -> *const libc::c_char {
+    const HEAD: &[u8] = b"/proc/self/fd/";
+    buf[..HEAD.len()].copy_from_slice(HEAD);
+    let mut digits = [0u8; 10];
+    let (mut n, mut k) = (fd.unsigned_abs(), 0);
+    loop {
+        digits[k] = b'0' + (n % 10) as u8;
+        k += 1;
+        n /= 10;
+        if n == 0 {
+            break;
+        }
+    }
+    for i in 0..k {
+        buf[HEAD.len() + i] = digits[k - 1 - i];
+    }
+    buf[HEAD.len() + k] = 0;
+    buf.as_ptr().cast()
 }
 
 /// `bytes` into the file at `path`: open, one write, close. The errno when it was not all written.

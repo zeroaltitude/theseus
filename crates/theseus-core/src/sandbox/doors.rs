@@ -5,9 +5,12 @@
 //! ([`private_dirs`], writable). An abstract socket and a loopback port are the network's, which the mask
 //! leaves as at L0 (`docs/design/shell-mask.md`, "What it does not do"); a credential or a control file
 //! that lets the child drive something outside the mask over one is covered instead ([`agent_credentials`],
-//! Tabitha's ruling of 16:45).
+//! Tabitha's ruling of 16:45). OpenClaw's home is veiled rather than covered whole (issue 77, line 1): a
+//! job may work in its workspaces, and nothing else of the home is shown ([`agent_credentials`]).
 
 use std::path::{Path, PathBuf};
+
+use theseus_kernel::mask::Veil;
 
 use super::{env_path, runtime_dir};
 
@@ -18,9 +21,12 @@ use super::{env_path, runtime_dir};
 /// - an X server's sockets (`/tmp/.X11-unix`, and WSLg's): a client can type into another's window;
 /// - the installer's socket (`/run/subiquity`), root's;
 /// - in the temporary directory, the owner's ssh agents (`ssh-*`), a Codex daemon's
-///   (`codex-daemon-<uid>`) and an OpenClaw browser's (`oc-br-*`) directories, each this user's own,
-///   and the agent `SSH_AUTH_SOCK` names;
-/// - in the home directory, the other agents' credentials and control files ([`agent_credentials`]).
+///   (`codex-daemon-<uid>`), an OpenClaw browser's (`oc-br-*`) and the 1Password CLI's
+///   (`com.agilebits.op.<uid>`, its session files, beside its credentials, which the floor holds)
+///   directories, each this user's own, and the agent `SSH_AUTH_SOCK` names.
+///
+/// The other agents' credentials and control files in the home ([`agent_credentials`]) are not among them:
+/// the mask takes those, covered and veiled, from [`home_covers`].
 pub fn doors() -> Vec<PathBuf> {
     let mut out: Vec<PathBuf> = [
         "/run/docker.sock",
@@ -40,25 +46,45 @@ pub fn doors() -> Vec<PathBuf> {
         .flatten()
     {
         if !seen.contains(&dir) {
-            out.extend(owned_in(&dir, &["ssh-", "codex-daemon-", "oc-br-"]));
+            out.extend(owned_in(
+                &dir,
+                &["ssh-", "codex-daemon-", "oc-br-", "com.agilebits.op."],
+            ));
             seen.push(dir);
         }
     }
-    out.extend(
-        env_path("HOME")
-            .map(|h| agent_credentials(&h))
-            .unwrap_or_default(),
-    );
     out.retain(|p| p.is_absolute());
     out
+}
+
+/// The other agents' credentials and control files of this process's home ([`agent_credentials`]).
+pub fn home_covers() -> AgentCovers {
+    env_path("HOME")
+        .map(|h| agent_credentials(&h))
+        .unwrap_or_default()
+}
+
+/// What of a home is another agent's credential or control file: covered whole ([`AgentCovers::hide`]),
+/// or, for OpenClaw's home, everything of it but those ([`AgentCovers::veils`]).
+#[derive(Debug, Default)]
+pub struct AgentCovers {
+    /// Covered whole where they are.
+    pub hide: Vec<PathBuf>,
+    /// Shown but for some of their entries.
+    pub veils: Vec<Veil>,
 }
 
 /// What of `home` is another agent's credential or control file (Tabitha's ruling of 2026-12-05 16:45,
 /// the 14:40 class carried to files): with one, a masked child could have something OUTSIDE the mask act
 /// for it, as OpenClaw's gateway runs commands for whoever holds the token in its config (it listens on a
 /// port, which the mask cannot cover), or act as another agent. Each is covered when it is there:
-/// - OpenClaw's homes, `~/.openclaw` and every `~/.openclaw-*` (each agent's state, the gateway's config
-///   and its tokens, a vault service token file), followed when one is a link, and its config and cache
+/// - OpenClaw's home, `~/.openclaw`, veiled ([`openclaw_veil`], issue 77, line 1): its workspaces are
+///   shown, so a job whose working directory is under one starts, and nothing else of it is, nor any
+///   credential in them OpenClaw's names give away. The veil's cover is the directory's, so OpenClaw
+///   rewriting its config by a rename does not lift it (a file's own cover goes with its path);
+/// - every other of OpenClaw's homes, `~/.openclaw-*` (other agents' state and workspaces, copies of the
+///   state, a vault service token file) and `~/.openclaw.*` (the update captures, copies of the config
+///   and its databases), whole, followed when one is a link, and its config and cache
 ///   (`~/.config/openclaw`, holding its auth profiles' key and a chat token; `~/.cache/openclaw`);
 /// - Claude Code's credentials (`~/.claude/.credentials.json`) and its daemon's control key and dispatch
 ///   directory (`~/.claude/daemon`);
@@ -68,10 +94,186 @@ pub fn doors() -> Vec<PathBuf> {
 /// Nothing else of those homes is: their settings, transcripts and caches are as readable to a command
 /// as the rest of the home. A write to one that an agent later acts on (a hook, a settings file) is a
 /// write, which the mask leaves as at L0 (`docs/design/shell-mask.md`).
-pub fn agent_credentials(home: &Path) -> Vec<PathBuf> {
-    let mut out = agent_homes(home, ".openclaw");
-    out.extend(AGENT_FILES.iter().map(|f| home.join(f)));
+pub fn agent_credentials(home: &Path) -> AgentCovers {
+    let mut covers = AgentCovers::default();
+    let main = home.join(".openclaw");
+    for p in agent_homes(home, ".openclaw") {
+        if p == main && p.is_dir() {
+            let (veil, below) = openclaw_veil(&p);
+            covers.veils.push(veil);
+            covers.hide.extend(below);
+        } else {
+            covers.hide.push(p);
+        }
+    }
+    covers.hide.extend(AGENT_FILES.iter().map(|f| home.join(f)));
+    covers
+}
+
+/// OpenClaw's home `dir` as a shell child sees it (issue 77, line 1): its workspaces (`workspace`,
+/// `workspace-<id>`, a directory or a link to one) and nothing else. OpenClaw keeps its credentials in
+/// its config and its stores, and writes them into its history too: on the owner's host a cron run's
+/// log holds the live chat bot's token, transcripts hold what passed through them, and copies of the
+/// config lie in its backups (review round 1 of the line, B1). So the veil shows what a job works in,
+/// and, covered below it, every entry at a workspace's top named as a credential ([`credential_name`]:
+/// an old copy of the gateway's config lies at the top of the owner's), the workspace's own repository
+/// (its `.git`: the owner's has those copies in its history, 67 objects holding a live value; review
+/// round 2's B3), and every copy of one of OpenClaw's credential files at any depth ([`copies_below`]:
+/// three in an archive of the owner's workspace hold the live gateway token).
+fn openclaw_veil(dir: &Path) -> (Veil, Vec<PathBuf>) {
+    let mut show = Vec::new();
+    let mut below = Vec::new();
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let name = e.file_name();
+        let n = name.to_string_lossy();
+        let p = e.path();
+        if !(n == "workspace" || n.starts_with("workspace-")) || !p.is_dir() {
+            continue;
+        }
+        for w in std::fs::read_dir(&p).into_iter().flatten().flatten() {
+            let n = w.file_name();
+            if n == ".git" || credential_name(&n.to_string_lossy()) {
+                below.push(w.path());
+            }
+        }
+        show.push(PathBuf::from(name));
+    }
+    show.sort();
+    for p in copies_below(dir, &show) {
+        if !below.contains(&p) {
+            below.push(p);
+        }
+    }
+    below.sort();
+    let veil = Veil {
+        dir: dir.to_path_buf(),
+        show,
+    };
+    (veil, below)
+}
+
+/// How long one walk for copies ([`copies_below`]) serves the spawns after it.
+const COPIES_FRESH: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// The most entries one walk for copies visits: what it found by then is covered.
+const COPIES_WALK_MAX: usize = 300_000;
+
+/// The last walk for copies of each OpenClaw home: when, and what it found.
+type CopiesWalked = Vec<(PathBuf, std::time::Instant, Vec<PathBuf>)>;
+static COPIES: std::sync::Mutex<CopiesWalked> = std::sync::Mutex::new(Vec::new());
+
+/// The copies of OpenClaw's credential files ([`credential_copy`]) at any depth below the entries of
+/// `dir` that `shown` names (issue 77, line 1): a copy of its config, of its services' environment
+/// files, of an auth profile or of its state database, which the veil would show; and the 1Password
+/// CLI's session directories (`com.agilebits.op.*`) there. Found by a walk that passes over `.git`, `node_modules` and `target`, follows no link and
+/// visits at most [`COPIES_WALK_MAX`] entries (about 25 ms over the owner's workspaces), run off the runtime's
+/// workers and at most once every [`COPIES_FRESH`] for one home: a spawn in between takes the last
+/// walk's, so a copy made since is not covered until the next walk.
+fn copies_below(dir: &Path, shown: &[PathBuf]) -> Vec<PathBuf> {
+    let now = std::time::Instant::now();
+    {
+        let walked = COPIES.lock().unwrap();
+        if let Some((_, at, found)) = walked.iter().find(|(d, ..)| d == dir) {
+            if now.duration_since(*at) < COPIES_FRESH {
+                return found.clone();
+            }
+        }
+    }
+    let found = theseus_store::blocking(|| walk_copies(dir, shown));
+    let mut walked = COPIES.lock().unwrap();
+    walked.retain(|(d, ..)| d != dir);
+    walked.push((dir.to_path_buf(), now, found.clone()));
+    found
+}
+
+/// The walk of [`copies_below`].
+fn walk_copies(dir: &Path, shown: &[PathBuf]) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let mut stack: Vec<PathBuf> = shown
+        .iter()
+        .map(|n| dir.join(n))
+        .filter(|p| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir()))
+        .collect();
+    let mut seen = 0usize;
+    while let Some(d) = stack.pop() {
+        for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+            seen += 1;
+            if seen > COPIES_WALK_MAX {
+                return out;
+            }
+            let Ok(kind) = e.file_type() else {
+                continue;
+            };
+            let name = e.file_name();
+            let n = name.to_string_lossy();
+            if kind.is_dir() {
+                // A workspace may be a temporary directory's home (the owner's agents' is), where
+                // the 1Password CLI keeps its session files.
+                if n.starts_with("com.agilebits.op.") {
+                    out.push(e.path());
+                } else if !matches!(n.as_ref(), ".git" | "node_modules" | "target") {
+                    stack.push(e.path());
+                }
+            } else if kind.is_file() && credential_copy(&n) {
+                out.push(e.path());
+            }
+        }
+    }
     out
+}
+
+/// Whether a file's name is one of OpenClaw's credential files' or a copy of one, wherever it lies: its
+/// config (`openclaw.json*`, the old `clawdbot.json*`), its services' environment files
+/// (`gateway.systemd.env*`, `node.systemd.env*`), an auth profile (`*auth-profiles*`), its state
+/// database (`openclaw.sqlite*`) or its exec approvals (`exec-approvals.json*`).
+pub fn credential_copy(name: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    [
+        "openclaw.json",
+        "clawdbot.json",
+        "gateway.systemd.env",
+        "node.systemd.env",
+        "openclaw.sqlite",
+        "exec-approvals.json",
+    ]
+    .iter()
+    .any(|p| n.starts_with(p))
+        || n.contains("auth-profiles")
+}
+
+/// Whether a name is a credential's own (issue 77, line 1): OpenClaw's config or a copy of it (every
+/// name it starts, `openclaw.json.bak.1`, `.last-good`, `.clobbered.<when>`, `.pre-update`; the old
+/// `clawdbot.json`; a write's staging, `.fs-safe-replace.*`, `openclaw-config-backup-*`), an environment
+/// file (`.env`, `gateway.systemd.env` and its copies), a key or a certificate's key (`.key`, `.pem`,
+/// `.p12`, `.pfx`), an auth profile, or a name that holds `token`, `secret`, `credential`, `password`,
+/// `passwd` or `private-key`.
+pub fn credential_name(name: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    let starts = [
+        "openclaw.json",
+        "clawdbot.json",
+        ".fs-safe-replace.",
+        "openclaw-config-backup-",
+        ".env",
+        "auth-profiles",
+        "auth.json",
+        "oauth",
+    ];
+    let words = [
+        "token",
+        "secret",
+        "credential",
+        "password",
+        "passwd",
+        "private-key",
+        "private_key",
+    ];
+    starts.iter().any(|p| n.starts_with(p))
+        || [".env", ".key", ".pem", ".p12", ".pfx"]
+            .iter()
+            .any(|s| n.ends_with(s))
+        || n.contains(".env.")
+        || words.iter().any(|w| n.contains(w))
 }
 
 /// The agents' credential and control files under the home, besides OpenClaw's homes.
@@ -156,28 +358,76 @@ mod tests {
             assert!(d.contains(&PathBuf::from(p)), "{p}: {d:?}");
         }
         let t = tempfile::tempdir().unwrap();
-        for dir in ["ssh-abc", "codex-daemon-1000", "oc-br-1f", "other"] {
+        for dir in [
+            "ssh-abc",
+            "codex-daemon-1000",
+            "oc-br-1f",
+            "com.agilebits.op.1000",
+            "other",
+        ] {
             std::fs::create_dir(t.path().join(dir)).unwrap();
         }
         std::fs::write(t.path().join("ssh-file"), "").unwrap();
-        let mut found = owned_in(t.path(), &["ssh-", "codex-daemon-", "oc-br-"]);
+        let prefixes = ["ssh-", "codex-daemon-", "oc-br-", "com.agilebits.op."];
+        let mut found = owned_in(t.path(), &prefixes);
         found.sort();
-        let want: Vec<PathBuf> = ["codex-daemon-1000", "oc-br-1f", "ssh-abc"]
-            .iter()
-            .map(|n| t.path().join(n))
-            .collect();
+        let want: Vec<PathBuf> = [
+            "codex-daemon-1000",
+            "com.agilebits.op.1000",
+            "oc-br-1f",
+            "ssh-abc",
+        ]
+        .iter()
+        .map(|n| t.path().join(n))
+        .collect();
         assert_eq!(found, want);
     }
 
-    /// A stand-in home: OpenClaw's homes and config, Claude Code's and Codex's credentials and control
-    /// files, each holding a canary, and beside them what is not an agent's credential (their settings,
-    /// a shell's rc file, a directory that only looks like one).
-    fn home_of_agents() -> (tempfile::TempDir, PathBuf) {
+    /// A stand-in home: OpenClaw's home (its config and copies of it, its credential stores, an agent's
+    /// credentials, a socket, and beside them a workspace holding an old copy of the config, logs and
+    /// transcripts), its other homes, Claude Code's and Codex's credentials and control files, each
+    /// holding a canary, and what is not an agent's credential (their settings, a shell's rc file, a
+    /// directory that only looks like one).
+    fn home_of_agents() -> (tempfile::TempDir, PathBuf, std::os::unix::net::UnixListener) {
         let d = tempfile::tempdir().unwrap();
         let home = d.path().canonicalize().unwrap();
         let files = [
             (".openclaw/openclaw.json", "GATEWAY-TOKEN-CANARY"),
-            (".openclaw/workspace/notes.md", "WORKSPACE-CANARY"),
+            (".openclaw/openclaw.json.bak.1", "GATEWAY-COPY-CANARY"),
+            (".openclaw/.env", "ENV-CANARY"),
+            (".openclaw/gateway.systemd.env.bak", "UNIT-ENV-CANARY"),
+            (".openclaw/config-journal-fingerprint.key", "KEY-CANARY"),
+            (".openclaw/credentials/github/hosts.yml", "GH-CANARY"),
+            (".openclaw/state/openclaw.sqlite", "STATE-CANARY"),
+            (
+                ".openclaw/clobbered/openclaw.json.clobbered.1",
+                "CLOBBERED-CANARY",
+            ),
+            (
+                ".openclaw/agents/main/agent/auth-profiles.json",
+                "AUTH-CANARY",
+            ),
+            (".openclaw/agents/main/sessions/s.jsonl", "TRANSCRIPT-OPEN"),
+            (".openclaw/workspace/notes.md", "WORKSPACE-OPEN"),
+            (
+                ".openclaw/workspace/openclaw.json",
+                "WORKSPACE-CONFIG-CANARY",
+            ),
+            (
+                ".openclaw/workspace/archive/old/openclaw.json.bak",
+                "ARCHIVED-CONFIG-CANARY",
+            ),
+            (".openclaw/workspace/archive/old/notes.md", "ARCHIVE-OPEN"),
+            (
+                ".openclaw/workspace/repo/.git/openclaw.json",
+                "GIT-PASSED-OVER",
+            ),
+            (
+                ".openclaw/workspace/.git/objects/9e/921b399d",
+                "OBJECT-CANARY",
+            ),
+            (".openclaw/logs/gateway.log", "LOG-CANARY"),
+            (".openclaw/cron/runs/r1.jsonl", "CRON-RUN-CANARY"),
             (".openclaw-tank/openclaw.json", "TANK-CANARY"),
             (".openclaw-1password-service-token", "VAULT-TOKEN-CANARY"),
             (".openclaw.update-captures/x", "CAPTURE-CANARY"),
@@ -195,30 +445,33 @@ mod tests {
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();
             std::fs::write(p, text).unwrap();
         }
-        (d, home)
+        let sock =
+            std::os::unix::net::UnixListener::bind(home.join(".openclaw/exec-approvals.sock"))
+                .unwrap();
+        (d, home, sock)
     }
 
-    /// The agents' credentials and control files are named, OpenClaw's homes whole (a file among them
-    /// too, and one another uid owns), and nothing else of the home is: Claude Code's and Codex's
-    /// settings, a shell's rc file, a directory whose name only contains the word.
+    /// OpenClaw's home is veiled: its workspace is shown and nothing else of it is (the config and its
+    /// copies, the environment files, a key, the credential stores, the agents' tree, its logs, its cron
+    /// history, a socket), nor, below, a copy of the config at the workspace's top or deeper in it, nor
+    /// the workspace's own repository; a nested repository's `.git` is passed over by the walk. Every other agent's credential and control file is covered whole, OpenClaw's
+    /// other homes whole too (one another uid owns among them), and nothing else of the home is:
+    /// Claude Code's and Codex's settings, a shell's rc file, a directory whose name only contains the
+    /// word.
     #[test]
     fn the_agents_credentials_and_control_files_are_named_and_nothing_else() {
-        let (_d, home) = home_of_agents();
+        let (_d, home, _sock) = home_of_agents();
         // One that another uid owns and this one can read (root's `/etc/passwd`, through a link: its
         // owner is read through the link), and a link to nothing, which has nothing to cover.
         std::os::unix::fs::symlink("/etc/passwd", home.join(".openclaw-root-owned")).unwrap();
         std::os::unix::fs::symlink(home.join("gone"), home.join(".openclaw-dangling")).unwrap();
-        let named = agent_credentials(&home);
+        let AgentCovers { hide, veils } = agent_credentials(&home);
         assert!(
-            named.contains(&home.join(".openclaw-root-owned")),
-            "{named:?}"
+            hide.contains(&home.join(".openclaw-root-owned")),
+            "{hide:?}"
         );
-        assert!(
-            !named.contains(&home.join(".openclaw-dangling")),
-            "{named:?}"
-        );
+        assert!(!hide.contains(&home.join(".openclaw-dangling")), "{hide:?}");
         for p in [
-            ".openclaw",
             ".openclaw-tank",
             ".openclaw-1password-service-token",
             ".openclaw.update-captures",
@@ -226,18 +479,88 @@ mod tests {
             ".claude/.credentials.json",
             ".claude/daemon",
             ".codex/auth.json",
+            ".openclaw/workspace/openclaw.json",
+            ".openclaw/workspace/archive/old/openclaw.json.bak",
+            ".openclaw/workspace/.git",
         ] {
-            assert!(named.contains(&home.join(p)), "{p}: {named:?}");
+            assert!(hide.contains(&home.join(p)), "{p}: {hide:?}");
         }
         for p in [
+            ".openclaw",
+            ".openclaw/workspace",
             ".claude/settings.json",
             ".claude",
             ".codex",
             ".codex/config.toml",
             ".bashrc",
             "openclaw-notes",
+            ".openclaw/workspace/archive/old/notes.md",
+            ".openclaw/workspace/repo/.git/openclaw.json",
         ] {
-            assert!(!named.contains(&home.join(p)), "{p}: {named:?}");
+            assert!(!hide.contains(&home.join(p)), "{p}: {hide:?}");
+        }
+        assert_eq!(veils.len(), 1, "{veils:?}");
+        assert_eq!(veils[0].dir, home.join(".openclaw"));
+        let shown: Vec<&str> = veils[0].show.iter().map(|p| p.to_str().unwrap()).collect();
+        assert_eq!(shown, ["workspace"]);
+    }
+
+    /// The names a workspace keeps a credential under at its top, the names of OpenClaw's credential
+    /// files and their copies wherever they lie, and what neither takes.
+    #[test]
+    fn a_credentials_name_and_a_copys_are_known_and_a_workspaces_is_not_taken_for_one() {
+        for n in [
+            "openclaw.json",
+            "openclaw.json.bak.4",
+            "openclaw.json.last-good",
+            "openclaw.json.clobbered.2026-07-20T06-07-35-375Z",
+            "openclaw.json.pre-update.5f1d.tmp",
+            "clawdbot.json",
+            ".fs-safe-replace.12.ab.tmp",
+            ".env",
+            ".env.local",
+            "gateway.systemd.env",
+            "gateway.systemd.env.bak.1777914740",
+            "config-journal-fingerprint.key",
+            "msteams-sso-tokens.json",
+            ".token",
+            "auth-profiles.json.sqlite-import.1.bak",
+        ] {
+            assert!(credential_name(n), "{n}");
+        }
+        for n in [
+            "openclaw.json.bak",
+            "openclaw.json-with-vestige",
+            "clawdbot.json",
+            "gateway.systemd.env.bak",
+            "node.systemd.env",
+            "anthropic-auth-profiles-20260930.json",
+            "openclaw.sqlite.pre-startup-migration.bak",
+            "exec-approvals.json",
+        ] {
+            assert!(credential_copy(n), "{n}");
+        }
+        for n in [
+            "notes.md",
+            "README.md",
+            "AUTHORS.md",
+            "scripts",
+            "archive",
+            "memory",
+            ".env-example.md",
+        ] {
+            assert!(!credential_copy(n), "{n}");
+        }
+        for n in [
+            "notes.md",
+            "README.md",
+            "AUTHORS.md",
+            "scripts",
+            "archive",
+            "state",
+            "client",
+        ] {
+            assert!(!credential_name(n), "{n}");
         }
     }
 

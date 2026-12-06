@@ -32,7 +32,10 @@ mod self_build;
 pub use builder_view::{
     env as builder_env, BUILDER_OUTPUT_MB, BUILDER_PIDS, BUILDER_SCRATCH_MB, BUILDER_TMP_MB,
 };
-pub use doors::{agent_credentials, doors, private_dirs};
+pub use doors::{
+    agent_credentials, credential_copy, credential_name, doors, home_covers, private_dirs,
+    AgentCovers,
+};
 pub use self_build::{env as self_build_env, node_home, supply_chain, SelfBuild, NODE_PIN};
 
 use std::path::{Path, PathBuf};
@@ -708,6 +711,9 @@ pub struct Sandbox {
     /// socket, a soul the book names). Not `CREDENTIALS`: L0 keeps the
     /// operator's own credentials, as it always has.
     mask: Mutex<Vec<PathBuf>>,
+    /// The directories the light mask shows but for some of their entries that `veil` adds, beside
+    /// those of this process's home (`doors::home_covers`).
+    veiled: Mutex<Vec<theseus_kernel::mask::Veil>>,
 }
 
 impl Sandbox {
@@ -759,6 +765,7 @@ impl Sandbox {
             refused_last: Mutex::default(),
             telemetry: std::sync::OnceLock::new(),
             mask: Mutex::new(mask),
+            veiled: Mutex::default(),
             running: Mutex::default(),
         }
     }
@@ -866,25 +873,40 @@ impl Sandbox {
     /// 1Password CLI's daemon socket ([`vault_daemon_socket`]), the owner's
     /// terminal multiplexers' control sockets ([`multiplexers`]) and every
     /// other door to something outside the mask that would run or read for it
-    /// ([`doors`]); and the runtime and tmux directories, which it gets empty
-    /// and of its own ([`private_dirs`]). Paths only; the wrapper makes the
-    /// covers of those that are there when the child starts
+    /// ([`doors`]); the runtime and tmux directories, which it gets empty
+    /// and of its own ([`private_dirs`]); and OpenClaw's home, which it sees
+    /// but for its credentials ([`home_covers`], issue 77 line 1). Paths only; the
+    /// wrapper makes the covers of those that are there when the child starts
     /// (`theseus_kernel::mask`).
     pub fn mask(&self) -> theseus_kernel::mask::MaskSpec {
         let mut hide = self.mask.lock().unwrap().clone();
         let copies = crate::toolrun::copies_beside(&hide);
+        let home = home_covers();
         let more = multiplexers()
             .into_iter()
             .chain([vault_daemon_socket()])
-            .chain(doors());
+            .chain(doors())
+            .chain(home.hide);
         for p in copies.into_iter().chain(more) {
             if p.is_absolute() && !hide.contains(&p) {
                 hide.push(p);
             }
         }
+        let mut veil = self.veiled.lock().unwrap().clone();
+        veil.extend(home.veils);
         theseus_kernel::mask::MaskSpec {
             hide,
             private: private_dirs(),
+            veil,
+        }
+    }
+
+    /// One more directory a masked shell child sees but for some of its entries (issue 77, line 1),
+    /// as `hide` adds a path: what [`home_covers`] veils of the daemon's own home is added at each spawn.
+    pub fn veil(&self, v: theseus_kernel::mask::Veil) {
+        let mut list = self.veiled.lock().unwrap();
+        if !list.contains(&v) {
+            list.push(v);
         }
     }
 
@@ -1093,8 +1115,14 @@ mod tests {
         // The other agents' credentials and control files of this process's home, by their names
         // (`doors::agent_credentials`; Tabitha's ruling of 16:45).
         if let Some(home) = env_path("HOME") {
-            for p in agent_credentials(&home) {
+            let covers = agent_credentials(&home);
+            for p in covers.hide {
                 assert!(hide.contains(&p), "{p:?}: {hide:?}");
+            }
+            // OpenClaw's home is veiled, not covered whole (issue 77, line 1).
+            for v in covers.veils {
+                assert!(!hide.contains(&v.dir), "{:?}: {hide:?}", v.dir);
+                assert!(spec.veil.contains(&v), "{v:?}: {:?}", spec.veil);
             }
         }
         assert_eq!(
