@@ -51,17 +51,24 @@ pub const HEADLESS_TOKENS: u64 = 12_200;
 
 /// The tool-loading budgets: what `tools_defer::PlaceKind::tools_budget_tokens` reads, the line learned families are
 /// demoted under and word-cued or judged admission starts from (`tools_defer::fit`, `want`). Each is the tool-loading
-/// budget, held at the value before issue 44 while the first request's own budget was restated; to be made one number
-/// again by the owner's decision (open list).
+/// budget, held at the value before issue 44 while the first request's own budget was restated (cli and task 8_000, DM
+/// 15_000, channel 8_900, headless 8_600), and raised once, by the owner's "a) yes" of 2026-12-06 (issue 77: the
+/// default safe tools of issue 72 left the cli, a task and a headless run no room for a learned family, and the DM,
+/// with his personas, none for its learned `aws`). The raise is the rule the first request's budgets follow, applied to
+/// what moved: the tools' cost as the tool-loading total counts it, 1_369 tokens in a cli, a task, the DM and a headless
+/// run and about 850 in a shared channel (which is offered three of them, under `[places] public_paths`), and a tenth
+/// over, to the nearest hundred: 1_500 and 900. That gives back the room each place had, and nothing a place did not
+/// have: the owner's own cli still demotes a learned family of 1_194 tokens (`aws`), as `tests_trim_tokens` holds.
+/// `docs/design/safe-tools.md`, "What they cost".
 ///
-/// A cli or task place's.
-pub const TOOLS_CLI_TASK_TOKENS: u64 = 8_000;
-/// The owner's DM place's.
-pub const TOOLS_DM_TOKENS: u64 = 15_000;
-/// A shared channel's.
-pub const TOOLS_CHANNEL_TOKENS: u64 = 8_900;
-/// A headless run's.
-pub const TOOLS_HEADLESS_TOKENS: u64 = 8_600;
+/// A cli or task place's: 8_000, then 9_500.
+pub const TOOLS_CLI_TASK_TOKENS: u64 = 9_500;
+/// The owner's DM place's: 15_000, then 16_500.
+pub const TOOLS_DM_TOKENS: u64 = 16_500;
+/// A shared channel's: 8_900, then 9_800.
+pub const TOOLS_CHANNEL_TOKENS: u64 = 9_800;
+/// A headless run's: 8_600, then 10_100.
+pub const TOOLS_HEADLESS_TOKENS: u64 = 10_100;
 
 /// The budget of a kind of place: its census name (`cli`, `dm`, `channel`,
 /// `task`, `headless`). `harness` has none: it is the benchmark's profile.

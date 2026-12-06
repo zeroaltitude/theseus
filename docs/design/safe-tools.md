@@ -43,23 +43,29 @@ That is inside the first-request budgets read as guidelines (the budget and the 
 and `every_kind_of_place_is_within_its_budget` passes. A daemon started from a file, as the owner's is, with his shape, reads a
 cli 9,910 tokens (budget 9,500), a DM 15,817 (15,000), a shared channel 12,468 (9,700) and a headless run 11,171 (10,100).
 
-It is not inside the **tool-loading budgets** (`first_request::TOOLS_*`, which learned families are held to,
+It was not inside the **tool-loading budgets** (`first_request::TOOLS_*`, which learned families are held to,
 `tools_defer/fit.rs`), and three things moved:
 
-- **The cli and a task have no room left for a learned family.** Their request is about 9,430 tokens against a tool-loading
-  budget of 8,000, so even `projects` (153 tokens) is demoted, one search away. Two `tests_defer` tests that promote a learned
-  family now do it in the DM, which has room.
-- **The owner's DM, with his personas, reads 15,337 tokens** (budget 15,000), and its learned `aws` family (1,194 tokens) is
-  demoted. Without the personas the DM reads 13,197 and `aws` fits, which is how `tests_trim_tokens` keeps its case.
+- **The cli and a task had no room left for a learned family.** Their request was about 9,430 tokens against a tool-loading
+  budget of 8,000, so even `projects` (153 tokens) was demoted, one search away. Two `tests_defer` tests that promote a learned
+  family did it in the DM, which had room, until the budgets were raised (below).
+- **The owner's DM, with his personas, read 15,337 tokens** (budget 15,000), and its learned `aws` family (1,194 tokens) was
+  demoted. Without the personas the DM read 13,197 and `aws` fitted, which is how `tests_trim_tokens` kept its case until the
+  budgets were raised (below).
 - **The look family's tripwire** (`tests_look`: a family loaded by default only if it costs under 400 tokens, its cost bounded
   above) read 1,350; `look.theseus`'s two parts brought it to 1,523, so the bound is 1,550. **That is a ceiling raised, and
   the owner said yes to it: "Option 1, all yes here", 2026-12-05 17:00 MST.** The keel guard does not see a range literal, so
   that yes, and this line, are the record (there is no `Keel:` trailer for it).
 
-**For the owner, not decided here:** raise the tool-loading budgets by what the tools cost (the cli and task 8,000, the DM
-15,000 and a headless run 8,600, each by about 1,400, and a channel's 8,900 by about 850; a keel finding, which needs his
-quoted yes and his ack), or accept the cli's and the DM's lost promotion. If he raises them, the two `tests_defer` tests and the case in `tests_trim_tokens` can go back to the cli
-and to the owner shape.
+**Decided (issue 77, line 4; the owner's "a) yes" of 2026-12-06 00:29):** the tool-loading budgets are raised by what the
+tools cost and a tenth over, to the nearest hundred, which is the rule the first request's own budgets follow
+(`first_request.rs`: today's figure and a tenth over). The tools cost 1,369 tokens (a shared channel's three, about 850), and
+a tenth over is 1,506 (935), so 1,500 (900): `TOOLS_CLI_TASK_TOKENS` 8,000 to 9,500, `TOOLS_DM_TOKENS` 15,000 to 16,500,
+`TOOLS_CHANNEL_TOKENS` 8,900 to 9,800 and `TOOLS_HEADLESS_TOKENS` 8,600 to 10,100. It gives back the room each place had before
+the tools, and no more: a learned family of 153 tokens (`projects`) fits the cli and a task again, the owner's DM keeps its
+learned `aws` (1,194 tokens) with his personas, and the owner's cli still demotes `aws`. The two `tests_defer` tests and the
+case in `tests_trim_tokens` are back in the cli and the owner shape, as they were before the tools; four tests in
+`tools_defer/want.rs` that read the cli's budget as 8,000 are scaled to the figure it has now (`scaled`).
 
 ## `fs.stat` (`theseus-tools/src/fs_stat.rs`, `sys.rs`)
 
