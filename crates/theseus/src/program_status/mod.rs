@@ -23,16 +23,19 @@
 pub mod records;
 pub mod status;
 #[cfg(test)]
+mod tests_children;
+#[cfg(test)]
 mod tests_status;
 #[cfg(test)]
 mod tests_wire;
 pub mod wire;
 
 pub use records::Records;
-pub use status::Status;
+pub use status::{Child, Status};
 pub use wire::{Id, Kind, Report, State, APP, MAX_MSG, MAX_RECORDS, MAX_SEQUENCE, MAX_TITLE};
 
 use serde_json::Value;
+use theseus_protocol::work::WorkView;
 use theseus_protocol::{ConfirmRequest, Event, TurnSubmitResult};
 
 /// Where reports go: bytes for the terminal, or nothing. Nothing is sent where
@@ -154,6 +157,16 @@ impl Reporter {
     /// A turn that failed, in the daemon's words.
     pub fn failed(&mut self, why: &str) -> Vec<u8> {
         self.say(|s| s.failed(why))
+    }
+
+    /// The work running now, from the views a client holds of its conversation's
+    /// tree: a record for each task and job, and a `clear` for each that ended.
+    pub fn children<'a>(&mut self, views: impl IntoIterator<Item = &'a WorkView>) -> Vec<u8> {
+        if !self.is_on() {
+            return Vec::new();
+        }
+        let live: Vec<Child> = views.into_iter().filter_map(Child::of).collect();
+        self.say(|s| s.children(&live))
     }
 
     /// The owner interrupted.

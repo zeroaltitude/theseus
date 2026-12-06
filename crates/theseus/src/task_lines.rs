@@ -24,6 +24,12 @@ pub struct TaskLines {
 }
 
 impl TaskLines {
+    /// The views of the conversation's tree as this board holds them now: what the
+    /// terminal's records of running work are made from (issue 78).
+    pub fn views(&self) -> impl Iterator<Item = &WorkView> {
+        self.views.values()
+    }
+
     /// The board as it stands: nothing is said of what runs, and a question
     /// that waits is told once, with its commands.
     pub fn snapshot(&mut self, r: &WorkWatchResult) -> Vec<String> {

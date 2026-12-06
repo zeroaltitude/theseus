@@ -277,6 +277,7 @@ pub async fn watch(
         for l in w.tasks.snapshot(b) {
             eprintln!("{l}");
         }
+        w.printer.children(w.tasks.views());
     }
     for n in early {
         w.on_note(conn, n).await?;
@@ -517,6 +518,7 @@ impl Watch {
             for l in self.tasks.snapshot(b) {
                 eprintln!("{l}");
             }
+            self.printer.children(self.tasks.views());
         }
         for n in early.drain(..) {
             self.on_note(conn, n).await?;
@@ -643,6 +645,7 @@ impl Watch {
             }
             Some(Event::WorkChanged(c)) => {
                 let lines = self.tasks.changed(&c);
+                self.printer.children(self.tasks.views());
                 if !lines.is_empty() {
                     self.printer.settle();
                 }

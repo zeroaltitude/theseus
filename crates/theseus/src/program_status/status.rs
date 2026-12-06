@@ -15,15 +15,19 @@
 //! | the turn fails, is refused or is cut | `error`, why |
 //! | the owner interrupts | `idle` |
 //!
-//! The reports are the root's alone, so a caller that wants a record for each
-//! running task or job adds them (`children`, line 2).
+//! A record for each running task and job sits under the root (`children`, line
+//! 2): `tasks/<id>` and `jobs/<id>`, a title, a progress when the plan has one,
+//! cleared when the work ends. A task that asks the owner is `blocked` on its
+//! record, and the root is `blocked` while any card waits, the conversation's
+//! own or a task's.
 
 use theseus_protocol::term::words::summarize;
 use theseus_protocol::work::ask::OWNER_ASK;
+use theseus_protocol::work::{Progress, QuestionKind, WorkKind, WorkState, WorkView};
 use theseus_protocol::{ConfirmRequest, ConfirmResolved, Event, TurnSubmitResult};
 
 use super::records::Records;
-use super::wire::{Kind, Report, State};
+use super::wire::{Id, Kind, Report, State};
 use crate::outcome::TurnEnd;
 
 /// What a turn is doing when no card waits on the owner.
@@ -78,6 +82,80 @@ impl Ask {
     }
 }
 
+/// What a running task or job is to a terminal: a record of its own under the
+/// conversation's.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Child {
+    job: bool,
+    /// The daemon's id for it.
+    id: String,
+    title: String,
+    /// A percentage, when the task's plan says how far it has come.
+    progress: Option<u32>,
+    /// A task that waits on the owner: why, the question's words, and since when.
+    asks: Option<(Kind, String, u64)>,
+}
+
+impl Child {
+    /// The view of a task or job that is running, or none. A task is running
+    /// while it works, waits on its calls or asks the owner; a job while it runs.
+    /// One that ended, was cancelled or is paused, a conversation, a wake and the
+    /// rest are no record.
+    pub fn of(v: &WorkView) -> Option<Self> {
+        let running = v.state.working() && !v.paused;
+        match v.kind {
+            WorkKind::Task if running || v.state == WorkState::NeedsYou => Some(Self {
+                job: false,
+                id: v.id.clone(),
+                title: crate::render::task_tree::name(v),
+                progress: v.progress.as_ref().and_then(percent),
+                asks: v.question.as_ref().map(|q| {
+                    let kind = match q.kind {
+                        QuestionKind::Ask => Kind::Question,
+                        _ => Kind::Permission,
+                    };
+                    (kind, q.prompt.clone(), v.attention.since_ms)
+                }),
+            }),
+            WorkKind::Job if running => Some(Self {
+                job: true,
+                id: v.id.clone(),
+                title: v.title.clone(),
+                progress: None,
+                asks: None,
+            }),
+            _ => None,
+        }
+    }
+
+    fn id(&self) -> Option<Id> {
+        if self.job {
+            Id::job(&self.id)
+        } else {
+            Id::task(&self.id)
+        }
+    }
+
+    /// Its record: `working`, or `blocked` on its question, with its title and,
+    /// when the plan says, how far it has come.
+    fn report(&self, id: Id) -> Report {
+        let mut r = match &self.asks {
+            Some((kind, words, _)) => Report::child(id, State::Blocked).kind(*kind).msg(words),
+            None => Report::child(id, State::Working),
+        }
+        .title(&self.title);
+        if let Some(p) = self.progress {
+            r = r.progress(p);
+        }
+        r
+    }
+}
+
+/// How far a plan has come, in percent, when it has steps.
+fn percent(p: &Progress) -> Option<u32> {
+    (p.steps_total > 0).then(|| p.steps_done.min(p.steps_total).saturating_mul(100) / p.steps_total)
+}
+
 /// The root record of one conversation.
 #[derive(Debug)]
 pub struct Status {
@@ -90,6 +168,9 @@ pub struct Status {
     flight: Vec<(String, String)>,
     /// The cards that wait on the owner, oldest first.
     asks: Vec<Ask>,
+    /// The questions the running tasks ask, oldest first: the conversation waits
+    /// on them too.
+    task_asks: Vec<Ask>,
 }
 
 impl Status {
@@ -100,6 +181,7 @@ impl Status {
             phase: Phase::Idle,
             flight: Vec::new(),
             asks: Vec::new(),
+            task_asks: Vec::new(),
         }
     }
 
@@ -196,10 +278,51 @@ impl Status {
         self.sync()
     }
 
+    /// The work running now, the whole set: a record for each, and a `clear` for
+    /// each that was there and is not. The root is said first when it changed, so
+    /// the children are always under a record that exists.
+    pub fn children(&mut self, live: &[Child]) -> Vec<Report> {
+        let mut asking: Vec<(u64, Ask)> = live
+            .iter()
+            .filter_map(|c| {
+                let (kind, words, since) = c.asks.clone()?;
+                let line = match c.title.trim() {
+                    "" => words,
+                    title => format!("{title}: {words}"),
+                };
+                let ask = Ask {
+                    id: c.id.clone(),
+                    kind,
+                    line,
+                    budget: false,
+                };
+                Some((since, ask))
+            })
+            .collect();
+        asking.sort_by_key(|(since, _)| *since);
+        self.task_asks = asking.into_iter().map(|(_, a)| a).collect();
+        let mut out = self.sync();
+        let want: Vec<Report> = live
+            .iter()
+            .filter_map(|c| c.id().map(|id| c.report(id)))
+            .collect();
+        let gone: Vec<Id> = self
+            .records
+            .children()
+            .filter(|have| !want.iter().any(|w| w.id() == Some(*have)))
+            .cloned()
+            .collect();
+        // What ended goes first, so its place is free for work that was waiting.
+        out.extend(gone.iter().filter_map(|id| self.records.clear(Some(id))));
+        out.extend(want.into_iter().filter_map(|w| self.records.set(w)));
+        out
+    }
+
     /// The client is leaving: the root is cleared, and every record under it.
     pub fn finish(&mut self) -> Vec<Report> {
         self.flight.clear();
         self.asks.clear();
+        self.task_asks.clear();
         self.phase = Phase::Idle;
         self.records.clear(None).into_iter().collect()
     }
@@ -241,7 +364,7 @@ impl Status {
 
     /// What the root says now.
     fn root(&self) -> Report {
-        if let Some(a) = self.asks.first() {
+        if let Some(a) = self.asks.first().or(self.task_asks.first()) {
             return Report::root(State::Blocked).kind(a.kind).msg(&a.line);
         }
         match &self.phase {

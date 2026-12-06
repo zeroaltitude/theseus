@@ -364,6 +364,15 @@ impl Runner {
         self.write(&bytes);
     }
 
+    /// The work running under the conversation, as records of its own: a task or a
+    /// job each, from the board this chat already holds (issue 78).
+    fn report_children(&mut self) {
+        if self.reporter.is_on() {
+            let bytes = self.reporter.children(self.chat.board.views.values());
+            self.write(&bytes);
+        }
+    }
+
     async fn message(&mut self, msg: Message) {
         self.report(&msg);
         let effects = match msg {
@@ -381,6 +390,7 @@ impl Runner {
             Message::Request(_) => Vec::new(),
         };
         self.apply(effects).await;
+        self.report_children();
         self.recovery_retries
             .retain(|sid, _| self.chat.recovering.contains(sid));
         self.dirty = true;

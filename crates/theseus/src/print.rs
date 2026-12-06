@@ -10,6 +10,7 @@ use theseus_client::program_status::{Reporter, Sink};
 use theseus_client::render::md::Markdown;
 use theseus_client::render::style::{self, Mode as Look, StyledLine};
 use theseus_client::render::{self, Line, Show, Tag};
+use theseus_protocol::work::WorkView;
 use theseus_protocol::{ConfirmRequest, Event, TurnSubmitResult};
 
 /// What a `Printer` shows of a session's events.
@@ -273,6 +274,13 @@ impl<O: Write, E: Write> Printer<O, E> {
     /// a turn runs and which cards wait.
     pub fn observed(&mut self, working: bool, confirms: &[ConfirmRequest]) {
         let bytes = self.report.observed(working, confirms);
+        self.reported(&bytes);
+    }
+
+    /// The work running under the conversation, as records of its own: a task or a
+    /// job each, and a clear for each that ended.
+    pub fn children<'a>(&mut self, views: impl IntoIterator<Item = &'a WorkView>) {
+        let bytes = self.report.children(views);
         self.reported(&bytes);
     }
 

@@ -12,6 +12,7 @@ use theseus_protocol::{
 
 use super::tests::{Rig, SID, T0};
 use super::tests_ask::script;
+use super::tests_tasks::{asking, board, conversation, push, script_with, task, view};
 
 const EXE: &str = "exe_0123456789ab";
 
@@ -232,4 +233,101 @@ async fn leaving_clears_the_record_and_a_quiet_rig_writes_none() {
     quiet.settle().await;
     quiet.runner.leave();
     assert!(reports(&quiet).is_empty());
+}
+
+// ------------------------------------------------------------ children
+
+const PAINT_LOG: &str = "UGFpbnQgbG9n";
+const CARGO_TEST: &str = "Y2FyZ28gdGVzdCAtcCBjb3Jl";
+const PAINT_WRITES: &str = "UGFpbnQgbG9nOiB3cml0ZSByZWdhdHRhL3BhaW50LWxvZy5tZCAoMzcgQik=";
+const WRITE_LINE: &str = "d3JpdGUgcmVnYXR0YS9wYWludC1sb2cubWQgKDM3IEIp";
+
+/// The chat with a reporter, and its board's snapshot.
+async fn board_rig(snapshot: &[theseus_protocol::work::WorkView]) -> Rig {
+    let reporter = Reporter::new(Sink::new(true, false), None);
+    let mut r = Rig::with_all(100, 30, script_with(board(snapshot)), |_| {}, reporter).await;
+    r.ready().await;
+    r.asked("work.watch", 1).await;
+    r.settle().await;
+    r
+}
+
+/// Each running task is a record under the conversation's, with its title, a
+/// progress once its plan says, and a `clear` when it ends.
+#[tokio::test(start_paused = true)]
+async fn each_running_task_is_a_record_until_it_ends() {
+    let mut r = board_rig(&[conversation()]).await;
+    push(&r, 10, vec![task(0, "Paint log", 10)]);
+    r.settle().await;
+    let moved = view(json!({"id": "exe_t0", "session_id": "ses_task0abc0f",
+        "title": "Paint log", "position": 11,
+        "progress": {"steps_done": 2, "steps_total": 5, "at_ms": T0}}));
+    push(&r, 11, vec![moved]);
+    r.settle().await;
+    let ended = view(json!({"id": "exe_t0", "session_id": "ses_task0abc0f",
+        "title": "Paint log", "position": 12, "state": "done",
+        "attention": {"level": "idle", "label": "complete", "since_ms": T0}}));
+    push(&r, 12, vec![ended]);
+    r.settle().await;
+    assert_eq!(
+        reports(&r),
+        [
+            seq("state=idle:app=theseus"),
+            seq(&format!(
+                "state=working:id=tasks/t0:app=theseus:title={PAINT_LOG}"
+            )),
+            seq(&format!(
+                "state=working:id=tasks/t0:progress=40:app=theseus:title={PAINT_LOG}"
+            )),
+            seq("state=clear:id=tasks/t0:app=theseus"),
+        ]
+    );
+}
+
+/// A job is a record with its command, and the snapshot at the chat's start is
+/// told as the board stands.
+#[tokio::test(start_paused = true)]
+async fn a_job_is_a_record_and_the_snapshot_is_told_at_the_start() {
+    let job = view(
+        json!({"id": "act_j1", "kind": "job", "title": "cargo test -p core",
+        "position": 3, "state": "running"}),
+    );
+    let r = board_rig(&[conversation(), job]).await;
+    assert_eq!(
+        reports(&r),
+        [
+            seq("state=idle:app=theseus"),
+            seq(&format!(
+                "state=working:id=jobs/j1:app=theseus:title={CARGO_TEST}"
+            )),
+        ]
+    );
+}
+
+/// A task that asks blocks its record and the conversation, and answered, both
+/// go back.
+#[tokio::test(start_paused = true)]
+async fn a_task_that_asks_blocks_the_conversation_until_it_is_answered() {
+    let mut r = board_rig(&[conversation()]).await;
+    push(&r, 20, vec![asking(20, false)]);
+    r.settle().await;
+    let answered = view(json!({"id": "exe_paint", "session_id": "ses_paint2a329e",
+        "title": "Paint log", "position": 21}));
+    push(&r, 21, vec![answered]);
+    r.settle().await;
+    assert_eq!(
+        reports(&r)[1..],
+        [
+            seq(&format!(
+                "state=blocked:kind=permission:app=theseus:msg={PAINT_WRITES}"
+            )),
+            seq(&format!(
+                "state=blocked:id=tasks/paint:kind=permission:app=theseus:title={PAINT_LOG}:msg={WRITE_LINE}"
+            )),
+            seq("state=idle:app=theseus"),
+            seq(&format!(
+                "state=working:id=tasks/paint:app=theseus:title={PAINT_LOG}"
+            )),
+        ]
+    );
 }
