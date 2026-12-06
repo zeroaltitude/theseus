@@ -585,9 +585,9 @@ async fn the_nightly_run_uses_the_interleaved_split() {
         .all(|j| !theseus_judge::propose::interleaved_holdout(j)));
 }
 
-/// The gate's security pack's text (`security.v4` since issue 72; the learning loop rewrites only a
+/// The gate's security pack's text (`security.v5` since issue 77; the learning loop rewrites only a
 /// wired pack, so the candidate is the gate pack's).
-const SECURITY: &str = include_str!("../../theseus-judge/packs/security.v4.toml");
+const SECURITY: &str = include_str!("../../theseus-judge/packs/security.v5.toml");
 
 /// One judgment of the gate's security pack, of a `proc.run echo <name>`, answered risky at
 /// `p`, labeled `risky: truth`.
@@ -622,7 +622,7 @@ fn seed_security(c: &Core, name: &str, p: f64, truth: bool, at_ms: u64) {
         json!({"blob": blob, "session": "ses_harbor", "call": format!("act_{name}"),
             "class": "tools", "decision": "open"}),
     );
-    j.version = 4;
+    j.version = pack.version;
     let mut row = LedgerRow::new(
         LedgerKind::JudgeLabel,
         None,

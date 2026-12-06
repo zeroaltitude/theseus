@@ -101,6 +101,8 @@ mod tests_route_v5;
 #[cfg(test)]
 mod tests_security_v4;
 #[cfg(test)]
+mod tests_security_v5;
+#[cfg(test)]
 mod tests_threads;
 #[cfg(test)]
 mod tests_undo_v2;

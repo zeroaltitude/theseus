@@ -1210,9 +1210,9 @@ impl ToolRuntime {
         }
     }
 
-    /// The gate's security pack (`security.v4`, M5 step 24; issue 72's labels): the choice to judge the call,
-    /// and the mark. Everything else is the judge's own
-    /// task: the gate's decision stands as it was made.
+    /// The gate's security pack (`security.v5` since issue 77, M5 step 24; issue 72's labels): the
+    /// choice to judge the call, and the mark. Everything else is the judge's own task: the gate's
+    /// decision stands as it was made.
     fn judge_at_gate(
         &self,
         tc: &TurnCtx<'_>,

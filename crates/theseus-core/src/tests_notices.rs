@@ -1,6 +1,6 @@
 //! The gate pack's live notices (step 24's notices, theseus-0j2.13;
-//! `security.v4` since issue 72, whose own label notices are
-//! `tests_label_notices`), against
+//! `security.v5` since issue 77, `security.v4` from issue 72, whose own label
+//! notices are `tests_label_notices`), against
 //! the fake Jev with scripted scores: an open call v3 is at least 90% sure
 //! was risky posts one notice after it started, and nothing else does; a
 //! slow Jev never delays the call; the brake (`security.v1`'s rules) stops
@@ -17,7 +17,7 @@ use theseus_protocol::learning::JudgeLabelParams;
 
 use crate::config::{JudgePackConfig, PackMode};
 use crate::judge::gate::{judgment_id, SECURITY_PACK};
-use crate::judge::ladder::adopt::WHY_SECURITY_V4;
+use crate::judge::ladder::adopt::WHY_SECURITY_V5;
 use crate::judge::notice::notice_key;
 use crate::ledger::LedgerRow;
 use crate::outbox::{body_of, kind_of, OPERATOR_TARGET};
@@ -171,7 +171,7 @@ async fn an_open_call_jev_is_sure_was_risky_posts_one_notice_after_it_started() 
     assert_eq!(mode("security.v1"), None);
     let h = r.core.health().judge.unwrap();
     assert_eq!(h.notices, "on");
-    let live = format!("{SECURITY_PACK}: live (owner: {WHY_SECURITY_V4})");
+    let live = format!("{SECURITY_PACK}: live (owner: {WHY_SECURITY_V5})");
     assert!(h.packs.contains(&live), "{:?}", h.packs);
     // The notice counts on the ladder: one `notice` event today (26a).
     let day = r.core.runner.judge.today();
@@ -509,9 +509,11 @@ async fn each_switch_keeps_v3_in_shadow_and_posts_nothing() {
         assert_eq!(h.notices, "off", "switch {i}");
         // Shadow: with the ladder's adoption under the config's ceiling once
         // a judged point read it (`max_mode = "shadow"` reads it nowhere).
+        let shadow = format!("{SECURITY_PACK}: shadow");
         assert!(
-            h.packs.iter().any(|l| l == "security.v4: shadow"
-                || l.starts_with("security.v4: shadow (the config's ceiling; ")),
+            h.packs.iter().any(
+                |l| *l == shadow || l.starts_with(&format!("{shadow} (the config's ceiling; "))
+            ),
             "{:?}",
             h.packs
         );
@@ -584,8 +586,9 @@ async fn a_ladder_rollback_of_v3_stops_its_notices() {
     let h = r.core.health().judge.unwrap();
     assert_eq!(h.notices, "off");
     assert!(
-        h.packs
-            .contains(&"security.v4: rolled back (owner: the owner rolled it back)".to_string()),
+        h.packs.contains(&format!(
+            "{SECURITY_PACK}: rolled back (owner: the owner rolled it back)"
+        )),
         "{:?}",
         h.packs
     );

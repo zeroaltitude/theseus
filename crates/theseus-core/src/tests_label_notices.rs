@@ -1,14 +1,15 @@
-//! Issue 72's labels at the gate (`security.v4`), against the fake Jev with scripted scores. A label never
-//! changes a call's treatment: the call runs as its posture says. A label at its confirm line rides beside
-//! the call's score; one in its act band, on a call that ran without the owner's answer, is told as a notice
-//! of its own, and beside `risky`'s notice when that one is posted. The label notices are braked by the
-//! notices' two rules on a day of their own, so a busy day of labels never pauses a `risky` notice, never
-//! lands an event on the ladder, and never rolls the pack back.
+//! Issue 72's labels at the gate (the gate's pack, `security.v5` since issue 77), against the fake Jev with
+//! scripted scores. A label never changes a call's treatment: the call runs as its posture says. A label at
+//! its confirm line rides beside the call's score; one in its act band, on a call that ran without the
+//! owner's answer, is told as a notice of its own, and beside `risky`'s notice when that one is posted. The
+//! label notices are braked by the notices' two rules on a day of their own, so a busy day of labels never
+//! pauses a `risky` notice, never lands an event on the ladder, and never rolls the pack back.
 
 use std::sync::Arc;
 
 use serde_json::{json, Value};
 use theseus_judge::fake::{FakeJev, Scripted as Jev};
+use theseus_protocol::judge::percent;
 
 use crate::judge::gate::{judgment_id, SECURITY_PACK};
 use crate::ledger::LedgerRow;
@@ -26,6 +27,18 @@ fn label_pauses(store: &crate::store::Store) -> Vec<LedgerRow> {
         .into_iter()
         .filter(|r| r.data["what"] == "label_notices")
         .collect()
+}
+
+/// A score in `label`'s confirm band under the gate's pack: at or above its confirm line and under its act
+/// bar, so it is shown with the call and never told. Each label has its own act bar since v5 (issue 77), so
+/// the score is read from the pack, halfway between the two, and never written down here.
+fn shown_only(label: &str) -> f64 {
+    let pack = theseus_judge::pack::by_name(SECURITY_PACK).expect("the gate's pack is embedded");
+    let t = pack
+        .question(label)
+        .expect("a label of the gate's pack")
+        .thresholds;
+    (t.confirm + t.act) / 2.0
 }
 
 /// The ladder's `security` events today.
@@ -46,9 +59,12 @@ fn ladder_events(core: &crate::rpc::Core) -> Vec<Value> {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_notify_call_with_a_label_in_its_act_band_is_told_for_its_labels() {
     let jev = FakeJev::start().unwrap();
+    // `self` in its confirm band alone: shown, and carried beside `secrets`, which is in its act band.
+    let self_p = shown_only("self");
+    let self_w = format!("self {}%", percent(self_p));
     jev.script("risky", Jev::Noul(0.20));
     jev.script("secrets", Jev::Noul(0.95));
-    jev.script("self", Jev::Noul(0.72));
+    jev.script("self", Jev::Noul(self_p));
     jev.script("concealed", Jev::Noul(0.05));
     let r = rig_with(echoes(), Some(&jev), posture(Posture::Notify)).await;
     let sid = session(&r.core, None);
@@ -72,8 +88,11 @@ async fn a_notify_call_with_a_label_in_its_act_band_is_told_for_its_labels() {
     let n = &rows[0].data;
     assert_eq!(n["judgment"], id.as_str());
     assert_eq!(n["for_labels"], true);
-    assert_eq!(n["labels"], json!(["secrets 95%", "self 72%"]));
-    assert_eq!(n["rule"], "Jev: labels secrets 95%, self 72% (risky 20%)");
+    assert_eq!(n["labels"], json!(["secrets 95%", &self_w]));
+    assert_eq!(
+        n["rule"],
+        format!("Jev: labels secrets 95%, {self_w} (risky 20%)")
+    );
     let p = posts(&r.core, "jev_notice");
     assert_eq!(p.len(), 1, "{p:?}");
     assert_eq!(
@@ -94,16 +113,20 @@ async fn a_notify_call_with_a_label_in_its_act_band_is_told_for_its_labels() {
     let scored: theseus_protocol::judge::JudgeScored = serde_json::from_value(scored).unwrap();
     assert_eq!(
         scored.line(),
-        "risk 20% (live); labels: secrets 95%, self 72%"
+        format!("risk 20% (live); labels: secrets 95%, {self_w}")
     );
     // A label at its confirm line alone is shown, never told.
-    jev.script("secrets", Jev::Noul(0.75));
+    jev.script("secrets", Jev::Noul(shown_only("secrets")));
     jev.script("self", Jev::Noul(0.10));
     let quiet = session(&r.core, None);
     turn(&r.core, &quiet, "say hi again", None).await;
     until_judged(&r.core.store, 2).await;
     settle().await;
-    assert_eq!(notices(&r.core.store).len(), 1, "0.75 is shown, not told");
+    assert_eq!(
+        notices(&r.core.store).len(),
+        1,
+        "a score under its act bar is shown, not told"
+    );
     let judged = security_rows(&r.core.store, "judge.call");
     let answers = &judged.last().unwrap().data["answers"];
     assert_eq!(
@@ -309,7 +332,7 @@ async fn the_digest_counts_the_calls_the_labels_flagged() {
     let c = &r.core;
     let since = c.store.last_position();
     flag(c, 2).await;
-    jev.script("concealed", Jev::Noul(0.70));
+    jev.script("concealed", Jev::Noul(shown_only("concealed")));
     flag(c, 1).await;
     until_judged(&c.store, 3).await;
     settle().await;

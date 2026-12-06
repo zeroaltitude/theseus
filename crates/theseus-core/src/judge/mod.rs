@@ -22,14 +22,16 @@
 //! - **Priced, inside the shadow budget** (`spend`): an unpriced model is
 //!   never called, and a judgment that would pass the day's limit is skipped
 //!   and counted, never queued.
-//! - **At the gate** (step 24, `gate`): `security.v4` (v3's questions and
-//!   issue 72's labels, `labels`), asked of every call that acts once the
-//!   gate has decided; the call never waits on it. It is live as notices
-//!   (`notice`, the owner's decision of 2026-10-04): after an open call it is
-//!   sure was risky, the owner hears of it, under the `security` pack's
-//!   brake; and after a call that ran unanswered with a label it is sure of,
-//!   under the same rules on a day of their own. `security.v3` is unwired
-//!   since issue 72, and `security.v1` since theseus-rwpbg.6.
+//! - **At the gate** (step 24, `gate`): the gate's pack, `security.v5` since
+//!   issue 77 (v3's questions and issue 72's labels, `labels`, with new act
+//!   bars for some labels), asked of every call that acts once the gate has
+//!   decided; the call never waits on it. It is live as notices (`notice`,
+//!   the owner's decision of 2026-10-04): after an open call it is sure was
+//!   risky, the owner hears of it, under the `security` pack's brake; and
+//!   after a call that ran unanswered with a label it is sure of, under the
+//!   same rules on a day of their own. `security.v4` is unwired since issue
+//!   77, `security.v3` since issue 72, and `security.v1` since
+//!   theseus-rwpbg.6.
 
 pub mod allow_said;
 pub mod categorize;
@@ -101,8 +103,9 @@ use spend::{Class, Reserve, ShadowBudget};
 /// `route.v2` from 2026-10-07, theseus-3okf, `route.v3` since that
 /// evening, theseus-qe3v, and `route.v4` since 2026-10-11, theseus-p8dy),
 /// `rerank.v1`, and
-/// the gate's security pack (`security.v3` then, `security.v4` since issue
-/// 72) as notices while its `[judge.packs."<pack>"] notices` is on
+/// the gate's security pack (`security.v3` then, `security.v4` from issue
+/// 72, `security.v5` since issue 77) as notices while its
+/// `[judge.packs."<pack>"] notices` is on
 /// ([`crate::config::JudgeConfig::mode_of`]); and `loop.v1`, live at a
 /// turn's stop while `[judge] stop_nudge` is on (`stop`, theseus-fh0u, the
 /// owner's D8 of 2026-10-10: live, not shadow).

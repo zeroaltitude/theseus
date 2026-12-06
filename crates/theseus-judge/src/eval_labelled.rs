@@ -33,9 +33,13 @@ const TASK_WORDS_V1: &str = include_str!("../fixtures/eval/task_words.v1.json");
 /// 72 retires), a sample of the `ps` oracle labelled by a real run, real `proc.run` lines neutralized for a
 /// public repository, and a small hand-written supplement. Each case's name says its source.
 const SECURITY_V4: &str = include_str!("../fixtures/eval/security.v4.json");
+/// `security.v5`'s labels (issue 77): `security.v4`'s set, its first 358 cases unchanged, then `live_` cases:
+/// real calls of the owner's ledger, neutralized for a public repository, each labelled for the five labels
+/// only.
+const SECURITY_V5: &str = include_str!("../fixtures/eval/security.v5.json");
 
 /// The packs with a labelled set.
-pub const PACKS: [&str; 14] = [
+pub const PACKS: [&str; 15] = [
     "classify.v4",
     "recall_cross.v1",
     "families.v1",
@@ -50,6 +54,7 @@ pub const PACKS: [&str; 14] = [
     "directive.v2",
     "task_words.v1",
     "security.v4",
+    "security.v5",
 ];
 
 #[derive(Debug, Clone, Deserialize)]
@@ -81,6 +86,7 @@ pub fn set(pack: &str) -> Result<Vec<LabelledCase>> {
         "directive.v1" | "directive.v2" => DIRECTIVE_V1,
         "task_words.v1" => TASK_WORDS_V1,
         "security.v4" => SECURITY_V4,
+        "security.v5" => SECURITY_V5,
         other => bail!("no labelled set for {other} (have: {})", PACKS.join(", ")),
     };
     serde_json::from_str(text).with_context(|| format!("fixtures/eval/{pack}.json"))

@@ -51,6 +51,9 @@ test("issue 72: a v4 call's labels ride beside its score, from its push and from
   const s = scoresOf([row], []).get('act_6')!
   assert.deepEqual(s.labels, ['secrets 71%', 'concealed 93%'], "the labels' own order, from the confirm line up")
   assert.equal(scoreWords(s), 'risk 20% (live); labels: secrets 71%, concealed 93%')
+  // Issue 77: a row of security.v5, the gate's pack since, scores its call and carries its labels as v4's does.
+  const v5 = { ...row, data: { ...row.data, id: 'jdg_10', pack: 'security.v5', context: { call: 'act_10' } } }
+  assert.equal(scoreWords(scoresOf([v5], []).get('act_10')!), 'risk 20% (live); labels: secrets 71%, concealed 93%')
 })
 
 test('issue 72: a notice for its labels leads with them, and a risky notice carries them after its reasons', () => {

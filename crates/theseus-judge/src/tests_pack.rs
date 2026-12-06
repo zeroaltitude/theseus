@@ -1122,12 +1122,12 @@ fn the_loaders_rules_hold_on_all_the_packs() {
     let six: Vec<&(&str, &str)> = EMBEDDED.iter().filter(|(f, _)| *f != "probe.v1").collect();
     assert_eq!(
         six.len(),
-        28,
-        "loop.v2, security.v3, security.v4, classify.v5, categorize.v1, rerank.v1, route.v14, \
-         effort.v2, work.v1, citation.v1, people.v1, people_seen.v1, compare.v1, heard.v1, directive.v2, \
-         onto.v2, same_thing.v1, two_things.v1, same_kind.v1, name_it.v1, families.v1, \
-         content.v4, split.v1, undo.v2, delay.v1, precedence.v1, allow_said.v1 and task_words.v1 (the \
-         versions issue 44 retired are under packs/retired/)"
+        29,
+        "loop.v2, security.v3, security.v4, security.v5, classify.v5, categorize.v1, rerank.v1, \
+         route.v14, effort.v2, work.v1, citation.v1, people.v1, people_seen.v1, compare.v1, \
+         heard.v1, directive.v2, onto.v2, same_thing.v1, two_things.v1, same_kind.v1, name_it.v1, \
+         families.v1, content.v4, split.v1, undo.v2, delay.v1, precedence.v1, allow_said.v1 and \
+         task_words.v1 (the versions issue 44 retired are under packs/retired/)"
     );
     for (file, text) in six {
         let p = Pack::parse(text).unwrap_or_else(|e| panic!("{file}: {e}"));
@@ -1228,7 +1228,7 @@ fn decide_above_belongs_to_a_deciding_noul_within_its_thresholds() {
 fn a_pack_without_decide_above_serializes_as_before() {
     for (file, text) in EMBEDDED
         .iter()
-        .filter(|(f, _)| !matches!(*f, "security.v3" | "security.v4"))
+        .filter(|(f, _)| !matches!(*f, "security.v3" | "security.v4" | "security.v5"))
     {
         let p = Pack::parse(text).unwrap();
         assert!(

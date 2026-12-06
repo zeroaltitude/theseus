@@ -24,7 +24,7 @@ use theseus_store::{kinds, NewRecord};
 use crate::approval::{Answerer, Surface};
 use crate::config::PackMode;
 use crate::judge::gate::SECURITY_PACK;
-use crate::judge::ladder::adopt::WHY_SECURITY_V4;
+use crate::judge::ladder::adopt::WHY_SECURITY_V5;
 use crate::judge::ladder::{self, ArmOf, Rung};
 use crate::ledger::LedgerRow;
 use crate::provider::FakeProvider;
@@ -554,7 +554,7 @@ async fn a_spend_rule_that_fires_leaves_no_suppressed_row() {
 
 /// The packs live before the ladder are adopted once, at its first read
 /// after serving (never by the core's build): `live`, `who: owner`, `why:
-/// "decision of 2026-10-04"`; the gate's pack, `security.v4`, with its own reason (issue 72). A restart
+/// "decision of 2026-10-04"`; the gate's pack, `security.v5` since issue 77, with its own reason. A restart
 /// adds none; a pack this build wires
 /// in shadow (its live action not joined) is not adopted.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -582,7 +582,7 @@ async fn the_adoption_is_written_once_after_serving() {
             r[0].why.as_str(),
             r[0].via.as_str()
         ),
-        ("live", "owner", WHY_SECURITY_V4, "adoption")
+        ("live", "owner", WHY_SECURITY_V5, "adoption")
     );
     assert!(
         rows(&c, "rerank.v1").is_empty(),
@@ -598,7 +598,7 @@ async fn the_adoption_is_written_once_after_serving() {
         .unwrap();
     assert_eq!(
         line,
-        format!("{SECURITY_PACK}: live (owner: {WHY_SECURITY_V4})")
+        format!("{SECURITY_PACK}: live (owner: {WHY_SECURITY_V5})")
     );
     drop(c);
     let c = core_at(dir.path(), None, |_| {});
@@ -612,7 +612,7 @@ async fn the_adoption_is_written_once_after_serving() {
 
 /// Each adopted rule fires on its scripted events, and not one short:
 /// `route.v14`'s 5 pins (its file's own count), `rerank.v1`'s 2 breaker opens, `recall_cross.v1`'s 2
-/// (theseus-tbqpy), the gate pack's 31 notices (`security.v4` names them in its file); each is a day's brake, until
+/// (theseus-tbqpy), the gate pack's 31 notices (`security.v5` names them in its file, as v4 did); each is a day's brake, until
 /// the next local midnight.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn each_adopted_rule_fires_on_its_events_and_not_on_a_near_miss() {
@@ -875,7 +875,7 @@ async fn a_canary_judgment_records_its_arm() {
 }
 
 /// The three packs the owner put live before the ladder (the route pack,
-/// rerank.v1, and the gate pack's notices, `security.v4` since issue 72 with its own reason: this build wires each live) are
+/// rerank.v1, and the gate pack's notices, `security.v5` since issue 77 with its own reason: this build wires each live) are
 /// adopted at the ladder's first read after serving, one row each, `live`,
 /// `who: owner`, "decision of 2026-10-04" (route.v2's and route.v4's "of 2026-10-07",
 /// theseus-3okf, theseus-qe3v), through adoption, and health says so; a restart writes none
@@ -887,7 +887,7 @@ async fn the_three_live_packs_are_adopted_once_after_serving() {
     let why = |p: &str| {
         match p {
         "route.v14" => "decision of 2026-12-02 15:43: an unsure answer leans up to Sonnet, and the hardest work goes to Fable before Opus at its utmost effort; a new compiled version goes live on landing (docs/development.md)",
-        SECURITY_PACK => WHY_SECURITY_V4,
+        SECURITY_PACK => WHY_SECURITY_V5,
         _ => "decision of 2026-10-04",
     }
     };
