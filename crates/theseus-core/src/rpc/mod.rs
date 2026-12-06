@@ -124,7 +124,7 @@ mod standing_proposals;
 mod stop_all;
 mod task_history;
 mod task_not_this;
-mod task_pause;
+pub(crate) mod task_pause;
 mod task_rehome;
 mod task_reschedule;
 pub(crate) mod task_start;

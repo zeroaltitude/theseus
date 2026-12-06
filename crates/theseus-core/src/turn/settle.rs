@@ -429,6 +429,8 @@ impl TurnRunner {
         };
         result.raised = self.defer_ended(&mut t);
         self.initiative_rows(&mut t, &mut result, late);
+        // A pursuit's turn that would report is driven on instead (issue 73, Phase 2).
+        self.pursue(&mut t, &end, late, &result);
         t.record(&fact::turn::TurnBooked {
             result: &result,
             session_usage: &session.usage,

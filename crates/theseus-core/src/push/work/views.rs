@@ -138,6 +138,9 @@ impl WorkBoard {
         v.forum_url = self.task_links.as_ref().and_then(|f| f(id));
         v.expect = ei.expect;
         v.paused = ei.paused;
+        if ei.pursuit && v.purpose.is_none() {
+            v.purpose = Some(crate::pursuit::PURPOSE.into());
+        }
         v.ended_at_ms = v.state.ended().then_some(ei.x.at_ms);
         Some(v)
     }

@@ -106,6 +106,7 @@ pub mod progress_step;
 mod project_step;
 pub(crate) mod promise_step;
 mod prompt_input;
+mod pursuit_step;
 mod recall_step;
 pub mod repeat_step;
 mod reply_step;
@@ -458,6 +459,8 @@ struct Turn<'a> {
     nudge: nudge_step::Nudge,
     /// Where its closing words begin, the promise guard and the harness's wake (issue 73).
     promise: promise_step::Held,
+    /// The pursuit this task turn drives, read before its end (issue 73, Phase 2).
+    pursuit: Option<pursuit_step::Read>,
     /// The one end note, and the drop of the turn's files at its end (theseus-53ujg.1).
     end_note: end_note_step::Held,
     /// Its exchange, until its end writes it (issue 44).
@@ -518,6 +521,9 @@ enum Called {
     Stopped {
         by: String,
     },
+    /// A pursuit's call whose reservation would take it past its budget: not
+    /// made; the turn ends, and its end asks the owner (issue 73, Phase 2).
+    PursuitSpent,
 }
 
 /// A model call a `/stop` cut (theseus-yey): who stopped it, whether its
@@ -610,6 +616,7 @@ impl<'a> Turn<'a> {
             again: Default::default(),
             nudge: nudge_step::Nudge::default(),
             promise: promise_step::Held::default(),
+            pursuit: None,
             end_note: end_note_step::Held::of(execution_id),
             exchange: exchange_step::Held::default(),
             fill: fill_step::Fill::default(),
@@ -1243,11 +1250,13 @@ impl TurnRunner {
         let (end, rewake) = match &r {
             Ok((_, end, rewake)) => (end.clone(), *rewake),
             // No one waits on a task's input: a failed turn ends it, and it
-            // reports that it failed.
+            // reports that it failed; a pursuit's is tried again, or waits on
+            // the owner (issue 73, Phase 2).
             Err(e) if task_of.is_some() => (
-                TurnEnd::Fail {
-                    reason: failure_reason(e, &self.tools.scrubber.cuts()),
-                },
+                self.pursuit_failed(&task_session, e)
+                    .unwrap_or_else(|| TurnEnd::Fail {
+                        reason: failure_reason(e, &self.tools.scrubber.cuts()),
+                    }),
                 false,
             ),
             Err(_) => (TurnEnd::Wait { wake: Wake::Input }, false),
@@ -1709,7 +1718,7 @@ impl TurnRunner {
         })
         .await
         {
-            Ok(Next::Finish) => self.finish(t, &mut session),
+            Ok(Next::Finish) => self.finish_pursued(t, &mut session).await,
             Ok(Next::Fail(f)) => Err(Self::fail(t, &mut session, f)),
             Err(e) => Err(Self::fault(t, &mut session, e)),
         }
@@ -2062,6 +2071,13 @@ impl TurnRunner {
                         decision: "stopped",
                     });
                     Self::stopped(t, &by);
+                    break;
+                }
+                Called::PursuitSpent => {
+                    t.record(&fact::turn::LoopCut {
+                        decision: crate::pursuit::BUDGET_STOP,
+                    });
+                    t.stop_reason = crate::pursuit::BUDGET_STOP.into();
                     break;
                 }
             };

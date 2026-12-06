@@ -123,6 +123,8 @@ pub mod project;
 pub mod project_context;
 pub mod project_tool;
 pub mod provider;
+pub mod pursuit;
+pub mod pursuit_lines;
 pub mod push;
 pub mod quoted;
 pub mod quotes;
@@ -584,6 +586,8 @@ mod tests_projects;
 mod tests_promise_guard;
 #[cfg(test)]
 mod tests_prove;
+#[cfg(test)]
+mod tests_pursuit;
 #[cfg(test)]
 mod tests_push;
 #[cfg(test)]

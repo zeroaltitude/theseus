@@ -98,7 +98,8 @@ pub const ORDINARY_TABLES: [&str; 32] = [
 
 /// More top-level tables, ordinary the same way (a second list only so each
 /// stays under a line of the array's length that rustfmt keeps readable).
-pub const ORDINARY_TABLES_MORE: [&str; 5] = ["cache", "people", "card", "ontology", "import"];
+pub const ORDINARY_TABLES_MORE: [&str; 6] =
+    ["cache", "people", "card", "ontology", "import", "tasks"];
 
 /// Keys that read as risky by name in the template and are not: each is a
 /// count, a size, a switch or a model's name, written as the template's path

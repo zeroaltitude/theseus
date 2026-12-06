@@ -3,4 +3,4 @@
 /**
  * What became of a promise the harness acted on.
  */
-export type PromiseOutcome = "kept" | "wake" | "stopped" | "unbacked";
+export type PromiseOutcome = "kept" | "wake" | "stopped" | "unbacked" | "declined";

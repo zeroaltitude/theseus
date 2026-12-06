@@ -172,6 +172,19 @@ struct Input {
     milestones: Vec<theseus_protocol::projects::MilestoneSpec>,
     #[serde(default)]
     review: Option<String>,
+    /// The pursuit (issue 73, Phase 2; `pursuit.rs`): the owner's yes,
+    /// `approval` quoting it, pursued to its end. `plan` becomes plan items
+    /// under its record; `lane` and `scope` ride its record and its lines.
+    #[serde(default)]
+    pursue: bool,
+    #[serde(default)]
+    approval: Option<String>,
+    #[serde(default)]
+    plan: Vec<String>,
+    #[serde(default)]
+    lane: Option<String>,
+    #[serde(default)]
+    scope: Option<String>,
 }
 
 /// A plan item's long-term kind (theseus-n5ui2) and what only it takes.
@@ -196,6 +209,13 @@ fn input_of(input: &Value) -> Result<Input, String> {
     if i.open {
         return Err(OPEN_RETIRED.into());
     }
+    crate::pursuit::check_input(
+        i.pursue,
+        i.approval.as_deref(),
+        i.plan.len(),
+        i.lane.is_some() || i.scope.is_some(),
+        i.brief.is_some(),
+    )?;
     let Some(brief) = &i.brief else {
         if i.check_of.is_some() || i.profile.is_some() {
             return Err("a check (`check_of`) is a task session: give it a `brief`".into());
@@ -286,7 +306,11 @@ impl Tool for TaskCreate {
          objective and acceptance pieces, and its report as a claim, and nothing else of its \
          session, so write the brief from the claim and the goal, not from how the task worked. \
          It needs no arrangement of its own (you may add pieces), and `profile` runs it on \
-         another model."
+         another model.\n\n\
+         Work the owner said yes to that outlasts this turn: start it at once with `pursue: \
+         true` and `approval`, his yes quoted exactly, with its `plan` and `lane`. The harness \
+         drives it turn after turn until it closes itself, he stops it, or it asks him one \
+         question; do not build it here, and never ask him again whether to start."
     }
 
     fn input_schema(&self) -> Value {
@@ -370,7 +394,12 @@ impl Tool for TaskCreate {
                 "due": {"type": "string", "description": "A date: `2026-11-03`, `fri 09:00`, `in 3d`."},
                 "milestones": {"type": "array", "maxItems": 32, "items": {"type": "object", "properties": {"title": {"type": "string"}, "due": {"type": "string"}}, "required": ["title"]}},
                 "review": {"type": "string"},
-                "start_at": {"type": "string", "description": "Start at this RFC 3339 time with its offset: 2026-10-16T09:00:00-07:00 (up to 365 days ahead)."}
+                "start_at": {"type": "string", "description": "Start at this RFC 3339 time with its offset: 2026-10-16T09:00:00-07:00 (up to 365 days ahead)."},
+                "pursue": {"type": "boolean", "description": "Pursue the owner's approved work to its end (needs `approval`)."},
+                "approval": {"type": "string", "description": "The owner's yes in this conversation, quoted exactly (\"Please do\"), or its node id (msg_…) when it is too short to quote."},
+                "plan": {"type": "array", "maxItems": crate::pursuit::MAX_PLAN, "items": {"type": "string"}, "description": "A pursuit's steps: each becomes a plan item under it."},
+                "lane": {"type": "string", "description": "Where a pursuit works: a path and a branch."},
+                "scope": {"type": "string", "description": "What the yes did not cover, quoted from your proposal."}
             },
             "additionalProperties": false
         })
@@ -621,7 +650,23 @@ pub fn create<'a>(
         Some(c) => (c.pieces.clone(), 0),
         None => arranged(tc, &i, &nodes, holder.as_deref())?,
     };
-    let want = match i.budget_usd {
+    // The pursuit (issue 73, Phase 2): the owner's yes proved; the same yes is told its pursuit.
+    let yes = match i.approval.as_deref().filter(|_| i.pursue) {
+        Some(q) => match crate::pursuit::prepare(tc, q, &nodes, holder.as_deref())? {
+            crate::pursuit::Prepared::Same(text) => {
+                return Ok(crate::task_graph::tools::Done {
+                    text,
+                    ..Default::default()
+                })
+            }
+            crate::pursuit::Prepared::New(yes) => Some(yes),
+        },
+        None => None,
+    };
+    let named = yes
+        .as_ref()
+        .and_then(|y| crate::pursuit::named_sum(&y.quote));
+    let want = match i.budget_usd.or(named) {
         Some(b) => usd_to_micros(b),
         None => default_carve(tc.kernel, &parent),
     };
@@ -648,6 +693,21 @@ pub fn create<'a>(
     // Its record (39a), written with its session: its objective and
     // acceptance are the arrangement's pieces when they say them.
     let graph = graph_record(tc, &i, &own, &pieces, &title, &task_session)?;
+    let pursuit = yes.map(|yes| crate::pursuit::Pursuit {
+        session: task_session.clone(),
+        execution: task_ids(open_id).0,
+        record: graph.id.clone(),
+        conversation: tc.session_id.into(),
+        title: title.clone(),
+        yes,
+        scope: i.scope.clone(),
+        lane: i.lane.clone(),
+        budget_micros: want,
+        opened_ms: now,
+        items: i.plan.iter().filter(|s| !s.trim().is_empty()).count() as u32,
+        day: crate::pursuit::day_of(now),
+        ..Default::default()
+    });
     let created =
         crate::task_graph::tools::change(tc, &graph, None, json!({"session": task_session}));
     let created_row = crate::fact::task_graph::row_of(&tc.rec(), "created", &created)
@@ -715,6 +775,15 @@ pub fn create<'a>(
                 check: check.as_ref().map(|c| c.basis.clone()),
                 notify_done: i.notify_done,
             });
+            // A pursuit's brief opens with the owner's yes and its budget as carved (issue 73).
+            let pursued = pursuit.clone().map(|p| crate::pursuit::Pursuit {
+                budget_micros: task.budget.limit_micros,
+                ..p
+            });
+            let text = match &pursued {
+                Some(p) => format!("{}\n\n{text}", crate::pursuit::header(p)),
+                None => text.clone(),
+            };
             let brief = Node::relayed(&task.session_id, None, Origin::Agent, &author, &text);
             let mut records = vec![NewRecord::json(
                 kinds::SESSION,
@@ -768,6 +837,10 @@ pub fn create<'a>(
             }
             records.push(crate::task_graph::record(&graph)?);
             records.push(created_row.clone());
+            if let Some(p) = &pursued {
+                records.push(p.record()?);
+                records.extend(crate::pursuit::plan_records(tc, p, &i.plan, call_id)?);
+            }
             records.extend(expect_record(&task.session_id, i.expect)?);
             if let Some(due) = start {
                 let d = crate::task_start::Deferred {
@@ -831,6 +904,13 @@ pub fn create<'a>(
             });
         }
         crate::fact::task_graph::announce(&tc.rec(), "created", &created);
+        if let Some(p) = &pursuit {
+            let p = crate::pursuit::Pursuit {
+                budget_micros: limit,
+                ..p.clone()
+            };
+            crate::pursuit::opened(tc, &p);
+        }
     }
     let capped = i.budget_usd.is_some() && want > limit;
     let budget = if capped && limit > opened.available_before {
@@ -925,6 +1005,10 @@ pub fn create<'a>(
         "{}\n{text}",
         crate::forecast::first_line(&s, &title, &forecasts.for_task(&graph))
     );
+    let text = match &pursuit {
+        Some(_) => format!("{}\n{text}", crate::pursuit::STARTED),
+        None => text,
+    };
     Ok(crate::task_graph::tools::Done {
         text,
         meta,

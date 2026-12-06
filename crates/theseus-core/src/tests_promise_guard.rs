@@ -7,7 +7,9 @@
 //! before checking X, with the rule off, or for the session's nudges off. A
 //! `progress_stop` goes straight to the wake; a task parks on it; a nudged turn
 //! is still held, at most two calls past its natural end; the wakes come one
-//! at a time a conversation and at most two in a row.
+//! at a time a conversation and at most two in a row. Issue 79: a promise a
+//! wake, a moved wake or a routine of the same turn backs is neither nudged nor
+//! held, and counts as kept.
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -40,6 +42,8 @@ pub(crate) const GUARD: &str = "your last message says you will do more";
 pub(crate) const PROMISE: &str = "Item 1 of 4 is written. I'll continue with item 2 next.";
 /// The sentence of it the rows and the line quote.
 pub(crate) const SAID: &str = "I'll continue with item 2 next";
+/// A reply the broad reader takes for a promise and the model declines (Phase 1b).
+const DECLINED: &str = "Item 2 is done. I'll leave the branch as it is.";
 
 /// How a stand-in model answers a request in a mode.
 pub(crate) type Script = fn(&ProviderRequest, &str) -> Scripted;
@@ -206,6 +210,15 @@ fn after_call(req: &ProviderRequest, id: &str, mode: &str, last: &str) -> Script
         ),
         "j_slow" if last.contains("reef-42") => Scripted::text("The slow job finished: reef-42."),
         "j_slow" => Scripted::text("Started; I'll report back."),
+        // Issue 79: the follow-up set first, then promised.
+        "w_first" => Scripted::text(
+            "The key is still locked, so nothing is committed yet. I'll check again at 01:54.",
+        ),
+        "w_one" => Scripted::text("Set a check on the cache for an hour from now."),
+        "w_move" => Scripted::text("Moved it. I'll check the cache at the new time."),
+        "t_routine" => {
+            Scripted::text("It is set up. I'll check the tide table each weekday at 08:00.")
+        }
         _ => Scripted::text("Noted."),
     }
 }
@@ -234,6 +247,7 @@ fn held(mode: &str) -> Scripted {
         "stop" => Scripted::text("I've stopped here: item 2 needs your call on the cache."),
         "nudged" => Scripted::text("I've stopped here: the docs are yours to schedule."),
         "again" => Scripted::text("I'll continue with item 3 next."),
+        "decline" => Scripted::text("`none`"),
         _ => Scripted::text(PROMISE),
     }
 }
@@ -242,6 +256,8 @@ fn held(mode: &str) -> Scripted {
 fn opening(mode: &str, last: &str) -> Scripted {
     match mode {
         "waits" => Scripted::text("Tell me when the card is approved and I'll continue."),
+        // Phase 1b: the broad reader's false hit, which the model declines.
+        "decline" => Scripted::text(DECLINED),
         "check" => Scripted::tools(
             "I'll check the config first.",
             &[("r_cfg", "fs_read", json!({"path": "tides.toml"}))],
@@ -255,6 +271,39 @@ fn opening(mode: &str, last: &str) -> Scripted {
                 "w_set",
                 "wake_at",
                 json!({"after": "1h", "note": "check the cache"}),
+            )],
+        ),
+        "wake_first" => Scripted::tools(
+            "Setting the next check.",
+            &[(
+                "w_first",
+                "wake_at",
+                json!({"after": "2h", "note": "check the signing key again"}),
+            )],
+        ),
+        "setonly" => Scripted::tools(
+            "Setting a check.",
+            &[(
+                "w_one",
+                "wake_at",
+                json!({"after": "1h", "note": "check the cache"}),
+            )],
+        ),
+        m if m.starts_with("move:") => Scripted::tools(
+            "Moving it.",
+            &[(
+                "w_move",
+                "wake_move",
+                json!({"id": &m["move:".len()..], "after": "3h"}),
+            )],
+        ),
+        "routine" => Scripted::tools(
+            "Setting it up.",
+            &[(
+                "t_routine",
+                "routine_create",
+                json!({"title": "Tide table", "schedule": "weekdays 08:00",
+                       "brief": "Read the tide table and say when the next high tide is."}),
             )],
         ),
         "slowjob" if last.contains("reef-42") => Scripted::text("The slow job finished: reef-42."),
@@ -1054,4 +1103,155 @@ async fn a_plain_turn_writes_nothing_of_the_rule() {
     assert!(res.harness_lines().is_empty());
     // The guard's text is the harness's own: no sentence of the model's is in its node.
     assert!(!GUARD_TEXT.contains(SAID));
+}
+
+/// Issue 79, line 1 (2026-12-05 23:54): the turn set its wake, then said "I'll check again at 01:54". loop.v2
+/// called that announced work (p 0.9, its act line) and the stop nudge sent the turn on, so the reply went out
+/// twice. A promise the turn already backs is neither nudged nor held, and counts as kept; Jev's view of the stop
+/// is still recorded, after the turn, in shadow.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_promise_its_turn_set_a_wake_for_is_neither_nudged_nor_held() {
+    let jev = FakeJev::start().unwrap();
+    jev.script("announced_unfinished", Jev::Noul(0.97));
+    let r = rig_with_jev(script, &jev, false);
+    let sid = r.owners();
+    let (res, calls) = r
+        .turn(&sid, "wake_first", "Is the signing key unlocked yet?")
+        .await;
+    assert_eq!(
+        calls, 2,
+        "the wake's call and its answer: no nudge, no guard"
+    );
+    assert!(res.nudged.is_none(), "{:?}", res.nudged);
+    assert!(rows(&r.core, "turn.nudged").is_empty());
+    assert_eq!(r.guards(&sid), 0);
+    let kept = rows(&r.core, "promise.kept");
+    assert_eq!(kept.len(), 1, "{kept:?}");
+    assert_eq!(said(&kept[0]), ("I'll check again at 01:54", "i'll check"));
+    assert_eq!(kept[0]["scheduled"].as_u64(), Some(1));
+    assert!(rows(&r.core, "promise.unkept").is_empty());
+    assert!(
+        res.promised.is_none(),
+        "the harness did nothing, so no line"
+    );
+    assert!(
+        res.output.ends_with("I'll check again at 01:54."),
+        "said once: {}",
+        res.output
+    );
+    let js = crate::tests_judge::until_judged(&r.core.store, 1).await;
+    assert!(
+        js.iter().all(|(_, j)| j.data["mode"] == "shadow"),
+        "no live judgment of the stop: {js:#?}"
+    );
+}
+
+/// Issue 79: a wake the turn moved is one it set; it keeps the promise.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_promise_backed_by_a_wake_the_turn_moved_is_kept() {
+    let r = rig(false, |_| {});
+    let sid = r.owners();
+    r.turn(&sid, "setonly", "Set a check on the cache.").await;
+    let set = r.wakes(&sid);
+    assert_eq!(set.len(), 1, "{set:?}");
+    let short = crate::task::short(&set[0].id);
+    let (res, calls) = r
+        .turn(&sid, &format!("move:{short}"), "Make it later.")
+        .await;
+    assert_eq!(calls, 2, "the move and its answer: nothing held");
+    assert_eq!(r.guards(&sid), 0);
+    assert!(res.promised.is_none());
+    let kept = rows(&r.core, "promise.kept");
+    assert_eq!(kept.len(), 1, "{kept:?}");
+    assert_eq!(kept[0]["said"], "I'll check the cache at the new time");
+    assert!(rows(&r.core, "promise.unkept").is_empty());
+    let now = r.wakes(&sid);
+    assert_eq!(
+        (now.len(), now[0].id.as_str()),
+        (1, set[0].id.as_str()),
+        "the one wake, moved"
+    );
+    assert!(now[0].due_at_ms > set[0].due_at_ms);
+}
+
+/// Issue 79: a routine the turn made keeps its promise, as a wake does. Its card is the owner's; the turn that
+/// runs it after the yes promises, and nothing holds it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_promise_backed_by_a_routine_the_turn_made_is_kept() {
+    let r = rig(true, |_| {});
+    let sid = r.owners();
+    r.turn(
+        &sid,
+        "routine",
+        "Read me the tide table each weekday morning.",
+    )
+    .await;
+    let card = (r.core.confirm_list().unwrap().into_iter())
+        .find(|c| c.tool == "routine.create")
+        .expect("the routine's card");
+    r.core
+        .confirm_action(&card.correlation_id, true, None, "cli")
+        .unwrap();
+    until_within("the turn after the yes promised", 30, || {
+        !rows(&r.core, "promise.kept").is_empty() || !rows(&r.core, "promise.guarded").is_empty()
+    })
+    .await;
+    assert_eq!(r.guards(&sid), 0, "the routine keeps it");
+    let kept = rows(&r.core, "promise.kept");
+    assert_eq!(kept.len(), 1, "{kept:?}");
+    assert_eq!(
+        kept[0]["said"],
+        "I'll check the tide table each weekday at 08:00"
+    );
+    assert!(rows(&r.core, "promise.unkept").is_empty());
+    assert!(r.wakes(&sid).is_empty(), "no wake of the harness's");
+}
+
+/// The loops of the turns' reply posts, in order.
+fn posted_loops(core: &Core) -> Vec<u64> {
+    (core.kernel.outbox_actions().unwrap().into_iter())
+        .filter(|a| crate::outbox::kind_of(a) == "reply")
+        .flat_map(|a| (crate::outbox::body_of(&a)["loops"].as_array().cloned()).unwrap_or_default())
+        .filter_map(|l| l[0].as_u64())
+        .collect()
+}
+
+/// Phase 1b: the broad reader takes "I'll leave the branch as it is" for a promise; held, the model answers
+/// `none`. That answer was the harness's: the post and the output hold the reply alone, no line shows, the turn
+/// records `declined`, and nothing counts as unkept or kept. Its row of the guard stays: it was held.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_guard_declined_with_none_posts_nothing_and_counts_nothing() {
+    let r = rig(false, |_| {});
+    let sid = r.owners();
+    let (res, calls) = r.turn(&sid, "decline", "Is the branch ready?").await;
+    assert_eq!(calls, 2, "the reply and the guard's answer");
+    assert_eq!(r.guards(&sid), 1);
+    assert_eq!(res.output, DECLINED, "the decline left the output");
+    let p = res.promised.clone().expect("recorded");
+    assert_eq!(
+        (p.outcome, p.guarded, p.said.as_str()),
+        (
+            PromiseOutcome::Declined,
+            true,
+            "I'll leave the branch as it is"
+        )
+    );
+    assert!(res.harness_lines().is_empty(), "{:?}", res.harness_lines());
+    let held = rows(&r.core, "promise.guarded");
+    assert_eq!(
+        (held.len(), held[0]["phrase"].as_str()),
+        (1, Some(crate::initiative::promise::WILL))
+    );
+    assert!(rows(&r.core, "promise.unkept").is_empty());
+    assert!(rows(&r.core, "promise.kept").is_empty());
+    assert!(r.wakes(&sid).is_empty());
+    let ended = rows(&r.core, "turn.ended");
+    assert_eq!(ended.last().unwrap()["promised"]["outcome"], "declined");
+    assert_eq!(
+        posted_loops(&r.core),
+        vec![0],
+        "the guard's answer goes to no place"
+    );
+    assert!(crate::turn::promise_step::declines(" `none`. "));
+    assert!(!crate::turn::promise_step::declines("none of it is done"));
 }

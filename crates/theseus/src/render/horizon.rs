@@ -69,14 +69,18 @@ pub fn short(id: &str) -> String {
     id.chars().skip(n.saturating_sub(6)).collect()
 }
 
-/// Whether a view belongs to the future: dated, or a routine, a watch or a
-/// project.
+/// Whether a view belongs to the future: dated, or a routine, a watch, a
+/// project or a pursuit (issue 73: it goes on with no one there).
 pub fn is_future(v: &WorkView) -> bool {
     matches!(
         v.kind,
         WorkKind::Routine | WorkKind::Watch | WorkKind::Project
     ) || v.next_at_ms.is_some()
+        || v.purpose.as_deref() == Some(PURSUIT)
 }
+
+/// A task view's `purpose` when it pursues the owner's yes (issue 73).
+pub const PURSUIT: &str = "pursuit";
 
 /// What a verb names: a routine by its session (`routine pause 9d0939`), the
 /// rest by their own id.
@@ -92,6 +96,7 @@ fn icon(kind: WorkKind, purpose: Option<&str>) -> &'static str {
         (WorkKind::Routine, _) => "🔁",
         (WorkKind::Watch, _) => "👁",
         (WorkKind::Project, _) => "◆",
+        (WorkKind::Task, Some(PURSUIT)) => "▶",
         (WorkKind::Task, _) => "▷",
         (_, Some("remind")) => "⏰",
         _ => "⏳",
@@ -261,6 +266,18 @@ fn now_row(v: &WorkView, now_ms: u64) -> Row {
             format!(" · due {}", fmt_hm(t))
         }
         _ => String::new(),
+    };
+    // A pursuit says how far its plan is (issue 73): `2 of 4 done · next: the docs`.
+    let overdue = match (v.purpose.as_deref(), v.progress.as_ref()) {
+        (Some(PURSUIT), Some(p)) if p.steps_total > 0 => {
+            let next = (p.current.as_deref())
+                .map_or(String::new(), |c| format!(" · next: {}", clip(c, 30)));
+            format!(
+                "{overdue} · {} of {} done{next}",
+                p.steps_done, p.steps_total
+            )
+        }
+        _ => overdue,
     };
     let tag = if v.attention.level == theseus_protocol::Level::NeedsYou {
         Tag::Bad

@@ -502,7 +502,8 @@ impl NewTask<'_> {
 
 /// A task session's close by its report (§2.4, M7 Q13): in the frame that
 /// ends it, its record, closed `done` with the report as its evidence, or
-/// `failed`. A cancel closes nothing: its task reads `suspended`. None for
+/// `failed`. A cancel closes nothing (its task reads `suspended`), but a
+/// pursuit's, which closes `abandoned` (`pursuit::abandoned`). None for
 /// a session with no record (a store from before 39a) or one closed already.
 pub fn closed_by_report(
     store: &Store,

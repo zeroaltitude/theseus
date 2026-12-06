@@ -13,7 +13,12 @@
 //! the session's own, `session.nudge`), while a job of the turn still runs
 //! (its end comes to the turn; the turn is waiting, not stopped), at a
 //! strict loop cap, with Jev known unreachable, and with the judge off: then
-//! nothing here waits or changes.
+//! nothing here waits or changes. Nor when what the turn started already
+//! backs what it said (issue 79; the promise rule's `behind`): a wake, watch,
+//! task or routine it set and still there, a wake it moved, a question of it
+//! waiting, a job of it still running. On 2026-12-05 a turn that had set its
+//! wake was nudged here and sent its reply twice. Its last stop is then
+//! judged after the turn, in shadow, as any stop not asked live is.
 
 use theseus_judge::learn::CanaryEvent;
 use theseus_protocol::nudge::TurnNudge;
@@ -210,7 +215,7 @@ impl TurnRunner {
         if own.is_some_and(|v| v["on"] == false) {
             return Ok(false);
         }
-        self.may_continue(t)
+        Ok(self.may_continue(t)? && self.behind(t)?.is_none())
     }
 
     /// A nudged turn ended: `loop.v1`'s `nudge_loop` rule counts it (a

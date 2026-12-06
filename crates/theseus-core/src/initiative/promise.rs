@@ -18,14 +18,22 @@
 //! - a question promises nothing ("Should I start on the card?"), nor does a
 //!   sentence that waits on the person ([`WAITS`]: "Tell me when it's approved
 //!   and I'll continue", "Say the word and I'll start it"): its work starts
-//!   when they answer;
-//! - a sentence promises when it holds a phrase of [`PHRASES`], or says "I'll
-//!   … next" ([`NEXT`]).
+//!   when they answer; nor one of conduct ([`CONDUCT`]: "From now on I'll sign
+//!   every commit", "I'll wait for the review"): no work is owed;
+//! - a sentence promises when it holds a phrase of [`PHRASES`], says "I'll
+//!   … next" ([`NEXT`]), or says the speaker will act or is starting
+//!   ([`broad`]: "I'll report the numbers tonight", "I'm going to rebuild
+//!   it", "Let me rerun the tests", "On it", "Starting the backfill now").
 //!
 //! The last sentence that promises is the promise: the one nearest the turn's
-//! end. Measured on 202 replies of 14 conversations (the design's §1.5), this
-//! reading found 10 promises, 8 of them real, where the whole-reply table's 30
-//! unkept rows held 5.
+//! end. Measured on 202 replies of 14 conversations (the design's §1.5), the
+//! table and "I'll … next" found 10 promises, 8 of them real, where the
+//! whole-reply table's 30 unkept rows held 5. **Phase 1b** (issue 73) widened
+//! it to Phase 0's pre-registered broad reader: on 725 labelled closings since
+//! 10-18 the narrow reading kept 8 of 32 promises (precision 53%), the broad
+//! one 26 (recall 81%, precision 30%; held out: 85% and 26%). A false hit costs
+//! the promise guard's one more call, which the model answers with `none`
+//! (`turn/promise_step.rs`), quietly.
 
 /// The phrases that promise a follow-up, in lower case. A sentence of a
 /// reply's closing words holding one of them says the turn will come back;
@@ -84,7 +92,8 @@ pub const PHRASES: &[&str] = &[
 pub const NEXT: &str = "i'll … next";
 
 /// Words that make a sentence wait on the person: its work starts when they
-/// answer, so the turn that said it owes nothing yet.
+/// answer, so the turn that said it owes nothing yet. The last ten are Phase
+/// 0's broad reader's (issue 73, Phase 1b).
 pub const WAITS: &[&str] = &[
     "if you",
     "tell me",
@@ -99,7 +108,41 @@ pub const WAITS: &[&str] = &[
     "your approval",
     "your yes",
     "your ok",
+    "your call",
+    "up to you",
+    "should i",
+    "shall i",
+    "happy to",
+    "if that's",
+    "if ok",
+    "if it's ok",
+    "if approved",
+    "with your",
 ];
+
+/// Words that make a sentence one of conduct, not of work (issue 73, Phase
+/// 1b): "From now on I'll sign every commit", "I'll wait for the review". No
+/// work is owed, so no wake keeps it.
+pub const CONDUCT: &[&str] = &[
+    "from now on",
+    "going forward",
+    "i'll remember",
+    "keep that in mind",
+    "keep this in mind",
+    "i'll wait",
+    "i'll be here",
+    "i'll stop",
+];
+
+/// The broad reader's forms, as rows name them (issue 73, Phase 1b; [`broad`]).
+pub const WILL: &str = "i'll …";
+pub const GOING_TO: &str = "i'm going to";
+pub const LET_ME: &str = "let me …";
+pub const WILL_DO: &str = "will do";
+pub const ON_IT: &str = "on it";
+pub const STARTING: &str = "starting …";
+pub const NOW: &str = "now i'll";
+pub const UNDER_WAY: &str = "i'm starting …";
 
 /// The longest a promise's sentence is kept, in characters: what a row and
 /// the line under the reply quote.
@@ -116,10 +159,19 @@ pub struct Promise {
 }
 
 /// The promise `text`'s sentences make, if any: the last one that promises.
-/// `text` is a reply's closing words.
+/// `text` is a reply's closing words, read broadly.
 pub fn closing(text: &str) -> Option<Promise> {
+    closing_in(text, true)
+}
+
+/// [`closing`], with the broad forms ([`broad`]) read only when `wide`: a
+/// conversation's turn. A task's turn is read by the table and "I'll … next"
+/// alone: Phase 0 found no promise in 47 task turns and 16 task reports, so
+/// there the broad forms would only hold reports up (a report that quotes a
+/// tool's words is not a promise).
+pub fn closing_in(text: &str, wide: bool) -> Option<Promise> {
     sentences(text).iter().rev().find_map(|s| {
-        promises(s).map(|form| Promise {
+        promises(s, wide).map(|form| Promise {
             said: shown(&s.said),
             form,
         })
@@ -242,14 +294,14 @@ fn push(chars: &[char], hide: &[bool], out: &mut Vec<Sentence>) {
 }
 
 /// The form `s` promises with, if any: none for a question or a sentence
-/// that waits on the person.
-fn promises(s: &Sentence) -> Option<&'static str> {
+/// that waits on the person; the broad forms only when `wide`.
+fn promises(s: &Sentence, wide: bool) -> Option<&'static str> {
     let end = s.said.trim_end_matches(['"', '\'', ')', '*', '_', ' ']);
     if end.ends_with('?') {
         return None;
     }
     let words = &s.words;
-    if WAITS.iter().any(|w| words.contains(w)) {
+    if WAITS.iter().chain(CONDUCT).any(|w| words.contains(w)) {
         return None;
     }
     if let Some(p) = PHRASES.iter().copied().find(|p| words.contains(p)) {
@@ -260,7 +312,90 @@ fn promises(s: &Sentence) -> Option<&'static str> {
         || words.starts_with("i will ")
         || words.contains(" i'll ")
         || words.contains(" i will ");
-    (speaks && (bare == "next" || bare.ends_with(" next"))).then_some(NEXT)
+    if speaks && (bare == "next" || bare.ends_with(" next")) {
+        return Some(NEXT);
+    }
+    wide.then(|| broad(words)).flatten()
+}
+
+/// Phase 0's broad reader (issue 73, Phase 1b; `variants.py`, pre-registered
+/// before any error analysis): any first-person future or announced start in
+/// a sentence the skips left. `words` is a sentence as the table reads it.
+/// Rules, in order: "I'll" or "I will" and a word ([`WILL`]), "I'm going to"
+/// ([`GOING_TO`]), "let me" and a word but "know" ([`LET_ME`]), "will do",
+/// "on it", a sentence that begins "starting", "continuing" or "moving on to"
+/// ([`STARTING`]), "now I'll" ([`NOW`]), and "I'm (now) starting, continuing,
+/// working on, about to" ([`UNDER_WAY`]).
+pub fn broad(words: &str) -> Option<&'static str> {
+    let followed_by_word =
+        |at: usize| (words[at..].chars().next()).is_some_and(|c| c.is_alphanumeric() || c == '_');
+    // A negation ("I will not read it", "I'll never push to main") says what the speaker won't do: never a
+    // promise of work, so it is left out (a change to the pre-registered variant that only drops false hits).
+    let negated = |at: usize| {
+        ["not", "never"]
+            .iter()
+            .any(|n| bounded(&words[at..], n, true).contains(&0))
+    };
+    let will = ["i'll ", "i will "].iter().any(|w| {
+        bounded(words, w, false)
+            .into_iter()
+            .any(|at| followed_by_word(at + w.len()) && !negated(at + w.len()))
+    });
+    if will {
+        return Some(WILL);
+    }
+    if ["i'm going to", "i am going to"]
+        .iter()
+        .any(|p| !bounded(words, p, true).is_empty())
+    {
+        return Some(GOING_TO);
+    }
+    let let_me = bounded(words, "let me ", false).into_iter().any(|at| {
+        let rest = &words[at + "let me ".len()..];
+        followed_by_word(at + "let me ".len()) && !bounded(rest, "know", true).contains(&0)
+    });
+    if let_me {
+        return Some(LET_ME);
+    }
+    for (p, form) in [("will do", WILL_DO), ("on it", ON_IT)] {
+        if !bounded(words, p, true).is_empty() {
+            return Some(form);
+        }
+    }
+    // A sentence's own start, its list mark gone: "- Starting the import now."
+    let lead = words.trim_start_matches(|c: char| {
+        matches!(c, '-' | '*' | '•' | '.' | ')') || c.is_ascii_digit() || c.is_whitespace()
+    });
+    if ["starting", "continuing", "moving on to"]
+        .iter()
+        .any(|p| bounded(lead, p, true).contains(&0))
+    {
+        return Some(STARTING);
+    }
+    if !bounded(words, "now i'll", true).is_empty() {
+        return Some(NOW);
+    }
+    let under_way = ["i'm ", "i am "].iter().any(|me| {
+        bounded(words, me, false).into_iter().any(|at| {
+            let rest = &words[at + me.len()..];
+            let rest = rest.strip_prefix("now ").unwrap_or(rest);
+            ["starting", "continuing", "working on", "about to"]
+                .iter()
+                .any(|v| bounded(rest, v, true).contains(&0))
+        })
+    });
+    under_way.then_some(UNDER_WAY)
+}
+
+/// Where `needle` begins in `hay` with no word character before it (and, when
+/// `end`, none after it): a regex's `\b` on each side, as `variants.py` read.
+fn bounded(hay: &str, needle: &str, end: bool) -> Vec<usize> {
+    let word = |c: char| c.is_alphanumeric() || c == '_';
+    hay.match_indices(needle)
+        .map(|(at, _)| at)
+        .filter(|&at| !hay[..at].chars().next_back().is_some_and(word))
+        .filter(|&at| !end || !hay[at + needle.len()..].chars().next().is_some_and(word))
+        .collect()
 }
 
 /// A sentence as a row and the line quote it: its list mark and its closing
@@ -337,6 +472,10 @@ mod tests {
             assert!(!p.contains('\u{2019}'), "{p}");
             assert!(promised(p).is_some(), "{p} finds itself");
             assert!(!WAITS.iter().any(|w| p.contains(w)), "{p} waits on no one");
+            assert!(!CONDUCT.iter().any(|w| p.contains(w)), "{p} is work");
+        }
+        for w in WAITS.iter().chain(CONDUCT) {
+            assert_eq!(*w, w.to_lowercase(), "{w}");
         }
     }
 
@@ -443,7 +582,7 @@ mod tests {
             "You'll want to check the logs.",
             "I've stopped here: item 2 needs a decision from you about the cache.",
             "Done. All four items are closed.",
-            "I'll leave the branch as it is.",
+            "I'll wait for the review before I touch the branch.",
             "The next item is the cache, and it is yours to schedule.",
             "I won't continue until the design is settled.",
         ] {
@@ -475,6 +614,133 @@ mod tests {
             promised("The log's \"tail was cut. I'll continue with item 2 next."),
             Some("i'll continue")
         );
+    }
+
+    /// Phase 1b: the broad reader's forms find what the table missed. Phase 0's
+    /// dev-half misses were mostly "I'll <verb>" outside the table (report,
+    /// count, trim, propose, get, call), and announced starts that did not
+    /// happen. Invented names.
+    #[test]
+    fn the_broad_forms_find_what_the_table_missed() {
+        for (text, said, form) in [
+            (
+                "Item 2 is done. I'll report the numbers once the run ends.",
+                "I'll report the numbers once the run ends",
+                WILL,
+            ),
+            (
+                "I'll trim the Larkspur fixture tonight.",
+                "I'll trim the Larkspur fixture tonight",
+                WILL,
+            ),
+            (
+                "The restart failed twice; I'll propose a plain restart.",
+                "The restart failed twice; I'll propose a plain restart",
+                WILL,
+            ),
+            (
+                "I will get the Marlow figures by noon.",
+                "I will get the Marlow figures by noon",
+                WILL,
+            ),
+            (
+                "I'm going to rebuild the Wrenfield index after lunch.",
+                "I'm going to rebuild the Wrenfield index after lunch",
+                GOING_TO,
+            ),
+            (
+                "Pushed. Let me rerun the Halloway tests.",
+                "Let me rerun the Halloway tests",
+                LET_ME,
+            ),
+            ("Will do.", "Will do", WILL_DO),
+            ("Understood. On it.", "On it", ON_IT),
+            (
+                "Starting the backfill for Quillon now.",
+                "Starting the backfill for Quillon now",
+                STARTING,
+            ),
+            (
+                "Merged.\n- Continuing with the reef parser",
+                "Continuing with the reef parser",
+                STARTING,
+            ),
+            ("Moving on to the docs.", "Moving on to the docs", STARTING),
+            (
+                "I'm now working on the tide cache.",
+                "I'm now working on the tide cache",
+                UNDER_WAY,
+            ),
+            (
+                "I am about to push the branch.",
+                "I am about to push the branch",
+                UNDER_WAY,
+            ),
+        ] {
+            let p = closing(text).unwrap_or_else(|| panic!("no promise found in {text:?}"));
+            assert_eq!((p.said.as_str(), p.form), (said, form), "{text:?}");
+        }
+        // "let me know" waits on the person; "let me knowledge" is not that word.
+        assert_eq!(broad("let me knowledge-check the cache"), Some(LET_ME));
+        assert_eq!(broad("now i'll"), Some(NOW));
+        // A word that only holds the form promises nothing: "semi'll", "pi will", "upon it", "restarting".
+        for words in [
+            "the semi'll go",
+            "pi will be computed",
+            "upon itself",
+            "restarting it is safe",
+        ] {
+            assert_eq!(broad(words), None, "{words}");
+        }
+    }
+
+    /// Phase 1b's skips hold for the broad forms: a sentence that waits on the
+    /// person, or one of conduct, promises nothing.
+    #[test]
+    fn waiting_and_conduct_skip_the_broad_forms() {
+        for text in [
+            "Happy to dig into the Quillon logs if it helps.",
+            "Your call: I'll merge it or leave it.",
+            "Up to you; I'll hold the branch until then.",
+            "With your yes I'll land it tonight.",
+            "If that's fine, I'll push the branch.",
+            "If approved, I'll land it.",
+            "If it's ok, I'll rename the module.",
+            "Shall I start the import?",
+            "From now on I'll sign every commit.",
+            "Going forward I'll keep the notes short.",
+            "I'll remember that for the next release.",
+            "I'll wait for the review before touching it.",
+            "I'll be here when the Marlow numbers come in.",
+            "I'll stop there for today.",
+            "Keep that in mind; I'll do the same.",
+            "Let me know if the Larkspur numbers look off.",
+        ] {
+            assert_eq!(closing(text), None, "{text:?}");
+        }
+    }
+
+    /// What the broad reader costs, measured in Phase 0 (precision 30%): some
+    /// sentences it calls promises are not, and the guard's `none` answers
+    /// those. Kept here so a change to the trade is a change to this test.
+    #[test]
+    fn the_broad_readers_known_false_hits() {
+        for (text, form) in [
+            ("I'll leave the branch as it is.", WILL),
+            ("Let me be plain: the cache is fine.", LET_ME),
+        ] {
+            assert_eq!(promised(text), Some(form), "{text:?}");
+        }
+        // A negation is never a promise: the one change to the variant as measured.
+        for text in [
+            "Understood, I will not read it.",
+            "I'll never push to main.",
+        ] {
+            assert_eq!(promised(text), None, "{text:?}");
+        }
+        // A task's turn reads the table and "I'll … next" alone.
+        assert_eq!(closing_in("Started; I'll report the numbers.", false), None);
+        assert!(closing_in("Item 1 is done. I'll continue with item 2 next.", false).is_some());
     }
 
     /// The promise nearest the end is the one kept, and a long sentence is cut.

@@ -31,7 +31,7 @@ use crate::fact;
 use crate::node::{Node, Origin};
 use crate::turn::TurnRunner;
 
-const KEY: &str = "task.paused.";
+pub(crate) const KEY: &str = "task.paused.";
 
 /// What the owner's wake says to the task.
 pub const RESUMED: &str = "(resumed by the owner)";
@@ -177,6 +177,15 @@ impl Core {
             )?,
         };
         let mut records = vec![meta, row];
+        // A pursuit waiting on the owner goes on from his ▶️, in this frame (issue 73, Phase 2).
+        let pursued = match on {
+            false => crate::pursuit::resumed(&self.store, &e.session_id)?,
+            true => None,
+        };
+        let pursued = pursued.map(|(p, r)| {
+            records.push(r);
+            p
+        });
         let wake = !on && parked;
         if wake {
             records
@@ -191,6 +200,14 @@ impl Core {
             .set(&e.session_id, on);
         if wake {
             k.wake(&e.id, "resumed")?;
+        }
+        if let Some(p) = &pursued {
+            crate::pursuit_lines::stage(
+                &self.outbox,
+                &self.store,
+                p,
+                &crate::pursuit::Line::Resumed,
+            );
         }
         Ok(true)
     }

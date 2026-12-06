@@ -102,6 +102,8 @@ pub enum DelayKind {
     SelfBuild,
     /// A self-extension trial.
     Trial,
+    /// A pursuit that moved nothing for two driven turns (issue 73, Phase 2).
+    Pursuit,
 }
 
 impl DelayKind {
@@ -114,6 +116,7 @@ impl DelayKind {
             DelayKind::Question => "question",
             DelayKind::SelfBuild => "self_build",
             DelayKind::Trial => "trial",
+            DelayKind::Pursuit => "pursuit",
         }
     }
 }
@@ -862,6 +865,7 @@ mod tests {
             DelayKind::Question,
             DelayKind::SelfBuild,
             DelayKind::Trial,
+            DelayKind::Pursuit,
         ] {
             assert!(
                 r.may_ask("e1", kind, every, now).is_ok(),

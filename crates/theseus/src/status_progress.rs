@@ -12,22 +12,34 @@ use theseus_protocol::work::progress_line::{aged_said, step_words};
 use theseus_protocol::work::WorkView;
 use theseus_protocol::{WorkWatchParams, WorkWatchResult};
 
-/// Each session's progress line, for the sessions whose view has one.
-pub async fn lines(conn: &mut Conn) -> HashMap<String, String> {
+/// Each session's progress line, for the sessions whose view has one, and how
+/// many pursuits go on (issue 73), from the same snapshot.
+pub async fn lines(conn: &mut Conn) -> (HashMap<String, String>, u32) {
     let params = WorkWatchParams {
         limit: Some(0),
         ..Default::default()
     };
     let Ok(params) = serde_json::to_value(params) else {
-        return HashMap::new();
+        return (HashMap::new(), 0);
     };
     let Ok(v) = conn.request(method::WORK_WATCH, params).await else {
-        return HashMap::new();
+        return (HashMap::new(), 0);
     };
     let Ok(r) = serde_json::from_value::<WorkWatchResult>(v) else {
-        return HashMap::new();
+        return (HashMap::new(), 0);
     };
-    of_views(&r.views, crate::herdr::now_ms())
+    (
+        of_views(&r.views, crate::herdr::now_ms()),
+        pursuing(&r.views),
+    )
+}
+
+/// The pursuits that have not ended (issue 73): task views whose `purpose` says so.
+pub fn pursuing(views: &[WorkView]) -> u32 {
+    let on = |v: &&WorkView| {
+        v.purpose.as_deref() == Some(theseus_client::render::horizon::PURSUIT) && !v.state.ended()
+    };
+    views.iter().filter(on).count() as u32
 }
 
 /// The lines of a snapshot's views, by session: `Progress::line`'s wording, with

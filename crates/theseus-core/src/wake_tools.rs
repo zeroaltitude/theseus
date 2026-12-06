@@ -365,6 +365,12 @@ pub fn move_to(tc: &TurnCtx<'_>, input: &Value) -> Result<(String, Value), Strin
         ));
     };
     tc.commitments.set(moved.list.clone());
+    // A wake this turn moved is one it set: it backs the turn's promise (issue 79).
+    tc.commitments
+        .scheduled_one(crate::commitments::Scheduled::wake(
+            &w.id,
+            format!("wake {short} moved"),
+        ));
     let (old, new) = (when_of(&moved.from, now), when_of(&moved.wake, now));
     let series = moved
         .wake

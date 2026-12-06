@@ -314,6 +314,12 @@ impl TurnRunner {
             .then(|| tools_defer::PLAN_FAMILY.to_string())
             .into_iter()
             .collect();
+        // A pursuit's own session loads the tasks family: it closes its plan items, and itself, with
+        // `task_close` (issue 73, Phase 2), where any other task's session finds them by a search.
+        let pursued = || crate::pursuit::read(&self.store, sid).ok().flatten();
+        if kind == PlaceKind::Task && pursued().is_some_and(|p| p.is_open()) {
+            extra.insert(tools_defer::family::TASKS.to_string());
+        }
         // Learned families stay inside the place's budget (theseus-buz3h).
         let rates = self
             .catalog

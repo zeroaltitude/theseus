@@ -257,7 +257,8 @@ pub struct WorkView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub forum_url: Option<String>,
-    /// Why a wake exists: `remind`, `check`, `routine`, `watch`.
+    /// Why a wake exists: `remind`, `check`, `routine`, `watch`; for a task,
+    /// `pursuit` when it pursues the owner's yes (issue 73).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub purpose: Option<String>,
