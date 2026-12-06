@@ -83,6 +83,7 @@ pub fn waits_on_owner(wake: Option<&Wake>) -> bool {
 /// wrote last. None when it does not (then nothing is held).
 fn held_from(output: &str, text: &str) -> Option<usize> {
     let at = output.len().checked_sub(text.len())?;
+    // plain cut: a boundary check on the turn's own output, nothing is cut or shown
     if text.is_empty() || !output.is_char_boundary(at) || &output[at..] != text {
         return None;
     }
@@ -254,6 +255,7 @@ impl TurnRunner {
             return;
         };
         g.read = true;
+        // plain cut: the turn's own output from where the asking loop's words began; no value is cut
         let at = t.output.floor_char_boundary(g.from.min(t.output.len()));
         if t.tool_calls != g.calls || !passes(&t.output[at..]) {
             return;
