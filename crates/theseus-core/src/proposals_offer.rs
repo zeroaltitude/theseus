@@ -8,7 +8,8 @@
 //! and his agents' names; a card never carries a handle, a session or its
 //! title, or the role line Jev kept. A person whose bare first name two or
 //! more people hold is posted with Reject alone. At most [`BATCH_MAX`] cards
-//! a call, and a person already carded within the window gets none again.
+//! a call, and a person already carded within the window gets none again, unless their
+//! proposals changed since (the old card then refuses, as stale, and says to ask again).
 
 use std::fmt::Write as _;
 
@@ -77,9 +78,16 @@ pub fn card_text(g: &OntologyPersonProposals) -> String {
     out
 }
 
-/// One card per person is limited to once in the window `mcp::offer` fixes.
-fn target_of(key: &str) -> String {
-    format!("proposal:{key}")
+/// One card per person and per set of proposals is limited to once in the window `mcp::offer`
+/// fixes: a person whose proposals changed since their last card gets a new one at once (the old
+/// card refuses, as stale, and says to ask again), and an unchanged person is not carded twice.
+fn target_of(key: &str, judgments: &[String]) -> String {
+    use sha2::{Digest, Sha256};
+    let mut ids: Vec<&str> = judgments.iter().map(String::as_str).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    let set = hex::encode(Sha256::digest(ids.join("\n").as_bytes()));
+    format!("proposal:{key}:{}", &set[..16])
 }
 
 /// What the tool answers: how many cards, and what was left out.
@@ -239,7 +247,7 @@ pub fn run(rt: &ToolRuntime, tc: &TurnCtx<'_>, input: &Value) -> Result<(String,
         .map_err(|e| format!("the proposals could not be read: {e:#}"))?;
     let (mut posted, mut again) = (0usize, 0usize);
     for g in r.people.iter().take(limit as usize) {
-        let target = target_of(&g.key);
+        let target = target_of(&g.key, &g.judgments);
         if crate::mcp::offer::card_due(tc.store, &target).is_err() {
             again += 1;
             continue;
@@ -348,6 +356,36 @@ mod tests {
             "{a}"
         );
         assert!(a.contains("7 more are the owner's"), "{a}");
+    }
+
+    #[test]
+    fn a_changed_set_of_proposals_is_carded_again_and_an_unchanged_one_is_not() {
+        let js = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let was = target_of("person:per_1", &js(&["jdg_1", "jdg_2"]));
+        assert_eq!(
+            was,
+            target_of("person:per_1", &js(&["jdg_2", "jdg_1"])),
+            "order"
+        );
+        assert_ne!(
+            was,
+            target_of("person:per_1", &js(&["jdg_1"])),
+            "one answered"
+        );
+        assert_ne!(
+            was,
+            target_of("person:per_1", &js(&["jdg_1", "jdg_2", "jdg_3"])),
+            "one added"
+        );
+        assert_ne!(
+            was,
+            target_of("person:per_2", &js(&["jdg_1", "jdg_2"])),
+            "another person"
+        );
+        assert!(
+            was.starts_with("proposal:person:per_1:") && was.len() < 60,
+            "{was}"
+        );
     }
 
     #[test]
