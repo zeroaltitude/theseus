@@ -8,6 +8,12 @@
 //!   pending wakes, and another conversation's wake is not found. The
 //!   operator's cancel (`theseus cancel`, `/cancel`) reaches every wake; the
 //!   model's reaches its own.
+//! - **A wake that fired says so** (issue 79). A wake that ran is no longer
+//!   pending, and the model reaching for it, often from the very turn it
+//!   opened, was told the wake was another conversation's. Its node
+//!   (`wake:<short>`, written by the turn that took it) is found instead, and
+//!   the error says when it fired, that it opened this turn when it did, and
+//!   that a new one is set with `wake_at`.
 //! - **Private places only.** The tools are not public (`places::public_tool`),
 //!   so a shared place is not offered them and its gate refuses them, and each
 //!   asks the place rule again before it acts, with the same words.
@@ -177,21 +183,29 @@ fn private_only(tc: &TurnCtx<'_>, name: &str) -> Result<(), String> {
     }
 }
 
+/// A wake's name as the model gives it, its decoration off: `…a8cebb` and
+/// `wake a8cebb` name `a8cebb`.
+fn bare(name: &str) -> &str {
+    name.trim()
+        .trim_start_matches('…')
+        .trim_start_matches("wake ")
+}
+
+/// What a refusal says of the conversation's pending wakes.
+fn own_of(wakes: &[PendingWake]) -> String {
+    if wakes.is_empty() {
+        "this conversation has no pending wake".to_string()
+    } else {
+        let ids: Vec<String> = wakes.iter().map(|w| crate::task::short(&w.id)).collect();
+        format!("this conversation's pending wakes are {}", ids.join(", "))
+    }
+}
+
 /// This conversation's pending wake that `name` names: its id, or the end
 /// of it (four characters at least), when exactly one matches.
 pub fn resolve_own<'a>(wakes: &'a [PendingWake], name: &str) -> Result<&'a PendingWake, String> {
-    let n = name
-        .trim()
-        .trim_start_matches('…')
-        .trim_start_matches("wake ");
-    let own = || {
-        if wakes.is_empty() {
-            "this conversation has no pending wake".to_string()
-        } else {
-            let ids: Vec<String> = wakes.iter().map(|w| crate::task::short(&w.id)).collect();
-            format!("this conversation's pending wakes are {}", ids.join(", "))
-        }
-    };
+    let n = bare(name);
+    let own = || own_of(wakes);
     if n.len() < 4 {
         return Err(format!(
             "`{name}` is too short to name a wake: give at least four characters of its id; {}",
@@ -205,8 +219,9 @@ pub fn resolve_own<'a>(wakes: &'a [PendingWake], name: &str) -> Result<&'a Pendi
     match ends.as_slice() {
         [one] => Ok(one),
         [] => Err(format!(
-            "no pending wake of this conversation is named `{name}`: {}. Another conversation's \
-             wake is not yours to change",
+            "no pending wake of this conversation is named `{name}`: {}. A wake that fired or \
+             was cancelled is no longer pending, and a new one is set with `wake_at`; another \
+             conversation's wake is not yours to change",
             own()
         )),
         many => Err(format!(
@@ -214,6 +229,104 @@ pub fn resolve_own<'a>(wakes: &'a [PendingWake], name: &str) -> Result<&'a Pendi
             many.len()
         )),
     }
+}
+
+/// A wake of this conversation's that already fired (issue 79), found by the
+/// node the turn that took it wrote (`wake:<short>`, `turn::catch_up`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Fired {
+    pub short: String,
+    /// When it fired: its node's time.
+    pub at_ms: u64,
+    /// The turn asking is the one it opened.
+    pub this_turn: bool,
+}
+
+/// The fired wake of this conversation's that `name` names, among the
+/// session's `nodes`, as `turn_id` asks: a whole id or one ending in a
+/// wake's short id, or the end of a short id (four characters at least). The
+/// latest, when a series fired more than once. None when no fired wake has
+/// that name: a pending one, another conversation's, or none at all.
+pub fn fired_own(nodes: &[(u64, crate::stub::Stub)], turn_id: &str, name: &str) -> Option<Fired> {
+    let n = bare(name);
+    if n.len() < 4 {
+        return None;
+    }
+    let names = |short: &str| {
+        if n.len() >= short.len() {
+            n.ends_with(short)
+        } else {
+            short.ends_with(n)
+        }
+    };
+    // Only the harness writes a wake's node: the other nodes stay unread.
+    let harness = nodes
+        .iter()
+        .rev()
+        .filter(|(_, s)| s.origin == crate::node::Origin::Harness);
+    harness.map(|(_, s)| &**s).find_map(|node| {
+        let short = node.author.as_deref()?.strip_prefix("wake:")?;
+        names(short).then(|| Fired {
+            short: short.to_string(),
+            at_ms: node.created_at_ms,
+            this_turn: node.turn_id.as_deref() == Some(turn_id),
+        })
+    })
+}
+
+impl Fired {
+    /// The refusal of `act` (`move` or `cancel`) on it, at `now_ms`, with
+    /// what is pending (`own_of`).
+    pub fn refusal(&self, act: &str, now_ms: u64, own: &str) -> String {
+        let when = format!(
+            "{} ({} ago)",
+            local(self.at_ms).full(),
+            span(now_ms.saturating_sub(self.at_ms))
+        );
+        let opened = if self.this_turn {
+            ", and this turn is the one it opened"
+        } else {
+            ""
+        };
+        let next = if act == "move" {
+            " To be woken again, set a new wake with `wake_at`, giving its time and its note."
+        } else {
+            " It will not run again."
+        };
+        format!(
+            "Wake {} already fired, at {when}{opened}: it is no longer pending, so there is \
+             nothing to {act}.{next} Now {own}.",
+            self.short
+        )
+    }
+}
+
+/// `resolve_own` for a call that `act`s (`move`, `cancel`), and when nothing
+/// pending has the name, whether a wake by that name already fired here: its
+/// refusal says so (issue 79), where the refusal of a name no wake of this
+/// conversation's ever had stays as it was.
+fn resolve_or_fired<'a>(
+    tc: &TurnCtx<'_>,
+    pending: &'a [PendingWake],
+    name: &str,
+    act: &str,
+) -> Result<&'a PendingWake, String> {
+    let n = bare(name);
+    let missing = n.len() >= 4 && !pending.iter().any(|w| w.id.ends_with(n));
+    resolve_own(pending, name).map_err(|why| {
+        if !missing {
+            return why;
+        }
+        let fired = tc
+            .store
+            .transcript(tc.session_id)
+            .ok()
+            .and_then(|nodes| fired_own(&nodes, tc.turn_id, name));
+        match fired {
+            Some(f) => f.refusal(act, tc.kernel.now_ms(), &own_of(pending)),
+            None => why,
+        }
+    })
 }
 
 /// This turn's execution's pending wakes, soonest first.
@@ -238,7 +351,7 @@ pub fn cancel(tc: &TurnCtx<'_>, input: &Value) -> Result<(String, Value), String
     private_only(tc, CANCEL)?;
     let i: CancelInput = parse(input)?;
     let pending = pending_of(tc)?;
-    let w = resolve_own(&pending, &i.id)?.clone();
+    let w = resolve_or_fired(tc, &pending, &i.id, "cancel")?.clone();
     let short = crate::task::short(&w.id);
     let Some((e, _)) = tc
         .kernel
@@ -344,7 +457,7 @@ pub fn move_to(tc: &TurnCtx<'_>, input: &Value) -> Result<(String, Value), Strin
     private_only(tc, MOVE)?;
     let i: MoveInput = parse(input)?;
     let pending = pending_of(tc)?;
-    let w = resolve_own(&pending, &i.id)?.clone();
+    let w = resolve_or_fired(tc, &pending, &i.id, "move")?.clone();
     let short = crate::task::short(&w.id);
     if w.probe().is_some() {
         return Err(format!(

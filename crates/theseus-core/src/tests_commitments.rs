@@ -739,3 +739,130 @@ fn the_block_builds_in_under_fifty_microseconds() {
          cost is about {BLOCK_MICROS} µs); the machine was {said}"
     );
 }
+
+/// A wake's node as the turn that took it writes it (`turn::catch_up`).
+fn fired_node(sid: &str, turn: &str, author: &str, at_ms: u64) -> (u64, crate::stub::Stub) {
+    let mut n = crate::node::Node::relayed(
+        sid,
+        Some(turn),
+        crate::node::Origin::Harness,
+        author,
+        "⏰ wake (set 13:05): look at the reef survey",
+    );
+    n.created_at_ms = at_ms;
+    (0, crate::stub::Stub::from(n))
+}
+
+/// Issue 79: a fired wake is found by its node, by its whole id, its short id
+/// or the end of it; a name four characters short, another name, and a node
+/// the harness did not write find none; the latest of a series' wins.
+#[test]
+fn a_fired_wake_is_found_by_the_node_its_turn_wrote() {
+    use crate::wake_tools::{fired_own, Fired};
+    let sid = "ses_reef";
+    let mut nodes = vec![
+        fired_node(sid, "turn_1", "wake:a8cebb", 1_000),
+        // A person's message that looks like one is not the harness's.
+        (
+            0,
+            crate::stub::Stub::from(crate::node::Node::user(
+                sid,
+                Some("turn_2"),
+                "wake:d4e5f6",
+                "hello",
+            )),
+        ),
+    ];
+    let at = |turn: &str, name: &str| fired_own(&nodes, turn, name);
+    let one = Some(Fired {
+        short: "a8cebb".into(),
+        at_ms: 1_000,
+        this_turn: true,
+    });
+    for name in [
+        "wak_01a24a05fb5c767e9fb0982426a8cebb",
+        "a8cebb",
+        "8cebb",
+        "…a8cebb",
+        "wake a8cebb",
+    ] {
+        assert_eq!(at("turn_1", name), one, "{name}");
+    }
+    let earlier = at("turn_9", "a8cebb").unwrap();
+    assert!(!earlier.this_turn, "another turn's");
+    for name in [
+        "ceb",
+        "ffffff",
+        "wak_01ffffffffffffffffffffffffa8cebc",
+        "d4e5f6",
+    ] {
+        assert_eq!(at("turn_1", name), None, "{name}");
+    }
+    // A series that fired twice: the latest.
+    nodes.push(fired_node(sid, "turn_3", "wake:a8cebb", 5_000));
+    let latest = fired_own(&nodes, "turn_3", "a8cebb").unwrap();
+    assert_eq!((latest.at_ms, latest.this_turn), (5_000, true));
+}
+
+/// Issue 79, the 23:54 turn: a wake's own turn moves the wake that opened it.
+/// The refusal says it already fired, when, that this turn is the one it
+/// opened, and that a new one is set with `wake_at`, never that the wake is
+/// another conversation's; a later turn's cancel of it says it fired too. No
+/// wake is moved or cancelled.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_wake_that_fired_says_so_and_how_to_set_another() {
+    let _clock = crate::test_support::ClockPin;
+    let target = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+    let named = target.clone();
+    let r = rig_scripted(
+        |_| {},
+        move |req| {
+            if !answers_a_call(req) && said(req).contains("⏰ wake") {
+                let id = named.lock().unwrap().clone();
+                return Scripted::tools(
+                    "Moving it.",
+                    &[("fm1", "wake_move", json!({"id": id, "after": "2h"}))],
+                );
+            }
+            script(req)
+        },
+    );
+    let sid = session(&r.core, Some(&private_dm()));
+    turn(&r.core, &sid, "SET 1h: look at the reef survey").await;
+    let w = exec_of(&r.core, &sid).wakes[0].clone();
+    let short = crate::task::short(&w.id);
+    *target.lock().unwrap() = short.clone();
+    theseus_protocol::time::move_clock_to(w.due_at_ms + 2_000);
+    r.until("the wake's turn", 30, |r| {
+        rows(&r.core, "turn.ended").len() >= 2 && exec_of(&r.core, &sid).wakes.is_empty()
+    })
+    .await;
+    let text = result_of(&r.core, &sid, "fm1");
+    assert!(
+        text.starts_with(&format!("Wake {short} already fired, at ")),
+        "{text}"
+    );
+    for part in [
+        "this turn is the one it opened",
+        "nothing to move",
+        "set a new wake with `wake_at`",
+        "this conversation has no pending wake",
+    ] {
+        assert!(text.contains(part), "{part}: {text}");
+    }
+    assert!(
+        !text.to_lowercase().contains("another conversation"),
+        "{text}"
+    );
+    turn(&r.core, &sid, &format!("RAW c9 wake_cancel {short} {{}}")).await;
+    let text = result_of(&r.core, &sid, "c9");
+    assert!(
+        text.starts_with(&format!("Wake {short} already fired, at ")),
+        "{text}"
+    );
+    assert!(text.contains("nothing to cancel"), "{text}");
+    assert!(!text.contains("this turn is the one"), "{text}");
+    assert!(rows(&r.core, "wake.moved").is_empty());
+    assert!(rows(&r.core, "wake.cancelled").is_empty());
+    assert_eq!(rows(&r.core, "wake.fired").len(), 1);
+}
