@@ -244,34 +244,7 @@ async fn run(args: Args) -> Result<()> {
     if let Some(name) = &args.eval {
         let fake = fake_for_eval.take();
         let cap = args.max_usd.map(price::usd_to_micros);
-        let files = (args.pack_file.as_deref(), args.eval_file.as_deref());
-        let r = match files {
-            (None, None) => {
-                run_eval(
-                    name,
-                    args.eval_set.as_deref(),
-                    &args.only,
-                    client,
-                    fake.as_ref(),
-                    (&mut tally, cap),
-                )
-                .await
-            }
-            files => match from_files(name, args.eval_set.as_deref(), files) {
-                Ok(set) => {
-                    run_labelled_set(
-                        name,
-                        set,
-                        &args.only,
-                        client,
-                        fake.as_ref(),
-                        (&mut tally, cap),
-                    )
-                    .await
-                }
-                Err(e) => Err(e),
-            },
-        };
+        let r = eval_from_args(&args, name, client, fake.as_ref(), (&mut tally, cap)).await;
         tally.print();
         return r;
     }
@@ -340,6 +313,33 @@ async fn run(args: Args) -> Result<()> {
     }
     tally.print();
     Ok(())
+}
+
+/// `--eval`'s run: the embedded pack and set it names, or the files `--pack-file` and `--eval-file` give.
+async fn eval_from_args(
+    args: &Args,
+    name: &str,
+    client: JevClient,
+    fake: Option<&FakeJev>,
+    (tally, cap): (&mut Tally, Option<u64>),
+) -> Result<()> {
+    match (args.pack_file.as_deref(), args.eval_file.as_deref()) {
+        (None, None) => {
+            run_eval(
+                name,
+                args.eval_set.as_deref(),
+                &args.only,
+                client,
+                fake,
+                (tally, cap),
+            )
+            .await
+        }
+        files => {
+            let set = from_files(name, args.eval_set.as_deref(), files)?;
+            run_labelled_set(name, set, &args.only, client, fake, (tally, cap)).await
+        }
+    }
 }
 
 /// Which labelled set `--eval <name> [--eval-set <from>]` runs, or `None` when
