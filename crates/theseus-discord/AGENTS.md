@@ -24,7 +24,7 @@ Key modules: `runtime.rs`, `courier.rs`, `render.rs`. Read by: theseusd.
 - A task's report (`render::report`) names the task's own thread, channel or forum post, an index card included, on its first line as `<#id>` when it has one (`Shared::place_of_task`: `TaskThreads::place_of_task`, then `TaskPosts::post_of`; theseus-ypnxt.5, theseus-90qqy), so a tap opens it on the phone. A reply's footer ends with `[inspect](<url>)` (theseus-x9swu): a masked link whose angle brackets keep Discord from drawing an embed,
   from the result's `inspect_url` (`[cockpit] public_url`, else `http://localhost:<[web] port>`), on the footer's one line: no part, message or ping is added.
 - `src/render.rs`: a session's events as Discord messages. Pure: events in, messages out. A reply's footer gives
-  the session's total beside the reply's own cost (`TurnSubmitResult::cost_words`, theseus-c0bb).
+  this reply's cost, then its last 24 hours and window (`TurnSubmitResult::cost_words`, issue 75).
 - `src/bindings.rs` (the bindings file; `bindings.example.toml` is its format), `src/files.rs` (attachments: a
   text file as its text, any other file as its bytes up to `[tools] max_attachment_bytes`, 32 MiB, which the core
   keeps and reads, an image as an image and a PDF page by page; a file over its cap is listed; a download is asked up to three times, a timeout once; theseus-c9l6),
@@ -455,7 +455,7 @@ Key modules: `runtime.rs`, `courier.rs`, `render.rs`. Read by: theseusd.
   `LaneMsg::BoardMoved`, which drops that lane's board message (`Lane::board_moved`, `drop_stale_board`) and any state of it waiting. A place that
   drew to the DM in the instant between the state and this message may leave one more there (not handled). A lane that has no board of its own (a restart: its id went with the process) looks once among the DM's pins for the bot's board, V2 or text, and removes it (theseus-bs8dl; `Lane::earlier_board`); the rig reaches the binding's own state through `task_home::daemon_for_tests`.
 - **The DM task flow is locked** (the owner, 2026-10-22; theseus-hd8l2): `tests_dm_flow_golden.rs` drives one DM task end to end and compares
-  every message with `src/golden/dm_flow.txt`. Times, durations, costs and the temp path are normalized there (the footer reads `$<cost> total ($<cost> this reply)`), so the cost is masked and that golden is no longer a canary for request growth. Change the golden only with the owner's OK (`THESEUS_GOLDEN=write cargo nextest run -p theseus-discord dm_flow`).
+  every message with `src/golden/dm_flow.txt`. Times, durations, costs and the temp path are normalized there (the footer reads `$<cost> this reply · $<cost> in 24 h · $<cost> in 7 days`), so that golden is no canary for request growth. Change the golden only with the owner's OK (`THESEUS_GOLDEN=write cargo nextest run -p theseus-discord dm_flow`).
 - **The one message a content label adds** (theseus-9ymz0, the only approved addition to that flow): when the core raises a label it calls `Core::tell_label`, a
   `content_label` post in the session's place; the courier renders it with one **Remove** button, `content:remove:<session>:<flag>` (`runtime/content.rs`:
   `parse`, `buttons`, `content_press`). A press is `content.unlabel` as the presser, judged by `judge_act`, which `/trust` also goes through (it is this press for `injection`, typed); a counted press settles the

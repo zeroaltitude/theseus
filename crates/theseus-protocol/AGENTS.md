@@ -139,9 +139,12 @@ Key modules: `names.rs` (the `method` and `notify` tables), `lib.rs` (the `error
 - `nudge.rs` (theseus-fh0u): the stop nudge on the wire: the result's `TurnNudge` with `line`, the one wording every
   surface shows (`cockpit/src/lib/nudge.ts` mirrors it), `TurnSubmitResult::harness_lines` (a fallback's line, then a
   nudge's), and `session.nudge`'s params and result.
-- `cost.rs` (theseus-c0bb): `TurnSubmitResult::cost_words`, the one wording of a turn's cost that the Discord
-  footer and the CLI's status line show: the session's total with this reply's cost, `$47.52 total ($7.86 this
-  reply)`, four decimals under a dollar; the turn's cost alone from a daemon that sends no `session_cost_usd`.
+- `cost.rs` (theseus-c0bb, issue 75): `TurnSubmitResult::cost_words`, the one wording of a turn's cost that the
+  Discord footer and the CLI's status line show. A conversation whose limit counts a window (`recent_spend` is set)
+  gets this reply's cost with its last 24 hours and window, `$7.86 this reply · $12.15 in 24 h · $41.20 in 7 days`
+  (`RecentSpend::words`); a task, a pinned limit or no window keeps the session's total with this reply's cost,
+  `$47.52 total ($7.86 this reply)`. Four decimals under a dollar; the turn's cost alone from a daemon that sends
+  no `session_cost_usd`.
 - `warm.rs` (theseus-tnky): `session.typing`'s params and result, health's `warm` block (`WarmHealth`, `WarmStamp`), and
   `Typist` (a client's memory of whom it told: one notice per session per `SPELL_SECS`, the caller passing the time).
 - `books.rs` (theseus-civ0): `books.list` and `books.page`'s params and results, `BOOKS` and `UNSORTED`.
