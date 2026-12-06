@@ -98,7 +98,9 @@ pub(crate) fn what_runs(rt: &ToolRuntime, session: &str) -> Option<&'static str>
 const RM_LONG: [&str; 4] = ["--recursive", "--force", "--verbose", "--dir"];
 const RM_SHORT: &str = "rRfvd";
 /// Where the system's `rm` is: the two names a program may be given by, and what a bare `rm` must
-/// resolve to.
+/// resolve to. A name is the file it leads to, links followed ([`is_system_rm`]): on Ubuntu 26.04
+/// `/usr/bin/rm` is a link, to `gnurm` where GNU's is the chosen one, or into
+/// `/usr/lib/cargo/bin/coreutils` on a stock install.
 const SYSTEM_RM: [&str; 2] = ["/bin/rm", "/usr/bin/rm"];
 
 /// A self session's own places, each resolved.
@@ -329,7 +331,7 @@ fn rm_operands<'a>(
 }
 
 /// Whether a bare `rm` is the system's: the first `rm` on the `PATH` a job is given
-/// (`ToolRuntime::job_base_env`) resolves to one of [`SYSTEM_RM`]. The `PATH` starts in the owner's
+/// (`ToolRuntime::job_base_env`) resolves to the file one of [`SYSTEM_RM`] leads to. The `PATH` starts in the owner's
 /// own directories on some hosts, so a program put there would otherwise be run unheld by every
 /// later call. An empty or relative entry is read against the job's directory and not this one, so
 /// it fails closed.
@@ -346,7 +348,21 @@ fn plain_rm_is_the_systems(rt: &ToolRuntime) -> bool {
         .map(|d| d.join("rm"))
         .find(|c| c.is_file())
         .and_then(|c| c.canonicalize().ok())
-        .is_some_and(|c| SYSTEM_RM.iter().any(|p| c == Path::new(p)))
+        .is_some_and(|c| is_system_rm(&c, &SYSTEM_RM))
+}
+
+/// Whether `file`, an `rm` found on a `PATH` with every link followed, is the file the system's `names`
+/// lead to, each with its own links followed. Where a name is the file itself (Debian, Ubuntu to 24.04,
+/// Fedora, Arch) that is the name, as it always was. Where a name is a link (Ubuntu 26.04) the first `rm` on a
+/// `PATH` resolves to the file at the link's end and never to the name, so a comparison with the names alone
+/// refused the system's own `rm` there and held every removal a self session made (five `self_own` tests, on
+/// the M1 Max). The names are in root's directories: the file they lead to is the system's `rm` by the
+/// machine's own account of it. A name that leads nowhere is none, and a program of the owner's own, or a link
+/// to one, resolves to its own file and is not the system's.
+fn is_system_rm(file: &Path, names: &[&str]) -> bool {
+    names
+        .iter()
+        .any(|n| Path::new(n).canonicalize().is_ok_and(|s| s == file))
 }
 
 #[cfg(test)]
