@@ -216,70 +216,69 @@ impl Shared {
             );
         }
         let judgments = group.judgments.clone();
-        let (ok, summary) = match answer {
-            Answer::Accept => {
-                let r = self
-                    .rpc
-                    .call::<_, OntologyProposalAcceptAllResult>(
-                        method::ONTOLOGY_PROPOSAL_ACCEPT_ALL,
-                        OntologyProposalAcceptAllParams {
-                            judgments: judgments.clone(),
-                            as_person: Some(group.as_person.clone()),
-                            discord,
-                            ..Default::default()
-                        },
-                    )
-                    .await;
-                match r {
-                    Ok(done) => (
-                        Ok(()),
-                        format!("{} of {}", done.accepted.len(), judgments.len()),
-                    ),
-                    Err(e) => (Err(e), String::new()),
-                }
-            }
-            Answer::Reject => {
-                let r = self
-                    .rpc
-                    .call::<_, OntologyProposalRejectAllResult>(
-                        method::ONTOLOGY_PROPOSAL_REJECT_ALL,
-                        OntologyProposalRejectAllParams {
-                            judgments: judgments.clone(),
-                            discord,
-                            ..Default::default()
-                        },
-                    )
-                    .await;
-                match r {
-                    Ok(done) => (
-                        Ok(()),
-                        format!("{} of {}", done.rejected.len(), judgments.len()),
-                    ),
-                    Err(e) => (Err(e), String::new()),
-                }
-            }
+        let done = match answer {
+            Answer::Accept => self
+                .rpc
+                .call::<_, OntologyProposalAcceptAllResult>(
+                    method::ONTOLOGY_PROPOSAL_ACCEPT_ALL,
+                    OntologyProposalAcceptAllParams {
+                        judgments: judgments.clone(),
+                        as_person: Some(group.as_person.clone()),
+                        discord,
+                        ..Default::default()
+                    },
+                )
+                .await
+                .map(|done| done.accepted.len()),
+            Answer::Reject => self
+                .rpc
+                .call::<_, OntologyProposalRejectAllResult>(
+                    method::ONTOLOGY_PROPOSAL_REJECT_ALL,
+                    OntologyProposalRejectAllParams {
+                        judgments: judgments.clone(),
+                        discord,
+                        ..Default::default()
+                    },
+                )
+                .await
+                .map(|done| done.rejected.len()),
         };
         self.core.binding_ledger(
             LedgerKind::DiscordLabel,
             None,
             json!({"person": group.key, "label": answer.word(), "by": "card press",
-                   "ok": ok.is_ok(), "proposals": judgments.len(),
-                   "error": ok.as_ref().err().map(|e| e.code)}),
+                   "ok": done.is_ok(), "proposals": judgments.len(),
+                   "taken": done.as_ref().ok(),
+                   "error": done.as_ref().err().map(|e| e.code)}),
         );
-        match ok {
-            Ok(()) => format!("✅ {}: {summary} proposals {}.", group.name, answer.word()),
-            Err(e) => {
-                let why = e
-                    .data
-                    .get("why")
-                    .and_then(Value::as_str)
-                    .unwrap_or(&e.message);
-                match e.code == theseus_protocol::error_code::REFUSED {
-                    true => format!("🔐 Your answer did not count: {why}."),
-                    false => format!("⚠️ The answer was not written: {}", e.message),
-                }
-            }
+        match done {
+            Ok(0) => format!(
+                "{}: none of their proposals was taken: another answer got there first, or they \
+                 are no longer waiting. Nothing changed.",
+                group.name
+            ),
+            Ok(n) => format!(
+                "✅ {}: {n} of {} proposals {}.",
+                group.name,
+                judgments.len(),
+                answer.word()
+            ),
+            Err(e) => failed_words(&e),
         }
+    }
+}
+
+/// What a press whose answer was refused or failed is told, in fixed words. The core's own text is
+/// for its ledger: a refusal there names the presser by surface and id (`discord:<id> is not an
+/// owner`), and this card shows no one an id or a username.
+fn failed_words(e: &crate::rpc_client::CallError) -> String {
+    match e.code == theseus_protocol::error_code::REFUSED {
+        true => "🔐 Your answer did not count: only the owner can answer these cards, from a \
+                 private place. Nothing was changed."
+            .into(),
+        false => "⚠️ The answer was not written. Ask for the proposals again to see where they \
+                  stand."
+            .into(),
     }
 }
 
@@ -420,5 +419,30 @@ mod tests {
         };
         assert_eq!(find(&r, &hash_of("name:eric")).unwrap().key, "name:eric");
         assert!(find(&r, &hash_of("name:nobody")).is_none());
+    }
+
+    #[test]
+    fn a_refused_or_failed_press_is_told_in_fixed_words_that_name_no_one() {
+        use crate::rpc_client::CallError;
+        let id = "discord:123456789012345678";
+        let refused = CallError {
+            code: theseus_protocol::error_code::REFUSED,
+            message: format!("an ontology write from {id} does not count: {id} is not an owner."),
+            data: json!({"who": id, "via": "discord", "why": format!("{id} is not an owner")}),
+        };
+        let failed = CallError {
+            code: -32603,
+            message: format!("the store refused {id}'s write"),
+            data: Value::Null,
+        };
+        for e in [&refused, &failed] {
+            let said = failed_words(e);
+            assert!(
+                !said.contains("discord") && !said.contains("1234567890"),
+                "{said}"
+            );
+        }
+        assert!(failed_words(&refused).contains("only the owner"));
+        assert_ne!(failed_words(&refused), failed_words(&failed));
     }
 }
