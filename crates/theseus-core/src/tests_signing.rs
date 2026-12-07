@@ -877,10 +877,11 @@ async fn a_restarted_agent_is_unlocked_only_when_it_is_the_one_vetted() {
 }
 
 /// The final read's B2 at the door: a socket gpg-agent.conf names relative to nothing known gives
-/// no door and no preset; one named `~/...` is the user's home's, covered (its directory made), and
-/// the door opens.
+/// no door and no preset; one named `~/...`, or `~//...` (review l9fix r1's B3: never `/...`), is
+/// covered as the job environment's home's (its directory made), and gives no door either: the
+/// agent reads `~` as its own HOME, which cannot be known from outside it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_socket_whose_place_is_unknown_gives_no_door_and_a_tilde_one_is_covered() {
+async fn a_socket_whose_place_is_unknown_gives_no_door_and_a_tilde_one_is_covered_with_none() {
     if !can_run() {
         return;
     }
@@ -909,19 +910,95 @@ async fn a_socket_whose_place_is_unknown_gives_no_door_and_a_tilde_one_is_covere
     assert!(presets(&r.core).is_empty());
     assert!(!cached(&g));
 
-    std::fs::write(
-        g.home.join("gpg-agent.conf"),
-        "allow-preset-passphrase\nextra-socket ~/tilde-dir/x.sock\n",
-    )
-    .unwrap();
+    for (k, conf) in [
+        (
+            1,
+            "allow-preset-passphrase\nextra-socket ~/tilde-dir/x.sock\n",
+        ),
+        (
+            2,
+            "allow-preset-passphrase\nextra-socket ~//tilde-two/x.sock\n",
+        ),
+    ] {
+        std::fs::write(g.home.join("gpg-agent.conf"), conf).unwrap();
+        r.core
+            .clone()
+            .set_up_signing(env.clone(), crate::sandbox::private_dirs())
+            .await;
+        let ready = rows(&r.core, "signing.ready");
+        assert_eq!(ready[k]["door"], false, "{ready:?}");
+        let why = ready[k]["why"].as_str().unwrap_or_default();
+        assert!(why.contains("own HOME"), "{why}");
+    }
+    let hide = r.core.tools.sandbox.mask().hide;
+    assert!(hide.contains(&user.join("tilde-dir")), "{hide:?}");
+    assert!(hide.contains(&user.join("tilde-two")), "{hide:?}");
+    assert!(!hide.iter().any(|p| p.starts_with("/~")), "{hide:?}");
+    assert!(!hide.contains(&PathBuf::from("/tilde-two")), "{hide:?}");
+    assert!(presets(&r.core).is_empty());
+    assert!(!cached(&g), "no door, and nothing preset");
+}
+
+/// Review l9fix r1's B1 and B2 at the door: an agent that reads its options from a file outside its
+/// GnuPG home (a job could swap it, HUP the agent and swap it back, and the bytes would look
+/// vetted) has that file held in place from the daemon's start, and gives no door and no preset;
+/// so does one whose gpg-agent.conf has a second hard link (a job could write it through that).
+/// With the link gone and the agent plain, the door opens (the control).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_agent_configured_from_outside_its_home_or_through_a_hard_link_gets_no_door() {
+    if !can_run() {
+        return;
+    }
+    let (dir, base) = base();
+    let g = gnupg(&base);
+    let home = g.home.to_string_lossy().into_owned();
+    let outside = base.join("w/options.conf");
+    std::fs::create_dir_all(base.join("w")).unwrap();
+    std::fs::write(&outside, "allow-preset-passphrase\n").unwrap();
+    let opt = outside.to_string_lossy().into_owned();
+    g.ok("gpgconf", &["--kill", "gpg-agent"]);
+    g.ok(
+        "gpg-agent",
+        &["--homedir", &home, "--options", &opt, "--daemon"],
+    );
+    let r = rig(dir, base.clone(), &g.fpr, vec![]);
+    let env = r.env(&g);
+    let sandbox = crate::sandbox::Sandbox::new(&Default::default(), &[], &[]);
+    crate::signing::cover_from_the_start(&r.core.cfg, &env, &sandbox);
+    let pin = sandbox.mask().pin;
+    assert!(pin.contains(&outside), "held from the start: {pin:?}");
+    r.core
+        .clone()
+        .set_up_signing(env.clone(), crate::sandbox::private_dirs())
+        .await;
+    let ready = rows(&r.core, "signing.ready");
+    assert_eq!(ready[0]["door"], false, "{ready:?}");
+    let why = ready[0]["why"].as_str().unwrap_or_default();
+    assert!(why.contains("reads its options from"), "{why}");
+    assert!(r.core.tools.sandbox.mask().pin.contains(&outside));
+    assert!(presets(&r.core).is_empty());
+    assert!(!cached(&g));
+
+    relaunched(&g);
+    let alias = base.join("w/alias.conf");
+    std::fs::hard_link(g.home.join("gpg-agent.conf"), &alias).unwrap();
+    r.core
+        .clone()
+        .set_up_signing(env.clone(), crate::sandbox::private_dirs())
+        .await;
+    let ready = rows(&r.core, "signing.ready");
+    assert_eq!(ready[1]["door"], false, "{ready:?}");
+    let why = ready[1]["why"].as_str().unwrap_or_default();
+    assert!(why.contains("hard links"), "{why}");
+    assert!(presets(&r.core).is_empty());
+    assert!(!cached(&g));
+
+    std::fs::remove_file(&alias).unwrap();
     r.core
         .clone()
         .set_up_signing(env, crate::sandbox::private_dirs())
         .await;
     let ready = rows(&r.core, "signing.ready");
-    assert_eq!(ready[1]["door"], true, "{ready:?}");
-    let hide = r.core.tools.sandbox.mask().hide;
-    assert!(hide.contains(&user.join("tilde-dir")), "{hide:?}");
-    assert!(!hide.iter().any(|p| p.starts_with("/~")), "{hide:?}");
+    assert_eq!(ready[2]["door"], true, "the control: {ready:?}");
     assert!(cached(&g), "the door opened and the start's preset was set");
 }

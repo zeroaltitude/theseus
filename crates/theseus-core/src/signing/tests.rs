@@ -652,12 +652,81 @@ fn a_leading_tilde_is_the_users_home_and_anything_still_relative_is_unknown() {
     for unknown in ["rel.sock", "./rel.sock", "~other/x.sock", "~x", ""] {
         assert!(ok(unknown).is_err(), "{unknown}");
     }
-    assert!(
-        super::agent_path(OsStr::new("~/x"), None).is_err(),
-        "no home"
-    );
+    let err = super::agent_path(OsStr::new("~/x"), None).unwrap_err();
+    assert!(err.contains("own HOME"), "no home: {err}");
     // The bug's own result, `/~/x`, is never what comes out.
     assert_ne!(ok("~/x"), Ok(PathBuf::from("/~/x")));
+    // Review l9fix r1's B3: gnupg puts the home in front of the rest as written, so `~//d/x` is
+    // the home's `d/x`, never `/d/x` (what a path join of `/d/x` onto the home makes).
+    let doubled = ok("~//tilde-dir/x.sock").unwrap();
+    assert_eq!(doubled, PathBuf::from("/home/u/tilde-dir/x.sock"));
+    assert!(doubled.starts_with("/home/u"), "{doubled:?}");
+}
+
+/// Review l9fix r1's B1 and B2: the pins hold the agent's configuration only when it reads it from
+/// its GnuPG home, through no link a job could point elsewhere, and from files with no second hard
+/// link. An agent with an `--options` elsewhere (or reached through such a link), another
+/// `--homedir`, a `~` one (its own HOME is not known), or a file it reads with a second hard link
+/// is said to be unheld, and the setup then gives no door; the plain layout is held.
+#[test]
+fn an_agent_configured_from_outside_its_home_or_through_a_hard_link_is_not_held() {
+    let dir = tempfile::tempdir().unwrap();
+    let base = dir.path().canonicalize().unwrap();
+    let home = base.join("gnupg");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::write(home.join("gpg-agent.conf"), "allow-preset-passphrase\n").unwrap();
+    let line = |args: &[String]| {
+        let mut c = b"gpg-agent\0".to_vec();
+        for a in args {
+            c.extend(a.as_bytes());
+            c.push(0);
+        }
+        c
+    };
+    let h = home.to_string_lossy().into_owned();
+    let held = |args: &[String]| super::unheld_layout(&line(args), &home);
+    // The plain layouts: held.
+    assert_eq!(held(&[]), None);
+    assert_eq!(
+        held(&["--homedir".into(), h.clone(), "--daemon".into()]),
+        None
+    );
+    assert_eq!(
+        held(&["--options".into(), format!("{h}/gpg-agent.conf")]),
+        None
+    );
+    // An options file elsewhere.
+    let elsewhere = base.join("w/options.conf");
+    std::fs::create_dir_all(base.join("w")).unwrap();
+    std::fs::write(&elsewhere, "allow-preset-passphrase\n").unwrap();
+    let why = held(&[format!("--options={}", elsewhere.display())]).unwrap();
+    assert!(why.contains("reads its options from"), "{why}");
+    // The home's own gpg-agent.conf, but reached through a link a job could point elsewhere.
+    std::os::unix::fs::symlink(&home, base.join("w/via")).unwrap();
+    let why = held(&[
+        "--options".into(),
+        format!("{}/w/via/gpg-agent.conf", base.display()),
+    ]);
+    assert!(why.is_some_and(|w| w.contains("reads its options from")));
+    // Another home, or one through such a link, or a `~` one.
+    assert!(held(&["--homedir".into(), base.join("w").to_string_lossy().into()]).is_some());
+    assert!(held(&[
+        "--homedir".into(),
+        base.join("w/via").to_string_lossy().into()
+    ])
+    .is_some());
+    let why = held(&["--homedir".into(), "~/.gnupg".into()]).unwrap();
+    assert!(why.contains("own HOME"), "{why}");
+    assert!(held(&["--options".into(), "~/gpg-agent.conf".into()]).is_some());
+    // A second hard link to a file it reads: unheld while it is there.
+    for f in ["gpg-agent.conf", "scdaemon.conf"] {
+        std::fs::write(home.join(f), "# x\n").unwrap();
+        std::fs::hard_link(home.join(f), base.join("w/alias")).unwrap();
+        let why = held(&[]).unwrap();
+        assert!(why.contains("hard links") && why.contains(f), "{why}");
+        std::fs::remove_file(base.join("w/alias")).unwrap();
+        assert_eq!(held(&[]), None, "{f}");
+    }
 }
 
 /// A socket inside a directory a job gets of its own needs no cover; one in the GnuPG home has the
@@ -877,6 +946,14 @@ fn only_the_vetted_agent_or_its_like_restarted_is_vetted() {
     assert!(v.check(first.id()).is_err());
     std::fs::remove_file(home.join("scdaemon.conf")).unwrap();
     assert_eq!(v.check(first.id()), Ok(()));
+    // A second hard link to a file it reads, made since (review l9fix r1's B2): not held, and
+    // nothing is preset while it is there, its bytes unchanged.
+    let alias = dir.path().join("alias.conf");
+    std::fs::hard_link(home.join("gpg-agent.conf"), &alias).unwrap();
+    let err = v.check(first.id()).unwrap_err();
+    assert!(err.contains("hard links"), "{err}");
+    std::fs::remove_file(&alias).unwrap();
+    assert_eq!(v.check(first.id()), Ok(()));
 
     // Another command line: not the agent vetted.
     let mut other = spawn("31");
@@ -912,7 +989,7 @@ fn a_custom_socket_name_from_gpgconf_or_the_agents_conf_is_covered_from_the_star
     );
     let mut env = fake_gpgconf(&base.join("bin"), &listing);
     env.push(("GNUPGHOME".into(), home.to_string_lossy().into_owned()));
-    let found = super::sockets_before(&home, &env);
+    let (found, _) = super::sockets_before(&home, &env);
     assert!(
         found.contains(&shared.join("custom-extra.sock")),
         "{found:?}"
@@ -966,7 +1043,7 @@ fn a_custom_socket_name_from_gpgconf_or_the_agents_conf_is_covered_from_the_star
     .unwrap();
     let mut with_home = env.clone();
     with_home.push(("HOME".into(), user.to_string_lossy().into_owned()));
-    let found = super::sockets_before(&home, &with_home);
+    let (found, _) = super::sockets_before(&home, &with_home);
     assert!(found.contains(&user.join("tilde-dir/x.sock")), "{found:?}");
     assert!(!found.iter().any(|p| p.starts_with("/~")), "{found:?}");
     let sandbox = crate::sandbox::Sandbox::new(&Default::default(), &[], &[]);
