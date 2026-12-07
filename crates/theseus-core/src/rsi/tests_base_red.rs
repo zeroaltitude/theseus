@@ -83,6 +83,12 @@ fn what_changes_between_runs_is_no_part_of_the_words() {
                       "the join did not land: /tmp/input/filter-ran at 127.0.0.1:50122 head 1ee6909337170083"] {
         assert_ne!(signatures(&one), signatures(&suite_of(3, &[("b", "t", AT, different)])), "{different}");
     }
+    let long = |n: &str| signatures(&suite_of(3, &[("b", "t", AT, &format!("left: {n}"))]));
+    assert_ne!(
+        long("10000000000000000000000000000000"),
+        long("20000000000000000000000000000000"),
+        "a plain number of any length is kept"
+    );
     let numbers = |n: &str| signatures(&suite_of(3, &[("b", "t", AT, &format!("left: {n}"))]));
     assert_ne!(
         numbers("10000000"),
@@ -147,6 +153,42 @@ fn printed_text_cannot_stand_for_the_panic() {
     );
     let no_section = "    Starting 1 test across 1 binary\n        FAIL [ 0.1s] b t\n    thread 'x' panicked at a.rs:1:1:\n    boom\n     Summary [ 0.1s] 1 test run: 0 passed, 1 failed, 0 skipped\n        FAIL [ 0.1s] b t\n";
     assert_eq!(sig(no_section), None);
+}
+
+/// The runner's framing is data a test can print: a status word or the hint inside the message, a printed marker, or a
+/// printed `PASS` ahead of the real panic leave the failure with no words to compare (never a prefix that matches).
+#[test]
+fn printed_framing_leaves_no_words_to_compare() {
+    let wrap = |out: &str, err: &str| {
+        format!("    Starting 1 test across 1 binary\n        FAIL [ 0.1s] b t\n  stdout ───\n\n{out}  stderr ───\n\n{err}     Summary [ 0.1s] 1 test run: 0 passed, 1 failed, 0 skipped\n        FAIL [ 0.1s] b t\n")
+    };
+    let hint =
+        "    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n";
+    let head = "    thread 'x' (7) panicked at crates/b/src/job.rs:12:5:\n";
+    let sig = |log: &str| signatures(log)[&failed("b", "t")].clone();
+    let ok = format!("{head}    common prefix\n    old cause\n{hint}");
+    assert!(sig(&wrap("", &ok)).is_some());
+    let status =
+        format!("{head}    common prefix\n    PASS diagnostics follow\n    new cause\n{hint}");
+    assert_eq!(
+        sig(&wrap("", &status)),
+        None,
+        "a status word inside the message"
+    );
+    let inner =
+        format!("{head}    common prefix\n    note: run with details below\n    new cause\n{hint}");
+    assert_eq!(sig(&wrap("", &inner)), None, "the hint inside the message");
+    let fake = format!("    stderr ───\n{head}    old cause\n    PASS anything\n");
+    assert_eq!(
+        sig(&wrap(&fake, &format!("{head}    new cause\n{hint}"))),
+        None,
+        "a printed section marker"
+    );
+    assert_eq!(
+        sig(&wrap("", &format!("{head}    old cause\n"))),
+        None,
+        "no hint ends the block"
+    );
 }
 
 /// The first block of a test is its own: the summary's repeat of its status line adds none.

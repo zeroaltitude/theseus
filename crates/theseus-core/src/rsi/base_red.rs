@@ -96,7 +96,7 @@ impl Split {
                     .with("binary", r.binary.clone())
                     .with("test", r.test.clone())
                     .with("point", point)
-                    .why("the change cannot reach this test: main's red, not this branch's cause"),
+                    .why("outside the name-based reach check of the change, and failing the same way on the unmodified base: main's red, not this branch's cause"),
                 )
             })
             .collect()
@@ -158,13 +158,12 @@ fn status(line: &str) -> bool {
     ) || w.starts_with("SIG")
 }
 
-/// Whether `run` is a volatile identifier: a hash or an id, which has digits and letters both (a plain number, a
-/// word, and a path that is the same every run are all kept as they are), or any run this long.
+/// Whether `run` is a volatile identifier: a hash or an id, which has digits and letters both (a plain number of any
+/// length, a word, and a path that is the same every run are all kept as they are).
 fn volatile(run: &str) -> bool {
-    run.len() >= 32
-        || (run.len() >= 8
-            && run.bytes().any(|c| c.is_ascii_digit())
-            && run.bytes().any(|c| c.is_ascii_alphabetic()))
+    run.len() >= 8
+        && run.bytes().any(|c| c.is_ascii_digit())
+        && run.bytes().any(|c| c.is_ascii_alphabetic())
 }
 
 /// The directory names a temporary directory is given: `tempfile`'s own and this repo's test scratch.
@@ -218,11 +217,24 @@ fn normalise(text: &str) -> String {
 /// The most message lines a signature keeps; a longer one has no signature, never a cut one.
 const MESSAGE_LINES: usize = 200;
 
+/// A line a block's framing is made of, which a test's own output could print to move the framing.
+fn framing(line: &str) -> bool {
+    let t = line.trim();
+    t == "stderr ───" || t == "stdout ───" || status(t) || t.starts_with("note: run with")
+}
+
 /// A failed test's own words: where its panic was and what it said, with what changes between runs left out.
-/// None unless the block's standard-error section holds **exactly one** `thread '...' panicked at` line (a test that
-/// exited, was cut, printed a second one, or whose message is too long proves nothing: nothing is then the same).
+/// None unless the block is whole and unambiguous: exactly one `stdout ───` and one `stderr ───` marker, exactly one
+/// `thread '...' panicked at` line in the standard error, a message that holds no line of the runner's own framing
+/// (a status word, a marker, the `note: run with` hint), ended by that hint (a block cut short at a printed `PASS`,
+/// or a message that contains the hint, ends without it or holds it twice), and not too long. A test that exited,
+/// was cut, printed anything shaped like the framing, or has a second panic proves nothing: nothing is then the same.
 /// What a test prints is data, not a verdict: this is one comparison among several, never the proof alone.
 pub fn signature(block: &[&str]) -> Option<String> {
+    let count = |m: &str| block.iter().filter(|l| l.trim() == m).count();
+    if count("stdout ───") != 1 || count("stderr ───") != 1 {
+        return None;
+    }
     let from = block.iter().position(|l| l.trim() == "stderr ───")?;
     let err = &block[from + 1..];
     let mut panics = err
@@ -234,12 +246,23 @@ pub fn signature(block: &[&str]) -> Option<String> {
         return None;
     }
     let (_, location) = line.split_once(" panicked at ")?;
-    let message: Vec<&str> = err[at + 1..]
+    let rest = &err[at + 1..];
+    let hints = rest
         .iter()
-        .map(|l| l.trim())
-        .take_while(|l| !l.starts_with("note: run with"))
-        .collect();
-    if message.len() > MESSAGE_LINES {
+        .filter(|l| l.trim().starts_with("note: run with"))
+        .count();
+    let end = rest
+        .iter()
+        .position(|l| l.trim().starts_with("note: run with"))?;
+    if hints != 1
+        || rest[end + 1..]
+            .iter()
+            .any(|l| !l.trim().is_empty() && !l.trim().chars().all(|c| c == '-'))
+    {
+        return None;
+    }
+    let message: Vec<&str> = rest[..end].iter().map(|l| l.trim()).collect();
+    if message.len() > MESSAGE_LINES || message.iter().any(|l| framing(l)) {
         return None;
     }
     Some(normalise(&format!(

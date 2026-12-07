@@ -109,9 +109,10 @@ pub fn scope_from(evidence: &[TaskEvidence]) -> Vec<(String, String)> {
 
 /// Whether `path` (repo-relative) is the source file of the unit test `test` of `binary`, by its whole ancestry: a
 /// library's own test (`binary` is the package, no `::` target), in `crates/<package>/src/`, where the file is the
-/// test's own module (`a/b/tests_c.rs`, `a/b/tests_c/mod.rs` for `a::b::tests_c::t`) or the file of the module the
-/// conventional inline `tests` module is in (`a/b.rs` for `a::b::tests::t`). Anything else, an integration test
-/// binary, a `#[path]` module, a layout this does not know, is no file: nothing is granted that is not certain.
+/// test's own module (`a/b/tests_c.rs`, `a/b/tests_c/mod.rs` for `a::b::tests_c::t`; `a/b/tests.rs` for
+/// `a::b::tests::t`). An inline module is never resolved (a file can hold several, and this reads no module
+/// declarations), and neither is an integration test binary, a `#[path]` module or a layout this does not know:
+/// they are no file, and nothing is granted that is not certain.
 pub fn file_of(path: &str, binary: &str, test: &str) -> bool {
     if binary.contains("::") || binary.is_empty() {
         return false;
@@ -132,7 +133,7 @@ pub fn file_of(path: &str, binary: &str, test: &str) -> bool {
     if module.pop().is_none() || module.is_empty() {
         return false;
     }
-    file == module || (module.last() == Some(&"tests") && file == module[..module.len() - 1])
+    file == module
 }
 
 /// Whether the test function `name`, in `path`, is one the scope names.

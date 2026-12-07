@@ -177,14 +177,9 @@ fn a_tests_file_is_named_by_its_package_and_its_whole_ancestry() {
         b,
         t
     ));
-    // The conventional inline tests module is in the file of the module it tests, in that directory only.
+    // The conventional `tests` module is its own file (`a/tests.rs`); an inline module is never resolved.
     assert!(file_of(
-        "crates/theseus-core/src/term.rs",
-        b,
-        "term::tests::cat_echoes"
-    ));
-    assert!(file_of(
-        "crates/theseus-core/src/term/mod.rs",
+        "crates/theseus-core/src/term/tests.rs",
         b,
         "term::tests::cat_echoes"
     ));
@@ -193,13 +188,21 @@ fn a_tests_file_is_named_by_its_package_and_its_whole_ancestry() {
         b,
         "term::tests::cat_echoes"
     ));
+    assert!(
+        !file_of(
+            "crates/theseus-core/src/term.rs",
+            b,
+            "term::tests::cat_echoes"
+        ),
+        "an inline module"
+    );
     assert!(!file_of(
-        "crates/theseus-core/src/other/term.rs",
+        "crates/theseus-core/src/term/mod.rs",
         b,
         "term::tests::cat_echoes"
     ));
     assert!(!file_of(
-        "crates/theseus-core/src/other.rs",
+        "crates/theseus-core/src/other/term/tests.rs",
         b,
         "term::tests::cat_echoes"
     ));

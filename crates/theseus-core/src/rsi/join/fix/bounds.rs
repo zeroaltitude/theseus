@@ -237,7 +237,7 @@ fn scoped_file(
     path: &str,
     scope: &[(String, String)],
 ) -> bool {
-    if !base_red::allows_file(scope, path) {
+    if !base_red::allows_file(scope, path) || !plain_edit(&c.diff, path) {
         return false;
     }
     let show = |rev: &str| p.git_ok(dir, &["show", &format!("{rev}:{path}")]).ok();
@@ -291,6 +291,54 @@ fn hunk_balances<'a>(diff: &'a str, path: &str) -> Vec<(&'a str, bool)> {
         .collect()
 }
 
+/// The words a scoped edit may not add: control flow that can end or skip a test before its checks, an escape from the
+/// process, and any brace or comment opener (a brace is a boundary, and a block comment hides one). What is left is a
+/// plain statement: a path, a literal, a command, a setup call. A fix that needs more is the owner's to read.
+const FAIL_OPEN: &[&str] = &[
+    "return",
+    "exit(",
+    "abort(",
+    "if ",
+    "if(",
+    "match ",
+    "while ",
+    "loop",
+    "for ",
+    "break",
+    "continue",
+    "?;",
+    "fn ",
+    "mod ",
+    "#[",
+    "#!",
+    "/*",
+    "*/",
+    "{",
+    "}",
+    "unsafe",
+    "macro_rules",
+    "catch_unwind",
+    "should_panic",
+    "cfg(",
+];
+
+/// Whether every line the fix adds to or removes from `path` is a plain statement (see [`FAIL_OPEN`]). A line of a
+/// string literal that merely holds such a word is refused too: a fix that does that is read by the owner.
+fn plain_edit(diff: &str, path: &str) -> bool {
+    let mut on = false;
+    for l in diff.lines() {
+        if let Some(f) = l.strip_prefix("--- ") {
+            on = f.strip_prefix("a/") == Some(path);
+        } else if l.starts_with("+++ ") || !on {
+        } else if let Some(text) = l.strip_prefix(['+', '-']) {
+            if FAIL_OPEN.iter().any(|w| text.contains(w)) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
 /// The region half of the narrow rule (`super::regions`), for each file on the merge-base.
 fn inline(
     p: &Place,
@@ -310,7 +358,7 @@ fn inline(
         let (Some(was), Some(on_base)) = (show(before, path), show(base, path)) else {
             continue;
         };
-        let own = |name: &str| base_red::allows(scope, path, name);
+        let own = |name: &str| base_red::allows(scope, path, name) && plain_edit(&c.diff, path);
         if let Some(r) = super::regions::touched_except(&was, &on_base, &hunks, &own) {
             return Some(Refusal::new(
                 "tests",

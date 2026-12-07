@@ -89,6 +89,25 @@ fn the_rest_of_the_opened_file_stays_closed() {
     );
 }
 
+/// KEY: a scoped edit is a plain statement: it may not skip the test (an early return), add control flow, braces or
+/// comment openers, whatever the hunk's place and the assertions' text.
+#[test]
+fn a_scoped_edit_may_not_skip_the_test_or_add_a_boundary() {
+    let skip = BEFORE.replace(
+        "    let dir = \"/a/path/of/a/developer\";\n",
+        "    let dir = \"/a/path/of/a/developer\";\n    if !std::path::Path::new(dir).exists() { return; }\n",
+    );
+    assert!(judged(&skip, &scope()).is_some(), "an early return");
+    let comment = BEFORE.replace(
+        "    assert_eq!(dir.len(), 22);\n}\n\n#[test]\nfn the_other",
+        "    assert_eq!(dir.len(), 22);\n    /* { */\n}\npub fn smuggled() {\n    /* } */\n}\n\n#[test]\nfn the_other",
+    );
+    assert!(
+        judged(&comment, &scope()).is_some(),
+        "a block comment hiding a brace"
+    );
+}
+
 /// Another package's file of the same module and test name, and a scope that names a test of another file, open nothing.
 #[test]
 fn a_scope_opens_only_the_file_it_names() {
