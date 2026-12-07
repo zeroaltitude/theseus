@@ -89,6 +89,8 @@ pub struct Signing {
     /// When the runtime was built, in clock ticks since boot: a job wrapper of this daemon's spool
     /// started before it is a job a restart left running ([`jobs_from_before`]).
     since: Option<u64>,
+    /// The agent the setup vetted, when it gave a door: the only one the daemon presets into.
+    vetted: std::sync::Mutex<Option<Vetted>>,
 }
 
 impl Signing {
@@ -99,6 +101,7 @@ impl Signing {
             secrets: Some(secrets),
             presetting: tokio::sync::Mutex::default(),
             since: now_ticks(),
+            vetted: std::sync::Mutex::default(),
         }
     }
 
@@ -138,7 +141,29 @@ impl Signing {
         outcome.is_ok()
     }
 
+    /// The preset, on one connection to the agent at `agent`, and only when the agent that answers
+    /// on it is the one the setup vetted ([`Vetted::check`], by the pid it says on that very
+    /// connection): the final read's B1.
     async fn preset_now(&self, name: &str, agent: &Path, parts: &Parts) -> Result<(), String> {
+        let mut a = door::Agent::open(agent)
+            .await
+            .map_err(|e| format!("the agent did not answer: {e}"))?;
+        let pid = a
+            .pid()
+            .await
+            .map_err(|e| format!("the agent did not answer: {e}"))?
+            .ok_or("the agent did not say its pid")?;
+        let vetted = self
+            .vetted
+            .lock()
+            .unwrap()
+            .clone()
+            .ok_or("no agent was vetted when the door was set up")?;
+        let checked = theseus_store::blocking(move || {
+            let mut v = vetted;
+            v.check(pid).map(|()| v)
+        })?;
+        *self.vetted.lock().unwrap() = Some(checked);
         let value = self.passphrase_value(name).await?;
         let hex = Zeroizing::new(hex::encode_upper(value.as_bytes()));
         for part in &parts.sign {
@@ -146,9 +171,6 @@ impl Signing {
             if line.len() > filter::LINE_MAX {
                 return Err("the passphrase is too long for the agent's protocol".into());
             }
-            let mut a = door::Agent::open(agent)
-                .await
-                .map_err(|e| format!("the agent did not answer: {e}"))?;
             match a.ask(line.as_bytes(), None::<&mut Vec<u8>>).await {
                 Ok(door::Ended::Ok) => {}
                 Ok(door::Ended::Err(words)) => {
@@ -366,10 +388,45 @@ pub fn listed_sockets(dirs: &str) -> Vec<PathBuf> {
         .collect()
 }
 
+/// A path as gpg-agent reads one of its options' values: a leading `~` (alone, or before a `/`)
+/// is the user's home `home`, as gnupg's `make_filename` expands it (the final read's B2: joined
+/// onto `/` it named a place that is not there, and the real one went uncovered). Anything still
+/// not absolute (a relative name, `~` with no home known, `~user`) is unknown: where the agent puts
+/// it depends on its working directory when it read it. The error says so; the caller then gives
+/// no door.
+pub fn agent_path(value: &std::ffi::OsStr, home: Option<&Path>) -> Result<PathBuf, String> {
+    use std::os::unix::ffi::OsStrExt;
+    let b = value.as_bytes();
+    let path = match (b.first(), b.get(1), home) {
+        (Some(b'~'), None, Some(h)) => h.to_path_buf(),
+        (Some(b'~'), Some(b'/'), Some(h)) => h.join(std::ffi::OsStr::from_bytes(&b[2..])),
+        _ => PathBuf::from(value),
+    };
+    if path.is_absolute() {
+        Ok(path)
+    } else {
+        Err(format!(
+            "gpg-agent names {}, which is not an absolute path (its home read for a leading ~): \
+             where it is cannot be known",
+            Path::new(value).display()
+        ))
+    }
+}
+
+/// The user's home, as the environment `env` names it, when absolute: what gpg-agent reads a
+/// leading `~` as ([`agent_path`]).
+fn env_home(env: &[(String, String)]) -> Option<PathBuf> {
+    env.iter()
+        .rev()
+        .find(|(n, _)| n == "HOME")
+        .map(|(_, v)| PathBuf::from(v))
+        .filter(|p| p.is_absolute())
+}
+
 /// The sockets a `gpg-agent.conf` names for the agent (`extra-socket`, `browser-socket`, and any
-/// other `*-socket` option), which no `gpgconf --list-dirs` reports (review r3's B3). A relative
-/// name is the agent's, which runs from `/`.
-pub fn configured_sockets(conf: &str) -> Vec<PathBuf> {
+/// other `*-socket` option), which no `gpgconf --list-dirs` reports (review r3's B3), each read as
+/// [`agent_path`] reads it with the user's home `home`: an error for one whose place is unknown.
+pub fn configured_sockets(conf: &str, home: Option<&Path>) -> Vec<Result<PathBuf, String>> {
     conf.lines()
         .map(str::trim)
         .filter(|l| !l.starts_with('#'))
@@ -377,23 +434,32 @@ pub fn configured_sockets(conf: &str) -> Vec<PathBuf> {
         .filter(|(name, _)| name.ends_with("-socket"))
         .map(|(_, v)| v.trim().trim_matches('"'))
         .filter(|v| !v.is_empty())
-        .map(|v| Path::new("/").join(v))
+        .map(|v| agent_path(std::ffi::OsStr::new(v), home))
         .collect()
 }
 
-/// The sockets an agent's command line (`/proc/<pid>/cmdline`, NUL-separated) names: every
-/// `--*-socket` option, as `--opt value` or `--opt=value`, its bytes as given; and what the options
-/// file it names (`--options`), else its `--homedir`'s `gpg-agent.conf`, names (review r4's B4: a
-/// running agent's `/proc/<pid>/fd` is closed to its own user, its command line is not).
-pub fn command_line_sockets(cmdline: &[u8]) -> Vec<PathBuf> {
+/// What an agent's command line (`/proc/<pid>/cmdline`, NUL-separated) names: every
+/// `--*-socket` option's value, and its `--options` and `--homedir`, as `--opt value` or
+/// `--opt=value`, each read as [`agent_path`] reads it with the user's home `home`.
+struct CommandLine {
+    sockets: Vec<Result<PathBuf, String>>,
+    options: Option<Result<PathBuf, String>>,
+    homedir: Option<Result<PathBuf, String>>,
+}
+
+fn command_line(cmdline: &[u8], home: Option<&Path>) -> CommandLine {
     use std::os::unix::ffi::OsStrExt;
     let args: Vec<&[u8]> = cmdline
         .strip_suffix(&[0])
         .unwrap_or(cmdline)
         .split(|&b| b == 0)
         .collect();
-    let path = |v: &[u8]| Path::new("/").join(std::ffi::OsStr::from_bytes(v));
-    let (mut out, mut options, mut home) = (Vec::new(), None, None);
+    let path = |v: &[u8]| agent_path(std::ffi::OsStr::from_bytes(v), home);
+    let mut line = CommandLine {
+        sockets: Vec::new(),
+        options: None,
+        homedir: None,
+    };
     let mut i = 0;
     while i < args.len() {
         let a = args[i];
@@ -421,14 +487,35 @@ pub fn command_line_sockets(cmdline: &[u8]) -> Vec<PathBuf> {
             None => continue,
         };
         match name {
-            b"options" => options = Some(path(value)),
-            b"homedir" => home = Some(path(value)),
-            _ => out.push(path(value)),
+            b"options" => line.options = Some(path(value)),
+            b"homedir" => line.homedir = Some(path(value)),
+            _ => line.sockets.push(path(value)),
         }
     }
-    let conf = options.or_else(|| home.map(|h| h.join("gpg-agent.conf")));
-    if let Some(text) = conf.and_then(|c| std::fs::read_to_string(c).ok()) {
-        out.extend(configured_sockets(&text));
+    line
+}
+
+/// The sockets an agent's command line names ([`command_line`]), and what the options file it
+/// names (`--options`), else its `--homedir`'s `gpg-agent.conf`, names (review r4's B4: a running
+/// agent's `/proc/<pid>/fd` is closed to its own user, its command line is not); each read with
+/// the user's home `home` ([`agent_path`]), an error for one whose place is unknown, an options
+/// file or home whose place is unknown included.
+pub fn command_line_sockets(cmdline: &[u8], home: Option<&Path>) -> Vec<Result<PathBuf, String>> {
+    let line = command_line(cmdline, home);
+    let mut out = line.sockets;
+    let conf = match (line.options, line.homedir) {
+        (Some(o), _) => Some(o),
+        (None, Some(h)) => Some(h.map(|h| h.join("gpg-agent.conf"))),
+        (None, None) => None,
+    };
+    match conf {
+        Some(Ok(c)) => {
+            if let Ok(text) = std::fs::read_to_string(c) {
+                out.extend(configured_sockets(&text, home));
+            }
+        }
+        Some(Err(e)) => out.push(Err(e)),
+        None => {}
     }
     out
 }
@@ -557,17 +644,28 @@ fn sockets_before(home: &Path, env: &[(String, String)]) -> Vec<PathBuf> {
         tracing::warn!(error = %e, "signing: gpgconf's sockets");
         String::new()
     });
-    let mut out = listed_sockets(&dirs);
+    let user = env_home(env);
+    let mut named = Vec::new();
     if let Ok(conf) = std::fs::read_to_string(home.join("gpg-agent.conf")) {
-        out.extend(configured_sockets(&conf));
+        named.extend(configured_sockets(&conf, user.as_deref()));
     }
     let agent = dirs
         .lines()
         .find_map(|l| l.strip_prefix("agent-socket:").map(unescaped));
     if let Some(pid) = agent.as_deref().and_then(agent_pid_now) {
         match std::fs::read(format!("/proc/{pid}/cmdline")) {
-            Ok(c) => out.extend(command_line_sockets(&c)),
+            Ok(c) => named.extend(command_line_sockets(&c, user.as_deref())),
             Err(e) => tracing::warn!(error = %e, pid, "signing: the running agent's command line"),
+        }
+    }
+    let mut out = listed_sockets(&dirs);
+    for s in named {
+        match s {
+            Ok(p) => out.push(p),
+            // Nothing can cover it; the setup then gives no door, and presets nothing.
+            Err(why) => {
+                tracing::warn!(why = %why, "signing: an agent socket whose place is unknown")
+            }
         }
     }
     out
@@ -654,6 +752,241 @@ const AGENT_SOCKETS: [&str; 4] = [
     "S.gpg-agent.ssh",
 ];
 
+/// The files of a GnuPG home the agent, the programs it starts (scdaemon) or an unmasked gpg read
+/// their configuration from, or run (`scd-event`): a job that wrote one could have a program of
+/// its own run outside the mask (a `pinentry-program`, an `scdaemon-program`, a `pcsc-driver`), or
+/// the agent listen where no cover is (an `extra-socket`). The final read's B1: each is held in
+/// place for every masked child, read-only ([`agent_pins`]).
+pub const AGENT_FILES: [&str; 9] = [
+    "gpg-agent.conf",
+    "common.conf",
+    "scdaemon.conf",
+    "sshcontrol",
+    "trustlist.txt",
+    "gpg.conf",
+    "dirmngr.conf",
+    "gpgsm.conf",
+    "scd-event",
+];
+
+/// What a file of [`AGENT_FILES`] that is not there is made with ([`agent_pins`]): a comment where
+/// the file takes one, so the owner sees why it is there; `trustlist.txt` keeps gpg-agent's
+/// system-wide list, as no file would; `scd-event` stays empty and is not executable.
+fn placeholder(name: &str) -> &'static str {
+    match name {
+        "scd-event" => "",
+        "trustlist.txt" => {
+            "# Made by Theseus (issue 79) so that no masked job can make it.\ninclude-default\n"
+        }
+        _ => "# Made by Theseus (issue 79) so that no masked job can make it.\n",
+    }
+}
+
+/// Whether this user may make and rename entries in `dir`.
+fn writable(dir: &Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    let Ok(c) = std::ffi::CString::new(dir.as_os_str().as_bytes()) else {
+        return false;
+    };
+    // SAFETY: a NUL-ended path.
+    unsafe { libc::access(c.as_ptr(), libc::W_OK) == 0 }
+}
+
+/// The first link on the way to `p` (`p` itself included) that this user could replace (the
+/// directory it is in is writable to it): a pin holds what a link leads to, not the link, so a job
+/// could point the link elsewhere. None when there is none.
+pub fn replaceable_link(p: &Path) -> Option<PathBuf> {
+    let mut at = PathBuf::new();
+    for part in p.components() {
+        at.push(part);
+        let is_link = std::fs::symlink_metadata(&at).is_ok_and(|m| m.file_type().is_symlink());
+        if is_link && at.parent().is_some_and(writable) {
+            return Some(at);
+        }
+    }
+    None
+}
+
+/// What is held in place for every masked child of gpg-agent's GnuPG home `home` (the final read's
+/// B1): each of [`AGENT_FILES`], made first when it is not there (this user's alone, 0600, never
+/// through a link: a pin of a file not there holds nothing), so no job can write one or put
+/// another in its place; the home itself, so no job can move it away and put another in its place;
+/// and every directory above it that this user could rename, for the same reason. Nothing is made
+/// when the home is not a directory.
+pub fn agent_pins(home: &Path) -> Vec<PathBuf> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    let mut out = Vec::new();
+    for a in home.ancestors().skip(1) {
+        if a.parent().is_some_and(writable) {
+            out.push(a.to_path_buf());
+        }
+    }
+    out.reverse();
+    out.push(home.to_path_buf());
+    let home_is_dir = std::fs::symlink_metadata(home).is_ok_and(|m| m.is_dir())
+        || std::fs::metadata(home).is_ok_and(|m| m.is_dir());
+    for name in AGENT_FILES {
+        let f = home.join(name);
+        if home_is_dir && std::fs::symlink_metadata(&f).is_err() {
+            let made = std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .custom_flags(libc::O_NOFOLLOW)
+                .open(&f)
+                .and_then(|mut w| w.write_all(placeholder(name).as_bytes()));
+            if let Err(e) = made {
+                tracing::warn!(error = %e, file = %f.display(),
+                    "signing: an agent file could not be made, so it cannot be held in place");
+            }
+        }
+        out.push(f);
+    }
+    out
+}
+
+/// The agent as the setup vetted it: its pid and start, and what it reads its configuration from
+/// as it was then ([`Reads`]). The daemon presets only into it (the final read's B1).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Vetted {
+    pub pid: u32,
+    pub start: u64,
+    pub reads: Reads,
+    /// The agent's GnuPG home as gpg names it, and the user's home (for a leading `~`).
+    pub home: PathBuf,
+    pub user: Option<PathBuf>,
+}
+
+/// What an agent reads its configuration from: its command line, and each file of
+/// [`AGENT_FILES`] in its home (its `--homedir`, else the one gpg names) and its `--options` file,
+/// with their bytes (None: not there or unreadable).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reads {
+    pub cmdline: Vec<u8>,
+    pub files: Vec<(PathBuf, Option<Vec<u8>>)>,
+}
+
+/// [`Reads`] of an agent whose command line is `cmdline`, whose home gpg names `home`, with the
+/// user's home `user`; an error when its `--homedir` or `--options` is somewhere unknown.
+pub fn reads_of(cmdline: &[u8], home: &Path, user: Option<&Path>) -> Result<Reads, String> {
+    let line = command_line(cmdline, user);
+    let home = line
+        .homedir
+        .transpose()?
+        .unwrap_or_else(|| home.to_path_buf());
+    let mut paths: Vec<PathBuf> = AGENT_FILES.iter().map(|f| home.join(f)).collect();
+    if let Some(o) = line.options.transpose()? {
+        paths.push(o);
+    }
+    Ok(Reads {
+        cmdline: cmdline.to_vec(),
+        files: paths
+            .into_iter()
+            .map(|p| {
+                let bytes = std::fs::read(&p).ok();
+                (p, bytes)
+            })
+            .collect(),
+    })
+}
+
+impl Vetted {
+    /// Whether the agent whose pid is `pid` is this one, or one started since with the very same
+    /// command line and files (a restart: systemd's, the door's `launch`): Ok, and the restarted
+    /// agent is the one vetted from now on. Otherwise why not: the daemon then presets nothing
+    /// (the final read's B1: a job that killed or HUPed the agent cannot have it unlock one that
+    /// reads a configuration no one vetted).
+    pub fn check(&mut self, pid: u32) -> Result<(), String> {
+        let start = started(pid).ok_or_else(|| format!("the agent (pid {pid}) is gone"))?;
+        let cmdline = std::fs::read(format!("/proc/{pid}/cmdline"))
+            .map_err(|e| format!("the agent's command line (pid {pid}) could not be read: {e}"))?;
+        let now = reads_of(&cmdline, &self.home, self.user.as_deref())?;
+        if now.cmdline != self.reads.cmdline {
+            return Err(
+                "the agent runs with another command line than the one vetted when the door was \
+                 set up: nothing is preset until the daemon starts again"
+                    .into(),
+            );
+        }
+        if let Some((p, _)) = now
+            .files
+            .iter()
+            .zip(&self.reads.files)
+            .find(|(a, b)| a != b)
+            .map(|(a, _)| a)
+        {
+            return Err(format!(
+                "{} is not what it was when the door was set up: the agent may read a \
+                 configuration no one vetted, so nothing is preset until the daemon starts again",
+                p.display()
+            ));
+        }
+        if now.files.len() != self.reads.files.len() {
+            return Err("the agent reads other files than the ones vetted".into());
+        }
+        if (pid, start) != (self.pid, self.start) {
+            tracing::info!(
+                was = self.pid,
+                now = pid,
+                "signing: the agent restarted with the vetted command line and files"
+            );
+            self.pid = pid;
+            self.start = start;
+        }
+        Ok(())
+    }
+}
+
+/// The agent whose pid is `pid` and command line `cmdline`, as vetted now: its start, and what it
+/// reads its configuration from ([`Reads`]), its home as gpg names it `home`.
+fn vet(pid: u32, cmdline: &[u8], home: &Path, user: Option<&Path>) -> Result<Vetted, String> {
+    let start = started(pid).ok_or_else(|| format!("the agent (pid {pid}) is gone"))?;
+    Ok(Vetted {
+        pid,
+        start,
+        reads: reads_of(cmdline, home, user)?,
+        home: home.to_path_buf(),
+        user: user.map(Path::to_path_buf),
+    })
+}
+
+/// Everything [`agent_pins`] holds in place of the agent's home `home`, and of the `--homedir` and
+/// `--options` its command line `cmdline` names (read with the user's home `user`), given to
+/// `sandbox`: from here on in every masked child (the final read's B1).
+fn pin_agent(
+    sandbox: &crate::sandbox::Sandbox,
+    home: &Path,
+    cmdline: Option<&[u8]>,
+    user: Option<&Path>,
+) {
+    for p in agent_pins(home) {
+        sandbox.pin(p);
+    }
+    let Some(line) = cmdline.map(|c| command_line(c, user)) else {
+        return;
+    };
+    if let Some(Ok(h)) = line
+        .homedir
+        .filter(|h| h.as_ref() != Ok(&home.to_path_buf()))
+    {
+        for p in agent_pins(&h) {
+            sandbox.pin(p);
+        }
+    }
+    if let Some(Ok(o)) = line.options {
+        sandbox.pin(o);
+    }
+}
+
+/// The first link a job could point elsewhere on the way to the agent's home `home` or a file of
+/// [`AGENT_FILES`] in it ([`replaceable_link`]): a pin holds what a link leads to, not the link.
+fn linked_agent(home: &Path) -> Option<PathBuf> {
+    std::iter::once(home.to_path_buf())
+        .chain(AGENT_FILES.iter().map(|f| home.join(f)))
+        .find_map(|p| replaceable_link(&p))
+}
+
 /// What covers the GnuPG home `home` ([`home_covers`]) with its directories settled
 /// ([`settle_dir`]: made 0700 when not there, a link's directory made, nothing inside `covered`),
 /// before a child starts: a cover of a path not there when a child starts holds nothing, and the
@@ -714,6 +1047,10 @@ pub(crate) fn cover_from_the_start(
         let private = crate::sandbox::private_dirs();
         for p in socket_covers(&sockets_before(&home, env), &home, &private) {
             sandbox.hide(p);
+        }
+        // The agent's own configuration, held in place from the first job on (the final read's B1).
+        for p in agent_pins(&home) {
+            sandbox.pin(p);
         }
     }
     sandbox.cover_gnupg_homes();
@@ -822,22 +1159,17 @@ fn started(pid: u32) -> Option<u64> {
 
 /// The running agent's own command line: its pid asked at `agent` (`GETINFO pid`), then
 /// `/proc/<pid>/cmdline`, which its user may read (its `/proc/<pid>/fd` it may not: review r4's B4).
-async fn agent_command_line(agent: &Path) -> Result<Vec<u8>, String> {
+async fn agent_command_line(agent: &Path) -> Result<(u32, Vec<u8>), String> {
     let mut a = door::Agent::open(agent)
         .await
         .map_err(|e| format!("the agent did not answer: {e}"))?;
-    let mut lines: Vec<u8> = Vec::new();
-    let ended = a
-        .ask(b"GETINFO pid", Some(&mut lines))
+    let pid = a
+        .pid()
         .await
-        .map_err(|e| format!("the agent did not answer: {e}"))?;
-    let pid = String::from_utf8_lossy(&lines)
-        .lines()
-        .find_map(|l| l.strip_prefix("D ")?.trim().parse::<u32>().ok());
-    let (door::Ended::Ok, Some(pid)) = (ended, pid) else {
-        return Err("the agent did not say its pid".into());
-    };
+        .map_err(|e| format!("the agent did not answer: {e}"))?
+        .ok_or("the agent did not say its pid")?;
     std::fs::read(format!("/proc/{pid}/cmdline"))
+        .map(|c| (pid, c))
         .map_err(|e| format!("the agent's command line (pid {pid}) could not be read: {e}"))
 }
 
@@ -1051,30 +1383,54 @@ impl crate::Core {
         // what the running agent's own command line names, not the names gpg uses by default
         // (review r3's B3); each covered by the directory it is in (review r4's B2). A command
         // line that cannot be read leaves what is known covered, and no door.
+        // A socket named with a leading `~` is the user's home's; one whose place is still unknown
+        // (a relative name) cannot be covered, and gives no door (the final read's B2).
+        let user = env_home(env);
         let mut sockets = vec![found.agent.clone()];
         sockets.extend(found.sockets.iter().cloned());
+        let mut named = Vec::new();
         if let Ok(conf) = std::fs::read_to_string(found.home.join("gpg-agent.conf")) {
-            sockets.extend(configured_sockets(&conf));
+            named.extend(configured_sockets(&conf, user.as_deref()));
         }
         let heard = agent_command_line(&found.agent).await;
-        if let Ok(cmdline) = &heard {
-            sockets.extend(command_line_sockets(cmdline));
+        if let Ok((_, cmdline)) = &heard {
+            named.extend(command_line_sockets(cmdline, user.as_deref()));
         }
+        let unknown = named.iter().find_map(|s| s.as_ref().err().cloned());
+        sockets.extend(named.into_iter().flatten());
         for c in socket_covers(&sockets, &found.home, private) {
             self.tools.sandbox.hide(c);
         }
+        // What the agent reads its configuration from, held in place for every job from here on
+        // (the final read's B1), and the agent itself as it is now: the one vetted, the only one
+        // the daemon presets into.
+        let cmdline = heard.as_ref().ok().map(|(_, c)| c.as_slice());
+        pin_agent(&self.tools.sandbox, &found.home, cmdline, user.as_deref());
+        let vetted = match &heard {
+            Ok((pid, cmdline)) => vet(*pid, cmdline, &found.home, user.as_deref()),
+            Err(e) => Err(e.clone()),
+        };
         let agent = resolved(&found.agent);
         let inside = private
             .iter()
             .map(|p| resolved(p))
             .any(|p| agent.starts_with(&p) && agent != p);
+        let linked = linked_agent(&found.home);
         let why = if !inside {
             Some(format!(
                 "gpg's agent socket {} is not inside a directory a job gets of its own",
                 found.agent.display()
             ))
+        } else if let Some(why) = unknown {
+            Some(why)
+        } else if let Some(link) = linked {
+            Some(format!(
+                "the agent's GnuPG home or a file it reads is reached through the link {}, which \
+                 a job could point elsewhere",
+                link.display()
+            ))
         } else {
-            heard.err()
+            vetted.as_ref().err().cloned()
         };
         if let Some(why) = why {
             let why = format!(
@@ -1082,6 +1438,9 @@ impl crate::Core {
                  nothing is preset"
             );
             return Ok((found, Some(why)));
+        }
+        if let Ok(v) = vetted {
+            *self.tools.signing.vetted.lock().unwrap() = Some(v);
         }
         let Bound {
             dir,

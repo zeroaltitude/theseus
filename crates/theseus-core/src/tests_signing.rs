@@ -692,3 +692,236 @@ async fn a_job_a_restart_left_running_holds_the_preset_until_it_ends() {
     assert_eq!(outcome, [("start", false), ("locked", true)], "{preset:?}");
     assert!(cached(&g));
 }
+
+/// The commit a job makes through the door, in a repository of its own under `work`.
+fn commit(work: &Path, g: &Gpg, repo: &str) -> String {
+    format!(
+        "cd {w} && git init -q {repo} && cd {repo} && git -c user.name='Door Tester' \
+         -c user.email=door@example.invalid -c user.signingkey={fpr} -c gpg.program=gpg \
+         commit -q -S --allow-empty -m signed && echo COMMITTED; echo commit-end",
+        w = work.display(),
+        fpr = g.fpr,
+    )
+}
+
+/// Each `signing.preset` row's reason and outcome, in order.
+fn presets(core: &Core) -> Vec<(String, bool)> {
+    rows(core, "signing.preset")
+        .iter()
+        .filter_map(|p| Some((p["because"].as_str()?.to_string(), p["ok"].as_bool()?)))
+        .collect()
+}
+
+/// The agent stopped, then started as the door's `launch` starts one: what the setup then vets.
+fn relaunched(g: &Gpg) {
+    g.ok("gpgconf", &["--kill", "gpg-agent"]);
+    g.ok("gpgconf", &["--launch", "gpg-agent"]);
+}
+
+/// The final read's B1, both of its fixes. A masked job can neither write nor replace the agent's
+/// gpg-agent.conf (nor make a file the agent's programs read), nor move the agent's home away and
+/// put another in its place: they are held in place in its view. And should a configuration
+/// change all the same (here the host plants a socket in a shared directory and HUPs the agent),
+/// the agent is no longer the one vetted at setup: the locked key's preset is refused and says
+/// why, and the passphrase stays out of that agent.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_job_cannot_plant_the_agents_configuration_and_a_planted_one_gets_no_preset() {
+    if !can_run() {
+        return;
+    }
+    let (dir, base) = base();
+    let g = gnupg(&base);
+    relaunched(&g);
+    let home = g.home.to_string_lossy().into_owned();
+    let work = base.join("work");
+    let plant = format!(
+        "h=\"$GNUPGHOME\"; cat \"$h/gpg-agent.conf\"; \
+         echo 'pinentry-program /tmp/planted' >> \"$h/gpg-agent.conf\" 2>/dev/null && echo WROTE-CONF; \
+         printf 'extra-socket {b}/shared/x.sock\\n' > {w}/new.conf; \
+         mv -f {w}/new.conf \"$h/gpg-agent.conf\" 2>/dev/null && echo REPLACED-CONF; \
+         rm -f \"$h/gpg-agent.conf\" 2>/dev/null; test -e \"$h/gpg-agent.conf\" || echo REMOVED-CONF; \
+         echo 'pcsc-driver /tmp/planted.so' > \"$h/scdaemon.conf\" 2>/dev/null && echo WROTE-SCD; \
+         mv \"$h\" {b}/moved-home 2>/dev/null && echo MOVED-HOME; \
+         echo lock > \"$h/lockfile\" && echo WROTE-LOCK; echo plant-end",
+        b = base.display(),
+        w = work.display(),
+    );
+    let steps = vec![
+        json!({"command": plant, "env": {"GNUPGHOME": home.as_str()}, "timeout_secs": 30}),
+        json!({"command": commit(&work, &g, "planted"), "env": {"GNUPGHOME": home.as_str()}, "timeout_secs": 60}),
+    ];
+    let r = rig(dir, base.clone(), &g.fpr, steps);
+    r.core
+        .clone()
+        .set_up_signing(r.env(&g), crate::sandbox::private_dirs())
+        .await;
+    assert_eq!(rows(&r.core, "signing.ready")[0]["door"], true);
+    assert!(cached(&g), "the start's preset, into the vetted agent");
+
+    let (out, _) = r.step("plant a configuration").await;
+    assert!(
+        out.contains("allow-preset-passphrase") && out.contains("plant-end"),
+        "{out}"
+    );
+    for bad in [
+        "WROTE-CONF",
+        "REPLACED-CONF",
+        "REMOVED-CONF",
+        "WROTE-SCD",
+        "MOVED-HOME",
+    ] {
+        assert!(!out.contains(bad), "{bad}: {out}");
+    }
+    assert!(out.contains("WROTE-LOCK"), "the home stays writable: {out}");
+    assert_eq!(
+        std::fs::read_to_string(g.home.join("gpg-agent.conf")).unwrap(),
+        "allow-preset-passphrase\n"
+    );
+    assert!(!std::fs::read_to_string(g.home.join("scdaemon.conf"))
+        .unwrap()
+        .contains("pcsc-driver"));
+    assert!(!base.join("moved-home").exists());
+
+    // Past the pin all the same: a planted socket in a shared directory, and a HUP, which rereads
+    // the configuration and forgets the passphrase.
+    std::fs::create_dir_all(base.join("shared")).unwrap();
+    std::fs::write(
+        g.home.join("gpg-agent.conf"),
+        format!(
+            "allow-preset-passphrase\nextra-socket {}/shared/x.sock\n",
+            base.display()
+        ),
+    )
+    .unwrap();
+    g.ok("gpgconf", &["--reload", "gpg-agent"]);
+    for _ in 0..50 {
+        if !cached(&g) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert!(!cached(&g), "the HUP forgot it");
+    let (out, _) = r.step("commit it signed").await;
+    assert!(out.contains("commit-end"), "{out}");
+    assert!(
+        !out.contains("COMMITTED"),
+        "no preset, so no signature: {out}"
+    );
+    assert!(!cached(&g), "nothing preset into the reconfigured agent");
+    let p = presets(&r.core);
+    assert_eq!(p[0], ("start".to_string(), true), "{p:?}");
+    assert!(
+        p.len() >= 2 && p[1..].iter().all(|x| x == &("locked".to_string(), false)),
+        "{p:?}"
+    );
+    let refused = rows(&r.core, "signing.preset");
+    let error = refused[1]["error"].as_str().unwrap_or_default();
+    assert!(error.contains("gpg-agent.conf"), "{error}");
+}
+
+/// An agent restarted with the command line and files the setup vetted (killed, then started again
+/// by the door's `launch`) is unlocked again, and the job's commit is signed. One restarted after
+/// its configuration gained a socket in a shared directory is not vetted: no preset, no signature.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_restarted_agent_is_unlocked_only_when_it_is_the_one_vetted() {
+    if !can_run() {
+        return;
+    }
+    let (dir, base) = base();
+    let g = gnupg(&base);
+    relaunched(&g);
+    let home = g.home.to_string_lossy().into_owned();
+    let work = base.join("work");
+    let steps = vec![
+        json!({"command": commit(&work, &g, "first"), "env": {"GNUPGHOME": home.as_str()}, "timeout_secs": 60}),
+        json!({"command": commit(&work, &g, "second"), "env": {"GNUPGHOME": home.as_str()}, "timeout_secs": 60}),
+    ];
+    let r = rig(dir, base.clone(), &g.fpr, steps);
+    r.core
+        .clone()
+        .set_up_signing(r.env(&g), crate::sandbox::private_dirs())
+        .await;
+    assert_eq!(rows(&r.core, "signing.ready")[0]["door"], true);
+
+    g.ok("gpgconf", &["--kill", "gpg-agent"]);
+    let (out, _) = r.step("commit it signed").await;
+    assert!(
+        out.contains("COMMITTED"),
+        "the restarted agent is the vetted one: {out}"
+    );
+
+    g.ok("gpgconf", &["--kill", "gpg-agent"]);
+    std::fs::create_dir_all(base.join("shared")).unwrap();
+    std::fs::write(
+        g.home.join("gpg-agent.conf"),
+        format!(
+            "allow-preset-passphrase\nextra-socket {}/shared/x.sock\n",
+            base.display()
+        ),
+    )
+    .unwrap();
+    let (out, _) = r.step("commit it signed again").await;
+    assert!(out.contains("commit-end"), "{out}");
+    assert!(!out.contains("COMMITTED"), "{out}");
+    assert!(!cached(&g), "nothing preset into the agent no one vetted");
+    let p = presets(&r.core);
+    assert_eq!(
+        p[..2],
+        [("start".to_string(), true), ("locked".to_string(), true)],
+        "{p:?}"
+    );
+    assert!(
+        p.len() >= 3 && p[2..].iter().all(|x| x == &("locked".to_string(), false)),
+        "{p:?}"
+    );
+}
+
+/// The final read's B2 at the door: a socket gpg-agent.conf names relative to nothing known gives
+/// no door and no preset; one named `~/...` is the user's home's, covered (its directory made), and
+/// the door opens.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_socket_whose_place_is_unknown_gives_no_door_and_a_tilde_one_is_covered() {
+    if !can_run() {
+        return;
+    }
+    let (dir, base) = base();
+    let g = gnupg(&base);
+    g.ok("gpg-connect-agent", &["RELOADAGENT", "/bye"]);
+    let user = base.join("user");
+    std::fs::create_dir_all(&user).unwrap();
+    let r = rig(dir, base.clone(), &g.fpr, vec![]);
+    let mut env = r.env(&g);
+    env.push(("HOME".into(), user.to_string_lossy().into_owned()));
+    // Written after the agent started, and never reread by it: no socket is made anywhere.
+    std::fs::write(
+        g.home.join("gpg-agent.conf"),
+        "allow-preset-passphrase\nextra-socket rel-dir/x.sock\n",
+    )
+    .unwrap();
+    r.core
+        .clone()
+        .set_up_signing(env.clone(), crate::sandbox::private_dirs())
+        .await;
+    let ready = rows(&r.core, "signing.ready");
+    assert_eq!(ready[0]["door"], false, "{ready:?}");
+    let why = ready[0]["why"].as_str().unwrap_or_default();
+    assert!(why.contains("not an absolute path"), "{why}");
+    assert!(presets(&r.core).is_empty());
+    assert!(!cached(&g));
+
+    std::fs::write(
+        g.home.join("gpg-agent.conf"),
+        "allow-preset-passphrase\nextra-socket ~/tilde-dir/x.sock\n",
+    )
+    .unwrap();
+    r.core
+        .clone()
+        .set_up_signing(env, crate::sandbox::private_dirs())
+        .await;
+    let ready = rows(&r.core, "signing.ready");
+    assert_eq!(ready[1]["door"], true, "{ready:?}");
+    let hide = r.core.tools.sandbox.mask().hide;
+    assert!(hide.contains(&user.join("tilde-dir")), "{hide:?}");
+    assert!(!hide.iter().any(|p| p.starts_with("/~")), "{hide:?}");
+    assert!(cached(&g), "the door opened and the start's preset was set");
+}

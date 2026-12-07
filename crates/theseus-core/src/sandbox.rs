@@ -720,6 +720,10 @@ pub struct Sandbox {
     /// With `[signing]` naming a key: each masked child's GnuPG home, as its own environment names
     /// it, has its agent's key files and sockets covered (`mask_for`; review r2's B1).
     gnupg: AtomicBool,
+    /// Paths every masked shell child sees held in place (`MaskSpec::pin`): with `[signing]`
+    /// naming a key, gpg-agent's home and the files it reads its configuration from
+    /// (`signing::agent_pins`; the final read's B1).
+    pinned: Mutex<Vec<PathBuf>>,
 }
 
 impl Sandbox {
@@ -775,6 +779,7 @@ impl Sandbox {
             running: Mutex::default(),
             door: Mutex::default(),
             gnupg: AtomicBool::new(false),
+            pinned: Mutex::default(),
         }
     }
 
@@ -944,6 +949,19 @@ impl Sandbox {
             private: private_dirs(),
             veil,
             doors: self.door.lock().unwrap().iter().cloned().collect(),
+            pin: self.pinned.lock().unwrap().clone(),
+        }
+    }
+
+    /// One more path every masked shell child sees held in place from now on (`MaskSpec::pin`): a
+    /// file as it is but read-only, a directory that cannot be moved or replaced.
+    pub fn pin(&self, p: PathBuf) {
+        let Ok(p) = std::path::absolute(&p) else {
+            return;
+        };
+        let mut v = self.pinned.lock().unwrap();
+        if !v.contains(&p) {
+            v.push(p);
         }
     }
 

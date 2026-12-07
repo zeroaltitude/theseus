@@ -195,6 +195,18 @@ impl Agent {
         }
     }
 
+    /// The pid the agent says it has on this connection (`GETINFO pid`), or None when it says none.
+    pub async fn pid(&mut self) -> std::io::Result<Option<u32>> {
+        let mut lines: Vec<u8> = Vec::new();
+        let ended = self.ask(b"GETINFO pid", Some(&mut lines)).await?;
+        if ended != Ended::Ok {
+            return Ok(None);
+        }
+        Ok(String::from_utf8_lossy(&lines)
+            .lines()
+            .find_map(|l| l.strip_prefix("D ")?.trim().parse::<u32>().ok()))
+    }
+
     /// `KEYINFO <part>`'s cached field: whether the agent holds the part's passphrase now.
     pub async fn cached(&mut self, part: &str) -> std::io::Result<bool> {
         let mut lines: Vec<u8> = Vec::new();

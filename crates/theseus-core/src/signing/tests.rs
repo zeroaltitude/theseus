@@ -623,15 +623,41 @@ fn the_agents_sockets_are_asked_for_not_assumed() {
     );
     let conf = "# extra-socket /commented/out\nallow-preset-passphrase\n\
                 extra-socket /srv/shared/custom-extra.sock\n  browser-socket \"/srv/b.sock\"\n\
-                default-cache-ttl 600\nssh-socket relative.sock\n";
+                default-cache-ttl 600\nssh-socket ~/tilde/ssh.sock\n";
     assert_eq!(
-        super::configured_sockets(conf),
+        super::configured_sockets(conf, Some(Path::new("/h"))),
         vec![
-            PathBuf::from("/srv/shared/custom-extra.sock"),
-            PathBuf::from("/srv/b.sock"),
-            PathBuf::from("/relative.sock"),
+            Ok(PathBuf::from("/srv/shared/custom-extra.sock")),
+            Ok(PathBuf::from("/srv/b.sock")),
+            Ok(PathBuf::from("/h/tilde/ssh.sock")),
         ]
     );
+    // A relative name is nowhere known (the agent's working directory decides it): an error,
+    // and the setup then gives no door (the final read's B2).
+    let relative = super::configured_sockets("ssh-socket relative.sock\n", Some(Path::new("/h")));
+    assert!(matches!(relative.as_slice(), [Err(_)]), "{relative:?}");
+}
+
+/// gpg-agent reads a leading `~` as the user's home, as gnupg's make_filename does: `~` alone and
+/// `~/...` (the final read's B2: joined onto `/`, `~/x` named `/~/x`, which is not there, and the
+/// real socket went uncovered while the door opened). Anything still not absolute is unknown.
+#[test]
+fn a_leading_tilde_is_the_users_home_and_anything_still_relative_is_unknown() {
+    use std::ffi::OsStr;
+    let home = Some(Path::new("/home/u"));
+    let ok = |v: &str| super::agent_path(OsStr::new(v), home);
+    assert_eq!(ok("~/tilde.sock"), Ok(PathBuf::from("/home/u/tilde.sock")));
+    assert_eq!(ok("~"), Ok(PathBuf::from("/home/u")));
+    assert_eq!(ok("/abs/x.sock"), Ok(PathBuf::from("/abs/x.sock")));
+    for unknown in ["rel.sock", "./rel.sock", "~other/x.sock", "~x", ""] {
+        assert!(ok(unknown).is_err(), "{unknown}");
+    }
+    assert!(
+        super::agent_path(OsStr::new("~/x"), None).is_err(),
+        "no home"
+    );
+    // The bug's own result, `/~/x`, is never what comes out.
+    assert_ne!(ok("~/x"), Ok(PathBuf::from("/~/x")));
 }
 
 /// A socket inside a directory a job gets of its own needs no cover; one in the GnuPG home has the
@@ -695,22 +721,179 @@ fn an_agents_command_line_names_its_sockets() {
         )
         .into_bytes()
     };
-    let found = super::command_line_sockets(&line(""));
+    let found = super::command_line_sockets(&line(""), None);
     assert_eq!(
         found,
         vec![
-            PathBuf::from("/x/e.sock"),
-            PathBuf::from("/y/b.sock "),
-            PathBuf::from("/from/home.conf"),
+            Ok(PathBuf::from("/x/e.sock")),
+            Ok(PathBuf::from("/y/b.sock ")),
+            Ok(PathBuf::from("/from/home.conf")),
         ]
     );
     let opts = format!("--options\0{}\0", base.join("other.conf").display());
-    let found = super::command_line_sockets(&line(&opts));
-    assert!(found.contains(&PathBuf::from("/from/options")), "{found:?}");
+    let found = super::command_line_sockets(&line(&opts), None);
     assert!(
-        !found.contains(&PathBuf::from("/from/home.conf")),
+        found.contains(&Ok(PathBuf::from("/from/options"))),
         "{found:?}"
     );
+    assert!(
+        !found.contains(&Ok(PathBuf::from("/from/home.conf"))),
+        "{found:?}"
+    );
+    // A leading `~` is the user's home on the command line too; a relative value is unknown.
+    let tilde = b"gpg-agent\0--extra-socket=~/t.sock\0--browser-socket\0rel.sock\0".to_vec();
+    let found = super::command_line_sockets(&tilde, Some(Path::new("/home/u")));
+    assert_eq!(found[0], Ok(PathBuf::from("/home/u/t.sock")), "{found:?}");
+    assert!(found[1].is_err(), "{found:?}");
+}
+
+/// What gpg-agent reads its configuration from is held in place for every masked child from the
+/// daemon's first job on (the final read's B1): its home, every file of `AGENT_FILES` (made first,
+/// owner-only, when not there; one that is there is left as it is), and every directory above the
+/// home this user could rename. The mask's own test is the kernel's
+/// (`a_pinned_file_and_directory_stay_where_they_are_and_as_they_are`).
+#[test]
+fn the_agents_home_and_files_are_pinned_from_the_start_and_made_when_not_there() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let base = dir.path().canonicalize().unwrap();
+    let home = base.join("u/.gnupg");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::write(home.join("gpg-agent.conf"), "allow-preset-passphrase\n").unwrap();
+    let pins = super::agent_pins(&home);
+    assert!(pins.contains(&home), "{pins:?}");
+    assert!(
+        pins.contains(&base.join("u")),
+        "its parent is this user's: {pins:?}"
+    );
+    assert!(!pins.contains(&PathBuf::from("/")), "{pins:?}");
+    for f in super::AGENT_FILES {
+        let p = home.join(f);
+        assert!(pins.contains(&p), "{f}: {pins:?}");
+        assert!(p.is_file(), "{f} is made");
+    }
+    assert_eq!(
+        std::fs::read_to_string(home.join("gpg-agent.conf")).unwrap(),
+        "allow-preset-passphrase\n",
+        "a file that is there is left as it is"
+    );
+    let mode = std::fs::metadata(home.join("scdaemon.conf"))
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o777, 0o600);
+    assert_eq!(std::fs::read(home.join("scd-event")).unwrap(), b"");
+    assert!(std::fs::read_to_string(home.join("trustlist.txt"))
+        .unwrap()
+        .contains("include-default"));
+
+    // From the start: the home the job environment names, in every child's mask.
+    let mut cfg = crate::Config::example();
+    cfg.server.state_dir = base.join("state").to_string_lossy().into_owned();
+    cfg.signing.key = Some("0123456789ABCDEF0123456789ABCDEF01234567".into());
+    let other = base.join("v/gnupg");
+    std::fs::create_dir_all(&other).unwrap();
+    let env = vec![
+        (
+            "GNUPGHOME".to_string(),
+            other.to_string_lossy().into_owned(),
+        ),
+        ("PATH".to_string(), "/nonexistent".to_string()),
+    ];
+    let sandbox = crate::sandbox::Sandbox::new(&Default::default(), &[], &[]);
+    super::cover_from_the_start(&cfg, &env, &sandbox);
+    let pin = sandbox.mask().pin;
+    assert!(pin.contains(&other), "{pin:?}");
+    assert!(pin.contains(&other.join("gpg-agent.conf")), "{pin:?}");
+    assert!(
+        other.join("gpg-agent.conf").is_file(),
+        "made before the first job"
+    );
+    assert!(sandbox
+        .mask_for(&env)
+        .pin
+        .contains(&other.join("common.conf")));
+
+    // A link on the way that this user could point elsewhere is found.
+    std::os::unix::fs::symlink(&home, base.join("linked")).unwrap();
+    assert_eq!(
+        super::replaceable_link(&base.join("linked/gpg-agent.conf")),
+        Some(base.join("linked"))
+    );
+    assert_eq!(super::replaceable_link(&home.join("gpg-agent.conf")), None);
+}
+
+/// The daemon presets only into the agent the setup vetted (the final read's B1): the same process,
+/// or one started since with the very same command line and files (a restart). An agent whose
+/// configuration changed (a file it reads, a HUP after a planted line) or that runs with another
+/// command line is not vetted, and gets nothing.
+#[test]
+fn only_the_vetted_agent_or_its_like_restarted_is_vetted() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().canonicalize().unwrap();
+    std::fs::write(home.join("gpg-agent.conf"), "allow-preset-passphrase\n").unwrap();
+    // A stand-in agent whose command line stays as it starts: `sh`, whose `sleep` is not its last
+    // command (a host's `sleep` may be a wrapper that execs again), once `sh` itself is running.
+    let spawn = |arg: &str| {
+        let child = std::process::Command::new("sh")
+            .arg("-c")
+            .arg(format!("sleep {arg}; :"))
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let path = format!("/proc/{}/cmdline", child.id());
+        for _ in 0..200 {
+            if std::fs::read(&path).is_ok_and(|c| c.starts_with(b"sh\0-c\0")) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        child
+    };
+    let mut first = spawn("30");
+    let cmdline = std::fs::read(format!("/proc/{}/cmdline", first.id())).unwrap();
+    let mut v = super::Vetted {
+        pid: first.id(),
+        start: super::started(first.id()).unwrap(),
+        reads: super::reads_of(&cmdline, &home, None).unwrap(),
+        home: home.clone(),
+        user: None,
+    };
+    assert_eq!(v.check(first.id()), Ok(()));
+
+    // A planted line in a file it reads: the same pid, but not the configuration vetted.
+    std::fs::write(
+        home.join("gpg-agent.conf"),
+        "allow-preset-passphrase\npinentry-program /tmp/planted\n",
+    )
+    .unwrap();
+    let err = v.check(first.id()).unwrap_err();
+    assert!(err.contains("gpg-agent.conf"), "{err}");
+    std::fs::write(home.join("gpg-agent.conf"), "allow-preset-passphrase\n").unwrap();
+    // A file made that was not there.
+    std::fs::write(home.join("scdaemon.conf"), "pcsc-driver /tmp/planted.so\n").unwrap();
+    assert!(v.check(first.id()).is_err());
+    std::fs::remove_file(home.join("scdaemon.conf")).unwrap();
+    assert_eq!(v.check(first.id()), Ok(()));
+
+    // Another command line: not the agent vetted.
+    let mut other = spawn("31");
+    let err = v.check(other.id()).unwrap_err();
+    assert!(err.contains("command line"), "{err}");
+
+    // The same command line in a new process (a restart): vetted, and it is the one from now on.
+    let _ = first.kill();
+    let _ = first.wait();
+    let mut again = spawn("30");
+    assert_eq!(v.check(again.id()), Ok(()));
+    assert_eq!(v.pid, again.id());
+    for c in [&mut other, &mut again] {
+        let _ = c.kill();
+        let _ = c.wait();
+    }
+    assert!(v.check(again.id()).is_err(), "gone");
 }
 
 /// With a stand-in gpgconf giving the extra socket a custom name in a shared directory, the
@@ -771,6 +954,26 @@ fn a_custom_socket_name_from_gpgconf_or_the_agents_conf_is_covered_from_the_star
         "{:?}",
         sandbox.mask().hide
     );
+
+    // `~/...` is the user's home's, as gpg-agent reads it (the final read's B2): that directory is
+    // covered, made when it is not there; never `/~`.
+    let user = base.join("user");
+    std::fs::create_dir_all(&user).unwrap();
+    std::fs::write(
+        home.join("gpg-agent.conf"),
+        "extra-socket ~/tilde-dir/x.sock\n",
+    )
+    .unwrap();
+    let mut with_home = env.clone();
+    with_home.push(("HOME".into(), user.to_string_lossy().into_owned()));
+    let found = super::sockets_before(&home, &with_home);
+    assert!(found.contains(&user.join("tilde-dir/x.sock")), "{found:?}");
+    assert!(!found.iter().any(|p| p.starts_with("/~")), "{found:?}");
+    let sandbox = crate::sandbox::Sandbox::new(&Default::default(), &[], &[]);
+    super::cover_from_the_start(&cfg, &with_home, &sandbox);
+    let hide = sandbox.mask().hide;
+    assert!(hide.contains(&user.join("tilde-dir")), "{hide:?}");
+    assert!(user.join("tilde-dir").is_dir());
 }
 
 /// What is covered of a GnuPG home that is a directory and not there yet is made, this user's
