@@ -6,8 +6,8 @@
 //! item that results is worked as any is: a builder on a branch of its own, the gate, the review, the join.
 //!
 //! **What changes for that one item, and nothing else**: the test the item names is in scope for editing. The
-//! loop never edits a test to dodge its own red, and a branch never carries a test edit for a failure it did not
-//! cause; here the failure is the item's cause and the edit is the item's work. The fixer's `tests` bound
+//! loop's fixer never edits a test to dodge its own red, and never carries a test edit for a failure it did not
+//! cause (a builder's own edits are held by the keel guard and the reviews, as before); here the failure is the item's cause and the edit is the item's work. The fixer's `tests` bound
 //! (`join::fix::bounds::tests`) lets that one test's own lines change (setup, a path, a command) and holds
 //! everything else it held: no other test of any file, no assertion changed or removed anywhere, no `#[ignore]`,
 //! and the keel guard on the fix's commit alone, which is the owner's and unchanged. The scope is read from the

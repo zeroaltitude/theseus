@@ -167,9 +167,10 @@ fn is_check(line: &str) -> bool {
 /// repair.
 ///
 /// `scope` is the tests an item has in scope for editing (a base red's own, issue 80: `backlog::base_red`): the file of
-/// such a test may change **only inside that one test function**, every hunk wholly in it ([`scoped_file`]); nothing
-/// else of this rule is looser, and an assertion changed or removed, an `#[ignore]`, and every other test are refused
-/// as before.
+/// such a test may change **only inside that one test function**, every hunk wholly in it ([`scoped_file`]), every line a
+/// plain statement that names no value a check reads ([`plain_edit`]); nothing else of this rule is looser, and an
+/// assertion changed or removed, an `#[ignore]`, and every other test are refused as before. That narrows a scoped edit;
+/// it does not prove the test still tests anything, which only the review of the diff reads.
 pub fn tests(
     p: &Place,
     dir: &Path,
@@ -237,13 +238,16 @@ fn scoped_file(
     path: &str,
     scope: &[(String, String)],
 ) -> bool {
-    if !base_red::allows_file(scope, path) || !plain_edit(&c.diff, path) {
+    if !base_red::allows_file(scope, path) {
         return false;
     }
     let show = |rev: &str| p.git_ok(dir, &["show", &format!("{rev}:{path}")]).ok();
     let (Some(was), Some(on_base)) = (show(before), show(base)) else {
         return false;
     };
+    if !plain_edit(&c.diff, path, &format!("{was}\n{on_base}")) {
+        return false;
+    }
     let hunks = hunk_balances(&c.diff, path);
     let own = |name: &str| base_red::allows(scope, path, name);
     !hunks.is_empty()
@@ -322,9 +326,138 @@ const FAIL_OPEN: &[&str] = &[
     "cfg(",
 ];
 
+/// The words, as whole words of the code outside its strings, a scoped edit may not add or remove, beside
+/// [`FAIL_OPEN`]: a `use` or an ` as ` can rename a macro or a function onto a check (`use std::dbg as assert_eq;`),
+/// and the rest end the process or defer what follows (`std::process::exit (0)`, with the space `FAIL_OPEN` misses).
+const FAIL_OPEN_WORDS: &[&str] = &[
+    "use",
+    "as",
+    "extern",
+    "async",
+    "await",
+    "return",
+    "exit",
+    "_exit",
+    "abort",
+    "if",
+    "match",
+    "while",
+    "loop",
+    "for",
+    "break",
+    "continue",
+    "fn",
+    "mod",
+    "unsafe",
+    "impl",
+    "trait",
+    "struct",
+    "enum",
+    "union",
+    "type",
+    "const",
+    "static",
+    "macro_rules",
+    "catch_unwind",
+    "set_hook",
+    "should_panic",
+    "cfg",
+    "ignore",
+];
+
+/// `text` with the contents of its string literals left out, and its whole words. None when a string is not closed
+/// on the line (a fix that opens one above a check and closes it below has made the check string data), or the line
+/// opens a raw string or a raw identifier (`r"`, `r#`, `br"`, `cr"`), which no counting of quotes reads.
+fn code_of(text: &str) -> Option<String> {
+    let (mut out, mut in_str, mut esc, mut prev) = (String::new(), false, false, ' ');
+    for c in text.chars() {
+        if in_str {
+            match (esc, c) {
+                (true, _) => esc = false,
+                (false, '\\') => esc = true,
+                (false, '"') => {
+                    in_str = false;
+                    out.push('"');
+                }
+                _ => {}
+            }
+        } else {
+            if prev == 'r' && (c == '"' || c == '#') {
+                return None;
+            }
+            if c == '"' {
+                in_str = true;
+            }
+            out.push(c);
+        }
+        prev = c;
+    }
+    (!in_str).then_some(out)
+}
+
+/// The whole words of `code`, each with the character before it and the one after it (spaces skipped).
+fn words(code: &str) -> Vec<(char, &str, char)> {
+    let b = code.as_bytes();
+    let word = |c: u8| c.is_ascii_alphanumeric() || c == b'_';
+    let (mut out, mut i) = (Vec::new(), 0);
+    while i < b.len() {
+        if !word(b[i]) {
+            i += 1;
+            continue;
+        }
+        let start = i;
+        while i < b.len() && word(b[i]) {
+            i += 1;
+        }
+        if b[start].is_ascii_digit() {
+            continue;
+        }
+        let before = code[..start].trim_end().chars().next_back().unwrap_or(' ');
+        let after = code[i..].trim_start().chars().next().unwrap_or(' ');
+        out.push((before, &code[start..i], after));
+    }
+    out
+}
+
+/// The names `file`'s checks read: each word of a check line ([`is_check`]) that is not a macro, a call, a method, a
+/// field or a path segment, nor a word of the language (`Some`, `None`, `true`, ...). A scoped edit that names one
+/// can rebind or change the value a check reads (`let output = ...` above `assert!(output.status.success())`).
+fn checked_names(file: &str) -> Vec<String> {
+    const LANGUAGE: &[&str] = &[
+        "Some", "None", "Ok", "Err", "true", "false", "self", "Self", "crate", "super", "mut",
+        "ref", "let", "in", "as", "_",
+    ];
+    let mut out: Vec<String> = Vec::new();
+    for l in file
+        .lines()
+        .filter(|l| is_check(l) && !l.trim().starts_with("#["))
+    {
+        let code = code_of(l).unwrap_or_else(|| l.to_string());
+        for (before, w, after) in words(&code) {
+            let named = !matches!(before, '.' | ':')
+                && !matches!(after, '!' | '(' | ':')
+                && !LANGUAGE.contains(&w);
+            if named && !out.iter().any(|o| o == w) {
+                out.push(w.to_string());
+            }
+        }
+    }
+    out
+}
+
 /// Whether every line the fix adds to or removes from `path` is a plain statement (see [`FAIL_OPEN`]). A line of a
-/// string literal that merely holds such a word is refused too: a fix that does that is read by the owner.
-fn plain_edit(diff: &str, path: &str) -> bool {
+/// string literal that merely holds such a word is refused too: a fix that does that is read by the owner. Beside
+/// those words, each line must close every string it opens and open no raw string, hold none of
+/// [`FAIL_OPEN_WORDS`], no closure bar (`|`), and as many `(`/`[` as `)`/`]` (never closing one first), so it cannot
+/// make the next line string data, a closure that is never called or a macro's ignored input
+/// (`let _ = stringify!(` above a check); and it may not name a name `checks` read ([`checked_names`] of the file as it
+/// was), so it cannot rebind or change what a check reads by that name.
+///
+/// This narrows what a fix can do; it does not prove the edited test still tests anything (an alias made before the
+/// edit, global state, an environment variable can each still change what a check sees). A scoped edit is shown to
+/// the reviewer as the edit of a test.
+fn plain_edit(diff: &str, path: &str, checks: &str) -> bool {
+    let checked = checked_names(checks);
     let mut on = false;
     for l in diff.lines() {
         if let Some(f) = l.strip_prefix("--- ") {
@@ -332,6 +465,28 @@ fn plain_edit(diff: &str, path: &str) -> bool {
         } else if l.starts_with("+++ ") || !on {
         } else if let Some(text) = l.strip_prefix(['+', '-']) {
             if FAIL_OPEN.iter().any(|w| text.contains(w)) {
+                return false;
+            }
+            let Some(code) = code_of(text) else {
+                return false;
+            };
+            let (mut depth, mut sound) = (0i64, true);
+            for c in code.chars() {
+                match c {
+                    '(' | '[' => depth += 1,
+                    ')' | ']' => depth -= 1,
+                    '|' => sound = false,
+                    _ => {}
+                }
+                sound &= depth >= 0;
+            }
+            if !sound || depth != 0 {
+                return false;
+            }
+            if words(&code)
+                .iter()
+                .any(|(_, w, _)| FAIL_OPEN_WORDS.contains(w) || checked.iter().any(|n| n == w))
+            {
                 return false;
             }
         }
@@ -358,7 +513,9 @@ fn inline(
         let (Some(was), Some(on_base)) = (show(before, path), show(base, path)) else {
             continue;
         };
-        let own = |name: &str| base_red::allows(scope, path, name) && plain_edit(&c.diff, path);
+        let checks = format!("{was}\n{on_base}");
+        let own =
+            |name: &str| base_red::allows(scope, path, name) && plain_edit(&c.diff, path, &checks);
         if let Some(r) = super::regions::touched_except(&was, &on_base, &hunks, &own) {
             return Some(Refusal::new(
                 "tests",

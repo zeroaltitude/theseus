@@ -7,7 +7,7 @@ use crate::rsi::tests_tree::{fixture, git, Fixture};
 const FILE: &str = "crates/a/src/config/tests_cwd.rs";
 const TEST: &str = "config::tests_cwd::the_scoped";
 
-const BEFORE: &str = "fn helper() {}\n\n#[test]\nfn the_scoped() {\n    let dir = \"/a/path/of/a/developer\";\n    assert_eq!(dir.len(), 22);\n}\n\n#[test]\nfn the_other() {\n    let dir = \"/another\";\n    assert_eq!(dir.len(), 8);\n}\n";
+const BEFORE: &str = "fn helper() {}\n\n#[test]\nfn the_scoped() {\n    let root = \"/a/path/of/a/developer\";\n    let dir = root;\n    assert_eq!(dir.len(), 22);\n}\n\n#[test]\nfn the_other() {\n    let dir = \"/another\";\n    assert_eq!(dir.len(), 8);\n}\n";
 
 /// A tree with `FILE` on main, and a commit on top that makes `after` of it; the bound's answer for `scope`.
 fn judged(after: &str, scope: &[(String, String)]) -> Option<(String, String)> {
@@ -80,8 +80,8 @@ fn the_rest_of_the_opened_file_stays_closed() {
     assert_eq!(bound, "tests");
     assert!(why.contains(FILE), "{why}");
     let early = BEFORE.replace(
-        "let dir = \"/a/path/of/a/developer\";",
-        "let dir = \"/tmp\";\n}\n\nfn smuggled() {",
+        "let root = \"/a/path/of/a/developer\";",
+        "let root = \"/tmp\";\n}\n\nfn smuggled() {",
     );
     assert!(
         judged(&early, &scope()).is_some(),
@@ -94,8 +94,8 @@ fn the_rest_of_the_opened_file_stays_closed() {
 #[test]
 fn a_scoped_edit_may_not_skip_the_test_or_add_a_boundary() {
     let skip = BEFORE.replace(
-        "    let dir = \"/a/path/of/a/developer\";\n",
-        "    let dir = \"/a/path/of/a/developer\";\n    if !std::path::Path::new(dir).exists() { return; }\n",
+        "    let root = \"/a/path/of/a/developer\";\n",
+        "    let root = \"/a/path/of/a/developer\";\n    if !std::path::Path::new(root).exists() { return; }\n",
     );
     assert!(judged(&skip, &scope()).is_some(), "an early return");
     let comment = BEFORE.replace(
@@ -133,7 +133,13 @@ fn an_assertion_another_test_and_an_ignore_stay_refused_in_scope() {
     let assertion = BEFORE.replace("assert_eq!(dir.len(), 22)", "assert_eq!(dir.len(), 4)");
     let (bound, why) = judged(&assertion, &scope()).expect("an assertion is never in scope");
     assert_eq!(bound, "tests");
-    assert!(why.contains("weakens a test"), "{why}");
+    // The assertion names the value it checks, so the plain-statement rule refuses the file before the check rule reads
+    // the line: either refusal is the assertion's.
+    assert!(
+        why.contains("weakens a test")
+            || why.contains("a test file that existed before the branch"),
+        "{why}"
+    );
     let neighbour = BEFORE.replace("let dir = \"/another\"", "let dir = \"/elsewhere\"");
     let (bound, why) = judged(&neighbour, &scope()).expect("another test is not in scope");
     assert_eq!(bound, "tests");
@@ -148,5 +154,63 @@ fn an_assertion_another_test_and_an_ignore_stay_refused_in_scope() {
     assert!(
         judged(&ignored, &scope()).is_some(),
         "an #[ignore] is never in scope"
+    );
+}
+
+/// KEY (issue 80, final read B2): a scoped edit cannot neuter a check without touching its line. Each of these leaves
+/// every assertion line as it was, every hunk inside the test and the braces even, and each is refused: the check made
+/// string data (a plain or a raw string opened above it and closed below), a macro renamed onto it, the value it reads
+/// rebound, the check made a macro's ignored input or a closure that is never called, and the process ended first.
+#[test]
+fn a_scoped_edit_cannot_neuter_a_check() {
+    let check = "    assert_eq!(dir.len(), 22);\n";
+    let around =
+        |above: &str, below: &str| BEFORE.replacen(check, &format!("{above}{check}{below}"), 1);
+    for (after, what) in [
+        (
+            around("    let _ = \"\n", "    \";\n"),
+            "a string around the check",
+        ),
+        (
+            around("    let _ = r#\"a\"\n", "    \"b\"#;\n"),
+            "a raw string around the check",
+        ),
+        (
+            around("    use std::dbg as assert_eq;\n", ""),
+            "a macro renamed onto the check",
+        ),
+        (
+            around("    let dir = \"/tmp/x\";\n", ""),
+            "the checked value rebound",
+        ),
+        (
+            around("    let _ = stringify!(\n", "    );\n"),
+            "the check a macro's ignored input",
+        ),
+        (
+            around("    let _never = ||\n", ""),
+            "the check a closure never called",
+        ),
+        (
+            around("    std::process::exit (0);\n", ""),
+            "the process ended first",
+        ),
+    ] {
+        assert_ne!(after, BEFORE, "{what}: the fixture changed nothing");
+        let refused = judged(&after, &scope());
+        assert!(
+            matches!(&refused, Some((bound, _)) if bound == "tests"),
+            "{what}: {refused:?}"
+        );
+    }
+    // The control: a plain setup line of the test, which no check reads by name, may still change.
+    let setup = BEFORE.replace(
+        "let root = \"/a/path/of/a/developer\";",
+        "let root = \"/tmp/a/b\";",
+    );
+    assert_eq!(
+        judged(&setup, &scope()),
+        None,
+        "a setup line no check names"
     );
 }

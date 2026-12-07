@@ -20,7 +20,10 @@ second look (`rerun::second_look`, a failed test the change cannot reach that pa
 `base_red::look` runs the failed tests that **the change cannot reach** (`reach::apart`) on the commit the branch was
 cut from (a build: the merge base with `origin/main`; the join: the main the merge was made on): a detached tree of
 that commit, beside the item's trees and never under them, sharing the item's build folder, run in the same L1 view by
-the same code that runs a second look (`tree::rerun_tests_named`). The tree is removed when the run ends, whatever
+the same code that runs a second look (`tree::rerun_tests_named`). That is not the gate's own test environment: the gate's suite runs
+under `routine_test` (its own `HOME`, `TMPDIR`, `XDG_*`, git and socket settings) and the base run does not, so a
+failure whose words carry the environment reads differently on the two and stays counted against the branch, and a
+base can fail for a cause the gate never had (it is still a base red only when its words are the branch's). The tree is removed when the run ends, whatever
 way it ends, and a tree an earlier call left is cleared first.
 
 A failed test is a **base red** only when all of this holds; anything less leaves it counted against the branch:
@@ -65,8 +68,13 @@ as a keel class). Its item says: repair this red test; it is in scope for editin
 
 **What that scope changes, and nothing else**: the fixer's `tests` bound (`join::fix::bounds::tests`) lets the lines of
 that one test function change, **every hunk wholly inside it**, and every line it adds or removes a **plain statement**: no
-brace, block comment, `return`, `if`, `match`, loop, `fn`, `mod`, attribute or `cfg` (`bounds::plain_edit`), so a fix cannot
-skip the test, close it early to start other code, or hide a boundary in a comment; a fix that needs more is the owner's; the rest of its file, a helper, an import, a constant, a neighbour, stays closed. The
+brace, block comment, `return`, `if`, `match`, loop, `fn`, `mod`, attribute or `cfg`, no `use` or ` as `, no closure bar, no string
+left open or raw string opened, no `(` or `[` left open, and no name that a check of the file reads (`bounds::plain_edit`).
+That refuses the routes found so far: an early return, a test closed early to start other code, a boundary hidden in a
+comment, a check made string data or a macro's ignored input, a macro renamed onto a check, the checked value rebound.
+**It narrows what a fix can do; it does not prove the edited test still tests anything**: an alias made before the edit,
+global state or an environment variable can still change what a check sees, and only the review of the fix's diff
+reads that. A fix that needs more is the owner's; the rest of its file, a helper, an import, a constant, a neighbour, stays closed. The
 test is named by its package and its whole module ancestry (`backlog::base_red::file_of`), and only a test in a module
 of its own file (`a/b/tests_c.rs`, `a/b/tests.rs`) is resolved: an inline module is never (a file can hold several), nor
 an integration test binary, a `#[path]` module or two functions of one name; another package's or directory's file of the
@@ -76,9 +84,10 @@ evidence its producer's own (`by = self-backlog`; a model's call to `task.close`
 the digest must agree with the title, and one test is the most it can name (`base_red::scope_of`). The two files that
 decide what is waived and what is granted (`rsi/base_red.rs`, `rsi/backlog/base_red.rs`) are in the fixer's JUDGE list:
 no fix may edit them. Still refused whatever the scope: an assertion changed or removed anywhere, an
-`#[ignore]`, every other test of every file, and the keel guard on the fix's commit alone. **A branch never carries a
-test edit for a failure it did not cause**: the only branch that may edit a base red's test is the item that was filed
-for that red.
+`#[ignore]`, every other test of every file, and the keel guard on the fix's commit alone. **A fix never carries a
+test edit for a failure it did not cause**: the only fix that may edit a base red's test is the fix on the item that was
+filed for that red. This binds the fixer alone (`bounds::tests` is the fixer's bound): a builder on any item can still
+edit an existing test, held by the keel guard and the reviews only, as before this issue.
 
 ## Line 4: the view's own faults
 
