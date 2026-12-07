@@ -612,7 +612,7 @@ pub async fn propose(
     place.stop = Some(stop_of(&core, tc.execution_id));
     let (p, item) = (place.clone(), i.item.clone());
     let found = blocking(move || Ok(tree::find(&p, &item))).await?;
-    let Some(mut t) = found else {
+    let Some(t) = found else {
         if let Some(why) = halted_now {
             return Err(format!("Not run: {why}."));
         }
@@ -641,8 +641,7 @@ pub async fn propose(
     }
     // A branch that has its report is done: another attempt is a new branch; one whose fix a
     // restart cut short is put back to before the fix first (issue 36, round 2).
-    let cut;
-    (t, cut) = fixing::prepared(&core, board, &place, t, i.item.trim()).await?;
+    let (t, cut) = fixing::prepared(&core, board, &place, t, i.item.trim()).await?;
     let mut a = Attempt {
         i: &i,
         tree: t,

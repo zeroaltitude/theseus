@@ -89,7 +89,7 @@ fn the_scope_is_what_the_nights_own_evidence_names_and_nothing_a_word_can_widen(
         "Base red: theseus-core config_change::tests_own_command::a_test",
     );
     assert_eq!(
-        scope_from(&[good.clone()]),
+        scope_from(std::slice::from_ref(&good)),
         [(
             "theseus-core".to_string(),
             "config_change::tests_own_command::a_test".to_string()
@@ -101,10 +101,7 @@ fn the_scope_is_what_the_nights_own_evidence_names_and_nothing_a_word_can_widen(
         "Base red: theseus-core rsi::join::tests::everything",
     );
     let other = evidence("cause:turn.failed:timeout", "Base red: theseus-core a::b");
-    let none = TaskEvidence {
-        note: None,
-        ..good.clone()
-    };
+    let none = TaskEvidence { note: None, ..good };
     assert!(scope_from(&[widened, other, none]).is_empty());
 }
 
@@ -121,7 +118,7 @@ fn only_the_nights_own_evidence_names_a_scope_and_only_one_test() {
         )
     };
     let night = pair("self-backlog", binary, test);
-    assert_eq!(scope_from(&[night.clone()]).len(), 1);
+    assert_eq!(scope_from(std::slice::from_ref(&night)).len(), 1);
     assert!(
         scope_from(&[pair("sess_a_model_s_own_call", binary, test)]).is_empty(),
         "a writer's own name"
