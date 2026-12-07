@@ -79,6 +79,14 @@ pub struct MaskSpec {
     /// ([`MaskDoor`]); at most [`MAX_DOORS`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub doors: Vec<MaskDoor>,
+    /// Paths held in place, each bound onto itself before any other cover (issue 79, the final
+    /// read's B1): a file shown as it is but read-only, a directory as it is and as writable as it
+    /// was. A mount point can be neither renamed nor removed in the child's namespace (EBUSY), so
+    /// no job can write a pinned file, nor put another file or directory in a pinned one's place,
+    /// nor move a pinned directory away with the covers inside it. Every other place either is seen
+    /// at is pinned the same way.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pin: Vec<PathBuf>,
 }
 
 /// A directory shown but for some of its entries (issue 77, line 1): a read-only tmpfs over it,
@@ -147,6 +155,7 @@ pub enum Step {
     Own,
     Veil,
     Shown,
+    Pin,
 }
 
 impl Step {
@@ -154,7 +163,7 @@ impl Step {
         use Step::*;
         [
             Namespaces, Setgroups, UidMap, GidMap, Private, Stage, Empty, File, Dir, NoNewPrivs,
-            Own, Veil, Shown,
+            Own, Veil, Shown, Pin,
         ]
         .into_iter()
         .find(|s| *s as i32 == n)
@@ -176,6 +185,7 @@ impl Step {
             Step::Own => "mounting a directory of its own",
             Step::Veil => "veiling a directory",
             Step::Shown => "showing a veiled directory's entry",
+            Step::Pin => "holding a path in place",
         }
     }
 }
@@ -200,6 +210,10 @@ pub struct Mask {
     cwd: Option<CString>,
     /// The doors, bound once `own` is made ([`MAX_DOORS`] at most).
     doors: Vec<Door>,
+    /// The paths held in place, each with whether it is a directory, before any other cover.
+    pins: Vec<(CString, bool)>,
+    /// Every path held in place, each alias included, for the tests.
+    pub pinned: Vec<PathBuf>,
     /// Every path covered, each alias included, for the job's record and the tests.
     pub covered: Vec<PathBuf>,
     /// Where each door is shown in the child, for the tests.
@@ -356,6 +370,17 @@ impl Mask {
         let mounts = Mounts::read();
         let mut covers = Covers::default();
         let (veils, veiled) = veils_of(spec, &mounts, &mut covers)?;
+        let mut pinned: Vec<(PathBuf, bool)> = Vec::new();
+        for p in spec.pin.iter().filter(|p| p.is_absolute()) {
+            let Some((real, is_dir)) = there(p) else {
+                continue;
+            };
+            for at in std::iter::once((real.clone(), is_dir)).chain(mounts.exposed(&real)) {
+                if !pinned.contains(&at) {
+                    pinned.push(at);
+                }
+            }
+        }
         for p in spec.hide.iter().filter(|p| p.is_absolute()) {
             let Some((real, is_dir)) = there(p) else {
                 continue;
@@ -422,6 +447,11 @@ impl Mask {
             veils,
             cwd,
             doors,
+            pins: pinned
+                .iter()
+                .map(|(p, d)| Ok((c(p)?, *d)))
+                .collect::<io::Result<_>>()?,
+            pinned: pinned.into_iter().map(|(p, _)| p).collect(),
             covered,
             shown,
         })
@@ -441,6 +471,11 @@ impl Mask {
         let mut held: [libc::c_int; MAX_DOORS] = [-1; MAX_DOORS];
         for (fd, d) in held.iter_mut().zip(&self.doors) {
             *fd = d.open();
+        }
+        // Held in place before any cover, so each cover inside a pinned directory is made in the
+        // pinned mount and moves nowhere with it.
+        for (at, is_dir) in &self.pins {
+            pin(at, *is_dir)?;
         }
         for v in &self.veils {
             veil(v)?;
@@ -556,6 +591,55 @@ unsafe fn cover_file(empty: &CStr, f: &CStr) -> Result<(), (Step, libc::c_int)> 
         };
     }
     read_only(f).map_err(|e| (Step::File, e))
+}
+
+/// The path `at` bound onto itself, its own mounts with it, so it is a mount point of the child's
+/// namespace (no rename or removal of it there: EBUSY), and made read-only when it is a file
+/// (`MaskSpec::pin`); passed over when it is gone.
+unsafe fn pin(at: &CStr, is_dir: bool) -> Result<(), (Step, libc::c_int)> {
+    let flags = libc::MS_BIND | libc::MS_REC;
+    if libc::mount(at.as_ptr(), at.as_ptr(), NULL, flags, NULL.cast()) != 0 {
+        return match errno() {
+            libc::ENOENT => Ok(()),
+            n => Err((Step::Pin, n)),
+        };
+    }
+    if is_dir {
+        return Ok(());
+    }
+    read_only_as_is(at).map_err(|e| (Step::Pin, e))
+}
+
+/// The bind at `at` made read-only with every other flag of its mount kept: it is a mount copied
+/// into this namespace, whose flags are locked (`nosuid`, `nodev`, `noexec`, the atime ones), and a
+/// remount that changed one would be refused.
+unsafe fn read_only_as_is(at: &CStr) -> Result<(), libc::c_int> {
+    // statvfs's flags are the kernel's own (`ST_VALID`, since 2.6.36): no mount table is read.
+    let mut st: libc::statvfs = std::mem::zeroed();
+    if libc::statvfs(at.as_ptr(), &mut st) != 0 {
+        return Err(errno());
+    }
+    let has = st.f_flag as libc::c_ulong;
+    let mut flags = libc::MS_REMOUNT | libc::MS_BIND | libc::MS_RDONLY;
+    for (kept, as_flag) in [
+        (libc::ST_NOSUID, libc::MS_NOSUID),
+        (libc::ST_NODEV, libc::MS_NODEV),
+        (libc::ST_NOEXEC, libc::MS_NOEXEC),
+        (libc::ST_NOATIME, libc::MS_NOATIME),
+        (libc::ST_NODIRATIME, libc::MS_NODIRATIME),
+        (libc::ST_RELATIME, libc::MS_RELATIME),
+    ] {
+        if has & kept != 0 {
+            flags |= as_flag;
+        }
+    }
+    if has & (libc::ST_NOATIME | libc::ST_RELATIME) == 0 {
+        flags |= libc::MS_STRICTATIME;
+    }
+    match libc::mount(NULL, at.as_ptr(), NULL, flags, NULL.cast()) {
+        0 => Ok(()),
+        _ => Err(errno()),
+    }
 }
 
 /// A fresh, empty, read-only tmpfs over the directory at `d`; passed over when `d` is gone.

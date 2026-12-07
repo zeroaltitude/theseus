@@ -702,6 +702,82 @@ fn bind_parts(f: &Floor) -> i32 {
     0
 }
 
+/// A pinned directory and file (issue 79, the final read's B1: gpg-agent's home and its
+/// gpg-agent.conf): the file is shown as it is and cannot be written, removed or replaced; the
+/// directory cannot be moved away (with the covers inside it) nor have another put in its place,
+/// and stays as writable as it was; a namespace the child makes lifts none of it. The control: the
+/// same home hidden in part but not pinned can be moved away whole, the hole the pin closes.
+#[test]
+fn a_pinned_file_and_directory_stay_where_they_are_and_as_they_are() {
+    let f = floor();
+    let home = f.base.join("gnupg");
+    std::fs::create_dir_all(home.join("keys")).unwrap();
+    std::fs::write(home.join("keys/key"), STORE).unwrap();
+    std::fs::write(home.join("agent.conf"), "REAL-CONF\n").unwrap();
+    let conf = home.join("agent.conf");
+    let spec = MaskSpec {
+        hide: vec![home.join("keys")],
+        pin: vec![home.clone(), conf.clone()],
+        ..MaskSpec::default()
+    };
+    let m = Mask::new(&spec).unwrap();
+    assert!(
+        m.pinned.contains(&home) && m.pinned.contains(&conf),
+        "{:?}",
+        m.pinned
+    );
+    let script = format!(
+        "h={h}; b={b}; cat $h/agent.conf; \
+         echo planted >> $h/agent.conf 2>/dev/null && echo WROTE-CONF; \
+         printf 'pinentry-program /tmp/p\\n' > $h/new.conf; \
+         mv -f $h/new.conf $h/agent.conf 2>/dev/null && echo REPLACED-CONF; \
+         rm -f $h/agent.conf 2>/dev/null; test -e $h/agent.conf || echo REMOVED-CONF; \
+         mv $h $b/moved 2>/dev/null && echo MOVED-HOME; \
+         echo lock > $h/lockfile && echo WROTE-LOCK; \
+         if command -v unshare >/dev/null; then unshare -Urm sh -c \
+           'umount -l {h}/agent.conf 2>/dev/null; umount -l {h} 2>/dev/null; \
+            echo planted >> {h}/agent.conf 2>/dev/null && echo NESTED-WROTE; \
+            mv {h} {b}/moved 2>/dev/null && echo NESTED-MOVED; true'; fi; \
+         echo the-end",
+        h = home.display(),
+        b = f.base.display(),
+    );
+    let (out, _) = run(Some(&m), &script, &f.base);
+    assert!(
+        out.contains("REAL-CONF") && out.contains("the-end"),
+        "{out}"
+    );
+    for bad in [
+        "WROTE-CONF",
+        "REPLACED-CONF",
+        "REMOVED-CONF",
+        "MOVED-HOME",
+        "NESTED-WROTE",
+        "NESTED-MOVED",
+    ] {
+        assert!(!out.contains(bad), "{bad}: {out}");
+    }
+    assert!(out.contains("WROTE-LOCK"), "the home stays writable: {out}");
+    assert_eq!(std::fs::read_to_string(&conf).unwrap(), "REAL-CONF\n");
+    assert_eq!(
+        std::fs::read_to_string(home.join("keys/key")).unwrap(),
+        STORE
+    );
+    assert!(!f.base.join("moved").exists());
+
+    // The control: hidden in part, not pinned, the home moves away whole, its cover with it, and
+    // another takes its place.
+    let unpinned = Mask::new(&hiding(&[&home.join("keys")])).unwrap();
+    let swap = format!(
+        "mv {h} {b}/moved && mkdir {h} && echo planted > {h}/agent.conf && echo SWAPPED",
+        h = home.display(),
+        b = f.base.display(),
+    );
+    let (out, _) = run(Some(&unpinned), &swap, &f.base);
+    assert!(out.contains("SWAPPED"), "{out}");
+    assert_eq!(std::fs::read_to_string(&conf).unwrap(), "planted\n");
+}
+
 /// A daemon that runs as root gets no mask: root keeps every capability over
 /// a namespace of its own, so a cover could be lifted.
 #[test]
