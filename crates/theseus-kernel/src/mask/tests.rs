@@ -395,6 +395,7 @@ fn a_door_whose_socket_is_not_the_daemons_own_is_not_bound() {
             as_daemons(&link, "linked"),
             as_daemons(&real, "real"),
         ],
+        ..MaskSpec::default()
     };
     let m = Mask::new(&spec).unwrap();
     let script = format!(
@@ -463,6 +464,7 @@ fn a_door_is_shown_inside_a_private_directory_and_its_own_place_stays_hidden() {
                 ino: 0,
             },
         ],
+        ..MaskSpec::default()
     };
     let m = Mask::new(&spec).unwrap();
     assert_eq!(m.shown, vec![at.clone()]);
