@@ -78,6 +78,17 @@ fn what_changes_between_runs_is_no_part_of_the_words() {
         )],
     );
     assert_eq!(signatures(&one), signatures(&two));
+    // A different message, a different place and a different number are different words; so is a different stable path.
+    for different in ["the join did not land: /tmp/theseus-test-Zq81xA/other-file at 127.0.0.1:50122 head 1ee6909337170083",
+                      "the join did not land: /tmp/input/filter-ran at 127.0.0.1:50122 head 1ee6909337170083"] {
+        assert_ne!(signatures(&one), signatures(&suite_of(3, &[("b", "t", AT, different)])), "{different}");
+    }
+    let numbers = |n: &str| signatures(&suite_of(3, &[("b", "t", AT, &format!("left: {n}"))]));
+    assert_ne!(
+        numbers("10000000"),
+        numbers("20000000"),
+        "a plain number is kept"
+    );
     // A different message, a different place, and a count are all different words.
     let message = suite_of(3, &[("b", "t", AT, "the join landed")]);
     let place = suite_of(
@@ -101,6 +112,41 @@ fn a_failure_with_no_panic_has_no_words_to_compare() {
                0.1s] b t\n";
     assert_eq!(signatures(log)[&failed("b", "t")], None);
     assert_eq!(signature(&["no panic here"]), None);
+}
+
+/// A test's printed text is data: a second panic line, one in the standard output, a message too long to compare
+/// whole, and a block with no standard-error section all leave a failure with no words to compare.
+#[test]
+fn printed_text_cannot_stand_for_the_panic() {
+    let panic = "    thread 'x' (7) panicked at crates/b/src/job.rs:12:5:\n    boom\n    note: run with `RUST_BACKTRACE=1`\n";
+    let wrap = |out: &str, err: &str| {
+        format!("    Starting 1 test across 1 binary\n        FAIL [ 0.1s] b t\n  stdout ───\n\n{out}  stderr ───\n\n{err}     Summary [ 0.1s] 1 test run: 0 passed, 1 failed, 0 skipped\n        FAIL [ 0.1s] b t\n")
+    };
+    let sig = |log: &str| signatures(log)[&failed("b", "t")].clone();
+    assert!(sig(&wrap("", panic)).is_some());
+    assert_eq!(
+        sig(&wrap(panic, "")),
+        None,
+        "a panic line printed to the standard output"
+    );
+    assert_eq!(
+        sig(&wrap("", &format!("{panic}{panic}"))),
+        None,
+        "two panic lines: a printed one hides the real"
+    );
+    let long = format!(
+        "    thread 'x' (7) panicked at a.rs:1:1:\n{}",
+        "    line\n".repeat(300)
+    );
+    assert_eq!(sig(&wrap("", &long)), None, "never a cut message");
+    let not_a_thread = "    a log line that says panicked at a.rs:1:1: boom\n";
+    assert_eq!(
+        sig(&wrap("", not_a_thread)),
+        None,
+        "not a thread's panic line"
+    );
+    let no_section = "    Starting 1 test across 1 binary\n        FAIL [ 0.1s] b t\n    thread 'x' panicked at a.rs:1:1:\n    boom\n     Summary [ 0.1s] 1 test run: 0 passed, 1 failed, 0 skipped\n        FAIL [ 0.1s] b t\n";
+    assert_eq!(sig(no_section), None);
 }
 
 /// The first block of a test is its own: the summary's repeat of its status line adds none.

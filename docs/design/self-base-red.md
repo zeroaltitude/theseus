@@ -27,9 +27,15 @@ A failed test is a **base red** only when all of this holds; anything less leave
 
 - the base run's log reads whole (one summary, no timeout, signal or leak, every `FAIL` counted): a base that did not
   build proves nothing;
-- the test fails there **in the same words**: the location of its first panic and the panic's message, with a
-  temporary directory, a loopback port and a long hexadecimal run left out (`base_red::signature`). A test that fails
-  on the base for one reason and on the branch for another is the branch's: its own cause does not hide behind main's;
+- the base run **ended as a failed suite ends** (nextest's exit 100, never a kill or a cut) and its log reads whole;
+- the test fails there **in the same words**: its standard-error section holds exactly one `thread '...' panicked at`
+  line, and the place and the whole message (never a cut one, never a second panic line, never one printed to the
+  standard output) are equal on both runs, with only the random name of a temporary directory (`/tmp/.tmp*`,
+  `/tmp/theseus-test-*`), a loopback port, and a hash or id (eight or more characters with both digits and letters)
+  left out (`base_red::signature`). A plain number, a stable path or a word is kept, so two causes with different
+  values are never the same. A test that fails on the base for one reason and on the branch for another is the
+  branch's: its own cause does not hide behind main's. What a test prints is data, not a verdict: this is one
+  comparison, never the proof alone;
 - the change **cannot reach** the test. A failure the change can reach is never run on the base and never a base red
   (`reach::apart` is weaker than true reach, and a change to the code a test is built from could add a second cause
   under the same words). A gate whose failures are all reached makes no base run.
@@ -57,9 +63,16 @@ test is one cause on every night and in every branch's gate, folded as any cause
 as a keel class). Its item says: repair this red test; it is in scope for editing; nothing else of a test is.
 
 **What that scope changes, and nothing else**: the fixer's `tests` bound (`join::fix::bounds::tests`) lets the lines of
-that one test change, and its file. The scope is read from the item's own evidence, written by the night that filed
-it, only when the evidence's cause digest says the title is that test's (`base_red::scope_of`), so no model's word
-and no branch's file widens it. Still refused whatever the scope: an assertion changed or removed anywhere, an
+that one test function change, **every hunk wholly inside it** and with sound braces (a hunk that ends the test early
+to start other code is refused); the rest of its file, a helper, an import, a constant, a neighbour, stays closed. The
+test is named by its package and its whole module ancestry (`backlog::base_red::file_of`): another package's file or
+another directory's of the same module and test name is not it, an integration test binary, a `#[path]` module or two
+functions of one name are no file at all, and a `#[cfg(test)]` module is never what a scope names. The scope is read
+from the item's own evidence, written by the night that filed it: the item must be the backlog's own filing, the
+evidence its producer's own (`by = self-backlog`; a model's call to `task.close` records its own session there),
+the digest must agree with the title, and one test is the most it can name (`base_red::scope_of`). The two files that
+decide what is waived and what is granted (`rsi/base_red.rs`, `rsi/backlog/base_red.rs`) are in the fixer's JUDGE list:
+no fix may edit them. Still refused whatever the scope: an assertion changed or removed anywhere, an
 `#[ignore]`, every other test of every file, and the keel guard on the fix's commit alone. **A branch never carries a
 test edit for a failure it did not cause**: the only branch that may edit a base red's test is the item that was filed
 for that red.
@@ -68,6 +81,18 @@ for that red.
 
 What the 2026-11-27 and 2026-12-03 reds were, and what is repaired: `~/reports/theseus-b232-selfheal/step1.md` (the
 classification), summarised in `crates/theseus-core/src/sandbox/self_build.rs`'s record of what the view holds.
+
+## Residual risks, stated
+
+- **Reach is a name-based reading.** `reach::apart` is weaker than true reach (a change to module A can break module B's
+  test; its own doc says so). A branch that does that to a test that is *already* red on main, with exactly the same
+  panic place and message, would be read as main's. The base run, the equal words and the join's input hold narrow it;
+  nothing here closes it. A fully conservative reading (any edit in the test's package, or one it depends on, reaches
+  it) would stop this ever rescuing a `theseus-core` test, which is nearly every test: the owner's call (below).
+- **The base shares the item's build folder.** The base's workspace crates have other paths, so their units, and their
+  build-script outputs, are separate; the registry's are shared and are made from the base's own lock. A test that
+  reads state a branch's build wrote into the folder could fail on the base for that reason. A private folder is a cold
+  build of every dependency per red gate (about 20 GB of disk on a host whose disk has frozen it once).
 
 ## What is not decided here
 

@@ -12,12 +12,13 @@
 //! folder, so a base's own build and the branch's differ in nothing but the code. A failed test is a **base
 //! red** when ALL of this holds, and anything less leaves it counted against the branch, as before:
 //!
-//! - the base run's log reads whole (one summary, no timeout, signal or leak, every `FAIL` line counted), so a
-//!   base that did not build, or a run that was cut, proves nothing;
-//! - the test fails on the base **in the same words**: the location of its first panic and the panic's own
-//!   message, with the parts that change between runs (a temporary directory, a port, a hash) left out
-//!   ([`signature`]). A test that fails on the base for one reason and on the branch for another is not a base
-//!   red: the branch's own cause must not hide behind main's;
+//! - the base run ended as a failed suite ends (nextest's exit 100) and its log reads whole (one summary, no
+//!   timeout, signal or leak, every `FAIL` line counted), so a base that did not build, or a run that was cut or
+//!   killed, proves nothing;
+//! - the test fails on the base **in the same words**: exactly one panic line in its standard error, and its place
+//!   and whole message equal on both runs, with only a random temporary directory name, a port and a hash left
+//!   out ([`signature`]). A test that fails on the base for one reason and on the branch for another is not a
+//!   base red: the branch's own cause must not hide behind main's. What a test prints is data, not a verdict;
 //! - the test **is one the branch's change cannot reach** ([`reach::apart`]): a test the change can reach is
 //!   never run on the base and never a base red, since a change to the code a test is built from could add a
 //!   second cause under the same words. A gate whose failures are all reached makes no base run at all.
@@ -157,17 +158,38 @@ fn status(line: &str) -> bool {
     ) || w.starts_with("SIG")
 }
 
-/// `text` with what changes from one run to the next left out: a temporary directory, a loopback port, a long
-/// hexadecimal run (a hash, an id).
+/// Whether `run` is a volatile identifier: a hash or an id, which has digits and letters both (a plain number, a
+/// word, and a path that is the same every run are all kept as they are), or any run this long.
+fn volatile(run: &str) -> bool {
+    run.len() >= 32
+        || (run.len() >= 8
+            && run.bytes().any(|c| c.is_ascii_digit())
+            && run.bytes().any(|c| c.is_ascii_alphabetic()))
+}
+
+/// The directory names a temporary directory is given: `tempfile`'s own and this repo's test scratch.
+fn scratch_name(name: &str) -> bool {
+    name.starts_with(".tmp") || name.starts_with("theseus-test-")
+}
+
+/// `text` with what changes from one run to the next left out, and only that: the random name of a temporary
+/// directory under `/tmp`, a loopback port, a hash or id. A number, a path or a word that is the same every run is
+/// kept, so two causes with different values or different files are never the same words.
 fn normalise(text: &str) -> String {
     let (b, mut out, mut i) = (text.as_bytes(), String::new(), 0);
+    let stop = |c: u8| matches!(c, b'/' | b' ' | b'"' | b'\'' | b'\n' | b')' | b',');
     while i < b.len() {
         let rest = &text[i..];
         if rest.starts_with("/tmp/") {
-            out.push_str("/tmp/*");
+            out.push_str("/tmp/");
             i += 5;
-            while i < b.len() && !matches!(b[i], b'/' | b' ' | b'"' | b'\'' | b'\n' | b')' | b',') {
+            let start = i;
+            while i < b.len() && !stop(b[i]) {
                 i += 1;
+            }
+            match scratch_name(&text[start..i]) {
+                true => out.push('*'),
+                false => out.push_str(&text[start..i]),
             }
         } else if rest.starts_with("127.0.0.1:") {
             out.push_str("127.0.0.1:*");
@@ -180,7 +202,7 @@ fn normalise(text: &str) -> String {
             while i < b.len() && b[i].is_ascii_hexdigit() {
                 i += 1;
             }
-            match i - start >= 8 {
+            match volatile(&text[start..i]) {
                 true => out.push('#'),
                 false => out.push_str(&text[start..i]),
             }
@@ -193,18 +215,33 @@ fn normalise(text: &str) -> String {
     out
 }
 
-/// A failed test's own words: where its first panic was and what it said, with the parts that change left out.
-/// None when the block holds no panic (a test that exited, or was cut): nothing then proves two failures the
-/// same.
+/// The most message lines a signature keeps; a longer one has no signature, never a cut one.
+const MESSAGE_LINES: usize = 200;
+
+/// A failed test's own words: where its panic was and what it said, with what changes between runs left out.
+/// None unless the block's standard-error section holds **exactly one** `thread '...' panicked at` line (a test that
+/// exited, was cut, printed a second one, or whose message is too long proves nothing: nothing is then the same).
+/// What a test prints is data, not a verdict: this is one comparison among several, never the proof alone.
 pub fn signature(block: &[&str]) -> Option<String> {
-    let at = block.iter().position(|l| l.contains(" panicked at "))?;
-    let (_, location) = block[at].split_once(" panicked at ")?;
-    let message: Vec<&str> = block[at + 1..]
+    let from = block.iter().position(|l| l.trim() == "stderr ───")?;
+    let err = &block[from + 1..];
+    let mut panics = err
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| l.contains(" panicked at "));
+    let (at, line) = panics.next()?;
+    if panics.next().is_some() || !line.trim_start().starts_with("thread '") {
+        return None;
+    }
+    let (_, location) = line.split_once(" panicked at ")?;
+    let message: Vec<&str> = err[at + 1..]
         .iter()
         .map(|l| l.trim())
         .take_while(|l| !l.starts_with("note: run with"))
-        .take(20)
         .collect();
+    if message.len() > MESSAGE_LINES {
+        return None;
+    }
     Some(normalise(&format!(
         "{}\n{}",
         location.trim().trim_end_matches(':'),
@@ -376,11 +413,8 @@ pub async fn look(p: &Place, tree: &Tree, run: &GateRun, base: Option<&str>) -> 
                 .trim()
                 .to_string(),
         };
-        let changed = match bc.as_deref() {
-            Some(b) => reach::changed_from(&pc, &tc, b),
-            None => reach::changed(&pc, &tc),
-        }
-        .ok()?;
+        // Read against the base commit already chosen, never against a ref that may move meanwhile.
+        let changed = reach::changed_from(&pc, &tc, &base).ok()?;
         let graph = reach::read(&tc.dir).ok()?;
         let apart: Vec<Failed> = fc
             .iter()
@@ -406,9 +440,13 @@ pub async fn look(p: &Place, tree: &Tree, run: &GateRun, base: Option<&str>) -> 
         .ok()?;
     let ran = tree::rerun_tests_named(p, &made.tree, &rerun::filter(&apart), "base").await;
     drop(made);
-    let (_, log) = ran
+    let (status, log) = ran
         .map_err(|e| tracing::warn!(error = %format!("{e:#}"), "self: the base run did not run"))
         .ok()?;
+    // The runner must have ended as it does when tests fail (nextest's exit 100): a cut or killed run proves nothing.
+    if status != Some(100) {
+        return None;
+    }
     let text = std::fs::read_to_string(&log).ok()?;
     let mut found = split(&base, &failed, &apart, &branch_log, &text)?;
     found.unreached = unreached;

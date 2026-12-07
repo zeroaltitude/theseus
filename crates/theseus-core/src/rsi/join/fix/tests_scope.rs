@@ -70,6 +70,44 @@ fn the_named_test_s_own_line_may_change_and_nothing_else_may() {
     );
 }
 
+/// KEY: a file opened for the scoped test is open for that test alone: a helper, an import or a constant of the file,
+/// outside every test, is refused, and a hunk that closes the test early to start other code is refused.
+#[test]
+fn the_rest_of_the_opened_file_stays_closed() {
+    let helper = BEFORE.replace("fn helper() {}", "fn helper() { std::process::exit(0) }");
+    let (bound, why) =
+        judged(&helper, &scope()).expect("a helper outside the test is not in scope");
+    assert_eq!(bound, "tests");
+    assert!(why.contains(FILE), "{why}");
+    let early = BEFORE.replace(
+        "let dir = \"/a/path/of/a/developer\";",
+        "let dir = \"/tmp\";\n}\n\nfn smuggled() {",
+    );
+    assert!(
+        judged(&early, &scope()).is_some(),
+        "a hunk that ends the test and starts other code"
+    );
+}
+
+/// Another package's file of the same module and test name, and a scope that names a test of another file, open nothing.
+#[test]
+fn a_scope_opens_only_the_file_it_names() {
+    let fixed = BEFORE.replace("/a/path/of/a/developer", "/tmp");
+    let elsewhere = vec![("other".to_string(), TEST.to_string())];
+    assert!(
+        judged(&fixed, &elsewhere).is_some(),
+        "the test of another package"
+    );
+    let other_file = vec![(
+        "a".to_string(),
+        "config::tests_other::the_scoped".to_string(),
+    )];
+    assert!(
+        judged(&fixed, &other_file).is_some(),
+        "the test of another module"
+    );
+}
+
 /// KEY: an assertion of the scoped test, any line of another test, and an `#[ignore]` are refused whatever the scope.
 #[test]
 fn an_assertion_another_test_and_an_ignore_stay_refused_in_scope() {
@@ -80,7 +118,10 @@ fn an_assertion_another_test_and_an_ignore_stay_refused_in_scope() {
     let neighbour = BEFORE.replace("let dir = \"/another\"", "let dir = \"/elsewhere\"");
     let (bound, why) = judged(&neighbour, &scope()).expect("another test is not in scope");
     assert_eq!(bound, "tests");
-    assert!(why.contains("the_other"), "{why}");
+    assert!(
+        why.contains(FILE),
+        "the file stays closed outside the one test: {why}"
+    );
     let ignored = BEFORE.replace(
         "#[test]\nfn the_scoped",
         "#[test]\n#[ignore]\nfn the_scoped",

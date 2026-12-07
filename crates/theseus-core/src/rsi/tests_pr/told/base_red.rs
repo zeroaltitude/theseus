@@ -144,6 +144,17 @@ async fn a_base_run_that_cannot_be_read_leaves_the_red_as_it_was() {
     assert_eq!(left, 0, "the base's tree is removed on every path");
 }
 
+/// A base run the runner did not end as it ends when tests fail (here, killed) proves nothing, whatever its text says.
+#[tokio::test]
+async fn a_base_run_that_did_not_end_as_a_failed_suite_ends_leaves_the_red_as_it_was() {
+    let fail = [("b", "job::tests::flaky", AT, "the same words")];
+    let (r, sid, _s) = red(&fail, &base_of(&fail), 137);
+    r.open_and_edit(&sid, "crates/a/src/lib.rs").await;
+    let said = r.turn(&sid, WIRE, propose()).await;
+    assert!(said.contains("the gate is red"), "{said}");
+    assert!(rows_of(&r, "self.base.red").is_empty());
+}
+
 /// KEY: a failure the change reaches is never run on the base and never a base red.
 #[tokio::test]
 async fn a_failure_the_change_reaches_is_never_run_on_the_base() {

@@ -108,35 +108,114 @@ fn the_scope_is_what_the_nights_own_evidence_names_and_nothing_a_word_can_widen(
     assert!(scope_from(&[widened, other, none]).is_empty());
 }
 
-/// The file of a test is named by its module: its own file, or the file of the `tests` module inside the module it tests.
+/// The night's evidence only: a pair a writer computed correctly but wrote under its own name grants nothing, and a
+/// second test in the evidence is no scope at all.
 #[test]
-fn a_tests_file_is_named_by_its_module() {
-    let t = "config_change::tests_own_command::a_daemon_without_the_tool_answers_nothing";
+fn only_the_nights_own_evidence_names_a_scope_and_only_one_test() {
+    let (binary, test) = ("theseus-core", "config_change::tests_own_command::a_test");
+    let pair = |by: &str, binary: &str, test: &str| TaskEvidence {
+        by: by.into(),
+        ..evidence(
+            &format!("cause:{}", cause_of(binary, test)),
+            &format!("Base red: {binary} {test}"),
+        )
+    };
+    let night = pair("self-backlog", binary, test);
+    assert_eq!(scope_from(&[night.clone()]).len(), 1);
+    assert!(
+        scope_from(&[pair("sess_a_model_s_own_call", binary, test)]).is_empty(),
+        "a writer's own name"
+    );
+    assert!(scope_from(&[pair("owner", binary, test)]).is_empty());
+    let second = pair("self-backlog", "theseus-core", "rsi::join::tests::another");
+    assert!(
+        scope_from(&[night, second]).is_empty(),
+        "two tests are no scope"
+    );
+}
+
+/// The file of a test is named by its package and its whole module ancestry.
+#[test]
+fn a_tests_file_is_named_by_its_package_and_its_whole_ancestry() {
+    let (b, t) = (
+        "theseus-core",
+        "config_change::tests_own_command::a_daemon_without_the_tool_answers_nothing",
+    );
     assert!(file_of(
         "crates/theseus-core/src/config_change/tests_own_command.rs",
+        b,
+        t
+    ));
+    assert!(file_of(
+        "crates/theseus-core/src/config_change/tests_own_command/mod.rs",
+        b,
+        t
+    ));
+    // Another package, another directory, another module of the same file name, and the parent module's own file.
+    assert!(!file_of(
+        "crates/theseus-store/src/config_change/tests_own_command.rs",
+        b,
+        t
+    ));
+    assert!(!file_of(
+        "crates/theseus-core/src/other/tests_own_command.rs",
+        b,
+        t
+    ));
+    assert!(!file_of(
+        "crates/theseus-core/src/tests_own_command.rs",
+        b,
+        t
+    ));
+    assert!(!file_of(
+        "crates/theseus-core/src/config_change/mod.rs",
+        b,
         t
     ));
     assert!(!file_of(
         "crates/theseus-core/src/config_change/tests_other.rs",
+        b,
         t
     ));
-    assert!(!file_of("crates/theseus-core/src/config_change/mod.rs", t));
+    // The conventional inline tests module is in the file of the module it tests, in that directory only.
     assert!(file_of(
-        "crates/theseus-core/src/term/tests/mod.rs",
+        "crates/theseus-core/src/term.rs",
+        b,
         "term::tests::cat_echoes"
     ));
     assert!(file_of(
-        "crates/theseus-core/src/term.rs",
+        "crates/theseus-core/src/term/mod.rs",
+        b,
+        "term::tests::cat_echoes"
+    ));
+    assert!(file_of(
+        "crates/theseus-core/src/term/tests/mod.rs",
+        b,
+        "term::tests::cat_echoes"
+    ));
+    assert!(!file_of(
+        "crates/theseus-core/src/other/term.rs",
+        b,
         "term::tests::cat_echoes"
     ));
     assert!(!file_of(
         "crates/theseus-core/src/other.rs",
+        b,
         "term::tests::cat_echoes"
     ));
-    assert!(
-        !file_of("x.rs", "bare_test"),
-        "a test with no module has no file to name"
-    );
+    // An integration test binary, a bare test name, a file outside `src`, and an empty binary name name no file.
+    assert!(!file_of(
+        "crates/theseus-core/tests/x.rs",
+        "theseus-core::x",
+        "t"
+    ));
+    assert!(!file_of("crates/theseus-core/src/x.rs", b, "bare_test"));
+    assert!(!file_of(
+        "crates/theseus-core/tests/term.rs",
+        b,
+        "term::tests::t"
+    ));
+    assert!(!file_of("x.rs", "", "a::b"));
 }
 
 #[test]
@@ -153,6 +232,10 @@ fn only_the_named_test_in_its_own_file_is_allowed() {
         "crates/theseus-core/src/m/tests_y.rs",
         "the_test"
     ));
+    assert!(
+        !allows(&scope, "crates/other/src/m/tests_x.rs", "the_test"),
+        "another package's file of the same name"
+    );
     assert!(allows_file(&scope, file));
     assert!(!allows_file(&scope, "crates/theseus-core/src/m/tests_y.rs"));
     assert!(!allows(&[], file, "the_test"));

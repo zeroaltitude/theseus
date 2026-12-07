@@ -71,55 +71,80 @@ pub fn objective_of(c: &Candidate, item: &str) -> String {
     )
 }
 
-/// The tests (`<binary>`, `<test>`) an item has in scope: the base reds its own evidence names, each only when
-/// its cause digest says it is that test's.
+/// The producer of the night's evidence: what the backlog writes into an item it files, and what no model's call
+/// writes under its own name (`task.close` records the calling session as `by`).
+const NIGHT: &str = "self-backlog";
+
+/// The tests (`<binary>`, `<test>`) an item has in scope: the one base red its own evidence names. The item must be
+/// the backlog's own filing (a mined item), and the evidence the night's own (`by`), each digest agreeing with its
+/// title; more than one distinct test is no scope at all, so nothing a writer adds can grant a second.
 pub fn scope_of(store: &Store, item: &str) -> Vec<(String, String)> {
     match crate::task_graph::get(store, item) {
-        Ok(Some(t)) => scope_from(&t.evidence),
+        Ok(Some(t)) if t.origin.session == "self:backlog" && t.origin.self_started => {
+            scope_from(&t.evidence)
+        }
         _ => Vec::new(),
     }
 }
 
 /// [`scope_of`], from an item's evidence.
 pub fn scope_from(evidence: &[TaskEvidence]) -> Vec<(String, String)> {
-    evidence
+    let mut named: Vec<(String, String)> = evidence
         .iter()
+        .filter(|e| e.by == NIGHT)
         .filter_map(|e| {
             let cause = e.identity.strip_prefix("cause:")?;
             let title = e.note.as_deref()?.strip_prefix(TITLE)?;
             let (binary, test) = title.split_once(' ')?;
             (cause == cause_of(binary, test)).then(|| (binary.to_string(), test.to_string()))
         })
-        .collect()
-}
-
-/// Whether `path` is the file of the test `test` (`a::b::tests_c::the_test`): the file whose stem is the test's
-/// own module (`tests_c.rs`, `tests_c/mod.rs`), or the file of a `tests` module inside the module it tests
-/// (`c.rs` for `c::tests::x`). A name only: the fix's bound still holds the test's lines to its own.
-pub fn file_of(path: &str, test: &str) -> bool {
-    let mut segs: Vec<&str> = test.split("::").collect();
-    segs.pop();
-    let mut parts = path.rsplit('/');
-    let last = parts.next().unwrap_or_default();
-    let own = match last {
-        "mod.rs" => parts.next().unwrap_or_default(),
-        f => f.strip_suffix(".rs").unwrap_or(f),
-    };
-    match segs.as_slice() {
-        [.., inside, "tests"] if own == *inside => true,
-        [.., last] => own == *last,
-        [] => false,
+        .collect();
+    named.sort();
+    named.dedup();
+    match named.len() {
+        1 => named,
+        _ => Vec::new(),
     }
 }
 
-/// Whether the test named `name`, in `path`, is one the scope names.
+/// Whether `path` (repo-relative) is the source file of the unit test `test` of `binary`, by its whole ancestry: a
+/// library's own test (`binary` is the package, no `::` target), in `crates/<package>/src/`, where the file is the
+/// test's own module (`a/b/tests_c.rs`, `a/b/tests_c/mod.rs` for `a::b::tests_c::t`) or the file of the module the
+/// conventional inline `tests` module is in (`a/b.rs` for `a::b::tests::t`). Anything else, an integration test
+/// binary, a `#[path]` module, a layout this does not know, is no file: nothing is granted that is not certain.
+pub fn file_of(path: &str, binary: &str, test: &str) -> bool {
+    if binary.contains("::") || binary.is_empty() {
+        return false;
+    }
+    let Some(rest) = path
+        .strip_prefix("crates/")
+        .and_then(|r| r.strip_prefix(binary))
+        .and_then(|r| r.strip_prefix("/src/"))
+        .and_then(|r| r.strip_suffix(".rs"))
+    else {
+        return false;
+    };
+    let mut file: Vec<&str> = rest.split('/').collect();
+    if file.last() == Some(&"mod") {
+        file.pop();
+    }
+    let mut module: Vec<&str> = test.split("::").collect();
+    if module.pop().is_none() || module.is_empty() {
+        return false;
+    }
+    file == module || (module.last() == Some(&"tests") && file == module[..module.len() - 1])
+}
+
+/// Whether the test function `name`, in `path`, is one the scope names.
 pub fn allows(scope: &[(String, String)], path: &str, name: &str) -> bool {
     scope
         .iter()
-        .any(|(_, test)| test.rsplit("::").next() == Some(name) && file_of(path, test))
+        .any(|(binary, test)| test.rsplit("::").next() == Some(name) && file_of(path, binary, test))
 }
 
 /// Whether `path` is the file of a test the scope names.
 pub fn allows_file(scope: &[(String, String)], path: &str) -> bool {
-    scope.iter().any(|(_, test)| file_of(path, test))
+    scope
+        .iter()
+        .any(|(binary, test)| file_of(path, binary, test))
 }

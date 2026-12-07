@@ -33,6 +33,9 @@ pub const JUDGE: &[&str] = &[
     "crates/theseus-core/src/rsi/roles.rs",
     "crates/theseus-core/src/rsi/jail.rs",
     "crates/theseus-core/src/rsi/rerun.rs",
+    // What waives a failure as main's, and what grants a base red's test as in scope (issue 80).
+    "crates/theseus-core/src/rsi/base_red.rs",
+    "crates/theseus-core/src/rsi/backlog/base_red.rs",
     "crates/theseus-core/src/rsi/infra.rs",
     "crates/theseus-core/src/rsi/backlog/brief.rs",
     "crates/theseus-core/src/rsi/join.rs",
@@ -163,9 +166,10 @@ fn is_check(line: &str) -> bool {
 /// line put right above one (`super::regions`). Files the branch itself added are the fixer's to
 /// repair.
 ///
-/// `scope` is the tests an item has in scope for editing (a base red's own, issue 80: `backlog::base_red`): such a
-/// test's file may change and the lines of that one test may change; nothing else of this rule is looser, and an
-/// assertion changed or removed, an `#[ignore]`, and every other test are refused as before.
+/// `scope` is the tests an item has in scope for editing (a base red's own, issue 80: `backlog::base_red`): the file of
+/// such a test may change **only inside that one test function**, every hunk wholly in it ([`scoped_file`]); nothing
+/// else of this rule is looser, and an assertion changed or removed, an `#[ignore]`, and every other test are refused
+/// as before.
 pub fn tests(
     p: &Place,
     dir: &Path,
@@ -184,7 +188,7 @@ pub fn tests(
         })
         .collect();
     for path in &existed {
-        if is_test_file(path) && !base_red::allows_file(scope, path) {
+        if is_test_file(path) && !scoped_file(p, dir, base, before, c, path, scope) {
             return Some(Refusal::new(
                 "tests",
                 format!(
@@ -219,6 +223,72 @@ pub fn tests(
         }
     }
     inline(p, dir, base, before, c, &existed, scope)
+}
+
+/// Whether `path`, a test file on the merge-base, may change under `scope`: it is the file of a test the scope names,
+/// and every hunk of the fix to it lies wholly inside that one test function and opens or closes no brace the old
+/// lines did not. A helper, an import, a constant or a neighbour in the file is not the scope's.
+fn scoped_file(
+    p: &Place,
+    dir: &Path,
+    base: &str,
+    before: &str,
+    c: &Change,
+    path: &str,
+    scope: &[(String, String)],
+) -> bool {
+    if !base_red::allows_file(scope, path) {
+        return false;
+    }
+    let show = |rev: &str| p.git_ok(dir, &["show", &format!("{rev}:{path}")]).ok();
+    let (Some(was), Some(on_base)) = (show(before), show(base)) else {
+        return false;
+    };
+    let hunks = hunk_balances(&c.diff, path);
+    let own = |name: &str| base_red::allows(scope, path, name);
+    !hunks.is_empty()
+        && super::regions::confined(
+            &was,
+            &on_base,
+            &hunks
+                .iter()
+                .map(|(header, sound)| super::regions::Hunk {
+                    header,
+                    sound: *sound,
+                })
+                .collect::<Vec<_>>(),
+            &own,
+        )
+}
+
+/// The `@@` lines of `path`'s part of a `-U0` diff, each with whether its braces are sound: the lines it adds hold as
+/// many as the lines it removes, and never close one they did not open (a hunk that ended the test early and began
+/// other code would net to zero, and is refused by the second half).
+fn hunk_balances<'a>(diff: &'a str, path: &str) -> Vec<(&'a str, bool)> {
+    // (header, added so far, lowest the running count of the added lines reached, removed)
+    let mut hunks: Vec<(&str, i64, i64, i64)> = Vec::new();
+    let mut on = false;
+    for l in diff.lines() {
+        if let Some(f) = l.strip_prefix("--- ") {
+            on = f.strip_prefix("a/") == Some(path);
+        } else if l.starts_with("+++ ") {
+        } else if on && l.starts_with("@@ ") {
+            hunks.push((l, 0, 0, 0));
+        } else if let (true, Some(h), Some(b)) = (on, hunks.last_mut(), l.as_bytes().first()) {
+            match b {
+                b'+' => {
+                    h.1 += super::regions::braces(&l[1..]);
+                    h.2 = h.2.min(h.1);
+                }
+                b'-' => h.3 += super::regions::braces(&l[1..]),
+                _ => {}
+            }
+        }
+    }
+    hunks
+        .into_iter()
+        .map(|(header, added, lowest, removed)| (header, added == removed && lowest >= 0))
+        .collect()
 }
 
 /// The region half of the narrow rule (`super::regions`), for each file on the merge-base.
