@@ -198,6 +198,10 @@ fn a_scoped_edit_cannot_neuter_a_check() {
             "the check a macro's ignored input",
         ),
         (
+            around("    let _ = stringify!(\n", ""),
+            "a paren left open above the check (whatever closes it, the check is its input)",
+        ),
+        (
             around("    let _never = ||\n", ""),
             "the check a closure never called",
         ),
