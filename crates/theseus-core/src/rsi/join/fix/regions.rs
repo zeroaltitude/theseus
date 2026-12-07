@@ -135,15 +135,35 @@ fn touches((a, b): (usize, usize), r: &Region) -> bool {
 /// The first test region of `path` that a `-U0` diff of it (`hunks`, its `@@` lines) touches,
 /// counting only the tests that `base_text` holds by name. `before_text` is the file the diff was
 /// made from.
+#[cfg(test)]
 pub fn touched(before_text: &str, base_text: &str, hunks: &[&str]) -> Option<Region> {
+    touched_except(before_text, base_text, hunks, &|_| false)
+}
+
+/// [`touched`], except for the hunks that lie wholly inside a test `allowed` names (a base red's own test, issue
+/// 80: the one test an item has in scope). A hunk that reaches past that test, into the module around it, a
+/// neighbour or the line above, is judged as any is.
+pub fn touched_except(
+    before_text: &str,
+    base_text: &str,
+    hunks: &[&str],
+    allowed: &dyn Fn(&str) -> bool,
+) -> Option<Region> {
     let on_base: Vec<String> = regions(base_text).into_iter().map(|r| r.name).collect();
     let locked: Vec<Region> = regions(before_text)
         .into_iter()
         .filter(|r| on_base.contains(&r.name))
         .collect();
+    let inside = |(a, b): (usize, usize)| {
+        locked.iter().filter(|r| allowed(&r.name)).any(|r| match b {
+            0 => r.start <= a && a < r.end,
+            _ => a >= r.start && a + b - 1 <= r.end,
+        })
+    };
     hunks
         .iter()
         .filter_map(|h| hunk(h))
+        .filter(|h| !inside(*h))
         .find_map(|h| locked.iter().find(|r| touches(h, r)).cloned())
 }
 
@@ -190,5 +210,45 @@ mod tests {
         // A test the branch wrote is the fixer's to repair.
         let base = "pub fn add(a: u32) -> u32 {\n    a + 1\n}\n";
         assert_eq!(touched(FILE, base, &early_return), None);
+    }
+
+    /// A hunk wholly inside the allowed test is let by; one that reaches past it, or lies in another test, is not.
+    #[test]
+    fn a_hunk_inside_the_allowed_test_is_let_by_and_no_other() {
+        let allowed = |n: &str| n == "adds";
+        // Line 12 is in `adds` (lines 9 to 13): let by; the line right above it, the module's own line, is not.
+        assert_eq!(
+            touched_except(FILE, FILE, &["@@ -12 +12 @@"], &allowed),
+            None
+        );
+        assert_eq!(
+            touched_except(FILE, FILE, &["@@ -12,0 +13 @@"], &allowed),
+            None
+        );
+        assert_eq!(
+            touched_except(FILE, FILE, &["@@ -8,0 +9 @@"], &allowed)
+                .unwrap()
+                .name,
+            "tests"
+        );
+        assert_eq!(
+            touched_except(FILE, FILE, &["@@ -7 +7 @@"], &allowed)
+                .unwrap()
+                .name,
+            "tests"
+        );
+        // A second hunk that is not inside is still found.
+        assert_eq!(
+            touched_except(FILE, FILE, &["@@ -12 +12 @@", "@@ -7 +7 @@"], &allowed)
+                .unwrap()
+                .name,
+            "tests"
+        );
+        assert_eq!(
+            touched_except(FILE, FILE, &["@@ -12 +12 @@"], &|_| false)
+                .unwrap()
+                .name,
+            "tests"
+        );
     }
 }

@@ -543,6 +543,9 @@ struct Attempt<'a> {
     diff: (u64, u64, u64),
     /// The suite's failures that were run once more and passed (`rerun`).
     reran: Vec<String>,
+    /// The suite's failures that fail the same way on the unmodified base (`base_red`), when the gate's red was read
+    /// against it.
+    base: Option<super::base_red::Split>,
     /// A fix at the gate, when one was tried (issue 36, `fixing`).
     fix: Option<fixing::Note>,
     /// Why the daemon's git would not run in the tree (`tree_git`), when that stopped it.
@@ -651,6 +654,7 @@ pub async fn propose(
         verdict: "halted",
         diff: (0, 0, 0),
         reran: vec![],
+        base: None,
         fix: cut,
         refused: None,
     };
@@ -753,6 +757,11 @@ async fn attempt(
     a.gate = Some(run.clone());
     a.report = Some(write_report(core, place, tc, a, &commits).map_err(|e| format!("{e:#}"))?);
     told(core, tc, a, &run);
+    if let Some(b) = &a.base {
+        for row in b.rows(a.i.item.trim(), &a.tree.branch, "gate") {
+            tc.record(&row);
+        }
+    }
     match run.verdict {
         Verdict::Keel => return keel(core, place, tc, a),
         Verdict::Red if run.aborted() => {
@@ -871,6 +880,7 @@ async fn judged(
     a: &mut Attempt<'_>,
     place: &Place,
 ) -> Result<GateRun, Result<(String, Value), String>> {
+    a.base = None;
     let mut run = gate_ran(a, tree::gate(place, &a.tree).await)?;
     let mut again = 0;
     while run.aborted() && again < rerun::ABORT_RERUNS {
@@ -893,6 +903,13 @@ async fn judged(
             a.reran.join(", "),
             run.tail
         );
+    } else if let Some(split) = super::base_red::look(place, &a.tree, &run, None).await {
+        // Main's red, told from the branch's (issue 80): run on the unmodified base in this view, in the same words.
+        run.tail = format!("{}\n{}", split.said(), run.tail);
+        if split.green_over_known() {
+            run.verdict = Verdict::Green;
+        }
+        a.base = Some(split);
     }
     Ok(run)
 }
@@ -1237,6 +1254,9 @@ fn built(tc: &TurnCtx<'_>, a: &Attempt<'_>) {
             let mut n = built_numbers(g, a.diff, a.pushed.is_some());
             if !a.reran.is_empty() {
                 n["reran"] = json!(a.reran);
+            }
+            if let Some(b) = &a.base {
+                n["base_red"] = json!(b.names());
             }
             if g.is_some_and(GateRun::aborted) {
                 n["kept_aborting"] = json!(true);

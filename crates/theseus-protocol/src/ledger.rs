@@ -312,6 +312,7 @@ ledger_kinds! {
     SelfFixRefused = "self.fix.refused",
     SelfFixNone = "self.fix.none",
     SelfFixVerdict = "self.fix.verdict",
+    SelfBaseRed = "self.base.red",
     SelfHalted = "self.halted",
     SelfNarrowApplied = "self.narrow.applied",
     SelfNarrowDeclined = "self.narrow.declined",

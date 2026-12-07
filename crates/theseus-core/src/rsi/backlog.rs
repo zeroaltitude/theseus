@@ -51,6 +51,7 @@
 
 pub(crate) mod aside;
 pub(crate) mod attempts;
+pub(crate) mod base_red;
 pub(crate) mod brief;
 mod filed;
 mod folded;
@@ -67,6 +68,8 @@ mod state;
 mod tender;
 #[cfg(test)]
 mod tests_attempts;
+#[cfg(test)]
+mod tests_base_red;
 #[cfg(test)]
 mod tests_brief;
 pub(crate) mod tool;
@@ -240,6 +243,9 @@ fn objective_of(c: &Candidate, item: &str) -> String {
     }
     if c.key.starts_with(refusals::KEY) {
         return refusals::objective_of(c, item);
+    }
+    if c.key.starts_with(base_red::KEY) {
+        return base_red::objective_of(c, item);
     }
     let seen = match c.key == read::FAILED_MANY {
         true => format!("in {} packs in one night", c.seen()),

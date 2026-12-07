@@ -863,6 +863,17 @@ pub async fn gate_with_benches(p: &Place, tree: &Tree) -> Result<Gated> {
 /// folder, which the gate's run left built), without its other phases. Its exit and its log,
 /// kept beside the gate's. The tree stays for as long as it runs (`tree_lease`).
 pub async fn rerun_tests(p: &Place, tree: &Tree, expr: &str) -> Result<(Option<i32>, PathBuf)> {
+    rerun_tests_named(p, tree, expr, "rerun").await
+}
+
+/// [`rerun_tests`] with a name for the log (`<branch>-<name>.log`), so a second run in another tree of
+/// the same branch (`base_red`, the unmodified base) keeps its own beside the first's.
+pub(super) async fn rerun_tests_named(
+    p: &Place,
+    tree: &Tree,
+    expr: &str,
+    name: &str,
+) -> Result<(Option<i32>, PathBuf)> {
     let _lease = super::tree_lease::Lease::take(&[&tree.dir, &tree.target])?;
     let packages = super::deps::provide(p, tree).await;
     if let super::deps::Provided::Refused { why, .. } = &packages {
@@ -871,7 +882,7 @@ pub async fn rerun_tests(p: &Place, tree: &Tree, expr: &str) -> Result<(Option<i
     std::fs::create_dir_all(p.gates())?;
     let log = p
         .gates()
-        .join(format!("{}-rerun.log", tree.branch.replace('/', "-")));
+        .join(format!("{}-{name}.log", tree.branch.replace('/', "-")));
     let command: Vec<OsString> = [
         "cargo",
         "nextest",

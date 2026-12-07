@@ -14,7 +14,7 @@ use crate::rsi::backlog::attempts;
 use crate::rsi::tests_tree::{fixture_with, git, Fixture};
 
 /// main's gate: the scratch directory `S` holds `mode` and, for a red suite, `suite.log`.
-fn gate_in(s: &Path) -> String {
+pub(super) fn gate_in(s: &Path) -> String {
     let s = s.display();
     format!(
         r#"#!/bin/bash
@@ -41,11 +41,16 @@ echo "gate: ok"
 }
 
 /// A `cargo` that answers `nextest run` from the scratch directory and says what it was asked.
-fn cargo_in(s: &Path) -> String {
+pub(super) fn cargo_in(s: &Path) -> String {
     let s = s.display();
     format!(
         r#"#!/bin/bash
 echo "$@" >>"{s}/cargo.args"
+echo "$PWD" >>"{s}/cargo.dirs"
+case "$PWD" in
+  */self/base/*)
+    if [ -f "{s}/base.log" ]; then cat "{s}/base.log"; exit "$(cat "{s}/base.status")"; fi ;;
+esac
 cat "{s}/rerun.log"
 exit "$(cat "{s}/rerun.status")"
 "#
@@ -53,20 +58,20 @@ exit "$(cat "{s}/rerun.status")"
 }
 
 /// What nextest prints for a suite of three that failed `test` of `binary`.
-fn red_suite(binary: &str, test: &str) -> String {
+pub(super) fn red_suite(binary: &str, test: &str) -> String {
     format!(
         "    Starting 3 tests across 3 binaries\n        PASS [   0.010s] a tests::ok\n        FAIL [   0.020s] {binary} {test}\n        PASS [   0.010s] c tests::fine\n------------\n     Summary [   0.050s] 3 tests run: 2 passed, 1 failed, 0 skipped\n        FAIL [   0.020s] {binary} {test}\nerror: test run failed\n"
     )
 }
 
-fn passed_again(binary: &str, test: &str) -> String {
+pub(super) fn passed_again(binary: &str, test: &str) -> String {
     format!(
         "    Starting 1 test across 1 binary\n        PASS [   0.010s] {binary} {test}\n     Summary [   0.010s] 1 test run: 1 passed, 0 skipped\n"
     )
 }
 
 /// The workspace main holds: `a` at the bottom, `c` over it, `b` apart.
-fn workspace(f: &Fixture) {
+pub(super) fn workspace(f: &Fixture) {
     let root = f.place.state.parent().unwrap().to_path_buf();
     let other = root.join("seeder");
     git(
@@ -102,13 +107,13 @@ fn workspace(f: &Fixture) {
 }
 
 /// The scratch directory, removed with the test.
-struct Scratch {
-    path: PathBuf,
+pub(super) struct Scratch {
+    pub(super) path: PathBuf,
     _dir: tempfile::TempDir,
 }
 
 /// A rig over that workspace, the stand-ins in place, and the scratch directory.
-fn scenario(
+pub(super) fn scenario(
     mode: &str,
     suite: Option<String>,
     rerun: Option<(String, i32)>,
@@ -138,7 +143,7 @@ fn scenario(
     (r, sid, Scratch { path: s, _dir: dir })
 }
 
-fn runs(s: &Scratch, file: &str) -> usize {
+pub(super) fn runs(s: &Scratch, file: &str) -> usize {
     std::fs::read_to_string(s.path.join(file)).map_or(0, |t| t.lines().count())
 }
 
@@ -230,7 +235,11 @@ async fn an_outside_test_that_fails_again_is_red() {
     r.open_and_edit(&sid, "crates/a/src/lib.rs").await;
     let said = r.turn(&sid, WIRE, propose()).await;
     assert!(said.contains("the gate is red"), "{said}");
-    assert_eq!(runs(&s, "cargo.args"), 1, "once, and no more");
+    assert_eq!(
+        runs(&s, "cargo.args"),
+        2,
+        "the second look, and the one run on the base (its words are not main's, so it changes nothing)"
+    );
     assert!(r.rows()[0]["numbers"]["reran"].is_null());
 }
 

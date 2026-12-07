@@ -17,6 +17,7 @@ use std::path::Path;
 
 use anyhow::Result;
 
+use crate::rsi::backlog::base_red;
 use crate::rsi::join::keel;
 use crate::rsi::tree::{Place, Tree};
 
@@ -161,7 +162,18 @@ fn is_check(line: &str) -> bool {
 /// `#[ignore]` is added, and no line of a test that was in it on the merge-base is changed, nor a
 /// line put right above one (`super::regions`). Files the branch itself added are the fixer's to
 /// repair.
-pub fn tests(p: &Place, dir: &Path, base: &str, before: &str, c: &Change) -> Option<Refusal> {
+///
+/// `scope` is the tests an item has in scope for editing (a base red's own, issue 80: `backlog::base_red`): such a
+/// test's file may change and the lines of that one test may change; nothing else of this rule is looser, and an
+/// assertion changed or removed, an `#[ignore]`, and every other test are refused as before.
+pub fn tests(
+    p: &Place,
+    dir: &Path,
+    base: &str,
+    before: &str,
+    c: &Change,
+    scope: &[(String, String)],
+) -> Option<Refusal> {
     let existed: Vec<&str> = c
         .files
         .iter()
@@ -172,7 +184,7 @@ pub fn tests(p: &Place, dir: &Path, base: &str, before: &str, c: &Change) -> Opt
         })
         .collect();
     for path in &existed {
-        if is_test_file(path) {
+        if is_test_file(path) && !base_red::allows_file(scope, path) {
             return Some(Refusal::new(
                 "tests",
                 format!(
@@ -206,7 +218,7 @@ pub fn tests(p: &Place, dir: &Path, base: &str, before: &str, c: &Change) -> Opt
             ));
         }
     }
-    inline(p, dir, base, before, c, &existed)
+    inline(p, dir, base, before, c, &existed, scope)
 }
 
 /// The region half of the narrow rule (`super::regions`), for each file on the merge-base.
@@ -217,6 +229,7 @@ fn inline(
     before: &str,
     c: &Change,
     existed: &[&str],
+    scope: &[(String, String)],
 ) -> Option<Refusal> {
     let show = |rev: &str, path: &str| p.git_ok(dir, &["show", &format!("{rev}:{path}")]).ok();
     for path in existed.iter().filter(|f| f.ends_with(".rs")) {
@@ -227,7 +240,8 @@ fn inline(
         let (Some(was), Some(on_base)) = (show(before, path), show(base, path)) else {
             continue;
         };
-        if let Some(r) = super::regions::touched(&was, &on_base, &hunks) {
+        let own = |name: &str| base_red::allows(scope, path, name);
+        if let Some(r) = super::regions::touched_except(&was, &on_base, &hunks, &own) {
             return Some(Refusal::new(
                 "tests",
                 format!(

@@ -356,12 +356,13 @@ impl Job<'_> {
         let (lines, files) = (cfg.lines, cfg.files);
         let (p, dir, main) = (self.place.clone(), self.tree.dir.clone(), self.main.clone());
         let (b, h) = (before.to_string(), head.to_string());
+        let scope = crate::rsi::backlog::base_red::scope_of(&self.core.store, self.item);
         let judged = blocking(move || {
             let c = Change::of(&p, &dir, &b, &h)?;
             let base = git::merge_base(&p, &main, &b)?;
             let refusal = bounds::size(&c, lines, files)
                 .or_else(|| bounds::guarded(&c))
-                .or_else(|| bounds::tests(&p, &dir, &base, &b, &c))
+                .or_else(|| bounds::tests(&p, &dir, &base, &b, &c, &scope))
                 .or_else(|| bounds::guard(&p, &dir, &main, &b, &h));
             Ok((c, refusal))
         })

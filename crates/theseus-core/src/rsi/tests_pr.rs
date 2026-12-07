@@ -611,6 +611,7 @@ mod told {
         (r, sid)
     }
 
+    mod base_red;
     mod capped;
     mod second_look;
 

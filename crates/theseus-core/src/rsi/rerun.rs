@@ -73,7 +73,7 @@ impl Failed {
 
 /// A name nextest prints, in the alphabet of Rust paths and target names: nothing else goes into
 /// a filter.
-fn plain(s: &str) -> bool {
+pub(super) fn plain(s: &str) -> bool {
     !s.is_empty()
         && s.chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | ':' | '-' | '.' | '/'))
@@ -82,7 +82,7 @@ fn plain(s: &str) -> bool {
 /// The counts of a nextest summary line (`Summary [ 4.1s] 213 tests run: 212 passed (1 slow), 1
 /// failed, 0 skipped`): how many ran, passed and failed. None when the line says anything else
 /// (a timeout, a leak): this reads only the plainest.
-fn summary(line: &str) -> Option<(u64, u64, u64)> {
+pub(super) fn summary(line: &str) -> Option<(u64, u64, u64)> {
     let rest = line.trim().strip_prefix("Summary [")?;
     let (_, rest) = rest.split_once(']')?;
     let (ran, counts) = rest.trim().split_once(':')?;
@@ -104,7 +104,7 @@ fn summary(line: &str) -> Option<(u64, u64, u64)> {
 
 /// The last run of the log: from its last `Starting N tests across` banner, so a phase before the
 /// suite that ran nextest (the reader rule's) is not read as it.
-fn last_run(log: &str) -> &str {
+pub(super) fn last_run(log: &str) -> &str {
     let (mut at, mut pos) = (0, 0);
     for line in log.split_inclusive('\n') {
         let t = line.trim_start();
@@ -117,7 +117,7 @@ fn last_run(log: &str) -> &str {
 }
 
 /// Whether a line is a status nextest gives a test that this does not read as a plain failure.
-fn odd(line: &str) -> bool {
+pub(super) fn odd(line: &str) -> bool {
     let word = line.split_whitespace().next().unwrap_or_default();
     word == "TIMEOUT" || word == "EXECFAIL" || word.starts_with("SIG") || word.starts_with("LEAK")
 }
