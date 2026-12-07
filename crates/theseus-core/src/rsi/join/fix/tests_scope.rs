@@ -251,7 +251,7 @@ fn a_called_function_and_a_line_that_looks_like_a_header_stay_read() {
     );
     let sql = BEFORE.replace(
         "    let dir = root;\n",
-        "    let dir = root;\n    let sql = \"\n-- seed the table\nINSERT INTO t VALUES (1);\n\";\n    let n = sql.lines().count();\n    assert_eq!(n, 4);\n",
+        "    let dir = root;\n    let sql = \"\n-- seed the table\nINSERT INTO t VALUES (1);\n\";\n    let n = sql.lines().count();\n    assert_eq!(n, 3);\n",
     );
     let hidden = sql.replace("-- seed the table\n", "").replace(
         "    let n = sql.lines().count();\n",

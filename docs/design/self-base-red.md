@@ -73,7 +73,9 @@ left open or raw string opened, no `(` or `[` left open, and no name that a chec
 Among the routes it refuses (examples, not a closed list): an early return, a test closed early to start other code, a boundary hidden in a
 comment, a check made string data or a macro's ignored input, a macro or a function renamed onto a check, the checked value or a called function rebound.
 **It narrows what a fix can do; it does not prove the edited test still tests anything**: an alias made before the edit,
-global state or an environment variable can still change what a check sees, and only the review of the fix's diff
+a value one binding away from the check (`let out = ...; let code = out...; assert_eq!(code, ...)`: `out` is
+editable), a line of a multi-line string a check compares against, global state or an environment variable can still
+change what a check sees, and only the review of the fix's diff
 reads that. A fix that needs more is the owner's; the rest of its file, a helper, an import, a constant, a neighbour, stays closed. The
 test is named by its package and its whole module ancestry (`backlog::base_red::file_of`), and only a test in a module
 of its own file (`a/b/tests_c.rs`, `a/b/tests.rs`) is resolved: an inline module is never (a file can hold several), nor

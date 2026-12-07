@@ -471,7 +471,8 @@ fn checked_names(file: &str) -> Vec<String> {
 /// was), so it cannot rebind or change what a check reads by that name.
 ///
 /// This narrows what a fix can do; it does not prove the edited test still tests anything (an alias made before the
-/// edit, global state, an environment variable can each still change what a check sees). A scoped edit is shown to
+/// edit, a value one binding away from the check, a line of a multi-line string a check compares against, global
+/// state, an environment variable can each still change what a check sees). A scoped edit is shown to
 /// the reviewer as the edit of a test.
 fn plain_edit(diff: &str, path: &str, checks: &str) -> bool {
     let checked = checked_names(checks);
