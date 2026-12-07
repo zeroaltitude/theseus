@@ -1094,3 +1094,62 @@ async fn an_agent_reading_another_home_than_the_one_gpg_names_gets_no_door() {
     );
     drop(split);
 }
+
+/// Review l9fix r3's B1: a key whose primary is kept elsewhere (`sec#`, its key file in no home)
+/// and that signs with a subkey the agent holds still gets its door: the home is shown by the
+/// part the agent holds, not refused for the one it has not got.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_key_whose_primary_is_kept_elsewhere_signs_through_its_held_subkey() {
+    if !can_run() {
+        return;
+    }
+    let (dir, base) = base();
+    let g = gnupg(&base);
+    g.ok(
+        "gpg",
+        &[
+            "--batch",
+            "--pinentry-mode",
+            "loopback",
+            "--passphrase",
+            PASS,
+            "--quick-add-key",
+            g.fpr.as_str(),
+            "ed25519",
+            "sign",
+            "1d",
+        ],
+    );
+    std::fs::remove_file(
+        g.home
+            .join("private-keys-v1.d")
+            .join(format!("{}.key", g.sign)),
+    )
+    .unwrap();
+    let listing = g.ok(
+        "gpg",
+        &[
+            "--with-colons",
+            "--with-keygrip",
+            "--list-secret-keys",
+            &g.fpr,
+        ],
+    );
+    let parts = crate::signing::parts_of(&listing, &g.fpr).unwrap();
+    assert_eq!(parts.sign.len(), 2, "{listing}");
+    assert_eq!(
+        parts.held.len(),
+        1,
+        "the primary is kept elsewhere: {listing}"
+    );
+    assert!(!parts.held.contains(&g.sign), "{listing}");
+
+    let r = rig(dir, base.clone(), &g.fpr, vec![]);
+    let env = r.env(&g);
+    r.core
+        .clone()
+        .set_up_signing(env, crate::sandbox::private_dirs())
+        .await;
+    let ready = rows(&r.core, "signing.ready");
+    assert_eq!(ready[0]["door"], true, "{ready:?}");
+}

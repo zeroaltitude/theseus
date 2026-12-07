@@ -69,6 +69,10 @@ pub struct Parts {
     pub all: Vec<String>,
     /// Those that may sign (their own usage holds `s`).
     pub sign: Vec<String>,
+    /// Those of `sign` the agent holds, each with a key file in the home it reads (field 15 of the
+    /// record is not `#`: `+` a key of its own, a card's serial number a card's stub). Not one
+    /// whose secret is kept elsewhere (`sec#`, the offline primary): no home holds a file for it.
+    pub held: Vec<String>,
 }
 
 /// How long gpg and gpgconf have, each run.
@@ -256,11 +260,13 @@ fn is_keygrip(g: &str) -> bool {
 
 /// The parts of the key whose primary fingerprint is `key`, from `gpg --with-colons --with-keygrip
 /// --list-secret-keys`: each `sec` and `ssb` record's own usage (field 12, its lower-case letters)
-/// and the keygrip on the `grp` line after it. None when that key is not listed.
+/// and whether the agent holds it (field 15), and the keygrip on the `grp` line after it. None
+/// when that key is not listed.
 pub fn parts_of(listing: &str, key: &str) -> Option<Parts> {
     let mut parts = Parts::default();
     let (mut in_key, mut primary_fpr, mut found) = (false, false, false);
     let mut usage: Option<String> = None;
+    let mut held = false;
     for line in listing.lines() {
         let f: Vec<&str> = line.split(':').collect();
         match f.first().copied() {
@@ -268,8 +274,12 @@ pub fn parts_of(listing: &str, key: &str) -> Option<Parts> {
                 in_key = false;
                 primary_fpr = true;
                 usage = f.get(11).map(|u| (*u).to_string());
+                held = f.get(14) != Some(&"#");
             }
-            Some("ssb") => usage = f.get(11).filter(|_| in_key).map(|u| (*u).to_string()),
+            Some("ssb") => {
+                usage = f.get(11).filter(|_| in_key).map(|u| (*u).to_string());
+                held = f.get(14) != Some(&"#");
+            }
             Some("fpr") if primary_fpr => {
                 primary_fpr = false;
                 in_key = f.get(9).is_some_and(|x| x.eq_ignore_ascii_case(key));
@@ -284,6 +294,9 @@ pub fn parts_of(listing: &str, key: &str) -> Option<Parts> {
                         let g = g.to_ascii_uppercase();
                         if u.contains('s') && !parts.sign.contains(&g) {
                             parts.sign.push(g.clone());
+                            if held {
+                                parts.held.push(g.clone());
+                            }
                         }
                         if !parts.all.contains(&g) {
                             parts.all.push(g);
@@ -924,9 +937,17 @@ pub fn unheld_layout(cmdline: &[u8], home: &Path) -> Option<String> {
 /// show, and answers on the same socket whichever home that is. The agent holds every signing part
 /// `grips` (gpg listed them through it), so the home it reads holds a key file of its own for each;
 /// a home without one is not that home, and the pins and the vetting would hold the wrong files.
+/// `grips` is [`Parts::held`]: a part whose secret is kept elsewhere has a file in no home, and
+/// none held at all gives no door. The proof is needed, not sufficient: an owner who keeps a copy
+/// of the secret keys in a home other than the agent's (a job could then write that one's
+/// configuration and the agent would not read it) is outside what it shows (review l9fix r3).
 pub fn unproven_home(home: &Path, grips: &[String]) -> Option<String> {
     if grips.is_empty() {
-        return Some("there is no signing part to show the agent's home by".into());
+        return Some(
+            "the agent holds no signing part of the key (each is kept elsewhere), so its home is \
+             not shown"
+                .into(),
+        );
     }
     grips.iter().find_map(|g| {
         let f = home.join(KEYS).join(format!("{g}.key"));
@@ -1538,7 +1559,7 @@ impl crate::Core {
         // Vetted with no home for a leading `~` ([`agent_path`]): an agent whose `--homedir` or
         // `--options` begins with one is not vetted, and gives no door.
         let vetted = match &heard {
-            Ok((pid, cmdline)) => vet(*pid, cmdline, &found.home, None, &found.parts.sign),
+            Ok((pid, cmdline)) => vet(*pid, cmdline, &found.home, None, &found.parts.held),
             Err(e) => Err(e.clone()),
         };
         let agent = resolved(&found.agent);

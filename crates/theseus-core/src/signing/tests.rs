@@ -23,6 +23,7 @@ fn parts() -> Parts {
     Parts {
         all: vec![SIGN.into(), ENCRYPT.into()],
         sign: vec![SIGN.into()],
+        held: vec![SIGN.into()],
     }
 }
 
@@ -212,6 +213,23 @@ fn a_keys_parts_are_read_off_gpgs_listing() {
         parts_of(&listing, "00000000000000000000000000000000000000AA"),
         None
     );
+
+    // The primary kept elsewhere (`sec#`, field 15 `#`) and a signing subkey held, and one on a
+    // card (its serial): both held parts prove the home, the offline primary not (review l9fix r3).
+    let listing = format!(
+        "sec:u:255:22:89ABCDEF01234567:1:::u:::scESC:::#:::ed25519:::0:\n\
+         fpr:::::::::{fpr}:\n\
+         grp:::::::::{SIGN}:\n\
+         ssb:u:255:22:1111222233334444:1::::::s:::+:::ed25519::\n\
+         fpr:::::::::1111111111111111111111111111111122223333:\n\
+         grp:::::::::{OTHER}:\n\
+         ssb:u:255:22:2222333344445555:1::::::s:::D2760001240100000006:::ed25519::\n\
+         fpr:::::::::2222222222222222222222222222222233334444:\n\
+         grp:::::::::{ENCRYPT}:\n"
+    );
+    let p = parts_of(&listing, fpr).unwrap();
+    assert_eq!(p.sign, vec![SIGN.to_string(), OTHER.into(), ENCRYPT.into()]);
+    assert_eq!(p.held, vec![OTHER.to_string(), ENCRYPT.into()]);
 }
 
 #[tokio::test]
