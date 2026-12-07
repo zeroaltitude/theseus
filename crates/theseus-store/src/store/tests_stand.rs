@@ -60,6 +60,11 @@ fn stats_go_back_with_a_cut_after_a_failed_sync() {
     for i in 0..3 {
         s.append(&[rec(i)]).unwrap();
     }
+    // Each append is answered before its own sync (theseus-7yhp), so the third frame may still be waiting for its
+    // sync when the next line plants the failure: that sync would take the plant, fail, and cut the third frame too
+    // (the numbers then go back one frame further than `before`, seen in about 1 run in 10 under load). The writer
+    // is idle when it can be taken for writing, with every frame so far durable; only then is the failure planted.
+    drop(s.inner.appending.write().unwrap());
     let (before, _) = both(&s);
     s.inner.wal.fail_next_sync();
     // The answer comes before the sync (theseus-7yhp), so the append may say Ok: the writer is done when it can be
