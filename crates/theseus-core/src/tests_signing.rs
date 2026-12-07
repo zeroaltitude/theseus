@@ -1002,3 +1002,95 @@ async fn an_agent_configured_from_outside_its_home_or_through_a_hard_link_gets_n
     assert_eq!(ready[2]["door"], true, "the control: {ready:?}");
     assert!(cached(&g), "the door opened and the start's preset was set");
 }
+
+/// Review l9fix r2's B1: an agent that names no `--homedir` reads the home of its own `GNUPGHOME`,
+/// which need not be the one gpg names for a job (systemd's `--supervised` agent answers on the
+/// same socket whichever home it reads). Here the agent reads a copy of the home, `y`, and answers
+/// where gpg looks for the home it names (that home's socket directory leads to the agent's);
+/// gpg's home has its public key but not the key files, so it is not shown to be the agent's: no
+/// door and no preset, as the pins and the vetting would hold the wrong home's files.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_agent_reading_another_home_than_the_one_gpg_names_gets_no_door() {
+    if !can_run() {
+        return;
+    }
+    /// The agent reading `y` stopped, and the link to its socket directory removed, when dropped.
+    struct Split {
+        y: PathBuf,
+        link: PathBuf,
+    }
+    impl Drop for Split {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.link);
+            for args in [&["--kill", "gpg-agent"][..], &["--remove-socketdir"][..]] {
+                let _ = Command::new("gpgconf")
+                    .env("GNUPGHOME", &self.y)
+                    .args(args)
+                    .output();
+            }
+        }
+    }
+    let (dir, base) = base();
+    let g = gnupg(&base);
+    let y = base.join("y");
+    let out = Command::new("cp")
+        .args(["-a", "--"])
+        .arg(&g.home)
+        .arg(&y)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let socketdir = |home: &Path| {
+        let out = Command::new("gpgconf")
+            .env("GNUPGHOME", home)
+            .args(["--list-dirs", "socketdir"])
+            .output()
+            .unwrap();
+        PathBuf::from(String::from_utf8_lossy(&out.stdout).trim())
+    };
+    let link = socketdir(&g.home);
+    assert_ne!(
+        link,
+        socketdir(&y),
+        "the two homes have sockets of their own"
+    );
+    g.ok("gpgconf", &["--kill", "gpg-agent"]);
+    g.ok("gpgconf", &["--remove-socketdir"]);
+    let split = Split {
+        y: y.clone(),
+        link: link.clone(),
+    };
+    // The agent as systemd's would start: no --homedir, its home its own GNUPGHOME.
+    let out = Command::new("gpg-agent")
+        .env("GNUPGHOME", &y)
+        .arg("--daemon")
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    std::os::unix::fs::symlink(socketdir(&y), &link).unwrap();
+    for e in std::fs::read_dir(g.home.join("private-keys-v1.d")).unwrap() {
+        std::fs::remove_file(e.unwrap().path()).unwrap();
+    }
+    let listed = g.ok("gpg", &["--with-colons", "--list-secret-keys", &g.fpr]);
+    assert!(
+        listed.contains("\nsec:") || listed.starts_with("sec:"),
+        "the agent holds the key: {listed}"
+    );
+
+    let r = rig(dir, base.clone(), &g.fpr, vec![]);
+    let env = r.env(&g);
+    r.core
+        .clone()
+        .set_up_signing(env, crate::sandbox::private_dirs())
+        .await;
+    let ready = rows(&r.core, "signing.ready");
+    assert_eq!(ready[0]["door"], false, "{ready:?}");
+    let why = ready[0]["why"].as_str().unwrap_or_default();
+    assert!(why.contains("is not in the GnuPG home gpg names"), "{why}");
+    assert!(presets(&r.core).is_empty());
+    assert!(
+        !cached(&g),
+        "nothing preset into the agent reading another home"
+    );
+    drop(split);
+}

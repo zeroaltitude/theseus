@@ -921,6 +921,10 @@ fn only_the_vetted_agent_or_its_like_restarted_is_vetted() {
         }
         child
     };
+    let grip = "0123456789ABCDEF0123456789ABCDEF01234567".to_string();
+    std::fs::create_dir(home.join("private-keys-v1.d")).unwrap();
+    let key = home.join("private-keys-v1.d").join(format!("{grip}.key"));
+    std::fs::write(&key, "(stand-in key)").unwrap();
     let mut first = spawn("30");
     let cmdline = std::fs::read(format!("/proc/{}/cmdline", first.id())).unwrap();
     let mut v = super::Vetted {
@@ -929,7 +933,27 @@ fn only_the_vetted_agent_or_its_like_restarted_is_vetted() {
         reads: super::reads_of(&cmdline, &home, None).unwrap(),
         home: home.clone(),
         user: None,
+        grips: vec![grip.clone()],
     };
+    assert_eq!(v.check(first.id()), Ok(()));
+    // At setup the same (review l9fix r2's B1): a home without the signing part's key file is
+    // not vetted as the agent's; with it, it is.
+    let err = super::vet(first.id(), &cmdline, &home, None, &["F".repeat(40)]).unwrap_err();
+    assert!(err.contains("is not in the GnuPG home gpg names"), "{err}");
+    assert!(super::vet(
+        first.id(),
+        &cmdline,
+        &home,
+        None,
+        std::slice::from_ref(&grip)
+    )
+    .is_ok());
+    // The signing part's key file gone from the home (review l9fix r2's B1): that home is not
+    // shown to be the agent's, and nothing is preset while it is not.
+    std::fs::rename(&key, dir.path().join("away.key")).unwrap();
+    let err = v.check(first.id()).unwrap_err();
+    assert!(err.contains("is not in the GnuPG home gpg names"), "{err}");
+    std::fs::rename(dir.path().join("away.key"), &key).unwrap();
     assert_eq!(v.check(first.id()), Ok(()));
 
     // A planted line in a file it reads: the same pid, but not the configuration vetted.
@@ -1103,4 +1127,34 @@ fn a_covered_directory_not_there_yet_is_made_owner_only() {
         base,
         "the directory above it"
     );
+}
+
+/// Review l9fix r2's B1: the GnuPG home gpg names is the agent's only when it holds a key file of
+/// its own for every signing part the agent holds; none there, a link to one, a directory of that
+/// name, or no part at all, and it is not shown to be.
+#[test]
+fn a_home_without_the_signing_parts_key_files_is_not_shown_to_be_the_agents() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("gnupg");
+    let keys = home.join("private-keys-v1.d");
+    std::fs::create_dir_all(&keys).unwrap();
+    let (a, b) = (
+        "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA".to_string(),
+        "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB".to_string(),
+    );
+    std::fs::write(keys.join(format!("{a}.key")), "(stand-in key)").unwrap();
+    assert_eq!(super::unproven_home(&home, std::slice::from_ref(&a)), None);
+    let why = super::unproven_home(&home, &[a.clone(), b.clone()]).unwrap();
+    assert!(why.contains(&format!("{b}.key")), "{why}");
+    assert!(super::unproven_home(&home, &[]).is_some());
+    // A link to a key file elsewhere is not the home's own.
+    let elsewhere = dir.path().join("elsewhere.key");
+    std::fs::write(&elsewhere, "(stand-in key)").unwrap();
+    std::os::unix::fs::symlink(&elsewhere, keys.join(format!("{b}.key"))).unwrap();
+    assert!(super::unproven_home(&home, std::slice::from_ref(&b)).is_some());
+    std::fs::remove_file(keys.join(format!("{b}.key"))).unwrap();
+    std::fs::create_dir(keys.join(format!("{b}.key"))).unwrap();
+    assert!(super::unproven_home(&home, std::slice::from_ref(&b)).is_some());
+    // Another home that holds nothing: not the agent's.
+    assert!(super::unproven_home(&dir.path().join("other"), std::slice::from_ref(&a)).is_some());
 }

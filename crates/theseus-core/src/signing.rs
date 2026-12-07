@@ -918,6 +918,29 @@ pub fn unheld_layout(cmdline: &[u8], home: &Path) -> Option<String> {
     })
 }
 
+/// Why the GnuPG home gpg names, `home`, is not shown to be the one the agent reads (review l9fix
+/// r2's B1); None when it is. An agent that names no `--homedir` (systemd's `--supervised` one,
+/// the packaged default) reads the home of its own `GNUPGHOME`, which its /proc environ does not
+/// show, and answers on the same socket whichever home that is. The agent holds every signing part
+/// `grips` (gpg listed them through it), so the home it reads holds a key file of its own for each;
+/// a home without one is not that home, and the pins and the vetting would hold the wrong files.
+pub fn unproven_home(home: &Path, grips: &[String]) -> Option<String> {
+    if grips.is_empty() {
+        return Some("there is no signing part to show the agent's home by".into());
+    }
+    grips.iter().find_map(|g| {
+        let f = home.join(KEYS).join(format!("{g}.key"));
+        match std::fs::symlink_metadata(&f) {
+            Ok(m) if m.is_file() => None,
+            _ => Some(format!(
+                "the signing part's key file {} is not in the GnuPG home gpg names: the agent \
+                 may read another home, whose configuration is not held in place",
+                f.display()
+            )),
+        }
+    })
+}
+
 /// The agent as the setup vetted it: its pid and start, and what it reads its configuration from
 /// as it was then ([`Reads`]). The daemon presets only into it (the final read's B1).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -928,6 +951,8 @@ pub struct Vetted {
     /// The agent's GnuPG home as gpg names it, and the user's home (for a leading `~`).
     pub home: PathBuf,
     pub user: Option<PathBuf>,
+    /// The key's signing parts, whose key files show `home` is the agent's ([`unproven_home`]).
+    pub grips: Vec<String>,
 }
 
 /// What an agent reads its configuration from: its command line, and each file of
@@ -974,7 +999,9 @@ impl Vetted {
         let cmdline = std::fs::read(format!("/proc/{pid}/cmdline"))
             .map_err(|e| format!("the agent's command line (pid {pid}) could not be read: {e}"))?;
         let now = reads_of(&cmdline, &self.home, self.user.as_deref())?;
-        if let Some(why) = unheld_layout(&cmdline, &self.home) {
+        if let Some(why) =
+            unheld_layout(&cmdline, &self.home).or_else(|| unproven_home(&self.home, &self.grips))
+        {
             return Err(format!(
                 "{why}: nothing is preset until the daemon starts again"
             ));
@@ -1016,10 +1043,17 @@ impl Vetted {
 }
 
 /// The agent whose pid is `pid` and command line `cmdline`, as vetted now: its start, and what it
-/// reads its configuration from ([`Reads`]), its home as gpg names it `home`.
-fn vet(pid: u32, cmdline: &[u8], home: &Path, user: Option<&Path>) -> Result<Vetted, String> {
+/// reads its configuration from ([`Reads`]), its home as gpg names it `home`, shown to be the
+/// agent's by the key files of its signing parts `grips`.
+fn vet(
+    pid: u32,
+    cmdline: &[u8],
+    home: &Path,
+    user: Option<&Path>,
+    grips: &[String],
+) -> Result<Vetted, String> {
     let start = started(pid).ok_or_else(|| format!("the agent (pid {pid}) is gone"))?;
-    if let Some(why) = unheld_layout(cmdline, home) {
+    if let Some(why) = unheld_layout(cmdline, home).or_else(|| unproven_home(home, grips)) {
         return Err(why);
     }
     Ok(Vetted {
@@ -1028,6 +1062,7 @@ fn vet(pid: u32, cmdline: &[u8], home: &Path, user: Option<&Path>) -> Result<Vet
         reads: reads_of(cmdline, home, user)?,
         home: home.to_path_buf(),
         user: user.map(Path::to_path_buf),
+        grips: grips.to_vec(),
     })
 }
 
@@ -1503,7 +1538,7 @@ impl crate::Core {
         // Vetted with no home for a leading `~` ([`agent_path`]): an agent whose `--homedir` or
         // `--options` begins with one is not vetted, and gives no door.
         let vetted = match &heard {
-            Ok((pid, cmdline)) => vet(*pid, cmdline, &found.home, None),
+            Ok((pid, cmdline)) => vet(*pid, cmdline, &found.home, None, &found.parts.sign),
             Err(e) => Err(e.clone()),
         };
         let agent = resolved(&found.agent);
