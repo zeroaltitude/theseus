@@ -424,9 +424,12 @@ fn a_door_whose_socket_is_not_the_daemons_own_is_not_bound() {
     let (out, code) = run(Some(&m), &script, &f.base);
     assert_eq!(code, 0, "{out}");
     assert!(out.contains("none-real\n"), "swapped for a link: {out}");
-    // And for another socket at the same path.
-    std::fs::remove_file(&real).unwrap();
-    let _swapped = UnixListener::bind(&real).unwrap();
+    // And for another socket at the same path. It is made beside and renamed over, while the link
+    // still holds the daemon's old inode number: a socket bound after the link was removed could be
+    // given that number again (ext4 does), and a number the same is the same file to the check.
+    let staged = f.base.join("doors-staged.sock");
+    let _swapped = UnixListener::bind(&staged).unwrap();
+    std::fs::rename(&staged, &real).unwrap();
     let (out, code) = run(Some(&m), &script, &f.base);
     assert_eq!(code, 0, "{out}");
     assert!(
