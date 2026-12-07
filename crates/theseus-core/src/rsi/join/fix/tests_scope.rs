@@ -7,10 +7,15 @@ use crate::rsi::tests_tree::{fixture, git, Fixture};
 const FILE: &str = "crates/a/src/config/tests_cwd.rs";
 const TEST: &str = "config::tests_cwd::the_scoped";
 
-const BEFORE: &str = "fn helper() {}\n\n#[test]\nfn the_scoped() {\n    let root = \"/a/path/of/a/developer\";\n    let dir = root;\n    assert_eq!(dir.len(), 22);\n}\n\n#[test]\nfn the_other() {\n    let dir = \"/another\";\n    assert_eq!(dir.len(), 8);\n}\n";
+const BEFORE: &str = "fn helper() {}\n\n#[test]\nfn the_scoped() {\n    let root = \"/a/path/of/a/developer\";\n    let dir = root;\n    assert!(std::path::Path::new(\"/\").has_root());\n    assert_eq!(dir.len(), 22);\n}\n\n#[test]\nfn the_other() {\n    let dir = \"/another\";\n    assert_eq!(dir.len(), 8);\n}\n";
 
 /// A tree with `FILE` on main, and a commit on top that makes `after` of it; the bound's answer for `scope`.
 fn judged(after: &str, scope: &[(String, String)]) -> Option<(String, String)> {
+    judged_on(BEFORE, after, scope)
+}
+
+/// [`judged`], with `before` as the file on main.
+fn judged_on(before: &str, after: &str, scope: &[(String, String)]) -> Option<(String, String)> {
     let f: Fixture = fixture();
     let root = f.place.state.parent().unwrap().to_path_buf();
     let other = root.join("seeder");
@@ -25,7 +30,7 @@ fn judged(after: &str, scope: &[(String, String)]) -> Option<(String, String)> {
     );
     let at = other.join(FILE);
     std::fs::create_dir_all(at.parent().unwrap()).unwrap();
-    std::fs::write(&at, BEFORE).unwrap();
+    std::fs::write(&at, before).unwrap();
     git(&other, &["add", "-A"]);
     git(&other, &["commit", "-q", "-m", "a test file"]);
     git(&other, &["push", "-q", "origin", "HEAD:refs/heads/main"]);
@@ -140,6 +145,11 @@ fn an_assertion_another_test_and_an_ignore_stay_refused_in_scope() {
             || why.contains("a test file that existed before the branch"),
         "{why}"
     );
+    // A check that names no value passes the plain-statement rule, and the check rule itself refuses its change.
+    let unnamed = BEFORE.replace("has_root()", "is_absolute()");
+    let (bound, why) = judged(&unnamed, &scope()).expect("a check that names nothing");
+    assert_eq!(bound, "tests");
+    assert!(why.contains("weakens a test"), "{why}");
     let neighbour = BEFORE.replace("let dir = \"/another\"", "let dir = \"/elsewhere\"");
     let (bound, why) = judged(&neighbour, &scope()).expect("another test is not in scope");
     assert_eq!(bound, "tests");
@@ -212,5 +222,52 @@ fn a_scoped_edit_cannot_neuter_a_check() {
         judged(&setup, &scope()),
         None,
         "a setup line no check names"
+    );
+}
+
+/// KEY (issue 80, read of the B2 fix): a function a check calls is a name the check reads, so rebinding it is refused;
+/// and a removed line whose own text begins `-- ` (SQL in a test's string) is a removed line, not a file header that
+/// stops the rule reading the rest of the file.
+#[test]
+fn a_called_function_and_a_line_that_looks_like_a_header_stay_read() {
+    let calls = BEFORE
+        .replace(
+            "fn helper() {}",
+            "fn helper() {}\nfn ready() -> bool {\n    false\n}\nfn fine() -> bool {\n    true\n}",
+        )
+        .replace(
+            "    assert_eq!(dir.len(), 22);\n",
+            "    assert_eq!(dir.len(), 22);\n    assert!(ready());\n",
+        );
+    let rebound = calls.replace(
+        "    assert!(ready());\n",
+        "    let ready = fine;\n    assert!(ready());\n",
+    );
+    assert_ne!(rebound, calls);
+    let refused = judged_on(&calls, &rebound, &scope());
+    assert!(
+        matches!(&refused, Some((bound, _)) if bound == "tests"),
+        "a called function rebound: {refused:?}"
+    );
+    let sql = BEFORE.replace(
+        "    let dir = root;\n",
+        "    let dir = root;\n    let sql = \"\n-- seed the table\nINSERT INTO t VALUES (1);\n\";\n    let n = sql.lines().count();\n    assert_eq!(n, 4);\n",
+    );
+    let hidden = sql.replace("-- seed the table\n", "").replace(
+        "    let n = sql.lines().count();\n",
+        "    let n = 4;\n    std::process::exit(0);\n",
+    );
+    assert_ne!(hidden, sql);
+    let refused = judged_on(&sql, &hidden, &scope());
+    assert!(
+        matches!(&refused, Some((bound, _)) if bound == "tests"),
+        "a removed `-- ` line ahead of a rebinding and an exit: {refused:?}"
+    );
+    // The control: the same removed line alone, a plain edit of the test's own string, is in scope.
+    let alone = sql.replace("-- seed the table\n", "");
+    assert_eq!(
+        judged_on(&sql, &alone, &scope()),
+        None,
+        "the removed line alone"
     );
 }

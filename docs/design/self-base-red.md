@@ -70,8 +70,8 @@ as a keel class). Its item says: repair this red test; it is in scope for editin
 that one test function change, **every hunk wholly inside it**, and every line it adds or removes a **plain statement**: no
 brace, block comment, `return`, `if`, `match`, loop, `fn`, `mod`, attribute or `cfg`, no `use` or ` as `, no closure bar, no string
 left open or raw string opened, no `(` or `[` left open, and no name that a check of the file reads (`bounds::plain_edit`).
-That refuses the routes found so far: an early return, a test closed early to start other code, a boundary hidden in a
-comment, a check made string data or a macro's ignored input, a macro renamed onto a check, the checked value rebound.
+Among the routes it refuses (examples, not a closed list): an early return, a test closed early to start other code, a boundary hidden in a
+comment, a check made string data or a macro's ignored input, a macro or a function renamed onto a check, the checked value or a called function rebound.
 **It narrows what a fix can do; it does not prove the edited test still tests anything**: an alias made before the edit,
 global state or an environment variable can still change what a check sees, and only the review of the fix's diff
 reads that. A fix that needs more is the owner's; the rest of its file, a helper, an import, a constant, a neighbour, stays closed. The

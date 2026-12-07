@@ -149,6 +149,29 @@ pub fn is_test_file(path: &str) -> bool {
         || name.contains(".spec.")
 }
 
+/// Each line of a diff's hunks (its `@@` lines and the lines under them), with the file it is in: the old path (`a/`
+/// left out) and the new (`b/` left out). A `---` or `+++` line is a header only between a `diff --git` line (or the
+/// diff's start) and that file's first `@@`; under a hunk it is a removed or an added line whose own text begins `--`
+/// or `++` (a line of SQL in a test's string), never a new file that turns the reading of the rest off.
+fn body(diff: &str) -> Vec<(&str, &str, &str)> {
+    let (mut out, mut old, mut new, mut header) = (Vec::new(), "", "", true);
+    for l in diff.lines() {
+        if l.starts_with("diff --git ") {
+            (old, new, header) = ("", "", true);
+        } else if !header {
+            out.push((old, new, l));
+        } else if let Some(f) = l.strip_prefix("--- ") {
+            old = f.strip_prefix("a/").unwrap_or(f);
+        } else if let Some(f) = l.strip_prefix("+++ ") {
+            new = f.strip_prefix("b/").unwrap_or(f);
+        } else if l.starts_with("@@ ") {
+            header = false;
+            out.push((old, new, l));
+        }
+    }
+    out
+}
+
 /// The words of a line that is a test's check or its attribute: removing or changing one weakens
 /// a test.
 fn is_check(line: &str) -> bool {
@@ -199,13 +222,9 @@ pub fn tests(
             ));
         }
     }
-    let mut file = String::new();
-    for l in c.diff.lines() {
-        if let Some(f) = l.strip_prefix("+++ b/") {
-            file = f.to_string();
-            continue;
-        }
-        if l.starts_with("--- ") || l.starts_with("+++ ") || !existed.contains(&file.as_str()) {
+    for (old, new, l) in body(&c.diff) {
+        let file = if existed.contains(&new) { new } else { old };
+        if l.starts_with("@@ ") || !existed.contains(&file) {
             continue;
         }
         let weakened = match l.as_bytes().first() {
@@ -271,12 +290,9 @@ fn scoped_file(
 fn hunk_balances<'a>(diff: &'a str, path: &str) -> Vec<(&'a str, bool)> {
     // (header, added so far, lowest the running count of the added lines reached, removed)
     let mut hunks: Vec<(&str, i64, i64, i64)> = Vec::new();
-    let mut on = false;
-    for l in diff.lines() {
-        if let Some(f) = l.strip_prefix("--- ") {
-            on = f.strip_prefix("a/") == Some(path);
-        } else if l.starts_with("+++ ") {
-        } else if on && l.starts_with("@@ ") {
+    for (old, _, l) in body(diff) {
+        let on = old == path;
+        if on && l.starts_with("@@ ") {
             hunks.push((l, 0, 0, 0));
         } else if let (true, Some(h), Some(b)) = (on, hunks.last_mut(), l.as_bytes().first()) {
             match b {
@@ -419,9 +435,10 @@ fn words(code: &str) -> Vec<(char, &str, char)> {
     out
 }
 
-/// The names `file`'s checks read: each word of a check line ([`is_check`]) that is not a macro, a call, a method, a
-/// field or a path segment, nor a word of the language (`Some`, `None`, `true`, ...). A scoped edit that names one
-/// can rebind or change the value a check reads (`let output = ...` above `assert!(output.status.success())`).
+/// The names `file`'s checks read: each word of a check line ([`is_check`]) that is not a macro, a method, a field or
+/// a path segment, nor a word of the language (`Some`, `None`, `true`, ...). A name a check calls is one (`ready` in
+/// `assert!(ready())`: `let ready = fine;` would rebind it). A scoped edit that names one can rebind or change what a
+/// check reads (`let output = ...` above `assert!(output.status.success())`).
 fn checked_names(file: &str) -> Vec<String> {
     const LANGUAGE: &[&str] = &[
         "Some", "None", "Ok", "Err", "true", "false", "self", "Self", "crate", "super", "mut",
@@ -435,7 +452,7 @@ fn checked_names(file: &str) -> Vec<String> {
         let code = code_of(l).unwrap_or_else(|| l.to_string());
         for (before, w, after) in words(&code) {
             let named = !matches!(before, '.' | ':')
-                && !matches!(after, '!' | '(' | ':')
+                && !matches!(after, '!' | ':')
                 && !LANGUAGE.contains(&w);
             if named && !out.iter().any(|o| o == w) {
                 out.push(w.to_string());
@@ -458,11 +475,8 @@ fn checked_names(file: &str) -> Vec<String> {
 /// the reviewer as the edit of a test.
 fn plain_edit(diff: &str, path: &str, checks: &str) -> bool {
     let checked = checked_names(checks);
-    let mut on = false;
-    for l in diff.lines() {
-        if let Some(f) = l.strip_prefix("--- ") {
-            on = f.strip_prefix("a/") == Some(path);
-        } else if l.starts_with("+++ ") || !on {
+    for (old, _, l) in body(diff) {
+        if old != path || l.starts_with("@@ ") {
         } else if let Some(text) = l.strip_prefix(['+', '-']) {
             if FAIL_OPEN.iter().any(|w| text.contains(w)) {
                 return false;
@@ -532,15 +546,11 @@ fn inline(
 
 /// The `@@` lines of `path`'s part of a `-U0` diff.
 fn hunks_of<'a>(diff: &'a str, path: &str) -> Vec<&'a str> {
-    let (mut on, mut out) = (false, Vec::new());
-    for l in diff.lines() {
-        if let Some(f) = l.strip_prefix("--- ") {
-            on = f.strip_prefix("a/") == Some(path);
-        } else if on && l.starts_with("@@ ") {
-            out.push(l);
-        }
-    }
-    out
+    body(diff)
+        .into_iter()
+        .filter(|(old, _, l)| *old == path && l.starts_with("@@ "))
+        .map(|(_, _, l)| l)
+        .collect()
 }
 
 /// (d) Main's own keel guard on the fix's commit alone: any finding refuses it. A main with no

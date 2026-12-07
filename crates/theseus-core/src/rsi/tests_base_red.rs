@@ -30,7 +30,7 @@ pub(crate) fn suite_of(ran: u32, fails: &[(&str, &str, &str, &str)]) -> String {
         .collect();
     format!(
         "    Starting {ran} tests across 3 binaries\n        PASS [   0.010s] a tests::ok\n{blocks}        PASS [   \
-         0.010s] c tests::fine\n------------\n     Summary [   0.050s] {ran} tests run: {} passed, {} failed, 0 \
+         0.010s] c tests::fine\n────────────\n     Summary [   0.050s] {ran} tests run: {} passed, {} failed, 0 \
          skipped\n{again}error: test run failed\n",
         ran as usize - fails.len(),
         fails.len(),

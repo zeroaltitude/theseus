@@ -12,8 +12,8 @@
 //! with the item's build folder. That is not the gate's own test environment: the gate's suite runs under
 //! `routine_test` (its own `HOME`, `TMPDIR`, `XDG_*`, git and socket settings) and the base run does not, so a
 //! failure whose words carry the environment (a temporary path, a home) reads differently on the two and is left
-//! counted against the branch (a lost rescue, never a false one), and a base can fail for a cause the gate never had.
-//! A failed test is a **base
+//! counted against the branch (a lost rescue); and a base can fail for a cause the gate never had, which is the
+//! direction that could match a branch's words falsely. A failed test is a **base
 //! red** when ALL of this holds, and anything less leaves it counted against the branch, as before:
 //!
 //! - the base run ended as a failed suite ends (nextest's exit 100) and its log reads whole (one summary, no
@@ -22,7 +22,9 @@
 //! - the test fails on the base **in the same words**: exactly one panic line in its standard error, and its place
 //!   and whole message equal on both runs, with only a random temporary directory name, a port and a hash left
 //!   out ([`signature`]). A test that fails on the base for one reason and on the branch for another is not a
-//!   base red: the branch's own cause must not hide behind main's. What a test prints is data, not a verdict;
+//!   base red: the branch's own cause must not hide behind main's. What a test prints is data, not a verdict: a
+//!   test that fails without panicking and writes a whole panic block of its choosing to its standard error signs as
+//!   it chose, which no reading of the text can refuse, so this is one comparison of several, never the proof alone;
 //! - the test **is one the branch's change cannot reach** ([`reach::apart`]): a test the change can reach is
 //!   never run on the base and never a base red, since a change to the code a test is built from could add a
 //!   second cause under the same words. A gate whose failures are all reached makes no base run at all.
@@ -232,9 +234,9 @@ fn framing(line: &str) -> bool {
 const OUT_MARKER: &str = "  stdout ───";
 const ERR_MARKER: &str = "  stderr ───";
 
-/// A line that belongs inside a failed test's block and nowhere else: a section marker, a panic line, the hint. Real
-/// nextest prints none of them while no block is open, so one seen there was moved out of its block by a status line
-/// the test printed.
+/// A line that belongs inside a failed test's block and nowhere else: a section marker, a panic line, the hint. Without
+/// retries, nextest prints none of them while no block is open, so one seen there was moved out of its block by a
+/// status line the test printed (or is a retry's block, which [`signatures`] treats the same way, failing closed).
 fn stray(line: &str) -> bool {
     let t = line.trim();
     t == "stderr ───"
@@ -283,7 +285,7 @@ pub fn signature(block: &[&str]) -> Option<String> {
     if hints != 1
         || rest[end + 1..]
             .iter()
-            .any(|l| !l.trim().is_empty() && !l.trim().chars().all(|c| c == '-'))
+            .any(|l| !l.trim().is_empty() && !l.trim().chars().all(|c| c == '-' || c == '─'))
     {
         return None;
     }
@@ -311,7 +313,9 @@ fn close(open: &mut Option<(Failed, Vec<&str>)>, out: &mut BTreeMap<Failed, Opti
 /// A test can print a status line (`PASS …`, `FAIL [ … ]`) and so end its own block early, with words it chose above
 /// the cut and its real panic below it. Real nextest prints no marker, panic line or hint while no block is open, so
 /// one seen there ([`stray`]) means the last test's block was cut by its own output: that test has no signature. The
-/// fail-closed cost: a log whose blocks nextest repeats after the summary signs nothing.
+/// fail-closed costs: a log whose blocks nextest repeats after the summary signs nothing, and a retry's block (`TRY n
+/// FAIL`, under a profile that retries; the gate's does not) reads as stray and takes the signature of the test
+/// before it. Never the other way: a status line a test printed must not hide the real framing.
 pub fn signatures(log: &str) -> BTreeMap<Failed, Option<String>> {
     let run = rerun::last_run(log);
     let mut out: BTreeMap<Failed, Option<String>> = BTreeMap::new();
