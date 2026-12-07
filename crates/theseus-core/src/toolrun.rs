@@ -416,6 +416,8 @@ pub struct ToolRuntime {
     pub self_pr: Arc<crate::rsi::pr::Board>,
     /// `proc.sudo`'s password and its sudo (lane D).
     pub sudo: crate::sudo::Board,
+    /// The signing door's key and passphrase (issue 79): `crate::signing`.
+    pub signing: crate::signing::Signing,
     /// The configured profiles, each what it runs on: a check's `profile`
     /// names one (M5 28a).
     pub profiles: BTreeMap<String, crate::session::TargetRef>,
@@ -657,6 +659,7 @@ impl ToolRuntime {
             jobs: Default::default(),
             self_pr: Arc::new(crate::rsi::pr::Board::new(tmp.join("state"))),
             sudo: Default::default(),
+            signing: Default::default(),
             extend: Arc::new(crate::extend::Extensions::new(
                 tmp.join("extensions"),
                 vec![],
@@ -2080,6 +2083,9 @@ pub fn build_runtime(
     let aws = crate::aws::Aws::from_config(&cfg.aws, secrets.clone()).filter(|_| t.enabled);
     let google = crate::google::build(cfg, &secrets, t.enabled);
     let proc_env = job_env(&t.proc_env);
+    // With a signing key, what the door's setup will cover, covered from the first job on (issue 79,
+    // review r1's B1): the door's directory, made now, and the agent's key files and home sockets.
+    crate::signing::cover_from_the_start(cfg, &proc_env, &sandbox);
     // The language servers (L2): their tools when [lsp] is on. Nothing
     // starts until a call for a file of a server's language.
     let lsp = (t.enabled && cfg.lsp.enabled)
@@ -2225,6 +2231,7 @@ pub fn build_runtime(
             .unwrap_or_default(),
     });
     let sudo = crate::sudo::Board::new(cfg, secrets.clone());
+    let signing = crate::signing::Signing::new(cfg, secrets.clone());
     // A program's name is resolved on the daemon's own PATH (theseus-dcy).
     let broker = Broker::new(&cfg.broker, secrets, std::env::var("PATH").ok());
     // web.search's key: its calls run at no looser a posture than the
@@ -2341,6 +2348,7 @@ pub fn build_runtime(
         jobs: Default::default(),
         self_pr,
         sudo,
+        signing,
         profiles: cfg
             .all_profiles()
             .iter()

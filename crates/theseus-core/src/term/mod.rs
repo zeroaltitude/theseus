@@ -360,7 +360,7 @@ impl Terms {
             env.retain(|(ek, _)| ek != k);
             env.push((k.into(), v.into()));
         }
-        let mask = self.mask.as_ref().map(|s| s.mask());
+        let mask = self.mask.as_ref().map(|s| s.mask_for(&env));
         let pty = pty::Pty::spawn(&pty::Spawn {
             argv,
             cwd: &cwd,

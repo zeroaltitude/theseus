@@ -714,6 +714,12 @@ pub struct Sandbox {
     /// The directories the light mask shows but for some of their entries that `veil` adds, beside
     /// those of this process's home (`doors::home_covers`).
     veiled: Mutex<Vec<theseus_kernel::mask::Veil>>,
+    /// The signing door every masked shell child gets, once the daemon serves it (issue 79,
+    /// `crate::signing`): shown where its gpg looks for the agent.
+    door: Mutex<Option<theseus_kernel::mask::MaskDoor>>,
+    /// With `[signing]` naming a key: each masked child's GnuPG home, as its own environment names
+    /// it, has its agent's key files and sockets covered (`mask_for`; review r2's B1).
+    gnupg: AtomicBool,
 }
 
 impl Sandbox {
@@ -767,7 +773,45 @@ impl Sandbox {
             mask: Mutex::new(mask),
             veiled: Mutex::default(),
             running: Mutex::default(),
+            door: Mutex::default(),
+            gnupg: AtomicBool::new(false),
         }
+    }
+
+    /// From now on, every masked child's GnuPG home has its agent's key files and sockets covered
+    /// (`mask_for`): `[signing]` names a key (issue 79).
+    pub fn cover_gnupg_homes(&self) {
+        self.gnupg.store(true, Ordering::Relaxed);
+    }
+
+    /// [`Self::mask`] for a child whose environment is `env`: with `[signing]` naming a key, the
+    /// GnuPG home `env` names covered too, its agent's key files and sockets, or the whole home
+    /// where the agent keeps its sockets there (`signing::home_covers`). So whatever home a job runs
+    /// with, from its login shell or its own call, is covered from its first moment (review r2's
+    /// B1), and not only the one the setup found. What of it is a directory not there yet is made
+    /// first (`signing::settled_env_covers`: a link's directory too), so a cover holds from the
+    /// child's start and no path appears in it later (reviews r3's and r4's B2).
+    pub fn mask_for(&self, env: &[(String, String)]) -> theseus_kernel::mask::MaskSpec {
+        let mut spec = self.mask();
+        if self.gnupg.load(Ordering::Relaxed) {
+            let covered = spec.hide.clone();
+            for p in crate::signing::settled_env_covers(env, &covered) {
+                let Ok(p) = std::path::absolute(&p) else {
+                    continue;
+                };
+                if !spec.hide.contains(&p) {
+                    spec.hide.push(p);
+                }
+            }
+        }
+        spec
+    }
+
+    /// The signing door, from now on in every mask (`crate::signing`); `dir`, where its socket
+    /// is, is hidden from every masked child and view, so no job can put a socket of its own there.
+    pub fn open_door(&self, door: theseus_kernel::mask::MaskDoor, dir: PathBuf) {
+        self.hide(dir);
+        *self.door.lock().unwrap() = Some(door);
     }
 
     /// List `job` as running until the returned guard drops.
@@ -874,9 +918,10 @@ impl Sandbox {
     /// terminal multiplexers' control sockets ([`multiplexers`]) and every
     /// other door to something outside the mask that would run or read for it
     /// ([`doors`]); the runtime and tmux directories, which it gets empty
-    /// and of its own ([`private_dirs`]); and OpenClaw's home, which it sees
-    /// but for its credentials ([`home_covers`], issue 77 line 1). Paths only; the
-    /// wrapper makes the covers of those that are there when the child starts
+    /// and of its own ([`private_dirs`]), with the signing door shown in the
+    /// runtime directory once the daemon serves one (`open_door`, issue 79); and OpenClaw's
+    /// home, which it sees but for its credentials ([`home_covers`], issue 77 line 1). Paths
+    /// only; the wrapper makes the covers of those that are there when the child starts
     /// (`theseus_kernel::mask`).
     pub fn mask(&self) -> theseus_kernel::mask::MaskSpec {
         let mut hide = self.mask.lock().unwrap().clone();
@@ -898,6 +943,7 @@ impl Sandbox {
             hide,
             private: private_dirs(),
             veil,
+            doors: self.door.lock().unwrap().iter().cloned().collect(),
         }
     }
 

@@ -154,6 +154,12 @@ impl Held {
             .max()
             .unwrap_or(0);
     }
+
+    /// The run of promise wakes this turn continues: 0 when it took none
+    /// (`wake_step` leaves a promise wake's turn as it was, issue 79).
+    pub(super) fn run(&self) -> u32 {
+        self.run
+    }
 }
 
 /// The closing words of `output`, from `from` (a stale mark reads from the

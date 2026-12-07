@@ -826,8 +826,31 @@ impl Core {
         };
         self.session_rec(&session.session_id)
             .record(&fact::driver::DriverResumes { execution: &e });
-        let (live, _) = self.live_profile();
-        let target = self.runner.target_for_session(&session, &live)?;
+        let (live, live_from) = self.live_profile();
+        let mut target = self.runner.target_for_session(&session, &live)?;
+        // A wake's turn is routed as a message is (issue 79, `turn/wake_step.rs`), so the owner's `profile use`
+        // pins it as it pins his message (`turn_submit`) when nothing holds or names its model, its place has no
+        // profile of its own, it is no task's, and what is due is the conversation's own wake (a promise wake,
+        // issue 73's, goes back to its work on the model that was doing it). It runs on the live profile, as his
+        // next message would, whatever profile the conversation last ran on: a `profile use` taken after the wake
+        // was set holds for it too (review r1 of line 3).
+        let now = self.kernel.now_ms();
+        let due: Vec<_> = e.wakes.iter().filter(|w| w.turn_due(now)).collect();
+        let own_wake = !due.is_empty()
+            && due
+                .iter()
+                .all(|w| crate::wake::promise_run(&w.by).is_none());
+        if target.chosen.is_none()
+            && live_from == "runtime"
+            && own_wake
+            && session.task.is_none()
+            && self.place_own_profile(&session.session_id).is_none()
+        {
+            // The live profile's own provider and model, never a name it shares with a target that kept
+            // another's: a retired profile's fallback is the live name with its old model (review r2 of line 3).
+            target = self.runner.resolve_target(&live, None, None, None)?;
+            target.chosen = self.live_pin(true);
+        }
         let ran_on = (
             target.profile.clone(),
             target.provider.clone(),

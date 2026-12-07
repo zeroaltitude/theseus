@@ -229,6 +229,17 @@ async fn the_afternoon_replayed_branch_b_gets_the_harnesss_wake() {
     );
     let woke = r.fire(w[0].due_at_ms).await;
     assert!(last_user(&woke).contains(SAID), "{}", last_user(&woke));
+    // A promise wake's turn goes back to the work it promised with what it had read (issue 79): it starts from
+    // the whole allowance, where a wake the model set starts from less.
+    let turns = crate::tests_wake_route::wake_turns(&r.core, &sid);
+    assert_eq!(turns.len(), 1, "{turns:?}");
+    crate::test_support::until_event("the promise wake's view record", || {
+        crate::view::record::newest(&r.core.store, &turns[0])
+            .unwrap()
+            .is_some()
+    })
+    .await;
+    assert_eq!(crate::tests_wake_route::here_of(&r.core, &turns[0]), None);
 }
 
 /// The corpus's negatives: "I'll check X" and then checking X, a promise

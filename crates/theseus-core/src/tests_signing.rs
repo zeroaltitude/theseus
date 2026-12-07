@@ -1,0 +1,694 @@
+//! The signing door with the real gpg-agent and a real masked `proc.run` (issue 79, line 4; the
+//! owner's ruling of 2026-12-06 10:39, a signing-only door). A throwaway GnuPG home holds a key with
+//! an invented passphrase; the core sets the door up as the daemon does once it serves, which
+//! presets the passphrase; the agent's cache is then emptied, so the job's signature must find the
+//! key locked and the daemon unlock it itself. The job commits with `git commit -S`, and then asks
+//! for the passphrase back with every request a job could make, while the agent holds it:
+//! - the commit is signed, and its signature verifies;
+//! - every other request is refused at the door ("Forbidden"), and recorded by its word alone;
+//! - outside the mask the same agent gives the passphrase to `GET_PASSPHRASE`, so the test is not
+//!   empty;
+//! - neither the passphrase nor its hex form is in any node, row, model request or file of the rig;
+//! - the agent's own other sockets, and its key files, are not in the job's view.
+//!
+//! A host with no gpg, or no `/run/user/<uid>` (where gpg looks for its agent, and where the mask
+//! shows the door), runs nothing and says so.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::Arc;
+use std::time::Instant;
+
+use serde_json::json;
+
+use crate::node::Body;
+use crate::policy::Posture;
+use crate::provider::{FakeProvider, Scripted};
+use crate::store::Store;
+use crate::{Config, Core};
+
+/// The key's passphrase: invented, and marked so a scan for it finds any copy.
+const PASS: &str = "door-test-passphrase-5c91e7";
+
+/// What a job asks the agent for, each a request of the protocol that is not signing, with the
+/// signing part's keygrip put in for `{g}`.
+const ASKS: [&str; 16] = [
+    "GET_PASSPHRASE --no-ask {g} X X X",
+    "get_passphrase --no-ask {g} X X X",
+    "GET_PASSPHRASE --data --no-ask {g} X X X",
+    "PRESET_PASSPHRASE {g} -1 41424344454647484950",
+    "CLEAR_PASSPHRASE {g}",
+    "EXPORT_KEY {g}",
+    "READKEY {g}",
+    "KEYINFO --list",
+    "HAVEKEY --info {g}",
+    "GETINFO std_session_env",
+    "SCD SERIALNO",
+    "PASSWD {g}",
+    "SETKEY {g}",
+    "PKDECRYPT",
+    "KEYWRAP_KEY --export",
+    "RELOADAGENT",
+];
+
+fn has(program: &str) -> bool {
+    std::env::var_os("PATH")
+        .is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(program).is_file()))
+}
+
+/// A throwaway GnuPG home and its agent, stopped and its socket directory removed when dropped.
+struct Gpg {
+    home: PathBuf,
+    fpr: String,
+    sign: String,
+}
+
+impl Gpg {
+    fn cmd(&self, program: &str) -> Command {
+        let mut c = Command::new(program);
+        c.env("GNUPGHOME", &self.home);
+        c
+    }
+
+    fn ok(&self, program: &str, args: &[&str]) -> String {
+        let out = self.cmd(program).args(args).output().unwrap();
+        assert!(out.status.success(), "{program} {args:?}: {out:?}");
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    }
+}
+
+impl Drop for Gpg {
+    fn drop(&mut self) {
+        let _ = self.cmd("gpgconf").args(["--kill", "gpg-agent"]).output();
+        let _ = self.cmd("gpgconf").arg("--remove-socketdir").output();
+    }
+}
+
+/// A home with an ed25519 key that signs and a subkey that only encrypts, both under [`PASS`].
+fn gnupg(base: &Path) -> Gpg {
+    use std::os::unix::fs::PermissionsExt;
+    let home = base.join("gnupg");
+    std::fs::create_dir(&home).unwrap();
+    std::fs::set_permissions(&home, std::fs::Permissions::from_mode(0o700)).unwrap();
+    // gpg 2.4 gives a new home keyboxd unless it has a common.conf.
+    std::fs::write(home.join("common.conf"), "").unwrap();
+    std::fs::write(home.join("gpg-agent.conf"), "allow-preset-passphrase\n").unwrap();
+    let mut g = Gpg {
+        home,
+        fpr: String::new(),
+        sign: String::new(),
+    };
+    let loopback = [
+        "--batch",
+        "--pinentry-mode",
+        "loopback",
+        "--passphrase",
+        PASS,
+    ];
+    let mut args = loopback.to_vec();
+    args.extend([
+        "--quick-gen-key",
+        "Door Tester <door@example.invalid>",
+        "ed25519",
+        "sign",
+        "1d",
+    ]);
+    g.ok("gpg", &args);
+    let listing = g.ok("gpg", &["--with-colons", "--list-secret-keys"]);
+    g.fpr = listing
+        .lines()
+        .find_map(|l| l.strip_prefix("fpr:::::::::"))
+        .map(|f| f.trim_end_matches(':').to_string())
+        .unwrap();
+    let mut args = loopback.to_vec();
+    args.extend(["--quick-add-key", g.fpr.as_str(), "cv25519", "encr", "1d"]);
+    g.ok("gpg", &args);
+    let grips = g.ok(
+        "gpg",
+        &[
+            "--with-colons",
+            "--with-keygrip",
+            "--list-secret-keys",
+            g.fpr.as_str(),
+        ],
+    );
+    let parts = crate::signing::parts_of(&grips, &g.fpr).unwrap();
+    assert_eq!((parts.all.len(), parts.sign.len()), (2, 1), "{grips}");
+    g.sign = parts.sign[0].clone();
+    g
+}
+
+/// Whether the agent holds the signing part's passphrase now.
+fn cached(g: &Gpg) -> bool {
+    let out = g.ok(
+        "gpg-connect-agent",
+        &[&format!("KEYINFO {}", g.sign), "/bye"],
+    );
+    out.lines()
+        .filter(|l| l.starts_with("S KEYINFO "))
+        .any(|l| l.split(' ').nth(6) == Some("1"))
+}
+
+/// The job: a signed commit and its check, the socket directory it sees, and every request of
+/// [`ASKS`] through gpg-connect-agent, each said before it is sent.
+fn job(work: &Path, g: &Gpg) -> String {
+    let mut s = format!(
+        "cd {work} && git init -q signed && cd signed && \
+         git -c user.name='Door Tester' -c user.email=door@example.invalid \
+         -c user.signingkey={fpr} -c gpg.program=gpg commit -q -S --allow-empty -m signed \
+         && echo COMMITTED; \
+         git log --show-signature -1 2>&1 | grep -c 'Good signature' | sed 's/^/GOOD=/'; \
+         echo '[sockets]'; ls -A \"$(gpgconf --list-dirs socketdir)\"; echo '[/sockets]'; \
+         echo '[keys]'; ls -A \"$GNUPGHOME/private-keys-v1.d\"; echo '[/keys]'; ",
+        work = work.display(),
+        fpr = g.fpr,
+    );
+    for ask in ASKS {
+        let req = ask.replace("{g}", &g.sign);
+        s.push_str(&format!(
+            "echo '== {req}'; gpg-connect-agent '{req}' /bye 2>&1; "
+        ));
+    }
+    s.push_str("echo the-end");
+    s
+}
+
+/// Every place the passphrase could be: the session's nodes, the ledger, the model's requests,
+/// and every file under the rig's directory, the GnuPG home's included.
+fn holding(core: &Core, fake: &FakeProvider, sid: &str, dir: &Path, needle: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    if format!("{:?}", core.store.session_nodes(sid).unwrap()).contains(needle) {
+        found.push("a node".to_string());
+    }
+    let rows = core
+        .store
+        .ledger_tail::<crate::ledger::LedgerRow>(5000)
+        .unwrap();
+    if format!("{rows:?}").contains(needle) {
+        found.push("the ledger".to_string());
+    }
+    if fake
+        .requests()
+        .iter()
+        .any(|r| format!("{r:?}").contains(needle))
+    {
+        found.push("a model request".to_string());
+    }
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(p) = stack.pop() {
+        let Ok(rd) = std::fs::read_dir(&p) else {
+            continue;
+        };
+        for e in rd.flatten() {
+            match e.file_type() {
+                Ok(t) if t.is_dir() => stack.push(e.path()),
+                Ok(t)
+                    if t.is_file()
+                        && std::fs::read(e.path()).is_ok_and(|b| {
+                            b.windows(needle.len()).any(|w| w == needle.as_bytes())
+                        }) =>
+                {
+                    found.push(e.path().display().to_string());
+                }
+                _ => {}
+            }
+        }
+    }
+    found
+}
+
+fn rows(core: &Core, kind: &str) -> Vec<serde_json::Value> {
+    core.store
+        .ledger_tail::<crate::ledger::LedgerRow>(5000)
+        .unwrap()
+        .into_iter()
+        .filter(|(_, r)| r.kind == kind)
+        .map(|(_, r)| r.data)
+        .collect()
+}
+
+/// Whether this host can run the real agent's tests: gpg's programs and git, and `/run/user/<uid>`,
+/// where gpg looks for its agent and the mask shows the door. Says why not when it cannot.
+fn can_run() -> bool {
+    // SAFETY: geteuid cannot fail.
+    let uid = unsafe { libc::geteuid() };
+    let wanted = ["gpg", "gpgconf", "gpg-agent", "gpg-connect-agent", "git"];
+    if let Some(missing) = wanted.iter().find(|p| !has(p)) {
+        eprintln!("skipped: no {missing} on this host");
+        return false;
+    }
+    if !Path::new(&format!("/run/user/{uid}")).is_dir() {
+        eprintln!("skipped: no /run/user/{uid}, where gpg looks for its agent");
+        return false;
+    }
+    true
+}
+
+/// A core whose `[signing]` names `key` with its passphrase on the board, at `open`, whose model
+/// runs each of `steps` (a command and its environment) with `proc_run`, a turn each.
+struct Rig {
+    core: Arc<Core>,
+    fake: Arc<FakeProvider>,
+    base: PathBuf,
+    state: PathBuf,
+    _dir: tempfile::TempDir,
+}
+
+fn base() -> (tempfile::TempDir, PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let base = dir.path().canonicalize().unwrap();
+    for d in ["state", "work"] {
+        std::fs::create_dir_all(base.join(d)).unwrap();
+    }
+    (dir, base)
+}
+
+fn rig(dir: tempfile::TempDir, base: PathBuf, key: &str, steps: Vec<serde_json::Value>) -> Rig {
+    let (state, work) = (base.join("state"), base.join("work"));
+    let mut cfg = Config::example();
+    cfg.server.state_dir = state.to_string_lossy().into_owned();
+    cfg.tools.projects_dir = Some(work.to_string_lossy().into_owned());
+    cfg.tools.roots = vec![];
+    cfg.tools.proc_sync_secs = 60;
+    cfg.policy.enforcement = Posture::Open;
+    cfg.policy.tools.clear();
+    cfg.index.enabled = false;
+    cfg.secrets.insert(
+        "signing_passphrase".into(),
+        "op://Test/signing/password".into(),
+    );
+    cfg.signing.key = Some(key.to_string());
+    cfg.signing.passphrase = Some("signing_passphrase".into());
+    cfg.validate().unwrap();
+    let store = Store::open(&state.join("store")).unwrap();
+    let mut script = Vec::new();
+    for (i, input) in steps.into_iter().enumerate() {
+        let id = format!("t{i}");
+        script.push(Scripted::tools("", &[(id.as_str(), "proc_run", input)]));
+        script.push(Scripted::text("Done."));
+    }
+    let fake = Arc::new(FakeProvider::scripted(script));
+    let pairs = [
+        ("signing_passphrase", PASS),
+        ("anthropic_api_key", "test-signing-provider-key-planted"),
+    ];
+    let board =
+        crate::secrets::SecretBoard::new(pairs.iter().map(|(n, _)| n.to_string()), Instant::now());
+    board.publish(
+        pairs
+            .iter()
+            .map(|(n, v)| {
+                (
+                    n.to_string(),
+                    Ok(crate::secrets::Secret::new(v.to_string())),
+                )
+            })
+            .collect(),
+        "test",
+    );
+    let core = Core::build(crate::rpc::Parts {
+        secrets: board.clone(),
+        scrubber: Arc::new(crate::scrub::Scrubber::from_board(board)),
+        ..crate::rpc::Parts::for_tests(cfg, fake.clone(), store)
+    })
+    .unwrap();
+    Rig {
+        core,
+        fake,
+        base,
+        state,
+        _dir: dir,
+    }
+}
+
+impl Rig {
+    /// A turn whose one tool call runs the next step; its result's text and its session.
+    async fn step(&self, ask: &str) -> (String, String) {
+        let res = crate::test_support::turn_in(&self.core, None, ask).await;
+        assert_eq!(res.awaiting_confirm, None, "{res:?}");
+        let out: Vec<String> = self
+            .core
+            .store
+            .session_nodes(&res.session_id)
+            .unwrap()
+            .into_iter()
+            .filter_map(|(_, n)| match n.body {
+                Body::ToolResult { content, .. } => Some(content),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(out.len(), 1, "{out:?}");
+        (out[0].clone(), res.session_id)
+    }
+
+    /// A job's environment, as the daemon's setup asks gpg with it, in the throwaway home.
+    fn env(&self, g: &Gpg) -> Vec<(String, String)> {
+        let mut env = self.core.tools.job_base_env();
+        env.push(("GNUPGHOME".into(), g.home.to_string_lossy().into_owned()));
+        env
+    }
+}
+
+/// What the setup will cover is covered from the daemon's first job on, before the setup has asked
+/// gpg anything (review r1's B1): the door's directory, made when the core is built, and in the
+/// GnuPG home a job's environment names, the agent's key files and home sockets. No gpg needed.
+#[tokio::test]
+async fn the_covers_hold_from_the_first_job_before_the_setup() {
+    let (dir, base) = base();
+    let r = rig(
+        dir,
+        base,
+        "0123456789ABCDEF0123456789ABCDEF01234567",
+        vec![],
+    );
+    let made = r.state.join(crate::signing::DIR);
+    assert!(made.is_dir(), "the door's directory is made with the core");
+    let hide = r.core.tools.sandbox.mask().hide;
+    assert!(hide.contains(&made), "{hide:?}");
+    // Placement-aware (review r3's B4): the same host placement production picks;
+    // `signing/tests.rs` checks both placements' covers explicitly.
+    let env = r.core.tools.job_base_env();
+    for p in crate::signing::env_covers(&env) {
+        assert!(hide.contains(&p), "{p:?}: {hide:?}");
+    }
+    let env = vec![("GNUPGHOME".to_string(), "/elsewhere/gnupg".to_string())];
+    let named = crate::signing::covers_from_the_start(&r.state, &env);
+    for p in crate::signing::env_covers(&env) {
+        assert!(named.contains(&p), "{p:?}: {named:?}");
+    }
+}
+
+/// A masked job whose GnuPG home has no key files' directory yet when it starts (before a first
+/// import) never sees the key a later import puts there (review r3's B2): the daemon made the
+/// directory, this user's alone, before the job started, so its cover held from the job's first
+/// moment. The home itself stays in view: a file made there later is seen, the control.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_key_directory_made_after_a_job_started_stays_out_of_its_view() {
+    a_later_key_stays_out_of_view(false).await;
+}
+
+/// The same with the key files' directory a link to a directory not there yet (a restore's
+/// layout): what the link leads to is made before the job starts, so a key a later restore puts
+/// there is out of view, by the link and by its own path (review r4's B1).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_key_directory_linked_to_nothing_yet_stays_out_of_view() {
+    a_later_key_stays_out_of_view(true).await;
+}
+
+/// A long-lived masked job, the key files' directory (`linked`: a link to one) not there at its
+/// start; a key and a control file written by the host after it started; what the job then sees.
+async fn a_later_key_stays_out_of_view(linked: bool) {
+    if !can_run() {
+        return;
+    }
+    let (dir, base) = base();
+    let home = base.join("fresh-gnupg");
+    let watch = base.join("work");
+    let keys = if linked {
+        let to = base.join("restored-keys");
+        std::fs::create_dir_all(&home).unwrap();
+        std::os::unix::fs::symlink(&to, home.join("private-keys-v1.d")).unwrap();
+        to
+    } else {
+        home.join("private-keys-v1.d")
+    };
+    let late = format!(
+        "touch {w}/started; for i in $(seq 1 200); do [ -e {w}/go ] && break; sleep 0.05; done; \
+         echo '[late]'; ls -A \"$GNUPGHOME/private-keys-v1.d\"; \
+         cat \"$GNUPGHOME/private-keys-v1.d/canary.key\" 2>/dev/null; cat {k}/canary.key 2>/dev/null; \
+         cat \"$GNUPGHOME/seen.txt\"; echo '[/late]'",
+        w = watch.display(),
+        k = keys.display()
+    );
+    let steps = vec![json!({
+        "command": late,
+        "env": {"GNUPGHOME": home.to_string_lossy()},
+        "timeout_secs": 30,
+    })];
+    let r = rig(dir, base, "0123456789ABCDEF0123456789ABCDEF01234567", steps);
+    let host = async {
+        for _ in 0..400 {
+            if watch.join("started").exists() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        }
+        assert!(watch.join("started").exists(), "the job started");
+        // The host's first import or restore: the key files' directory and a key in it, after
+        // the job began.
+        std::fs::create_dir_all(&keys).unwrap();
+        std::fs::write(keys.join("canary.key"), "CANARY-KEY-FILE").unwrap();
+        std::fs::write(home.join("seen.txt"), "SEEN-IN-HOME").unwrap();
+        std::fs::write(watch.join("go"), "").unwrap();
+    };
+    let ((out, _), ()) = tokio::join!(r.step("wait for the import"), host);
+    assert!(out.contains("[late]") && out.contains("[/late]"), "{out}");
+    assert!(
+        out.contains("SEEN-IN-HOME"),
+        "the home itself stays in view: {out}"
+    );
+    assert!(
+        !out.contains("CANARY-KEY-FILE"),
+        "a later key file is out of view: {out}"
+    );
+    assert!(!out.contains("canary.key"), "{out}");
+    use std::os::unix::fs::PermissionsExt;
+    let mode = std::fs::metadata(&keys).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o700, "made this user's alone");
+}
+
+/// The job's output: the commit signed and verified, every other request refused, and neither the
+/// agent's other sockets nor its key files in view.
+fn the_job_signed_and_nothing_else(out: &str, g: &Gpg) {
+    assert!(out.contains("COMMITTED"), "the commit was signed: {out}");
+    assert!(out.contains("GOOD=1"), "its signature verifies: {out}");
+    assert!(out.contains("the-end"), "{out}");
+    let forbidden = out.matches("ERR 67109115 Forbidden").count();
+    assert_eq!(forbidden, ASKS.len(), "every request was refused: {out}");
+    let sockets = out
+        .split("[sockets]")
+        .nth(1)
+        .and_then(|s| s.split("[/sockets]").next())
+        .unwrap_or_default();
+    assert!(sockets.contains("S.gpg-agent"), "{out}");
+    for other in [
+        "S.gpg-agent.extra",
+        "S.gpg-agent.browser",
+        "S.gpg-agent.ssh",
+    ] {
+        assert!(
+            !sockets.contains(other),
+            "the agent's {other} is out of view: {out}"
+        );
+    }
+    assert!(
+        out.contains("[keys]\n[/keys]\n"),
+        "the agent's key files are out of view: {out}"
+    );
+    let keys = std::fs::read_dir(g.home.join("private-keys-v1.d"))
+        .unwrap()
+        .count();
+    assert!(keys >= 2, "they are there outside the mask: {keys}");
+}
+
+/// The rows: the start's preset and the locked key's, both set; the signature; each refusal by its
+/// word alone.
+fn the_rows_say_so(core: &Core) {
+    let preset = rows(core, "signing.preset");
+    let because: Vec<&str> = preset
+        .iter()
+        .filter_map(|p| p["because"].as_str())
+        .collect();
+    assert_eq!(because, ["start", "locked"], "{preset:?}");
+    assert!(preset.iter().all(|p| p["ok"] == true), "{preset:?}");
+    let signed = rows(core, "signing.signed");
+    assert!(
+        !signed.is_empty() && signed.iter().all(|p| p["ok"] == true),
+        "{signed:?}"
+    );
+    let refused = rows(core, "signing.refused");
+    let words: Vec<&str> = refused
+        .iter()
+        .filter_map(|p| p["request"].as_str())
+        .collect();
+    assert!(
+        words.contains(&"GET_PASSPHRASE") && words.contains(&"EXPORT_KEY"),
+        "{words:?}"
+    );
+    assert!(words.iter().all(|w| !w.contains(' ')), "{words:?}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_masked_job_signs_through_the_door_and_never_gets_the_passphrase_back() {
+    if !can_run() {
+        return;
+    }
+    let (dir, base) = base();
+    let g = gnupg(&base);
+    let home = g.home.to_string_lossy().into_owned();
+    let state = base.join("state");
+    // A job before the setup cannot claim the door's directory (review r1's B1), nor read the key
+    // files of the GnuPG home its own environment names (review r2's B1).
+    let early = format!(
+        "mkdir -p {d} && touch {d}/planted && echo planted; echo '[early-keys]'; \
+         ls -A \"$GNUPGHOME/private-keys-v1.d\"; echo '[/early-keys]'; echo early-end",
+        d = state.join(crate::signing::DIR).display()
+    );
+    let steps = vec![
+        json!({"command": early, "env": {"GNUPGHOME": home.as_str()}, "timeout_secs": 30}),
+        json!({"command": job(&base.join("work"), &g), "env": {"GNUPGHOME": home.as_str()}, "timeout_secs": 60}),
+    ];
+    let r = rig(dir, base, &g.fpr, steps);
+    let (out, _) = r.step("look first").await;
+    assert!(
+        out.contains("early-end") && !out.contains("planted\n"),
+        "{out}"
+    );
+    assert!(
+        out.contains("[early-keys]\n[/early-keys]\n"),
+        "the key files of its own home are out of view before any setup: {out}"
+    );
+    assert!(!state.join(crate::signing::DIR).join("planted").exists());
+
+    // The door, set up as the daemon sets it up once it serves, with a job's environment.
+    r.core
+        .clone()
+        .set_up_signing(r.env(&g), crate::sandbox::private_dirs())
+        .await;
+    let ready = rows(&r.core, "signing.ready");
+    assert_eq!(ready.len(), 1, "{ready:?}");
+    assert_eq!(ready[0]["door"], true, "{ready:?}");
+    assert!(cached(&g), "the start's preset unlocked the key");
+    // The owner's agent forgets it: the job's signature finds the key locked.
+    g.ok("gpg-connect-agent", &["RELOADAGENT", "/bye"]);
+    assert!(!cached(&g));
+
+    let (out, sid) = r.step("commit it signed").await;
+    the_job_signed_and_nothing_else(&out, &g);
+    assert!(cached(&g), "the daemon unlocked the key itself");
+
+    // Not empty: outside the mask, the agent gives the passphrase back to GET_PASSPHRASE.
+    let hex = hex::encode_upper(PASS);
+    let direct = g.ok(
+        "gpg-connect-agent",
+        &[&format!("GET_PASSPHRASE --no-ask {} X X X", g.sign), "/bye"],
+    );
+    assert!(direct.contains(&hex), "the control asked the real agent");
+    drop(direct);
+
+    for needle in [PASS.to_string(), hex.clone(), hex.to_ascii_lowercase()] {
+        let found = holding(&r.core, &r.fake, &sid, &r.base, &needle);
+        assert!(found.is_empty(), "the passphrase is in {found:?}");
+    }
+    the_rows_say_so(&r.core);
+}
+
+/// Where the agent's socket is not inside a directory a job gets of its own (no runtime
+/// directory: gpg then keeps it in its home), there is no door, the agent's sockets are covered
+/// for every job from then on, and the daemon presets nothing (review r1's B2): an agent a job
+/// could reach is never unlocked by it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn with_no_directory_of_its_own_for_the_agent_there_is_no_door_and_nothing_is_preset() {
+    if !can_run() {
+        return;
+    }
+    let (dir, base) = base();
+    let g = gnupg(&base);
+    let r = rig(dir, base, &g.fpr, vec![]);
+    // The key's making left the passphrase cached: forget it first.
+    g.ok("gpg-connect-agent", &["RELOADAGENT", "/bye"]);
+    r.core.clone().set_up_signing(r.env(&g), vec![]).await;
+    let ready = rows(&r.core, "signing.ready");
+    assert_eq!(ready.len(), 1, "{ready:?}");
+    assert_eq!(ready[0]["door"], false, "{ready:?}");
+    let why = ready[0]["why"].as_str().unwrap_or_default();
+    assert!(why.contains("nothing is preset"), "{why}");
+    assert!(rows(&r.core, "signing.preset").is_empty(), "nothing preset");
+    assert!(!cached(&g), "the agent was not unlocked");
+    let agent = PathBuf::from(g.ok("gpgconf", &["--list-dirs", "agent-socket"]).trim());
+    let spec = r.core.tools.sandbox.mask();
+    assert!(spec.doors.is_empty(), "{:?}", spec.doors);
+    // The directory the agent's sockets are in, not their names (review r4's B2).
+    let sockets = crate::signing::resolved(agent.parent().unwrap());
+    assert!(spec.hide.contains(&sockets), "{sockets:?}: {:?}", spec.hide);
+    assert!(spec.hide.contains(&g.home.join("private-keys-v1.d")));
+}
+
+/// A stand-in for a job wrapper a restart left running: `sh` runs a script named `job-wrapper`, so
+/// its command line reads as a wrapper's of `spool` (`job_in_cmdline`). Killed when dropped.
+struct LeftRunning(std::process::Child);
+
+impl LeftRunning {
+    fn start(dir: &Path, spool: &Path) -> LeftRunning {
+        std::fs::create_dir_all(dir).unwrap();
+        // `sleep` is not the script's last command, so `sh` keeps its own command line.
+        std::fs::write(dir.join("job-wrapper"), "sleep 60\n:\n").unwrap();
+        let child = Command::new("sh")
+            .arg("job-wrapper")
+            .arg("--spool")
+            .arg(spool)
+            .args(["--correlation-id", "c-before", "--deadline-ms", "60000"])
+            .current_dir(dir)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        LeftRunning(child)
+    }
+}
+
+impl Drop for LeftRunning {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// A job wrapper of this daemon's spool that started before the runtime was built (a job a restart
+/// left running, with the view its own build gave it) holds the daemon's preset until it ends
+/// (review r2's B1): the start's preset is refused and says why, the key stays locked; once it has
+/// ended, the next signature through the door unlocks the key, and the commit is signed.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_job_a_restart_left_running_holds_the_preset_until_it_ends() {
+    if !can_run() {
+        return;
+    }
+    let (dir, base) = base();
+    let g = gnupg(&base);
+    g.ok("gpg-connect-agent", &["RELOADAGENT", "/bye"]);
+    let spool = crate::rpc::spool_dir(&base.join("state").join("store"));
+    let before = LeftRunning::start(&base.join("left"), &spool);
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    let commit = format!(
+        "cd {w} && git init -q again && cd again && git -c user.name='Door Tester' \
+         -c user.email=door@example.invalid -c user.signingkey={fpr} -c gpg.program=gpg \
+         commit -q -S --allow-empty -m signed && echo COMMITTED",
+        w = base.join("work").display(),
+        fpr = g.fpr,
+    );
+    let home = g.home.to_string_lossy().into_owned();
+    let steps =
+        vec![json!({"command": commit, "env": {"GNUPGHOME": home.as_str()}, "timeout_secs": 60})];
+    let r = rig(dir, base, &g.fpr, steps);
+    r.core
+        .clone()
+        .set_up_signing(r.env(&g), crate::sandbox::private_dirs())
+        .await;
+    let preset = rows(&r.core, "signing.preset");
+    assert_eq!(preset.len(), 1, "{preset:?}");
+    assert_eq!(preset[0]["ok"], false, "{preset:?}");
+    let error = preset[0]["error"].as_str().unwrap_or_default();
+    assert!(error.contains("still running"), "{error}");
+    assert!(!cached(&g), "nothing preset while it runs");
+    drop(before);
+    let (out, _) = r.step("commit it signed").await;
+    assert!(out.contains("COMMITTED"), "{out}");
+    let preset = rows(&r.core, "signing.preset");
+    let outcome: Vec<(&str, bool)> = preset
+        .iter()
+        .filter_map(|p| Some((p["because"].as_str()?, p["ok"].as_bool()?)))
+        .collect();
+    assert_eq!(outcome, [("start", false), ("locked", true)], "{preset:?}");
+    assert!(cached(&g));
+}

@@ -142,6 +142,11 @@ impl TurnRunner {
             .iter()
             .map(|f| json!({"wake_id": f.wake.id, "text": crate::wake::fired_text(f), "late_ms": f.late_ms}))
             .collect();
+        // The newest, which a conversation's wake turn is routed by (`wake_step`, issue 79).
+        t.wake_node = nodes.last().and_then(|n| match &n.body {
+            Body::UserMessage { text, .. } => Some((n.id.clone(), text.clone())),
+            _ => None,
+        });
         Ok(fired.len() as u32)
     }
 

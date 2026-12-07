@@ -806,6 +806,20 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   (`Tool::result_max_chars`, 100,000), cut as a contiguous head, never head and tail. Tests: `tests_kept.rs`. The gate's parts are
   `policy.rs` (postures and the floor), `external.rs` (the `external` marker on a result node, and what reads it: `is_outside`, `first`, `read_any`; `Listed`/`PROGRAMS` mark `gh`'s job and terminal output with no config; it holds nothing, R6, theseus-gyjyo.8), `broker.rs` (granted
   secrets), `approval.rs` (who answers, and from where), `peer.rs` (the web UI's other-uid check at accept), and `peer_proc.rs` (who is behind a CLI answer).
+  The signing door (issue 79; `signing.rs`, `signing/filter.rs`, `signing/door.rs`, `config/signing.rs`): with
+  `[signing] key`, a masked shell job reaches gpg-agent only through a daemon socket the mask binds where its gpg
+  looks (`MaskSpec::doors`, `Sandbox::open_door`), which passes on what signing with that key needs (an allow list
+  read off gpg 2.2's and 2.4's own traffic, each line made again) and refuses the rest at the door (reading a
+  passphrase back, presets, exports, decryption, a smartcard's requests); with `[signing] passphrase` the daemon
+  presets the key's passphrase on its own agent connection (`PRESET_PASSPHRASE`, no program) once it serves and
+  whenever a signature finds the key locked, and never when there is no door. From the first job on
+  (`covers_from_the_start`, at the runtime's build) the mask hides the door's directory, the agent's key files and its
+  home sockets; a covered directory not there yet (or a link's) is made 0700 before any child starts (`settle_dir`,
+  `settled_covers`, also in `Sandbox::mask_for`), and the agent's sockets are asked for (gpgconf's `*-socket` entries,
+  `gpg-agent.conf`'s `*-socket` options, the running agent's command line via `GETINFO pid` and
+  `/proc/<pid>/cmdline`), never assumed; one outside a job's own directories has its resolved directory covered. A job started before the first build with the door keeps its old view: that
+  install's restart is done with no job running (docs/design/shell-mask.md). Rows `signing.ready`, `.preset`, `.signed`, `.refused`; startup phase `signing`. Tests: `signing/tests.rs` (a stand-in agent that records what reaches it), `tests_signing.rs` (the
+  real gpg-agent and a masked `git commit -S`; it says why and runs nothing with no gpg or no `/run/user/<uid>`).
   A URL whose host is a private address waits for approval (`listed`) and only an approved fetch reaches it,
   unless `[policy] private_addresses = "open"` (theseus-7gir.20, the bench profile's), which lifts both
   (`web::net::PrivateAddresses`, `Web.private`). A literal loopback or LAN address is told, not asked
@@ -1898,6 +1912,14 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
     pick the task's base (`last_target`, no `routed`), a `short` context included; no verdict
     in time, under the bar, or no usable profile leaves the parent's. A profile asked for pins. The row says `source: task brief`.
     Tests: `routing::tests`, `routing::tests_model`.
+    **A conversation's wake turn** (issue 79 line 3; `turn/wake_step.rs`): a continuation that took a wake (not a task's,
+    not a promise wake, `Turn::wake_opened`) asks the route pack alone about the newest wake's line (`JudgeService::at_wake`,
+    `Point::Brief`), in the mode `route_mode` gives it (shadow under a hold or a pin), waits for it as a message does, and
+    `decide_route` moves it as it moves a message, with its `route.decided` row. The driver pins a due wake's turn to a
+    runtime `profile use` as `turn_submit` pins a message (`continue_execution`). Its first view starts from slot G held to
+    `WAKE_HERE_TOKENS` (8,000; `wake_step::opening`, through `view_refrozen`): the floor stands, the rest gives way to its
+    lines, and the view record keeps the room (`Room::made`, `made` 0). Tests: `tests_wake_route.rs`, `tests_hold_pin.rs`,
+    `rpc/tests_live_pin.rs`, `tests_issue73.rs` (a promise wake keeps the whole allowance).
     **A running task's checkpoints** (theseus-ypnxt.9; `turn/checkpoint_step.rs`, `routing/checkpoint.rs`, `[routing.task_checkpoints]`
     in `config/routing_checkpoints.rs`; on by default): a task started with no profile (the brief's mark, `brief_step::marked`; a
     pinned one has no state and asks nothing), and since theseus-a1wvq a conversation's turn the route placed (not the owner's

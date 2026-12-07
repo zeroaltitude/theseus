@@ -1192,7 +1192,7 @@ impl Core {
     /// session's hold: `used_live`, a fact the caller carries, never two equal
     /// names) is pinned to it. The config's `[model] live` is only the default
     /// a turn runs on when Jev gives no answer.
-    fn live_pin(&self, used_live: bool) -> Option<String> {
+    pub(super) fn live_pin(&self, used_live: bool) -> Option<String> {
         let (name, _) = self.live_profile();
         used_live.then(|| format!("{}{name}", crate::routing::LIVE_PIN))
     }

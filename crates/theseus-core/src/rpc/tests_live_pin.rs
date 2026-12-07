@@ -323,6 +323,167 @@ async fn profile_use_pins_a_session_routing_had_moved() {
     assert_eq!(again.profile, "haiku");
 }
 
+/// A wake's turn is routed as a message is since issue 79, so `profile use` pins it as it pins the owner's
+/// message: the wake the turn set runs on the profile the operator named, Jev's Sonnet moves it nowhere, and its row
+/// says the pin. Without the driver's pin, the wake would have gone where Jev said.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_wake_after_profile_use_is_pinned_as_the_message_was() {
+    use crate::provider::{FakeProvider, Scripted};
+    let jev = FakeJev::start().unwrap();
+    says(&jev, "sonnet", "high", 0.97);
+    let claude = std::sync::Arc::new(FakeProvider::scripted(vec![
+        Scripted::tools(
+            "Setting it.",
+            &[(
+                "t_wake",
+                "wake_at",
+                serde_json::json!({"after": "2s", "note": "check the tide tables"}),
+            )],
+        ),
+        Scripted::text("Wake set."),
+        Scripted::text("Checked the tide tables."),
+    ]));
+    let provider = claude.clone();
+    let r = crate::tests_route::rig_parts(
+        Some(&jev),
+        0,
+        |c| c.policy.enforcement = crate::policy::Posture::Notify,
+        move |p| {
+            p.providers.insert("anthropic".into(), provider);
+        },
+    );
+    tokio::spawn(crate::harness::drive(r.core.clone()));
+    let res = after_use(
+        &r.core,
+        "opus",
+        ask(2, "Wake me to check the tide tables.", None),
+    )
+    .await;
+    assert_eq!(res.route.as_ref().unwrap().reason, "pinned");
+    crate::test_support::until_event("the wake's turn", || claude.requests().len() == 3).await;
+    let models: Vec<String> = claude.requests().iter().map(|q| q.model.clone()).collect();
+    assert_eq!(
+        models, ["claude-opus-5-5"; 3],
+        "the wake stayed where profile use put it"
+    );
+    crate::test_support::until_event("the wake's route row", || decided(&r.core.store).len() == 2)
+        .await;
+    for d in decided(&r.core.store) {
+        assert_eq!(
+            (
+                d["reason"].clone(),
+                d["detail"].clone(),
+                d["switch"].clone()
+            ),
+            (
+                Value::from("pinned"),
+                Value::from("profile use opus"),
+                Value::from(false)
+            ),
+            "{d}"
+        );
+    }
+}
+
+/// The wake of [`a_profile_use_after_the_wake_was_set_pins_the_wake`] and its kin: a wake set on the turn Jev sends
+/// to Sonnet; `retire`, when given, then stands as that conversation's last target (a profile no longer configured,
+/// whose fallback keeps its provider and model under the live name); `profile use haiku` before it fires, with Jev
+/// saying Opus by then. The model each of the three calls went to, and the wake's route row.
+async fn wake_after_use(retire: Option<crate::session::TargetRef>) -> (Vec<String>, Value) {
+    use crate::provider::{FakeProvider, Scripted};
+    let jev = FakeJev::start().unwrap();
+    says(&jev, "sonnet", "high", 0.97);
+    let claude = std::sync::Arc::new(FakeProvider::scripted(vec![
+        Scripted::tools(
+            "Setting it.",
+            &[(
+                "t_wake",
+                "wake_at",
+                serde_json::json!({"after": "3s", "note": "check the tide tables"}),
+            )],
+        ),
+        Scripted::text("Wake set."),
+        Scripted::text("Checked the tide tables."),
+    ]));
+    let provider = claude.clone();
+    let r = crate::tests_route::rig_parts(
+        Some(&jev),
+        0,
+        |c| c.policy.enforcement = crate::policy::Posture::Notify,
+        move |p| {
+            p.providers.insert("anthropic".into(), provider);
+        },
+    );
+    tokio::spawn(crate::harness::drive(r.core.clone()));
+    let msgs = roundtrip(
+        r.core.clone(),
+        vec![ask(2, "Wake me to check the tide tables.", None)],
+    )
+    .await;
+    let set = result(&msgs, 2);
+    assert_eq!(set.profile, "sonnet", "Jev sent the message there");
+    if let Some(gone) = retire {
+        let store = &r.core.store;
+        let mut rec = store
+            .get_session::<crate::session::SessionRecord>(&set.session_id)
+            .unwrap()
+            .unwrap();
+        rec.last_target = Some(gone);
+        store.put_session(&set.session_id, &rec).unwrap();
+    }
+    // Before it fires: Jev would now say Opus, and the operator names Haiku.
+    says(&jev, "opus", "high", 0.97);
+    let used = roundtrip(r.core.clone(), vec![use_profile(3, "haiku")]).await;
+    assert!(used
+        .iter()
+        .any(|m| matches!(m, Message::Response(r) if r.error.is_none())));
+    crate::test_support::until_event("the wake's turn", || claude.requests().len() == 3).await;
+    let models: Vec<String> = claude.requests().iter().map(|q| q.model.clone()).collect();
+    crate::test_support::until_event("the wake's route row", || decided(&r.core.store).len() == 2)
+        .await;
+    (models, decided(&r.core.store)[1].clone())
+}
+
+/// A `profile use` taken after the wake was set, with no message since, pins the wake as it would pin the owner's
+/// next message (review r1 of issue 79 line 3): the wake, set on the turn Jev sent to Sonnet, runs on the Haiku the
+/// operator named after it, though Jev now says Opus, and its row says the pin. Before the fix the driver kept the
+/// conversation's last profile, Sonnet, saw it was not the live one, pinned nothing, and Jev moved the wake.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_profile_use_after_the_wake_was_set_pins_the_wake() {
+    let (models, row) = wake_after_use(None).await;
+    assert_eq!(
+        models[2], "claude-haiku-5-5",
+        "the wake ran where profile use put it: {models:?}"
+    );
+    assert_eq!(
+        (row["reason"].clone(), row["detail"].clone()),
+        (Value::from("pinned"), Value::from("profile use haiku")),
+        "{row}"
+    );
+}
+
+/// The same when the conversation last ran on a profile no longer configured (review r2 of issue 79 line 3): its
+/// fallback keeps its provider and model (Opus) under the live profile's name, and the wake still runs on the live
+/// profile's own model, pinned, not on the old one under the live name.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_wake_whose_last_profile_was_retired_runs_on_the_live_profiles_own_model() {
+    let gone = crate::session::TargetRef {
+        profile: "retired-work".into(),
+        provider: "anthropic".into(),
+        model: "claude-opus-5-5".into(),
+    };
+    let (models, row) = wake_after_use(Some(gone)).await;
+    assert_eq!(
+        models[2], "claude-haiku-5-5",
+        "the live profile's own model, not the retired one's: {models:?}"
+    );
+    assert_eq!(
+        (row["reason"].clone(), row["detail"].clone()),
+        (Value::from("pinned"), Value::from("profile use haiku")),
+        "{row}"
+    );
+}
+
 /// An explicit profile for the turn beats the pin, as it beats the live one.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_named_profile_beats_the_live_pin() {

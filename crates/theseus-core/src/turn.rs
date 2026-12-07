@@ -120,6 +120,9 @@ mod route_step;
 mod self_budget_step;
 pub use self_budget_step::SELF_BUDGET_CLASS;
 mod settle;
+mod wake_step;
+#[cfg(test)]
+pub(crate) use wake_step::WAKE_HERE_TOKENS;
 pub(crate) mod situation_step;
 mod spec_step;
 mod standing_step;
@@ -424,6 +427,9 @@ struct Turn<'a> {
     /// The wakes this turn took (DD8): each one's id and line, which the
     /// reply's post shows above it.
     wakes: Vec<Value>,
+    /// The newest of them, its node's id and line: what a conversation's wake
+    /// turn is routed by (`wake_step`, issue 79).
+    wake_node: Option<(String, String)>,
     /// Where the first of them was set from, for a reply whose session posts
     /// nowhere now.
     wake_target: Option<String>,
@@ -604,6 +610,7 @@ impl<'a> Turn<'a> {
             reply_to: None,
             answer_at: None,
             wakes: Vec::new(),
+            wake_node: None,
             wake_target: None,
             woke_by: Vec::new(),
             booked: false,
@@ -1836,8 +1843,10 @@ impl TurnRunner {
             self.inbound_point(t, &node, &author, false);
             self.content_input(t, &node);
         } else {
-            // A task's first turn has no message: its brief is judged.
+            // A task's first turn has no message: its brief is judged. A
+            // conversation's wake turn has none either: the wake's line is.
             self.brief_point(t);
+            self.wake_point(t);
             self.content_brief(t);
         }
         self.exchange_open(t, prompted);
