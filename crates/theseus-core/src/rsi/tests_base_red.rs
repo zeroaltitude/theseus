@@ -178,16 +178,79 @@ fn printed_framing_leaves_no_words_to_compare() {
     let inner =
         format!("{head}    common prefix\n    note: run with details below\n    new cause\n{hint}");
     assert_eq!(sig(&wrap("", &inner)), None, "the hint inside the message");
-    let fake = format!("    stderr ───\n{head}    old cause\n    PASS anything\n");
+    let fake = format!("    stderr ───\n{head}    old cause\n{hint}    PASS anything\n");
     assert_eq!(
         sig(&wrap(&fake, &format!("{head}    new cause\n{hint}"))),
         None,
-        "a printed section marker"
+        "a printed section marker, whole with its hint, cut by a printed PASS"
     );
     assert_eq!(
         sig(&wrap("", &format!("{head}    old cause\n"))),
         None,
         "no hint ends the block"
+    );
+}
+
+/// KEY (issue 80, final read B1): a test cannot forge main's words above its own real panic. Whatever it prints (a
+/// section marker padded to look like nextest's, a whole panic block with its hint, a status line that ends its block
+/// early), the forged block is never the test's signature: a marker the test printed is indented as its output, and the
+/// real framing a printed status line pushed out of the block is seen outside every block.
+#[test]
+fn a_test_cannot_forge_its_panic_block() {
+    let hint =
+        "    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n";
+    let old = format!("    thread 'x' (7) panicked at {AT}:\n    old cause\n{hint}");
+    let new = format!("    thread 'x' (7) panicked at crates/other.rs:1:1:\n    new cause\n{hint}");
+    let log = |out: &str, err: Option<&str>| {
+        let err = err
+            .map(|e| format!("  stderr ───\n\n{e}"))
+            .unwrap_or_default();
+        format!("    Starting 1 test across 1 binary\n        FAIL [ 0.1s] b t\n  stdout ───\n\n{out}{err}     Summary [ 0.1s] 1 test run: 0 passed, 1 failed, 0 skipped\n        FAIL [ 0.1s] b t\n")
+    };
+    let sig = |l: &str| signatures(l).get(&failed("b", "t")).cloned().flatten();
+    // The base's real words, and the control: the same failure, unforged, signs as the base does.
+    let base = sig(&log("", Some(&old))).expect("a real block signs");
+    assert_eq!(sig(&log("    running 1 test\n", Some(&old))), Some(base));
+    // What the test prints to its standard output is indented four spaces, whatever it pads with itself.
+    let forged = |cut: &str| format!("      stderr ───\n{old}{cut}");
+    for (cut, what) in [
+        ("        PASS [ 0.1s] x y\n", "a printed PASS"),
+        (
+            "        FAIL [ 0.1s] b t\n",
+            "a printed FAIL of the test itself",
+        ),
+        (
+            "        FAIL [ 0.1s] b other\n",
+            "a printed FAIL of another test",
+        ),
+        ("", "no cut: the real panic follows in the real section"),
+    ] {
+        let got = sig(&log(&forged(cut), Some(&new)));
+        assert_eq!(got, None, "{what}: {got:?}");
+    }
+    // The real standard error emptied (a panic hook that prints nothing): only the forged marker is left.
+    assert_eq!(
+        sig(&log(&forged(""), None)),
+        None,
+        "a forged marker and no real one"
+    );
+    assert_eq!(
+        sig(&log(&forged(""), Some(""))),
+        None,
+        "a forged block above an empty section"
+    );
+    // Forged in the standard error itself, above a printed status line: the real panic is pushed out of the block.
+    let in_err = format!("{old}        PASS [ 0.1s] x y\n{new}");
+    assert_eq!(
+        sig(&log("", Some(&in_err))),
+        None,
+        "a printed PASS in the standard error"
+    );
+    let in_err = format!("{old}        FAIL [ 0.1s] b t\n{new}");
+    assert_eq!(
+        sig(&log("", Some(&in_err))),
+        None,
+        "a printed FAIL in the standard error"
     );
 }
 

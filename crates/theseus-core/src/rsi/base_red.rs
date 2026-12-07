@@ -7,9 +7,13 @@
 //!
 //! **When a gate is red in its suite and in nothing else**, and the suite's log reads whole
 //! ([`rerun::failed_in_suite`]), and the second look ([`rerun::second_look`]) did not clear it, the failed
-//! tests are run alone on the UNMODIFIED BASE in the same view ([`look`]): a detached tree of the commit the
-//! branch was cut from (the main the join's merge was made on), in the same sandbox, with the same build
-//! folder, so a base's own build and the branch's differ in nothing but the code. A failed test is a **base
+//! tests are run alone on the UNMODIFIED BASE ([`look`]): a detached tree of the commit the branch was cut from
+//! (the main the join's merge was made on), in the L1 view by the code a second look runs (`tree::rerun_tests_named`),
+//! with the item's build folder. That is not the gate's own test environment: the gate's suite runs under
+//! `routine_test` (its own `HOME`, `TMPDIR`, `XDG_*`, git and socket settings) and the base run does not, so a
+//! failure whose words carry the environment (a temporary path, a home) reads differently on the two and is left
+//! counted against the branch (a lost rescue, never a false one), and a base can fail for a cause the gate never had.
+//! A failed test is a **base
 //! red** when ALL of this holds, and anything less leaves it counted against the branch, as before:
 //!
 //! - the base run ended as a failed suite ends (nextest's exit 100) and its log reads whole (one summary, no
@@ -223,19 +227,41 @@ fn framing(line: &str) -> bool {
     t == "stderr ───" || t == "stdout ───" || status(t) || t.starts_with("note: run with")
 }
 
+/// nextest's own section markers, exactly as it prints them: two spaces in, nothing after. Every line of a test's own
+/// output is printed four spaces in, so a marker the test printed never reads as one of these, whatever it pads.
+const OUT_MARKER: &str = "  stdout ───";
+const ERR_MARKER: &str = "  stderr ───";
+
+/// A line that belongs inside a failed test's block and nowhere else: a section marker, a panic line, the hint. Real
+/// nextest prints none of them while no block is open, so one seen there was moved out of its block by a status line
+/// the test printed.
+fn stray(line: &str) -> bool {
+    let t = line.trim();
+    t == "stderr ───"
+        || t == "stdout ───"
+        || t.contains(" panicked at ")
+        || t.starts_with("note: run with")
+}
+
 /// A failed test's own words: where its panic was and what it said, with what changes between runs left out.
-/// None unless the block is whole and unambiguous: exactly one `stdout ───` and one `stderr ───` marker, exactly one
+/// None unless the block is whole and unambiguous: exactly one `stdout ───` and one `stderr ───` marker, each as
+/// nextest prints it ([`ERR_MARKER`]: a marker the test printed is indented as its output, and is refused), exactly one
 /// `thread '...' panicked at` line in the standard error, a message that holds no line of the runner's own framing
-/// (a status word, a marker, the `note: run with` hint), ended by that hint (a block cut short at a printed `PASS`,
-/// or a message that contains the hint, ends without it or holds it twice), and not too long. A test that exited,
-/// was cut, printed anything shaped like the framing, or has a second panic proves nothing: nothing is then the same.
+/// (a status word, a marker, the `note: run with` hint), ended by that hint (a message that contains the hint, ends
+/// without it or holds it twice is refused), and not too long. A test that exited, was cut, printed anything shaped
+/// like the framing, or has a second panic proves nothing: nothing is then the same. A block cut short by a status
+/// line the test printed is refused by [`signatures`], which sees the real framing outside every block.
 /// What a test prints is data, not a verdict: this is one comparison among several, never the proof alone.
 pub fn signature(block: &[&str]) -> Option<String> {
     let count = |m: &str| block.iter().filter(|l| l.trim() == m).count();
     if count("stdout ───") != 1 || count("stderr ───") != 1 {
         return None;
     }
-    let from = block.iter().position(|l| l.trim() == "stderr ───")?;
+    let real = |m: &str| block.iter().any(|l| l.trim_end() == m);
+    if !real(OUT_MARKER) || !real(ERR_MARKER) {
+        return None;
+    }
+    let from = block.iter().position(|l| l.trim_end() == ERR_MARKER)?;
     let err = &block[from + 1..];
     let mut panics = err
         .iter()
@@ -281,13 +307,24 @@ fn close(open: &mut Option<(Failed, Vec<&str>)>, out: &mut BTreeMap<Failed, Opti
 
 /// The signature of each failed test in a nextest log: the block of output printed under its first `FAIL`
 /// line (the summary repeats the line without one).
+///
+/// A test can print a status line (`PASS …`, `FAIL [ … ]`) and so end its own block early, with words it chose above
+/// the cut and its real panic below it. Real nextest prints no marker, panic line or hint while no block is open, so
+/// one seen there ([`stray`]) means the last test's block was cut by its own output: that test has no signature. The
+/// fail-closed cost: a log whose blocks nextest repeats after the summary signs nothing.
 pub fn signatures(log: &str) -> BTreeMap<Failed, Option<String>> {
     let run = rerun::last_run(log);
     let mut out: BTreeMap<Failed, Option<String>> = BTreeMap::new();
     let mut open: Option<(Failed, Vec<&str>)> = None;
+    // The test whose block was the last to close (or whose status line was the last seen): what a stray line is
+    // charged to.
+    let mut last: Option<Failed> = None;
     for line in run.lines() {
         let t = line.trim();
         if t.starts_with("FAIL [") {
+            if let Some((f, _)) = &open {
+                last = Some(f.clone());
+            }
             close(&mut open, &mut out);
             let mut words = t.split_whitespace().rev();
             if let (Some(test), Some(binary)) = (words.next(), words.next()) {
@@ -297,12 +334,21 @@ pub fn signatures(log: &str) -> BTreeMap<Failed, Option<String>> {
                 };
                 if !out.contains_key(&f) {
                     open = Some((f, Vec::new()));
+                } else {
+                    last = Some(f);
                 }
             }
         } else if status(t) {
+            if let Some((f, _)) = &open {
+                last = Some(f.clone());
+            }
             close(&mut open, &mut out);
         } else if let Some((_, block)) = open.as_mut() {
             block.push(line);
+        } else if stray(line) {
+            if let Some(f) = &last {
+                out.insert(f.clone(), None);
+            }
         }
     }
     close(&mut open, &mut out);
@@ -413,7 +459,7 @@ impl Drop for BaseTree {
     }
 }
 
-/// Run a red gate's failed tests on the unmodified base, in the same view, and tell the branch's from main's.
+/// Run a red gate's failed tests on the unmodified base, in the L1 view, and tell the branch's from main's.
 /// `base` is the commit a join's merge was made on; a build passes none, and its base is the merge base with
 /// `origin/main`. None when nothing here can be said: the gate was not red in its suite alone, its log does
 /// not read whole, the base could not be made or run, its log does not read whole, or none of the failures
@@ -454,7 +500,7 @@ pub async fn look(p: &Place, tree: &Tree, run: &GateRun, base: Option<&str>) -> 
         return None;
     }
     tracing::info!(branch = %tree.branch, tests = apart.len(),
-        "self: the suite's failures run once on the unmodified base, in the same view");
+        "self: the suite's failures run once on the unmodified base, in the L1 view");
     let (pc, tc, b) = (p.clone(), tree.clone(), base.clone());
     let made = tokio::task::spawn_blocking(move || BaseTree::make(&pc, &tc, &b))
         .await
