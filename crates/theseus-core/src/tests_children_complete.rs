@@ -220,6 +220,11 @@ const BARE: &[(&str, &str)] = &[
         "test-only: a job's process found by its socket, and the `kill` that ends it",
     ),
     (
+        "theseus-core/src/signing/tests.rs",
+        "test-only: a stand-in agent (`sh -c 'sleep N; :'`) whose command line the vetting reads, \
+         killed and waited for at the test's end; no serve path's sweep runs in the test",
+    ),
+    (
         "theseus-core/src/tests_signing.rs",
         "test-only: the stand-in for a job wrapper a restart left running, killed and waited \
          for when dropped; no serve path's sweep runs in the test",
