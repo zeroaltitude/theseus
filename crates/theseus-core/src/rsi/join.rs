@@ -98,6 +98,8 @@ mod tender;
 #[cfg(test)]
 pub(crate) mod tests;
 #[cfg(test)]
+mod tests_base_red;
+#[cfg(test)]
 mod tests_contains;
 #[cfg(test)]
 mod tests_dead;

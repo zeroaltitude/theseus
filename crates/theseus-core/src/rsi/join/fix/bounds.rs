@@ -17,6 +17,7 @@ use std::path::Path;
 
 use anyhow::Result;
 
+use crate::rsi::backlog::base_red;
 use crate::rsi::join::keel;
 use crate::rsi::tree::{Place, Tree};
 
@@ -32,6 +33,9 @@ pub const JUDGE: &[&str] = &[
     "crates/theseus-core/src/rsi/roles.rs",
     "crates/theseus-core/src/rsi/jail.rs",
     "crates/theseus-core/src/rsi/rerun.rs",
+    // What waives a failure as main's, and what grants a base red's test as in scope (issue 80).
+    "crates/theseus-core/src/rsi/base_red.rs",
+    "crates/theseus-core/src/rsi/backlog/base_red.rs",
     "crates/theseus-core/src/rsi/infra.rs",
     "crates/theseus-core/src/rsi/backlog/brief.rs",
     "crates/theseus-core/src/rsi/join.rs",
@@ -161,7 +165,19 @@ fn is_check(line: &str) -> bool {
 /// `#[ignore]` is added, and no line of a test that was in it on the merge-base is changed, nor a
 /// line put right above one (`super::regions`). Files the branch itself added are the fixer's to
 /// repair.
-pub fn tests(p: &Place, dir: &Path, base: &str, before: &str, c: &Change) -> Option<Refusal> {
+///
+/// `scope` is the tests an item has in scope for editing (a base red's own, issue 80: `backlog::base_red`): the file of
+/// such a test may change **only inside that one test function**, every hunk wholly in it ([`scoped_file`]); nothing
+/// else of this rule is looser, and an assertion changed or removed, an `#[ignore]`, and every other test are refused
+/// as before.
+pub fn tests(
+    p: &Place,
+    dir: &Path,
+    base: &str,
+    before: &str,
+    c: &Change,
+    scope: &[(String, String)],
+) -> Option<Refusal> {
     let existed: Vec<&str> = c
         .files
         .iter()
@@ -172,7 +188,7 @@ pub fn tests(p: &Place, dir: &Path, base: &str, before: &str, c: &Change) -> Opt
         })
         .collect();
     for path in &existed {
-        if is_test_file(path) {
+        if is_test_file(path) && !scoped_file(p, dir, base, before, c, path, scope) {
             return Some(Refusal::new(
                 "tests",
                 format!(
@@ -206,7 +222,121 @@ pub fn tests(p: &Place, dir: &Path, base: &str, before: &str, c: &Change) -> Opt
             ));
         }
     }
-    inline(p, dir, base, before, c, &existed)
+    inline(p, dir, base, before, c, &existed, scope)
+}
+
+/// Whether `path`, a test file on the merge-base, may change under `scope`: it is the file of a test the scope names,
+/// and every hunk of the fix to it lies wholly inside that one test function and opens or closes no brace the old
+/// lines did not. A helper, an import, a constant or a neighbour in the file is not the scope's.
+fn scoped_file(
+    p: &Place,
+    dir: &Path,
+    base: &str,
+    before: &str,
+    c: &Change,
+    path: &str,
+    scope: &[(String, String)],
+) -> bool {
+    if !base_red::allows_file(scope, path) || !plain_edit(&c.diff, path) {
+        return false;
+    }
+    let show = |rev: &str| p.git_ok(dir, &["show", &format!("{rev}:{path}")]).ok();
+    let (Some(was), Some(on_base)) = (show(before), show(base)) else {
+        return false;
+    };
+    let hunks = hunk_balances(&c.diff, path);
+    let own = |name: &str| base_red::allows(scope, path, name);
+    !hunks.is_empty()
+        && super::regions::confined(
+            &was,
+            &on_base,
+            &hunks
+                .iter()
+                .map(|(header, sound)| super::regions::Hunk {
+                    header,
+                    sound: *sound,
+                })
+                .collect::<Vec<_>>(),
+            &own,
+        )
+}
+
+/// The `@@` lines of `path`'s part of a `-U0` diff, each with whether its braces are sound: the lines it adds hold as
+/// many as the lines it removes, and never close one they did not open (a hunk that ended the test early and began
+/// other code would net to zero, and is refused by the second half).
+fn hunk_balances<'a>(diff: &'a str, path: &str) -> Vec<(&'a str, bool)> {
+    // (header, added so far, lowest the running count of the added lines reached, removed)
+    let mut hunks: Vec<(&str, i64, i64, i64)> = Vec::new();
+    let mut on = false;
+    for l in diff.lines() {
+        if let Some(f) = l.strip_prefix("--- ") {
+            on = f.strip_prefix("a/") == Some(path);
+        } else if l.starts_with("+++ ") {
+        } else if on && l.starts_with("@@ ") {
+            hunks.push((l, 0, 0, 0));
+        } else if let (true, Some(h), Some(b)) = (on, hunks.last_mut(), l.as_bytes().first()) {
+            match b {
+                b'+' => {
+                    h.1 += super::regions::braces(&l[1..]);
+                    h.2 = h.2.min(h.1);
+                }
+                b'-' => h.3 += super::regions::braces(&l[1..]),
+                _ => {}
+            }
+        }
+    }
+    hunks
+        .into_iter()
+        .map(|(header, added, lowest, removed)| (header, added == removed && lowest >= 0))
+        .collect()
+}
+
+/// The words a scoped edit may not add: control flow that can end or skip a test before its checks, an escape from the
+/// process, and any brace or comment opener (a brace is a boundary, and a block comment hides one). What is left is a
+/// plain statement: a path, a literal, a command, a setup call. A fix that needs more is the owner's to read.
+const FAIL_OPEN: &[&str] = &[
+    "return",
+    "exit(",
+    "abort(",
+    "if ",
+    "if(",
+    "match ",
+    "while ",
+    "loop",
+    "for ",
+    "break",
+    "continue",
+    "?;",
+    "fn ",
+    "mod ",
+    "#[",
+    "#!",
+    "/*",
+    "*/",
+    "{",
+    "}",
+    "unsafe",
+    "macro_rules",
+    "catch_unwind",
+    "should_panic",
+    "cfg(",
+];
+
+/// Whether every line the fix adds to or removes from `path` is a plain statement (see [`FAIL_OPEN`]). A line of a
+/// string literal that merely holds such a word is refused too: a fix that does that is read by the owner.
+fn plain_edit(diff: &str, path: &str) -> bool {
+    let mut on = false;
+    for l in diff.lines() {
+        if let Some(f) = l.strip_prefix("--- ") {
+            on = f.strip_prefix("a/") == Some(path);
+        } else if l.starts_with("+++ ") || !on {
+        } else if let Some(text) = l.strip_prefix(['+', '-']) {
+            if FAIL_OPEN.iter().any(|w| text.contains(w)) {
+                return false;
+            }
+        }
+    }
+    true
 }
 
 /// The region half of the narrow rule (`super::regions`), for each file on the merge-base.
@@ -217,6 +347,7 @@ fn inline(
     before: &str,
     c: &Change,
     existed: &[&str],
+    scope: &[(String, String)],
 ) -> Option<Refusal> {
     let show = |rev: &str, path: &str| p.git_ok(dir, &["show", &format!("{rev}:{path}")]).ok();
     for path in existed.iter().filter(|f| f.ends_with(".rs")) {
@@ -227,7 +358,8 @@ fn inline(
         let (Some(was), Some(on_base)) = (show(before, path), show(base, path)) else {
             continue;
         };
-        if let Some(r) = super::regions::touched(&was, &on_base, &hunks) {
+        let own = |name: &str| base_red::allows(scope, path, name) && plain_edit(&c.diff, path);
+        if let Some(r) = super::regions::touched_except(&was, &on_base, &hunks, &own) {
             return Some(Refusal::new(
                 "tests",
                 format!(

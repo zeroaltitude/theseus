@@ -41,6 +41,7 @@ const KINDS: &[&str] = &[
     "secrets.failed",
     "mcp.failed",
     "self.sealed.drift",
+    "self.base.red",
 ];
 
 /// One piece of evidence for a cause.
@@ -554,6 +555,7 @@ pub fn of_row(pos: u64, row: &LedgerRow) -> Option<Obs> {
             o.note = format!("{a} refused for {}", word(&d["who"]));
         }
         "self.sealed.drift" => of_drift(&mut o, d),
+        "self.base.red" => return super::base_red::of_row(o, row),
         "secrets.failed" | "mcp.failed" => {
             o.key = kind.into();
             o.title = failing_rows(kind).into();

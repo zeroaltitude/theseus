@@ -17,7 +17,7 @@ use super::tests::{git, rig_on, Rig, PROVED, SONNET};
 use crate::rsi::tests_tree::{fixture_with, Fixture};
 
 /// main's gate: the scratch directory holds `mode` and the suite's `suite.log`.
-fn gate_in(s: &Path) -> String {
+pub(super) fn gate_in(s: &Path) -> String {
     let s = s.display();
     format!(
         r#"#!/bin/bash
@@ -41,11 +41,16 @@ echo "gate: ok"
 }
 
 /// A `cargo` that answers `nextest run` from the scratch directory and says what it was asked.
-fn cargo_in(s: &Path) -> String {
+pub(super) fn cargo_in(s: &Path) -> String {
     let s = s.display();
     format!(
         r#"#!/bin/bash
 echo "$@" >>"{s}/cargo.args"
+echo "$PWD" >>"{s}/cargo.dirs"
+case "$PWD" in
+  */self/base/*)
+    if [ -f "{s}/base.log" ]; then cat "{s}/base.log"; exit "$(cat "{s}/base.status")"; fi ;;
+esac
 cat "{s}/rerun.log"
 exit "$(cat "{s}/rerun.status")"
 "#
@@ -53,26 +58,26 @@ exit "$(cat "{s}/rerun.status")"
 }
 
 /// What nextest prints for a suite of three that failed `test` of `binary`.
-fn red_suite(binary: &str, test: &str) -> String {
+pub(super) fn red_suite(binary: &str, test: &str) -> String {
     format!(
         "    Starting 3 tests across 3 binaries\n        PASS [   0.010s] a tests::ok\n        FAIL [   0.020s] {binary} {test}\n        PASS [   0.010s] c tests::fine\n------------\n     Summary [   0.050s] 3 tests run: 2 passed, 1 failed, 0 skipped\n        FAIL [   0.020s] {binary} {test}\nerror: test run failed\n"
     )
 }
 
-fn passed_again(binary: &str, test: &str) -> String {
+pub(super) fn passed_again(binary: &str, test: &str) -> String {
     format!(
         "    Starting 1 test across 1 binary\n        PASS [   0.010s] {binary} {test}\n     Summary [   0.010s] 1 test run: 1 passed, 0 skipped\n"
     )
 }
 
-fn failed_again(binary: &str, test: &str) -> String {
+pub(super) fn failed_again(binary: &str, test: &str) -> String {
     format!(
         "    Starting 1 test across 1 binary\n        FAIL [   0.010s] {binary} {test}\n     Summary [   0.010s] 1 test run: 0 passed, 1 failed, 0 skipped\n"
     )
 }
 
 /// The workspace main holds: `a` at the bottom, `c` over it, `b` apart.
-fn workspace(f: &Fixture) {
+pub(super) fn workspace(f: &Fixture) {
     let root = f.place.state.parent().unwrap().to_path_buf();
     let other = root.join("seeder");
     git(
@@ -120,20 +125,20 @@ fn workspace(f: &Fixture) {
 }
 
 /// The scratch directory, removed with the test.
-struct Scratch {
-    path: PathBuf,
+pub(super) struct Scratch {
+    pub(super) path: PathBuf,
     _dir: tempfile::TempDir,
 }
 
 impl Scratch {
-    fn runs(&self, file: &str) -> usize {
+    pub(super) fn runs(&self, file: &str) -> usize {
         std::fs::read_to_string(self.path.join(file)).map_or(0, |t| t.lines().count())
     }
 }
 
 /// A join rig over that workspace with the stand-ins in place: the gate's `mode`, the suite's
 /// log, and what a second run of the failing tests prints and exits with.
-fn scenario(mode: &str, suite: String, rerun: (String, i32)) -> (Rig, Scratch) {
+pub(super) fn scenario(mode: &str, suite: String, rerun: (String, i32)) -> (Rig, Scratch) {
     let dir = crate::scratch::tempdir();
     let s = dir.path().canonicalize().unwrap();
     std::fs::write(s.join("mode"), mode).unwrap();
@@ -160,7 +165,7 @@ fn scenario(mode: &str, suite: String, rerun: (String, i32)) -> (Rig, Scratch) {
 
 /// The files of a branch that edits package `a` and nothing outside it (a path in no package
 /// reaches every package), with a test the planted revert can fail.
-const EDITS_A: &[(&str, &str)] = &[
+pub(super) const EDITS_A: &[(&str, &str)] = &[
     ("crates/a/fix.txt", "fixed\n"),
     ("crates/a/tests/fix.sh", "test -f crates/a/fix.txt\n"),
 ];
@@ -237,7 +242,11 @@ async fn an_unrelated_test_that_fails_twice_holds_the_change_and_is_named() {
     let pass = r.core.self_join_pass_yes(&r.seams()).await.unwrap();
     assert_eq!(pass.stopped, [(branch, "gate".to_string())], "{pass:?}");
     assert_eq!(r.upstream_main(), main);
-    assert_eq!(s.runs("cargo.args"), 1, "once, and no more");
+    assert_eq!(
+        s.runs("cargo.args"),
+        2,
+        "the second look, and the one run on the base (its words are not main's, so it changes nothing)"
+    );
     assert_eq!(
         s.runs("gate.runs"),
         1,
@@ -471,7 +480,11 @@ async fn an_unrelated_test_of_the_same_package_that_fails_twice_holds_the_change
     let pass = r.core.self_join_pass_yes(&r.seams()).await.unwrap();
     assert_eq!(pass.stopped, [(branch, "gate".to_string())], "{pass:?}");
     assert_eq!(r.upstream_main(), main);
-    assert_eq!(s.runs("cargo.args"), 1, "once, and no more");
+    assert_eq!(
+        s.runs("cargo.args"),
+        2,
+        "the second look, and the one run on the base (its words are not main's, so it changes nothing)"
+    );
     assert_eq!(s.runs("gate.runs"), 1);
     let why = r.rows("self.join.stopped")[0]["why"].clone();
     assert!(why.as_str().unwrap().contains(TERM_TEST), "{why}");

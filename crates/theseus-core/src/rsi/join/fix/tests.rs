@@ -185,6 +185,8 @@ fn a_guarded_path_or_the_loops_own_judge_is_refused() {
         "scripts/keel-guard.py",
         "crates/theseus-core/src/rsi/join/review.rs",
         "crates/theseus-core/src/rsi/join.rs",
+        "crates/theseus-core/src/rsi/base_red.rs",
+        "crates/theseus-core/src/rsi/backlog/base_red.rs",
         "crates/theseus-core/src/rsi/pipeline/queues.rs",
         "crates/theseus-core/src/policy.rs",
         "crates/theseus-sandbox/src/lib.rs",

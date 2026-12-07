@@ -51,6 +51,7 @@
 //! `docs/design/self-dependencies.md`.
 
 pub mod backlog;
+pub mod base_red;
 pub mod budget;
 pub mod builder_dir;
 pub mod capacity;
@@ -77,6 +78,8 @@ pub mod revert;
 pub(crate) mod roles;
 pub mod sealed;
 mod switch;
+#[cfg(test)]
+mod tests_base_red;
 #[cfg(test)]
 mod tests_budget;
 #[cfg(test)]

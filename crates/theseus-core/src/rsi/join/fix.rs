@@ -33,6 +33,8 @@ mod tests;
 mod tests_gate;
 #[cfg(test)]
 mod tests_review;
+#[cfg(test)]
+mod tests_scope;
 pub(crate) mod turns;
 
 use std::future::Future;

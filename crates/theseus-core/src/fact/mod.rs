@@ -89,6 +89,7 @@ pub mod retry;
 pub mod route;
 pub mod rsi;
 pub mod rsi_backlog;
+pub mod rsi_base_red;
 pub mod rsi_budget;
 pub mod rsi_exams;
 pub mod rsi_fix;
@@ -599,6 +600,7 @@ facts![
     rsi_fix::Refused,
     rsi_fix::NoFix,
     rsi_fix::Verdict,
+    rsi_base_red::BaseRed,
     rsi_install::SelfInstallNotInstalled,
     rsi_install::SelfInstallMismatch,
     rsi_install::SelfInstallVerified,

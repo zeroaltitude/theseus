@@ -13,6 +13,7 @@ use super::{
     blocking, dependencies, git, keel, lock, lock_dir, moved, publish, refused, stats, Run, TRIES,
 };
 use crate::fact::rsi_join::{SelfJoinAgain, SelfJoined};
+use crate::rsi::base_red;
 use crate::rsi::rerun;
 use crate::rsi::tree::{self, GateRun, Tree, Verdict};
 
@@ -326,7 +327,7 @@ impl Run<'_> {
             close(self);
             return Ok(Try::Stopped);
         }
-        let Some((run, reran)) = self.gated(&m.t, &m.base).await else {
+        let Some((run, reran, known)) = self.gated(&m.t, &m.base).await else {
             close(self);
             return Ok(Try::Stopped);
         };
@@ -358,6 +359,9 @@ impl Run<'_> {
             Ok(git::Pushed::Done) => {
                 let mut numbers = json!({"tries": attempt, "gate_secs": run.secs, "base": m.base,
                                          "unsigned": m.merge, "reran": reran, "stats": m.stats});
+                if !known.is_empty() {
+                    numbers["base_red"] = json!(known);
+                }
                 if m.uncounted != m.merge {
                     numbers["uncounted"] = json!(m.uncounted);
                 }
@@ -372,7 +376,7 @@ impl Run<'_> {
                     branch: self.b.branch.clone(),
                     head: self.b.head.clone(),
                     merge: signed.clone(),
-                    gate: gate_said(&run, &reran),
+                    gate: format!("{}{}", gate_said(&run, &reran), known_said(&known)),
                     cost_usd: self.b.cost_usd,
                     why: self.b.why.clone(),
                     numbers,
@@ -599,9 +603,10 @@ impl Run<'_> {
     /// check but two of main's gate, so a suite that fails stops it before `deny` and the gate's
     /// own-copy check; a second look that passes is therefore followed by main's whole gate once
     /// more, and that run is final: green, or red as any red.
-    async fn gated(&mut self, t: &Tree, base: &str) -> Option<(GateRun, Vec<String>)> {
+    async fn gated(&mut self, t: &Tree, base: &str) -> Option<(GateRun, Vec<String>, Vec<String>)> {
         let mut r = self.gate_ran(t).await?;
-        let mut reran = Vec::new();
+        let (mut reran, mut known) = (Vec::new(), Vec::new());
+        let mut held = String::new();
         if r.verdict == Verdict::Red {
             if let Some(tests) = rerun::second_look(&self.place, t, &r, Some(base)).await {
                 reran = tests.iter().map(rerun::Failed::name).collect();
@@ -612,10 +617,32 @@ impl Run<'_> {
                     return None;
                 }
                 r = self.gate_ran(t).await?;
+            } else if let Some(split) = base_red::look(&self.place, t, &r, Some(base)).await {
+                // Main's red, told from the merge's (issue 80): the failed tests run on the main the merge was
+                // made on, in this view. The gate stopped at its suite, so what follows it (`deny`, the gate's
+                // own-copy check) was never run: a merge that changes their inputs is held, not let through.
+                for row in split.rows(&self.b.item, &self.b.branch, "join") {
+                    self.core.rec(None).record(&row);
+                }
+                held = split.said();
+                match (&split.unreached, split.green_over_known()) {
+                    (Some(path), true) => {
+                        held = format!(
+                            "{held}; held all the same: the merge changes {path}, an input of the checks after \
+                             the suite, which this gate never ran"
+                        );
+                    }
+                    (None, true) => {
+                        r.verdict = Verdict::Green;
+                        r.tail = format!("{held}\n{}", r.tail);
+                    }
+                    _ => {}
+                }
+                known = split.names();
             }
         }
         if r.verdict == Verdict::Green {
-            return Some((r, reran));
+            return Some((r, reran, known));
         }
         let keel = r.verdict == Verdict::Keel;
         if keel {
@@ -625,12 +652,15 @@ impl Run<'_> {
                 &r.log.display().to_string(),
             ));
         }
-        let why = red_said(&r, &reran);
+        let mut why = red_said(&r, &reran);
+        if !held.is_empty() {
+            why = format!("{why}; {held}");
+        }
         let phase = if keel { "keel" } else { "gate" };
         self.hold(
             phase,
             &why,
-            json!({"log": r.log, "secs": r.secs, "reran": reran}),
+            json!({"log": r.log, "secs": r.secs, "reran": reran, "base_red": known}),
         );
         None
     }
@@ -692,6 +722,15 @@ fn gate_said(run: &GateRun, reran: &[String]) -> String {
             run.blob,
             reran.join(", ")
         ),
+    }
+}
+
+/// What the row adds when the gate was red only on base reds (issue 80): they fail the same way on the main the merge
+/// was made on, so none counts against the branch.
+fn known_said(known: &[String]) -> String {
+    match known.is_empty() {
+        true => String::new(),
+        false => format!(", green over a known base red: {}", known.join(", ")),
     }
 }
 

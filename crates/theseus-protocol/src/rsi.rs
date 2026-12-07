@@ -368,6 +368,14 @@ pub const SELF_ROWS: &[SelfRowKind] = &[
               was red again.",
     },
     SelfRowKind {
+        name: "self.base.red",
+        fields: &["item", "branch", "base", "binary", "test", "point"],
+        doc: "A test that failed a self gate fails the same way on the unmodified base, in the same \
+              view: main's red, not the branch's cause (issue 80). One row a test, and only for a \
+              test the branch's change cannot reach. The nightly read files each as an item of its \
+              own.",
+    },
+    SelfRowKind {
         name: "self.fix.verdict",
         fields: &["item", "branch", "head", "point", "fixer", "approver", "verdict"],
         doc: "The model that built the branch read the fix's commit alone, and accepted or \
