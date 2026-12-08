@@ -600,7 +600,7 @@ fn refused_call() -> Vec<Scripted> {
 /// channel are each refused before any card. His DM and the terminal ask, as before. (The rest of
 /// the callers who may not: the next test.)
 #[tokio::test]
-async fn the_wall_is_the_owners_own_turn_in_a_private_place() {
+async fn only_the_owners_own_private_turn_may_call_it() {
     let call = refused_call;
     let trusted = "channel:900000000000000078";
     let bind = |r: &Rig| {

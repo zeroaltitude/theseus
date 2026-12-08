@@ -443,12 +443,11 @@ fn refused_by(r: &Rig, sid: &str, (status, says): (ResultStatus, &str), who: &st
     assert_eq!(r.doors.connects(), before, "{who}: a connection was made");
 }
 
-/// Who, the place (issue 91): a shared place is not offered the tool at all and a call made there
-/// is declined by the place rule; another person's turn in a channel the owner trusts is refused by
-/// the wall, in words for another's turn; the owner's own turn in that channel, in his DM and at his
-/// terminal restarts it. Each refusal says why, in words the model reads, and nothing is started.
+/// Who, the place: a shared place is not offered the tool at all and a call made there is declined by
+/// the place rule; a private guild channel with another person's turn in it is refused by the wall; the
+/// owner's own DM restarts it. Each refusal says why, in words the model reads, and nothing is started.
 #[tokio::test]
-async fn the_wall_is_the_owners_own_turn_in_a_private_place() {
+async fn a_shared_place_and_a_guild_channel_are_refused_and_the_owners_own_dm_restarts_it() {
     let (r, before) = parked().await;
     let shared = session(&r.core, Some("channel:900000000000000077"));
     r.turn_with(&shared, |s| s).await;
@@ -469,8 +468,25 @@ async fn the_wall_is_the_owners_own_turn_in_a_private_place() {
         "a guest in a trusted channel",
         before,
     );
+    // The owner's own DM restarts it.
+    let sid = session(&r.core, Some(&format!("dm:{OWNER}")));
+    r.turn_with(&sid, |s| s).await;
+    let (status, text) = r.result(&sid);
+    assert_eq!(status, ResultStatus::Ok, "{text}");
+    assert!(text.contains("is ready now"), "{text}");
+    assert_eq!(r.state("docs"), State::Ready);
+    assert_eq!(
+        r.doors.connects(),
+        before + 1,
+        "one start, by the owner's own turn"
+    );
     r.core.mcp.stop();
-    // The owner's own turn: his trusted channel, his DM and his terminal.
+}
+
+/// Who, the owner's own turn (issue 91): in the guild channel he trusts, as in his DM and at his
+/// terminal, it restarts the server.
+#[tokio::test]
+async fn the_wall_is_the_owners_own_turn_in_a_private_place() {
     for place in [
         Some("channel:900000000000000078".to_string()),
         Some(format!("dm:{OWNER}")),

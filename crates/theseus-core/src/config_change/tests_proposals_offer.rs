@@ -47,10 +47,22 @@ async fn another_persons_dm_is_declined_before_the_tool_runs_and_no_card_is_post
     assert_eq!(cards(&r), 0, "no card was posted");
 }
 
-/// A channel the owner trusts is his on his own turn (issue 91): the wall does not call it
-/// shared, and a card is offered as in his DM. Another speaker's turn there is refused.
+/// A channel the owner trusts has others in it: a turn another person drives there is refused and no
+/// card is posted (the owner's own turn there is not, issue 91: the next test).
 #[tokio::test]
-async fn a_trusted_channel_is_the_owners_on_his_turn_and_refuses_another_persons() {
+async fn a_private_channel_with_others_in_it_is_refused_and_no_card_is_posted() {
+    use super::tests_wall::{mark_of, trust, GUEST, TRUSTED};
+    let r = rig();
+    trust(&r);
+    r.arrives_as(Some(mark_of(GUEST, false)));
+    let sid = r.session_at(TRUSTED);
+    refused(&r, &sid, "another participant's").await;
+}
+
+/// A channel the owner trusts is his on his own turn (issue 91): the wall does not call it shared,
+/// and the offer goes as in his DM.
+#[tokio::test]
+async fn a_trusted_channel_is_the_owners_on_his_own_turn() {
     use super::tests_wall::{mark_of, trust, TRUSTED};
     let r = rig();
     trust(&r);
@@ -59,9 +71,6 @@ async fn a_trusted_channel_is_the_owners_on_his_turn_and_refuses_another_persons
     r.turn_with(TOOL, &sid, json!({})).await;
     let (status, text) = r.result(&sid);
     assert_eq!(status, ResultStatus::Ok, "{text}");
-    r.arrives_as(Some(mark_of(OWNER + 404, false)));
-    let sid = r.session_at(TRUSTED);
-    refused(&r, &sid, "another participant's").await;
 }
 
 #[tokio::test]

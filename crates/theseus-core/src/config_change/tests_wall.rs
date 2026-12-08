@@ -74,7 +74,7 @@ const CALLERS: &[(&str, &[&str])] = &[
 const OWN_RIGS: &[(&str, &str)] = &[
     (
         "proc.sudo",
-        "tests_sudo::the_wall_is_the_owners_own_turn_in_a_private_place",
+        "tests_sudo::only_the_owners_own_private_turn_may_call_it",
     ),
     (
         "mcp.restart",

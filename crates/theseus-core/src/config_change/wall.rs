@@ -149,9 +149,9 @@ mod tests {
     }
 
     /// The owner's own turn in a private place passes, whatever the place is: the terminal, a DM, or a
-    /// guild channel bound private (issue 91: the owner's word that he trusts it).
+    /// guild channel bound private (issue 91: the owner's word that he trusts it). No place fact is read.
     #[test]
-    fn the_owners_own_turn_in_a_private_place_passes() {
+    fn only_the_owner_alone_in_their_own_session_passes() {
         assert_eq!(judged(facts()), None);
     }
 
@@ -179,6 +179,11 @@ mod tests {
             ..facts()
         };
         assert_eq!(judged(task), Some(NOT_A_TASK));
+        let guest = Facts {
+            others: true,
+            ..facts()
+        };
+        assert_eq!(judged(guest), Some(OTHERS_TURN));
         for who in ["mcp", "self", "routine", "job", ""] {
             let f = Facts {
                 principal: Some(who),
