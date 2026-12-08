@@ -188,3 +188,28 @@ fn a_cut_keeps_what_the_task_has_in_flight() {
     );
     drop(tg);
 }
+
+/// Two calls in flight and a cut under both: one settling does not release the carve of the other.
+#[test]
+fn a_cut_keeps_the_other_call_in_flight_when_one_settles() {
+    let w = world_with(limited(200_000));
+    let (_, parent, g) = following(&w);
+    let t = open(&w, &g, 80_000);
+    let tg = w.kernel.admit(&t.id).unwrap();
+    let a = dispatched(&w, &tg, PROVIDER_TOOL, 30_000);
+    let _b = dispatched(&w, &tg, PROVIDER_TOOL, 40_000);
+    w.kernel.change_task_limit(&t.id, 10_000, "x").unwrap();
+    w.kernel
+        .accept_completion(&completion(
+            &a.correlation_id,
+            Outcome::Succeeded,
+            Some(25_000),
+        ))
+        .unwrap();
+    assert_eq!(
+        carve(&w, &parent.id, &t.id),
+        Some(40_000),
+        "the call still out may settle at 40,000"
+    );
+    drop(tg);
+}

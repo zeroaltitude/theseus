@@ -45,6 +45,11 @@ use crate::toolrun::TurnCtx;
 /// A spent message's receipt: `task.budget.said.<node>`.
 pub const SAID_PREFIX: &str = "task.budget.said.";
 
+/// What a change of the budget was about to do, written before the kernel's frame commits: a call run
+/// again after a crash between the frame and the receipt finds the limit already at its figure, and this
+/// says what it was before, so his words are read against the figure he heard and not the one now.
+const PENDING_PREFIX: &str = "task.budget.pending.";
+
 /// Whether a `task.update` call changes a task's budget.
 pub fn is_budget(input: &Value) -> bool {
     input.pointer("/patch/budget_usd").is_some()
@@ -187,7 +192,10 @@ pub fn by_words(tc: &TurnCtx<'_>, input: &Value) -> Result<String, Why> {
         Ok(Some(t)) => t,
         _ => return Err("the message's words cannot be read"),
     };
-    match names(&his, to, now) {
+    // A crash between the kernel's change and its receipt leaves the limit at the figure asked for:
+    // his words are then read against the limit they were about, and the call is run to its end.
+    let now = read_against(now, to, pending(tc, said, &rec.id));
+    match grants(&his) && names(&his, to, now) {
         true => Ok(said.to_string()),
         false => Err("his message does not name that figure"),
     }
@@ -247,6 +255,109 @@ fn spent(tc: &TurnCtx<'_>, node: &str) -> bool {
         tc.store.get_meta::<Value>(&format!("{SAID_PREFIX}{node}")),
         Ok(None)
     )
+}
+
+/// The figure his words are read against: the limit the task has, unless a change of this message
+/// to this very figure was begun and the limit is already there, a call run again after a crash,
+/// when it is the limit his words were about.
+pub fn read_against(now: Micros, to: Micros, pending: Option<(Micros, Micros)>) -> Micros {
+    match pending {
+        Some((from, was_to)) if was_to == now && was_to == to => from,
+        _ => now,
+    }
+}
+
+/// The change this message began for this task, when one was begun: its figures before and after.
+fn pending(tc: &TurnCtx<'_>, node: &str, task: &str) -> Option<(Micros, Micros)> {
+    let v = tc
+        .store
+        .get_meta::<Value>(&format!("{PENDING_PREFIX}{node}"))
+        .ok()??;
+    if v.get("task").and_then(Value::as_str) != Some(task) {
+        return None;
+    }
+    Some((v.get("from")?.as_u64()?, v.get("to")?.as_u64()?))
+}
+
+/// Whether the message gives the budget, and does not only speak of money or ask about it: no
+/// question, nothing hypothetical, and a word that changes a budget ("permit", "raise", "set it to",
+/// "double", "go to"). A bare "$100" in a sentence about something else changes nothing.
+pub fn grants(text: &str) -> bool {
+    let lower = text.to_lowercase().replace(['\u{2019}', '\u{2018}'], "'");
+    if lower.contains('?') {
+        return false;
+    }
+    let words: Vec<&str> = lower
+        .split(|c: char| !(c.is_alphanumeric() || c == '\''))
+        .filter(|w| !w.is_empty())
+        .collect();
+    let asks = [
+        "would", "could", "should", "might", "may", "if", "whether", "suppose", "what", "how",
+        "why", "when", "can", "will", "do", "does", "did", "is", "are", "was", "were",
+    ];
+    if words.first().is_some_and(|w| asks.contains(w))
+        || words.iter().any(|w| {
+            matches!(
+                *w,
+                "would" | "could" | "might" | "if" | "whether" | "suppose"
+            )
+        })
+    {
+        return false;
+    }
+    words.iter().any(|w| {
+        matches!(
+            *w,
+            "permit"
+                | "permitting"
+                | "permitted"
+                | "allow"
+                | "allowing"
+                | "allowed"
+                | "authorize"
+                | "authorise"
+                | "authorized"
+                | "authorised"
+                | "approve"
+                | "approved"
+                | "grant"
+                | "granted"
+                | "raise"
+                | "raised"
+                | "increase"
+                | "increased"
+                | "bump"
+                | "bumped"
+                | "set"
+                | "make"
+                | "change"
+                | "changed"
+                | "lower"
+                | "reduce"
+                | "cut"
+                | "extend"
+                | "double"
+                | "doubled"
+                | "triple"
+                | "tripled"
+                | "halve"
+                | "halved"
+                | "half"
+                | "twice"
+                | "yes"
+                | "yeah"
+                | "ok"
+                | "okay"
+                | "sure"
+                | "fine"
+                | "go"
+                | "up"
+                | "increasing"
+                | "raising"
+                | "giving"
+                | "give"
+        )
+    })
 }
 
 /// Whether `his` names `to`: the one dollar figure it holds, to the cent, or the one factor of
@@ -392,6 +503,17 @@ pub fn run<'a>(
                  the turn that does it, naming the figure, or on his yes at the card ({why}). Ask \
                  him, or say what budget you need and why."
             ));
+        }
+    }
+    // Before the kernel's frame: the figure the task has now, for a call run again after a crash.
+    if let Some(node) = cited.as_deref() {
+        if let Some(now) = limit_of(tc, &rec) {
+            if now != to {
+                let _ = tc.store.put_meta(
+                    &format!("{PENDING_PREFIX}{node}"),
+                    &json!({"task": rec.id, "from": now, "to": to}),
+                );
+            }
         }
     }
     let changed = tc

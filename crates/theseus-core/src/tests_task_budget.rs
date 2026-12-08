@@ -446,3 +446,51 @@ async fn his_words_can_lower_a_budget() {
     );
     assert_eq!(changes(&r).len(), 1);
 }
+
+/// Money in a sentence is not a grant: "the invoice is $100", with one task running, names one figure but
+/// asks for nothing, so the card asks and nothing changes.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_message_that_only_mentions_a_figure_keeps_the_card() {
+    let r = rig(false, limit_10);
+    let (sid, _) = opened(&r, 9.0).await;
+    let (rec, _) = the_task(&r);
+    let mode = format!("update|{}|{}|100|The invoice is $100", rec.id, rec.version);
+    let (res, _) = r.turn(&sid, &mode, "The invoice is $100").await;
+    assert!(res.awaiting_confirm.is_some(), "the card: {res:?}");
+    assert_eq!(the_task(&r).1.budget.limit_micros, micros(9.0));
+    let mode = format!(
+        "update|{}|{}|18|Would double that budget help?",
+        rec.id, rec.version
+    );
+    let (res, _) = r.turn(&sid, &mode, "Would double that budget help?").await;
+    assert!(
+        res.awaiting_confirm.is_some(),
+        "a question: the card: {res:?}"
+    );
+    assert_eq!(the_task(&r).1.budget.limit_micros, micros(9.0));
+    assert!(changes(&r).is_empty());
+}
+
+/// The change leaves what it was about to do before the kernel's frame commits, so a call run again after a
+/// crash can read his words against the limit he heard.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_change_leaves_its_figures_before_the_frame_for_a_replay() {
+    let r = rig(false, limit_10);
+    let (sid, _) = opened(&r, 9.0).await;
+    let (rec, _) = the_task(&r);
+    let mode = format!("update|{}|{}|18|{QUOTE}", rec.id, rec.version);
+    let (res, _) = r.turn(&sid, &mode, WORDS).await;
+    assert!(res.awaiting_confirm.is_none(), "{res:?}");
+    let rows = r
+        .core
+        .store
+        .inner()
+        .latest_with_prefix(theseus_store::kinds::META, "task.budget.pending.")
+        .unwrap();
+    assert_eq!(rows.len(), 1, "one begun change: {rows:?}");
+    let v: Value = rows[0].decode().unwrap();
+    assert_eq!(
+        (v["from"].as_u64(), v["to"].as_u64()),
+        (Some(micros(9.0)), Some(micros(18.0)))
+    );
+}

@@ -57,3 +57,35 @@ fn his_words_name_the_figure_or_the_factor_that_works_out_to_it() {
         "one figure said twice"
     );
 }
+
+/// A message that speaks of money, or asks, or supposes, gives nothing: a budget changes on a word that
+/// changes one.
+#[test]
+fn money_in_a_sentence_is_not_a_grant() {
+    assert!(grants("I'm permitting you to go to double that budget"));
+    assert!(grants("make it $18"));
+    assert!(grants("yes, go to $18"));
+    assert!(grants("I'm good with half of that budget, it is plenty"));
+    assert!(!grants("The invoice is $100"));
+    assert!(!grants("Would double that budget help?"));
+    assert!(!grants("would double that budget help"));
+    assert!(!grants("if you double that budget, it ends"));
+    assert!(!grants("what would $18 buy us"));
+    assert!(!grants("that budget is $18 now"));
+}
+
+/// A call run again after a crash between the kernel's change and its receipt reads his words against
+/// the limit they were about; any other state reads them against the limit the task has.
+#[test]
+fn a_replayed_change_reads_his_words_against_the_figure_he_heard() {
+    assert_eq!(read_against(18 * D, 18 * D, Some((9 * D, 18 * D))), 9 * D);
+    assert!(names(
+        "double that budget",
+        18 * D,
+        read_against(18 * D, 18 * D, Some((9 * D, 18 * D)))
+    ));
+    // Nothing begun, or the limit moved since, or another figure: the limit the task has.
+    assert_eq!(read_against(9 * D, 18 * D, None), 9 * D);
+    assert_eq!(read_against(12 * D, 18 * D, Some((9 * D, 18 * D))), 12 * D);
+    assert_eq!(read_against(18 * D, 36 * D, Some((9 * D, 18 * D))), 18 * D);
+}

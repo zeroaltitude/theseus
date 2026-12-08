@@ -742,10 +742,13 @@ pub(crate) fn carry(parent: &mut Execution, child: &Execution, spent_before: Mic
     let key = carve_key(&child.id);
     if let Some(&carved) = b.reservations.get(&key) {
         let c = &child.budget;
+        // What it has in flight or unknown is kept while its calls are out, a cut under them or not: a
+        // running task cut below what it has dispatched still owes the parent those calls when they settle.
+        let in_flight = c.reserved_micros.saturating_add(c.held_unknown_micros);
         let still = if child.state.is_terminal() {
-            c.reserved_micros.saturating_add(c.held_unknown_micros)
+            in_flight
         } else {
-            c.limit_micros.saturating_sub(c.spent_micros)
+            c.limit_micros.saturating_sub(c.spent_micros).max(in_flight)
         };
         let keep = carved.min(still);
         if keep != carved {
