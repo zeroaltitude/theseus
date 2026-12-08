@@ -150,7 +150,8 @@ this cost me this week" without a shell.
   and any cockpit view read too, so the three agree to the cent.
   - *The source* is the turn's books: the cost its `turn.ended` (or `turn.failed`) row booked in its session, the figure a
     session's lifetime cost adds up. Over the whole record the total is the sum of the sessions' lifetime costs that
-    `budget.list` shows (a test holds it, to the cent). A turn counts once, by its id. A turn the catalog could not price is
+    `budget.list` shows (a test holds it, to the cent; `budget.list` lists the open executions, so a session whose
+    execution has ended is in the total and not there). A turn counts once, by its id. A turn the catalog could not price is
     counted and not priced.
   - *Live spend only.* An imported session was never run here: it has no turn and no cost recorded, which is not zero. A
     person's or topic's group says how many sessions it holds beside how many spent; asking for an imported session says "no

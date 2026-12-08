@@ -3,9 +3,10 @@
 //!
 //! - **The source is the turn's books.** A turn's cost is what its `turn.ended` (or, for a turn that failed
 //!   after it began, `turn.failed`) row booked in its session: the figure `SessionRecord::cost_usd` adds up, and
-//!   `budget.list` shows as each session's `lifetime_usd`. Summed over a whole ledger, the total is that figure
-//!   (a test holds it). A provider call's own row is not summed: a call that was cut, or a turn that had an
-//!   unpriced call, would make two sums that differ.
+//!   `budget.list` shows as each session's `lifetime_usd`. Summed over a whole ledger, the total is the sum of those
+//!   figures over the sessions `budget.list` lists (a test holds it); `budget.list` lists the open executions only, so
+//!   a session whose execution has ended is in this total and not in that one. A provider call's own row is not
+//!   summed: a call that was cut, or a turn that had an unpriced call, would make two sums that differ.
 //! - **Each turn once.** A turn counts under its id the first time, so a second accounting row for it (there is
 //!   never one) could not double it.
 //! - **Live spend only.** An imported session was never run here: it has no turn, so no cost is recorded for it,
