@@ -115,6 +115,15 @@ pub(super) fn note(t: &Turn<'_>) -> Node {
 mod tests {
     use super::*;
 
+    /// A stand-in model reads the last user text that is not the harness's, so the note is listed as the
+    /// harness's (`task_graph::view::is_head`): otherwise a scripted rule matched on the owner's message
+    /// reads the note instead and the turn goes off script (the acceptance journey's join, train 5).
+    #[test]
+    fn the_note_is_the_harness_words_to_a_stand_in() {
+        assert!(crate::task_graph::view::is_head(NOTE_TEXT));
+        assert!(!crate::task_graph::view::is_head("Skip berth nine."));
+    }
+
     #[test]
     fn a_nudge_holds_back_its_answer_unless_the_owner_is_owed_one() {
         let mut h = Heard::default();
