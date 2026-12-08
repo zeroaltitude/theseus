@@ -108,6 +108,19 @@ impl Rig {
         tokio::spawn(async move { core.runner.run(req).await.unwrap() })
     }
 
+    /// A turn of `session` with `input`, the owner's own words (`EventSink::owner`).
+    fn submit_owner(&self, session: &SessionRecord, input: &str) -> JoinHandle<TurnSubmitResult> {
+        let core = self.core.clone();
+        let rec = core
+            .store
+            .get_session::<SessionRecord>(&session.session_id)
+            .unwrap()
+            .unwrap();
+        let mut req = request(&core, &rec, input);
+        req.sink = req.sink.from_owner(true);
+        tokio::spawn(async move { core.runner.run(req).await.unwrap() })
+    }
+
     /// Until the model has been asked `n` times.
     async fn until_calls(&self, n: usize) {
         let t0 = Instant::now();
@@ -616,4 +629,157 @@ async fn time_wait_waits_its_time_and_is_cut_at_the_longest_wait() {
         took >= Duration::from_secs(3) && took < Duration::from_secs(20),
         "{took:?}"
     );
+}
+
+/// The words of issue 84's note, as the model reads them.
+const MIDTURN_NOTE: &str = "A message arrived while you worked. Answer it now in one or two lines";
+
+/// Issue 84: the owner's message arrives while the turn waits on a long job. The wait returns, the message is in the
+/// next request, and so is the note that asks for the answer now; the job runs on, and the same turn answers.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_owner_message_during_a_wait_gets_the_note_at_the_next_step() {
+    let r = rig(
+        vec![
+            Scripted::tools(
+                "Starting it.",
+                &[("t1", "proc_run", background(&["sleep", "4"]))],
+            ),
+            Scripted::tools(
+                "Waiting.",
+                &[("t2", "job_wait", json!({"job": "j1", "timeout_secs": 60}))],
+            ),
+            Scripted::text("Still building; about ten minutes."),
+        ],
+        10,
+        0,
+        |_| {},
+    );
+    let s = r.session();
+    let a = r.submit_owner(&s, "build it and wait");
+    r.until_calls(2).await;
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    let b = r.submit_owner(&s, "how long?");
+    let (a, b) = (a.await.unwrap(), b.await.unwrap());
+    assert_eq!(a.turn_id, b.turn_id, "the running turn answered");
+    let next = r.request(2);
+    let (msg, note) = (next.find("how long?"), next.find(MIDTURN_NOTE));
+    assert!(
+        msg.is_some() && note > msg,
+        "the note follows the message: {next}"
+    );
+    assert_eq!(next.matches(MIDTURN_NOTE).count(), 1, "{next}");
+    assert!(next.contains("then continue."), "the note is whole: {next}");
+    // The note ends nothing: the same turn, no extra call, the job still runs.
+    assert_eq!(r.fake.requests().len(), 3);
+    assert_eq!(
+        a.output.matches("about ten minutes").count(),
+        1,
+        "{}",
+        a.output
+    );
+    let sid = &s.session_id;
+    let job = r
+        .core
+        .store
+        .session_nodes(sid)
+        .unwrap()
+        .into_iter()
+        .find_map(|(_, n)| match n.body {
+            Body::ToolResult {
+                tool_use_id,
+                correlation_id,
+                ..
+            } if tool_use_id == "t1" => correlation_id,
+            _ => None,
+        })
+        .expect("the job's call");
+    let action = r.core.kernel.action(&job).unwrap().unwrap();
+    assert_eq!(action.state, theseus_kernel::ActionState::Dispatched);
+    assert_eq!(r.rows("turn.steered").len(), 1);
+}
+
+/// The note is sent once for one message: a turn that goes back to waiting after it reads no second one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_note_is_sent_once_for_one_message() {
+    let r = rig(
+        vec![
+            Scripted::tools("Waiting.", &[("t1", "time_wait", json!({"secs": 60}))]),
+            Scripted::tools("Waiting again.", &[("t2", "time_wait", json!({"secs": 1}))]),
+            Scripted::text("Done."),
+        ],
+        10,
+        0,
+        |_| {},
+    );
+    let s = r.session();
+    let a = r.submit_owner(&s, "wait for the deploy");
+    r.until_calls(1).await;
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    let b = r.submit_owner(&s, "any news?");
+    let (a, b) = (a.await.unwrap(), b.await.unwrap());
+    assert_eq!(a.turn_id, b.turn_id);
+    assert_eq!(r.fake.requests().len(), 3);
+    assert_eq!(r.request(1).matches(MIDTURN_NOTE).count(), 1);
+    assert_eq!(
+        r.request(2).matches(MIDTURN_NOTE).count(),
+        1,
+        "the third request still holds the one note, not a second"
+    );
+    let notes = r
+        .core
+        .store
+        .session_nodes(&s.session_id)
+        .unwrap()
+        .into_iter()
+        .filter(|(_, n)| n.author.as_deref() == Some(crate::turn::midturn_step::NOTE_AUTHOR))
+        .count();
+    assert_eq!(notes, 1, "one note node for one message");
+}
+
+/// A turn that wrote text after the message came (the message arrived while a model call ran, and the call's words
+/// were written after it) has had text since: no note.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_turn_that_wrote_text_since_the_message_got_no_note() {
+    let r = rig(
+        vec![
+            Scripted::tools("On it.", &[("t1", "time_wait", json!({"secs": 1}))]),
+            Scripted::text("Done."),
+        ],
+        10,
+        600,
+        |_| {},
+    );
+    let s = r.session();
+    let a = r.submit_owner(&s, "start the deploy");
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let b = r.submit_owner(&s, "and tell me when");
+    let (a, b) = (a.await.unwrap(), b.await.unwrap());
+    assert_eq!(a.turn_id, b.turn_id, "the message joined the turn");
+    let next = r.request(1);
+    assert!(next.contains("and tell me when"), "{next}");
+    assert!(!next.contains(MIDTURN_NOTE), "no note: {next}");
+}
+
+/// Only the owner's message gets the note: another person's joins the turn and adds none.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_message_from_anyone_but_the_owner_gets_no_note() {
+    let r = rig(
+        vec![
+            Scripted::tools("Waiting.", &[("t1", "time_wait", json!({"secs": 60}))]),
+            Scripted::text("Done."),
+        ],
+        10,
+        0,
+        |_| {},
+    );
+    let s = r.session();
+    let a = r.submit_owner(&s, "wait for the deploy");
+    r.until_calls(1).await;
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    let b = r.submit(&s, "is it done?");
+    let (a, b) = (a.await.unwrap(), b.await.unwrap());
+    assert_eq!(a.turn_id, b.turn_id, "the message joined the turn");
+    let next = r.request(1);
+    assert!(next.contains("is it done?"), "{next}");
+    assert!(!next.contains(MIDTURN_NOTE), "no note: {next}");
 }

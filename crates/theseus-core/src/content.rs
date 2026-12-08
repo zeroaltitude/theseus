@@ -702,7 +702,7 @@ pub enum Hand {
 ///
 /// Each entry is the write site's own constant rather than a copy of it, so a
 /// rename fails to compile instead of silently ending the exemption.
-pub const HARNESS_AUTHORS: [&str; 7] = [
+pub const HARNESS_AUTHORS: [&str; 8] = [
     crate::turn::clock_step::CLOCK_AUTHOR, // "[The harness: 9 minutes left …]"
     crate::turn::progress_step::PROGRESS_AUTHOR, // the time and budget share
     crate::turn::ceiling_step::NOTE_AUTHOR, // the day's ceiling and its turnover
@@ -710,6 +710,7 @@ pub const HARNESS_AUTHORS: [&str; 7] = [
     crate::turn::nudge_step::NUDGE_AUTHOR, // its one NUDGE_TEXT constant
     crate::turn::promise_step::GUARD_AUTHOR, // its one GUARD_TEXT constant (issue 73)
     crate::turn::reask_step::GUARD_AUTHOR, // its one GUARD_TEXT constant (issue 73, Phase 3)
+    crate::turn::midturn_step::NOTE_AUTHOR, // "answer the message that arrived" (issue 84; no nudge: the owner reads the answer)
 ];
 
 /// Whether a node is the harness's own words ([`HARNESS_AUTHORS`]). Both the
@@ -1437,6 +1438,7 @@ mod tests {
         for a in [
             crate::turn::clock_step::CLOCK_AUTHOR,
             crate::turn::ceiling_step::NOTE_AUTHOR,
+            crate::turn::midturn_step::NOTE_AUTHOR,
         ] {
             assert!(harness_own(Origin::Harness, Some(a)), "{a}");
             assert!(!harness_nudge(Origin::Harness, Some(a)), "{a} is no nudge");

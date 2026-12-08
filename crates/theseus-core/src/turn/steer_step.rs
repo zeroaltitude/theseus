@@ -93,6 +93,9 @@ impl TurnRunner {
             return Ok(());
         }
         let (sid, turn_id) = (t.tc.session_id, t.tc.turn_id);
+        // The owner's message that came after the turn last wrote him text is
+        // owed an answer now, not at the turn's end (issue 84).
+        let note = t.heard.owes(&taken).then(|| super::midturn_step::note(t));
         let mut records = Vec::new();
         let mut nodes = Vec::new();
         let mut waited_ms = 0;
@@ -109,6 +112,9 @@ impl TurnRunner {
             nodes.push((node, m.author.clone(), m.owner, m.arrival.clone()));
         }
         let ids: Vec<String> = nodes.iter().map(|(n, ..)| n.id.clone()).collect();
+        if let Some(n) = &note {
+            records.push(n.record()?);
+        }
         // The row and the nodes are one frame: written together or not at
         // all, so a crash leaves each message delivered once or not yet.
         let fact = fact::steer::TurnSteered {
@@ -120,6 +126,9 @@ impl TurnRunner {
         t.tc.store.append(&records)?;
         t.announce_fact(&fact);
         taken.written(&steer);
+        if let Some(n) = &note {
+            t.tc.node_written(n);
+        }
         if t.tc.task.is_some() {
             steers.join(sid, u32::try_from(nodes.len()).unwrap_or(u32::MAX));
         }
