@@ -25,7 +25,7 @@
 //! index, or a renamed key reaches the same keys, and each is classified.
 
 /// A top-level table every key of which is sensitive, and why.
-pub const SENSITIVE_TABLES: [(&str, &str); 19] = [
+pub const SENSITIVE_TABLES: [(&str, &str); 20] = [
     ("policy", "what needs approval"),
     ("secrets", "where secrets come from"),
     ("sandbox", "the sandbox and the hosts it allows"),
@@ -59,6 +59,10 @@ pub const SENSITIVE_TABLES: [(&str, &str); 19] = [
     (
         "signing",
         "the key masked jobs may sign with, and the secret the daemon unlocks it with",
+    ),
+    (
+        "work_hosts",
+        "the machines Theseus may send work to, how it reaches them, and their ceilings",
     ),
 ];
 
@@ -148,6 +152,7 @@ pub fn key_reason(key: &str) -> Option<&'static str> {
         || is("secrets")
         || is("env")
         || is("credentials")
+        || is("credential")
         || is("token")
         || is("key")
         || has("access_key")
@@ -418,6 +423,10 @@ pub fn proof_reason(
     if needs_fresh_proof(path, after) {
         return Some("who the owner is, or the second proof itself".into());
     }
+    // (D-A) The owner's own press of Approve replaces the code for hosts, AWS and budgets.
+    if press_replaces_code(path) {
+        return None;
+    }
     let first = path.first()?.as_str();
     if KEPT_TABLES.contains(&first) {
         return reason(path).or_else(|| Some(format!("[{first}]")));
@@ -446,6 +455,76 @@ pub fn proof_reason(
         true => None,
         false => reason(path),
     }
+}
+
+// The approve-button rule (issue 87, decision D-A, the owner's words of 2026-12-08: "Any change
+// THESEUS authors to the host list, the AWS policy, or any budget raises the owner's APPROVE
+// BUTTON (the proc.sudo pattern), for ANY self-authored change, not an authenticator code").
+// `config_change::press` asks it of a card and holds it at the answer and at the write.
+
+/// The ceilings of a `[work_hosts.<name>]` table that are budget lines.
+pub const HOST_CEILINGS: [&str; 5] = [
+    "plan_share",
+    "disk_floor_gb",
+    "max_job_hours",
+    "starts_per_hour",
+    "slots",
+];
+
+/// The tables whose every setting takes the owner's press: the host list, its postures, and AWS
+/// with its policy and guardrails.
+pub const PRESS_SHAPES: [&str; 3] = ["work_hosts", "policy.hosts", "policy.aws"];
+
+/// Why a setting takes the owner's own press of Approve.
+pub const PRESS_REASON: &str = "the host list, AWS, or a budget line";
+
+/// Whether `path` is a budget line (D-A's named class): every `*_usd` line and every other spend
+/// key (a budget, a ceiling, a spend, a runaway line, `runaway_factor` among them), every ceiling
+/// of a work host ([`HOST_CEILINGS`]), and all of `[self.budget]`.
+pub fn budget_line(path: &[String]) -> bool {
+    let at = |p: &[&str]| path.len() >= p.len() && path.iter().zip(p).all(|(a, b)| a == b);
+    at(&["self", "budget"])
+        || path
+            .iter()
+            .skip(1)
+            .any(|k| spend_key(&k.to_ascii_lowercase()))
+        || (at(&["work_hosts"]) && path.len() == 3 && HOST_CEILINGS.contains(&path[2].as_str()))
+}
+
+/// Whether a change Theseus authors to `path` raises the owner's own press of Approve (D-A):
+/// `[work_hosts]`, `[policy.hosts]`, `[aws]` and `[policy.aws]` whole, and any budget line.
+pub fn needs_press(path: &[String]) -> bool {
+    let at = |shape: &str| {
+        let parts: Vec<&str> = shape.split('.').collect();
+        path.len() >= parts.len() && path.iter().zip(&parts).all(|(a, b)| a == b)
+    };
+    path.first().is_some_and(|t| t == "aws")
+        || PRESS_SHAPES.iter().any(|s| at(s))
+        || budget_line(path)
+}
+
+/// The tables where the press replaces the code (D-A): the host list and AWS. The design says it
+/// plainly ("Today a Theseus-proposed `[aws]` change asks for a code ... Under D-A it asks for the
+/// press instead"), and the host list is new with the rule.
+pub const PRESS_INSTEAD: [&str; 4] = ["work_hosts", "aws", "policy.hosts", "policy.aws"];
+
+/// Whether the press replaces the code for `path` (D-A: "not an authenticator code"): in the host
+/// list and AWS ([`PRESS_INSTEAD`]), except where another of the owner's rules keeps the code for
+/// a reason that is not money, hosts or AWS: a key that names where a secret is read from, who
+/// the owner is or the sandbox's kind ([`KEPT_KEYS`]), and an address or a gate's table (a
+/// [`Group`]). Every other budget line takes the press ON TOP of what it asks today, its code
+/// included (question 14 of the design: `[self.budget]` keeps both, "as today").
+pub fn press_replaces_code(path: &[String]) -> bool {
+    let at = |shape: &str| {
+        let parts: Vec<&str> = shape.split('.').collect();
+        path.len() >= parts.len() && path.iter().zip(&parts).all(|(a, b)| a == b)
+    };
+    PRESS_INSTEAD.iter().any(|s| at(s))
+        && !path
+            .iter()
+            .skip(1)
+            .any(|k| key_reason(k).is_some_and(|w| KEPT_KEYS.contains(&w)))
+        && group(path).is_none()
 }
 
 /// What zero means for a spending limit whose direction is known ([`TIGHTENS`]).

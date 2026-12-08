@@ -367,38 +367,55 @@ async fn the_settings_just_outside_the_closed_lists_keep_mains_code() {
     );
 }
 
-/// An AWS account's hands network keeps main's code, at the card and at the yes.
+/// An AWS account's hands network takes the owner's own press instead of the code (D-A, issue
+/// 87): marked at the card, refused to an agent's process, written by his own terminal's yes.
 #[tokio::test]
-async fn an_aws_accounts_hands_network_keeps_mains_code() {
+async fn an_aws_accounts_hands_network_takes_the_press() {
     let secrets = FILE.replace(
         "anthropic_api_key = \"op://v/i/f\"\n",
         "anthropic_api_key = \"op://v/i/f\"\naws_access_key_id = \"op://v/i/a\"\n\
          aws_secret_access_key = \"op://v/i/b\"\n",
     );
-    let r = rig();
-    std::fs::write(
-        &r.file,
-        format!(
-            "{secrets}\n[aws.accounts.111122223333]\nregion = \"us-west-2\"\n\n\
-             [aws.accounts.111122223333.hands_network]\nvpc = \"vpc-0a1b2c3d4e5f60718\"\n\
-             subnets = [\"subnet-0a1b2c3d4e5f60711\"]\n"
-        ),
-    )
-    .unwrap();
+    let file = format!(
+        "{secrets}\n[aws.accounts.111122223333]\nregion = \"us-west-2\"\n\n\
+         [aws.accounts.111122223333.hands_network]\nvpc = \"vpc-0a1b2c3d4e5f60718\"\n\
+         subnets = [\"subnet-0a1b2c3d4e5f60711\"]\n"
+    );
     let call = change(
         "aws.accounts.111122223333.hands_network.security_group",
         json!("sg-0a1b2c3d4e5f60718"),
     );
+    press_on(&file, call).await.unwrap();
+}
+
+/// A real proposal of `call` on the whole settings file `file` takes the owner's own press and no
+/// code: the card is marked, an agent's process cannot press it, and his terminal's yes writes it.
+async fn press_on(file: &str, call: Value) -> Result<(), String> {
+    let r = rig();
+    std::fs::write(&r.file, file).unwrap();
     let q = card_of(&r, call.clone()).await;
-    assert!(q.needs_proof, "{call}: {}", q.reason);
-    let e = r
-        .core
+    if q.needs_proof || q.input["press"] != json!(true) {
+        return Err(format!("{call}: not the press alone: {q:?}"));
+    }
+    let agent = crate::approval::Answerer {
+        label: "agent:claude".into(),
+        surface: crate::approval::Surface::Cli,
+        discord: None,
+        agent: Some("claude".into()),
+    };
+    if r.core
+        .confirm_action(&q.correlation_id, true, None, agent)
+        .is_ok()
+    {
+        return Err(format!("{call}: an agent's process pressed it"));
+    }
+    r.core
         .confirm_action(&q.correlation_id, true, None, "cli")
-        .unwrap_err();
-    assert!(
-        e.to_string().contains("theseus owner proof enroll"),
-        "{e:#}"
-    );
+        .map_err(|e| format!("{call}: the owner's press was refused: {e:#}"))?;
+    match r.file_text() == file {
+        true => Err(format!("{call}: not written")),
+        false => Ok(()),
+    }
 }
 
 /// `self.install = true` put back by an undo keeps main's code too.
@@ -579,11 +596,11 @@ async fn the_account_settings_of_the_closed_list_take_the_card_alone() {
     }
 }
 
-/// Round 5: the five settings cut from G3 keep main's code, at the card and at the yes, through
-/// a real proposal, in every spelling: Google's calendars (a `sensitive` flag turned off, and a
-/// plain list changed) and services (one gained); an AWS account's durability (on and off),
-/// deployment and region; and the whole-table forms carrying one of them beside a setting that
-/// is still on the list.
+/// Round 5: the five settings cut from G3, at the card and at the yes, through a real proposal,
+/// in every spelling: Google's calendars (a `sensitive` flag turned off, and a plain list changed)
+/// and services (one gained) keep main's code; an AWS account's durability (on and off),
+/// deployment and region, and the whole-table form carrying one of them beside a setting that is
+/// still on the list, take the owner's own press instead since D-A (issue 87).
 #[tokio::test]
 async fn the_five_cut_from_g3_keep_mains_code() {
     let calendars = "[google]\ncalendars = [{ id = \"primary\", sensitive = true }]\n";
@@ -604,6 +621,21 @@ async fn the_five_cut_from_g3_keep_mains_code() {
             change("google.services", json!(["calendar", "gmail"])),
         ),
         (
+            with_account_secrets(""),
+            change(
+                "google",
+                json!({"account": "me@example.test", "services": ["gmail"]}),
+            ),
+        ),
+    ];
+    let mut wrong = Vec::new();
+    for (file, call) in cases {
+        if let Err(why) = code_on("config_propose", &file, call).await {
+            wrong.push(why);
+        }
+    }
+    let aws: Vec<(String, Value)> = vec![
+        (
             with_account_secrets(&format!("{ACCOUNT}{OWNER_ROLE}")),
             change("aws.accounts.111122223333.durability", json!(true)),
         ),
@@ -622,13 +654,6 @@ async fn the_five_cut_from_g3_keep_mains_code() {
             change("aws.accounts.111122223333.region", json!("eu-west-1")),
         ),
         (
-            with_account_secrets(""),
-            change(
-                "google",
-                json!({"account": "me@example.test", "services": ["gmail"]}),
-            ),
-        ),
-        (
             with_account_secrets(ACCOUNT),
             change(
                 "aws.accounts.111122223333",
@@ -636,15 +661,10 @@ async fn the_five_cut_from_g3_keep_mains_code() {
             ),
         ),
     ];
-    let mut wrong = Vec::new();
-    for (file, call) in cases {
-        if let Err(why) = code_on("config_propose", &file, call).await {
+    for (file, call) in aws {
+        if let Err(why) = press_on(&file, call).await {
             wrong.push(why);
         }
     }
-    assert!(
-        wrong.is_empty(),
-        "less than main's code:\n{}",
-        wrong.join("\n")
-    );
+    assert!(wrong.is_empty(), "not as decided:\n{}", wrong.join("\n"));
 }

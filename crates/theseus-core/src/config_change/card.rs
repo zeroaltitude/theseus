@@ -127,6 +127,9 @@ pub fn restart_question(f: &RestartFacts<'_>) -> String {
             crate::narrative::count(u64::from(f.waiting), "execution is", "executions are")
         ));
     }
+    if let Some(l) = super::press::line(f.settings) {
+        out.push_str(&l);
+    }
     if f.outside_text || f.steered {
         out.push_str(
             "Take care: since your last message this conversation has read text from outside (a \

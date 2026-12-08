@@ -208,6 +208,14 @@ KEEL_FILES = (
     "crates/theseus-core/src/peer.rs",
     "crates/theseus-core/src/peer_proc.rs",
     "crates/theseusd/src/web.rs",
+    # The work hosts (issue 87, slice 2; docs/design/work-hosts.md section 6.3, signed by the owner 2026-12-08): what
+    # the host tables accept, the approve-button rule for a change Theseus authors to the host list, AWS or a budget
+    # line, the client's options and the host-key pin, and the runner that is the key's forced command on a host.
+    # Loosening any of them widens where Theseus's key reaches or who approves it, which is the owner's.
+    "crates/theseus-core/src/config/work_hosts.rs",
+    "crates/theseus-core/src/config_change/press.rs",
+    "crates/theseus-core/src/hosts/ssh.rs",
+    "scripts/host/runner",
 )
 KEEL_PREFIXES = ("crates/theseus-exam/exam/",)
 # The locked DM task flow's golden (theseus-s1hgd): the directory, so a second golden is held when it is born and no

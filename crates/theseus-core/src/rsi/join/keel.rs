@@ -52,6 +52,10 @@ pub const CLASSES: &[Class] = &[
         paths: &[
             "crates/theseus-sandbox/**",
             "crates/theseus-kernel/src/job_l1*",
+            // The work hosts' reach (issue 87): the client's options and the host-key pin, and
+            // the runner that is Theseus's key's forced command on a host.
+            "crates/theseus-core/src/hosts/ssh.rs",
+            "scripts/host/runner",
         ],
     },
     Class {
@@ -78,6 +82,10 @@ pub const CLASSES: &[Class] = &[
             // `classify` returned no class for it at all.
             "crates/theseus-core/src/sandbox/self_build.rs",
             "crates/theseus-core/src/egress.rs",
+            // The host list and the approve-button rule (issue 87): what a host table may say, and
+            // that a change Theseus authors to hosts, AWS or a budget line is the owner's press.
+            "crates/theseus-core/src/config/work_hosts.rs",
+            "crates/theseus-core/src/config_change/press.rs",
         ],
     },
     Class {
@@ -440,6 +448,8 @@ mod tests {
         for p in [
             "crates/theseus-sandbox/src/lib.rs",
             "crates/theseus-kernel/src/job_l1.rs",
+            "crates/theseus-core/src/hosts/ssh.rs",
+            "scripts/host/runner",
         ] {
             assert_eq!(classes(&[p], ""), ["sandbox"], "{p}");
         }
@@ -454,6 +464,8 @@ mod tests {
             "crates/theseus-core/src/sandbox.rs",
             "crates/theseus-core/src/sandbox/self_build.rs",
             "crates/theseus-core/src/egress.rs",
+            "crates/theseus-core/src/config/work_hosts.rs",
+            "crates/theseus-core/src/config_change/press.rs",
         ] {
             assert_eq!(classes(&[p], ""), ["policy"], "{p}");
         }

@@ -427,6 +427,8 @@ impl Core {
         self.judge_mcp_card(&who, &a, approve)?;
         // So is a command run as root (lane D).
         self.judge_sudo_card(&who, &a, approve)?;
+        // So is a change Theseus proposes to the host list, AWS or a budget line (issue 87, D-A).
+        self.judge_press_card(&who, &a, approve)?;
         // An answer to a question whose self build ended is late: recorded, and nothing else.
         if let Some(r) = crate::rsi::pipeline::parked::late(&a, &who) {
             self.refused(

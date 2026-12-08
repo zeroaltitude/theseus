@@ -251,6 +251,11 @@ pub struct HealthResult {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub day_spend: Option<DayCeilingBudget>,
+    /// The work hosts (issue 87): each host's reach and headroom, and what health warns of; none
+    /// when no host is listed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub hosts: Option<crate::hosts::HostsHealth>,
 }
 
 /// The AWS accounts the config binds (`[aws.accounts.<id>]`).

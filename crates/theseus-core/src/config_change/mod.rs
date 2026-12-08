@@ -38,6 +38,7 @@ pub mod history;
 pub mod hold;
 pub mod long_value;
 pub mod mcp_attach;
+pub mod press;
 pub mod prompt_file;
 pub mod proof_seam;
 pub mod restart;
@@ -732,6 +733,11 @@ pub(crate) fn put_using(
     if let Some(s) = secret {
         args["secret"] = s.args();
     }
+    // The owner's own press (D-A): marked in the question's own arguments, which only the daemon writes.
+    let pressed = press::needs(&settings);
+    if pressed {
+        args[press::ARG] = json!(true);
+    }
     let proposal = Proposal {
         tool: ACK.into(),
         args,
@@ -739,12 +745,16 @@ pub(crate) fn put_using(
         policy_context: json!({}),
     };
     let said = format!(
-        "Asked the owner:\n{question}Nothing changes until they say yes, from a private place{}; \
+        "Asked the owner:\n{question}Nothing changes until they say yes, from a private place{}{}; \
          the daemon then writes the file itself. If they decline, or do not answer in time, \
          nothing is written.\n{}\n{}\n{}",
         match needs {
             proof_seam::Needs::Card => "",
             _ => ", with the second proof",
+        },
+        match pressed {
+            true => ", by their own press of Approve in person",
+            false => "",
         },
         waiting::SETTINGS_CHECKED,
         waiting::waiting(tc),
@@ -909,6 +919,8 @@ pub fn confirm_request(
 pub(crate) mod tests;
 #[cfg(test)]
 pub(crate) mod tests_answer;
+#[cfg(test)]
+mod tests_button;
 #[cfg(test)]
 mod tests_code;
 #[cfg(test)]

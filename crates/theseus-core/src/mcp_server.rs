@@ -474,6 +474,8 @@ mod tests {
         method::GOOGLE_REVOKE,
         method::GOOGLE_STATUS,
         method::CALENDAR_WINDOW,
+        method::HOSTS_LIST,
+        method::HOSTS_PROBE,
     ];
 
     /// The one method `allowed` admits without naming it on a list: a fork

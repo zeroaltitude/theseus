@@ -109,6 +109,7 @@ pub mod signing;
 pub mod sudo;
 pub mod tui;
 pub mod vault;
+pub mod work_hosts;
 pub use mcp::{McpConfig, McpServerConfig};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -183,6 +184,9 @@ pub struct Config {
     /// §3.5). None: no AWS tool, and nothing AWS runs.
     #[serde(default, skip_serializing_if = "AwsConfig::is_empty")]
     pub aws: AwsConfig,
+    /// `[work_hosts]` (issue 87): the machines Theseus may send typed work to, `config/work_hosts.rs`.
+    #[serde(default, skip_serializing_if = "work_hosts::WorkHostsConfig::is_empty")]
+    pub work_hosts: work_hosts::WorkHostsConfig,
     /// `[google]`: Google Workspace (the Google design, §2.1). No `account`: no
     /// Google tool, and nothing Google runs.
     #[serde(default, skip_serializing_if = "GoogleConfig::is_empty")]
@@ -848,6 +852,9 @@ pub struct PolicyConfig {
     /// then its class's (`read`), then `enforcement`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub aws: BTreeMap<String, crate::policy::Posture>,
+    /// `[policy.hosts]` (issue 87): a host job's posture by `"host:kind"`, then `kind`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub hosts: BTreeMap<String, crate::policy::Posture>,
     /// `[policy.earned]`, retired: earned autonomy is gone. A config of an
     /// earlier build still has the section; it is read, ignored, and warned
     /// of (`Config::parse`), never written back.
@@ -884,6 +891,7 @@ impl Default for PolicyConfig {
             private_addresses: Default::default(),
             earned: None,
             aws: BTreeMap::new(),
+            hosts: BTreeMap::new(),
         }
     }
 }
@@ -1835,6 +1843,7 @@ impl Config {
         self.validate_mcp_server()?;
         self.validate_sudo()?;
         self.validate_signing()?;
+        self.validate_work_hosts()?;
         if let Some(name) = &self.context.default_persona {
             if !self.personas.contains_key(name) {
                 anyhow::bail!(
@@ -2443,6 +2452,8 @@ mod tests_sensitivity;
 mod tests_topic_cap;
 #[cfg(test)]
 mod tests_trimmed;
+#[cfg(test)]
+mod tests_work_hosts;
 
 #[test]
 fn sparse_retry_tables_keep_the_default_transient_count() {

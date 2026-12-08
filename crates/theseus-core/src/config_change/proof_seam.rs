@@ -320,10 +320,10 @@ mod tests {
         );
     }
 
-    /// The five settings the review cut from G3 keep main's code: Google's calendars (an entry
-    /// can carry a `sensitive` flag) and services (they turn services on, sending ones among
-    /// them), and an AWS account's durability, deployment and region (they start, stop and
-    /// direct the store's shipment to AWS).
+    /// The five settings the review cut from G3: Google's calendars (an entry can carry a
+    /// `sensitive` flag) and services (they turn services on, sending ones among them) keep main's
+    /// code; an AWS account's durability, deployment and region (they start, stop and direct the
+    /// store's shipment to AWS) take the owner's own press instead since D-A (issue 87).
     #[test]
     fn the_five_cut_from_g3_keep_mains_code() {
         for (c, n) in of_each(&[
@@ -342,7 +342,11 @@ mod tests {
             "a calendar's sensitive flag"
         );
         let account = "[aws.accounts.111122223333]\nregion = \"us-west-2\"\n";
-        assert_eq!(with_secrets(account), Needs::Proof, "an AWS account");
+        assert_eq!(
+            with_secrets(account),
+            Needs::Card,
+            "an AWS account: the press (D-A)"
+        );
         let account = "[aws.accounts.111122223333]\nregion = \"us-west-2\"\n\
                        owner_role = \"theseus-owner\"\n";
         for (from, to) in [
@@ -357,30 +361,35 @@ mod tests {
                 &format!("{SECRETS}\n{account}{from}"),
                 &format!("{SECRETS}\n{account}{to}"),
             ]);
-            assert_eq!(
-                Needs::of(&between(
-                    &format!("{SECRETS}\n{account}{from}"),
-                    &format!("{SECRETS}\n{account}{to}")
-                )),
-                Needs::Proof,
-                "{from} -> {to}"
+            let s = between(
+                &format!("{SECRETS}\n{account}{from}"),
+                &format!("{SECRETS}\n{account}{to}"),
             );
+            assert_eq!(
+                Needs::of(&s),
+                Needs::Card,
+                "{from} -> {to}: the press (D-A)"
+            );
+            assert!(super::super::press::needs(&s), "{from} -> {to}");
         }
-        assert_eq!(
-            Needs::of(&between(
-                &format!("{SECRETS}\n{account}"),
-                &format!("{SECRETS}\n{}", account.replace("us-west-2", "eu-west-1"))
-            )),
-            Needs::Proof,
-            "an AWS account's region"
+        let s = between(
+            &format!("{SECRETS}\n{account}"),
+            &format!("{SECRETS}\n{}", account.replace("us-west-2", "eu-west-1")),
         );
+        assert_eq!(
+            Needs::of(&s),
+            Needs::Card,
+            "an AWS account's region: the press (D-A)"
+        );
+        assert!(super::super::press::needs(&s));
     }
 
     /// (G3) Every setting just outside the closed list keeps main's code: `self.install` (as
-    /// `true` too), the rest of `self`, `self_issues`, `self_fix`, an AWS account's hands
-    /// network, Google's send limit and trusted senders, an MCP server's `read`, the imported
-    /// history's agents, and the persona and context files. The global exceptions win inside the
-    /// list's tables, and a mixed change takes the strictest.
+    /// `true` too), the rest of `self`, `self_issues`, `self_fix`, Google's send limit and
+    /// trusted senders, an MCP server's `read`, the imported history's agents, and the persona and
+    /// context files. An AWS account's hands network and its spending keys take the owner's own
+    /// press instead since D-A (issue 87). The global exceptions win inside the list's tables, and
+    /// a mixed change takes the strictest.
     #[test]
     fn the_settings_just_outside_g3_keep_mains_code() {
         let account = "[aws.accounts.111122223333]\nregion = \"us-west-2\"\n";
@@ -416,18 +425,19 @@ mod tests {
             Needs::Fresh,
             "self.install = auto"
         );
+        // Since D-A (issue 87) AWS takes the owner's own press instead of the code.
         assert_eq!(
             with_secrets(&format!(
                 "{account}\n[aws.accounts.111122223333.hands_network]\nvpc = \"vpc-0a1b2c3d4e5f60718\"\n\
                  subnets = [\"subnet-0a1b2c3d4e5f60711\"]\nsecurity_group = \"sg-0a1b2c3d4e5f60718\"\n"
             )),
-            Needs::Proof,
-            "an AWS account's hands network"
+            Needs::Card,
+            "an AWS account's hands network: the press"
         );
         assert_eq!(
             with_secrets(&format!("{account}daily_budget_usd = 20\n")),
-            Needs::Proof,
-            "a spending key under aws"
+            Needs::Card,
+            "a spending key under aws: the press"
         );
         assert_eq!(
             with_secrets("[google.credentials]\nclient = \"google_client\"\n"),
