@@ -22,12 +22,12 @@ separated by commas or spaces, or as a list. `personal` is both a content label 
 
 ## What they cannot do
 
-- **They only narrow.** Every hit a filtered call returns is one the same call without the filter could have
-  read (all of history, or the sessions of its book, topic or span), and holds none of the excluded labels. An
-  exclude is applied to each hit, never to the catalog's list of sessions: it can leave sessions out of the search's
+- **They only narrow.** An exclude only deletes: with the same selectors, words, span and cursor, every hit an
+  excluded call returns is one the call without the exclude returns, and none holds an excluded label. It is applied to each hit, never to the catalog's list of sessions: it can leave sessions out of the search's
   window (the newest 500 of a book's, a topic's or a span's, the newest 2,000 filed under a category) and never lets
   an older one into it; when it leaves out some of the best hits the page says fewer are shown. `include`, `source`
-  and `label` are selectors, as `book` is: they choose the sessions before the window is cut, so `source: "wiki"`
+  and `label` are selectors, as `book` is (an intersection of the logical search domain, taken before the bounded
+  selection): they choose the sessions before the window is cut, so `source: "wiki"`
   searches the newest wiki conversations, not the wiki ones among the newest. A filter that holds nothing it knows
   is an error, never a no-op: a name the tool does not know is refused with the list of names; `source` and `include`
   on a read that is not an import search, or beside an `open`, are refused (they would narrow nothing, and so read

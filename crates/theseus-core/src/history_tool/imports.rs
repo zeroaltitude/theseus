@@ -22,10 +22,12 @@
 //!   [`category::HOLDERS_MOST`] filed; a category no session is read under (unknown, retired, held) is told as
 //!   such, and one that holds no imported session reads nothing, never every session. `source`: one import
 //!   source. `include`: the conversations holding at least one of the import labels named (`exclude`'s names,
-//!   `history_tool::exclude`). `exclude`, as on any read: conversations holding a named import label, and
-//!   messages carrying a named content label, are left out. All of them are passed through to
-//!   `import.sessions` (which lists the sessions the words are searched in), and checked again against each
-//!   hit's own session record: a hit the catalog's narrowing did not hold back is dropped, and so is one whose
+//!   `history_tool::exclude`). Those three are selectors, as `book` is: only they reach `import.sessions`, which lists
+//!   the sessions the words are searched in, before its window is cut. `exclude`, as on any read, subtracts
+//!   afterwards: conversations holding a named import label, and messages carrying a named content label, are left
+//!   out of the ranked hits, so it never lets an older session into the window. Every hit is checked again against
+//!   its own session record (the selectors and the exclude): a hit the catalog's narrowing did not hold back is
+//!   dropped, and so is one whose
 //!   record cannot be read. All partitions are searched when none is named (the owner's D4, 2026-12-08).
 
 use std::sync::Arc;

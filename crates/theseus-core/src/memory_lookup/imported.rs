@@ -18,7 +18,7 @@ pub(crate) struct ImportHit {
 }
 
 /// What an import search is kept to besides its words: a book, a source, a list of sessions (a category's
-/// holders: `Some` of none is nothing, never every session), and the import labels it keeps or leaves out.
+/// holders: `Some` of none is nothing, never every session), and the import labels it keeps (`include`).
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Scope {
     pub book: Option<String>,
