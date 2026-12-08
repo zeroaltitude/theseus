@@ -783,3 +783,141 @@ async fn a_message_from_anyone_but_the_owner_gets_no_note() {
     assert!(next.contains("is it done?"), "{next}");
     assert!(!next.contains(MIDTURN_NOTE), "no note: {next}");
 }
+
+/// A build the model starts while the machine is short of memory waits for it, and starts when the pressure is
+/// gone, with the wait in the job's notice (issue 84, line 2).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_build_waits_for_memory_and_says_so_in_its_notice() {
+    let r = rig(
+        vec![
+            Scripted::tools(
+                "Building.",
+                &[(
+                    "t1",
+                    "proc_run",
+                    json!({"argv": ["sh", "-c", "echo cargo build ok"]}),
+                )],
+            ),
+            Scripted::text("Built."),
+        ],
+        10,
+        0,
+        |_| {},
+    );
+    r.core.tools.build_hold.set(
+        Some(60.0),
+        Duration::from_millis(20),
+        Duration::from_secs(30),
+    );
+    let s = r.session();
+    let a = r.submit_owner(&s, "build it");
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(r.fake.requests().len(), 1, "the build has not started");
+    assert!(!a.is_finished(), "the call waits for memory");
+    r.core.tools.build_hold.force(Some(1.0));
+    a.await.unwrap();
+    let (status, text, _) = r.result(&s.session_id, "t1");
+    assert_eq!(status, ResultStatus::Ok, "{text}");
+    assert!(
+        text.contains("waited") && text.contains("for memory"),
+        "{text}"
+    );
+    assert!(
+        text.contains("60.0%") && text.contains("cargo build ok"),
+        "{text}"
+    );
+}
+
+/// A build that is still held at the bound is not started, and the result says why; a command that is no build is
+/// never held.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_build_is_not_started_onto_a_machine_that_stays_short_of_memory() {
+    let r = rig(
+        vec![
+            Scripted::tools(
+                "Building.",
+                &[(
+                    "t1",
+                    "proc_run",
+                    json!({"argv": ["sh", "-c", "echo cargo test ok"]}),
+                )],
+            ),
+            Scripted::tools(
+                "Listing.",
+                &[("t2", "proc_run", json!({"argv": ["echo", "plain"]}))],
+            ),
+            Scripted::text("Done."),
+        ],
+        10,
+        0,
+        |_| {},
+    );
+    r.core.tools.build_hold.set(
+        Some(70.0),
+        Duration::from_millis(10),
+        Duration::from_millis(200),
+    );
+    let s = r.session();
+    r.submit_owner(&s, "test it").await.unwrap();
+    let (status, text, _) = r.result(&s.session_id, "t1");
+    assert_eq!(status, ResultStatus::Error, "{text}");
+    assert!(
+        text.contains("still short of memory") && !text.contains("cargo test ok"),
+        "{text}"
+    );
+    let (status, text, _) = r.result(&s.session_id, "t2");
+    assert_eq!(status, ResultStatus::Ok, "{text}");
+    assert!(text.contains("plain") && !text.contains("waited"), "{text}");
+}
+
+/// A message that arrives while a build waits for memory ends the wait: the call is not started, the message and the
+/// note come next, and the turn answers it (issue 84, both lines).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_message_ends_a_build_s_wait_for_memory_and_is_answered() {
+    let r = rig(
+        vec![
+            Scripted::tools(
+                "Building.",
+                &[(
+                    "t1",
+                    "proc_run",
+                    json!({"argv": ["sh", "-c", "echo cargo build ok"]}),
+                )],
+            ),
+            Scripted::text("Waiting on memory; the build starts when it frees."),
+        ],
+        10,
+        0,
+        |_| {},
+    );
+    r.core.tools.build_hold.set(
+        Some(60.0),
+        Duration::from_millis(20),
+        Duration::from_secs(120),
+    );
+    let s = r.session();
+    let a = r.submit_owner(&s, "build it");
+    r.until_calls(1).await;
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    let sent = Instant::now();
+    let b = r.submit_owner(&s, "what is happening?");
+    let (a, b) = (a.await.unwrap(), b.await.unwrap());
+    assert!(
+        sent.elapsed() < Duration::from_secs(10),
+        "{:?}",
+        sent.elapsed()
+    );
+    assert_eq!(a.turn_id, b.turn_id);
+    let (status, text, _) = r.result(&s.session_id, "t1");
+    assert_eq!(status, ResultStatus::Error, "{text}");
+    assert!(
+        text.contains("a message arrived") && !text.contains("cargo build ok"),
+        "{text}"
+    );
+    let next = r.request(1);
+    assert!(
+        next.find("what is happening?") < next.find(MIDTURN_NOTE),
+        "{next}"
+    );
+    assert!(next.contains(MIDTURN_NOTE), "{next}");
+}

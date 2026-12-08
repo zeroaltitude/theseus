@@ -433,6 +433,31 @@ impl ToolRuntime {
                     .map(Err);
             }
         }
+        // A build or a test run waits while the machine is short of memory (issue 84, `build_hold`),
+        // and yields to a message waiting for the turn or to a stop.
+        let steer = self.job_waits.steers.watch(tc.session_id);
+        let held = self
+            .build_hold
+            .hold(
+                &spec.argv,
+                || steer.pending(),
+                || matches!(Self::told_to_stop(tc.kernel, correlation_id), Ok(Some(_))),
+            )
+            .await;
+        let held_note = match held {
+            super::build_hold::Held::Go(note) => note,
+            super::build_hold::Held::Message(why) | super::build_hold::Held::Short(why) => {
+                return self
+                    .settle_job_failure(tc, correlation_id, tool.name(), call, &why)
+                    .map(Err);
+            }
+            super::build_hold::Held::Stopped => {
+                if let Some(a) = Self::told_to_stop(tc.kernel, correlation_id)? {
+                    return self.not_started(tc, &a, call, tool.name()).map(Err);
+                }
+                None
+            }
+        };
         let mut env = self.job_base_env();
         for (k, v) in &spec.env {
             if let Some(why) = job_path_refusal(k) {
@@ -672,7 +697,11 @@ impl ToolRuntime {
             .iter()
             .map(|(g, _)| format!("{} got no {}", g.to, g.variable.as_deref().unwrap_or("")))
             .collect();
-        let note = brokered.note();
+        // The build's own line (it waited for memory) heads the broker's.
+        let note = match (held_note, brokered.note()) {
+            (Some(h), Some(b)) => Some(format!("{h}\n{b}")),
+            (h, b) => h.or(b),
+        };
         let t0 = Instant::now();
         // An L1 job's command, for `sandbox.usage` until its row is written
         // (theseus-kpz1): listed until this call returns.
