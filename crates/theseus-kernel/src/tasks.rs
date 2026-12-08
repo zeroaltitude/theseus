@@ -53,8 +53,11 @@ use crate::types::*;
 
 /// The parent's reservation that holds a task's carve.
 pub fn carve_key(task_execution: &str) -> String {
-    format!("task:{task_execution}")
+    format!("{CARVE_PREFIX}{task_execution}")
 }
+
+/// What every `carve_key` begins with, and no call's reservation does.
+pub(crate) const CARVE_PREFIX: &str = "task:";
 
 /// A task's execution and session ids, from the id of the call that opens it:
 /// `act_X` gives `exe_X` and `ses_X`.
@@ -220,11 +223,14 @@ impl Kernel {
             }
             .into());
         }
-        // Under a limit that notifies, the carve is what the task asked for
-        // up to the parent's whole limit, even past what the parent has left,
-        // so the task notifies at its own limit (theseus-usei).
+        // Under a limit that notifies, the carve is what the task asked for,
+        // past what the parent has left and past the parent's whole limit
+        // (issue 90; theseus-usei capped it there), so the task notifies at
+        // its own limit. The carve is still the parent's spend as it is
+        // spent, and the hard multiple still ends a runaway (`hard_stop`
+        // reads the whole chain). A limit that asks keeps the cap.
         let limit = match self.overdraws(&parent) {
-            true => want_micros.min(parent.budget.limit_micros),
+            true => want_micros,
             false => want_micros.min(available_before),
         };
         if limit == 0 {

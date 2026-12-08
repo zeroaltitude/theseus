@@ -37,6 +37,7 @@
 //!   task.
 
 pub mod ask;
+pub mod budget;
 pub mod joined;
 pub mod judged;
 pub mod lease;
