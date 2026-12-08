@@ -296,12 +296,12 @@ pub(super) fn schema() -> Value {
             "messages": {
                 "type": "integer", "minimum": 1, "maximum": MESSAGES_MAX
             },
-            "words": {"type": "string", "description": "tasks: all must appear"},
-            "since": {"type": "string", "description": "tasks, digest: 2d, 6h or a UTC time"},
-            "ended": {"type": "boolean", "description": "tasks: ended or not"},
-            "all": {"type": "boolean", "description": "projects: closed too"},
-            "id": {"type": "string", "description": "projects: one project"},
-            "routine": {"type": "string", "description": "routines: one routine's runs"},
+            "words": {"type": "string"},
+            "since": {"type": "string"},
+            "ended": {"type": "boolean"},
+            "all": {"type": "boolean"},
+            "id": {"type": "string"},
+            "routine": {"type": "string"},
             "runs": {"type": "integer", "minimum": 1, "maximum": RUNS_MAX}
         },
         "additionalProperties": false

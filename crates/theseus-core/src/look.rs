@@ -265,9 +265,9 @@ impl Tool for LookWork {
 
     fn description(&self) -> &str {
         "Theseus's work, whole: what runs, tasks, what waits on the owner, projects, routines, reminders; `scope: \
-         here` for this conversation's. Name `digest` for what changed since `since` (a day). Tasks: `words`, \
-         `since`, `ended` search all; projects: `all`, or `id` for one; routines: `routine` for its runs and \
-         cost. Messages: this one's only (another's: `theseus history SESSION`). Owner only, private place."
+         here` for this conversation's. Messages: this one's only (another's: `theseus history SESSION`). \
+         `digest` (named): changes since `since`. tasks: words, since, ended; projects: all, id; routines: \
+         routine, runs. Owner only, private place."
     }
 
     fn input_schema(&self) -> Value {
