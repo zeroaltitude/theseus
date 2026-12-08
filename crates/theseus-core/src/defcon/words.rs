@@ -161,7 +161,9 @@ pub fn meaning(
     let whose = match reading {
         Reading::Jev => "Jev's reading",
         Reading::Unanswered => "the judge did not answer, so this is the code's reading",
-        Reading::Problem => "the level could not be computed, so the display serves Guarded",
+        Reading::Problem => {
+            "the level could not be computed, so the display serves Guarded or worse"
+        }
         _ => "the code's reading",
     };
     format!("{whose}: {what}.")

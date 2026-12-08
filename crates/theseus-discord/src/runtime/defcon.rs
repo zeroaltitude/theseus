@@ -93,6 +93,7 @@ impl Shared {
                 DefconAckParams {
                     signal: None,
                     all: true,
+                    signals: vec![],
                     before_ms: Some(card_ms),
                     author: Some(who.to_string()),
                     discord,

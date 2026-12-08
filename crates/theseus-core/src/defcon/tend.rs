@@ -7,7 +7,17 @@
 //! - **At start** (design §4.6): the window's rows (30 days) are read, the floor recomputed, and the display serves
 //!   the worse of the cache and the floor until the judge answers; a failed recomputation serves 2 and says why in
 //!   health.
-//! - **One frame a move**: the move's row, the META cache and the DM's post, together.
+//! - **The open hard signals survive the cache and the window.** Every DEFCON row carries the checkpoint: the open
+//!   hard signals after it (ids, kinds, times and source-row kinds; never a row's contents). The start reads the
+//!   newest DEFCON row whatever its age, so a hard signal older than the window and a lost cache together still
+//!   hold the floor. Until the start has recovered them after a lost or unreadable cache, the display serves
+//!   [`DEGRADED`] at best and health says why: never 4.
+//! - **A read that fails is not a quiet interval.** The cursor and the state stay; no decay and no reading runs; the
+//!   display serves [`DEGRADED`] at best with the reason in health; the read is tried again shortly. A row that does
+//!   not decode fails the read rather than being passed over.
+//! - **One frame a move**: the move's row, the META cache and the DM's post, together. A move that could not be
+//!   written is kept and written again at the next tick; across a restart, the start's recomputation against the
+//!   cache (which the failed frame did not move) raises it again, with its DM.
 //! - **The ledger walk** (`theseus_store::chain_walk::verify`), daily and ten minutes after a start, against the
 //!   last good head: a broken link writes `ledger.unverified` once, which is the `chain_failed` signal (floor 1).
 
@@ -23,12 +33,26 @@ use theseus_store::{kinds, NewRecord};
 use super::floor::{self, NORMAL};
 use super::signals::{self, Row, Signal};
 use super::words::{self, Reading};
-use super::{Cache, Snapshot, State, CACHE_KEY, JUDGE_EVERY_MS, VERIFIED_KEY, WINDOW_MS};
+use super::{
+    Cache, KeptSignal, Snapshot, State, CACHE_KEY, DEGRADED, JUDGE_EVERY_MS, VERIFIED_KEY,
+    WINDOW_MS,
+};
 use crate::fact::defcon as rows;
 use crate::rpc::Core;
 
 /// The minute's poll.
 const POLL: Duration = Duration::from_secs(60);
+/// A failed read is tried again this soon.
+const RETRY_MS: u64 = 10_000;
+/// DEFCON's own rows, each carrying the checkpoint of the open hard signals.
+const OWN: &[&str] = &[
+    "defcon.acked",
+    "defcon.decayed",
+    "defcon.raised",
+    "defcon.read",
+];
+/// At most this many unwritten moves are kept for the next tick.
+const PENDING_MAX: usize = 16;
 /// The ledger walk: ten minutes after a start, then daily.
 const VERIFY_FIRST_MS: u64 = 10 * 60_000;
 const VERIFY_EVERY_MS: u64 = 24 * 3_600_000;
@@ -51,11 +75,16 @@ pub struct DefconTender {
     last_judge_ms: AtomicU64,
     /// The newest signal time a reading covered.
     judged_through: AtomicU64,
-    /// A reading is owed: after an acknowledgement (it may improve the display), or at start.
+    /// A reading is owed at start. (The acknowledgement's reading is the state's `ack_permit`.)
     owed: AtomicBool,
-    owed_after_ack: AtomicBool,
     next_verify_ms: AtomicU64,
     started: AtomicBool,
+    /// Moves whose frame failed, written again at the next tick (their DM with them).
+    pending: Mutex<Vec<Move>>,
+    /// The judge's answers, scripted by a test.
+    #[cfg(test)]
+    pub(crate) scripted:
+        Mutex<std::collections::VecDeque<Option<crate::judge::defcon::DefconVerdict>>>,
 }
 
 impl Default for DefconTender {
@@ -67,9 +96,11 @@ impl Default for DefconTender {
             last_judge_ms: AtomicU64::new(0),
             judged_through: AtomicU64::new(0),
             owed: AtomicBool::new(false),
-            owed_after_ack: AtomicBool::new(false),
             next_verify_ms: AtomicU64::new(u64::MAX),
             started: AtomicBool::new(false),
+            pending: Mutex::new(Vec::new()),
+            #[cfg(test)]
+            scripted: Mutex::default(),
         }
     }
 }
@@ -116,16 +147,59 @@ impl DefconTender {
     }
 }
 
-/// The row of a LEDGER record, as the classifier reads it.
-fn row_of(r: &theseus_store::Record) -> Option<Row> {
-    let lr: crate::ledger::LedgerRow = r.decode().ok()?;
-    Some(Row {
+/// The row of a LEDGER record, as the classifier reads it. A row that does not decode is an error, never passed
+/// over: a signal row nobody could read must not read as no signal.
+pub(super) fn row_of(r: &theseus_store::Record) -> Result<Row> {
+    let lr: crate::ledger::LedgerRow = r
+        .decode()
+        .map_err(|e| anyhow::anyhow!("the ledger row at @{} does not decode: {e:#}", r.position))?;
+    Ok(Row {
         position: r.position,
         at_ms: lr.at_unix_ms,
         kind: lr.kind,
         session_id: lr.session_id,
         data: lr.data,
     })
+}
+
+/// The newest row of `names`, whatever its age. `Ok(None)` while the index's shape is built; `Ok(Some(None))` when
+/// there is none. A newest row that is listed but cannot be read is an error.
+fn newest_of(store: &crate::store::Store, names: &[&str]) -> Result<Option<Option<Row>>> {
+    let page = theseus_store::Page {
+        kind: kinds::LEDGER,
+        tags: names
+            .iter()
+            .map(|n| theseus_store::pages::ledger_kind(n))
+            .collect(),
+        after: None,
+        before: None,
+        since_ms: None,
+        until_ms: None,
+        limit: 1,
+    };
+    let Some(got) = store.ledger_page(&page)? else {
+        return Ok(None);
+    };
+    match got.records.last() {
+        Some(r) => Ok(Some(Some(row_of(r)?))),
+        None if got.last.is_some() => {
+            anyhow::bail!("the newest DEFCON row is listed and could not be read")
+        }
+        None => Ok(Some(None)),
+    }
+}
+
+/// The checkpoint a DEFCON row carries: the open hard signals after it. A row without one keeps none.
+fn checkpoint_of(r: &Row) -> Result<Vec<KeptSignal>> {
+    match r.data.get("hard") {
+        None | Some(Value::Null) => Ok(vec![]),
+        Some(v) => serde_json::from_value(v.clone()).map_err(|e| {
+            anyhow::anyhow!(
+                "the DEFCON checkpoint at @{} does not decode: {e}",
+                r.position
+            )
+        }),
+    }
 }
 
 /// Rows of `names`, after `after` and at or after `since_ms`, oldest first. `None` while the index's shape is
@@ -155,7 +229,9 @@ fn read_after(
         let Some(got) = store.ledger_page(&page)? else {
             return Ok(None);
         };
-        out.extend(got.records.iter().filter_map(row_of));
+        for r in &got.records {
+            out.push(row_of(r)?);
+        }
         match (got.more, got.last) {
             (true, Some(last)) => after = last,
             _ => break,
@@ -165,7 +241,7 @@ fn read_after(
 }
 
 /// The DEFCON input the judge reads: the open signals, with sessions and hosts as aliases.
-fn input_of(open: &[&Signal], now: u64) -> crate::judge::defcon::DefconInput {
+pub(super) fn input_of(open: &[&Signal], now: u64) -> crate::judge::defcon::DefconInput {
     let mut sessions: Vec<String> = Vec::new();
     let mut hosts: Vec<String> = Vec::new();
     let alias = |list: &mut Vec<String>, word: &str, v: &Option<String>| {
@@ -195,6 +271,7 @@ fn input_of(open: &[&Signal], now: u64) -> crate::judge::defcon::DefconInput {
 }
 
 /// A move to write: its row, and whether it worsened the display (then the DM goes with it).
+#[derive(Clone)]
 struct Move {
     fact: Value,
     kind: theseus_protocol::LedgerKind,
@@ -204,31 +281,72 @@ struct Move {
 impl Core {
     /// Start the tender after serving: the start's read, then the loop. Holds the core weakly.
     pub fn defcon_after_serving(self: &Arc<Self>) {
-        // The cache first, one META read: the footer serves its level from the first reply, never a default 4.
-        let cache: Option<Cache> = self.store.get_meta(CACHE_KEY).ok().flatten();
-        {
-            let t = &self.runner.defcon;
-            let mut s = t.lock();
-            *s = State::from_cache(cache.as_ref());
-            t.publish(&s);
-        }
+        let degraded = self.defcon_initial();
         let weak = Arc::downgrade(self);
-        tokio::spawn(async move { run(weak).await });
+        tokio::spawn(async move { run(weak, degraded).await });
+    }
+
+    /// What the footer serves before the start has read the rows: the cache's level and its kept hard signals, one
+    /// META read. With no cache, a store that never held a signal or a DEFCON row is honestly normal; any other store
+    /// (a lost or unreadable cache) serves [`DEGRADED`] at best, saying why, until the start has recovered the open
+    /// hard signals from the ledger: never a default 4. Whether it is degraded.
+    pub(crate) fn defcon_initial(&self) -> bool {
+        let (cache, problem): (Option<Cache>, Option<String>) =
+            match self.store.get_meta::<Cache>(CACHE_KEY) {
+                Ok(Some(c)) => (Some(c), None),
+                Ok(None) => {
+                    let mut any: Vec<&str> = signals::ROWS.to_vec();
+                    any.extend_from_slice(OWN);
+                    match newest_of(&self.store, &any) {
+                        Ok(Some(None)) => (None, None),
+                        Ok(Some(Some(_))) => (
+                            None,
+                            Some(
+                                "the DEFCON cache is missing: the open hard signals are being recovered from the ledger"
+                                    .into(),
+                            ),
+                        ),
+                        Ok(None) | Err(_) => (
+                            None,
+                            Some(
+                                "the DEFCON cache is missing and the ledger could not yet be read: recovering"
+                                    .into(),
+                            ),
+                        ),
+                    }
+                }
+                Err(e) => (
+                    None,
+                    Some(format!(
+                        "the DEFCON cache could not be read ({e:#}): the open hard signals are being recovered from \
+                         the ledger"
+                    )),
+                ),
+            };
+        let t = &self.runner.defcon;
+        let mut s = t.lock();
+        *s = State::from_cache(cache.as_ref());
+        s.problem = problem;
+        t.publish(&s);
+        s.problem.is_some()
     }
 
     /// The tender's start (design §4.6), on the blocking pool.
     pub(crate) fn defcon_start(&self, now: u64) {
         let t = &self.runner.defcon;
         t.started.store(false, Ordering::SeqCst);
-        let cache: Option<Cache> = self.store.get_meta(CACHE_KEY).ok().flatten();
+        let cache_read = self.store.get_meta::<Cache>(CACHE_KEY);
+        let cache_bad = cache_read.as_ref().err().map(|e| format!("{e:#}"));
+        let cache: Option<Cache> = cache_read.ok().flatten();
         let read = read_window(&self.store, now);
         let mut s = t.lock();
         *s = State::from_cache(cache.as_ref());
         let before = s.level;
         match read {
-            Ok(Some((sig, own))) => {
-                restore(&mut s, &own, cache.is_none());
-                s.take(sig, now);
+            Ok(Some(w)) => {
+                restore(&mut s, &w.own, w.newest.as_ref(), cache.is_none());
+                s.keep(&w.checkpoint);
+                s.take(w.sig, now);
                 s.problem = None;
                 let fl = s.floor();
                 s.level = s.level.min(fl);
@@ -249,8 +367,7 @@ impl Core {
                     _ => "the ledger's index was not ready at start".into(),
                 };
                 tracing::warn!(why = %why, "defcon: the start's recomputation failed; the display serves Guarded");
-                s.level = s.level.min(2);
-                s.reading = Reading::Problem;
+                // The display serves DEGRADED at best (`State::shown`) while the problem stands.
                 s.problem = Some(why);
             }
         }
@@ -259,6 +376,9 @@ impl Core {
             // The fallback Guarded is the display's alone: no row, no cache, so a passing fault leaves nothing that
             // outlives it. The start is not done: the next tick tries it again.
             return;
+        }
+        if let Some(e) = cache_bad {
+            tracing::warn!(error = %e, "defcon: the cache did not decode; recovered from the ledger and written again");
         }
         let worse = (s.level < before).then_some((before, s.level));
         let open_ids: Vec<String> = s.open().iter().map(|x| x.id.clone()).collect();
@@ -276,6 +396,9 @@ impl Core {
             };
             // Under the state's lock, so no older move's cache can land after a newer one's.
             self.defcon_write(&s, vec![m], now);
+        } else if cache.is_none() {
+            // A missing or unreadable cache is written again (the cache alone), so the next start has one.
+            self.defcon_write(&s, vec![], now);
         }
     }
 
@@ -287,6 +410,10 @@ impl Core {
             .await
             .unwrap_or(now + POLL.as_millis() as u64);
         let t = &self.runner.defcon;
+        if t.lock().problem.is_some() {
+            // The level cannot be computed: no reading may move it until the rows read again.
+            return due;
+        }
         let judge_at = t.last_judge_ms.load(Ordering::SeqCst) + JUDGE_EVERY_MS;
         let owed = self.defcon_owed();
         if owed && now >= judge_at {
@@ -305,17 +432,20 @@ impl Core {
         next
     }
 
-    /// Whether a reading is owed: a signal newer than the last reading, an acknowledgement, or the start, with a
-    /// signal open.
+    /// Whether a reading is owed: a signal newer than the last reading, the owner's acknowledgement with signals
+    /// still open, or the start, with a signal open.
     fn defcon_owed(&self) -> bool {
         let t = &self.runner.defcon;
-        let s = t.lock();
-        let open = s.open();
-        if open.is_empty() {
+        let mut s = t.lock();
+        if s.open().is_empty() {
             t.owed.store(false, Ordering::SeqCst);
-            return t.owed_after_ack.load(Ordering::SeqCst);
+            s.ack_permit = None;
+            return false;
         }
-        let newest = open.iter().map(|x| x.at_ms).max().unwrap_or(0);
+        if s.ack_permit.is_some() {
+            return true;
+        }
+        let newest = s.open().iter().map(|x| x.at_ms).max().unwrap_or(0);
         t.owed.load(Ordering::SeqCst) || newest > t.judged_through.load(Ordering::SeqCst)
     }
 
@@ -329,16 +459,26 @@ impl Core {
                 return now + POLL.as_millis() as u64;
             }
         }
+        self.defcon_retry(now);
         let cursor = t.lock().cursor;
         let fresh = match read_after(&self.store, signals::ROWS, cursor, None) {
             Ok(Some(r)) => r,
-            Ok(None) => vec![],
-            Err(e) => {
-                tracing::warn!(error = %format!("{e:#}"), "defcon: the new signal rows were not read");
-                vec![]
+            failed => {
+                // Not a quiet interval: the cursor and the state stay, nothing decays or improves, the display
+                // serves DEGRADED at best with the reason in health, and the read is tried again shortly.
+                let why = match failed {
+                    Err(e) => format!("the new signal rows could not be read: {e:#}"),
+                    _ => "the ledger's index was not ready for the new signal rows".into(),
+                };
+                tracing::warn!(why = %why, "defcon: the new signal rows were not read; the display serves Guarded");
+                let mut s = t.lock();
+                s.problem = Some(why);
+                t.publish(&s);
+                return now + RETRY_MS;
             }
         };
         let mut s = t.lock();
+        s.problem = None;
         if !fresh.is_empty() {
             s.take(fresh, now);
         }
@@ -401,37 +541,74 @@ impl Core {
     /// Ask the judge over the open signals and apply its reading (or its silence).
     pub(crate) async fn defcon_read(self: &Arc<Self>, now: u64) {
         let t = &self.runner.defcon;
-        let (input, newest) = {
-            let s = t.lock();
+        let (input, newest, permit) = {
+            let mut s = t.lock();
+            // The first reading after the acknowledgement takes its permit, whatever it finds.
+            let permit = s.ack_permit.take();
             let open = s.open();
             (
                 input_of(&open, now),
                 open.iter().map(|x| x.at_ms).max().unwrap_or(0),
+                permit,
             )
         };
-        let after_ack = t.owed_after_ack.swap(false, Ordering::SeqCst);
         t.owed.store(false, Ordering::SeqCst);
         t.last_judge_ms.store(now, Ordering::SeqCst);
         t.judged_through.store(newest, Ordering::SeqCst);
         let verdict = if input.signals.is_empty() {
             None
         } else {
-            self.runner.judge.judge_defcon(input).await
+            self.defcon_judge(input).await
         };
         let c = self.clone();
-        let _ = tokio::task::spawn_blocking(move || c.defcon_apply(verdict, after_ack, now)).await;
+        let _ =
+            tokio::task::spawn_blocking(move || c.defcon_apply_bound(verdict, permit, now)).await;
     }
 
-    /// A reading applied under the rules: it can only worsen the display, unless it was made after the owner's
-    /// acknowledgement.
+    /// The judge's answer: `defcon.v1`, or a test's scripted one.
+    async fn defcon_judge(
+        &self,
+        input: crate::judge::defcon::DefconInput,
+    ) -> Option<crate::judge::defcon::DefconVerdict> {
+        #[cfg(test)]
+        {
+            let next = self
+                .runner
+                .defcon
+                .scripted
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .pop_front();
+            if let Some(v) = next {
+                return v;
+            }
+        }
+        self.runner.judge.judge_defcon(input).await
+    }
+
+    /// [`Core::defcon_apply_bound`], for the tests: `after_ack` binds the permit to the signals open now.
+    #[cfg(test)]
     pub(crate) fn defcon_apply(
         &self,
         verdict: Option<crate::judge::defcon::DefconVerdict>,
         after_ack: bool,
         now: u64,
     ) {
+        let permit = after_ack.then(|| self.runner.defcon.lock().open_ids());
+        self.defcon_apply_bound(verdict, permit, now);
+    }
+
+    /// A reading applied under the rules: it can only worsen the display, unless it was made after the owner's
+    /// acknowledgement over exactly the signals open after it (`permit`), with the level computable.
+    pub(crate) fn defcon_apply_bound(
+        &self,
+        verdict: Option<crate::judge::defcon::DefconVerdict>,
+        permit: Option<Vec<String>>,
+        now: u64,
+    ) {
         let t = &self.runner.defcon;
         let mut s = t.lock();
+        let after_ack = s.problem.is_none() && permit.as_ref().is_some_and(|p| *p == s.open_ids());
         let (hard, soft, fl, ids, empty) = {
             let open = s.open();
             let hard = open.iter().filter(|x| x.hard).count();
@@ -464,7 +641,8 @@ impl Core {
         s.level = to;
         let mut moves = vec![Move {
             fact: json!({"from": from, "to": to, "judged": judged, "concern": s.concern, "floor": fl,
-                "outcome": outcome, "after_ack": after_ack, "hard": hard, "soft": soft,
+                "outcome": outcome, "after_ack": after_ack,
+                "ack_permit_stale": permit.is_some() && !after_ack, "hard_open": hard, "soft": soft,
                 "pack": crate::judge::defcon::PACK,
                 "judgment": verdict.as_ref().map(|v| v.judgment.clone())}),
             kind: theseus_protocol::LedgerKind::DefconRead,
@@ -481,14 +659,30 @@ impl Core {
         self.defcon_write(&s, moves, now);
     }
 
-    /// One frame: the moves' rows, the cache, and a DM for a worsening. A write that fails is said in the log; the
-    /// display has moved in memory either way, and the next start recomputes it from the rows.
+    /// Write again the moves whose frame failed, under the state's lock (so the cache is the newest state's).
+    fn defcon_retry(&self, now: u64) {
+        let t = &self.runner.defcon;
+        let moves = std::mem::take(&mut *t.pending.lock().unwrap_or_else(PoisonError::into_inner));
+        if moves.is_empty() {
+            return;
+        }
+        let s = t.lock();
+        self.defcon_write(&s, moves, now);
+    }
+
+    /// One frame: the moves' rows (each carrying the checkpoint of the open hard signals), the cache, and a DM for
+    /// a worsening. A write that fails is said in the log and kept, so the next tick writes it again, its DM
+    /// included; the display has moved in memory either way, and a restart's recomputation against the unmoved
+    /// cache raises it again.
     fn defcon_write(&self, s: &State, moves: Vec<Move>, now: u64) {
+        let checkpoint = json!(s.checkpoint());
         let go = || -> Result<Option<theseus_kernel::Action>> {
             let mut records: Vec<NewRecord> = Vec::new();
             let mut worse: Option<(u8, u8)> = None;
             for m in &moves {
-                records.push(row_record(m.kind, &m.fact)?);
+                let mut fact = m.fact.clone();
+                fact["hard"] = checkpoint.clone();
+                records.push(row_record(m.kind, &fact)?);
                 if let Some(w) = m.worse {
                     worse = Some((worse.map_or(w.0, |x| x.0), w.1));
                 }
@@ -512,7 +706,19 @@ impl Core {
         match go() {
             Ok(Some(p)) => self.outbox.posted(&p),
             Ok(None) => {}
-            Err(e) => tracing::warn!(error = %format!("{e:#}"), "defcon: a move was not written"),
+            Err(e) => {
+                tracing::warn!(error = %format!("{e:#}"), "defcon: a move was not written; kept for the next tick");
+                let mut pending = self
+                    .runner
+                    .defcon
+                    .pending
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner);
+                pending.extend(moves);
+                let over = pending.len().saturating_sub(PENDING_MAX);
+                // The oldest go first; a worsening among them keeps its DM, since the newest moves are kept.
+                pending.drain(..over);
+            }
         }
     }
 
@@ -652,7 +858,10 @@ impl Core {
             s.concern = None;
             s.reading = Reading::Code;
         }
-        let fact = json!({"signals": acked, "all": before_ms.is_some(), "by": by, "via": via, "from": from, "to": to});
+        // The reading the acknowledgement owes, bound to exactly the signals still open after it.
+        s.ack_permit = any_open.then(|| s.open_ids());
+        let fact = json!({"signals": acked, "all": before_ms.is_some(), "by": by, "via": via, "from": from, "to": to,
+            "hard": s.checkpoint()});
         // Written under the state's lock; the display moves only once the row is written.
         let written =
             row_record(theseus_protocol::LedgerKind::DefconAcked, &fact).and_then(|row| {
@@ -666,7 +875,7 @@ impl Core {
         t.publish(&s);
         drop(s);
         if any_open {
-            t.owed_after_ack.store(true, Ordering::SeqCst);
+            // The owed reading runs at once, not at the next minute's slot.
             t.last_judge_ms.store(0, Ordering::SeqCst);
         }
         t.wake.notify_one();
@@ -730,26 +939,45 @@ impl Core {
     }
 }
 
-/// The start's read: the signal rows of the window, and DEFCON's own. `None` while the index's shape is built.
-type Window = Option<(Vec<Row>, Vec<Row>)>;
+/// The start's read: the signal rows of the window, DEFCON's own rows of the window, and the newest DEFCON row
+/// whatever its age with its checkpoint of the open hard signals.
+struct Window {
+    sig: Vec<Row>,
+    own: Vec<Row>,
+    newest: Option<Row>,
+    checkpoint: Vec<KeptSignal>,
+}
 
-fn read_window(store: &crate::store::Store, now: u64) -> Result<Window> {
+/// [`Window`]; `None` while the index's shape is built.
+fn read_window(store: &crate::store::Store, now: u64) -> Result<Option<Window>> {
     let since = Some(now.saturating_sub(WINDOW_MS));
     let Some(sig) = read_after(store, signals::ROWS, 0, since)? else {
         return Ok(None);
     };
-    let own = [
-        "defcon.acked",
-        "defcon.decayed",
-        "defcon.raised",
-        "defcon.read",
-    ];
-    Ok(read_after(store, &own, 0, since)?.map(|own| (sig, own)))
+    let Some(own) = read_after(store, OWN, 0, since)? else {
+        return Ok(None);
+    };
+    // The checkpoint is read whatever its age: a hard signal holds until the owner acknowledges it, however long
+    // after the window that is, and with no cache.
+    let Some(newest) = newest_of(store, OWN)? else {
+        return Ok(None);
+    };
+    let checkpoint = match &newest {
+        Some(r) => checkpoint_of(r)?,
+        None => vec![],
+    };
+    Ok(Some(Window {
+        sig,
+        own,
+        newest,
+        checkpoint,
+    }))
 }
 
 /// What the start takes from DEFCON's own rows: the acknowledged signals, and, when the cache is lost, the newest
-/// move's level (so a lost cache cannot improve the display) and the clocks' last steps.
-fn restore(s: &mut State, own: &[Row], cache_lost: bool) {
+/// move's level (so a lost cache cannot improve the display; the newest DEFCON row's when the window holds none)
+/// and the clocks' last steps.
+fn restore(s: &mut State, own: &[Row], newest: Option<&Row>, cache_lost: bool) {
     for r in own.iter().filter(|r| r.kind == "defcon.acked") {
         for id in r.data["signals"]
             .as_array()
@@ -763,7 +991,12 @@ fn restore(s: &mut State, own: &[Row], cache_lost: bool) {
     if !cache_lost {
         return;
     }
-    if let Some(to) = own.iter().rev().find_map(|r| r.data["to"].as_u64()) {
+    let newest_to = own
+        .iter()
+        .rev()
+        .find_map(|r| r.data["to"].as_u64())
+        .or_else(|| newest.and_then(|r| r.data["to"].as_u64()));
+    if let Some(to) = newest_to {
         s.level = theseus_protocol::defcon::shown(u8::try_from(to).unwrap_or(1));
     }
     let step = |r: &&Row| matches!(r.kind.as_str(), "defcon.decayed" | "defcon.acked");
@@ -864,13 +1097,14 @@ pub(crate) fn dm_body_for_tests(s: &State, from: u8, to: u8, now: u64) -> Value 
 }
 
 /// The loop: the start, then a tick at each wake or due time.
-async fn run(weak: Weak<Core>) {
+async fn run(weak: Weak<Core>, degraded: bool) {
     let wake = match weak.upgrade() {
         Some(c) => c.runner.defcon.wake.clone(),
         None => return,
     };
-    // Two seconds after serving, as the index tender starts: the window's read is never on the start's path.
-    let mut due = theseus_protocol::now_unix_ms() + 2_000;
+    // Two seconds after serving, as the index tender starts: the window's read is never on the start's path. A
+    // degraded display (a lost cache) recovers at once instead.
+    let mut due = theseus_protocol::now_unix_ms() + if degraded { 0 } else { 2_000 };
     loop {
         let now = theseus_protocol::now_unix_ms();
         if due > now {

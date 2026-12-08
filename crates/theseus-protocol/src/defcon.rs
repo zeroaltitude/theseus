@@ -152,6 +152,11 @@ pub struct DefconAckParams {
     pub signal: Option<String>,
     #[serde(default)]
     pub all: bool,
+    /// The hard signals a surface listed and the owner pressed for (the cockpit's Policy view): exactly these are
+    /// acknowledged, and the press fails, writing nothing, if any of them is no longer an open hard signal.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(test, ts(optional, type = "Array<string>"))]
+    pub signals: Vec<String>,
     /// With `all`: only the hard signals at or before this time, the card's own (its button carries the time it was
     /// made), so a press never clears a signal the owner was not shown.
     #[serde(default, skip_serializing_if = "Option::is_none")]

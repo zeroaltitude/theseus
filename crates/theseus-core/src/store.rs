@@ -799,6 +799,13 @@ impl Store {
             .store(true, std::sync::atomic::Ordering::Relaxed);
     }
 
+    /// Let ledger page reads succeed again after [`Store::fail_ledger_pages`], as a disk that came back would.
+    #[cfg(test)]
+    pub fn heal_ledger_pages(&self) {
+        self.page_fault
+            .store(false, std::sync::atomic::Ordering::Relaxed);
+    }
+
     /// Make every ledger page read answer none while `on`, as the store does while the index's shape is
     /// built after a start: the caller reads the tail instead.
     #[cfg(test)]

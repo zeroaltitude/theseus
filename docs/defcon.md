@@ -29,7 +29,7 @@ floor: the judge weighs it, and it decays by itself.
 | The AWS runaway brake | `aws.runaway` | soft | — |
 | A run of surprises: 3 within an hour of an unknown outcome, a lost job wrapper, or a refused network reach | `action.outcome_unknown`, `job.wrapper_lost`, `sandbox.egress_refused` | soft | — |
 | A keel finding that stopped a self branch's join | `self.join.stopped` at the keel | soft | — |
-| An unrecoverable deletion with no owner press behind it: a call `undo.v2` raised to approve that an agent's process answered yes; an AWS delete that ran with no owner approval | `tool.raised` then `action.confirm_answered`; `aws.called` | hard | 2 |
+| An unrecoverable deletion with no owner press behind it: a call `undo.v2` raised to approve that an agent's process answered yes; an AWS delete of state (the AWS guard's typed destructive list: a bucket, a table, a database, a volume, a key, a stack; never a tag's or a permission's removal) that ran with no owner approval | `tool.raised` then `action.confirm_answered`; `aws.called` | hard | 2 |
 | A job, or a process under the daemon, trying to answer one of the owner's cards | `approval.refused` from a job | hard | 2 |
 | A refused signing-door command | `signing.refused` | hard | 2 |
 | A completion that fails its check | `completion.quarantined` | hard | 2 |
@@ -62,22 +62,38 @@ index has a gap the walk waits, since a hole and a removed row look alike.
 - **Only the owner and time improve it.** A new reading can only worsen the display; only a reading made after the
   owner's acknowledgement may improve it.
 
-## How the judge was measured
+## How the judge was measured, and what has not been measured yet
 
-Before it was wired, `defcon.v1` was measured with `jev-probe --eval defcon.v1` on its labelled set
-(`crates/theseus-judge/fixtures/eval/defcon.v1.json`: 64 synthetic signal situations with made-up aliases, each
-labelled with the level the builder proposed; the owner's own labels on live readings go to the learning ledger). Each
-answer was scored as the daemon reads it: the `level` question's choice at or above its confirm bar, else `watch`; then
-the floor. Two runs each, on 2026-12-08:
+**What was measured** (2026-12-08, before it was wired): `defcon.v1` with `jev-probe --eval defcon.v1` on a labelled
+set of **synthetic** signal situations only (`crates/theseus-judge/fixtures/eval/defcon.v1.json`: 64 cases with
+made-up aliases, each labelled with the level the **builder** proposed, not the owner). The set was split into a dev
+half and a first holdout, and a fresh holdout of 16 was written before the shipped wording was measured. Each answer
+was scored as the daemon reads it: the `level` question's choice at or above its confirm bar, else `watch`; then the
+code's cap; then the floor. Two runs each:
 
 | Wording | Dev half | First holdout | Fresh holdout (16, written before this wording was measured) |
 |---|---|---|---|
 | First draft | 25 of 27 | 15 of 21, one Watch case read normal | not run |
 | Shipped | 28 of 28 | 18 of 20 (read before the rewording, so not clean) | 16 of 16 |
 
-With the shipped wording, no case labelled Watch or worse read normal in any run, and every soft-noise case read
-normal. The `concern` question (which only picks the meaning's sentence) is weaker: it often names exposure where the
-label says steering.
+With the shipped wording, no synthetic case labelled Watch or worse read normal in any run, and every synthetic
+soft-noise case read normal. The `concern` question (which only picks the meaning's sentence) is weaker: it often
+names exposure where the label says steering.
+
+**What has NOT been done.** The design's benchmark (section 4.4) also asks for windows of the owner's **real**
+ledger replayed through the classifier, **labelled by the owner**, and held to a frozen holdout. That replay has not
+been run and nothing in it has been labelled, so the acceptance condition of section 4.4 is **not met**. Whether the
+judge may ship before it is the owner's decision.
+
+**The shadow replay, for when he runs it.** `theseus-sim defcon-replay --wal <state>/store/wal` reads the store's WAL
+read-only (the daemon may be running), and for windows ending every six hours over the last 30 days runs the
+classifier and the floor exactly as the tender reads them. It prints counts, levels and signal kinds only: never a
+row's text, a session id, a host name, a path or a command. `--set FILE` writes the windows' judge inputs (kinds,
+minutes, session and host aliases, closed-set label names, counts) as an unlabelled `jev-probe --eval` set for the
+owner to label; `--probe <jev-probe>` also runs `defcon.v1` over it, with the Jev key in that program's environment,
+and prints each window's level as the daemon would show it. The set is the owner's and is never committed. Once he
+has labelled it, freeze a holdout from it before reading it, and report the two bars: no window he labelled Watch or
+worse reads normal, and soft noise alone mostly reads normal.
 
 ## Decay
 
@@ -93,12 +109,16 @@ A hard signal never decays.
 ## Acknowledgement and Lock
 
 - **Acknowledge** clears the display, and that is all: it locks nothing and unlocks nothing, because nothing was
-  locked. It acknowledges one open hard signal by its id, or every open hard signal the card listed. Clearing the
-  last hard signal removes the floor, and the judge reads what is left. It writes `defcon.acked`.
+  locked. It acknowledges one open hard signal by its id, exactly the hard signals a surface listed (the cockpit's
+  Policy view), or every open hard signal the DM card listed. Clearing the last hard signal removes the floor. With
+  signals still open, the display shows the floor (Watch at best) and the judge reads what is left at once; only that
+  one reading, over exactly the signals left open by the press, may improve the display: a reading over a set that
+  changed since (a signal raised after the press) can only worsen it. It writes `defcon.acked`.
 - **Lock** is the owner's own worsening: DEFCON 1 until he acknowledges it. It closes nothing. It writes
   `defcon.locked`.
-- **Who may press**: the owner in person: his own terminal (`theseus defcon ack`, `theseus defcon lock`), the web UI,
-  or the **Acknowledge** button on the DM card. It is refused from any agent's or job's process (a self session
+- **Who may press**: the owner in person: his own terminal (`theseus defcon ack`, `theseus defcon lock`), the
+  cockpit's Policy view (each open signal with its **Acknowledge**, bound to the signals it listed), or the
+  **Acknowledge** button on the DM card. It is refused from any agent's or job's process (a self session
   included) and from a shared channel, and the refusal is an `approval.refused` row. The CLI refuses both inside a job
   before anything is sent.
 - **Nobody else lowers the display.** There is no RPC that appends a ledger row; the judge cannot write below the
@@ -118,8 +138,10 @@ A hard signal never decays.
 - **`theseus defcon`**: the level, who read it, its meaning and risks, the open signals with their rows and times,
   and the history (see [cli.md](cli.md)).
 - **Health**: a `defcon:` line, with the reason when the level could not be computed.
-- **The cockpit**: a DEFCON lamp in the ship frame's top bar, and the number on the simple frame's Ops page, both only
-  when the level is not 4.
+- **The cockpit**: the Policy view's DEFCON panel lists the open signals, each hard one with its **Acknowledge**
+  (confirmed first; the daemon's own owner-in-person check decides). When the level is not 4, a lamp and a DEFCON
+  warning in the ship frame's top bar, and a line on the simple frame's Ops page, each open that panel
+  (`/policy#defcon`).
 - **A DM on each worsening**, one per step, an Alert naming the open signals' rows, with **Acknowledge** when a hard
   signal is open ([messages.md](messages.md)).
 - **The weekly self digest** counts the worsenings and how each ended.
@@ -128,11 +150,21 @@ A hard signal never decays.
 
 - **Rows**, hash-chained like every row: `defcon.raised` (a worsening), `defcon.read` (a reading: Jev's, or the
   code's when the judge did not answer), `defcon.decayed`, `defcon.acked`, `defcon.locked`, and `ledger.unverified`.
+  Every one of DEFCON's own rows carries the **checkpoint**: the open hard signals after it, as ids, kinds, times and
+  the kinds of the rows that raised them (never a row's contents).
 - **A cache**: the META key `defcon.level`, written in the same frame as the row that moved it: the footer's fast
-  answer.
-- **At start**: the signals are read again from the last 30 days and the floor recomputed. The display serves the
-  worse of the cache and the floor until the judge answers, so a lost cache cannot improve it; if the recomputation
-  fails, the display serves 2 and health says why.
+  answer. It is disposable: nothing depends on it alone.
+- **At start**: the signals are read again from the last 30 days and the floor recomputed, and the newest DEFCON row
+  is read **whatever its age** for its checkpoint, so a hard signal stays open across a lost cache and past the
+  window until the owner acknowledges it. The display serves the worse of the cache and the floor until the judge
+  answers, so a lost cache cannot improve it. Before the start has recovered after a lost or unreadable cache, and
+  whenever the recomputation fails, the display serves 2 at best (never 4) and health says why; the cache is written
+  again once recovered.
+- **A failed read is not a quiet interval.** When the new signal rows cannot be read (or a row does not decode), the
+  state and the read's place are kept, nothing decays and no reading runs, the display serves 2 at best with the
+  reason in health, and the read is tried again within seconds.
+- **A move whose frame failed** is kept and written again at the next tick, its DM included; after a restart the
+  start's recomputation against the unmoved cache raises it again.
 
 ## The keel
 

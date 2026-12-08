@@ -136,11 +136,17 @@ fn from_job(d: &Value) -> bool {
     flag || by.contains(&format!("agent:{}", crate::peer_proc::JOB))
 }
 
-/// An AWS operation that deletes or ends stateful resources.
-fn aws_delete(op: &str) -> bool {
-    ["Delete", "Terminate", "Remove", "Destroy", "Purge", "Drop"]
-        .iter()
-        .any(|p| op.starts_with(p))
+/// An AWS operation that deletes stateful resources beyond recall: the AWS guard's typed destructive list (the
+/// operations that wait for the owner's approval, `guardrails.toml`'s `[destructive]`: a bucket, a table, a database,
+/// a volume, a key's deletion, a stack), by `service:Operation`. Removing a tag or a permission (`ec2:DeleteTags`,
+/// `rds:RemoveTagsFromResource`) is recoverable, is not on it, and raises nothing.
+fn aws_delete(service: &str, op: &str) -> bool {
+    let name = if op.contains(':') {
+        op.to_string()
+    } else {
+        format!("{service}:{op}")
+    };
+    theseus_aws_guard::embedded().destructive(&name)
 }
 
 /// The label words of a judge's notice (`secrets 94%`), in the act-bar set.
@@ -205,6 +211,7 @@ fn one_row(r: &Row, approved: &HashMap<&str, bool>) -> Option<Signal> {
                 .get("operation")
                 .and_then(Value::as_str)
                 .unwrap_or_default();
+            let service = d.get("service").and_then(Value::as_str).unwrap_or_default();
             let ok = d.get("status").and_then(Value::as_str) == Some("ok");
             let pressed = d
                 .get("correlation_id")
@@ -212,7 +219,7 @@ fn one_row(r: &Row, approved: &HashMap<&str, bool>) -> Option<Signal> {
                 .and_then(|c| approved.get(c))
                 .copied()
                 .unwrap_or(false);
-            (ok && aws_delete(op) && !pressed)
+            (ok && aws_delete(service, op) && !pressed)
                 .then(|| Signal::of("unrecoverable_deletion", true, r))
         }
         "host.lane_removed_busy" => hard("unrecoverable_deletion"),

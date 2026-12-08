@@ -151,18 +151,20 @@ fn a_raised_call_answered_by_an_agent_is_an_unrecoverable_deletion() {
     assert!(classify(&[raised, elsewhere]).is_empty());
 }
 
-/// An AWS delete that ran with no press of the owner's is hard; with his press, or a read, nothing.
+/// An AWS delete of state (the guard's typed destructive list) that ran with no press of the owner's is hard; with
+/// his press, a read, or a recoverable removal (a tag, a permission), nothing.
 #[test]
 fn an_aws_delete_without_the_owners_press_is_hard() {
-    let call = |op: &str, c: &str| {
+    let on = |service: &str, op: &str, c: &str| {
         row(
             2,
             T,
             "aws.called",
             None,
-            json!({"operation": op, "status": "ok", "correlation_id": c, "class": "write"}),
+            json!({"service": service, "operation": op, "status": "ok", "correlation_id": c, "class": "write"}),
         )
     };
+    let call = |op: &str, c: &str| on("s3", op, c);
     let pressed = row(
         1,
         T - 5,
@@ -176,6 +178,23 @@ fn an_aws_delete_without_the_owners_press_is_hard() {
     );
     assert!(classify(&[pressed, call("DeleteBucket", "c1")]).is_empty());
     assert!(classify(&[call("ListBuckets", "c3")]).is_empty());
+    assert_eq!(
+        kinds(&[on("ec2", "TerminateInstances", "c4")]),
+        [("unrecoverable_deletion", true)]
+    );
+    // Recoverable removals are not unrecoverable losses (review r1, note 3).
+    for (service, op) in [
+        ("ec2", "DeleteTags"),
+        ("rds", "RemoveTagsFromResource"),
+        ("s3", "DeleteBucketTagging"),
+        ("lambda", "RemovePermission"),
+        ("iam", "RemoveRoleFromInstanceProfile"),
+    ] {
+        assert!(
+            classify(&[on(service, op, "c5")]).is_empty(),
+            "{service}:{op}"
+        );
+    }
 }
 
 /// Each soft signal's row raises it, and the counted ones count.
@@ -597,4 +616,29 @@ fn a_hard_signal_outlives_the_window_until_it_is_acknowledged() {
         ..Cache::default()
     };
     assert!(State::from_cache(Some(&forged)).signals.is_empty());
+}
+
+/// A ledger row that does not decode fails the read: a signal row nobody could read never reads as no signal
+/// (review r1, finding 2).
+#[test]
+fn a_row_that_does_not_decode_fails_the_read() {
+    let rec = |payload: &[u8]| theseus_store::Record {
+        position: 9,
+        kind: theseus_store::kinds::LEDGER,
+        schema: 0,
+        key: None,
+        scope: None,
+        at_unix_ms: T,
+        payload: payload.to_vec(),
+    };
+    let err = super::tend::row_of(&rec(b"{not json")).unwrap_err();
+    assert!(format!("{err:#}").contains("@9"), "{err:#}");
+    let row = crate::ledger::LedgerRow::new(
+        theseus_protocol::LedgerKind::SigningRefused,
+        None,
+        None,
+        json!({}),
+    );
+    let ok = super::tend::row_of(&rec(&serde_json::to_vec(&row).unwrap())).unwrap();
+    assert_eq!(ok.kind, "signing.refused");
 }

@@ -122,17 +122,32 @@ impl Core {
         conn: Conn<'_>,
     ) -> Result<DefconAckResult, RpcFailure> {
         let who = conn.answerer(p.author.clone(), p.discord.clone());
-        let what = match &p.signal {
-            Some(id) => format!(
+        let what = match (&p.signal, p.signals.len()) {
+            (_, n) if n > 0 => format!(
+                "the acknowledgement of the {n} DEFCON signal{} the owner was shown",
+                if n == 1 { "" } else { "s" }
+            ),
+            (Some(id), _) => format!(
                 "the acknowledgement of DEFCON signal {}",
                 // plain cut: a signal's id as the presser gave it, for the refusal's words alone
                 id.chars().take(80).collect::<String>()
             ),
-            None => "the acknowledgement of DEFCON's open hard signals".to_string(),
+            (None, _) => "the acknowledgement of DEFCON's open hard signals".to_string(),
         };
         self.judge_defcon_press(&who, &what, false)?;
-        let ids = p.signal.clone().map(|s| vec![s]);
-        let before = if p.all || p.signal.is_none() {
+        // Exactly the signals the surface listed, when it names them; else one, or every one the card listed.
+        let ids = if p.signals.is_empty() {
+            p.signal.clone().map(|s| vec![s])
+        } else {
+            let mut listed = p.signals.clone();
+            if let Some(one) = &p.signal {
+                listed.push(one.clone());
+            }
+            listed.sort();
+            listed.dedup();
+            Some(listed)
+        };
+        let before = if p.signals.is_empty() && (p.all || p.signal.is_none()) {
             p.before_ms.or(Some(theseus_protocol::now_unix_ms()))
         } else {
             None

@@ -21,6 +21,8 @@ mod tend;
 mod tests;
 #[cfg(test)]
 mod tests_core;
+#[cfg(test)]
+mod tests_recovery;
 pub mod words;
 
 use std::collections::HashSet;
@@ -41,6 +43,10 @@ pub const VERIFIED_KEY: &str = "defcon.verified";
 pub const WINDOW_MS: u64 = 30 * 24 * 3_600_000;
 /// At most one judge call in this long.
 pub const JUDGE_EVERY_MS: u64 = 60_000;
+/// What the display serves at best while the level cannot be computed: before the start has recovered the open
+/// hard signals after a lost or unreadable cache, and while a ledger read fails (design §4.6: "the display serves
+/// 2 and health says why"). Never 4.
+pub const DEGRADED: u8 = 2;
 
 /// The cache, as META keeps it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -111,8 +117,13 @@ pub struct State {
     pub cursor: u64,
     /// Why the level could not be computed, when it could not.
     pub problem: Option<String>,
-    /// Open hard signals the cache kept: each still holds once its row has left the window.
+    /// Open hard signals the cache or the ledger's checkpoint kept: each still holds once its row has left the
+    /// window.
     pub kept: Vec<Signal>,
+    /// The owner's acknowledgement owes one reading, which may improve the display, over exactly the signals that
+    /// were open after it (their ids, sorted). The first reading takes it, whatever it finds; it improves the display
+    /// only if the open set is still that one, so a later, unrelated reading never inherits it.
+    pub ack_permit: Option<Vec<String>>,
 }
 
 impl State {
@@ -128,10 +139,64 @@ impl State {
             s.concern.clone_from(&c.concern);
             s.last_clear_ms = c.last_clear_ms;
             s.last_step_ms = c.last_step_ms;
-            s.kept = c.hard.iter().filter_map(kept_signal).collect();
-            s.signals.clone_from(&s.kept);
+            s.keep(&c.hard);
         }
         s
+    }
+
+    /// Keep these open hard signals (from the cache, or from the ledger's checkpoint), so each holds the floor
+    /// whatever the window holds, until the owner acknowledges it.
+    pub fn keep(&mut self, hard: &[KeptSignal]) {
+        for k in hard.iter().filter_map(kept_signal) {
+            if self.acked.contains(&k.id) || self.kept.iter().any(|x| x.id == k.id) {
+                continue;
+            }
+            if !self.signals.iter().any(|x| x.id == k.id) {
+                self.signals.push(k.clone());
+            }
+            self.kept.push(k);
+        }
+        self.signals.sort_by_key(|x| x.at_ms);
+    }
+
+    /// The open hard signals as the cache and the ledger's checkpoint keep them: the ids, kinds, times and the
+    /// kinds of the rows that raised them (source-row references), never the rows' contents.
+    pub fn checkpoint(&self) -> Vec<KeptSignal> {
+        self.open()
+            .iter()
+            .filter(|x| x.hard)
+            .map(|x| KeptSignal {
+                id: x.id.clone(),
+                kind: x.kind.into(),
+                at_ms: x.at_ms,
+                row: x.row.clone(),
+            })
+            .collect()
+    }
+
+    /// The open signals' ids, sorted: what an acknowledgement's permit is bound to.
+    pub fn open_ids(&self) -> Vec<String> {
+        let mut ids: Vec<String> = self.open().iter().map(|x| x.id.clone()).collect();
+        ids.sort();
+        ids
+    }
+
+    /// The level as shown: the computed level, or at best [`DEGRADED`] while it cannot be computed.
+    pub fn shown(&self) -> u8 {
+        if self.problem.is_some() {
+            self.level.min(DEGRADED)
+        } else {
+            self.level
+        }
+    }
+
+    /// Who read the level as shown: the problem's, while there is one.
+    fn shown_reading(&self) -> Reading {
+        if self.problem.is_some() {
+            Reading::Problem
+        } else {
+            self.reading
+        }
     }
 
     /// The cache for this state.
@@ -143,17 +208,7 @@ impl State {
             last_clear_ms: self.last_clear_ms,
             last_step_ms: self.last_step_ms,
             at_ms: now,
-            hard: self
-                .open()
-                .iter()
-                .filter(|x| x.hard)
-                .map(|x| KeptSignal {
-                    id: x.id.clone(),
-                    kind: x.kind.into(),
-                    at_ms: x.at_ms,
-                    row: x.row.clone(),
-                })
-                .collect(),
+            hard: self.checkpoint(),
         }
     }
 
@@ -223,15 +278,16 @@ impl State {
     pub fn snapshot(&self) -> Snapshot {
         let open = self.open();
         let (hard, soft) = self.counts();
-        let meaning = words::meaning(self.level, self.reading, self.concern.as_deref(), &open);
+        let level = self.shown();
+        let meaning = words::meaning(level, self.shown_reading(), self.concern.as_deref(), &open);
         let risks = words::risks(&open);
         Snapshot {
             mark: DefconMark {
-                level: self.level,
+                level,
                 hard: hard as u32,
                 soft: soft as u32,
             },
-            block: words::block(self.level, &meaning, &risks, hard, soft),
+            block: words::block(level, &meaning, &risks, hard, soft),
         }
     }
 
@@ -239,13 +295,14 @@ impl State {
     pub fn status(&self) -> DefconStatus {
         let open = self.open();
         let (hard, soft) = self.counts();
+        let level = self.shown();
         DefconStatus {
-            level: self.level,
-            name: theseus_protocol::defcon::name(self.level).into(),
+            level,
+            name: theseus_protocol::defcon::name(level).into(),
             floor: floor::floor(open.iter().copied()),
-            meaning: words::meaning(self.level, self.reading, self.concern.as_deref(), &open),
+            meaning: words::meaning(level, self.shown_reading(), self.concern.as_deref(), &open),
             risks: words::risks(&open),
-            reading: self.reading.words().into(),
+            reading: self.shown_reading().words().into(),
             hard: hard as u32,
             soft: soft as u32,
             open: open.iter().map(|s| view(s)).collect(),
@@ -253,6 +310,12 @@ impl State {
             problem: self.problem.clone(),
         }
     }
+}
+
+/// The judge's input for these open signals at `now`: kinds, minutes since, session and host aliases, closed-set
+/// label names and counts; nothing else of the rows (the tender's, and the shadow replay's in `theseus-sim`).
+pub fn judge_input(open: &[&Signal], now: u64) -> crate::judge::defcon::DefconInput {
+    tend::input_of(open, now)
 }
 
 /// A kept hard signal, back as a signal: only a hard kind the judge's closed set knows.
