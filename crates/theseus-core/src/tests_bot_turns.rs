@@ -296,3 +296,110 @@ async fn a_bots_message_that_joins_the_owners_turn_ends_what_his_message_allowed
     assert!(text.contains(crate::task_self::OTHERS), "{text}");
     assert!(titled(&core, "Mixed").is_none(), "no task");
 }
+
+/// The owner's turn in a channel he trusts, held at its first model call, then reading a file, then
+/// looking at Theseus; a guest's or a bot's message is offered to it while it is held and joins it at
+/// the loop boundary. The look is another participant's turn by then, so the wall refuses it, in
+/// words that say so (issue 91). The owner's own turn there, with nothing joined, looks.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_message_that_joins_the_owners_turn_in_a_trusted_channel_refuses_his_looks() {
+    for joined in [true, false] {
+        let trusted = "channel:900000000000000078";
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("work");
+        std::fs::create_dir_all(&root).unwrap();
+        let notes = root.canonicalize().unwrap().join("notes.txt");
+        std::fs::write(&notes, "the survey").unwrap();
+        let mut cfg = Config::example();
+        cfg.server.state_dir = dir.path().to_string_lossy().into_owned();
+        cfg.tools.projects_dir = Some(root.canonicalize().unwrap().to_string_lossy().into_owned());
+        cfg.tools.roots = vec![];
+        cfg.policy.enforcement = Posture::Notify;
+        cfg.places.owner = Some(vec!["discord:900000000000000001".into()]);
+        cfg.config_file = Some(dir.path().join("theseus.toml"));
+        let store = Store::open(&dir.path().join("store")).unwrap();
+        let gate = crate::provider::RequestGate::at(0);
+        let mut fake = FakeProvider::scripted(vec![
+            Scripted::tools(
+                "",
+                &[("r", "fs_read", json!({"path": notes.to_string_lossy()}))],
+            ),
+            Scripted::tools("", &[("l", "look_work", json!({}))]),
+            Scripted::text("Done."),
+        ]);
+        fake.gate = Some(gate.clone());
+        let core = Core::build(crate::rpc::Parts::for_tests(cfg, Arc::new(fake), store)).unwrap();
+        core.bind_places(vec![crate::places::BoundPlace {
+            target: format!("discord:{trusted}"),
+            name: "#lab".into(),
+            private: true,
+            ..Default::default()
+        }]);
+        let rec = SessionRecord::new(SessionKind::Conversation, None);
+        core.store.put_session(&rec.session_id, &rec).unwrap();
+        core.outbox.bind_place(trusted, &rec.session_id).unwrap();
+        let sid = rec.session_id.clone();
+        let (live, _) = core.live_profile();
+        let target = core.runner.resolve_target(&live, None, None, None).unwrap();
+        let mark = crate::config_change::tests_wall::mark_of(900_000_000_000_000_001, true);
+        let owners = TurnRequest {
+            prompt: None,
+            surface: None,
+            session: rec.clone(),
+            input: Some("look at the work".into()),
+            target,
+            sink: EventSink::new(core.bus.clone(), &sid, None)
+                .with_arrival(Some(mark))
+                .from_owner(true),
+            author: "test".into(),
+            attachments: vec![],
+            arrived: core.runner.tools.chat_acts.heard.test_arrival(&sid),
+            reply_to: None,
+            answer_at: None,
+        };
+        let c = core.clone();
+        let owners = tokio::spawn(async move { c.runner.run(owners).await.unwrap() });
+        gate.reached().await;
+        let guest = match joined {
+            true => {
+                let (c, s) = (core.clone(), sid.clone());
+                let g = tokio::spawn(async move { bots_turn(&c, &s, "look at it now").await });
+                until("the message offered to his turn", 15, || {
+                    core.runner.tools.job_waits.steers.any()
+                })
+                .await;
+                Some(g)
+            }
+            false => None,
+        };
+        gate.open();
+        owners.await.unwrap();
+        if let Some(g) = guest {
+            g.await.unwrap();
+        }
+        let looked: Vec<(ResultStatus, String)> = core
+            .store
+            .session_nodes(&sid)
+            .unwrap()
+            .into_iter()
+            .filter_map(|(_, n)| match n.body {
+                Body::ToolResult {
+                    tool,
+                    status,
+                    content,
+                    ..
+                } if tool == "look.work" => Some((status, content)),
+                _ => None,
+            })
+            .collect();
+        let (status, text) = looked.first().expect("the look's result");
+        let said = crate::config_change::wall::OTHERS_TAIL;
+        match joined {
+            true => {
+                assert_eq!(*status, ResultStatus::Error, "{text}");
+                assert!(text.contains(said), "{text}");
+            }
+            false => assert!(!text.contains(said), "{text}"),
+        }
+    }
+}

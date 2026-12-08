@@ -6,10 +6,11 @@
 //!   against [`CALLERS`], and the tools they name against the ones this file drives. A tool that
 //!   asks the wall and is in neither list fails with where to add it.
 //! - **The matrix.** Each tool is called from a trusted channel on the owner's turn (allowed),
-//!   on another person's turn (refused), on a turn another person's message joined (refused),
-//!   from a task (refused), from a shared channel (refused), from his DM and from the terminal
-//!   (allowed, as before). `proc.sudo` and `mcp.restart` keep their own rigs and are driven
-//!   there (`tests_sudo`, `mcp::tests::restart`), by the same matrix.
+//!   on another person's turn (refused), from a task (refused), from a shared channel (refused),
+//!   from his DM and from the terminal (allowed, as before). A turn another person's message
+//!   JOINED while it ran is driven through the real steer in `tests_bot_turns`, and one that came
+//!   after his press on a card, in `tests_sudo`. `proc.sudo` and `mcp.restart` keep their own rigs
+//!   and are driven there (`tests_sudo`, `mcp::tests::restart`), by the same cases.
 //! - **The hold.** A trusted channel's turn that has read another person's words asks first, as
 //!   any turn does (`look::ask_if_outside`).
 
@@ -21,7 +22,7 @@ use super::tests::{rig, rig_with, Rig, OWNER};
 use super::wall;
 use crate::content::OutsideMode;
 use crate::exchange::{OwnerMark, Peer};
-use crate::node::{Body, Node, ResultStatus};
+use crate::node::{Node, ResultStatus};
 use crate::places::BoundPlace;
 use crate::session::{SessionRecord, TaskOf};
 
@@ -246,8 +247,7 @@ fn rig_for(tool: &str) -> Rig {
 
 /// Each tool, in each place, for each caller. The owner's own turn in a channel he trusts is let
 /// through; another person's turn there is refused in the wall's words for another's turn, and so
-/// are a task, a shared channel and a turn another person's message joined. His DM and the terminal
-/// are let through as before.
+/// are a task and a shared channel. His DM and the terminal are let through as before.
 #[tokio::test]
 async fn every_tool_is_the_owners_in_a_trusted_place_on_his_own_turn_and_no_one_elses() {
     let tools = matrix();
@@ -287,17 +287,6 @@ async fn every_tool_is_the_owners_in_a_trusted_place_on_his_own_turn_and_no_one_
             "{tool}, a guest: {text}"
         );
 
-        // A turn a guest's message joined while it ran.
-        r.arrives_as(own.clone());
-        let sid = r.session_at(TRUSTED);
-        let (core, said_in) = (r.core.clone(), sid.clone());
-        r.when_the_turn_asks_the_model(move || guest_joins(&core, &said_in));
-        r.turn_with(&theseus_tools::wire_name(tool), &sid, input.clone())
-            .await;
-        let (status, text) = said(&r, &sid);
-        assert_eq!(status, ResultStatus::Error, "{tool}, joined: {text}");
-        assert!(text.contains(wall::OTHERS_TAIL), "{tool}, joined: {text}");
-
         // A task in his trusted channel.
         r.arrives_as(own.clone());
         let task = task_at(&r, TRUSTED);
@@ -334,19 +323,6 @@ fn shown(tool: &str) -> &str {
         "ontology.proposals_offer" => "proposal cards",
         t => t,
     }
-}
-
-/// A guest's message that joins the turn the owner's own message opened: its node in the turn, its
-/// mark beside it.
-pub(crate) fn guest_joins(core: &crate::Core, sid: &str) {
-    let nodes = core.store.session_nodes(sid).unwrap();
-    let turn = nodes
-        .iter()
-        .rev()
-        .find(|(_, n)| matches!(n.body, Body::UserMessage { .. }))
-        .and_then(|(_, n)| n.turn_id.clone())
-        .expect("the owner's message opened a turn");
-    guest_says(core, sid, &turn);
 }
 
 /// A guest's message of `turn` in the session `sid`, its mark beside it.
@@ -416,11 +392,9 @@ fn every_file_that_asks_the_wall_is_in_the_census_and_every_tool_is_driven() {
         if is_test || rel == "config_change/wall.rs" {
             continue;
         }
-        // The code before the file's own test module.
-        let code = text.split("#[cfg(test)]").next().unwrap_or(&text);
         let asks = ["wall::refusal(", "wall::refusal_for(", "wall::words("]
             .iter()
-            .filter(|p| code.contains(**p))
+            .filter(|p| text.contains(**p))
             .count();
         if asks > 0 {
             found.push((rel, format!("{asks} kinds of call")));

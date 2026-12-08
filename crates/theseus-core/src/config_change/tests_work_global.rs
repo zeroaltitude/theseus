@@ -331,7 +331,12 @@ async fn a_shared_place_and_a_guild_participant_are_refused_and_read_nothing() {
     let (status, text) = r.result(&shared);
     assert_eq!(status, ResultStatus::Declined, "{text}");
     assert!(text.contains("not offered in a shared place"), "{text}");
-    // A channel bound private is still the guild's: whoever it lets in writes there.
+    // A channel bound private is the owner's own on his turn (issue 91); a guest's turn there is
+    // another participant's, and reads nothing.
+    r.arrives_as(Some(super::tests_wall::mark_of(
+        super::tests_wall::GUEST,
+        false,
+    )));
     let channel = "discord:channel:314159265358979323";
     r.core.runner.place_rule.bind(vec![BoundPlace {
         target: channel.into(),
@@ -343,7 +348,7 @@ async fn a_shared_place_and_a_guild_participant_are_refused_and_read_nothing() {
     r.turn_with("look_work", &guild, json!({})).await;
     let (status, text) = r.result(&guild);
     assert_ne!(status, ResultStatus::Ok, "{text}");
-    assert!(text.contains("shared"), "{text}");
+    assert!(text.contains(super::wall::OTHERS_TAIL), "{text}");
     for refused in [&shared, &guild] {
         let (_, text) = r.result(refused);
         assert!(
