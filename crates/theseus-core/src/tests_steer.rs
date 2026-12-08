@@ -971,8 +971,8 @@ async fn a_held_later_step_keeps_the_steps_before_it() {
 
 /// The call's deadline counts from its dispatch, the hold's wait after it: a build's deadline grows by the longest
 /// wait, a command that is no build's does not, and a batch counts each build step.
-#[test]
-fn a_builds_deadline_covers_its_wait_for_memory() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_builds_deadline_covers_its_wait_for_memory() {
     let r = rig(vec![], 10, 0, |_| {});
     let tool = r.core.tools.registry.get("proc.run").unwrap().clone();
     let wait = crate::toolrun::build_hold::WAIT.as_secs();
