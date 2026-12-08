@@ -184,7 +184,7 @@ pub(crate) fn mark_of(author: u64, owner: bool) -> OwnerMark {
 }
 
 /// The owner's channel binding, as the bindings file makes it.
-pub(crate) fn trust(r: &Rig) {
+pub(super) fn trust(r: &Rig) {
     r.core.runner.place_rule.bind(vec![BoundPlace {
         target: format!("discord:{TRUSTED}"),
         name: "#lab".into(),
