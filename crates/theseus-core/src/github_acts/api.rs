@@ -94,7 +94,7 @@ impl Acts {
                 .iter()
                 .filter_map(|e| e.get("message").and_then(Value::as_str))
                 .take(3)
-                .map(|m| self.clean(m).chars().take(300).collect::<String>())
+                .map(|m| crate::scrub::safe::head(&self.clean(m), 300).0.to_string())
                 .collect();
             return Err(Failed::before(format!(
                 "GitHub refused it ({status}): {}",

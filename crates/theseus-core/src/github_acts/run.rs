@@ -278,12 +278,9 @@ fn same_pull(i: &Input, node: &Value, id: &str) -> Result<(), Failed> {
 
 /// The first characters of what GitHub says, on one line.
 fn head(s: &str) -> String {
-    let one: String = s
-        .chars()
-        .take(ECHO)
-        .map(|c| if c == '\n' { ' ' } else { c })
-        .collect();
-    match s.chars().count() > ECHO {
+    let (cut, more) = crate::scrub::safe::head(s, ECHO);
+    let one = cut.replace('\n', " ");
+    match more {
         true => format!("{one}…"),
         false => one,
     }
