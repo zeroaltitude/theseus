@@ -1,0 +1,7 @@
+$ theseus budgets --by day forgive corr_1
+--- requests
+ null
+--- stdout
+--- stderr
+theseus: --by, --since, --until and --session read spend: they take no subcommand
+--- exit 1

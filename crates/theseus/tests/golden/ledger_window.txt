@@ -1,0 +1,8 @@
+$ theseus ledger -k action.failed --since 2026-12-01T00:00:00-07:00 --until 2026-12-02T00:00:00-07:00
+--- requests
+ledger.tail {"kind":"action.failed","n":20,"session_id":null,"since_ms":1796108400000,"until_ms":1796194800000}
+--- stdout
+  2040  17:53:20.123  action.failed                                         {"producer":"harness:proc.run"}
+--- stderr
+[2048 rows total]
+--- exit 0
