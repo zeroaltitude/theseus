@@ -404,6 +404,7 @@ impl Board {
             return fail(format!("{name} is not ready: the core is not built"));
         };
         let target = tc.target.cloned();
+        let class = tc.class;
         match name {
             THESEUS => {
                 let parts = match theseus::parts_of(input) {
@@ -428,7 +429,8 @@ impl Board {
                 Box::pin(async move {
                     let mut said = theseus::words(&core, target.as_ref(), &parts, &ask);
                     let (more, log, titled) =
-                        theseus::programs(&core, &system, &parts, &input, scrubber, cuts).await;
+                        theseus::programs(&core, &system, &parts, &input, scrubber, cuts, class)
+                            .await;
                     said.push_str(&more);
                     if parts.contains(&"view") {
                         // Its proof walks the store: on the blocking pool, as the owner's `view.show`.

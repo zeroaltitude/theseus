@@ -1,0 +1,9 @@
+$ theseus budgets --since 2026-12-01T00:00:00-07:00
+--- requests
+ledger.spend {"by":"day","since_ms":1796108400000}
+--- stdout
+spend by day over the whole record · the sessions' own turns: imported sessions have no cost recorded (never zero); Jev's judgments are on Jev's day budget
+no turns
+total: $0.0000 over 0 turns in 0 sessions
+--- stderr
+--- exit 0
