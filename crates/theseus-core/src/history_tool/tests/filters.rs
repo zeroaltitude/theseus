@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 use theseus_ontology::{Category, CategoryId, MemberList, Membership, Origin, Record};
 
 use super::super::exclude::Terms;
-use super::{answer, args, ex, noon_nov, pov, put, Board, Ex, DM, HERE};
+use super::{answer, args, ex, noon_nov, pov, put, Board, Ex, HERE};
 use crate::content::{Flag, ItemKind, Label};
 use crate::item_labels::{self, ItemLabels};
 use crate::tests_imports::{episode, import, index_over};
@@ -404,6 +404,11 @@ async fn an_erased_tag_stays_gone() {
     let both = |v: Value| found(&r.core, &me, &f, v);
     assert_eq!(both(json!({"label": "topic:reefs"})).await, vec![0, 1]);
     crate::import::write::erase(&r.core.store, "tern-2026", Some("a test"), "cli").unwrap();
+    // A category's own page lists no session of an erased tag either.
+    let listed = ask(&r.core, &me, json!({"label": "topic:reefs"}))
+        .await
+        .unwrap();
+    assert_eq!(shown(&f, &listed), vec![0], "{listed}");
     for v in [
         json!({}),
         json!({"label": "topic:reefs"}),
@@ -624,8 +629,6 @@ async fn an_exclude_leaves_labelled_exchanges_off_a_page_and_never_adds_one() {
             .unwrap();
         assert!(handles(&sub).is_subset(&handles(&all)), "{names}");
     }
-    // A words search keeps to the page's exchanges: an excluded one is not found by its words.
-    let _ = DM;
 }
 
 /// The names: any case, commas or spaces, a list; `personal` is a content label and a sensitivity; an unknown one
@@ -646,4 +649,102 @@ fn the_names_are_read_in_any_case_and_an_unknown_one_is_refused() {
             "{said}"
         );
     }
+}
+
+/// An open takes `exclude`, and nothing that narrows a search: `include` and `source` beside an open would read
+/// as filters that held, so they are refused, whatever the place says.
+#[tokio::test]
+async fn include_and_source_are_refused_beside_an_open() {
+    let r = rig();
+    let me = crate::tests_places::session(&r.core, None);
+    let f = four(&r.core);
+    for extra in [
+        json!({"include": "partner:osprey"}),
+        json!({"source": "no-such-source"}),
+        json!({"include": "bogus"}),
+    ] {
+        let mut v = json!({"place": "import", "open": f.ids[1].clone()});
+        for (k, x) in extra.as_object().unwrap() {
+            v[k] = x.clone();
+        }
+        let said = ask(&r.core, &me, v.clone()).await.expect_err("refused");
+        assert!(
+            said.contains("not an open") || said.contains("not a label"),
+            "{said}"
+        );
+        v.as_object_mut().unwrap().remove("place");
+        assert!(ask(&r.core, &me, v).await.is_err());
+    }
+    // `exclude` beside an open stays.
+    let said = ask(
+        &r.core,
+        &me,
+        json!({"place": "import", "open": f.ids[1].clone(), "exclude": "partner:osprey"}),
+    )
+    .await
+    .unwrap();
+    assert!(said.contains("the reef notes 2"), "{said}");
+}
+
+/// A stand-in index that keeps to the sessions a query names, as the real one does.
+fn index_honoring(core: &Arc<Core>, all: Vec<String>) -> crate::recall::Ask {
+    let base = index_over(core, all);
+    Arc::new(move |p| {
+        let only = p.filters.sessions.clone();
+        let fut = base(p);
+        Box::pin(async move {
+            let mut r = fut.await?;
+            if !only.is_empty() {
+                r.hits.retain(|h| only.contains(&h.session_id));
+            }
+            Ok(r)
+        })
+    })
+}
+
+/// The window of sessions a book or a span makes (the newest 500) is the same call's with an exclude: an exclude
+/// leaves sessions out of it and never lets an older one in. An include, as `book` does, selects before the cut.
+#[tokio::test]
+async fn an_exclude_never_lets_an_older_session_into_the_search_window() {
+    let r = rig();
+    let me = crate::tests_places::session(&r.core, None);
+    // 500 newer conversations a partner's, one older public one holding the only `needleword`.
+    let mut eps: Vec<Value> = (0..500)
+        .map(|n| {
+            let mut v = ep(100 + n, ("public", Some("osprey")), "claude-cli", false);
+            v["as_of"] = json!({"start": "2026-03-03T18:00:00Z", "end": "2026-03-03T18:00:00Z"});
+            v["hash"] = json!(crate::import::episode::hash_of(&v));
+            v
+        })
+        .collect();
+    let mut old = ep(9, ("public", None), "claude-cli", false);
+    old["as_of"] = json!({"start": "2026-01-01T18:00:00Z", "end": "2026-01-01T18:00:00Z"});
+    old["messages"][0]["text"] = json!("a needleword in the oldest conversation");
+    old["hash"] = json!(crate::import::episode::hash_of(&old));
+    eps.push(old);
+    let ids = import(&r.core, &eps);
+    r.core
+        .runner
+        .memory
+        .set_ask(index_honoring(&r.core, ids.clone()));
+    let oldest = ids[500].clone();
+    let search = |extra: Value| {
+        let mut v = json!({"place": "import:casebook", "words": "needleword"});
+        for (k, x) in extra.as_object().unwrap() {
+            v[k] = x.clone();
+        }
+        ask(&r.core, &me, v)
+    };
+    let plain = search(json!({})).await.unwrap();
+    assert!(
+        !plain.contains(&oldest),
+        "the newest 500 are searched: {plain}"
+    );
+    for exclude in ["partner", "partner:osprey", "partner:other"] {
+        let page = search(json!({"exclude": exclude})).await.unwrap();
+        assert!(!page.contains(&oldest), "{exclude}: {page}");
+    }
+    // An include selects the sessions first, as a book does: the older public one is then in the window.
+    let page = search(json!({"include": "public"})).await.unwrap();
+    assert!(page.contains(&oldest), "{page}");
 }

@@ -654,6 +654,7 @@ fn walk(
         if it.filed {
             if !lens.cut.names(&it.session)
                 && lens.in_scope_session(&it.session)
+                && !super::exclude::erased(lens.store, &it.session)
                 && !lens.exclude.session(lens.store, &it.session)
             {
                 out.shown.push((it, None));

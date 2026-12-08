@@ -74,13 +74,21 @@ pub(super) fn named(a: &HistoryArgs) -> Option<Option<String>> {
 /// that gives one without the import place is refused, never read wider than it asked.
 pub(super) fn refuse_unused(a: &HistoryArgs) -> Result<(), String> {
     let given = |s: &Option<String>| s.as_deref().is_some_and(|s| !s.trim().is_empty());
-    match named(a) {
-        None if given(&a.source) || given(&a.include) => Err(
+    if !(given(&a.source) || given(&a.include)) {
+        return Ok(());
+    }
+    match (named(a), &a.open) {
+        (Some(_), None) => Ok(()),
+        (_, Some(_)) => Err(
+            "source and include narrow a search of the imported conversations, not an open: call again without \
+             them (exclude works on an open)"
+                .into(),
+        ),
+        (None, None) => Err(
             "source and include narrow the imported conversations: call again with place \"import\" (exclude \
              works on any read)"
                 .into(),
         ),
-        _ => Ok(()),
     }
 }
 
@@ -132,7 +140,7 @@ fn held_by(
 fn passes(
     store: &crate::store::Store,
     session: &str,
-    (source, narrow): (Option<&str>, &Narrow),
+    (source, (include, exclude)): (Option<&str>, (&[LabelTerm], &[LabelTerm])),
 ) -> bool {
     let Ok(Some(r)) = store.get_session::<SessionRecord>(session) else {
         return false;
@@ -142,7 +150,7 @@ fn passes(
     };
     i.erased.is_none()
         && source.is_none_or(|s| i.source == s)
-        && exclude::passes(&narrow.include, &narrow.exclude, i)
+        && exclude::passes(include, exclude, i)
 }
 
 /// What a page's continuation names: the search's own place, and the offset its next page starts at.
@@ -195,9 +203,12 @@ pub(super) async fn read(
         }
     };
     let held = held_by(core, a, &lens.cuts)?;
+    // The catalog is asked only for what the call keeps: `exclude` is applied to each hit below, so it can leave
+    // sessions out of the search's window and never let an older one into it.
+    let include = included(a)?;
+    let exclude = lens.exclude.terms().labels.clone();
     let narrow = Narrow {
-        include: included(a)?,
-        exclude: lens.exclude.terms().labels.clone(),
+        include: include.clone(),
     };
     let source = a.source.as_deref().map(str::trim).filter(|s| !s.is_empty());
     let scope = Scope {
@@ -219,10 +230,11 @@ pub(super) async fn read(
     hits.retain(|h| {
         ids.as_ref()
             .is_none_or(|ids| ids.contains(h.session_id.as_str()))
-            && passes(&core.store, &h.session_id, (source, &narrow))
+            && passes(&core.store, &h.session_id, (source, (&include, &exclude)))
             && !lens.exclude.node(&core.store, &h.node_id)
     });
     let kept = hits.len();
+    let left_out = found - kept;
     hits.retain(|h| !lens.cut.names(&h.session_id) && lens.in_scope_session(&h.session_id));
     let (lines, nodes, _) = project(&core.store, hits, &lens.cuts);
     // Every hit the ranking gave that is not a line: a cut's, or one whose node could not be read now.
@@ -231,6 +243,9 @@ pub(super) async fn read(
         (None, true) => Some(format!(
             "the category holds more sessions than a search reads: the newest {} filed were searched",
             category::HOLDERS_MOST
+        )),
+        (None, false) if left_out > 0 => Some(format!(
+            "{left_out} of the best hits held a label this call leaves out, so fewer are shown"
         )),
         (other, _) => other,
     };

@@ -175,6 +175,16 @@ impl Exclude {
     }
 }
 
+/// Whether session `id` is an imported one whose tag was erased: none of it is listed, whatever else holds it.
+/// A record that cannot be read counts as erased.
+pub(crate) fn erased(store: &Store, id: &str) -> bool {
+    match store.get_session::<SessionRecord>(id) {
+        Ok(Some(r)) => r.imported.as_deref().is_some_and(|i| i.erased.is_some()),
+        Ok(None) => false,
+        Err(_) => true,
+    }
+}
+
 /// Whether an imported session's labels hold any of `terms`.
 pub(crate) fn holds(terms: &[LabelTerm], i: &crate::import::ImportedFrom) -> bool {
     let l = &i.labels;

@@ -22,14 +22,21 @@ separated by commas or spaces, or as a list. `personal` is both a content label 
 
 ## What they cannot do
 
-- **They only narrow.** What an exclude or an include reads is inside what the same call reads without it.
-  Nothing a filter names is added, and a filter that holds nothing it knows is an error, never a no-op: a name the
-  tool does not know is refused with the list of names; `source` and `include` on a read that is not an import
-  search are refused (they would narrow nothing, and so read wider than asked). An empty string is no filter.
+- **They only narrow.** Every hit a filtered call returns is one the same call without the filter could have
+  read (all of history, or the sessions of its book, topic or span), and holds none of the excluded labels. An
+  exclude is applied to each hit, never to the catalog's list of sessions: it can leave sessions out of the search's
+  window (the newest 500 of a book's, a topic's or a span's, the newest 2,000 filed under a category) and never lets
+  an older one into it; when it leaves out some of the best hits the page says fewer are shown. `include`, `source`
+  and `label` are selectors, as `book` is: they choose the sessions before the window is cut, so `source: "wiki"`
+  searches the newest wiki conversations, not the wiki ones among the newest. A filter that holds nothing it knows
+  is an error, never a no-op: a name the tool does not know is refused with the list of names; `source` and `include`
+  on a read that is not an import search, or beside an `open`, are refused (they would narrow nothing, and so read
+  wider than asked). An empty string is no filter.
 - **An exclude beats an include.** A label both included and excluded is left out.
 - **A read that cannot tell leaves the item out.** A record that fails to read counts as holding the label.
-- **Erased tags stay gone.** An erased import is not listed by the catalog, its nodes are tombstones, and a hit
-  is checked again against its session's own record (`erased` is refused).
+- **Erased tags stay gone.** An erased import is not listed by the catalog, a category's page does not list it
+  (`exclude::erased`), its nodes are tombstones, and a hit is checked again against its session's own record
+  (`erased` is refused).
 - **A category holding no imported session reads nothing**, never every session (`import.sessions` reads an empty
   list of ids as "all", so the list is never sent empty).
 - **No default.** With none of them, nothing is left out. The partner label is the only guard when a call wants
@@ -40,9 +47,9 @@ separated by commas or spaces, or as a list. `personal` is both a content label 
 
 - **The import search** (`history_tool/imports.rs`): `label` resolves the category as `category::resolve` does
   (the newest 2,000 sessions that hold it, from the reverse keys); `source`, `label` and the labels go to
-  `import.sessions` through `Core::import_sessions_narrowed` (`import/catalog.rs`, `Narrow`), which lists the
-  sessions the words are searched in (`memory_lookup.rs`, the newest 500 of them: the page says so when it cut);
-  every hit is then read against its own session record and dropped when it fails any of them, whatever the
+  `import.sessions` (`import/catalog.rs`, `Narrow`: the include labels), which lists the sessions the words are
+  searched in (`memory_lookup.rs`, the newest 500 of them: the page says so when it cut); every hit is then read
+  against its own session record and dropped when it fails any of them (the exclude among them), whatever the
   catalog said. A message carrying an excluded content label is dropped too.
 - **An exchange page** (`page::Lens::opens`, the one test of a page, a category's lines and an open): an exchange
   is left out when its turn is touched under an excluded content label's root, at the time it is keyed under

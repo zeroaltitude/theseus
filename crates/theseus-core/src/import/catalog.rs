@@ -689,25 +689,27 @@ impl LabelTerm {
     }
 }
 
-/// What a query keeps beside `ImportSessionsParams`: the episodes holding at least one `include` label (any,
-/// when none is given) and none of the `exclude` labels. Both only narrow what the params keep.
+/// What a query keeps beside `ImportSessionsParams`: the episodes holding at least one `include` label (any, when
+/// none is given). It selects, as `source`, `book` and `topic` do, before a page or a search's window is cut; what a
+/// call leaves out (`exclude`) is never asked of the catalog, so it never lets an older session into the window.
 #[derive(Debug, Clone, Default)]
 pub struct Narrow {
     pub include: Vec<LabelTerm>,
-    pub exclude: Vec<LabelTerm>,
 }
 
 impl Narrow {
     pub fn is_empty(&self) -> bool {
-        self.include.is_empty() && self.exclude.is_empty()
+        self.include.is_empty()
     }
 
     fn admits(&self, cat: &Catalog, r: &Row) -> bool {
         let sens = r.keys[3].map_or("", |n| cat.dict.names[D_SENS][n as usize].as_str());
         let partner = r.texts[2].map(|n| &*cat.texts.names[n as usize]);
-        let holds = |t: &LabelTerm| t.holds(sens, partner, r.credential_redacted);
-        (self.include.is_empty() || self.include.iter().any(holds))
-            && !self.exclude.iter().any(holds)
+        self.include.is_empty()
+            || self
+                .include
+                .iter()
+                .any(|t| t.holds(sens, partner, r.credential_redacted))
     }
 }
 
@@ -716,7 +718,7 @@ pub fn query(cat: &Catalog, p: &ImportSessionsParams) -> Answer {
     query_with(cat, p, &Narrow::default())
 }
 
-/// [`query`], with the labels of `narrow` kept or left out before anything is counted or paged.
+/// [`query`], with the labels of `narrow` kept before anything is counted or paged.
 pub fn query_with(cat: &Catalog, p: &ImportSessionsParams, narrow: &Narrow) -> Answer {
     let rows = &cat.rows;
     let want = Wants::of(&cat.dict, p);
