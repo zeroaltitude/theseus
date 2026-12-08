@@ -211,9 +211,34 @@ fn task_at(r: &Rig, place: &str) -> String {
     rec.session_id
 }
 
-/// What the call in `sid` came to.
+/// What the call in `sid` came to; a call that came to no result says so, so the tool and the case
+/// that made none are named by the assertion that reads it.
 fn said(r: &Rig, sid: &str) -> (ResultStatus, String) {
-    r.result(sid)
+    let nodes = r.core.store.session_nodes(sid).unwrap();
+    let got = nodes.into_iter().find_map(|(_, n)| match n.body {
+        crate::node::Body::ToolResult {
+            tool_use_id,
+            status,
+            content,
+            parts,
+            ..
+        } if tool_use_id == "p1" => Some((
+            status,
+            crate::tests_places::kept_text(&r.core, content, &parts),
+        )),
+        _ => None,
+    });
+    got.unwrap_or((ResultStatus::Error, NO_RESULT.into()))
+}
+
+/// What [`said`] says of a call that came to no result at all.
+const NO_RESULT: &str = "(the call came to no result)";
+
+/// [`said`], for a call that must have come to a result: the tool and the case are named if not.
+fn got(r: &Rig, sid: &str, tool: &str, case: &str) -> (ResultStatus, String) {
+    let (status, text) = said(r, sid);
+    assert_ne!(text, NO_RESULT, "{tool}, {case}: no result");
+    (status, text)
 }
 
 /// One call of `tool`, with `input`, in a session at `place` arriving as `mark`.
@@ -221,8 +246,8 @@ async fn call(
     r: &Rig,
     tool: &str,
     input: &Value,
-    place: Option<&str>,
-    mark: Option<OwnerMark>,
+    (place, mark): (Option<&str>, Option<OwnerMark>),
+    case: &str,
 ) -> (ResultStatus, String) {
     r.arrives_as(mark);
     let sid = match place {
@@ -231,7 +256,7 @@ async fn call(
     };
     r.turn_with(&theseus_tools::wire_name(tool), &sid, input.clone())
         .await;
-    said(r, &sid)
+    got(r, &sid, tool, case)
 }
 
 /// A rig for one tool: trusted channel bound, the model ready for what the tool may ask of it.
@@ -257,7 +282,14 @@ async fn every_tool_is_the_owners_in_a_trusted_place_on_his_own_turn_and_no_one_
         let guest = Some(mark_of(GUEST, false));
 
         // The owner's turn in his trusted channel.
-        let (status, text) = call(&r, tool, input, Some(TRUSTED), own.clone()).await;
+        let (status, text) = call(
+            &r,
+            tool,
+            input,
+            (Some(TRUSTED), own.clone()),
+            "his turn in a trusted channel",
+        )
+        .await;
         assert!(
             !walled(&text),
             "{tool}, his turn in a trusted channel: {status:?} {text}"
@@ -280,7 +312,7 @@ async fn every_tool_is_the_owners_in_a_trusted_place_on_his_own_turn_and_no_one_
         );
 
         // Another person's turn in it.
-        let (status, text) = call(&r, tool, input, Some(TRUSTED), guest.clone()).await;
+        let (status, text) = call(&r, tool, input, (Some(TRUSTED), guest.clone()), "a guest").await;
         assert_eq!(status, ResultStatus::Error, "{tool}, a guest: {text}");
         assert!(
             text.contains(wall::OTHERS_TAIL) && text.contains(shown(tool)),
@@ -292,7 +324,7 @@ async fn every_tool_is_the_owners_in_a_trusted_place_on_his_own_turn_and_no_one_
         let task = task_at(&r, TRUSTED);
         r.turn_with(&theseus_tools::wire_name(tool), &task, input.clone())
             .await;
-        let (status, text) = said(&r, &task);
+        let (status, text) = got(&r, &task, tool, "a task");
         assert_eq!(status, ResultStatus::Error, "{tool}, a task: {text}");
         assert!(
             text.contains("not for a task's session"),
@@ -300,7 +332,14 @@ async fn every_tool_is_the_owners_in_a_trusted_place_on_his_own_turn_and_no_one_
         );
 
         // A shared channel, his own turn.
-        let (status, text) = call(&r, tool, input, Some(SHARED), own.clone()).await;
+        let (status, text) = call(
+            &r,
+            tool,
+            input,
+            (Some(SHARED), own.clone()),
+            "a shared channel",
+        )
+        .await;
         assert_ne!(status, ResultStatus::Ok, "{tool}, a shared channel: {text}");
         assert!(
             text.contains("not offered in a shared place") || walled(&text),
@@ -310,9 +349,16 @@ async fn every_tool_is_the_owners_in_a_trusted_place_on_his_own_turn_and_no_one_
         // His DM, and the terminal, as before.
         r.in_person();
         r.arrives_as(None);
-        let (_, text) = call(&r, tool, input, Some(&format!("dm:{OWNER}")), None).await;
+        let (_, text) = call(
+            &r,
+            tool,
+            input,
+            (Some(&format!("dm:{OWNER}")), None),
+            "his DM",
+        )
+        .await;
         assert!(!walled(&text), "{tool}, his DM: {text}");
-        let (_, text) = call(&r, tool, input, None, None).await;
+        let (_, text) = call(&r, tool, input, (None, None), "the terminal").await;
         assert!(!walled(&text), "{tool}, the terminal: {text}");
     }
 }
@@ -362,8 +408,8 @@ async fn a_place_the_owner_did_not_mark_private_stays_a_shared_one() {
             &r,
             "look.theseus",
             &json!({}),
-            Some(&place),
-            Some(mark_of(OWNER, true)),
+            (Some(&place), Some(mark_of(OWNER, true))),
+            &place,
         )
         .await;
         assert_ne!(status, ResultStatus::Ok, "{place}: {text}");
