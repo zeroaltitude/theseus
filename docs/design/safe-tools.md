@@ -55,7 +55,11 @@ It was not inside the **tool-loading budgets** (`first_request::TOOLS_*`, which 
 - **The look family's tripwire** (`tests_look`: a family loaded by default only if it costs under 400 tokens, its cost bounded
   above) read 1,350; `look.theseus`'s two parts brought it to 1,523, so the bound is 1,550. **That is a ceiling raised, and
   the owner said yes to it: "Option 1, all yes here", 2026-12-05 17:00 MST.** The keel guard does not see a range literal, so
-  that yes, and this line, are the record (there is no `Keel:` trailer for it).
+  that yes, and this line, are the record (there is no `Keel:` trailer for it). **Raised again, 1,550 to 1,800, with the owner's
+  yes of 2026-12-08 08:48 MST ("A: yes")**: `look.work`'s new filters (digest, task search, `since`, `ended`, `all`, `id`,
+  routine `runs`; data-gap lane 3, issue 86) measured the family at 1,654, and the rule is the figure and a tenth over, to the
+  hundred. The family stays deferred (it adds 0 to every first request; `first_request.rs`'s budgets are untouched), and the
+  keel guard does not see the literal, so this line is the record.
 
 **Decided (issue 77, line 4; the owner's "a) yes" of 2026-12-06 00:29):** the tool-loading budgets are raised by what the
 tools cost and a tenth over, to the nearest hundred, which is the rule the first request's own budgets follow
