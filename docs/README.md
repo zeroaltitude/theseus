@@ -35,6 +35,8 @@
 - **[cli.md](cli.md)**, **[discord.md](discord.md)** and **[glossary.md](glossary.md)**: every `theseus` command by
   the job it does, every Discord slash command by the same measure, and the words
   Theseus uses (thread, mode, place, surface and the rest) as the code uses them.
+- **[defcon.md](defcon.md)**: DEFCON, the Theseus-wide alert that notifies only: its four levels, the signals that
+  move it, its judge and floor, decay, the owner's acknowledgement and Lock, and where it is shown.
 - **[setup.md](setup.md)**: one command from a checkout to a running daemon (`scripts/setup.sh`): what it needs,
   what each step does, where the config lives and the order theseusd looks for it, a second daemon beside yours,
   and the same steps by hand.

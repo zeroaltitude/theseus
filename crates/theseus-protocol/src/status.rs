@@ -151,6 +151,11 @@ pub struct HealthResult {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub push: Option<PushStatus>,
+    /// DEFCON (issue 87): the level, the open signals, and why it could not be computed when it could not. Absent
+    /// from a daemon before it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub defcon: Option<crate::defcon::DefconStatus>,
     /// The AWS accounts the config binds (AWS design §3.10), each as its check left it; or none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]

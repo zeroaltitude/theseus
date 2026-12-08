@@ -213,7 +213,8 @@ impl ActRefused<'_> {
             | Act::Watch { .. }
             | Act::UndoAllow { .. }
             | Act::Settings { .. }
-            | Act::Told { .. } => None,
+            | Act::Told { .. }
+            | Act::Defcon { .. } => None,
         }
     }
 }
@@ -256,7 +257,8 @@ impl Fact for ActRefused<'_> {
             | Act::Watch { what, .. }
             | Act::UndoAllow { what }
             | Act::Settings { what }
-            | Act::Told { what } => {
+            | Act::Told { what }
+            | Act::Defcon { what, .. } => {
                 json!({"act": act.method(), "what": what, "who": r.who, "via": r.via,
                        "why": r.why, "by": self.by})
             }
@@ -355,6 +357,7 @@ impl Fact for ActRefused<'_> {
             Act::Told { what } => format!(
                 "{what}, from {who} through {via}, did not count: {why}. Nothing was undone."
             ),
+            Act::Defcon { what, .. } => defcon_refused(what, who, via, why),
             Act::Trust { what, .. } => format!(
                 "{what}, from {who} through {via}, did not count: {why}. The repository is as \
                  it was: nothing was granted or taken back."
@@ -551,4 +554,9 @@ pub fn within(ms: u64) -> String {
     } else {
         format!("{ms} ms")
     }
+}
+
+/// A refused DEFCON press's sentence (issue 87).
+fn defcon_refused(what: &str, who: &str, via: &str, why: &str) -> String {
+    format!("{what}, from {who} through {via}, did not count: {why}. DEFCON is as it was.")
 }

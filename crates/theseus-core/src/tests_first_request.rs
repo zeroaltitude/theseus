@@ -254,3 +254,46 @@ fn the_profile_line_fits_every_places_room() {
         );
     }
 }
+
+/// DEFCON's block (issue 87) rides in the turn's tail, after the cached prefix, which the census does not read, so its
+/// cost is counted here the census's own way, as the profile line's is, and added to every kind of place's first
+/// request: at the normal level (one line), and at its cap (`defcon::words::BLOCK_MAX_BYTES`, the worst a block at 3
+/// to 1 can be), on the defaults and on the owner's shape. Each figure is printed; no budget moves, and none is
+/// loosened: a place the block would put past its guideline fails here.
+#[test]
+fn the_defcon_block_fits_every_places_room() {
+    let worst = "x".repeat(crate::defcon::words::BLOCK_MAX_BYTES);
+    let blocks = [
+        ("at 4", crate::defcon::words::NORMAL_LINE.to_string()),
+        ("at its cap", worst),
+    ];
+    for (shape, toml) in [("defaults", None), ("the owner's shape", Some(OWNER_SHAPE))] {
+        let (core, _dir) = match toml {
+            None => rig(),
+            Some(t) => rig_of(t),
+        };
+        let rates =
+            crate::catalog::TokenRates::of(&core.cfg.profile(&core.cfg.model.live).unwrap().model);
+        for place in PLACES {
+            let Some(max) = guideline(place) else {
+                continue;
+            };
+            let first = core.first_request(place).unwrap().tokens;
+            for (at, block) in &blocks {
+                // The block is a part of the now block: its own text and the blank line before it.
+                let cost = ((block.len() + 2) as f64 / rates.text).ceil() as u64;
+                eprintln!(
+                    "defcon block, {shape}, {place}, {at}: {cost} tokens; first request {first} -> {} (budget {}, guideline {max}){}",
+                    first + cost,
+                    budget(place).unwrap_or(0),
+                    pressure(first + cost, max)
+                );
+                assert!(
+                    first + cost <= max,
+                    "{shape}, {place}: {} tokens with DEFCON's block {at}, over its guideline of {max}",
+                    first + cost
+                );
+            }
+        }
+    }
+}

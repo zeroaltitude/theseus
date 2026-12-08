@@ -1319,6 +1319,9 @@ pub(crate) enum Act<'a> {
     /// general rule, the owner from a private place. `what` names it: `the
     /// undo of note out_…`.
     Told { what: &'a str },
+    /// The owner's press on DEFCON's card (issue 87): an acknowledgement, or his Lock (`lock`). It clears or sets
+    /// the display, and locks nothing. `what` names it.
+    Defcon { what: &'a str, lock: bool },
 }
 
 impl Act<'_> {
@@ -1352,6 +1355,8 @@ impl Act<'_> {
             Act::UndoAllow { .. } => theseus_protocol::method::UNDO_ALLOW,
             Act::Settings { .. } => theseus_protocol::method::CONFIG_HISTORY,
             Act::Told { .. } => theseus_protocol::method::TOLD_UNDO,
+            Act::Defcon { lock: false, .. } => theseus_protocol::method::DEFCON_ACK,
+            Act::Defcon { lock: true, .. } => theseus_protocol::method::DEFCON_LOCK,
         }
     }
 }

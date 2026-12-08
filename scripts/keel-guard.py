@@ -208,6 +208,13 @@ KEEL_FILES = (
     "crates/theseus-core/src/peer.rs",
     "crates/theseus-core/src/peer_proc.rs",
     "crates/theseusd/src/web.rs",
+    # DEFCON (issue 87, the signed work-hosts design, question 8): the signal classifier that decides what is a hard
+    # or a soft signal, the floor and every rule that moves the displayed level, and the judge's pack, which the
+    # nightly learning loop leaves alone. Loosening any of them is how the display could be shown better than the
+    # rows say; each is the owner's to change.
+    "crates/theseus-core/src/defcon/signals.rs",
+    "crates/theseus-core/src/defcon/floor.rs",
+    "crates/theseus-judge/packs/defcon.v1.toml",
 )
 KEEL_PREFIXES = ("crates/theseus-exam/exam/",)
 # The locked DM task flow's golden (theseus-s1hgd): the directory, so a second golden is held when it is born and no

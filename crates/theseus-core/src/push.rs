@@ -167,8 +167,18 @@ struct Frame {
 /// ledger row nobody reads is not copied (`work::wanted`). The kernel
 /// calls it for its frames, and the core's store for its own (a turn's rows,
 /// a session's and a task's record).
-fn observer(tx: mpsc::UnboundedSender<Option<Frame>>) -> Observer {
+fn observer(
+    tx: mpsc::UnboundedSender<Option<Frame>>,
+    defcon: Arc<tokio::sync::Notify>,
+) -> Observer {
     Arc::new(move |c: Committed<'_>| {
+        // DEFCON's tender reads its signal rows itself: a frame holding one only wakes it (issue 87).
+        if c.records
+            .iter()
+            .any(|r| r.kind == kinds::LEDGER && crate::defcon::watched(&r.payload))
+        {
+            defcon.notify_one();
+        }
         if !c.records.iter().any(|r| match r.kind {
             kinds::EXECUTION | kinds::ACTION | kinds::TASK | kinds::SESSION => true,
             kinds::LEDGER => work::wanted(&r.payload),
@@ -295,7 +305,7 @@ impl Push {
                 let t = Instant::now();
                 if self.applier.lock().unwrap().is_none() {
                     let (tx, rx) = mpsc::unbounded_channel::<Option<Frame>>();
-                    let o = observer(tx.clone());
+                    let o = observer(tx.clone(), core.runner.defcon.wake.clone());
                     if !core.kernel.observe(o.clone()) || !core.store.observe(o) {
                         anyhow::bail!("the kernel's observer is installed already");
                     }

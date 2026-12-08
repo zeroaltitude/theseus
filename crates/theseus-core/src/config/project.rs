@@ -51,7 +51,8 @@ pub struct ProjectConfig {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_tokens: Option<u64>,
     /// Whether each request's tail carries the date and the git state
-    /// (`turn/env_tail.rs`, `docs/design/project-context.md` §4). Absent:
+    /// (`turn/env_tail.rs`, `docs/design/project-context.md` §4), and DEFCON's
+    /// line beside them (issue 87, `defcon/words.rs`). Absent:
     /// on. Off, a request is what it was before, byte for byte.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tail_facts: Option<bool>,

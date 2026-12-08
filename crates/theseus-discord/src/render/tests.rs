@@ -177,6 +177,32 @@ fn a_session_with_no_labels_has_the_footer_it_always_had() {
     assert!(!plain.contains("remove"), "{plain}");
 }
 
+/// Every reply's footer says DEFCON at every level, `DEFCON 4` included (issue 87), after the labels and
+/// before `[inspect]`; a daemon before it sends none, and the footer is the one it was.
+#[test]
+fn the_footer_says_defcon_at_every_level() {
+    for (level, hard, soft, words) in [
+        (4, 0, 0, "DEFCON 4"),
+        (3, 0, 2, "DEFCON 3 · 2 soft"),
+        (2, 1, 0, "DEFCON 2 · 1 hard"),
+        (1, 2, 1, "DEFCON 1 · 2 hard · 1 soft"),
+    ] {
+        let mut with = ended("t1", None);
+        with["inspect_url"] = json!("http://localhost:17433/session/s/turn/t1");
+        with["defcon"] = json!({"level": level, "hard": hard, "soft": soft});
+        let f = footer(&result_of(with));
+        assert!(
+            f.ends_with(&format!(
+                " · 4.2 s · {words} · [inspect](<http://localhost:17433/session/s/turn/t1>)"
+            )),
+            "{f}"
+        );
+        assert_eq!(f.lines().count(), 1, "one line: {f}");
+    }
+    let old = footer(&result_of(ended("t2", None)));
+    assert!(!old.contains("DEFCON"), "{old}");
+}
+
 /// The footer links to its turn in the cockpit (theseus-x9swu): a masked
 /// link, angle brackets and all so Discord draws no embed, on the footer's
 /// one line, from the result's `inspect_url`; none without one.

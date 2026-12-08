@@ -37,6 +37,7 @@ pub mod allow_said;
 pub mod categorize;
 pub mod compare;
 pub mod content;
+pub mod defcon;
 pub mod delay;
 pub mod families;
 pub mod gate;
@@ -134,6 +135,8 @@ pub const WIRED: &[(&str, PackMode)] = &[
     // word, 2026-11-12, "i would like it wired and switched on". `[judge]
     // reversibility = false` lowers it to shadow without a build.
     (undo::PACK_NAME, PackMode::Live),
+    // DEFCON's judge (issue 87): it notifies only, and nothing reads its answer but the display, under the floor.
+    (defcon::PACK, PackMode::Live),
 ];
 
 /// The mode `WIRED` gives `pack` (shadow for one it does not list).

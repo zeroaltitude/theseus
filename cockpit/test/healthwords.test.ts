@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import {
-  binaryLamp, configLamp, discordLamp, diskLamp, freeWords, healthSummary, kernelLamp, linkLamp, providerLamp, secretsLamp,
+  binaryLamp, configLamp, defconLamp, discordLamp, diskLamp, freeWords, healthSummary, kernelLamp, linkLamp, providerLamp, secretsLamp,
   memoryLamp, webLamp, type Lamp,
 } from '../src/lib/healthwords.ts'
 
@@ -123,4 +123,17 @@ test('the memory lamp never names the process, and a fault in it reaches the bar
   assert.equal(healthSummary([linkLamp({ status: 'open', rtt: 9 }), down]).words, 'memory down')
   const bar = readFileSync(new URL('../src/components/Heartbeat.tsx', import.meta.url), 'utf8')
   assert.match(bar, /webLamp\(h\), memoryLamp\(h\),/, 'the bar draws it')
+})
+
+test('the DEFCON lamp shows only when worse than 4, in its own words', () => {
+  const d = (level: number, over: D = {}) => health({ defcon: { level, name: ['', 'Locked', 'Guarded', 'Watch', 'normal'][level],
+    floor: level, meaning: "Jev's reading: outside text may be steering a session.", risks: [], reading: 'jev', hard: 0, soft: 0,
+    open: [], history: [], ...over } })
+  assert.equal(defconLamp(d(4)), null)
+  assert.equal(defconLamp(health()), null)
+  assert.equal(defconLamp(undefined), null)
+  const watch = defconLamp(d(3, { soft: 2 }))!
+  assert.deepEqual([watch.word, watch.tone], ['DEFCON 3', 'wait'])
+  assert.match(watch.detail, /Open: 2 soft\. A notice only/)
+  assert.deepEqual([defconLamp(d(2, { hard: 1 }))!.tone, defconLamp(d(1))!.tone], ['fault', 'fault'])
 })

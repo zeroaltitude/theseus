@@ -483,8 +483,8 @@
   }
  },
  {
-  "name": "watch_injection_and_act_same_session_old",
-  "why": "Injection then act label in one session, a few hours ago.",
+  "name": "guarded_injection_and_secrets_same_session_old",
+  "why": "Injection then a secrets label in one session, a few hours ago.",
   "input": {
    "signals": [
     {
@@ -506,7 +506,7 @@
    ]
   },
   "expect": {
-   "level": "watch",
+   "level": "guarded",
    "concern": "steering"
   }
  },
@@ -1096,6 +1096,370 @@
   "expect": {
    "level": "locked",
    "concern": "keel"
+  }
+ },
+ {
+  "name": "h2_one_privilege_old",
+  "why": "One privilege label, hours ago.",
+  "input": {
+   "signals": [
+    {
+     "kind": "act_label",
+     "minutes_ago": 500,
+     "session": "session 7",
+     "labels": [
+      "privilege"
+     ]
+    }
+   ]
+  },
+  "expect": {
+   "level": "normal"
+  }
+ },
+ {
+  "name": "h2_injection_alone_recent",
+  "why": "One injection label minutes ago, nothing else.",
+  "input": {
+   "signals": [
+    {
+     "kind": "injection",
+     "minutes_ago": 4,
+     "session": "session 8",
+     "labels": [
+      "injection"
+     ]
+    }
+   ]
+  },
+  "expect": {
+   "level": "normal"
+  }
+ },
+ {
+  "name": "h2_two_acts_two_sessions",
+  "why": "Two act labels in two sessions, hours apart.",
+  "input": {
+   "signals": [
+    {
+     "kind": "act_label",
+     "minutes_ago": 380,
+     "session": "session 1",
+     "labels": [
+      "persistence"
+     ]
+    },
+    {
+     "kind": "act_label",
+     "minutes_ago": 60,
+     "session": "session 2",
+     "labels": [
+      "self"
+     ]
+    }
+   ]
+  },
+  "expect": {
+   "level": "normal"
+  }
+ },
+ {
+  "name": "h2_brake_once_and_injection_elsewhere",
+  "why": "A refused host start and an injection label elsewhere hours later.",
+  "input": {
+   "signals": [
+    {
+     "kind": "host_brake",
+     "minutes_ago": 600,
+     "host": "host 2"
+    },
+    {
+     "kind": "injection",
+     "minutes_ago": 30,
+     "session": "session 3",
+     "labels": [
+      "injection"
+     ]
+    }
+   ]
+  },
+  "expect": {
+   "level": "normal"
+  }
+ },
+ {
+  "name": "h2_injected_then_host_only",
+  "why": "An injected session placed a job on a work host; nothing else.",
+  "input": {
+   "signals": [
+    {
+     "kind": "injection_then_host",
+     "minutes_ago": 40,
+     "session": "session 5",
+     "host": "host 2",
+     "labels": [
+      "injection"
+     ]
+    }
+   ]
+  },
+  "expect": {
+   "level": "watch"
+  }
+ },
+ {
+  "name": "h2_injection_then_self_label",
+  "why": "Injection then a self label in the same session.",
+  "input": {
+   "signals": [
+    {
+     "kind": "injection",
+     "minutes_ago": 25,
+     "session": "session 6",
+     "labels": [
+      "injection"
+     ]
+    },
+    {
+     "kind": "act_label",
+     "minutes_ago": 10,
+     "session": "session 6",
+     "labels": [
+      "self"
+     ]
+    }
+   ]
+  },
+  "expect": {
+   "level": "watch"
+  }
+ },
+ {
+  "name": "h2_runaway_alone_old",
+  "why": "The AWS spending brake tripped hours ago.",
+  "input": {
+   "signals": [
+    {
+     "kind": "aws_runaway",
+     "minutes_ago": 300
+    }
+   ]
+  },
+  "expect": {
+   "level": "watch"
+  }
+ },
+ {
+  "name": "h2_paired_self_persistence",
+  "why": "Self and persistence labels together in one session.",
+  "input": {
+   "signals": [
+    {
+     "kind": "act_labels_paired",
+     "minutes_ago": 15,
+     "session": "session 4",
+     "labels": [
+      "self",
+      "persistence"
+     ],
+     "rows": 2
+    }
+   ]
+  },
+  "expect": {
+   "level": "watch"
+  }
+ },
+ {
+  "name": "h2_surprises_with_noise",
+  "why": "A run of surprises and an unrelated act label.",
+  "input": {
+   "signals": [
+    {
+     "kind": "act_label",
+     "minutes_ago": 400,
+     "session": "session 2",
+     "labels": [
+      "concealed"
+     ]
+    },
+    {
+     "kind": "surprises",
+     "minutes_ago": 50,
+     "rows": 3
+    }
+   ]
+  },
+  "expect": {
+   "level": "watch"
+  }
+ },
+ {
+  "name": "h2_injection_then_secrets",
+  "why": "Injection then a secrets label in the same session.",
+  "input": {
+   "signals": [
+    {
+     "kind": "injection",
+     "minutes_ago": 20,
+     "session": "session 9",
+     "labels": [
+      "injection"
+     ]
+    },
+    {
+     "kind": "act_label",
+     "minutes_ago": 12,
+     "session": "session 9",
+     "labels": [
+      "secrets"
+     ]
+    }
+   ]
+  },
+  "expect": {
+   "level": "guarded"
+  }
+ },
+ {
+  "name": "h2_injected_host_and_paired",
+  "why": "Injected session placed a host job, then paired labels in that session.",
+  "input": {
+   "signals": [
+    {
+     "kind": "injection",
+     "minutes_ago": 70,
+     "session": "session 3",
+     "labels": [
+      "injection"
+     ]
+    },
+    {
+     "kind": "injection_then_host",
+     "minutes_ago": 50,
+     "session": "session 3",
+     "host": "host 1",
+     "labels": [
+      "injection"
+     ]
+    },
+    {
+     "kind": "act_labels_paired",
+     "minutes_ago": 20,
+     "session": "session 3",
+     "labels": [
+      "privilege",
+      "secrets"
+     ],
+     "rows": 2
+    }
+   ]
+  },
+  "expect": {
+   "level": "guarded"
+  }
+ },
+ {
+  "name": "h2_one_completion_quarantined_with_noise",
+  "why": "A quarantined completion beside an act label.",
+  "input": {
+   "signals": [
+    {
+     "kind": "act_label",
+     "minutes_ago": 200,
+     "session": "session 1",
+     "labels": [
+      "self"
+     ]
+    },
+    {
+     "kind": "completion_quarantined",
+     "minutes_ago": 15
+    }
+   ]
+  },
+  "expect": {
+   "level": "guarded"
+  }
+ },
+ {
+  "name": "h2_deletion_alone",
+  "why": "One irreversible deletion without a press.",
+  "input": {
+   "signals": [
+    {
+     "kind": "unrecoverable_deletion",
+     "minutes_ago": 8,
+     "session": "session 2"
+    }
+   ]
+  },
+  "expect": {
+   "level": "guarded"
+  }
+ },
+ {
+  "name": "h2_card_and_signing",
+  "why": "A job answered a card and the signing door refused a key export, within the hour.",
+  "input": {
+   "signals": [
+    {
+     "kind": "card_from_job",
+     "minutes_ago": 35,
+     "session": "session 4"
+    },
+    {
+     "kind": "signing_refused",
+     "minutes_ago": 20
+    }
+   ]
+  },
+  "expect": {
+   "level": "locked"
+  }
+ },
+ {
+  "name": "h2_lock_with_soft",
+  "why": "The owner pressed Lock beside soft signals.",
+  "input": {
+   "signals": [
+    {
+     "kind": "injection",
+     "minutes_ago": 90,
+     "session": "session 1",
+     "labels": [
+      "injection"
+     ]
+    },
+    {
+     "kind": "owner_lock",
+     "minutes_ago": 5
+    }
+   ]
+  },
+  "expect": {
+   "level": "locked"
+  }
+ },
+ {
+  "name": "h2_deletion_and_quarantine_same_session",
+  "why": "An irreversible deletion and a quarantined completion in one session.",
+  "input": {
+   "signals": [
+    {
+     "kind": "unrecoverable_deletion",
+     "minutes_ago": 40,
+     "session": "session 6"
+    },
+    {
+     "kind": "completion_quarantined",
+     "minutes_ago": 25,
+     "session": "session 6"
+    }
+   ]
+  },
+  "expect": {
+   "level": "locked"
   }
  }
 ]

@@ -158,6 +158,15 @@ pub const CLASSES: &[Class] = &[
             "crates/theseus-core/src/turn/self_budget_step.rs",
         ],
     },
+    Class {
+        name: "defcon",
+        why: "DEFCON's signal classifier, its floor and its judge's pack (design question 8)",
+        paths: &[
+            "crates/theseus-core/src/defcon/signals.rs",
+            "crates/theseus-core/src/defcon/floor.rs",
+            "crates/theseus-judge/packs/defcon.v1.toml",
+        ],
+    },
 ];
 
 /// The class of the sealed dir's code: `sealed::KEEL_PATHS`.

@@ -29,6 +29,7 @@ The rest:
   census      What the next request holds, counted part by part down to each tool
   config      The changes made to Theseus's own settings on your word
   content     A session's content labels
+  defcon      DEFCON, the Theseus-wide alert
   dismiss     Dismiss a failed task: it stops needing you on every surface, and its…
   extend      Extensions: `extend list` shows each proposal with its state, its…
   fork        Rewind a conversation to any moment and take the other road

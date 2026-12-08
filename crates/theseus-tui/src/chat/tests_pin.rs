@@ -62,3 +62,43 @@ async fn a_pinned_turn_says_pinned_and_the_same_model_unpinned_does_not() {
     assert_eq!(text.matches("pinned").count(), 1, "{text}");
     assert_eq!(text.matches("900 ms · Sonnet 5.5").count(), 3, "{text}");
 }
+
+/// A turn's line says DEFCON when the daemon sends it (issue 87): `900 ms · Sonnet 5.5 · DEFCON 4`, at every
+/// level, and nothing from a daemon before it.
+#[tokio::test(start_paused = true)]
+async fn a_turns_line_says_defcon() {
+    let base = super::tests::script();
+    let sent = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let script: crate::tests::Script = Arc::new(move |m, p| -> Answer {
+        if m != "turn.submit" {
+            return base(m, p);
+        }
+        let n = sent.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let r = TurnSubmitResult {
+            session_id: SID.into(),
+            turn_id: format!("turn_d{n}"),
+            output: format!("Answer {n}."),
+            model: "claude-sonnet-5-5".into(),
+            profile: "sonnet".into(),
+            elapsed_ms: 900,
+            stop_reason: "end_turn".into(),
+            defcon: (n == 0).then_some(theseus_protocol::defcon::DefconMark {
+                level: 2,
+                hard: 1,
+                soft: 0,
+            }),
+            ..Default::default()
+        };
+        Ok(serde_json::to_value(r).unwrap())
+    });
+    let mut r = Rig::with(100, 40, script).await;
+    r.ready().await;
+    r.type_text("one").await;
+    r.press(KeyCode::Enter).await;
+    r.shows("900 ms · Sonnet 5.5 · DEFCON 2 · 1 hard").await;
+    r.type_text("two").await;
+    r.press(KeyCode::Enter).await;
+    r.shows("Answer 1.").await;
+    let text = r.text();
+    assert_eq!(text.matches("DEFCON").count(), 1, "{text}");
+}

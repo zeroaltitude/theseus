@@ -4,12 +4,12 @@
 //! fixed order under one budget, counted in the view's budget before the other bands are admitted, and
 //! laid first in the block beside the message, frozen for the turn (`view_step`).
 //!
-//! - **The order** (the order of [`Name`]): the date and the place's facts, who answers, what stands here, what the
+//! - **The order** (the order of [`Name`]): the date and the place's facts, DEFCON, who answers, what stands here, what the
 //!   harness did with a yes, the pending wakes, the task graph, the day's observations, the coding hint,
 //!   the fan-out cue, the project. Facts come before hints, so a hint that differs leaves the facts' bytes
 //!   alone.
 //! - **The budget** ([`BUDGET_TOKENS`]): parts are dropped whole from the end of the order until the block
-//!   fits, and one line says which were left out. The date and the place's facts, who answers, and what
+//!   fits, and one line says which were left out. The date and the place's facts, DEFCON, who answers, and what
 //!   stands here are never dropped: the standing check fails a request without its records
 //!   (`standing::missing_here`).
 //! - **Within a turn** the block says what was true at the turn's first call. A tool that changes a task,
@@ -66,6 +66,9 @@ pub(crate) fn budget() -> u64 {
 pub(crate) enum Name {
     /// The date, the git line, the place's routes and the profiles (`env_tail::env_text`).
     Env,
+    /// DEFCON, as Jev reads it now (issue 87): one line at 4 (`defcon::words::block`). In the request's tail,
+    /// after the cached prefix, so a change of level never breaks the prompt cache; frozen for the turn.
+    Defcon,
     /// Who answers this turn (`engage::Engaged::line`).
     Persona,
     /// The records of the turn's surface (`standing::Block::here_text`).
@@ -88,8 +91,9 @@ pub(crate) enum Name {
 
 /// The fixed order of the parts: the order of `Name`.
 #[cfg(test)]
-const ORDER: [Name; 10] = [
+const ORDER: [Name; 11] = [
     Name::Env,
+    Name::Defcon,
     Name::Persona,
     Name::Standing,
     Name::Yes,
@@ -106,6 +110,7 @@ impl Name {
     pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::Env => "the date and the place's facts",
+            Self::Defcon => "DEFCON",
             Self::Persona => "who answers",
             Self::Standing => "what stands here",
             Self::Yes => "what the harness did with a yes",
@@ -120,7 +125,10 @@ impl Name {
 
     /// Never dropped for room.
     fn kept(self) -> bool {
-        matches!(self, Self::Env | Self::Persona | Self::Standing)
+        matches!(
+            self,
+            Self::Env | Self::Defcon | Self::Persona | Self::Standing
+        )
     }
 }
 
@@ -289,6 +297,11 @@ impl TurnRunner {
     pub(super) async fn now_rendered(&self, t: &Turn<'_>, session: &SessionRecord) -> Rendered {
         let mut r = Rendered::default();
         r.set(Name::Env, self.env_text(t).await);
+        // DEFCON as the tender holds it now: fixed strings and the level's own words, nothing from outside. One of
+        // the tail's facts, beside the date: `[project] tail_facts` carries both or neither (no key of its own).
+        if self.cfg.project.tail_facts() {
+            r.set(Name::Defcon, Some(self.defcon.snapshot().block));
+        }
         Self::now_routed(t, &mut r);
         r.sourced(Name::Standing, t.standing.here.as_ref().and_then(here_part));
         if self.cfg.standing.yes_fact && session.task.is_none() {
@@ -452,6 +465,7 @@ pub(crate) fn part(req: &crate::provider::ProviderRequest, head: &str) -> Option
     let at = text.find(&format!("\n\n{head}"))? + 2;
     let heads = [
         super::env_tail::HEAD,
+        "DEFCON ",
         crate::standing::HERE,
         crate::yes_fact::HEAD,
         crate::commitments::HEAD,

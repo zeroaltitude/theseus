@@ -186,7 +186,7 @@ fn the_cockpits_types_are_generated_from_the_rust_ones() {
         ContextStatus, ConfigStatus, NodeCacheHealth, PromptCacheHealth, ProfileTtl,
         ConfigRestart, SecretFailed, SecretSource, VaultToday, StartupPhase, Tightening, PolicyTightenParams,
         PolicyUntightenParams, TightenResult,
-        content::LabelView, content::LabelLink, content::ContentUnlabelParams, content::UnlabelResult, content::LabelRaised, notice::WaitingSplit, DiscordOrigin, BindingStatus, OutboxStatus,
+        content::LabelView, content::LabelLink, content::ContentUnlabelParams, defcon::DefconMark, defcon::DefconStatus, defcon::DefconSignalView, defcon::DefconStep, defcon::DefconAckParams, defcon::DefconLockParams, content::UnlabelResult, content::LabelRaised, notice::WaitingSplit, DiscordOrigin, BindingStatus, OutboxStatus,
         PlaceStatus, TelemetryStatus, KernelStatus, ChildrenStatus, GrantStatus,
         ExecutionInfo,
         BudgetInfo, ExecutionListResult, ExecutionListParams, ActionInfo, ActionListParams, ActionListResult,

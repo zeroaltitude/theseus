@@ -184,6 +184,18 @@ export function diskLamp(d: DiskStatus | undefined, summary: string): Lamp {
   }
 }
 
+/** DEFCON (issue 87), Theseus-wide and a notice only: a lamp only when it is worse than 4 (3 asks a glance, 2 and 1 a
+ *  look today), its word `DEFCON n`, its card the level's name and meaning. None at 4, and none from a daemon before it. */
+export function defconLamp(h: Health | undefined): Lamp | null {
+  const d = h?.defcon
+  if (!d || d.level >= 4) return null
+  const open = [d.hard ? `${d.hard} hard` : '', d.soft ? `${d.soft} soft` : ''].filter(Boolean).join(', ')
+  return {
+    id: 'defcon', name: 'defcon', tone: d.level === 3 ? 'wait' : 'fault', word: `DEFCON ${d.level}`,
+    detail: `DEFCON ${d.level} (${d.name}): ${d.meaning}${open ? ` Open: ${open}.` : ''} A notice only: nothing is closed by it.`,
+  }
+}
+
 const SEVERITY: Partial<Record<Tone, number>> = { fault: 2, wait: 1 }
 
 /** The lamps that need a look, the worst first (faults, then waits; in the bar's order within each), and the tone of

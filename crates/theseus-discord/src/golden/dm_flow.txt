@@ -13,7 +13,7 @@ START: run this as a background task, please
 [🔔 task.create (2) tighten:task.create|act_<id>task-1]
 --- 4 bot []
 Started.
--# sonnet · claude-sonnet-5-5 · 2 loops · 1 tool call · $<cost> this reply · $<cost> in 24 h · $<cost> in 7 days · <dur> · [inspect](<http://localhost:7433/session/<ses>/turn/<turn>>)
+-# sonnet · claude-sonnet-5-5 · 2 loops · 1 tool call · $<cost> this reply · $<cost> in 24 h · $<cost> in 7 days · <dur> · DEFCON 4 · [inspect](<http://localhost:7433/session/<ses>/turn/<turn>>)
 --- 5 bot []
 (a reply)
 Starting.

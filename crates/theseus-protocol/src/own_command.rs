@@ -134,6 +134,9 @@ pub const VERBS: &[Entry] = &[
     e("answer", &[], Act),
     // A note's Undo, from a terminal (`told.undo`): the owner's act.
     e("told", &[], Act),
+    // DEFCON (issue 87): the acknowledgement and the Lock are the owner's presses; the status runs.
+    e("defcon", &["ack", "lock"], Act),
+    e("defcon", &[], Unserved),
     e("stop", &[], Act),
     e("remind", &[], Act),
     e("cancel", &[], Act),

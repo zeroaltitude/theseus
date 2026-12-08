@@ -29,6 +29,7 @@ pub mod code;
 mod connections;
 pub mod content;
 pub mod day;
+pub mod defcon;
 pub mod defer;
 pub mod diffview;
 pub mod external;
@@ -562,7 +563,7 @@ pub fn status_line(r: &TurnSubmitResult) -> String {
         format!("{}/{}", r.provider, r.model)
     };
     format!(
-        "[{} → {}{} · {} loop(s){}{} · {} · tokens in {} out {}{}{} · {} ms{} · session {}{}{}]",
+        "[{} → {}{} · {} loop(s){}{} · {} · tokens in {} out {}{}{} · {} ms{} · session {}{}{}{}]",
         r.profile,
         who,
         route,
@@ -586,6 +587,7 @@ pub fn status_line(r: &TurnSubmitResult) -> String {
             .map(|t| format!(" (first token {t} ms)"))
             .unwrap_or_default(),
         r.session_id,
+        defcon::status_words(r),
         inspect_words(r),
         later::left(r)
     )
@@ -1843,6 +1845,7 @@ pub fn health_lines(h: &theseus_protocol::HealthResult, now_ms: u64) -> Vec<Line
     push_accepted(o, h);
     memory::push_health(o, h.memory.as_ref(), now_ms);
     ledger_gap::push_health(o, h.ledger_gap.as_ref());
+    defcon::push_health(o, h.defcon.as_ref());
     mcp_server::push_health(o, h.mcp_server.as_ref());
     parked::push_health(o, h.tasks.as_ref());
     web::push_health(o, &h.web, &h.tools_not_offered);

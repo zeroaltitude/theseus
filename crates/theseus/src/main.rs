@@ -23,6 +23,7 @@ mod cite;
 mod cmd;
 mod config_cmd;
 mod content_cmd;
+mod defcon_cmd;
 mod digest;
 mod exchanges_cmd;
 mod extend;
@@ -809,6 +810,13 @@ enum Cmd {
         #[command(subcommand)]
         cmd: Option<standing_cmd::StandingCmd>,
     },
+    /// DEFCON, the Theseus-wide alert (4 normal to 1 Locked; a notice only): the level, why, the open
+    /// signals and the history; `defcon ack [SIGNAL]` and `defcon lock` are your presses, refused inside a job.
+    #[command(hide = true)]
+    Defcon {
+        #[command(subcommand)]
+        cmd: Option<defcon_cmd::DefconCmd>,
+    },
     /// Undo an act Theseus did without asking, from its note (`told undo POST`, the
     /// note's own "Undo:" line): the owner's alone, refused inside a job.
     #[command(hide = true)]
@@ -1512,7 +1520,9 @@ async fn owner_cmd(c: &mut Conn, json: bool, cmd: Cmd) -> Result<()> {
     match cmd {
         Cmd::Undo { cmd } => undo_cmd::run(c, json, cmd.unwrap_or_default()).await,
         Cmd::Config { cmd } => config_cmd::run(c, json, cmd.unwrap_or_default()).await,
-        _ => unreachable!("only undo and config come here"),
+        Cmd::Defcon { cmd } => defcon_cmd::run(c, json, cmd).await,
+        Cmd::Told { cmd } => told_cmd::run(c, json, cmd).await,
+        _ => unreachable!("only undo, config, defcon and told come here"),
     }
 }
 
@@ -1636,7 +1646,7 @@ async fn run(cli: Cli) -> Result<()> {
         Cmd::SelfImprove { cmd } => self_cmd::run(c, json, cmd).await,
         Cmd::Persona { cmd } => persona_cmd::run(c, json, cmd.unwrap_or_default()).await,
         Cmd::Standing { cmd } => standing_cmd::run(c, json, cmd.unwrap_or_default()).await,
-        Cmd::Told { cmd } => told_cmd::run(c, json, cmd).await,
+        cmd @ (Cmd::Told { .. } | Cmd::Defcon { .. }) => owner_cmd(c, json, cmd).await,
         Cmd::WatchFor { cmd } => watch_cmd::go(c, json, cmd).await,
         Cmd::Thread { cmd } => thread::run(c, json, cmd).await,
         cmd @ (Cmd::Undo { .. } | Cmd::Config { .. }) => owner_cmd(c, json, cmd).await,

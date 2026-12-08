@@ -69,6 +69,7 @@ pub(super) fn prefixed(name: &str) -> bool {
         || name == method::JOB_STOP
         || super::peek::OWN.contains(&name)
         || name == method::LEDGER_VERIFY
+        || name.starts_with("defcon.")
         || name == method::CONFIG_HISTORY
         || name == method::CONFIG_WHOLE
         || name == method::TOOL_DEFER
@@ -185,6 +186,9 @@ impl Core {
         }
         if name == method::LEDGER_VERIFY {
             return super::server::reply(self.ledger_verify(params).await?);
+        }
+        if name.starts_with("defcon.") {
+            return self.rpc_defcon(name, params, conn).await;
         }
         if name == method::TOOL_DEFER {
             return super::server::reply(self.tool_defer());

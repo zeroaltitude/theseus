@@ -70,6 +70,9 @@ pub mod method {
         /// stops its calls that act (under `injection = "refuse"`), and a `secret`, `confidential` or `personal` one marks
         /// what the session holds, until the operator removes it. It loosens, so it takes the same trusted answer as an approval.
         CONTENT_UNLABEL = "content.unlabel",
+        DEFCON_STATUS = "defcon.status",
+        DEFCON_ACK = "defcon.ack",
+        DEFCON_LOCK = "defcon.lock",
         /// Publish an item into a place's conversation (the place rule, theseus-nbsh): the owner's act, from a private place.
         PLACE_PUBLISH = "place.publish",
         /// The ontology (M4 §2.8, theseus-8kk.1): the kinds, the categories and their guidance, and memberships; then

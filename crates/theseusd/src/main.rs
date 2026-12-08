@@ -1282,6 +1282,9 @@ fn warm_after_serving(core: &Arc<Core>) {
     // The ontology's snapshot, by one META prefix scan (theseus-8kk.1): a
     // compile reads it from memory.
     core.warm_ontology();
+    // DEFCON (issue 87): its cache, by one META read, so the footer says its level from the first reply; then its
+    // tender (the window's signal rows, the floor, the judge, decay and the ledger walk), two seconds on.
+    core.defcon_after_serving();
     // Its nightly sweep (theseus-63tfk), at the learning hour, and once
     // after a start; nothing with `[ontology] sweep` off.
     core.onto_sweep_after_serving();

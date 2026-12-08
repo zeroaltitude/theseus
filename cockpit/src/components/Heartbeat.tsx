@@ -32,7 +32,7 @@ import { useWorkBoard } from '@/lib/workwatch'
 import { workingCount } from '@/lib/taskboard'
 import { useAsOf, type World } from '@/lib/timemachine'
 import {
-  binaryLamp, configLamp, discordLamp, diskLamp, healthSummary, kernelLamp, linkLamp, memoryLamp, providerLamp, secretsLamp, webLamp,
+  binaryLamp, configLamp, defconLamp, discordLamp, diskLamp, healthSummary, kernelLamp, linkLamp, memoryLamp, providerLamp, secretsLamp, webLamp,
   type Lamp,
 } from '@/lib/healthwords'
 import type { Tone } from '@/lib/taxonomy'
@@ -81,6 +81,8 @@ function Heartbeat({ world }: { world: World | null }) {
   const lamps = useMemo<Lamp[]>(() => [
     linkLamp({ status, rtt }), kernelLamp(h), providerLamp(h), discordLamp(h), configLamp(h), secretsLamp(h), webLamp(h), memoryLamp(h),
     binaryLamp(h?.binary, binaryLine(h?.binary)), diskLamp(h?.disk, diskSummary(h?.disk)),
+    // DEFCON (issue 87): a lamp only while it is worse than 4.
+    ...[defconLamp(h)].filter((l): l is Lamp => l !== null),
   ], [h, status, rtt])
 
   return (

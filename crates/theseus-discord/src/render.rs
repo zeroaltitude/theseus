@@ -122,6 +122,8 @@ pub enum Buttons {
     CardQuestion(String, String),
     /// A content label's one Remove button, for this `(session, flag)` (theseus-9ymz0).
     ContentRemove(String, String),
+    /// DEFCON's card (issue 87): Acknowledge, for the hard signals open when the card was made (its time).
+    Defcon(u64),
     /// Accept and Decline (39b's layer-1 card): Approve's and Decline's ids.
     Accept(String),
     /// A reply's cited sources, for the session whose recall gave them, and the turn whose
@@ -1331,6 +1333,9 @@ fn footer_in(r: &TurnSubmitResult, task: bool) -> String {
     }
     // What the session carries, and the way off it (theseus-emqbm).
     bits.extend(labels_bit(&r.labels));
+    // DEFCON at settle (issue 87): every reply says it, `DEFCON 4` included; a daemon
+    // before it sends none, and the footer is the one it was.
+    bits.extend(r.defcon.map(|m| m.words()));
     // The turn in the cockpit (theseus-x9swu): a masked link, its brackets
     // keeping Discord from an embed, on this line and no other.
     if let Some(u) = &r.inspect_url {
