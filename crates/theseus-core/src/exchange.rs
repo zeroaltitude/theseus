@@ -445,7 +445,16 @@ pub fn others_in(
     opened: Option<&OwnerMark>,
 ) -> bool {
     use crate::node::Origin;
-    let other = |m: &OwnerMark| m.peer == Peer::Job || m.person().is_some_and(|p| p != OWNER);
+    // A chat transport's message whose author is not named is another's (issue 91): a coalesced batch
+    // of several people's messages, or a call's mixed speakers, carry no one author, and what cannot
+    // be shown to be the owner's is not.
+    let other = |m: &OwnerMark| {
+        m.peer == Peer::Job
+            || match m.person() {
+                Some(p) => p != OWNER,
+                None => m.peer == Peer::Transport,
+            }
+    };
     if opened.is_some_and(other) {
         return true;
     }
@@ -460,7 +469,11 @@ pub fn others_in(
     // Another's input: a person's message by its mark, a prompt by whether he chose it.
     let others = |n: &crate::stub::Stub| match n.origin {
         Origin::Mcp => !his_prompt(n),
-        _ => mark(store, &n.id).ok().flatten().is_some_and(|m| other(&m)),
+        // A mark that cannot be read is not shown to be the owner's.
+        _ => match mark(store, &n.id) {
+            Ok(m) => m.is_some_and(|m| other(&m)),
+            Err(_) => true,
+        },
     };
     let input = |n: &&crate::stub::Stub| said(n, Origin::Operator) || said(n, Origin::Mcp);
     let inputs = nodes.iter().map(|(_, n)| n).filter(input);

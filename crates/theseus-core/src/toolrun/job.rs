@@ -478,14 +478,24 @@ impl ToolRuntime {
                     .settle_job_failure(tc, correlation_id, tool.name(), call, crate::sudo::AT_L1)
                     .map(Err);
             }
-            true => match self.sudo.prepare(&spec.argv, path.as_deref()).await {
-                Ok(p) => Some(p),
-                Err(why) => {
+            true => {
+                // The wall is asked again here (issue 91): a call the owner approved runs from
+                // `run_confirmed` and from a recovered authorization without the gate, and another
+                // participant's message may have joined the conversation between his press and now.
+                if let Some(why) = crate::sudo::refusal(tc, tool.name()) {
                     return self
                         .settle_job_failure(tc, correlation_id, tool.name(), call, &why)
                         .map(Err);
                 }
-            },
+                match self.sudo.prepare(&spec.argv, path.as_deref()).await {
+                    Ok(p) => Some(p),
+                    Err(why) => {
+                        return self
+                            .settle_job_failure(tc, correlation_id, tool.name(), call, &why)
+                            .map(Err);
+                    }
+                }
+            }
         };
         let as_run;
         let spec = match &sudo {

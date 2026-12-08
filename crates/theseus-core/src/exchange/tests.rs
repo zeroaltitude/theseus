@@ -245,6 +245,52 @@ fn a_prompt_is_the_owners_turn_only_when_he_chose_it() {
     );
 }
 
+/// A chat message whose author is not named is another's, and so is one whose mark cannot be read
+/// (issue 91): a coalesced batch of several people's messages, or a voice call's mixed speakers,
+/// carry no one author, and what cannot be shown to be the owner's is not. The owner's own message,
+/// named by his handle, is his.
+#[test]
+fn a_chat_message_not_shown_to_be_the_owners_is_another_participants() {
+    use crate::node::Node;
+    let dir = tempfile::tempdir().unwrap();
+    let store = crate::store::Store::open(&dir.path().join("store")).unwrap();
+    let rec = crate::session::SessionRecord::new(theseus_protocol::SessionKind::Conversation, None);
+    let sid = rec.session_id.clone();
+    store.put_session(&sid, &rec).unwrap();
+    let said = |turn: &str, owner_handle: Option<bool>, author: Option<&str>| {
+        let n = Node::user(&sid, Some(turn), "discord:x", "go");
+        let m = OwnerMark {
+            node: n.id.clone(),
+            in_person: false,
+            owner_handle,
+            peer: Peer::Transport,
+            agent: None,
+            surface: "discord".into(),
+            place: "discord:channel:900000000000000010".into(),
+            arrived_session: sid.clone(),
+            ran_session: sid.clone(),
+            author: author.map(str::to_string),
+            at_ms: 0,
+        };
+        let marks = vec![n.record().unwrap(), mark_record(&m).unwrap()];
+        (m, marks)
+    };
+    let (own, rows) = said("turn_own", Some(true), Some("discord:1"));
+    store.append(&rows).unwrap();
+    let (mixed, rows) = said("turn_mixed", Some(false), None);
+    store.append(&rows).unwrap();
+    let nodes = store.transcript(&sid).unwrap();
+    // As the turn's own arrival, and as a message found in its history.
+    assert!(!others_in(&store, &nodes, "turn_own", Some(&own)));
+    assert!(!others_in(&store, &nodes, "turn_own", None));
+    assert!(others_in(&store, &nodes, "turn_mixed", Some(&mixed)));
+    assert!(others_in(&store, &nodes, "turn_mixed", None));
+    assert!(
+        others_in(&store, &nodes, "turn_wake", None),
+        "a turn with no input acts on the last message, which is no one's shown"
+    );
+}
+
 /// A conversation a prompt opened (issue 76, check 5): a job's prompt (no record) stands for the
 /// turns with no input after it, so a wake it set is another participant's; the owner's prompt
 /// stands for its own turn alone, so a wake after it acts on the input before it (none here: no

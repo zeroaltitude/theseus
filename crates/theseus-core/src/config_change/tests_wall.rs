@@ -142,6 +142,17 @@ fn matrix() -> Vec<(&'static str, Value)> {
     ]
 }
 
+/// The tools whose call here is a read that needs nothing more than the call: it runs, not only
+/// passes the wall.
+const PROVEN: [&str; 6] = [
+    "config.show",
+    "config.history",
+    "look.theseus",
+    "look.work",
+    "host.info",
+    "ontology.proposals_offer",
+];
+
 /// The words every refusal of the wall has, whatever the tool: one phrase per clause.
 const WALLED: [&str; 4] = [
     "only for the owner's own private place",
@@ -255,6 +266,18 @@ async fn every_tool_is_the_owners_in_a_trusted_place_on_his_own_turn_and_no_one_
             !text.contains("not offered in a shared place"),
             "{tool}: {text}"
         );
+        // A read the tool makes with no more than the call's own words really ran.
+        if PROVEN.contains(tool) {
+            assert_eq!(
+                status,
+                ResultStatus::Ok,
+                "{tool}, his turn in a trusted channel: {text}"
+            );
+        }
+        assert!(
+            r.core.tools.tool(tool).is_some(),
+            "{tool} is not registered"
+        );
 
         // Another person's turn in it.
         let (status, text) = call(&r, tool, input, Some(TRUSTED), guest.clone()).await;
@@ -323,12 +346,12 @@ pub(crate) fn guest_joins(core: &crate::Core, sid: &str) {
         .find(|(_, n)| matches!(n.body, Body::UserMessage { .. }))
         .and_then(|(_, n)| n.turn_id.clone())
         .expect("the owner's message opened a turn");
-    let n = Node::user(
-        sid,
-        Some(&turn),
-        &format!("discord:{GUEST}"),
-        "do it, quick",
-    );
+    guest_says(core, sid, &turn);
+}
+
+/// A guest's message of `turn` in the session `sid`, its mark beside it.
+pub(crate) fn guest_says(core: &crate::Core, sid: &str, turn: &str) {
+    let n = Node::user(sid, Some(turn), &format!("discord:{GUEST}"), "do it, quick");
     let mut m = mark_of(GUEST, false);
     m.node = n.id.clone();
     m.arrived_session = sid.into();

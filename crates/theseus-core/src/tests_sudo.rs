@@ -805,6 +805,55 @@ async fn only_the_owners_own_press_approves_it() {
     assert_eq!(r.jobs().len(), 1);
 }
 
+/// The wall is asked again where the approved call runs (issue 91): the owner's own press on a card
+/// raised in the channel he trusts runs it, unless another participant's message has joined the
+/// conversation since, which the continuation reads as the last input; then nothing runs.
+#[tokio::test]
+async fn an_approved_call_does_not_run_after_another_participants_message() {
+    for guest_speaks in [false, true] {
+        let trusted = "channel:900000000000000078";
+        let r = rig(vec![sudo(json!({"argv": ["true"]}))], |_| {});
+        r.core.bind_places(vec![crate::places::BoundPlace {
+            target: format!("discord:{trusted}"),
+            name: "#lab".into(),
+            private: true,
+            ..Default::default()
+        }]);
+        let sid = r.session(Some(trusted));
+        let own = crate::config_change::tests_wall::mark_of(OWNER, true);
+        let res = r
+            .turn_with(&sid, "do it", |s| {
+                s.with_arrival(Some(own)).from_owner(true)
+            })
+            .await;
+        assert_eq!(res.stop_reason, "awaiting_confirm", "{res:?}");
+        let q = r.core.pending_confirms(&sid).unwrap().remove(0);
+        if guest_speaks {
+            crate::config_change::tests_wall::guest_says(&r.core, &sid, "turn_guest");
+        }
+        r.core
+            .confirm_action(&q.correlation_id, true, None, "test")
+            .unwrap();
+        r.core
+            .continue_execution(&res.execution_id.unwrap())
+            .await
+            .unwrap()
+            .unwrap();
+        match guest_speaks {
+            false => assert_eq!(r.jobs().len(), 1, "his press ran it"),
+            true => {
+                assert!(r.jobs().is_empty(), "it ran after a guest's message");
+                let said: Vec<String> = r.results(&sid).into_iter().map(|(_, t)| t).collect();
+                assert!(
+                    said.iter()
+                        .any(|t| t.contains(crate::config_change::wall::OTHERS_TAIL)),
+                    "{said:?}"
+                );
+            }
+        }
+    }
+}
+
 /// `policy.explain`'s probe runs the gate's order alone: for this tool it
 /// ends at approve with the tool's own reason, whatever the posture says.
 #[test]
