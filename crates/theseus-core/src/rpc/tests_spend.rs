@@ -1,0 +1,367 @@
+//! `ledger.spend` (issue 86): the sessions' own turns, summed in a window and grouped, as ONE read for the agent,
+//! the CLI and the cockpit. Its total is what `budget.list` shows as the sessions' lifetime cost, an imported
+//! session has no cost recorded (not zero), a turn is counted once, and a window's rows are the window's.
+//! Every name is invented.
+
+use std::sync::Arc;
+
+use serde_json::{json, Value};
+use theseus_ontology::{CategoryId, MemberList, Membership, Origin, Record};
+use theseus_protocol::import::{ImportEpisodesParams, ImportLine};
+use theseus_protocol::{
+    error_code, BudgetListResult, BudgetRow, LedgerSpendParams, LedgerSpendResult,
+    OntologyCategoryAddParams, SessionKind, Usage,
+};
+
+use super::{Core, Parts};
+use crate::exchange::{self, Exchange, Opener};
+use crate::import::{episode, session_id_of, write};
+use crate::provider::{FakeProvider, Scripted};
+use crate::session::SessionRecord;
+use crate::store::Store;
+use crate::test_support::turn_in;
+use crate::Config;
+
+fn billed(input: u64, output: u64) -> Scripted {
+    Scripted::Billed {
+        usage: Usage {
+            input_tokens: input,
+            output_tokens: output,
+            ..Usage::default()
+        },
+        then: Box::new(Scripted::text("ok")),
+    }
+}
+
+fn core_with(script: Vec<Scripted>) -> (Arc<Core>, tempfile::TempDir) {
+    let dir = tempfile::tempdir().unwrap();
+    let mut cfg = Config::example();
+    cfg.server.state_dir = dir.path().to_string_lossy().into_owned();
+    let store = Store::open(&dir.path().join("store")).unwrap();
+    let fake = Arc::new(FakeProvider::scripted(script));
+    (
+        Core::build(Parts::for_tests(cfg, fake, store)).unwrap(),
+        dir,
+    )
+}
+
+fn session(core: &Core) -> String {
+    let rec = SessionRecord::new(SessionKind::Conversation, None);
+    core.store.put_session(&rec.session_id, &rec).unwrap();
+    rec.session_id
+}
+
+/// A ledger row, planted. Rows go in in time order, so each counts at its own time in the index.
+fn put(core: &Core, at: u64, kind: &str, session: &str, turn: &str, data: Value) {
+    core.store
+        .append_ledger(&json!({"at_unix_ms": at, "kind": kind, "session_id": session, "turn_id": turn, "data": data}))
+        .unwrap();
+}
+
+fn spend(core: &Core, p: LedgerSpendParams) -> LedgerSpendResult {
+    let r = core.ledger_spend(p).unwrap();
+    assert!(!r.building, "the index is built");
+    r
+}
+
+fn by(core: &Core, axis: &str) -> LedgerSpendResult {
+    spend(
+        core,
+        LedgerSpendParams {
+            by: Some(axis.into()),
+            ..Default::default()
+        },
+    )
+}
+
+fn every(r: &BudgetListResult) -> Vec<&BudgetRow> {
+    let mut rows = Vec::new();
+    let mut pending: Vec<_> = r.executions.iter().collect();
+    while let Some(row) = pending.pop() {
+        rows.push(row);
+        pending.extend(&row.tasks);
+    }
+    rows
+}
+
+const DAY: u64 = 86_400_000;
+
+/// THE agreement: turns really run and priced, and the whole ledger's total is what `budgets` adds up as the
+/// sessions' lifetime, to the cent; each session's figure is its own row's. Every window of one session is its
+/// own figure, and the groups of any axis that does not overlap add to the total.
+#[tokio::test]
+async fn the_total_is_what_budgets_lists_as_lifetime_to_the_cent() {
+    let (core, _dir) = core_with(vec![
+        billed(1_000, 200),
+        billed(5_000, 900),
+        billed(20_000, 3_000),
+        billed(700, 70),
+        billed(123_456, 7_890),
+    ]);
+    let a = turn_in(&core, None, "one").await.session_id;
+    turn_in(&core, Some(&a), "two").await;
+    turn_in(&core, Some(&a), "three").await;
+    let b = turn_in(&core, None, "four").await.session_id;
+    turn_in(&core, Some(&b), "five").await;
+
+    let budgets = core.budget_list().unwrap();
+    let lifetime = budgets.totals.lifetime_usd;
+    assert!(lifetime > 0.0, "the turns were priced: {lifetime}");
+    let all = by(&core, "session");
+    assert_eq!((all.turns, all.sessions), (5, 2), "{all:?}");
+    assert_eq!(all.turns_without_cost, 0);
+    assert!(
+        (all.total_usd - lifetime).abs() < 1e-9,
+        "{} against {lifetime}",
+        all.total_usd
+    );
+    assert_eq!(format!("{:.2}", all.total_usd), format!("{lifetime:.2}"));
+    for row in every(&budgets) {
+        let g = all.groups.iter().find(|g| g.key == row.session_id).unwrap();
+        assert!(
+            (g.usd - row.lifetime_usd).abs() < 1e-9,
+            "{} {} {}",
+            row.session_id,
+            g.usd,
+            row.lifetime_usd
+        );
+    }
+    for axis in ["day", "model", "place"] {
+        let r = by(&core, axis);
+        let added: f64 = r.groups.iter().map(|g| g.usd).sum();
+        assert!((added - r.total_usd).abs() < 1e-9, "{axis}: {added}");
+        assert!((r.total_usd - lifetime).abs() < 1e-9, "{axis}");
+    }
+    let one = spend(
+        &core,
+        LedgerSpendParams {
+            session_id: Some(a.clone()),
+            ..Default::default()
+        },
+    );
+    let row = every(&budgets).into_iter().find(|r| r.session_id == a).unwrap();
+    assert_eq!(one.turns, 3);
+    assert!((one.total_usd - row.lifetime_usd).abs() < 1e-9);
+}
+
+/// Windows are by the turn's own time; a day is the daemon's local day; a turn counted once even if a second
+/// accounting row names it; a failed turn has no model; a turn with no known cost is counted and not priced; the
+/// costliest groups come first, and what a limit leaves out is counted and summed.
+#[test]
+fn windows_days_models_duplicates_and_limits() {
+    let (core, _dir) = core_with(vec![]);
+    let (s1, s2) = (session(&core), session(&core));
+    let t0 = theseus_protocol::now_unix_ms() + DAY;
+    put(&core, t0, "turn.ended", &s1, "trn_a", json!({"cost_usd": 1.25, "model": "m-big"}));
+    put(&core, t0 + 1, "turn.ended", &s1, "trn_a", json!({"cost_usd": 1.25, "model": "m-big"}));
+    put(&core, t0 + DAY, "turn.ended", &s1, "trn_b", json!({"cost_usd": 0.5, "model": "m-small"}));
+    put(&core, t0 + 2 * DAY, "turn.failed", &s2, "trn_c", json!({"cost_usd": 0.25, "class": "internal"}));
+    put(&core, t0 + 2 * DAY + 1, "turn.ended", &s2, "trn_d", json!({"cost_usd": null, "model": "m-big"}));
+    put(&core, t0 + 3 * DAY, "turn.started", &s2, "trn_e", json!({"cost_usd": 99.0}));
+
+    let all = by(&core, "model");
+    assert_eq!(all.turns, 4, "trn_a once, and only the two booking kinds: {all:?}");
+    assert_eq!(all.turns_without_cost, 1);
+    assert!((all.total_usd - 2.0).abs() < 1e-12, "{}", all.total_usd);
+    let keys: Vec<(&str, f64, u64)> = all.groups.iter().map(|g| (g.key.as_str(), g.usd, g.turns)).collect();
+    assert_eq!(
+        keys,
+        [("m-big", 1.25, 2), ("m-small", 0.5, 1), ("(a failed turn)", 0.25, 1)]
+    );
+    assert!(!all.overlaps && !all.no_cost_recorded);
+
+    let days = by(&core, "day");
+    assert_eq!(days.groups.len(), 3, "{days:?}");
+    let usd: Vec<f64> = days.groups.iter().map(|g| g.usd).collect();
+    assert_eq!(usd, [1.25, 0.5, 0.25], "oldest day first");
+    let dates: Vec<&str> = days.groups.iter().map(|g| g.key.as_str()).collect();
+    assert!(dates.windows(2).all(|w| w[0] < w[1]), "{dates:?}");
+
+    let window = spend(
+        &core,
+        LedgerSpendParams {
+            since_ms: Some(t0 + DAY),
+            until_ms: Some(t0 + 2 * DAY),
+            by: Some("session".into()),
+            ..Default::default()
+        },
+    );
+    assert_eq!((window.turns, window.since_ms), (1, Some(t0 + DAY)), "{window:?}");
+    assert_eq!(window.groups[0].key, s1);
+    assert!((window.total_usd - 0.5).abs() < 1e-12);
+
+    let limited = spend(
+        &core,
+        LedgerSpendParams {
+            by: Some("session".into()),
+            limit: Some(1),
+            ..Default::default()
+        },
+    );
+    assert_eq!((limited.groups.len(), limited.more), (1, 1), "{limited:?}");
+    assert_eq!(limited.groups[0].key, s1, "the costliest session first");
+    assert!((limited.more_usd - 0.25).abs() < 1e-12);
+    // The groups and what the limit left out are the total.
+    assert!((limited.groups[0].usd + limited.more_usd - limited.total_usd).abs() < 1e-12);
+
+    let total_only = spend(&core, LedgerSpendParams::default());
+    assert!(total_only.groups.is_empty() && (total_only.total_usd - 2.0).abs() < 1e-12);
+    let bad = core
+        .ledger_spend(LedgerSpendParams {
+            by: Some("colour".into()),
+            ..Default::default()
+        })
+        .unwrap_err();
+    assert_eq!(bad.code, error_code::INVALID_PARAMS);
+}
+
+/// An imported session has no cost recorded: asking for it says so and counts nothing, and the live totals
+/// never hold it (as zero or as anything).
+#[test]
+fn an_imported_session_has_no_cost_recorded_and_is_never_zero() {
+    let (core, _dir) = core_with(vec![]);
+    let live = session(&core);
+    put(&core, theseus_protocol::now_unix_ms(), "turn.ended", &live, "trn_a", json!({"cost_usd": 0.75, "model": "m"}));
+    let mut v = json!({
+        "format": 1, "import_tag": "tern-2026-04", "episode_id": format!("ep_{:064x}", 0x7e44_0001u64),
+        "source": episode::SOURCES[0], "agent": null,
+        "place": {"kind": "dm", "name": "tern-1"},
+        "as_of": {"start": "2026-04-03T09:00:00Z", "end": "2026-04-03T09:20:00Z"},
+        "labels": {"sensitivity": "personal", "topic": ["tern/count"]},
+        "summary": null,
+        "messages": [{"idx": 0, "time": "2026-04-03T09:00:00Z", "author": "wren",
+            "integrity": "operator", "text": "Tern count: forty on the north spit.",
+            "unit": "unit-1", "sha256": "ab".repeat(32)}],
+    });
+    v["hash"] = json!(episode::hash_of(&v));
+    write::import_batch(
+        &core.store,
+        &ImportEpisodesParams {
+            file: "terns.jsonl".into(),
+            lines: vec![ImportLine {
+                line: 1,
+                text: serde_json::to_string(&v).unwrap(),
+            }],
+            ..Default::default()
+        },
+        "test",
+    )
+    .unwrap();
+    let imported = session_id_of(v["episode_id"].as_str().unwrap());
+    let r = spend(
+        &core,
+        LedgerSpendParams {
+            session_id: Some(imported),
+            ..Default::default()
+        },
+    );
+    assert!(r.no_cost_recorded && r.turns == 0 && r.groups.is_empty(), "{r:?}");
+    let live_only = by(&core, "session");
+    assert_eq!((live_only.turns, live_only.sessions), (1, 1));
+    assert!((live_only.total_usd - 0.75).abs() < 1e-12);
+    let nobody = core
+        .ledger_spend(LedgerSpendParams {
+            session_id: Some("ses_nobody".into()),
+            ..Default::default()
+        })
+        .unwrap_err();
+    assert_eq!(nobody.code, error_code::NOT_FOUND);
+}
+
+/// A person is the turn's exchange's, resolved to the category that holds their handle (a turn with no exchange
+/// is `unknown`); a topic is each topic the session holds, counted in each (so the groups may add to more than
+/// the total, which says so); a place is the exchange's, else where the session speaks.
+#[test]
+fn person_topic_and_place_come_from_the_exchange_and_the_memberships() {
+    let (core, _dir) = core_with(vec![]);
+    let ada = core
+        .ontology_category_add(
+            &OntologyCategoryAddParams {
+                kind: Some("person".into()),
+                name: "Ada Quill".into(),
+                handles: vec!["discord:271828".into()],
+                ..Default::default()
+            },
+            "the CLI",
+        )
+        .unwrap()
+        .id;
+    let harbor = core
+        .ontology_category_add(
+            &OntologyCategoryAddParams {
+                kind: Some("topic".into()),
+                name: "Harbor".into(),
+                ..Default::default()
+            },
+            "the CLI",
+        )
+        .unwrap()
+        .id;
+    let (s1, s2) = (session(&core), session(&core));
+    core.runner
+        .ontology
+        .write(
+            &core.store,
+            vec![Record::Members(MemberList {
+                session: s1.clone(),
+                kind: "topic".into(),
+                members: vec![Membership::operator(CategoryId::parse(&harbor).unwrap(), 5)],
+            })],
+            Origin::Operator,
+            |_| Ok(vec![]),
+        )
+        .unwrap();
+    let t0 = theseus_protocol::now_unix_ms();
+    for (i, (sid, turn, person, place)) in [
+        (&s1, "trn_a", Some("discord:271828"), "discord:dock"),
+        (&s1, "trn_b", Some("discord:271828"), "discord:dock"),
+        (&s2, "trn_c", Some("discord:999"), "discord:pier"),
+        (&s2, "trn_d", None, "discord:pier"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        put(&core, t0 + i as u64, "turn.ended", sid, turn, json!({"cost_usd": 1.0, "model": "m"}));
+        let e = Exchange {
+            turn_id: turn.into(),
+            session_id: sid.clone(),
+            place: place.into(),
+            private: true,
+            opened_by: Opener::Message,
+            person: person.map(String::from),
+            start_ms: 1_000,
+            end_ms: Some(2_000),
+            ask: None,
+            reply: None,
+            messages: Vec::new(),
+            stop: None,
+            rebuilt: false,
+        };
+        core.store.append(&[exchange::exchange_record(&e).unwrap()]).unwrap();
+    }
+    // A turn with no exchange at all.
+    put(&core, t0 + 9, "turn.ended", &s2, "trn_e", json!({"cost_usd": 1.0, "model": "m"}));
+
+    let people = by(&core, "person");
+    let seen: Vec<(&str, &str, f64)> = people.groups.iter().map(|g| (g.key.as_str(), g.label.as_str(), g.usd)).collect();
+    assert_eq!(
+        seen,
+        [
+            (ada.as_str(), "Ada Quill", 2.0),
+            ("unknown", "no person recorded", 2.0),
+            ("discord:999", "discord:999", 1.0),
+        ]
+    );
+    assert!(!people.overlaps);
+    assert_eq!(people.groups[0].held, Some(0), "a person's category holds no session of its own here");
+
+    let topics = by(&core, "topic");
+    let seen: Vec<(&str, f64)> = topics.groups.iter().map(|g| (g.key.as_str(), g.usd)).collect();
+    assert_eq!(seen, [("(none)", 3.0), (harbor.as_str(), 2.0)], "{topics:?}");
+    assert!(topics.overlaps);
+
+    let places = by(&core, "place");
+    let seen: Vec<(&str, f64)> = places.groups.iter().map(|g| (g.key.as_str(), g.usd)).collect();
+    assert_eq!(seen[0].0, "discord:dock");
+    assert!(seen.iter().any(|(k, u)| *k == "discord:pier" && (*u - 2.0).abs() < 1e-12), "{seen:?}");
+}

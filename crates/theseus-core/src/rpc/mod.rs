@@ -66,9 +66,11 @@ mod owner_input;
 mod owner_press;
 mod owner_proof;
 mod proof_gate;
+mod spend;
 pub(crate) mod vault_keep;
 mod vault_keep_waiting;
 pub(crate) use methods::ledger_tags;
+pub(crate) use spend::AXES as SPEND_AXES;
 mod agenda;
 mod capture;
 mod card;
@@ -164,6 +166,8 @@ mod tests_ledger;
 mod tests_ledger_rows;
 #[cfg(test)]
 mod tests_ledger_verify;
+#[cfg(test)]
+mod tests_spend;
 #[cfg(test)]
 mod tests_lists;
 #[cfg(test)]

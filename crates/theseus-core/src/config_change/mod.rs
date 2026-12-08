@@ -926,6 +926,8 @@ mod tests_ontology_look;
 #[cfg(test)]
 mod tests_own_command;
 #[cfg(test)]
+mod tests_ledger_look;
+#[cfg(test)]
 mod tests_person_look;
 #[cfg(test)]
 mod tests_press;

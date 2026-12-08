@@ -565,6 +565,95 @@ pub struct LedgerTailResult {
     pub older: Option<u64>,
 }
 
+// ---------------------------------------------------------------- reading spend
+
+/// `ledger.spend`'s params (issue 86): what the sessions' own turns cost in a window, as ONE read for the
+/// agent's `look.theseus spend`, `theseus budgets --by`, and any surface that wants it, so that they agree to the
+/// cent. A turn's cost is the figure its `turn.ended` (or `turn.failed`) row booked in its session: the same sum
+/// `budget.list` shows as each session's lifetime.
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct LedgerSpendParams {
+    /// Only turns booked at this time or after (unix ms); with `until_ms`, at or before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub since_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub until_ms: Option<u64>,
+    /// How to group: `day` (the daemon's local day), `place`, `session`, `model`, `person` or `topic`. None:
+    /// the total alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub by: Option<String>,
+    /// Only this session's turns.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub session_id: Option<String>,
+    /// At most this many groups, the costliest first (default 20, most 200); `day` is in date order.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional, type = "number"))]
+    pub limit: Option<usize>,
+}
+
+/// One group of `ledger.spend`.
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct SpendGroup {
+    /// The group's key: a date, a place, a session id, a model, a person's category id (a handle no person
+    /// holds, as it is) or a topic's category id.
+    pub key: String,
+    /// What to call it: the person's or topic's name, else the key.
+    pub label: String,
+    pub usd: f64,
+    #[cfg_attr(test, ts(type = "number"))]
+    pub turns: u64,
+    /// Live sessions that spent in it.
+    #[cfg_attr(test, ts(type = "number"))]
+    pub sessions: u64,
+    /// A person's or topic's whole membership, imported sessions included, which have no cost recorded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional, type = "number"))]
+    pub held: Option<u64>,
+}
+
+/// `ledger.spend`'s answer. **Live spend only**: an imported session was never run here, so it has no cost
+/// recorded (not zero); `no_cost_recorded` says the session asked for is one.
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct LedgerSpendResult {
+    pub by: String,
+    pub groups: Vec<SpendGroup>,
+    /// Groups left out by `limit`, and what they cost together.
+    #[cfg_attr(test, ts(type = "number"))]
+    pub more: u64,
+    pub more_usd: f64,
+    /// Every turn in the window, and its cost: equal to the sum of the sessions' lifetime costs
+    /// (`budget.list`) when the window is whole.
+    pub total_usd: f64,
+    #[cfg_attr(test, ts(type = "number"))]
+    pub turns: u64,
+    #[cfg_attr(test, ts(type = "number"))]
+    pub sessions: u64,
+    /// Turns whose cost was not known (a model the catalog does not price): in the count, not in the dollars.
+    #[cfg_attr(test, ts(type = "number"))]
+    pub turns_without_cost: u64,
+    /// The session asked for is imported: no cost recorded.
+    pub no_cost_recorded: bool,
+    /// The window's ends as read, unix ms.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional, type = "number"))]
+    pub since_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional, type = "number"))]
+    pub until_ms: Option<u64>,
+    /// `by=person` or `topic`: the group counts a session under each it holds, so groups can add to more than
+    /// the total.
+    pub overlaps: bool,
+    /// The ledger's index is being rebuilt: nothing was read, ask again.
+    pub building: bool,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

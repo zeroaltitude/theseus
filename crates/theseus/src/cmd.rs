@@ -1841,7 +1841,14 @@ pub async fn ledger(
     n: usize,
     kind: Option<String>,
     session: Option<String>,
+    window: (Option<String>, Option<String>),
 ) -> Result<()> {
+    let now = theseus_protocol::now_unix_ms();
+    let when = |t: &Option<String>| t.as_deref().map(|t| crate::postmortem::when(t, now)).transpose();
+    let (since_ms, until_ms) = (when(&window.0)?, when(&window.1)?);
+    if let (Some(s), Some(u)) = (since_ms, until_ms) {
+        anyhow::ensure!(u >= s, "--until is before --since");
+    }
     let v = conn
         .request(
             method::LEDGER_TAIL,
@@ -1850,6 +1857,8 @@ pub async fn ledger(
                 kind,
                 session_id: session,
                 after: None,
+                since_ms,
+                until_ms,
                 ..Default::default()
             },
         )

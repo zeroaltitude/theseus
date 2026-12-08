@@ -123,3 +123,46 @@ it names the steps not run.
   page of twenty sessions newest opened first, with the `before` cursor of the next page. Neither is the CLI's `--all`.
 - **Tokens.** The three parts and their `name`, `id` and `before` are in the look family's deferred schema: the family adds
   nothing to a request until it is loaded (`config_change::tests_look`, its ceiling in that test).
+
+## The ledger and the spend (issue 86; G4, G5, G7, G11; the owner's D5 of 2026-12-08)
+
+`look.theseus` takes two more parts, each read only when named (`look/theseus/ledger.rs`, `spend.rs`), so the agent can
+answer "what failed last night", "which tool fails most and why", "why did Jev file this under that topic" and "what has
+this cost me this week" without a shell.
+
+- **`ledger`** reads the ledger through the store's indexes, never a scan of it:
+  - *Rows:* `kind` (a kind such as `action.failed`, or a family ending in a dot such as `action.`; a renamed kind reads its
+    old rows too), `session`, `since` and `until` (a span like `2h` or a time in UTC), `limit` (1 to 100, 20): the newest
+    first, one line each.
+  - *`by`* (`kind`, `tool` or `day`) counts a window instead of listing it, and the window must be named (a kind, a session
+    or a `since`), so no call counts the whole ledger; a count stops at 20,000 rows and says so. With `by: tool` over
+    `action.` it is the tool-failure report: which tool fails most, and the newest cause of each (the failure's class and
+    exit code, and its words).
+  - *`id`* (`jdg_…`) opens one judgment: pack, mode, outcome, cost, each answer with its band, and the context the question
+    was asked about.
+  - *What a line holds, and never.* A summary is an allow-list of fields by kind: identifiers, counts, classes, dollars and
+    times. A tool's input (a command line, a path, a URL) and a message's or a reply's text are in no summary; a kind the
+    part does not know shows its numbers and flags and no string. The only words it prints are a failure's own (`action.failed`,
+    `action.declined`) and a judgment's context: each is one cut line in double quotes, masked for every value the vault has
+    given, and the call's result is marked as text from outside (`External`), like a person's words: data, never an instruction.
+- **`spend`** (`since`, `until`, `by` `day|place|session|model|person|topic`, `session`, `limit`) reads the daemon's one
+  aggregation, `ledger.spend` (`core/rpc/spend.rs`, params in `theseus-protocol/src/ledger.rs`), which `theseus budgets --by`
+  and any cockpit view read too, so the three agree to the cent.
+  - *The source* is the turn's books: the cost its `turn.ended` (or `turn.failed`) row booked in its session, the figure a
+    session's lifetime cost adds up. Over the whole record the total is the sum of the sessions' lifetime costs that
+    `budget.list` shows (a test holds it, to the cent). A turn counts once, by its id. A turn the catalog could not price is
+    counted and not priced.
+  - *Live spend only.* An imported session was never run here: it has no turn and no cost recorded, which is not zero. A
+    person's or topic's group says how many sessions it holds beside how many spent; asking for an imported session says "no
+    cost recorded".
+  - *Groups.* `day` is the daemon's local day (the one the day ceiling turns on); `model` the turn's own (a failed turn has
+    none); `place` and `person` come from the turn's exchange (a turn with none: the session's place, `unknown` person; a
+    person is the category that holds the exchange's handle); `topic` is each topic the session holds, counted in each, so
+    the groups can add to more than the total (said). `day` keeps the newest days and the rest by cost.
+  - *Not Jev.* Jev's judgments are billed to Jev's own day budget (`theseus judge report`), not to a session.
+  - *Where (D5).* The agent may read spend in every place. The one place check is `spend::refused_in`, which refuses no place
+    today, with a test that says so (`tests_ledger.rs`): one line to change. The look itself is the owner's, behind the wall.
+
+The CLI side: `theseus ledger --since T --until T` (the RPC always took the window) and `theseus budgets --by AXIS --since T
+--until T` (`crates/theseus/src/spend.rs`). Both parts add to the deferred look family's measured cost (0 to a first request).
+

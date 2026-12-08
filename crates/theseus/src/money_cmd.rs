@@ -42,8 +42,17 @@ pub enum BudgetsCmd {
 }
 
 /// `theseus budgets`, and its subcommands.
-pub async fn run(conn: &mut Conn, json: bool, cmd: Option<BudgetsCmd>) -> Result<()> {
+pub async fn run(
+    conn: &mut Conn,
+    json: bool,
+    cmd: Option<BudgetsCmd>,
+    spend: crate::spend::SpendArgs,
+) -> Result<()> {
+    if cmd.is_some() && spend.asked() {
+        anyhow::bail!("--by, --since, --until and --session read spend: they take no subcommand");
+    }
     match cmd {
+        None if spend.asked() => crate::spend::run(conn, json, &spend).await,
         None => crate::budgets::budgets(conn, json).await,
         Some(BudgetsCmd::Reopen { execution, limit }) => reopen(conn, json, execution, limit).await,
         Some(other) => settle(conn, json, other).await,
