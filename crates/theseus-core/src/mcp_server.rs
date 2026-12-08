@@ -243,6 +243,7 @@ mod tests {
         method::SESSION_TYPING,
         method::LEDGER_TAIL,
         method::LEDGER_WINDOW,
+        method::LEDGER_SPEND,
         method::LEDGER_VERIFY,
         method::EXCHANGE_REPORT,
         method::EXCHANGE_REBUILD,

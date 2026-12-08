@@ -59,7 +59,10 @@ It was not inside the **tool-loading budgets** (`first_request::TOOLS_*`, which 
   yes of 2026-12-08 08:48 MST ("A: yes")**: `look.work`'s new filters (digest, task search, `since`, `ended`, `all`, `id`,
   routine `runs`; data-gap lane 3, issue 86) measured the family at 1,654, and the rule is the figure and a tenth over, to the
   hundred. The family stays deferred (it adds 0 to every first request; `first_request.rs`'s budgets are untouched), and the
-  keel guard does not see the literal, so this line is the record.
+  keel guard does not see the literal, so this line is the record. **Raised a third time, 1,800 to 2,100, with the owner's yes
+  of 2026-12-08 12:49 MST**: `look.theseus`'s `ledger` and `spend` parts (data-gap lane 4, issue 86), with lanes 2 and 3,
+  measured the family at about 1,869 (the merged tree: 1,879), and the rule is the figure and a tenth over, to the hundred.
+  Still deferred; the first requests' budgets are untouched.
 
 **Decided (issue 77, line 4; the owner's "a) yes" of 2026-12-06 00:29):** the tool-loading budgets are raised by what the
 tools cost and a tenth over, to the nearest hundred, which is the rule the first request's own budgets follow
