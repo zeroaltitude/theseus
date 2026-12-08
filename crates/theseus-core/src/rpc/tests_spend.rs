@@ -10,7 +10,7 @@ use theseus_ontology::{CategoryId, MemberList, Membership, Origin, Record};
 use theseus_protocol::import::{ImportEpisodesParams, ImportLine};
 use theseus_protocol::{
     error_code, BudgetListResult, BudgetRow, LedgerSpendParams, LedgerSpendResult,
-    OntologyCategoryAddParams, SessionKind, Usage,
+    OntologyCategoryAddParams, SessionKind, SessionOpenParams, Usage,
 };
 
 use super::{Core, Parts};
@@ -111,7 +111,7 @@ async fn the_total_is_what_budgets_lists_as_lifetime_to_the_cent() {
     assert_eq!((all.turns, all.sessions), (5, 2), "{all:?}");
     assert_eq!(all.turns_without_cost, 0);
     assert!(
-        (all.total_usd - lifetime).abs() < 1e-9,
+        (all.total_usd - lifetime).abs() < 1e-12,
         "{} against {lifetime}",
         all.total_usd
     );
@@ -119,7 +119,7 @@ async fn the_total_is_what_budgets_lists_as_lifetime_to_the_cent() {
     for row in every(&budgets) {
         let g = all.groups.iter().find(|g| g.key == row.session_id).unwrap();
         assert!(
-            (g.usd - row.lifetime_usd).abs() < 1e-9,
+            (g.usd - row.lifetime_usd).abs() < 1e-6,
             "{} {} {}",
             row.session_id,
             g.usd,
@@ -129,8 +129,8 @@ async fn the_total_is_what_budgets_lists_as_lifetime_to_the_cent() {
     for axis in ["day", "model", "place"] {
         let r = by(&core, axis);
         let added: f64 = r.groups.iter().map(|g| g.usd).sum();
-        assert!((added - r.total_usd).abs() < 1e-9, "{axis}: {added}");
-        assert!((r.total_usd - lifetime).abs() < 1e-9, "{axis}");
+        assert!((added - r.total_usd).abs() < 1e-5, "{axis}: {added}: groups are rounded to the micro");
+        assert!((r.total_usd - lifetime).abs() < 1e-12, "{axis}");
     }
     let one = spend(
         &core,
@@ -141,7 +141,7 @@ async fn the_total_is_what_budgets_lists_as_lifetime_to_the_cent() {
     );
     let row = every(&budgets).into_iter().find(|r| r.session_id == a).unwrap();
     assert_eq!(one.turns, 3);
-    assert!((one.total_usd - row.lifetime_usd).abs() < 1e-9);
+    assert!((one.total_usd - row.lifetime_usd).abs() < 1e-6);
 }
 
 /// Windows are by the turn's own time (the index counts a row at the time it was written, so a window's end is
@@ -388,4 +388,64 @@ fn person_topic_and_place_come_from_the_exchange_and_the_memberships() {
     let seen: Vec<(&str, f64)> = places.groups.iter().map(|g| (g.key.as_str(), g.usd)).collect();
     assert_eq!(seen[0].0, "discord:dock");
     assert!(seen.iter().any(|(k, u)| *k == "discord:pier" && (*u - 2.0).abs() < 1e-12), "{seen:?}");
+}
+
+/// Two readers of a lifetime add the same dollars in a different order (a ledger's turns in the order they were
+/// booked, a session's subtotals one session at a time), and a binary sum's last bits depend on the order: 0.01 then
+/// 0.02 and 0.005 is 0.034999999999999996 one way and 0.035 the other, which print as two different cents. Both
+/// round to the micro-dollar, the unit money is kept in, so they print the same.
+#[test]
+fn an_order_of_adding_never_prints_a_different_cent() {
+    let (core, _dir) = core_with(vec![]);
+    let open = |core: &Core| {
+        core.open_session(SessionOpenParams::default()).unwrap().session_id
+    };
+    let (a, b) = (open(&core), open(&core));
+    let at = theseus_protocol::now_unix_ms();
+    for (sid, cost) in [(&a, 0.01), (&b, 0.02), (&b, 0.005)] {
+        core.store
+            .update_session(sid, |rec| {
+                rec.cost_usd += cost;
+                Ok(vec![])
+            })
+            .unwrap();
+    }
+    put(&core, at, "turn.ended", &a, "trn_a", json!({"cost_usd": 0.01, "model": "m"}));
+    put(&core, at + 1, "turn.ended", &b, "trn_b", json!({"cost_usd": 0.02, "model": "m"}));
+    put(&core, at + 2, "turn.ended", &b, "trn_c", json!({"cost_usd": 0.005, "model": "m"}));
+    let spent = spend(&core, LedgerSpendParams::default());
+    let lifetime = core.budget_list().unwrap().totals.lifetime_usd;
+    assert_eq!(spent.total_usd, lifetime, "{} {lifetime}", spent.total_usd);
+    assert_eq!(format!("{:.2}", spent.total_usd), format!("{lifetime:.2}"));
+    assert_eq!(spent.total_usd, 0.035);
+}
+
+/// The window is each booking row's own time, not the time index's (when the row was written): a turn booked at T
+/// and written a little after, a window that ends at T, and a clock that stepped back before the row was written.
+#[test]
+fn a_turn_is_in_its_own_window_whatever_time_the_index_wrote_it_at() {
+    let (core, _dir) = core_with(vec![]);
+    let s = session(&core);
+    let now = theseus_protocol::now_unix_ms();
+    // Booked at an hour ago, written now: the index counts it at now.
+    let booked = now - 3_600_000;
+    put(&core, booked, "turn.ended", &s, "trn_a", json!({"cost_usd": 0.5, "model": "m"}));
+    put(&core, booked + 1_000, "turn.ended", &s, "trn_b", json!({"cost_usd": 0.25, "model": "m"}));
+    let end = spend(
+        &core,
+        LedgerSpendParams {
+            until_ms: Some(booked + 500),
+            ..Default::default()
+        },
+    );
+    assert_eq!((end.turns, end.total_usd), (1, 0.5), "a window ending in the past: {end:?}");
+    let span = spend(
+        &core,
+        LedgerSpendParams {
+            since_ms: Some(booked + 500),
+            until_ms: Some(booked + 2_000),
+            ..Default::default()
+        },
+    );
+    assert_eq!((span.turns, span.total_usd), (1, 0.25), "{span:?}");
 }

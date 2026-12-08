@@ -611,7 +611,8 @@ pub struct SpendGroup {
     /// Live sessions that spent in it.
     #[cfg_attr(test, ts(type = "number"))]
     pub sessions: u64,
-    /// A person's or topic's whole membership, imported sessions included, which have no cost recorded.
+    /// How many sessions a person or topic holds in all (any time; imported ones too, which have no cost
+    /// recorded): beside `sessions`, the live ones that spent in this window.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional, type = "number"))]
     pub held: Option<u64>,

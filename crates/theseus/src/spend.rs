@@ -100,7 +100,7 @@ pub fn table(r: &LedgerSpendResult) -> String {
         };
         let held = g
             .held
-            .map_or(String::new(), |h| format!("  of {h} held (the rest: no cost recorded)"));
+            .map_or(String::new(), |h| format!("  holds {h} in all (imported: no cost recorded)"));
         out.push_str(&format!(
             "{:<44} {:>10} {:>7} {:>9}{held}\n",
             clip(&name, 44),

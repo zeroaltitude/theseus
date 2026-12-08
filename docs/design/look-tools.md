@@ -136,14 +136,18 @@ this cost me this week" without a shell.
     first, one line each.
   - *`by`* (`kind`, `tool` or `day`) counts a window instead of listing it, and the window must be named (a kind, a session
     or a `since`), so no call counts the whole ledger; a count stops at 20,000 rows and says so. With `by: tool` over
-    `action.` it is the tool-failure report: which tool fails most, and the newest cause of each (the failure's class and
+    `action.failed` (and over `action.declined`) it is the tool-failure report: which tool fails most, and the newest cause of each (the failure's class and
     exit code, and its words).
+  - *The window* is each row's own time. The store's time index counts a row at the time it was written, which is not always
+    the time it booked, so the read asks it only for rows written since the start, and each row's own time decides the end
+    (and the spend read does not ask it at all).
   - *`id`* (`jdg_…`) opens one judgment: pack, mode, outcome, cost, each answer with its band, and the context the question
     was asked about.
   - *What a line holds, and never.* A summary is an allow-list of fields by kind: identifiers, counts, classes, dollars and
     times. A tool's input (a command line, a path, a URL) and a message's or a reply's text are in no summary; a kind the
     part does not know shows its numbers and flags and no string. The only words it prints are a failure's own (`action.failed`,
-    `action.declined`) and a judgment's context: each is one cut line in double quotes, masked for every value the vault has
+    `action.declined`), a judgment's context, and a name an MCP server chose for its tool (a plain internal name is printed as it
+    is): each is one cut line in double quotes, masked for every value the vault has
     given, and the call's result is marked as text from outside (`External`), like a person's words: data, never an instruction.
 - **`spend`** (`since`, `until`, `by` `day|place|session|model|person|topic`, `session`, `limit`) reads the daemon's one
   aggregation, `ledger.spend` (`core/rpc/spend.rs`, params in `theseus-protocol/src/ledger.rs`), which `theseus budgets --by`

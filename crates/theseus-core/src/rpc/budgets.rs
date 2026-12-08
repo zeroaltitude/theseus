@@ -263,7 +263,8 @@ fn totals(kernel: &theseus_kernel::Kernel, open: &[Execution], top: &[BudgetRow]
     t.reserved_usd = usd(reserved);
     t.held_unknown_usd = usd(held);
     t.available_usd = usd(available);
-    t.lifetime_usd = lifetime;
+    // At the micro-dollar, as `ledger.spend` reports it: the sum's last bits depend on the order it is added in.
+    t.lifetime_usd = super::spend::micros(lifetime);
     t
 }
 

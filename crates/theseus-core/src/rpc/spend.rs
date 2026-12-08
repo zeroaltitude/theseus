@@ -16,7 +16,8 @@
 //!   `model` the turn's own, `place` and `person` the turn's exchange (the fallback for a place is the session's
 //!   binding; a turn with no exchange has no person: `unknown`), `topic` the topics its session holds (a session
 //!   counts under each, so the groups can add to more than the total: `overlaps`).
-//! - **Read only**, off every lock: indexed pages of the two kinds, never a scan of the whole ledger.
+//! - **Read only**, off every lock: the two booking kinds' postings (a row a turn), never a scan of the whole ledger. The
+  window is each row's own time, not the time index's (the time a row was written).
 
 use std::collections::{HashMap, HashSet};
 
@@ -40,6 +41,13 @@ const PAGE: usize = 1000;
 const BOOKING: [&str; 2] = ["turn.ended", "turn.failed"];
 /// A turn whose place or person nothing proves.
 const UNKNOWN: &str = "unknown";
+
+/// A sum of dollars at the micro-dollar the budgets are kept in. Floating sums differ in their last bits by the order
+/// they are added in; both readers of a lifetime figure (this and `budget.list`'s total) round to the micro, so the
+/// same dollars print as the same cents.
+pub(crate) fn micros(usd: f64) -> f64 {
+    (usd * 1e6).round() / 1e6
+}
 
 /// One booked turn.
 struct Booked {
@@ -115,13 +123,14 @@ impl Core {
             }
         }
         out.sessions = sessions.len() as u64;
+        out.total_usd = micros(out.total_usd);
         out.overlaps = by == "topic";
         let mut all: Vec<SpendGroup> = groups
             .into_iter()
             .map(|(key, g)| SpendGroup {
                 label: g.label,
                 key,
-                usd: g.usd,
+                usd: micros(g.usd),
                 turns: g.turns,
                 sessions: g.sessions.len() as u64,
                 held: g.held,
@@ -140,7 +149,7 @@ impl Core {
                 _ => all.split_off(shown),
             };
             out.more = left.len() as u64;
-            out.more_usd = left.iter().map(|g| g.usd).sum();
+            out.more_usd = micros(left.iter().map(|g| g.usd).sum());
         }
         out.groups = all;
         Ok(out)
@@ -168,8 +177,11 @@ impl Core {
                 tags: tags.clone(),
                 after: Some(after),
                 before: None,
-                since_ms: p.since_ms,
-                until_ms: p.until_ms,
+                // No window here: the time index counts a row at the time it was written, which is not always the
+                // time it booked, and a turn the window holds must not be lost to that. The booking kinds hold a
+                // row a turn, so reading both whole is a read of about the turns, and each row's own time decides.
+                since_ms: None,
+                until_ms: None,
                 limit: PAGE,
             };
             let Some(got) = self.store.ledger_page(&page)? else {

@@ -83,7 +83,7 @@ pub(super) fn words(core: &Core, i: &Input, class: PlaceClass, cuts: &Cuts) -> (
         Ok(a) => a,
         Err(e) => return (format!("Spend: {e}.\n"), false),
     };
-    let r = match core.ledger_spend(a.params.clone()) {
+    let r = match core.ledger_spend(a.params) {
         Ok(r) => r,
         Err(f) => return (format!("Spend: it could not be read: {}.\n", f.message), false),
     };
@@ -135,7 +135,7 @@ pub(super) fn words(core: &Core, i: &Input, class: PlaceClass, cuts: &Cuts) -> (
             if g.sessions == 1 { "" } else { "s" }
         );
         if let Some(h) = g.held {
-            let _ = write!(out, " spent of {h} held (the rest have no cost recorded)");
+            let _ = write!(out, " · holds {h} session{} in all (imported ones have no cost recorded)", if h == 1 { "" } else { "s" });
         }
         out.push('\n');
     }
