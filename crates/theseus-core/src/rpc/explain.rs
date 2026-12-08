@@ -228,6 +228,7 @@ impl Core {
             session: None,
             ctx: &rt.ctx,
             routine: None,
+            github: None,
         };
         let mut seen: Vec<(Layer, Decision)> = Vec::new();
         let (d, _) = rt.order(&at, tool, &plan, &serde_json::Value::Null, &mut |l, d| {
@@ -318,6 +319,7 @@ impl Core {
             | Layer::Glide
             | Layer::Mode
             | Layer::Routine
+            | Layer::Github
             | Layer::Reversibility => {
                 return None
             }

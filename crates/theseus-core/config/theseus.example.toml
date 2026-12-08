@@ -1937,6 +1937,13 @@ min_loops_between = 4                   # at most one verdict per this many loop
 [github]
 token_secret = "github_token"           # name of the [secrets] entry
 warn_days = 30                          # warn when the token expires within this many days
+# The typed review acts (issue 92): reply to a review thread, resolve or unresolve it, comment on a
+# pull request, delete your own comment. The daemon calls GitHub with the token above; no job sees it.
+# Only in the repositories named here (default none: no act is offered); each call waits for your
+# press, whose second button allows one repository and one pull-request author for 8 hours.
+# [github.acts]
+# repos = ["example/repo"]              # owner/name; a change Theseus proposes takes your card and code
+# endpoint = "http://127.0.0.1:7498"    # tests and scratch daemons only: a stand-in for GitHub on this machine
 
 # ---------------------------------------------------------------- telemetry
 # OpenTelemetry export, in every build: nothing leaves the process until

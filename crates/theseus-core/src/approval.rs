@@ -248,9 +248,12 @@ const AWS_READS: [&str; 6] = [
 /// every AWS tool but the free reads: the stack tools, `aws.call` (which
 /// asks only when it writes, runs, or is guarded), an S3 put, the hands, and
 /// the cost-bearing reads (`aws.cost`, `aws.inventory`, `aws.logs.query`).
-/// Only the owner answers these, never an agent on the CLI.
+/// Only the owner answers these, never an agent on the CLI; nor a typed GitHub act's card
+/// (issue 92), which speaks as his GitHub account.
 pub(crate) fn owners_alone(tool: &str) -> bool {
-    tool == theseus_kernel::BUDGET_TOOL || (tool.starts_with("aws.") && !AWS_READS.contains(&tool))
+    tool == theseus_kernel::BUDGET_TOOL
+        || (tool.starts_with("aws.") && !AWS_READS.contains(&tool))
+        || crate::github_acts::is_act(tool)
 }
 
 /// Where a Discord card says an approval can also be answered: the owner's

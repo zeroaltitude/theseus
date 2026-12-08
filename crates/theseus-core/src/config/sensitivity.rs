@@ -240,6 +240,10 @@ pub fn reason(path: &[String]) -> Option<String> {
     if let Some((_, why)) = SENSITIVE_TABLES.iter().find(|(t, _)| *t == first) {
         return Some((*why).to_string());
     }
+    // `[github.acts]` (issue 92), all of it: where the typed GitHub acts may act.
+    if first == "github" && path.get(1).is_some_and(|k| k == "acts") {
+        return Some(GITHUB_ACTS_REASON.into());
+    }
     let known = ORDINARY_TABLES.contains(&first) || ORDINARY_TABLES_MORE.contains(&first);
     if !known {
         return Some(format!(
@@ -282,6 +286,11 @@ pub fn needs_fresh_proof(path: &[String], after: Option<&serde_json::Value>) -> 
             && path.len() == 2
             && after.is_some_and(|v| v.as_str() == Some("auto")))
 }
+
+/// Why `[github.acts]` is sensitive ([`reason`]): which repositories Theseus replies, resolves
+/// and comments in, under a grant without a card each time.
+pub const GITHUB_ACTS_REASON: &str =
+    "the GitHub repositories Theseus may reply, resolve and comment in (issue 92)";
 
 /// Why a key holds text put into every prompt (`key_reason`).
 pub const PROMPT_REASON: &str = "text that is put into every prompt, or the persona that speaks";
@@ -556,6 +565,8 @@ mod tests {
             "discord.gateway_proxy",
             "mcp.servers.docs.external",
             "memory.include_external",
+            "github.acts.repos",
+            "github.acts",
             "model.system",
             "profiles.sonnet.system",
             "personas.theseus.card",

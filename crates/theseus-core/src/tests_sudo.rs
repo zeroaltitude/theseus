@@ -797,6 +797,7 @@ fn the_order_alone_ends_at_approve() {
         session: None,
         ctx: &ctx,
         routine: None,
+        github: None,
     };
     let (d, bound) = r
         .core

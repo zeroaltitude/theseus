@@ -183,6 +183,8 @@ ledger_kinds! {
     JudgeReplay = "judge.replay",
     JudgeReport = "judge.report",
     JudgeResumed = "judge.resumed",
+    GithubActed = "github.acted",
+    GithubGranted = "github.granted",
     GoogleAuthLapsed = "google.auth_lapsed",
     GoogleAuthorized = "google.authorized",
     GoogleCalled = "google.called",

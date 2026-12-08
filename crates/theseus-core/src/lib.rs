@@ -62,6 +62,7 @@ pub mod forecast;
 pub mod fork;
 pub mod generic_folder;
 pub mod github;
+pub mod github_acts;
 pub mod glide;
 pub mod google;
 pub mod graph;

@@ -169,7 +169,8 @@ pub(crate) struct Hold {
 }
 
 impl ToolRuntime {
-    /// [`Self::decided`], with `proc.sudo`'s two rules around it (lane D): a
+    /// [`Self::decided`], with `proc.sudo`'s two rules around it (lane D) and a
+    /// GitHub act's refusal (issue 92): a
     /// call of it is refused outside the owner's own turn, before any card
     /// (`sudo::refusal`), and asks whatever the order and 0d made of it
     /// (`sudo::asks`). Any other tool's call is `decided`'s alone.
@@ -182,7 +183,9 @@ impl ToolRuntime {
         input: &Value,
         glided: Option<String>,
     ) -> Decided {
-        if let Some(why) = crate::sudo::refusal(tc, tool.name()) {
+        // A GitHub act is the owner's too, and only in a repository he listed (issue 92).
+        let github = || crate::github_acts::refusal(self.github.as_ref(), tc, tool.name(), input);
+        if let Some(why) = crate::sudo::refusal(tc, tool.name()).or_else(github) {
             return Decided::Stopped {
                 why,
                 refused: true,
@@ -308,6 +311,11 @@ impl ToolRuntime {
         plan: &Plan,
         input: &Value,
     ) -> Option<UndoVerdict> {
+        // A GitHub act carries its inverse, another act: code says so, and the pack is not asked
+        // (issue 92).
+        if let Some(v) = crate::github_acts::undo_verdict(tool.name()) {
+            return Some(v);
+        }
         let judge = self.judge.get()?;
         if !judge.undo_on(tc.session_id) {
             return None;
