@@ -174,6 +174,18 @@ fn changes(rows: &[LedgerRow]) -> Vec<&LedgerRow> {
 
 /// The changes as history lists them, newest first, at most `limit`.
 pub fn entries(rows: &[LedgerRow], state: &Path, file: Option<&Path>, limit: usize) -> Vec<Entry> {
+    entries_since(rows, state, file, limit, None)
+}
+
+/// [`entries`] of the changes made at or after `since_ms` (unix ms) alone, when it is given. Which copies exist, and
+/// so which values are shown, is still read from every row: a `since` narrows the list and nothing else.
+pub fn entries_since(
+    rows: &[LedgerRow],
+    state: &Path,
+    file: Option<&Path>,
+    limit: usize,
+    since_ms: Option<u64>,
+) -> Vec<Entry> {
     let all = changes(rows);
     // Which copies exist is the ledger's record (every `config.changed` row
     // names the copy it kept, a plain restart's included), never a directory
@@ -196,7 +208,12 @@ pub fn entries(rows: &[LedgerRow], state: &Path, file: Option<&Path>, limit: usi
             .map(|r| number(r))
     };
     let mut out = Vec::new();
-    for r in all.iter().rev().take(limit) {
+    for r in all
+        .iter()
+        .rev()
+        .filter(|r| since_ms.is_none_or(|ms| r.at_unix_ms >= ms))
+        .take(limit)
+    {
         let d = &r.data;
         let n = number(r);
         let question = text(d, "question").unwrap_or_default();
@@ -248,11 +265,31 @@ pub fn entries(rows: &[LedgerRow], state: &Path, file: Option<&Path>, limit: usi
 
 /// What history says, for the owner: one block for each change.
 pub fn words(entries: &[Entry], now_ms: u64) -> String {
+    words_since(entries, now_ms, None)
+}
+
+/// [`words`] of the changes since `since_ms`, when the list was cut to them: it says so, and that an empty list
+/// means none was made then (not none ever).
+pub fn words_since(entries: &[Entry], now_ms: u64, since_ms: Option<u64>) -> String {
+    let since = since_ms
+        .map(|ms| {
+            format!(
+                " since {} ({})",
+                crate::wake::local(ms).full(),
+                theseus_protocol::human_time::ago(now_ms, ms)
+            )
+        })
+        .unwrap_or_default();
     if entries.is_empty() {
-        return "No change to Theseus's settings has been made through Theseus yet.".into();
+        return match since_ms {
+            Some(_) => {
+                format!("No change to Theseus's settings has been made through Theseus{since}.")
+            }
+            None => "No change to Theseus's settings has been made through Theseus yet.".into(),
+        };
     }
     let mut out = format!(
-        "The last {} to Theseus's settings, newest first:\n",
+        "The last {} to Theseus's settings{since}, newest first:\n",
         crate::narrative::count(entries.len() as u64, "change", "changes")
     );
     for e in entries {
@@ -332,12 +369,24 @@ fn settings_lines(e: &Entry) -> String {
     out
 }
 
-/// `config.history`'s input: how many changes, at most [`SHOWN`].
+/// `config.history`'s input: how many changes, at most [`SHOWN`], and since when.
 #[derive(Debug, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Input {
     #[serde(default)]
     limit: Option<usize>,
+    #[serde(default)]
+    since: Option<String>,
+}
+
+/// The moment `since` names (unix ms), given the clock: a span like `2d` or a time in UTC, as `look.theseus`'s
+/// `log` reads it. None when the input has none.
+pub fn since_of(input: &Value, now_ms: u64) -> Result<Option<u64>, String> {
+    let i: Input = theseus_tools::parse(input)?;
+    i.since
+        .as_deref()
+        .map(|s| crate::look::since_ms(s, now_ms))
+        .transpose()
 }
 
 /// How many changes an input asks for.
@@ -353,9 +402,11 @@ pub fn run(rt: &ToolRuntime, tc: &TurnCtx<'_>, input: &Value) -> Result<(String,
         return Err(why);
     }
     let limit = limit_of(input)?;
+    let now = theseus_protocol::now_unix_ms();
+    let since = since_of(input, now)?;
     let w = &rt.config_change;
-    let list = entries(&rows(tc.store), &w.state, w.file.as_deref(), limit);
-    let said = words(&list, theseus_protocol::now_unix_ms());
+    let list = entries_since(&rows(tc.store), &w.state, w.file.as_deref(), limit, since);
+    let said = words_since(&list, now, since);
     Ok((said, json!({"changes": list.len()})))
 }
 
@@ -371,14 +422,16 @@ impl Tool for History {
         "List the last changes the owner approved to Theseus's own settings, newest first: when, \
          each setting with its value before and after, who asked, who approved and from where, \
          whether it needed a restart, and whether it was put back since. Each has a number, which \
-         `config.undo` takes. Changes nothing. Offered only to the owner, in a private place."
+         `config.undo` takes. `since` (2d, 6h, or a UTC time) lists only changes made then or after. Changes \
+         nothing. Offered only to the owner, in a private place."
     }
 
     fn input_schema(&self) -> Value {
         json!({
             "type": "object",
             "properties": {
-                "limit": {"type": "integer", "description": "How many changes, newest first; at most 10."}
+                "limit": {"type": "integer", "description": "How many changes, newest first; at most 10."},
+                "since": {"type": "string"}
             },
             "additionalProperties": false
         })
@@ -398,6 +451,7 @@ impl Tool for History {
 
     fn plan(&self, input: &Value, _ctx: &ToolCtx) -> Result<Plan, String> {
         limit_of(input)?;
+        since_of(input, theseus_protocol::now_unix_ms())?;
         Ok(Plan {
             summary: "read the history of changes to Theseus's settings".into(),
             ..Default::default()
