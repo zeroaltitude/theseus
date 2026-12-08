@@ -537,6 +537,31 @@ fn ended(core: &Core, turn: &str) -> bool {
         .is_some_and(|e| e.end_ms.is_some())
 }
 
+/// The lens of a turn's read of history, for a tool that reads through the history tool's seams (`look.theseus
+/// person`): `pov_of`'s place, what the turn has in view, a fork's cut and the self loop's scope, as [`answer`]
+/// builds them for a call with no narrowing.
+pub(crate) fn turn_lens<'a>(
+    core: &'a Core,
+    (session, turn): (&str, &str),
+    dir: Option<&str>,
+    class: crate::places::PlaceClass,
+) -> Result<page::Lens<'a>, String> {
+    let pov = pov_of(core, session, turn, dir, class);
+    let Anchor::Place(here) = &pov.anchor else {
+        return Err("this turn has no place whose history can be read".into());
+    };
+    let in_view = page::in_view(&core.store, session, here).map_err(|e| format!("{e:#}"))?;
+    let scope = self_scope(&core.runner, session)?;
+    lens_for(
+        core,
+        here,
+        in_view,
+        (Some(session), scope),
+        &HistoryArgs::default(),
+        pov.now_ms,
+    )
+}
+
 /// A call's answer, for `session`'s `turn` seen from `pov`.
 pub(crate) async fn answer(
     core: &Arc<Core>,

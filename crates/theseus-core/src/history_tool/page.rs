@@ -645,7 +645,7 @@ pub(super) fn spoken(n: &Node) -> String {
 
 /// `text` as one line of data: control characters and line breaks as spaces, runs of spaces as one, the
 /// page's own quote marks replaced, so it can open no line or quote of the tool's own.
-pub(super) fn flat(text: &str) -> String {
+pub(crate) fn flat(text: &str) -> String {
     flat1(text).trim().to_string()
 }
 
@@ -669,7 +669,7 @@ fn flat_char(c: char) -> char {
 
 /// `text` as one line of data, cut to `max` characters by code, an ellipsis marking the cut. The cut never
 /// falls inside a known value (`cuts`), and a value [`flat`] would change is cut away before the rewrite.
-pub(super) fn cut(text: &str, max: usize, cuts: &Cuts) -> String {
+pub(crate) fn cut(text: &str, max: usize, cuts: &Cuts) -> String {
     cut_kept(text, max, cuts).0
 }
 
@@ -825,7 +825,7 @@ pub fn window_start(v: &crate::view::record::ViewRecord, here: &str, made_ms: u6
 }
 
 /// A time as a line says it, in the daemon's time zone: `2026-11-20 14:03`.
-pub(super) fn when(ms: u64) -> String {
+pub(crate) fn when(ms: u64) -> String {
     let l = crate::wake::local(ms);
     format!(
         "{:04}-{:02}-{:02} {:02}:{:02}",

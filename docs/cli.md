@@ -68,7 +68,8 @@ On a terminal, bare `theseus` (no argument) opens a conversation in this directo
   task's carve, and the totals. `theseus budgets`.
 - **`sessions`**: list sessions with token totals, or open one to continue. `theseus sessions`; `sessions --state` lists
   each session's execution instead (state, turns, outstanding actions, budget); `sessions explain ID` is one in full;
-  `sessions open`, `retire`, `reopen`, `nudge`. (There is no `recompile`: every turn's request is built afresh.)
+  `sessions open`, `retire`, `reopen`, `nudge`. (There is no `recompile`: every turn's request is built afresh.) The agent
+  reads a page of the list with `look.theseus` `sessions` (twenty, `before` for the older).
 
 ## Answering what waits
 
@@ -218,7 +219,8 @@ A wake is a turn scheduled for a time; a reminder is a wake that posts a note.
 - **`persona voice`**: the voice a call speaks in; `persona voice audition` makes the greeting in several voices. `theseus persona voice`.
 - **`persona rate`**: rate the latest message Theseus sent unprompted. `theseus persona rate up`.
 - **`standing`**: the owner's standing orders, preferences and facts, kept in every prompt of their scope.
-  `theseus standing add --kind order "no emoji"`; `standing revoke ID`.
+  `theseus standing add --kind order "no emoji"`; `standing revoke ID`. The agent reads the list with `look.theseus`
+  `standing`.
 - **`told`**: undo an act Theseus did without asking, from its note. `theseus told undo POST` (the note's
   full post id) is what the note's "Undo:" line names when the act has no command of its own; it goes
   through the same door as the note's Undo button. Yours alone, refused inside a job.
@@ -246,7 +248,9 @@ A wake is a turn scheduled for a time; a reminder is a wake that posts a note.
 - **`memory`**: recall: `memory search QUERY` runs recall's pipeline writing nothing; `memory recalled SESSION` shows what
   each turn would have recalled; `memory label`. `theseus memory recalled SESSION`.
 - **`ontology`**: the kinds of context, the categories with their guidance, and sessions' memberships; people.
-  `theseus ontology categories`.
+  `theseus ontology categories`. The agent reads one person's whole record (role facts, guidance, handles, the sessions
+  that hold them, Jev's proposals with the evidence lines) through `look.theseus` `person`, by name or id, in the owner's
+  private place; `theseus history --label person:ID` reads what is filed under them.
 - **`import`**: bring past history in as imported sessions (closed and private): OpenClaw, Claude Code, Codex.
   `theseus import claude-code`; `import list`, `import erase --tag TAG`.
 - **`retract`**: mark one node wrong: recall never serves it again. `theseus retract NODE`.
