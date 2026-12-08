@@ -88,6 +88,7 @@ fn waits() -> Night {
             "• graduate.ext.net:fetchdocs asks for network (keel): theseus self backlog show 7"
                 .into(),
         ],
+        left: Vec::new(),
         mint_items: BTreeSet::new(),
     }
 }
