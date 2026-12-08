@@ -127,7 +127,7 @@ impl DefconTender {
             .clone()
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, State> {
+    pub(super) fn lock(&self) -> std::sync::MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -179,6 +179,10 @@ fn newest_of(store: &crate::store::Store, names: &[&str]) -> Result<Option<Optio
     let Some(got) = store.ledger_page(&page)? else {
         return Ok(None);
     };
+    anyhow::ensure!(
+        got.omitted == 0,
+        "the newest DEFCON row is listed and could not be read"
+    );
     match got.records.last() {
         Some(r) => Ok(Some(Some(row_of(r)?))),
         None if got.last.is_some() => {
@@ -228,6 +232,12 @@ fn read_after(
         let Some(got) = store.ledger_page(&page)? else {
             return Ok(None);
         };
+        // A record the index lists and the log refuses is not an absent row: the read fails, the cursor stays.
+        anyhow::ensure!(
+            got.omitted == 0,
+            "{} ledger row(s) the index lists could not be read",
+            got.omitted
+        );
         for r in &got.records {
             out.push(row_of(r)?);
         }
@@ -715,8 +725,15 @@ impl Core {
                     .unwrap_or_else(PoisonError::into_inner);
                 pending.extend(moves);
                 let over = pending.len().saturating_sub(PENDING_MAX);
-                // The oldest go first; a worsening among them keeps its DM, since the newest moves are kept.
-                pending.drain(..over);
+                // The queue is bounded by dropping its oldest moves; a worsening among them is carried onto the
+                // oldest move kept, so its DM is not lost with it.
+                let dropped: Option<(u8, u8)> = pending
+                    .drain(..over)
+                    .filter_map(|m| m.worse)
+                    .reduce(join_worse);
+                if let (Some(w), Some(first)) = (dropped, pending.first_mut()) {
+                    first.worse = Some(first.worse.map_or(w, |x| join_worse(w, x)));
+                }
             }
         }
     }
@@ -1007,6 +1024,11 @@ fn restore(s: &mut State, own: &[Row], newest: Option<&Row>, cache_lost: bool) {
         .map(|r| r.at_ms)
         .max()
         .unwrap_or(0);
+}
+
+/// Two worsenings as one: from the earlier's start to the worse end.
+fn join_worse(a: (u8, u8), b: (u8, u8)) -> (u8, u8) {
+    (a.0, a.1.min(b.1))
 }
 
 fn row_record(kind: theseus_protocol::LedgerKind, data: &Value) -> Result<NewRecord> {

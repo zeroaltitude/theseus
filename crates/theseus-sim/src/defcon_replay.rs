@@ -3,9 +3,9 @@
 //!
 //! It reads a store's WAL **read-only** (the frames as recovery checks them; no lock, no write, the daemon may be
 //! running), keeps the ledger rows of the classifier's kinds from the last `--days` days, and for windows ending every
-//! `--every-hours` it runs the classifier (`theseus_core::defcon::signals`) and the floor over them, exactly as the
-//! tender would read them, and builds the judge's input (`theseus_core::defcon::judge_input`): kinds, minutes, session
-//! and host aliases, closed-set label names, counts. **Nothing else leaves the rows.**
+//! `--every-hours` it runs the classifier (`theseus_core::defcon::signals`) and the floor over them, and builds the
+//! judge's input (`theseus_core::defcon::judge_input`): kinds, minutes, session and host aliases, closed-set label
+//! names, counts. **Nothing else leaves the rows.**
 //!
 //! What it prints is counts, levels and signal kinds only: never a row's text, a session id, a host name, a path or a
 //! command. With `--set FILE` it writes the windows' judge inputs (the same scrubbed fields) as a `jev-probe --eval`
@@ -14,13 +14,15 @@
 //! window's level as the daemon would read it. The set is the owner's: it is not to be committed.
 //!
 //! The replay is the tender's rules without the tender's history: acknowledgements are taken from any `defcon.acked`
-//! rows present (none before DEFCON ships), and a soft signal counts as open for the 24 hours of the Watch decay.
+//! rows present (none before DEFCON ships), a soft signal counts as open for 24 hours after its own row (the tender
+//! counts quiet from the newest signal and holds a soft Guarded for 72 hours), and a hard signal counts while its row
+//! is in the window. An approximation of the tender's open set, said so in `docs/defcon.md`.
 
 use std::collections::{BTreeMap, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use anyhow::{Context, Result};
+use anyhow::{anyhow, Context, Result};
 use serde_json::{json, Value};
 use theseus_core::defcon::signals::{self, Row, Signal};
 use theseus_core::defcon::{floor, judge_input, WINDOW_MS};
@@ -47,8 +49,7 @@ pub fn read_wal(dir: &Path, since_ms: u64) -> Result<Read> {
         rows: Vec::new(),
         undecoded: 0,
     };
-    let segments =
-        list_segments(dir).with_context(|| format!("listing the WAL at {}", dir.display()))?;
+    let segments = list_segments(dir).context("listing the WAL's segments")?;
     let mut position = 0u64;
     for seg in segments {
         let bytes = std::fs::read(segment_path(dir, seg))
@@ -244,7 +245,7 @@ pub fn run_probe(probe: &Path, set: &Path, max_usd: f64, windows: &[Window]) -> 
         .arg(set)
         .args(["--max-usd", &format!("{max_usd}")])
         .output()
-        .with_context(|| format!("running {}", probe.display()))?;
+        .context("running the judge's probe")?;
     let text = String::from_utf8_lossy(&out.stdout);
     let mut s =
         String::from("the pack over the replayed windows (defcon.v1, as the daemon reads it):\n");
@@ -280,6 +281,48 @@ pub fn run_probe(probe: &Path, set: &Path, max_usd: f64, windows: &[Window]) -> 
         s.push_str(&format!("jev-probe ended with {}\n", out.status));
     }
     Ok(s)
+}
+
+/// The subcommand's options.
+pub struct Opts {
+    pub wal: PathBuf,
+    pub days: u64,
+    pub every_hours: u64,
+    pub set: Option<PathBuf>,
+    pub probe: Option<PathBuf>,
+    pub max_usd: f64,
+}
+
+/// The whole subcommand: what it prints, or an error in fixed words. Neither ever carries a path (the WAL's, the
+/// set's or the probe's), a row's text, or a cause's own words: a failure says its stage and the kind of fault.
+pub fn run(o: &Opts, end_ms: u64) -> Result<String> {
+    // The rows of the span, and a window's worth before it, so the first window sees what was open then.
+    let since = end_ms.saturating_sub(o.days * 24 * HOUR_MS + WINDOW_MS);
+    let read = read_wal(&o.wal, since).map_err(|e| fixed("reading the WAL", &e))?;
+    let windows = replay(&read.rows, end_ms, o.days, o.every_hours);
+    let mut out = report(&windows, &read, o.days);
+    if let Some(path) = &o.set {
+        let body = serde_json::to_string_pretty(&eval_set(&windows))
+            .map_err(|e| fixed("writing the set", &e.into()))?;
+        std::fs::write(path, body).map_err(|e| fixed("writing the set", &e.into()))?;
+        out.push_str("the unlabelled judge-input set was written where --set says (the owner's: never commit it)\n");
+        if let Some(p) = &o.probe {
+            out.push_str(
+                &run_probe(p, path, o.max_usd, &windows)
+                    .map_err(|e| fixed("running the judge's probe", &e))?,
+            );
+        }
+    }
+    Ok(out)
+}
+
+/// An error in fixed words: the stage, and the kind of an I/O fault when it is one; never the cause's own text.
+fn fixed(stage: &str, e: &anyhow::Error) -> anyhow::Error {
+    let kind = e
+        .chain()
+        .find_map(|c| c.downcast_ref::<std::io::Error>())
+        .map_or_else(|| "a fault".to_string(), |io| format!("{:?}", io.kind()));
+    anyhow!("defcon-replay: {stage} failed ({kind})")
 }
 
 #[cfg(test)]
@@ -364,6 +407,56 @@ mod tests {
         let w = replay(&rows, END, 2, 12);
         assert_eq!(w.iter().find(|x| x.hours_ago == 24).unwrap().hard, 1);
         assert_eq!(w.last().unwrap().hard, 0);
+    }
+
+    /// The subcommand's output and its errors never carry a path: the WAL's, the set's or the probe's (review r2,
+    /// finding 2).
+    #[test]
+    fn the_subcommand_never_says_a_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let planted = dir.path().join("PLANTED_LOGIN_NAME");
+        std::fs::create_dir_all(planted.join("wal")).unwrap();
+        let opts = |wal: PathBuf, set: Option<PathBuf>, probe: Option<PathBuf>| Opts {
+            wal,
+            days: 1,
+            every_hours: 12,
+            set,
+            probe,
+            max_usd: 0.01,
+        };
+        let says = |r: Result<String>| match r {
+            Ok(s) => s,
+            Err(e) => format!("{e:#}"),
+        };
+        let cases = [
+            // Success, with the set written.
+            opts(planted.join("wal"), Some(planted.join("set.json")), None),
+            // A WAL that is not there.
+            opts(planted.join("nowhere"), None, None),
+            // A set that cannot be written.
+            opts(
+                planted.join("wal"),
+                Some(planted.join("no/such/dir/set.json")),
+                None,
+            ),
+            // A probe that cannot be run.
+            opts(
+                planted.join("wal"),
+                Some(planted.join("set2.json")),
+                Some(planted.join("no-probe")),
+            ),
+        ];
+        for (i, o) in cases.iter().enumerate() {
+            let text = says(run(o, END));
+            assert!(!text.contains("PLANTED_LOGIN_NAME"), "case {i}: {text}");
+            assert!(
+                !text.contains(&*dir.path().to_string_lossy()),
+                "case {i}: {text}"
+            );
+        }
+        assert!(planted.join("set.json").exists(), "the set was written");
+        assert!(says(run(&cases[1], END)).contains("reading the WAL failed"));
+        assert!(says(run(&cases[3], END)).contains("running the judge's probe failed (NotFound)"));
     }
 
     /// The probe's level line, read as the daemon reads it.

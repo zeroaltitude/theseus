@@ -281,3 +281,50 @@ async fn an_acknowledgement_with_signals_left_owes_a_bound_reading_through_the_t
     assert_eq!(read.last().unwrap()["after_ack"], false);
     assert_eq!(level(&core), 3);
 }
+
+/// A page that leaves out a record the index lists (a refused frame) is not a quiet interval either: alone, or with
+/// readable rows after it, the read fails, the cursor does not move past it, the display serves Guarded at best and
+/// nothing decays; once the record reads again it is read, and its hard signal floors the display.
+#[tokio::test]
+async fn a_page_that_leaves_a_record_out_fails_the_read_and_keeps_the_cursor() {
+    let dir = crate::scratch::tempdir();
+    let core = rig(dir.path());
+    let t0 = now();
+    core.defcon_step(t0);
+    write(&core, LedgerKind::AwsRunaway, None, json!({"line": "hour"}));
+    core.defcon_step(t0);
+    core.defcon_apply(Some(verdict(3)), false, t0);
+    assert_eq!(level(&core), 3);
+    let cursor = core.runner.defcon.lock().cursor;
+    core.store.omit_ledger_kind(Some("signing.refused"));
+    // Alone.
+    write(&core, LedgerKind::SigningRefused, None, json!({}));
+    core.defcon_step(t0 + 25 * H);
+    assert_eq!(level(&core), super::DEGRADED, "never a quiet 4");
+    assert!(core
+        .defcon_status()
+        .problem
+        .unwrap_or_default()
+        .contains("could not be read"));
+    // Between readable rows.
+    write(
+        &core,
+        LedgerKind::ContentLabelled,
+        Some("ses_a"),
+        json!({"flag": "injection"}),
+    );
+    core.defcon_step(t0 + 26 * H);
+    assert_eq!(level(&core), super::DEGRADED);
+    assert_eq!(
+        core.runner.defcon.lock().cursor,
+        cursor,
+        "the cursor never moves past the record left out"
+    );
+    assert!(rows(&core, "defcon.decayed").is_empty(), "nothing decayed");
+    core.store.omit_ledger_kind(None);
+    core.defcon_step(t0 + 26 * H + 1_000);
+    let st = core.defcon_status();
+    assert!(st.problem.is_none(), "{st:?}");
+    assert_eq!(level(&core), 2, "the hard row is read once it reads");
+    assert_eq!((st.hard, st.soft), (1, 2));
+}

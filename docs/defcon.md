@@ -87,7 +87,10 @@ judge may ship before it is the owner's decision.
 
 **The shadow replay, for when he runs it.** `theseus-sim defcon-replay --wal <state>/store/wal` reads the store's WAL
 read-only (the daemon may be running), and for windows ending every six hours over the last 30 days runs the
-classifier and the floor exactly as the tender reads them. It prints counts, levels and signal kinds only: never a
+classifier and the floor over each window. It approximates the tender's open set rather than replaying its history:
+a soft signal counts as open for 24 hours after its own row (the tender counts quiet from the newest signal, and holds
+a soft Guarded for 72 hours), and a hard signal stays open while its row is in the window or until a `defcon.acked`
+row closes it. Label with that in mind. It prints counts, levels and signal kinds only: never a
 row's text, a session id, a host name, a path or a command. `--set FILE` writes the windows' judge inputs (kinds,
 minutes, session and host aliases, closed-set label names, counts) as an unlabelled `jev-probe --eval` set for the
 owner to label; `--probe <jev-probe>` also runs `defcon.v1` over it, with the judge's credential in that program's own environment,

@@ -63,6 +63,10 @@ pub struct PageOut {
     pub more: bool,
     /// How many records the kind has, from the same snapshot as the page.
     pub count: u64,
+    /// How many positions the index listed for this page that it left out: a record whose read was refused (a
+    /// corrupt frame) or a position with no place in the log. A reader that must not take a missing record for
+    /// an absent one (DEFCON's signal reads) refuses a page with any.
+    pub omitted: usize,
 }
 
 /// A ledger row's kind tag.

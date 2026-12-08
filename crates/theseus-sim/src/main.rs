@@ -509,24 +509,19 @@ fn main() -> Result<()> {
             probe,
             max_usd,
         } => {
-            let end = theseus_protocol::now_unix_ms();
-            // The rows of the span, and a window's worth before it, so the first window sees what was open then.
-            let since = end.saturating_sub(days * 24 * 3_600_000 + theseus_core::defcon::WINDOW_MS);
-            let read = defcon_replay::read_wal(&wal, since)?;
-            let windows = defcon_replay::replay(&read.rows, end, days, every_hours);
-            print!("{}", defcon_replay::report(&windows, &read, days));
-            if let Some(path) = &set {
-                let body = serde_json::to_string_pretty(&defcon_replay::eval_set(&windows))?;
-                std::fs::write(path, body)
-                    .with_context(|| format!("writing {}", path.display()))?;
-                println!(
-                    "the windows' judge inputs, unlabelled, are in {} (the owner's: never commit it)",
-                    path.display()
-                );
-                if let Some(p) = &probe {
-                    print!("{}", defcon_replay::run_probe(p, path, max_usd, &windows)?);
-                }
-            }
+            let opts = defcon_replay::Opts {
+                wal,
+                days,
+                every_hours,
+                set,
+                probe,
+                max_usd,
+            };
+            // Its output and its errors are in fixed words: never a path, a row's text or a cause's own words.
+            print!(
+                "{}",
+                defcon_replay::run(&opts, theseus_protocol::now_unix_ms())?
+            );
             Ok(())
         }
         Cmd::SynthStore {
