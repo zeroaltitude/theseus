@@ -27,8 +27,10 @@
 //!   a membership routes context and never grants access.
 
 use std::borrow::Cow;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
+pub mod held;
 mod members;
 pub use members::StoreMembers;
 
@@ -53,6 +55,9 @@ pub struct Board {
     /// The personas of the snapshot last asked, kept while it stands
     /// (`personas`).
     personas: Mutex<Option<(Arc<Ontology>, Arc<crate::personas::Book>)>>,
+    /// Whether the reverse keys of who holds a category are whole (`held`): read by the load, set by a
+    /// backfill; while they are, every list's frame writes the mark beside its keys.
+    held_whole: AtomicBool,
 }
 
 impl Board {
@@ -67,7 +72,10 @@ impl Board {
             if let Some(s) = self.held() {
                 return Ok(s);
             }
-            let s = Arc::new(load(store)?);
+            let (s, newest_list) = load_with_newest(store)?;
+            let s = Arc::new(s);
+            self.held_whole
+                .store(held::whole(store, newest_list)?, Ordering::Release);
             *self.snapshot.write().unwrap() = Some(s.clone());
             Ok(s)
         })
@@ -118,6 +126,7 @@ impl Board {
                 next.put(r.clone(), by).map_err(anyhow::Error::new)?;
                 frame.push(NewRecord::json(kinds::META, Some(&r.key()), &r.to_value())?);
             }
+            frame.extend(held::beside(store, &records, self.held_whole())?);
             frame.extend(rows(&now)?);
             next.before_write().map_err(anyhow::Error::msg)?;
             store.append(&frame)?;
@@ -157,6 +166,7 @@ impl Board {
             next.put(r.clone(), by).map_err(anyhow::Error::new)?;
             frame.push(NewRecord::json(kinds::META, Some(&r.key()), &r.to_value())?);
         }
+        frame.extend(held::beside(store, &records, self.held_whole())?);
         frame.extend(rows);
         next.before_write().map_err(anyhow::Error::msg)?;
         Ok(Some(Staged {
@@ -201,13 +211,23 @@ impl Staged<'_> {
 /// record that checks. One that does not is left out and warned of, and the
 /// rest serves.
 pub fn load(store: &Store) -> Result<Ontology> {
+    load_with_newest(store).map(|(o, _)| o)
+}
+
+/// [`load`], and the newest stored list's position (0 when there is none): what says whether the reverse keys
+/// of who holds a category are whole (`held::whole`).
+fn load_with_newest(store: &Store) -> Result<(Ontology, u64)> {
     let mut records = Vec::new();
+    let mut newest_list = 0u64;
     use theseus_store::Store as _;
     for r in store
         .inner()
         .latest_with_prefix(kinds::META, keys::PREFIX)?
     {
         let key = r.key.clone().unwrap_or_default();
+        if key.starts_with(keys::MEMBERS) {
+            newest_list = newest_list.max(r.position);
+        }
         let decoded = r
             .decode::<serde_json::Value>()
             .map_err(|e| Refusal::Invalid {
@@ -224,7 +244,7 @@ pub fn load(store: &Store) -> Result<Ontology> {
     for (key, _) in dropped {
         tracing::warn!(key, "an ontology record does not check: left out");
     }
-    Ok(onto)
+    Ok((onto, newest_list))
 }
 
 /// The given category a place is (the transport's fact): a guild channel's

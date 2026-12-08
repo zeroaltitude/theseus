@@ -322,7 +322,7 @@ impl Lens<'_> {
     /// The exchange `r` names, when the asker's scope admits it ([`Lens::in_scope`]) and a fork's cut does not
     /// hold it ([`Lens::forked`]): both, the cut never replaced. Every page, every count and every words
     /// search's scope reads exchanges through here.
-    fn admitted(&self, r: &ExchangeRef) -> Result<Option<Exchange>> {
+    pub(super) fn admitted(&self, r: &ExchangeRef) -> Result<Option<Exchange>> {
         let Some(ex) = exchange::exchange(self.store, &r.turn_id)? else {
             return Ok(None);
         };
@@ -412,7 +412,7 @@ impl Lens<'_> {
     }
 
     /// One exchange's line, and where each of its texts' words are read from (`LineQuotes`).
-    fn line(&self, ex: &Exchange) -> HistoryLine {
+    pub(super) fn line(&self, ex: &Exchange) -> HistoryLine {
         let ask = ex.ask.as_deref().and_then(|id| node_at(self.store, id));
         let answer = ex.reply.as_deref().and_then(|id| node_at(self.store, id));
         // Each text's volatile mark is dated by its source's own time (M6 §2.11): the message's, and the
@@ -978,35 +978,8 @@ pub fn written_page(
         if p.lines.len() == 1 { "" } else { "s" },
     ));
     for l in &p.lines {
-        // A reply or summary of an exchange that read outside text says so: it may quote it.
-        let after = if l.outside {
-            ", after reading outside text"
-        } else {
-            ""
-        };
-        w.code(&format!(
-            "\n- {} · {} · {}: \u{ab}",
-            when(l.at_ms),
-            place_said(&l.place, cuts),
-            who(l.person.as_deref(), cuts),
-        ));
-        w.said(&l.his_words, l.quotes.words.as_ref());
-        w.code("\u{bb} \u{2192} ");
-        match (&l.did, &l.reply_begins) {
-            (Some(d), _) => {
-                w.code(&format!("you did{after}: \u{ab}"));
-                w.said(d, l.quotes.did.as_ref());
-                w.code("\u{bb}");
-            }
-            (None, Some(r)) => {
-                w.code(&format!("your reply began{after}: \u{ab}"));
-                w.said(r, l.quotes.reply.as_ref());
-                w.code("\u{bb}");
-            }
-            (None, None) => w.code(crate::ladder::did::NOT_SUMMARISED),
-        }
-        let labels = (l.labels.as_deref()).map_or_else(String::new, |x| format!(" · {}", flat(x)));
-        w.code(&format!("{labels} · {}", flat(&l.handle.0)));
+        w.code("\n- ");
+        write_line(&mut w, l, cuts);
     }
     let oldest = p
         .lines
@@ -1053,4 +1026,38 @@ pub fn written_page(
         ),
     });
     w
+}
+
+/// One line of a page after its bullet: when · place · whose words: «the words» → what was done · handle. A
+/// category's page (`category`) writes its exchanges with it too.
+pub(super) fn write_line(w: &mut Written, l: &HistoryLine, cuts: &Cuts) {
+    // A reply or summary of an exchange that read outside text says so: it may quote it.
+    let after = if l.outside {
+        ", after reading outside text"
+    } else {
+        ""
+    };
+    w.code(&format!(
+        "{} · {} · {}: \u{ab}",
+        when(l.at_ms),
+        place_said(&l.place, cuts),
+        who(l.person.as_deref(), cuts),
+    ));
+    w.said(&l.his_words, l.quotes.words.as_ref());
+    w.code("\u{bb} \u{2192} ");
+    match (&l.did, &l.reply_begins) {
+        (Some(d), _) => {
+            w.code(&format!("you did{after}: \u{ab}"));
+            w.said(d, l.quotes.did.as_ref());
+            w.code("\u{bb}");
+        }
+        (None, Some(r)) => {
+            w.code(&format!("your reply began{after}: \u{ab}"));
+            w.said(r, l.quotes.reply.as_ref());
+            w.code("\u{bb}");
+        }
+        (None, None) => w.code(crate::ladder::did::NOT_SUMMARISED),
+    }
+    let labels = (l.labels.as_deref()).map_or_else(String::new, |x| format!(" · {}", flat(x)));
+    w.code(&format!("{labels} · {}", flat(&l.handle.0)));
 }

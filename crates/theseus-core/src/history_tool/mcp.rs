@@ -253,6 +253,16 @@ async fn read_history(
                 }),
                 ..HistoryReadResult::default()
             },
+            // A category's page is words, as an open's are: its label is the handle it read.
+            Read::Category(c) => HistoryReadResult {
+                open: Some(HistoryOpened {
+                    handle: a.label.clone().unwrap_or_default(),
+                    text: c.out.text,
+                    outside: c.outside,
+                    next: c.next.map(cursor),
+                }),
+                ..HistoryReadResult::default()
+            },
             // A call with no turn counts no opens.
             Read::OpensUsed { .. } => return Err("no exchange can be opened now".into()),
             Read::Page { walked, resume, .. } => {

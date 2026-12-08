@@ -10,6 +10,11 @@
 //! - **Open**: a handle gives the exchange in spoken form, cut at about 3,000 tokens (`open`); a session's id
 //!   (`ses_…`, this harness's or an imported one) gives a page of its messages the same way, `before` paging
 //!   back (`session`).
+//! - **A category** (issue 85, [`category`]): a `label` that is a category's id (`person:…`, `topic:…`, any
+//!   kind the ontology holds) or its exact name, with no `words`, `place` or `open`, gives what is filed under
+//!   it, newest first: the sessions that hold it (imported ones too), and for a person the exchanges their
+//!   handles opened; a span narrows it. An unknown id answers "no such category" with the nearest names.
+//! - **A fold** ([`fold`]): `open` takes a fold node's `fld_…` handle, as every compiled view offers it.
 //! - **Narrowing**: `place` (any other place), `label` (its timeline in the touch index: a topic or a thing by
 //!   its id, or one of Jev's four content labels, whose touches each raised label writes), `words` (the words
 //!   index, searched over the sessions on that timeline, then a filter on the walk), and a time span: `when`,
@@ -61,6 +66,8 @@ use crate::view::timeline::Cursor;
 use crate::view::{Anchor, PointOfView, Present};
 use crate::Core;
 
+pub(crate) mod category;
+pub(crate) mod fold;
 pub(crate) mod imports;
 pub(crate) mod mcp;
 pub(crate) mod open;
@@ -143,7 +150,7 @@ impl HistoryTool {
     /// The tool, its pages `page` exchanges.
     pub fn new(page: usize) -> Self {
         Self {
-            description: format!("Earlier history, {page} exchanges a page. Bare: this place, before what you see; before pages back. With when (or from/to), label or words and no place: every place, newest first; place narrows to one. place \"*\": every place, newest first. label: a topic (topic:...), a thing (file:...), or personal, secret, confidential, injection. open reads a line whole, or a ses_ session by its id. place \"import\" (or \"import:<book>\") with words searches the imported conversations."),
+            description: format!("Earlier history, {page} exchanges a page. Bare: this place, before what you see; before pages back. With when (or from/to), label or words and no place: every place, newest first; place narrows to one. place \"*\": every place, newest first. label: a category id (person:..., topic:...; look.theseus ontology lists them) or name, alone or with when: what is filed under it; a thing (file:...); or personal, secret, confidential, injection. open reads a line whole, a ses_ session or a fld_ fold. place \"import\" (or \"import:<book>\") with words searches the imported conversations."),
         }
     }
 }
@@ -186,6 +193,9 @@ impl Tool for HistoryTool {
             (Some(h), _) if session::names_a_session(&h.0) => {
                 format!("open session {}", page::flat(&h.0))
             }
+            (Some(h), _) if fold::names_a_fold(&h.0) => {
+                format!("open fold {}", page::flat(&h.0))
+            }
             (Some(h), _) => format!("open exchange {}", page::flat(&h.0)),
             (None, Some(_)) => "read further back through history".into(),
             (None, None) => "read back through history".into(),
@@ -210,6 +220,17 @@ pub(crate) fn open_any(
     h: &crate::view::Handle,
     before: Option<&Cursor>,
 ) -> Result<OpenedAny, String> {
+    if fold::names_a_fold(&h.0) {
+        let f = fold::open(lens, &h.0)?;
+        return Ok(OpenedAny {
+            text: f.text,
+            parts: f.parts,
+            outside: f.outside,
+            session: false,
+            next: None,
+            sources: f.sources,
+        });
+    }
     if session::names_a_session(&h.0) {
         let s = session::open(lens, &h.0, before)?;
         return Ok(OpenedAny {
@@ -400,6 +421,12 @@ impl Board {
             Err(e) => return fail(&e),
         };
         let pov = pov_of(&core, tc.session_id, tc.turn_id, tc.dir, tc.class);
+        // The one place check of a category's read (`category::refused_in`): none refused today (D2).
+        if a.label.is_some() {
+            if let Some(why) = category::refused_in(tc.class) {
+                return fail(why);
+            }
+        }
         let (board, session, turn) = (
             self.clone(),
             tc.session_id.to_string(),
@@ -536,6 +563,7 @@ pub(crate) async fn answer(
             ),
             meta: json!({"open": null, "opens": opens, "of": OPENS_PER_TURN}),
         },
+        Read::Category(c) => c.out,
         Read::Opened {
             handle,
             opened,
@@ -683,6 +711,8 @@ pub(crate) enum Read {
     OpensUsed {
         opens: u32,
     },
+    /// A category's page ([`category`]): its words, and its next position.
+    Category(category::Answered),
     Page {
         walked: page::Walked,
         looks: u32,
@@ -718,6 +748,13 @@ pub(crate) async fn read(
         Allowance::Turn { board, turn } => board.position(turn, a.before.as_ref())?,
         Allowance::NoTurn => a.before.clone(),
     };
+    // A category's id or name as the label: what is filed under it, not a timeline of touches (`category`).
+    if let Ok(o) = core.runner.ontology.snapshot(&core.store) {
+        if let Some(asked) = category::asked(core, &o, a) {
+            let got = category::answer(core, &lens, &o, asked, (before.as_ref(), used.looks))?;
+            return Ok(Read::Category(got));
+        }
+    }
     // The imported conversations, searched by words: not a timeline the walk reads (`imports`).
     if let Some(book) = imports::named(a) {
         let (page, found) =
