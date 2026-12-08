@@ -799,12 +799,19 @@ The judge's `fragment`, `mentions_other_conversation` and
   (his words cut by code at 300 characters, the `did` line or the reply's beginning, a handle), with no horizon.
   It reads other private places only when narrowed to one, and only where the owner is alone. It can also be
   narrowed to a thing's timeline or by words. A handle opens one exchange in spoken form, cut at about 3,000
-  tokens. A turn has five pages and twelve opens, constants, and is told plainly when it has used them, apart
+  tokens; a fold's handle (`fld_…`, as a view's fold block offers it) opens the fold: its model-written title and
+  account, its range, and the handles of the exchanges it stands for. A turn has five pages and twelve opens, constants, and is told plainly when it has used them, apart
   from "history is exhausted".
 - **Narrowed with no place, it reads every place** (issue 44): a span (`when`, or `from` and `to`; a day, or a
   day and a minute), words, or a label (`personal`, `secret`, `confidential`, `injection`, a topic or a thing)
   reads every place's history as one timeline, newest first, each line naming its place; `place` keeps it to
-  one. A session the self loop opened keeps to its own place. It calls no model, but its disk and CPU work grow
+  one. A session the self loop opened keeps to its own place. A label that is a category's id or exact name
+  (`person:…`, `topic:…`, any kind the ontology holds; `look.theseus` with `what: ["ontology"]` lists the ids, and
+  `match` finds one), with no words or place, reads what is filed under the category instead (issue 85): the
+  sessions that hold it, imported ones too, from the reverse keys of `ontology-members-on-demand.md`, and for a
+  person the exchanges their transport handles opened, newest first, ten a page; an unknown id answers "no such
+  category" with the nearest names, a merged one reads as its survivor, a person on the never list answers "held".
+  Every place may read it (the owner's ruling of 2026-12-08); its one place check is `category::refused_in`. It calls no model, but its disk and CPU work grow
   with the number of places: one read a place to list them, eight touches a place to start a page, no cache,
   and each line chosen compares every place's next touch. A store with thousands of `local:<dir>` places pays
   that per page: for 5,000 places about 45,000 index reads before the first line, and about a million

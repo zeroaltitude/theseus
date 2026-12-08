@@ -76,10 +76,12 @@ struct Input {
 }
 
 /// What the `proposals` part is asked: a page, and a floor on Jev's confidence.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(super) struct Ask {
     limit: u32,
     min_confidence: Option<f64>,
+    /// The `ontology` part: only categories and people whose name or id holds this (any case).
+    matching: Option<String>,
 }
 
 /// The people and topics one call lists, unless it asks for fewer or more.
@@ -100,11 +102,18 @@ fn names(i: &Input, part: &str) -> bool {
 pub(super) fn ask_of(input: &Value) -> Result<Ask, String> {
     let i: Input = serde_json::from_value(input.clone()).map_err(|e| format!("bad input: {e}"))?;
     let (proposals, log) = (names(&i, "proposals"), names(&i, "log"));
+    let onto = names(&i, "ontology");
     if i.min_confidence.is_some() && !proposals {
         return Err("`min_confidence` is for the `proposals` part: name it in `what`".into());
     }
-    if (i.since.is_some() || i.contains.is_some()) && !log {
-        return Err("`since` and `match` are for the `log` part: name it in `what`".into());
+    if i.since.is_some() && !log {
+        return Err("`since` is for the `log` part: name it in `what`".into());
+    }
+    if i.contains.is_some() && !log && !onto {
+        return Err("`match` is for the `log` and `ontology` parts: name one in `what`".into());
+    }
+    if i.contains.is_some() && log && onto {
+        return Err("`match` filters log lines or the ontology, and this call asks for both: ask for them in two calls".into());
     }
     if i.limit.is_some() && !proposals && !log {
         return Err("`limit` is for the `proposals` and `log` parts: name one in `what`".into());
@@ -124,9 +133,17 @@ pub(super) fn ask_of(input: &Value) -> Result<Ask, String> {
     if log {
         window(&i)?;
     }
+    let matching = match i.contains.as_deref().map(str::trim) {
+        Some("") if onto => {
+            return Err("`match` is empty: name the text to look for, or drop it".into())
+        }
+        Some(m) if onto => Some(m.to_lowercase()),
+        _ => None,
+    };
     Ok(Ask {
         limit,
         min_confidence: i.min_confidence,
+        matching,
     })
 }
 
@@ -197,7 +214,7 @@ pub(super) fn words(core: &Core, target: Option<&Target>, parts: &[&str], ask: &
             "profiles" => profiles(core, target),
             "providers" => providers(core),
             "health" => health(core),
-            "ontology" => ontology(core),
+            "ontology" => ontology(core, ask.matching.as_deref()),
             "proposals" => proposals(core, ask),
             _ => build(core),
         };
@@ -271,14 +288,17 @@ const PEOPLE_MAX: usize = 30;
 const PROPOSALS_MAX: u32 = 10;
 
 /// The ontology (issue 28, step 5), as `theseus ontology kinds|categories|proposals` read it: the kinds
-/// table, the category tree, the people the ontology holds, and Jev's unanswered proposals.
+/// table, the category tree, the people the ontology holds, and Jev's unanswered proposals. Each category and
+/// person is shown with its id, which `context.history` takes as a `label` (issue 85); `matching` keeps only those
+/// whose name or id holds it, so any of the hundreds can be found past the lists' bounds.
 ///
 /// **What it never gives**: a person's handles (their Discord ids, addresses and names in other
 /// places), a session's memberships (which conversation is in which category), a proposal's session
-/// or its title, and the guidance text. A category is its name, kind, depth and how many sessions it
-/// holds; a person is their name and how many; a proposal is the topic and Jev's confidence and band.
+/// or its title, and the guidance text. A category is its id, name, kind, depth and how many sessions it
+/// holds; a person is their id, name and how many; a proposal is the topic and Jev's confidence and band.
+/// An id is the ontology's own slug of the name (`Ontology::mint_id`), never a handle.
 /// Every list is bounded and says what it left out.
-fn ontology(core: &Core) -> String {
+fn ontology(core: &Core, matching: Option<&str>) -> String {
     use theseus_protocol::{OntologyListParams, OntologyProposalsParams};
     let list = match core.ontology_list(&OntologyListParams {
         session_id: None,
@@ -299,16 +319,29 @@ fn ontology(core: &Core) -> String {
             k.rule
         );
     }
-    let (people, topics): (Vec<_>, Vec<_>) =
-        list.categories.iter().partition(|c| c.kind == "person");
-    let _ = writeln!(out, "Categories ({}, in their tree):", topics.len());
+    let kept = |c: &&theseus_protocol::OntologyCategory| {
+        matching
+            .is_none_or(|m| c.name.to_lowercase().contains(m) || c.id.to_lowercase().contains(m))
+    };
+    let (people, topics): (Vec<_>, Vec<_>) = (list.categories.iter())
+        .filter(kept)
+        .partition(|c| c.kind == "person");
+    let matched = matching.map_or_else(String::new, |m| {
+        format!(", those that hold \"{}\"", clean(m))
+    });
+    let _ = writeln!(
+        out,
+        "Categories ({}{matched}, in their tree; context.history takes an id as its label):",
+        topics.len()
+    );
     for c in topics.iter().take(CATEGORIES_MAX) {
         let _ = writeln!(
             out,
-            "{}- {} {} · {} session{}{}",
+            "{}- {} {} ({}) · {} session{}{}",
             "  ".repeat(c.depth.saturating_sub(1) as usize),
             clean(&c.kind),
             clean(&c.name),
+            clean(&c.id),
             c.members,
             if c.members == 1 { "" } else { "s" },
             if c.guidance.is_some() {
@@ -323,14 +356,15 @@ fn ontology(core: &Core) -> String {
     }
     let _ = writeln!(
         out,
-        "People held ({}; handles are not shown):",
+        "People held ({}{matched}; handles are not shown):",
         people.len()
     );
     for c in people.iter().take(PEOPLE_MAX) {
         let _ = writeln!(
             out,
-            "- {} · {} session{}",
+            "- {} ({}) · {} session{}",
             clean(&c.name),
+            clean(&c.id),
             c.members,
             if c.members == 1 { "" } else { "s" }
         );
@@ -601,7 +635,7 @@ pub(super) fn schema() -> Value {
             },
             "match": {
                 "type": "string",
-                "description": "log: only lines that hold this text (case matters)."
+                "description": "log: only lines that hold this text (case matters). ontology: only categories whose name or id holds it."
             }
         },
         "additionalProperties": false

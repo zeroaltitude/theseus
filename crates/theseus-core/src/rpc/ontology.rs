@@ -35,14 +35,50 @@ use crate::places::BoundPlace;
 impl Core {
     /// Build the snapshot now, off the start path: after serving, on the
     /// blocking pool, by one META prefix scan. A reader that comes sooner
-    /// builds it itself, once.
+    /// builds it itself, once. Then make the reverse keys of who holds a
+    /// category whole when they are not (`ontology::held`): once after an
+    /// upgrade, and after a store an older build wrote lists into.
     pub fn warm_ontology(self: &std::sync::Arc<Self>) {
-        let core = std::sync::Arc::downgrade(self);
+        let weak = std::sync::Arc::downgrade(self);
         tokio::task::spawn_blocking(move || {
-            let Some(core) = core.upgrade() else { return };
+            let Some(core) = weak.upgrade() else { return };
             if let Err(e) = core.runner.ontology.snapshot(&core.store) {
                 tracing::warn!(error = %format!("{e:#}"), "the ontology's snapshot cannot be built");
+                return;
             }
+            let stopped = |e: anyhow::Error| {
+                tracing::warn!(
+                    error = %format!("{e:#}"),
+                    "who holds each category: the backfill stopped; the next start goes on"
+                );
+            };
+            let mut b = match core.runner.ontology.backfill_start(&core.store) {
+                Ok(Some(b)) => b,
+                Ok(None) => return,
+                Err(e) => return stopped(e),
+            };
+            drop(core);
+            // A page at a time, the core held only for the page: a stop never waits on the backfill.
+            loop {
+                let Some(core) = weak.upgrade() else { return };
+                match core.runner.ontology.backfill_step(&core.store, &mut b) {
+                    Ok(true) => {}
+                    Ok(false) => break,
+                    Err(e) => return stopped(e),
+                }
+                drop(core);
+                crate::pace::quiet_blocking_unless(std::time::Duration::from_millis(200), || {
+                    weak.strong_count() == 0
+                });
+            }
+            let d = b.done;
+            tracing::info!(
+                lists = d.lists,
+                put = d.put,
+                ended = d.ended,
+                ms = d.ms,
+                "who holds each category: the reverse keys are whole"
+            );
         });
     }
 

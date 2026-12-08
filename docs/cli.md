@@ -112,7 +112,10 @@ A wake is a turn scheduled for a time; a reminder is a wake that posts a note.
   `theseus history [SESSION]`; a cited handle (`m:a1b2c3`) shows that message whole. With `--when`, `--from`, `--to`,
   `--label`, `--words` or `--place` it searches instead, one line an exchange from every place unless `--place` names
   one, the lines the model's history tool reads: `theseus history --when "last week" --label personal`. A page that
-  has more prints the command that reads on (`--before`).
+  has more prints the command that reads on (`--before`). `--label` with a category's id or name
+  (`--label person:ada`, `--label topic:reefs`; `theseus ontology categories` lists them) prints what is filed
+  under it, newest first: the sessions that hold it, imported ones too, and for a person the exchanges they
+  opened; an unknown id names the nearest.
 - **`why`**: what a turn's model was shown and why each piece was there: the model and why routing chose it, each
   block of the compiled context, each recalled note, what was left out, the gate's posture per tool.
   `theseus why [TURN]`.

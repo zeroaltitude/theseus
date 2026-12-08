@@ -82,6 +82,7 @@ fn a_listing_is_words_with_the_counts_and_never_a_handle_or_a_title() {
     let ask = Ask {
         limit: 25,
         min_confidence: Some(0.6),
+        matching: None,
     };
     let r = OntologyProposalsResult {
         people: vec![
@@ -156,6 +157,7 @@ fn an_empty_listing_says_so() {
     let plain = Ask {
         limit: 25,
         min_confidence: None,
+        matching: None,
     };
     assert_eq!(
         proposals_words(&OntologyProposalsResult::default(), &plain),
@@ -164,6 +166,7 @@ fn an_empty_listing_says_so() {
     let floored = Ask {
         limit: 25,
         min_confidence: Some(0.9),
+        matching: None,
     };
     let r = OntologyProposalsResult {
         hidden: 3,
@@ -172,4 +175,62 @@ fn an_empty_listing_says_so() {
     let said = proposals_words(&r, &floored);
     assert!(said.contains("none wait at 0.90 or more"), "{said}");
     assert!(said.contains("3 more are the owner's"), "{said}");
+}
+
+/// `match` filters the ontology part as well as the log; a call that names both parts and gives it, an empty
+/// one, and one that names neither are refused.
+#[test]
+fn match_filters_the_ontology_part_too_and_never_both_at_once() {
+    let ask = ask_of(&json!({"what": ["ontology"], "match": " Reef "})).unwrap();
+    assert_eq!(ask.matching.as_deref(), Some("reef"));
+    assert_eq!(
+        ask_of(&json!({"what": ["ontology"]})).unwrap().matching,
+        None
+    );
+    for bad in [
+        json!({"match": "x"}),
+        json!({"what": ["ontology", "log"], "match": "x"}),
+        json!({"what": ["ontology"], "match": "  "}),
+        json!({"what": ["ontology"], "since": "1h"}),
+    ] {
+        assert!(ask_of(&bad).is_err(), "{bad}");
+    }
+}
+
+/// The ontology part shows each category's and person's id, which `context.history` takes as a label, and a
+/// `match` keeps only the ones whose name or id holds it, past the lists' bounds.
+#[tokio::test]
+async fn the_ontology_part_shows_ids_and_a_match_finds_one_past_the_bounds() {
+    use theseus_ontology::{Category, CategoryId, Origin, Record};
+    let r = crate::tests_places::rig();
+    let mut records: Vec<Record> = (0..CATEGORIES_MAX + 5)
+        .map(|i| {
+            let id = CategoryId::new("topic", &format!("t{i:03}")).unwrap();
+            Record::Category(Category::new(id, format!("Topic {i:03}"), "operator"))
+        })
+        .collect();
+    let reefs = CategoryId::new("topic", "zebra-reefs").unwrap();
+    records.push(Record::Category(Category::new(
+        reefs,
+        "Zebra reefs",
+        "operator",
+    )));
+    let ada = CategoryId::new("person", "ada").unwrap();
+    records.push(Record::Category(Category::new(ada, "Ada", "operator")));
+    r.core
+        .runner
+        .ontology
+        .write(&r.core.store, records, Origin::Operator, |_| Ok(vec![]))
+        .unwrap();
+    let all = ontology(&r.core, None);
+    assert!(all.contains("topic Topic 000 (topic:t000)"), "{all}");
+    assert!(all.contains("- Ada (person:ada)"), "{all}");
+    assert!(!all.contains("zebra-reefs"), "past the bound: {all}");
+    let found = ontology(&r.core, Some("reef"));
+    assert!(
+        found.contains("topic Zebra reefs (topic:zebra-reefs)"),
+        "{found}"
+    );
+    assert!(!found.contains("Topic 000"), "{found}");
+    assert!(!found.contains("Ada"), "{found}");
 }
