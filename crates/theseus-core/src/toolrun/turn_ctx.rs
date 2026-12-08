@@ -83,6 +83,26 @@ impl TurnCtx<'_> {
         }
     }
 
+    /// Whether another participant's input came after the call `tool_use_id` was made, or opens this
+    /// turn (issue 91): what a call the owner approved asks again where it runs. A history that
+    /// cannot be read, or a call not in it, counts as one.
+    pub fn others_since(&self, tool_use_id: &str) -> bool {
+        let opened = self.sink.arrival.as_deref();
+        let Ok(nodes) = self.store.transcript(self.session_id) else {
+            return true;
+        };
+        let at = nodes.iter().rev().find_map(|(p, n)| {
+            (n.kind == crate::stub::Kind::ToolCall
+                && matches!(&n.node().body,
+                    crate::node::Body::ToolCall { tool_use_id: t, .. } if t == tool_use_id))
+            .then_some(*p)
+        });
+        match at {
+            Some(p) => crate::exchange::others_after(self.store, &nodes, p, opened),
+            None => true,
+        }
+    }
+
     /// Where this turn's facts go (`crate::fact`): its session and turn, its
     /// clients, and its next frame.
     pub fn rec(&self) -> crate::fact::Rec<'_> {

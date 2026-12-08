@@ -1825,6 +1825,7 @@ impl TurnRunner {
                     let rec = NewRecord::json(theseus_store::kinds::SESSION, Some(sid), &r)?;
                     let recs = [node.record()?]
                         .into_iter()
+                        .chain(Self::mark_with(&node, t.tc.sink.arrival.as_deref(), sid))
                         .chain(origin.clone())
                         .chain([rec]);
                     Ok(self.admit_with(t, recs.collect()))
@@ -1833,7 +1834,14 @@ impl TurnRunner {
             };
             let written = match written {
                 Some(w) => w,
-                None => self.admit_with(t, [node.record()?].into_iter().chain(origin).collect()),
+                None => self.admit_with(
+                    t,
+                    [node.record()?]
+                        .into_iter()
+                        .chain(Self::mark_with(&node, t.tc.sink.arrival.as_deref(), sid))
+                        .chain(origin)
+                        .collect(),
+                ),
             };
             if let Err(e) = written {
                 return Ok(Next::Fail(Self::not_admitted(t, &author, e)?));

@@ -300,10 +300,20 @@ pub fn asks(tool: &str, d: Decision, summary: &str) -> Decision {
 /// For `proc.sudo`, the settings' wall (`config_change::wall`), then an
 /// agent's or a job's input. The wall refuses another participant's turn (issue 91).
 pub fn refusal(tc: &TurnCtx<'_>, tool: &str) -> Option<String> {
+    refusal_since(tc, tool, None)
+}
+
+/// [`refusal`], for the approved call `tool_use_id` where it runs (issue 91): the wall reads only
+/// the input that came after the call (`wall::refusal_since`).
+pub fn refusal_at_run(tc: &TurnCtx<'_>, tool: &str, tool_use_id: &str) -> Option<String> {
+    refusal_since(tc, tool, Some(tool_use_id))
+}
+
+fn refusal_since(tc: &TurnCtx<'_>, tool: &str, since: Option<&str>) -> Option<String> {
     if tool != TOOL {
         return None;
     }
-    if let Some(why) = crate::config_change::wall::refusal(tc) {
+    if let Some(why) = crate::config_change::wall::refusal_since(tc, since) {
         return Some(worded(why));
     }
     // The agent behind this turn's input: on the sink, and, for a turn that

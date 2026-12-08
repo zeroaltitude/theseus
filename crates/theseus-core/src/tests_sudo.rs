@@ -828,12 +828,13 @@ async fn an_approved_call_does_not_run_after_another_participants_message() {
             .await;
         assert_eq!(res.stop_reason, "awaiting_confirm", "{res:?}");
         let q = r.core.pending_confirms(&sid).unwrap().remove(0);
-        if guest_speaks {
-            crate::config_change::tests_wall::guest_says(&r.core, &sid, "turn_guest");
-        }
         r.core
             .confirm_action(&q.correlation_id, true, None, "test")
             .unwrap();
+        // After his press and before the approved call runs.
+        if guest_speaks {
+            crate::config_change::tests_wall::guest_says(&r.core, &sid, "turn_guest");
+        }
         r.core
             .continue_execution(&res.execution_id.unwrap())
             .await

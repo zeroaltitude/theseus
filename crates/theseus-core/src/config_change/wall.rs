@@ -40,6 +40,14 @@ pub const NOT_THE_OWNER: &str =
 /// Why this call may not propose, or `None` when it may. The facts are read
 /// from the turn and judged by [`judged`], so a test reaches every clause.
 pub fn refusal(tc: &TurnCtx<'_>) -> Option<&'static str> {
+    refusal_since(tc, None)
+}
+
+/// [`refusal`], for a call the owner already approved, asked again where it runs (`since`: the
+/// call's `tool_use_id`): what held at his press stays, and only the input that came after the call
+/// (`TurnCtx::others_since`) can make it another participant's. Without `since`, the turn's own
+/// reading (`TurnCtx::others_turn`).
+pub fn refusal_since(tc: &TurnCtx<'_>, since: Option<&str>) -> Option<&'static str> {
     // A session record that cannot be read is read as a task's.
     let task = tc.task.is_some()
         || match tc
@@ -62,7 +70,11 @@ pub fn refusal(tc: &TurnCtx<'_>) -> Option<&'static str> {
     judged(Facts {
         class: tc.class,
         task,
-        others: in_the_running && tc.others_turn(),
+        others: in_the_running
+            && match since {
+                Some(id) => tc.others_since(id),
+                None => tc.others_turn(),
+            },
         principal: principal.as_deref(),
     })
 }

@@ -558,7 +558,7 @@ impl ToolRuntime {
                 // The wall is asked again here (issue 91): a call the owner approved runs from
                 // `run_confirmed` and from a recovered authorization without the gate, and another
                 // participant's message may have joined the conversation between his press and now.
-                if let Some(why) = crate::sudo::refusal(tc, tool.name()) {
+                if let Some(why) = crate::sudo::refusal_at_run(tc, tool.name(), &call.id) {
                     return self
                         .settle_job_failure(tc, correlation_id, tool.name(), call, &why)
                         .map(Err);
