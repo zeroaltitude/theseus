@@ -337,6 +337,7 @@ async fn every_tool_is_the_owners_in_a_trusted_place_on_his_own_turn_and_no_one_
         );
 
         // Another person's turn in it.
+        let r = rig_for(tool);
         let (status, text) = call(&r, tool, input, (Some(TRUSTED), guest.clone()), "a guest").await;
         assert_eq!(status, ResultStatus::Error, "{tool}, a guest: {text}");
         assert!(
@@ -345,6 +346,7 @@ async fn every_tool_is_the_owners_in_a_trusted_place_on_his_own_turn_and_no_one_
         );
 
         // A task in his trusted channel.
+        let r = rig_for(tool);
         r.arrives_as(own.clone());
         let task = task_at(&r, TRUSTED);
         r.turn_with(&theseus_tools::wire_name(tool), &task, input.clone())
@@ -357,6 +359,7 @@ async fn every_tool_is_the_owners_in_a_trusted_place_on_his_own_turn_and_no_one_
         );
 
         // A shared channel, his own turn.
+        let r = rig_for(tool);
         let (status, text) = call(
             &r,
             tool,
@@ -372,6 +375,7 @@ async fn every_tool_is_the_owners_in_a_trusted_place_on_his_own_turn_and_no_one_
         );
 
         // His DM, and the terminal, as before.
+        let r = rig_for(tool);
         r.in_person();
         r.arrives_as(None);
         let (_, text) = call(
@@ -383,6 +387,8 @@ async fn every_tool_is_the_owners_in_a_trusted_place_on_his_own_turn_and_no_one_
         )
         .await;
         assert!(!walled(&text), "{tool}, his DM: {text}");
+        let r = rig_for(tool);
+        r.in_person();
         let (_, text) = call(&r, tool, input, (None, None), "the terminal").await;
         assert!(!walled(&text), "{tool}, the terminal: {text}");
     }
