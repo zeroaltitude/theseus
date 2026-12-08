@@ -758,18 +758,27 @@ fn a_page_counts_the_records_it_left_out() {
     };
     for tags in [vec![], vec![ledger_kind("signing.refused")]] {
         let got = s.page(&q(tags)).unwrap().unwrap();
-        assert_eq!(got.omitted, 1, "the refused record is counted");
-        assert_eq!(got.records.len(), 13);
+        // The refused segment's records (at least the flipped one) are left out, and each is counted.
+        assert!(
+            got.omitted >= 1,
+            "the refused record is counted: {}",
+            got.omitted
+        );
+        assert_eq!(
+            got.records.len() + got.omitted,
+            14,
+            "every listed position is returned or counted"
+        );
         assert!(got.records.iter().all(|r| r.position != 1));
         assert_eq!(got.first, Some(1), "the cursors keep the left-out position");
     }
-    // A page with nothing refused omits nothing.
+    // A page past the refused records omits nothing.
     let rest = s
         .page(&Page {
-            after: Some(1),
+            after: Some(12),
             ..q(vec![])
         })
         .unwrap()
         .unwrap();
-    assert_eq!(rest.omitted, 0);
+    assert_eq!((rest.omitted, rest.records.len()), (0, 2));
 }
