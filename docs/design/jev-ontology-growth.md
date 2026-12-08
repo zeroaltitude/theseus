@@ -259,7 +259,7 @@ Precedence orders a compile: a higher number's guidance comes later and governs.
 | channel | given | transport; **parent set** to its guild at bind | 1 | guild | 20 | chain | no |
 | thread | given | the harness: the thread place a session lives in | 1 | channel | 25 | chain | routes it (`classify.v3` `thread`, today) |
 | project | given | the harness: the project a thread or task is attached to | 1 | – | 28 | chain | attaches it: `onto.v1`'s `project` question, when the thread has none, at the act band |
-| person | given + stored | transport, operator, import, **jev** (`people.v1` at the act band writes, not proposes) | many | – | 30 | intent_line | yes |
+| person | given + stored | transport, operator, import, **jev** (`people.v1` proposes a person from a session's text; the owner accepts or rejects: it is never a membership of its own, `judge/people/mod.rs`) | many | – | 30 | intent_line | yes |
 | topic | interpreted | operator, import, **jev, sweep, dream** | 3 | topic | 40 | chain | yes, with mint |
 | event | interpreted | jev, sweep, operator: a dated happening (a release, an outage, a meeting, a deadline) | 3 | project | 50 | chain | yes, with mint; the date is code-mined, never Jev's |
 | resource | interpreted | jev, sweep, operator: a repository, service, host, document, dataset the session works with | many | – | 60 | intent_line | yes; candidates code-mined, Jev confirms |
@@ -287,7 +287,7 @@ later row, after the table's live switch, and is out of this design's scope.
   records each membership used with its origin and confidence, so a turn can say why it got what it got.
 - **Memory recall.** Recall's candidates gain one term: a note from a session that shares a category with this
   session gets a reciprocal-rank boost, the way activation's reached hits do, weighted by the kind (project and
-  thread highest, topic next, the rest low). The place rule and every other filter run unchanged. A thread's recall
+  thread highest, topic next, the rest low). Every other filter runs unchanged (the place rule is gone: since 2026-11-22 no place limits recall). A thread's recall
   from other threads (`thread_recall.rs`) uses the same term, and still names its source. Nothing here changes
   what may be read.
 

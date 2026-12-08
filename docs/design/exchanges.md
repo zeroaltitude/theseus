@@ -24,6 +24,14 @@ or an owner handle on a transport), a chat author by id otherwise, and none for 
 the root's prefix (`Store::first_with_prefix`, which stops its walk at `n`). `newest_before(root, ms, n)` pages
 back: the walk starts at the key that `ms` sorts to (`Store::first_with_prefix_from`).
 
+**Who reads which root** (as built, issue 85 and 86). `context.history` reads a place's touches (`place:`: a bare
+page, or `place`), a thing's (`label`: a topic's or a thing's id) and a content label's (`thing:label:<flag>`, for
+`personal`, `secret`, `confidential`, `injection`). A person's touches (`person:<handle>`, and `person:owner` for the
+owner's own turns) are read too: by the view's selection of a person's newest exchanges, and by a category read
+of a person, which walks the touches of each handle that person holds beside the sessions filed under them
+(`history_tool/category.rs`). The history tool's `exclude` of a content label asks one key, the exchange's touch
+under that label's root (`exchange::touched`), to leave the exchange out of any page.
+
 **Things** are the index's own extractor's terms (paths, files, Beads ids, commits, hosts, crates, mentions), asked
 of the tender off the turn's path: the message's when it is heard, collected at the turn's end if they are in by
 then. Each naming writes its own touches when the index answers, riding any writer's next frame, keyed at the

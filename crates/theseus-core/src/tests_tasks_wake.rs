@@ -371,7 +371,11 @@ const DM_PERSON: [&str; 5] = ["commands", "files", "history", "reminders", "web"
 // And 12061 until the history tool's description said a label takes a category's id or name and open a fold
 // (issue 85, the data-gap plan's lane 1, 2026-12-08): 44 more tokens in the history family, which a DM loads and
 // the terminal defers. Measured on the M1 Max.
-const DM_PERSON_TOKENS: u64 = 12105;
+// And 12105 until the history tool took `source`, `include` and `exclude` and said so (issue 86, the data-gap plan's
+// lane 5, 2026-12-08): 62 more tokens in the history family, which a DM loads and the terminal defers (the three
+// schema fields 11 each, the description's clause the rest). Measured on the M1 Max; no budget in `first_request.rs`
+// is touched.
+const DM_PERSON_TOKENS: u64 = 12167;
 const CLI_PERSON: [&str; 2] = ["commands", "files"];
 // And 7800 until the self card's look-before-asking sentence named `context_history` (issue 44): one
 // token more at the terminal, where the tool itself is deferred.

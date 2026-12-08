@@ -656,8 +656,70 @@ pub struct Answer {
     pub facets: ImportFacets,
 }
 
+/// A label of an imported episode that a read may keep or leave out (never on the wire: `import.sessions`
+/// names sensitivity and source; the history tool narrows by the rest, `history_tool::exclude`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LabelTerm {
+    /// One of the sensitivities, lower case.
+    Sensitivity(String),
+    /// A partner label: any (`None`), or one codename (`partner-candidate:<name>`), lower case.
+    Partner(Option<String>),
+    /// The pipeline removed a credential.
+    CredentialRedacted,
+}
+
+impl LabelTerm {
+    /// Whether an episode with these labels holds this one.
+    pub fn holds(
+        &self,
+        sensitivity: &str,
+        partner: Option<&str>,
+        credential_redacted: bool,
+    ) -> bool {
+        let partner = partner.map(str::trim).filter(|p| !p.is_empty());
+        match self {
+            LabelTerm::Sensitivity(s) => sensitivity.trim().eq_ignore_ascii_case(s),
+            LabelTerm::Partner(None) => partner.is_some(),
+            LabelTerm::Partner(Some(name)) => partner.is_some_and(|p| {
+                let p = p.to_ascii_lowercase();
+                p == *name || p.strip_prefix("partner-candidate:") == Some(name.as_str())
+            }),
+            LabelTerm::CredentialRedacted => credential_redacted,
+        }
+    }
+}
+
+/// What a query keeps beside `ImportSessionsParams`: the episodes holding at least one `include` label (any, when
+/// none is given). It selects, as `source`, `book` and `topic` do, before a page or a search's window is cut; what a
+/// call leaves out (`exclude`) is never asked of the catalog, so it never lets an older session into the window.
+#[derive(Debug, Clone, Default)]
+pub struct Narrow {
+    pub include: Vec<LabelTerm>,
+}
+
+impl Narrow {
+    pub fn is_empty(&self) -> bool {
+        self.include.is_empty()
+    }
+
+    fn admits(&self, cat: &Catalog, r: &Row) -> bool {
+        let sens = r.keys[3].map_or("", |n| cat.dict.names[D_SENS][n as usize].as_str());
+        let partner = r.texts[2].map(|n| &*cat.texts.names[n as usize]);
+        self.include.is_empty()
+            || self
+                .include
+                .iter()
+                .any(|t| t.holds(sens, partner, r.credential_redacted))
+    }
+}
+
 /// `p` over `cat`: filter, facet, sort, page, in one pass over its rows.
 pub fn query(cat: &Catalog, p: &ImportSessionsParams) -> Answer {
+    query_with(cat, p, &Narrow::default())
+}
+
+/// [`query`], with the labels of `narrow` kept before anything is counted or paged.
+pub fn query_with(cat: &Catalog, p: &ImportSessionsParams, narrow: &Narrow) -> Answer {
     let rows = &cat.rows;
     let want = Wants::of(&cat.dict, p);
     let mut counts: [Vec<u64>; DIMS] = std::array::from_fn(|d| vec![0; cat.dict.names[d].len()]);
@@ -680,7 +742,10 @@ pub fn query(cat: &Catalog, p: &ImportSessionsParams) -> Answer {
     };
     for i in order.iter().map(|i| *i as usize) {
         let r = &rows[i];
-        if (r.erased && !p.erased) || (!ids.is_empty() && !ids.contains(r.session_id())) {
+        if (r.erased && !p.erased)
+            || (!ids.is_empty() && !ids.contains(r.session_id()))
+            || !narrow.admits(cat, r)
+        {
             continue;
         }
         let m = want.mask(r);
