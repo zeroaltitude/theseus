@@ -733,11 +733,7 @@ pub(crate) fn put_using(
     if let Some(s) = secret {
         args["secret"] = s.args();
     }
-    // The owner's own press (D-A): marked in the question's own arguments, which only the daemon writes.
-    let pressed = press::needs(&settings);
-    if pressed {
-        args[press::ARG] = json!(true);
-    }
+    let pressed = mark_press(&mut args, &settings);
     let proposal = Proposal {
         tool: ACK.into(),
         args,
@@ -745,17 +741,10 @@ pub(crate) fn put_using(
         policy_context: json!({}),
     };
     let said = format!(
-        "Asked the owner:\n{question}Nothing changes until they say yes, from a private place{}{}; \
+        "Asked the owner:\n{question}Nothing changes until they say yes, from a private place{}; \
          the daemon then writes the file itself. If they decline, or do not answer in time, \
          nothing is written.\n{}\n{}\n{}",
-        match needs {
-            proof_seam::Needs::Card => "",
-            _ => ", with the second proof",
-        },
-        match pressed {
-            true => ", by their own press of Approve in person",
-            false => "",
-        },
+        proof_words(needs, pressed),
         waiting::SETTINGS_CHECKED,
         waiting::waiting(tc),
         show::before(base, &settings)
@@ -765,6 +754,30 @@ pub(crate) fn put_using(
         said,
         json!({"settings": settings.len(), "candidate": digest}),
     ))
+}
+
+/// The owner's own press (D-A): marked in the question's own arguments, which
+/// only the daemon writes. Whether this change takes it.
+fn mark_press(args: &mut Value, settings: &[diff::Setting]) -> bool {
+    let pressed = press::needs(settings);
+    if pressed {
+        args[press::ARG] = json!(true);
+    }
+    pressed
+}
+
+/// What the owner is told of the proof the yes needs: the second proof, or his
+/// own press of Approve in person.
+fn proof_words(needs: proof_seam::Needs, pressed: bool) -> String {
+    let proof = match needs {
+        proof_seam::Needs::Card => "",
+        _ => ", with the second proof",
+    };
+    let press = match pressed {
+        true => ", by their own press of Approve in person",
+        false => "",
+    };
+    format!("{proof}{press}")
 }
 
 /// What cannot be shown whole is refused first, in its own words; else how many
