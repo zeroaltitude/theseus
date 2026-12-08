@@ -308,7 +308,7 @@ fn an_items_end_sets_aside_what_carries_its_id_and_nothing_else() {
     let p = &f.place;
     let me = Item::of("tsk_ab12cd", false);
     let other = Item::of("tsk_ab12cd_two", true);
-    let items = [me.clone(), other.clone()];
+    let items = [me.clone(), other];
     let mine = loose(p, "orig-tsk_ab12cd");
     let theirs = loose(p, "orig-tsk_ab12cd_two");
     let unrelated = loose(p, "orig-tsk_zz99yy");
@@ -446,7 +446,7 @@ fn a_move_that_failed_is_remembered_until_it_succeeds() {
     let p = &f.place;
     let dir = loose(p, "orig-exdev");
     let at = now() + 9 * HOUR;
-    *stray::FAIL_RENAME.lock().unwrap() = Some(dir.clone());
+    *stray::FAIL_RENAME.lock().unwrap() = Some(dir);
     let report = stray::set_aside_old(p, &[], at);
     assert!(report.moved.is_empty(), "{report:?}");
     assert!(

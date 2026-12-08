@@ -191,7 +191,7 @@ pub fn carrier<'a>(name: &str, items: &'a [Item]) -> Option<&'a Item> {
             _ => i.slug.len(),
         }
     };
-    let best = items.iter().filter(hit).map(|i| len(i)).max()?;
+    let best = items.iter().filter(hit).map(&len).max()?;
     let mut top = items.iter().filter(hit).filter(|i| len(i) == best);
     let first = top.next()?;
     match top.next() {

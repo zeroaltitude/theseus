@@ -504,7 +504,7 @@ impl Core {
         let now = seams
             .aside_now
             .unwrap_or_else(theseus_protocol::now_unix_ms);
-        self.pipeline_strays(&place, &q, &mut w, now).await?;
+        self.pipeline_strays(&place, &q, &mut w, now)?;
         tick.said.extend(self.pipeline_write(&mut w)?);
         for text in std::mem::take(&mut w.told) {
             self.stage_self_digest(&text);
@@ -961,7 +961,7 @@ impl Core {
         }
         remove_trees(place, e, reason, w)?;
         // What its build made beside its tree (`orig-<slug>`) goes with it, aside (issue 89).
-        self.set_aside_carried(place, e, reason, w).await
+        self.set_aside_carried(place, e, reason, w)
     }
 }
 

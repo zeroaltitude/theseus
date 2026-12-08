@@ -75,7 +75,7 @@ fn said(w: &mut Write, d: &Done, why: String, now_ms: u64) -> Result<()> {
 
 impl Core {
     /// The tick's pass: set aside every stray that is old enough and unused (nothing without the trees' lock).
-    pub(super) async fn pipeline_strays(
+    pub(super) fn pipeline_strays(
         &self,
         place: &Place,
         q: &Queues,
@@ -113,7 +113,7 @@ impl Core {
 
     /// An ended item's cleanup, for what its tree's removal does not reach (`orig-<slug>`), with its rows in the
     /// tick's frame.
-    pub(super) async fn set_aside_carried(
+    pub(super) fn set_aside_carried(
         &self,
         place: &Place,
         e: &Entry,

@@ -805,7 +805,7 @@ async fn attempt(
     let closed = blocking(move || tree::close(&p, &t)).await;
     if closed.is_ok() {
         // What the build made beside its tree (`orig-<slug>`) goes aside with it (issue 89).
-        core.set_aside_carried_now(&place, a.i.item.trim(), "built a green branch");
+        core.set_aside_carried_now(place, a.i.item.trim(), "built a green branch");
     }
     after.push_str(match closed {
         Ok(()) => "The tree and its build tree are closed; the branch stays.",
