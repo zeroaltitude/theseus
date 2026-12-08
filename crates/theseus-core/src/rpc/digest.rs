@@ -193,7 +193,7 @@ impl Core {
     /// members'), and whoever wrote a task's graph title (a retitle by another conversation is that
     /// conversation's words). The fold keeps no member's identity, so a look takes all of them: it may
     /// take on a flag a line does not strictly carry, and never lacks one it does.
-    fn digest_sources(&self, raws: &[Raw]) -> BTreeSet<String> {
+    pub(crate) fn digest_sources(&self, raws: &[Raw]) -> BTreeSet<String> {
         use crate::content::Hand;
         let mut out = BTreeSet::new();
         for r in raws {
@@ -202,10 +202,16 @@ impl Core {
             if let Some(e) = self.kernel.execution(&r.root).ok().flatten() {
                 out.insert(e.session_id);
             }
-            let rec = crate::task_graph::get(&self.store, &crate::task_graph::of_session(session))
-                .ok()
-                .flatten();
-            if let Some(rec) = rec {
+            // A graph step's work id is its record's own (its session is its creator's); a task's record is
+            // the one its session names.
+            let ids = [
+                (r.work.kind == WorkKind::Step).then(|| r.work.id.clone()),
+                Some(crate::task_graph::of_session(session)),
+            ];
+            for id in ids.into_iter().flatten() {
+                let Some(rec) = crate::task_graph::get(&self.store, &id).ok().flatten() else {
+                    continue;
+                };
                 out.insert(rec.origin.session.clone());
                 if let Ok(hand) = crate::task_graph::title_hand(&self.store, &rec) {
                     match hand {

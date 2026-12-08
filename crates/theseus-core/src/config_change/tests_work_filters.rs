@@ -420,3 +420,57 @@ async fn a_shared_place_is_refused_a_routines_cost() {
         "{text}"
     );
 }
+
+/// A graph step that failed is named in the digest by its own record, not its creator's session: when another
+/// conversation retitled it, that conversation is among the sources whose flags the look takes (review round 2).
+#[test]
+fn a_failed_steps_retitler_is_a_source_of_the_digest() {
+    use crate::rpc::Raw;
+    use crate::task_graph::{NewTask, TaskOrigin, TaskState};
+    use theseus_protocol::work::{WorkKind, WorkRef};
+    use theseus_protocol::DigestKind;
+    let r = rig();
+    let rec = NewTask {
+        id: "tsk_stepx1".into(),
+        title: "a step",
+        objective: String::new(),
+        acceptance: vec![],
+        parent: None,
+        deps: vec![],
+        session: None,
+        origin: TaskOrigin {
+            session: "ses_creator".into(),
+            principal: "agent".into(),
+            by_model: true,
+            ..Default::default()
+        },
+        state: TaskState::Failed,
+    }
+    .build(1_000);
+    r.core
+        .store
+        .append(&[crate::task_graph::record(&rec).unwrap()])
+        .unwrap();
+    r.core
+        .store
+        .put_meta(&crate::task_graph::title_by_key(&rec.id), &"ses_marked")
+        .unwrap();
+    let raw = Raw {
+        kind: DigestKind::Failed,
+        at_ms: 2_000,
+        work: WorkRef {
+            id: rec.id.clone(),
+            kind: WorkKind::Step,
+            session_id: Some("ses_creator".into()),
+            title: "a step".into(),
+        },
+        root: "exe_none".into(),
+        report: None,
+        by: None,
+    };
+    let sources = r.core.digest_sources(&[raw]);
+    assert!(
+        sources.contains("ses_marked") && sources.contains("ses_creator"),
+        "{sources:?}"
+    );
+}

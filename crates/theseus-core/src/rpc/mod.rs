@@ -74,6 +74,8 @@ mod capture;
 mod card;
 mod card_stale;
 mod digest;
+#[cfg(test)]
+pub(crate) use digest::Raw;
 mod digest_flagged;
 mod digest_google;
 mod digest_promises;
