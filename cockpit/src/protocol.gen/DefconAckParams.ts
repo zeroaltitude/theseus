@@ -8,6 +8,11 @@ import type { DiscordOrigin } from "./DiscordOrigin";
  */
 export type DefconAckParams = { signal?: string, all: boolean, 
 /**
+ * The hard signals a surface listed and the owner pressed for (the cockpit's Policy view): exactly these are
+ * acknowledged, and the press fails, writing nothing, if any of them is no longer an open hard signal.
+ */
+signals?: Array<string>, 
+/**
  * With `all`: only the hard signals at or before this time, the card's own (its button carries the time it was
  * made), so a press never clears a signal the owner was not shown.
  */

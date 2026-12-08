@@ -10,7 +10,7 @@
 //! What it prints is counts, levels and signal kinds only: never a row's text, a session id, a host name, a path or a
 //! command. With `--set FILE` it writes the windows' judge inputs (the same scrubbed fields) as a `jev-probe --eval`
 //! set with empty labels, for the owner to label later; with `--probe JEV_PROBE` as well it runs the pack over that
-//! set (the owner's Jev key in that program's environment, `THESEUS_JEV_KEY`, never read here) and prints each
+//! set (the judge's credential in that program's own environment, never read here) and prints each
 //! window's level as the daemon would read it. The set is the owner's: it is not to be committed.
 //!
 //! The replay is the tender's rules without the tender's history: acknowledgements are taken from any `defcon.acked`
@@ -308,7 +308,7 @@ mod tests {
                 50,
                 "signing.refused",
                 Some("ses_SECRETSESSION"),
-                json!({"request": "EXPORT_KEY", "command": "cat /home/someone/.ssh/id_rsa"}),
+                json!({"request": "EXPORT_KEY", "command": "cat PLANTED_PRIVATE_FILE"}),
             ),
             row(
                 2,
@@ -330,7 +330,12 @@ mod tests {
         assert_eq!((before.floor, before.hard, before.soft), (4, 0, 0));
         let text = report(&w, &read, 3);
         let set = serde_json::to_string(&eval_set(&w)).unwrap();
-        for leak in ["SECRETSESSION", "EXPORT_KEY", "id_rsa", "IGNORE", "someone"] {
+        for leak in [
+            "SECRETSESSION",
+            "EXPORT_KEY",
+            "PLANTED_PRIVATE_FILE",
+            "IGNORE",
+        ] {
             assert!(!text.contains(leak), "{leak} in the report:\n{text}");
             assert!(!set.contains(leak), "{leak} in the set: {set}");
         }

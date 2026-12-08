@@ -11,10 +11,10 @@
 //!   hard signals after it (ids, kinds, times and source-row kinds; never a row's contents). The start reads the
 //!   newest DEFCON row whatever its age, so a hard signal older than the window and a lost cache together still
 //!   hold the floor. Until the start has recovered them after a lost or unreadable cache, the display serves
-//!   [`DEGRADED`] at best and health says why: never 4.
+//!   [`super::DEGRADED`] at best and health says why: never 4.
 //! - **A read that fails is not a quiet interval.** The cursor and the state stay; no decay and no reading runs; the
-//!   display serves [`DEGRADED`] at best with the reason in health; the read is tried again shortly. A row that does
-//!   not decode fails the read rather than being passed over.
+//!   display serves [`super::DEGRADED`] at best with the reason in health; the read is tried again shortly. A row
+//!   that does not decode fails the read rather than being passed over.
 //! - **One frame a move**: the move's row, the META cache and the DM's post, together. A move that could not be
 //!   written is kept and written again at the next tick; across a restart, the start's recomputation against the
 //!   cache (which the failed frame did not move) raises it again, with its DM.
@@ -34,8 +34,7 @@ use super::floor::{self, NORMAL};
 use super::signals::{self, Row, Signal};
 use super::words::{self, Reading};
 use super::{
-    Cache, KeptSignal, Snapshot, State, CACHE_KEY, DEGRADED, JUDGE_EVERY_MS, VERIFIED_KEY,
-    WINDOW_MS,
+    Cache, KeptSignal, Snapshot, State, CACHE_KEY, JUDGE_EVERY_MS, VERIFIED_KEY, WINDOW_MS,
 };
 use crate::fact::defcon as rows;
 use crate::rpc::Core;
@@ -288,8 +287,8 @@ impl Core {
 
     /// What the footer serves before the start has read the rows: the cache's level and its kept hard signals, one
     /// META read. With no cache, a store that never held a signal or a DEFCON row is honestly normal; any other store
-    /// (a lost or unreadable cache) serves [`DEGRADED`] at best, saying why, until the start has recovered the open
-    /// hard signals from the ledger: never a default 4. Whether it is degraded.
+    /// (a lost or unreadable cache) serves [`super::DEGRADED`] at best, saying why, until the start has recovered the
+    /// open hard signals from the ledger: never a default 4. Whether it is degraded.
     pub(crate) fn defcon_initial(&self) -> bool {
         let (cache, problem): (Option<Cache>, Option<String>) =
             match self.store.get_meta::<Cache>(CACHE_KEY) {

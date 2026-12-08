@@ -164,7 +164,7 @@ enum Cmd {
     /// DEFCON's shadow replay (issue 87, slice 4; design §4.4): the classifier and the floor over a store's real
     /// ledger windows, read-only, printing only counts, levels and signal kinds. `--set` writes the windows'
     /// scrubbed judge inputs as an unlabelled `jev-probe --eval` set for the owner to label (never commit it);
-    /// `--probe` runs `defcon.v1` over it (the Jev key in that program's environment) and prints the levels.
+    /// `--probe` runs `defcon.v1` over it (the judge's credential in that program's own environment) and prints the levels.
     DefconReplay {
         /// The store's WAL directory (`<state>/store/wal`), read only.
         #[arg(long)]

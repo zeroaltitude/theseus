@@ -90,7 +90,7 @@ read-only (the daemon may be running), and for windows ending every six hours ov
 classifier and the floor exactly as the tender reads them. It prints counts, levels and signal kinds only: never a
 row's text, a session id, a host name, a path or a command. `--set FILE` writes the windows' judge inputs (kinds,
 minutes, session and host aliases, closed-set label names, counts) as an unlabelled `jev-probe --eval` set for the
-owner to label; `--probe <jev-probe>` also runs `defcon.v1` over it, with the Jev key in that program's environment,
+owner to label; `--probe <jev-probe>` also runs `defcon.v1` over it, with the judge's credential in that program's own environment,
 and prints each window's level as the daemon would show it. The set is the owner's and is never committed. Once he
 has labelled it, freeze a holdout from it before reading it, and report the two bars: no window he labelled Watch or
 worse reads normal, and soft noise alone mostly reads normal.
