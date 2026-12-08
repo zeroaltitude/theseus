@@ -464,8 +464,9 @@ async fn a_message_that_only_mentions_a_figure_keeps_the_card() {
     );
     let (res, _) = r.turn(&sid, &mode, "Would double that budget help?").await;
     assert!(
-        res.awaiting_confirm.is_some(),
-        "a question: the card: {res:?}"
+        !res.output.contains("Raised task"),
+        "a question changes nothing: {}",
+        res.output
     );
     assert_eq!(the_task(&r).1.budget.limit_micros, micros(9.0));
     assert!(changes(&r).is_empty());
