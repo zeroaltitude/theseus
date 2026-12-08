@@ -427,6 +427,8 @@ fn the_look_family_is_deferred_and_its_cost_is_measured() {
     // not see a range literal, so that yes is the record. Raised again, 1,550 to 1,800, with the owner's yes of 2026-12-08
     // 08:48 MST ("A: yes"): `look_work`'s digest, search, `since`, `ended`, `all`, `id` and `runs` filters (data-gap lane 3,
     // issue 86) put the family at 1,654, and the rule is the measured figure and a tenth over, to the hundred. Still above
-    // the 400, so still deferred (it adds 0 to every first request).
-    assert!((401..=1_800).contains(&fam.tokens), "{}", fam.tokens);
+    // the 400, so still deferred (it adds 0 to every first request). Raised a third time, 1,800 to 2,100, with the owner's
+    // yes 2026-12-08: 1,869 measured and a tenth, to the hundred (`look_theseus`'s `ledger` and `spend` parts, data-gap
+    // lane 4, issue 86, on top of lanes 2 and 3; the merged tree measured 1,879, still under). Still deferred.
+    assert!((401..=2_100).contains(&fam.tokens), "{}", fam.tokens);
 }

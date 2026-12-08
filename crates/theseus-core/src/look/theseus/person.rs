@@ -66,7 +66,9 @@ pub(super) fn ask_of(i: &super::Input) -> Result<Option<PersonAsk>, String> {
     let named = |p: &str| super::names(i, p);
     if !named("person") {
         return match (&i.name, &i.id) {
+            // `id` also opens a judgment for the `ledger` part.
             (None, None) => Ok(None),
+            (None, Some(_)) if named("ledger") => Ok(None),
             _ => Err("`name` and `id` are for the `person` part: name it in `what`".into()),
         };
     }

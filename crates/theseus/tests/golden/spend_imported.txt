@@ -1,0 +1,7 @@
+$ theseus budgets --session ses_epabc
+--- requests
+ledger.spend {"by":"day","session_id":"ses_epabc"}
+--- stdout
+that session is imported: it has no cost recorded (it was never run here), which is not zero
+--- stderr
+--- exit 0

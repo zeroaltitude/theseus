@@ -80,6 +80,7 @@ mod routine;
 mod self_cmd;
 #[cfg(test)]
 mod spawn_args_tests;
+mod spend;
 mod standing_cmd;
 mod status;
 mod status_notify;
@@ -549,11 +550,17 @@ enum Cmd {
     /// held, available, and lifetime cost, its resets and any budget question, each task under
     /// its parent with its carve, and the totals.
     ///
+    /// With `--by day|place|session|model|person|topic`, `--since`, `--until` or `--session`: what the
+    /// sessions' turns cost in that window, grouped (live spend; an imported session has no cost recorded).
+    /// Its total is the lifetime figure above.
+    ///
     /// Beside it, the owner's words on money the kernel holds or has stopped: `budgets reopen
     /// EXECUTION --limit N` (an execution that ended at its dollar limit), `budgets settle CALL --usd N`
     /// and `budgets forgive CALL` (a call held as unknown spend). No default changes.
     #[command(hide = true)]
     Budgets {
+        #[command(flatten)]
+        spend: spend::SpendArgs,
         #[command(subcommand)]
         cmd: Option<money_cmd::BudgetsCmd>,
     },
@@ -715,6 +722,13 @@ enum Cmd {
         kind: Option<String>,
         #[arg(short, long)]
         session: Option<String>,
+        /// Only rows since this: an age (`2h`, `30m`, `1d`), a time of day (`22:00`), `yesterday 22:00`, or an
+        /// RFC 3339 time. With -n, the newest N of the window.
+        #[arg(long, value_name = "T")]
+        since: Option<String>,
+        /// Only rows until this, as --since.
+        #[arg(long, value_name = "T")]
+        until: Option<String>,
         #[command(subcommand)]
         cmd: Option<ledger_verify::LedgerCmd>,
     },
@@ -1529,8 +1543,13 @@ async fn ledger_cmd(c: &mut Conn, json: bool, l: Cmd) -> Result<()> {
     match l {
         Cmd::Ledger { cmd: Some(cmd), .. } => ledger_verify::run(c, json, cmd).await,
         Cmd::Ledger {
-            n, kind, session, ..
-        } => cmd::ledger(c, json, n, kind, session).await,
+            n,
+            kind,
+            session,
+            since,
+            until,
+            ..
+        } => cmd::ledger(c, json, n, kind, session, (since, until)).await,
         _ => unreachable!("only the ledger comes here"),
     }
 }
@@ -1613,7 +1632,7 @@ async fn run(cli: Cli) -> Result<()> {
         Cmd::Health => cmd::health(c, json).await,
         Cmd::Sessions { page, cmd } => cmd::sessions(c, json, page, cmd).await,
         Cmd::Content(a) => content_cmd::run(c, json, a).await,
-        Cmd::Budgets { cmd } => money_cmd::run(c, json, cmd).await,
+        Cmd::Budgets { cmd, spend } => money_cmd::run(c, json, cmd, spend).await,
         Cmd::Tasks { args, cmd } => tasks_forecast::dispatch(c, json, args, cmd).await,
         Cmd::Task { cmd } => task_start::run(c, json, cmd).await,
         Cmd::Cancel { name } => cmd::cancel(c, json, name).await,

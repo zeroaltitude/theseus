@@ -66,6 +66,10 @@ On a terminal, bare `theseus` (no argument) opens a conversation in this directo
   wait. `theseus wait SESSION --until blocked`; `wait --any`.
 - **`budgets`**: where the money is: each open session's limit and its source, spent, reserved, held and available, each
   task's carve, and the totals. `theseus budgets`.
+  `theseus budgets --by day|place|session|model|person|topic [--since T] [--until T] [--session S] [-n N]` reports what the
+  sessions' turns cost in a window, grouped, from the daemon's one aggregation (`ledger.spend`), which the agent's
+  `look.theseus spend` reads too: live spend only (an imported session has no cost recorded, never zero), and its total is
+  the lifetime figure `budgets` lists. `--since`/`--until` alone group by day.
 - **`sessions`**: list sessions with token totals, or open one to continue. `theseus sessions`; `sessions --state` lists
   each session's execution instead (state, turns, outstanding actions, budget); `sessions explain ID` is one in full;
   `sessions open`, `retire`, `reopen`, `nudge`. (There is no `recompile`: every turn's request is built afresh.) The agent
@@ -153,6 +157,7 @@ A wake is a turn scheduled for a time; a reminder is a wake that posts a note.
   show and accept one of them, the first start that names a file accepts it once, and a change you asked Theseus to
   make and said yes to is accepted by that yes.
 - **`ledger`**: recent ledger rows (every turn, loop, provider call, state change, error). `theseus ledger -n 20 -k provider.call`;
+  `--since T` and `--until T` (an age like `2h`, a time of day, or an RFC 3339 time) read a window, with `-n` the newest N of it;
   `ledger verify`, `ledger head`; `ledger exchanges` sums the exchange ledger's rows of private turns (counts only),
   `ledger rebuild-exchanges [--dry-run]` writes the exchanges of older turns from their nodes; `ledger ladder <place> [--dry-run]
   [--cap-usd N]` builds a place's one-line summaries and fold nodes from its history (a dry run counts and prices);

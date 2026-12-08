@@ -42,8 +42,17 @@ pub enum BudgetsCmd {
 }
 
 /// `theseus budgets`, and its subcommands.
-pub async fn run(conn: &mut Conn, json: bool, cmd: Option<BudgetsCmd>) -> Result<()> {
+pub async fn run(
+    conn: &mut Conn,
+    json: bool,
+    cmd: Option<BudgetsCmd>,
+    spend: crate::spend::SpendArgs,
+) -> Result<()> {
+    if cmd.is_some() && spend.asked() {
+        anyhow::bail!("--by, --since, --until and --session read spend: they take no subcommand");
+    }
     match cmd {
+        None if spend.asked() => crate::spend::run(conn, json, &spend).await,
         None => crate::budgets::budgets(conn, json).await,
         Some(BudgetsCmd::Reopen { execution, limit }) => reopen(conn, json, execution, limit).await,
         Some(other) => settle(conn, json, other).await,
@@ -120,25 +129,26 @@ mod tests {
                 .unwrap();
         assert!(matches!(
             c.cmd,
-            Cmd::Budgets { cmd: Some(BudgetsCmd::Reopen { limit, .. }) } if (limit - 25.0).abs() < 1e-9
+            Cmd::Budgets { cmd: Some(BudgetsCmd::Reopen { limit, .. }), .. } if (limit - 25.0).abs() < 1e-9
         ));
         let c =
             crate::Cli::try_parse_from(["theseus", "budgets", "settle", "corr_1", "--usd", "0.40"])
                 .unwrap();
         assert!(matches!(
             c.cmd,
-            Cmd::Budgets { cmd: Some(BudgetsCmd::Settle { usd, .. }) } if (usd - 0.4).abs() < 1e-9
+            Cmd::Budgets { cmd: Some(BudgetsCmd::Settle { usd, .. }), .. } if (usd - 0.4).abs() < 1e-9
         ));
         let c = crate::Cli::try_parse_from(["theseus", "budgets", "forgive", "corr_1"]).unwrap();
         assert!(matches!(
             c.cmd,
             Cmd::Budgets {
-                cmd: Some(BudgetsCmd::Forgive { .. })
+                cmd: Some(BudgetsCmd::Forgive { .. }),
+                ..
             }
         ));
         // The listing is still the bare command.
         let c = crate::Cli::try_parse_from(["theseus", "budgets"]).unwrap();
-        assert!(matches!(c.cmd, Cmd::Budgets { cmd: None }));
+        assert!(matches!(c.cmd, Cmd::Budgets { cmd: None, .. }));
         // A reopen needs its limit, and a settle its amount: no guessing at money.
         assert!(crate::Cli::try_parse_from(["theseus", "budgets", "reopen", "exe_1"]).is_err());
         assert!(crate::Cli::try_parse_from(["theseus", "budgets", "settle", "corr_1"]).is_err());
