@@ -67,7 +67,7 @@ const PAGE_OVERHEAD_TOKENS: u64 = 160;
 pub fn open(lens: &Lens<'_>, id: &str, before: Option<&Cursor>) -> Result<Opened, String> {
     let id = id.trim();
     let none = || format!("no session {} can be opened here", flat(id));
-    if lens.cut.names(id) || !lens.in_scope_session(id) {
+    if lens.cut.names(id) || !lens.in_scope_session(id) || lens.exclude.session(lens.store, id) {
         return Err(none());
     }
     let before = match before {
@@ -151,7 +151,7 @@ pub struct Glance {
 /// that is cut in words, never past a known value), newest first; none when nothing of it was said in words.
 /// The same reader as an open, so its seams hold: a fork's cut and the self loop's scope name no session here.
 pub fn glance(lens: &Lens<'_>, id: &str) -> Result<Option<Glance>, String> {
-    if lens.cut.names(id) || !lens.in_scope_session(id) {
+    if lens.cut.names(id) || !lens.in_scope_session(id) || lens.exclude.session(lens.store, id) {
         return Ok(None);
     }
     let (lines, _, _) = match read_back_within(lens, id, None, (GLANCE_TOKENS, GLANCE_LINES)) {
@@ -220,6 +220,11 @@ fn read_back_within(
             let Some(n) = newest(lens, r.position, n).map_err(read)? else {
                 continue;
             };
+            // A message carrying a content label the call leaves out is not shown, and is counted.
+            if lens.exclude.node(lens.store, &n.id) {
+                left.excluded += 1;
+                continue;
+            }
             let Some(mut line) = line_of(lens, r.position, &n, &mut left) else {
                 continue;
             };
@@ -457,6 +462,7 @@ struct Left {
     outside: u64,
     relayed: u64,
     erased: u64,
+    excluded: u64,
 }
 
 impl Left {
@@ -479,6 +485,11 @@ impl Left {
             "messages the harness or an agent relayed",
         );
         put(self.erased, "erased message", "erased messages");
+        put(
+            self.excluded,
+            "message your exclude leaves out",
+            "messages your exclude leaves out",
+        );
         (!left.is_empty()).then(|| left.join(" and "))
     }
 }

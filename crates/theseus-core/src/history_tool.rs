@@ -67,6 +67,7 @@ use crate::view::{Anchor, PointOfView, Present};
 use crate::Core;
 
 pub(crate) mod category;
+pub(crate) mod exclude;
 pub(crate) mod fold;
 pub(crate) mod imports;
 pub(crate) mod mcp;
@@ -150,7 +151,7 @@ impl HistoryTool {
     /// The tool, its pages `page` exchanges.
     pub fn new(page: usize) -> Self {
         Self {
-            description: format!("Earlier history, {page} exchanges a page. Bare: this place, before what you see; before pages back. With when (or from/to), label or words and no place: every place, newest first; place narrows to one. place \"*\": every place, newest first. label: a category id (person:..., topic:...; look.theseus ontology lists them) or name, alone or with when: what is filed under it; a thing (file:...); or personal, secret, confidential, injection. open reads a line whole, a ses_ session or a fld_ fold. place \"import\" (or \"import:<book>\") with words searches the imported conversations."),
+            description: format!("Earlier history, {page} exchanges a page. Bare: this place, before what you see; before pages back. With when (or from/to), label or words and no place: every place, newest first; place narrows to one. place \"*\": every place, newest first. label: a category id (person:..., topic:...; look.theseus ontology lists them) or name, alone or with when: what is filed under it; a thing (file:...); or personal, secret, confidential, injection. open reads a line whole, a ses_ session or a fld_ fold. place \"import\" (or \"import:<book>\") with words searches the imported conversations; it takes label, source, include (labels to keep). exclude (any read) leaves out labels: secret, personal, partner:<name>..."),
         }
     }
 }
@@ -173,7 +174,10 @@ impl Tool for HistoryTool {
                 "place": {"type": "string"},
                 "when": {"type": "string"},
                 "from": {"type": "string"},
-                "to": {"type": "string"}
+                "to": {"type": "string"},
+                "source": {"type": "string"},
+                "include": {"type": "string"},
+                "exclude": {"type": "string"}
             },
             "additionalProperties": false
         })
@@ -323,7 +327,12 @@ fn heading_of(a: &HistoryArgs, here: &str, every: bool, cuts: &crate::scrub::Cut
         (None, None) if every => page::EVERY_PLACE,
         (None, None) => here,
     };
-    page::history_of(read, label.as_deref(), cuts)
+    let said = page::history_of(read, label.as_deref(), cuts);
+    // A page that leaves labels out says so, in the names the call gave.
+    match exclude::Terms::parse(a.exclude.as_deref()) {
+        Ok(t) if !t.is_empty() => format!("{said}, leaving out {}", t.said()),
+        _ => said,
+    }
 }
 
 fn read_of<'a>(a: &'a HistoryArgs, here: &'a str) -> &'a str {
@@ -662,6 +671,7 @@ pub(crate) fn lens_for<'a>(
     now_ms: u64,
 ) -> Result<page::Lens<'a>, String> {
     let span = span_of(a, now_ms)?;
+    let exclude = exclude::Exclude::new(exclude::Terms::parse(a.exclude.as_deref())?);
     let cut = match session {
         Some(s) => crate::fork::cut::Cut::of(&core.store, s).map_err(|e| format!("{e:#}"))?,
         None => Default::default(),
@@ -676,6 +686,7 @@ pub(crate) fn lens_for<'a>(
         scope,
         cuts: core.tools.scrubber.cuts(),
         page: core.cfg.context.sizes().page,
+        exclude,
     })
 }
 
@@ -696,6 +707,7 @@ pub(crate) fn open_lens<'a>(
         scope: self_scope(runner, session)?,
         cuts: runner.tools.scrubber.cuts(),
         page: runner.cfg.context.sizes().page,
+        exclude: Default::default(),
     })
 }
 
@@ -732,6 +744,9 @@ pub(crate) async fn read(
     used: Use,
     a: &HistoryArgs,
 ) -> Result<Read, String> {
+    // A filter that would read as nothing narrows nothing, so it is refused, never skipped: that would be a read
+    // wider than the one asked for.
+    imports::refuse_unused(a)?;
     if let Some(h) = &a.open {
         if used.opens >= OPENS_PER_TURN {
             return Ok(Read::OpensUsed { opens: used.opens });

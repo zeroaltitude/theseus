@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use super::{by_words, Args, Item, CANDIDATES_MAX};
+use crate::import::catalog::Narrow;
 use crate::recall::when::When;
 use crate::Core;
 
@@ -16,8 +17,18 @@ pub(crate) struct ImportHit {
     pub text: String,
 }
 
+/// What an import search is kept to besides its words: a book, a source, a list of sessions (a category's
+/// holders: `Some` of none is nothing, never every session), and the import labels it keeps or leaves out.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Scope {
+    pub book: Option<String>,
+    pub source: Option<String>,
+    pub ids: Option<Vec<String>>,
+    pub narrow: Narrow,
+}
+
 /// The history tool's search of imported conversations (D6 step 6, round 2): this engine's [`by_words`], over
-/// every session when unqualified (as the unrestricted search ranks), or narrowed to a `book`'s sessions or to
+/// every session when unqualified (as the unrestricted search ranks), or narrowed to `scope`'s sessions or to
 /// the episodes in `when` (round 3), and kept to imported hits; the hits from `offset` (clamped to the bound), at
 /// most `limit`, whether more lie past them, and why the search may be incomplete (stale hits that filled what
 /// was read, a hit that could not be read, a narrowing, or the bound of [`CANDIDATES_MAX`] filled).
@@ -25,12 +36,15 @@ pub(crate) async fn imported(
     core: &Arc<Core>,
     words: &str,
     when: Option<&When>,
-    book: Option<&str>,
+    scope: &Scope,
     (offset, limit): (u64, u64),
 ) -> Result<(Vec<ImportHit>, bool, Option<String>), String> {
     let a = Args {
         imports: true,
-        book: book.map(str::to_string),
+        book: scope.book.clone(),
+        source: scope.source.clone(),
+        ids: scope.ids.clone(),
+        narrow: scope.narrow.clone(),
         ..Args::default()
     };
     // The most the index is asked, whatever the page (as the MCP search asks it): a total that moved with the

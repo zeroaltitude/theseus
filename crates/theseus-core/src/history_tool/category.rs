@@ -83,6 +83,12 @@ pub(crate) fn asked(core: &Core, o: &Ontology, a: &HistoryArgs) -> Option<Asked>
     if a.open.is_some() || some(&a.words).is_some() || some(&a.place).is_some() {
         return None;
     }
+    resolve(core, o, label)
+}
+
+/// What `label` is as a category, for a read that is not the page of one (an import search, `imports`): none
+/// for a content label and for a label that is neither a held kind's id nor a category's exact name.
+pub(crate) fn resolve(core: &Core, o: &Ontology, label: &str) -> Option<Asked> {
     if Flag::parse(&label.to_ascii_lowercase()).is_some() {
         return None;
     }
@@ -180,30 +186,73 @@ pub(crate) fn answer(
         ));
     }
     let cuts = &lens.cuts;
+    let said = said_without_sessions(o, &asked, cuts).unwrap_or_default();
     match asked {
-        Asked::Unknown(id) => Ok(plain(
-            unknown(o, &id, cuts),
-            json!({"category": null, "lines": 0}),
-        )),
-        Asked::Retired(id, ms) => Ok(plain(
-            format!(
-                "Category {} was retired on {}: no session is filed under it now.",
-                cut(id.as_str(), NAME_CHARS, cuts),
-                when(ms)
-            ),
+        Asked::Unknown(_) => Ok(plain(said, json!({"category": null, "lines": 0}))),
+        Asked::Retired(id, _) => Ok(plain(
+            said,
             json!({"category": id.as_str(), "retired": true, "lines": 0}),
         )),
         Asked::Never(id) => Ok(plain(
-            format!(
-                "Held: {} is on the owner's never list, so nothing is read under it.",
-                cut(id.as_str(), NAME_CHARS, cuts)
-            ),
+            said,
             json!({"category": id.as_str(), "held": true, "lines": 0}),
         )),
         Asked::Held { id, from } => {
             held_page(core, lens, o, (&id, from.as_ref()), (before, looks, keep))
         }
     }
+}
+
+/// What is said of a category no session can be read under (unknown, retired, held), or none for a held one.
+pub(crate) fn said_without_sessions(o: &Ontology, asked: &Asked, cuts: &Cuts) -> Option<String> {
+    match asked {
+        Asked::Unknown(id) => Some(unknown(o, id, cuts)),
+        Asked::Retired(id, ms) => Some(format!(
+            "Category {} was retired on {}: no session is filed under it now.",
+            cut(id.as_str(), NAME_CHARS, cuts),
+            when(*ms)
+        )),
+        Asked::Never(id) => Some(format!(
+            "Held: {} is on the owner's never list, so nothing is read under it.",
+            cut(id.as_str(), NAME_CHARS, cuts)
+        )),
+        Asked::Held { .. } => None,
+    }
+}
+
+/// Sessions an import search reads of one category, at most (the newest filed).
+pub(crate) const HOLDERS_MOST: usize = 2_000;
+
+/// The sessions that hold `id`, newest filed first, at most [`HOLDERS_MOST`], and whether more are held than
+/// were read: one bounded range read a page, from the reverse keys (`ontology::held`).
+pub(crate) fn holders(
+    store: &crate::store::Store,
+    id: &CategoryId,
+) -> anyhow::Result<(Vec<String>, bool)> {
+    let (mut out, mut after) = (Vec::<String>::new(), None::<(u64, String)>);
+    while out.len() < HOLDERS_MOST {
+        let got = held::page(
+            store,
+            id.as_str(),
+            after.as_ref().map(|(at, s)| (*at, s.as_str())),
+            500,
+        )?;
+        let full = got.len() == 500;
+        after = got.last().map(|h| (h.as_of_ms, h.session.clone()));
+        out.extend(got.into_iter().map(|h| h.session));
+        if !full {
+            return Ok((out, false));
+        }
+    }
+    let more = !held::page(
+        store,
+        id.as_str(),
+        after.as_ref().map(|(at, s)| (*at, s.as_str())),
+        1,
+    )?
+    .is_empty();
+    out.truncate(HOLDERS_MOST);
+    Ok((out, more))
 }
 
 /// "No such category", with the nearest names the ontology holds.
@@ -602,7 +651,10 @@ fn walk(
             continue;
         }
         if it.filed {
-            if !lens.cut.names(&it.session) && lens.in_scope_session(&it.session) {
+            if !lens.cut.names(&it.session)
+                && lens.in_scope_session(&it.session)
+                && !lens.exclude.session(lens.store, &it.session)
+            {
                 out.shown.push((it, None));
             }
             continue;

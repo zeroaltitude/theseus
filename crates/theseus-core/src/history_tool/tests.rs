@@ -152,6 +152,7 @@ fn lens<'a>(store: &'a Store, here: &str) -> Lens<'a> {
         scope: None,
         cuts: crate::scrub::Cuts::none(),
         page: crate::view::history::PAGE_EXCHANGES,
+        exclude: Default::default(),
     }
 }
 

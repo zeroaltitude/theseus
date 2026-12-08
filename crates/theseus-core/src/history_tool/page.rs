@@ -248,6 +248,8 @@ pub struct Lens<'a> {
     /// The exchanges a page holds (`[context] history_page_exchanges`); the read steps ([`STEP`], [`READ_MOST`])
     /// stay as they are.
     pub page: usize,
+    /// What the call leaves out (`exclude`): empty leaves nothing, and nothing here ever adds to a read.
+    pub exclude: super::exclude::Exclude,
 }
 
 /// What a self-loop session that does not build reads of history (`view_gate::Verified::own_place_only`), as
@@ -333,7 +335,7 @@ impl Lens<'_> {
     /// does not hold it ([`Lens::forked`]). The one test of a page, an open (`open::open_marked`), and a
     /// recalled note's handle (`turn::view_step::recall`).
     pub fn opens(&self, ex: &Exchange) -> Result<bool> {
-        Ok(self.in_scope(ex) && !self.forked(ex)?)
+        Ok(self.in_scope(ex) && !self.forked(ex)? && !self.exclude.exchange(self.store, ex))
     }
 
     /// Whether the asker's scope admits `ex`: every exchange for an asker without a [`SelfScope`]; for one with

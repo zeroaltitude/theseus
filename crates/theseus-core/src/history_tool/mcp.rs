@@ -203,6 +203,8 @@ async fn read_history(
         when: p.when.clone(),
         from: p.from.clone(),
         to: p.to.clone(),
+        // An MCP client's read is not narrowed: no default exclusion (the owner's D4).
+        ..HistoryArgs::default()
     };
     // The session that anchors the read (its place, and its fork's cut), when one is named.
     let session = some(&p.session_id);

@@ -244,6 +244,13 @@ pub fn touch(root: Root<'_>, turn: &str, session: &str, at_ms: u64) -> Option<Ne
     .ok()
 }
 
+/// Whether `root` holds a touch of exchange `turn` keyed at `at_ms`: one read of one key, no range.
+pub fn touched(store: &Store, root: Root<'_>, at_ms: u64, turn: &str) -> anyhow::Result<bool> {
+    Ok(store
+        .get_meta::<Touch>(&touch_key(&root.key(), at_ms, turn))?
+        .is_some())
+}
+
 /// Touches refused because their root or turn holds the key's separator
 /// (and so could be read as another root's), since this process started.
 static REFUSED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
