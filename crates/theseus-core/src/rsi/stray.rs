@@ -334,13 +334,14 @@ fn cannot_move(p: &Place, trees: &Path, dir: &Path) -> Option<Left> {
             .is_ok_and(|c| unsafe { libc::access(c.as_ptr(), libc::W_OK) } == 0)
     };
     let root = p.root();
-    [dir, trees, root.as_path()]
+    let found = [dir, trees, root.as_path()]
         .into_iter()
         .find(|d| !writable(d))
         .map(|d| Left::NotMovable {
             why: format!("{} is not writable by the loop", d.display()),
             sudo: true,
-        })
+        });
+    found
 }
 
 /// `mkdir -p <aside> && mv <trees>/<name> <aside>/<name>`, quoted for a shell.
