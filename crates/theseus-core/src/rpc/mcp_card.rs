@@ -120,7 +120,7 @@ impl Core {
     }
 
     /// Whether `a` is a call the floor holds: the gate's decision on its node.
-    fn is_floor_hold(&self, a: &Action) -> bool {
+    pub(super) fn is_floor_hold(&self, a: &Action) -> bool {
         floor_decided(self.store.session_nodes(&a.session_id), &a.correlation_id)
     }
 }

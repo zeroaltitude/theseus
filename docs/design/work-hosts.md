@@ -1129,13 +1129,15 @@ section 9.
 
 ## As built in slice 2
 
-- **Where the press replaces the code.** For the host list (`[work_hosts]`, `[policy.hosts]`) and AWS (`[aws]`,
-  `[policy.aws]`) the owner's press replaces the authenticator code, as §1.4 says plainly of `[aws]`. Every other
-  budget line takes the press on top of what it asked before, its code included, as question 14 says of
-  `[self.budget]` ("as today"). Inside the host list and AWS the code is still kept where another of the owner's
-  rules keeps it for a reason that is not money, hosts or AWS: a key that names where a secret is read from (a
-  host's `credential`, an account's key names), an address, a gate's table. The rule is
-  `config::sensitivity::press_replaces_code`; the button is `config_change::press` and `rpc/press_card.rs`.
+- **Where the press replaces the code.** For every setting the press covers (the host list, AWS and every budget
+  line) it replaces the authenticator code, as D-A says ("not an authenticator code"). The code is kept beside the
+  press only where another of the owner's rules keeps it for a reason that is not money, hosts or AWS: a key that
+  names where a secret is read from (a host's `credential`, an account's key names), an address, a gate's table, and
+  `[self]`, whose type is keel (question 14: `[self.budget]` keeps both). The rule is
+  `config_change::press::press_replaces_code`; the answer's check is `rpc/press_card.rs`. Both are keel.
+- **A floor hold is the owner's press in person too.** The settings file is on the floor, so a file tool's write to
+  it is held there, and that hold is answered only by the owner in person (a DM, his terminal, the web UI), never in
+  a channel, so it cannot be a road around the card.
 - **No ControlMaster yet.** §2.3 lists one per host. A probe every few minutes needs none, and a lingering master
   would be a child the daemon does not wait for, so it comes with slice 3's transport.
 - **The host key is pinned by fingerprint.** OpenSSH's known-hosts file needs the key itself, so the daemon asks

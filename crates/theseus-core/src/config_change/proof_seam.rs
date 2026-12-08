@@ -16,8 +16,9 @@
 //! `personas.*.card`), the eight settings the owner's word names
 //! (`DROPPED_SHAPES`: `self.mode`, `aws.accounts.*.regions`, `google.account`,
 //! `vault.keep_by_discord`, `tools.roots`, `tools.projects_dir`,
-//! `lsp.servers.*.roots`, `index.weights_dir`), and tightening one of the five
-//! listed kernel limits. Every other sensitive setting keeps the code. Of the MCP
+//! `lsp.servers.*.roots`, `index.weights_dir`), and, since D-A (issue 87), the
+//! host list, AWS and every budget line outside `[self]`, which take the owner's
+//! own press instead (`config_change::press`). Every other sensitive setting keeps the code. Of the MCP
 //! server cards, only an attach given a secret, an environment, an address or a
 //! network keeps the code; a plain attach and a removal keep their card alone
 //! (`config_change::mcp_attach::needs`). A change to who the owner is, to the
@@ -487,16 +488,21 @@ mod tests {
         assert_eq!(Needs::of(&between("", mixed)), Needs::Proof);
     }
 
-    /// Issue 57, finding 1: a spending limit is compared in the kernel's own units. Dollars
-    /// become micro-dollars as `to_kernel_config` converts them (to the nearest one), and zero
-    /// micro-dollars is no limit at all: a positive value that converts to zero keeps the code,
-    /// as does every change that is not strictly tighter there. The hard multiple is its own
-    /// whole-number case. The other spending keys keep the code in either direction.
+    /// Issue 57, finding 1, as D-A (issue 87) left it: a spending limit is still read in the
+    /// kernel's own units (`effective`: zero micro-dollars is no limit at all), but every kernel
+    /// limit is a budget line, so a change Theseus authors to one takes the owner's own press
+    /// instead of the code, in either direction. `[self.budget]` keeps its code beside the press
+    /// (question 14).
     #[test]
     fn a_spending_limit_is_compared_in_the_kernels_own_units() {
         use crate::config::sensitivity::{effective, Unit};
+        use crate::config_change::press;
         let k = |key: &str, v: &str| format!("[kernel]\n{key} = {v}\n");
-        let needs = |b: &str, a: &str| Needs::of(&between(b, a));
+        let needs = |b: &str, a: &str| {
+            let s = between(b, a);
+            assert!(press::needs(&s), "{b} -> {a}: the press");
+            Needs::of(&s)
+        };
         for key in [
             "spend_limit_usd",
             "daily_spend_ceiling_usd",
@@ -506,71 +512,34 @@ mod tests {
             let from = k(key, "50.0");
             real(&[&from]);
             assert_eq!(needs(&from, &k(key, "40.0")), Needs::Card, "{key} tighter");
-            assert_eq!(needs(&k(key, "40.0"), &from), Needs::Proof, "{key} raised");
-            assert_eq!(
-                needs(&from, &from.replace("50.0", "50.0000001")),
-                Needs::Proof,
-                "{key} the same micro-dollars"
-            );
+            assert_eq!(needs(&k(key, "40.0"), &from), Needs::Card, "{key} raised");
             for v in ["0.0000004", "0.0000005", "0.0000006", "0.000001"] {
                 let micros = theseus_kernel::usd_to_micros(v.parse().unwrap());
-                let want = match micros {
-                    0 => Needs::Proof,
-                    _ => Needs::Card,
-                };
-                assert_eq!(
-                    needs(&from, &k(key, v)),
-                    want,
-                    "{key} = {v} ({micros} micro-dollars)"
-                );
+                assert_eq!(needs(&from, &k(key, v)), Needs::Card, "{key} = {v}");
                 let held = effective(Unit::Dollars, &serde_json::json!(v.parse::<f64>().unwrap()));
                 assert_eq!(held == Some(u64::MAX), micros == 0, "{key} = {v}");
             }
             assert_eq!(
                 needs("", &k(key, "40.0")),
-                Needs::Proof,
+                Needs::Card,
                 "{key} set where there was none"
             );
-            assert_eq!(needs(&from, ""), Needs::Proof, "{key} removed");
+            assert_eq!(needs(&from, ""), Needs::Card, "{key} removed");
         }
         let hard = |v: &str| k("spend_limit_hard_multiple", v);
         real(&[&hard("10"), &hard("0")]);
-        assert_eq!(needs(&hard("10"), &hard("5")), Needs::Card);
-        assert_eq!(
-            needs(&hard("10"), &hard("0")),
-            Needs::Proof,
-            "0 never stops"
-        );
-        assert_eq!(
-            needs(&hard("0"), &hard("5")),
-            Needs::Card,
-            "from never to a stop"
-        );
-        assert_eq!(needs(&hard("5"), &hard("10")), Needs::Proof);
-        let step = |v: &str| k("daily_notice_step_usd", v);
-        assert_eq!(
-            needs(&step("200.0"), &step("100.0")),
-            Needs::Proof,
-            "not a listed limit"
-        );
+        assert_eq!(needs(&hard("10"), &hard("0")), Needs::Card, "0 never stops");
+        assert_eq!(needs(&hard("5"), &hard("10")), Needs::Card);
         let day = |v: &str| format!("[self.budget]\nday_usd = {v}\n");
         assert_eq!(
             needs(&day("5.0"), &day("3.0")),
             Needs::Proof,
-            "not a listed limit"
+            "[self] keeps its code"
         );
-        let both = |c: &str, r: &str| {
-            format!("[kernel]\ndaily_spend_ceiling_usd = {c}\ndaily_runaway_usd = {r}\n")
-        };
-        real(&[&both("40.0", "0.0000001")]);
         assert_eq!(
-            needs(&both("50.0", "2000.0"), &both("40.0", "0.0000001")),
+            needs(&day("3.0"), &day("5.0")),
             Needs::Proof,
-            "the stricter rule wins"
-        );
-        assert_eq!(
-            needs(&both("50.0", "2000.0"), &both("40.0", "1000.0")),
-            Needs::Card
+            "[self] keeps its code"
         );
     }
 

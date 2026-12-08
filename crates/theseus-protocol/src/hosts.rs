@@ -50,7 +50,6 @@ pub struct HostProbe {
     /// The controllers the login's user manager delegates (`memory`, `cpu`): what a job's unit
     /// could be capped with.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[cfg_attr(test, ts(optional))]
     pub caps: Vec<String>,
     /// The sha256 of the runner the host ran.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -58,7 +57,6 @@ pub struct HostProbe {
     pub runner_digest: Option<String>,
     /// The credential-class files in the login's home, by name relative to it, never contents.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[cfg_attr(test, ts(optional))]
     pub credential_files: Vec<String>,
 }
 
@@ -71,10 +69,8 @@ pub struct HostsHealth {
     /// A resource note that disagrees with the probe, credential-class files in a login, a runner
     /// that is not this build's, a host that cannot cap or measure.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[cfg_attr(test, ts(optional))]
     pub warnings: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[cfg_attr(test, ts(optional))]
     pub probes: Vec<HostProbe>,
 }
 
@@ -121,7 +117,6 @@ pub struct HostEntry {
 pub struct HostsListResult {
     pub hosts: Vec<HostEntry>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[cfg_attr(test, ts(optional))]
     pub order: Vec<String>,
     /// Why the daemon holds no key yet, when an ssh host is listed.
     #[serde(default, skip_serializing_if = "Option::is_none")]

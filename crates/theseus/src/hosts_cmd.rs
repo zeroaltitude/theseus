@@ -178,7 +178,7 @@ pub fn installer(name: &str, public: &str, runner: &str) -> Result<String> {
          cat > \"$d/runner.new\" <<'THESEUS_RUNNER_EOF'\n{runner}THESEUS_RUNNER_EOF\n\
          chmod 700 \"$d/runner.new\"\nmv -f \"$d/runner.new\" \"$d/runner\"\n\
          ak=\"$HOME/.ssh/authorized_keys\"\ntouch \"$ak\"\nchmod 600 \"$ak\"\n\
-         grep -v -F ' {marker}' \"$ak\" > \"$ak.theseus-new\" || true\n\
+         awk -v m='{marker}' '$NF != m' \"$ak\" > \"$ak.theseus-new\"\n\
          printf '%s\\n' \"restrict,command=\\\"$d/runner serve\\\" {kind} {blob} {marker}\" >> \"$ak.theseus-new\"\n\
          mv -f \"$ak.theseus-new\" \"$ak\"\n\
          for f in /etc/ssh/ssh_host_ed25519_key.pub /etc/ssh/ssh_host_ecdsa_key.pub /etc/ssh/ssh_host_rsa_key.pub; do\n\
@@ -318,13 +318,38 @@ mod tests {
              AAAAC3NzaC1lZDI1NTE5AAAAIExampleExampleExampleExampleExample0 theseus-work-host:buildbox"
         ), "{s}");
         assert!(
-            s.contains("grep -v -F ' theseus-work-host:buildbox'"),
+            s.contains("awk -v m='theseus-work-host:buildbox' '$NF != m'"),
             "{s}"
         );
         assert!(
             !s.contains(" c\""),
             "the key's own comment is not carried: {s}"
         );
+    }
+
+    /// The filter drops this host's own line and nothing else: not a host whose name it begins.
+    #[test]
+    fn a_reinstall_replaces_only_this_hosts_line() {
+        let dir = tempfile::tempdir().unwrap();
+        let ak = dir.path().join("authorized_keys");
+        std::fs::write(
+            &ak,
+            "ssh-ed25519 AAAA mine@laptop\nrestrict ssh-ed25519 BBBB theseus-work-host:buildbox\n\
+             restrict ssh-ed25519 CCCC theseus-work-host:buildbox2\n",
+        )
+        .unwrap();
+        let out = std::process::Command::new("awk")
+            .args(["-v", "m=theseus-work-host:buildbox", "$NF != m"])
+            .arg(&ak)
+            .output()
+            .unwrap();
+        let kept = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success());
+        assert!(
+            kept.contains("mine@laptop") && kept.contains("buildbox2"),
+            "{kept}"
+        );
+        assert!(!kept.contains("BBBB"), "{kept}");
     }
 
     #[test]

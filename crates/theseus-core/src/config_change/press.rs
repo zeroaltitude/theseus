@@ -8,7 +8,7 @@
 //! Three places hold it, each enough by itself:
 //!
 //! 1. **The card** (`config_change::put_using`): a change whose settings
-//!    `config::sensitivity::needs_press` names is asked with [`ARG`] set in its question's
+//!    [`needs_press`] names is asked with [`ARG`] set in its question's
 //!    arguments, which the daemon writes and no model does, and says so on the card ([`line`]).
 //! 2. **The answer** (`rpc/press_card.rs`, in `confirm_action_with`, the one place an answer
 //!    becomes a decision): a yes to such a card counts only from the owner in person
@@ -27,12 +27,16 @@
 //! the settings IT changes (`diff::between` of the file as it is and the candidate), never by what
 //! the file already says.
 //!
-//! For the host list and AWS the press replaces the authenticator code, as the design says
-//! plainly of `[aws]`, except where another of the owner's rules keeps the code for a reason that
-//! is not money, hosts or AWS (`sensitivity::press_replaces_code`): a key that names where a
-//! secret is read from, an address, a gate's table. Every other budget line takes the press on top
-//! of what it asks today, its code included (`[self.budget]`, which is keel, keeps both: question
-//! 14 of the design). Where both apply, the card asks for both.
+//! The press replaces the authenticator code for every setting it covers ("not an authenticator
+//! code"), except where another of the owner's rules keeps the code for a reason that is not
+//! money, hosts or AWS ([`press_replaces_code`]): a key that names where a secret is read from,
+//! who the owner is or the sandbox's kind, an address, a gate's table, and `[self]`, whose type is
+//! keel (question 14 of the design: the button and the keel's own proof both apply). Where both
+//! apply, the card asks for both.
+//!
+//! Who presses a floor hold is held here too: the config file is on the floor, so a call that
+//! writes it with a file tool is held there, and that hold is the owner's press in person as well
+//! (`rpc/press_card.rs`), or Theseus could author a host, AWS or budget change by that road.
 //!
 //! This file is on the keel list (`scripts/keel-guard.py`).
 
@@ -40,6 +44,60 @@ use serde_json::Value;
 use theseus_kernel::Action;
 
 use super::diff::Setting;
+use crate::config::sensitivity::{group, key_reason, spend_key, KEPT_KEYS};
+
+/// The ceilings of a `[work_hosts.<name>]` table that are budget lines.
+pub const HOST_CEILINGS: [&str; 5] = [
+    "plan_share",
+    "disk_floor_gb",
+    "max_job_hours",
+    "starts_per_hour",
+    "slots",
+];
+
+/// The tables whose every setting takes the owner's press: the host list, its postures, AWS and
+/// its policy (the guardrails among them).
+pub const PRESS_TABLES: [&str; 4] = ["work_hosts", "aws", "policy.hosts", "policy.aws"];
+
+/// Whether `path` is at or under `shape` (dotted).
+fn under(path: &[String], shape: &str) -> bool {
+    let parts: Vec<&str> = shape.split('.').collect();
+    path.len() >= parts.len() && path.iter().zip(&parts).all(|(a, b)| a == b)
+}
+
+/// Whether `path` is a budget line (D-A's named class): every `*_usd` line and every other spend
+/// key (a budget, a ceiling, a spend, a runaway line, `runaway_factor` among them), every ceiling
+/// of a work host ([`HOST_CEILINGS`]), and all of `[self.budget]`.
+pub fn budget_line(path: &[String]) -> bool {
+    under(path, "self.budget")
+        || path
+            .iter()
+            .skip(1)
+            .any(|k| spend_key(&k.to_ascii_lowercase()))
+        || (under(path, "work_hosts")
+            && path.len() == 3
+            && HOST_CEILINGS.contains(&path[2].as_str()))
+}
+
+/// Whether a change Theseus authors to `path` raises the owner's own press of Approve (D-A).
+pub fn needs_press(path: &[String]) -> bool {
+    PRESS_TABLES.iter().any(|t| under(path, t)) || budget_line(path)
+}
+
+/// Whether the press replaces the code for `path` (D-A: "not an authenticator code"): for every
+/// setting it covers, except where another of the owner's rules keeps the code for a reason that
+/// is not money, hosts or AWS: a key that names where a secret is read from, who the owner is or
+/// the sandbox's kind (`KEPT_KEYS`), an address or a gate's table (a `Group`), and `[self]`,
+/// whose type is keel (question 14: both apply, "as today").
+pub fn press_replaces_code(path: &[String]) -> bool {
+    needs_press(path)
+        && path.first().is_some_and(|t| t != "self")
+        && !path
+            .iter()
+            .skip(1)
+            .any(|k| key_reason(k).is_some_and(|w| KEPT_KEYS.contains(&w)))
+        && group(path).is_none()
+}
 
 /// The question's argument that marks a card as the owner's press alone.
 pub const ARG: &str = "press";
@@ -56,18 +114,23 @@ pub const WHY: &str =
 /// What is given, in the refusal's words for an answer from a channel.
 pub const GIVEN: &str = "a change to the host list, AWS or a budget line is approved";
 
+/// Why a floor hold is the owner's press in person: Theseus's settings are on the floor.
+pub const FLOOR_WHY: &str =
+    "a call the floor holds reaches a protected file, Theseus's own settings among them";
+
+/// What is given, for a floor hold answered from a channel.
+pub const FLOOR_GIVEN: &str = "a call the floor holds is approved";
+
 /// Whether a change of `settings` takes the owner's own press.
 pub fn needs(settings: &[Setting]) -> bool {
-    settings
-        .iter()
-        .any(|s| crate::config::sensitivity::needs_press(&s.path))
+    settings.iter().any(|s| needs_press(&s.path))
 }
 
 /// The settings of a change that take the press, dotted.
 pub fn paths(settings: &[Setting]) -> Vec<String> {
     settings
         .iter()
-        .filter(|s| crate::config::sensitivity::needs_press(&s.path))
+        .filter(|s| needs_press(&s.path))
         .map(|s| super::edit::dotted(&s.path))
         .collect()
 }

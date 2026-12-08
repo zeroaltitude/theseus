@@ -130,9 +130,10 @@ the web UI. A yes in words, an answer from an agent's or a job's process, and a 
 the card keeps waiting. One press writes exactly the change the card shows, and only while the file is the one it
 was made on.
 
-For the host list and AWS the press replaces the code. Every other budget line still asks what it asked before (the
-code, unless it is one of the kernel limits made tighter) and takes the press on top. A host's `credential` names
-where a secret is read from, so it keeps the code too. Your own edit of the file is untouched by this: the rule is
+The press replaces the code for these settings, with three exceptions that keep the code beside the press: a key
+that names where a secret is read from (a host's `credential`, an AWS account's key names), an address, and a gate's
+table (`[judge]`, `[privacy]`, `[content_based_security]`), each for its own reason; and `[self]`, self-improvement's
+own settings, `[self.budget]` among them. Your own edit of the file is untouched by this: the rule is
 about what Theseus proposes, and a later card is judged only by what it changes.
 
 ## The 24-hour window, and locking it

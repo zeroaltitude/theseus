@@ -7,8 +7,8 @@
 //! `personas.*.card`), the eight settings the owner's word names (`self.mode`,
 //! `aws.accounts.*.regions`, `google.account`, `vault.keep_by_discord`,
 //! `tools.roots`, `tools.projects_dir`, `lsp.servers.*.roots`,
-//! `index.weights_dir`), and tightening one of the five listed kernel limits
-//! (compared in the kernel's own units). Every other sensitive setting keeps it,
+//! `index.weights_dir`), and, since D-A (issue 87), the host list, AWS and every budget line
+//! outside `[self]`, which take the owner's own press instead. Every other sensitive setting keeps it,
 //! G1 and G2 by his word. Of the MCP server cards, only an attach given a secret,
 //! an environment, an address or a network keeps the code; a removal keeps its
 //! card alone.
@@ -106,10 +106,10 @@ async fn a_folder_takes_the_card_alone_and_the_yes_alone_writes_it() {
     );
 }
 
-/// Finding 1: each of the four dollar limits, from a stop of $50, to a positive
-/// value below half a micro-dollar, which the kernel holds as zero (no limit):
-/// the code. At the rounding boundary, one that converts to one micro-dollar is
-/// a tighter stop: the card alone, and the yes alone writes it.
+/// Finding 1, as D-A (issue 87) left it: each of the four dollar limits, from a stop of $50, to a
+/// positive value below half a micro-dollar, which the kernel holds as zero (no limit), and to one
+/// micro-dollar: a budget line, so the owner's own press and no code either way; his terminal's
+/// yes writes it.
 #[tokio::test]
 async fn a_dollar_limit_that_converts_to_zero_micro_dollars_needs_the_code() {
     for key in [
@@ -131,10 +131,18 @@ async fn a_dollar_limit_that_converts_to_zero_micro_dollars_needs_the_code() {
         assert_eq!(held(0.0000004), 0, "{key}: the kernel holds no limit");
         assert_eq!(held(0.0000006), 1, "{key}: one micro-dollar");
         let q = card_of(&r, change(&path, json!(0.0000004))).await;
-        assert!(q.needs_proof, "{key} to 0.0000004: {}", q.reason);
+        assert!(
+            q.input["press"] == json!(true) && !q.needs_proof,
+            "{key} to 0.0000004: {}",
+            q.reason
+        );
         decline(&r, &q);
         let q = card_of(&r, change(&path, json!(0.0000006))).await;
-        assert!(!q.needs_proof, "{key} to 0.0000006: {}", q.reason);
+        assert!(
+            q.input["press"] == json!(true) && !q.needs_proof,
+            "{key} to 0.0000006: {}",
+            q.reason
+        );
         r.core
             .confirm_action(&q.correlation_id, true, None, "cli")
             .unwrap();
@@ -146,14 +154,18 @@ async fn a_dollar_limit_that_converts_to_zero_micro_dollars_needs_the_code() {
     }
 }
 
-/// The fifth limit, the hard multiple, is a whole number: lowering it is a
-/// tighter stop; zero (never stop) needs the code.
+/// The fifth limit, the hard multiple, is a whole number and a budget line: zero (never stop) and
+/// a lower stop both take the owner's press and no code (D-A, issue 87).
 #[tokio::test]
 async fn the_hard_multiple_is_its_own_whole_number_case() {
     let r = rig();
     file_with(&r, "[kernel]\nspend_limit_hard_multiple = 10\n");
     let q = card_of(&r, change("kernel.spend_limit_hard_multiple", json!(0))).await;
-    assert!(q.needs_proof, "{}", q.reason);
+    assert!(
+        q.input["press"] == json!(true) && !q.needs_proof,
+        "{}",
+        q.reason
+    );
     assert_eq!(
         kernel_of(&format!(
             "{FILE}\n[kernel]\nspend_limit_hard_multiple = 0\n"
@@ -164,12 +176,16 @@ async fn the_hard_multiple_is_its_own_whole_number_case() {
     );
     decline(&r, &q);
     let q = card_of(&r, change("kernel.spend_limit_hard_multiple", json!(5))).await;
-    assert!(!q.needs_proof, "{}", q.reason);
+    assert!(
+        q.input["press"] == json!(true) && !q.needs_proof,
+        "{}",
+        q.reason
+    );
     decline(&r, &q);
 }
 
-/// A removal, and a value set where the file had none, cannot be read as a
-/// tightening (the default may be higher), so they keep the code.
+/// A removal, and a value set where the file had none: budget lines, so the owner's press and no
+/// code (D-A, issue 87).
 #[tokio::test]
 async fn a_removed_limit_and_one_set_where_there_was_none_need_the_code() {
     let r = rig();
@@ -179,11 +195,19 @@ async fn a_removed_limit_and_one_set_where_there_was_none_need_the_code() {
         "reason": "the owner asked for it",
     });
     let q = card_of(&r, removed).await;
-    assert!(q.needs_proof, "removed: {}", q.reason);
+    assert!(
+        q.input["press"] == json!(true) && !q.needs_proof,
+        "removed: {}",
+        q.reason
+    );
     decline(&r, &q);
     let r = rig();
     let q = card_of(&r, change("kernel.daily_spend_ceiling_usd", json!(150.0))).await;
-    assert!(q.needs_proof, "set from the default: {}", q.reason);
+    assert!(
+        q.input["press"] == json!(true) && !q.needs_proof,
+        "set from the default: {}",
+        q.reason
+    );
 }
 
 /// A catalog price decides what a call is charged and reserved: set to zero, or
@@ -205,9 +229,9 @@ async fn a_catalog_price_set_to_zero_needs_the_code() {
     assert!(q.needs_proof, "raised: {}", q.reason);
 }
 
-/// One change of several: a limit made tighter, prompt text, and a stop that
-/// converts to zero micro-dollars. The stricter rule wins; without the last,
-/// the card alone.
+/// One change of several: a limit made tighter, prompt text, and a stop that converts to zero
+/// micro-dollars. Budget lines take the owner's press and no code (D-A, issue 87); beside
+/// `[self.budget]`, which keeps its code, the stricter rule wins.
 #[tokio::test]
 async fn in_a_change_of_several_the_stricter_rule_wins() {
     let r = rig();
@@ -226,15 +250,28 @@ async fn in_a_change_of_several_the_stricter_rule_wins() {
         })
     };
     let q = card_of(&r, both(0.0000001)).await;
-    assert!(q.needs_proof, "{}", q.reason);
+    assert!(
+        q.input["press"] == json!(true) && !q.needs_proof,
+        "{}",
+        q.reason
+    );
     assert!(
         q.reason.contains("kernel.daily_runaway_usd"),
         "{}",
         q.reason
     );
     decline(&r, &q);
-    let q = card_of(&r, both(1000.0)).await;
-    assert!(!q.needs_proof, "{}", q.reason);
+    let mut with_self = both(1000.0);
+    with_self["changes"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"path": "self.budget.day_usd", "value": 5.0}));
+    let q = card_of(&r, with_self).await;
+    assert!(
+        q.input["press"] == json!(true) && q.needs_proof,
+        "{}",
+        q.reason
+    );
 }
 
 /// What a real proposal of `call`, on the file `FILE` with `extra` after it, asks at the card

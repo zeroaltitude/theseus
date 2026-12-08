@@ -200,10 +200,10 @@ fn a_hosts_credential_keeps_the_code_beside_the_press() {
     let s = diff::between("", "[kernel]\ndaily_spend_ceiling_usd = 300.0\n").unwrap();
     assert_eq!(
         Needs::of(&s),
-        Needs::Proof,
-        "a budget line keeps what it asks today"
+        Needs::Card,
+        "a budget line: the press instead of the code"
     );
-    assert!(super::press::needs(&s), "and takes the press on top");
+    assert!(super::press::needs(&s));
     let s = diff::between(
         "",
         "[aws.accounts.111122223333]\nmonthly_budget_usd = 100\n",

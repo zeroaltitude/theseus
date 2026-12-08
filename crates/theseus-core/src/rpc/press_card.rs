@@ -8,8 +8,12 @@
 //! so a self session, a task or a job can never press one. A no is anyone's
 //! that the place rule lets answer at all.
 //!
+//! A call the floor holds is the owner's press in person too: Theseus's settings
+//! file is on the floor, so a file tool's write to it is held there, and that
+//! hold must not be a road around the card (review r1's B2).
+//!
 //! This is a check made after `judge_act`, which stays as it was: it can only
-//! refuse what `judge_act` let through.
+//! refuse what `judge_act` let through. This file is on the keel list.
 
 use anyhow::Result;
 use theseus_kernel::Action;
@@ -23,16 +27,17 @@ impl Core {
     /// owner's own press; the refusal is ledgered and narrated as any refused
     /// answer is.
     pub(super) fn judge_press_card(&self, who: &Answerer, a: &Action, approve: bool) -> Result<()> {
-        if !approve || !crate::config_change::press::is_card(a) {
+        use crate::config_change::press;
+        if !approve {
             return Ok(());
         }
-        let verdict = crate::places::owner_in_person_of(
-            who,
-            &self.runner.place_rule,
-            &self.cfg,
-            crate::config_change::press::WHY,
-            crate::config_change::press::GIVEN,
-        );
+        let (why, given) = match (press::is_card(a), self.is_floor_hold(a)) {
+            (true, _) => (press::WHY, press::GIVEN),
+            (false, true) => (press::FLOOR_WHY, press::FLOOR_GIVEN),
+            (false, false) => return Ok(()),
+        };
+        let verdict =
+            crate::places::owner_in_person_of(who, &self.runner.place_rule, &self.cfg, why, given);
         let Err(why) = verdict else {
             return Ok(());
         };

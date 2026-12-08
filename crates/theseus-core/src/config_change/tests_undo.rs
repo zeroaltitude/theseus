@@ -450,19 +450,15 @@ async fn a_declined_undo_writes_nothing() {
 #[tokio::test]
 async fn undoing_a_sensitive_change_asks_with_the_second_proof() {
     let r = rig();
-    let ceiling = format!("{FILE}\n[kernel]\ndaily_spend_ceiling_usd = 300.0\n");
-    r.seed(FILE, &ceiling, &["kernel.daily_spend_ceiling_usd"]);
+    let ceiling = format!("{FILE}\n[self.budget]\nday_usd = 300.0\n");
+    r.seed(FILE, &ceiling, &["self.budget.day_usd"]);
     let sid = r.session();
     r.turn(&sid, "config_undo", undo(None)).await;
     let (status, text) = r.result(&sid);
     assert_eq!(status, ResultStatus::Ok, "{text}");
     let q = r.asked().remove(0);
     assert!(q.needs_proof, "{q:?}");
-    assert!(
-        q.reason.contains("kernel.daily_spend_ceiling_usd"),
-        "{}",
-        q.reason
-    );
+    assert!(q.reason.contains("self.budget.day_usd"), "{}", q.reason);
     let e = r
         .core
         .confirm_action(&q.correlation_id, true, None, "cli")

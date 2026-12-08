@@ -73,11 +73,18 @@ pub struct Hosts {
 }
 
 impl Hosts {
+    /// The board. The hosts' directory is made here, as the runtime is built and before any job
+    /// starts, so the light mask covers it for every job from the first (a mask covers what is
+    /// there when the job starts); the key loads into it only after serving.
     pub fn new(cfg: &crate::Config, secrets: Arc<SecretBoard>, state: &Path) -> Self {
+        let dir = dir(state);
+        if let Err(why) = agent::private_dir(&dir) {
+            tracing::warn!(%why, "the work hosts' directory was not made at the start");
+        }
         Self {
             cfg: cfg.work_hosts.clone(),
             secrets: Some(secrets),
-            dir: dir(state),
+            dir,
             ..Self::default()
         }
     }

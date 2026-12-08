@@ -86,6 +86,7 @@ pub const CLASSES: &[Class] = &[
             // that a change Theseus authors to hosts, AWS or a budget line is the owner's press.
             "crates/theseus-core/src/config/work_hosts.rs",
             "crates/theseus-core/src/config_change/press.rs",
+            "crates/theseus-core/src/rpc/press_card.rs",
         ],
     },
     Class {
@@ -466,6 +467,7 @@ mod tests {
             "crates/theseus-core/src/egress.rs",
             "crates/theseus-core/src/config/work_hosts.rs",
             "crates/theseus-core/src/config_change/press.rs",
+            "crates/theseus-core/src/rpc/press_card.rs",
         ] {
             assert_eq!(classes(&[p], ""), ["policy"], "{p}");
         }
