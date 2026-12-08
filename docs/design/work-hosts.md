@@ -1130,11 +1130,13 @@ section 9.
 ## As built in slice 2
 
 - **Where the press replaces the code.** For every setting the press covers (the host list, AWS and every budget
-  line) it replaces the authenticator code, as D-A says ("not an authenticator code"). The code is kept beside the
-  press only where another of the owner's rules keeps it for a reason that is not money, hosts or AWS: a key that
-  names where a secret is read from (a host's `credential`, an account's key names), an address, a gate's table, and
-  `[self]`, whose type is keel (question 14: `[self.budget]` keeps both). The rule is
-  `config_change::press::press_replaces_code`; the answer's check is `rpc/press_card.rs`. Both are keel.
+  line, `[self.budget]` included) it replaces the authenticator code, as D-A says ("not an authenticator code").
+  The code is kept beside the press only where another of the owner's rules keeps it for a reason that is not
+  money, hosts or AWS: a key that names where a secret is read from (a host's `credential`, an account's key names),
+  an address, a gate's table. Question 14's keel acknowledgement for a `[self.budget]` raise is the source keel's
+  (the type lives in a keel file, and the join holds a self branch's spend-key lines), and this does not touch it.
+  The rule and the words that make a key a budget line are `config_change::press`; the answer's check is
+  `rpc/press_card.rs`, called from `judge_act`. All three are keel.
 - **A floor hold is the owner's press in person too.** The settings file is on the floor, so a file tool's write to
   it is held there, and that hold is answered only by the owner in person (a DM, his terminal, the web UI), never in
   a channel, so it cannot be a road around the card.

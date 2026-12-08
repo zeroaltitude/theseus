@@ -427,8 +427,6 @@ impl Core {
         self.judge_mcp_card(&who, &a, approve)?;
         // So is a command run as root (lane D).
         self.judge_sudo_card(&who, &a, approve)?;
-        // So is a change Theseus proposes to the host list, AWS or a budget line (issue 87, D-A).
-        self.judge_press_card(&who, &a, approve)?;
         // An answer to a question whose self build ended is late: recorded, and nothing else.
         if let Some(r) = crate::rsi::pipeline::parked::late(&a, &who) {
             self.refused(
@@ -1019,6 +1017,12 @@ impl Core {
             _ => crate::places::owner_in_private(who, &self.runner.place_rule, &self.cfg),
         };
         let Err(why) = verdict else {
+            // The owner's own press, in person (issue 87, D-A): a settings card of the host list,
+            // AWS or a budget line, and a floor hold. Called from here, the keel's own function, so
+            // no branch disconnects it without the owner (`rpc/press_card.rs`).
+            if let Act::Answer { action, approve } = act {
+                return self.judge_press_card(who, action, approve);
+            }
             return Ok(());
         };
         let r = Refusal {

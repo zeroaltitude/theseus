@@ -333,3 +333,32 @@ fn health_warns_of_a_stale_resource_note_and_credential_files_by_name() {
     assert!(h.line.contains("caps memory (cpu advisory)"), "{}", h.line);
     assert!(health::health(&Default::default(), &Default::default(), 0).is_none());
 }
+
+/// A start that could not make the hosts' directory holds no key that run: a directory made later
+/// would be outside the mask of every job already running (review r2's B1).
+#[tokio::test]
+async fn no_key_is_held_when_the_directory_was_not_made_at_the_start() {
+    let dir = tempfile::tempdir().unwrap();
+    let (bins, rec) = fake_host(dir.path(), BLOB);
+    let state = dir.path().join("state");
+    let hosts = board(&state, bins).failed_early("read-only");
+    let _ = std::fs::remove_dir_all(super::dir(&state));
+    let p = hosts.probe("buildbox").await.unwrap();
+    assert_eq!(p.state, "no_key", "{p:?}");
+    assert!(!super::dir(&state).exists(), "nothing made later");
+    assert!(!dir.path().join("added").exists(), "no key added");
+    assert!(!rec.exists(), "no connection");
+}
+
+#[test]
+fn the_hosts_directory_is_made_with_the_board_before_any_job() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let state = dir.path().join("state");
+    let _ = board(&state, Bins::default());
+    let mode = std::fs::metadata(super::dir(&state))
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o777, 0o700);
+}

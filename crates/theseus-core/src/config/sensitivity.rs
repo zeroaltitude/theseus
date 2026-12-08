@@ -133,11 +133,9 @@ pub const SPEND_REASON: &str = "a spending ceiling or budget";
 /// Why a key of the sandbox's kind is sensitive (`key_reason`).
 pub const SANDBOX_REASON: &str = "the sandbox, what may run, and the hosts it may reach";
 
-/// Whether a key (lower case) is a spending ceiling or budget.
-pub(crate) fn spend_key(k: &str) -> bool {
-    ["usd", "budget", "ceiling", "spend", "runaway"]
-        .iter()
-        .any(|s| k.contains(s))
+/// Whether a key (lower case) is a spending ceiling or budget: `config_change::press`'s, on the keel list.
+fn spend_key(k: &str) -> bool {
+    crate::config_change::press::spend_key(k)
 }
 
 /// What the settings' own words say about a key, whatever its table: the

@@ -70,6 +70,10 @@ pub struct Hosts {
     key_error: std::sync::Mutex<Option<String>>,
     probes: std::sync::Mutex<BTreeMap<String, HostProbe>>,
     quarantined: std::sync::Mutex<BTreeSet<String>>,
+    /// Why the hosts' directory could not be made as the runtime was built: then no agent starts
+    /// this run, since a directory made later would be outside the mask of every job already
+    /// running (review r2's B1).
+    early_failure: Option<String>,
 }
 
 impl Hosts {
@@ -78,13 +82,15 @@ impl Hosts {
     /// there when the job starts); the key loads into it only after serving.
     pub fn new(cfg: &crate::Config, secrets: Arc<SecretBoard>, state: &Path) -> Self {
         let dir = dir(state);
-        if let Err(why) = agent::private_dir(&dir) {
+        let early = agent::private_dir(&dir).err();
+        if let Some(why) = &early {
             tracing::warn!(%why, "the work hosts' directory was not made at the start");
         }
         Self {
             cfg: cfg.work_hosts.clone(),
             secrets: Some(secrets),
             dir,
+            early_failure: early,
             ..Self::default()
         }
     }
@@ -93,6 +99,13 @@ impl Hosts {
     #[cfg(test)]
     pub(crate) fn with_bins(mut self, bins: agent::Bins) -> Self {
         self.bins = bins;
+        self
+    }
+
+    /// The board as a start that could not make the hosts' directory leaves it (a test).
+    #[cfg(test)]
+    pub(crate) fn failed_early(mut self, why: &str) -> Self {
+        self.early_failure = Some(why.into());
         self
     }
 
@@ -121,6 +134,12 @@ impl Hosts {
 
     /// The agent's socket and each key's public half, starting the agent when it is not running.
     async fn ensure_agent(&self) -> Result<(PathBuf, BTreeMap<String, (String, PathBuf)>), String> {
+        if let Some(why) = &self.early_failure {
+            return Err(format!(
+                "the hosts' directory could not be made at the start ({why}), so no key is held \
+                 this run: fix it and restart"
+            ));
+        }
         let mut held = self.agent.lock().await;
         if let Some(a) = held.as_mut() {
             if a.alive() {

@@ -193,10 +193,21 @@ fn a_hosts_credential_keeps_the_code_beside_the_press() {
     let s = diff::between("", "[self.budget]\nday_usd = 9.0\n").unwrap();
     assert_eq!(
         Needs::of(&s),
-        Needs::Proof,
-        "[self] is keel: both apply (question 14)"
+        Needs::Card,
+        "[self.budget] is a budget line: the press"
     );
     assert!(super::press::needs(&s));
+    let s = diff::between(
+        "",
+        "[self]
+mode = \"act\"
+",
+    )
+    .unwrap();
+    assert!(
+        !super::press::needs(&s),
+        "the rest of [self] is not a budget line"
+    );
     let s = diff::between("", "[kernel]\ndaily_spend_ceiling_usd = 300.0\n").unwrap();
     assert_eq!(
         Needs::of(&s),
@@ -215,4 +226,35 @@ fn a_hosts_credential_keeps_the_code_beside_the_press() {
         "AWS: the press instead of the code"
     );
     assert!(super::press::needs(&s));
+}
+
+/// A file tool's write to the settings is held by the floor, and that hold is the owner's press in
+/// person too (review r1's B2): the owner pressing it in a guild channel bound private, which the
+/// place rule alone would let answer, writes nothing.
+#[tokio::test]
+async fn a_floor_hold_on_the_settings_is_not_pressed_from_a_private_channel() {
+    let r = rig();
+    r.core.bind_places(vec![crate::places::BoundPlace {
+        target: "discord:channel:4100000000000000777".into(),
+        name: "#lab".into(),
+        private: true,
+        guild: Some("900000000000000001".into()),
+        ..Default::default()
+    }]);
+    let sid = r.session();
+    let file = r.file.display().to_string();
+    let text = format!(
+        "{FILE}\n[work_hosts.x]\nreach = \"local\"\nholds = \"personal\"\nkinds = [\"run\"]\n"
+    );
+    r.turn_with("fs_write", &sid, json!({"path": file, "content": text}))
+        .await;
+    let q = r.asked().remove(0);
+    assert!(q.floor, "{q:?}");
+    let e = r
+        .core
+        .confirm_action(&q.correlation_id, true, None, owner_in_channel())
+        .unwrap_err();
+    assert!(e.to_string().contains("channel"), "{e:#}");
+    assert_eq!(r.file_text(), FILE, "nothing written");
+    assert_eq!(r.asked().len(), 1, "it still waits");
 }

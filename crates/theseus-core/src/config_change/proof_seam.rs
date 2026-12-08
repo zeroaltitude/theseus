@@ -17,7 +17,7 @@
 //! (`DROPPED_SHAPES`: `self.mode`, `aws.accounts.*.regions`, `google.account`,
 //! `vault.keep_by_discord`, `tools.roots`, `tools.projects_dir`,
 //! `lsp.servers.*.roots`, `index.weights_dir`), and, since D-A (issue 87), the
-//! host list, AWS and every budget line outside `[self]`, which take the owner's
+//! host list, AWS and every budget line, which take the owner's
 //! own press instead (`config_change::press`). Every other sensitive setting keeps the code. Of the MCP
 //! server cards, only an attach given a secret, an environment, an address or a
 //! network keeps the code; a plain attach and a removal keep their card alone
@@ -409,7 +409,6 @@ mod tests {
             "[import.openclaw]\nagents = [\"main\"]\n",
             "[personas.theseus]\nfiles = [\"/x.md\"]\n",
             "[context]\nfiles = [\"/x.md\"]\n",
-            "[self.budget]\nday_usd = 3.0\n",
         ]) {
             assert_eq!(n, Needs::Proof, "outside the list: {c}");
         }
@@ -491,8 +490,7 @@ mod tests {
     /// Issue 57, finding 1, as D-A (issue 87) left it: a spending limit is still read in the
     /// kernel's own units (`effective`: zero micro-dollars is no limit at all), but every kernel
     /// limit is a budget line, so a change Theseus authors to one takes the owner's own press
-    /// instead of the code, in either direction. `[self.budget]` keeps its code beside the press
-    /// (question 14).
+    /// instead of the code, in either direction, `[self.budget]` included.
     #[test]
     fn a_spending_limit_is_compared_in_the_kernels_own_units() {
         use crate::config::sensitivity::{effective, Unit};
@@ -533,13 +531,13 @@ mod tests {
         let day = |v: &str| format!("[self.budget]\nday_usd = {v}\n");
         assert_eq!(
             needs(&day("5.0"), &day("3.0")),
-            Needs::Proof,
-            "[self] keeps its code"
+            Needs::Card,
+            "[self.budget]: the press"
         );
         assert_eq!(
             needs(&day("3.0"), &day("5.0")),
-            Needs::Proof,
-            "[self] keeps its code"
+            Needs::Card,
+            "[self.budget]: the press"
         );
     }
 

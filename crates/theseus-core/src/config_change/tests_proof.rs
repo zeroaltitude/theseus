@@ -25,7 +25,8 @@ use crate::owner_proof::Proofs;
 use crate::peer_proc::Behind;
 use crate::tests_m3::{rpc_as, surface};
 
-const CEILING: &str = "self.budget.day_usd";
+/// A sensitive setting that keeps the code (the sandbox; budget lines take the owner's press since D-A).
+const CEILING: &str = "sandbox.pids";
 
 fn cli() -> Client {
     surface("sock#1", Surface::Cli).behind(Behind::Owner)
@@ -150,7 +151,7 @@ async fn a_good_code_writes_a_sensitive_change_and_opens_a_window() {
     answer(&r, cli(), &q, true, Some(&code(&secret, 0)))
         .await
         .unwrap();
-    assert!(r.file_text().contains("day_usd"));
+    assert!(r.file_text().contains("pids"));
     assert_eq!(windows(&r), ["cli"]);
     assert_eq!(outcomes(&r), ["ok"]);
     assert_eq!(r.rows("owner.proof.window_opened").len(), 1);
@@ -178,7 +179,7 @@ async fn inside_the_window_the_same_place_needs_the_yes_alone_and_another_is_ask
     assert!(e.message.contains("second proof"), "{e:?}");
     assert_eq!(r.file_text(), FILE);
     answer(&r, cli(), &q, true, None).await.unwrap();
-    assert!(r.file_text().contains("day_usd"));
+    assert!(r.file_text().contains("pids"));
     assert_eq!(r.rows("owner.proof.window_used").len(), 1);
     let _ = secret;
 }
@@ -253,7 +254,7 @@ async fn who_the_owner_is_and_the_proof_itself_ask_for_a_fresh_code_inside_a_win
 
 /// The settings file after a change to the day's ceiling, as seeded for an undo.
 fn with_ceiling() -> String {
-    format!("{FILE}\n[self.budget]\nday_usd = 300.0\n")
+    format!("{FILE}\n[sandbox]\npids = 300\n")
 }
 
 /// An undo of a sensitive change is a sensitive change: marked, and inside an
@@ -279,7 +280,7 @@ async fn an_undo_of_a_sensitive_change_rides_the_window_of_its_own_place_only() 
     assert!(e.message.contains("second proof"), "{e:?}");
     assert_eq!(r.file_text(), with_ceiling());
     answer(&r, cli(), &u, true, None).await.unwrap();
-    assert!(!r.file_text().contains("day_usd"));
+    assert!(!r.file_text().contains("pids"));
     assert_eq!(r.rows("config.undone").len(), 1);
 }
 
@@ -305,7 +306,7 @@ async fn after_lock_an_undo_of_a_sensitive_change_asks_for_a_code() {
     answer(&r, cli(), &u, true, Some(&code(&secret, 1)))
         .await
         .unwrap();
-    assert!(!r.file_text().contains("day_usd"));
+    assert!(!r.file_text().contains("pids"));
 }
 
 /// A rollback's restart ends every open window: the settings a window was

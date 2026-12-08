@@ -30,9 +30,9 @@
 //! The press replaces the authenticator code for every setting it covers ("not an authenticator
 //! code"), except where another of the owner's rules keeps the code for a reason that is not
 //! money, hosts or AWS ([`press_replaces_code`]): a key that names where a secret is read from,
-//! who the owner is or the sandbox's kind, an address, a gate's table, and `[self]`, whose type is
-//! keel (question 14 of the design: the button and the keel's own proof both apply). Where both
-//! apply, the card asks for both.
+//! who the owner is or the sandbox's kind, an address, a gate's table. Where both apply, the card
+//! asks for both. Question 14's keel acknowledgement for a `[self.budget]` raise is the source
+//! keel's, untouched here.
 //!
 //! Who presses a floor hold is held here too: the config file is on the floor, so a call that
 //! writes it with a file tool is held there, and that hold is the owner's press in person as well
@@ -44,7 +44,17 @@ use serde_json::Value;
 use theseus_kernel::Action;
 
 use super::diff::Setting;
-use crate::config::sensitivity::{group, key_reason, spend_key, KEPT_KEYS};
+use crate::config::sensitivity::{group, key_reason, KEPT_KEYS};
+
+/// The words that make a key (lower case) a spending ceiling or budget: what `config::sensitivity`
+/// names a spend key by, and what [`budget_line`] reads. Here, on the keel list, so that narrowing
+/// it (which would take a budget line off the owner's press) is the owner's.
+pub const SPEND_WORDS: [&str; 5] = ["usd", "budget", "ceiling", "spend", "runaway"];
+
+/// Whether a key (lower case) is a spending ceiling or budget.
+pub fn spend_key(k: &str) -> bool {
+    SPEND_WORDS.iter().any(|s| k.contains(s))
+}
 
 /// The ceilings of a `[work_hosts.<name>]` table that are budget lines.
 pub const HOST_CEILINGS: [&str; 5] = [
@@ -87,11 +97,12 @@ pub fn needs_press(path: &[String]) -> bool {
 /// Whether the press replaces the code for `path` (D-A: "not an authenticator code"): for every
 /// setting it covers, except where another of the owner's rules keeps the code for a reason that
 /// is not money, hosts or AWS: a key that names where a secret is read from, who the owner is or
-/// the sandbox's kind (`KEPT_KEYS`), an address or a gate's table (a `Group`), and `[self]`,
-/// whose type is keel (question 14: both apply, "as today").
+/// the sandbox's kind (`KEPT_KEYS`), and an address or a gate's table (a `Group`). `[self.budget]`
+/// takes the press instead of the code like every budget line; the keel acknowledgement of
+/// question 14 is the source keel's (the type is in a keel file, and the join holds a self
+/// branch's spend-key lines), which this does not touch.
 pub fn press_replaces_code(path: &[String]) -> bool {
     needs_press(path)
-        && path.first().is_some_and(|t| t != "self")
         && !path
             .iter()
             .skip(1)

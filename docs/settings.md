@@ -132,8 +132,7 @@ was made on.
 
 The press replaces the code for these settings, with three exceptions that keep the code beside the press: a key
 that names where a secret is read from (a host's `credential`, an AWS account's key names), an address, and a gate's
-table (`[judge]`, `[privacy]`, `[content_based_security]`), each for its own reason; and `[self]`, self-improvement's
-own settings, `[self.budget]` among them. Your own edit of the file is untouched by this: the rule is
+table (`[judge]`, `[privacy]`, `[content_based_security]`), each for its own reason. Your own edit of the file is untouched by this: the rule is
 about what Theseus proposes, and a later card is judged only by what it changes.
 
 ## The 24-hour window, and locking it

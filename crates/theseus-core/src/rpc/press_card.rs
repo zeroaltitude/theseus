@@ -12,8 +12,8 @@
 //! file is on the floor, so a file tool's write to it is held there, and that
 //! hold must not be a road around the card (review r1's B2).
 //!
-//! This is a check made after `judge_act`, which stays as it was: it can only
-//! refuse what `judge_act` let through. This file is on the keel list.
+//! It is called from `judge_act` (keel's `owner-reach`), once that has let the
+//! answer through: it can only refuse more. This file is on the keel list.
 
 use anyhow::Result;
 use theseus_kernel::Action;
@@ -36,8 +36,17 @@ impl Core {
             (false, true) => (press::FLOOR_WHY, press::FLOOR_GIVEN),
             (false, false) => return Ok(()),
         };
-        let verdict =
-            crate::places::owner_in_person_of(who, &self.runner.place_rule, &self.cfg, why, given);
+        // An agent's process at a floor hold keeps the floor's own words: how the owner answers it.
+        let verdict = match (press::is_card(a), &who.agent) {
+            (false, Some(_)) => Err(crate::config_change::words::FLOOR_BY_AGENT.to_string()),
+            _ => crate::places::owner_in_person_of(
+                who,
+                &self.runner.place_rule,
+                &self.cfg,
+                why,
+                given,
+            ),
+        };
         let Err(why) = verdict else {
             return Ok(());
         };

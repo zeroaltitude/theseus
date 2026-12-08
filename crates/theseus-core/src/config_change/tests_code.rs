@@ -7,8 +7,8 @@
 //! `personas.*.card`), the eight settings the owner's word names (`self.mode`,
 //! `aws.accounts.*.regions`, `google.account`, `vault.keep_by_discord`,
 //! `tools.roots`, `tools.projects_dir`, `lsp.servers.*.roots`,
-//! `index.weights_dir`), and, since D-A (issue 87), the host list, AWS and every budget line
-//! outside `[self]`, which take the owner's own press instead. Every other sensitive setting keeps it,
+//! `index.weights_dir`), and, since D-A (issue 87), the host list, AWS and every budget line,
+//! which take the owner's own press instead. Every other sensitive setting keeps it,
 //! G1 and G2 by his word. Of the MCP server cards, only an attach given a secret,
 //! an environment, an address or a network keeps the code; a removal keeps its
 //! card alone.
@@ -230,8 +230,8 @@ async fn a_catalog_price_set_to_zero_needs_the_code() {
 }
 
 /// One change of several: a limit made tighter, prompt text, and a stop that converts to zero
-/// micro-dollars. Budget lines take the owner's press and no code (D-A, issue 87); beside
-/// `[self.budget]`, which keeps its code, the stricter rule wins.
+/// micro-dollars, and `[self.budget]` beside them: budget lines all, so the owner's press and no
+/// code (D-A, issue 87).
 #[tokio::test]
 async fn in_a_change_of_several_the_stricter_rule_wins() {
     let r = rig();
@@ -268,7 +268,7 @@ async fn in_a_change_of_several_the_stricter_rule_wins() {
         .push(json!({"path": "self.budget.day_usd", "value": 5.0}));
     let q = card_of(&r, with_self).await;
     assert!(
-        q.input["press"] == json!(true) && q.needs_proof,
+        q.input["press"] == json!(true) && !q.needs_proof,
         "{}",
         q.reason
     );
