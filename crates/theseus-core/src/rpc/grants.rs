@@ -109,6 +109,38 @@ impl Core {
 }
 
 impl Core {
+    /// `Err` when `who` may not approve `a`, a typed GitHub act's card (issue 92): only the owner in
+    /// person, as a sudo card is answered (`sudo_card.rs`), since an act speaks as his GitHub account. A
+    /// yes from an agent's or a job's process is refused whatever its surface, a channel is refused as a
+    /// place, and the card keeps waiting. A no is anyone's the place rule lets answer.
+    pub(super) fn judge_github_card(
+        &self,
+        who: &Answerer,
+        a: &theseus_kernel::Action,
+        approve: bool,
+    ) -> Result<()> {
+        if !approve || !crate::github_acts::is_act(&a.tool) {
+            return Ok(());
+        }
+        let verdict = crate::places::owner_in_person_of(
+            who,
+            &self.runner.place_rule,
+            &self.cfg,
+            "a GitHub act speaks as the owner's account and is his own to allow",
+            "a GitHub act is allowed",
+        );
+        let Err(why) = verdict else {
+            return Ok(());
+        };
+        let r = crate::approval::Refusal {
+            who: who.who(),
+            via: who.via(),
+            why,
+        };
+        self.refused(super::confirms::Act::Answer { action: a, approve }, who, &r)?;
+        Err(r.into())
+    }
+
     /// A GitHub act's "Approve + allow" (issue 92): only the owner's own press, in person (no
     /// agent's process, no channel), as a sudo card's is. The grant is the one the daemon offered,
     /// for the act's own session, and is in place before the call is approved, so the turn that
@@ -122,26 +154,8 @@ impl Core {
         offered: &GrantOffer,
     ) -> Result<theseus_protocol::ActionConfirmResult> {
         use crate::github_acts::grant::{of_pattern, Grant, TTL_HOURS};
-        let verdict = crate::places::owner_in_person_of(
-            &who,
-            &self.runner.place_rule,
-            &self.cfg,
-            "a GitHub grant is the owner's own to give",
-            "GitHub acts are allowed without asking",
-        );
-        if let Err(why) = verdict {
-            let r = crate::approval::Refusal {
-                who: who.who(),
-                via: who.via(),
-                why,
-            };
-            let act = super::confirms::Act::Answer {
-                action: a,
-                approve: true,
-            };
-            self.refused(act, &who, &r)?;
-            return Err(r.into());
-        }
+        // Before the grant is in place: only the owner in person.
+        self.judge_github_card(&who, a, true)?;
         let (Some(acts), Some((repo, author))) = (&self.tools.github, of_pattern(&offered.pattern))
         else {
             bail!("{correlation_id} offers no GitHub grant here. Nothing changed.");

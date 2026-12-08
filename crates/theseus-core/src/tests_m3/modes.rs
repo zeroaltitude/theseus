@@ -52,6 +52,7 @@ fn ordered(
         mcp: &mcp,
         glide: None,
         routine: None,
+        github: None,
         session: Some(sid),
         ctx: &ctx,
     };
@@ -83,6 +84,7 @@ fn refused(
         mcp: &mcp,
         glide: None,
         routine: None,
+        github: None,
         session: Some(sid),
         ctx: &ctx,
     };
@@ -342,6 +344,7 @@ async fn plan_refuses_each_writer_and_proc_run_in_words_the_model_can_act_on() {
         mcp: &mcp,
         glide: None,
         routine: None,
+        github: None,
         session: Some(&sid),
         ctx: &ctx,
     };

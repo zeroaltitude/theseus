@@ -81,6 +81,7 @@ fn refusal(
         mcp: &mcp,
         glide: None,
         routine: None,
+        github: None,
         session: Some("ses_frozen"),
         ctx: &rt.ctx,
     };
@@ -340,6 +341,7 @@ async fn removing_the_label_is_what_lets_the_refused_call_run() {
         mcp: &mcp,
         glide: None,
         routine: None,
+        github: None,
         session: Some(&sid),
         ctx: &rt.ctx,
     };

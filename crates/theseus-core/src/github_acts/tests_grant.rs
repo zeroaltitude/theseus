@@ -1,6 +1,6 @@
 //! The acts' narrow grant through the whole core (issue 92): each act asks; its card offers a
 //! grant for its repository and its pull request's author, which only the owner's own press
-//! makes and no answer can widen; it covers the acts on that repository's pull requests by that
+//! makes (nor may an agent's process approve the act itself) and no answer can widen; it covers the acts on that repository's pull requests by that
 //! author, in that session, until it ends; another author's pull request, a task the conversation
 //! started and an expired grant each still ask; a task the owner did not start is refused.
 
@@ -113,9 +113,22 @@ async fn one_press_allows_one_repository_and_author_in_one_session_until_it_ends
     let pattern = |p: &str| GrantAnswer { pattern: p.into() };
     let e = r
         .core
-        .confirm_granting(&q.correlation_id, None, agent, &pattern(&offer.pattern))
+        .confirm_granting(
+            &q.correlation_id,
+            None,
+            agent.clone(),
+            &pattern(&offer.pattern),
+        )
         .unwrap_err();
     assert!(format!("{e:#}").contains("agent's process"), "{e:#}");
+    let e = r
+        .core
+        .confirm_action_with(&q.correlation_id, true, None, agent, Default::default())
+        .unwrap_err();
+    assert!(
+        format!("{e:#}").contains("agent's process"),
+        "a plain yes too: {e:#}"
+    );
     let owner = crate::test_support::owner_cli;
     let e = r
         .core

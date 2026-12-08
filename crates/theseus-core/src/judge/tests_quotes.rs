@@ -105,6 +105,7 @@ fn run_refusal(r: &Rig, sid: &str) -> Option<String> {
         mcp: &mcp,
         glide: None,
         routine: None,
+        github: None,
         session: Some(sid),
         ctx: &rt.ctx,
     };

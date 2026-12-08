@@ -46,8 +46,9 @@ owner's own setting, for his shell use, and these acts do not use it.
   other participant's turn (a guest's, a bot's), the operator's principal; in a task, one whose record says the owner
   started it (not self-started). Refused at the gate otherwise, before any card.
 - **Shared places** are not offered the acts at all (they are not public tools).
-- **The card** of an act is answered only by the owner, never an agent's process on the CLI (`approval::owners_alone`),
-  since an act speaks as his GitHub account.
+- **The card** of an act is approved only by the owner in person, as a sudo card is (`rpc/grants.rs`,
+  `judge_github_card`): never an agent's or a job's process, never from a channel; since an act speaks as his GitHub
+  account.
 
 ## undo.v2 is not asked
 
