@@ -237,7 +237,17 @@ const NO_RESULT: &str = "(the call came to no result)";
 /// [`said`], for a call that must have come to a result: the tool and the case are named if not.
 fn got(r: &Rig, sid: &str, tool: &str, case: &str) -> (ResultStatus, String) {
     let (status, text) = said(r, sid);
-    assert_ne!(text, NO_RESULT, "{tool}, {case}: no result");
+    if text == NO_RESULT {
+        let nodes: Vec<String> = r
+            .core
+            .store
+            .session_nodes(sid)
+            .unwrap()
+            .into_iter()
+            .map(|(_, n)| format!("{:?}", n.body).chars().take(240).collect())
+            .collect();
+        panic!("{tool}, {case}: no result in {nodes:#?}");
+    }
     (status, text)
 }
 
