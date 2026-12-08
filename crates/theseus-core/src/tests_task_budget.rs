@@ -313,15 +313,19 @@ async fn a_consumed_message_cannot_raise_a_budget_twice() {
         "only the first applied"
     );
     assert_eq!(changes(&r).len(), 1);
-    // And words of an earlier turn are no word of a later one's.
+}
+
+/// Words of an earlier turn are no word of a later one's, whether or not they were spent.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_earlier_turns_words_are_not_this_turns() {
+    let r = rig(false, limit_10);
+    let (sid, _) = opened(&r, 9.0).await;
     let (rec, _) = the_task(&r);
-    let (later, _) = r
-        .turn(
-            &sid,
-            &format!("update|{}|{}|36|{QUOTE}", rec.id, rec.version),
-            "and again, please",
-        )
-        .await;
+    let mode = format!("update|{}|{}|18|{QUOTE}", rec.id, rec.version);
+    let (first, _) = r.turn(&sid, &mode, WORDS).await;
+    assert!(first.awaiting_confirm.is_none(), "{first:?}");
+    let mode = format!("update|{}|{}|36|{QUOTE}", rec.id, rec.version);
+    let (later, _) = r.turn(&sid, &mode, "and again, please").await;
     assert!(later.awaiting_confirm.is_some(), "an old message: the card");
     assert_eq!(the_task(&r).1.budget.limit_micros, micros(18.0));
 }
