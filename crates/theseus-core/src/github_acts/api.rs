@@ -67,12 +67,13 @@ impl Acts {
             Ok(r) => r,
             Err(e) => {
                 // A connection never made did nothing; anything later may have.
+                let unknown = !e.is_connect();
                 return Err(Failed {
                     message: format!(
                         "GitHub did not answer: {}",
                         self.clean(&e.without_url().to_string())
                     ),
-                    unknown: !e.is_connect(),
+                    unknown,
                 });
             }
         };

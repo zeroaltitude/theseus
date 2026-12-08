@@ -109,7 +109,8 @@ a setting nobody has classified counts as sensitive):
 - a spending ceiling or budget;
 - Theseus's own prompt text, the models and providers it uses, how outside text is handled, and what may see private
   text;
-- which AWS accounts, Google access and secrets broker it uses;
+- which AWS accounts, Google access and secrets broker it uses, and the GitHub repositories the typed review acts
+  work in (`[github.acts] repos`, issue 92: `docs/design/github-acts.md`);
 - where Theseus listens and keeps its state;
 - self-improvement: its mode, its budget, and what it may change;
 - the proof itself, and attaching or removing an MCP server;

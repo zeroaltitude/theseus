@@ -102,12 +102,15 @@ pub fn build(
     if !enabled || a.repos.is_empty() {
         return None;
     }
-    let http = reqwest::Client::builder()
+    let mut http = reqwest::Client::builder()
         .user_agent(format!("theseus/{}", crate::VERSION))
         .timeout(std::time::Duration::from_secs(20))
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-        .ok()?;
+        .redirect(reqwest::redirect::Policy::none());
+    // A loopback stand-in is reached directly, whatever proxy the environment names.
+    if a.endpoint.is_some() {
+        http = http.no_proxy();
+    }
+    let http = http.build().ok()?;
     Some(Arc::new(Acts {
         repos: a.repos.iter().map(|r| r.to_ascii_lowercase()).collect(),
         endpoint: a.endpoint.clone().unwrap_or_else(|| API.into()),

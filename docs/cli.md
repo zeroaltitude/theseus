@@ -78,7 +78,10 @@ On a terminal, bare `theseus` (no argument) opens a conversation in this directo
   `theseus answer 7f3a decline`; `theseus answer` alone lists. The daemon reads who runs it: from your own terminal it is
   your answer; from a process with no terminal, or under an agent (`[policy] agent_processes`), it is recorded and shown as
   that agent's (`answered by an agent (claude)`), and a question that spends money or changes AWS (a spend limit, an
-  `aws.*` change) is refused: those wait for your terminal or the DM's card.
+  `aws.*` change) is refused: those wait for your terminal or the DM's card. So is a typed GitHub act's card (issue 92).
+  Its `approve_grant` (`theseus answer ID approve_grant`) approves the call and allows that conversation's GitHub acts
+  on the same repository's pull requests by the same author for 8 hours; only your own press counts, never an agent's
+  process (`docs/design/github-acts.md`).
 - **`dismiss`**: dismiss a failed task: it stops needing you on every surface and its record stays.
   `theseus dismiss ID`.
 - **`retry`**: try a failed task again: a new task from the same brief under the same parent, with no more budget than
