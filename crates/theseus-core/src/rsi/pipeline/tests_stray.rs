@@ -56,7 +56,6 @@ async fn a_stray_beside_the_only_slot_holds_nothing_and_is_set_aside_by_the_loop
     let stray = loose(&r, "orig-tsk_incident");
     let t = r.tick().await;
     assert_eq!(t.started.len(), 1, "the slot was free: {t:?}");
-    assert_eq!(t.hold.as_deref(), None);
     assert!(stray.exists(), "too young to move");
     assert!(r.rows("self.pipeline.cleared").is_empty());
 

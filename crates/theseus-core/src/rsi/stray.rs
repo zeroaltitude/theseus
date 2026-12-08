@@ -292,7 +292,7 @@ pub struct Stray {
 
 impl Stray {
     /// Look at the directory `name` of the trees folder `trees`.
-    fn inspect(trees: &Path, name: &str, items: &[Item], now_ms: u64) -> Self {
+    fn inspect(p: &Place, trees: &Path, name: &str, items: &[Item], now_ms: u64) -> Self {
         let dir = trees.join(name);
         let w = weigh(&dir);
         let age_ms = now_ms.saturating_sub(w.newest_ms);
@@ -300,7 +300,9 @@ impl Stray {
         let left = match carries {
             Some(i) if i.building => Some(Left::Building(i.id.clone())),
             _ if age_ms < SET_ASIDE_AFTER.as_millis() as u64 => Some(Left::Young),
-            _ => in_use(&dir).map(Left::InUse),
+            _ => in_use(&dir)
+                .map(Left::InUse)
+                .or_else(|| cannot_move(p, trees, &dir)),
         };
         Self {
             name: name.to_string(),
@@ -319,6 +321,26 @@ impl Stray {
         let sudo = matches!(&self.left, Some(Left::NotMovable { sudo: true, .. }));
         command_for(p, &self.name, now_ms, sudo)
     }
+}
+
+/// Whether a user who cannot write where the move needs to cannot move `dir`: moving a directory to another parent
+/// takes write permission on the directory itself (its `..` changes), on the trees folder it leaves and on the
+/// folder beside it that receives it. Said before the attempt so the notice and the tick agree.
+fn cannot_move(p: &Place, trees: &Path, dir: &Path) -> Option<Left> {
+    let writable = |path: &Path| {
+        use std::os::unix::ffi::OsStrExt;
+        std::ffi::CString::new(path.as_os_str().as_bytes())
+            // SAFETY: `access` reads the NUL-terminated path it is given and nothing else.
+            .is_ok_and(|c| unsafe { libc::access(c.as_ptr(), libc::W_OK) } == 0)
+    };
+    let root = p.root();
+    [dir, trees, root.as_path()]
+        .into_iter()
+        .find(|d| !writable(d))
+        .map(|d| Left::NotMovable {
+            why: format!("{} is not writable by the loop", d.display()),
+            sudo: true,
+        })
 }
 
 /// `mkdir -p <aside> && mv <trees>/<name> <aside>/<name>`, quoted for a shell.
@@ -487,7 +509,7 @@ fn set_aside(p: &Place, items: &[Item], now_ms: u64, by_age: bool, only: Option<
                 continue;
             }
         }
-        let mut s = Stray::inspect(&trees, name, items, now_ms);
+        let mut s = Stray::inspect(p, &trees, name, items, now_ms);
         // An item's end takes what carries its id whatever its age, and skips a directory in use.
         if !by_age && matches!(s.left, Some(Left::Young)) {
             s.left = in_use(&s.dir).map(Left::InUse);
@@ -497,6 +519,9 @@ fn set_aside(p: &Place, items: &[Item], now_ms: u64, by_age: bool, only: Option<
                 report.moved.push(done);
                 continue;
             }
+        }
+        if let Some(Left::NotMovable { why, .. }) = &s.left {
+            say_once(&s.name, why);
         }
         report.left.push(s);
     }
@@ -512,7 +537,7 @@ pub fn standing(p: &Place, items: &[Item], now_ms: u64) -> Vec<Stray> {
     let trees = trees_of(p);
     c.strays
         .iter()
-        .map(|n| Stray::inspect(&trees, n, items, now_ms))
+        .map(|n| Stray::inspect(p, &trees, n, items, now_ms))
         .collect()
 }
 
