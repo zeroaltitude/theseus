@@ -36,17 +36,14 @@ impl Core {
             (false, true) => (press::FLOOR_WHY, press::FLOOR_GIVEN),
             (false, false) => return Ok(()),
         };
-        // An agent's process at a floor hold keeps the floor's own words: how the owner answers it.
-        let verdict = match (press::is_card(a), &who.agent) {
-            (false, Some(_)) => Err(crate::config_change::words::FLOOR_BY_AGENT.to_string()),
-            _ => crate::places::owner_in_person_of(
-                who,
-                &self.runner.place_rule,
-                &self.cfg,
-                why,
-                given,
-            ),
-        };
+        // An agent's process at a floor hold is refused by the floor's own rule, in its own words and
+        // after the second proof has recorded the try (`judge_typed_settings`): what is new here is
+        // the place, a guild channel, which that rule lets through.
+        if !press::is_card(a) && who.agent.is_some() {
+            return Ok(());
+        }
+        let verdict =
+            crate::places::owner_in_person_of(who, &self.runner.place_rule, &self.cfg, why, given);
         let Err(why) = verdict else {
             return Ok(());
         };
