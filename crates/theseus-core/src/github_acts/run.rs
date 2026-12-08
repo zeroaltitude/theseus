@@ -126,7 +126,7 @@ impl Acts {
         self.thread(i, thread).await?;
         let data = self.graphql(REPLY, json!({"t": thread, "b": body})).await?;
         let c = &data["addPullRequestReviewThreadReply"]["comment"];
-        let id = c["id"].as_str().unwrap_or("").to_string();
+        let id = made(c)?;
         Ok(Done {
             words: format!(
                 "Replied in review thread {thread} on {}#{}: {} (comment {id}). GitHub has it as: {}",
@@ -184,7 +184,7 @@ impl Acts {
             .graphql(COMMENT, json!({"s": subject, "b": body}))
             .await?;
         let c = &data["addComment"]["commentEdge"]["node"];
-        let id = c["id"].as_str().unwrap_or("").to_string();
+        let id = made(c)?;
         Ok(Done {
             words: format!(
                 "Commented on {}#{}: {} (comment {id}). GitHub has it as: {}",
@@ -259,6 +259,19 @@ impl Acts {
             made: None,
             inverse: Some(inverse),
         })
+    }
+}
+
+/// The id of what a mutation created: without one, whether it was made is not known, and no
+/// inverse could name it.
+fn made(c: &Value) -> Result<String, Failed> {
+    match c["id"].as_str().filter(|id| !id.is_empty()) {
+        Some(id) => Ok(id.to_string()),
+        None => Err(Failed {
+            message: "GitHub's answer named no comment, so whether it was posted is not known"
+                .into(),
+            unknown: true,
+        }),
     }
 }
 
