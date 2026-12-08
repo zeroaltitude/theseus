@@ -120,6 +120,21 @@ owner`, and `[discord] bindings_file`, the file that says who the owner is on Di
 its state (`[server] state_dir`, which holds that file and the proof's own), a change to the proof's own settings
 (`[owner_proof]`), and turning `[self] install` to `auto` (below).
 
+## Hosts, AWS and budgets: your own press
+
+A change Theseus proposes to the work hosts (`[work_hosts]`, `[policy.hosts]`), to AWS (`[aws]`, `[policy.aws]`) or
+to any budget line (every `*_usd` setting, every spend limit, ceiling or runaway line, a host's ceilings, and
+`[self.budget]`) is your own press of **Approve**, as a `proc.sudo` card is (`docs/design/work-hosts.md`, §1.4). The
+card says so and names each such setting. Only your press counts: in a DM with you, from your own terminal, or in
+the web UI. A yes in words, an answer from an agent's or a job's process, and a press in a channel are refused, and
+the card keeps waiting. One press writes exactly the change the card shows, and only while the file is the one it
+was made on.
+
+For the host list and AWS the press replaces the code. Every other budget line still asks what it asked before (the
+code, unless it is one of the kernel limits made tighter) and takes the press on top. A host's `credential` names
+where a secret is read from, so it keeps the code too. Your own edit of the file is untouched by this: the rule is
+about what Theseus proposes, and a later card is judged only by what it changes.
+
 ## The 24-hour window, and locking it
 
 A good code opens a **window of 24 hours** for the place it was typed in (your terminal, the cockpit, or your direct

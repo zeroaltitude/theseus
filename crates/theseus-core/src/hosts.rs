@@ -115,8 +115,10 @@ impl Hosts {
     /// The agent's socket and each key's public half, starting the agent when it is not running.
     async fn ensure_agent(&self) -> Result<(PathBuf, BTreeMap<String, (String, PathBuf)>), String> {
         let mut held = self.agent.lock().await;
-        if let Some(a) = held.as_mut().filter(|a| a.alive()) {
-            return Ok((a.socket.clone(), a.publics.clone()));
+        if let Some(a) = held.as_mut() {
+            if a.alive() {
+                return Ok((a.socket.clone(), a.publics.clone()));
+            }
         }
         *held = None;
         let mut keys = Vec::new();

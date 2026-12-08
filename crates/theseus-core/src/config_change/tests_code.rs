@@ -385,6 +385,23 @@ async fn an_aws_accounts_hands_network_takes_the_press() {
         "aws.accounts.111122223333.hands_network.security_group",
         json!("sg-0a1b2c3d4e5f60718"),
     );
+    let r = rig();
+    std::fs::write(&r.file, &file).unwrap();
+    let q = card_of(&r, call.clone()).await;
+    assert!(
+        !q.needs_proof,
+        "{call}: the press, not the code: {}",
+        q.reason
+    );
+    assert_eq!(q.input["press"], json!(true), "{call}: {}", q.input);
+    r.core
+        .confirm_action(&q.correlation_id, true, None, "cli")
+        .unwrap();
+    assert!(
+        r.file_text().contains("sg-0a1b2c3d4e5f60718"),
+        "{}",
+        r.file_text()
+    );
     press_on(&file, call).await.unwrap();
 }
 
