@@ -2,7 +2,7 @@
 //! they are in the ontology, the role facts it keeps, their handles, how many sessions hold them and the newest
 //! ones, and Jev's open proposals about them with the evidence lines Jev kept.
 //!
-//! - **Where.** The look is the owner's, in a private place only they write in (`look::refusal`), so this read may
+//! - **Where.** The look is the owner's, in a private place, on their own turn (`look::refusal`), so this read may
 //!   show a person's handles and guidance (the owner's D3, 2026-12-08). Every place may read it as far as this
 //!   part goes (D2: the 2026-11-22 rule that nothing is gated by place stands): the one place check is
 //!   [`refused_in`], which refuses nowhere today. What is shown without `full` (the owner's private read) is the

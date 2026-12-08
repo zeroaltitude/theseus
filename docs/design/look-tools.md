@@ -112,7 +112,7 @@ it names the steps not run.
     (`external::read_any`, so a settings act that follows is asked first). A record's role facts and the guidance are
     quoted as data too.
   - *Where (D2).* The one place check is `person::refused_in`, which refuses no place today, with a test that says so
-    (`tests_person.rs`): one line to change. The look itself is the owner's, in a private place only they write in
+    (`tests_person.rs`): one line to change. The look itself is the owner's, in a private place, on their own turn
     (`look::refusal`, the wall above) and is not offered in a shared place (`places::offered`); what the part shows without
     the owner's private read (`full` off) is the person and the sessions its lens admits, never the role line, the
     guidance, the handles or the proposals, and a test holds that.
