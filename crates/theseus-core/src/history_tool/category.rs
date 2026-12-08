@@ -393,79 +393,23 @@ fn held_page(
     (before, looks, keep): (Option<&Cursor>, u32, &dyn Fn(Cursor) -> Cursor),
 ) -> Result<Answered, String> {
     let cuts = &lens.cuts;
-    let err = |e: anyhow::Error| format!("{e:#}");
     let c = o.category(id).cloned();
     let name = c.as_ref().map(|c| c.name.clone()).unwrap_or_default();
     let person = c
         .as_ref()
         .filter(|c| c.kind() == theseus_ontology::person::KIND);
-    let mut sources = vec![Source {
-        of: Of::Held(id.as_str().to_string()),
-        next: Default::default(),
-        done: false,
-    }];
-    if let Some(p) = person {
-        sources.extend(person_roots(core, p).into_iter().map(|r| Source {
-            of: Of::Touches(r),
-            next: Default::default(),
-            done: false,
-        }));
-    }
     let span = lens.span.as_ref();
-    // A span's end bounds the page whatever cursor is given: the older of the two.
-    let end = span.and_then(|s| s.to_ms).map(|t| Cursor {
-        at_ms: t,
-        turn_id: String::new(),
-    });
-    let start = match (before.cloned(), end) {
-        (Some(b), Some(e)) if b.at_ms > e.at_ms => Some(e),
-        (Some(b), _) => Some(b),
-        (None, e) => e,
-    };
-    let late = |at: u64| span.and_then(|s| s.to_ms).is_some_and(|t| at > t);
+    let start = start_of(before, span);
     let mut merged = Merged {
         store: lens.store,
-        sources,
+        sources: sources_of(core, id, person),
     };
     merged.start(start.as_ref()).map_err(err)?;
-    let past = |at: u64| span.and_then(|s| s.from_ms).is_some_and(|f| at < f);
-    let (mut shown, mut read, mut stopped) =
-        (Vec::<(Item, Option<HistoryLine>)>::new(), 0usize, None);
-    let (mut more, mut last) = (false, start.clone());
-    while let Some(it) = merged.next().map_err(err)? {
-        if past(it.at_ms) {
-            break;
-        }
-        if shown.len() == PAGE {
-            more = true;
-            break;
-        }
-        read += 1;
-        if read > READ_MOST {
-            // Resumed after the last key read, shown or not: nothing is read twice, and nothing skipped.
-            stopped = last.clone().or_else(|| Some(it.cursor()));
-            break;
-        }
-        last = Some(it.cursor());
-        if late(it.at_ms) {
-            continue;
-        }
-        if it.filed {
-            if !lens.cut.names(&it.session) && lens.in_scope_session(&it.session) {
-                shown.push((it, None));
-            }
-            continue;
-        }
-        let r = ExchangeRef {
-            turn_id: it.id.clone(),
-            session_id: it.session.clone(),
-            at_ms: it.at_ms,
-        };
-        if let Some(ex) = lens.admitted(&r).map_err(err)? {
-            let line = lens.line(&ex);
-            shown.push((it, Some(line)));
-        }
-    }
+    let Walked {
+        shown,
+        more,
+        stopped,
+    } = walk(lens, &mut merged, start.clone())?;
     let mut w = Written::default();
     if let Some(f) = from {
         w.code(&format!(
@@ -496,40 +440,7 @@ fn held_page(
              again in a minute.)",
         );
     }
-    let (mut sources, mut outside) = (Vec::new(), false);
-    for (n, (it, line)) in shown.iter().enumerate() {
-        w.code(&format!("\n{}. ", n + 1));
-        match line {
-            Some(l) => {
-                page::write_line(&mut w, l, cuts);
-                outside |= l.outside || l.person.as_deref().is_some_and(|p| p != OWNER);
-                if let Ok(Some(ex)) = exchange::exchange(lens.store, &it.id) {
-                    if !l.his_words.is_empty() || l.did.is_some() {
-                        sources.extend(ex.ask);
-                    }
-                    if l.did.is_some() || l.reply_begins.is_some() {
-                        sources.extend(ex.reply);
-                    }
-                }
-            }
-            None => {
-                session_line(core, &mut w, it, cuts);
-                match session::glance(lens, &it.session)? {
-                    Some(Glance {
-                        written,
-                        outside: o,
-                        sources: s,
-                    }) => {
-                        w.code("\n");
-                        w.append(written);
-                        sources.extend(s);
-                        outside |= o;
-                    }
-                    None => w.code("\n(nothing of it was said in words here)"),
-                }
-            }
-        }
-    }
+    let (sources, outside) = write_lines(core, lens, &mut w, &shown)?;
     let next = match (more, &stopped) {
         (_, Some(c)) => Some(keep(c.clone())),
         (true, None) => shown.last().map(|(i, _)| i.cursor()),
@@ -567,6 +478,146 @@ fn held_page(
         next,
         outside,
     })
+}
+
+/// The page's lines, numbered: an exchange as a page writes it, a session by its head and its newest words. The
+/// nodes whose words they show, and whether any is outside text.
+fn write_lines(
+    core: &Core,
+    lens: &page::Lens<'_>,
+    w: &mut Written,
+    shown: &[(Item, Option<HistoryLine>)],
+) -> Result<(Vec<String>, bool), String> {
+    let cuts = &lens.cuts;
+    let (mut sources, mut outside) = (Vec::new(), false);
+    for (n, (it, line)) in shown.iter().enumerate() {
+        w.code(&format!("\n{}. ", n + 1));
+        match line {
+            Some(l) => {
+                page::write_line(w, l, cuts);
+                outside |= l.outside || l.person.as_deref().is_some_and(|p| p != OWNER);
+                if let Ok(Some(ex)) = exchange::exchange(lens.store, &it.id) {
+                    if !l.his_words.is_empty() || l.did.is_some() {
+                        sources.extend(ex.ask);
+                    }
+                    if l.did.is_some() || l.reply_begins.is_some() {
+                        sources.extend(ex.reply);
+                    }
+                }
+            }
+            None => {
+                session_line(core, w, it, cuts);
+                match session::glance(lens, &it.session)? {
+                    Some(Glance {
+                        written,
+                        outside: o,
+                        sources: s,
+                    }) => {
+                        w.code("\n");
+                        w.append(written);
+                        sources.extend(s);
+                        outside |= o;
+                    }
+                    None => w.code("\n(nothing of it was said in words here)"),
+                }
+            }
+        }
+    }
+    Ok((sources, outside))
+}
+
+fn err(e: anyhow::Error) -> String {
+    format!("{e:#}")
+}
+
+/// The sources a page merges: the category's holders, and a person's touch timelines.
+fn sources_of(core: &Core, id: &CategoryId, person: Option<&Category>) -> Vec<Source> {
+    let mut sources = vec![Source {
+        of: Of::Held(id.as_str().to_string()),
+        next: Default::default(),
+        done: false,
+    }];
+    if let Some(p) = person {
+        sources.extend(person_roots(core, p).into_iter().map(|r| Source {
+            of: Of::Touches(r),
+            next: Default::default(),
+            done: false,
+        }));
+    }
+    sources
+}
+
+/// Where a page starts: the cursor given, or the span's end, the older of the two (a span's end bounds the page
+/// whatever cursor is given).
+fn start_of(before: Option<&Cursor>, span: Option<&crate::recall::when::When>) -> Option<Cursor> {
+    let end = span.and_then(|s| s.to_ms).map(|t| Cursor {
+        at_ms: t,
+        turn_id: String::new(),
+    });
+    match (before.cloned(), end) {
+        (Some(b), Some(e)) if b.at_ms > e.at_ms => Some(e),
+        (Some(b), _) => Some(b),
+        (None, e) => e,
+    }
+}
+
+/// What a walk found: the lines to show, whether more follow, and where the reading limit stopped it.
+struct Walked {
+    shown: Vec<(Item, Option<HistoryLine>)>,
+    more: bool,
+    stopped: Option<Cursor>,
+}
+
+/// Up to [`PAGE`] lines the lens admits, within the span, reading [`READ_MOST`] keys at most.
+fn walk(
+    lens: &page::Lens<'_>,
+    merged: &mut Merged<'_>,
+    start: Option<Cursor>,
+) -> Result<Walked, String> {
+    let span = lens.span.as_ref();
+    let late = |at: u64| span.and_then(|s| s.to_ms).is_some_and(|t| at > t);
+    let past = |at: u64| span.and_then(|s| s.from_ms).is_some_and(|f| at < f);
+    let mut out = Walked {
+        shown: Vec::new(),
+        more: false,
+        stopped: None,
+    };
+    let (mut read, mut last) = (0usize, start);
+    while let Some(it) = merged.next().map_err(err)? {
+        if past(it.at_ms) {
+            break;
+        }
+        if out.shown.len() == PAGE {
+            out.more = true;
+            break;
+        }
+        read += 1;
+        if read > READ_MOST {
+            // Resumed after the last key read, shown or not: nothing is read twice, and nothing skipped.
+            out.stopped = last.or_else(|| Some(it.cursor()));
+            break;
+        }
+        last = Some(it.cursor());
+        if late(it.at_ms) {
+            continue;
+        }
+        if it.filed {
+            if !lens.cut.names(&it.session) && lens.in_scope_session(&it.session) {
+                out.shown.push((it, None));
+            }
+            continue;
+        }
+        let r = ExchangeRef {
+            turn_id: it.id.clone(),
+            session_id: it.session.clone(),
+            at_ms: it.at_ms,
+        };
+        if let Some(ex) = lens.admitted(&r).map_err(err)? {
+            let line = lens.line(&ex);
+            out.shown.push((it, Some(line)));
+        }
+    }
+    Ok(out)
 }
 
 /// A session line's head: its id, when it was filed, whether it is imported, and its title.

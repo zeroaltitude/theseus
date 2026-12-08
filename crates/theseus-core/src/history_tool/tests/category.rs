@@ -328,7 +328,7 @@ async fn a_label_does_not_widen_a_self_loop_scope() {
         handed: Default::default(),
     });
     let asked = Asked::Held {
-        id: reefs.clone(),
+        id: reefs,
         from: None,
     };
     let got = category::answer(&r.core, &l, &o, asked.clone(), (None, 0, &|c| c)).unwrap();

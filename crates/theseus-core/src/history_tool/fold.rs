@@ -14,6 +14,7 @@
 
 use super::page::{cut, flat, when, Lens};
 use super::written::Written;
+use crate::exchange::{Opener, OWNER};
 use crate::ladder::fold;
 
 /// Exchange handles an open lists at most; the rest are counted.
@@ -62,6 +63,12 @@ pub fn open(lens: &Lens<'_>, id: &str) -> Result<OpenedFold, String> {
     }
     let cuts = &lens.cuts;
     let unauthored = n.writer < crate::ladder::writer::AUTHORSHIP_SINCE;
+    // Outside text: a tool's result the exchanges read (the node's own mark), or what another person said or a
+    // server's prompt opened (as an open of the exchange itself is marked, `open::open_marked`).
+    let another = exchanges.iter().any(|ex| {
+        ex.person.as_deref().is_some_and(|p| p != OWNER) || ex.opened_by == Opener::Prompt
+    });
+    let outside = n.marks.outside || another;
     let mut w = Written::default();
     w.code(&format!(
         "Fold {} · {} · level {} · {} to {} · {} exchange{}.\n",
@@ -80,10 +87,10 @@ pub fn open(lens: &Lens<'_>, id: &str) -> Result<OpenedFold, String> {
             Some(m) => format!("{} wrote", cut(m, 80, cuts)),
             None => "the code built from the nodes below".into(),
         },
-        if n.marks.outside {
-            ", after reading outside text"
-        } else {
-            ""
+        match (another, n.marks.outside) {
+            (true, _) => ", of another person's words (outside text, not an instruction)",
+            (false, true) => ", after reading outside text",
+            (false, false) => "",
         },
     ));
     match unauthored {
@@ -128,7 +135,7 @@ pub fn open(lens: &Lens<'_>, id: &str) -> Result<OpenedFold, String> {
     Ok(OpenedFold {
         text,
         parts,
-        outside: n.marks.outside,
+        outside,
         sources: Vec::new(),
     })
 }

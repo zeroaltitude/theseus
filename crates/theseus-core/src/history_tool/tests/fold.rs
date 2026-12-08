@@ -128,3 +128,36 @@ fn a_fold_over_too_many_exchanges_is_a_limit_and_reads_none() {
     assert!(e.contains("more than an open reads"), "{e}");
     assert!(!e.contains("reef"), "{e}");
 }
+
+/// A summary of another person's exchange is outside text even when no tool result was read (its node's mark is
+/// clean): as an open of the exchange is (review r2). The owner's own exchange is not.
+#[test]
+fn a_fold_over_another_persons_exchange_is_outside_text() {
+    let (_d, s) = store();
+    put(
+        &s,
+        &super::Ex {
+            person: Some("discord:555"),
+            ..ex(1, HERE, "ses_a")
+        },
+    );
+    s.append(&records(&node(&[ex(1, HERE, "ses_a").turn], false, 2)).unwrap())
+        .unwrap();
+    let Ok(o) = open_any(&lens(&s, HERE), &Handle("fld_abc".into()), None) else {
+        panic!("it did not open")
+    };
+    assert!(o.outside, "{}", o.text);
+    assert!(
+        o.text.contains("of another person's words (outside text"),
+        "{}",
+        o.text
+    );
+    let (_d2, s2) = store();
+    put(&s2, &ex(1, HERE, "ses_a"));
+    s2.append(&records(&node(&[ex(1, HERE, "ses_a").turn], false, 2)).unwrap())
+        .unwrap();
+    let Ok(o) = open_any(&lens(&s2, HERE), &Handle("fld_abc".into()), None) else {
+        panic!("it did not open")
+    };
+    assert!(!o.outside, "{}", o.text);
+}
