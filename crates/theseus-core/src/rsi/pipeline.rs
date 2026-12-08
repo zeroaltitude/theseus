@@ -504,7 +504,7 @@ impl Core {
         let now = seams
             .aside_now
             .unwrap_or_else(theseus_protocol::now_unix_ms);
-        self.pipeline_strays(&place, &q, &mut w, now)?;
+        set_aside::strays(&place, &q, &mut w, now)?;
         tick.said.extend(self.pipeline_write(&mut w)?);
         for text in std::mem::take(&mut w.told) {
             self.stage_self_digest(&text);

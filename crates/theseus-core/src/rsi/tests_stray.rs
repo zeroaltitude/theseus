@@ -446,7 +446,7 @@ fn a_move_that_failed_is_remembered_until_it_succeeds() {
     let p = &f.place;
     let dir = loose(p, "orig-exdev");
     let at = now() + 9 * HOUR;
-    *stray::FAIL_RENAME.lock().unwrap() = Some(dir);
+    *stray::FAIL_RENAME.lock().unwrap() = Some((dir, 18));
     let report = stray::set_aside_old(p, &[], at);
     assert!(report.moved.is_empty(), "{report:?}");
     assert!(
@@ -478,4 +478,85 @@ fn a_directory_read_in_part_is_not_aged() {
         !stray::weigh_to(&dir, 2).complete,
         "a bound that stops short says so"
     );
+}
+
+/// Round 2, blocking 2: the main checkout of `[self] repo` is a worktree too. A repo standing in the trees folder
+/// (or in a folder there) is counted and never moved, with no linked worktree registered and with one.
+#[test]
+fn a_repo_standing_in_the_trees_folder_is_never_a_stray() {
+    for (top, rel) in [("source", "source"), ("holder", "holder/sub")] {
+        let f = fixture();
+        let p = &f.place;
+        let root = f.upstream.parent().unwrap();
+        let at = trees(p).join(rel);
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        p.git_ok(
+            root,
+            &[
+                "clone",
+                "-q",
+                &p.repo.to_string_lossy(),
+                &at.to_string_lossy(),
+            ],
+        )
+        .unwrap();
+        let mut q = p.clone();
+        q.repo = at.clone();
+        assert_eq!(stray::counted(&q), [top], "{rel}");
+        let report = stray::set_aside_old(&q, &[], now() + 30 * HOUR);
+        assert!(
+            report.moved.is_empty() && report.left.is_empty(),
+            "{report:?}"
+        );
+        assert!(at.exists());
+        // With a linked worktree registered too.
+        let linked = trees(p).join("linked");
+        q.git_ok(
+            &q.repo,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "--detach",
+                &linked.to_string_lossy(),
+                "HEAD",
+            ],
+        )
+        .unwrap();
+        let mut want = [top, "linked"];
+        want.sort_unstable();
+        assert_eq!(stray::counted(&q), want, "{rel}");
+        assert!(stray::set_aside_old(&q, &[], now() + 30 * HOUR)
+            .moved
+            .is_empty());
+        assert!(at.exists() && linked.exists());
+    }
+}
+
+/// Round 2, blocking 1: a fresh carried directory whose move was refused at the item's end is told as refused (with
+/// `sudo` for a permission failure) in a notice well before it is six hours old, and still retried and cleared.
+#[test]
+fn a_fresh_directorys_refused_move_is_told_as_refused_before_it_is_old() {
+    let f = fixture();
+    let p = &f.place;
+    let item = Item::of("tsk_fr35h1", false);
+    let dir = loose(p, "orig-tsk_fr35h1");
+    *stray::FAIL_RENAME.lock().unwrap() = Some((dir.clone(), 13));
+    let report = stray::set_aside_carried(p, &item, &[item.clone()], now());
+    assert!(report.moved.is_empty(), "{report:?}");
+    let seen = stray::standing(p, &[], now() + HOUR);
+    assert!(
+        matches!(&seen[0].left, Some(Left::NotMovable { sudo: true, .. })),
+        "{seen:?}"
+    );
+    assert!(seen[0].command(p, now()).starts_with("sudo mkdir -p '"));
+    *stray::FAIL_RENAME.lock().unwrap() = None;
+    assert_eq!(
+        stray::set_aside_carried(p, &item, &[item.clone()], now())
+            .moved
+            .len(),
+        1,
+        "tried again at once"
+    );
+    assert!(stray::standing(p, &[], now() + HOUR).is_empty());
 }

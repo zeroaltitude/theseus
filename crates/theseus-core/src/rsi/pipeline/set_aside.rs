@@ -74,27 +74,6 @@ fn said(w: &mut Write, d: &Done, why: String, now_ms: u64) -> Result<()> {
 }
 
 impl Core {
-    /// The tick's pass: set aside every stray that is old enough and unused (nothing without the trees' lock).
-    pub(super) fn pipeline_strays(
-        &self,
-        place: &Place,
-        q: &Queues,
-        w: &mut Write,
-        now_ms: u64,
-    ) -> Result<()> {
-        let items = items_of(q);
-        let report = theseus_store::blocking(|| stray::set_aside_old(place, &items, now_ms));
-        for d in &report.moved {
-            let why = format!(
-                "no mark of the loop's, no worktree of its repo and no item's tree; {} old, \
-                 untouched and unused, so it held no build and was moved aside, never deleted",
-                stray::age_words(d.age_ms)
-            );
-            said(w, d, why, now_ms)?;
-        }
-        Ok(())
-    }
-
     /// The directories that carry `item`'s id (`orig-<slug>`), set aside at once: found and moved, and said by the
     /// caller. Nothing is taken when whose id a name carries cannot be read from every item the pipeline knows.
     pub(crate) fn carried_moves(&self, place: &Place, item: &str) -> Vec<Done> {
@@ -213,6 +192,21 @@ impl Core {
         }
         (left, waits)
     }
+}
+
+/// The tick's pass: set aside every stray that is old enough and unused (nothing without the trees' lock).
+pub(super) fn strays(place: &Place, q: &Queues, w: &mut Write, now_ms: u64) -> Result<()> {
+    let items = items_of(q);
+    let report = theseus_store::blocking(|| stray::set_aside_old(place, &items, now_ms));
+    for d in &report.moved {
+        let why = format!(
+            "no mark of the loop's, no worktree of its repo and no item's tree; {} old, \
+             untouched and unused, so it held no build and was moved aside, never deleted",
+            stray::age_words(d.age_ms)
+        );
+        said(w, d, why, now_ms)?;
+    }
+    Ok(())
 }
 
 /// One stray, in a line: what it is, its numbers, why it stands and the command that moves it.

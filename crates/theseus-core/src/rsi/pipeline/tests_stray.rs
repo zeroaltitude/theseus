@@ -322,7 +322,8 @@ async fn a_refused_move_is_told_as_one_the_loop_could_not_make() {
     let r = rig_with(1, 30.0);
     let dir = loose(&r, "orig-tsk_exdev");
     let later = theseus_protocol::now_unix_ms() + 8 * HOUR;
-    *crate::rsi::stray::FAIL_RENAME.lock().unwrap() = Some(std::fs::canonicalize(&dir).unwrap());
+    *crate::rsi::stray::FAIL_RENAME.lock().unwrap() =
+        Some((std::fs::canonicalize(&dir).unwrap(), 18));
     r.core.pipeline_tick(&seams_at(&r, later)).await.unwrap();
     let notice = r
         .core

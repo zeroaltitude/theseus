@@ -110,11 +110,18 @@ pub(crate) fn registered(p: &Place) -> Option<BTreeSet<PathBuf>> {
     let rd = match std::fs::read_dir(&admin) {
         Ok(rd) => rd,
         // No worktree was ever added: none is registered.
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Some(BTreeSet::new()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Some(BTreeSet::from([
+                std::fs::canonicalize(&p.repo).unwrap_or_else(|_| p.repo.clone())
+            ]))
+        }
         Err(_) => return None,
     };
+    // The main checkout is a worktree too, and `worktrees/` does not list it.
     let mut out = BTreeSet::new();
-    for e in rd.flatten() {
+    out.insert(std::fs::canonicalize(&p.repo).unwrap_or_else(|_| p.repo.clone()));
+    for e in rd {
+        let e = e.ok()?;
         let raw = std::fs::read(e.path().join("gitdir")).ok()?;
         let raw = raw.strip_suffix(b"\n").unwrap_or(&raw);
         let dot_git = e.path().join(std::ffi::OsStr::from_bytes(raw));
@@ -143,6 +150,9 @@ pub fn classify(p: &Place) -> Classes {
         proved: listed.is_some(),
         ..Classes::default()
     };
+    // A directory that holds the configured repo itself (the main checkout, or a folder above it) is the loop's
+    // own: it is what every tree is cut from, and moving it would break them all.
+    let repo = std::fs::canonicalize(&p.repo).ok();
     for (name, text) in names {
         let dir = trees.join(&name);
         // A name that is not text, or holds a control character, cannot be said or quoted in a command: it counts and
@@ -151,6 +161,7 @@ pub fn classify(p: &Place) -> Classes {
             || name.chars().any(char::is_control)
             || guard::mark_of(p, &name).is_some()
             || guard::is_opened_here(&dir)
+            || repo.as_ref().is_some_and(|r| r.starts_with(&dir))
             || listed.as_ref().is_none_or(|l| l.contains(&dir));
         match own {
             true => c.owned.push(name),
@@ -236,7 +247,11 @@ pub(crate) fn weigh_to(dir: &Path, limit: usize) -> Weight {
             w.complete = false;
             continue;
         };
-        for e in rd.flatten() {
+        for e in rd {
+            let Ok(e) = e else {
+                w.complete = false;
+                continue;
+            };
             seen += 1;
             if seen > limit {
                 w.complete = false;
@@ -322,9 +337,9 @@ fn failed() -> std::sync::MutexGuard<'static, BTreeMap<PathBuf, (String, bool)>>
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// A test's failure of the rename of the directory at this path.
+/// A test's failure of the rename of the directory at this path, with this errno.
 #[cfg(test)]
-pub(crate) static FAIL_RENAME: Mutex<Option<PathBuf>> = Mutex::new(None);
+pub(crate) static FAIL_RENAME: Mutex<Option<(PathBuf, i32)>> = Mutex::new(None);
 
 /// A directory of the trees folder the loop did not open, as it was found.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -363,9 +378,11 @@ impl Stray {
         };
         let left = match carries {
             Some(i) if i.building => Some(Left::Building(i.id.clone())),
+            // A move the filesystem refused is told as that, whatever the directory's age: an item's end tries a
+            // fresh one at once (the notice's look; the pass that moves looks afresh).
+            _ if !retry && recalled().is_some() => recalled(),
             _ if !w.complete => Some(Left::Unread),
             _ if age_ms < SET_ASIDE_AFTER.as_millis() as u64 => Some(Left::Young),
-            _ if !retry && recalled().is_some() => recalled(),
             _ => in_use(&dir)
                 .map(Left::InUse)
                 .or_else(|| cannot_move(p, trees, &dir)),
@@ -538,7 +555,7 @@ fn move_one(p: &Place, trees: &Path, s: &mut Stray, aside: &Path) -> Option<Done
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .as_deref()
     {
-        Some(d) if d == s.dir => Err(std::io::Error::from_raw_os_error(18)),
+        Some((d, errno)) if *d == s.dir => Err(std::io::Error::from_raw_os_error(*errno)),
         _ => std::fs::rename(&s.dir, &to),
     };
     #[cfg(not(test))]
