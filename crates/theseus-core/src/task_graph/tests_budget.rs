@@ -72,6 +72,18 @@ fn money_in_a_sentence_is_not_a_grant() {
     assert!(!grants("if you double that budget, it ends"));
     assert!(!grants("what would $18 buy us"));
     assert!(!grants("that budget is $18 now"));
+    // Round 3: words that change a budget somewhere else in the message grant nothing.
+    assert!(!grants("Please double-check the totals."));
+    assert!(!grants("Make sure the summary includes the $100 invoice"));
+    assert!(!grants("The vendor's invoice went up to $100"));
+    assert!(!grants("Half the work is done"));
+    assert!(!grants(
+        "Half of it is done, set the table, the invoice is $100"
+    ));
+    assert!(grants("Set it to $18"));
+    assert!(grants("go to $18"));
+    assert!(grants("yes, go to double that budget"));
+    assert!(grants("Raise the budget to $18, thanks"));
 }
 
 /// A call run again after a crash between the kernel's change and its receipt reads his words against

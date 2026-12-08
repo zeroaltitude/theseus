@@ -280,83 +280,66 @@ fn pending(tc: &TurnCtx<'_>, node: &str, task: &str) -> Option<(Micros, Micros)>
 }
 
 /// Whether the message gives the budget, and does not only speak of money or ask about it: no
-/// question, nothing hypothetical, and a word that changes a budget ("permit", "raise", "set it to",
-/// "double", "go to"). A bare "$100" in a sentence about something else changes nothing.
+/// question and nothing hypothetical in it, and one clause that both holds the figure or factor and
+/// changes a budget: a verb that gives or sets ("permit", "raise", "set it", "go to") joined to the
+/// budget, a pronoun for it, or the "to" before the figure; or a factor of "the budget" itself ("half of
+/// that budget"). A "$100" in a sentence about something else, "double-check", and "half of it is done"
+/// change nothing. Wrong on the side of the card: a missed yes costs a click.
 pub fn grants(text: &str) -> bool {
     let lower = text.to_lowercase().replace(['\u{2019}', '\u{2018}'], "'");
     if lower.contains('?') {
         return false;
     }
-    let words: Vec<&str> = lower
-        .split(|c: char| !(c.is_alphanumeric() || c == '\''))
+    let words_of = |t: &str| -> Vec<String> {
+        t.split(|c: char| {
+            !(c.is_alphanumeric() || c == '\'' || c == '-' || c == '$' || c == '.' || c == ',')
+        })
+        .map(|w| {
+            w.trim_matches(|c: char| c == '.' || c == ',' || c == '-')
+                .to_string()
+        })
         .filter(|w| !w.is_empty())
-        .collect();
+        .collect()
+    };
+    let all = words_of(&lower);
     let asks = [
         "would", "could", "should", "might", "may", "if", "whether", "suppose", "what", "how",
         "why", "when", "can", "will", "do", "does", "did", "is", "are", "was", "were",
     ];
-    if words.first().is_some_and(|w| asks.contains(w))
-        || words.iter().any(|w| {
+    if all.first().is_some_and(|w| asks.contains(&w.as_str()))
+        || all.iter().any(|w| {
             matches!(
-                *w,
+                w.as_str(),
                 "would" | "could" | "might" | "if" | "whether" | "suppose"
             )
         })
     {
         return false;
     }
-    words.iter().any(|w| {
-        matches!(
-            *w,
-            "permit"
-                | "permitting"
-                | "permitted"
-                | "allow"
-                | "allowing"
-                | "allowed"
-                | "authorize"
-                | "authorise"
-                | "authorized"
-                | "authorised"
-                | "approve"
-                | "approved"
-                | "grant"
-                | "granted"
-                | "raise"
-                | "raised"
-                | "increase"
-                | "increased"
-                | "bump"
-                | "bumped"
-                | "set"
-                | "make"
-                | "change"
-                | "changed"
-                | "lower"
-                | "reduce"
-                | "cut"
-                | "extend"
-                | "double"
-                | "doubled"
-                | "triple"
-                | "tripled"
-                | "halve"
-                | "halved"
-                | "half"
-                | "twice"
-                | "yes"
-                | "yeah"
-                | "ok"
-                | "okay"
-                | "sure"
-                | "fine"
-                | "go"
-                | "up"
-                | "increasing"
-                | "raising"
-                | "giving"
-                | "give"
-        )
+    let verb = |w: &str| {
+        [
+            "permit", "allow", "authoriz", "authoris", "approv", "grant", "rais", "increas",
+            "bump", "lower", "reduc", "extend", "chang", "giv",
+        ]
+        .iter()
+        .any(|p| w.starts_with(p))
+            || matches!(w, "cut" | "set" | "make" | "go")
+    };
+    let noun = |w: &str| matches!(w, "budget" | "limit" | "cap" | "allowance");
+    let pronoun = |w: &str| matches!(w, "it" | "that" | "this" | "its");
+    lower.split(['.', ',', ';', '!', ':', '\n']).any(|clause| {
+        let w = words_of(clause);
+        let has_figure = !figures(clause).is_empty();
+        let has_factor = !factors(clause).is_empty();
+        if !has_figure && !has_factor {
+            return false;
+        }
+        let to_before = w
+            .windows(2)
+            .any(|p| p[0] == "to" && (p[1].starts_with('$') || factors(&p[1]).len() == 1));
+        let named = w.iter().any(|x| noun(x));
+        (w.iter().any(|x| verb(x)) && (named || to_before || w.iter().any(|x| pronoun(x))))
+            || (has_factor && named)
     })
 }
 
@@ -448,7 +431,7 @@ pub fn figures(text: &str) -> Vec<f64> {
 /// The factors of a budget a message names: "double", "half".
 pub fn factors(text: &str) -> Vec<f64> {
     text.to_lowercase()
-        .split(|c: char| !c.is_alphanumeric())
+        .split(|c: char| !(c.is_alphanumeric() || c == '-'))
         .filter_map(|w| match w {
             "double" | "doubled" | "twice" | "2x" => Some(2.0),
             "triple" | "tripled" | "3x" => Some(3.0),
