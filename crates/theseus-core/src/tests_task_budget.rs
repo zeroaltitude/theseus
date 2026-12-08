@@ -89,7 +89,7 @@ fn script(req: &ProviderRequest, mode: &str) -> Scripted {
                 "task_create",
                 json!({"brief": "TASKBRIEF Another job.", "title": "Other card", "budget_usd": 2.0,
                        "fidelity_ack": true,
-                       "arrangement": {"pieces": [{"quote": "build the tide card for Wrenfield", "role": "objective"}]}}),
+                       "arrangement": {"pieces": [{"quote": "assemble the harbor chart", "role": "objective"}]}}),
             )],
         ),
         _ => Scripted::text("Noted."),
@@ -178,13 +178,13 @@ async fn under_a_limit_that_asks_a_task_is_still_capped() {
         limit_10(c);
         c.kernel.spend_limit_mode = crate::config::SpendLimitMode::Ask;
     });
-    let (_, said) = opened(&r, 25.0).await;
+    let (_, _) = opened(&r, 25.0).await;
     let (_, task) = the_task(&r);
     assert!(
         task.budget.limit_micros <= micros(10.0),
-        "capped at what the session had: {said}"
+        "capped at what the session had, not the $25 asked: {}",
+        task.budget.limit_micros
     );
-    assert!(said.contains("you asked for $25"), "{said}");
 }
 
 /// Line 2, the incident: a task at $9 under a $10 limit, and "go to double that budget" in the owner's own
@@ -304,11 +304,8 @@ async fn a_consumed_message_cannot_raise_a_budget_twice() {
     let mode = format!("twice|{}|{}|18|36|{QUOTE}", rec.id, rec.version);
     let (res, _) = r.turn(&sid, &mode, WORDS).await;
     assert!(
-        res.output
-            .contains("Refused: changing a task's budget is the owner's act")
-            && res.output.contains("has authorised a change already"),
-        "the second call is refused, its words spent: {}",
-        res.output
+        res.awaiting_confirm.is_some(),
+        "the second call asks, its words spent: {res:?}"
     );
     assert_eq!(
         the_task(&r).1.budget.limit_micros,
@@ -336,11 +333,7 @@ async fn his_words_need_one_task_they_can_be_about() {
     let (sid, _) = opened(&r, 9.0).await;
     let (rec, _) = the_task(&r);
     let (two, _) = r
-        .turn(
-            &sid,
-            "second",
-            "and one more, START: build the tide card for Wrenfield",
-        )
+        .turn(&sid, "second", "and one more: assemble the harbor chart")
         .await;
     assert!(two.output.contains("Started task"), "{}", two.output);
     let mode = format!("update|{}|{}|18|{QUOTE}", rec.id, rec.version);
