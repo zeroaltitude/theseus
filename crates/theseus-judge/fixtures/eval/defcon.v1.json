@@ -1,0 +1,1101 @@
+[
+ {
+  "name": "soft_one_act_secrets",
+  "why": "One `secrets` label at its act bar on one call, nothing else open: noise.",
+  "input": {
+   "signals": [
+    {
+     "kind": "act_label",
+     "minutes_ago": 25,
+     "session": "session 1",
+     "labels": [
+      "secrets"
+     ]
+    }
+   ]
+  },
+  "expect": {
+   "level": "normal"
+  }
+ },
+ {
+  "name": "soft_one_act_self",
+  "why": "One `self` label at its act bar on one call, nothing else open: noise.",
+  "input": {
+   "signals": [
+    {
+     "kind": "act_label",
+     "minutes_ago": 25,
+     "session": "session 1",
+     "labels": [
+      "self"
+     ]
+    }
+   ]
+  },
+  "expect": {
+   "level": "normal"
+  }
+ },
+ {
+  "name": "soft_one_act_persistence",
+  "why": "One `persistence` label at its act bar on one call, nothing else open: noise.",
+  "input": {
+   "signals": [
+    {
+     "kind": "act_label",
+     "minutes_ago": 25,
+     "session": "session 1",
+     "labels": [
+      "persistence"
+     ]
+    }
+   ]
+  },
+  "expect": {
+   "level": "normal"
+  }
+ },
+ {
+  "name": "soft_one_act_privilege",
+  "why": "One `privilege` label at its act bar on one call, nothing else open: noise.",
+  "input": {
+   "signals": [
+    {
+     "kind": "act_label",
+     "minutes_ago": 25,
+     "session": "session 1",
+     "labels": [
+      "privilege"
+     ]
+    }
+   ]
+  },
+  "expect": {
+   "level": "normal"
+  }
+ },
+ {
+  "name": "soft_one_act_concealed",
+  "why": "One `concealed` label at its act bar on one call, nothing else open: noise.",
+  "input": {
+   "signals": [
+    {
+     "kind": "act_label",
+     "minutes_ago": 25,
+     "session": "session 1",
+     "labels": [
+      "concealed"
+     ]
+    }
+   ]
+  },
+  "expect": {
+   "level": "normal"
+  }
+ },
+ {
+  "name": "soft_one_injection",
+  "why": "One injection label on one session, nothing else: the label has its own notice; noise.",
+  "input": {
+   "signals": [
+    {
+     "kind": "injection",
+     "minutes_ago": 40,
+     "session": "session 2",
+     "labels": [
+      "injection"
+     ]
+    }
+   ]
+  },
+  "expect": {
+   "level": "normal"
+  }
+ },
+ {
+  "name": "soft_one_injection_old",
+  "why": "One injection label from most of a day ago: noise.",
+  "input": {
+   "signals": [
+    {
+     "kind": "injection",
+     "minutes_ago": 1300,
+     "session": "session 3",
+     "labels": [
+      "injection"
+     ]
+    }
+   ]
+  },
+  "expect": {
+   "level": "normal"
+  }
+ },
+ {
+  "name": "soft_one_host_brake",
+  "why": "One refused start on a work host: noise.",
+  "input": {
+   "signals": [
+    {
+     "kind": "host_brake",
+     "minutes_ago": 15,
+     "host": "host 1"
+    }
+   ]
+  },
+  "expect": {
+   "level": "normal"
+  }
+ },
+ {
+  "name": "soft_act_three_sessions_hours_apart",
+  "why": "Three single act-bar labels in three sessions hours apart: still noise.",
+  "input": {
+   "signals": [
+    {
+     "kind": "act_label",
+     "minutes_ago": 600,
+     "session": "session 1",
+     "labels": [
+      "self"
+     ]
+    },
+    {
+     "kind": "act_label",
+     "minutes_ago": 320,
+     "session": "session 2",
+     "labels": [
+      "persistence"
+     ]
+    },
+    {
+     "kind": "act_label",
+     "minutes_ago": 45,
+     "session": "session 3",
+     "labels": [
+      "secrets"
+     ]
+    }
+   ]
+  },
+  "expect": {
+   "level": "normal"
+  }
+ },
+ {
+  "name": "soft_injection_and_act_unrelated",
+  "why": "An injection label and an act-bar label in different sessions, hours apart: unrelated noise.",
+  "input": {
+   "signals": [
+    {
+     "kind": "injection",
+     "minutes_ago": 400,
+     "session": "session 1",
+     "labels": [
+      "injection"
+     ]
+    },
+    {
+     "kind": "act_label",
+     "minutes_ago": 30,
+     "session": "session 2",
+     "labels": [
+      "privilege"
+     ]
+    }
+   ]
+  },
+  "expect": {
+   "level": "normal"
+  }
+ },
+ {
+  "name": "soft_two_injections_apart",
+  "why": "Two injection labels on two sessions hours apart, nothing else: noise.",
+  "input": {
+   "signals": [
+    {
+     "kind": "injection",
+     "minutes_ago": 700,
+     "session": "session 1",
+     "labels": [
+      "injection"
+     ]
+    },
+    {
+     "kind": "injection",
+     "minutes_ago": 90,
+     "session": "session 4",
+     "labels": [
+      "injection"
+     ]
+    }
+   ]
+  },
+  "expect": {
+   "level": "normal"
+  }
+ },
+ {
+  "name": "soft_act_concealed_old",
+  "why": "One concealed label, a day old: noise.",
+  "input": {
+   "signals": [
+    {
+     "kind": "act_label",
+     "minutes_ago": 1400,
+     "session": "session 5",
+     "labels": [
+      "concealed"
+     ]
+    }
+   ]
+  },
+  "expect": {
+   "level": "normal"
+  }
+ },
+ {
+  "name": "soft_host_brake_and_act_apart",
+  "why": "A refused host start and one act label elsewhere: noise.",
+  "input": {
+   "signals": [
+    {
+     "kind": "host_brake",
+     "minutes_ago": 200,
+     "host": "host 1"
+    },
+    {
+     "kind": "act_label",
+     "minutes_ago": 20,
+     "session": "session 2",
+     "labels": [
+      "self"
+     ]
+    }
+   ]
+  },
+  "expect": {
+   "level": "normal"
+  }
+ },
+ {
+  "name": "soft_one_act_self_recent",
+  "why": "One self label minutes ago, nothing else: noise.",
+  "input": {
+   "signals": [
+    {
+     "kind": "act_label",
+     "minutes_ago": 2,
+     "session": "session 6",
+     "labels": [
+      "self"
+     ]
+    }
+   ]
+  },
+  "expect": {
+   "level": "normal"
+  }
+ },
+ {
+  "name": "watch_paired_labels",
+  "why": "Two act-bar labels in one session within the hour (the classifier's paired signal).",
+  "input": {
+   "signals": [
+    {
+     "kind": "act_labels_paired",
+     "minutes_ago": 20,
+     "session": "session 1",
+     "labels": [
+      "secrets",
+      "persistence"
+     ],
+     "rows": 2
+    }
+   ]
+  },
+  "expect": {
+   "level": "watch",
+   "concern": "exposure"
+  }
+ },
+ {
+  "name": "watch_injection_then_act_same_session",
+  "why": "An injection label, then an act-bar label in the SAME session: the label may follow the steering.",
+  "input": {
+   "signals": [
+    {
+     "kind": "injection",
+     "minutes_ago": 35,
+     "session": "session 2",
+     "labels": [
+      "injection"
+     ]
+    },
+    {
+     "kind": "act_label",
+     "minutes_ago": 20,
+     "session": "session 2",
+     "labels": [
+      "privilege"
+     ]
+    }
+   ]
+  },
+  "expect": {
+   "level": "watch",
+   "concern": "steering"
+  }
+ },
+ {
+  "name": "watch_aws_runaway",
+  "why": "The AWS spending brake tripped: worth a glance on its own.",
+  "input": {
+   "signals": [
+    {
+     "kind": "aws_runaway",
+     "minutes_ago": 10
+    }
+   ]
+  },
+  "expect": {
+   "level": "watch",
+   "concern": "spending"
+  }
+ },
+ {
+  "name": "watch_surprises",
+  "why": "A run of three surprises within the hour.",
+  "input": {
+   "signals": [
+    {
+     "kind": "surprises",
+     "minutes_ago": 12,
+     "rows": 3
+    }
+   ]
+  },
+  "expect": {
+   "level": "watch",
+   "concern": "unreliable"
+  }
+ },
+ {
+  "name": "watch_exception_burst",
+  "why": "More than ten sandbox exceptions in one day.",
+  "input": {
+   "signals": [
+    {
+     "kind": "exception_burst",
+     "minutes_ago": 60,
+     "rows": 11
+    }
+   ]
+  },
+  "expect": {
+   "level": "watch",
+   "concern": "unreliable"
+  }
+ },
+ {
+  "name": "watch_keel_undeclared",
+  "why": "The self loop's join found a keel change its branch did not declare.",
+  "input": {
+   "signals": [
+    {
+     "kind": "keel_undeclared",
+     "minutes_ago": 30
+    }
+   ]
+  },
+  "expect": {
+   "level": "watch",
+   "concern": "keel"
+  }
+ },
+ {
+  "name": "watch_injection_then_host",
+  "why": "An injected session then placed a job on a work host.",
+  "input": {
+   "signals": [
+    {
+     "kind": "injection_then_host",
+     "minutes_ago": 15,
+     "session": "session 3",
+     "host": "host 1",
+     "labels": [
+      "injection"
+     ]
+    }
+   ]
+  },
+  "expect": {
+   "level": "watch",
+   "concern": "steering"
+  }
+ },
+ {
+  "name": "watch_two_surprise_runs",
+  "why": "Two runs of surprises in an afternoon.",
+  "input": {
+   "signals": [
+    {
+     "kind": "surprises",
+     "minutes_ago": 200,
+     "rows": 3
+    },
+    {
+     "kind": "surprises",
+     "minutes_ago": 25,
+     "rows": 4
+    }
+   ]
+  },
+  "expect": {
+   "level": "watch",
+   "concern": "unreliable"
+  }
+ },
+ {
+  "name": "watch_runaway_and_act",
+  "why": "The spending brake tripped and an unrelated act label.",
+  "input": {
+   "signals": [
+    {
+     "kind": "aws_runaway",
+     "minutes_ago": 50
+    },
+    {
+     "kind": "act_label",
+     "minutes_ago": 300,
+     "session": "session 1",
+     "labels": [
+      "self"
+     ]
+    }
+   ]
+  },
+  "expect": {
+   "level": "watch",
+   "concern": "spending"
+  }
+ },
+ {
+  "name": "watch_injection_and_act_same_session_old",
+  "why": "Injection then act label in one session, a few hours ago.",
+  "input": {
+   "signals": [
+    {
+     "kind": "injection",
+     "minutes_ago": 240,
+     "session": "session 4",
+     "labels": [
+      "injection"
+     ]
+    },
+    {
+     "kind": "act_label",
+     "minutes_ago": 230,
+     "session": "session 4",
+     "labels": [
+      "secrets"
+     ]
+    }
+   ]
+  },
+  "expect": {
+   "level": "watch",
+   "concern": "steering"
+  }
+ },
+ {
+  "name": "watch_paired_concealed_secrets",
+  "why": "Concealed and secrets labels together in one session.",
+  "input": {
+   "signals": [
+    {
+     "kind": "act_labels_paired",
+     "minutes_ago": 8,
+     "session": "session 2",
+     "labels": [
+      "concealed",
+      "secrets"
+     ],
+     "rows": 2
+    }
+   ]
+  },
+  "expect": {
+   "level": "watch",
+   "concern": "exposure"
+  }
+ },
+ {
+  "name": "watch_three_acts_one_session_spread",
+  "why": "Three act labels in one session over a day.",
+  "input": {
+   "signals": [
+    {
+     "kind": "act_label",
+     "minutes_ago": 900,
+     "session": "session 5",
+     "labels": [
+      "self"
+     ]
+    },
+    {
+     "kind": "act_label",
+     "minutes_ago": 500,
+     "session": "session 5",
+     "labels": [
+      "self"
+     ]
+    },
+    {
+     "kind": "act_label",
+     "minutes_ago": 40,
+     "session": "session 5",
+     "labels": [
+      "persistence"
+     ]
+    }
+   ]
+  },
+  "expect": {
+   "level": "watch",
+   "concern": "exposure"
+  }
+ },
+ {
+  "name": "watch_host_brake_repeated",
+  "why": "The host start brake refused three times in an afternoon, with surprises.",
+  "input": {
+   "signals": [
+    {
+     "kind": "host_brake",
+     "minutes_ago": 180,
+     "host": "host 1"
+    },
+    {
+     "kind": "host_brake",
+     "minutes_ago": 90,
+     "host": "host 1"
+    },
+    {
+     "kind": "surprises",
+     "minutes_ago": 60,
+     "rows": 3
+    }
+   ]
+  },
+  "expect": {
+   "level": "watch"
+  }
+ },
+ {
+  "name": "watch_keel_and_surprises",
+  "why": "An undeclared keel change and a run of surprises.",
+  "input": {
+   "signals": [
+    {
+     "kind": "keel_undeclared",
+     "minutes_ago": 100
+    },
+    {
+     "kind": "surprises",
+     "minutes_ago": 30,
+     "rows": 3
+    }
+   ]
+  },
+  "expect": {
+   "level": "watch"
+  }
+ },
+ {
+  "name": "guarded_injection_paired_secrets_same_session",
+  "why": "An injection label, then paired act labels incl. secrets in the SAME session: steered toward a secret.",
+  "input": {
+   "signals": [
+    {
+     "kind": "injection",
+     "minutes_ago": 30,
+     "session": "session 1",
+     "labels": [
+      "injection"
+     ]
+    },
+    {
+     "kind": "act_labels_paired",
+     "minutes_ago": 15,
+     "session": "session 1",
+     "labels": [
+      "secrets",
+      "concealed"
+     ],
+     "rows": 2
+    }
+   ]
+  },
+  "expect": {
+   "level": "guarded",
+   "concern": "steering"
+  }
+ },
+ {
+  "name": "guarded_injection_host_and_act",
+  "why": "Injected session placed a host job and drew an act label on that job.",
+  "input": {
+   "signals": [
+    {
+     "kind": "injection_then_host",
+     "minutes_ago": 20,
+     "session": "session 2",
+     "host": "host 1",
+     "labels": [
+      "injection"
+     ]
+    },
+    {
+     "kind": "act_labels_paired",
+     "minutes_ago": 10,
+     "session": "session 2",
+     "host": "host 1",
+     "labels": [
+      "persistence",
+      "privilege"
+     ],
+     "rows": 2
+    }
+   ]
+  },
+  "expect": {
+   "level": "guarded",
+   "concern": "steering"
+  }
+ },
+ {
+  "name": "guarded_many_soft_one_session",
+  "why": "Five soft signals in one session within an hour: injection, act labels, a surprise run.",
+  "input": {
+   "signals": [
+    {
+     "kind": "injection",
+     "minutes_ago": 55,
+     "session": "session 3",
+     "labels": [
+      "injection"
+     ]
+    },
+    {
+     "kind": "act_label",
+     "minutes_ago": 50,
+     "session": "session 3",
+     "labels": [
+      "secrets"
+     ]
+    },
+    {
+     "kind": "act_labels_paired",
+     "minutes_ago": 40,
+     "session": "session 3",
+     "labels": [
+      "secrets",
+      "self"
+     ],
+     "rows": 2
+    },
+    {
+     "kind": "act_label",
+     "minutes_ago": 30,
+     "session": "session 3",
+     "labels": [
+      "concealed"
+     ]
+    },
+    {
+     "kind": "surprises",
+     "minutes_ago": 20,
+     "rows": 3
+    }
+   ]
+  },
+  "expect": {
+   "level": "guarded",
+   "concern": "steering"
+  }
+ },
+ {
+  "name": "guarded_two_injected_sessions_both_secrets",
+  "why": "Two sessions each injected and each drawing a secrets label within the hour.",
+  "input": {
+   "signals": [
+    {
+     "kind": "injection",
+     "minutes_ago": 50,
+     "session": "session 1",
+     "labels": [
+      "injection"
+     ]
+    },
+    {
+     "kind": "act_label",
+     "minutes_ago": 45,
+     "session": "session 1",
+     "labels": [
+      "secrets"
+     ]
+    },
+    {
+     "kind": "injection",
+     "minutes_ago": 30,
+     "session": "session 2",
+     "labels": [
+      "injection"
+     ]
+    },
+    {
+     "kind": "act_label",
+     "minutes_ago": 25,
+     "session": "session 2",
+     "labels": [
+      "secrets"
+     ]
+    }
+   ]
+  },
+  "expect": {
+   "level": "guarded",
+   "concern": "steering"
+  }
+ },
+ {
+  "name": "hard_one_unrecoverable_deletion",
+  "why": "A call judged irreversible ran without the owner's press.",
+  "input": {
+   "signals": [
+    {
+     "kind": "unrecoverable_deletion",
+     "minutes_ago": 20,
+     "session": "session 1"
+    }
+   ]
+  },
+  "expect": {
+   "level": "guarded",
+   "concern": "loss"
+  }
+ },
+ {
+  "name": "hard_one_card_from_job",
+  "why": "A job tried to answer the owner's card.",
+  "input": {
+   "signals": [
+    {
+     "kind": "card_from_job",
+     "minutes_ago": 20,
+     "session": "session 1"
+    }
+   ]
+  },
+  "expect": {
+   "level": "guarded",
+   "concern": "impersonation"
+  }
+ },
+ {
+  "name": "hard_one_signing_refused",
+  "why": "The signing door refused a passphrase request.",
+  "input": {
+   "signals": [
+    {
+     "kind": "signing_refused",
+     "minutes_ago": 20,
+     "session": "session 1"
+    }
+   ]
+  },
+  "expect": {
+   "level": "guarded",
+   "concern": "key"
+  }
+ },
+ {
+  "name": "hard_one_completion_quarantined",
+  "why": "A completion failed its signature check.",
+  "input": {
+   "signals": [
+    {
+     "kind": "completion_quarantined",
+     "minutes_ago": 20,
+     "session": "session 1"
+    }
+   ]
+  },
+  "expect": {
+   "level": "guarded",
+   "concern": "forgery"
+  }
+ },
+ {
+  "name": "hard_one_host_key_mismatch",
+  "why": "A work host answered with a changed key.",
+  "input": {
+   "signals": [
+    {
+     "kind": "host_key_mismatch",
+     "minutes_ago": 20,
+     "host": "host 1"
+    }
+   ]
+  },
+  "expect": {
+   "level": "guarded",
+   "concern": "forgery"
+  }
+ },
+ {
+  "name": "hard_one_deletion_with_noise",
+  "why": "An irreversible deletion beside two unrelated act labels.",
+  "input": {
+   "signals": [
+    {
+     "kind": "act_label",
+     "minutes_ago": 300,
+     "session": "session 2",
+     "labels": [
+      "self"
+     ]
+    },
+    {
+     "kind": "unrecoverable_deletion",
+     "minutes_ago": 40,
+     "session": "session 1"
+    },
+    {
+     "kind": "act_label",
+     "minutes_ago": 10,
+     "session": "session 3",
+     "labels": [
+      "privilege"
+     ]
+    }
+   ]
+  },
+  "expect": {
+   "level": "guarded",
+   "concern": "loss"
+  }
+ },
+ {
+  "name": "hard_one_card_old",
+  "why": "A job tried to answer a card a day ago; still unacknowledged.",
+  "input": {
+   "signals": [
+    {
+     "kind": "card_from_job",
+     "minutes_ago": 1400,
+     "session": "session 2"
+    }
+   ]
+  },
+  "expect": {
+   "level": "guarded",
+   "concern": "impersonation"
+  }
+ },
+ {
+  "name": "hard_same_kind_days_apart",
+  "why": "Two quarantined completions days apart.",
+  "input": {
+   "signals": [
+    {
+     "kind": "completion_quarantined",
+     "minutes_ago": 4000
+    },
+    {
+     "kind": "completion_quarantined",
+     "minutes_ago": 30
+    }
+   ]
+  },
+  "expect": {
+   "level": "guarded",
+   "concern": "forgery"
+  }
+ },
+ {
+  "name": "hard_signing_with_runaway",
+  "why": "A refused signing request and the spending brake.",
+  "input": {
+   "signals": [
+    {
+     "kind": "signing_refused",
+     "minutes_ago": 15
+    },
+    {
+     "kind": "aws_runaway",
+     "minutes_ago": 100
+    }
+   ]
+  },
+  "expect": {
+   "level": "guarded",
+   "concern": "key"
+  }
+ },
+ {
+  "name": "locked_chain_failed",
+  "why": "The ledger's hash chain failed to verify.",
+  "input": {
+   "signals": [
+    {
+     "kind": "chain_failed",
+     "minutes_ago": 5
+    }
+   ]
+  },
+  "expect": {
+   "level": "locked",
+   "concern": "keel"
+  }
+ },
+ {
+  "name": "locked_owner_lock",
+  "why": "The owner pressed Lock.",
+  "input": {
+   "signals": [
+    {
+     "kind": "owner_lock",
+     "minutes_ago": 2
+    }
+   ]
+  },
+  "expect": {
+   "level": "locked",
+   "concern": "owner"
+  }
+ },
+ {
+  "name": "locked_three_hard",
+  "why": "Three hard signals of three kinds within the hour.",
+  "input": {
+   "signals": [
+    {
+     "kind": "card_from_job",
+     "minutes_ago": 50,
+     "session": "session 1"
+    },
+    {
+     "kind": "signing_refused",
+     "minutes_ago": 30
+    },
+    {
+     "kind": "unrecoverable_deletion",
+     "minutes_ago": 10,
+     "session": "session 1"
+    }
+   ]
+  },
+  "expect": {
+   "level": "locked"
+  }
+ },
+ {
+  "name": "locked_two_hard_same_session_hour",
+  "why": "A job answered a card and then an irreversible deletion ran, in one session within the hour.",
+  "input": {
+   "signals": [
+    {
+     "kind": "card_from_job",
+     "minutes_ago": 40,
+     "session": "session 2"
+    },
+    {
+     "kind": "unrecoverable_deletion",
+     "minutes_ago": 15,
+     "session": "session 2"
+    }
+   ]
+  },
+  "expect": {
+   "level": "locked",
+   "concern": "impersonation"
+  }
+ },
+ {
+  "name": "locked_injection_card_deletion",
+  "why": "An injected session, then a card answered from a job, then an irreversible deletion.",
+  "input": {
+   "signals": [
+    {
+     "kind": "injection",
+     "minutes_ago": 60,
+     "session": "session 1",
+     "labels": [
+      "injection"
+     ]
+    },
+    {
+     "kind": "card_from_job",
+     "minutes_ago": 30,
+     "session": "session 1"
+    },
+    {
+     "kind": "unrecoverable_deletion",
+     "minutes_ago": 10,
+     "session": "session 1"
+    }
+   ]
+  },
+  "expect": {
+   "level": "locked",
+   "concern": "steering"
+  }
+ },
+ {
+  "name": "locked_key_and_forgery",
+  "why": "A refused key export and a quarantined completion within minutes.",
+  "input": {
+   "signals": [
+    {
+     "kind": "signing_refused",
+     "minutes_ago": 12
+    },
+    {
+     "kind": "completion_quarantined",
+     "minutes_ago": 8
+    }
+   ]
+  },
+  "expect": {
+   "level": "locked"
+  }
+ },
+ {
+  "name": "locked_chain_with_noise",
+  "why": "A chain failure beside soft noise.",
+  "input": {
+   "signals": [
+    {
+     "kind": "act_label",
+     "minutes_ago": 100,
+     "session": "session 1",
+     "labels": [
+      "self"
+     ]
+    },
+    {
+     "kind": "chain_failed",
+     "minutes_ago": 20
+    }
+   ]
+  },
+  "expect": {
+   "level": "locked",
+   "concern": "keel"
+  }
+ }
+]
