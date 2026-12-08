@@ -329,10 +329,19 @@ impl Core {
         p: &ImportSessionsParams,
         _private: bool,
     ) -> anyhow::Result<ImportSessionsResult> {
+        self.import_sessions_narrowed(p, &catalog::Narrow::default())
+    }
+
+    /// [`Self::import_sessions`], with the labels of `narrow` kept or left out (the history tool's import search).
+    pub(crate) fn import_sessions_narrowed(
+        &self,
+        p: &ImportSessionsParams,
+        narrow: &catalog::Narrow,
+    ) -> anyhow::Result<ImportSessionsResult> {
         let t0 = std::time::Instant::now();
         let list = write::list(&self.store)?;
         let (cat, built_ms) = self.episodes.at(&self.store, &list)?;
-        let a = catalog::query(&cat, p);
+        let a = catalog::query_with(&cat, p, narrow);
         let mut episodes = Vec::with_capacity(a.page.len());
         for i in a.page {
             let mut e = cat.episode(i);

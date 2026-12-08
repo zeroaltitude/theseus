@@ -2,6 +2,7 @@
 //! rows of a kind (each helper named for the window it reads), a poll, and the
 //! stand-in `theseus` that every test core's jobs find first (`stub_cli`).
 
+pub(crate) mod people_rows;
 pub(crate) mod stub_cli;
 
 use std::sync::Arc;

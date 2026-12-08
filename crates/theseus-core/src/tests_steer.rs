@@ -108,6 +108,19 @@ impl Rig {
         tokio::spawn(async move { core.runner.run(req).await.unwrap() })
     }
 
+    /// A turn of `session` with `input`, the owner's own words (`EventSink::owner`).
+    fn submit_owner(&self, session: &SessionRecord, input: &str) -> JoinHandle<TurnSubmitResult> {
+        let core = self.core.clone();
+        let rec = core
+            .store
+            .get_session::<SessionRecord>(&session.session_id)
+            .unwrap()
+            .unwrap();
+        let mut req = request(&core, &rec, input);
+        req.sink = req.sink.from_owner(true);
+        tokio::spawn(async move { core.runner.run(req).await.unwrap() })
+    }
+
     /// Until the model has been asked `n` times.
     async fn until_calls(&self, n: usize) {
         let t0 = Instant::now();
@@ -616,4 +629,556 @@ async fn time_wait_waits_its_time_and_is_cut_at_the_longest_wait() {
         took >= Duration::from_secs(3) && took < Duration::from_secs(20),
         "{took:?}"
     );
+}
+
+/// The words of issue 84's note, as the model reads them.
+const MIDTURN_NOTE: &str = "A message arrived while you worked. Answer it now in one or two lines";
+
+/// Issue 84: the owner's message arrives while the turn waits on a long job. The wait returns, the message is in the
+/// next request, and so is the note that asks for the answer now; the job runs on, and the same turn answers.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_owner_message_during_a_wait_gets_the_note_at_the_next_step() {
+    let r = rig(
+        vec![
+            Scripted::tools(
+                "Starting it.",
+                &[("t1", "proc_run", background(&["sleep", "4"]))],
+            ),
+            Scripted::tools(
+                "Waiting.",
+                &[("t2", "job_wait", json!({"job": "j1", "timeout_secs": 60}))],
+            ),
+            Scripted::text("Still building; about ten minutes."),
+        ],
+        10,
+        0,
+        |_| {},
+    );
+    let s = r.session();
+    let a = r.submit_owner(&s, "build it and wait");
+    r.until_calls(2).await;
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    let b = r.submit_owner(&s, "how long?");
+    let (a, b) = (a.await.unwrap(), b.await.unwrap());
+    assert_eq!(a.turn_id, b.turn_id, "the running turn answered");
+    let next = r.request(2);
+    let (msg, note) = (next.find("how long?"), next.find(MIDTURN_NOTE));
+    assert!(
+        msg.is_some() && note > msg,
+        "the note follows the message: {next}"
+    );
+    assert_eq!(next.matches(MIDTURN_NOTE).count(), 1, "{next}");
+    assert!(next.contains("then continue."), "the note is whole: {next}");
+    // The note ends nothing: the same turn, no extra call, the job still runs.
+    assert_eq!(r.fake.requests().len(), 3);
+    assert_eq!(
+        a.output.matches("about ten minutes").count(),
+        1,
+        "{}",
+        a.output
+    );
+    let sid = &s.session_id;
+    let job = r
+        .core
+        .store
+        .session_nodes(sid)
+        .unwrap()
+        .into_iter()
+        .find_map(|(_, n)| match n.body {
+            Body::ToolResult {
+                tool_use_id,
+                correlation_id,
+                ..
+            } if tool_use_id == "t1" => correlation_id,
+            _ => None,
+        })
+        .expect("the job's call");
+    let action = r.core.kernel.action(&job).unwrap().unwrap();
+    assert_eq!(action.state, theseus_kernel::ActionState::Dispatched);
+    assert_eq!(r.rows("turn.steered").len(), 1);
+}
+
+/// The note is sent once for one message: a turn that goes back to waiting after it reads no second one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_note_is_sent_once_for_one_message() {
+    let r = rig(
+        vec![
+            Scripted::tools("Waiting.", &[("t1", "time_wait", json!({"secs": 60}))]),
+            Scripted::tools("Waiting again.", &[("t2", "time_wait", json!({"secs": 1}))]),
+            Scripted::text("Done."),
+        ],
+        10,
+        0,
+        |_| {},
+    );
+    let s = r.session();
+    let a = r.submit_owner(&s, "wait for the deploy");
+    r.until_calls(1).await;
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    let b = r.submit_owner(&s, "any news?");
+    let (a, b) = (a.await.unwrap(), b.await.unwrap());
+    assert_eq!(a.turn_id, b.turn_id);
+    assert_eq!(r.fake.requests().len(), 3);
+    assert_eq!(r.request(1).matches(MIDTURN_NOTE).count(), 1);
+    assert_eq!(
+        r.request(2).matches(MIDTURN_NOTE).count(),
+        1,
+        "the third request still holds the one note, not a second"
+    );
+    let notes = r
+        .core
+        .store
+        .session_nodes(&s.session_id)
+        .unwrap()
+        .into_iter()
+        .filter(|(_, n)| n.author.as_deref() == Some(crate::turn::midturn_step::NOTE_AUTHOR))
+        .count();
+    assert_eq!(notes, 1, "one note node for one message");
+}
+
+/// A turn that wrote text after the message came (the message arrived while a model call ran, and the call's words
+/// were written after it) has had text since: no note.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_turn_that_wrote_text_since_the_message_got_no_note() {
+    let r = rig(
+        vec![
+            Scripted::tools("On it.", &[("t1", "time_wait", json!({"secs": 1}))]),
+            Scripted::text("Done."),
+        ],
+        10,
+        600,
+        |_| {},
+    );
+    let s = r.session();
+    let a = r.submit_owner(&s, "start the deploy");
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let b = r.submit_owner(&s, "and tell me when");
+    let (a, b) = (a.await.unwrap(), b.await.unwrap());
+    assert_eq!(a.turn_id, b.turn_id, "the message joined the turn");
+    let next = r.request(1);
+    assert!(next.contains("and tell me when"), "{next}");
+    assert!(!next.contains(MIDTURN_NOTE), "no note: {next}");
+}
+
+/// Only the owner's message gets the note: another person's joins the turn and adds none.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_message_from_anyone_but_the_owner_gets_no_note() {
+    let r = rig(
+        vec![
+            Scripted::tools("Waiting.", &[("t1", "time_wait", json!({"secs": 60}))]),
+            Scripted::text("Done."),
+        ],
+        10,
+        0,
+        |_| {},
+    );
+    let s = r.session();
+    let a = r.submit_owner(&s, "wait for the deploy");
+    r.until_calls(1).await;
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    let b = r.submit(&s, "is it done?");
+    let (a, b) = (a.await.unwrap(), b.await.unwrap());
+    assert_eq!(a.turn_id, b.turn_id, "the message joined the turn");
+    let next = r.request(1);
+    assert!(next.contains("is it done?"), "{next}");
+    assert!(!next.contains(MIDTURN_NOTE), "no note: {next}");
+}
+
+/// A harmless build command: a shell function stands in for `cargo`, so the call is a real
+/// `cargo build` by its command word and runs nothing but an echo.
+const CARGO_BUILD_STUB: &str = "cargo() { echo cargo build ok; }; cargo build";
+const CARGO_TEST_STUB: &str = "cargo() { echo cargo test ok; }; cargo test";
+
+/// A build the model starts while the machine is short of memory waits for it, and starts when the pressure is
+/// gone, with the wait in the job's notice (issue 84, line 2).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_build_waits_for_memory_and_says_so_in_its_notice() {
+    let r = rig(
+        vec![
+            Scripted::tools(
+                "Building.",
+                &[(
+                    "t1",
+                    "proc_run",
+                    json!({"argv": ["bash", "-c", CARGO_BUILD_STUB]}),
+                )],
+            ),
+            Scripted::text("Built."),
+        ],
+        10,
+        0,
+        |_| {},
+    );
+    r.core.tools.build_hold.set(
+        Some(60.0),
+        Duration::from_millis(20),
+        Duration::from_secs(30),
+    );
+    let s = r.session();
+    let a = r.submit_owner(&s, "build it");
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(r.fake.requests().len(), 1, "the build has not started");
+    assert!(!a.is_finished(), "the call waits for memory");
+    r.core.tools.build_hold.force(Some(1.0));
+    a.await.unwrap();
+    let (status, text, _) = r.result(&s.session_id, "t1");
+    assert_eq!(status, ResultStatus::Ok, "{text}");
+    assert!(
+        text.contains("waited") && text.contains("for memory"),
+        "{text}"
+    );
+    assert!(
+        text.contains("60.0%") && text.contains("cargo build ok"),
+        "{text}"
+    );
+}
+
+/// A build that is still held at the bound is not started, and the result says why; a command that is no build is
+/// never held.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_build_is_not_started_onto_a_machine_that_stays_short_of_memory() {
+    let r = rig(
+        vec![
+            Scripted::tools(
+                "Building.",
+                &[(
+                    "t1",
+                    "proc_run",
+                    json!({"argv": ["bash", "-c", CARGO_TEST_STUB]}),
+                )],
+            ),
+            Scripted::tools(
+                "Listing.",
+                &[("t2", "proc_run", json!({"argv": ["echo", "plain"]}))],
+            ),
+            Scripted::text("Done."),
+        ],
+        10,
+        0,
+        |_| {},
+    );
+    r.core.tools.build_hold.set(
+        Some(70.0),
+        Duration::from_millis(10),
+        Duration::from_millis(200),
+    );
+    let s = r.session();
+    r.submit_owner(&s, "test it").await.unwrap();
+    let (status, text, _) = r.result(&s.session_id, "t1");
+    assert_eq!(status, ResultStatus::Error, "{text}");
+    assert!(
+        text.contains("still short of memory") && !text.contains("cargo test ok"),
+        "{text}"
+    );
+    let (status, text, _) = r.result(&s.session_id, "t2");
+    assert_eq!(status, ResultStatus::Ok, "{text}");
+    assert!(text.contains("plain") && !text.contains("waited"), "{text}");
+}
+
+/// A message that arrives while a build waits for memory ends the wait: the call is not started, the message and the
+/// note come next, and the turn answers it (issue 84, both lines).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_message_ends_a_build_s_wait_for_memory_and_is_answered() {
+    let r = rig(
+        vec![
+            Scripted::tools(
+                "Building.",
+                &[(
+                    "t1",
+                    "proc_run",
+                    json!({"argv": ["bash", "-c", CARGO_BUILD_STUB]}),
+                )],
+            ),
+            Scripted::text("Waiting on memory; the build starts when it frees."),
+        ],
+        10,
+        0,
+        |_| {},
+    );
+    r.core.tools.build_hold.set(
+        Some(60.0),
+        Duration::from_millis(20),
+        Duration::from_secs(120),
+    );
+    let s = r.session();
+    let a = r.submit_owner(&s, "build it");
+    r.until_calls(1).await;
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    let sent = Instant::now();
+    let b = r.submit_owner(&s, "what is happening?");
+    let (a, b) = (a.await.unwrap(), b.await.unwrap());
+    assert!(
+        sent.elapsed() < Duration::from_secs(10),
+        "{:?}",
+        sent.elapsed()
+    );
+    assert_eq!(a.turn_id, b.turn_id);
+    let (status, text, _) = r.result(&s.session_id, "t1");
+    assert_eq!(status, ResultStatus::Error, "{text}");
+    assert!(
+        text.contains("a message arrived") && !text.contains("cargo build ok"),
+        "{text}"
+    );
+    let next = r.request(1);
+    assert!(
+        next.find("what is happening?") < next.find(MIDTURN_NOTE),
+        "{next}"
+    );
+    assert!(next.contains(MIDTURN_NOTE), "{next}");
+}
+
+/// A later step the hold refuses keeps the steps before it: their output and status stay in the answer, and the
+/// step and the ones after it are named as not run.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_held_later_step_keeps_the_steps_before_it() {
+    let r = rig(
+        vec![
+            Scripted::tools(
+                "Two steps.",
+                &[(
+                    "t1",
+                    "proc_run",
+                    json!({"steps": [
+                        {"argv": ["echo", "first-step-output"]},
+                        {"argv": ["bash", "-c", CARGO_BUILD_STUB]},
+                        {"argv": ["echo", "third"]},
+                    ]}),
+                )],
+            ),
+            Scripted::text("Done."),
+        ],
+        10,
+        0,
+        |_| {},
+    );
+    r.core.tools.build_hold.set(
+        Some(70.0),
+        Duration::from_millis(10),
+        Duration::from_millis(150),
+    );
+    let s = r.session();
+    r.submit_owner(&s, "run both").await.unwrap();
+    let (status, text, meta) = r.result(&s.session_id, "t1");
+    assert_eq!(status, ResultStatus::Error, "{text}");
+    assert!(text.contains("first-step-output"), "{text}");
+    assert!(text.contains("exit code 0"), "{text}");
+    assert!(text.contains("still short of memory"), "{text}");
+    assert!(text.contains("did not run"), "{text}");
+    assert!(
+        text.contains("step 3 of 3") && text.contains("not run"),
+        "{text}"
+    );
+    assert!(!text.contains("Nothing ran"), "{text}");
+    // The result's own meta carries the step rows: the first ran and exited 0, the held step and
+    // the one after it did not run.
+    let steps = meta["steps"].as_array().expect("step rows in the meta");
+    assert_eq!(steps.len(), 3, "{meta}");
+    assert_eq!(
+        (steps[0]["ran"].clone(), steps[0]["exit_code"].clone()),
+        (json!(true), json!(0))
+    );
+    assert_eq!(steps[1]["ran"], json!(false), "{meta}");
+    assert_eq!(steps[2]["ran"], json!(false), "{meta}");
+}
+
+/// A memory hold is no run of a step: a hold longer than the batch's synchronous wait does not send the step it
+/// held to the background the moment it starts, nor skip the steps after it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_hold_longer_than_the_batch_wait_does_not_background_the_steps() {
+    let r = rig(
+        vec![
+            Scripted::tools(
+                "Three steps.",
+                &[(
+                    "t1",
+                    "proc_run",
+                    json!({"steps": [
+                        {"argv": ["bash", "-c", CARGO_BUILD_STUB]},
+                        {"argv": ["echo", "second-step-output"]},
+                        {"argv": ["echo", "third-step-output"]},
+                    ]}),
+                )],
+            ),
+            Scripted::text("Done."),
+        ],
+        1,
+        0,
+        |_| {},
+    );
+    r.core.tools.build_hold.set(
+        Some(60.0),
+        Duration::from_millis(20),
+        Duration::from_secs(30),
+    );
+    let s = r.session();
+    let a = r.submit_owner(&s, "run all three");
+    tokio::time::sleep(Duration::from_millis(1600)).await;
+    assert_eq!(r.fake.requests().len(), 1, "the first step is still held");
+    r.core.tools.build_hold.force(Some(1.0));
+    a.await.unwrap();
+    let (status, text, _) = r.result(&s.session_id, "t1");
+    assert_eq!(status, ResultStatus::Ok, "{text}");
+    assert!(
+        text.contains("cargo build ok")
+            && text.contains("second-step-output")
+            && text.contains("third-step-output"),
+        "{text}"
+    );
+    assert!(
+        !text.contains("Still running") && !text.contains("not run"),
+        "{text}"
+    );
+}
+
+/// A stop that reaches a later step while it waits for memory keeps the steps before it: their output and status
+/// stay in the answer, and only that step and the ones after it are the unstarted.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stop_during_a_later_steps_hold_keeps_the_steps_before_it() {
+    let r = rig(
+        vec![
+            Scripted::tools(
+                "Three steps.",
+                &[(
+                    "t1",
+                    "proc_run",
+                    json!({"steps": [
+                        {"argv": ["echo", "first-step-output"]},
+                        {"argv": ["bash", "-c", CARGO_BUILD_STUB]},
+                        {"argv": ["echo", "third-step-output"]},
+                    ]}),
+                )],
+            ),
+            Scripted::text("Done."),
+        ],
+        10,
+        0,
+        |_| {},
+    );
+    r.core.tools.build_hold.set(
+        Some(70.0),
+        Duration::from_millis(10),
+        Duration::from_secs(120),
+    );
+    let s = r.session();
+    let a = r.submit_owner(&s, "run all three");
+    tokio::time::sleep(Duration::from_millis(1000)).await;
+    let job = r
+        .core
+        .kernel
+        .actions()
+        .unwrap()
+        .into_iter()
+        .find(|a| a.tool == "proc.run")
+        .expect("the batch's action");
+    r.core
+        .stop_execution(&job.execution_id, "test")
+        .await
+        .unwrap();
+    let res = tokio::time::timeout(Duration::from_secs(20), a)
+        .await
+        .expect("the turn ended")
+        .unwrap();
+    assert_eq!(res.stop_reason, "stopped");
+    let (status, text, meta) = r.result(&s.session_id, "t1");
+    assert_eq!(status, ResultStatus::Cancelled, "{text}");
+    assert!(
+        text.contains("first-step-output") && text.contains("exit code 0"),
+        "{text}"
+    );
+    assert!(
+        text.contains("step 2 of 3") && text.contains("Not run"),
+        "{text}"
+    );
+    assert!(
+        text.contains("step 3 of 3") && text.contains("not run"),
+        "{text}"
+    );
+    // The headers quote each step's command, so look at output lines only: neither later step printed anything.
+    assert!(
+        !text
+            .lines()
+            .any(|l| l == "cargo build ok" || l == "third-step-output"),
+        "{text}"
+    );
+    assert_eq!(meta["stopped_by"], "test", "{meta}");
+    let steps = meta["steps"].as_array().expect("step rows in the meta");
+    assert_eq!(steps.len(), 3, "{meta}");
+    assert_eq!(
+        (steps[0]["ran"].clone(), steps[0]["exit_code"].clone()),
+        (json!(true), json!(0))
+    );
+    assert_eq!(
+        (steps[1]["ran"].clone(), steps[2]["ran"].clone()),
+        (json!(false), json!(false))
+    );
+}
+
+/// The one exception to `background: true` answering at once: a build or a test run first waits, in the call, while
+/// the machine is short of memory (a build is never started onto a machine out of memory, and no job exists yet to
+/// hand a handle for). Documented in `toolrun/build_hold.rs`, not in the tool's description (it rides in every request).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_background_build_waits_for_memory_before_it_answers_with_its_handle() {
+    let r = rig(
+        vec![
+            Scripted::tools(
+                "Building.",
+                &[(
+                    "t1",
+                    "proc_run",
+                    json!({"argv": ["bash", "-c", CARGO_BUILD_STUB], "background": true}),
+                )],
+            ),
+            Scripted::text("Started."),
+        ],
+        10,
+        0,
+        |_| {},
+    );
+    r.core.tools.build_hold.set(
+        Some(60.0),
+        Duration::from_millis(20),
+        Duration::from_secs(30),
+    );
+    let s = r.session();
+    let a = r.submit_owner(&s, "build it in the background");
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(
+        r.fake.requests().len(),
+        1,
+        "no handle while the build waits for memory"
+    );
+    assert!(!a.is_finished());
+    r.core.tools.build_hold.force(Some(1.0));
+    a.await.unwrap();
+    let (status, text, _) = r.result(&s.session_id, "t1");
+    assert_eq!(status, ResultStatus::Background, "{text}");
+}
+
+/// The call's deadline counts from its dispatch, the hold's wait after it: a build's deadline grows by the longest
+/// wait, a command that is no build's does not, and a batch counts each build step.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_builds_deadline_covers_its_wait_for_memory() {
+    let r = rig(vec![], 10, 0, |_| {});
+    let tool = r.core.tools.registry.get("proc.run").unwrap().clone();
+    let wait = crate::toolrun::build_hold::WAIT.as_secs();
+    let plain = r
+        .core
+        .tools
+        .deadline_ms(tool.as_ref(), &json!({"argv": ["true"], "timeout_secs": 7}));
+    let build = r.core.tools.deadline_ms(
+        tool.as_ref(),
+        &json!({"argv": ["cargo", "test"], "timeout_secs": 7}),
+    );
+    let line = r.core.tools.deadline_ms(
+        tool.as_ref(),
+        &json!({"command": "cd x && cargo build", "timeout_secs": 7}),
+    );
+    let batch = r.core.tools.deadline_ms(
+        tool.as_ref(),
+        &json!({"timeout_secs": 7, "steps": [{"argv": ["cargo", "check"]}, {"argv": ["echo"]}, {"argv": ["bash", "scripts/gate.sh"]}]}),
+    );
+    assert_eq!(plain, (7 + 30) * 1000);
+    assert_eq!(build, (7 + 30 + wait) * 1000);
+    assert_eq!(line, (7 + 30 + wait) * 1000);
+    assert_eq!(batch, (21 + 30 + 2 * wait) * 1000);
 }

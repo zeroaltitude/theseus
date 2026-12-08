@@ -10,6 +10,15 @@
 //! - **Open**: a handle gives the exchange in spoken form, cut at about 3,000 tokens (`open`); a session's id
 //!   (`ses_…`, this harness's or an imported one) gives a page of its messages the same way, `before` paging
 //!   back (`session`).
+//! - **A category** (issue 85, [`category`]): a `label` that is a category's id (`person:…`, `topic:…`, any
+//!   kind the ontology holds) or its exact name, with no `words`, `place` or `open`, gives what is filed under
+//!   it, newest first: the sessions that hold it (imported ones too), and for a person the exchanges their
+//!   handles opened; a span narrows it. An unknown id answers "no such category" with the nearest names.
+//! - **Label filters** (issue 86, [`exclude`]): `exclude` on any read leaves out what holds the content labels or
+//!   import labels it names; with `place: "import"`, `label` (a category), `source` and `include` keep the
+//!   search to those conversations. Each only narrows, an unknown name is refused, and with none of them every
+//!   partition is read (the owner's D4, 2026-12-08). `docs/design/history-filters.md`.
+//! - **A fold** ([`fold`]): `open` takes a fold node's `fld_…` handle, as every compiled view offers it.
 //! - **Narrowing**: `place` (any other place), `label` (its timeline in the touch index: a topic or a thing by
 //!   its id, or one of Jev's four content labels, whose touches each raised label writes), `words` (the words
 //!   index, searched over the sessions on that timeline, then a filter on the walk), and a time span: `when`,
@@ -61,6 +70,9 @@ use crate::view::timeline::Cursor;
 use crate::view::{Anchor, PointOfView, Present};
 use crate::Core;
 
+pub(crate) mod category;
+pub(crate) mod exclude;
+pub(crate) mod fold;
 pub(crate) mod imports;
 pub(crate) mod mcp;
 pub(crate) mod open;
@@ -143,7 +155,7 @@ impl HistoryTool {
     /// The tool, its pages `page` exchanges.
     pub fn new(page: usize) -> Self {
         Self {
-            description: format!("Earlier history, {page} exchanges a page. Bare: this place, before what you see; before pages back. With when (or from/to), label or words and no place: every place, newest first; place narrows to one. place \"*\": every place, newest first. label: a topic (topic:...), a thing (file:...), or personal, secret, confidential, injection. open reads a line whole, or a ses_ session by its id. place \"import\" (or \"import:<book>\") with words searches the imported conversations."),
+            description: format!("Earlier history, {page} exchanges a page. Bare: this place, before what you see; before pages back. With when (or from/to), label or words and no place: every place, newest first; place narrows to one. place \"*\": every place, newest first. label: a category id (person:..., topic:...; look.theseus ontology lists them) or name, alone or with when: what is filed under it; a thing (file:...); or personal, secret, confidential, injection. open reads a line whole, a ses_ session or a fld_ fold. place \"import\" (or \"import:<book>\") with words searches the imported conversations; label, source, include narrow it. exclude (any read) drops labels."),
         }
     }
 }
@@ -166,7 +178,10 @@ impl Tool for HistoryTool {
                 "place": {"type": "string"},
                 "when": {"type": "string"},
                 "from": {"type": "string"},
-                "to": {"type": "string"}
+                "to": {"type": "string"},
+                "source": {"type": "string"},
+                "include": {"type": "string"},
+                "exclude": {"type": "string"}
             },
             "additionalProperties": false
         })
@@ -185,6 +200,9 @@ impl Tool for HistoryTool {
         let summary = match (&a.open, &a.before) {
             (Some(h), _) if session::names_a_session(&h.0) => {
                 format!("open session {}", page::flat(&h.0))
+            }
+            (Some(h), _) if fold::names_a_fold(&h.0) => {
+                format!("open fold {}", page::flat(&h.0))
             }
             (Some(h), _) => format!("open exchange {}", page::flat(&h.0)),
             (None, Some(_)) => "read further back through history".into(),
@@ -210,6 +228,17 @@ pub(crate) fn open_any(
     h: &crate::view::Handle,
     before: Option<&Cursor>,
 ) -> Result<OpenedAny, String> {
+    if fold::names_a_fold(&h.0) {
+        let f = fold::open(lens, &h.0)?;
+        return Ok(OpenedAny {
+            text: f.text,
+            parts: f.parts,
+            outside: f.outside,
+            session: false,
+            next: None,
+            sources: f.sources,
+        });
+    }
     if session::names_a_session(&h.0) {
         let s = session::open(lens, &h.0, before)?;
         return Ok(OpenedAny {
@@ -302,7 +331,12 @@ fn heading_of(a: &HistoryArgs, here: &str, every: bool, cuts: &crate::scrub::Cut
         (None, None) if every => page::EVERY_PLACE,
         (None, None) => here,
     };
-    page::history_of(read, label.as_deref(), cuts)
+    let said = page::history_of(read, label.as_deref(), cuts);
+    // A page that leaves labels out says so, in the names the call gave.
+    match exclude::Terms::parse(a.exclude.as_deref()) {
+        Ok(t) if !t.is_empty() => format!("{said}, leaving out {}", t.said()),
+        _ => said,
+    }
 }
 
 fn read_of<'a>(a: &'a HistoryArgs, here: &'a str) -> &'a str {
@@ -400,6 +434,12 @@ impl Board {
             Err(e) => return fail(&e),
         };
         let pov = pov_of(&core, tc.session_id, tc.turn_id, tc.dir, tc.class);
+        // The one place check of a category's read (`category::refused_in`): none refused today (D2).
+        if a.label.is_some() {
+            if let Some(why) = category::refused_in(tc.class) {
+                return fail(why);
+            }
+        }
         let (board, session, turn) = (
             self.clone(),
             tc.session_id.to_string(),
@@ -510,6 +550,31 @@ fn ended(core: &Core, turn: &str) -> bool {
         .is_some_and(|e| e.end_ms.is_some())
 }
 
+/// The lens of a turn's read of history, for a tool that reads through the history tool's seams (`look.theseus
+/// person`): `pov_of`'s place, what the turn has in view, a fork's cut and the self loop's scope, as [`answer`]
+/// builds them for a call with no narrowing.
+pub(crate) fn turn_lens<'a>(
+    core: &'a Core,
+    (session, turn): (&str, &str),
+    dir: Option<&str>,
+    class: crate::places::PlaceClass,
+) -> Result<page::Lens<'a>, String> {
+    let pov = pov_of(core, session, turn, dir, class);
+    let Anchor::Place(here) = &pov.anchor else {
+        return Err("this turn has no place whose history can be read".into());
+    };
+    let in_view = page::in_view(&core.store, session, here).map_err(|e| format!("{e:#}"))?;
+    let scope = self_scope(&core.runner, session)?;
+    lens_for(
+        core,
+        here,
+        in_view,
+        (Some(session), scope),
+        &HistoryArgs::default(),
+        pov.now_ms,
+    )
+}
+
 /// A call's answer, for `session`'s `turn` seen from `pov`.
 pub(crate) async fn answer(
     core: &Arc<Core>,
@@ -536,6 +601,7 @@ pub(crate) async fn answer(
             ),
             meta: json!({"open": null, "opens": opens, "of": OPENS_PER_TURN}),
         },
+        Read::Category(c) => c.out,
         Read::Opened {
             handle,
             opened,
@@ -634,6 +700,7 @@ pub(crate) fn lens_for<'a>(
     now_ms: u64,
 ) -> Result<page::Lens<'a>, String> {
     let span = span_of(a, now_ms)?;
+    let exclude = exclude::Exclude::new(exclude::Terms::parse(a.exclude.as_deref())?);
     let cut = match session {
         Some(s) => crate::fork::cut::Cut::of(&core.store, s).map_err(|e| format!("{e:#}"))?,
         None => Default::default(),
@@ -648,6 +715,7 @@ pub(crate) fn lens_for<'a>(
         scope,
         cuts: core.tools.scrubber.cuts(),
         page: core.cfg.context.sizes().page,
+        exclude,
     })
 }
 
@@ -668,6 +736,7 @@ pub(crate) fn open_lens<'a>(
         scope: self_scope(runner, session)?,
         cuts: runner.tools.scrubber.cuts(),
         page: runner.cfg.context.sizes().page,
+        exclude: Default::default(),
     })
 }
 
@@ -683,6 +752,8 @@ pub(crate) enum Read {
     OpensUsed {
         opens: u32,
     },
+    /// A category's page ([`category`]): its words, and its next position.
+    Category(category::Answered),
     Page {
         walked: page::Walked,
         looks: u32,
@@ -702,6 +773,9 @@ pub(crate) async fn read(
     used: Use,
     a: &HistoryArgs,
 ) -> Result<Read, String> {
+    // A filter that would read as nothing narrows nothing, so it is refused, never skipped: that would be a read
+    // wider than the one asked for.
+    imports::refuse_unused(a)?;
     if let Some(h) = &a.open {
         if used.opens >= OPENS_PER_TURN {
             return Ok(Read::OpensUsed { opens: used.opens });
@@ -718,6 +792,19 @@ pub(crate) async fn read(
         Allowance::Turn { board, turn } => board.position(turn, a.before.as_ref())?,
         Allowance::NoTurn => a.before.clone(),
     };
+    // A category's id or name as the label: what is filed under it, not a timeline of touches (`category`).
+    if let Ok(o) = core.runner.ontology.snapshot(&core.store) {
+        if let Some(asked) = category::asked(core, &o, a) {
+            // A reading limit's position is kept behind the turn's token, as a walk's is.
+            let keep = |c: Cursor| match allowance {
+                Allowance::Turn { board, turn } => board.keep(turn, c),
+                Allowance::NoTurn => c,
+            };
+            let got =
+                category::answer(core, &lens, &o, asked, (before.as_ref(), used.looks, &keep))?;
+            return Ok(Read::Category(got));
+        }
+    }
     // The imported conversations, searched by words: not a timeline the walk reads (`imports`).
     if let Some(book) = imports::named(a) {
         let (page, found) =

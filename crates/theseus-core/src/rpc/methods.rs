@@ -465,6 +465,23 @@ impl Core {
         })
     }
 
+    /// A page of sessions for `look.theseus`'s `sessions` part: `session.list { n, before }` as the CLI asks it, and
+    /// whether the index served it. A cursor is the index's (a position in the log): while the index's shape is built
+    /// after a start the page cannot honour one, so it says so rather than answer with the newest sessions again.
+    pub(crate) fn sessions_look(
+        &self,
+        n: usize,
+        before: Option<u64>,
+    ) -> Result<(theseus_protocol::SessionListResult, bool), RpcFailure> {
+        let indexed = self.sessions_paged(1, None)?.is_some();
+        if before.is_some() && !indexed {
+            return Err(RpcFailure::invalid(anyhow::anyhow!(
+                "sessions older than a cursor cannot be listed while the index is being built after a start: ask again in a minute"
+            )));
+        }
+        Ok((self.session_page(n, before)?, indexed))
+    }
+
     /// `session.list { n, before }` (theseus-96w2): the newest `n` sessions
     /// by when each was opened, through the index's births, each with its
     /// execution and questions as `session.list` gives them. While the
@@ -769,10 +786,21 @@ impl Core {
         &self,
         p: theseus_protocol::TaskListParams,
     ) -> Result<theseus_protocol::TaskListResult, RpcFailure> {
+        self.task_list_masked(p, &|s| s.to_string())
+    }
+
+    /// [`Core::task_list`] whose `query` is matched on text `mask` has masked (the model's read of the
+    /// board: a registered secret in a task's brief must not be found one character at a time by asking
+    /// whether a search still matches).
+    pub(crate) fn task_list_masked(
+        &self,
+        p: theseus_protocol::TaskListParams,
+        mask: &dyn Fn(&str) -> String,
+    ) -> Result<theseus_protocol::TaskListResult, RpcFailure> {
         let tasks = self.tasks(p.session_id.as_deref(), p.target.as_deref())?;
         let records = self.task_records(p.session_id.as_deref())?;
         if p.narrows() {
-            return self.task_history(&p, tasks, records);
+            return self.task_history(&p, tasks, records, mask);
         }
         Ok(theseus_protocol::TaskListResult {
             tasks,

@@ -326,10 +326,15 @@ impl Core {
     /// last retitled it). The records are decoded once, as `project.list` does; what is limited is the
     /// building of each project's progress, which walks the records again for every project.
     pub fn projects_upto(&self, limit: usize) -> Result<ProjectsRead, RpcFailure> {
+        self.projects_upto_all(limit, false)
+    }
+
+    /// [`Core::projects_upto`] of the open projects, or with `all` of the closed ones too (`project list --all`).
+    pub fn projects_upto_all(&self, limit: usize, all: bool) -> Result<ProjectsRead, RpcFailure> {
         let tasks = crate::task_graph::all(&self.store)?;
         let open: Vec<&TaskRecord> = tasks
             .iter()
-            .filter(|t| project::is_project(t) && !t.state.is_closed())
+            .filter(|t| project::is_project(t) && (all || !t.state.is_closed()))
             .collect();
         let older = open.len().saturating_sub(limit);
         let picked: Vec<(&TaskRecord, Option<&TaskRecord>)> = open

@@ -256,6 +256,7 @@ mod tests {
                 kind,
                 session,
                 cmd,
+                ..
             } => assert_eq!(
                 (n, kind.as_deref(), session, cmd.is_none()),
                 (50, Some("recall.ran"), None, true)

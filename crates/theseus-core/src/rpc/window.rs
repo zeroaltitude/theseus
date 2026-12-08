@@ -47,6 +47,7 @@ impl Core {
     pub(super) fn ledger_reads(&self, name: &str, params: Value) -> Result<Value, RpcFailure> {
         match name {
             method::LEDGER_WINDOW => reply(self.ledger_window(parse(params)?)?),
+            method::LEDGER_SPEND => reply(self.ledger_spend(parse(params)?)?),
             _ => reply(self.ledger_tail(parse(params)?)?),
         }
     }
@@ -170,7 +171,7 @@ fn window_page(
 }
 
 /// A task's id names its session: `tsk_<tail>` is `ses_<tail>`.
-fn session_of(id: &str) -> String {
+pub(super) fn session_of(id: &str) -> String {
     match id.strip_prefix("tsk_") {
         Some(tail) => format!("ses_{tail}"),
         None => id.to_string(),

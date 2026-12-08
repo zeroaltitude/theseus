@@ -39,6 +39,7 @@ pub use guarded::sandbox_for;
 pub(crate) use guarded::{copies_beside, floor_without_prompt_files, in_a_copy};
 use guarded::{guarded_paths, state_dir_in_use};
 pub(crate) mod batch;
+pub(crate) mod build_hold;
 mod calls;
 mod chat_act;
 mod flow_result;
@@ -308,6 +309,8 @@ pub struct ToolRuntime {
     pub modes: crate::policy::modes::Modes,
     /// The outside-text hold's cleared calls and told spans (issue 54).
     pub holds: crate::config_change::hold::Holds,
+    /// A build waits while memory is short (issue 84, `build_hold`).
+    pub build_hold: build_hold::BuildHold,
     /// The daemon's cores (theseus-a60): every in-process toollet runs under
     /// one of its permits.
     pub cpu: Arc<crate::cpu::CpuPool>,
@@ -620,6 +623,7 @@ impl ToolRuntime {
             tightened: Default::default(),
             modes: Default::default(),
             holds: Default::default(),
+            build_hold: Default::default(),
             cpu: crate::cpu::CpuPool::for_host(),
             broker: Arc::new(Broker::empty()),
             output_max_bytes: theseus_kernel::job::DEFAULT_OUTPUT_MAX_BYTES,
@@ -1724,7 +1728,8 @@ impl ToolRuntime {
                     Some(steps) => steps.iter().map(t).sum(),
                     None => t(input),
                 };
-                (t + 30) * 1000
+                // A build may wait for memory after dispatch (issue 84): its deadline counts from there.
+                (t + 30 + self.build_hold.grace_secs(input)) * 1000
             }
         }
     }
@@ -2302,6 +2307,7 @@ pub fn build_runtime(
         tightened: Default::default(),
         modes: Default::default(),
         holds: Default::default(),
+        build_hold: Default::default(),
         cpu,
         broker: Arc::new(broker),
         output_max_bytes: t.job_output_max_bytes,

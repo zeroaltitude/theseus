@@ -64,7 +64,7 @@ marked experimental").
 | Store | WAL + redb: per-session scope scans, per-kind scans, latest by key. Tail-only open. `kinds::SCHEMAS` (F4a). EDGE (kind 8) unwritten since theseus-hco; stage2 plans to resume it (`derived_from`, scope `in:<node>`). Kind 10 retired | EDGE records for recall, syntheses, merges, and supersessions. No new record kind |
 | Resident memory | No arena and no cross-turn cache. Each turn decodes its session's whole transcript | Payload stubs and a bounded heat cache (tiering) |
 | Background work | No tenders. The store-verify thread reads the WAL after serving at about 5% of a core. `children::spawn` registers every child (Z1). `after_serving` holds startup work behind the socket (F1) | The index tender, a child process of the same binary |
-| Labels | T1's hold on a session that read external text. M4 plans `Label { integrity, readers }` and `covers(readers, audience)` | Recall filters on them |
+| Labels | T1's hold on a session that read external text. M4 plans `Label { integrity, readers }` and `covers(readers, audience)` | Recall filters on them *(never built: the place rule replaced the labels on 2026-10-03, and since 2026-11-22 no label, place or seal drops a candidate. A read narrows by what its caller asks: `context.history`'s `exclude` and import filters, issue 86)* |
 | Judgment | None. M5 plans the Jev client, `judge.*` rows, sticky canaries, a nightly report | `memory.v1`, rerank, and citation checks through M5's client |
 | **Data** | **The owner's store is 1.4 MB: 105 nodes in 21 sessions** (counted read-only at 15:35) | There is no corpus yet. M6 must make one (the exam), and grow one (shadow recall) |
 
@@ -272,6 +272,12 @@ _(As built, 2026-10-05, Part III Item 157: `schedule` returns `Option<Retention>
    | `recursion` | A `Recall` node, or a harness line |
    | `threshold` | Below the arm's minimum fused score (calibrated in shadow) |
    | `budget` | Did not fit |
+
+   *As built since 2026-11-22: the `place` row is never applied. Every turn draws on every session (the owner:
+   anything goes), a candidate carries its session's place for its heading only, and no seal or thread distance
+   drops one (`theseus-memory/src/recall.rs`, its header). The other rows stand. Narrowing by label is the
+   caller's: `context.history` takes `exclude` (content labels and import labels) and, for imported history,
+   `label`, `source` and `include` (issue 86); it never narrows by default.*
 
 5. **Rank** with the arm's `rank()`, then **pack** greedily under the budget: 1,500 tokens and at most 6
    items by default, each an excerpt of at most 400 tokens around its best chunk.
@@ -735,7 +741,7 @@ idle_unload_mins = 10
 ### 2.15 Disclosure and integrity
 
 Recall is a new way for text to travel, so it gets the same guards as any other:
-- **Place** (the place rule, theseus-nbsh, which replaced M4's per-node labels, 2026-10-03). In a shared place,
+- **Place** (*superseded 2026-11-22: no place limits recall now; what follows is the rule as designed*; the place rule, theseus-nbsh, which replaced M4's per-node labels, 2026-10-03). In a shared place,
   recall, and the books when they are built, draw only on that place's own sessions; in a private place (the CLI,
   the web UI, an owner's DM, a channel bound private), on any. A test asserts that no item from another session
   reaches a shared place's request. The exam's private items check it end to end, and any violation rolls a
