@@ -84,6 +84,11 @@ fn money_in_a_sentence_is_not_a_grant() {
     assert!(grants("go to $18"));
     assert!(grants("yes, go to double that budget"));
     assert!(grants("Raise the budget to $18, thanks"));
+    assert!(grants("double it"));
+    assert!(grants("set it to 18 dollars"));
+    assert!(!grants("Make it clear the invoice is $100"));
+    assert!(!grants("Set the table for 18 dollars"));
+    assert!(!grants("Go with the half version"));
 }
 
 /// A call run again after a crash between the kernel's change and its receipt reads his words against

@@ -325,21 +325,75 @@ pub fn grants(text: &str) -> bool {
         .any(|p| w.starts_with(p))
             || matches!(w, "cut" | "set" | "make" | "go")
     };
+    // What may stand between the verb and the figure or factor: nothing that says what is being set.
+    let filler = |w: &str| {
+        matches!(
+            w,
+            "it" | "that"
+                | "this"
+                | "its"
+                | "the"
+                | "your"
+                | "my"
+                | "a"
+                | "an"
+                | "budget"
+                | "limit"
+                | "cap"
+                | "allowance"
+                | "to"
+                | "at"
+                | "by"
+                | "up"
+                | "you"
+                | "me"
+                | "go"
+                | "be"
+                | "of"
+                | "for"
+                | "as"
+                | "now"
+                | "ahead"
+                | "please"
+        )
+    };
+    let target = |w: &str| w.starts_with('$') || factors(w).len() == 1;
     let noun = |w: &str| matches!(w, "budget" | "limit" | "cap" | "allowance");
     let pronoun = |w: &str| matches!(w, "it" | "that" | "this" | "its");
     lower.split(['.', ',', ';', '!', ':', '\n']).any(|clause| {
         let w = words_of(clause);
-        let has_figure = !figures(clause).is_empty();
-        let has_factor = !factors(clause).is_empty();
-        if !has_figure && !has_factor {
+        if figures(clause).is_empty() && factors(clause).is_empty() {
             return false;
         }
-        let to_before = w
+        // A verb, then only filler, then the figure or factor: "set it to $18", "go to double that budget".
+        let by_verb = w.iter().enumerate().any(|(at, x)| {
+            if !verb(x) {
+                return false;
+            }
+            let rest = &w[at + 1..];
+            let Some(k) = rest.iter().position(|y| !filler(y)) else {
+                return false;
+            };
+            let y = rest[k].as_str();
+            let dollars = !y.is_empty()
+                && y.chars()
+                    .all(|c| c.is_ascii_digit() || c == '.' || c == ',')
+                && rest
+                    .get(k + 1)
+                    .is_some_and(|u| matches!(u.as_str(), "dollars" | "dollar" | "usd" | "bucks"));
+            target(y) || dollars
+        });
+        // A factor said of the budget itself: "half of that budget", "double it".
+        let by_factor = w
             .windows(2)
-            .any(|p| p[0] == "to" && (p[1].starts_with('$') || factors(&p[1]).len() == 1));
-        let named = w.iter().any(|x| noun(x));
-        (w.iter().any(|x| verb(x)) && (named || to_before || w.iter().any(|x| pronoun(x))))
-            || (has_factor && named)
+            .any(|p| factors(&p[0]).len() == 1 && (noun(&p[1]) || pronoun(&p[1])))
+            || w.windows(3).any(|p| {
+                factors(&p[0]).len() == 1 && p[1] == "of" && (noun(&p[2]) || pronoun(&p[2]))
+            })
+            || w.windows(4).any(|p| {
+                factors(&p[0]).len() == 1 && p[1] == "of" && pronoun(&p[2]) && noun(&p[3])
+            });
+        by_verb || by_factor
     })
 }
 
