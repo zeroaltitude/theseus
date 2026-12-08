@@ -481,6 +481,7 @@ async fn a_change_leaves_its_figures_before_the_frame_for_a_replay() {
     let mode = format!("update|{}|{}|18|{QUOTE}", rec.id, rec.version);
     let (res, _) = r.turn(&sid, &mode, WORDS).await;
     assert!(res.awaiting_confirm.is_none(), "{res:?}");
+    use theseus_store::Store as _;
     let rows = r
         .core
         .store
