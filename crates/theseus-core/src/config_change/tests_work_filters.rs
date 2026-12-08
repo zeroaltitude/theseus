@@ -5,7 +5,7 @@
 use serde_json::json;
 use theseus_protocol::SessionKind;
 
-use super::tests::{rig, Rig};
+use super::tests::{rig, rig_knowing, Rig};
 use super::tests_work_global::{conversation, latest, said, task};
 use crate::node::ResultStatus;
 use crate::session::SessionRecord;
@@ -336,4 +336,88 @@ async fn the_wall_holds_for_the_new_reads() {
         assert_ne!(status, ResultStatus::Ok, "{input}: {text}");
         assert!(!text.contains("Chart the outer reef"), "{input}: {text}");
     }
+}
+
+/// A task search reads masked text: a value the scrubber knows, which a task's title holds, cannot be found by
+/// searching for the head of it a character at a time, while an ordinary word of the same title still finds it
+/// (review round 1, finding 1).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_task_search_cannot_find_a_known_value_by_its_head() {
+    const VALUE: &str = "tidewrack-7Qm2Zx9Lp4Vb8Kd3";
+    let r = rig_knowing(vec![(VALUE.into(), "harbour_key".into())]);
+    let here = conversation(&r).await;
+    task(&r, &here, &format!("Rotate the key {VALUE} today"), None);
+    let by_word = said(&r, &here, json!({"what": ["tasks"], "words": "rotate"})).await;
+    assert!(by_word.contains("1 found"), "{by_word}");
+    assert!(!by_word.contains(VALUE), "{by_word}");
+    for probe in ["tidewrack", "tidewrack-7q", "7qm2zx9lp4vb8kd3", VALUE] {
+        let text = said(&r, &here, json!({"what": ["tasks"], "words": probe})).await;
+        assert!(
+            text.contains("none match"),
+            "a search for {probe:?} found it: {text}"
+        );
+    }
+}
+
+/// The digest gives the flags of every conversation whose words a line may carry, also when the fold names none:
+/// three tasks cancelled under one conversation are one line that is filed under it, and the one task that is
+/// marked is still given (review round 1, finding 2).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_folded_digest_line_still_takes_the_marked_tasks_flags() {
+    use super::tests_work_global::mark;
+    let r = rig();
+    let (here, other) = (conversation(&r).await, conversation(&r).await);
+    let first = task(&r, &other, "Chart the outer reef", None);
+    let marked = task(&r, &other, "Mend the lamp", None);
+    let last = task(&r, &other, "Oil the winch", None);
+    for t in [&first, &marked, &last] {
+        r.core.task_cancel_by(&t.session_id, "test").await.unwrap();
+    }
+    mark(&r, &marked.session_id);
+    let text = said(&r, &here, json!({"what": ["digest"]})).await;
+    assert!(text.contains("◆ 3 cancelled"), "{text}");
+    let flags = crate::content_wait::flags_of(&r.core.store, &here)
+        .filter(|f| !f.labels.is_empty())
+        .expect("the marked task's flags were taken on");
+    assert!(flags.label(crate::content::Flag::Confidential).is_some());
+}
+
+/// The cost of a routine is the owner's private turn's alone: the owner in a shared place is refused the
+/// routine's runs, and what they cost is not said (review round 1, note 1).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_shared_place_is_refused_a_routines_cost() {
+    let r = rig();
+    let routine = r
+        .core
+        .routine_create(
+            &serde_json::from_value(json!({
+                "title": "Tide check", "schedule": "weekdays 08:00", "brief": "Read the tides."
+            }))
+            .unwrap(),
+            "the CLI",
+        )
+        .unwrap()
+        .routine;
+    let owner = conversation(&r).await;
+    let run = task(&r, &routine.id, "Tide check run", None);
+    let seen = said(
+        &r,
+        &owner,
+        json!({"what": ["routines"], "routine": &routine.short, "runs": 3}),
+    )
+    .await;
+    assert!(seen.contains("these cost $"), "{seen}");
+    let shared = r.session_at(&format!("dm:{}", super::tests::OWNER + 1));
+    r.turn_with(
+        "look_work",
+        &shared,
+        json!({"what": ["routines"], "routine": &routine.short, "runs": 3}),
+    )
+    .await;
+    let (status, text) = r.result(&shared);
+    assert_ne!(status, ResultStatus::Ok, "{text}");
+    assert!(
+        !text.contains("cost $") && !text.contains(&crate::task::short(&run.session_id)),
+        "{text}"
+    );
 }

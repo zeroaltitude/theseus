@@ -23,7 +23,7 @@
 //!   offered no answer.
 //! - **No frame, no lock but the board's** for a moment, no timer.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use serde_json::Value;
@@ -86,6 +86,16 @@ impl Core {
         p: WorkDigestParams,
         surface: Surface,
     ) -> Result<WorkDigestResult, RpcFailure> {
+        Ok(self.work_digest_sourced(p, surface).await?.0)
+    }
+
+    /// [`Core::work_digest_for`], and every session whose words any line of it may carry (see
+    /// [`Core::digest_sources`]): a look that gives the lines takes the flags of those sessions on.
+    pub(crate) async fn work_digest_sourced(
+        self: &Arc<Self>,
+        p: WorkDigestParams,
+        surface: Surface,
+    ) -> Result<(WorkDigestResult, BTreeSet<String>), RpcFailure> {
         let (scope, named) = self.digest_scope(&p, surface)?;
         self.push.ensure(self).await?;
         let look = self.store_look()?;
@@ -94,13 +104,13 @@ impl Core {
             None => (self.digest_since(&p)?, p.since_ms),
         };
         let core = Arc::clone(self);
-        let mut res = tokio::task::spawn_blocking(move || {
-            core.digest_blocking(since, since_ms, &scope, &named, false)
+        let (mut res, sources) = tokio::task::spawn_blocking(move || {
+            core.digest_blocking_sourced(since, since_ms, &scope, &named, false)
         })
         .await
         .map_err(|e| RpcFailure::new(error_code::INTERNAL, e.to_string()))??;
         res.look = look;
-        Ok(res)
+        Ok((res, sources))
     }
 
     /// The scope a digest is cut to, and the executions the caller named.
@@ -173,6 +183,52 @@ impl Core {
         named: &HashSet<String>,
         ledger_only: bool,
     ) -> Result<WorkDigestResult, RpcFailure> {
+        Ok(self
+            .digest_blocking_sourced(since, since_ms, scope, named, ledger_only)?
+            .0)
+    }
+
+    /// Every session whose words a digest of `raws` may carry: the session each thing happened in, the
+    /// root it happened under (a burst's folded line is filed under the root, and its titles are the
+    /// members'), and whoever wrote a task's graph title (a retitle by another conversation is that
+    /// conversation's words). The fold keeps no member's identity, so a look takes all of them: it may
+    /// take on a flag a line does not strictly carry, and never lacks one it does.
+    fn digest_sources(&self, raws: &[Raw]) -> BTreeSet<String> {
+        use crate::content::Hand;
+        let mut out = BTreeSet::new();
+        for r in raws {
+            let session = r.work.session_id.as_deref().unwrap_or(&r.work.id);
+            out.insert(session.to_string());
+            if let Some(e) = self.kernel.execution(&r.root).ok().flatten() {
+                out.insert(e.session_id);
+            }
+            let rec = crate::task_graph::get(&self.store, &crate::task_graph::of_session(session))
+                .ok()
+                .flatten();
+            if let Some(rec) = rec {
+                out.insert(rec.origin.session.clone());
+                if let Ok(hand) = crate::task_graph::title_hand(&self.store, &rec) {
+                    match hand {
+                        Hand::Model(s) | Hand::Unproven(Some(s)) => {
+                            out.insert(s);
+                        }
+                        Hand::Owner | Hand::Unproven(None) => {}
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// [`Core::digest_blocking`], and the sessions the lines' words may come from ([`Core::digest_sources`]).
+    pub(crate) fn digest_blocking_sourced(
+        &self,
+        since: u64,
+        since_ms: Option<u64>,
+        scope: &WorkScope,
+        named: &HashSet<String>,
+        ledger_only: bool,
+    ) -> Result<(WorkDigestResult, BTreeSet<String>), RpcFailure> {
         let scrubber: &Scrubber = &self.tools.scrubber;
         let read = self.push.work_digest_read(since, scope, named, scrubber);
         let mut raws: Vec<Raw>;
@@ -189,6 +245,7 @@ impl Core {
         }
         self.with_reports(&mut raws, scope, scrubber);
         raws.sort_by(|a, b| (a.at_ms, &a.work.id).cmp(&(b.at_ms, &b.work.id)));
+        let sources = self.digest_sources(&raws);
         let mut roots: HashMap<String, WorkRef> = HashMap::new();
         let entries = raws
             .into_iter()
@@ -204,7 +261,7 @@ impl Core {
             })
             .collect();
         let lines: Vec<DigestLine> = fold_digest(entries);
-        Ok(WorkDigestResult {
+        let res = WorkDigestResult {
             from: since,
             to: read.position,
             lines,
@@ -216,7 +273,8 @@ impl Core {
             promises: self.digest_promises(since, since_ms, !named.is_empty()),
             flagged: self.digest_flagged(since, since_ms, !named.is_empty()),
             look: None,
-        })
+        };
+        Ok((res, sources))
     }
 
     /// A root as a reference: its title from the board, else its session's.

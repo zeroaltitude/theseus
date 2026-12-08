@@ -52,7 +52,13 @@ pub(super) async fn found(core: &Arc<Core>, r: &Reader<'_>, ask: &Ask) -> String
         ..Default::default()
     };
     let c = Arc::clone(core);
-    let got = tokio::task::spawn_blocking(move || c.task_list(params)).await;
+    // The search reads masked text, as the journal's does: a registered secret in a task's brief or title
+    // cannot be found by asking whether a prefix of it still matches.
+    let got = tokio::task::spawn_blocking(move || {
+        let scrubber = &c.tools.scrubber;
+        c.task_list_masked(params, &|s| scrubber.scrub(s).0)
+    })
+    .await;
     let Ok(Ok(got)) = got else {
         return "Tasks: they could not be read just now.\n".into();
     };

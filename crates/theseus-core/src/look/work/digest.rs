@@ -40,10 +40,15 @@ pub(super) async fn digest(core: &Arc<Core>, r: &Reader<'_>, ask: &Ask) -> Strin
         ..Default::default()
     };
     // Never the owner's look: no `since_look`, no `work.look` after.
-    let got = core.work_digest_for(params, Surface::Unnamed).await;
-    let Ok(res) = got else {
+    let got = core.work_digest_sourced(params, Surface::Unnamed).await;
+    let Ok((res, sources)) = got else {
         return "Digest: it could not be read just now.\n".into();
     };
+    // A folded line keeps no member's identity, and a graph title may be another conversation's retitle: so every
+    // conversation whose words any line may carry is given (its flags, when it is marked, are taken on).
+    for s in &sources {
+        r.give(s);
+    }
     let header = digest_summary(&res.lines, since_ms, &at)
         .unwrap_or_else(|| format!("◆ nothing since {}", at(since_ms)));
     let mut out = format!("Digest since {}. {OTHERS}:\n{header}\n", at(since_ms));
