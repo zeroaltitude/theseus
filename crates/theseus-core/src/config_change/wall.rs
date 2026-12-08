@@ -154,6 +154,15 @@ mod tests {
     #[test]
     fn only_the_owner_alone_in_their_own_session_passes() {
         assert_eq!(judged(facts()), None);
+        assert_eq!(
+            judged(Facts {
+                others: false,
+                principal: Some(crate::turn::OPERATOR),
+                ..facts()
+            }),
+            None,
+            "the terminal, a DM and a trusted channel are the same facts: the place is not one"
+        );
     }
 
     /// Another participant's turn in a trusted place is refused, in its own words, and it is the
