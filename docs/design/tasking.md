@@ -206,3 +206,52 @@ pursuit; a merge question passed on with `new` and posted and retold as it was; 
 nothing held with no yes on record, with the pursuit waiting on the owner or paused by him, or with the session's
 nudges off; in the pursuit's own turn the held question becomes the next step, counted as progress), the reader's
 table in `initiative/reask.rs`, `waits_on_owner`'s in `turn/reask_step.rs`, and `cockpit/test/nudge.test.ts`.
+
+## A task's budget (issue 90): what was asked, and changeable while it runs
+
+The owner's rule of 2026-10-07, "for tasks and tokens, we need to notify, not restrict", reaches a task's budget in
+three lines.
+
+**1. Asked, not capped, while limits notify.** Under `[kernel] spend_limit_mode = "notify"` a task is carved the
+figure asked for (`task.create`'s `budget_usd`, or the sum in the owner's quoted yes, `pursuit::named_sum`), past what
+its parent has left and past its parent's whole limit (`Kernel::open_task`; a retry keeps what the failed task had). The
+default, a quarter, is still a quarter of the parent's limit. The carve is the parent's spend as the task spends it
+(`carry`), and the result says the figure is "past this session's limit". A parent's limit that asks (the other mode,
+a pinned limit) keeps today's cap at what the parent has left. `task.fan_out` keeps its cap (its helpers are read-only
+and the figure is the model's), and the owner's `task.start` is as `task.create`.
+
+**The hard multiple still ends a runaway, and reads the chain.** A task's own ten times is no bound once its limit may
+be past its parent's, so `Kernel::hard_stop` also refuses a call whose reservation would take any execution above the
+task (each that notifies) past its own multiple, with that execution's figures. What a carve holds is not a call in
+flight: it is spend as the task spends it, so a big carve does not stop the parent's own calls.
+
+**2. A running task's budget can be changed.** `task.update { patch: { budget_usd } }`, alone in the patch, up or
+down, on a task with a session that has not ended (`Kernel::change_task_limit`: one frame, the task's limit, the
+parent's carve, and one `budget.limit_changed` row with the old and the new limit, `by` the call, and what it did to
+the carve). Lowering below what the task has spent is allowed: nothing stops, the next check notifies once, and the hard
+multiple of the new limit still applies. Under a limit that asks, a raise needs the room in the parent and is refused
+with the figures. An open pursuit's own budget (the figure it stops and asks at) follows in the same frame. The task's
+notice thresholds follow the new limit: `SpendMarks` remembers the limit each mark was made under, so a moved limit
+re-arms the notices against the whole spend.
+
+*Whose word.* It is the owner's act, as the others are. Two ways in:
+
+- **His own words, no card** (`task_graph/budget.rs`, `by_words`): the call cites (`said`: a node id, or a quote that
+  only one message holds) a message of this turn's own exchange that carries the owner's mark, typed in person, in a
+  place he is alone in, with nothing from outside or another person admitted; the message names the figure (`$18`, "18
+  dollars") or a factor of the budget the task has that works out to it ("double", "half"), and says no to nothing; and
+  it has not authorised a change already. The turn is a conversation's, never a task's own session. Every fact is read
+  by the harness, not taken from the call.
+- **His yes at the card** (the Approve button, as every owner-only act): a call that is not provable that way, a
+  figure his words do not name, a guest's turn, a task's own call, a message already spent. The card says the task, the
+  budget now and the figure asked.
+
+*Consumed.* The message that authorised a change is spent by it (`task.budget.said.<node>`, written in the call's
+frame), and capture is told the words were an act (`Core::settled_by_act`, the settings' route of issue 22): they are
+not offered as "Keep as a standing order in this place?", and an offer already made is withdrawn. No judge pack
+changed: the directive judge still reads what a message says; the code that cites it as its authority sets it aside.
+
+*Where it is not.* A task's own session may call it, and its call is always a card. A plan item with no session has
+no budget. A task that ended has none to change (an ask-mode task that ended at its limit is reopened with
+`execution.reopen`).
+

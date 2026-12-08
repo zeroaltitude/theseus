@@ -591,6 +591,8 @@ mod tests_prove;
 #[cfg(test)]
 mod tests_pursuit;
 #[cfg(test)]
+mod tests_task_budget;
+#[cfg(test)]
 mod tests_push;
 #[cfg(test)]
 mod tests_push_once;

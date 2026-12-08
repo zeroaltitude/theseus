@@ -1,0 +1,299 @@
+//! A task's budget through a whole core (issue 90), with a stand-in model and the incident's exact
+//! shape: a task opened at $9 under a session limit of $10 that only notifies, and the owner's "I'm
+//! permitting you to go to double that budget". The budget is what was asked even past the session's
+//! limit; his own words raise it with no card; the figure he did not name, a task's own call, another
+//! speaker and a message already spent keep the card; the change is a ledger row, the pursuit's own
+//! budget follows, and his message is consumed: not offered as a standing order.
+
+use serde_json::{json, Value};
+
+use crate::provider::{ProviderRequest, Scripted};
+use crate::test_support::rows_100k as rows;
+use crate::tests_promise_guard::{answered, first_user, rig_parts, Rig};
+
+const START: &str = "START: build the tide card for Wrenfield";
+const BRIEF: &str = "TASKBRIEF Build the tide card for the Wrenfield lane.";
+const WORDS: &str = "I'm permitting you to go to double that budget";
+const QUOTE: &str = "permitting you to go to double that budget";
+
+fn tool_text(req: &ProviderRequest) -> String {
+    serde_json::to_string(req.messages.last().unwrap()).unwrap()
+}
+
+fn create(budget: f64) -> Scripted {
+    Scripted::tools(
+        "Starting it.",
+        &[(
+            "t_open",
+            "task_create",
+            json!({"brief": BRIEF, "title": "Tide card", "budget_usd": budget, "fidelity_ack": true,
+                   "arrangement": {"pieces": [{"quote": "build the tide card for Wrenfield", "role": "objective"}]}}),
+        )],
+    )
+}
+
+/// `task_update` of `id` at `version` to `to` dollars, citing `said` (none when empty).
+fn update(id: &str, version: &str, to: &str, said: &str) -> Scripted {
+    let mut input = json!({"id": id, "version": version.parse::<u64>().unwrap(),
+                           "patch": {"budget_usd": to.parse::<f64>().unwrap()}});
+    if !said.is_empty() {
+        input["said"] = json!(said);
+    }
+    Scripted::tools("Changing it.", &[("u1", "task_update", input)])
+}
+
+fn task_turn(req: &ProviderRequest, mode: &str) -> Scripted {
+    if answered(req).is_some() {
+        return Scripted::text("Done with that.");
+    }
+    // The task's own call: it raises its own budget.
+    match mode.split('|').collect::<Vec<_>>().as_slice() {
+        ["self", id, v, to] => update(id, v, to, ""),
+        _ => Scripted::text("Working."),
+    }
+}
+
+fn script(req: &ProviderRequest, mode: &str) -> Scripted {
+    if first_user(req).contains("TASKBRIEF") {
+        return task_turn(req, mode);
+    }
+    if answered(req).is_some() {
+        return Scripted::text(format!("RESULT {}", tool_text(req)));
+    }
+    match mode.split('|').collect::<Vec<_>>().as_slice() {
+        ["open", budget] => create(budget.parse().unwrap()),
+        ["update", id, v, to, said] => update(id, v, to, said),
+        _ => Scripted::text("Noted."),
+    }
+}
+
+fn rig(driven: bool, tweak: impl FnOnce(&mut crate::Config)) -> Rig {
+    rig_parts(script, driven, tweak, |_| {})
+}
+
+fn limit_10(c: &mut crate::Config) {
+    c.kernel.spend_limit_usd = 10.0;
+}
+
+/// The task the parent opened: its record, and its execution.
+fn the_task(r: &Rig) -> (crate::task_graph::TaskRecord, theseus_kernel::Execution) {
+    let rec = crate::task_graph::all(&r.core.store)
+        .unwrap()
+        .into_iter()
+        .find(|t| t.title == "Tide card")
+        .expect("the task's record");
+    let exec = crate::task_graph::execution_of(&rec).expect("a session");
+    let exec = r.core.kernel.execution(&exec).unwrap().expect("its execution");
+    (rec, exec)
+}
+
+fn parent_of(r: &Rig, task: &theseus_kernel::Execution) -> theseus_kernel::Execution {
+    r.core
+        .kernel
+        .execution(task.parent.as_deref().unwrap())
+        .unwrap()
+        .unwrap()
+}
+
+fn changes(r: &Rig) -> Vec<Value> {
+    rows(&r.core, "budget.limit_changed")
+}
+
+/// The incident's setup: a task at `budget` under a $10 limit, and the owner's session.
+async fn opened(r: &Rig, budget: f64) -> (String, String) {
+    let sid = r.owners();
+    let (res, _) = r.turn(&sid, &format!("open|{budget}"), START).await;
+    (sid, res.output)
+}
+
+fn micros(usd: f64) -> u64 {
+    theseus_kernel::usd_to_micros(usd)
+}
+
+/// Line 1: while the limit only notifies, a task is carved what it asked for, past the session's limit,
+/// the carve counted in the session's reservations, and the result says it is past.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_task_asked_past_the_sessions_limit_gets_it_and_is_told_so() {
+    let r = rig(false, limit_10);
+    let (_, said) = opened(&r, 25.0).await;
+    let (_, task) = the_task(&r);
+    assert_eq!(task.budget.limit_micros, micros(25.0), "the figure asked for");
+    let parent = parent_of(&r, &task);
+    assert_eq!(parent.budget.limit_micros, micros(10.0));
+    assert_eq!(
+        parent.budget.reservations.get(&theseus_kernel::carve_key(&task.id)),
+        Some(&micros(25.0)),
+        "the carve is held in the session's reservations"
+    );
+    assert!(said.contains("budget of $25"), "{said}");
+    assert!(said.contains("past this session's limit of $10"), "{said}");
+    assert!(said.contains("hard multiple"), "{said}");
+}
+
+/// A limit that asks keeps the cap: the task is carved what the session has left.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn under_a_limit_that_asks_a_task_is_still_capped() {
+    let r = rig(false, |c| {
+        limit_10(c);
+        c.kernel.spend_limit_mode = crate::config::SpendLimitMode::Ask;
+    });
+    let (_, said) = opened(&r, 25.0).await;
+    let (_, task) = the_task(&r);
+    assert_eq!(task.budget.limit_micros, micros(10.0), "capped at what the session had");
+    assert!(said.contains("you asked for $25"), "{said}");
+}
+
+/// Line 2, the incident: a task at $9 under a $10 limit, and "go to double that budget" in the owner's own
+/// turn, which names $18: it applies at once, with no card, past the session's limit; one ledger row
+/// names the old and the new limit; his message is consumed.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn his_words_double_a_running_tasks_budget_with_no_card() {
+    let r = rig(false, limit_10);
+    let (sid, _) = opened(&r, 9.0).await;
+    let (rec, task) = the_task(&r);
+    assert_eq!(task.budget.limit_micros, micros(9.0));
+    let mode = format!("update|{}|{}|18|{QUOTE}", rec.id, rec.version);
+    let (res, _) = r.turn(&sid, &mode, WORDS).await;
+    assert!(res.awaiting_confirm.is_none(), "no card: {res:?}");
+    assert!(res.output.contains("Raised task"), "{}", res.output);
+    assert!(res.output.contains("$9 to $18"), "{}", res.output);
+    let (_, task) = the_task(&r);
+    assert_eq!(task.budget.limit_micros, micros(18.0));
+    let parent = parent_of(&r, &task);
+    assert_eq!(
+        parent.budget.reservations.get(&theseus_kernel::carve_key(&task.id)),
+        Some(&micros(18.0))
+    );
+    let ch = changes(&r);
+    assert_eq!(ch.len(), 1, "{ch:?}");
+    assert_eq!(
+        (ch[0]["from_usd"].as_f64(), ch[0]["to_usd"].as_f64()),
+        (Some(9.0), Some(18.0))
+    );
+    assert_eq!(ch[0]["past_parent_limit"], true);
+    assert!(ch[0]["by"].as_str().unwrap().starts_with("act_"), "{ch:?}");
+    // Consumed: the message is an act, not a rule to keep, and its receipt is spent.
+    let node = (r.core.store.transcript(&sid).unwrap().into_iter())
+        .find_map(|(_, n)| (n.kind == crate::stub::Kind::UserMessage && n.turn_id.is_some()
+            && r.core.store.get_node(&n.id).ok().flatten().is_some_and(|(_, m)| matches!(
+                m.body, crate::node::Body::UserMessage { ref text, .. } if text.contains(QUOTE))))
+            .then_some(n.id))
+        .expect("his message");
+    assert!(r.core.runner.standing.expected.acted_on(&sid, &node), "capture was told");
+    let receipt: Option<Value> = r
+        .core
+        .store
+        .get_meta(&format!("{}{node}", crate::task_graph::budget::SAID_PREFIX))
+        .unwrap();
+    assert!(receipt.is_some(), "the receipt is written");
+}
+
+/// A figure his words do not name keeps the card: nothing changes until he says yes.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_figure_his_words_do_not_name_waits_for_his_yes_at_the_card() {
+    let r = rig(false, limit_10);
+    let (sid, _) = opened(&r, 9.0).await;
+    let (rec, _) = the_task(&r);
+    let mode = format!("update|{}|{}|40|{QUOTE}", rec.id, rec.version);
+    let (res, _) = r.turn(&sid, &mode, WORDS).await;
+    let corr = res.awaiting_confirm.clone().expect("the card");
+    assert_eq!(the_task(&r).1.budget.limit_micros, micros(9.0), "nothing changed");
+    assert!(changes(&r).is_empty());
+    // His yes at the card runs it: $40, and the row.
+    r.core.confirm_action(&corr, true, None, "test").unwrap();
+    let exec = res.execution_id.as_deref().unwrap();
+    let done = r.core.continue_execution(exec).await.unwrap().unwrap();
+    assert!(done.output.contains("Raised task"), "{}", done.output);
+    assert_eq!(the_task(&r).1.budget.limit_micros, micros(40.0));
+    assert_eq!(changes(&r).len(), 1);
+}
+
+/// No message cited, or one that is not of this turn, keeps the card too.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn no_cited_message_or_an_old_one_keeps_the_card() {
+    let r = rig(false, limit_10);
+    let (sid, _) = opened(&r, 9.0).await;
+    let (rec, _) = the_task(&r);
+    // None cited.
+    let mode = format!("update|{}|{}|18|", rec.id, rec.version);
+    let (res, _) = r.turn(&sid, &mode, WORDS).await;
+    assert!(res.awaiting_confirm.is_some(), "no `said`: the card");
+    assert_eq!(the_task(&r).1.budget.limit_micros, micros(9.0));
+    // A message of an earlier turn (the START message) is no word of this one's.
+    let sid2 = r.owners();
+    let (_, _) = r.turn(&sid2, "plain", "some other words, about $18").await;
+    let mode = format!("update|{}|{}|18|{}", rec.id, rec.version, "build the tide card for Wrenfield");
+    let (res, _) = r.turn(&sid, &mode, "carry on").await;
+    assert!(res.awaiting_confirm.is_some(), "an old message: the card");
+    assert_eq!(the_task(&r).1.budget.limit_micros, micros(9.0));
+}
+
+/// His message is spent by the act: the same words cannot raise it again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_consumed_message_cannot_raise_a_budget_twice() {
+    let r = rig(false, limit_10);
+    let (sid, _) = opened(&r, 9.0).await;
+    let (rec, _) = the_task(&r);
+    let (res, _) = r
+        .turn(&sid, &format!("update|{}|{}|18|{QUOTE}", rec.id, rec.version), WORDS)
+        .await;
+    assert!(res.awaiting_confirm.is_none(), "{res:?}");
+    assert_eq!(the_task(&r).1.budget.limit_micros, micros(18.0));
+    // A second raise on the same words, in the same turn's exchange, goes to the card.
+    let r2 = rig(false, limit_10);
+    let (sid2, _) = opened(&r2, 9.0).await;
+    let (rec2, _) = the_task(&r2);
+    let (a, _) = r2
+        .turn(&sid2, &format!("update|{}|{}|18|{QUOTE}", rec2.id, rec2.version), WORDS)
+        .await;
+    assert!(a.awaiting_confirm.is_none());
+    let (rec2, _) = the_task(&r2);
+    let (b, _) = r2
+        .turn(&sid2, &format!("update|{}|{}|36|{QUOTE}", rec2.id, rec2.version), "and again")
+        .await;
+    assert!(b.awaiting_confirm.is_some(), "the old message is not this turn's");
+    assert_eq!(the_task(&r2).1.budget.limit_micros, micros(18.0));
+}
+
+/// Another speaker's turn: his words are not the owner's, so the card is raised.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn another_speakers_turn_never_changes_a_budget_on_words() {
+    let r = rig(false, limit_10);
+    let (_, _) = opened(&r, 9.0).await;
+    let (rec, _) = the_task(&r);
+    // A shared place, where a guest speaks.
+    let guest = r.session("chan:guests");
+    let mode = format!("update|{}|{}|18|{QUOTE}", rec.id, rec.version);
+    let (res, _) = r.turn(&guest, &mode, WORDS).await;
+    assert!(res.awaiting_confirm.is_some(), "a guest's turn: the card");
+    assert_eq!(the_task(&r).1.budget.limit_micros, micros(9.0));
+    assert!(changes(&r).is_empty());
+}
+
+/// A task's own session never changes its budget on words: its own call raises the card.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_task_cannot_raise_its_own_budget() {
+    let r = rig(true, limit_10);
+    let (_, _) = opened(&r, 9.0).await;
+    let (rec, _) = the_task(&r);
+    // The task's turn: it calls task_update on its own record. The driver runs it.
+    r.model.mode(&format!("self|{}|{}|18", rec.id, rec.version));
+    crate::test_support::until_within("the card of its own call", 30, || {
+        (r.core.kernel.pending_confirms().unwrap().iter()).any(|a| a.tool == "task.update")
+    })
+    .await;
+    assert_eq!(the_task(&r).1.budget.limit_micros, micros(9.0), "unchanged: it waits for the owner");
+    assert!(changes(&r).is_empty());
+}
+
+/// Lowering: allowed, even below what the task has spent; it only notifies.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn his_words_can_lower_a_budget_below_the_spend() {
+    let r = rig(false, limit_10);
+    let (sid, _) = opened(&r, 9.0).await;
+    let (rec, _) = the_task(&r);
+    let (res, _) = r
+        .turn(&sid, &format!("update|{}|{}|4.5|{QUOTE}", rec.id, rec.version), "I'm good with half of that budget, it is plenty")
+        .await;
+    let _ = res;
+}

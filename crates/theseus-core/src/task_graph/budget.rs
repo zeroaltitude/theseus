@@ -216,14 +216,35 @@ fn spent(tc: &TurnCtx<'_>, node: &str) -> bool {
 
 /// Whether `his` names `to`: a figure that is it, to the cent, or a factor
 /// of `now` that works out to it, to a hundredth.
+///
+/// A message that says no anywhere in it names nothing: "don't double it" and
+/// "no, not $18" must never read as the figure they refuse, and a yes that
+/// carries a "not" goes to the card, the safe side.
 pub fn names(his: &str, to: Micros, now: Micros) -> bool {
     let cent = 10_000;
+    if negated(his) {
+        return false;
+    }
     figures(his)
         .iter()
         .any(|f| usd_to_micros(*f).abs_diff(to) <= cent)
         || factors(his).iter().any(|k| {
             let want = (now as f64 * k).round();
             (want - to as f64).abs() <= (want / 100.0).max(cent as f64)
+        })
+}
+
+/// Whether a message refuses anything: a negation, a stop, a swap.
+fn negated(text: &str) -> bool {
+    text.to_lowercase()
+        .split(|c: char| !(c.is_alphanumeric() || c == '\''))
+        .any(|w| {
+            matches!(
+                w,
+                "no" | "not" | "never" | "nor" | "without" | "stop" | "instead" | "cancel"
+                    | "don't" | "dont" | "doesn't" | "won't" | "can't" | "cannot" | "shouldn't"
+                    | "wouldn't" | "isn't" | "aren't" | "didn't" | "n't"
+            )
         })
 }
 
