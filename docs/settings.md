@@ -138,7 +138,8 @@ length is `[owner_proof] window_hours` (24 at most; 0 asks for a code every time
 
 `theseus config history` lists the last ten changes, newest first: when, each setting before and after, where it was asked,
 who approved it, and whether it was rolled back or undone since. Ask Theseus "what settings have you changed?" and it
-says the same.
+says the same; "what changed since Monday?" asks the same list with a `since` (a span such as `2d`, or a time in UTC),
+which keeps the changes made then or after.
 
 Say **"undo that change"** (or "undo change 3") and Theseus shows a card that puts back exactly the settings that change
 touched, leaving later changes to other settings alone. It is a change like any other: the same card, the same code if

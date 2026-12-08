@@ -275,6 +275,42 @@ async fn history_lists_the_changes_with_who_approved_each() {
     assert_eq!(r.file_text(), after_2());
 }
 
+/// `since` keeps the changes made at or after it (a span or a UTC time), says so, and says that an empty list
+/// means none was made then; a `since` that cannot be read is refused and lists nothing.
+#[tokio::test]
+async fn history_since_keeps_the_changes_made_then_and_says_when_there_were_none() {
+    let r = rig();
+    r.two_changes();
+    let sid = r.session();
+    r.turn(&sid, "config_history", json!({"since": "1d"})).await;
+    let (status, text) = r.result(&sid);
+    assert_eq!(status, ResultStatus::Ok, "{text}");
+    assert!(
+        text.starts_with("The last 2 changes to Theseus's settings since "),
+        "{text}"
+    );
+    let sid = r.session();
+    r.turn(
+        &sid,
+        "config_history",
+        json!({"since": "2999-01-01", "limit": 1}),
+    )
+    .await;
+    let (status, text) = r.result(&sid);
+    assert_eq!(status, ResultStatus::Ok, "{text}");
+    assert!(
+        text.starts_with("No change to Theseus's settings has been made through Theseus since ")
+            && !text.contains("yet"),
+        "{text}"
+    );
+    let sid = r.session();
+    r.turn(&sid, "config_history", json!({"since": "whenever"}))
+        .await;
+    let (status, text) = r.result(&sid);
+    assert_ne!(status, ResultStatus::Ok, "{text}");
+    assert!(!text.contains("standing.yes_fact"), "{text}");
+}
+
 /// The undo of the newest change is a card like a proposal's: nothing is
 /// written until the yes, and the yes puts back that change's settings alone.
 #[tokio::test]

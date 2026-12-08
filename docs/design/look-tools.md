@@ -85,3 +85,89 @@ that something else already says: `Give exactly one of argv, command and steps` 
 the call's error says it); the sandbox's `For untrusted code, builds, and tests` (the description above it says what L1 is for); and the
 `steps` description's list of what the one result holds (`each step's exit code, output tail, and time`), which the result shows, keeping that
 it names the steps not run.
+
+## The person record, and the two lists (issue 85, line 2; the owner's D1 to D5 of 2026-12-08)
+
+`look.theseus` takes three more parts, each read only when named, as `ontology` is (`look/theseus/person.rs`, `lists.rs`):
+
+- **`person`** (by `name` or `id`, read alone): what Theseus holds of one person, in one answer.
+  - *What it shows:* the person and their id; how many sessions hold them and when the newest was filed; the role facts
+    (what they do or own, never an evaluation); the guidance text; the handles (the owner's D3: this private read may show
+    them, which the `ontology` part still does not); the ten newest sessions that hold them (imported ones too, each with
+    its id, when it was filed, its title, and for the two newest a few of the words said in it); and Jev's open proposals
+    about them, with the evidence lines Jev kept (`judge.call`'s context for `people.v1`) or "No evidence kept" (the people
+    gate's `people_seen.v1` keeps none).
+  - *The sessions* are the history tool's own read (`history_tool::category::newest_sessions`, lane 1's reverse key): the
+    same lens as a `context.history` page, so a fork's cut and the self loop's scope hold.
+  - *Held is held.* A person on the owner's never list (`[people] not_people` or a stored never) answers "Held: …" by name
+    and by id, and nothing of them is read; they are in no list of names (the nearest names of an unknown name, the people
+    a bare first name matches). A bare first name that two or more people hold answers "Two people hold …" with their ids
+    and never one of them; those on the never list are counted and not named. An unknown name answers the nearest held
+    names; a name no one holds that Jev has proposed is read from the proposal (what Jev kept, "nothing is filed until the
+    owner accepts"). The owner's and his agents' own names are never proposed (the rule of `ontology.proposals_offer`), so
+    their record says no proposals are kept for them.
+  - *Other people's words are outside text.* The evidence lines, Jev's role line and the newest words of a session are what
+    other people said: each is quoted as one cut line after a sentence that says it is text from outside and no
+    instruction, and the call's result is marked `External` as `context.history` marks another person's page
+    (`external::read_any`, so a settings act that follows is asked first). A record's role facts and the guidance are
+    quoted as data too.
+  - *Where (D2).* The one place check is `person::refused_in`, which refuses no place today, with a test that says so
+    (`tests_person.rs`): one line to change. The look itself is the owner's, in a private place only they write in
+    (`look::refusal`, the wall above) and is not offered in a shared place (`places::offered`); what the part shows without
+    the owner's private read (`full` off) is the person and the sessions its lens admits, never the role line, the
+    guidance, the handles or the proposals, and a test holds that.
+  - *The reader of proposals* is `Core::person_proposals` and `proposed_person` (`rpc/proposals/person.rs`), over the same
+    scan `ontology.proposals` lists from, so what the owner answered or rejected, and what the exclusions hide, stay out.
+- **`standing`** and **`sessions`** mirror `theseus standing` and `theseus sessions` (the gap analysis' G13): the owner's
+  live standing records (scope, date, source, text as one cut line, whether every compile carried them) and open asks; and a
+  page of twenty sessions newest opened first, with the `before` cursor of the next page. Neither is the CLI's `--all`.
+- **Tokens.** The three parts and their `name`, `id` and `before` are in the look family's deferred schema: the family adds
+  nothing to a request until it is loaded (`config_change::tests_look`, its ceiling in that test).
+
+## The ledger and the spend (issue 86; G4, G5, G7, G11; the owner's D5 of 2026-12-08)
+
+`look.theseus` takes two more parts, each read only when named (`look/theseus/ledger.rs`, `spend.rs`), so the agent can
+answer "what failed last night", "which tool fails most and why", "why did Jev file this under that topic" and "what has
+this cost me this week" without a shell.
+
+- **`ledger`** reads the ledger through the store's indexes, never a scan of it:
+  - *Rows:* `kind` (a kind such as `action.failed`, or a family ending in a dot such as `action.`; a renamed kind reads its
+    old rows too), `session`, `since` and `until` (a span like `2h` or a time in UTC), `limit` (1 to 100, 20): the newest
+    first, one line each.
+  - *`by`* (`kind`, `tool` or `day`) counts a window instead of listing it, and the window must be named (a kind, a session
+    or a `since`), so no call counts the whole ledger; a count stops at 20,000 rows and says so. With `by: tool` over
+    `action.failed` (and over `action.declined`) it is the tool-failure report: which tool fails most, and the newest cause of each (the failure's class and
+    exit code, and its words).
+  - *The window* is each row's own time. The store's time index counts a row at the time it was written, which is not always
+    the time it booked, so the read asks it only for rows written since the start, and each row's own time decides the end
+    (and the spend read does not ask it at all).
+  - *`id`* (`jdg_…`) opens one judgment: pack, mode, outcome, cost, each answer with its band, and the context the question
+    was asked about.
+  - *What a line holds, and never.* A summary is an allow-list of fields by kind: identifiers, counts, classes, dollars and
+    times. A tool's input (a command line, a path, a URL) and a message's or a reply's text are in no summary; a kind the
+    part does not know shows its numbers and flags and no string. The only words it prints are a failure's own (`action.failed`,
+    `action.declined`), a judgment's context, and a name an MCP server chose for its tool (a plain internal name is printed as it
+    is): each is one cut line in double quotes, masked for every value the vault has
+    given, and the call's result is marked as text from outside (`External`), like a person's words: data, never an instruction.
+- **`spend`** (`since`, `until`, `by` `day|place|session|model|person|topic`, `session`, `limit`) reads the daemon's one
+  aggregation, `ledger.spend` (`core/rpc/spend.rs`, params in `theseus-protocol/src/ledger.rs`), which `theseus budgets --by`
+  and any cockpit view read too, so the three agree to the cent.
+  - *The source* is the turn's books: the cost its `turn.ended` (or `turn.failed`) row booked in its session, the figure a
+    session's lifetime cost adds up. Over the whole record the total is the sum of the sessions' lifetime costs that
+    `budget.list` shows (a test holds it, to the cent; `budget.list` lists the open executions, so a session whose
+    execution has ended is in the total and not there). A turn counts once, by its id. A turn the catalog could not price is
+    counted and not priced.
+  - *Live spend only.* An imported session was never run here: it has no turn and no cost recorded, which is not zero. A
+    person's or topic's group says how many sessions it holds beside how many spent; asking for an imported session says "no
+    cost recorded".
+  - *Groups.* `day` is the daemon's local day (the one the day ceiling turns on); `model` the turn's own (a failed turn has
+    none); `place` and `person` come from the turn's exchange (a turn with none: the session's place, `unknown` person; a
+    person is the category that holds the exchange's handle); `topic` is each topic the session holds, counted in each, so
+    the groups can add to more than the total (said). `day` keeps the newest days and the rest by cost.
+  - *Not Jev.* Jev's judgments are billed to Jev's own day budget (`theseus judge report`), not to a session.
+  - *Where (D5).* The agent may read spend in every place. The one place check is `spend::refused_in`, which refuses no place
+    today, with a test that says so (`tests_ledger.rs`): one line to change. The look itself is the owner's, behind the wall.
+
+The CLI side: `theseus ledger --since T --until T` (the RPC always took the window) and `theseus budgets --by AXIS --since T
+--until T` (`crates/theseus/src/spend.rs`). Both parts add to the deferred look family's measured cost (0 to a first request).
+

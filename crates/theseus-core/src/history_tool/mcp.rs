@@ -203,6 +203,8 @@ async fn read_history(
         when: p.when.clone(),
         from: p.from.clone(),
         to: p.to.clone(),
+        // An MCP client's read is not narrowed: no default exclusion (the owner's D4).
+        ..HistoryArgs::default()
     };
     // The session that anchors the read (its place, and its fork's cut), when one is named.
     let session = some(&p.session_id);
@@ -250,6 +252,16 @@ async fn read_history(
                     text: opened.text,
                     outside: opened.outside,
                     next: opened.next.map(cursor),
+                }),
+                ..HistoryReadResult::default()
+            },
+            // A category's page is words, as an open's are: its label is the handle it read.
+            Read::Category(c) => HistoryReadResult {
+                open: Some(HistoryOpened {
+                    handle: a.label.clone().unwrap_or_default(),
+                    text: c.out.text,
+                    outside: c.outside,
+                    next: c.next.map(cursor),
                 }),
                 ..HistoryReadResult::default()
             },

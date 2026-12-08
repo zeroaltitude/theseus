@@ -67,7 +67,7 @@ const PAGE_OVERHEAD_TOKENS: u64 = 160;
 pub fn open(lens: &Lens<'_>, id: &str, before: Option<&Cursor>) -> Result<Opened, String> {
     let id = id.trim();
     let none = || format!("no session {} can be opened here", flat(id));
-    if lens.cut.names(id) || !lens.in_scope_session(id) {
+    if lens.cut.names(id) || !lens.in_scope_session(id) || lens.exclude.session(lens.store, id) {
         return Err(none());
     }
     let before = match before {
@@ -136,9 +136,62 @@ fn read_back(
     id: &str,
     before: Option<u64>,
 ) -> Result<(Vec<Line>, Left, Option<u64>), String> {
+    let budget = OPEN_TOKENS.saturating_sub(PAGE_OVERHEAD_TOKENS);
+    read_back_within(lens, id, before, (budget, usize::MAX))
+}
+
+/// What a category's page shows of a session: its newest spoken lines, as [`open`] reads them.
+pub struct Glance {
+    pub written: Written,
+    pub outside: bool,
+    pub sources: Vec<String>,
+}
+
+/// The newest [`GLANCE_LINES`] spoken lines of session `id`, within [`GLANCE_TOKENS`] (a message larger than
+/// that is cut in words, never past a known value), newest first; none when nothing of it was said in words.
+/// The same reader as an open, so its seams hold: a fork's cut and the self loop's scope name no session here.
+pub fn glance(lens: &Lens<'_>, id: &str) -> Result<Option<Glance>, String> {
+    if lens.cut.names(id) || !lens.in_scope_session(id) || lens.exclude.session(lens.store, id) {
+        return Ok(None);
+    }
+    let (lines, _, _) = match read_back_within(lens, id, None, (GLANCE_TOKENS, GLANCE_LINES)) {
+        Ok(r) => r,
+        // A session with no node record at all has nothing to show; a read that failed is told.
+        Err(e) if e.starts_with("no session ") => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    if lines.is_empty() {
+        return Ok(None);
+    }
+    let mut written = Written::default();
+    let outside = lines.iter().any(|l| l.outside);
+    let mut sources = Vec::new();
+    for (i, mut l) in lines.into_iter().enumerate() {
+        if i > 0 {
+            written.code("\n");
+        }
+        written.append(std::mem::take(&mut l.written));
+        sources.push(l.node);
+    }
+    Ok(Some(Glance {
+        written,
+        outside,
+        sources,
+    }))
+}
+
+/// Lines a category's page shows of one session, and the most tokens they may come to.
+pub const GLANCE_LINES: usize = 2;
+pub const GLANCE_TOKENS: u64 = 260;
+
+fn read_back_within(
+    lens: &Lens<'_>,
+    id: &str,
+    before: Option<u64>,
+    (budget, want): (u64, usize),
+) -> Result<(Vec<Line>, Left, Option<u64>), String> {
     let none = || format!("no session {} can be opened here", flat(id));
     let read = |e: anyhow::Error| format!("session {} could not be read: {e:#}", flat(id));
-    let budget = OPEN_TOKENS.saturating_sub(PAGE_OVERHEAD_TOKENS);
     let (mut lines, mut left) = (Vec::<Line>::new(), Left::default());
     let (mut at, mut seen, mut used) = (before, 0usize, 0u64);
     let mut outside_of: HashMap<String, bool> = HashMap::new();
@@ -167,6 +220,11 @@ fn read_back(
             let Some(n) = newest(lens, r.position, n).map_err(read)? else {
                 continue;
             };
+            // A message carrying a content label the call leaves out is not shown, and is counted.
+            if lens.exclude.node(lens.store, &n.id) {
+                left.excluded += 1;
+                continue;
+            }
             let Some(mut line) = line_of(lens, r.position, &n, &mut left) else {
                 continue;
             };
@@ -208,6 +266,9 @@ fn read_back(
             }
             used += cost;
             lines.push(line);
+            if lines.len() >= want {
+                break 'pages;
+            }
         }
         match (got.more, got.first) {
             (true, Some(first)) if seen < MOST => at = Some(first),
@@ -401,6 +462,7 @@ struct Left {
     outside: u64,
     relayed: u64,
     erased: u64,
+    excluded: u64,
 }
 
 impl Left {
@@ -423,6 +485,11 @@ impl Left {
             "messages the harness or an agent relayed",
         );
         put(self.erased, "erased message", "erased messages");
+        put(
+            self.excluded,
+            "message your exclude leaves out",
+            "messages your exclude leaves out",
+        );
         (!left.is_empty()).then(|| left.join(" and "))
     }
 }

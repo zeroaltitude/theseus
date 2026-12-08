@@ -37,6 +37,17 @@ pub fn page_lines(h: &SessionHistoryResult) -> Vec<Line> {
 /// that reads on (`again`, the search's own flags) when there is more.
 pub fn read_lines(r: &HistoryReadResult, again: &str, label: Option<&str>) -> Vec<Line> {
     let mut out = Vec::new();
+    // A category's page (`--label person:...`, issue 85) is words, as the model reads them.
+    if let Some(o) = &r.open {
+        for line in o.text.lines() {
+            push(&mut out, Tag::Plain, line);
+        }
+        if let Some(c) = &o.next {
+            let more = format!("── more: {again} --before {}:{}", c.at_ms, c.turn_id);
+            push(&mut out, Tag::Dim, &more);
+        }
+        return out;
+    }
     let of = match r.place.as_str() {
         "" => "every place",
         p => place_said(p),

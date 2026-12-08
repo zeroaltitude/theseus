@@ -21,10 +21,10 @@
 //!   today is in a turn's system or tail. Only the tool's contract is in the
 //!   request, as the history tool's is for the history it does not carry
 //!   either; a turn that does not ask reads none.
-//! - **The owner's own places only.** Refused unless he is alone there
-//!   (`capture::owner_alone`): a shared place, and a private place others
-//!   write in, get nothing. The gate refuses it in a shared place too, since
-//!   it is no public tool (`places::offered`).
+//! - **Private places only, by the gate, not by this tool.** It is no public tool, so a shared place is not
+//!   offered it (`places::offered`); the tool itself checks no place (the owner's rule of 2026-11-22, kept by D2 on
+//!   2026-12-08: nothing is refused by place, `capture::owner_alone` no longer gates this read). Where it is
+//!   offered it reads, whoever else writes there; only a task's session reads none (below).
 //! - **His own conversation only, never a task's session.** A task's place is
 //!   its parent's, so the place checks pass one through; the day's block is
 //!   kept out of a task by a guard of its own (`turn/compile_step.rs`), and
@@ -127,7 +127,7 @@ impl Tool for CardObserved {
         OBSERVED
     }
     fn description(&self) -> &'static str {
-        "What you have kept about the owner from their own words, newest first: the unconfirmed notes the live observer made at the end of an exchange, which are on their card only once they answer. Read it when they ask what you have learned or noticed about them, or what you know about them lately; for what was said or done before, use context_history instead. Their own places only. Read-only."
+        "What you have kept about the owner from their own words, newest first: the unconfirmed notes the live observer made at the end of an exchange, which are on their card only once they answer. Read it when they ask what you have learned or noticed about them, or what you know about them lately; for what was said or done before, use context_history instead. Private places only (a shared place is not offered it); a task's session reads none. Read-only."
     }
     fn input_schema(&self) -> Value {
         json!({

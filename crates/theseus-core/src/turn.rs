@@ -94,6 +94,7 @@ mod inbound_step;
 mod instructions_step;
 mod join_step;
 mod later_step;
+pub(crate) mod midturn_step;
 mod model_call;
 mod noop_step;
 pub(crate) mod now_step;
@@ -464,6 +465,8 @@ struct Turn<'a> {
     again: fallback_step::Again,
     /// The stop judged live, and the one nudge (theseus-fh0u).
     nudge: nudge_step::Nudge,
+    /// When the turn last wrote the person text (issue 84, `midturn_step`).
+    heard: midturn_step::Heard,
     /// Where its closing words begin, the promise guard and the harness's wake (issue 73).
     promise: promise_step::Held,
     /// The message the re-ask check held, once a turn (issue 73, Phase 3).
@@ -625,6 +628,7 @@ impl<'a> Turn<'a> {
             fallback: None,
             again: Default::default(),
             nudge: nudge_step::Nudge::default(),
+            heard: Default::default(),
             promise: promise_step::Held::default(),
             reask: reask_step::Held::default(),
             pursuit: None,

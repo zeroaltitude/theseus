@@ -16,12 +16,13 @@ use theseus_memory::recall::Place;
 use theseus_protocol::import::{ImportSessionsParams, ImportedEpisode};
 
 use crate::config::memory::MemoryArm;
+use crate::import::catalog::Narrow;
 use crate::recall::when::When;
 use crate::Core;
 
 mod imported;
 
-pub(crate) use imported::{imported, ImportHit};
+pub(crate) use imported::{imported, ImportHit, Scope};
 
 /// The answer's token budget at most.
 const BUDGET_MAX: u64 = 6_000;
@@ -38,6 +39,12 @@ struct Args {
     book: Option<String>,
     topic: Option<String>,
     session: Option<String>,
+    /// One import source's sessions (the history tool's `source`).
+    source: Option<String>,
+    /// Only these sessions (a category's holders): `Some` of none is nothing, never every session.
+    ids: Option<Vec<String>>,
+    /// The import labels a search keeps or leaves out (`include`, `exclude`).
+    narrow: Narrow,
 }
 
 fn some(s: &Option<String>) -> Option<&str> {
@@ -98,6 +105,9 @@ fn what(a: &Args, when: Option<&When>) -> String {
     }
     if let Some(b) = some(&a.book) {
         w.push(format!("in the {b} book"));
+    }
+    if let Some(s) = some(&a.source) {
+        w.push(format!("from the {s} source"));
     }
     if let Some(t) = some(&a.topic) {
         w.push(format!("on topic {t}"));
@@ -276,18 +286,30 @@ async fn narrowed_to(
     // An import search with no book is narrowed only by a span: unqualified, it ranks over every session
     // (imported ones kept by its caller), as the unrestricted search does.
     let span = when.filter(|_| a.imports);
-    if some(&a.book).is_none() && some(&a.topic).is_none() && span.is_none() {
+    // A list of sessions with none in it is nothing: `import.sessions` reads an empty `ids` as every session.
+    if a.ids.as_ref().is_some_and(Vec::is_empty) {
+        return Ok(None);
+    }
+    let narrowed = some(&a.book).is_some()
+        || some(&a.topic).is_some()
+        || some(&a.source).is_some()
+        || a.ids.is_some()
+        || !a.narrow.is_empty()
+        || span.is_some();
+    if !narrowed {
         return Ok(Some((Vec::new(), String::new())));
     }
     let p = ImportSessionsParams {
         book: some(&a.book).map(str::to_string),
         topic: some(&a.topic).map(str::to_string),
+        source: some(&a.source).map(str::to_string),
+        ids: a.ids.clone().unwrap_or_default(),
         from_ms: span.and_then(|w| w.from_ms),
         to_ms: span.and_then(|w| w.to_ms).map(|t| t.saturating_sub(1)),
         limit: Some(SESSIONS_MAX),
         ..Default::default()
     };
-    let r = catalog(core, p).await?;
+    let r = catalog(core, p, a.narrow.clone()).await?;
     if r.episodes.is_empty() {
         return Ok(None);
     }
@@ -310,9 +332,10 @@ async fn narrowed_to(
 async fn catalog(
     core: &Arc<Core>,
     p: ImportSessionsParams,
+    narrow: Narrow,
 ) -> Result<theseus_protocol::import::ImportSessionsResult, String> {
     let c = core.clone();
-    let r = tokio::task::spawn_blocking(move || c.import_sessions(&p, true))
+    let r = tokio::task::spawn_blocking(move || c.import_sessions_narrowed(&p, &narrow))
         .await
         .map_err(|e| e.to_string())?
         .map_err(|e| format!("the imported episodes could not be read: {e:#}"))?;
@@ -348,7 +371,7 @@ async fn items_of(
             limit: Some(500),
             ..Default::default()
         };
-        let r = catalog(core, p).await?;
+        let r = catalog(core, p, Narrow::default()).await?;
         episodes = r
             .episodes
             .into_iter()

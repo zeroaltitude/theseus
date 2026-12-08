@@ -44,7 +44,9 @@ use theseus_protocol::{
 use theseus_store::{kinds, NewRecord, Store as _};
 
 mod accept;
+mod person;
 pub(super) use accept::Bulk;
+pub(crate) use person::PersonProposal;
 
 use super::confirms::Act;
 use super::Core;

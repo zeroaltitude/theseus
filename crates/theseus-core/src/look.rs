@@ -51,6 +51,10 @@ mod vault;
 pub(crate) mod view;
 mod work;
 
+/// A `since` (a span such as `2h`, or a UTC time) as unix milliseconds: one parser for `look.theseus`, `look.work` and
+/// `config.history`.
+pub(crate) use theseus::journal::since_ms;
+
 /// The two programs `look.theseus`'s `process` and `log` parts ask, which a test points at stand-ins.
 #[cfg(test)]
 pub(crate) use theseus::System;
@@ -151,7 +155,7 @@ impl Tool for LookTheseus {
          memory, binary, unit state); `log`: its journal (`since`, `match`, `limit`); when asked for \
          (`ontology`), its kinds, categories \
          and pending proposals, and the people it holds by name; `proposals`: Jev's waiting ones, paged, \
-         a person once, to go through with the owner. Use this for such questions; Theseus's \
+         a person once, to go through with the owner; `person`: one person's record; `standing`; `sessions`. Use this for such questions; Theseus's \
          own command line in a shell is not the way. Never a key's value. Changes \
          nothing. Offered only to the owner, in a private place."
     }
@@ -247,8 +251,9 @@ impl Tool for LookWork {
 
     fn description(&self) -> &str {
         "Theseus's work, whole: what runs, tasks, what waits on the owner, projects, routines, reminders; `scope: \
-         here` for this conversation's. Messages: this one's only (another's: `theseus history \
-         SESSION`). Owner only, private place."
+         here` for this conversation's. Messages: this one's only (another's: `theseus history SESSION`). \
+         `digest` (named): changes since `since`. tasks: words, since, ended; projects: all, id; routines: \
+         routine, runs. Owner only, private place."
     }
 
     fn input_schema(&self) -> Value {
@@ -280,6 +285,40 @@ impl Tool for LookWork {
             "look.work runs through the runtime, which reads Theseus's work",
         ))))
     }
+}
+
+/// `look.theseus`'s `person` part, in its own task: the record is read through the turn's lens on the blocking
+/// pool (the store, as a history page), and what it quotes of other people marks the result as text from outside.
+/// The wall has passed (`Board::run`), so this is the owner's own private read, which alone may show a person's
+/// handles and guidance.
+fn person_run(core: Arc<Core>, tc: &TurnCtx<'_>, ask: theseus::PersonAsk) -> AsyncMediaRun {
+    let fail =
+        |why: String| -> AsyncMediaRun { Box::pin(std::future::ready(Err(ToolFailure::new(why)))) };
+    if let Some(why) = theseus::person_refused_in(tc.class) {
+        return fail(why.to_string());
+    }
+    let full = refusal(tc, THESEUS).is_none();
+    let (session, turn) = (tc.session_id.to_string(), tc.turn_id.to_string());
+    let (dir, class) = (tc.dir.map(str::to_string), tc.class);
+    Box::pin(async move {
+        let read = tokio::task::spawn_blocking(move || {
+            let lens =
+                crate::history_tool::turn_lens(&core, (&session, &turn), dir.as_deref(), class)?;
+            theseus::person_read(&core, &lens, &ask, full)
+        })
+        .await
+        .map_err(|e| ToolFailure::new(format!("the person could not be read: {e}")))?
+        .map_err(ToolFailure::new)?;
+        let outside = read.outside;
+        let (text, parts) = read.written.into_parts();
+        let mut out = output(text, THESEUS);
+        out.meta[crate::copies::KEY] = json!(read.sources);
+        out.meta[crate::history_tool::written::PARTS] = json!(parts);
+        let external = outside.then(|| theseus_tools::External {
+            url: "look.theseus:person".to_string(),
+        });
+        Ok((out, external, None))
+    })
 }
 
 /// What a look gives the model: its words, and which look it was.
@@ -351,6 +390,7 @@ impl Board {
             return fail(format!("{name} is not ready: the core is not built"));
         };
         let target = tc.target.cloned();
+        let class = tc.class;
         match name {
             THESEUS => {
                 let parts = match theseus::parts_of(input) {
@@ -361,6 +401,12 @@ impl Board {
                     Ok(a) => a,
                     Err(e) => return fail(e),
                 };
+                // The person is read alone, with the turn's lens (`person_run`), after the call is checked whole.
+                match theseus::person_ask_of(input) {
+                    Ok(Some(ask)) => return person_run(core, tc, ask),
+                    Ok(None) => {}
+                    Err(e) => return fail(e),
+                }
                 let (session, turn) = (tc.session_id.to_string(), tc.turn_id.to_string());
                 // What the parts that run a program need: where they are, the input, and the scrubber and its
                 // cuts for the journal's lines (as `proc.list`'s rows).
@@ -368,8 +414,9 @@ impl Board {
                 let (scrubber, cuts) = (core.tools.scrubber.clone(), tc.scrubber.cuts());
                 Box::pin(async move {
                     let mut said = theseus::words(&core, target.as_ref(), &parts, &ask);
-                    let (more, log) =
-                        theseus::programs(&core, &system, &parts, &input, scrubber, cuts).await;
+                    let (more, log, titled) =
+                        theseus::programs(&core, &system, &parts, &input, scrubber, cuts, class)
+                            .await;
                     said.push_str(&more);
                     if parts.contains(&"view") {
                         // Its proof walks the store: on the blocking pool, as the owner's `view.show`.
@@ -386,7 +433,11 @@ impl Board {
                     if let Some(counts) = log {
                         out.meta["log"] = counts;
                     }
-                    Ok((out, None, None))
+                    // A session's title is the first words of a first prompt: text from outside.
+                    let external = titled.then(|| theseus_tools::External {
+                        url: "look.theseus:sessions".to_string(),
+                    });
+                    Ok((out, external, None))
                 })
             }
             WORK => {

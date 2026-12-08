@@ -1,0 +1,11 @@
+$ theseus budgets --by person
+--- requests
+ledger.spend {"by":"person"}
+--- stdout
+spend by person over the whole record · the sessions' own turns: imported sessions have no cost recorded (never zero); Jev's judgments are on Jev's day budget
+                                                  spent   turns  sessions
+Ada Quill (person:ada-quill)                    $1.5000      10         3  holds 167 in all (imported: no cost recorded)
+no person recorded (unknown)                    $0.2500       6         1
+total: $1.7500 over 16 turns in 4 sessions · 2 with no known cost
+--- stderr
+--- exit 0

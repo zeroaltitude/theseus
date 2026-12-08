@@ -100,6 +100,7 @@ impl Core {
         p: &TaskListParams,
         tasks: Vec<TaskInfo>,
         records: Vec<TaskRecord>,
+        mask: &dyn Fn(&str) -> String,
     ) -> Result<TaskListResult, RpcFailure> {
         let by_session = |s: &str| records.iter().find(|r| r.session.as_deref() == Some(s));
         if let Some(name) = p.id.as_deref() {
@@ -127,7 +128,7 @@ impl Core {
                 .then(|| self.report_of(rec, &t))
                 .flatten();
             if !words.is_empty() {
-                let hay = self.haystack(&t, rec, line.as_deref());
+                let hay = self.haystack(&t, rec, line.as_deref(), mask);
                 if !words.iter().all(|w| hay.contains(w)) {
                     continue;
                 }
@@ -159,22 +160,30 @@ impl Core {
     }
 
     /// The lowercase text a query is matched against: the title, the
-    /// objective (else the brief) and the report's first line.
-    fn haystack(&self, t: &TaskInfo, rec: Option<&TaskRecord>, report: Option<&str>) -> String {
-        let mut hay = t.title.clone().unwrap_or_default();
+    /// objective (else the brief) and the report's first line, each as `mask` reads it.
+    fn haystack(
+        &self,
+        t: &TaskInfo,
+        rec: Option<&TaskRecord>,
+        report: Option<&str>,
+        mask: &dyn Fn(&str) -> String,
+    ) -> String {
+        let mut hay = mask(t.title.as_deref().unwrap_or_default());
         let objective = rec.map(|r| r.objective.as_str()).filter(|o| !o.is_empty());
         match objective {
-            Some(o) => hay.push_str(o),
+            Some(o) => hay.push_str(&mask(o)),
             None => {
                 if let Ok(Some(Body::UserMessage { text, .. })) =
                     crate::task::brief(&self.store, &t.task_id).map(|n| n.map(|n| n.body))
                 {
-                    hay.push_str(&text);
+                    hay.push_str(&mask(&text));
                 }
             }
         }
         hay.push('\n');
-        hay.push_str(report.and_then(first_line).as_deref().unwrap_or(""));
+        // Masked whole, then cut: a value the cut would split is still masked.
+        let line = report.map(mask).as_deref().and_then(first_line);
+        hay.push_str(line.as_deref().unwrap_or(""));
         hay.to_lowercase()
     }
 

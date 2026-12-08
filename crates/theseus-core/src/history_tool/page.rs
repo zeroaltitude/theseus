@@ -248,6 +248,8 @@ pub struct Lens<'a> {
     /// The exchanges a page holds (`[context] history_page_exchanges`); the read steps ([`STEP`], [`READ_MOST`])
     /// stay as they are.
     pub page: usize,
+    /// What the call leaves out (`exclude`): empty leaves nothing, and nothing here ever adds to a read.
+    pub exclude: super::exclude::Exclude,
 }
 
 /// What a self-loop session that does not build reads of history (`view_gate::Verified::own_place_only`), as
@@ -322,7 +324,7 @@ impl Lens<'_> {
     /// The exchange `r` names, when the asker's scope admits it ([`Lens::in_scope`]) and a fork's cut does not
     /// hold it ([`Lens::forked`]): both, the cut never replaced. Every page, every count and every words
     /// search's scope reads exchanges through here.
-    fn admitted(&self, r: &ExchangeRef) -> Result<Option<Exchange>> {
+    pub(super) fn admitted(&self, r: &ExchangeRef) -> Result<Option<Exchange>> {
         let Some(ex) = exchange::exchange(self.store, &r.turn_id)? else {
             return Ok(None);
         };
@@ -333,7 +335,7 @@ impl Lens<'_> {
     /// does not hold it ([`Lens::forked`]). The one test of a page, an open (`open::open_marked`), and a
     /// recalled note's handle (`turn::view_step::recall`).
     pub fn opens(&self, ex: &Exchange) -> Result<bool> {
-        Ok(self.in_scope(ex) && !self.forked(ex)?)
+        Ok(self.in_scope(ex) && !self.forked(ex)? && !self.exclude.exchange(self.store, ex))
     }
 
     /// Whether the asker's scope admits `ex`: every exchange for an asker without a [`SelfScope`]; for one with
@@ -412,7 +414,7 @@ impl Lens<'_> {
     }
 
     /// One exchange's line, and where each of its texts' words are read from (`LineQuotes`).
-    fn line(&self, ex: &Exchange) -> HistoryLine {
+    pub(super) fn line(&self, ex: &Exchange) -> HistoryLine {
         let ask = ex.ask.as_deref().and_then(|id| node_at(self.store, id));
         let answer = ex.reply.as_deref().and_then(|id| node_at(self.store, id));
         // Each text's volatile mark is dated by its source's own time (M6 §2.11): the message's, and the
@@ -645,7 +647,7 @@ pub(super) fn spoken(n: &Node) -> String {
 
 /// `text` as one line of data: control characters and line breaks as spaces, runs of spaces as one, the
 /// page's own quote marks replaced, so it can open no line or quote of the tool's own.
-pub(super) fn flat(text: &str) -> String {
+pub(crate) fn flat(text: &str) -> String {
     flat1(text).trim().to_string()
 }
 
@@ -669,7 +671,7 @@ fn flat_char(c: char) -> char {
 
 /// `text` as one line of data, cut to `max` characters by code, an ellipsis marking the cut. The cut never
 /// falls inside a known value (`cuts`), and a value [`flat`] would change is cut away before the rewrite.
-pub(super) fn cut(text: &str, max: usize, cuts: &Cuts) -> String {
+pub(crate) fn cut(text: &str, max: usize, cuts: &Cuts) -> String {
     cut_kept(text, max, cuts).0
 }
 
@@ -825,7 +827,7 @@ pub fn window_start(v: &crate::view::record::ViewRecord, here: &str, made_ms: u6
 }
 
 /// A time as a line says it, in the daemon's time zone: `2026-11-20 14:03`.
-pub(super) fn when(ms: u64) -> String {
+pub(crate) fn when(ms: u64) -> String {
     let l = crate::wake::local(ms);
     format!(
         "{:04}-{:02}-{:02} {:02}:{:02}",
@@ -978,35 +980,8 @@ pub fn written_page(
         if p.lines.len() == 1 { "" } else { "s" },
     ));
     for l in &p.lines {
-        // A reply or summary of an exchange that read outside text says so: it may quote it.
-        let after = if l.outside {
-            ", after reading outside text"
-        } else {
-            ""
-        };
-        w.code(&format!(
-            "\n- {} · {} · {}: \u{ab}",
-            when(l.at_ms),
-            place_said(&l.place, cuts),
-            who(l.person.as_deref(), cuts),
-        ));
-        w.said(&l.his_words, l.quotes.words.as_ref());
-        w.code("\u{bb} \u{2192} ");
-        match (&l.did, &l.reply_begins) {
-            (Some(d), _) => {
-                w.code(&format!("you did{after}: \u{ab}"));
-                w.said(d, l.quotes.did.as_ref());
-                w.code("\u{bb}");
-            }
-            (None, Some(r)) => {
-                w.code(&format!("your reply began{after}: \u{ab}"));
-                w.said(r, l.quotes.reply.as_ref());
-                w.code("\u{bb}");
-            }
-            (None, None) => w.code(crate::ladder::did::NOT_SUMMARISED),
-        }
-        let labels = (l.labels.as_deref()).map_or_else(String::new, |x| format!(" · {}", flat(x)));
-        w.code(&format!("{labels} · {}", flat(&l.handle.0)));
+        w.code("\n- ");
+        write_line(&mut w, l, cuts);
     }
     let oldest = p
         .lines
@@ -1053,4 +1028,38 @@ pub fn written_page(
         ),
     });
     w
+}
+
+/// One line of a page after its bullet: when · place · whose words: «the words» → what was done · handle. A
+/// category's page (`category`) writes its exchanges with it too.
+pub(super) fn write_line(w: &mut Written, l: &HistoryLine, cuts: &Cuts) {
+    // A reply or summary of an exchange that read outside text says so: it may quote it.
+    let after = if l.outside {
+        ", after reading outside text"
+    } else {
+        ""
+    };
+    w.code(&format!(
+        "{} · {} · {}: \u{ab}",
+        when(l.at_ms),
+        place_said(&l.place, cuts),
+        who(l.person.as_deref(), cuts),
+    ));
+    w.said(&l.his_words, l.quotes.words.as_ref());
+    w.code("\u{bb} \u{2192} ");
+    match (&l.did, &l.reply_begins) {
+        (Some(d), _) => {
+            w.code(&format!("you did{after}: \u{ab}"));
+            w.said(d, l.quotes.did.as_ref());
+            w.code("\u{bb}");
+        }
+        (None, Some(r)) => {
+            w.code(&format!("your reply began{after}: \u{ab}"));
+            w.said(r, l.quotes.reply.as_ref());
+            w.code("\u{bb}");
+        }
+        (None, None) => w.code(crate::ladder::did::NOT_SUMMARISED),
+    }
+    let labels = (l.labels.as_deref()).map_or_else(String::new, |x| format!(" · {}", flat(x)));
+    w.code(&format!("{labels} · {}", flat(&l.handle.0)));
 }

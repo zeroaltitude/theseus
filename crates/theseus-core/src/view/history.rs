@@ -47,6 +47,38 @@ pub struct HistoryArgs {
     /// A span's end, read as `when` is (its end, not included); with `from` or alone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub to: Option<String>,
+    /// With `place: "import"`: one import source's conversations only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    /// With `place: "import"`: only conversations holding one of these labels (names in a string, or a list).
+    #[serde(
+        default,
+        deserialize_with = "terms",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub include: Option<String>,
+    /// Leave out what holds any of these labels (content flags, import labels): it only ever narrows.
+    #[serde(
+        default,
+        deserialize_with = "terms",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub exclude: Option<String>,
+}
+
+/// A list of label names as one string of names: the tool's schema takes a string, and a list of strings is
+/// read as the same names.
+fn terms<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Names {
+        One(String),
+        Many(Vec<String>),
+    }
+    Ok(Option::<Names>::deserialize(d)?.map(|n| match n {
+        Names::One(s) => s,
+        Names::Many(v) => v.join(","),
+    }))
 }
 
 /// One line of a page: his words exactly, and a line of what Theseus did.

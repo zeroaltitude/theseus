@@ -122,16 +122,19 @@ Nothing, on this base, that the owner would notice.
 - **`node.list`.** Closed by the 2026-11-09 01:20 departure, which gave it the surface this note argued it
   needed. It is also in `NOT_FOR_MCP`, so the classification now says in writing that MCP is refused it,
   rather than leaving that to an absence.
-- **`memory_get` / `memory_search` over the MCP server.** **KEEP for 1.0.5.** The question was put to the
-  owner with the recommendation *"keep for 1.0.5: turning the switch on is already your explicit yes, and the
-  text stays labelled as imported and veiled by sensitivity"*, and the owner took it: "I take your
-  recommendations." (Discord DM, 2026-11-12 10:41:48 MST; Fifteenth set, S15-2 — one sentence that answered
-  S15-1 in the same breath.) So with `[mcp_server] memory = true` (off by default), `memory_search` and
-  `memory_get` go on returning imported episodes' text, labelled as imported and veiled by sensitivity;
-  `memory_get` reaches an imported session's text because `place_of` reads it private. This is a 1.0.5
-  decision, not a permanent one — before it was taken, either answer was defensible, the episodes being the
-  owner's own words. If a later decision is "withhold", the mechanism is already written: `nodes_of` gains
-  the `is_imported` check beside its `place_of` one.
+- **`memory_get` / `memory_search` over the MCP server.** **Gone (issue 46); the 1.0.5 "keep" below is history.**
+  The owner's 2026-11-12 10:41:48 MST answer ("I take your recommendations", Fifteenth set, S15-2) kept both for
+  1.0.5, with `[mcp_server] memory = true` (off by default): imported episodes' text, labelled as imported and
+  veiled by sensitivity. Since issue 46 neither tool exists: a call to either is an unknown tool
+  (`theseus-mcp/src/memory_tools.rs`, held by `tests/server.rs`), and the server's one memory tool is
+  `context_history`, still behind `[mcp_server] memory`. It reads an imported session by its `ses_…` id (an
+  open) and takes no import filter. **Nothing veils an imported session by its sensitivity either**: since the
+  owner's "anything goes" of 2026-11-22 a label veils nothing (`memory_lookup.rs`), so the episode's sensitivity,
+  partner and source are labels the reader may filter on, never a default: the model's `context.history`
+  searches imported history with `place: "import"` and takes `label` (a category), `source`, `include`
+  and `exclude` (issue 86, `history_tool/imports.rs`); with none of them every partition is searched (the owner's
+  D4, 2026-12-08). The model's own search is the one way in, and the decision above is only what the MCP server
+  did for 1.0.5.
 
 ## A correction to the follow-up this note answers
 
