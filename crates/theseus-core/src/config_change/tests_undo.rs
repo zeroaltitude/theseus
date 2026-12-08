@@ -289,6 +289,7 @@ async fn history_since_keeps_the_changes_made_then_and_says_when_there_were_none
         text.starts_with("The last 2 changes to Theseus's settings since "),
         "{text}"
     );
+    let sid = r.session();
     r.turn(
         &sid,
         "config_history",
@@ -302,6 +303,7 @@ async fn history_since_keeps_the_changes_made_then_and_says_when_there_were_none
             && !text.contains("yet"),
         "{text}"
     );
+    let sid = r.session();
     r.turn(&sid, "config_history", json!({"since": "whenever"}))
         .await;
     let (status, text) = r.result(&sid);

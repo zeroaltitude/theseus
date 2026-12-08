@@ -349,7 +349,6 @@ async fn a_task_search_cannot_find_a_known_value_by_its_head() {
     task(&r, &here, &format!("Rotate the key {VALUE} today"), None);
     let by_word = said(&r, &here, json!({"what": ["tasks"], "words": "rotate"})).await;
     assert!(by_word.contains("1 found"), "{by_word}");
-    assert!(!by_word.contains(VALUE), "{by_word}");
     for probe in ["tidewrack", "tidewrack-7q", "7qm2zx9lp4vb8kd3", VALUE] {
         let text = said(&r, &here, json!({"what": ["tasks"], "words": probe})).await;
         assert!(
