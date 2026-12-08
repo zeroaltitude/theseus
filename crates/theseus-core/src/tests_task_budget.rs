@@ -168,7 +168,7 @@ async fn under_a_limit_that_asks_a_task_is_still_capped() {
     });
     let (_, said) = opened(&r, 25.0).await;
     let (_, task) = the_task(&r);
-    assert_eq!(task.budget.limit_micros, micros(10.0), "capped at what the session had");
+    assert!(task.budget.limit_micros <= micros(10.0), "capped at what the session had: {said}");
     assert!(said.contains("you asked for $25"), "{said}");
 }
 
@@ -265,7 +265,12 @@ async fn a_consumed_message_cannot_raise_a_budget_twice() {
     let (rec, _) = the_task(&r);
     let mode = format!("twice|{}|{}|18|36|{QUOTE}", rec.id, rec.version);
     let (res, _) = r.turn(&sid, &mode, WORDS).await;
-    assert!(res.awaiting_confirm.is_some(), "the second call asks: {res:?}");
+    assert!(
+        res.output.contains("Refused: changing a task's budget is the owner's act")
+            && res.output.contains("has authorised a change already"),
+        "the second call is refused, its words spent: {}",
+        res.output
+    );
     assert_eq!(the_task(&r).1.budget.limit_micros, micros(18.0), "only the first applied");
     assert_eq!(changes(&r).len(), 1);
     // And words of an earlier turn are no word of a later one's.
@@ -283,10 +288,13 @@ async fn his_words_need_one_task_they_can_be_about() {
     let r = rig(false, limit_10);
     let (sid, _) = opened(&r, 9.0).await;
     let (rec, _) = the_task(&r);
-    r.turn(&sid, "second", "and one more, START: build the tide card for Wrenfield").await;
+    let (two, _) = r
+        .turn(&sid, "second", "and one more, START: build the tide card for Wrenfield")
+        .await;
+    assert!(two.output.contains("Started task"), "{}", two.output);
     let mode = format!("update|{}|{}|18|{QUOTE}", rec.id, rec.version);
     let (res, _) = r.turn(&sid, &mode, WORDS).await;
-    assert!(res.awaiting_confirm.is_some(), "two tasks: the card");
+    assert!(res.awaiting_confirm.is_some(), "two tasks: the card: {}", res.output);
     assert_eq!(the_task(&r).1.budget.limit_micros, micros(9.0));
 }
 

@@ -37,6 +37,19 @@ fn counting() -> Rig {
     )
 }
 
+/// `counting`, under a limit that asks (`spend_limit_mode = "ask"`).
+fn counting_asking() -> Rig {
+    rig(
+        |req| {
+            if first_user(req).contains("Count the boats") {
+                return Scripted::text("Counted 14 boats.");
+            }
+            Scripted::text("ok")
+        },
+        |c| c.kernel.spend_limit_mode = crate::config::SpendLimitMode::Ask,
+    )
+}
+
 fn start(brief: &str) -> TaskStartParams {
     TaskStartParams {
         brief: brief.into(),
@@ -361,7 +374,7 @@ async fn the_owners_own_quote_marks_nothing() {
 /// nothing is written or carved.
 #[tokio::test]
 async fn a_budget_over_what_the_parent_has_left_is_refused_with_the_numbers() {
-    let r = counting();
+    let r = counting_asking();
     let home = r.core.home().unwrap();
     let left = exec(&r.core, &home.execution_id).budget.available();
     let over = theseus_kernel::micros_to_usd(left) + 1.0;
@@ -493,5 +506,32 @@ async fn the_board_reports_to_nobody_and_home_to_the_parents_place() {
         task_exec(&r.core, &b).reports_to,
         None,
         "the board posts nowhere"
+    );
+}
+
+/// Under a limit that only notifies the figure the owner names is what the task is carved, past what the
+/// conversation has left and past its limit (issue 90).
+#[tokio::test]
+async fn under_a_limit_that_notifies_a_budget_over_what_the_parent_has_left_is_what_he_asked() {
+    let r = counting();
+    let home = r.core.home().unwrap();
+    let parent = exec(&r.core, &home.execution_id);
+    let over = theseus_kernel::micros_to_usd(parent.budget.limit_micros) * 3.0;
+    let done = r
+        .core
+        .task_start(
+            &TaskStartParams {
+                budget_usd: Some(over),
+                ..start("Count every boat in the world")
+            },
+            cli(),
+        )
+        .unwrap();
+    let task = task_exec(&r.core, &done);
+    assert_eq!(task.budget.limit_micros, theseus_kernel::usd_to_micros(over));
+    let parent = exec(&r.core, &home.execution_id);
+    assert_eq!(
+        parent.budget.reservations.get(&theseus_kernel::carve_key(&task.id)),
+        Some(&task.budget.limit_micros)
     );
 }
