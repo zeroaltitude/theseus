@@ -150,14 +150,10 @@ async fn the_total_is_what_budgets_lists_as_lifetime_to_the_cent() {
     assert!((one.total_usd - row.lifetime_usd).abs() < 1e-6);
 }
 
-/// Windows are by the turn's own time (the index counts a row at the time it was written, so a window's end is
-/// ahead of now here and the row's own time decides); a day is the daemon's local day; a turn counted once even if
-/// a second accounting row names it; a failed turn has no model; a turn with no known cost is counted and not
-/// priced; the costliest groups come first, and what a limit leaves out is counted and summed.
-#[test]
-#[expect(clippy::too_many_lines, reason = "shape budget: split it")]
-fn windows_days_models_duplicates_and_limits() {
-    let (core, _dir) = core_with(vec![]);
+/// Seven booked turns over three days in two sessions, one twice, one with no cost, one failed, one ahead of the
+/// windows: returns the core, the first session, now, and the second day.
+fn windows_rig() -> (Arc<Core>, tempfile::TempDir, String, u64, u64) {
+    let (core, dir) = core_with(vec![]);
     let (s1, s2) = (session(&core), session(&core));
     let now = theseus_protocol::now_unix_ms();
     let (a, b, c) = (now - 3 * DAY, now - 2 * DAY, now - DAY);
@@ -217,6 +213,16 @@ fn windows_days_models_duplicates_and_limits() {
         "trn_f",
         json!({"cost_usd": 5.0, "model": "m-big"}),
     );
+    (core, dir, s1, now, b)
+}
+
+/// Windows are by the turn's own time (the index counts a row at the time it was written, so a window's end is
+/// ahead of now here and the row's own time decides); a day is the daemon's local day; a turn counted once even if
+/// a second accounting row names it; a failed turn has no model; a turn with no known cost is counted and not
+/// priced; the costliest groups come first, and what a limit leaves out is counted and summed.
+#[test]
+fn windows_days_models_and_duplicates() {
+    let (core, _dir, s1, now, b) = windows_rig();
     let end = Some(now + DAY / 2);
     let by = |axis: &str, since: Option<u64>| {
         spend(
@@ -267,7 +273,14 @@ fn windows_days_models_duplicates_and_limits() {
     let window = by("session", Some(b));
     assert_eq!((window.turns, window.since_ms), (3, Some(b)), "{window:?}");
     assert!((window.total_usd - 0.75).abs() < 1e-12 && window.groups[0].key == s1);
+}
 
+/// The costliest groups come first, what a limit leaves out is counted and summed, days keep the newest, and a
+/// total alone has no groups.
+#[test]
+fn limits_keep_the_costliest_groups_and_the_newest_days() {
+    let (core, _dir, s1, now, _) = windows_rig();
+    let end = Some(now + DAY / 2);
     let limited = spend(
         &core,
         LedgerSpendParams {
@@ -375,13 +388,11 @@ fn an_imported_session_has_no_cost_recorded_and_is_never_zero() {
     assert_eq!(nobody.code, error_code::NOT_FOUND);
 }
 
-/// A person is the turn's exchange's, resolved to the category that holds their handle (a turn with no exchange
-/// is `unknown`); a topic is each topic the session holds, counted in each (so the groups may add to more than
-/// the total, which says so); a place is the exchange's, else where the session speaks.
-#[test]
-#[expect(clippy::too_many_lines, reason = "shape budget: split it")]
-fn person_topic_and_place_come_from_the_exchange_and_the_memberships() {
-    let (core, _dir) = core_with(vec![]);
+/// A core with a person (one handle), a topic, two sessions (the first in the topic), and five booked turns whose
+/// exchanges say a handle and a place (one has no exchange, one no person): returns the core, the person's id and
+/// the topic's.
+fn people_rig() -> (Arc<Core>, tempfile::TempDir, String, String) {
+    let (core, dir) = core_with(vec![]);
     let ada = core
         .ontology_category_add(
             &OntologyCategoryAddParams {
@@ -465,7 +476,15 @@ fn person_topic_and_place_come_from_the_exchange_and_the_memberships() {
         "trn_e",
         json!({"cost_usd": 1.0, "model": "m"}),
     );
+    (core, dir, ada, harbor)
+}
 
+/// A person is the turn's exchange's, resolved to the category that holds their handle (a turn with no exchange
+/// is `unknown`); a topic is each topic the session holds, counted in each (so the groups may add to more than
+/// the total, which says so); a place is the exchange's, else where the session speaks.
+#[test]
+fn person_topic_and_place_come_from_the_exchange_and_the_memberships() {
+    let (core, _dir, ada, harbor) = people_rig();
     let people = by(&core, "person");
     let seen: Vec<(&str, &str, f64)> = people
         .groups
