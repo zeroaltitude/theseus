@@ -81,10 +81,10 @@ fn ask_mode_and_a_pinned_limit_still_refuse() {
     assert!(over_budget(plan(&w, &g, PROVIDER_TOOL, 2_000_000)));
 }
 
-/// Under a notifying limit a task's carve is what it asked for, up to the
-/// parent's whole limit, even past what the parent has left, and the task
-/// notifies as its parent does; a parent whose limit is pinned carves as
-/// before.
+/// Under a notifying limit a task's carve is what it asked for, even past
+/// what the parent has left and past the parent's whole limit (issue 90), and
+/// the task notifies as its parent does; a parent whose limit is pinned
+/// carves as before.
 #[test]
 fn a_tasks_carve_under_a_notifying_limit_is_what_it_asked_for() {
     let w = world_with(notifying(100_000));
@@ -106,11 +106,11 @@ fn a_tasks_carve_under_a_notifying_limit_is_what_it_asked_for() {
     let third = carve(500_000);
     assert_eq!(
         (third.available_before, third.task.budget.limit_micros),
-        (0, 100_000),
-        "a parent past its limit still carves, up to its whole limit"
+        (0, 500_000),
+        "past the parent's whole limit too: the figure asked for"
     );
     let b = w.kernel.execution(&parent.id).unwrap().unwrap().budget;
-    assert_eq!((b.reserved_micros, b.available()), (230_000, 0));
+    assert_eq!((b.reserved_micros, b.available()), (630_000, 0));
 
     let w = world_with(notifying(100_000));
     let (_, _, g) = running(&w);
@@ -120,6 +120,42 @@ fn a_tasks_carve_under_a_notifying_limit_is_what_it_asked_for() {
         .unwrap();
     assert_eq!(t.task.budget.limit_micros, 100_000, "capped, as before");
     assert!(!w.kernel.overdraws(&t.task));
+
+    // A limit that asks keeps the cap at what the parent has left.
+    let w = world_with(limited(100_000));
+    let (_, _, g) = following(&w);
+    let t = w
+        .kernel
+        .open_task(&g, &new_id("act"), 500_000, None, false, |_| Ok(vec![]))
+        .unwrap();
+    assert_eq!(t.task.budget.limit_micros, 100_000, "capped, as before");
+}
+
+/// A carve past the parent's limit is no hold on the parent's own calls: it is
+/// spend as the task spends it, so the parent still makes its own calls, and
+/// stops at its hard multiple on what it and its tasks have spent.
+#[test]
+fn a_big_carve_does_not_stop_the_parents_own_calls_and_the_hard_multiple_reads_the_chain() {
+    let w = world_with(notifying(100_000));
+    let (_, parent, g) = following(&w);
+    let t = w
+        .kernel
+        .open_task(&g, &new_id("act"), 5_000_000, None, false, |_| Ok(vec![]))
+        .unwrap()
+        .task;
+    // Its own calls go on with 5,000,000 carved: the carve is no call in flight.
+    plan(&w, &g, PROVIDER_TOOL, 50_000).unwrap();
+
+    // The task is under a limit of 5,000,000, so ten times its own is 50,000,000, but its
+    // parent's hard multiple (10 x 100,000 = 1,000,000) ends it.
+    let tg = w.kernel.admit(&t.id).unwrap();
+    plan(&w, &tg, PROVIDER_TOOL, 900_000).expect("fits under the parent's stop");
+    let stop = hard_stopped(plan(&w, &tg, PROVIDER_TOOL, 150_000)).expect("the parent's stop");
+    assert_eq!(
+        (stop.limit, stop.cap(), stop.needed),
+        (parent.budget.limit_micros, 1_000_000, 150_000),
+        "the figures of the session above it: {stop}"
+    );
 }
 
 fn hard_stopped(r: anyhow::Result<Action>) -> Option<crate::overdraw::HardStop> {

@@ -33,7 +33,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use theseus_kernel::{micros_to_usd, usd, usd_to_micros, Micros};
 use theseus_memory::gate::Present;
-use theseus_store::{kinds, NewRecord};
+use theseus_store::{kinds, NewRecord, Store as _};
 use theseus_tools::parse;
 
 use super::tools::{cas, locked, Done};
@@ -124,10 +124,11 @@ pub type Why = &'static str;
 pub fn by_words(tc: &TurnCtx<'_>, input: &Value) -> Result<String, Why> {
     let (i, to) = read_in(input).map_err(|_| "the call is not one budget change")?;
     let said = i.said.as_deref().ok_or("the call cites no message of his")?;
+    let ev = Records::of(tc);
+    let said = &said_node(&ev, said).ok_or("the call cites no message of this turn's own")?;
     let all = super::all(tc.store).map_err(|_| "the task graph cannot be read")?;
     let rec = super::resolve(&all, &i.id).map_err(|_| "the call does not name one task")?;
     let now = limit_of(tc, rec).ok_or("the task has no running session")?;
-    let ev = Records::of(tc);
     if ev.is_task() {
         return Err("a task's own session never changes a budget on words");
     }
@@ -168,6 +169,32 @@ pub fn by_words(tc: &TurnCtx<'_>, input: &Value) -> Result<String, Why> {
     match names(&his, to, now) {
         true => Ok(said.to_string()),
         false => Err("his message does not name that figure"),
+    }
+}
+
+/// The message of this turn's own exchange the call cites: its node id, or a
+/// quote of its words, which only one message holds.
+fn said_node(ev: &Records<'_>, said: &str) -> Option<String> {
+    let ex = ev.exchange().ok().flatten()?;
+    let nodes: std::collections::BTreeSet<String> = ex
+        .ask
+        .iter()
+        .chain(ex.messages.iter())
+        .cloned()
+        .collect();
+    if nodes.contains(said.trim()) {
+        return Some(said.trim().to_string());
+    }
+    let quote = said.trim();
+    if quote.chars().count() < 8 {
+        return None;
+    }
+    let mut hits = nodes
+        .iter()
+        .filter(|n| ev.text(n).ok().flatten().is_some_and(|t| t.contains(quote)));
+    match (hits.next(), hits.next()) {
+        (Some(one), None) => Some(one.clone()),
+        _ => None,
     }
 }
 
@@ -256,8 +283,9 @@ pub fn run<'a>(
     let mut done = Done::default();
     let (lock, rec) = locked(tc, &i.id)?;
     done.locks.push(lock);
-    if let Some(said) = i.said.as_deref() {
-        done.locks.push(super::judged::lock_said(tc, said));
+    let cited = i.said.as_deref().and_then(|s| said_node(&Records::of(tc), s));
+    if let Some(node) = cited.as_deref() {
+        done.locks.push(super::judged::lock_said(tc, node));
     }
     cas(tc, &rec, i.version)?;
     if rec.state.is_closed() {
@@ -291,7 +319,7 @@ pub fn run<'a>(
     let now_ms = theseus_protocol::now_unix_ms();
     // The message the change rests on is spent by it, by his words or by his
     // yes alike, once it is proved his.
-    let spent_node = match (&words, i.said.as_deref()) {
+    let spent_node = match (&words, cited.as_deref()) {
         (Ok(node), _) => Some(node.as_str()),
         (Err(_), Some(said)) if owner_message(tc, said) => Some(said),
         _ => None,

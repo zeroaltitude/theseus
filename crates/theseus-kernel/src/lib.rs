@@ -111,6 +111,8 @@ mod tests_stops;
 #[cfg(test)]
 mod tests_task_edit;
 #[cfg(test)]
+mod tests_task_limit;
+#[cfg(test)]
 mod tests_tasks;
 #[cfg(test)]
 mod tests_terms;
