@@ -229,6 +229,11 @@ const BARE: &[(&str, &str)] = &[
         "test-only: the stand-in for a job wrapper a restart left running, killed and waited \
          for when dropped; no serve path's sweep runs in the test",
     ),
+    (
+        "theseus-core/src/hosts/tests.rs",
+        "test-only: the work host's runner run as sshd runs a forced command, waited for by \
+         `output()`; no serve path's sweep runs in the test",
+    ),
 ];
 
 /// The `Command` methods that fork a child and wait for it. Each is matched
