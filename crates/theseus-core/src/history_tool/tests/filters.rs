@@ -708,7 +708,7 @@ fn index_honoring(core: &Arc<Core>, all: Vec<String>) -> crate::recall::Ask {
 async fn an_exclude_never_lets_an_older_session_into_the_search_window() {
     let r = rig();
     let me = crate::tests_places::session(&r.core, None);
-    // 500 newer conversations a partner's, one older public one holding the only `needleword`.
+    // 500 newer conversations a partner's, one older company-confidential one holding the only `needleword`.
     let mut eps: Vec<Value> = (0..500)
         .map(|n| {
             let mut v = ep(100 + n, ("public", Some("osprey")), "claude-cli", false);
@@ -717,7 +717,7 @@ async fn an_exclude_never_lets_an_older_session_into_the_search_window() {
             v
         })
         .collect();
-    let mut old = ep(9, ("public", None), "claude-cli", false);
+    let mut old = ep(9, ("company-confidential", None), "claude-cli", false);
     old["as_of"] = json!({"start": "2026-01-01T18:00:00Z", "end": "2026-01-01T18:00:00Z"});
     old["messages"][0]["text"] = json!("a needleword in the oldest conversation");
     old["hash"] = json!(crate::import::episode::hash_of(&old));
@@ -744,7 +744,9 @@ async fn an_exclude_never_lets_an_older_session_into_the_search_window() {
         let page = search(json!({"exclude": exclude})).await.unwrap();
         assert!(!page.contains(&oldest), "{exclude}: {page}");
     }
-    // An include selects the sessions first, as a book does: the older public one is then in the window.
-    let page = search(json!({"include": "public"})).await.unwrap();
+    // An include selects the sessions first, as a book does: the older one is then in the window.
+    let page = search(json!({"include": "company-confidential"}))
+        .await
+        .unwrap();
     assert!(page.contains(&oldest), "{page}");
 }
