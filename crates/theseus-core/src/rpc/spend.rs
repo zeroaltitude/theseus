@@ -17,7 +17,7 @@
 //!   binding; a turn with no exchange has no person: `unknown`), `topic` the topics its session holds (a session
 //!   counts under each, so the groups can add to more than the total: `overlaps`).
 //! - **Read only**, off every lock: the two booking kinds' postings (a row a turn), never a scan of the whole ledger. The
-  window is each row's own time, not the time index's (the time a row was written).
+//!   window is each row's own time, not the time index's (the time a row was written).
 
 use std::collections::{HashMap, HashSet};
 
