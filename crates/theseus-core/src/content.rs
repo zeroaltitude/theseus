@@ -1591,6 +1591,11 @@ mod tests {
                 "CODING_HINT: its \"[The harness:\" opener is its framing (11-08 audit)",
             ),
             (
+                "turn/midturn_step.rs",
+                "neither",
+                "the owner's message note (issue 84): its whole point is that the owner reads the answer",
+            ),
+            (
                 "turn/clock_step.rs",
                 "neither",
                 "states a fact (the clock), not an instruction",
