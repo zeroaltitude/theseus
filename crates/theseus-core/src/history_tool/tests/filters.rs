@@ -107,13 +107,9 @@ fn file(session: &str, c: &CategoryId, at: u64) -> Record {
     })
 }
 
-/// A category `kind:local` holding `sessions`, newest filed last.
-fn category(core: &Core, c: &CategoryId, sessions: &[&String]) {
-    let mut records = vec![Record::Category(Category::new(
-        c.clone(),
-        "Reefs",
-        "operator",
-    ))];
+/// A category `c` named `name`, holding `sessions`, newest filed last.
+fn category(core: &Core, (c, name): (&CategoryId, &str), sessions: &[&String]) {
+    let mut records = vec![Record::Category(Category::new(c.clone(), name, "operator"))];
     records.extend(
         sessions
             .iter()
