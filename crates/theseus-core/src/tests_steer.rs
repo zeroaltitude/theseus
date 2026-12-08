@@ -1072,7 +1072,11 @@ async fn a_stop_during_a_later_steps_hold_keeps_the_steps_before_it() {
     assert!(text.contains("first-step-output") && text.contains("exit code 0"), "{text}");
     assert!(text.contains("step 2 of 3") && text.contains("Not run"), "{text}");
     assert!(text.contains("step 3 of 3") && text.contains("not run"), "{text}");
-    assert!(!text.contains("cargo build ok") && !text.contains("third-step-output"), "{text}");
+    // The headers quote each step's command, so look at output lines only: neither later step printed anything.
+    assert!(
+        !text.lines().any(|l| l == "cargo build ok" || l == "third-step-output"),
+        "{text}"
+    );
     assert_eq!(meta["stopped_by"], "test", "{meta}");
     let steps = meta["steps"].as_array().expect("step rows in the meta");
     assert_eq!(steps.len(), 3, "{meta}");
