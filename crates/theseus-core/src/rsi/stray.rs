@@ -553,7 +553,7 @@ fn move_one(p: &Place, trees: &Path, s: &mut Stray, aside: &Path) -> Option<Done
     let renamed = match FAIL_RENAME
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .as_deref()
+        .as_ref()
     {
         Some((d, errno)) if *d == s.dir => Err(std::io::Error::from_raw_os_error(*errno)),
         _ => std::fs::rename(&s.dir, &to),
