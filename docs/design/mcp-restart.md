@@ -1,7 +1,7 @@
 # A failed MCP server, started again from the owner's chat (issue 70)
 
-A server that crashes three times in ten minutes is parked `failed`, and nothing wakes it: the board waits on one
-signal, a restart (`McpBoard`'s `crashed`). `theseus mcp restart <name>` sent it, so the owner had to leave the chat,
+A server that crashes three times in ten minutes is parked `failed`, and (before issue 81, which added the slow retry in
+`mcp-retry.md`) nothing woke it: the board waits on one signal, a restart (`McpBoard`'s `crashed`). `theseus mcp restart <name>` sent it, so the owner had to leave the chat,
 open a terminal and type a command even when the cause was already fixed (the case that opened the issue: an HTTP 403
 right after a good sign-in, the provider fixed its side, and the parked server never heard). An agent cannot run its own
 command line, so there was no other way. The `mcp.restart` tool is that command's second door, and not a second road.

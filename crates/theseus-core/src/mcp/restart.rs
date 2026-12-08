@@ -1,9 +1,10 @@
 //! `mcp.restart` (issue 70): a failed MCP server started again from chat, by the owner alone.
 //!
 //! After a server crashes three times in ten minutes the board parks it `failed` and waits on one
-//! signal, a restart. Until now only `theseus mcp restart <name>` sent it, so the owner left the chat
-//! for a terminal. The tool is that command's second door, **not a second road**: both reach
-//! [`McpBoard::restart_named`], which is `mcp.restart`'s method (`rpc/mcp.rs`), with the same
+//! signal, a restart (and, since issue 81, a slow retry of its own: `retry.rs`). Until the tool only
+//! `theseus mcp restart <name>` sent a restart, so the owner left the chat for a terminal. The tool
+//! is that command's second door, **not a second road**: both reach [`McpBoard::restart_named`],
+//! which is `mcp.restart`'s method (`rpc/mcp.rs`), with the same
 //! refusals in the same words, a disabled server and one that is not configured.
 //!
 //! - **Who.** The owner's own turn in a private place, by the wall the settings tools keep
@@ -149,14 +150,16 @@ impl Restarted {
             ),
             State::Failed => format!(
                 "{head} and ended again: {}. It is failed again ({CRASHES_TO_FAIL} crashes in ten \
-                 minutes) and stays down until the next restart. If its cause is not fixed, starting \
-                 it again will not help; `theseus mcp` shows its reason to the owner.",
+                 minutes) and parked: Theseus tries it again by itself every 10 to 30 minutes. If \
+                 its cause is not fixed, starting it again will not help; `theseus mcp` shows its \
+                 reason to the owner.",
                 self.how.as_deref().unwrap_or("its connection did not come up")
             ),
             now => format!(
                 "{head} and ended again: {}. Theseus keeps trying by itself (it is {} now); a third \
-                 crash in ten minutes leaves it failed until the next restart. If its cause is not \
-                 fixed, starting it again will not help; `theseus mcp` shows its reason to the owner.",
+                 crash in ten minutes leaves it failed, and then it is tried again by itself every \
+                 10 to 30 minutes. If its cause is not fixed, starting it again will not help; \
+                 `theseus mcp` shows its reason to the owner.",
                 self.how.as_deref().unwrap_or("its connection did not come up"),
                 now.as_str()
             ),
@@ -286,8 +289,8 @@ impl Tool for Restart {
 
     fn description(&self) -> &str {
         "Start an MCP server again now, on the owner's word: one parked failed (three crashes in ten \
-         minutes, which nothing else wakes), stuck, or whose cause was fixed on the provider's side. \
-         It starts one connection and changes no setting, so it asks nothing. It waits for what the \
+         minutes; it is retried on its own every 10 to 30 minutes, and this starts it now), stuck, \
+         or whose cause was fixed on the provider's side. It starts one connection and changes no setting, so it asks nothing. It waits for what the \
          start came to and says it: ready, with its tools; ended again, and how; or still starting. A \
          server that needs a sign-in is not helped by a restart: offer the Sign in button. Name the \
          server as `theseus mcp` lists it. Offered only to the owner, in a private place."

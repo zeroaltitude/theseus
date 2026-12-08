@@ -1,7 +1,7 @@
 //! `theseus mcp` (M7 36b): the MCP servers the config attaches, each with
 //! its state and its tools (their postures, classes, and the servers' own
 //! hints); `theseus mcp restart <name>` starts one again, a failed one
-//! included. `theseus mcp login <name>` signs in to a server that signs in
+//! included (which is also tried again on its own, slowly: issue 81). `theseus mcp login <name>` signs in to a server that signs in
 //! (issue 55), in a browser, and `logout` forgets that sign-in. The address
 //! to open holds no secret, so it is printed, after the host it signs in at;
 //! the paste (the address the browser was sent to, which carries the code)

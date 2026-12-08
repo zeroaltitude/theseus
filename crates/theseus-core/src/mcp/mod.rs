@@ -43,6 +43,7 @@ pub mod offer;
 pub mod offered;
 pub mod prompts;
 pub mod restart;
+pub mod retry;
 pub mod schema_check;
 pub mod schema_fit;
 mod sign_in;
@@ -58,6 +59,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock, Weak};
 use std::time::Duration;
 
 use futures_util::future::BoxFuture;
+use retry::Parked;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -67,7 +69,7 @@ use tokio::sync::{watch, Notify};
 use tokio::time::Instant;
 
 use crate::config::{McpConfig, McpServerConfig};
-use crate::fact::mcp::{McpExited, McpFailed, McpReady, McpStarted, McpToolsChanged};
+use crate::fact::mcp::{McpExited, McpReady, McpStarted, McpToolsChanged};
 use crate::fact::Fact;
 pub use sign_in::{BeginFailed, BeginKind};
 pub use tool::McpTool;
@@ -441,7 +443,8 @@ impl Server {
                     (State::Failed, _) => {
                         return Err(format!(
                         "MCP server {} has failed ({}); the `mcp_restart` tool starts it again in \
-                         the owner's own conversation, and so does `theseus mcp restart {}`",
+                         the owner's own conversation, and so does `theseus mcp restart {}`; it is also tried \
+                         again on its own every 10 to 30 minutes",
                         self.name,
                         l.last_error.as_deref().unwrap_or("it crashed"),
                         self.name
@@ -586,6 +589,9 @@ pub struct McpBoard {
     oauth_dir: OnceLock<PathBuf>,
     /// Itself, for a sign-in to read what the board shows (`doors.rs`).
     me: Weak<McpBoard>,
+    /// The one permit a failed server's slow retry holds while its start is under way
+    /// (`retry.rs`, issue 81): two failed servers never open connections together.
+    retry_gate: Arc<tokio::sync::Semaphore>,
     /// Each server's sign-in that signs in, loaded at its first start.
     signed: Mutex<BTreeMap<String, Arc<oauth::Signed>>>,
     /// The sign-in waiting for its redirect (`sign_in.rs`), one at a time.
@@ -640,6 +646,7 @@ impl McpBoard {
             attached: Mutex::default(),
             listed: Mutex::default(),
             oauth_dir: OnceLock::new(),
+            retry_gate: Arc::new(tokio::sync::Semaphore::new(1)),
             signed: Mutex::default(),
             login: tokio::sync::Mutex::new(None),
             fit_said: Mutex::default(),
@@ -909,6 +916,7 @@ impl McpBoard {
     /// backoff, until the daemon stops.
     async fn tend(self: Arc<Self>, s: Arc<Server>) {
         let mut attempt = 0u64;
+        let mut parked = Parked::default();
         loop {
             attempt += 1;
             if let Some(signed) = self.signed(&s) {
@@ -918,6 +926,9 @@ impl McpBoard {
                     let why = signed
                         .lost()
                         .unwrap_or_else(|| "it has not been signed in".into());
+                    // No start is under way: a retry's permit goes back before this waits for a
+                    // sign-in, which may be forever (`retry.rs`).
+                    parked = Parked::default();
                     if !self.needs_sign_in(&s, &why, false).await {
                         return;
                     }
@@ -931,16 +942,26 @@ impl McpBoard {
                 r = tokio::time::timeout(wait, self.open(&s)) => r,
                 () = self.stopped() => return,
             };
+            // The start is over, up or not: the retry's permit goes back.
+            parked.permit = None;
             let why = match opened {
                 Ok(Ok((c, tools, prompts))) => {
                     self.ready(&s, &c, tools, prompts, attempt, t0);
+                    self.back(&s, &mut parked);
+                    let up = Instant::now();
                     match self.serve(&s, c).await {
                         Ended::Stopped => return,
                         Ended::Restart => {
-                            s.set(Live::forget_crashes);
+                            retry::restarted(&s, &mut parked);
                             continue;
                         }
-                        Ended::Closed(why) => why,
+                        Ended::Closed(why) => {
+                            // A server that stayed up is a new start for the retries.
+                            if up.elapsed() >= CRASH_WINDOW && parked.tries > 0 {
+                                retry::restarted(&s, &mut parked);
+                            }
+                            why
+                        }
                     }
                 }
                 Ok(Err(e)) => e,
@@ -958,12 +979,13 @@ impl McpBoard {
                 } {
                     self.offer_sign_in(&s.name, &format!("lost:{since}"));
                 }
+                parked = Parked::default();
                 if !self.needs_sign_in(&s, &lost, true).await {
                     return;
                 }
                 continue;
             }
-            if !self.crashed(&s, why).await {
+            if !self.crashed(&s, why, &mut parked).await {
                 return;
             }
         }
@@ -1045,9 +1067,9 @@ impl McpBoard {
     }
 
     /// A crash, counted in its window: the backoff, then true to start
-    /// again; or, the third in 10 minutes, `failed` until a restart. False
-    /// once the daemon stops.
-    async fn crashed(&self, s: &Server, why: String) -> bool {
+    /// again; or, the third in 10 minutes, `failed` until a restart or its slow
+    /// retry (`retry.rs`). False once the daemon stops.
+    async fn crashed(&self, s: &Server, why: String, parked: &mut Parked) -> bool {
         let now = Instant::now();
         let (failed, crashes) = {
             let mut l = s.live();
@@ -1064,23 +1086,12 @@ impl McpBoard {
             {
                 l.crashes.pop_front();
             }
-            (l.crashes.len() >= CRASHES_TO_FAIL, l.crash_count)
+            // A slow retry is one attempt (`retry.rs`): its crash parks the server again.
+            let failed = l.crashes.len() >= CRASHES_TO_FAIL || parked.retrying || parked.probation;
+            (failed, l.crash_count)
         };
         if failed {
-            s.set(|l| l.state = Some(State::Failed));
-            tracing::warn!(server = %s.name, why = %why, "MCP server failed");
-            self.tell_failed(&s.name, &why);
-            self.record(McpFailed {
-                server: s.name.clone(),
-                why,
-                crashes,
-            });
-            tokio::select! {
-                () = s.restart.notified() => {}
-                () = self.stopped() => return false,
-            }
-            s.set(Live::forget_crashes);
-            return true;
+            return self.park_failed(s, why, crashes, parked).await;
         }
         let backoff = BACKOFF[(crashes as usize - 1).min(BACKOFF.len() - 1)];
         s.set(|l| l.state = Some(State::Restarting));
@@ -1094,7 +1105,7 @@ impl McpBoard {
         });
         tokio::select! {
             () = tokio::time::sleep(backoff) => {}
-            () = s.restart.notified() => s.set(Live::forget_crashes),
+            () = s.restart.notified() => { retry::restarted(s, parked); }
             () = self.stopped() => return false,
         }
         true

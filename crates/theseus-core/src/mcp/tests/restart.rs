@@ -897,3 +897,41 @@ fn a_re_run_is_unknown_and_never_run_twice_and_no_routine_may_name_it() {
     assert_eq!(meta, json!({"outcome_unknown": true}));
     assert!(crate::routine::grant::NEVER.contains(&crate::mcp::restart::RESTART));
 }
+
+/// Issue 81, through the core: a parked server is retried on its own, the failure is told once (one
+/// `mcp.failed` row, and a retry that fails again adds nothing), and the retry that comes up is
+/// ready, with a start and a ready of its own in the ledger and no second failure.
+#[tokio::test(start_paused = true)]
+async fn a_failed_server_is_retried_on_its_own_and_the_failure_is_told_once() {
+    let doors = Doors::new(&[("docs", Door::Down("the server exited with status 3".into()))]);
+    let r = rig(&[("docs", server_cfg(&[]))], doors.clone());
+    r.core.mcp.start();
+    until("a failed server", || r.state("docs") == State::Failed).await;
+    until("one failure row", || {
+        ledgered(&r.core, "mcp.failed").len() == 1
+    })
+    .await;
+    let failed_at = doors.connects();
+    // The first retry, still broken: one start, `failed` again, and nothing new said.
+    let first = crate::mcp::retry::retry_delay("docs", 0);
+    tokio::time::sleep(first + Duration::from_secs(30)).await;
+    settle().await;
+    assert_eq!(doors.connects(), failed_at + 1, "one start");
+    assert_eq!(r.state("docs"), State::Failed);
+    // The cause is fixed on the other side; the next retry brings it up.
+    doors.set("docs", Door::Up);
+    let second = crate::mcp::retry::retry_delay("docs", 1);
+    tokio::time::sleep(second).await;
+    until("ready on its own", || r.state("docs") == State::Ready).await;
+    assert_eq!(doors.connects(), failed_at + 2);
+    until("its ready row", || {
+        !ledgered(&r.core, "mcp.ready").is_empty()
+    })
+    .await;
+    assert_eq!(
+        ledgered(&r.core, "mcp.failed").len(),
+        1,
+        "told once: the retry that failed again said nothing, and the one that came up is no failure"
+    );
+    r.core.mcp.stop();
+}

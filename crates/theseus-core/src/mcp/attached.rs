@@ -108,9 +108,10 @@ pub(crate) fn failed_note(server: &str, why: &str) -> String {
         false => String::new(),
     };
     format!(
-        "{}{DOWN}: {how}, and after {CRASHES_TO_FAIL} tries Theseus stopped trying. The owner \
-         can start it again from their own conversation (the `mcp_restart` tool) or with \
-         `theseus mcp restart {server}`{sign_in}.",
+        "{}{DOWN}: {how}, and Theseus stopped trying for now (after {CRASHES_TO_FAIL} tries in a row, or when \
+         a retry that came up fell over again). It tries again on its own every 10 to 30 minutes, and the owner can start it at once from \
+         their own conversation (the `mcp_restart` tool) or with `theseus mcp restart \
+         {server}`{sign_in}.",
         about(server)
     )
 }

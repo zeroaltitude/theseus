@@ -532,6 +532,7 @@ facts![
     mcp::McpReady,
     mcp::McpExited,
     mcp::McpFailed,
+    mcp::McpRetried,
     mcp::McpToolsChanged,
     mcp::McpToolsWithheld,
     mcp::McpToolSetAside,

@@ -1893,9 +1893,12 @@ min_loops_between = 4                   # at most one verdict per this many loop
 # only for a server whose output is your own). A server starts after the
 # daemon serves, never before; a restart offers the tools it listed last time
 # at once, and a call waits for its own server alone. A crash restarts after
-# 1 s, 5 s, then 30 s; a third crash within 10 minutes leaves it failed until
-# it is started again: `theseus mcp restart <name>`, or your asking for it in a
-# private chat (the mcp.restart tool). `theseus mcp` lists the servers and tools.
+# 1 s, 5 s, then 30 s; a third crash within 10 minutes leaves it failed, and
+# Theseus tries it again by itself, one start each time, after about 10, 18,
+# then 27 minutes (never over 30). To start it now: `theseus mcp restart <name>`,
+# or your asking for it in a private chat (the mcp.restart tool). A server that
+# needs a sign-in, or has enabled = false, is never retried by itself.
+# `theseus mcp` lists the servers and tools.
 # A changed tool (its name, schema, or description) is ledgered and noticed.
 # [mcp.servers.github]                  # a server Theseus starts, over stdio
 # command = ["github-mcp-server", "stdio"]   # its argv, run with no shell, in its own process group; stderr to <state>/mcp/github.log

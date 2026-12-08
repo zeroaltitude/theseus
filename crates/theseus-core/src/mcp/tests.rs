@@ -176,8 +176,8 @@ async fn a_crash_restarts_after_one_then_five_seconds_then_fails_until_restarted
     let st = s.status();
     assert_eq!((st.state.as_str(), st.crashes), ("failed", 3));
     assert!(st.last_error.unwrap().contains("status 3"));
-    // Failed stays failed.
-    tokio::time::sleep(Duration::from_secs(3_600)).await;
+    // Failed stays failed until its slow retry's first turn, ten minutes on (`retry.rs`).
+    tokio::time::sleep(Duration::from_secs(9 * 60)).await;
     settle().await;
     assert_eq!(connect.connects.load(Ordering::SeqCst), 3);
     // A call to it says so at once, and how to start it again.
@@ -1203,6 +1203,7 @@ mod oauth_offered;
 mod offer_turn;
 mod prompt_owner;
 mod restart;
+mod retry;
 mod schema_fit;
 
 #[tokio::test]

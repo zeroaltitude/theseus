@@ -100,8 +100,37 @@ impl Fact for McpExited {
     }
 }
 
-/// A server crashed too often: it stays down until it is started again (`mcp.restart`: `theseus mcp
-/// restart`, or the tool of the same name in the owner's own conversation).
+/// A failed server's slow retry (issue 81) came up: said once, in the narrative. No ledger row: the
+/// start's own rows (`mcp.started`, `mcp.ready`) are the record.
+pub struct McpRetried {
+    pub server: String,
+    pub tries: usize,
+    pub tools: usize,
+}
+
+impl McpRetried {
+    /// The sentence.
+    pub fn words(&self) -> String {
+        format!(
+            "MCP server {} is back: it came up on its own, at {}, with {}.",
+            self.server,
+            match self.tries {
+                1 => "its first retry".to_string(),
+                n => format!("retry number {n}"),
+            },
+            count(self.tools as u64, "tool", "tools"),
+        )
+    }
+}
+
+impl Fact for McpRetried {
+    fn narrate(&self, say: &mut Say<'_>) {
+        say.line(Tool, self.words());
+    }
+}
+
+/// A server crashed too often: it is parked, and started again by a restart (`theseus mcp restart`, or
+/// the tool of the same name in the owner's own conversation) or by its slow retry (issue 81).
 pub struct McpFailed {
     pub server: String,
     pub why: String,
@@ -119,9 +148,9 @@ impl Fact for McpFailed {
         say.line(
             Tool,
             format!(
-                "MCP server {} failed: {} within 10 minutes, the last {}. It stays down until it \
-                 is started again: ask Theseus for it in a private chat (the `mcp_restart` tool), \
-                 or run `theseus mcp restart {}`.",
+                "MCP server {} failed ({} so far: three within 10 minutes, or a retry that came up \
+                 and fell over again), the last {}. Theseus tries it again by itself every 10 to 30 \
+                 minutes; to start it now, ask Theseus for it in a private chat (the `mcp_restart` tool), or run `theseus mcp restart {}`.",
                 self.server,
                 count(self.crashes, "crash", "crashes"),
                 self.why,

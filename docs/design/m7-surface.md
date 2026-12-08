@@ -182,9 +182,10 @@ auth_secret = "docs_mcp_token"          # sent as a bearer token
   - Then `initialize` (the protocol revision is negotiated; v1 declares no sampling, elicitation, or roots),
     `notifications/initialized`, `tools/list`, and `prompts/list` when the server has prompts.
 - **States:** `starting`, `ready`, `exited`, `restarting`, `failed`. A crash restarts after 1 s, then 5 s,
-  then 30 s. A third crash within 10 minutes leaves it `failed`, with the reason, until
+  then 30 s. A third crash within 10 minutes leaves it `failed`, with the reason, and it is tried again on its own,
+  one start each time, after about 10, 18, then 27 minutes (never over 30; issue 81, `docs/design/mcp-retry.md`);
   `theseus mcp restart <name>`, or the owner's asking for it in his own private conversation (the `mcp.restart`
-  tool, issue 70; `docs/design/mcp-restart.md`).
+  tool, issue 70; `docs/design/mcp-restart.md`), starts it at once.
 - **Stop.** `theseus shutdown` sends SIGTERM to each server's process group and does not wait, because
   shutdown never waits. A server whose stdin closes ends on its own.
 - **`list_changed`** makes the board list again. The new list applies from the next turn's start, never
