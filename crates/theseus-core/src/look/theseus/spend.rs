@@ -85,10 +85,18 @@ pub(super) fn words(core: &Core, i: &Input, class: PlaceClass, cuts: &Cuts) -> (
     };
     let r = match core.ledger_spend(a.params) {
         Ok(r) => r,
-        Err(f) => return (format!("Spend: it could not be read: {}.\n", f.message), false),
+        Err(f) => {
+            return (
+                format!("Spend: it could not be read: {}.\n", f.message),
+                false,
+            )
+        }
     };
     if r.building {
-        return ("Spend: the ledger's index is being rebuilt: ask again in a minute.\n".into(), false);
+        return (
+            "Spend: the ledger's index is being rebuilt: ask again in a minute.\n".into(),
+            false,
+        );
     }
     if r.no_cost_recorded {
         return (
@@ -135,12 +143,22 @@ pub(super) fn words(core: &Core, i: &Input, class: PlaceClass, cuts: &Cuts) -> (
             if g.sessions == 1 { "" } else { "s" }
         );
         if let Some(h) = g.held {
-            let _ = write!(out, " · holds {h} session{} in all (imported ones have no cost recorded)", if h == 1 { "" } else { "s" });
+            let _ = write!(
+                out,
+                " · holds {h} session{} in all (imported ones have no cost recorded)",
+                if h == 1 { "" } else { "s" }
+            );
         }
         out.push('\n');
     }
     if r.more > 0 {
-        let _ = writeln!(out, "… and {} more group{}, ${:.4}", r.more, if r.more == 1 { "" } else { "s" }, r.more_usd);
+        let _ = writeln!(
+            out,
+            "… and {} more group{}, ${:.4}",
+            r.more,
+            if r.more == 1 { "" } else { "s" },
+            r.more_usd
+        );
     }
     if r.overlaps {
         out.push_str("A session counts under each topic it holds, so the groups can add to more than the total.\n");

@@ -16,7 +16,6 @@ mod agenda;
 mod answer;
 mod board;
 mod budgets;
-mod spend;
 mod card_cmd;
 mod census;
 mod chat_cmd;
@@ -80,6 +79,7 @@ mod routine;
 mod self_cmd;
 #[cfg(test)]
 mod spawn_args_tests;
+mod spend;
 mod standing_cmd;
 mod status;
 mod status_notify;

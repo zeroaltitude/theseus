@@ -19,7 +19,9 @@ fn rig() -> Rig {
 fn put(r: &Rig, at: u64, kind: &str, session: &str, data: Value) {
     r.core
         .store
-        .append_ledger(&json!({"at_unix_ms": at, "kind": kind, "session_id": session, "data": data}))
+        .append_ledger(
+            &json!({"at_unix_ms": at, "kind": kind, "session_id": session, "data": data}),
+        )
         .unwrap();
 }
 
@@ -37,18 +39,45 @@ async fn look(r: &Rig, sid: &str, input: Value) -> (ResultStatus, String, bool) 
 async fn the_owner_reads_the_ledger_and_the_spend_and_text_from_outside_is_marked() {
     let r = rig();
     let t = theseus_protocol::now_unix_ms() - 120_000;
-    put(&r, t, "tool.job_started", "ses_one", json!({"pid": 9, "argv": ["sh", "-c", ARGV]}));
-    put(&r, t + 1, "tool.notified", "ses_one", json!({"tool": "proc.run", "summary": SAID}));
-    put(&r, t + 2, "turn.ended", "ses_one", json!({"loops": 1, "tool_calls": 0, "cost_usd": 0.3, "elapsed_ms": 10, "stop_reason": "end_turn", "model": "m-big"}));
+    put(
+        &r,
+        t,
+        "tool.job_started",
+        "ses_one",
+        json!({"pid": 9, "argv": ["sh", "-c", ARGV]}),
+    );
+    put(
+        &r,
+        t + 1,
+        "tool.notified",
+        "ses_one",
+        json!({"tool": "proc.run", "summary": SAID}),
+    );
+    put(
+        &r,
+        t + 2,
+        "turn.ended",
+        "ses_one",
+        json!({"loops": 1, "tool_calls": 0, "cost_usd": 0.3, "elapsed_ms": 10, "stop_reason": "end_turn", "model": "m-big"}),
+    );
     let sid = r.session();
     let (status, plain, outside) = look(&r, &sid, json!({"what": ["ledger"], "since": "1h"})).await;
     assert_eq!(status, ResultStatus::Ok, "{plain}");
-    assert!(plain.contains("tool.job_started") && plain.contains("pid 9"), "{plain}");
+    assert!(
+        plain.contains("tool.job_started") && plain.contains("pid 9"),
+        "{plain}"
+    );
     assert!(!plain.contains(ARGV) && !plain.contains(SAID), "{plain}");
     assert!(!outside, "a plain row holds no text from outside");
     assert!(r.asked().is_empty(), "no card: {:?}", r.asked());
 
-    put(&r, t + 3, "action.failed", "ses_one", json!({"producer": "harness:proc.run", "duration_ms": 4, "failure": "exit", "exit_code": 1, "detail": {"error": "INVENTED-FAILURE words"}}));
+    put(
+        &r,
+        t + 3,
+        "action.failed",
+        "ses_one",
+        json!({"producer": "harness:proc.run", "duration_ms": 4, "failure": "exit", "exit_code": 1, "detail": {"error": "INVENTED-FAILURE words"}}),
+    );
     let sid = r.session();
     let (_, counted, outside) = look(
         &r,
@@ -56,7 +85,11 @@ async fn the_owner_reads_the_ledger_and_the_spend_and_text_from_outside_is_marke
         json!({"what": ["ledger"], "kind": "action.", "since": "1h", "by": "tool"}),
     )
     .await;
-    assert!(counted.contains("- proc.run · 1 · newest action.failed") && counted.contains("\"INVENTED-FAILURE words\""), "{counted}");
+    assert!(
+        counted.contains("- proc.run · 1 · newest action.failed")
+            && counted.contains("\"INVENTED-FAILURE words\""),
+        "{counted}"
+    );
     assert!(outside, "a failure's words are text from outside");
 
     let row = json!({"at_unix_ms": t + 4, "kind": "judge.call", "session_id": "ses_one", "data": {
@@ -70,14 +103,27 @@ async fn the_owner_reads_the_ledger_and_the_spend_and_text_from_outside_is_marke
         .append(&[NewRecord::json(kinds::LEDGER, Some("jdg_0192abcd"), &row).unwrap()])
         .unwrap();
     let sid = r.session();
-    let (_, opened, outside) = look(&r, &sid, json!({"what": ["ledger"], "id": "jdg_0192abcd"})).await;
-    assert!(opened.contains("- work_state → progressing (90%) · band act 0.90") && opened.contains("\"INVENTED-MESSAGE-TEXT\""), "{opened}");
+    let (_, opened, outside) =
+        look(&r, &sid, json!({"what": ["ledger"], "id": "jdg_0192abcd"})).await;
+    assert!(
+        opened.contains("- work_state → progressing (90%) · band act 0.90")
+            && opened.contains("\"INVENTED-MESSAGE-TEXT\""),
+        "{opened}"
+    );
     assert!(outside, "a judgment's context is text from outside");
 
     let sid = r.session();
-    let (status, spent, outside) = look(&r, &sid, json!({"what": ["spend"], "by": "model", "since": "1h"})).await;
+    let (status, spent, outside) = look(
+        &r,
+        &sid,
+        json!({"what": ["spend"], "by": "model", "since": "1h"}),
+    )
+    .await;
     assert_eq!(status, ResultStatus::Ok, "{spent}");
-    assert!(spent.contains("- m-big · $0.3000 · 1 turn · 1 session"), "{spent}");
+    assert!(
+        spent.contains("- m-big · $0.3000 · 1 turn · 1 session"),
+        "{spent}"
+    );
     assert!(!outside);
 }
 
@@ -99,7 +145,8 @@ async fn a_task_is_given_neither_the_ledger_nor_the_spend() {
             notify_done: false,
         });
         r.core.store.put_session(&rec.session_id, &rec).unwrap();
-        r.turn_with("look_theseus", &rec.session_id, json!({"what": [part]})).await;
+        r.turn_with("look_theseus", &rec.session_id, json!({"what": [part]}))
+            .await;
         let (status, text) = r.result(&rec.session_id);
         assert_eq!(status, ResultStatus::Error, "{text}");
         assert!(text.contains("not for a task"), "{text}");

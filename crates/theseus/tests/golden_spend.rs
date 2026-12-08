@@ -91,7 +91,8 @@ fn golden(name: &str, got: &str) {
 const S: &str = "ses_lighthouse";
 
 fn group(key: &str, label: &str, usd: f64, turns: u64, sessions: u64, held: Option<u64>) -> Value {
-    let mut g = json!({"key": key, "label": label, "usd": usd, "turns": turns, "sessions": sessions});
+    let mut g =
+        json!({"key": key, "label": label, "usd": usd, "turns": turns, "sessions": sessions});
     if let Some(h) = held {
         g["held"] = json!(h);
     }
@@ -114,8 +115,13 @@ fn ledger_sends_its_window() {
         "ledger_window",
         &run(
             &[
-                "ledger", "-k", "action.failed", "--since", "2026-12-01T00:00:00-07:00",
-                "--until", "2026-12-02T00:00:00-07:00",
+                "ledger",
+                "-k",
+                "action.failed",
+                "--since",
+                "2026-12-01T00:00:00-07:00",
+                "--until",
+                "2026-12-02T00:00:00-07:00",
             ],
             Some(rows),
             None,
@@ -139,7 +145,13 @@ fn spend_by_day_and_by_person_print_a_table_and_the_total() {
     golden(
         "spend_by_day",
         &run(
-            &["budgets", "--by", "day", "--since", "2026-12-01T00:00:00-07:00"],
+            &[
+                "budgets",
+                "--by",
+                "day",
+                "--since",
+                "2026-12-01T00:00:00-07:00",
+            ],
             Some(days),
             None,
         ),
@@ -159,11 +171,20 @@ fn spend_by_day_and_by_person_print_a_table_and_the_total() {
         "spend_by_person",
         &run(&["budgets", "--by", "person"], Some(people), None),
     );
-    let mut topics = spend("topic", vec![group("topic:harbor", "Harbor", 1.0, 8, 2, Some(9468))], 1.75, 16, 4);
+    let mut topics = spend(
+        "topic",
+        vec![group("topic:harbor", "Harbor", 1.0, 8, 2, Some(9468))],
+        1.75,
+        16,
+        4,
+    );
     topics["overlaps"] = json!(true);
     topics["more"] = json!(3);
     topics["more_usd"] = json!(0.5);
-    golden("spend_by_topic", &run(&["budgets", "--by", "topic", "-n", "1"], Some(topics), None));
+    golden(
+        "spend_by_topic",
+        &run(&["budgets", "--by", "topic", "-n", "1"], Some(topics), None),
+    );
 }
 
 /// A window alone groups by day; an imported session says it has no cost recorded, not zero; a window with no
@@ -171,7 +192,14 @@ fn spend_by_day_and_by_person_print_a_table_and_the_total() {
 #[test]
 fn a_window_alone_is_by_day_and_an_imported_session_is_not_zero() {
     let none = spend("day", vec![], 0.0, 0, 0);
-    golden("spend_none", &run(&["budgets", "--since", "2026-12-01T00:00:00-07:00"], Some(none), None));
+    golden(
+        "spend_none",
+        &run(
+            &["budgets", "--since", "2026-12-01T00:00:00-07:00"],
+            Some(none),
+            None,
+        ),
+    );
     let mut imported = spend("day", vec![], 0.0, 0, 0);
     imported["no_cost_recorded"] = json!(true);
     golden(

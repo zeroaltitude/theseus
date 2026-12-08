@@ -29,8 +29,8 @@ use serde_json::{json, Value};
 use crate::scrub::{Cuts, Scrubber};
 use crate::secrets::{SecretState, Source};
 use crate::turn::Target;
-use theseus_protocol::PlaceClass;
 use crate::Core;
+use theseus_protocol::PlaceClass;
 
 mod journal;
 mod ledger;
@@ -137,7 +137,9 @@ pub(super) fn ask_of(input: &Value) -> Result<Ask, String> {
         return Err("`min_confidence` is for the `proposals` part: name it in `what`".into());
     }
     if i.since.is_some() && !log && !led && !spnd {
-        return Err("`since` is for the `log`, `ledger` and `spend` parts: name one in `what`".into());
+        return Err(
+            "`since` is for the `log`, `ledger` and `spend` parts: name one in `what`".into(),
+        );
     }
     if i.contains.is_some() && !log && !onto {
         return Err("`match` is for the `log` and `ontology` parts: name one in `what`".into());
@@ -147,7 +149,10 @@ pub(super) fn ask_of(input: &Value) -> Result<Ask, String> {
     }
     let paged = [proposals, log, led, spnd].iter().filter(|p| **p).count();
     if i.limit.is_some() && paged == 0 {
-        return Err("`limit` is for the `proposals`, `log`, `ledger` and `spend` parts: name one in `what`".into());
+        return Err(
+            "`limit` is for the `proposals`, `log`, `ledger` and `spend` parts: name one in `what`"
+                .into(),
+        );
     }
     if i.limit.is_some() && paged > 1 {
         return Err("`limit` is one part's page, and this call asks for several: ask for them in separate calls".into());
@@ -288,7 +293,10 @@ pub(super) async fn programs(
         outside = titled;
     }
     // The ledger and the spend are store reads, on the blocking pool; each says whether it printed stored text.
-    for part in ["ledger", "spend"].into_iter().filter(|p| parts.contains(p)) {
+    for part in ["ledger", "spend"]
+        .into_iter()
+        .filter(|p| parts.contains(p))
+    {
         let (core, scrubber, input) = (core.clone(), scrubber.clone(), input.clone());
         let read = tokio::task::spawn_blocking(move || {
             let cuts = scrubber.cuts();
@@ -301,7 +309,8 @@ pub(super) async fn programs(
             }
         })
         .await;
-        let (said, stored) = read.unwrap_or_else(|e| (format!("The {part} could not be read: {e}\n"), false));
+        let (said, stored) =
+            read.unwrap_or_else(|e| (format!("The {part} could not be read: {e}\n"), false));
         out.push_str(&said);
         out.push('\n');
         outside |= stored;

@@ -43,10 +43,17 @@ const BOOKING: [&str; 2] = ["turn.ended", "turn.failed"];
 const UNKNOWN: &str = "unknown";
 
 /// A sum of dollars at the micro-dollar the budgets are kept in. Floating sums differ in their last bits by the order
-/// they are added in; both readers of a lifetime figure (this and `budget.list`'s total) round to the micro, so the
-/// same dollars print as the same cents.
+/// they are added in, so a total is never a float sum of turns: each SESSION's turns are added in the order they were
+/// booked (the order `SessionRecord::cost_usd` adds them in, so its bits are the same), each session's figure is
+/// rounded to a whole micro-dollar, and the total is the integer sum of those (`whole_micros`). `budget.list`'s
+/// lifetime total is made the same way, so the two print the same cents whatever the sessions' fractions.
 pub(crate) fn micros(usd: f64) -> f64 {
-    (usd * 1e6).round() / 1e6
+    whole_micros(usd) as f64 / 1e6
+}
+
+/// `usd` as whole micro-dollars.
+pub(crate) fn whole_micros(usd: f64) -> i64 {
+    (usd * 1e6).round() as i64
 }
 
 /// One booked turn.
@@ -102,13 +109,14 @@ impl Core {
             return Ok(out);
         };
         let mut sessions = HashSet::new();
+        let mut per_session: HashMap<String, f64> = HashMap::new();
         let mut groups: HashMap<String, Acc> = HashMap::new();
         let mut keyer = Keyer::new(self, by)?;
         for t in &turns {
             out.turns += 1;
             sessions.insert(t.session.clone());
             match t.usd {
-                Some(usd) => out.total_usd += usd,
+                Some(usd) => *per_session.entry(t.session.clone()).or_insert(0.0) += usd,
                 None => out.turns_without_cost += 1,
             }
             for (key, label, held) in keyer.keys(self, t) {
@@ -123,7 +131,7 @@ impl Core {
             }
         }
         out.sessions = sessions.len() as u64;
-        out.total_usd = micros(out.total_usd);
+        out.total_usd = per_session.values().map(|&s| whole_micros(s)).sum::<i64>() as f64 / 1e6;
         out.overlaps = by == "topic";
         let mut all: Vec<SpendGroup> = groups
             .into_iter()
@@ -205,7 +213,11 @@ impl Core {
                     continue;
                 }
                 // A turn is booked once: the first row that says so is its books.
-                if row.turn_id.as_ref().is_some_and(|t| !seen.insert(t.clone())) {
+                if row
+                    .turn_id
+                    .as_ref()
+                    .is_some_and(|t| !seen.insert(t.clone()))
+                {
                     continue;
                 }
                 turns.push(Booked {
@@ -328,10 +340,9 @@ impl Keyer {
                     .into_iter()
                     .filter(|m| m.kind() == "topic")
                     .map(|m| {
-                        let name = o.category(&m.category).map_or_else(
-                            || m.category.to_string(),
-                            |c| c.name.clone(),
-                        );
+                        let name = o
+                            .category(&m.category)
+                            .map_or_else(|| m.category.to_string(), |c| c.name.clone());
                         (m.category.to_string(), name)
                     })
                     .collect()

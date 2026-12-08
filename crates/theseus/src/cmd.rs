@@ -1844,7 +1844,11 @@ pub async fn ledger(
     window: (Option<String>, Option<String>),
 ) -> Result<()> {
     let now = theseus_protocol::now_unix_ms();
-    let when = |t: &Option<String>| t.as_deref().map(|t| crate::postmortem::when(t, now)).transpose();
+    let when = |t: &Option<String>| {
+        t.as_deref()
+            .map(|t| crate::postmortem::when(t, now))
+            .transpose()
+    };
     let (since_ms, until_ms) = (when(&window.0)?, when(&window.1)?);
     if let (Some(s), Some(u)) = (since_ms, until_ms) {
         anyhow::ensure!(u >= s, "--until is before --since");

@@ -167,8 +167,6 @@ mod tests_ledger_rows;
 #[cfg(test)]
 mod tests_ledger_verify;
 #[cfg(test)]
-mod tests_spend;
-#[cfg(test)]
 mod tests_lists;
 #[cfg(test)]
 mod tests_live_pin;
@@ -217,6 +215,8 @@ mod tests_self_view;
 mod tests_session_find;
 #[cfg(test)]
 mod tests_session_states;
+#[cfg(test)]
+mod tests_spend;
 #[cfg(test)]
 mod tests_standing_proposals;
 #[cfg(test)]

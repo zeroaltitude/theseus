@@ -43,7 +43,11 @@ impl SpendArgs {
 
     /// The daemon's params, with the times read against `now`.
     pub fn params(&self, now: u64) -> Result<LedgerSpendParams> {
-        let when = |t: &Option<String>| t.as_deref().map(|t| crate::postmortem::when(t, now)).transpose();
+        let when = |t: &Option<String>| {
+            t.as_deref()
+                .map(|t| crate::postmortem::when(t, now))
+                .transpose()
+        };
         let (since_ms, until_ms) = (when(&self.since)?, when(&self.until)?);
         if let (Some(s), Some(u)) = (since_ms, until_ms) {
             if u < s {
@@ -91,16 +95,19 @@ pub fn table(r: &LedgerSpendResult) -> String {
     if r.groups.is_empty() {
         out.push_str("no turns\n");
     } else {
-        out.push_str(&format!("{:<44} {:>10} {:>7} {:>9}\n", "", "spent", "turns", "sessions"));
+        out.push_str(&format!(
+            "{:<44} {:>10} {:>7} {:>9}\n",
+            "", "spent", "turns", "sessions"
+        ));
     }
     for g in &r.groups {
         let name = match g.key == g.label {
             true => g.label.clone(),
             false => format!("{} ({})", g.label, g.key),
         };
-        let held = g
-            .held
-            .map_or(String::new(), |h| format!("  holds {h} in all (imported: no cost recorded)"));
+        let held = g.held.map_or(String::new(), |h| {
+            format!("  holds {h} in all (imported: no cost recorded)")
+        });
         out.push_str(&format!(
             "{:<44} {:>10} {:>7} {:>9}{held}\n",
             clip(&name, 44),
@@ -133,7 +140,10 @@ pub fn table(r: &LedgerSpendResult) -> String {
 /// `s` cut to `n` characters, an ellipsis marking the cut.
 fn clip(s: &str, n: usize) -> String {
     match s.chars().count() > n {
-        true => format!("{}…", s.chars().take(n.saturating_sub(1)).collect::<String>()),
+        true => format!(
+            "{}…",
+            s.chars().take(n.saturating_sub(1)).collect::<String>()
+        ),
         false => s.to_string(),
     }
 }

@@ -914,6 +914,8 @@ mod tests_code;
 #[cfg(test)]
 pub(crate) mod tests_hold;
 #[cfg(test)]
+mod tests_ledger_look;
+#[cfg(test)]
 mod tests_look;
 #[cfg(test)]
 mod tests_look_fields;
@@ -925,8 +927,6 @@ mod tests_machine;
 mod tests_ontology_look;
 #[cfg(test)]
 mod tests_own_command;
-#[cfg(test)]
-mod tests_ledger_look;
 #[cfg(test)]
 mod tests_person_look;
 #[cfg(test)]
