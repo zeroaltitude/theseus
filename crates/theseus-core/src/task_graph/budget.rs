@@ -125,7 +125,8 @@ pub fn by_words(tc: &TurnCtx<'_>, input: &Value) -> Result<String, Why> {
     let (i, to) = read_in(input).map_err(|_| "the call is not one budget change")?;
     let said = i.said.as_deref().ok_or("the call cites no message of his")?;
     let ev = Records::of(tc);
-    let said = &said_node(&ev, said).ok_or("the call cites no message of this turn's own")?;
+    let said = said_node(&ev, said).ok_or("the call cites no message of this turn's own")?;
+    let said = said.as_str();
     let all = super::all(tc.store).map_err(|_| "the task graph cannot be read")?;
     let rec = super::resolve(&all, &i.id).map_err(|_| "the call does not name one task")?;
     let now = limit_of(tc, rec).ok_or("the task has no running session")?;
@@ -345,6 +346,15 @@ pub fn run<'a>(
         (Err(_), Some(said)) if owner_message(tc, said) => Some(said),
         _ => None,
     };
+    // His yes at a card for a call that cited nothing: the card was the question put to him for the
+    // message that began this turn, as a settings question is (issue 22), so those words are set aside too.
+    if spent_node.is_none() && approved {
+        if let Some(core) = &core {
+            if let Some(node) = core.turn_input(tc.turn_id) {
+                core.settled_by_act(tc.session_id, &node);
+            }
+        }
+    }
     if let Some(node) = spent_node {
         done.records.push(
             NewRecord::json(

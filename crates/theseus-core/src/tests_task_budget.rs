@@ -58,7 +58,7 @@ fn script(req: &ProviderRequest, mode: &str) -> Scripted {
         return task_turn(req, mode);
     }
     if answered(req).is_some() {
-        return Scripted::text(format!("RESULT {}", tool_text(req)));
+        return Scripted::text(&format!("RESULT {}", tool_text(req)));
     }
     match mode.split('|').collect::<Vec<_>>().as_slice() {
         ["open", budget] => create(budget.parse().unwrap()),

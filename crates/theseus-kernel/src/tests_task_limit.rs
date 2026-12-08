@@ -93,7 +93,7 @@ fn a_budget_change_that_is_refused_writes_nothing() {
     let (_, parent, g) = following(&w);
     let t = open(&w, &g, 80_000);
     let before = w.kernel.store().last_position();
-    let said = |r: anyhow::Result<LimitChanged>| format!("{:#}", r.unwrap_err());
+    let said = |r: anyhow::Result<crate::task_limit::LimitChanged>| format!("{:#}", r.unwrap_err());
     assert!(said(w.kernel.change_task_limit(&t.id, 0, "x")).contains("more than $0"));
     assert!(said(w.kernel.change_task_limit(&t.id, 80_000, "x")).contains("already"));
     assert!(said(w.kernel.change_task_limit(&parent.id, 10, "x")).contains("not a task"));
