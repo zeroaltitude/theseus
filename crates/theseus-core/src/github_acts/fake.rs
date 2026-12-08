@@ -24,6 +24,8 @@ pub struct Comment {
     pub body: String,
     pub mine: bool,
     pub review: bool,
+    /// A review reply's thread's first comment, as GitHub's `replyTo` names it.
+    pub reply_to: Option<String>,
 }
 
 #[derive(Default)]
@@ -89,7 +91,7 @@ impl Fake {
         let mut st = self.st();
         st.comments.insert(
             first.clone(),
-            comment(repo, pr, "Please rename it.", false, true),
+            comment(repo, pr, "Please rename it.", false, true, None),
         );
         st.threads.insert(
             id.into(),
@@ -105,16 +107,29 @@ impl Fake {
     /// A comment of the owner's, a review reply in `thread` or else on the conversation.
     pub fn mine(&self, repo: &str, pr: u64, id: &str, body: &str, thread: Option<&str>) {
         let mut st = self.st();
-        st.comments
-            .insert(id.into(), comment(repo, pr, body, true, thread.is_some()));
+        let root = thread
+            .and_then(|t| st.threads.get(t))
+            .map(|t| t.comments[0].clone());
+        st.comments.insert(
+            id.into(),
+            comment(repo, pr, body, true, thread.is_some(), root),
+        );
         if let Some(t) = thread.and_then(|t| st.threads.get_mut(t)) {
             t.comments.push(id.into());
         }
     }
 }
 
-fn comment(repo: &str, pr: u64, body: &str, mine: bool, review: bool) -> Comment {
+fn comment(
+    repo: &str,
+    pr: u64,
+    body: &str,
+    mine: bool,
+    review: bool,
+    reply_to: Option<String>,
+) -> Comment {
     Comment {
+        reply_to,
         repo: repo.into(),
         pr,
         body: body.into(),
@@ -197,8 +212,17 @@ impl State {
             if q.contains("addPullRequestReviewThreadReply") {
                 let t = self.threads.get(&s("t")).cloned().ok_or("no such thread")?;
                 let id = self.new_id("PRRC");
-                self.comments
-                    .insert(id.clone(), comment(&t.repo, t.pr, &s("b"), true, true));
+                self.comments.insert(
+                    id.clone(),
+                    comment(
+                        &t.repo,
+                        t.pr,
+                        &s("b"),
+                        true,
+                        true,
+                        t.comments.first().cloned(),
+                    ),
+                );
                 self.threads
                     .get_mut(&s("t"))
                     .unwrap()
@@ -218,7 +242,7 @@ impl State {
                     .ok_or("no such subject")?;
                 let id = self.new_id("IC");
                 self.comments
-                    .insert(id.clone(), comment(&repo, pr, &s("b"), true, false));
+                    .insert(id.clone(), comment(&repo, pr, &s("b"), true, false, None));
                 return Ok(json!({"addComment": {"commentEdge": {"node": self.shown(&id)}}}));
             }
             if q.contains("deleteIssueComment") || q.contains("deletePullRequestReviewComment") {
@@ -269,6 +293,7 @@ impl State {
                 "__typename": if c.review { "PullRequestReviewComment" } else { "IssueComment" },
                 "body": c.body,
                 "viewerDidAuthor": c.mine,
+                "replyTo": c.reply_to.as_ref().map(|r| json!({"id": r})),
                 "pullRequest": {"number": c.pr, "repository": {"nameWithOwner": c.repo}},
             }}));
         }

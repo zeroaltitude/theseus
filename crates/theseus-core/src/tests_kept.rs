@@ -269,7 +269,6 @@ fn posture(core: &Core, sid: &str, path: &Path) -> String {
         session: Some(sid),
         ctx: &core.tools.ctx,
         routine: None,
-        github: None,
     };
     let (d, _) = core
         .tools

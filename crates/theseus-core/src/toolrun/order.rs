@@ -46,8 +46,6 @@ pub(crate) struct At<'a> {
     /// The grant of the routine whose run this call is in (theseus-52tut):
     /// none for any other session.
     pub routine: Option<&'a std::sync::Arc<crate::routine::grant::Grant>>,
-    /// A GitHub act's grant that covers this call, in words (issue 92): none for any other call.
-    pub github: Option<&'a str>,
 }
 
 /// A layer of the order after the place's refusal, as `order` hands each
@@ -188,7 +186,8 @@ impl ToolRuntime {
             crate::routine::grant::gate(self, at, tool, plan, input, bound.l1(), decision);
         seen(Layer::Routine, &decision);
         // A GitHub act asks, unless its session's grant covers it (issue 92).
-        let decision = crate::github_acts::grant::gate(self, at, tool, plan, bound.l1(), decision);
+        let decision =
+            crate::github_acts::grant::gate(self, at, tool, plan, input, bound.l1(), decision);
         seen(Layer::Github, &decision);
         // A literal loopback or LAN address is told, not asked (issue 57), but in a shared place
         // it keeps its card, which no layer above may lower.

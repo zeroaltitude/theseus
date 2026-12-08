@@ -117,32 +117,40 @@ pub fn of_pattern(pattern: &str) -> Option<(String, String)> {
 }
 
 impl ToolRuntime {
-    /// What the gate reads for an act's call before the order: the grant that covers it, in
-    /// words, or none. The pull request's author is asked of GitHub (once, then kept) only for
-    /// a listed repository on a call the wall lets through, so an offer can name it.
-    pub(crate) async fn github_cover(
+    /// Before the order, for an act's call: its pull request's author, asked of GitHub once and
+    /// kept, so the order's layer ([`gate`]) and the card's offer can name it. Only for a listed
+    /// repository on a call the wall lets through; a failure leaves it unknown, and the call asks.
+    pub(crate) async fn github_author(
         &self,
         tc: &crate::toolrun::TurnCtx<'_>,
         tool: &dyn Tool,
         input: &Value,
-    ) -> Option<String> {
-        let acts = self.github.as_ref()?;
-        if !is_act(tool.name()) || super::refusal(Some(acts), tc, tool.name(), input).is_some() {
-            return None;
-        }
-        let (repo, pr) = super::target(input)?;
-        let author = match acts.author(&repo, pr).await {
-            Ok(a) => a,
-            Err(e) => {
-                tracing::warn!(error = %e.message, "a pull request's author was not read for an act's grant");
-                return None;
-            }
+    ) {
+        let Some(acts) = self.github.as_ref() else {
+            return;
         };
-        let now = theseus_protocol::now_unix_ms();
-        acts.grants
-            .cover(tc.session_id, &repo, &author, now)
-            .map(|g| g.words())
+        if !is_act(tool.name()) || super::refusal(Some(acts), tc, tool.name(), input).is_some() {
+            return;
+        }
+        let Some((repo, pr)) = super::target(input) else {
+            return;
+        };
+        if let Err(e) = acts.author(&repo, pr).await {
+            tracing::warn!(error = %e.message, "a pull request's author was not read for an act");
+        }
     }
+}
+
+/// The grant of the call's session that covers an act's call, in words: its repository, and the
+/// author the gate read for its pull request. None with no session (`policy.explain`'s probe).
+fn covering(rt: &ToolRuntime, at: &At<'_>, input: &Value) -> Option<String> {
+    let acts = rt.github.as_ref()?;
+    let (repo, pr) = super::target(input)?;
+    let author = acts.known_author(&repo, pr)?;
+    let now = theseus_protocol::now_unix_ms();
+    acts.grants
+        .cover(at.session?, &repo, &author, now)
+        .map(|g| g.words())
 }
 
 /// The gate's layer for an act (see the module's doc): it asks, unless the session's grant
@@ -153,6 +161,7 @@ pub(crate) fn gate(
     at: &At<'_>,
     tool: &dyn Tool,
     plan: &Plan,
+    input: &Value,
     l1: bool,
     d: Decision,
 ) -> Decision {
@@ -170,7 +179,7 @@ pub(crate) fn gate(
     if other_asked && d.posture == Posture::Approve {
         return d;
     }
-    match at.github.filter(|_| !other_asked) {
+    match (!other_asked).then(|| covering(rt, at, input)).flatten() {
         Some(words) => {
             let rule = format!("{name} — notify ({SETTING}{words})");
             Decision {

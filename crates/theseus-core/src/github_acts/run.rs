@@ -11,8 +11,8 @@ use super::api::{whose, Failed};
 use super::tool::{Input, Kind, MAX_BODY};
 use super::{Acts, JUDGMENT};
 
-const THREAD: &str = "query($t:ID!){node(id:$t){__typename ... on PullRequestReviewThread{isResolved pullRequest{number repository{nameWithOwner}} comments(first:100){nodes{id}}}}}";
-const COMMENT_OF: &str = "query($c:ID!){node(id:$c){__typename ... on IssueComment{body viewerDidAuthor pullRequest{number repository{nameWithOwner}}} ... on PullRequestReviewComment{body viewerDidAuthor pullRequest{number repository{nameWithOwner}}}}}";
+const THREAD: &str = "query($t:ID!){node(id:$t){__typename ... on PullRequestReviewThread{isResolved pullRequest{number repository{nameWithOwner}} comments(first:1){nodes{id}}}}}";
+const COMMENT_OF: &str = "query($c:ID!){node(id:$c){__typename ... on IssueComment{body viewerDidAuthor pullRequest{number repository{nameWithOwner}}} ... on PullRequestReviewComment{body viewerDidAuthor replyTo{id} pullRequest{number repository{nameWithOwner}}}}}";
 const REPLY: &str = "mutation($t:ID!,$b:String!){addPullRequestReviewThreadReply(input:{pullRequestReviewThreadId:$t,body:$b}){comment{id url body}}}";
 const RESOLVE: &str =
     "mutation($t:ID!){resolveReviewThread(input:{threadId:$t}){thread{isResolved}}}";
@@ -97,22 +97,17 @@ impl Acts {
         }
     }
 
-    /// The thread the call names, checked to be in its pull request: whether it is resolved,
-    /// and its comments' ids in order.
-    async fn thread(&self, i: &Input, thread: &str) -> Result<(bool, Vec<String>), Failed> {
+    /// The thread the call names, checked to be in its pull request: whether it is resolved, and
+    /// its first comment's id (every reply in it is a reply to that one).
+    async fn thread(&self, i: &Input, thread: &str) -> Result<(bool, Option<String>), Failed> {
         let data = self.graphql(THREAD, json!({"t": thread})).await?;
         let n = &data["node"];
         if n["__typename"] != "PullRequestReviewThread" {
             return Err(refused(format!("{thread} is not a review thread")));
         }
         self.same_pull(i, n, thread)?;
-        let ids = n["comments"]["nodes"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|c| c["id"].as_str().map(str::to_string))
-            .collect();
-        Ok((n["isResolved"].as_bool().unwrap_or(false), ids))
+        let first = n["comments"]["nodes"][0]["id"].as_str().map(str::to_string);
+        Ok((n["isResolved"].as_bool().unwrap_or(false), first))
     }
 
     fn same_pull(&self, i: &Input, node: &Value, id: &str) -> Result<(), Failed> {
@@ -138,7 +133,7 @@ impl Acts {
                 i.repo,
                 i.pr,
                 c["url"].as_str().unwrap_or(""),
-                head(c["body"].as_str().unwrap_or(""))
+                head(&self.clean(c["body"].as_str().unwrap_or("")))
             ),
             inverse: Some((
                 Kind::Delete,
@@ -196,7 +191,7 @@ impl Acts {
                 i.repo,
                 i.pr,
                 c["url"].as_str().unwrap_or(""),
-                head(c["body"].as_str().unwrap_or(""))
+                head(&self.clean(c["body"].as_str().unwrap_or("")))
             ),
             inverse: Some((
                 Kind::Delete,
@@ -221,8 +216,11 @@ impl Acts {
                 "{id} is not the owner's own comment: only his own are deleted"
             )));
         }
+        // Its inverse posts its words back: a delete whose words could not be posted (too long, or
+        // holding a secret's value, which no act posts and no row keeps) is not made.
         let body = n["body"].as_str().unwrap_or("").to_string();
-        if body.trim().is_empty() || body.chars().count() > MAX_BODY {
+        let postable = self.postable(Some(&body)).is_ok();
+        if body.trim().is_empty() || body.chars().count() > MAX_BODY || !postable {
             return Err(refused(format!(
                 "{id}'s words could not be posted back, so it is not deleted here"
             )));
@@ -239,15 +237,14 @@ impl Acts {
                 )))
             }
             (true, Some(thread)) => {
-                let (_, ids) = self.thread(i, thread).await?;
-                match ids.iter().position(|c| c == id) {
-                    Some(0) => {
-                        return Err(refused(format!(
-                            "{id} begins its thread, and posting it back would not begin it again"
-                        )))
-                    }
-                    None => return Err(refused(format!("{id} is not in thread {thread}"))),
-                    Some(_) => {}
+                let (_, first) = self.thread(i, thread).await?;
+                if first.as_deref() == Some(id) {
+                    return Err(refused(format!(
+                        "{id} begins its thread, and posting it back would not begin it again"
+                    )));
+                }
+                if first.is_none() || n["replyTo"]["id"].as_str() != first.as_deref() {
+                    return Err(refused(format!("{id} is not in thread {thread}")));
                 }
                 (
                     Kind::Reply,

@@ -1342,8 +1342,8 @@ impl ToolRuntime {
             .and_then(|t| self.routines.grant_for(tc.kernel, tc.store, t));
         // A one-run grant ends with its turn: a later turn's call finds none (issue 64).
         crate::config_change::vault_use::once::end_other_turns(self, tc);
-        // A GitHub act's grant, which may ask GitHub for a pull request's author (issue 92).
-        let github = self.github_cover(tc, tool, &call.input).await;
+        // A GitHub act's pull request's author, which its grant and its offer name (issue 92).
+        self.github_author(tc, tool, &call.input).await;
         let at = order::At {
             place: tc.place(),
             labels: &|| crate::content_wait::flags_of(tc.store, tc.session_id),
@@ -1352,7 +1352,6 @@ impl ToolRuntime {
             session: Some(tc.session_id),
             ctx: &ctx,
             routine: routine_grant.as_ref(),
-            github: github.as_deref(),
         };
         // A shared place's call reaches only what the place may (the place
         // rule): the catalog offers nothing else, and this refuses it, in case.

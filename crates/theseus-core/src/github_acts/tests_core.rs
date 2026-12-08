@@ -375,8 +375,9 @@ async fn each_act_changes_github_and_its_recorded_inverse_undoes_it() {
 }
 
 /// A review reply of the owner's, deleted, is posted back in its own thread; a thread's first
-/// comment, another's comment and a comment of another pull request are not deleted, and GitHub
-/// hears no delete for them.
+/// comment, another's comment, a comment of another pull request, a reply named with a thread it is
+/// not in, and a comment whose words hold a secret's value (which no act would post back) are not
+/// deleted, and GitHub hears no delete for them.
 #[tokio::test]
 async fn a_delete_takes_only_the_owners_own_and_a_review_reply_goes_back_to_its_thread() {
     let at12 = |c: &str, t: Option<&str>| match t {
@@ -406,11 +407,18 @@ async fn a_delete_takes_only_the_owners_own_and_a_review_reply_goes_back_to_its_
             "github_thread_resolve",
             json!({"repo": REPO, "pr": 12, "thread": "PRRT_b"}),
         ),
+        call(
+            "t7",
+            "github_comment_delete",
+            at12("PRRC_new1", Some("PRRT_m")),
+        ),
+        call("t8", "github_comment_delete", at12("IC_secret", None)),
     ]
     .concat();
     let r = rig(script, unasked).await;
     r.gh.mine(REPO, 12, "PRRC_mine", "Done, thanks.", Some("PRRT_a"));
     r.gh.mine(REPO, 13, "IC_other_pr", "Mine, elsewhere.", None);
+    r.gh.mine(REPO, 12, "IC_secret", &format!("oops: {KEY}"), None);
     // A thread the owner began: its first comment is his.
     r.gh.thread(REPO, 12, "PRRT_m");
     r.gh.st().comments.get_mut("PRRT_m_c0").unwrap().mine = true;
@@ -422,6 +430,7 @@ async fn a_delete_takes_only_the_owners_own_and_a_review_reply_goes_back_to_its_
             body: "LGTM".into(),
             mine: false,
             review: false,
+            reply_to: None,
         },
     );
     let sid = r.dm();
@@ -455,6 +464,11 @@ async fn a_delete_takes_only_the_owners_own_and_a_review_reply_goes_back_to_its_
             "a thread of another pull request",
             "is not on example/repo#12",
         ),
+        (
+            "a reply named with another thread",
+            "is not in thread PRRT_m",
+        ),
+        ("one holding a secret", "could not be posted back"),
     ] {
         r.owners_turn(&sid, ask).await;
         let last = r.results(&sid).pop().unwrap();
@@ -463,9 +477,16 @@ async fn a_delete_takes_only_the_owners_own_and_a_review_reply_goes_back_to_its_
     }
     assert_eq!(deletes(), before, "GitHub heard no delete");
     assert!(!r.gh.st().threads["PRRT_b"].resolved);
+    let st = r.gh.st();
+    for kept in ["IC_theirs", "PRRT_m_c0", "PRRC_new1", "IC_secret"] {
+        assert!(st.comments.contains_key(kept), "{kept}");
+    }
+    drop(st);
     assert!(
-        r.gh.st().comments.contains_key("IC_theirs")
-            && r.gh.st().comments.contains_key("PRRT_m_c0")
+        !r.rows("github.acted")
+            .iter()
+            .any(|row| row.to_string().contains(KEY)),
+        "no row keeps the secret"
     );
 }
 
