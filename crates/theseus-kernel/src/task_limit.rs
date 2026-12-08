@@ -112,9 +112,7 @@ impl Kernel {
             .budget
             .reserved_micros
             .saturating_add(task.budget.held_unknown_micros);
-        let still = to
-            .saturating_sub(task.budget.spent_micros)
-            .max(in_flight);
+        let still = to.saturating_sub(task.budget.spent_micros).max(in_flight);
         let carved = match to > from {
             true => old.saturating_add(to - from).min(still),
             false => old.min(still),

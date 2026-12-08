@@ -258,8 +258,7 @@ pub(crate) fn owners_alone(tool: &str) -> bool {
 /// refused as the budget question's is.
 pub(crate) fn owners_alone_call(tool: &str, input: &serde_json::Value) -> bool {
     owners_alone(tool)
-        || (tool == crate::task_graph::tools::UPDATE
-            && crate::task_graph::budget::is_budget(input))
+        || (tool == crate::task_graph::tools::UPDATE && crate::task_graph::budget::is_budget(input))
 }
 
 /// Where a Discord card says an approval can also be answered: the owner's

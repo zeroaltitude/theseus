@@ -17,7 +17,10 @@ fn a_figure_is_read_in_dollars_and_in_words() {
 
 #[test]
 fn a_factor_is_read_from_his_word() {
-    assert_eq!(factors("I'm permitting you to go to double that budget"), vec![2.0]);
+    assert_eq!(
+        factors("I'm permitting you to go to double that budget"),
+        vec![2.0]
+    );
     assert_eq!(factors("Half of it is plenty"), vec![0.5]);
     assert_eq!(factors("triple it, or 4x"), vec![3.0, 4.0]);
     assert!(factors("keep it as it is").is_empty());
@@ -42,8 +45,15 @@ fn his_words_name_the_figure_or_the_factor_that_works_out_to_it() {
     assert!(!names("stop at double that", 18 * D, 9 * D));
     // Curly apostrophes refuse too, and two figures, or a figure and a factor, name nothing.
     assert!(!names("Don\u{2019}t double it", 18 * D, 9 * D));
-    assert!(!names("the invoice is $100; set this to $18", 18 * D, 9 * D));
+    assert!(!names(
+        "the invoice is $100; set this to $18",
+        18 * D,
+        9 * D
+    ));
     assert!(!names("double it, $18 is fine", 18 * D, 9 * D));
     assert!(!names("double it, or triple it", 18 * D, 9 * D));
-    assert!(names("$18 and 18 dollars", 18 * D, 9 * D), "one figure said twice");
+    assert!(
+        names("$18 and 18 dollars", 18 * D, 9 * D),
+        "one figure said twice"
+    );
 }

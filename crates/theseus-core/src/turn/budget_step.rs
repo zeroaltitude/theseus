@@ -35,9 +35,7 @@ pub const HARD_STOP_CLASS: &str = "spend_hard_stop";
 /// already past a lowered limit is noticed once, and a raised one is noticed
 /// at its new multiples.
 #[derive(Debug, Default)]
-pub struct SpendMarks(
-    std::sync::Mutex<std::collections::HashMap<String, (Micros, Micros)>>,
-);
+pub struct SpendMarks(std::sync::Mutex<std::collections::HashMap<String, (Micros, Micros)>>);
 
 impl SpendMarks {
     /// Mark `id` at `spent` against `limit`: the spend it was marked at

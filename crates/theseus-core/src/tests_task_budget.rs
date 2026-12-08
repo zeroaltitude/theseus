@@ -112,7 +112,12 @@ fn the_task(r: &Rig) -> (crate::task_graph::TaskRecord, theseus_kernel::Executio
         .find(|t| t.title == "Tide card")
         .expect("the task's record");
     let exec = crate::task_graph::execution_of(&rec).expect("a session");
-    let exec = r.core.kernel.execution(&exec).unwrap().expect("its execution");
+    let exec = r
+        .core
+        .kernel
+        .execution(&exec)
+        .unwrap()
+        .expect("its execution");
     (rec, exec)
 }
 
@@ -146,11 +151,18 @@ async fn a_task_asked_past_the_sessions_limit_gets_it_and_is_told_so() {
     let r = rig(false, limit_10);
     let (_, said) = opened(&r, 25.0).await;
     let (_, task) = the_task(&r);
-    assert_eq!(task.budget.limit_micros, micros(25.0), "the figure asked for");
+    assert_eq!(
+        task.budget.limit_micros,
+        micros(25.0),
+        "the figure asked for"
+    );
     let parent = parent_of(&r, &task);
     assert_eq!(parent.budget.limit_micros, micros(10.0));
     assert_eq!(
-        parent.budget.reservations.get(&theseus_kernel::carve_key(&task.id)),
+        parent
+            .budget
+            .reservations
+            .get(&theseus_kernel::carve_key(&task.id)),
         Some(&micros(25.0)),
         "the carve is held in the session's reservations"
     );
@@ -168,7 +180,10 @@ async fn under_a_limit_that_asks_a_task_is_still_capped() {
     });
     let (_, said) = opened(&r, 25.0).await;
     let (_, task) = the_task(&r);
-    assert!(task.budget.limit_micros <= micros(10.0), "capped at what the session had: {said}");
+    assert!(
+        task.budget.limit_micros <= micros(10.0),
+        "capped at what the session had: {said}"
+    );
     assert!(said.contains("you asked for $25"), "{said}");
 }
 
@@ -190,7 +205,10 @@ async fn his_words_double_a_running_tasks_budget_with_no_card() {
     assert_eq!(task.budget.limit_micros, micros(18.0));
     let parent = parent_of(&r, &task);
     assert_eq!(
-        parent.budget.reservations.get(&theseus_kernel::carve_key(&task.id)),
+        parent
+            .budget
+            .reservations
+            .get(&theseus_kernel::carve_key(&task.id)),
         Some(&micros(18.0))
     );
     let ch = changes(&r);
@@ -203,12 +221,25 @@ async fn his_words_double_a_running_tasks_budget_with_no_card() {
     assert!(ch[0]["by"].as_str().unwrap().starts_with("act_"), "{ch:?}");
     // Consumed: the message is an act, not a rule to keep, and its receipt is spent.
     let node = (r.core.store.transcript(&sid).unwrap().into_iter())
-        .find_map(|(_, n)| (n.kind == crate::stub::Kind::UserMessage && n.turn_id.is_some()
-            && r.core.store.get_node(&n.id).ok().flatten().is_some_and(|(_, m)| matches!(
-                m.body, crate::node::Body::UserMessage { ref text, .. } if text.contains(QUOTE))))
-            .then_some(n.id))
+        .find_map(|(_, n)| {
+            (n.kind == crate::stub::Kind::UserMessage
+                && n.turn_id.is_some()
+                && r.core
+                    .store
+                    .get_node(&n.id)
+                    .ok()
+                    .flatten()
+                    .is_some_and(|(_, m)| {
+                        matches!(
+                m.body, crate::node::Body::UserMessage { ref text, .. } if text.contains(QUOTE))
+                    }))
+            .then_some(n.id)
+        })
         .expect("his message");
-    assert!(r.core.runner.standing.expected.acted_on(&sid, &node), "capture was told");
+    assert!(
+        r.core.runner.standing.expected.acted_on(&sid, &node),
+        "capture was told"
+    );
     let receipt: Option<Value> = r
         .core
         .store
@@ -226,7 +257,11 @@ async fn a_figure_his_words_do_not_name_waits_for_his_yes_at_the_card() {
     let mode = format!("update|{}|{}|40|{QUOTE}", rec.id, rec.version);
     let (res, _) = r.turn(&sid, &mode, WORDS).await;
     let corr = res.awaiting_confirm.clone().expect("the card");
-    assert_eq!(the_task(&r).1.budget.limit_micros, micros(9.0), "nothing changed");
+    assert_eq!(
+        the_task(&r).1.budget.limit_micros,
+        micros(9.0),
+        "nothing changed"
+    );
     assert!(changes(&r).is_empty());
     // His yes at the card runs it: $40, and the row.
     r.core.confirm_action(&corr, true, None, "test").unwrap();
@@ -251,7 +286,10 @@ async fn no_cited_message_or_an_old_one_keeps_the_card() {
     // A message of an earlier turn (the START message) is no word of this one's.
     let sid2 = r.owners();
     let (_, _) = r.turn(&sid2, "plain", "some other words, about $18").await;
-    let mode = format!("update|{}|{}|18|{}", rec.id, rec.version, "build the tide card for Wrenfield");
+    let mode = format!(
+        "update|{}|{}|18|{}",
+        rec.id, rec.version, "build the tide card for Wrenfield"
+    );
     let (res, _) = r.turn(&sid, &mode, "carry on").await;
     assert!(res.awaiting_confirm.is_some(), "an old message: the card");
     assert_eq!(the_task(&r).1.budget.limit_micros, micros(9.0));
@@ -266,17 +304,26 @@ async fn a_consumed_message_cannot_raise_a_budget_twice() {
     let mode = format!("twice|{}|{}|18|36|{QUOTE}", rec.id, rec.version);
     let (res, _) = r.turn(&sid, &mode, WORDS).await;
     assert!(
-        res.output.contains("Refused: changing a task's budget is the owner's act")
+        res.output
+            .contains("Refused: changing a task's budget is the owner's act")
             && res.output.contains("has authorised a change already"),
         "the second call is refused, its words spent: {}",
         res.output
     );
-    assert_eq!(the_task(&r).1.budget.limit_micros, micros(18.0), "only the first applied");
+    assert_eq!(
+        the_task(&r).1.budget.limit_micros,
+        micros(18.0),
+        "only the first applied"
+    );
     assert_eq!(changes(&r).len(), 1);
     // And words of an earlier turn are no word of a later one's.
     let (rec, _) = the_task(&r);
     let (later, _) = r
-        .turn(&sid, &format!("update|{}|{}|36|{QUOTE}", rec.id, rec.version), "and again, please")
+        .turn(
+            &sid,
+            &format!("update|{}|{}|36|{QUOTE}", rec.id, rec.version),
+            "and again, please",
+        )
         .await;
     assert!(later.awaiting_confirm.is_some(), "an old message: the card");
     assert_eq!(the_task(&r).1.budget.limit_micros, micros(18.0));
@@ -289,12 +336,20 @@ async fn his_words_need_one_task_they_can_be_about() {
     let (sid, _) = opened(&r, 9.0).await;
     let (rec, _) = the_task(&r);
     let (two, _) = r
-        .turn(&sid, "second", "and one more, START: build the tide card for Wrenfield")
+        .turn(
+            &sid,
+            "second",
+            "and one more, START: build the tide card for Wrenfield",
+        )
         .await;
     assert!(two.output.contains("Started task"), "{}", two.output);
     let mode = format!("update|{}|{}|18|{QUOTE}", rec.id, rec.version);
     let (res, _) = r.turn(&sid, &mode, WORDS).await;
-    assert!(res.awaiting_confirm.is_some(), "two tasks: the card: {}", res.output);
+    assert!(
+        res.awaiting_confirm.is_some(),
+        "two tasks: the card: {}",
+        res.output
+    );
     assert_eq!(the_task(&r).1.budget.limit_micros, micros(9.0));
 }
 
@@ -316,9 +371,18 @@ async fn an_agents_yes_to_a_budget_change_is_refused() {
     };
     let e = r.core.confirm_action(&corr, true, None, agent).unwrap_err();
     assert!(e.to_string().contains("only the owner answers it"), "{e:#}");
-    assert_eq!(the_task(&r).1.budget.limit_micros, micros(9.0), "nothing changed");
+    assert_eq!(
+        the_task(&r).1.budget.limit_micros,
+        micros(9.0),
+        "nothing changed"
+    );
     assert!(
-        r.core.kernel.pending_confirms().unwrap().iter().any(|a| a.correlation_id == corr),
+        r.core
+            .kernel
+            .pending_confirms()
+            .unwrap()
+            .iter()
+            .any(|a| a.correlation_id == corr),
         "it still waits"
     );
 }
@@ -350,7 +414,11 @@ async fn a_task_cannot_raise_its_own_budget() {
         (r.core.kernel.pending_confirms().unwrap().iter()).any(|a| a.tool == "task.update")
     })
     .await;
-    assert_eq!(the_task(&r).1.budget.limit_micros, micros(9.0), "unchanged: it waits for the owner");
+    assert_eq!(
+        the_task(&r).1.budget.limit_micros,
+        micros(9.0),
+        "unchanged: it waits for the owner"
+    );
     assert!(changes(&r).is_empty());
 }
 
@@ -362,14 +430,21 @@ async fn his_words_can_lower_a_budget() {
     let (rec, _) = the_task(&r);
     let mode = format!("update|{}|{}|4.5|half of that budget", rec.id, rec.version);
     let (res, _) = r
-        .turn(&sid, &mode, "I'm good with half of that budget, it is plenty")
+        .turn(
+            &sid,
+            &mode,
+            "I'm good with half of that budget, it is plenty",
+        )
         .await;
     assert!(res.awaiting_confirm.is_none(), "{res:?}");
     assert!(res.output.contains("Lowered task"), "{}", res.output);
     let (_, task) = the_task(&r);
     assert_eq!(task.budget.limit_micros, micros(4.5));
     assert_eq!(
-        parent_of(&r, &task).budget.reservations.get(&theseus_kernel::carve_key(&task.id)),
+        parent_of(&r, &task)
+            .budget
+            .reservations
+            .get(&theseus_kernel::carve_key(&task.id)),
         Some(&micros(4.5))
     );
     assert_eq!(changes(&r).len(), 1);

@@ -43,7 +43,10 @@ fn a_running_tasks_budget_goes_up_and_down_and_the_carve_follows() {
     let t = open(&w, &g, 80_000);
     assert_eq!(carve(&w, &parent.id, &t.id), Some(80_000));
 
-    let up = w.kernel.change_task_limit(&t.id, 150_000, "act_up").unwrap();
+    let up = w
+        .kernel
+        .change_task_limit(&t.id, 150_000, "act_up")
+        .unwrap();
     assert_eq!((up.from, up.to, up.past_parent), (80_000, 150_000, true));
     assert_eq!(exec(&w, &t.id).budget.limit_micros, 150_000);
     assert!(exec(&w, &t.id).budget.pinned);
@@ -52,7 +55,10 @@ fn a_running_tasks_budget_goes_up_and_down_and_the_carve_follows() {
     let rows = rows(&w, &t.session_id, "budget.limit_changed");
     assert_eq!(rows.len(), 1, "one row");
     let r = &rows[0];
-    assert_eq!((r["from_usd"].as_f64(), r["to_usd"].as_f64()), (Some(0.08), Some(0.15)));
+    assert_eq!(
+        (r["from_usd"].as_f64(), r["to_usd"].as_f64()),
+        (Some(0.08), Some(0.15))
+    );
     assert_eq!(r["by"], "act_up");
     assert_eq!(r["why"], "task_update");
     assert_eq!(r["past_parent_limit"], true);
@@ -64,24 +70,41 @@ fn a_running_tasks_budget_goes_up_and_down_and_the_carve_follows() {
     let tg = w.kernel.admit(&t.id).unwrap();
     let a = dispatched(&w, &tg, PROVIDER_TOOL, 25_000);
     w.kernel
-        .accept_completion(&completion(&a.correlation_id, Outcome::Succeeded, Some(20_000)))
+        .accept_completion(&completion(
+            &a.correlation_id,
+            Outcome::Succeeded,
+            Some(20_000),
+        ))
         .unwrap();
     assert_eq!(exec(&w, &parent.id).budget.spent_micros, 20_000);
     assert_eq!(carve(&w, &parent.id, &t.id), Some(130_000));
 
     // A cut keeps the carve to what the task can still spend.
-    let down = w.kernel.change_task_limit(&t.id, 60_000, "act_down").unwrap();
-    assert_eq!((down.from, down.to, down.past_parent), (150_000, 60_000, false));
+    let down = w
+        .kernel
+        .change_task_limit(&t.id, 60_000, "act_down")
+        .unwrap();
+    assert_eq!(
+        (down.from, down.to, down.past_parent),
+        (150_000, 60_000, false)
+    );
     assert_eq!(carve(&w, &parent.id, &t.id), Some(40_000));
     assert_eq!(exec(&w, &parent.id).budget.reserved_micros, 40_000);
 
     // Below what it has spent: allowed, and the carve is gone, the spend kept.
-    let low = w.kernel.change_task_limit(&t.id, 10_000, "act_low").unwrap();
+    let low = w
+        .kernel
+        .change_task_limit(&t.id, 10_000, "act_low")
+        .unwrap();
     assert_eq!((low.spent, low.to), (20_000, 10_000));
     assert_eq!(carve(&w, &parent.id, &t.id), None);
     assert_eq!(exec(&w, &parent.id).budget.reserved_micros, 0);
     assert_eq!(exec(&w, &parent.id).budget.spent_micros, 20_000);
-    assert_eq!(exec(&w, &t.id).state, ExecState::Running, "it only notifies");
+    assert_eq!(
+        exec(&w, &t.id).state,
+        ExecState::Running,
+        "it only notifies"
+    );
     drop(tg);
 }
 
@@ -97,7 +120,11 @@ fn a_budget_change_that_is_refused_writes_nothing() {
     assert!(said(w.kernel.change_task_limit(&t.id, 0, "x")).contains("more than $0"));
     let same = w.kernel.change_task_limit(&t.id, 80_000, "x").unwrap();
     assert!(same.unchanged, "the figure it has is no change");
-    assert_eq!(w.kernel.store().last_position(), before, "and writes nothing");
+    assert_eq!(
+        w.kernel.store().last_position(),
+        before,
+        "and writes nothing"
+    );
     assert!(said(w.kernel.change_task_limit(&parent.id, 10, "x")).contains("not a task"));
     assert!(said(w.kernel.change_task_limit("exe_nope", 10, "x")).contains("exe_nope"));
     w.kernel.cancel_execution(&t.id, "operator").unwrap();
@@ -115,8 +142,14 @@ fn under_a_limit_that_asks_a_raise_needs_what_the_parent_has_left() {
     let (_, parent, g) = following(&w);
     let t = open(&w, &g, 60_000);
     let before = w.kernel.store().last_position();
-    let why = format!("{:#}", w.kernel.change_task_limit(&t.id, 120_000, "x").unwrap_err());
-    assert!(why.contains("$0.06") && why.contains("$0.12") && why.contains("$0.04"), "{why}");
+    let why = format!(
+        "{:#}",
+        w.kernel.change_task_limit(&t.id, 120_000, "x").unwrap_err()
+    );
+    assert!(
+        why.contains("$0.06") && why.contains("$0.12") && why.contains("$0.04"),
+        "{why}"
+    );
     assert_eq!(w.kernel.store().last_position(), before, "nothing written");
     w.kernel.change_task_limit(&t.id, 100_000, "x").unwrap();
     assert_eq!(exec(&w, &parent.id).budget.available(), 0);
@@ -134,12 +167,24 @@ fn a_cut_keeps_what_the_task_has_in_flight() {
     let tg = w.kernel.admit(&t.id).unwrap();
     let call = dispatched(&w, &tg, PROVIDER_TOOL, 70_000);
     w.kernel.change_task_limit(&t.id, 10_000, "x").unwrap();
-    assert_eq!(carve(&w, &parent.id, &t.id), Some(70_000), "the call may settle at 70,000");
+    assert_eq!(
+        carve(&w, &parent.id, &t.id),
+        Some(70_000),
+        "the call may settle at 70,000"
+    );
     assert_eq!(exec(&w, &parent.id).budget.available(), 30_000);
     w.kernel
-        .accept_completion(&completion(&call.correlation_id, Outcome::Succeeded, Some(65_000)))
+        .accept_completion(&completion(
+            &call.correlation_id,
+            Outcome::Succeeded,
+            Some(65_000),
+        ))
         .unwrap();
     assert_eq!(exec(&w, &parent.id).budget.spent_micros, 65_000);
-    assert_eq!(carve(&w, &parent.id, &t.id), None, "settled: nothing is left to carve");
+    assert_eq!(
+        carve(&w, &parent.id, &t.id),
+        None,
+        "settled: nothing is left to carve"
+    );
     drop(tg);
 }

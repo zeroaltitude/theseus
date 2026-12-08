@@ -528,10 +528,16 @@ async fn under_a_limit_that_notifies_a_budget_over_what_the_parent_has_left_is_w
         )
         .unwrap();
     let task = task_exec(&r.core, &done);
-    assert_eq!(task.budget.limit_micros, theseus_kernel::usd_to_micros(over));
+    assert_eq!(
+        task.budget.limit_micros,
+        theseus_kernel::usd_to_micros(over)
+    );
     let parent = exec(&r.core, &home.execution_id);
     assert_eq!(
-        parent.budget.reservations.get(&theseus_kernel::carve_key(&task.id)),
+        parent
+            .budget
+            .reservations
+            .get(&theseus_kernel::carve_key(&task.id)),
         Some(&task.budget.limit_micros)
     );
 }

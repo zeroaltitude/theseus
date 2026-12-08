@@ -591,8 +591,6 @@ mod tests_prove;
 #[cfg(test)]
 mod tests_pursuit;
 #[cfg(test)]
-mod tests_task_budget;
-#[cfg(test)]
 mod tests_push;
 #[cfg(test)]
 mod tests_push_once;
@@ -744,6 +742,8 @@ mod tests_stub_kinds;
 mod tests_sudo;
 #[cfg(test)]
 mod tests_task_brief;
+#[cfg(test)]
+mod tests_task_budget;
 #[cfg(test)]
 mod tests_task_checkpoint;
 #[cfg(test)]

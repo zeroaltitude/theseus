@@ -1006,6 +1006,16 @@ impl Core {
             // answer on the CLI to a question that spends or changes either
             // is refused, and the question keeps waiting.
             Act::Answer { action, .. }
+                if who.agent.is_some() && crate::approval::owners_alone(&action.tool) =>
+            {
+                Err(
+                    "this spends money or changes AWS, so only the owner answers it: press it in \
+                     the DM, or answer from your own terminal"
+                        .to_string(),
+                )
+            }
+            // A running task's budget is money too (issue 90): the same refusal, by the call's input.
+            Act::Answer { action, .. }
                 if who.agent.is_some()
                     && crate::approval::owners_alone_call(
                         &action.tool,
@@ -1016,8 +1026,8 @@ impl Core {
                     ) =>
             {
                 Err(
-                    "this spends money or changes AWS, so only the owner answers it: press it in \
-                     the DM, or answer from your own terminal"
+                    "this spends money, so only the owner answers it: press it in the DM, or \
+                     answer from your own terminal"
                         .to_string(),
                 )
             }

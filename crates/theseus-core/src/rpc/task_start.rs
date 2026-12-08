@@ -558,16 +558,18 @@ impl Core {
         };
         match p.budget_usd {
             // Under a limit that notifies the figure is what he asked, past the limit too (issue 90).
-            Some(b) if usd_to_micros(b) > pool && !self.kernel.overdraws(parent) => Err(refused(format!(
-                "Not started: a budget of {} is more than conversation {} has left: {} \
+            Some(b) if usd_to_micros(b) > pool && !self.kernel.overdraws(parent) => {
+                Err(refused(format!(
+                    "Not started: a budget of {} is more than conversation {} has left: {} \
                  (its limit is {}, and {} is spent or carved). Ask for less, or start it \
                  under another conversation (`home`).",
-                usd(usd_to_micros(b)),
-                short(home_session),
-                usd(pool),
-                usd(parent.budget.limit_micros),
-                usd(parent.budget.limit_micros.saturating_sub(left)),
-            ))),
+                    usd(usd_to_micros(b)),
+                    short(home_session),
+                    usd(pool),
+                    usd(parent.budget.limit_micros),
+                    usd(parent.budget.limit_micros.saturating_sub(left)),
+                )))
+            }
             Some(b) => Ok(usd_to_micros(b)),
             None => Ok(pool / DEFAULT_SHARE.1 * DEFAULT_SHARE.0),
         }

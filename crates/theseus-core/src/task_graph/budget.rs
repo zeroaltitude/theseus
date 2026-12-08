@@ -68,9 +68,8 @@ struct In {
     patch: Patch,
     #[serde(default)]
     said: Option<String>,
-    #[serde(default)]
-    #[allow(dead_code)]
-    kind: Option<Value>,
+    #[serde(default, rename = "kind")]
+    _kind: Option<Value>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -104,9 +103,18 @@ pub fn change_of(
     let all = super::all(store).ok()?;
     let rec = super::resolve(&all, &i.id).ok()?;
     let now = super::execution_of(rec)
-        .and_then(|e| store.inner().latest_by_key(kinds::EXECUTION, &e).ok().flatten())
+        .and_then(|e| {
+            store
+                .inner()
+                .latest_by_key(kinds::EXECUTION, &e)
+                .ok()
+                .flatten()
+        })
         .and_then(|r| r.decode::<theseus_kernel::Execution>().ok())
-        .map_or_else(|| "its budget now".to_string(), |e| usd(e.budget.limit_micros));
+        .map_or_else(
+            || "its budget now".to_string(),
+            |e| usd(e.budget.limit_micros),
+        );
     Some(theseus_protocol::tasks::TaskChange {
         task: rec.id.clone(),
         title: rec.title.clone(),
@@ -123,7 +131,10 @@ pub type Why = &'static str;
 /// whole of it; why not otherwise.
 pub fn by_words(tc: &TurnCtx<'_>, input: &Value) -> Result<String, Why> {
     let (i, to) = read_in(input).map_err(|_| "the call is not one budget change")?;
-    let said = i.said.as_deref().ok_or("the call cites no message of his")?;
+    let said = i
+        .said
+        .as_deref()
+        .ok_or("the call cites no message of his")?;
     let ev = Records::of(tc);
     let said = said_node(&ev, said).ok_or("the call cites no message of this turn's own")?;
     let said = said.as_str();
@@ -186,12 +197,8 @@ pub fn by_words(tc: &TurnCtx<'_>, input: &Value) -> Result<String, Why> {
 /// quote of its words, which only one message holds.
 fn said_node(ev: &Records<'_>, said: &str) -> Option<String> {
     let ex = ev.exchange().ok().flatten()?;
-    let nodes: std::collections::BTreeSet<String> = ex
-        .ask
-        .iter()
-        .chain(ex.messages.iter())
-        .cloned()
-        .collect();
+    let nodes: std::collections::BTreeSet<String> =
+        ex.ask.iter().chain(ex.messages.iter()).cloned().collect();
     if nodes.contains(said.trim()) {
         return Some(said.trim().to_string());
     }
@@ -278,9 +285,23 @@ fn negated(text: &str) -> bool {
             w.ends_with("n't")
                 || matches!(
                     w,
-                    "no" | "not" | "never" | "nor" | "without" | "stop" | "instead" | "cancel"
-                        | "dont" | "wont" | "cant" | "cannot" | "hold" | "wait" | "except"
-                        | "but" | "unless" | "rather"
+                    "no" | "not"
+                        | "never"
+                        | "nor"
+                        | "without"
+                        | "stop"
+                        | "instead"
+                        | "cancel"
+                        | "dont"
+                        | "wont"
+                        | "cant"
+                        | "cannot"
+                        | "hold"
+                        | "wait"
+                        | "except"
+                        | "but"
+                        | "unless"
+                        | "rather"
                 )
         })
 }
@@ -341,7 +362,10 @@ pub fn run<'a>(
     let mut done = Done::default();
     let (lock, rec) = locked(tc, &i.id)?;
     done.locks.push(lock);
-    let cited = i.said.as_deref().and_then(|s| said_node(&Records::of(tc), s));
+    let cited = i
+        .said
+        .as_deref()
+        .and_then(|s| said_node(&Records::of(tc), s));
     if let Some(node) = cited.as_deref() {
         done.locks.push(super::judged::lock_said(tc, node));
     }
