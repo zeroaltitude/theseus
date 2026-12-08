@@ -120,6 +120,24 @@ pub(super) struct Job<'a> {
 /// A job the wrapper runs: its pid, the broker's note, when it started, and
 /// an L1 job's listing, held until the call returns, or kept (`keep`) when
 /// the job goes on in the background.
+/// The build's own line (it waited for memory) heads the broker's.
+pub(super) fn join_notes(held: Option<String>, brokered: Option<String>) -> Option<String> {
+    match (held, brokered) {
+        (Some(h), Some(b)) => Some(format!("{h}\n{b}")),
+        (h, b) => h.or(b),
+    }
+}
+
+/// What the memory hold made of a job's start (issue 84).
+pub(super) enum Held {
+    /// Start it; the line says that it waited, when it did.
+    Go(Option<String>),
+    /// Not started, and why: a message waits, or the machine stayed short.
+    Refused(String),
+    /// A stop or a cancel reached the call first: its action.
+    Stopped(Box<Action>),
+}
+
 pub(super) struct Launched<'s> {
     pub pid: u32,
     pub note: Option<String>,
@@ -176,6 +194,33 @@ pub(super) fn read_tail<R: Read + Seek>(r: &mut R, max: u64) -> std::io::Result<
 }
 
 impl ToolRuntime {
+    /// The jobs a call asks for, or the call's own answer when the tool refuses it.
+    fn jobs_of(
+        &self,
+        tc: &TurnCtx<'_>,
+        correlation_id: &str,
+        tool: &dyn Tool,
+        call: &ToolUse,
+    ) -> Result<Result<Vec<JobSpec>, CallOutcome>> {
+        let e = match tool.jobs(&call.input, &self.ctx_in(tc)) {
+            Ok(s) => return Ok(Ok(s)),
+            Err(e) => e,
+        };
+        // A self session's own working copy that is gone is no fault of the tool: the
+        // failure says so and is marked, so the backlog does not file it (`tree_gone`).
+        if crate::rsi::own_tree::tree_gone(self, tc, &call.input) {
+            let msg = format!(
+                "{e}. This session's working copy was closed, because the work it belonged \
+                 to has ended; nothing more can run here. Stop and say so."
+            );
+            return self
+                .settle_tree_gone(tc, correlation_id, tool.name(), call, &msg)
+                .map(Err);
+        }
+        self.settle_job_failure(tc, correlation_id, tool.name(), call, &e)
+            .map(Err)
+    }
+
     /// A job: started through the wrapper, waited for up to `proc_sync_secs`,
     /// then left to run in the background with a placeholder result. A
     /// batch (`proc.run`'s `steps`) runs its jobs in turn (`steps.rs`).
@@ -188,20 +233,9 @@ impl ToolRuntime {
         ran_at: Posture,
         class: &sandbox::Bound,
     ) -> Result<CallOutcome> {
-        let specs: Vec<JobSpec> = match tool.jobs(&call.input, &self.ctx_in(tc)) {
+        let specs = match self.jobs_of(tc, correlation_id, tool, call)? {
             Ok(s) => s,
-            Err(e) => {
-                // A self session's own working copy that is gone is no fault of the tool: the
-                // failure says so and is marked, so the backlog does not file it (`tree_gone`).
-                if crate::rsi::own_tree::tree_gone(self, tc, &call.input) {
-                    let msg = format!(
-                        "{e}. This session's working copy was closed, because the work it belonged \
-                         to has ended; nothing more can run here. Stop and say so."
-                    );
-                    return self.settle_tree_gone(tc, correlation_id, tool.name(), call, &msg);
-                }
-                return self.settle_job_failure(tc, correlation_id, tool.name(), call, &e);
-            }
+            Err(answered) => return Ok(answered),
         };
         let Some(spool) = self.spool.clone() else {
             return self.settle_job_failure(
@@ -240,10 +274,18 @@ impl ToolRuntime {
         // leaves the job's completion to it, and wakes it (7.1).
         let waiting = self.job_waits.wait(correlation_id);
         let mut was_interrupted = false;
-        let launched = match self.launch(tc, &job, spec, &waiting, bound).await? {
+        let held_note = match self.hold_for_memory(tc, correlation_id, &spec.argv).await? {
+            Held::Go(note) => note,
+            Held::Refused(why) => {
+                return self.settle_job_failure(tc, correlation_id, tool.name(), call, &why);
+            }
+            Held::Stopped(a) => return self.not_started(tc, &a, call, tool.name()),
+        };
+        let mut launched = match self.launch(tc, &job, spec, &waiting, bound).await? {
             Ok(l) => l,
             Err(answered) => return Ok(answered),
         };
+        launched.note = join_notes(held_note, launched.note.take());
         let Launched { pid, note, t0, .. } = &launched;
         let (pid, t0) = (*pid, *t0);
         let look = Look {
@@ -379,6 +421,40 @@ impl ToolRuntime {
         };
         self.admission.retake(exec).await;
         Ok((done, interrupted))
+    }
+
+    /// A build or a test run waits while the machine is short of memory (issue 84,
+    /// `build_hold`) before its launch, and yields to a message waiting for the
+    /// turn or to a stop. The refusal's reason comes back as it is, for the
+    /// caller to answer with (a batch's later step answers with the steps
+    /// before it); the line for a build that waited is the job's notice.
+    pub(super) async fn hold_for_memory(
+        &self,
+        tc: &TurnCtx<'_>,
+        correlation_id: &str,
+        argv: &[String],
+    ) -> Result<Held> {
+        let steer = self.job_waits.steers.watch(tc.session_id);
+        let held = self
+            .build_hold
+            .hold(
+                argv,
+                || steer.pending(),
+                || matches!(Self::told_to_stop(tc.kernel, correlation_id), Ok(Some(_))),
+            )
+            .await;
+        Ok(match held {
+            super::build_hold::Held::Go(note) => Held::Go(note),
+            super::build_hold::Held::Message(why) | super::build_hold::Held::Short(why) => {
+                Held::Refused(why)
+            }
+            super::build_hold::Held::Stopped => {
+                match Self::told_to_stop(tc.kernel, correlation_id)? {
+                    Some(a) => Held::Stopped(Box::new(a)),
+                    None => Held::Go(None),
+                }
+            }
+        })
     }
 
     /// One job's launch through the wrapper, with its `tool.job_started`
@@ -754,7 +830,7 @@ impl ToolRuntime {
         self.settle_failure_with(tc, correlation_id, tool, call, msg, detail)
     }
 
-    fn settle_failure_with(
+    pub(super) fn settle_failure_with(
         &self,
         tc: &TurnCtx<'_>,
         correlation_id: &str,
@@ -763,10 +839,26 @@ impl ToolRuntime {
         msg: &str,
         detail: Value,
     ) -> Result<CallOutcome> {
+        self.settle_failure_meta(tc, correlation_id, tool, call, msg, (detail, Value::Null))
+    }
+
+    /// [`Self::settle_failure_with`] with the result node's own meta beside
+    /// the completion's detail (`(detail, meta)`): a batch's refusal carries
+    /// its step rows in both.
+    pub(super) fn settle_failure_meta(
+        &self,
+        tc: &TurnCtx<'_>,
+        correlation_id: &str,
+        tool: &str,
+        call: &ToolUse,
+        msg: &str,
+        (detail, meta): (Value, Value),
+    ) -> Result<CallOutcome> {
         let node = self.result_node(
             tc,
             ResultNode {
                 correlation_id: Some(correlation_id),
+                meta,
                 ..ResultNode::new(&call.id, tool, ResultStatus::Error, msg)
             },
         );
@@ -805,7 +897,7 @@ impl ToolRuntime {
     /// found no pid to signal (unsupported). Its result reads as any call a
     /// stop caught before it ran ("Not run: stopped by …"), and a
     /// `job.not_started` row says why. Nothing was written to the spool.
-    fn not_started(
+    pub(super) fn not_started(
         &self,
         tc: &TurnCtx<'_>,
         a: &Action,
@@ -820,6 +912,38 @@ impl ToolRuntime {
         tc.record(&fact::tool::JobNotStarted { action: &a, tool });
         let (status, _) = not_run_answer(&a);
         self.answer_cancelled(tc, call, &a)?;
+        Ok(CallOutcome::Done { status })
+    }
+
+    /// [`Self::not_started`] for a batch's later step: the steps before it ran,
+    /// so their output and status (`before`) head the answer, the steps not
+    /// run (`after`) follow it, and the step rows are the result's meta.
+    pub(super) fn not_started_in_batch(
+        &self,
+        tc: &TurnCtx<'_>,
+        a: &Action,
+        call: &ToolUse,
+        tool: &str,
+        (before, after, steps): (&str, &str, Value),
+    ) -> Result<CallOutcome> {
+        let a = if a.state.is_settled() {
+            a.clone()
+        } else {
+            tc.kernel.cancel_verified(&a.correlation_id, None)?
+        };
+        tc.record(&fact::tool::JobNotStarted { action: &a, tool });
+        let (status, text) = not_run_answer(&a);
+        let mut meta = Value::Null;
+        crate::cancel::stopped_meta(&mut meta, status, &a);
+        meta["steps"] = steps;
+        self.answer(
+            tc,
+            ResultNode {
+                correlation_id: Some(&a.correlation_id),
+                meta,
+                ..ResultNode::new(&call.id, tool, status, format!("{before}{text}{after}"))
+            },
+        )?;
         Ok(CallOutcome::Done { status })
     }
 

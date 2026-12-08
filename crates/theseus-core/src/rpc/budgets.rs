@@ -239,7 +239,7 @@ fn totals(kernel: &theseus_kernel::Kernel, open: &[Execution], top: &[BudgetRow]
         Micros,
         Micros,
     ) = (0, 0, 0, 0, 0);
-    let mut lifetime = 0.0;
+    let mut lifetime: i64 = 0;
     for row in top {
         t.executions += 1;
         if let Some(e) = by_id.get(row.execution_id.as_str()) {
@@ -252,7 +252,7 @@ fn totals(kernel: &theseus_kernel::Kernel, open: &[Execution], top: &[BudgetRow]
         }
         let mut pending = vec![row];
         while let Some(r) = pending.pop() {
-            lifetime += r.lifetime_usd;
+            lifetime += super::spend::whole_micros(r.lifetime_usd);
             t.questions += u32::from(r.question.is_some());
             t.tasks += r.tasks.len() as u32;
             pending.extend(&r.tasks);
@@ -263,7 +263,9 @@ fn totals(kernel: &theseus_kernel::Kernel, open: &[Execution], top: &[BudgetRow]
     t.reserved_usd = usd(reserved);
     t.held_unknown_usd = usd(held);
     t.available_usd = usd(available);
-    t.lifetime_usd = lifetime;
+    // A sum of each session's figure at the micro-dollar, as `ledger.spend` makes its total: a float sum's last bits
+    // depend on the order it is added in.
+    t.lifetime_usd = lifetime as f64 / 1e6;
     t
 }
 

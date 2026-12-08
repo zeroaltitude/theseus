@@ -67,14 +67,18 @@ mod owner_input;
 mod owner_press;
 mod owner_proof;
 mod proof_gate;
+mod spend;
 pub(crate) mod vault_keep;
 mod vault_keep_waiting;
 pub(crate) use methods::ledger_tags;
+pub(crate) use spend::AXES as SPEND_AXES;
 mod agenda;
 mod capture;
 mod card;
 mod card_stale;
 mod digest;
+#[cfg(test)]
+pub(crate) use digest::Raw;
 mod digest_flagged;
 mod digest_google;
 mod digest_promises;
@@ -104,10 +108,12 @@ mod policy;
 mod profile_pins;
 pub(crate) mod project_close;
 mod project_items;
+mod project_look;
 mod project_trust;
 mod projects;
 mod proposal_groups;
 mod proposals;
+pub(crate) use proposals::PersonProposal;
 mod publish;
 mod retry;
 mod rewind;
@@ -213,6 +219,8 @@ mod tests_self_view;
 mod tests_session_find;
 #[cfg(test)]
 mod tests_session_states;
+#[cfg(test)]
+mod tests_spend;
 #[cfg(test)]
 mod tests_standing_proposals;
 #[cfg(test)]

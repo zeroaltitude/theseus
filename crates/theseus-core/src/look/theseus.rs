@@ -30,11 +30,18 @@ use crate::scrub::{Cuts, Scrubber};
 use crate::secrets::{SecretState, Source};
 use crate::turn::Target;
 use crate::Core;
+use theseus_protocol::PlaceClass;
 
-mod journal;
+pub(crate) mod journal;
+mod ledger;
+mod lists;
+mod person;
 mod process;
+mod spend;
 mod system;
 
+pub(crate) use person::refused_in as person_refused_in;
+pub(super) use person::{ask_from as person_ask_of, read as person_read, PersonAsk};
 pub(crate) use system::System;
 
 /// The parts of the look, in the order they are given.
@@ -44,13 +51,18 @@ const PARTS: [&str; 4] = ["profiles", "providers", "health", "build"];
 /// (`process.rs`, `journal.rs`), which a call names; and this turn's view (issue 44, `look/view.rs`), which the
 /// look reads with the turn's own presence. The parts that run a program (`process`, `log`) and `view` come last,
 /// in this order, after the words the others give.
-const ASKABLE: [&str; 9] = [
+const ASKABLE: [&str; 14] = [
     "profiles",
     "providers",
     "health",
     "build",
     "ontology",
     "proposals",
+    "person",
+    "standing",
+    "sessions",
+    "ledger",
+    "spend",
     "process",
     "log",
     "view",
@@ -73,13 +85,32 @@ struct Input {
     /// The `log` part: only lines that hold this text.
     #[serde(default, rename = "match")]
     contains: Option<String>,
+    /// The `person` part: who, by name or by id (`person.rs`).
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    id: Option<String>,
+    /// The `sessions` part: those opened before this cursor (`lists.rs`).
+    #[serde(default)]
+    before: Option<u64>,
+    /// The `ledger` and `spend` parts (`ledger.rs`, `spend.rs`): the window's end, a kind, a session, how to group.
+    #[serde(default)]
+    until: Option<String>,
+    #[serde(default)]
+    kind: Option<String>,
+    #[serde(default)]
+    session: Option<String>,
+    #[serde(default)]
+    by: Option<String>,
 }
 
 /// What the `proposals` part is asked: a page, and a floor on Jev's confidence.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(super) struct Ask {
     limit: u32,
     min_confidence: Option<f64>,
+    /// The `ontology` part: only categories and people whose name or id holds this (any case).
+    matching: Option<String>,
 }
 
 /// The people and topics one call lists, unless it asks for fewer or more.
@@ -100,17 +131,31 @@ fn names(i: &Input, part: &str) -> bool {
 pub(super) fn ask_of(input: &Value) -> Result<Ask, String> {
     let i: Input = serde_json::from_value(input.clone()).map_err(|e| format!("bad input: {e}"))?;
     let (proposals, log) = (names(&i, "proposals"), names(&i, "log"));
+    let (led, spnd) = (names(&i, "ledger"), names(&i, "spend"));
+    let onto = names(&i, "ontology");
     if i.min_confidence.is_some() && !proposals {
         return Err("`min_confidence` is for the `proposals` part: name it in `what`".into());
     }
-    if (i.since.is_some() || i.contains.is_some()) && !log {
-        return Err("`since` and `match` are for the `log` part: name it in `what`".into());
+    if i.since.is_some() && !log && !led && !spnd {
+        return Err(
+            "`since` is for the `log`, `ledger` and `spend` parts: name one in `what`".into(),
+        );
     }
-    if i.limit.is_some() && !proposals && !log {
-        return Err("`limit` is for the `proposals` and `log` parts: name one in `what`".into());
+    if i.contains.is_some() && !log && !onto {
+        return Err("`match` is for the `log` and `ontology` parts: name one in `what`".into());
     }
-    if i.limit.is_some() && proposals && log {
-        return Err("`limit` is a page of proposals or of log lines, and this call asks for both: ask for them in two calls".into());
+    if i.contains.is_some() && log && onto {
+        return Err("`match` filters log lines or the ontology, and this call asks for both: ask for them in two calls".into());
+    }
+    let paged = [proposals, log, led, spnd].iter().filter(|p| **p).count();
+    if i.limit.is_some() && paged == 0 {
+        return Err(
+            "`limit` is for the `proposals`, `log`, `ledger` and `spend` parts: name one in `what`"
+                .into(),
+        );
+    }
+    if i.limit.is_some() && paged > 1 {
+        return Err("`limit` is one part's page, and this call asks for several: ask for them in separate calls".into());
     }
     let limit = i.limit.unwrap_or(PROPOSALS_PAGE);
     if proposals && !(1..=PROPOSALS_CEILING).contains(&limit) {
@@ -124,9 +169,20 @@ pub(super) fn ask_of(input: &Value) -> Result<Ask, String> {
     if log {
         window(&i)?;
     }
+    ledger::check(&i, led, spnd)?;
+    person::ask_of(&i)?;
+    lists::check(&i, names(&i, "sessions"))?;
+    let matching = match i.contains.as_deref().map(str::trim) {
+        Some("") if onto => {
+            return Err("`match` is empty: name the text to look for, or drop it".into())
+        }
+        Some(m) if onto => Some(m.to_lowercase()),
+        _ => None,
+    };
     Ok(Ask {
         limit,
         min_confidence: i.min_confidence,
+        matching,
     })
 }
 
@@ -197,8 +253,11 @@ pub(super) fn words(core: &Core, target: Option<&Target>, parts: &[&str], ask: &
             "profiles" => profiles(core, target),
             "providers" => providers(core),
             "health" => health(core),
-            "ontology" => ontology(core),
+            "ontology" => ontology(core, ask.matching.as_deref()),
             "proposals" => proposals(core, ask),
+            // The person is read with the turn's lens, by the look itself (`look.rs`); the two lists, with the
+            // call's input, by `programs`.
+            "person" | "standing" | "sessions" | "ledger" | "spend" => continue,
             _ => build(core),
         };
         out.push_str(&part);
@@ -208,18 +267,54 @@ pub(super) fn words(core: &Core, target: Option<&Target>, parts: &[&str], ask: &
 }
 
 /// The words of the parts that run a program, `process` then `log`, as they are given (after the others' words, as
-/// `view`'s are), and the log's counts. The journal is asked for on this task and read, cleaned and masked on a
+/// `view`'s are), and the log's counts; with them the two lists that read the call's own input (`standing`,
+/// `sessions`), first, and whether `sessions` printed a title (text from outside). The journal is asked for on this task and read, cleaned and masked on a
 /// blocking thread, with the scrubber and the cuts the call was given. A program that gave no answer is said in
 /// the part's place and costs the call nothing else.
 pub(super) async fn programs(
-    core: &Core,
+    core: &Arc<Core>,
     system: &System,
     parts: &[&str],
     input: &Value,
     scrubber: Arc<Scrubber>,
     cuts: Cuts,
-) -> (String, Option<Value>) {
+    class: PlaceClass,
+) -> (String, Option<Value>, bool) {
     let mut out = String::new();
+    if parts.contains(&"standing") {
+        out.push_str(&lists::standing(core));
+        out.push('\n');
+    }
+    let mut outside = false;
+    if parts.contains(&"sessions") {
+        let (said, titled) = lists::sessions(core, lists::before_of(input));
+        out.push_str(&said);
+        out.push('\n');
+        outside = titled;
+    }
+    // The ledger and the spend are store reads, on the blocking pool; each says whether it printed stored text.
+    for part in ["ledger", "spend"]
+        .into_iter()
+        .filter(|p| parts.contains(p))
+    {
+        let (core, scrubber, input) = (core.clone(), scrubber.clone(), input.clone());
+        let read = tokio::task::spawn_blocking(move || {
+            let cuts = scrubber.cuts();
+            let Ok(i) = serde_json::from_value::<Input>(input) else {
+                return (String::new(), false);
+            };
+            match part {
+                "ledger" => ledger::words(&core, &i, &cuts),
+                _ => spend::words(&core, &i, class, &cuts),
+            }
+        })
+        .await;
+        let (said, stored) =
+            read.unwrap_or_else(|e| (format!("The {part} could not be read: {e}\n"), false));
+        out.push_str(&said);
+        out.push('\n');
+        outside |= stored;
+    }
     if parts.contains(&"process") {
         out.push_str(&process::words(core, system).await);
         out.push('\n');
@@ -228,7 +323,7 @@ pub(super) async fn programs(
     if parts.contains(&"log") {
         // The window was checked by `ask_of` before the call ran.
         let Ok(Some(ask)) = log_ask_of(input) else {
-            return (out, meta);
+            return (out, meta, outside);
         };
         let now = i64::try_from(theseus_protocol::now_unix_ms() / 1000).unwrap_or(0);
         let args = journal::journal_args(ask.since.map(|s| journal::since_secs(s, now)));
@@ -261,7 +356,7 @@ pub(super) async fn programs(
         }
         out.push('\n');
     }
-    (out, meta)
+    (out, meta, outside)
 }
 
 /// The most of each list the ontology part gives.
@@ -271,14 +366,17 @@ const PEOPLE_MAX: usize = 30;
 const PROPOSALS_MAX: u32 = 10;
 
 /// The ontology (issue 28, step 5), as `theseus ontology kinds|categories|proposals` read it: the kinds
-/// table, the category tree, the people the ontology holds, and Jev's unanswered proposals.
+/// table, the category tree, the people the ontology holds, and Jev's unanswered proposals. Each category and
+/// person is shown with its id, which `context.history` takes as a `label` (issue 85); `matching` keeps only those
+/// whose name or id holds it, so any of the hundreds can be found past the lists' bounds.
 ///
 /// **What it never gives**: a person's handles (their Discord ids, addresses and names in other
 /// places), a session's memberships (which conversation is in which category), a proposal's session
-/// or its title, and the guidance text. A category is its name, kind, depth and how many sessions it
-/// holds; a person is their name and how many; a proposal is the topic and Jev's confidence and band.
+/// or its title, and the guidance text. A category is its id, name, kind, depth and how many sessions it
+/// holds; a person is their id, name and how many; a proposal is the topic and Jev's confidence and band.
+/// An id is the ontology's own slug of the name (`Ontology::mint_id`), never a handle.
 /// Every list is bounded and says what it left out.
-fn ontology(core: &Core) -> String {
+fn ontology(core: &Core, matching: Option<&str>) -> String {
     use theseus_protocol::{OntologyListParams, OntologyProposalsParams};
     let list = match core.ontology_list(&OntologyListParams {
         session_id: None,
@@ -299,16 +397,29 @@ fn ontology(core: &Core) -> String {
             k.rule
         );
     }
-    let (people, topics): (Vec<_>, Vec<_>) =
-        list.categories.iter().partition(|c| c.kind == "person");
-    let _ = writeln!(out, "Categories ({}, in their tree):", topics.len());
+    let kept = |c: &&theseus_protocol::OntologyCategory| {
+        matching
+            .is_none_or(|m| c.name.to_lowercase().contains(m) || c.id.to_lowercase().contains(m))
+    };
+    let (people, topics): (Vec<_>, Vec<_>) = (list.categories.iter())
+        .filter(kept)
+        .partition(|c| c.kind == "person");
+    let matched = matching.map_or_else(String::new, |m| {
+        format!(", those that hold \"{}\"", clean(m))
+    });
+    let _ = writeln!(
+        out,
+        "Categories ({}{matched}, in their tree; context.history takes an id as its label):",
+        topics.len()
+    );
     for c in topics.iter().take(CATEGORIES_MAX) {
         let _ = writeln!(
             out,
-            "{}- {} {} · {} session{}{}",
+            "{}- {} {} ({}) · {} session{}{}",
             "  ".repeat(c.depth.saturating_sub(1) as usize),
             clean(&c.kind),
             clean(&c.name),
+            clean(&c.id),
             c.members,
             if c.members == 1 { "" } else { "s" },
             if c.guidance.is_some() {
@@ -323,14 +434,15 @@ fn ontology(core: &Core) -> String {
     }
     let _ = writeln!(
         out,
-        "People held ({}; handles are not shown):",
+        "People held ({}{matched}; handles are not shown):",
         people.len()
     );
     for c in people.iter().take(PEOPLE_MAX) {
         let _ = writeln!(
             out,
-            "- {} · {} session{}",
+            "- {} ({}) · {} session{}",
             clean(&c.name),
+            clean(&c.id),
             c.members,
             if c.members == 1 { "" } else { "s" }
         );
@@ -584,12 +696,12 @@ pub(super) fn schema() -> Value {
         "properties": {
             "what": {
                 "type": "array",
-                "description": "Parts: profiles, providers, health, build, ontology, proposals, process (the daemon's pid, uptime, memory, binary, unit), log (its journal), view (this turn's context). Omit: profiles, providers, health, build.",
+                "description": "Parts: profiles, providers, health, build, ontology, proposals, person (alone; name or id), standing, sessions (before), process (the daemon's pid, uptime, memory, binary, unit), log (its journal), view (this turn's context), ledger (kind or family `action.`; by kind|tool|day; id jdg_ opens), spend (by day|place|session|model|person|topic). Omit: profiles, providers, health, build.",
                 "items": {"type": "string", "enum": ASKABLE}
             },
             "limit": {
                 "type": "integer",
-                "description": "proposals: at most this many (1-100, 25). log: at most this many lines (1-500, 100)."
+                "description": "proposals: at most this many (1-100, 25). log: lines (1-500, 100). ledger: rows (1-100, 20). spend: groups."
             },
             "min_confidence": {
                 "type": "number",
@@ -597,12 +709,19 @@ pub(super) fn schema() -> Value {
             },
             "since": {
                 "type": "string",
-                "description": "log: only lines since this: 30m, 2h, 1d, or a UTC time such as 2026-12-05 09:00."
+                "description": "log, ledger, spend: only since this: 30m, 2h, 1d, or a UTC time such as 2026-12-05 09:00."
             },
             "match": {
                 "type": "string",
-                "description": "log: only lines that hold this text (case matters)."
-            }
+                "description": "log: only lines that hold this text (case matters). ontology: only categories whose name or id holds it."
+            },
+            "name": {"type": "string"},
+            "id": {"type": "string"},
+            "before": {"type": "integer"},
+            "until": {"type": "string"},
+            "kind": {"type": "string"},
+            "session": {"type": "string"},
+            "by": {"type": "string"}
         },
         "additionalProperties": false
     })
@@ -611,4 +730,8 @@ pub(super) fn schema() -> Value {
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_ledger;
+#[cfg(test)]
 mod tests_parts;
+#[cfg(test)]
+mod tests_person;

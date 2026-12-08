@@ -17,15 +17,32 @@
 //!   import, and a hit it named would not be shown.
 //! - **The names `import` and `import:<book>` are reserved** for this search: a place bound under either
 //!   literal name is shadowed here.
+//! - **Narrowing** (issue 86, the data-gap plan's lane 5): `label` (a category's id or name, read as
+//!   `category::resolve` reads it): the search is kept to the imported sessions that hold it, newest
+//!   [`category::HOLDERS_MOST`] filed; a category no session is read under (unknown, retired, held) is told as
+//!   such, and one that holds no imported session reads nothing, never every session. `source`: one import
+//!   source. `include`: the conversations holding at least one of the import labels named (`exclude`'s names,
+//!   `history_tool::exclude`). Those three are selectors, as `book` is: only they reach `import.sessions`, which lists
+//!   the sessions the words are searched in, before its window is cut. `exclude`, as on any read, subtracts
+//!   afterwards: conversations holding a named import label, and messages carrying a named content label, are left
+//!   out of the ranked hits, so it never lets an older session into the window. Every hit is checked again against
+//!   its own session record (the selectors and the exclude): a hit the catalog's narrowing did not hold back is
+//!   dropped, and so is one whose
+//!   record cannot be read. All partitions are searched when none is named (the owner's D4, 2026-12-08).
 
 use std::sync::Arc;
 
+use super::category;
+use super::exclude::{self, Terms};
 use super::page::Lens;
 use super::page::{cursor_text, cut, cut_kept, flat, volatile_marked, when, WORDS_CHARS};
 use super::written::{self, Written};
+use crate::import::catalog::{LabelTerm, Narrow};
+use crate::memory_lookup::Scope;
 use crate::node::Body;
 use crate::quotes::{Field, Form};
 use crate::recall::when::When;
+use crate::session::SessionRecord;
 use crate::view::history::{
     HistoryArgs, HistoryLine, HistoryPage, LineQuotes, PageEnd, LOOKS_PER_TURN,
 };
@@ -55,6 +72,89 @@ pub(super) fn named(a: &HistoryArgs) -> Option<Option<String>> {
     }
 }
 
+/// `source` and `include` narrow the import search only: with any other read they would narrow nothing, so a call
+/// that gives one without the import place is refused, never read wider than it asked.
+pub(super) fn refuse_unused(a: &HistoryArgs) -> Result<(), String> {
+    let given = |s: &Option<String>| s.as_deref().is_some_and(|s| !s.trim().is_empty());
+    if !(given(&a.source) || given(&a.include)) {
+        return Ok(());
+    }
+    match (named(a), &a.open) {
+        (Some(_), None) => Ok(()),
+        (_, Some(_)) => Err(
+            "source and include narrow a search of the imported conversations, not an open: call again without \
+             them (exclude works on an open)"
+                .into(),
+        ),
+        (None, None) => Err(
+            "source and include narrow the imported conversations: call again with place \"import\" (exclude \
+             works on any read)"
+                .into(),
+        ),
+    }
+}
+
+/// The import labels `include` names. A name that is a content label alone (not also a sensitivity) is refused:
+/// it would narrow nothing here.
+fn included(a: &HistoryArgs) -> Result<Vec<LabelTerm>, String> {
+    let t = Terms::parse(a.include.as_deref())?;
+    if t.flags.iter().any(|f| *f != crate::content::Flag::Personal) {
+        return Err(format!(
+            "include keeps imported conversations by their import labels, not content labels: use \
+             company-confidential, partner-confidential, public, personal, partner, partner:<name>, \
+             credential-redacted ({} is a content label: exclude takes it)",
+            flat(&t.said())
+        ));
+    }
+    Ok(t.labels)
+}
+
+/// The sessions a `label` keeps the search to, and whether the category holds more than are read: none when the
+/// call names no label. A label that is no category, or a category no session is read under, is the call's error.
+fn held_by(
+    core: &Arc<Core>,
+    a: &HistoryArgs,
+    cuts: &crate::scrub::Cuts,
+) -> Result<Option<(Vec<String>, bool)>, String> {
+    let Some(label) = a.label.as_deref().map(str::trim).filter(|l| !l.is_empty()) else {
+        return Ok(None);
+    };
+    let o = (core.runner.ontology.snapshot(&core.store)).map_err(|e| format!("{e:#}"))?;
+    let asked = super::category::resolve(core, &o, label).ok_or_else(|| {
+        format!(
+            "an import search takes a category's id or name as label (person:..., topic:...; look.theseus \
+             ontology lists them), not {}: call again with one, or without label",
+            cut(label, 80, cuts)
+        )
+    })?;
+    if let Some(said) = super::category::said_without_sessions(&o, &asked, cuts) {
+        return Err(said);
+    }
+    let super::category::Asked::Held { id, .. } = asked else {
+        return Err("that category could not be read".into());
+    };
+    let got = super::category::holders(&core.store, &id).map_err(|e| format!("{e:#}"))?;
+    Ok(Some(got))
+}
+
+/// Whether a hit's session passes every narrowing of the call, read from its own record: the source, the
+/// include and exclude labels. A record that cannot be read, or is no import's, does not pass.
+fn passes(
+    store: &crate::store::Store,
+    session: &str,
+    (source, (include, exclude)): (Option<&str>, (&[LabelTerm], &[LabelTerm])),
+) -> bool {
+    let Ok(Some(r)) = store.get_session::<SessionRecord>(session) else {
+        return false;
+    };
+    let Some(i) = r.imported.as_deref() else {
+        return false;
+    };
+    i.erased.is_none()
+        && source.is_none_or(|s| i.source == s)
+        && exclude::passes(include, exclude, i)
+}
+
 /// What a page's continuation names: the search's own place, and the offset its next page starts at.
 fn cursor(book: Option<&str>, at: u64) -> Cursor {
     Cursor {
@@ -80,9 +180,6 @@ pub(super) async fn read(
     if lens.scope.is_some() {
         return Err("no imported conversation can be searched here".into());
     }
-    if (a.label.as_deref().map(str::trim)).is_some_and(|t| !t.is_empty()) {
-        return Err("an import place is searched by words and a span, not a label: call again without label".into());
-    }
     let words = (a.words.as_deref().map(str::trim))
         .filter(|w| !w.is_empty())
         .ok_or("an import is searched by words: call again with words (and when, if you like)")?;
@@ -107,19 +204,53 @@ pub(super) async fn read(
             );
         }
     };
-    let (mut hits, more, incomplete) = crate::memory_lookup::imported(
-        core,
-        words,
-        lens.span.as_ref(),
-        book.as_deref(),
-        (offset, PAGE),
-    )
-    .await?;
+    let held = held_by(core, a, &lens.cuts)?;
+    // The catalog is asked only for what the call keeps: `exclude` is applied to each hit below, so it can leave
+    // sessions out of the search's window and never let an older one into it.
+    let include = included(a)?;
+    let exclude = lens.exclude.terms().labels.clone();
+    let narrow = Narrow {
+        include: include.clone(),
+    };
+    let source = a.source.as_deref().map(str::trim).filter(|s| !s.is_empty());
+    let scope = Scope {
+        book: book.clone(),
+        source: source.map(str::to_string),
+        ids: held.as_ref().map(|(ids, _)| ids.clone()),
+        narrow: narrow.clone(),
+    };
+    let (mut hits, more, incomplete) =
+        crate::memory_lookup::imported(core, words, lens.span.as_ref(), &scope, (offset, PAGE))
+            .await?;
+    // The ranking's own count moves the cursor, whatever is left out of the page below.
     let found = hits.len();
+    // Left out on purpose, never reported as unread: a label's, a source's, an include's or an exclude's, each
+    // read again from the hit's own session record; a message carrying a content label the call leaves out.
+    let ids: Option<std::collections::HashSet<&str>> = held
+        .as_ref()
+        .map(|(ids, _)| ids.iter().map(String::as_str).collect());
+    hits.retain(|h| {
+        ids.as_ref()
+            .is_none_or(|ids| ids.contains(h.session_id.as_str()))
+            && passes(&core.store, &h.session_id, (source, (&include, &exclude)))
+            && !lens.exclude.node(&core.store, &h.node_id)
+    });
+    let kept = hits.len();
+    let left_out = found - kept;
     hits.retain(|h| !lens.cut.names(&h.session_id) && lens.in_scope_session(&h.session_id));
     let (lines, nodes, _) = project(&core.store, hits, &lens.cuts);
     // Every hit the ranking gave that is not a line: a cut's, or one whose node could not be read now.
-    let dropped = found - lines.len();
+    let dropped = kept - lines.len();
+    let incomplete = match (incomplete, held.as_ref().is_some_and(|(_, more)| *more)) {
+        (None, true) => Some(format!(
+            "the category holds more sessions than a search reads: the newest {} filed were searched",
+            category::HOLDERS_MOST
+        )),
+        (None, false) if left_out > 0 => Some(format!(
+            "{left_out} of the best hits held a label this call leaves out, so fewer are shown"
+        )),
+        (other, _) => other,
+    };
     let incomplete = incomplete.or_else(|| {
         (dropped > 0)
             .then(|| format!("{dropped} hits whose messages could not be read now were not shown"))
@@ -218,6 +349,26 @@ pub(super) fn render(
     written_page(p, a, span, why, cuts).text().to_string()
 }
 
+/// What a page says of the narrowing the call gave: its label, source, include and exclude, as the call named them.
+fn narrowing(a: &HistoryArgs, cuts: &crate::scrub::Cuts) -> String {
+    fn some(s: &Option<String>) -> Option<&str> {
+        s.as_deref().map(str::trim).filter(|s| !s.is_empty())
+    }
+    let mut said = String::new();
+    if let Some(l) = some(&a.label) {
+        said.push_str(&format!(", filed under {}", cut(l, 80, cuts)));
+    }
+    if let Some(s) = some(&a.source) {
+        said.push_str(&format!(", from source {}", cut(s, 80, cuts)));
+    }
+    for (name, v) in [("keeping only", &a.include), ("leaving out", &a.exclude)] {
+        if let Some(v) = some(v) {
+            said.push_str(&format!(", {name} {}", cut(v, 120, cuts)));
+        }
+    }
+    said
+}
+
 /// [`render`], written with its parts: each line's words begin with the words it quotes.
 pub(super) fn written_page(
     p: &HistoryPage,
@@ -230,6 +381,7 @@ pub(super) fn written_page(
     let words = flat(a.words.as_deref().unwrap_or_default());
     let place = flat(a.place.as_deref().unwrap_or(PLACE).trim());
     let within = span.map_or_else(String::new, |s| format!(" in {}", cut(&s.said, 80, cuts)));
+    let within = format!("{within}{}", narrowing(a, cuts));
     w.code(&format!(
         "context.history: {} imported item{} for \u{ab}{words}\u{bb} in {place}{within}, best first. Each: when \
          · book · the words · its session (open=<session> reads it whole). Lines marked outside text are another \

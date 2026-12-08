@@ -66,9 +66,10 @@ async fn the_owner_reads_the_ontology_and_never_a_handle_or_the_guidance() {
     for part in [
         "Ontology: ",
         "- kind topic",
-        "- topic Harbor · 0 sessions · has guidance",
+        "- topic Harbor (topic:harbor) · 0 sessions · has guidance",
         "People held (1; handles are not shown):",
-        "- Ada Quill · 0 sessions",
+        "- Ada Quill (person:",
+        ") · 0 sessions",
         "Proposals: none wait.",
     ] {
         assert!(text.contains(part), "{part} in {text}");
@@ -129,7 +130,10 @@ async fn a_long_category_list_is_bounded_and_says_what_it_left_out() {
     r.turn_with("look_theseus", &sid, json!({"what": ["ontology"]}))
         .await;
     let (_, text) = r.result(&sid);
-    assert!(text.contains("Categories (45, in their tree):"), "{text}");
+    assert!(
+        text.contains("Categories (45, in their tree; context.history takes an id as its label):"),
+        "{text}"
+    );
     assert!(text.contains("… and 5 more"), "{text}");
 }
 

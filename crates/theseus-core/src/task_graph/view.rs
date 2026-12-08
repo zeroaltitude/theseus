@@ -47,7 +47,8 @@ pub fn is_view(block: &Value) -> bool {
 /// (`view::wire_text::BESIDE_HEAD`, also when a turn no message opened leads it with its occasion's line,
 /// `turn::view_step::occasion::HEAD`), the harness's part of that block (`turn::now_step::HEAD`, issue 46),
 /// who am I at the head of the first user message (`view::who::HEAD`), or a block the view laid under one of its
-/// labels (`view::text::labels::is_labelled`). A stand-in model that reads the last user
+/// labels (`view::text::labels::is_labelled`), or the note for a message that arrived while the turn worked
+/// (`turn::midturn_step::NOTE_TEXT`, issue 84). A stand-in model that reads the last user
 /// text skips these, so a block attached here and left out of this list is
 /// read as the person's words.
 pub fn is_head(text: &str) -> bool {
@@ -61,6 +62,7 @@ pub fn is_head(text: &str) -> bool {
         || text.starts_with(crate::turn::view_step::occasion::HEAD)
         || text.starts_with(crate::turn::now_step::HEAD)
         || text.starts_with(crate::view::who::HEAD)
+        || text.starts_with(crate::turn::midturn_step::NOTE_TEXT)
 }
 
 /// The view's text and what it showed.

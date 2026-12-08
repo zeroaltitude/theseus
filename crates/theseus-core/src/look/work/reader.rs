@@ -53,6 +53,12 @@ impl<'a> Reader<'a> {
         super::clip(text, max, self.cuts)
     }
 
+    /// `session`'s words are given in this answer, whichever line carries them: noted, so that this session takes
+    /// its flags on when it is marked.
+    pub(super) fn give(&self, session: &str) {
+        self.note_given(session);
+    }
+
     /// `text`, as a line of at most `max` characters, in the hand that wrote it: the owner's, given as
     /// theirs; a model's, the words of the session it wrote them in ([`Reader::words`]).
     pub(super) fn hand(&self, hand: &crate::content::Hand, text: &str, max: usize) -> String {

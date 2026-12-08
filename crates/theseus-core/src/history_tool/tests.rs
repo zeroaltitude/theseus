@@ -21,8 +21,11 @@ use crate::view::history::{HistoryArgs, HistoryPage, PageEnd, LOOKS_PER_TURN};
 use crate::view::timeline::Cursor;
 use crate::view::{Anchor, Handle, PointOfView, Present};
 
+mod category;
 mod edges;
 mod every;
+mod filters;
+mod fold;
 mod handles;
 mod kept;
 mod keys;
@@ -150,6 +153,7 @@ fn lens<'a>(store: &'a Store, here: &str) -> Lens<'a> {
         scope: None,
         cuts: crate::scrub::Cuts::none(),
         page: crate::view::history::PAGE_EXCHANGES,
+        exclude: Default::default(),
     }
 }
 
