@@ -84,5 +84,9 @@ taken with the daemon stopped); restoring it is the only way to undo the keys, a
 
 ### What it costs
 
-On a copy of the owner's store (2026-12-08): see the lane's report, `~/reports/theseus-b236-lane1/report.md`, for
-the lists read, keys put and the time the backfill took.
+On a copy of the owner's store (the install backup of 2026-12-07, format 61), a release build on the M1 Max:
+the backfill read 30,628 lists and put 71,157 keys (every membership, none ended) in 927 ms, the daemon's whole
+resident memory peaking at 99 MiB; a page of the topic 9,468 sessions hold took 0.02 s through the CLI. The older
+build (`53ea8d933`) then opened the store, served, warned of no ontology record, left its format at 61, and filed
+one membership; the next start of the new build found that list newer than the mark and put its one key in
+460 ms; the start after that ran no backfill.
