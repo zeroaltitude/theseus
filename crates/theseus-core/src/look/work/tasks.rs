@@ -87,7 +87,7 @@ pub(super) fn task_line(t: &TaskInfo, cuts: &Cuts) -> String {
 
 /// A task of any conversation, as a line: another's says where it was started, and its words are held
 /// back when that conversation holds marked data.
-fn task_line_in(t: &TaskInfo, r: &Reader<'_>) -> String {
+pub(super) fn task_line_in(t: &TaskInfo, r: &Reader<'_>) -> String {
     let at = &t.parent_session_id;
     if at == r.here {
         return task_line(t, r.cuts);

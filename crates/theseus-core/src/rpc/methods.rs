@@ -769,10 +769,21 @@ impl Core {
         &self,
         p: theseus_protocol::TaskListParams,
     ) -> Result<theseus_protocol::TaskListResult, RpcFailure> {
+        self.task_list_masked(p, &|s| s.to_string())
+    }
+
+    /// [`Core::task_list`] whose `query` is matched on text `mask` has masked (the model's read of the
+    /// board: a registered secret in a task's brief must not be found one character at a time by asking
+    /// whether a search still matches).
+    pub(crate) fn task_list_masked(
+        &self,
+        p: theseus_protocol::TaskListParams,
+        mask: &dyn Fn(&str) -> String,
+    ) -> Result<theseus_protocol::TaskListResult, RpcFailure> {
         let tasks = self.tasks(p.session_id.as_deref(), p.target.as_deref())?;
         let records = self.task_records(p.session_id.as_deref())?;
         if p.narrows() {
-            return self.task_history(&p, tasks, records);
+            return self.task_history(&p, tasks, records, mask);
         }
         Ok(theseus_protocol::TaskListResult {
             tasks,

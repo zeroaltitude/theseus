@@ -15,6 +15,23 @@
 //! messages; another conversation's are `theseus history SESSION`, which runs as it does. A call may
 //! say `scope: here` for this conversation alone.
 //!
+//! **Filters and one more part** (the data-gap plan, G8 and G10). `digest` (named, never in the default set: it
+//! reads the ledger when its window is older than the board's notices) is `theseus digest`'s answer for a `since`
+//! (24 hours when none is given), read from the same `work.digest` the command and the cockpit read, and it never
+//! records that the owner looked (that is `work.look`, which this does not call). `tasks` takes `words` (all must
+//! appear in the title, the brief or the report's first line), `since` and `ended`, read from `task.list`, the
+//! command's own filter, where the plain part reads the newest open ones: a filtered read is any task, ended or
+//! not, newest first. `projects` takes `all` (closed ones too) and `id` (one project: its objective, what is
+//! under it, the tasks involved), `routines` takes `routine` (one routine's last `runs`, each with its cost). A
+//! routine's line gives what it has spent this month. Every one of them is read by the daemon's own view of it
+//! (`Core::task_list`, `work_digest_for`, `project_detail`, `routine_runs`), and every word of another
+//! conversation's in them is marked and judged as the rest (`reader.rs`).
+//!
+//! **The wall is the same for these, cost included.** A cost the new lines carry (a routine's month and a run's
+//! spend) is read behind the wall below, as a task's spend always was. The owner's 2026-12-08 ruling that spend
+//! reports are readable in every place (D5) is carried by the spend report of the ledger lane, which is its own
+//! read; this tool's wall is the whole tool's and is not moved by it.
+//!
 //! **Another conversation's words** are marked as such in the answer, and held back from a turn whose
 //! model the labels could keep off when that conversation holds data marked anything but open
 //! (`reader.rs`); the answer is then judged as every tool's result is.
@@ -38,11 +55,15 @@ use crate::history_tool::written::Written;
 use crate::scrub::Cuts;
 use crate::Core;
 
+mod digest;
+mod find;
 mod history;
 mod horizon;
 mod owed;
+mod project;
 mod reader;
 mod running;
+mod runs;
 mod tasks;
 
 /// The parts of the look, in the order they are given.
@@ -55,8 +76,23 @@ const PARTS: [&str; 7] = [
     "coming",
     "history",
 ];
+/// A part given only when it is asked for: the digest reads the ledger for an old window.
+const OPT_IN: [&str; 1] = ["digest"];
 /// The parts that are not tied to one conversation: `scope: here` leaves them out.
-const WHOLE_ONLY: [&str; 2] = ["projects", "routines"];
+const WHOLE_ONLY: [&str; 3] = ["projects", "routines", "digest"];
+/// The most tasks a filtered read lists, the most lines of a digest, and the most records of one project, and its
+/// involved tasks, listed.
+const FOUND_MAX: usize = 15;
+const DIGEST_MAX: usize = 30;
+const PROJECT_ITEMS_MAX: usize = 20;
+const PROJECT_TASKS_MAX: usize = 10;
+/// The runs of one routine listed: the default and the most.
+const RUNS: u32 = 5;
+const RUNS_MAX: u32 = 20;
+/// The longest `words`, `id` and `routine` a call may give, in characters.
+const ASK_CHARS: usize = 200;
+/// The window a digest reads when it is given no `since`, as `theseus digest` does: 24 hours.
+const DIGEST_DEFAULT: &str = "1d";
 /// How many messages `history` gives when it is not told, and the most it may.
 const MESSAGES: usize = 6;
 const MESSAGES_MAX: usize = 20;
@@ -89,13 +125,46 @@ struct Input {
     messages: Option<u32>,
     #[serde(default)]
     scope: Option<String>,
+    #[serde(default)]
+    words: Option<String>,
+    #[serde(default)]
+    since: Option<String>,
+    #[serde(default)]
+    ended: Option<bool>,
+    #[serde(default)]
+    all: Option<bool>,
+    #[serde(default)]
+    id: Option<String>,
+    #[serde(default)]
+    routine: Option<String>,
+    #[serde(default)]
+    runs: Option<u32>,
 }
 
-/// What was asked: the parts, in order, how many messages, and whether it is this conversation's alone.
+/// What was asked: the parts, in order, how many messages, and whether it is this conversation's alone; and the
+/// filters of the parts that take them (each is refused unless its part is named).
 pub(super) struct Ask {
     parts: Vec<&'static str>,
     messages: usize,
     here: bool,
+    /// `tasks`: words that must all appear, whether it has ended.
+    words: Option<String>,
+    ended: Option<bool>,
+    /// `tasks` and `digest`: since when, as asked and read.
+    since: Option<String>,
+    /// `projects`: closed ones too, or one project.
+    all: bool,
+    project: Option<String>,
+    /// `routines`: one routine's runs, and how many.
+    routine: Option<String>,
+    runs: usize,
+}
+
+impl Ask {
+    /// The filters that make `tasks` a search rather than the newest open ones.
+    fn finds(&self) -> bool {
+        self.words.is_some() || self.ended.is_some() || self.since.is_some()
+    }
 }
 
 impl Ask {
@@ -112,21 +181,32 @@ impl Ask {
 pub(super) fn ask_of(input: &Value) -> Result<Ask, String> {
     let i: Input = serde_json::from_value(input.clone()).map_err(|e| format!("bad input: {e}"))?;
     let mut parts = Vec::new();
+    let named = i.what.as_ref().is_some_and(|w| !w.is_empty());
     match i.what.filter(|w| !w.is_empty()) {
         None => parts.extend(PARTS),
         Some(what) => {
             for w in &what {
-                let part = PARTS.iter().find(|p| **p == w.trim()).ok_or_else(|| {
-                    format!(
-                        "`{w}` is not a part of the look: choose from {}",
-                        PARTS.join(", ")
-                    )
-                })?;
+                let part = PARTS
+                    .iter()
+                    .chain(OPT_IN.iter())
+                    .find(|p| **p == w.trim())
+                    .ok_or_else(|| {
+                        format!(
+                            "`{w}` is not a part of the look: choose from {}",
+                            PARTS
+                                .iter()
+                                .chain(OPT_IN.iter())
+                                .copied()
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        )
+                    })?;
                 if !parts.contains(part) {
                     parts.push(*part);
                 }
             }
-            parts.sort_by_key(|p| PARTS.iter().position(|x| x == p));
+            let order = |p: &&str| PARTS.iter().position(|x| x == p).unwrap_or(PARTS.len());
+            parts.sort_by_key(order);
         }
     }
     let here = match i.scope.as_deref().map(str::trim) {
@@ -139,26 +219,90 @@ pub(super) fn ask_of(input: &Value) -> Result<Ask, String> {
         }
     };
     let messages = (i.messages.unwrap_or(MESSAGES as u32) as usize).clamp(1, MESSAGES_MAX);
+    let text = |name: &str, v: Option<String>| -> Result<Option<String>, String> {
+        match v.map(|t| t.trim().to_string()) {
+            None => Ok(None),
+            Some(t) if t.is_empty() => {
+                Err(format!("`{name}` is empty: give it words or leave it out"))
+            }
+            Some(t) if t.chars().count() > ASK_CHARS => {
+                Err(format!("`{name}` is longer than {ASK_CHARS} characters"))
+            }
+            Some(t) => Ok(Some(t)),
+        }
+    };
+    let (words, project, routine) = (
+        text("words", i.words)?,
+        text("id", i.id)?,
+        text("routine", i.routine)?,
+    );
+    let since = text("since", i.since)?;
+    if let Some(t) = &since {
+        crate::look::since_ms(t, theseus_protocol::now_unix_ms())?;
+    }
+    // A filter belongs to a part, and is refused unless that part is named: a call that omits `what` gets the
+    // default parts, which a filter would silently narrow.
+    let has = |p: &str| named && parts.contains(&p);
+    let needs = |given: bool, filter: &str, parts_named: &[&str]| -> Result<(), String> {
+        if given && !parts_named.iter().any(|p| has(p)) {
+            let names = parts_named
+                .iter()
+                .map(|p| format!("`{p}`"))
+                .collect::<Vec<_>>()
+                .join(" or ");
+            return Err(format!(
+                "`{filter}` is for the {names} part: name it in `what`"
+            ));
+        }
+        Ok(())
+    };
+    needs(words.is_some(), "words", &["tasks"])?;
+    needs(i.ended.is_some(), "ended", &["tasks"])?;
+    needs(since.is_some(), "since", &["tasks", "digest"])?;
+    needs(i.all.is_some(), "all", &["projects"])?;
+    needs(project.is_some(), "id", &["projects"])?;
+    needs(routine.is_some(), "routine", &["routines"])?;
+    needs(i.runs.is_some(), "runs", &["routines"])?;
+    if routine.is_none() && i.runs.is_some() {
+        return Err(
+            "`runs` is how many of one routine's runs to list: name it with `routine`".into(),
+        );
+    }
     Ok(Ask {
         parts,
         messages,
         here,
+        words,
+        ended: i.ended,
+        since,
+        all: i.all.unwrap_or(false),
+        project,
+        routine,
+        runs: i.runs.unwrap_or(RUNS).clamp(1, RUNS_MAX) as usize,
     })
 }
 
 pub(super) fn schema() -> Value {
+    let parts: Vec<&str> = PARTS.iter().chain(OPT_IN.iter()).copied().collect();
     json!({
         "type": "object",
         "properties": {
             "what": {
                 "type": "array",
-                "description": "Parts; omit for all.",
-                "items": {"type": "string", "enum": PARTS}
+                "description": "Parts; omit for all but digest.",
+                "items": {"type": "string", "enum": parts}
             },
             "scope": {"enum": ["all", "here"]},
             "messages": {
                 "type": "integer", "minimum": 1, "maximum": MESSAGES_MAX
-            }
+            },
+            "words": {"type": "string"},
+            "since": {"type": "string"},
+            "ended": {"type": "boolean"},
+            "all": {"type": "boolean"},
+            "id": {"type": "string"},
+            "routine": {"type": "string"},
+            "runs": {"type": "integer", "minimum": 1, "maximum": RUNS_MAX}
         },
         "additionalProperties": false
     })
@@ -184,11 +328,13 @@ pub(super) async fn words(
                 part[..1].to_uppercase() + &part[1..]
             ),
             ("running", _) => running::running(core, &r, ask.here).await,
+            ("tasks", _) if ask.finds() => find::found(core, &r, ask).await,
             ("tasks", _) => tasks::tasks(&r, ask.here),
             ("needs_you", _) => tasks::needs_you(&r, ask.here),
-            ("projects", _) => horizon::projects(&r),
-            ("routines", _) => horizon::routines(&r),
+            ("projects", _) => project::projects(core, &r, ask).await,
+            ("routines", _) => runs::routines(core, &r, ask).await,
             ("coming", _) => horizon::coming(&r, ask.here),
+            ("digest", _) => digest::digest(core, &r, ask).await,
             _ => {
                 let (words, spans) = history::history(core, session, ask.messages, cuts);
                 parts.push((words, spans));
@@ -350,5 +496,7 @@ fn cut_kept(text: Written, max: usize, cuts: &Cuts) -> (Written, usize) {
 mod tests;
 #[cfg(test)]
 mod tests_cut;
+#[cfg(test)]
+mod tests_filters;
 #[cfg(test)]
 mod tests_parts;

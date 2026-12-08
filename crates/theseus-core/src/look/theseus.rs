@@ -31,7 +31,7 @@ use crate::secrets::{SecretState, Source};
 use crate::turn::Target;
 use crate::Core;
 
-mod journal;
+pub(crate) mod journal;
 mod process;
 mod system;
 

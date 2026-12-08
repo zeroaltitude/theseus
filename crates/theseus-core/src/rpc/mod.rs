@@ -74,6 +74,8 @@ mod capture;
 mod card;
 mod card_stale;
 mod digest;
+#[cfg(test)]
+pub(crate) use digest::Raw;
 mod digest_flagged;
 mod digest_google;
 mod digest_promises;
@@ -103,6 +105,7 @@ mod policy;
 mod profile_pins;
 pub(crate) mod project_close;
 mod project_items;
+mod project_look;
 mod project_trust;
 mod projects;
 mod proposal_groups;

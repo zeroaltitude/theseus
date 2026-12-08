@@ -41,14 +41,14 @@ pub(super) struct LogAsk {
 
 /// A `since`, as seconds before now (`30m`) or as a moment in UTC (`2026-12-05 09:00`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Since {
+pub(crate) enum Since {
     Ago(u64),
     At(i64),
 }
 
 /// `since`, read: a count and one of `s m h d w` (`90s`, `30m`, `2h`, `1d`, `1w`), or `YYYY-MM-DD`, or
 /// `YYYY-MM-DD HH:MM` (with seconds if wanted), in UTC.
-pub(super) fn since_of(text: &str) -> Result<Since, String> {
+pub(crate) fn since_of(text: &str) -> Result<Since, String> {
     let t = text.trim();
     let bad = || {
         format!(
@@ -109,13 +109,21 @@ pub(super) fn since_of(text: &str) -> Result<Since, String> {
 }
 
 /// The instant of a `since`, in seconds since the epoch, given the clock; never before the epoch.
-pub(super) fn since_secs(s: Since, now: i64) -> i64 {
+pub(crate) fn since_secs(s: Since, now: i64) -> i64 {
     match s {
         Since::Ago(a) => now
             .saturating_sub(i64::try_from(a).unwrap_or(i64::MAX))
             .max(0),
         Since::At(t) => t,
     }
+}
+
+/// `text` (a `since`: a span like `2h`, or a UTC time) as unix milliseconds, given the clock `now_ms`. The same
+/// words `look.theseus`'s `log` takes, shared by the reads of `look.work` and `config.history` that take a `since`.
+pub(crate) fn since_ms(text: &str, now_ms: u64) -> Result<u64, String> {
+    let now_s = i64::try_from(now_ms / 1000).unwrap_or(i64::MAX);
+    let secs = since_secs(since_of(text)?, now_s);
+    Ok(u64::try_from(secs).unwrap_or(0).saturating_mul(1000))
 }
 
 /// The arguments of the journal's program: fixed but for the instant and the count.

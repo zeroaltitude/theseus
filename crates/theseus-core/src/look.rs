@@ -51,6 +51,10 @@ mod vault;
 pub(crate) mod view;
 mod work;
 
+/// A `since` (a span such as `2h`, or a UTC time) as unix milliseconds: one parser for `look.theseus`, `look.work` and
+/// `config.history`.
+pub(crate) use theseus::journal::since_ms;
+
 /// The two programs `look.theseus`'s `process` and `log` parts ask, which a test points at stand-ins.
 #[cfg(test)]
 pub(crate) use theseus::System;
@@ -261,8 +265,9 @@ impl Tool for LookWork {
 
     fn description(&self) -> &str {
         "Theseus's work, whole: what runs, tasks, what waits on the owner, projects, routines, reminders; `scope: \
-         here` for this conversation's. Messages: this one's only (another's: `theseus history \
-         SESSION`). Owner only, private place."
+         here` for this conversation's. Messages: this one's only (another's: `theseus history SESSION`). \
+         `digest` (named): changes since `since`. tasks: words, since, ended; projects: all, id; routines: \
+         routine, runs. Owner only, private place."
     }
 
     fn input_schema(&self) -> Value {

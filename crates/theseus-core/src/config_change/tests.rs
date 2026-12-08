@@ -302,11 +302,32 @@ pub(super) fn rig_with_tools(
     rig_in(tempfile::tempdir().unwrap(), tweak, tools)
 }
 
+/// [`rig`], its core's scrubber knowing `values` (each value, then the secret's name), as the daemon's does the
+/// vault's.
+pub(super) fn rig_knowing(values: Vec<(String, String)>) -> Rig {
+    rig_in_with(
+        tempfile::tempdir().unwrap(),
+        |_, _| {},
+        Vec::new(),
+        Some(Arc::new(crate::scrub::Scrubber::with_values(values))),
+    )
+}
+
 /// [`rig_with`] over the state directory `dir`: a daemon started again on a store that is there.
 fn rig_in(
     dir: tempfile::TempDir,
     tweak: impl FnOnce(&mut Config, &std::path::Path),
     tools: Vec<Arc<dyn theseus_tools::Tool>>,
+) -> Rig {
+    rig_in_with(dir, tweak, tools, None)
+}
+
+/// [`rig_in`], with the scrubber the core is given when `scrubber` is one.
+fn rig_in_with(
+    dir: tempfile::TempDir,
+    tweak: impl FnOnce(&mut Config, &std::path::Path),
+    tools: Vec<Arc<dyn theseus_tools::Tool>>,
+    scrubber: Option<Arc<crate::scrub::Scrubber>>,
 ) -> Rig {
     let state = dir.path().to_path_buf();
     let file = dir.path().join("theseus.toml");
@@ -340,9 +361,13 @@ fn rig_in(
         requests: Mutex::default(),
         batch: Mutex::default(),
     });
+    let mut parts = crate::rpc::Parts::for_tests(cfg, model.clone(), store);
+    if let Some(s) = scrubber {
+        parts.scrubber = s;
+    }
     let core = Core::build(crate::rpc::Parts {
         toollets: tools,
-        ..crate::rpc::Parts::for_tests(cfg, model.clone(), store)
+        ..parts
     })
     .unwrap();
     // The daemon's start step: the context files the tweak named are
