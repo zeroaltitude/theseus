@@ -422,8 +422,8 @@ impl Tool for History {
         "List the last changes the owner approved to Theseus's own settings, newest first: when, \
          each setting with its value before and after, who asked, who approved and from where, \
          whether it needed a restart, and whether it was put back since. Each has a number, which \
-         `config.undo` takes. `since` (2d, 6h, or a UTC time) lists only changes made then or after. Changes \
-         nothing. Offered only to the owner, in a private place."
+         `config.undo` takes. `since`: 2d, 6h or UTC time. Changes nothing. Offered only to the owner, in a \
+         private place."
     }
 
     fn input_schema(&self) -> Value {
