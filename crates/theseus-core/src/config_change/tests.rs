@@ -282,6 +282,8 @@ pub(super) struct Rig {
     /// The owner's turns are judged his own typed input, as `turn.submit` judges the owner's
     /// (`Rig::owner_types`); off, they are not, as the rig's turns always were.
     owner: std::sync::atomic::AtomicBool,
+    /// The mark the turns' input arrives with (`Rig::arrives_as`), over the in-person one.
+    arrival: Mutex<Option<crate::exchange::OwnerMark>>,
 }
 
 pub(super) fn rig() -> Rig {
@@ -358,6 +360,7 @@ fn rig_in(
         said: Mutex::default(),
         in_person: Default::default(),
         owner: Default::default(),
+        arrival: Mutex::default(),
     }
 }
 
@@ -489,6 +492,12 @@ impl Rig {
     pub(super) fn in_person(&self) {
         self.in_person
             .store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// The turns' input from now arrives with `mark` (a guest's, or the owner's in a guild
+    /// channel), as `turn.submit` marks a message by its author; `None` is the rig's own default.
+    pub(super) fn arrives_as(&self, mark: Option<crate::exchange::OwnerMark>) {
+        *self.arrival.lock().unwrap() = mark;
     }
 
     /// The owner's turns from now are his own typed input, as `turn.submit` judges it
@@ -654,7 +663,14 @@ impl Rig {
             .unwrap();
         let marked = input.is_some() && self.in_person.load(std::sync::atomic::Ordering::SeqCst);
         let owner = input.is_some() && self.owner.load(std::sync::atomic::Ordering::SeqCst);
-        let mark = marked.then(|| crate::view_gate::test_mark(&self.core.runner, sid, true));
+        let mark = match self.arrival.lock().unwrap().clone() {
+            Some(m) if input.is_some() => Some(crate::exchange::OwnerMark {
+                arrived_session: sid.into(),
+                ran_session: sid.into(),
+                ..m
+            }),
+            _ => marked.then(|| crate::view_gate::test_mark(&self.core.runner, sid, true)),
+        };
         self.core
             .runner
             .run(TurnRequest {

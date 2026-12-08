@@ -19,6 +19,13 @@
 //!   `public_paths`; no `proc.run` and no `aws.*`; and only the context
 //!   files marked `readers = "public"`. Its model is offered only those
 //!   tools (`offered`), and the gate refuses any other call (`refusal`).
+//! - **The owner-only tools in a private place** (issue 91): the settings, the
+//!   looks, the vault and prompt-file tools, `proc.sudo`, `mcp.restart`, the
+//!   profile hold and the proposal cards are the owner's own on his own turn
+//!   wherever the class is private, a channel he trusts included (the wall,
+//!   `config_change::wall`, asks the class and `TurnCtx::others_turn`, not
+//!   whether the place is a DM). Another participant's turn there is refused;
+//!   `docs/design/wall-trusted.md`.
 //! - **A thread's virtual place** (`thread:<slug>`, theseus-nhew) is private
 //!   always, and a shared place never binds, addresses or lists one.
 //! - **A task takes its parent's class**: it speaks where its parent does,

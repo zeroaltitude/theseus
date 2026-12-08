@@ -151,7 +151,7 @@ impl Tool for Offer {
          25 cards a call; `min_confidence` narrows. It answers nothing: only the owner's own \
          press does. The owner's own and his agents' names are never carded, and a bare first \
          name that two people hold carries Reject alone. Offered only in the owner's own \
-         conversation, in a private place only the owner writes in."
+         conversation, in a private place."
     }
 
     fn input_schema(&self) -> Value {
@@ -210,15 +210,16 @@ pub(crate) fn refusal(tc: &TurnCtx<'_>) -> Option<String> {
 }
 
 /// The wall's refusal, in this tool's own words: cards name people.
-fn worded(why: Option<&'static str>) -> Option<String> {
+pub(crate) fn worded(why: Option<&'static str>) -> Option<String> {
     use crate::config_change::wall;
     Some(match why? {
         w if w == wall::NOT_PRIVATE => {
             "proposal cards name people, so they are only for the owner's own private place".into()
         }
-        w if w == wall::NOT_ALONE => {
-            "proposal cards name people, so they are for a place only the owner writes in: this one is shared with others".into()
-        }
+        w if w == wall::OTHERS_TURN => format!(
+            "proposal cards name people, so they are only for the owner's own turn: {}",
+            wall::OTHERS_TAIL
+        ),
         w if w == wall::NOT_A_TASK => {
             "proposal cards are not for a task's session: report what is needed and the owner asks for them".into()
         }
@@ -283,7 +284,7 @@ mod tests {
         use crate::config_change::wall;
         for w in [
             wall::NOT_PRIVATE,
-            wall::NOT_ALONE,
+            wall::OTHERS_TURN,
             wall::NOT_A_TASK,
             wall::NOT_THE_OWNER,
         ] {

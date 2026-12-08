@@ -31,12 +31,15 @@
 //! The core's side, for any chat author who is not an owner: the walls that
 //! decide by place (a guild channel bound private passes them) also ask
 //! `TurnCtx::others_turn` (`task.create`, the MCP, Google and AWS-alerts
-//! offers), true of a turn another participant's message opened or joined,
-//! and of a turn no person's message is in (a wake, a report, a job's end)
+//! offers, and since issue 91 the settings wall itself: `config_change::wall`,
+//! the looks, the vault and prompt-file tools, `proc.sudo`, `mcp.restart`),
+//! true of a turn another participant's message opened or joined, and of a turn no person's message is in (a wake, a report, a job's end)
 //! when another participant wrote last; and a non-owner's message that joins
 //! a running turn any way (one started from the CLI, say) ends that turn's
-//! chat-act claim (`chat_acts::Board::others_joined`). The config and profile
-//! walls refuse every guild channel already (`capture::owner_alone`).
+//! chat-act claim (`chat_acts::Board::others_joined`). The settings wall passes
+//! the owner's own turn in a channel bound private and refuses a bot's or a
+//! guest's there (issue 91); the capture paths still read `capture::owner_alone`
+//! (the terminal and an owner's DM) and refuse every guild channel.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::Mutex;

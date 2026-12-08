@@ -1,8 +1,8 @@
 //! `config.propose_file` and `config.read_file` (issue 23): the owner's own
 //! turn reads a prompt file the settings name and proposes a change to it.
 //! Neither writes anything; the daemon does, after the owner's yes
-//! (`write.rs`). The wall is issue 22's (`wall.rs`): the owner, alone in a
-//! private place, in their own conversation. A job, a task, the self loop, a
+//! (`write.rs`). The wall is issue 22's (`wall.rs`): the owner, in a
+//! private place, on their own turn, in their own conversation. A job, a task, the self loop, a
 //! session an MCP client opened and a shared place are each refused in words.
 
 use std::sync::Arc;

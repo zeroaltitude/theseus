@@ -14,10 +14,10 @@
 //!   it. Nothing offers a second yes (a grant, a mode), and one press binds
 //!   one action, which is one call.
 //! - **Only the owner, in his own private turn** ([`refusal`]): the settings'
-//!   wall (a private place only he writes in, his own conversation, not a
-//!   task, a routine's run, the self loop or an MCP client's session), no
-//!   agent's or job's input, and no other participant's turn (a bot's or a
-//!   guest's, issue 76). Refused at the gate, before any card. Only his own
+//!   wall (a private place, a guild channel he bound private included; his
+//!   own turn there, never a bot's or a guest's, issue 76; not a task, a
+//!   routine's run, the self loop or an MCP client's session), and no agent's
+//!   or job's input. Refused at the gate, before any card. Only his own
 //!   press answers the card (`rpc/sudo_card.rs`): no agent's process, no
 //!   channel, no yes typed in words.
 //! - **How it runs**: the daemon's own job wrapper runs sudo itself, at L0 and
@@ -298,7 +298,7 @@ pub fn asks(tool: &str, d: Decision, summary: &str) -> Decision {
 
 /// Why this turn may not call `tool`, or none: always none for any other tool.
 /// For `proc.sudo`, the settings' wall (`config_change::wall`), then an
-/// agent's or a job's input, then another participant's turn.
+/// agent's or a job's input. The wall refuses another participant's turn (issue 91).
 pub fn refusal(tc: &TurnCtx<'_>, tool: &str) -> Option<String> {
     if tool != TOOL {
         return None;
@@ -313,43 +313,18 @@ pub fn refusal(tc: &TurnCtx<'_>, tool: &str) -> Option<String> {
         .get_meta::<String>(&crate::rpc::agent_input_key(tc.session_id))
         .ok()
         .flatten();
-    if let Some(agent) = tc.sink.agent.clone().or(kept) {
-        return Some(format!(
+    tc.sink.agent.clone().or(kept).map(|agent| {
+        format!(
             "{TOOL} is the owner's own act, and this message came through a process that is not \
              his own hand ({agent}): it is not offered. The owner asks in his own words, from a \
              DM, his own terminal or the web UI"
-        ));
-    }
-    tc.others_turn().then(|| {
-        format!(
-            "{TOOL} is the owner's own act, and this turn is another participant's (a guest's, a \
-             bot's or a job's): it is not offered here"
         )
     })
 }
 
 /// The wall's refusal in this tool's words.
-fn worded(why: &str) -> String {
-    use crate::config_change::wall;
-    let what = "run a command as root";
-    match why {
-        w if w == wall::NOT_PRIVATE => format!(
-            "{TOOL} can {what}, so it is only for the owner's own private place: it is not \
-             offered in a shared one"
-        ),
-        w if w == wall::NOT_ALONE => format!(
-            "{TOOL} can {what}, so it is for a place only the owner writes in: this one is \
-             shared with others"
-        ),
-        w if w == wall::NOT_A_TASK => format!(
-            "{TOOL} is not for a task's session (a routine's run is one): a task may not {what}; \
-             report what is needed and the owner asks for it"
-        ),
-        _ => format!(
-            "{TOOL} is only for the owner's own conversation: this session belongs to a job, the \
-             self-improvement loop or a connected client, none of which may {what}"
-        ),
-    }
+pub(crate) fn worded(why: &str) -> String {
+    crate::config_change::wall::words(why, TOOL, "run a command as root")
 }
 
 /// What the runtime holds for `proc.sudo`: the `[secrets]` entry of its

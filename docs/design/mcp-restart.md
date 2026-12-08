@@ -35,10 +35,10 @@ when that attempt ends, as it always did; the board does not cut a start short.
 
 ## Who may call it
 
-The owner's own turn in a place only he writes in, and nobody else:
+The owner's own turn in a private place (a guild channel he bound private included), and nobody else's:
 
-- **The settings' wall** (`config_change::wall`, as `look.*`, `mcp.attach` and `proc.sudo` keep it): a shared place, a
-  private guild channel, a task's session (a routine's run is one), the self loop, a job and a connected MCP client
+- **The settings' wall** (`config_change::wall`, as `look.*`, `mcp.attach` and `proc.sudo` keep it): a shared place,
+  another participant's turn in a trusted channel, a task's session (a routine's run is one), the self loop, a job and a connected MCP client
   are refused, each in words that name the tool.
 - **A message that came through an agent's process** (`peer_proc`), and a turn that continues it after an approval or a
   wait, is not his own word (as `mcp.attach` reads it); **another participant's turn** (a guest's, a bot's; issue 76) is

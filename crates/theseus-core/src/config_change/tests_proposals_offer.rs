@@ -1,6 +1,6 @@
 //! The answering cards' wall (theseus-p4k9), played through the whole core: cards name people, so a
-//! turn offers them only on the owner's own turn in a place only he writes in. Another person's
-//! DM, a private channel with others in it, and a task's session are each refused, and no card is
+//! turn offers them only on the owner's own turn in a private place. Another person's DM, another
+//! speaker's turn in a trusted channel, and a task's session are each refused, and no card is
 //! posted. The words per clause are `proposals_offer::tests`.
 
 use serde_json::json;
@@ -47,18 +47,21 @@ async fn another_persons_dm_is_declined_before_the_tool_runs_and_no_card_is_post
     assert_eq!(cards(&r), 0, "no card was posted");
 }
 
+/// A channel the owner trusts is his on his own turn (issue 91): the wall does not call it
+/// shared, and a card is offered as in his DM. Another speaker's turn there is refused.
 #[tokio::test]
-async fn a_private_channel_with_others_in_it_is_refused_and_no_card_is_posted() {
-    use crate::places::BoundPlace;
+async fn a_trusted_channel_is_the_owners_on_his_turn_and_refuses_another_persons() {
+    use super::tests_wall::{mark_of, trust, TRUSTED};
     let r = rig();
-    r.core.runner.place_rule.bind(vec![BoundPlace {
-        target: "discord:channel:314159265358979323".into(),
-        name: "#lab".into(),
-        private: true,
-        ..Default::default()
-    }]);
-    let sid = r.session_at("channel:314159265358979323");
-    refused(&r, &sid, "shared with others").await;
+    trust(&r);
+    r.arrives_as(Some(mark_of(OWNER, true)));
+    let sid = r.session_at(TRUSTED);
+    r.turn_with(TOOL, &sid, json!({})).await;
+    let (status, text) = r.result(&sid);
+    assert_eq!(status, ResultStatus::Ok, "{text}");
+    r.arrives_as(Some(mark_of(OWNER + 404, false)));
+    let sid = r.session_at(TRUSTED);
+    refused(&r, &sid, "another participant's").await;
 }
 
 #[tokio::test]

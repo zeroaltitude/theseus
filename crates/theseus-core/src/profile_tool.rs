@@ -17,7 +17,7 @@
 //!   for the session's data judge it exactly as they judge the command.
 //!
 //! **The wall** is `config.show`'s (`config_change::wall`): the owner's own turn, in a private
-//! place only they write in; refused to a job, a task, the self loop, a session an MCP client
+//! place (a guild channel they bound private is one; another participant's turn in it is not); refused to a job, a task, the self loop, a session an MCP client
 //! opened and a shared place. A turn gets no new power: asking costs what a model call of
 //! the turn costs and sends the question where the provider layer already lets this session's
 //! data go, and a hold is the owner's own act, taken only in a turn the owner's own message
@@ -89,22 +89,8 @@ pub(crate) fn refusal(tc: &TurnCtx<'_>, tool: &str) -> Option<String> {
 }
 
 /// The wall's refusal, in this tool's own words.
-fn worded(why: Option<&'static str>, tool: &str) -> Option<String> {
-    let what = about(tool);
-    Some(match why? {
-        w if w == wall::NOT_PRIVATE => format!(
-            "{tool} can {what}, so it is only for the owner's own private place: it is not offered in a shared one"
-        ),
-        w if w == wall::NOT_ALONE => format!(
-            "{tool} can {what}, so it is for a place only the owner writes in: this one is shared with others"
-        ),
-        w if w == wall::NOT_A_TASK => format!(
-            "{tool} is not for a task's session: a task may not {what}; report what is needed and the owner asks for it"
-        ),
-        _ => format!(
-            "{tool} is only for the owner's own conversation: this session belongs to a job, the self-improvement loop or a connected client, none of which may {what}"
-        ),
-    })
+pub(crate) fn worded(why: Option<&'static str>, tool: &str) -> Option<String> {
+    Some(wall::words(why?, tool, about(tool)))
 }
 
 /// The gate's hold on a call that is not free: when the turn has read text from outside since

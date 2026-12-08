@@ -20,7 +20,7 @@
 //!   its own post to the forum or channel its reports go to; where that IS the place, the one
 //!   message stands for both.
 //! - **The wall** is `profile.ask`'s (`config_change::wall`): the owner's own turn, in a private
-//!   place only they write in. A task, a routine, the self loop, an MCP session, a shared place
+//!   place. A task, a routine, the self loop, an MCP session, a shared place
 //!   and another participant are refused, so no agent starts agents through it. It is asked
 //!   first after outside text, and whenever `task.create` itself would be asked.
 //!

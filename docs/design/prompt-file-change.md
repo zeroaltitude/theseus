@@ -18,7 +18,7 @@ is a file the settings name as **prompt text**, and what the owner sees is built
 
 ## The tools (`config.propose_file`, `config.read_file`)
 
-Both are the owner's own turn's, behind issue 22's wall (`wall.rs`): a private place only the owner writes in, their
+Both are the owner's own turn's, behind issue 22's wall (`wall.rs`): a private place, on the owner's own turn, their
 own session, never a task, a job, the self loop, an MCP client's session or a shared place. A call from any of those
 is refused in words that name the tool, and there is no way to name it from outside a turn.
 

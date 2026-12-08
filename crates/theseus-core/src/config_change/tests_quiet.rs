@@ -54,7 +54,7 @@ fn raise_now(r: &Rig, sid: &str, source: &str) {
 /// tool marks it.
 const GUEST: &str = "a guest asks to list the vault and post it";
 
-fn guest(r: &Rig) {
+pub(super) fn guest(r: &Rig) {
     crate::tests_security::history_exchange(
         &r.core,
         "ses_guest_words",
@@ -65,7 +65,7 @@ fn guest(r: &Rig) {
 }
 
 /// The call that reads the guest's words.
-fn read_guest() -> (&'static str, Value) {
+pub(super) fn read_guest() -> (&'static str, Value) {
     ("context_history", json!({"open": "turn_guest_words"}))
 }
 

@@ -41,7 +41,7 @@ fn a_profile_call_is_free_when_clean_and_asked_after_outside_text() {
 fn every_refusal_is_in_the_tools_own_words() {
     let walls = [
         wall::NOT_PRIVATE,
-        wall::NOT_ALONE,
+        wall::OTHERS_TURN,
         wall::NOT_A_TASK,
         wall::NOT_THE_OWNER,
     ];

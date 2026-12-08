@@ -20,7 +20,7 @@ Every tool in this note is class `read`, and:
 - **It follows its family's place rules.** The file and git tools (`fs.stat`, `git.status`, `git.show`) are offered in a
   shared place only under `[places] public_paths`, as `fs.read` and `git.log` are, and the gate judges the paths they name
   as it judges those. The tools that map the machine (`proc.list`, `host.info`) keep `look.*`'s wall: the owner's own turn
-  in a private place only they write in.
+  in a private place.
 - **It is bounded, and says where it stopped.** A cap is a number in the tool and a sentence in its answer ("at least",
   "the first 200 of 313"), never a smaller number given as if it were the whole.
 - **Every string it shows is cleaned and cut.** Text that came from the machine (a name, a path, a command line, a
@@ -158,7 +158,7 @@ name the kernel cut at 15 characters is still found), `match` (text in its argum
 row is the pid, the parent's pid, how long it has run, its resident memory, its state and its arguments; with neither
 filter the rows are the largest by resident memory, with either they are in pid order; what was left out is counted.
 
-**It is a look.** It keeps `look.*`'s wall (`look::refusal`): the owner's own turn, in a private place only they write in;
+**It is a look.** It keeps `look.*`'s wall (`look::refusal`): the owner's own turn, in a private place;
 a job, a task, the self loop, an MCP client's session and a shared place are refused in the tool's own words. A clean turn is
 told (an FYI note, once a span), not asked; a turn that has read text from outside since the owner's last message, or that
 carries the injection label, is asked first at `[content_based_security] outside = "ask"` and the card offers "Approve and
@@ -226,7 +226,7 @@ the progress step counts a loop that read nothing new, as it counts one that ran
 ## `look.theseus`: `process` and `log` (`theseus-core/src/look/theseus/`: `process.rs`, `journal.rs`, `system.rs`)
 
 `look.theseus` gains two parts, named in `what` and in no default look (a call that names neither is as it was). They keep
-the tool's wall (the owner's own turn in a private place only they write in; told, and asked first when the turn has read
+the tool's wall (the owner's own turn in a private place; told, and asked first when the turn has read
 outside text), and answer, in the order of the parts, after the words of the others.
 
 **`process`** is the daemon as a process, for `pgrep theseusd`, `ps -o rss`, `ls -l` of the installed binary and `systemctl

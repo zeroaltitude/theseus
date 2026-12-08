@@ -9,9 +9,9 @@
 //! - **what it says**: a server that ends again is said to with its status and a standard code and
 //!   never a word of its own; one that needs a sign-in is said to; a restart of a ready server is
 //!   not mistaken for the connection it replaced; a wait has a bound;
-//! - **who**: the owner's own turn in a private place alone: a shared place is not offered the tool,
-//!   and a call made there, in a private channel, by a task, the self loop, a client, an agent's
-//!   process, a job or another participant's turn is refused, and nothing is started;
+//! - **who**: the owner's own turn in a private place (a guild channel he trusts included): a shared
+//!   place is not offered the tool, and a call made there, by a task, the self loop, a client, an
+//!   agent's process, a job or another participant's turn is refused, and nothing is started;
 //! - **no card**: it asks nothing, and at the shipped `notify` enforcement the gate tells the owner it
 //!   ran (`tool.notified`).
 
@@ -443,39 +443,54 @@ fn refused_by(r: &Rig, sid: &str, (status, says): (ResultStatus, &str), who: &st
     assert_eq!(r.doors.connects(), before, "{who}: a connection was made");
 }
 
-/// Who, the place: a shared place is not offered the tool at all and a call made there is declined by
-/// the place rule; a private guild channel (others read it) is refused by the wall; the owner's own DM
-/// restarts it. Each refusal says why, in words the model reads, and nothing is started.
+/// Who, the place (issue 91): a shared place is not offered the tool at all and a call made there
+/// is declined by the place rule; another person's turn in a channel the owner trusts is refused by
+/// the wall, in words for another's turn; the owner's own turn in that channel, in his DM and at his
+/// terminal restarts it. Each refusal says why, in words the model reads, and nothing is started.
 #[tokio::test]
-async fn a_shared_place_and_a_guild_channel_are_refused_and_the_owners_own_dm_restarts_it() {
+async fn the_wall_is_the_owners_own_turn_in_a_private_place() {
     let (r, before) = parked().await;
-    for (place, want) in [
-        (
-            "channel:900000000000000077",
-            (ResultStatus::Declined, "not offered in a shared place"),
-        ),
-        (
-            "channel:900000000000000078",
-            (ResultStatus::Error, "a place only the owner writes in"),
-        ),
-    ] {
-        let sid = session(&r.core, Some(place));
-        r.turn_with(&sid, |s| s).await;
-        refused_by(&r, &sid, want, place, before);
-    }
-    // The owner's own DM restarts it.
-    let sid = session(&r.core, Some(&format!("dm:{OWNER}")));
-    r.turn_with(&sid, |s| s).await;
-    let (status, text) = r.result(&sid);
-    assert_eq!(status, ResultStatus::Ok, "{text}");
-    assert!(text.contains("is ready now"), "{text}");
-    assert_eq!(r.state("docs"), State::Ready);
-    assert_eq!(
-        r.doors.connects(),
-        before + 1,
-        "one start, by the owner's own turn"
+    let shared = session(&r.core, Some("channel:900000000000000077"));
+    r.turn_with(&shared, |s| s).await;
+    refused_by(
+        &r,
+        &shared,
+        (ResultStatus::Declined, "not offered in a shared place"),
+        "a shared channel",
+        before,
+    );
+    let trusted = session(&r.core, Some("channel:900000000000000078"));
+    let guest = crate::config_change::tests_wall::mark_of(OWNER + 404, false);
+    r.turn_with(&trusted, |s| s.with_arrival(Some(guest))).await;
+    refused_by(
+        &r,
+        &trusted,
+        (ResultStatus::Error, crate::config_change::wall::OTHERS_TAIL),
+        "a guest in a trusted channel",
+        before,
     );
     r.core.mcp.stop();
+    // The owner's own turn: his trusted channel, his DM and his terminal.
+    for place in [
+        Some("channel:900000000000000078".to_string()),
+        Some(format!("dm:{OWNER}")),
+        None,
+    ] {
+        let (r, before) = parked().await;
+        let sid = session(&r.core, place.as_deref());
+        let own = crate::config_change::tests_wall::mark_of(OWNER, true);
+        r.turn_with(&sid, |s| s.with_arrival(Some(own))).await;
+        let (status, text) = r.result(&sid);
+        assert_eq!(status, ResultStatus::Ok, "{place:?}: {text}");
+        assert!(text.contains("is ready now"), "{place:?}: {text}");
+        assert_eq!(r.state("docs"), State::Ready, "{place:?}");
+        assert_eq!(
+            r.doors.connects(),
+            before + 1,
+            "{place:?}: one start, by the owner's own turn"
+        );
+        r.core.mcp.stop();
+    }
 }
 
 /// Who, the session: a task's session (a routine's run is one) and the self loop's execution are not

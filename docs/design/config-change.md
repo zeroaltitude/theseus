@@ -9,8 +9,10 @@ sensitive list in `crates/theseus-core/src/config/sensitivity.rs`, and `crates/t
 
 1. **`config.propose`** (class `Run`, changes nothing by itself). Its input is a list of `{path, value | remove}` and a
    one-line reason in the owner's words: never text for the file. Offered to the owner's own turns only
-   (`wall.rs`): a private place only the owner writes in, not a task's session, and an execution whose principal is
-   the operator's (an MCP client's is `mcp`, the self loop's `self`, a job has none).
+   (`wall.rs`): a private place (a guild channel bound `private = true` is one: the owner's word that he trusts it), on
+   the owner's own turn (not another participant's, `TurnCtx::others_turn`; `docs/design/wall-trusted.md`), not a
+   task's session, and an execution whose principal is the operator's (an MCP client's is `mcp`, the self loop's `self`,
+   a job has none).
 2. **The candidate** (`edit.rs`): the file as it is on disk, with the changes made on its own text so its comments and
    order stay. There is no format-preserving TOML editor in the workspace and none was added: a value is replaced at
    the span the `toml` crate gives, a key is added after its table's last entry, a table is added at the end, a key
@@ -133,7 +135,7 @@ says nothing about settings. The floor is untouched. What changed is that the lo
 - **`config.show`** (`config_change/show.rs`) reads settings by name: the value now, whether the file sets it or it is the
   default, whether a change is sensitive (and why) and needs a fresh code, and whether it restarts. Built by the daemon
   from the file as it would start (parsed and checked, every default filled in), never the file's text. The wall is
-  `config.history`'s (the owner alone, in a private place, in their own session). It needs no approval in a clean turn;
+  `config.history`'s (the owner, in a private place, on their own turn, in their own session). It needs no approval in a clean turn;
   a turn that has read outside text since the owner's last message is **asked** (`ask_if_outside` sets the plan's
   `authority`, which the gate asks for at every posture, as it does for a task's layer 1).
 - **It never gives** anything in `[secrets]` or `[broker]`, a value under a key that names where a secret is read from
