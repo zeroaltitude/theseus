@@ -67,20 +67,23 @@ them the one that holds the kept snapshot equal to a restart's.
   written meanwhile is never undone), the core is held only for a page (a stop never waits on it), and it pauses
   between pages while the machine is busy. Memory is one page. A kill leaves no mark; the next start goes on, and
   puts no key twice. While it runs, a category's page says the list may be short.
-- **No store format.** A META key is a keyed record, and a tombstone is a record every build since format 61 reads,
-  so `MANIFEST_FORMAT` does not move (a move would make an older build refuse the store, which is the opposite of the
-  rollback below). The keys' own layout is versioned by the mark's `version`, as the index's tables are by theirs.
+- **The store format is 62.** A META key is a keyed record, and a tombstone is a record every build since format 61
+  reads, so the keys need no new reader. The number moved with them anyway, on the owner's word at landing
+  (2026-12-08: "if bumping helps, I don't really think we should require backwards compatibilities"): a build older
+  than the keys refuses the store instead of writing lists without them. The keys' own layout is versioned by the
+  mark's `version`, as the index's tables are by theirs.
 
-### Rolling back, and forward again
+### Rolling back
 
-1. An older build (format 61, such as #231 at `72b975f00`) opens the store as it was: the reverse keys and the mark
-   are META keys it never reads, and its ontology load does not see them (they are outside `onto:`).
-2. It writes lists without keys. Those lists are newer than the mark.
-3. On the next start of a build that writes the keys, the load sees a list newer than the mark, and the backfill
-   makes the keys whole again (it ends the keys of lists the older build changed, and puts the new ones).
+Restore the pre-install backup the install takes (the stopped-daemon backup, `~/.theseus-backups/<date>-pre-<sha>`),
+and start the older build on it. An older build refuses the newer store as it is: its open refuses with "store at … is format 62, and this
+build reads formats 2 to 61: install the newer theseusd: an older build never writes over a store a newer one wrote,
+and a rollback is a restore of a copy taken before the upgrade", and writes nothing.
 
-No cold copy is needed for this step itself. The install's usual backup stands (`~/.theseus-backups/<date>-pre-<sha>`,
-taken with the daemon stopped); restoring it is the only way to undo the keys, and nothing needs that.
+Going forward again from a restored backup needs nothing: the store holds no mark, so the first start of a build that
+writes the keys backfills them after serving. The mark also covers any other store with lists newer than it (a
+synthetic store, a store some other build wrote): the next start makes the keys whole (it ends the keys of lists
+changed meanwhile, and puts the new ones).
 
 ### What it costs
 
@@ -90,3 +93,9 @@ resident memory peaking at 99 MiB; a page of the topic 9,468 sessions hold took 
 build (`53ea8d933`) then opened the store, served, warned of no ontology record, left its format at 61, and filed
 one membership; the next start of the new build found that list newer than the mark and put its one key in
 460 ms; the start after that ran no backfill.
+
+That run was before the store format moved to 62. With the bump (2026-12-08, the same copy, a release build on the
+M1 Max): the new build served in 1.02 s, backfilled 30,628 lists and 71,157 keys (none ended) in 883 ms, and moved the
+manifest to format 62; the older build (`53ea8d933`) then refused the store before serving ("store at … is format 62,
+and this build reads formats 2 to 61: install the newer theseusd: …"), exit 1, no socket, the store's manifest, size
+and newest file unchanged; the next start of the new build opened format 62 and ran no backfill.

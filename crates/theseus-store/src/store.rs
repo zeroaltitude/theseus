@@ -831,7 +831,14 @@ const BULK: usize = 4096;
 /// as a result that said nothing: the number is what makes it refuse the store.
 /// (2) and the META key `look` (`{position, at_ms}`: where the owner last looked at this store's work board), written by
 /// `work.look` (issue 46). A store from before has none until the owner's first look, and nothing reads it at open.
-pub const MANIFEST_FORMAT: u32 = 61;
+/// 62 = who holds a category (issue 85, the owner's decision D1 of 2026-12-08): the META keys `onto.held:<category>␁
+/// <inverted ms>␁<session>` (a reverse key beside each membership, `{session, as_of_ms}`) and `onto.held.mark`
+/// (`{version}`), with tombstones for the keys a list drops, written beside every list and filled once by a backfill
+/// after serving. No stored record gains a field, and format 61 reads them as ordinary keyed records it never asks
+/// for; the number moves on the owner's word (2026-12-08: "if bumping helps, I don't really think we should require
+/// backwards compatibilities") so that a build older than the keys refuses the store instead of writing lists
+/// without them. The way back is the install's stopped-daemon backup. No `tests_layouts` sample: no layout changed.
+pub const MANIFEST_FORMAT: u32 = 62;
 /// The oldest format this build reads. A format-3 manifest's per-kind marks
 /// are left unread.
 const MANIFEST_OLDEST: u32 = 2;

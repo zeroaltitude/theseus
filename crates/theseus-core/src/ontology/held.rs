@@ -20,10 +20,12 @@
 //!   no stored list holds, then writes the mark. Each page is read and written under the board's writers' lock,
 //!   so a list written meanwhile is never undone; memory is one page; a kill leaves no mark, and the next start
 //!   goes on from what is written.
-//! - **No store format.** A META key is a keyed record, and a tombstone is a record every build since format 61
-//!   reads: an older build opens the store, ignores these keys (nothing it has reads `onto.held`), and writes
-//!   lists without them; the mark then says so, and this build backfills on its next start. The keys' own layout
-//!   is versioned by the mark ([`VERSION`]), as the index's tables are by theirs.
+//! - **The store format is 62.** A META key is a keyed record, and a tombstone is a record every build since
+//!   format 61 reads, so the keys need no new reader; the number moved with them on the owner's word (2026-12-08)
+//!   so that a build older than the keys refuses the store ("install the newer theseusd") rather than write lists
+//!   without them. The way back is the install's stopped-daemon backup. The mark still covers a list written
+//!   without its keys (a restored backup, a synthetic store): the next start backfills. The keys' own layout is
+//!   versioned by the mark ([`VERSION`]), as the index's tables are by theirs.
 
 use std::sync::atomic::Ordering;
 
