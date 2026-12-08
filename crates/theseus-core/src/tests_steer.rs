@@ -1115,7 +1115,7 @@ async fn a_stop_during_a_later_steps_hold_keeps_the_steps_before_it() {
 
 /// The one exception to `background: true` answering at once: a build or a test run first waits, in the call, while
 /// the machine is short of memory (a build is never started onto a machine out of memory, and no job exists yet to
-/// hand a handle for). The tool's description says so.
+/// hand a handle for). Documented in `toolrun/build_hold.rs`, not in the tool's description (it rides in every request).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_background_build_waits_for_memory_before_it_answers_with_its_handle() {
     let r = rig(

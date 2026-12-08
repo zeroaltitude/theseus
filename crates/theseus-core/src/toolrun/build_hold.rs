@@ -22,8 +22,8 @@
 //! - **`background: true` waits too.** The one exception to its answering at
 //!   once: a build is never started onto a machine out of memory, and no job
 //!   exists yet to hand a handle for, so the call waits (the same bounds, the
-//!   same early exits) and then answers with the handle. The tool's
-//!   description says so.
+//!   same early exits) and then answers with the handle. It is written here,
+//!   not in the tool's description: that text rides in every request.
 //! - **What it says.** A build that waited and then started carries one line at
 //!   the head of its result, the job's notice (`Launched::note`): how long it
 //!   waited and the pressure that held it. A build that did not wait says
