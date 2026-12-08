@@ -18,6 +18,7 @@ label: string, usd: number, turns: number,
  */
 sessions: number, 
 /**
- * A person's or topic's whole membership, imported sessions included, which have no cost recorded.
+ * How many sessions a person or topic holds in all (any time; imported ones too, which have no cost
+ * recorded): beside `sessions`, the live ones that spent in this window.
  */
 held?: number, };

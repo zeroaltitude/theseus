@@ -4,7 +4,7 @@ ledger.spend {"by":"topic","limit":1}
 --- stdout
 spend by topic over the whole record · the sessions' own turns: imported sessions have no cost recorded (never zero); Jev's judgments are on Jev's day budget
                                                   spent   turns  sessions
-Harbor (topic:harbor)                           $1.0000       8         2  of 9468 held (the rest: no cost recorded)
+Harbor (topic:harbor)                           $1.0000       8         2  holds 9468 in all (imported: no cost recorded)
 … and 3 more, $0.5000
 total: $1.7500 over 16 turns in 4 sessions
 a session counts under each topic it holds, so the groups can add to more than the total
