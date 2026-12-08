@@ -228,8 +228,16 @@ fn said(r: &Rig, sid: &str) -> (ResultStatus, String) {
         )),
         _ => None,
     });
-    got.unwrap_or((ResultStatus::Error, NO_RESULT.into()))
+    // A call the wall let through that asks the owner first has no result yet: it waits on his card.
+    let waits = !r.core.pending_confirms(sid).unwrap().is_empty();
+    got.unwrap_or(match waits {
+        true => (ResultStatus::Ok, WAITS.into()),
+        false => (ResultStatus::Error, NO_RESULT.into()),
+    })
 }
+
+/// What [`said`] says of a call that waits on the owner's yes.
+const WAITS: &str = "(the call waits for the owner's yes)";
 
 /// What [`said`] says of a call that came to no result at all.
 const NO_RESULT: &str = "(the call came to no result)";
