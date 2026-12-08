@@ -541,8 +541,8 @@ fn a_fresh_directorys_refused_move_is_told_as_refused_before_it_is_old() {
     let p = &f.place;
     let item = Item::of("tsk_fr35h1", false);
     let dir = loose(p, "orig-tsk_fr35h1");
-    *stray::FAIL_RENAME.lock().unwrap() = Some((dir.clone(), 13));
-    let report = stray::set_aside_carried(p, &item, &[item.clone()], now());
+    *stray::FAIL_RENAME.lock().unwrap() = Some((dir, 13));
+    let report = stray::set_aside_carried(p, &item, std::slice::from_ref(&item), now());
     assert!(report.moved.is_empty(), "{report:?}");
     let seen = stray::standing(p, &[], now() + HOUR);
     assert!(
@@ -552,7 +552,7 @@ fn a_fresh_directorys_refused_move_is_told_as_refused_before_it_is_old() {
     assert!(seen[0].command(p, now()).starts_with("sudo mkdir -p '"));
     *stray::FAIL_RENAME.lock().unwrap() = None;
     assert_eq!(
-        stray::set_aside_carried(p, &item, &[item.clone()], now())
+        stray::set_aside_carried(p, &item, std::slice::from_ref(&item), now())
             .moved
             .len(),
         1,
