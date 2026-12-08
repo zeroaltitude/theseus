@@ -58,6 +58,14 @@ impl Heard {
         self.said_at.push((i, Instant::now()));
     }
 
+    /// Loop `i` wrote text the person reads, unless it answered a harness
+    /// nudge (`quiet`: those loops' numbers), whose words are held back from him.
+    pub(super) fn said_unless(&mut self, i: u32, quiet: &std::collections::BTreeSet<u32>) {
+        if !quiet.contains(&i) {
+            self.said(i);
+        }
+    }
+
     /// When the turn last wrote text that still stands (`said`: the turn's
     /// own list of kept loops).
     fn last_said(&self, said: &[(u32, String)]) -> Option<Instant> {
@@ -87,7 +95,7 @@ impl Heard {
         let last = self.last_said(said);
         self.owed = taken
             .messages()
-            .any(|m| m.owner && last.map_or(true, |at| m.arrived > at));
+            .any(|m| m.owner && last.is_none_or(|at| m.arrived > at));
         self.owed
     }
 }

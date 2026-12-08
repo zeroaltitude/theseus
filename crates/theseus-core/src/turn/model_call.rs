@@ -533,10 +533,7 @@ impl TurnRunner {
             }
             t.output.push_str(&resp.text);
             t.said.push((i, node.id.clone()));
-            // An answer to a nudge is held back from the person: no text to him (issue 84).
-            if !t.nudge_answers.contains(&i) {
-                t.heard.said(i);
-            }
+            t.heard.said_unless(i, &t.nudge_answers);
         }
         // The turn's closing words begin after its last answer that called a tool (issue 73).
         if !resp.tool_uses().is_empty() {

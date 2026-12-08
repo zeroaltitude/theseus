@@ -134,49 +134,13 @@ impl ToolRuntime {
             // counts from the end of it, so a long hold does not send the
             // step to the background the moment it starts.
             let held_at = Instant::now();
-            let held = self.hold_for_memory(tc, id, &spec.argv).await?;
+            let held = self
+                .hold_step(tc, job, specs, i, (&before, &passed))
+                .await?;
             t0 += held_at.elapsed();
             let held_note = match held {
-                super::job::Held::Go(note) => note,
-                super::job::Held::Refused(why) if i == 0 => {
-                    return self.settle_job_failure(tc, id, job.tool.name(), job.call, &why);
-                }
-                super::job::Held::Refused(why) => {
-                    // The steps before it ran: their output and status stay in the answer.
-                    let msg = format!(
-                        "{before}[{}]\n{why}\n[This step did not run.]{}",
-                        named(i, n, spec),
-                        not_run(specs, i + 1)
-                    );
-                    let mut rows = rows(specs, &passed, i);
-                    rows[i]["ran"] = json!(false);
-                    return self.settle_failure_meta(
-                        tc,
-                        id,
-                        job.tool.name(),
-                        job.call,
-                        &msg,
-                        (json!({"error": msg, "steps": rows}), json!({"steps": rows})),
-                    );
-                }
-                super::job::Held::Stopped(a) if i == 0 => {
-                    return self.not_started(tc, &a, job.call, job.tool.name());
-                }
-                super::job::Held::Stopped(a) => {
-                    // The steps before it ran: their output and status stay in
-                    // the answer, and this step and the rest are the unstarted.
-                    let mut rows = rows(specs, &passed, i);
-                    rows[i]["ran"] = json!(false);
-                    let after = not_run(specs, i + 1);
-                    let head = format!("{before}[{}]\n", named(i, n, spec));
-                    return self.not_started_in_batch(
-                        tc,
-                        &a,
-                        job.call,
-                        job.tool.name(),
-                        (&head, &after, rows),
-                    );
-                }
+                Ok(note) => note,
+                Err(answered) => return Ok(answered),
             };
             let mut launched = match self.launch(tc, job, spec, &waiting, bound).await? {
                 Ok(l) => l,
@@ -263,6 +227,61 @@ impl ToolRuntime {
             }
         }
         Err(anyhow!("a batch's last step ended it without an answer"))
+    }
+
+    /// The memory hold before step `i` (issue 84): the line that says it
+    /// waited, or the call's answer when the step is not to start. The steps
+    /// before it ran: their output and status (`before`, `passed`) stay in
+    /// the answer, and this step and the rest are the unstarted.
+    async fn hold_step(
+        &self,
+        tc: &TurnCtx<'_>,
+        job: &Job<'_>,
+        specs: &[JobSpec],
+        i: usize,
+        (before, passed): (&str, &[Value]),
+    ) -> Result<Result<Option<String>, CallOutcome>> {
+        let (n, id, spec) = (specs.len(), job.correlation_id, &specs[i]);
+        let held = self.hold_for_memory(tc, id, &spec.argv).await?;
+        Ok(Ok(match held {
+            super::job::Held::Go(note) => note,
+            super::job::Held::Refused(why) if i == 0 => {
+                return self
+                    .settle_job_failure(tc, id, job.tool.name(), job.call, &why)
+                    .map(Err);
+            }
+            super::job::Held::Refused(why) => {
+                let msg = format!(
+                    "{before}[{}]\n{why}\n[This step did not run.]{}",
+                    named(i, n, spec),
+                    not_run(specs, i + 1)
+                );
+                let mut rows = rows(specs, passed, i);
+                rows[i]["ran"] = json!(false);
+                return self
+                    .settle_failure_meta(
+                        tc,
+                        id,
+                        job.tool.name(),
+                        job.call,
+                        &msg,
+                        (json!({"error": msg, "steps": rows}), json!({"steps": rows})),
+                    )
+                    .map(Err);
+            }
+            super::job::Held::Stopped(a) if i == 0 => {
+                return self.not_started(tc, &a, job.call, job.tool.name()).map(Err);
+            }
+            super::job::Held::Stopped(a) => {
+                let mut rows = rows(specs, passed, i);
+                rows[i]["ran"] = json!(false);
+                let after = not_run(specs, i + 1);
+                let head = format!("{before}[{}]\n", named(i, n, spec));
+                return self
+                    .not_started_in_batch(tc, &a, job.call, job.tool.name(), (&head, &after, rows))
+                    .map(Err);
+            }
+        }))
     }
 
     /// A look at a step that is not the last (7.1): one that exited 0 is

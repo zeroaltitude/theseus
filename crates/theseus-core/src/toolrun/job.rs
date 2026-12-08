@@ -135,7 +135,7 @@ pub(super) enum Held {
     /// Not started, and why: a message waits, or the machine stayed short.
     Refused(String),
     /// A stop or a cancel reached the call first: its action.
-    Stopped(Action),
+    Stopped(Box<Action>),
 }
 
 pub(super) struct Launched<'s> {
@@ -194,6 +194,33 @@ pub(super) fn read_tail<R: Read + Seek>(r: &mut R, max: u64) -> std::io::Result<
 }
 
 impl ToolRuntime {
+    /// The jobs a call asks for, or the call's own answer when the tool refuses it.
+    fn jobs_of(
+        &self,
+        tc: &TurnCtx<'_>,
+        correlation_id: &str,
+        tool: &dyn Tool,
+        call: &ToolUse,
+    ) -> Result<Result<Vec<JobSpec>, CallOutcome>> {
+        let e = match tool.jobs(&call.input, &self.ctx_in(tc)) {
+            Ok(s) => return Ok(Ok(s)),
+            Err(e) => e,
+        };
+        // A self session's own working copy that is gone is no fault of the tool: the
+        // failure says so and is marked, so the backlog does not file it (`tree_gone`).
+        if crate::rsi::own_tree::tree_gone(self, tc, &call.input) {
+            let msg = format!(
+                "{e}. This session's working copy was closed, because the work it belonged \
+                 to has ended; nothing more can run here. Stop and say so."
+            );
+            return self
+                .settle_tree_gone(tc, correlation_id, tool.name(), call, &msg)
+                .map(Err);
+        }
+        self.settle_job_failure(tc, correlation_id, tool.name(), call, &e)
+            .map(Err)
+    }
+
     /// A job: started through the wrapper, waited for up to `proc_sync_secs`,
     /// then left to run in the background with a placeholder result. A
     /// batch (`proc.run`'s `steps`) runs its jobs in turn (`steps.rs`).
@@ -206,20 +233,9 @@ impl ToolRuntime {
         ran_at: Posture,
         class: &sandbox::Bound,
     ) -> Result<CallOutcome> {
-        let specs: Vec<JobSpec> = match tool.jobs(&call.input, &self.ctx_in(tc)) {
+        let specs = match self.jobs_of(tc, correlation_id, tool, call)? {
             Ok(s) => s,
-            Err(e) => {
-                // A self session's own working copy that is gone is no fault of the tool: the
-                // failure says so and is marked, so the backlog does not file it (`tree_gone`).
-                if crate::rsi::own_tree::tree_gone(self, tc, &call.input) {
-                    let msg = format!(
-                        "{e}. This session's working copy was closed, because the work it belonged \
-                         to has ended; nothing more can run here. Stop and say so."
-                    );
-                    return self.settle_tree_gone(tc, correlation_id, tool.name(), call, &msg);
-                }
-                return self.settle_job_failure(tc, correlation_id, tool.name(), call, &e);
-            }
+            Err(answered) => return Ok(answered),
         };
         let Some(spool) = self.spool.clone() else {
             return self.settle_job_failure(
@@ -434,7 +450,7 @@ impl ToolRuntime {
             }
             super::build_hold::Held::Stopped => {
                 match Self::told_to_stop(tc.kernel, correlation_id)? {
-                    Some(a) => Held::Stopped(a),
+                    Some(a) => Held::Stopped(Box::new(a)),
                     None => Held::Go(None),
                 }
             }
