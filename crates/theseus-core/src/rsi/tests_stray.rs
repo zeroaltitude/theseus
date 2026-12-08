@@ -490,16 +490,15 @@ fn a_repo_standing_in_the_trees_folder_is_never_a_stray() {
         let root = f.upstream.parent().unwrap();
         let at = trees(p).join(rel);
         std::fs::create_dir_all(at.parent().unwrap()).unwrap();
-        p.git_ok(
-            root,
-            &[
-                "clone",
-                "-q",
-                &p.repo.to_string_lossy(),
-                &at.to_string_lossy(),
-            ],
-        )
-        .unwrap();
+        let status = std::process::Command::new("git")
+            .current_dir(root)
+            .envs(p.env.iter().map(|(k, v)| (k, v)))
+            .args(["clone", "-q"])
+            .arg(&p.repo)
+            .arg(&at)
+            .status()
+            .unwrap();
+        assert!(status.success());
         let mut q = p.clone();
         q.repo = at.clone();
         assert_eq!(stray::counted(&q), [top], "{rel}");
