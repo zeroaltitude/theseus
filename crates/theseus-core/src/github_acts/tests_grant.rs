@@ -130,6 +130,35 @@ async fn one_press_allows_one_repository_and_author_in_one_session_until_it_ends
         "a plain yes too: {e:#}"
     );
     let owner = crate::test_support::owner_cli;
+    // Words never approve it, nor take its grant, though they come from the owner (review r2):
+    // the model's answer tool, a typed confirm, and a typed `work.answer` of the grant's option.
+    let typed = r
+        .core
+        .answer_plain_act(&q, "yes", None, owner())
+        .unwrap_err();
+    assert!(typed.contains("a yes in words does not count"), "{typed}");
+    let typed = r
+        .core
+        .confirm_action_with(
+            &q.correlation_id,
+            true,
+            None,
+            owner(),
+            crate::rpc::Rides {
+                typed: true,
+                ..Default::default()
+            },
+        )
+        .unwrap_err();
+    assert!(format!("{typed:#}").contains("a yes in words"), "{typed:#}");
+    let client = crate::tests_m3::surface("sock#1", crate::approval::Surface::Cli)
+        .behind(crate::peer_proc::Behind::Owner);
+    let params = json!({"question_id": q.correlation_id, "option": "approve_grant", "typed": true});
+    let e = crate::tests_m3::rpc_as(&r.core, client, "work.answer", params)
+        .await
+        .unwrap_err();
+    assert!(e.message.contains("never by words"), "{}", e.message);
+    assert!(r.rows("github.granted").is_empty(), "no grant from words");
     let e = r
         .core
         .confirm_granting(

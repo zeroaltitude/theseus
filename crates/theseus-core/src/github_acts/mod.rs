@@ -58,6 +58,11 @@ pub fn is_act(tool: &str) -> bool {
     NAMES.contains(&tool)
 }
 
+/// Why a yes typed or spoken in words does not approve an act's card.
+pub const BY_PRESS: &str =
+    "a GitHub act speaks as the owner's account, so it is allowed by his own \
+     press of Approve, or from his own terminal or the web UI: a yes in words does not count";
+
 /// The judgment code gives every act: undo.v2 is not asked.
 pub const JUDGMENT: &str = "code:github-acts";
 

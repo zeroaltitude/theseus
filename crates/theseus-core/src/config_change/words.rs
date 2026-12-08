@@ -156,6 +156,9 @@ pub fn by_press_only(q: &theseus_protocol::ConfirmRequest) -> Option<&'static st
     } else if q.tool == crate::sudo::TOOL {
         // A command run as root (lane D).
         Some(crate::sudo::BY_PRESS)
+    } else if crate::github_acts::is_act(&q.tool) {
+        // A GitHub act, as the owner's account (issue 92).
+        Some(crate::github_acts::BY_PRESS)
     } else if q.floor {
         Some(FLOOR_BY_PRESS)
     } else {
