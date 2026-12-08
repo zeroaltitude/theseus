@@ -381,7 +381,7 @@ impl Core {
     pub fn self_notice(&self, since_ms: u64, until_ms: u64) -> Result<Option<String>> {
         let rows = rows::between(&self.store, KINDS, since_ms, until_ms)?;
         let spent = self.runner.self_budget.view();
-        let (left, stray_waits) = self.strays_told(until_ms);
+        let (left, stray_waits) = theseus_store::blocking(|| self.strays_told(until_ms));
         let night = Night {
             until_ms,
             spent_usd: spent.as_ref().map_or(0.0, |b| b.day_spent_usd),

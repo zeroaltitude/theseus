@@ -739,7 +739,7 @@ impl Core {
             .unwrap_or_else(|| place.state.clone());
         // A slot is a tree the loop opened or an item owns (`stray`): a directory neither is no build, and
         // holds nothing (issue 89).
-        let owned = stray::counted(place);
+        let owned = theseus_store::blocking(|| stray::counted(place));
         // A ready item's own tree (a halted build's) is no slot taken: its
         // start uses it.
         let waits = waiting

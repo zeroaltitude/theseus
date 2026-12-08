@@ -18,14 +18,15 @@ use crate::rsi::tree::Place;
 /// The reason a `self.pipeline.cleared` row carries when it set something aside.
 pub const REASON: &str = "set_aside";
 
-/// Every item the queues name, with whether its build is running.
+/// Every item the queues name, with whether its build is running (building: its session works now).
 pub(crate) fn items_of(q: &Queues) -> Vec<Item> {
     let mut out: Vec<Item> = Vec::new();
     let queues = [
         (&q.ready, false),
         (&q.building, true),
-        (&q.reviewing, true),
-        (&q.joining, true),
+        // A green branch's builder is done: its tree is closed, and review and join never run in a stray.
+        (&q.reviewing, false),
+        (&q.joining, false),
         (&q.held, false),
         (&q.parking, false),
         (&q.ended, false),
@@ -46,7 +47,7 @@ pub(crate) fn items_of(q: &Queues) -> Vec<Item> {
 }
 
 /// The row of one directory set aside.
-fn row(d: &Done, why: String) -> Moved {
+pub(crate) fn row(d: &Done, why: String) -> Moved {
     let m = Moved::new(
         d.carries.as_deref().unwrap_or(""),
         format!(
@@ -56,6 +57,7 @@ fn row(d: &Done, why: String) -> Moved {
     )
     .with("reason", REASON)
     .with("tree", d.name.as_str())
+    .with("trees", vec![d.from.display().to_string()])
     .with("from", d.from.display().to_string())
     .with("to", d.to.display().to_string())
     .with("age_ms", d.age_ms)
@@ -93,8 +95,24 @@ impl Core {
         Ok(())
     }
 
-    /// An ended item's cleanup, for what its tree's removal does not reach: the directories that carry its id
-    /// (`orig-<slug>`), set aside at once.
+    /// The directories that carry `item`'s id (`orig-<slug>`), set aside at once: found and moved, and said by the
+    /// caller. Nothing is taken when whose id a name carries cannot be read from every item the pipeline knows.
+    pub(crate) fn carried_moves(&self, place: &Place, item: &str) -> Vec<Done> {
+        let me = Item::of(item, false);
+        if !stray::any_carries(place, &me) {
+            return Vec::new();
+        }
+        let mut items = match self.pipeline_queues(place, super::GRACE) {
+            Ok(Some(q)) => items_of(&q),
+            _ => return Vec::new(),
+        };
+        items.retain(|i| i.id != me.id);
+        items.push(me.clone());
+        stray::set_aside_carried(place, &me, &items, theseus_protocol::now_unix_ms()).moved
+    }
+
+    /// An ended item's cleanup, for what its tree's removal does not reach (`orig-<slug>`), with its rows in the
+    /// tick's frame.
     pub(super) async fn set_aside_carried(
         &self,
         place: &Place,
@@ -102,27 +120,27 @@ impl Core {
         reason: &str,
         w: &mut Write,
     ) -> Result<()> {
-        let me = Item::of(&e.item, false);
-        if !theseus_store::blocking(|| stray::any_carries(place, &me)) {
-            return Ok(());
-        }
-        // Whose id a name carries is read from every item the pipeline knows; with that unread, nothing is taken.
-        let mut items = match self.pipeline_queues(place, super::GRACE) {
-            Ok(Some(q)) => items_of(&q),
-            _ => return Ok(()),
-        };
-        items.retain(|i| i.id != me.id);
-        items.push(me.clone());
+        let moved = theseus_store::blocking(|| self.carried_moves(place, &e.item));
         let now_ms = theseus_protocol::now_unix_ms();
-        let report =
-            theseus_store::blocking(|| stray::set_aside_carried(place, &me, &items, now_ms));
-        for d in &report.moved {
+        for d in &moved {
             let why = format!(
                 "its build {reason} and this directory carries its id: moved aside, never deleted"
             );
             said(w, d, why, now_ms)?;
         }
         Ok(())
+    }
+
+    /// The same for a tree closed outside a tick (a green branch: `self.propose_change` closes the builder's tree
+    /// as it hands the change in): each directory is one row, written at once.
+    pub(crate) fn set_aside_carried_now(&self, place: &Place, item: &str, reason: &str) {
+        let moved = theseus_store::blocking(|| self.carried_moves(place, item));
+        for d in &moved {
+            let why = format!(
+                "its build {reason} and this directory carries its id: moved aside, never deleted"
+            );
+            self.rec(None).record(&Cleared(row(d, why)));
+        }
     }
 
     /// What the morning notice says of the directories the loop did not open that are still standing:
@@ -170,6 +188,13 @@ impl Core {
                     &format!(
                         "it carries the id of {item}, whose build is running: left until that ends"
                     ),
+                    now_ms,
+                )),
+                Left::Unread => waits.push(line(
+                    &place,
+                    &s,
+                    "not all of it could be read (too many entries or an unreadable part), so its age is not \
+                     proven and the loop did not move it",
                     now_ms,
                 )),
                 Left::InUse(who) => waits.push(line(

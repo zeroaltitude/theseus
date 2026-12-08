@@ -270,3 +270,74 @@ async fn a_stray_is_no_long_hold_on_the_slots() {
     assert_eq!(r.core.self_held_at(now), None);
     assert_eq!(r.core.health().self_held, None);
 }
+
+/// BLOCKING 2 of round 1: the green-branch path closes the builder's tree outside a tick (`propose_change`), and
+/// takes what carries the item's id with it, with its row; an item in review or join is not a running build, so a
+/// directory carrying its id is not held back by that.
+#[tokio::test]
+async fn a_green_builds_close_sets_aside_what_carries_its_id() {
+    let r = rig_with(1, 30.0);
+    let t = r.tick().await;
+    let item = t.started[0].clone();
+    let mine = loose(&r, &format!("orig-{}", item.to_lowercase()));
+    let other = loose(&r, "orig-unrelated-copy");
+    r.core
+        .set_aside_carried_now(&r.f.place, &item, "built a green branch");
+    assert!(!mine.exists(), "moved aside with the tree");
+    assert!(other.exists());
+    let rows: Vec<_> = r
+        .rows("self.pipeline.cleared")
+        .into_iter()
+        .filter(|row| row["reason"] == "set_aside")
+        .collect();
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0]["item"], item.as_str());
+    assert_eq!(
+        rows[0]["trees"][0].as_str().unwrap(),
+        mine.to_str().unwrap()
+    );
+    assert!(rows[0]["why"]
+        .as_str()
+        .unwrap()
+        .contains("built a green branch"));
+    let q = super::queues::Queues {
+        reviewing: vec![super::queues::Entry {
+            item: "tsk_rev1ew".into(),
+            ..Default::default()
+        }],
+        building: vec![super::queues::Entry {
+            item: "tsk_bu1ld".into(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let items = super::set_aside::items_of(&q);
+    let building: Vec<_> = items.iter().map(|i| (i.id.as_str(), i.building)).collect();
+    assert_eq!(building, [("tsk_bu1ld", true), ("tsk_rev1ew", false)]);
+}
+
+/// A move the filesystem refused is told in the notice as one the loop could not make, with the command.
+#[tokio::test]
+async fn a_refused_move_is_told_as_one_the_loop_could_not_make() {
+    let r = rig_with(1, 30.0);
+    let dir = loose(&r, "orig-tsk_exdev");
+    let later = theseus_protocol::now_unix_ms() + 8 * HOUR;
+    *crate::rsi::stray::FAIL_RENAME.lock().unwrap() = Some(std::fs::canonicalize(&dir).unwrap());
+    r.core.pipeline_tick(&seams_at(&r, later)).await.unwrap();
+    let notice = r
+        .core
+        .self_notice(later - HOUR, later)
+        .unwrap()
+        .expect("told");
+    *crate::rsi::stray::FAIL_RENAME.lock().unwrap() = None;
+    assert!(dir.exists());
+    for want in [
+        "Waits for you",
+        "trees/orig-tsk_exdev",
+        "the loop could not move it: it could not be moved",
+        "To move it aside now: `mkdir -p '",
+    ] {
+        assert!(notice.contains(want), "{want:?} not in {notice}");
+    }
+    assert!(!notice.contains("at its next tick"), "{notice}");
+}

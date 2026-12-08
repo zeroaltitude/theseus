@@ -31,7 +31,7 @@
 //! - **What it cannot move** (not writable, a user, another filesystem) is left where it is and said, with the exact
 //!   command that moves it ([`Stray::command`]); nothing about it holds a slot.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -45,8 +45,8 @@ use crate::rsi::tree::{self, Place};
 pub const SET_ASIDE_AFTER: Duration = Duration::from_secs(6 * 3600);
 
 /// The most entries one look at a directory reads for its age, size and file count. A directory past it is
-/// weighed by what was read (the live-user check still guards it).
-const WALK_LIMIT: usize = 20_000;
+/// not weighed in full, and not moved (it cannot be shown untouched).
+const WALK_LIMIT: usize = 200_000;
 
 /// An id or slug shorter than this is not matched inside a name: too short to mean one item.
 const MIN_TOKEN: usize = 4;
@@ -99,17 +99,33 @@ fn dir_names(trees: &Path) -> Vec<(String, bool)> {
     names
 }
 
-/// The worktrees git lists for `[self] repo`, as canonical paths; none when git cannot say.
-fn registered(p: &Place) -> Option<BTreeSet<PathBuf>> {
-    let list = p
-        .git_ok(&p.repo, &["worktree", "list", "--porcelain"])
-        .ok()?;
-    Some(
-        list.lines()
-            .filter_map(|l| l.strip_prefix("worktree "))
-            .map(|path| std::fs::canonicalize(path).unwrap_or_else(|_| PathBuf::from(path)))
-            .collect(),
-    )
+/// The worktrees of `[self] repo`, as canonical paths, read from what git itself wrote for each one: `gitdir`, in
+/// its administrative directory (`<common git dir>/worktrees/<name>/gitdir`), holds the worktree's `.git` path as
+/// raw bytes. `git worktree list` is no source here: a path with a newline cannot be told apart in its text, and
+/// `-z` is newer than some gits. None when it cannot be read or decoded, so nothing is then a stray.
+pub(crate) fn registered(p: &Place) -> Option<BTreeSet<PathBuf>> {
+    use std::os::unix::ffi::OsStrExt;
+    let common = p.git_ok(&p.repo, &["rev-parse", "--git-common-dir"]).ok()?;
+    let admin = p.repo.join(common).join("worktrees");
+    let rd = match std::fs::read_dir(&admin) {
+        Ok(rd) => rd,
+        // No worktree was ever added: none is registered.
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Some(BTreeSet::new()),
+        Err(_) => return None,
+    };
+    let mut out = BTreeSet::new();
+    for e in rd.flatten() {
+        let raw = std::fs::read(e.path().join("gitdir")).ok()?;
+        let raw = raw.strip_suffix(b"\n").unwrap_or(&raw);
+        let dot_git = e.path().join(std::ffi::OsStr::from_bytes(raw));
+        // A path git wrote is the worktree's `.git`: anything else is not read as one.
+        if dot_git.file_name() != Some(std::ffi::OsStr::new(".git")) {
+            return None;
+        }
+        let tree = dot_git.parent()?.to_path_buf();
+        out.insert(std::fs::canonicalize(&tree).unwrap_or(tree));
+    }
+    Some(out)
 }
 
 /// The trees folder as it resolves.
@@ -129,7 +145,10 @@ pub fn classify(p: &Place) -> Classes {
     };
     for (name, text) in names {
         let dir = trees.join(&name);
+        // A name that is not text, or holds a control character, cannot be said or quoted in a command: it counts and
+        // is never moved.
         let own = !text
+            || name.chars().any(char::is_control)
             || guard::mark_of(p, &name).is_some()
             || guard::is_opened_here(&dir)
             || listed.as_ref().is_none_or(|l| l.contains(&dir));
@@ -188,6 +207,8 @@ pub struct Weight {
     pub newest_ms: u64,
     pub bytes: u64,
     pub files: u64,
+    /// Every entry was read: what is not read cannot prove the directory untouched.
+    pub complete: bool,
 }
 
 fn stamp_ms(md: &std::fs::Metadata) -> u64 {
@@ -197,7 +218,14 @@ fn stamp_ms(md: &std::fs::Metadata) -> u64 {
 
 /// Weigh `dir` without following a link, reading at most [`WALK_LIMIT`] entries.
 pub fn weigh(dir: &Path) -> Weight {
-    let mut w = Weight::default();
+    weigh_to(dir, WALK_LIMIT)
+}
+
+pub(crate) fn weigh_to(dir: &Path, limit: usize) -> Weight {
+    let mut w = Weight {
+        complete: true,
+        ..Weight::default()
+    };
     let mut todo = vec![dir.to_path_buf()];
     let mut seen = 0usize;
     while let Some(d) = todo.pop() {
@@ -205,14 +233,19 @@ pub fn weigh(dir: &Path) -> Weight {
             w.newest_ms = w.newest_ms.max(stamp_ms(&md));
         }
         let Ok(rd) = std::fs::read_dir(&d) else {
+            w.complete = false;
             continue;
         };
         for e in rd.flatten() {
             seen += 1;
-            if seen > WALK_LIMIT {
+            if seen > limit {
+                w.complete = false;
                 return w;
             }
-            let Ok(md) = e.metadata() else { continue };
+            let Ok(md) = e.metadata() else {
+                w.complete = false;
+                continue;
+            };
             w.newest_ms = w.newest_ms.max(stamp_ms(&md));
             if md.is_dir() {
                 todo.push(e.path());
@@ -272,9 +305,26 @@ pub enum Left {
     Building(String),
     /// A process uses it.
     InUse(String),
+    /// Not all of it could be read (too many entries, or an unreadable part), so its age is not proven.
+    Unread,
     /// The move failed: why. `sudo` when the failure is a permission one.
     NotMovable { why: String, sudo: bool },
 }
+
+/// What a move of a directory last failed with, by its path: a failure the notice cannot re-establish by looking
+/// (the filesystem said no to the rename), kept until the directory is moved or gone, so the morning notice names
+/// it with its command and does not promise a next tick that will fail the same way.
+static FAILED: Mutex<BTreeMap<PathBuf, (String, bool)>> = Mutex::new(BTreeMap::new());
+
+fn failed() -> std::sync::MutexGuard<'static, BTreeMap<PathBuf, (String, bool)>> {
+    FAILED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// A test's failure of the rename of the directory at this path.
+#[cfg(test)]
+pub(crate) static FAIL_RENAME: Mutex<Option<PathBuf>> = Mutex::new(None);
 
 /// A directory of the trees folder the loop did not open, as it was found.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -292,14 +342,30 @@ pub struct Stray {
 
 impl Stray {
     /// Look at the directory `name` of the trees folder `trees`.
-    fn inspect(p: &Place, trees: &Path, name: &str, items: &[Item], now_ms: u64) -> Self {
+    /// `retry`: the pass that moves looks afresh; the notice's look carries what the last move failed with.
+    fn inspect(
+        p: &Place,
+        trees: &Path,
+        name: &str,
+        items: &[Item],
+        now_ms: u64,
+        retry: bool,
+    ) -> Self {
         let dir = trees.join(name);
         let w = weigh(&dir);
         let age_ms = now_ms.saturating_sub(w.newest_ms);
         let carries = carrier(name, items);
+        let recalled = || {
+            failed().get(&dir).map(|(why, sudo)| Left::NotMovable {
+                why: why.clone(),
+                sudo: *sudo,
+            })
+        };
         let left = match carries {
             Some(i) if i.building => Some(Left::Building(i.id.clone())),
+            _ if !w.complete => Some(Left::Unread),
             _ if age_ms < SET_ASIDE_AFTER.as_millis() as u64 => Some(Left::Young),
+            _ if !retry && recalled().is_some() => recalled(),
             _ => in_use(&dir)
                 .map(Left::InUse)
                 .or_else(|| cannot_move(p, trees, &dir)),
@@ -334,6 +400,17 @@ fn cannot_move(p: &Place, trees: &Path, dir: &Path) -> Option<Left> {
             .is_ok_and(|c| unsafe { libc::access(c.as_ptr(), libc::W_OK) } == 0)
     };
     let root = p.root();
+    let dev = |d: &Path| std::fs::metadata(d).ok().map(|m| m.dev());
+    if dev(trees) != dev(&root) {
+        return Some(Left::NotMovable {
+            why: format!(
+                "{} and {} are on different filesystems, so the move is not one rename",
+                trees.display(),
+                root.display()
+            ),
+            sudo: false,
+        });
+    }
     let found = [dir, trees, root.as_path()]
         .into_iter()
         .find(|d| !writable(d))
@@ -416,6 +493,7 @@ fn say_once(name: &str, why: &str) {
 fn move_one(p: &Place, trees: &Path, s: &mut Stray, aside: &Path) -> Option<Done> {
     let fail = |s: &mut Stray, why: String, sudo: bool| {
         say_once(&s.name, &why);
+        failed().insert(s.dir.clone(), (why.clone(), sudo));
         s.left = Some(Left::NotMovable { why, sudo });
         None
     };
@@ -454,16 +532,30 @@ fn move_one(p: &Place, trees: &Path, s: &mut Stray, aside: &Path) -> Option<Done
         to = aside.join(format!("{}-{n}", s.name));
     }
     debug_assert!(s.dir.starts_with(trees));
-    match std::fs::rename(&s.dir, &to) {
-        Ok(()) => Some(Done {
-            name: s.name.clone(),
-            from: s.dir.clone(),
-            to,
-            age_ms: s.age_ms,
-            bytes: s.bytes,
-            files: s.files,
-            carries: s.carries.clone(),
-        }),
+    #[cfg(test)]
+    let renamed = match FAIL_RENAME
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .as_deref()
+    {
+        Some(d) if d == s.dir => Err(std::io::Error::from_raw_os_error(18)),
+        _ => std::fs::rename(&s.dir, &to),
+    };
+    #[cfg(not(test))]
+    let renamed = std::fs::rename(&s.dir, &to);
+    match renamed {
+        Ok(()) => {
+            failed().remove(&s.dir);
+            Some(Done {
+                name: s.name.clone(),
+                from: s.dir.clone(),
+                to,
+                age_ms: s.age_ms,
+                bytes: s.bytes,
+                files: s.files,
+                carries: s.carries.clone(),
+            })
+        }
         Err(e) => {
             let sudo = e.kind() == std::io::ErrorKind::PermissionDenied;
             fail(s, format!("it could not be moved: {e}"), sudo)
@@ -504,13 +596,19 @@ fn set_aside(p: &Place, items: &[Item], now_ms: u64, by_age: bool, only: Option<
     }
     let trees = trees_of(p);
     let aside = aside_dir(p, now_ms);
+    // A failure kept for a directory that is gone, or is no stray any more, is forgotten.
+    failed().retain(|d, _| {
+        d.parent() != Some(trees.as_path())
+            || d.file_name()
+                .is_some_and(|n| c.strays.iter().any(|s| n == s.as_str()))
+    });
     for name in &c.strays {
         if let Some(item) = only {
             if carrier(name, items).is_none_or(|i| i.id != item.id) {
                 continue;
             }
         }
-        let mut s = Stray::inspect(p, &trees, name, items, now_ms);
+        let mut s = Stray::inspect(p, &trees, name, items, now_ms, true);
         // An item's end takes what carries its id whatever its age, and skips a directory in use.
         if !by_age && matches!(s.left, Some(Left::Young)) {
             s.left = in_use(&s.dir).map(Left::InUse);
@@ -538,7 +636,7 @@ pub fn standing(p: &Place, items: &[Item], now_ms: u64) -> Vec<Stray> {
     let trees = trees_of(p);
     c.strays
         .iter()
-        .map(|n| Stray::inspect(p, &trees, n, items, now_ms))
+        .map(|n| Stray::inspect(p, &trees, n, items, now_ms, false))
         .collect()
 }
 

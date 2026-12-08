@@ -27,7 +27,7 @@ so a planted revert can prove it).
   `self.installed` row is written, and `reap_installed_targets` clears earlier leftovers); a hold on the slots names the trees open.
 
 **A directory the loop did not open holds no slot** (issue 89; `rsi/stray.rs`, `rsi/pipeline/set_aside.rs`). A slot is a tree the loop opened
-  (its mark in `trees.opened/`, or a path this daemon has claimed) or an item owns (a worktree of `[self] repo`); `capacity`'s count is
+  (its mark in `trees.opened/`, or a path this daemon has claimed) or an item owns (a worktree of `[self] repo`, read from git's own `worktrees/*/gitdir` records as raw bytes, so a path with a newline is read whole; a name with a control character always counts); `capacity`'s count is
   `stray::counted`. Any other directory in `trees/` (an `orig-<item>` copy of source files a build made, no repository, no mark) counts for
   nothing, and while git cannot be asked nothing is a stray and everything counts, as before. One that is at least `stray::SET_ASIDE_AFTER`
   (6 h) old (the newest mtime or ctime of it and what it holds), that no process uses (a working directory, an open file or the binary of a
@@ -36,10 +36,10 @@ so a planted revert can prove it).
   and the repo's (a join opener claims its path under the first; an item's tree is opened under the second) and looks again just before the
   move. A directory moved is one `self.pipeline.cleared` row (`reason = set_aside`: `tree`, `from`, `to`, `age_ms`, `bytes`, `files`, and
   `undo`, the `mv` that puts it back), a "Set aside" line in the morning notice, and nothing else; nothing prunes `trees-aside-*`. **An item's
-  end** (`close_item_trees`) also sets aside what carries its id or slug as a whole piece of the name (`orig-<slug>`), at once, unless the name
+  end** (`close_item_trees`, and the green-branch close in `rsi/pr.rs`) also sets aside what carries its id or slug as a whole piece of the name (`orig-<slug>`), at once, unless the name
   carries a longer id of another item. **What it cannot move** (not writable, on another filesystem, a gate in it) or a process uses is named
   in the notice's "Waits for you" with the exact command (`sudo mkdir -p ... && sudo mv ...` for a permission failure); a younger one, and
-  one that carries a running build's id, are told under "Left alone", each with its age, size and the command that moves it now.
+  one that carries a running build's id (building only: a reviewing or joining item's builder is done), are told under "Left alone"; a move the filesystem refused is remembered (`stray::FAILED`) until it succeeds, so the notice names it as one the loop could not make, and a directory too big or too unreadable to age (`stray::WALK_LIMIT` entries) is left and named, never moved, each with its age, size and the command that moves it now.
 
 **Main moved under a finished change** (issue 20; `rsi/join/moved.rs`, `rsi/tree_main.rs`, `backlog/brief.rs`). A green branch whose dry run
   on main's tip conflicts is found at the head of the join pass, before its review is spent (the pass holds `Shared::joins`, which

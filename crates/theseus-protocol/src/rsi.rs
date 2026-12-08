@@ -330,7 +330,8 @@ pub const SELF_ROWS: &[SelfRowKind] = &[
     SelfRowKind {
         name: "self.pipeline.cleared",
         fields: &["item", "trees", "reason"],
-        doc: "A build's trees deleted, once its branch joined or it was dropped or ended.",
+        doc: "A build's trees deleted, once its branch joined or it was dropped or ended; or (reason \
+              set_aside) a directory the loop did not open moved aside, never deleted.",
     },
     SelfRowKind {
         name: "self.pipeline.ended",

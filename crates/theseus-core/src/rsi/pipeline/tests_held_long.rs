@@ -5,31 +5,10 @@
 use serde_json::json;
 
 use super::held_long::TELL_AFTER;
-use super::tests::rig_with;
+use super::tests::{owners_worktree, rig_with};
 use crate::ledger::LedgerRow;
 
 const HOUR: u64 = 3_600_000;
-
-/// A tree the loop did not open that still is one: a worktree of its repo, no mark and no item's, as an owner's is.
-/// A plain directory is none (issue 89): it holds no slot, and the loop sets it aside.
-fn owners_worktree(r: &super::tests::Rig, name: &str) {
-    let place = &r.f.place;
-    std::fs::create_dir_all(place.trees()).unwrap();
-    let dir = std::fs::canonicalize(place.trees()).unwrap().join(name);
-    place
-        .git_ok(
-            &place.repo,
-            &[
-                "worktree",
-                "add",
-                "-q",
-                "--detach",
-                &dir.to_string_lossy(),
-                "origin/main",
-            ],
-        )
-        .unwrap();
-}
 
 fn held_at(r: &super::tests::Rig, kind: &str, at: u64, data: serde_json::Value) {
     let mut row = LedgerRow::named(kind, None, None, data);

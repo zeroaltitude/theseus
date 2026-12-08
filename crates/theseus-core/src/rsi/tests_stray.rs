@@ -387,3 +387,95 @@ fn ages_and_sizes_read_in_words() {
     assert_eq!(stray::size_words(5 * 1024 * 1024), "5.0 MB");
     let _ = Path::new("");
 }
+
+/// BLOCKING 1 of round 1: a registered worktree whose path holds a newline is read whole (git's own record of it, as
+/// raw bytes), stays counted and unmoved, locked or not; a name with a control character is never a stray.
+#[test]
+fn a_registered_worktree_with_a_newline_in_its_path_is_counted_and_never_moved() {
+    let f = fixture();
+    let p = &f.place;
+    let dir = trees(p).join("odd\nname");
+    p.git_ok(
+        &p.repo,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "--detach",
+            &dir.to_string_lossy(),
+            "origin/main",
+        ],
+    )
+    .unwrap();
+    let locked = trees(p).join("kept-locked");
+    p.git_ok(
+        &p.repo,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "--detach",
+            &locked.to_string_lossy(),
+            "origin/main",
+        ],
+    )
+    .unwrap();
+    p.git_ok(&p.repo, &["worktree", "lock", &locked.to_string_lossy()])
+        .unwrap();
+    let listed = stray::registered(p).expect("git's own record reads");
+    assert!(listed.contains(&dir), "{listed:?}");
+    assert!(listed.contains(&locked), "{listed:?}");
+    let plain = trees(p).join("ctl\u{7}char");
+    std::fs::create_dir_all(&plain).unwrap();
+    let mut owned = stray::counted(p);
+    owned.sort();
+    assert_eq!(owned, ["ctl\u{7}char", "kept-locked", "odd\nname"]);
+    let report = stray::set_aside_old(p, &[], now() + 30 * HOUR);
+    assert!(
+        report.moved.is_empty() && report.left.is_empty(),
+        "{report:?}"
+    );
+    assert!(dir.exists() && locked.exists() && plain.exists());
+}
+
+/// BLOCKING 3 of round 1: a move the filesystem refuses is remembered: the notice's look names it as one the loop
+/// could not move (with its command), not as one due next tick; and once it moves the memory is gone.
+#[test]
+fn a_move_that_failed_is_remembered_until_it_succeeds() {
+    let f = fixture();
+    let p = &f.place;
+    let dir = loose(p, "orig-exdev");
+    let at = now() + 9 * HOUR;
+    *stray::FAIL_RENAME.lock().unwrap() = Some(dir.clone());
+    let report = stray::set_aside_old(p, &[], at);
+    assert!(report.moved.is_empty(), "{report:?}");
+    assert!(
+        matches!(&report.left[0].left, Some(Left::NotMovable { why, .. }) if why.contains("could not be moved")),
+        "{report:?}"
+    );
+    let seen = stray::standing(p, &[], at);
+    assert!(
+        matches!(&seen[0].left, Some(Left::NotMovable { .. })),
+        "the notice's look does not forget it: {seen:?}"
+    );
+    *stray::FAIL_RENAME.lock().unwrap() = None;
+    assert_eq!(
+        stray::set_aside_old(p, &[], at).moved.len(),
+        1,
+        "tried again"
+    );
+    assert!(stray::standing(p, &[], at).is_empty());
+}
+
+/// A directory the walk could not read in full has no proven age: it is left, said as unread.
+#[test]
+fn a_directory_read_in_part_is_not_aged() {
+    let f = fixture();
+    let p = &f.place;
+    let dir = loose(p, "orig-big");
+    assert!(stray::weigh(&dir).complete);
+    assert!(
+        !stray::weigh_to(&dir, 2).complete,
+        "a bound that stops short says so"
+    );
+}
