@@ -687,7 +687,7 @@ pub(super) fn schema() -> Value {
         "properties": {
             "what": {
                 "type": "array",
-                "description": "Parts: profiles, providers, health, build, ontology, proposals, person (alone; name or id), standing, sessions (before), process (the daemon's pid, uptime, memory, binary, unit), log (its journal), view (this turn's context), ledger (kind or a family like `action.`; by kind|tool|day; id: a jdg_ to open), spend (by day|place|session|model|person|topic). Omit: profiles, providers, health, build.",
+                "description": "Parts: profiles, providers, health, build, ontology, proposals, person (alone; name or id), standing, sessions (before), process (the daemon's pid, uptime, memory, binary, unit), log (its journal), view (this turn's context), ledger (kind or family `action.`; by kind|tool|day; id jdg_ opens), spend (by day|place|session|model|person|topic). Omit: profiles, providers, health, build.",
                 "items": {"type": "string", "enum": ASKABLE}
             },
             "limit": {

@@ -133,7 +133,11 @@ impl Core {
         }
         let shown = p.limit.unwrap_or(DEFAULT_GROUPS).clamp(1, MAX_GROUPS);
         if all.len() > shown {
-            let left = all.split_off(shown);
+            // The costliest groups stay; of days, the newest.
+            let left: Vec<SpendGroup> = match by {
+                "day" => all.drain(..all.len() - shown).collect(),
+                _ => all.split_off(shown),
+            };
             out.more = left.len() as u64;
             out.more_usd = left.iter().map(|g| g.usd).sum();
         }

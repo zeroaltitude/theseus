@@ -366,7 +366,8 @@ fn counted(core: &Core, a: &Ask, by: Count, cuts: &Cuts, outside: &mut bool) -> 
             let g = groups.entry(key).or_default();
             g.n += 1;
             total += 1;
-            let cause = cause_of(core, &row, cuts, outside);
+            // Only a count by tool says why: a count of kinds or days prints no words of anyone's.
+            let cause = (by == Count::Tool).then(|| cause_of(core, &row, cuts, outside)).flatten();
             if g.newest.as_ref().is_none_or(|(p, ..)| r.position > *p) {
                 g.newest = Some((r.position, row.at_unix_ms, row.kind.clone(), cause));
             }

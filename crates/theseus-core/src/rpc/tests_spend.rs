@@ -144,55 +144,61 @@ async fn the_total_is_what_budgets_lists_as_lifetime_to_the_cent() {
     assert!((one.total_usd - row.lifetime_usd).abs() < 1e-9);
 }
 
-/// Windows are by the turn's own time; a day is the daemon's local day; a turn counted once even if a second
-/// accounting row names it; a failed turn has no model; a turn with no known cost is counted and not priced; the
-/// costliest groups come first, and what a limit leaves out is counted and summed.
+/// Windows are by the turn's own time (the index counts a row at the time it was written, so a window's end is
+/// ahead of now here and the row's own time decides); a day is the daemon's local day; a turn counted once even if
+/// a second accounting row names it; a failed turn has no model; a turn with no known cost is counted and not
+/// priced; the costliest groups come first, and what a limit leaves out is counted and summed.
 #[test]
 fn windows_days_models_duplicates_and_limits() {
     let (core, _dir) = core_with(vec![]);
     let (s1, s2) = (session(&core), session(&core));
-    let t0 = theseus_protocol::now_unix_ms() + DAY;
-    put(&core, t0, "turn.ended", &s1, "trn_a", json!({"cost_usd": 1.25, "model": "m-big"}));
-    put(&core, t0 + 1, "turn.ended", &s1, "trn_a", json!({"cost_usd": 1.25, "model": "m-big"}));
-    put(&core, t0 + DAY, "turn.ended", &s1, "trn_b", json!({"cost_usd": 0.5, "model": "m-small"}));
-    put(&core, t0 + 2 * DAY, "turn.failed", &s2, "trn_c", json!({"cost_usd": 0.25, "class": "internal"}));
-    put(&core, t0 + 2 * DAY + 1, "turn.ended", &s2, "trn_d", json!({"cost_usd": null, "model": "m-big"}));
-    put(&core, t0 + 3 * DAY, "turn.started", &s2, "trn_e", json!({"cost_usd": 99.0}));
+    let now = theseus_protocol::now_unix_ms();
+    let (a, b, c) = (now - 3 * DAY, now - 2 * DAY, now - DAY);
+    put(&core, a, "turn.ended", &s1, "trn_a", json!({"cost_usd": 1.25, "model": "m-big"}));
+    put(&core, a + 1, "turn.ended", &s1, "trn_a", json!({"cost_usd": 1.25, "model": "m-big"}));
+    put(&core, b, "turn.ended", &s1, "trn_b", json!({"cost_usd": 0.5, "model": "m-small"}));
+    put(&core, c, "turn.failed", &s2, "trn_c", json!({"cost_usd": 0.25, "class": "internal"}));
+    put(&core, c + 1, "turn.ended", &s2, "trn_d", json!({"cost_usd": null, "model": "m-big"}));
+    put(&core, c + 2, "turn.started", &s2, "trn_e", json!({"cost_usd": 99.0}));
+    put(&core, now + DAY, "turn.ended", &s2, "trn_f", json!({"cost_usd": 5.0, "model": "m-big"}));
+    let end = Some(now + DAY / 2);
+    let by = |axis: &str, since: Option<u64>| {
+        spend(
+            &core,
+            LedgerSpendParams {
+                since_ms: since,
+                until_ms: end,
+                by: Some(axis.into()),
+                ..Default::default()
+            },
+        )
+    };
 
-    let all = by(&core, "model");
-    assert_eq!(all.turns, 4, "trn_a once, and only the two booking kinds: {all:?}");
+    let all = by("model", None);
+    assert_eq!(all.turns, 4, "trn_a once, only the two booking kinds, and not trn_f, ahead of the window: {all:?}");
     assert_eq!(all.turns_without_cost, 1);
     assert!((all.total_usd - 2.0).abs() < 1e-12, "{}", all.total_usd);
     let keys: Vec<(&str, f64, u64)> = all.groups.iter().map(|g| (g.key.as_str(), g.usd, g.turns)).collect();
-    assert_eq!(
-        keys,
-        [("m-big", 1.25, 2), ("m-small", 0.5, 1), ("(a failed turn)", 0.25, 1)]
-    );
+    assert_eq!(keys, [("m-big", 1.25, 2), ("m-small", 0.5, 1), ("(a failed turn)", 0.25, 1)]);
     assert!(!all.overlaps && !all.no_cost_recorded);
+    // With no end, the turn dated ahead is in.
+    let open = spend(&core, LedgerSpendParams::default());
+    assert!((open.total_usd - 7.0).abs() < 1e-12 && open.turns == 5, "{open:?}");
 
-    let days = by(&core, "day");
-    assert_eq!(days.groups.len(), 3, "{days:?}");
+    let days = by("day", None);
     let usd: Vec<f64> = days.groups.iter().map(|g| g.usd).collect();
-    assert_eq!(usd, [1.25, 0.5, 0.25], "oldest day first");
+    assert_eq!(usd, [1.25, 0.5, 0.25], "oldest day first: {days:?}");
     let dates: Vec<&str> = days.groups.iter().map(|g| g.key.as_str()).collect();
     assert!(dates.windows(2).all(|w| w[0] < w[1]), "{dates:?}");
 
-    let window = spend(
-        &core,
-        LedgerSpendParams {
-            since_ms: Some(t0 + DAY),
-            until_ms: Some(t0 + 2 * DAY),
-            by: Some("session".into()),
-            ..Default::default()
-        },
-    );
-    assert_eq!((window.turns, window.since_ms), (1, Some(t0 + DAY)), "{window:?}");
-    assert_eq!(window.groups[0].key, s1);
-    assert!((window.total_usd - 0.5).abs() < 1e-12);
+    let window = by("session", Some(b));
+    assert_eq!((window.turns, window.since_ms), (3, Some(b)), "{window:?}");
+    assert!((window.total_usd - 0.75).abs() < 1e-12 && window.groups[0].key == s1);
 
     let limited = spend(
         &core,
         LedgerSpendParams {
+            until_ms: end,
             by: Some("session".into()),
             limit: Some(1),
             ..Default::default()
@@ -203,8 +209,26 @@ fn windows_days_models_duplicates_and_limits() {
     assert!((limited.more_usd - 0.25).abs() < 1e-12);
     // The groups and what the limit left out are the total.
     assert!((limited.groups[0].usd + limited.more_usd - limited.total_usd).abs() < 1e-12);
+    // Days keep the newest when a limit cuts them.
+    let newest = spend(
+        &core,
+        LedgerSpendParams {
+            until_ms: end,
+            by: Some("day".into()),
+            limit: Some(2),
+            ..Default::default()
+        },
+    );
+    let usd: Vec<f64> = newest.groups.iter().map(|g| g.usd).collect();
+    assert_eq!((usd, newest.more), (vec![0.5, 0.25], 1));
 
-    let total_only = spend(&core, LedgerSpendParams::default());
+    let total_only = spend(
+        &core,
+        LedgerSpendParams {
+            until_ms: end,
+            ..Default::default()
+        },
+    );
     assert!(total_only.groups.is_empty() && (total_only.total_usd - 2.0).abs() < 1e-12);
     let bad = core
         .ledger_spend(LedgerSpendParams {
