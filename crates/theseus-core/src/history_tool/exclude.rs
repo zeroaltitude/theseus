@@ -123,10 +123,6 @@ impl Exclude {
         &self.0
     }
 
-    pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
-
     /// Whether `ex` carries a named content label: on the label's touch of its turn (any item of the exchange,
     /// at either time it may be keyed under), or on a record of its messages or its reply. A read that fails
     /// counts as carrying it.

@@ -254,19 +254,22 @@ async fn an_exclude_only_narrows() {
     assert!(none.is_empty(), "{none:?}");
 }
 
+/// An import search with `extra` added, which is refused.
+async fn refusal(core: &Arc<Core>, me: &str, extra: Value) -> String {
+    let mut base = json!({"place": "import", "words": "reef"});
+    for (k, x) in extra.as_object().unwrap() {
+        base[k] = x.clone();
+    }
+    ask(core, me, base).await.expect_err("refused")
+}
+
 /// A filter that would read as nothing is refused, never skipped: a skipped one would read wider than asked.
 #[tokio::test]
 async fn a_filter_that_names_nothing_it_knows_is_refused() {
     let r = rig();
     let me = crate::tests_places::session(&r.core, None);
     let f = four(&r.core);
-    let refused = |v: Value| async {
-        let mut base = json!({"place": "import", "words": "reef"});
-        for (k, x) in v.as_object().unwrap() {
-            base[k] = x.clone();
-        }
-        ask(&r.core, &me, base).await.expect_err("refused")
-    };
+    let refused = |v: Value| refusal(&r.core, &me, v);
     let said = refused(json!({"exclude": "partnr"})).await;
     assert!(
         said.contains("not a label") && said.contains("partner:<name>"),

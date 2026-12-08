@@ -19,7 +19,8 @@
 //!   by place stands): the one check is [`refused_in`], which refuses nowhere today. The asker's self-loop scope
 //!   and a fork's cut hold here as on any page: an exchange through `Lens::admitted`, a session through the
 //!   cut and the scope, as an open of it would.
-//! - **Partitions.** All of them (the owner's D4: global by default, no partner excluded).
+//! - **Partitions.** All of them (the owner's D4: global by default, no partner excluded); the call's `exclude`
+//!   leaves out the imported sessions holding a label it names, and the exchanges carrying a content label.
 
 use serde_json::json;
 use theseus_ontology::{keys, Category, CategoryId, Ontology};

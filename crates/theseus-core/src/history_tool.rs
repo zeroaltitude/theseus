@@ -14,6 +14,10 @@
 //!   kind the ontology holds) or its exact name, with no `words`, `place` or `open`, gives what is filed under
 //!   it, newest first: the sessions that hold it (imported ones too), and for a person the exchanges their
 //!   handles opened; a span narrows it. An unknown id answers "no such category" with the nearest names.
+//! - **Label filters** (issue 86, [`exclude`]): `exclude` on any read leaves out what holds the content labels or
+//!   import labels it names; with `place: "import"`, `label` (a category), `source` and `include` keep the
+//!   search to those conversations. Each only narrows, an unknown name is refused, and with none of them every
+//!   partition is read (the owner's D4, 2026-12-08). `docs/design/history-filters.md`.
 //! - **A fold** ([`fold`]): `open` takes a fold node's `fld_…` handle, as every compiled view offers it.
 //! - **Narrowing**: `place` (any other place), `label` (its timeline in the touch index: a topic or a thing by
 //!   its id, or one of Jev's four content labels, whose touches each raised label writes), `words` (the words
