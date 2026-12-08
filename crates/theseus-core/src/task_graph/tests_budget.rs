@@ -80,7 +80,11 @@ fn money_in_a_sentence_is_not_a_grant() {
     assert!(!grants("Go with the half version"));
     assert!(!grants("Make it twice as long"));
     assert!(!grants("Double the rate limit in the config"));
-    // A question, a supposition, a past or reported act, an abbreviation, a "by".
+}
+
+/// A question, a supposition, a past or reported act, an abbreviation, a "by": the card.
+#[test]
+fn a_hedged_or_reported_budget_is_not_a_grant() {
     assert!(!grants("Would double that budget help?"));
     assert!(!grants("would double that budget help"));
     assert!(!grants("if you double that budget, it ends"));

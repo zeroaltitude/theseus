@@ -290,125 +290,146 @@ pub fn grants(text: &str) -> bool {
     if lower.contains('?') {
         return false;
     }
-    let words_of = |t: &str| -> Vec<String> {
-        t.split(|c: char| {
-            !(c.is_alphanumeric() || c == '\'' || c == '-' || c == '$' || c == '.' || c == ',')
-        })
-        .map(|w| {
-            w.trim_matches(|c: char| c == '.' || c == ',' || c == '-')
-                .to_string()
-        })
-        .filter(|w| !w.is_empty())
-        .collect()
-    };
-    let all = words_of(&lower);
+    let all = grant_words(&lower);
     if !all.iter().any(|w| w == "budget") {
         return false;
     }
-    let asks = [
-        "would", "could", "should", "might", "may", "if", "whether", "suppose", "what", "how",
-        "why", "when", "can", "will", "do", "does", "did", "is", "are", "was", "were",
-    ];
-    // Tentative, past, reported or later: not an act of his now.
-    let hedged = |w: &str| {
-        matches!(
-            w,
-            "would" | "could" | "should" | "shall" | "might" | "may" | "must" | "maybe" | "perhaps"
-                | "possibly" | "if" | "whether" | "suppose" | "can" | "will" | "have" | "had"
-                | "has" | "been" | "next" | "later" | "tomorrow" | "want" | "wants" | "wanted"
-                | "said" | "says" | "told" | "asked" | "asks" | "think" | "thinks" | "suggest"
-                | "suggests" | "recommend" | "recommends" | "million" | "thousand" | "k" | "by"
-        ) || w.ends_with("'d")
-            || w.ends_with("'ll")
-            || w.ends_with("'ve")
-            // "10k", "2m": an abbreviated figure reads as the wrong one.
-            || (w.trim_start_matches('$').chars().next().is_some_and(|c| c.is_ascii_digit())
-                && w.ends_with(|c: char| c.is_alphabetic())
-                && !matches!(w.trim_start_matches(|c: char| c.is_ascii_digit() || c == '.' || c == ','), "x" | "usd"))
-    };
-    if all.first().is_some_and(|w| asks.contains(&w.as_str())) || all.iter().any(|w| hedged(w)) {
+    if all
+        .first()
+        .is_some_and(|w| GRANT_ASKS.contains(&w.as_str()))
+        || all.iter().any(|w| hedged(w))
+    {
         return false;
     }
-    let verb = |w: &str| {
-        [
-            "permit", "allow", "authoriz", "authoris", "approv", "grant", "rais", "increas",
-            "bump", "lower", "reduc", "extend", "giv",
-        ]
-        .iter()
-        .any(|p| w.starts_with(p))
-            || matches!(w, "cut" | "set" | "make" | "go")
-    };
-    // What may stand between the verb and the figure or factor: nothing that says what is being set.
-    let filler = |w: &str| {
-        matches!(
-            w,
-            "it" | "that"
-                | "this"
-                | "its"
-                | "the"
-                | "your"
-                | "my"
-                | "a"
-                | "an"
-                | "budget"
-                | "to"
-                | "at"
-                | "up"
-                | "you"
-                | "me"
-                | "go"
-                | "be"
-                | "of"
-                | "for"
-                | "as"
-                | "now"
-                | "ahead"
-                | "please"
-        )
-    };
-    let target = |w: &str| w.starts_with('$') || factors(w).len() == 1;
-    lower.split(['.', ',', ';', '!', ':', '\n']).any(|clause| {
-        let w = words_of(clause);
-        if !w.iter().any(|x| x == "budget") {
+    lower
+        .split(['.', ',', ';', '!', ':', '\n'])
+        .any(clause_grants)
+}
+
+/// A first word that makes a sentence a question or a supposition.
+const GRANT_ASKS: [&str; 21] = [
+    "would", "could", "should", "might", "may", "if", "whether", "suppose", "what", "how", "why",
+    "when", "can", "will", "do", "does", "did", "is", "are", "was", "were",
+];
+
+/// The words of a message: letters, digits, and the marks a figure or a contraction carries.
+fn grant_words(t: &str) -> Vec<String> {
+    t.split(|c: char| {
+        !(c.is_alphanumeric() || c == '\'' || c == '-' || c == '$' || c == '.' || c == ',')
+    })
+    .map(|w| {
+        w.trim_matches(|c: char| c == '.' || c == ',' || c == '-')
+            .to_string()
+    })
+    .filter(|w| !w.is_empty())
+    .collect()
+}
+
+/// Tentative, past, reported or later: not an act of his now.
+fn hedged(w: &str) -> bool {
+    matches!(
+        w,
+        "would" | "could" | "should" | "shall" | "might" | "may" | "must" | "maybe" | "perhaps"
+            | "possibly" | "if" | "whether" | "suppose" | "can" | "will" | "have" | "had"
+            | "has" | "been" | "next" | "later" | "tomorrow" | "want" | "wants" | "wanted"
+            | "said" | "says" | "told" | "asked" | "asks" | "think" | "thinks" | "suggest"
+            | "suggests" | "recommend" | "recommends" | "million" | "thousand" | "k" | "by"
+    ) || w.ends_with("'d")
+        || w.ends_with("'ll")
+        || w.ends_with("'ve")
+        // "10k", "2m": an abbreviated figure reads as the wrong one.
+        || (w.trim_start_matches('$').chars().next().is_some_and(|c| c.is_ascii_digit())
+            && w.ends_with(|c: char| c.is_alphabetic())
+            && !matches!(
+                w.trim_start_matches(|c: char| c.is_ascii_digit() || c == '.' || c == ','),
+                "x" | "usd"
+            ))
+}
+
+/// A word that gives or sets.
+fn gives(w: &str) -> bool {
+    [
+        "permit", "allow", "authoriz", "authoris", "approv", "grant", "rais", "increas", "bump",
+        "lower", "reduc", "extend", "giv",
+    ]
+    .iter()
+    .any(|p| w.starts_with(p))
+        || matches!(w, "cut" | "set" | "make" | "go")
+}
+
+/// What may stand between the verb and the figure or factor: nothing that says what is being set.
+fn filler(w: &str) -> bool {
+    matches!(
+        w,
+        "it" | "that"
+            | "this"
+            | "its"
+            | "the"
+            | "your"
+            | "my"
+            | "a"
+            | "an"
+            | "budget"
+            | "to"
+            | "at"
+            | "up"
+            | "you"
+            | "me"
+            | "go"
+            | "be"
+            | "of"
+            | "for"
+            | "as"
+            | "now"
+            | "ahead"
+            | "please"
+    )
+}
+
+/// Whether one clause gives the budget: it says "budget", and a verb then only filler then the figure
+/// or the factor, or a factor said of the budget itself.
+fn clause_grants(clause: &str) -> bool {
+    let w = grant_words(clause);
+    if !w.iter().any(|x| x == "budget") {
+        return false;
+    }
+    let target = |x: &str| x.starts_with('$') || factors(x).len() == 1;
+    // A verb, then only filler, then the figure or factor.
+    let by_verb = w.iter().enumerate().any(|(at, x)| {
+        if !gives(x) {
             return false;
         }
-        // A verb, then only filler, then the figure or factor.
-        let by_verb = w.iter().enumerate().any(|(at, x)| {
-            if !verb(x) {
-                return false;
-            }
-            let rest = &w[at + 1..];
-            let Some(k) = rest.iter().position(|y| !filler(y)) else {
-                return false;
-            };
-            let y = rest[k].as_str();
-            let dollars = !y.is_empty()
-                && y.chars()
-                    .all(|c| c.is_ascii_digit() || c == '.' || c == ',')
-                && rest
-                    .get(k + 1)
-                    .is_some_and(|u| matches!(u.as_str(), "dollars" | "dollar" | "usd" | "bucks"));
-            target(y) || dollars
-        });
-        // A factor said of the budget itself: "half of that budget", "double the budget".
-        let by_factor = w.iter().enumerate().any(|(at, x)| {
-            if factors(x).len() != 1 {
-                return false;
-            }
-            let mut rest = w[at + 1..].iter().map(String::as_str).peekable();
-            if rest.peek() == Some(&"of") {
-                rest.next();
-            }
-            if matches!(
-                rest.peek(),
-                Some(&"that" | &"this" | &"the" | &"your" | &"its" | &"my")
-            ) {
-                rest.next();
-            }
-            rest.next() == Some("budget")
-        });
-        by_verb || by_factor
-    })
+        let rest = &w[at + 1..];
+        let Some(k) = rest.iter().position(|y| !filler(y)) else {
+            return false;
+        };
+        let y = rest[k].as_str();
+        let dollars = !y.is_empty()
+            && y.chars()
+                .all(|c| c.is_ascii_digit() || c == '.' || c == ',')
+            && rest
+                .get(k + 1)
+                .is_some_and(|u| matches!(u.as_str(), "dollars" | "dollar" | "usd" | "bucks"));
+        target(y) || dollars
+    });
+    // A factor said of the budget itself: "half of that budget", "double the budget".
+    let by_factor = w.iter().enumerate().any(|(at, x)| {
+        if factors(x).len() != 1 {
+            return false;
+        }
+        let mut rest = w[at + 1..].iter().map(String::as_str).peekable();
+        if rest.peek() == Some(&"of") {
+            rest.next();
+        }
+        if matches!(
+            rest.peek(),
+            Some(&"that" | &"this" | &"the" | &"your" | &"its" | &"my")
+        ) {
+            rest.next();
+        }
+        rest.next() == Some("budget")
+    });
+    by_verb || by_factor
 }
 
 /// Whether `his` names `to`: the one dollar figure it holds, to the cent, or the one factor of
@@ -510,6 +531,25 @@ pub fn factors(text: &str) -> Vec<f64> {
         .collect()
 }
 
+/// An open pursuit's own budget, the figure it stops and asks at, follows the task's in the call's frame.
+fn follow_pursuit(
+    tc: &TurnCtx<'_>,
+    rec: &TaskRecord,
+    to: Micros,
+    done: &mut Done<'_>,
+) -> Result<(), String> {
+    let Some(sess) = rec.session.as_deref() else {
+        return Ok(());
+    };
+    if let Ok(Some(mut p)) = crate::pursuit::read(tc.store, sess) {
+        if p.is_open() {
+            p.budget_micros = to;
+            done.records.push(p.record().map_err(|e| format!("{e:#}"))?);
+        }
+    }
+    Ok(())
+}
+
 /// Run the change (the harness's side), under the task's lock and his
 /// message's: the words read again, the kernel's frame, the receipt and the
 /// open pursuit's budget in the call's.
@@ -605,14 +645,7 @@ pub fn run<'a>(
             core.settled_by_act(tc.session_id, node);
         }
     }
-    if let Some(sess) = rec.session.as_deref() {
-        if let Ok(Some(mut p)) = crate::pursuit::read(tc.store, sess) {
-            if p.is_open() {
-                p.budget_micros = to;
-                done.records.push(p.record().map_err(|e| format!("{e:#}"))?);
-            }
-        }
-    }
+    follow_pursuit(tc, &rec, to, &mut done)?;
     let past = past_note(tc, &exec, &changed);
     done.text = match (changed.unchanged, changed.to < changed.from) {
         (true, _) => format!(

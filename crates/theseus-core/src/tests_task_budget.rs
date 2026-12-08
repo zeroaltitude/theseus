@@ -359,7 +359,7 @@ async fn an_agents_yes_to_a_budget_change_is_refused() {
     let (rec, _) = the_task(&r);
     let mode = format!("update|{}|{}|40|{QUOTE}", rec.id, rec.version);
     let (res, _) = r.turn(&sid, &mode, WORDS).await;
-    let corr = res.awaiting_confirm.clone().expect("the card");
+    let corr = res.awaiting_confirm.expect("the card");
     let agent = crate::approval::Answerer {
         label: "agent:claude".into(),
         surface: crate::approval::Surface::Cli,
