@@ -175,6 +175,7 @@ impl Core {
     /// The digest, read from the ring when it reaches back to `since` and the
     /// ledger when it does not (`ledger_only`: a test's, to read both for one
     /// window).
+    #[cfg(test)]
     pub(crate) fn digest_blocking(
         &self,
         since: u64,

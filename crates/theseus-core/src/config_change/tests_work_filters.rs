@@ -459,7 +459,7 @@ fn a_failed_steps_retitler_is_a_source_of_the_digest() {
         kind: DigestKind::Failed,
         at_ms: 2_000,
         work: WorkRef {
-            id: rec.id.clone(),
+            id: rec.id,
             kind: WorkKind::Step,
             session_id: Some("ses_creator".into()),
             title: "a step".into(),
