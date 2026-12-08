@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
 
-use super::tests::{rig, rig_with, Rig, OWNER};
+use super::tests::{rig, rig_with, rig_with_tools, Rig, OWNER};
 use super::wall;
 use crate::content::OutsideMode;
 use crate::exchange::{OwnerMark, Peer};
@@ -261,7 +261,14 @@ async fn call(
 
 /// A rig for one tool: trusted channel bound, the model ready for what the tool may ask of it.
 fn rig_for(tool: &str) -> Rig {
-    let r = rig();
+    // `http.request` is the web tools', offered where the settings are a file the daemon can change.
+    let r = match tool {
+        "http.request" => {
+            let web = crate::web::tests::web(9, crate::config::WebToolsConfig::default(), true);
+            rig_with_tools(vec![web.request()], |_, _| {})
+        }
+        _ => rig(),
+    };
     trust(&r);
     r.answers_plain("hello");
     if tool == "profile.run" {
