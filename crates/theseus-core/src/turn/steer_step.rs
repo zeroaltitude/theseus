@@ -95,7 +95,9 @@ impl TurnRunner {
         let (sid, turn_id) = (t.tc.session_id, t.tc.turn_id);
         // The owner's message that came after the turn last wrote him text is
         // owed an answer now, not at the turn's end (issue 84).
-        let note = t.heard.owes(&taken).then(|| super::midturn_step::note(t));
+        let owes = t.heard.owes(&taken, &t.said);
+        let note = owes.then(|| super::midturn_step::note(t));
+
         let mut records = Vec::new();
         let mut nodes = Vec::new();
         let mut waited_ms = 0;

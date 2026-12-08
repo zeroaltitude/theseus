@@ -120,6 +120,24 @@ pub(super) struct Job<'a> {
 /// A job the wrapper runs: its pid, the broker's note, when it started, and
 /// an L1 job's listing, held until the call returns, or kept (`keep`) when
 /// the job goes on in the background.
+/// The build's own line (it waited for memory) heads the broker's.
+pub(super) fn join_notes(held: Option<String>, brokered: Option<String>) -> Option<String> {
+    match (held, brokered) {
+        (Some(h), Some(b)) => Some(format!("{h}\n{b}")),
+        (h, b) => h.or(b),
+    }
+}
+
+/// What the memory hold made of a job's start (issue 84).
+pub(super) enum Held {
+    /// Start it; the line says that it waited, when it did.
+    Go(Option<String>),
+    /// Not started, and why: a message waits, or the machine stayed short.
+    Refused(String),
+    /// A stop or a cancel reached the call first: its action.
+    Stopped(Action),
+}
+
 pub(super) struct Launched<'s> {
     pub pid: u32,
     pub note: Option<String>,
@@ -240,10 +258,18 @@ impl ToolRuntime {
         // leaves the job's completion to it, and wakes it (7.1).
         let waiting = self.job_waits.wait(correlation_id);
         let mut was_interrupted = false;
-        let launched = match self.launch(tc, &job, spec, &waiting, bound).await? {
+        let held_note = match self.hold_for_memory(tc, correlation_id, &spec.argv).await? {
+            Held::Go(note) => note,
+            Held::Refused(why) => {
+                return self.settle_job_failure(tc, correlation_id, tool.name(), call, &why);
+            }
+            Held::Stopped(a) => return self.not_started(tc, &a, call, tool.name()),
+        };
+        let mut launched = match self.launch(tc, &job, spec, &waiting, bound).await? {
             Ok(l) => l,
             Err(answered) => return Ok(answered),
         };
+        launched.note = join_notes(held_note, launched.note.take());
         let Launched { pid, note, t0, .. } = &launched;
         let (pid, t0) = (*pid, *t0);
         let look = Look {
@@ -381,6 +407,38 @@ impl ToolRuntime {
         Ok((done, interrupted))
     }
 
+    /// A build or a test run waits while the machine is short of memory (issue 84,
+    /// `build_hold`) before its launch, and yields to a message waiting for the
+    /// turn or to a stop. The refusal's reason comes back as it is, for the
+    /// caller to answer with (a batch's later step answers with the steps
+    /// before it); the line for a build that waited is the job's notice.
+    pub(super) async fn hold_for_memory(
+        &self,
+        tc: &TurnCtx<'_>,
+        correlation_id: &str,
+        argv: &[String],
+    ) -> Result<Held> {
+        let steer = self.job_waits.steers.watch(tc.session_id);
+        let held = self
+            .build_hold
+            .hold(
+                argv,
+                || steer.pending(),
+                || matches!(Self::told_to_stop(tc.kernel, correlation_id), Ok(Some(_))),
+            )
+            .await;
+        Ok(match held {
+            super::build_hold::Held::Go(note) => Held::Go(note),
+            super::build_hold::Held::Message(why) | super::build_hold::Held::Short(why) => {
+                Held::Refused(why)
+            }
+            super::build_hold::Held::Stopped => match Self::told_to_stop(tc.kernel, correlation_id)? {
+                Some(a) => Held::Stopped(a),
+                None => Held::Go(None),
+            },
+        })
+    }
+
     /// One job's launch through the wrapper, with its `tool.job_started`
     /// row: Err when the call is answered instead (the disk's floor, a
     /// variable no call may set, a stop that came first, a spawn that
@@ -433,31 +491,6 @@ impl ToolRuntime {
                     .map(Err);
             }
         }
-        // A build or a test run waits while the machine is short of memory (issue 84, `build_hold`),
-        // and yields to a message waiting for the turn or to a stop.
-        let steer = self.job_waits.steers.watch(tc.session_id);
-        let held = self
-            .build_hold
-            .hold(
-                &spec.argv,
-                || steer.pending(),
-                || matches!(Self::told_to_stop(tc.kernel, correlation_id), Ok(Some(_))),
-            )
-            .await;
-        let held_note = match held {
-            super::build_hold::Held::Go(note) => note,
-            super::build_hold::Held::Message(why) | super::build_hold::Held::Short(why) => {
-                return self
-                    .settle_job_failure(tc, correlation_id, tool.name(), call, &why)
-                    .map(Err);
-            }
-            super::build_hold::Held::Stopped => {
-                if let Some(a) = Self::told_to_stop(tc.kernel, correlation_id)? {
-                    return self.not_started(tc, &a, call, tool.name()).map(Err);
-                }
-                None
-            }
-        };
         let mut env = self.job_base_env();
         for (k, v) in &spec.env {
             if let Some(why) = job_path_refusal(k) {
@@ -697,11 +730,7 @@ impl ToolRuntime {
             .iter()
             .map(|(g, _)| format!("{} got no {}", g.to, g.variable.as_deref().unwrap_or("")))
             .collect();
-        // The build's own line (it waited for memory) heads the broker's.
-        let note = match (held_note, brokered.note()) {
-            (Some(h), Some(b)) => Some(format!("{h}\n{b}")),
-            (h, b) => h.or(b),
-        };
+        let note = brokered.note();
         let t0 = Instant::now();
         // An L1 job's command, for `sandbox.usage` until its row is written
         // (theseus-kpz1): listed until this call returns.
@@ -783,7 +812,7 @@ impl ToolRuntime {
         self.settle_failure_with(tc, correlation_id, tool, call, msg, detail)
     }
 
-    fn settle_failure_with(
+    pub(super) fn settle_failure_with(
         &self,
         tc: &TurnCtx<'_>,
         correlation_id: &str,

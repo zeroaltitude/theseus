@@ -27,6 +27,8 @@
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use serde_json::Value;
+
 use crate::rsi::capacity::MEMORY_BUSY;
 
 /// Memory pressure (`some avg10`, in %) at or over which a build waits: the
@@ -114,30 +116,46 @@ impl BuildHold {
         let t0 = Instant::now();
         let mut first = None;
         loop {
-            let Some(p) = self.reading().filter(|p| *p >= BUSY) else {
+            let held = self.reading().filter(|p| *p >= BUSY);
+            let seen = held.or(first);
+            // A call that has waited yields to a stop or a message before it
+            // goes on, even when the pressure cleared in the same breath: the
+            // message is read first, as the wait promised.
+            if first.is_some() || held.is_some() {
+                if stopped() {
+                    return Held::Stopped;
+                }
+                if message() {
+                    let p = seen.unwrap_or(BUSY);
+                    return Held::Message(format!(
+                        "Not started: a message arrived while this build waited for memory \
+                         (pressure {p:.1}%, at or over {BUSY}%). Read the message, and start \
+                         the build again when it should go on."
+                    ));
+                }
+            }
+            let Some(p) = held else {
                 return Held::Go(first.map(|p| line(t0.elapsed(), p)));
             };
             first.get_or_insert(p);
-            if stopped() {
-                return Held::Stopped;
-            }
-            if message() {
-                return Held::Message(format!(
-                    "Not started: a message arrived while this build waited for memory \
-                     (pressure {p:.1}%, at or over {BUSY}%). Nothing ran; read the message, and \
-                     start the build again when it should go on."
-                ));
-            }
             if t0.elapsed() >= wait {
                 return Held::Short(format!(
                     "Not started: the machine is still short of memory after {} s \
                      (pressure {p:.1}%, at or over {BUSY}%, the self pipeline's own line). \
-                     Nothing ran; free memory, or ask where this build should run.",
+                     Free memory, or ask where this build should run.",
                     wait.as_secs()
                 ));
             }
             tokio::time::sleep(look.min(wait.saturating_sub(t0.elapsed()))).await;
         }
+    }
+
+    /// Seconds the call's deadline grows by for the waits its builds may
+    /// make (the hold runs after the call is dispatched, and its deadline
+    /// counts from there): [`WAIT`] for each build in `input`.
+    pub(super) fn grace_secs(&self, input: &Value) -> u64 {
+        let wait = self.bounds().1.as_secs();
+        wait * builds_in(input) as u64
     }
 }
 
@@ -150,26 +168,34 @@ fn line(waited: Duration, pressure: f64) -> String {
     )
 }
 
+/// How many of a `proc.run` input's jobs are builds: its `argv`, its `command`
+/// line (run as `bash -c`), or each of its `steps`.
+fn builds_in(input: &Value) -> usize {
+    let one = |v: &Value| -> bool {
+        if let Some(line) = v.get("command").and_then(Value::as_str) {
+            return script_builds(line);
+        }
+        let argv: Vec<String> = v
+            .get("argv")
+            .and_then(Value::as_array)
+            .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect())
+            .unwrap_or_default();
+        is_build(&argv)
+    };
+    match input.get("steps").and_then(Value::as_array) {
+        Some(steps) => steps.iter().filter(|s| one(s)).count(),
+        None => usize::from(one(input)),
+    }
+}
+
 /// Whether `argv` is a build or a test run: a cargo build, check, clippy, test,
 /// nextest, bench or doc (a `+toolchain` word may sit before the subcommand),
-/// or a gate script; or a shell whose script names one.
+/// or a gate script; or a shell that runs one: as its script file, or as a
+/// command of its `-c` script (a word that is only an argument of another
+/// command, quoted or not, is no build).
 pub fn is_build(argv: &[String]) -> bool {
-    let Some(prog) = argv.first().map(|a| base(a)) else {
-        return false;
-    };
-    match prog {
-        "cargo" => argv
-            .iter()
-            .skip(1)
-            .find(|a| !a.starts_with('+'))
-            .is_some_and(|sub| CARGO.contains(&sub.as_str())),
-        "gate.sh" | "precheck.sh" => true,
-        "sh" | "bash" | "zsh" | "dash" => argv
-            .iter()
-            .skip(1)
-            .any(|script| script.contains(' ') && script_builds(script)),
-        _ => false,
-    }
+    let words: Vec<&str> = argv.iter().map(String::as_str).collect();
+    command_builds(&words)
 }
 
 /// The cargo subcommands that compile or run a test binary.
@@ -182,20 +208,103 @@ fn base(path: &str) -> &str {
     path.rsplit('/').next().unwrap_or(path)
 }
 
-/// A shell script that runs one of them: a word `cargo` (or a gate script)
-/// followed, past any `+toolchain`, by a subcommand in [`CARGO`].
-fn script_builds(script: &str) -> bool {
-    let words: Vec<&str> = script
-        .split(|c: char| c.is_whitespace() || matches!(c, ';' | '&' | '|' | '(' | ')' | '"' | '\''))
-        .filter(|w| !w.is_empty())
-        .collect();
-    words.iter().enumerate().any(|(i, w)| match base(w) {
-        "cargo" => words[i + 1..]
+/// Words before a command word that do not change what the command is.
+const PREFIX: [&str; 9] = [
+    "env", "exec", "time", "nice", "command", "then", "do", "else", "!",
+];
+
+/// Whether the command `words` (its first word the program) is a build.
+fn command_builds(words: &[&str]) -> bool {
+    // Variable assignments and wrappers before the program.
+    let mut at = 0;
+    while let Some(w) = words.get(at) {
+        let assign = w.contains('=') && !w.starts_with('=') && !w.contains('/');
+        if assign || PREFIX.contains(w) || (w.starts_with('-') && at > 0) {
+            at += 1;
+        } else {
+            break;
+        }
+    }
+    let words = &words[at..];
+    let Some(prog) = words.first().map(|a| base(a)) else {
+        return false;
+    };
+    match prog {
+        "cargo" => words
             .iter()
+            .skip(1)
             .find(|a| !a.starts_with('+'))
             .is_some_and(|sub| CARGO.contains(sub)),
         "gate.sh" | "precheck.sh" => true,
+        "sh" | "bash" | "zsh" | "dash" => shell_builds(&words[1..]),
         _ => false,
+    }
+}
+
+/// A shell's arguments: its `-c` script, or the script file it is given.
+fn shell_builds(args: &[&str]) -> bool {
+    let mut i = 0;
+    while let Some(a) = args.get(i) {
+        let flags = a.strip_prefix('-').filter(|f| !f.is_empty() && !f.starts_with('-'));
+        match flags {
+            Some(f) if f.contains('c') => {
+                return args.get(i + 1).is_some_and(|script| script_builds(script));
+            }
+            Some(_) => i += 1,
+            None if a.starts_with("--") => i += 1,
+            // A script file: only a gate script is known to build.
+            None => return matches!(base(a), "gate.sh" | "precheck.sh"),
+        }
+    }
+    false
+}
+
+/// A shell script, one of whose commands is a build. Commands are cut at
+/// unquoted `;`, `&`, `|`, parentheses, braces, backticks and newlines; a
+/// quoted word, or a word after the command's own, is an argument.
+fn script_builds(script: &str) -> bool {
+    let mut commands: Vec<Vec<String>> = vec![Vec::new()];
+    let (mut word, mut open, mut quote) = (String::new(), false, None::<char>);
+    let mut chars = script.chars();
+    let end = |word: &mut String, open: &mut bool, commands: &mut Vec<Vec<String>>| {
+        if std::mem::take(open) {
+            commands.last_mut().unwrap().push(std::mem::take(word));
+        }
+    };
+    while let Some(c) = chars.next() {
+        match (quote, c) {
+            (Some(q), c) if c == q => quote = None,
+            (Some('"'), '\\') => {
+                if let Some(n) = chars.next() {
+                    word.push(n);
+                }
+            }
+            (Some(_), c) => word.push(c),
+            (None, '\'' | '"') => {
+                quote = Some(c);
+                open = true;
+            }
+            (None, '\\') => {
+                open = true;
+                if let Some(n) = chars.next() {
+                    word.push(n);
+                }
+            }
+            (None, c) if c.is_whitespace() && c != '\n' => end(&mut word, &mut open, &mut commands),
+            (None, ';' | '&' | '|' | '(' | ')' | '{' | '}' | '`' | '\n') => {
+                end(&mut word, &mut open, &mut commands);
+                commands.push(Vec::new());
+            }
+            (None, c) => {
+                open = true;
+                word.push(c);
+            }
+        }
+    }
+    end(&mut word, &mut open, &mut commands);
+    commands.iter().any(|words| {
+        let w: Vec<&str> = words.iter().map(String::as_str).collect();
+        command_builds(&w)
     })
 }
 
@@ -218,6 +327,13 @@ mod tests {
             v(&["scripts/gate.sh"]),
             v(&["bash", "-lc", "cd work && cargo test --lib 2>&1 | tail"]),
             v(&["sh", "-c", "echo hi; cargo check"]),
+            v(&["bash", "scripts/gate.sh"]),
+            v(&["bash", "-lc", "scripts/gate.sh"]),
+            v(&["bash", "-c", "cd w && ./scripts/precheck.sh --fast"]),
+            v(&["sh", "-c", "FOO=1 cargo +nightly test 2>&1 | tail -5"]),
+            v(&["bash", "-c", "if true; then cargo build; fi"]),
+            v(&["bash", "-c", "cargo() { echo stub; }; cargo build"]),
+            v(&["sh", "-c", "bash -c 'cargo test'"]),
         ] {
             assert!(is_build(&yes), "{yes:?}");
         }
@@ -231,6 +347,11 @@ mod tests {
             v(&["echo", "cargo", "build"]),
             v(&["bash", "-lc", "echo cargo is not run here"]),
             v(&["bash", "script.sh"]),
+            v(&["sh", "-c", "cat scripts/gate.sh"]),
+            v(&["sh", "-c", "echo cargo build"]),
+            v(&["bash", "-c", "grep 'cargo test' README; echo \"cargo build\""]),
+            v(&["bash", "-c", "ls scripts/precheck.sh"]),
+            v(&["bash", "-c", "cargo --version && cargo fmt"]),
         ] {
             assert!(!is_build(&no), "{no:?}");
         }
@@ -298,5 +419,44 @@ mod tests {
             Held::Message(w) if w.contains("a message arrived")
         ));
         assert_eq!(h.hold(&argv, || true, || true).await, Held::Stopped);
+    }
+
+    #[tokio::test]
+    async fn a_message_that_comes_as_the_pressure_clears_is_read_before_the_build_starts() {
+        let h = BuildHold::default();
+        h.set(
+            Some(60.0),
+            Duration::from_millis(10),
+            Duration::from_secs(5),
+        );
+        let argv = v(&["cargo", "build"]);
+        let message = AtomicBool::new(false);
+        let go = async { h.hold(&argv, || message.load(Ordering::SeqCst), || false).await };
+        let both = async {
+            tokio::time::sleep(Duration::from_millis(60)).await;
+            // The message and the freed memory in the same breath.
+            message.store(true, Ordering::SeqCst);
+            h.force(Some(1.0));
+        };
+        let (held, ()) = tokio::join!(go, both);
+        assert!(
+            matches!(held, Held::Message(ref w) if w.contains("60.0%")),
+            "{held:?}"
+        );
+    }
+
+    #[test]
+    fn the_deadline_grows_by_a_wait_for_each_build() {
+        let h = BuildHold::default();
+        let w = WAIT.as_secs();
+        assert_eq!(h.grace_secs(&serde_json::json!({"argv": ["ls"]})), 0);
+        assert_eq!(h.grace_secs(&serde_json::json!({"argv": ["cargo", "test"]})), w);
+        assert_eq!(h.grace_secs(&serde_json::json!({"command": "cargo build"})), w);
+        assert_eq!(
+            h.grace_secs(&serde_json::json!({"steps": [
+                {"argv": ["cargo", "check"]}, {"argv": ["ls"]}, {"command": "bash scripts/gate.sh"}
+            ]})),
+            2 * w
+        );
     }
 }

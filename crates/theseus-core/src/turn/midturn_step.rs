@@ -43,23 +43,49 @@ pub const NOTE_AUTHOR: &str = "harness:message_note";
 pub const NOTE_TEXT: &str = "[The harness: A message arrived while you worked. Answer it now in \
      one or two lines (what you are doing and how long it may take), then continue.]";
 
-/// When the turn last wrote text to the person.
+/// When the turn wrote text to the person, loop by loop.
 #[derive(Default)]
 pub(super) struct Heard {
-    said_at: Option<Instant>,
+    said_at: Vec<(u32, Instant)>,
+    /// The note went in at this boundary: the next model call answers the
+    /// owner, and is posted whatever harness nudge rides in it.
+    owed: bool,
 }
 
 impl Heard {
-    /// A loop wrote text the person reads.
-    pub(super) fn said(&mut self) {
-        self.said_at = Some(Instant::now());
+    /// Loop `i` wrote text the person reads.
+    pub(super) fn said(&mut self, i: u32) {
+        self.said_at.push((i, Instant::now()));
     }
 
-    /// Whether the owner's message in `taken` arrived after the turn's last text.
-    pub(super) fn owes(&self, taken: &Taken) -> bool {
-        taken
+    /// When the turn last wrote text that still stands (`said`: the turn's
+    /// own list of kept loops).
+    fn last_said(&self, said: &[(u32, String)]) -> Option<Instant> {
+        self.said_at
+            .iter()
+            .filter(|(i, _)| said.iter().any(|(l, _)| l == i))
+            .map(|(_, at)| *at)
+            .max()
+    }
+
+    /// The next model call: whether its words are held back from the person
+    /// as the answer to a harness nudge (`nudged`). The owner's message wins:
+    /// a call that answers it is posted even when a nudge rides in the same
+    /// request, whichever of the two was written first.
+    pub(super) fn quiet(&mut self, nudged: bool) -> bool {
+        nudged && !std::mem::take(&mut self.owed)
+    }
+
+    /// Whether the owner's message in `taken` arrived after the turn's last
+    /// text that still stands: `said` is the turn's own list of loops whose
+    /// words were kept, so a reply a refusal retry or a guard re-ask cut does
+    /// not count as having answered anyone.
+    pub(super) fn owes(&mut self, taken: &Taken, said: &[(u32, String)]) -> bool {
+        let last = self.last_said(said);
+        self.owed = taken
             .messages()
-            .any(|m| m.owner && self.said_at.map_or(true, |at| m.arrived > at))
+            .any(|m| m.owner && last.map_or(true, |at| m.arrived > at));
+        self.owed
     }
 }
 
@@ -72,4 +98,35 @@ pub(super) fn note(t: &Turn<'_>) -> Node {
         NOTE_AUTHOR,
         NOTE_TEXT,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_nudge_holds_back_its_answer_unless_the_owner_is_owed_one() {
+        let mut h = Heard::default();
+        assert!(h.quiet(true), "a nudge's answer is held back");
+        assert!(!h.quiet(false), "no nudge, no quiet");
+        h.owed = true;
+        assert!(!h.quiet(true), "the owner's answer is posted, a nudge or not");
+        assert!(h.quiet(true), "and the next call's is a nudge's again");
+    }
+
+    #[test]
+    fn a_reply_the_turn_cut_is_no_answer() {
+        let mut h = Heard::default();
+        assert!(h.last_said(&[]).is_none());
+        h.said(0);
+        let first = h.said_at[0].1;
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        h.said(2);
+        let both = vec![(0, "a".to_string()), (2, "b".to_string())];
+        assert!(h.last_said(&both).unwrap() > first);
+        // Loop 2's words were cut (a retry, a re-ask): only loop 0 stands.
+        let kept = vec![(0, "a".to_string())];
+        assert_eq!(h.last_said(&kept), Some(first));
+        assert!(h.last_said(&[]).is_none(), "nothing stands, nothing was said");
+    }
 }

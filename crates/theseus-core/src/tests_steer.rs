@@ -784,6 +784,11 @@ async fn a_message_from_anyone_but_the_owner_gets_no_note() {
     assert!(!next.contains(MIDTURN_NOTE), "no note: {next}");
 }
 
+/// A harmless build command: a shell function stands in for `cargo`, so the call is a real
+/// `cargo build` by its command word and runs nothing but an echo.
+const CARGO_BUILD_STUB: &str = "cargo() { echo cargo build ok; }; cargo build";
+const CARGO_TEST_STUB: &str = "cargo() { echo cargo test ok; }; cargo test";
+
 /// A build the model starts while the machine is short of memory waits for it, and starts when the pressure is
 /// gone, with the wait in the job's notice (issue 84, line 2).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -795,7 +800,7 @@ async fn a_build_waits_for_memory_and_says_so_in_its_notice() {
                 &[(
                     "t1",
                     "proc_run",
-                    json!({"argv": ["sh", "-c", "echo cargo build ok"]}),
+                    json!({"argv": ["bash", "-c", CARGO_BUILD_STUB]}),
                 )],
             ),
             Scripted::text("Built."),
@@ -839,7 +844,7 @@ async fn a_build_is_not_started_onto_a_machine_that_stays_short_of_memory() {
                 &[(
                     "t1",
                     "proc_run",
-                    json!({"argv": ["sh", "-c", "echo cargo test ok"]}),
+                    json!({"argv": ["bash", "-c", CARGO_TEST_STUB]}),
                 )],
             ),
             Scripted::tools(
@@ -881,7 +886,7 @@ async fn a_message_ends_a_build_s_wait_for_memory_and_is_answered() {
                 &[(
                     "t1",
                     "proc_run",
-                    json!({"argv": ["sh", "-c", "echo cargo build ok"]}),
+                    json!({"argv": ["bash", "-c", CARGO_BUILD_STUB]}),
                 )],
             ),
             Scripted::text("Waiting on memory; the build starts when it frees."),
@@ -920,4 +925,72 @@ async fn a_message_ends_a_build_s_wait_for_memory_and_is_answered() {
         "{next}"
     );
     assert!(next.contains(MIDTURN_NOTE), "{next}");
+}
+
+/// A later step the hold refuses keeps the steps before it: their output and status stay in the answer, and the
+/// step and the ones after it are named as not run.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_held_later_step_keeps_the_steps_before_it() {
+    let r = rig(
+        vec![
+            Scripted::tools(
+                "Two steps.",
+                &[(
+                    "t1",
+                    "proc_run",
+                    json!({"steps": [
+                        {"argv": ["echo", "first-step-output"]},
+                        {"argv": ["bash", "-c", CARGO_BUILD_STUB]},
+                        {"argv": ["echo", "third"]},
+                    ]}),
+                )],
+            ),
+            Scripted::text("Done."),
+        ],
+        10,
+        0,
+        |_| {},
+    );
+    r.core.tools.build_hold.set(
+        Some(70.0),
+        Duration::from_millis(10),
+        Duration::from_millis(150),
+    );
+    let s = r.session();
+    r.submit_owner(&s, "run both").await.unwrap();
+    let (status, text, meta) = r.result(&s.session_id, "t1");
+    assert_eq!(status, ResultStatus::Error, "{text}");
+    assert!(text.contains("first-step-output"), "{text}");
+    assert!(text.contains("exit code 0"), "{text}");
+    assert!(text.contains("still short of memory"), "{text}");
+    assert!(text.contains("did not run"), "{text}");
+    assert!(text.contains("step 3 of 3") && text.contains("not run"), "{text}");
+    assert!(!text.contains("Nothing ran"), "{text}");
+    let _ = meta;
+}
+
+/// The call's deadline counts from its dispatch, the hold's wait after it: a build's deadline grows by the longest
+/// wait, a command that is no build's does not, and a batch counts each build step.
+#[test]
+fn a_builds_deadline_covers_its_wait_for_memory() {
+    let r = rig(vec![], 10, 0, |_| {});
+    let tool = r.core.tools.registry.get("proc.run").unwrap().clone();
+    let wait = crate::toolrun::build_hold::WAIT.as_secs();
+    let plain = r.core.tools.deadline_ms(tool.as_ref(), &json!({"argv": ["true"], "timeout_secs": 7}));
+    let build = r.core.tools.deadline_ms(
+        tool.as_ref(),
+        &json!({"argv": ["cargo", "test"], "timeout_secs": 7}),
+    );
+    let line = r.core.tools.deadline_ms(
+        tool.as_ref(),
+        &json!({"command": "cd x && cargo build", "timeout_secs": 7}),
+    );
+    let batch = r.core.tools.deadline_ms(
+        tool.as_ref(),
+        &json!({"timeout_secs": 7, "steps": [{"argv": ["cargo", "check"]}, {"argv": ["echo"]}, {"argv": ["bash", "scripts/gate.sh"]}]}),
+    );
+    assert_eq!(plain, (7 + 30) * 1000);
+    assert_eq!(build, (7 + 30 + wait) * 1000);
+    assert_eq!(line, (7 + 30 + wait) * 1000);
+    assert_eq!(batch, (21 + 30 + 2 * wait) * 1000);
 }

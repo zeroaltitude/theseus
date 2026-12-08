@@ -1723,7 +1723,8 @@ impl ToolRuntime {
                     Some(steps) => steps.iter().map(t).sum(),
                     None => t(input),
                 };
-                (t + 30) * 1000
+                // A build may wait for memory after dispatch (issue 84): its deadline counts from there.
+                (t + 30 + self.build_hold.grace_secs(input)) * 1000
             }
         }
     }

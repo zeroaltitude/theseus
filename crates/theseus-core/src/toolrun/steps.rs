@@ -130,10 +130,38 @@ impl ToolRuntime {
         let mut before = String::new();
         let mut passed: Vec<Value> = Vec::new();
         for (i, spec) in specs.iter().enumerate() {
-            let launched = match self.launch(tc, job, spec, &waiting, bound).await? {
+            let held_note = match self.hold_for_memory(tc, id, &spec.argv).await? {
+                super::job::Held::Go(note) => note,
+                super::job::Held::Refused(why) if i == 0 => {
+                    return self.settle_job_failure(tc, id, job.tool.name(), job.call, &why);
+                }
+                super::job::Held::Refused(why) => {
+                    // The steps before it ran: their output and status stay in the answer.
+                    let msg = format!(
+                        "{before}[{}]\n{why}\n[This step did not run.]{}",
+                        named(i, n, spec),
+                        not_run(specs, i + 1)
+                    );
+                    let mut rows = rows(specs, &passed, i);
+                    rows[i]["ran"] = json!(false);
+                    return self.settle_failure_with(
+                        tc,
+                        id,
+                        job.tool.name(),
+                        job.call,
+                        &msg,
+                        json!({"error": msg, "steps": rows}),
+                    );
+                }
+                super::job::Held::Stopped(a) => {
+                    return self.not_started(tc, &a, job.call, job.tool.name());
+                }
+            };
+            let mut launched = match self.launch(tc, job, spec, &waiting, bound).await? {
                 Ok(l) => l,
                 Err(answered) => return Ok(answered),
             };
+            launched.note = super::job::join_notes(held_note, launched.note.take());
             let head = format!("{before}[{}]\n", named(i, n, spec));
             let after = not_run(specs, i + 1);
             let steps = rows(specs, &passed, i);

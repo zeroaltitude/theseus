@@ -131,7 +131,9 @@ impl TurnRunner {
         // This loop answers a harness nudge, not the person (theseus-emqbm):
         // its words go to no place. Taken here, at the call the nudge rides
         // in: the loop after this one answers what came back, not the nudge.
-        let quiet = std::mem::take(&mut t.nudged);
+        let nudged = std::mem::take(&mut t.nudged);
+        // The owner's message, answered in this call, outranks a nudge riding in it (issue 84).
+        let quiet = t.heard.quiet(nudged);
         if quiet {
             t.nudge_answers.insert(i);
             // Its words answer the harness: the turn's closing words start with them (issue 73).
@@ -533,7 +535,7 @@ impl TurnRunner {
             t.said.push((i, node.id.clone()));
             // An answer to a nudge is held back from the person: no text to him (issue 84).
             if !t.nudge_answers.contains(&i) {
-                t.heard.said();
+                t.heard.said(i);
             }
         }
         // The turn's closing words begin after its last answer that called a tool (issue 73).
