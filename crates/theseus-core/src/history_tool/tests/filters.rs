@@ -25,15 +25,14 @@ fn rig() -> crate::tests_places::Rig {
 
 /// `answer` for session `me`'s turn, from `HERE`.
 async fn ask(core: &Arc<Core>, me: &str, v: Value) -> Result<String, String> {
-    answer(
-        core,
-        &Board::default(),
-        (me, "t"),
-        &pov(HERE, Present::Open),
-        &args(v),
-    )
-    .await
-    .map(|o| o.text)
+    // As of 22 November 2026, so a span such as `2026-11-11` reads.
+    let at = crate::view::PointOfView {
+        now_ms: noon_nov(22),
+        ..pov(HERE, Present::Open)
+    };
+    answer(core, &Board::default(), (me, "t"), &at, &args(v))
+        .await
+        .map(|o| o.text)
 }
 
 /// One imported episode: its sensitivity, partner label, source and credential mark, and a word of its own.
@@ -312,7 +311,11 @@ async fn a_label_keeps_an_import_search_to_the_sessions_that_hold_it() {
     let f = four(&r.core);
     let reefs = id("topic", "reefs");
     // [0], [1] and [2] hold it; [3] does not (the stand-in index still answers it).
-    category(&r.core, &reefs, &[&f.ids[0], &f.ids[1], &f.ids[2]]);
+    category(
+        &r.core,
+        (&reefs, "Reefs"),
+        &[&f.ids[0], &f.ids[1], &f.ids[2]],
+    );
     let go = |v: Value| found(&r.core, &me, &f, v);
     assert_eq!(go(json!({"label": "topic:reefs"})).await, vec![0, 1, 2]);
     assert_eq!(
@@ -359,7 +362,7 @@ async fn a_label_keeps_an_import_search_to_the_sessions_that_hold_it() {
     assert!(shown(&f, &page).is_empty(), "{page}");
     // Held by a live session only: no imported conversation either.
     let live = id("topic", "ferries");
-    category(&r.core, &live, &[&me]);
+    category(&r.core, (&live, "Ferries"), &[&me]);
     assert!(go(json!({"label": "topic:ferries"})).await.is_empty());
     // An unknown id is said, with its nearest names; a content label is no category.
     let said = ask(
@@ -401,7 +404,7 @@ async fn an_erased_tag_stays_gone() {
         .set_ask(index_over(&r.core, ids.clone()));
     let f = Four { ids };
     let reefs = id("topic", "reefs");
-    category(&r.core, &reefs, &[&f.ids[0], &f.ids[1]]);
+    category(&r.core, (&reefs, "Reefs"), &[&f.ids[0], &f.ids[1]]);
     let both = |v: Value| found(&r.core, &me, &f, v);
     assert_eq!(both(json!({"label": "topic:reefs"})).await, vec![0, 1]);
     crate::import::write::erase(&r.core.store, "tern-2026", Some("a test"), "cli").unwrap();
@@ -423,7 +426,11 @@ async fn a_category_page_leaves_out_an_excluded_partners_sessions() {
     let me = crate::tests_places::session(&r.core, None);
     let f = four(&r.core);
     let reefs = id("topic", "reefs");
-    category(&r.core, &reefs, &[&f.ids[0], &f.ids[1], &f.ids[2]]);
+    category(
+        &r.core,
+        (&reefs, "Reefs"),
+        &[&f.ids[0], &f.ids[1], &f.ids[2]],
+    );
     let all = ask(&r.core, &me, json!({"label": "topic:reefs"}))
         .await
         .unwrap();
@@ -489,18 +496,16 @@ async fn an_imported_message_with_an_excluded_content_label_is_left_out() {
     let r = rig();
     let me = crate::tests_places::session(&r.core, None);
     let f = four(&r.core);
-    let node = (r.core.store.session_nodes(&f.ids[2]).unwrap().into_iter())
-        .map(|(_, n)| n)
-        .find(|n| matches!(n.body, crate::node::Body::Imported { .. }))
-        .expect("an imported message")
-        .id;
-    labelled(
-        &r.core.store,
-        &node,
-        ItemKind::ToolResult,
-        Flag::Secret,
-        false,
-    );
+    // Every node of the session (its message and its summary) carries the label.
+    for (_, n) in r.core.store.session_nodes(&f.ids[2]).unwrap() {
+        labelled(
+            &r.core.store,
+            &n.id,
+            ItemKind::ToolResult,
+            Flag::Secret,
+            false,
+        );
+    }
     let go = |v: Value| found(&r.core, &me, &f, v);
     assert_eq!(go(json!({})).await, vec![0, 1, 2, 3]);
     assert_eq!(go(json!({"exclude": "secret"})).await, vec![0, 1, 3]);

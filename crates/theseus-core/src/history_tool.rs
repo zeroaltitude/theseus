@@ -155,7 +155,7 @@ impl HistoryTool {
     /// The tool, its pages `page` exchanges.
     pub fn new(page: usize) -> Self {
         Self {
-            description: format!("Earlier history, {page} exchanges a page. Bare: this place, before what you see; before pages back. With when (or from/to), label or words and no place: every place, newest first; place narrows to one. place \"*\": every place, newest first. label: a category id (person:..., topic:...; look.theseus ontology lists them) or name, alone or with when: what is filed under it; a thing (file:...); or personal, secret, confidential, injection. open reads a line whole, a ses_ session or a fld_ fold. place \"import\" (or \"import:<book>\") with words searches the imported conversations; also label, source, include. exclude (any read) drops labels, e.g. secret, partner:x."),
+            description: format!("Earlier history, {page} exchanges a page. Bare: this place, before what you see; before pages back. With when (or from/to), label or words and no place: every place, newest first; place narrows to one. place \"*\": every place, newest first. label: a category id (person:..., topic:...; look.theseus ontology lists them) or name, alone or with when: what is filed under it; a thing (file:...); or personal, secret, confidential, injection. open reads a line whole, a ses_ session or a fld_ fold. place \"import\" (or \"import:<book>\") with words searches the imported conversations; label, source, include narrow it. exclude: labels to drop, any read (secret, partner:x)."),
         }
     }
 }
