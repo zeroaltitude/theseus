@@ -110,6 +110,7 @@ mod project_trust;
 mod projects;
 mod proposal_groups;
 mod proposals;
+pub(crate) use proposals::PersonProposal;
 mod publish;
 mod retry;
 mod rewind;

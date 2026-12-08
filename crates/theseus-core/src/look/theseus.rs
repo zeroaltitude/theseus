@@ -32,9 +32,13 @@ use crate::turn::Target;
 use crate::Core;
 
 pub(crate) mod journal;
+mod lists;
+mod person;
 mod process;
 mod system;
 
+pub(crate) use person::refused_in as person_refused_in;
+pub(super) use person::{ask_from as person_ask_of, read as person_read, PersonAsk};
 pub(crate) use system::System;
 
 /// The parts of the look, in the order they are given.
@@ -44,13 +48,16 @@ const PARTS: [&str; 4] = ["profiles", "providers", "health", "build"];
 /// (`process.rs`, `journal.rs`), which a call names; and this turn's view (issue 44, `look/view.rs`), which the
 /// look reads with the turn's own presence. The parts that run a program (`process`, `log`) and `view` come last,
 /// in this order, after the words the others give.
-const ASKABLE: [&str; 9] = [
+const ASKABLE: [&str; 12] = [
     "profiles",
     "providers",
     "health",
     "build",
     "ontology",
     "proposals",
+    "person",
+    "standing",
+    "sessions",
     "process",
     "log",
     "view",
@@ -73,6 +80,14 @@ struct Input {
     /// The `log` part: only lines that hold this text.
     #[serde(default, rename = "match")]
     contains: Option<String>,
+    /// The `person` part: who, by name or by id (`person.rs`).
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    id: Option<String>,
+    /// The `sessions` part: those opened before this cursor (`lists.rs`).
+    #[serde(default)]
+    before: Option<u64>,
 }
 
 /// What the `proposals` part is asked: a page, and a floor on Jev's confidence.
@@ -133,6 +148,8 @@ pub(super) fn ask_of(input: &Value) -> Result<Ask, String> {
     if log {
         window(&i)?;
     }
+    person::ask_of(&i)?;
+    lists::check(&i, names(&i, "sessions"))?;
     let matching = match i.contains.as_deref().map(str::trim) {
         Some("") if onto => {
             return Err("`match` is empty: name the text to look for, or drop it".into())
@@ -216,6 +233,9 @@ pub(super) fn words(core: &Core, target: Option<&Target>, parts: &[&str], ask: &
             "health" => health(core),
             "ontology" => ontology(core, ask.matching.as_deref()),
             "proposals" => proposals(core, ask),
+            // The person is read with the turn's lens, by the look itself (`look.rs`); the two lists, with the
+            // call's input, by `programs`.
+            "person" | "standing" | "sessions" => continue,
             _ => build(core),
         };
         out.push_str(&part);
@@ -225,7 +245,8 @@ pub(super) fn words(core: &Core, target: Option<&Target>, parts: &[&str], ask: &
 }
 
 /// The words of the parts that run a program, `process` then `log`, as they are given (after the others' words, as
-/// `view`'s are), and the log's counts. The journal is asked for on this task and read, cleaned and masked on a
+/// `view`'s are), and the log's counts; with them the two lists that read the call's own input (`standing`,
+/// `sessions`), first, and whether `sessions` printed a title (text from outside). The journal is asked for on this task and read, cleaned and masked on a
 /// blocking thread, with the scrubber and the cuts the call was given. A program that gave no answer is said in
 /// the part's place and costs the call nothing else.
 pub(super) async fn programs(
@@ -235,8 +256,19 @@ pub(super) async fn programs(
     input: &Value,
     scrubber: Arc<Scrubber>,
     cuts: Cuts,
-) -> (String, Option<Value>) {
+) -> (String, Option<Value>, bool) {
     let mut out = String::new();
+    if parts.contains(&"standing") {
+        out.push_str(&lists::standing(core));
+        out.push('\n');
+    }
+    let mut outside = false;
+    if parts.contains(&"sessions") {
+        let (said, titled) = lists::sessions(core, lists::before_of(input));
+        out.push_str(&said);
+        out.push('\n');
+        outside = titled;
+    }
     if parts.contains(&"process") {
         out.push_str(&process::words(core, system).await);
         out.push('\n');
@@ -245,7 +277,7 @@ pub(super) async fn programs(
     if parts.contains(&"log") {
         // The window was checked by `ask_of` before the call ran.
         let Ok(Some(ask)) = log_ask_of(input) else {
-            return (out, meta);
+            return (out, meta, outside);
         };
         let now = i64::try_from(theseus_protocol::now_unix_ms() / 1000).unwrap_or(0);
         let args = journal::journal_args(ask.since.map(|s| journal::since_secs(s, now)));
@@ -278,7 +310,7 @@ pub(super) async fn programs(
         }
         out.push('\n');
     }
-    (out, meta)
+    (out, meta, outside)
 }
 
 /// The most of each list the ontology part gives.
@@ -618,7 +650,7 @@ pub(super) fn schema() -> Value {
         "properties": {
             "what": {
                 "type": "array",
-                "description": "Parts: profiles, providers, health, build, ontology, proposals, process (the daemon's pid, uptime, memory, binary, unit), log (its journal), view (this turn's context). Omit: profiles, providers, health, build.",
+                "description": "Parts: profiles, providers, health, build, ontology, proposals, person (alone; name or id), standing, sessions (before), process (the daemon's pid, uptime, memory, binary, unit), log (its journal), view (this turn's context). Omit: profiles, providers, health, build.",
                 "items": {"type": "string", "enum": ASKABLE}
             },
             "limit": {
@@ -636,7 +668,10 @@ pub(super) fn schema() -> Value {
             "match": {
                 "type": "string",
                 "description": "log: only lines that hold this text (case matters). ontology: only categories whose name or id holds it."
-            }
+            },
+            "name": {"type": "string"},
+            "id": {"type": "string"},
+            "before": {"type": "integer"}
         },
         "additionalProperties": false
     })
@@ -646,3 +681,5 @@ pub(super) fn schema() -> Value {
 mod tests;
 #[cfg(test)]
 mod tests_parts;
+#[cfg(test)]
+mod tests_person;

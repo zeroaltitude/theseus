@@ -103,13 +103,19 @@ pub(crate) fn resolve(core: &Core, o: &Ontology, label: &str) -> Option<Asked> {
     if o.category(&id).is_some() {
         return Some(held_or_never(core, o, id, None));
     }
-    // Gone from the snapshot: its own record says merged (follow it) or retired.
+    // Gone from the snapshot: its own record says merged (follow it) or retired. A person on the never list who
+    // was merged into another holds the survivor: the merge moved what was theirs.
     let mut at = id.clone();
+    let mut never = false;
     for _ in 0..MERGES_MOST {
         let Ok(Some(c)) = core.store.get_meta::<Category>(&keys::category(&at)) else {
             break;
         };
+        never |= c.kind() == theseus_ontology::person::KIND && on_never_list(core, &c);
         match (&c.merged_into, c.retired_ms) {
+            (Some(into), _) if o.category(into).is_some() && never => {
+                return Some(Asked::Never(into.clone()));
+            }
             (Some(into), _) if o.category(into).is_some() => {
                 return Some(held_or_never(core, o, into.clone(), Some(id)));
             }
@@ -145,14 +151,20 @@ fn held_or_never(core: &Core, o: &Ontology, id: CategoryId, from: Option<Categor
     }
 }
 
-/// Whether a person is on the owner's never list: by name, in `[people] not_people` or a stored never.
-fn on_never_list(core: &Core, c: &Category) -> bool {
+/// Whether a person is on the owner's never list: by their name or any of their `name:` handles (an alias a merge
+/// brought), in `[people] not_people` or a stored never.
+pub(crate) fn on_never_list(core: &Core, c: &Category) -> bool {
     use crate::judge::people::fold as folded;
-    let name = folded(&c.name);
-    !name.is_empty()
-        && (core.runner.cfg.people.not_people.iter())
-            .chain(core.never_people().iter())
-            .any(|n| folded(n) == name)
+    let never: Vec<String> = (core.runner.cfg.people.not_people.iter())
+        .chain(core.never_people().iter())
+        .map(|n| folded(n))
+        .collect();
+    let handles = theseus_ontology::handles_of(c);
+    let aliases = handles.iter().filter_map(|h| h.strip_prefix("name:"));
+    std::iter::once(c.name.as_str())
+        .chain(aliases)
+        .map(folded)
+        .any(|n| !n.is_empty() && never.contains(&n))
 }
 
 /// A category page's answer, and what a caller with no turn reads of it.
@@ -674,6 +686,57 @@ fn walk(
     Ok(out)
 }
 
+/// A held category's newest sessions, for another read of it (`look.theseus person`): the walk a page makes, sessions
+/// alone (no exchange a person opened), one head each, and the newest words of the first `glanced` of them. The
+/// lens decides what is admitted, as it does for a page.
+pub(crate) struct Newest {
+    pub written: Written,
+    pub shown: usize,
+    pub more: bool,
+    /// The newest session shown was filed at (ms), when one is.
+    pub newest_ms: Option<u64>,
+    /// The reading limit stopped the walk before it ended.
+    pub stopped: bool,
+    pub sources: Vec<String>,
+}
+
+/// [`Newest`] for `id`: up to [`PAGE`] sessions, newest first.
+pub(crate) fn newest_sessions(
+    core: &Core,
+    lens: &page::Lens<'_>,
+    id: &CategoryId,
+    glanced: usize,
+) -> Result<Newest, String> {
+    let mut merged = Merged {
+        store: lens.store,
+        sources: sources_of(core, id, None),
+    };
+    merged.start(None).map_err(err)?;
+    let walked = walk(lens, &mut merged, None)?;
+    let mut w = Written::default();
+    let mut sources = Vec::new();
+    for (n, (it, _)) in walked.shown.iter().enumerate() {
+        w.code(&format!("\n{}. ", n + 1));
+        session_line(core, &mut w, it, &lens.cuts);
+        if n >= glanced {
+            continue;
+        }
+        if let Some(g) = session::glance(lens, &it.session)? {
+            w.code("\n");
+            w.append(g.written);
+            sources.extend(g.sources);
+        }
+    }
+    Ok(Newest {
+        written: w,
+        shown: walked.shown.len(),
+        more: walked.more,
+        newest_ms: walked.shown.first().map(|(i, _)| i.at_ms),
+        stopped: walked.stopped.is_some(),
+        sources,
+    })
+}
+
 /// A session line's head: its id, when it was filed, whether it is imported, and its title.
 fn session_line(core: &Core, w: &mut Written, it: &Item, cuts: &Cuts) {
     let (title, whose) = match core.store.get_session::<SessionRecord>(&it.session) {
@@ -692,7 +755,7 @@ fn session_line(core: &Core, w: &mut Written, it: &Item, cuts: &Cuts) {
         when(it.at_ms),
         title.map_or_else(String::new, |t| format!(
             " · \"{}\"",
-            cut(&t, NAME_CHARS, cuts)
+            cut(&t, NAME_CHARS, cuts).replace('"', "'")
         )),
     ));
 }

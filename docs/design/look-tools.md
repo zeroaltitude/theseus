@@ -85,3 +85,41 @@ that something else already says: `Give exactly one of argv, command and steps` 
 the call's error says it); the sandbox's `For untrusted code, builds, and tests` (the description above it says what L1 is for); and the
 `steps` description's list of what the one result holds (`each step's exit code, output tail, and time`), which the result shows, keeping that
 it names the steps not run.
+
+## The person record, and the two lists (issue 85, line 2; the owner's D1 to D5 of 2026-12-08)
+
+`look.theseus` takes three more parts, each read only when named, as `ontology` is (`look/theseus/person.rs`, `lists.rs`):
+
+- **`person`** (by `name` or `id`, read alone): what Theseus holds of one person, in one answer.
+  - *What it shows:* the person and their id; how many sessions hold them and when the newest was filed; the role facts
+    (what they do or own, never an evaluation); the guidance text; the handles (the owner's D3: this private read may show
+    them, which the `ontology` part still does not); the ten newest sessions that hold them (imported ones too, each with
+    its id, when it was filed, its title, and for the two newest a few of the words said in it); and Jev's open proposals
+    about them, with the evidence lines Jev kept (`judge.call`'s context for `people.v1`) or "No evidence kept" (the people
+    gate's `people_seen.v1` keeps none).
+  - *The sessions* are the history tool's own read (`history_tool::category::newest_sessions`, lane 1's reverse key): the
+    same lens as a `context.history` page, so a fork's cut and the self loop's scope hold.
+  - *Held is held.* A person on the owner's never list (`[people] not_people` or a stored never) answers "Held: …" by name
+    and by id, and nothing of them is read; they are in no list of names (the nearest names of an unknown name, the people
+    a bare first name matches). A bare first name that two or more people hold answers "Two people hold …" with their ids
+    and never one of them; those on the never list are counted and not named. An unknown name answers the nearest held
+    names; a name no one holds that Jev has proposed is read from the proposal (what Jev kept, "nothing is filed until the
+    owner accepts"). The owner's and his agents' own names are never proposed (the rule of `ontology.proposals_offer`), so
+    their record says no proposals are kept for them.
+  - *Other people's words are outside text.* The evidence lines, Jev's role line and the newest words of a session are what
+    other people said: each is quoted as one cut line after a sentence that says it is text from outside and no
+    instruction, and the call's result is marked `External` as `context.history` marks another person's page
+    (`external::read_any`, so a settings act that follows is asked first). A record's role facts and the guidance are
+    quoted as data too.
+  - *Where (D2).* The one place check is `person::refused_in`, which refuses no place today, with a test that says so
+    (`tests_person.rs`): one line to change. The look itself is the owner's, in a private place only they write in
+    (`look::refusal`, the wall above) and is not offered in a shared place (`places::offered`); what the part shows without
+    the owner's private read (`full` off) is the person and the sessions its lens admits, never the role line, the
+    guidance, the handles or the proposals, and a test holds that.
+  - *The reader of proposals* is `Core::person_proposals` and `proposed_person` (`rpc/proposals/person.rs`), over the same
+    scan `ontology.proposals` lists from, so what the owner answered or rejected, and what the exclusions hide, stay out.
+- **`standing`** and **`sessions`** mirror `theseus standing` and `theseus sessions` (the gap analysis' G13): the owner's
+  live standing records (scope, date, source, text as one cut line, whether every compile carried them) and open asks; and a
+  page of twenty sessions newest opened first, with the `before` cursor of the next page. Neither is the CLI's `--all`.
+- **Tokens.** The three parts and their `name`, `id` and `before` are in the look family's deferred schema: the family adds
+  nothing to a request until it is loaded (`config_change::tests_look`, its ceiling in that test).
