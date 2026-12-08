@@ -375,7 +375,10 @@ const DM_PERSON: [&str; 5] = ["commands", "files", "history", "reminders", "web"
 // lane 5, 2026-12-08): 62 more tokens in the history family, which a DM loads and the terminal defers (the three
 // schema fields 11 each, the description's clause the rest). Measured on the M1 Max; no budget in `first_request.rs`
 // is touched.
-const DM_PERSON_TOKENS: u64 = 12167;
+// And 12167 until the memory page said "in a private place" and not "in a private place only they write in"
+// (issue 91, the wall's trusted channel, 2026-12-08): 6 fewer, in a DM and at the terminal alike. Measured on
+// the M1 Max; a fall, so no budget in `first_request.rs` is touched.
+const DM_PERSON_TOKENS: u64 = 12161;
 const CLI_PERSON: [&str; 2] = ["commands", "files"];
 // And 7800 until the self card's look-before-asking sentence named `context_history` (issue 44): one
 // token more at the terminal, where the tool itself is deferred.
@@ -392,7 +395,7 @@ const CLI_PERSON: [&str; 2] = ["commands", "files"];
 // And 9455 until `[policy] allow_argv` was retired (issue 72, lane A): 11 fewer, as in the DM (8040 on lane A
 // alone, from 8051).
 // Measured by this test on the merge of the four (land train 2).
-const CLI_PERSON_TOKENS: u64 = 9444;
+const CLI_PERSON_TOKENS: u64 = 9438; // 9444 until the memory page lost six tokens (issue 91)
 
 /// The shipped default (theseus-6su0y), which the rigs above turn off: a person's turn in a
 /// private place carries the tasks family without asking for one, and that is the whole of what

@@ -89,6 +89,7 @@ async fn an_inputs_admission_rides_its_inputs_frame() {
         4,
         "{frames:?}"
     );
+    // The input's mark (a meta record, kind 3) rides in the node's own frame (issue 91).
     assert_eq!(
         frames[0],
         [
@@ -96,7 +97,8 @@ async fn an_inputs_admission_rides_its_inputs_frame() {
             "execution",
             "execution.running",
             "turn.started",
-            "node"
+            "node",
+            &format!("kind {}", theseus_store::kinds::META)
         ],
         "{frames:?}"
     );
