@@ -156,10 +156,7 @@ impl ToolRuntime {
                         job.tool.name(),
                         job.call,
                         &msg,
-                        (
-                            json!({"error": msg, "steps": rows}),
-                            json!({"steps": rows}),
-                        ),
+                        (json!({"error": msg, "steps": rows}), json!({"steps": rows})),
                     );
                 }
                 super::job::Held::Stopped(a) if i == 0 => {

@@ -183,7 +183,11 @@ fn builds_in(input: &Value) -> usize {
         let argv: Vec<String> = v
             .get("argv")
             .and_then(Value::as_array)
-            .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|x| x.as_str().map(String::from))
+                    .collect()
+            })
             .unwrap_or_default();
         is_build(&argv)
     };
@@ -220,7 +224,18 @@ const KEYWORDS: [&str; 4] = ["then", "do", "else", "!"];
 /// that take the next word as an operand (so `nice -n 10 cargo build` reads
 /// `10` as the niceness, not as the program).
 const WRAPPERS: [(&str, &[&str]); 8] = [
-    ("env", &["-u", "--unset", "-C", "--chdir", "-S", "--split-string", "-a"]),
+    (
+        "env",
+        &[
+            "-u",
+            "--unset",
+            "-C",
+            "--chdir",
+            "-S",
+            "--split-string",
+            "-a",
+        ],
+    ),
     ("exec", &["-a"]),
     ("time", &["-f", "--format", "-o", "--output"]),
     ("nice", &["-n", "--adjustment"]),
@@ -237,7 +252,8 @@ fn is_assignment(w: &str) -> bool {
         return false;
     };
     let mut c = name.chars();
-    c.next().is_some_and(|f| f.is_ascii_alphabetic() || f == '_')
+    c.next()
+        .is_some_and(|f| f.is_ascii_alphabetic() || f == '_')
         && c.all(|x| x.is_ascii_alphanumeric() || x == '_')
 }
 
@@ -254,7 +270,11 @@ fn command_builds(words: &[&str]) -> bool {
         let name = base(w);
         if name == "command" {
             // `command -v cargo` looks cargo up and runs nothing.
-            if words[at..].iter().take_while(|a| a.starts_with('-')).any(|a| a.contains('v') || a.contains('V')) {
+            if words[at..]
+                .iter()
+                .take_while(|a| a.starts_with('-'))
+                .any(|a| a.contains('v') || a.contains('V'))
+            {
                 return false;
             }
             while words.get(at).is_some_and(|a| a.starts_with('-')) {
@@ -301,7 +321,9 @@ fn command_builds(words: &[&str]) -> bool {
 fn shell_builds(args: &[&str]) -> bool {
     let mut i = 0;
     while let Some(a) = args.get(i) {
-        let flags = a.strip_prefix('-').filter(|f| !f.is_empty() && !f.starts_with('-'));
+        let flags = a
+            .strip_prefix('-')
+            .filter(|f| !f.is_empty() && !f.starts_with('-'));
         match flags {
             Some(f) if f.contains('c') => {
                 return args.get(i + 1).is_some_and(|script| script_builds(script));
@@ -393,10 +415,17 @@ fn script_builds(script: &str) -> bool {
                     // The bodies of the here-documents opened on this line.
                     for (delim, dash) in docs.drain(..) {
                         while i < chars.len() {
-                            let at = chars[i..].iter().position(|x| *x == '\n').map_or(chars.len(), |p| i + p);
+                            let at = chars[i..]
+                                .iter()
+                                .position(|x| *x == '\n')
+                                .map_or(chars.len(), |p| i + p);
                             let line: String = chars[i..at].iter().collect();
                             i = (at + 1).min(chars.len());
-                            let line = if dash { line.trim_start_matches('\t') } else { line.as_str() };
+                            let line = if dash {
+                                line.trim_start_matches('\t')
+                            } else {
+                                line.as_str()
+                            };
                             if line == delim {
                                 break;
                             }
@@ -466,7 +495,11 @@ mod tests {
             v(&["bash", "script.sh"]),
             v(&["sh", "-c", "cat scripts/gate.sh"]),
             v(&["sh", "-c", "echo cargo build"]),
-            v(&["bash", "-c", "grep 'cargo test' README; echo \"cargo build\""]),
+            v(&[
+                "bash",
+                "-c",
+                "grep 'cargo test' README; echo \"cargo build\"",
+            ]),
             v(&["bash", "-c", "ls scripts/precheck.sh"]),
             v(&["bash", "-c", "cargo --version && cargo fmt"]),
             v(&["sh", "-c", "cat <<'EOF'\ncargo build\nEOF"]),
@@ -554,7 +587,10 @@ mod tests {
         );
         let argv = v(&["cargo", "build"]);
         let message = AtomicBool::new(false);
-        let go = async { h.hold(&argv, || message.load(Ordering::SeqCst), || false).await };
+        let go = async {
+            h.hold(&argv, || message.load(Ordering::SeqCst), || false)
+                .await
+        };
         let both = async {
             tokio::time::sleep(Duration::from_millis(60)).await;
             // The message and the freed memory in the same breath.
@@ -573,8 +609,14 @@ mod tests {
         let h = BuildHold::default();
         let w = WAIT.as_secs();
         assert_eq!(h.grace_secs(&serde_json::json!({"argv": ["ls"]})), 0);
-        assert_eq!(h.grace_secs(&serde_json::json!({"argv": ["cargo", "test"]})), w);
-        assert_eq!(h.grace_secs(&serde_json::json!({"command": "cargo build"})), w);
+        assert_eq!(
+            h.grace_secs(&serde_json::json!({"argv": ["cargo", "test"]})),
+            w
+        );
+        assert_eq!(
+            h.grace_secs(&serde_json::json!({"command": "cargo build"})),
+            w
+        );
         assert_eq!(
             h.grace_secs(&serde_json::json!({"steps": [
                 {"argv": ["cargo", "check"]}, {"argv": ["ls"]}, {"command": "bash scripts/gate.sh"}

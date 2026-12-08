@@ -432,10 +432,12 @@ impl ToolRuntime {
             super::build_hold::Held::Message(why) | super::build_hold::Held::Short(why) => {
                 Held::Refused(why)
             }
-            super::build_hold::Held::Stopped => match Self::told_to_stop(tc.kernel, correlation_id)? {
-                Some(a) => Held::Stopped(a),
-                None => Held::Go(None),
-            },
+            super::build_hold::Held::Stopped => {
+                match Self::told_to_stop(tc.kernel, correlation_id)? {
+                    Some(a) => Held::Stopped(a),
+                    None => Held::Go(None),
+                }
+            }
         })
     }
 

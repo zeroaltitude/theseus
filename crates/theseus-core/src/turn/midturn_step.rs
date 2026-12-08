@@ -113,7 +113,10 @@ mod tests {
         assert!(h.quiet(true), "a nudge's answer is held back");
         assert!(!h.quiet(false), "no nudge, no quiet");
         h.owed = true;
-        assert!(!h.quiet(true), "the owner's answer is posted, a nudge or not");
+        assert!(
+            !h.quiet(true),
+            "the owner's answer is posted, a nudge or not"
+        );
         assert!(h.quiet(true), "and the next call's is a nudge's again");
         // The call that answers the owner carries no nudge: it still settles
         // the debt, so a later nudge's answer is held back as ever.
@@ -135,6 +138,9 @@ mod tests {
         // Loop 2's words were cut (a retry, a re-ask): only loop 0 stands.
         let kept = vec![(0, "a".to_string())];
         assert_eq!(h.last_said(&kept), Some(first));
-        assert!(h.last_said(&[]).is_none(), "nothing stands, nothing was said");
+        assert!(
+            h.last_said(&[]).is_none(),
+            "nothing stands, nothing was said"
+        );
     }
 }

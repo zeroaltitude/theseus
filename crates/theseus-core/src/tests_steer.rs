@@ -964,13 +964,19 @@ async fn a_held_later_step_keeps_the_steps_before_it() {
     assert!(text.contains("exit code 0"), "{text}");
     assert!(text.contains("still short of memory"), "{text}");
     assert!(text.contains("did not run"), "{text}");
-    assert!(text.contains("step 3 of 3") && text.contains("not run"), "{text}");
+    assert!(
+        text.contains("step 3 of 3") && text.contains("not run"),
+        "{text}"
+    );
     assert!(!text.contains("Nothing ran"), "{text}");
     // The result's own meta carries the step rows: the first ran and exited 0, the held step and
     // the one after it did not run.
     let steps = meta["steps"].as_array().expect("step rows in the meta");
     assert_eq!(steps.len(), 3, "{meta}");
-    assert_eq!((steps[0]["ran"].clone(), steps[0]["exit_code"].clone()), (json!(true), json!(0)));
+    assert_eq!(
+        (steps[0]["ran"].clone(), steps[0]["exit_code"].clone()),
+        (json!(true), json!(0))
+    );
     assert_eq!(steps[1]["ran"], json!(false), "{meta}");
     assert_eq!(steps[2]["ran"], json!(false), "{meta}");
 }
@@ -1018,7 +1024,10 @@ async fn a_hold_longer_than_the_batch_wait_does_not_background_the_steps() {
             && text.contains("third-step-output"),
         "{text}"
     );
-    assert!(!text.contains("Still running") && !text.contains("not run"), "{text}");
+    assert!(
+        !text.contains("Still running") && !text.contains("not run"),
+        "{text}"
+    );
 }
 
 /// A stop that reaches a later step while it waits for memory keeps the steps before it: their output and status
@@ -1061,7 +1070,10 @@ async fn a_stop_during_a_later_steps_hold_keeps_the_steps_before_it() {
         .into_iter()
         .find(|a| a.tool == "proc.run")
         .expect("the batch's action");
-    r.core.stop_execution(&job.execution_id, "test").await.unwrap();
+    r.core
+        .stop_execution(&job.execution_id, "test")
+        .await
+        .unwrap();
     let res = tokio::time::timeout(Duration::from_secs(20), a)
         .await
         .expect("the turn ended")
@@ -1069,19 +1081,36 @@ async fn a_stop_during_a_later_steps_hold_keeps_the_steps_before_it() {
     assert_eq!(res.stop_reason, "stopped");
     let (status, text, meta) = r.result(&s.session_id, "t1");
     assert_eq!(status, ResultStatus::Cancelled, "{text}");
-    assert!(text.contains("first-step-output") && text.contains("exit code 0"), "{text}");
-    assert!(text.contains("step 2 of 3") && text.contains("Not run"), "{text}");
-    assert!(text.contains("step 3 of 3") && text.contains("not run"), "{text}");
+    assert!(
+        text.contains("first-step-output") && text.contains("exit code 0"),
+        "{text}"
+    );
+    assert!(
+        text.contains("step 2 of 3") && text.contains("Not run"),
+        "{text}"
+    );
+    assert!(
+        text.contains("step 3 of 3") && text.contains("not run"),
+        "{text}"
+    );
     // The headers quote each step's command, so look at output lines only: neither later step printed anything.
     assert!(
-        !text.lines().any(|l| l == "cargo build ok" || l == "third-step-output"),
+        !text
+            .lines()
+            .any(|l| l == "cargo build ok" || l == "third-step-output"),
         "{text}"
     );
     assert_eq!(meta["stopped_by"], "test", "{meta}");
     let steps = meta["steps"].as_array().expect("step rows in the meta");
     assert_eq!(steps.len(), 3, "{meta}");
-    assert_eq!((steps[0]["ran"].clone(), steps[0]["exit_code"].clone()), (json!(true), json!(0)));
-    assert_eq!((steps[1]["ran"].clone(), steps[2]["ran"].clone()), (json!(false), json!(false)));
+    assert_eq!(
+        (steps[0]["ran"].clone(), steps[0]["exit_code"].clone()),
+        (json!(true), json!(0))
+    );
+    assert_eq!(
+        (steps[1]["ran"].clone(), steps[2]["ran"].clone()),
+        (json!(false), json!(false))
+    );
 }
 
 /// The one exception to `background: true` answering at once: a build or a test run first waits, in the call, while
@@ -1113,7 +1142,11 @@ async fn a_background_build_waits_for_memory_before_it_answers_with_its_handle()
     let s = r.session();
     let a = r.submit_owner(&s, "build it in the background");
     tokio::time::sleep(Duration::from_millis(500)).await;
-    assert_eq!(r.fake.requests().len(), 1, "no handle while the build waits for memory");
+    assert_eq!(
+        r.fake.requests().len(),
+        1,
+        "no handle while the build waits for memory"
+    );
     assert!(!a.is_finished());
     r.core.tools.build_hold.force(Some(1.0));
     a.await.unwrap();
@@ -1128,7 +1161,10 @@ async fn a_builds_deadline_covers_its_wait_for_memory() {
     let r = rig(vec![], 10, 0, |_| {});
     let tool = r.core.tools.registry.get("proc.run").unwrap().clone();
     let wait = crate::toolrun::build_hold::WAIT.as_secs();
-    let plain = r.core.tools.deadline_ms(tool.as_ref(), &json!({"argv": ["true"], "timeout_secs": 7}));
+    let plain = r
+        .core
+        .tools
+        .deadline_ms(tool.as_ref(), &json!({"argv": ["true"], "timeout_secs": 7}));
     let build = r.core.tools.deadline_ms(
         tool.as_ref(),
         &json!({"argv": ["cargo", "test"], "timeout_secs": 7}),
