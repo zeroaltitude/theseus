@@ -122,7 +122,7 @@ impl ToolRuntime {
         let total: u64 = specs.iter().map(|s| s.timeout_secs).sum();
         let bound = super::job::call_wait(self.proc_sync_secs, total);
         let room = self.result_max_chars / 4 / n.saturating_sub(1).max(1);
-        let t0 = Instant::now();
+        let mut t0 = Instant::now();
         // The turn waits on the id from before the first launch to the end,
         // so the drain leaves every step's completion to it (7.1).
         let waiting = self.job_waits.wait(id);
@@ -130,7 +130,13 @@ impl ToolRuntime {
         let mut before = String::new();
         let mut passed: Vec<Value> = Vec::new();
         for (i, spec) in specs.iter().enumerate() {
-            let held_note = match self.hold_for_memory(tc, id, &spec.argv).await? {
+            // The memory hold is no run of a step: the batch's wait (`bound`)
+            // counts from the end of it, so a long hold does not send the
+            // step to the background the moment it starts.
+            let held_at = Instant::now();
+            let held = self.hold_for_memory(tc, id, &spec.argv).await?;
+            t0 += held_at.elapsed();
+            let held_note = match held {
                 super::job::Held::Go(note) => note,
                 super::job::Held::Refused(why) if i == 0 => {
                     return self.settle_job_failure(tc, id, job.tool.name(), job.call, &why);
@@ -144,17 +150,35 @@ impl ToolRuntime {
                     );
                     let mut rows = rows(specs, &passed, i);
                     rows[i]["ran"] = json!(false);
-                    return self.settle_failure_with(
+                    return self.settle_failure_meta(
                         tc,
                         id,
                         job.tool.name(),
                         job.call,
                         &msg,
-                        json!({"error": msg, "steps": rows}),
+                        (
+                            json!({"error": msg, "steps": rows}),
+                            json!({"steps": rows}),
+                        ),
                     );
                 }
-                super::job::Held::Stopped(a) => {
+                super::job::Held::Stopped(a) if i == 0 => {
                     return self.not_started(tc, &a, job.call, job.tool.name());
+                }
+                super::job::Held::Stopped(a) => {
+                    // The steps before it ran: their output and status stay in
+                    // the answer, and this step and the rest are the unstarted.
+                    let mut rows = rows(specs, &passed, i);
+                    rows[i]["ran"] = json!(false);
+                    let after = not_run(specs, i + 1);
+                    let head = format!("{before}[{}]\n", named(i, n, spec));
+                    return self.not_started_in_batch(
+                        tc,
+                        &a,
+                        job.call,
+                        job.tool.name(),
+                        (&head, &after, rows),
+                    );
                 }
             };
             let mut launched = match self.launch(tc, job, spec, &waiting, bound).await? {

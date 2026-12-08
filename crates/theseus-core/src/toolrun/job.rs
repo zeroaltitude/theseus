@@ -821,10 +821,26 @@ impl ToolRuntime {
         msg: &str,
         detail: Value,
     ) -> Result<CallOutcome> {
+        self.settle_failure_meta(tc, correlation_id, tool, call, msg, (detail, Value::Null))
+    }
+
+    /// [`Self::settle_failure_with`] with the result node's own meta beside
+    /// the completion's detail (`(detail, meta)`): a batch's refusal carries
+    /// its step rows in both.
+    pub(super) fn settle_failure_meta(
+        &self,
+        tc: &TurnCtx<'_>,
+        correlation_id: &str,
+        tool: &str,
+        call: &ToolUse,
+        msg: &str,
+        (detail, meta): (Value, Value),
+    ) -> Result<CallOutcome> {
         let node = self.result_node(
             tc,
             ResultNode {
                 correlation_id: Some(correlation_id),
+                meta,
                 ..ResultNode::new(&call.id, tool, ResultStatus::Error, msg)
             },
         );
@@ -878,6 +894,38 @@ impl ToolRuntime {
         tc.record(&fact::tool::JobNotStarted { action: &a, tool });
         let (status, _) = not_run_answer(&a);
         self.answer_cancelled(tc, call, &a)?;
+        Ok(CallOutcome::Done { status })
+    }
+
+    /// [`Self::not_started`] for a batch's later step: the steps before it ran,
+    /// so their output and status (`before`) head the answer, the steps not
+    /// run (`after`) follow it, and the step rows are the result's meta.
+    pub(super) fn not_started_in_batch(
+        &self,
+        tc: &TurnCtx<'_>,
+        a: &Action,
+        call: &ToolUse,
+        tool: &str,
+        (before, after, steps): (&str, &str, Value),
+    ) -> Result<CallOutcome> {
+        let a = if a.state.is_settled() {
+            a.clone()
+        } else {
+            tc.kernel.cancel_verified(&a.correlation_id, None)?
+        };
+        tc.record(&fact::tool::JobNotStarted { action: &a, tool });
+        let (status, text) = not_run_answer(&a);
+        let mut meta = Value::Null;
+        crate::cancel::stopped_meta(&mut meta, status, &a);
+        meta["steps"] = steps;
+        self.answer(
+            tc,
+            ResultNode {
+                correlation_id: Some(&a.correlation_id),
+                meta,
+                ..ResultNode::new(&call.id, tool, status, format!("{before}{text}{after}"))
+            },
+        )?;
         Ok(CallOutcome::Done { status })
     }
 

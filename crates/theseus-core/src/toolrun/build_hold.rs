@@ -19,6 +19,11 @@
 //! - **What ends the wait early.** A message waiting for the turn (the steer,
 //!   as a `job.wait` yields to it: the call is not started, and the model
 //!   reads the message first) and a stop or a cancel that reached the call.
+//! - **`background: true` waits too.** The one exception to its answering at
+//!   once: a build is never started onto a machine out of memory, and no job
+//!   exists yet to hand a handle for, so the call waits (the same bounds, the
+//!   same early exits) and then answers with the handle. The tool's
+//!   description says so.
 //! - **What it says.** A build that waited and then started carries one line at
 //!   the head of its result, the job's notice (`Launched::note`): how long it
 //!   waited and the pressure that held it. A build that did not wait says
@@ -209,23 +214,74 @@ fn base(path: &str) -> &str {
 }
 
 /// Words before a command word that do not change what the command is.
-const PREFIX: [&str; 9] = [
-    "env", "exec", "time", "nice", "command", "then", "do", "else", "!",
+const KEYWORDS: [&str; 4] = ["then", "do", "else", "!"];
+
+/// Programs that run the command that follows them, with the options of theirs
+/// that take the next word as an operand (so `nice -n 10 cargo build` reads
+/// `10` as the niceness, not as the program).
+const WRAPPERS: [(&str, &[&str]); 8] = [
+    ("env", &["-u", "--unset", "-C", "--chdir", "-S", "--split-string", "-a"]),
+    ("exec", &["-a"]),
+    ("time", &["-f", "--format", "-o", "--output"]),
+    ("nice", &["-n", "--adjustment"]),
+    ("ionice", &["-c", "-n", "-p"]),
+    ("timeout", &["-s", "--signal", "-k", "--kill-after"]),
+    ("nohup", &[]),
+    ("setsid", &[]),
 ];
+
+/// A variable assignment word: `NAME=value`, the name a shell identifier (the
+/// value may hold anything, a path included).
+fn is_assignment(w: &str) -> bool {
+    let Some((name, _)) = w.split_once('=') else {
+        return false;
+    };
+    let mut c = name.chars();
+    c.next().is_some_and(|f| f.is_ascii_alphabetic() || f == '_')
+        && c.all(|x| x.is_ascii_alphanumeric() || x == '_')
+}
 
 /// Whether the command `words` (its first word the program) is a build.
 fn command_builds(words: &[&str]) -> bool {
-    // Variable assignments and wrappers before the program.
+    // Variable assignments, keywords and wrappers (with their options) before
+    // the program.
     let mut at = 0;
-    while let Some(w) = words.get(at) {
-        let assign = w.contains('=') && !w.starts_with('=') && !w.contains('/');
-        if assign || PREFIX.contains(w) || (w.starts_with('-') && at > 0) {
-            at += 1;
-        } else {
+    while let Some(&w) = words.get(at) {
+        at += 1;
+        if is_assignment(w) || KEYWORDS.contains(&w) {
+            continue;
+        }
+        let name = base(w);
+        if name == "command" {
+            // `command -v cargo` looks cargo up and runs nothing.
+            if words[at..].iter().take_while(|a| a.starts_with('-')).any(|a| a.contains('v') || a.contains('V')) {
+                return false;
+            }
+            while words.get(at).is_some_and(|a| a.starts_with('-')) {
+                at += 1;
+            }
+            continue;
+        }
+        let Some((_, takes)) = WRAPPERS.iter().find(|(n, _)| *n == name) else {
+            at -= 1;
             break;
+        };
+        while let Some(&o) = words.get(at) {
+            if !o.starts_with('-') || o == "-" {
+                // `timeout` takes its duration before the command; `env`
+                // takes its assignments, which the loop above skips.
+                if name == "timeout" && !is_assignment(o) {
+                    at += 1;
+                }
+                break;
+            }
+            at += 1;
+            if takes.contains(&o) {
+                at += 1; // its operand
+            }
         }
     }
-    let words = &words[at..];
+    let words = &words[at.min(words.len())..];
     let Some(prog) = words.first().map(|a| base(a)) else {
         return false;
     };
@@ -261,22 +317,30 @@ fn shell_builds(args: &[&str]) -> bool {
 
 /// A shell script, one of whose commands is a build. Commands are cut at
 /// unquoted `;`, `&`, `|`, parentheses, braces, backticks and newlines; a
-/// quoted word, or a word after the command's own, is an argument.
+/// quoted word, or a word after the command's own, is an argument. A comment
+/// (`#` at the start of a word) and a here-document's body are text, not
+/// commands.
 fn script_builds(script: &str) -> bool {
+    let chars: Vec<char> = script.chars().collect();
     let mut commands: Vec<Vec<String>> = vec![Vec::new()];
     let (mut word, mut open, mut quote) = (String::new(), false, None::<char>);
-    let mut chars = script.chars();
+    // Here-documents whose body starts at the next newline: (delimiter, `<<-`).
+    let mut docs: Vec<(String, bool)> = Vec::new();
     let end = |word: &mut String, open: &mut bool, commands: &mut Vec<Vec<String>>| {
         if std::mem::take(open) {
             commands.last_mut().unwrap().push(std::mem::take(word));
         }
     };
-    while let Some(c) = chars.next() {
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        i += 1;
         match (quote, c) {
             (Some(q), c) if c == q => quote = None,
             (Some('"'), '\\') => {
-                if let Some(n) = chars.next() {
+                if let Some(&n) = chars.get(i) {
                     word.push(n);
+                    i += 1;
                 }
             }
             (Some(_), c) => word.push(c),
@@ -286,14 +350,59 @@ fn script_builds(script: &str) -> bool {
             }
             (None, '\\') => {
                 open = true;
-                if let Some(n) = chars.next() {
+                if let Some(&n) = chars.get(i) {
                     word.push(n);
+                    i += 1;
                 }
+            }
+            (None, '#') if !open => {
+                while i < chars.len() && chars[i] != '\n' {
+                    i += 1;
+                }
+            }
+            (None, '<') if chars.get(i) == Some(&'<') && chars.get(i + 1) != Some(&'<') => {
+                end(&mut word, &mut open, &mut commands);
+                // `<<DELIM`, `<<-DELIM`, `<<'DELIM'`: read the delimiter word.
+                i += 1;
+                let dash = chars.get(i) == Some(&'-');
+                if dash {
+                    i += 1;
+                }
+                while chars.get(i).is_some_and(|c| *c == ' ' || *c == '\t') {
+                    i += 1;
+                }
+                let mut delim = String::new();
+                let mut q = None::<char>;
+                while let Some(&d) = chars.get(i) {
+                    match (q, d) {
+                        (Some(x), d) if d == x => q = None,
+                        (Some(_), d) => delim.push(d),
+                        (None, '\'' | '"') => q = Some(d),
+                        (None, d) if d.is_whitespace() || ";&|()<>".contains(d) => break,
+                        (None, d) => delim.push(d),
+                    }
+                    i += 1;
+                }
+                docs.push((delim, dash));
             }
             (None, c) if c.is_whitespace() && c != '\n' => end(&mut word, &mut open, &mut commands),
             (None, ';' | '&' | '|' | '(' | ')' | '{' | '}' | '`' | '\n') => {
                 end(&mut word, &mut open, &mut commands);
                 commands.push(Vec::new());
+                if c == '\n' {
+                    // The bodies of the here-documents opened on this line.
+                    for (delim, dash) in docs.drain(..) {
+                        while i < chars.len() {
+                            let at = chars[i..].iter().position(|x| *x == '\n').map_or(chars.len(), |p| i + p);
+                            let line: String = chars[i..at].iter().collect();
+                            i = (at + 1).min(chars.len());
+                            let line = if dash { line.trim_start_matches('\t') } else { line.as_str() };
+                            if line == delim {
+                                break;
+                            }
+                        }
+                    }
+                }
             }
             (None, c) => {
                 open = true;
@@ -334,6 +443,14 @@ mod tests {
             v(&["bash", "-c", "if true; then cargo build; fi"]),
             v(&["bash", "-c", "cargo() { echo stub; }; cargo build"]),
             v(&["sh", "-c", "bash -c 'cargo test'"]),
+            v(&["sh", "-c", "CARGO_TARGET_DIR=/tmp/build cargo test"]),
+            v(&["nice", "-n", "10", "cargo", "build"]),
+            v(&["sh", "-c", "nice -n 10 cargo build"]),
+            v(&["sh", "-c", "env -u FOO BAR=1 cargo check"]),
+            v(&["sh", "-c", "timeout -s KILL 600 cargo test"]),
+            v(&["sh", "-c", "time -p cargo test"]),
+            v(&["sh", "-c", "cat <<'EOF' > /tmp/x\nnotes\nEOF\ncargo build"]),
+            v(&["sh", "-c", "# a comment\ncargo build"]),
         ] {
             assert!(is_build(&yes), "{yes:?}");
         }
@@ -352,6 +469,12 @@ mod tests {
             v(&["bash", "-c", "grep 'cargo test' README; echo \"cargo build\""]),
             v(&["bash", "-c", "ls scripts/precheck.sh"]),
             v(&["bash", "-c", "cargo --version && cargo fmt"]),
+            v(&["sh", "-c", "cat <<'EOF'\ncargo build\nEOF"]),
+            v(&["sh", "-c", "cat <<-EOF\n\tcargo test\n\tEOF\nls"]),
+            v(&["sh", "-c", "ls # cargo build"]),
+            v(&["sh", "-c", "command -v cargo build"]),
+            v(&["sh", "-c", "FOO=cargo ls"]),
+            v(&["nice", "-n", "10", "ls"]),
         ] {
             assert!(!is_build(&no), "{no:?}");
         }

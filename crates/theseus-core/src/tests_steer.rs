@@ -966,7 +966,155 @@ async fn a_held_later_step_keeps_the_steps_before_it() {
     assert!(text.contains("did not run"), "{text}");
     assert!(text.contains("step 3 of 3") && text.contains("not run"), "{text}");
     assert!(!text.contains("Nothing ran"), "{text}");
-    let _ = meta;
+    // The result's own meta carries the step rows: the first ran and exited 0, the held step and
+    // the one after it did not run.
+    let steps = meta["steps"].as_array().expect("step rows in the meta");
+    assert_eq!(steps.len(), 3, "{meta}");
+    assert_eq!((steps[0]["ran"].clone(), steps[0]["exit_code"].clone()), (json!(true), json!(0)));
+    assert_eq!(steps[1]["ran"], json!(false), "{meta}");
+    assert_eq!(steps[2]["ran"], json!(false), "{meta}");
+}
+
+/// A memory hold is no run of a step: a hold longer than the batch's synchronous wait does not send the step it
+/// held to the background the moment it starts, nor skip the steps after it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_hold_longer_than_the_batch_wait_does_not_background_the_steps() {
+    let r = rig(
+        vec![
+            Scripted::tools(
+                "Three steps.",
+                &[(
+                    "t1",
+                    "proc_run",
+                    json!({"steps": [
+                        {"argv": ["bash", "-c", CARGO_BUILD_STUB]},
+                        {"argv": ["echo", "second-step-output"]},
+                        {"argv": ["echo", "third-step-output"]},
+                    ]}),
+                )],
+            ),
+            Scripted::text("Done."),
+        ],
+        1,
+        0,
+        |_| {},
+    );
+    r.core.tools.build_hold.set(
+        Some(60.0),
+        Duration::from_millis(20),
+        Duration::from_secs(30),
+    );
+    let s = r.session();
+    let a = r.submit_owner(&s, "run all three");
+    tokio::time::sleep(Duration::from_millis(1600)).await;
+    assert_eq!(r.fake.requests().len(), 1, "the first step is still held");
+    r.core.tools.build_hold.force(Some(1.0));
+    a.await.unwrap();
+    let (status, text, _) = r.result(&s.session_id, "t1");
+    assert_eq!(status, ResultStatus::Ok, "{text}");
+    assert!(
+        text.contains("cargo build ok")
+            && text.contains("second-step-output")
+            && text.contains("third-step-output"),
+        "{text}"
+    );
+    assert!(!text.contains("Still running") && !text.contains("not run"), "{text}");
+}
+
+/// A stop that reaches a later step while it waits for memory keeps the steps before it: their output and status
+/// stay in the answer, and only that step and the ones after it are the unstarted.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stop_during_a_later_steps_hold_keeps_the_steps_before_it() {
+    let r = rig(
+        vec![
+            Scripted::tools(
+                "Three steps.",
+                &[(
+                    "t1",
+                    "proc_run",
+                    json!({"steps": [
+                        {"argv": ["echo", "first-step-output"]},
+                        {"argv": ["bash", "-c", CARGO_BUILD_STUB]},
+                        {"argv": ["echo", "third-step-output"]},
+                    ]}),
+                )],
+            ),
+            Scripted::text("Done."),
+        ],
+        10,
+        0,
+        |_| {},
+    );
+    r.core.tools.build_hold.set(
+        Some(70.0),
+        Duration::from_millis(10),
+        Duration::from_secs(120),
+    );
+    let s = r.session();
+    let a = r.submit_owner(&s, "run all three");
+    tokio::time::sleep(Duration::from_millis(1000)).await;
+    let job = r
+        .core
+        .kernel
+        .actions()
+        .unwrap()
+        .into_iter()
+        .find(|a| a.tool == "proc.run")
+        .expect("the batch's action");
+    r.core.stop_execution(&job.execution_id, "test").await.unwrap();
+    let res = tokio::time::timeout(Duration::from_secs(20), a)
+        .await
+        .expect("the turn ended")
+        .unwrap();
+    assert_eq!(res.stop_reason, "stopped");
+    let (status, text, meta) = r.result(&s.session_id, "t1");
+    assert_eq!(status, ResultStatus::Cancelled, "{text}");
+    assert!(text.contains("first-step-output") && text.contains("exit code 0"), "{text}");
+    assert!(text.contains("step 2 of 3") && text.contains("Not run"), "{text}");
+    assert!(text.contains("step 3 of 3") && text.contains("not run"), "{text}");
+    assert!(!text.contains("cargo build ok") && !text.contains("third-step-output"), "{text}");
+    assert_eq!(meta["stopped_by"], "test", "{meta}");
+    let steps = meta["steps"].as_array().expect("step rows in the meta");
+    assert_eq!(steps.len(), 3, "{meta}");
+    assert_eq!((steps[0]["ran"].clone(), steps[0]["exit_code"].clone()), (json!(true), json!(0)));
+    assert_eq!((steps[1]["ran"].clone(), steps[2]["ran"].clone()), (json!(false), json!(false)));
+}
+
+/// The one exception to `background: true` answering at once: a build or a test run first waits, in the call, while
+/// the machine is short of memory (a build is never started onto a machine out of memory, and no job exists yet to
+/// hand a handle for). The tool's description says so.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_background_build_waits_for_memory_before_it_answers_with_its_handle() {
+    let r = rig(
+        vec![
+            Scripted::tools(
+                "Building.",
+                &[(
+                    "t1",
+                    "proc_run",
+                    json!({"argv": ["bash", "-c", CARGO_BUILD_STUB], "background": true}),
+                )],
+            ),
+            Scripted::text("Started."),
+        ],
+        10,
+        0,
+        |_| {},
+    );
+    r.core.tools.build_hold.set(
+        Some(60.0),
+        Duration::from_millis(20),
+        Duration::from_secs(30),
+    );
+    let s = r.session();
+    let a = r.submit_owner(&s, "build it in the background");
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(r.fake.requests().len(), 1, "no handle while the build waits for memory");
+    assert!(!a.is_finished());
+    r.core.tools.build_hold.force(Some(1.0));
+    a.await.unwrap();
+    let (status, text, _) = r.result(&s.session_id, "t1");
+    assert_eq!(status, ResultStatus::Background, "{text}");
 }
 
 /// The call's deadline counts from its dispatch, the hold's wait after it: a build's deadline grows by the longest

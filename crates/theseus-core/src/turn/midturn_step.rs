@@ -73,7 +73,10 @@ impl Heard {
     /// a call that answers it is posted even when a nudge rides in the same
     /// request, whichever of the two was written first.
     pub(super) fn quiet(&mut self, nudged: bool) -> bool {
-        nudged && !std::mem::take(&mut self.owed)
+        // Take `owed` on every call: this call is the one that answers the
+        // owner, nudge or not, and a later call's nudge must not inherit it.
+        let owed = std::mem::take(&mut self.owed);
+        nudged && !owed
     }
 
     /// Whether the owner's message in `taken` arrived after the turn's last
@@ -112,6 +115,11 @@ mod tests {
         h.owed = true;
         assert!(!h.quiet(true), "the owner's answer is posted, a nudge or not");
         assert!(h.quiet(true), "and the next call's is a nudge's again");
+        // The call that answers the owner carries no nudge: it still settles
+        // the debt, so a later nudge's answer is held back as ever.
+        h.owed = true;
+        assert!(!h.quiet(false));
+        assert!(h.quiet(true), "an ordinary answer settled the debt");
     }
 
     #[test]
