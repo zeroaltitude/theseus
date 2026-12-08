@@ -312,10 +312,11 @@ mod tests {
             sources: &[],
             used: None,
         });
+        // A budget line takes the owner's own press instead of the code (D-A, issue 87).
         assert!(
-            q.contains(
-                "need a second proof as well as your yes: self.budget.usd (self-improvement"
-            ),
+            q.contains("These take your own press of Approve, in person")
+                && q.contains("self.budget.usd")
+                && !q.contains("second proof"),
             "{q}"
         );
         assert!(q.contains("read text from outside"), "{q}");
