@@ -9,14 +9,17 @@
 //! - **the loop's mark, not this daemon's**: the start's sweep closes those, so this should not happen; it says so;
 //! - **an item's tree**: the item and its queue, as the pipeline's view names them; what ends it is the owner's own
 //!   verbs, described, never removing the tree;
-//! - **anything else**: not opened by the loop, "look before removing it", with no command.
+//! - **anything else that is still a tree** (a worktree of the repo that no mark and no item names, an owner's):
+//!   not opened by the loop, "look before removing it", with no command.
+//!
+//! A directory that is none of these (no mark, no worktree of the repo, no item's tree) is no tree and holds no slot
+//! (issue 89): the loop sets it aside when it is old enough (`stray`, `set_aside`), and the morning notice says so.
 
 use std::time::Duration;
 
 use theseus_protocol::rsi::SelfMode;
 
 use crate::rpc::Core;
-use crate::rsi::capacity;
 use crate::rsi::join::{guard, rows_of};
 use crate::rsi::tree::{self, Place};
 
@@ -51,7 +54,8 @@ impl Core {
             return None;
         }
         let place = self.tools.self_pr.place(cfg.repo.as_deref()?);
-        let open = capacity::trees_named(&place.trees());
+        // The slots are the loop's own trees and the items' (`stray`): a directory neither never held one.
+        let open = crate::rsi::stray::counted(&place);
         if open.is_empty() || open.len() < cfg.pipeline_builds as usize {
             return None;
         }

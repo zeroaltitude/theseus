@@ -77,6 +77,7 @@ pub mod rerun;
 pub mod revert;
 pub(crate) mod roles;
 pub mod sealed;
+pub mod stray;
 mod switch;
 #[cfg(test)]
 mod tests_base_red;
@@ -102,6 +103,8 @@ mod tests_reach;
 mod tests_reach_within;
 #[cfg(test)]
 mod tests_rerun;
+#[cfg(test)]
+mod tests_stray;
 #[cfg(test)]
 pub(crate) mod tests_tree;
 #[cfg(test)]

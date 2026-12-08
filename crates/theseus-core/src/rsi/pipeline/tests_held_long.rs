@@ -10,19 +10,40 @@ use crate::ledger::LedgerRow;
 
 const HOUR: u64 = 3_600_000;
 
+/// A tree the loop did not open that still is one: a worktree of its repo, no mark and no item's, as an owner's is.
+/// A plain directory is none (issue 89): it holds no slot, and the loop sets it aside.
+fn owners_worktree(r: &super::tests::Rig, name: &str) {
+    let place = &r.f.place;
+    std::fs::create_dir_all(place.trees()).unwrap();
+    let dir = std::fs::canonicalize(place.trees()).unwrap().join(name);
+    place
+        .git_ok(
+            &place.repo,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "--detach",
+                &dir.to_string_lossy(),
+                "origin/main",
+            ],
+        )
+        .unwrap();
+}
+
 fn held_at(r: &super::tests::Rig, kind: &str, at: u64, data: serde_json::Value) {
     let mut row = LedgerRow::named(kind, None, None, data);
     row.at_unix_ms = at;
     r.core.store.append_ledger(&row).unwrap();
 }
 
-/// KEY: a directory named like an install's tree, which the loop did not open, holds the one slot,
+/// KEY: a worktree named like an install's tree, which the loop did not open, holds the one slot,
 /// and the hold has lasted four hours: `health` and the morning notice say so, with the tree's name,
 /// what it is (not the loop's) and no command: "look before removing it".
 #[tokio::test]
 async fn a_long_hold_on_the_slots_is_told_with_the_tree_and_what_it_is() {
     let r = rig_with(1, 30.0);
-    std::fs::create_dir_all(r.f.place.trees().join("install-72af5c3fd1ff")).unwrap();
+    owners_worktree(&r, "install-72af5c3fd1ff");
     let now = theseus_protocol::now_unix_ms();
     held_at(
         &r,
@@ -54,7 +75,6 @@ async fn a_long_hold_on_the_slots_is_told_with_the_tree_and_what_it_is() {
 async fn a_new_or_ended_hold_is_told_nowhere() {
     let r = rig_with(1, 30.0);
     let now = theseus_protocol::now_unix_ms();
-    let trees = r.f.place.trees();
     held_at(
         &r,
         "self.pipeline.held",
@@ -62,7 +82,7 @@ async fn a_new_or_ended_hold_is_told_nowhere() {
         json!({"hold": "slots"}),
     );
     assert_eq!(r.core.self_held_at(now), None, "no tree takes the slot");
-    std::fs::create_dir_all(trees.join("join-trim")).unwrap();
+    owners_worktree(&r, "join-trim");
     let line = r.core.self_held_at(now).expect("the merge's tree holds it");
     assert!(
         line.contains("join-trim: not opened by the loop: look before removing it"),

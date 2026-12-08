@@ -42,6 +42,8 @@ const KINDS: &[&str] = &[
     "self.halted",
     "self.backlog.filed",
     "self.backlog.dropped",
+    // A directory the loop did not open that it set aside (issue 89): the cleared rows with that reason.
+    "self.pipeline.cleared",
 ];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -60,6 +62,9 @@ pub struct Night {
     pub day_usd: f64,
     /// Lines for the owner, already worded, each with the command to see it.
     pub waits: Vec<String>,
+    /// Directories the loop did not open that are still standing and why (issue 89), each with the command that
+    /// moves it aside: what the loop is leaving alone, told so nothing is a surprise.
+    pub left: Vec<String>,
     /// Items of the Rust mints: their joins are told as made, not fixed.
     pub mint_items: BTreeSet<String>,
 }
@@ -207,6 +212,22 @@ fn retired(r: &LedgerRow) -> String {
     )
 }
 
+/// One directory the loop set aside, told as done: what it was, its numbers, where it went, how to put it back.
+fn set_aside(r: &LedgerRow) -> String {
+    let d = &r.data;
+    let n = |k: &str| d[k].as_u64().unwrap_or(0);
+    format!(
+        "• trees/{}: not the loop's (no mark, not a worktree of its repo, no item's tree), so it held no build \
+         slot; moved aside, never deleted.\n  {} old · {} files · {} · now at {}\n  undo: {}",
+        s(d, "tree"),
+        crate::rsi::stray::age_words(n("age_ms")),
+        n("files"),
+        crate::rsi::stray::size_words(n("bytes")),
+        s(d, "to"),
+        s(d, "undo")
+    )
+}
+
 /// The notice, from the night's rows (oldest first) and what is waiting; none
 /// when there is nothing to say.
 pub fn notice_text(rows: &[LedgerRow], n: &Night) -> Option<String> {
@@ -233,9 +254,15 @@ pub fn notice_text(rows: &[LedgerRow], n: &Night) -> Option<String> {
         )
     }));
     let retired_lines: Vec<String> = of("self.mint.retired").map(retired).collect();
+    let aside_lines: Vec<String> = of("self.pipeline.cleared")
+        .filter(|r| s(&r.data, "reason") == crate::rsi::pipeline::REASON_SET_ASIDE)
+        .map(set_aside)
+        .collect();
     if fixed_lines.is_empty()
         && made_lines.is_empty()
         && retired_lines.is_empty()
+        && aside_lines.is_empty()
+        && n.left.is_empty()
         && n.waits.is_empty()
     {
         return None;
@@ -270,6 +297,8 @@ pub fn notice_text(rows: &[LedgerRow], n: &Night) -> Option<String> {
         ("Fixed", fixed_lines),
         ("Made", made_lines),
         ("Retired", retired_lines),
+        ("Set aside", aside_lines),
+        ("Left alone", n.left.clone()),
         ("Waits for you", n.waits.clone()),
     ];
     let counts: Vec<String> = sections
@@ -309,13 +338,15 @@ impl Core {
     /// the owner (a keel class) that was filed in the window, with the command
     /// that shows it (an older one was told when it was filed: the notice is
     /// quiet).
-    fn notice_waits(&self, since_ms: u64) -> Vec<String> {
+    fn notice_waits(&self, since_ms: u64, strays: Vec<String>) -> Vec<String> {
         // The loop held on its slots for hours (issue 41): told each morning while it lasts.
         let held = self.self_held().map(|l| format!("• {l}"));
         let Ok(b) = self.self_backlog(&SelfBacklogParams::default()) else {
-            return held.into_iter().collect();
+            return held.into_iter().chain(strays).collect();
         };
         let mut waits: Vec<String> = held.into_iter().collect();
+        // A directory the loop did not open that it could not move, or that a process uses (issue 89).
+        waits.extend(strays);
         waits.extend(
             b.items
                 .iter()
@@ -350,11 +381,13 @@ impl Core {
     pub fn self_notice(&self, since_ms: u64, until_ms: u64) -> Result<Option<String>> {
         let rows = rows::between(&self.store, KINDS, since_ms, until_ms)?;
         let spent = self.runner.self_budget.view();
+        let (left, stray_waits) = self.strays_told(until_ms);
         let night = Night {
             until_ms,
             spent_usd: spent.as_ref().map_or(0.0, |b| b.day_spent_usd),
             day_usd: spent.as_ref().map_or(0.0, |b| b.day_line_usd),
-            waits: self.notice_waits(since_ms),
+            waits: self.notice_waits(since_ms, stray_waits),
+            left,
             mint_items: self.notice_mint_items(),
         };
         Ok(notice_text(&rows, &night).map(|t| self.tools.scrubber.scrub(&t).0))

@@ -43,6 +43,7 @@ fn self_families() -> Vec<(&'static str, String)> {
             waits: vec![
                 "• graduate ext-fetch asks for network (keel): theseus self backlog show 7".into(),
             ],
+            left: Vec::new(),
             mint_items: Default::default(),
         },
     )
