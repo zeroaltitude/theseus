@@ -863,7 +863,7 @@ impl ToolRuntime {
     /// found no pid to signal (unsupported). Its result reads as any call a
     /// stop caught before it ran ("Not run: stopped by …"), and a
     /// `job.not_started` row says why. Nothing was written to the spool.
-    fn not_started(
+    pub(super) fn not_started(
         &self,
         tc: &TurnCtx<'_>,
         a: &Action,
