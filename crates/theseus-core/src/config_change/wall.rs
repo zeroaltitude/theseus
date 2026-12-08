@@ -107,6 +107,7 @@ pub fn words(why: &str, tool: &str, what: &str) -> String {
 }
 
 /// What the wall reads.
+#[derive(Clone, Copy)]
 pub struct Facts<'a> {
     pub class: PlaceClass,
     pub task: bool,
