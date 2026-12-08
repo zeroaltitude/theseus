@@ -171,6 +171,21 @@ in the gate's admission by `toolrun/own_command.rs`. It is not the floor and tou
   - **Bounds.** Per list: tasks 10 from this conversation and 15 from the rest, questions 10 and 15, projects, routines and reminders 12 each,
     messages 6 by default and 20 at most at 600 characters each; one part at most 8,000 characters and the whole answer 24,000 (about 6,000
     tokens at the worst; a typical answer is far less). Each cut says what it left out. It is deferred: the result is paid only when called.
+  - **Filters and a digest (the data-gap plan, lane 3, G8 and G10; v2.0.1).** No new tool: parts and filters of this one. `what: ["digest"]` (named, never in the
+    default set, which stays the seven parts) is `theseus digest`'s answer for `since` (a span like `2d` or `6h`, or a time in UTC; 24 hours when none), read
+    from the daemon's `work.digest` (`Core::work_digest_for`; the RPC was always served, what the CLI table marks `Unserved` is that no tool did it until now), as a
+    reader that sees no private text (its titles pass the secrets' scrubber, offered no answer), a line at a time in another conversation's marked words, at most 30
+    lines and the older counted. It never sets "where the owner last looked" (`work.look`; this part does not call it). `tasks` takes `words` (every word in the title, the
+    brief or the report's first line), `since` and `ended`, read from `task.list` (`Core::task_list`, the command's own filter): a filtered read is any task,
+    ended or not, newest first, 15 listed and the rest counted, each ended one with its report's first line. `projects` takes `all` (closed ones too) and `id` (one
+    project, `Core::project_detail`: objective and what is done when, the milestones and steps under it (20), the tasks involved (10), each title in the hand that wrote
+    it). `routines` takes `routine` (its short id) and `runs` (5, 20 at most): the last runs, each with its state, start, length and cost, and every routine's line now
+    says what it has spent this month of its limit. `config.history` takes `since` as well (the newest ten changes made then or after; older ones keep no copy).
+    A filter is refused unless its part is named in `what` (a call that omits `what` is never narrowed by one). The `since` of all three is one parser (`look::since_ms`,
+    the words `look.theseus`'s `log` takes).
+  - **The wall, and the cost the new lines carry (D5).** The wall is the whole tool's and is unchanged: the owner's own turn in a private place. The routine's month spend
+    and a run's cost sit behind it, as a task's spend always did. The owner's ruling of 2026-12-08 that spend reports are readable in every place is carried by the
+    spend report of the ledger lane (a read of its own, not a part of this tool); `look.work` is not moved by it.
   - **Second pass (the owner: "fix all then review all").** A `running` part gives the conversations working now (the board `theseus status` reads: where,
     since when, turns and spend; a title is not given) and the daemon's own jobs, so `status` is answered whole. `needs_you` is everything that waits on the owner:
     the questions on calls, the card's open proposals (`card.list`'s, an expired one is not listed) and the router's thread questions, each with where it waits; a
@@ -184,8 +199,8 @@ in the gate's admission by `toolrun/own_command.rs`. It is not the floor and tou
     UI or their own private place, never a participant or an MCP client) is the owner's and is given as theirs, with nothing held and nothing taken. The
     owner has no verb that retitles. A routine is keyed on `created_by` (`model:<session>` or the owner's judged surface). A reminder's note is not provable
     (`wake.create` is not judged as an owner's act, and its `by` is a label any caller names), so it stays the words of the session that holds it. A task's
-    title is quoted from its parent conversation's brief; why it ended was written in the task's own session. `look.work` still reads no project objective,
-    outcome, step name or thread title.
+    title is quoted from its parent conversation's brief; why it ended was written in the task's own session. The plain `projects` part still reads no project objective,
+    outcome, step name or thread title; `id` reads one project's (see the filters above).
   - **A retitle made before the mark** (an older store) is read from the ledger: with no mark and a record `version` above 1 (a record starts at 1 and every
     change moves it), `title_hands` walks the newest `task.updated` and `task.change_accepted` rows, newest first, through the ledger's tag index, for the newest whose
     `fields` holds `title`; its `session_id` is the retitling session. **One walk is shared by every title a look asks for** (up to 24: 12 projects and their next
