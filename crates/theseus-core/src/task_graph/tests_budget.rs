@@ -63,32 +63,37 @@ fn his_words_name_the_figure_or_the_factor_that_works_out_to_it() {
 #[test]
 fn money_in_a_sentence_is_not_a_grant() {
     assert!(grants("I'm permitting you to go to double that budget"));
-    assert!(grants("make it $18"));
-    assert!(grants("yes, go to $18"));
+    assert!(grants("set the budget to $18"));
+    assert!(grants("Raise the budget to $18, thanks"));
+    assert!(grants("set the budget to 18 dollars"));
     assert!(grants("I'm good with half of that budget, it is plenty"));
+    assert!(grants("double the budget"));
+    // Money, or a multiplier, with no budget in it: the card.
     assert!(!grants("The invoice is $100"));
-    assert!(!grants("Would double that budget help?"));
-    assert!(!grants("would double that budget help"));
-    assert!(!grants("if you double that budget, it ends"));
-    assert!(!grants("what would $18 buy us"));
-    assert!(!grants("that budget is $18 now"));
-    // Round 3: words that change a budget somewhere else in the message grant nothing.
+    assert!(!grants("make it $18"));
     assert!(!grants("Please double-check the totals."));
     assert!(!grants("Make sure the summary includes the $100 invoice"));
     assert!(!grants("The vendor's invoice went up to $100"));
     assert!(!grants("Half the work is done"));
-    assert!(!grants(
-        "Half of it is done, set the table, the invoice is $100"
-    ));
-    assert!(grants("Set it to $18"));
-    assert!(grants("go to $18"));
-    assert!(grants("yes, go to double that budget"));
-    assert!(grants("Raise the budget to $18, thanks"));
-    assert!(grants("double it"));
-    assert!(grants("set it to 18 dollars"));
     assert!(!grants("Make it clear the invoice is $100"));
     assert!(!grants("Set the table for 18 dollars"));
     assert!(!grants("Go with the half version"));
+    assert!(!grants("Make it twice as long"));
+    assert!(!grants("Double the rate limit in the config"));
+    // A question, a supposition, a past or reported act, an abbreviation, a "by".
+    assert!(!grants("Would double that budget help?"));
+    assert!(!grants("would double that budget help"));
+    assert!(!grants("if you double that budget, it ends"));
+    assert!(!grants("that budget is $18 now"));
+    assert!(!grants("You should have set the budget to $18"));
+    assert!(!grants("I'd raise the budget to $18"));
+    assert!(!grants("Maybe raise the budget to $18 next week"));
+    assert!(!grants("The client wants us to set the budget to $18"));
+    assert!(!grants("Raise the budget by half"));
+    assert!(!grants("Raise the budget by $5"));
+    assert!(!grants("Set the budget to $10k"));
+    assert!(!grants("Halve the marketing budget in the spreadsheet"));
+    assert!(!grants("The weekly budget is $50"));
 }
 
 /// A call run again after a crash between the kernel's change and its receipt reads his words against

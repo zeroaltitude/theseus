@@ -279,12 +279,12 @@ fn pending(tc: &TurnCtx<'_>, node: &str, task: &str) -> Option<(Micros, Micros)>
     Some((v.get("from")?.as_u64()?, v.get("to")?.as_u64()?))
 }
 
-/// Whether the message gives the budget, and does not only speak of money or ask about it: no
-/// question and nothing hypothetical in it, and one clause that both holds the figure or factor and
-/// changes a budget: a verb that gives or sets ("permit", "raise", "set it", "go to") joined to the
-/// budget, a pronoun for it, or the "to" before the figure; or a factor of "the budget" itself ("half of
-/// that budget"). A "$100" in a sentence about something else, "double-check", and "half of it is done"
-/// change nothing. Wrong on the side of the card: a missed yes costs a click.
+/// Whether the message gives the budget, and does not only speak of money or ask about it. It must say
+/// "budget", say it plainly (no question, nothing hypothetical, tentative, past, reported or abbreviated:
+/// no "$10k"), and in one clause have a verb that gives or sets ("permit", "raise", "set", "go to"), then
+/// only filler words, then the figure or the factor ("I'm permitting you to go to double that budget",
+/// "set the budget to $18"); or a factor said of the budget itself ("half of that budget"). Anything else
+/// goes to the card: a missed yes costs a click, a false one costs a budget.
 pub fn grants(text: &str) -> bool {
     let lower = text.to_lowercase().replace(['\u{2019}', '\u{2018}'], "'");
     if lower.contains('?') {
@@ -302,24 +302,37 @@ pub fn grants(text: &str) -> bool {
         .collect()
     };
     let all = words_of(&lower);
+    if !all.iter().any(|w| w == "budget") {
+        return false;
+    }
     let asks = [
         "would", "could", "should", "might", "may", "if", "whether", "suppose", "what", "how",
         "why", "when", "can", "will", "do", "does", "did", "is", "are", "was", "were",
     ];
-    if all.first().is_some_and(|w| asks.contains(&w.as_str()))
-        || all.iter().any(|w| {
-            matches!(
-                w.as_str(),
-                "would" | "could" | "might" | "if" | "whether" | "suppose"
-            )
-        })
-    {
+    // Tentative, past, reported or later: not an act of his now.
+    let hedged = |w: &str| {
+        matches!(
+            w,
+            "would" | "could" | "should" | "shall" | "might" | "may" | "must" | "maybe" | "perhaps"
+                | "possibly" | "if" | "whether" | "suppose" | "can" | "will" | "have" | "had"
+                | "has" | "been" | "next" | "later" | "tomorrow" | "want" | "wants" | "wanted"
+                | "said" | "says" | "told" | "asked" | "asks" | "think" | "thinks" | "suggest"
+                | "suggests" | "recommend" | "recommends" | "million" | "thousand" | "k" | "by"
+        ) || w.ends_with("'d")
+            || w.ends_with("'ll")
+            || w.ends_with("'ve")
+            // "10k", "2m": an abbreviated figure reads as the wrong one.
+            || (w.trim_start_matches('$').chars().next().is_some_and(|c| c.is_ascii_digit())
+                && w.ends_with(|c: char| c.is_alphabetic())
+                && !matches!(w.trim_start_matches(|c: char| c.is_ascii_digit() || c == '.' || c == ','), "x" | "usd"))
+    };
+    if all.first().is_some_and(|w| asks.contains(&w.as_str())) || all.iter().any(|w| hedged(w)) {
         return false;
     }
     let verb = |w: &str| {
         [
             "permit", "allow", "authoriz", "authoris", "approv", "grant", "rais", "increas",
-            "bump", "lower", "reduc", "extend", "chang", "giv",
+            "bump", "lower", "reduc", "extend", "giv",
         ]
         .iter()
         .any(|p| w.starts_with(p))
@@ -338,12 +351,8 @@ pub fn grants(text: &str) -> bool {
                 | "a"
                 | "an"
                 | "budget"
-                | "limit"
-                | "cap"
-                | "allowance"
                 | "to"
                 | "at"
-                | "by"
                 | "up"
                 | "you"
                 | "me"
@@ -358,14 +367,12 @@ pub fn grants(text: &str) -> bool {
         )
     };
     let target = |w: &str| w.starts_with('$') || factors(w).len() == 1;
-    let noun = |w: &str| matches!(w, "budget" | "limit" | "cap" | "allowance");
-    let pronoun = |w: &str| matches!(w, "it" | "that" | "this" | "its");
     lower.split(['.', ',', ';', '!', ':', '\n']).any(|clause| {
         let w = words_of(clause);
-        if figures(clause).is_empty() && factors(clause).is_empty() {
+        if !w.iter().any(|x| x == "budget") {
             return false;
         }
-        // A verb, then only filler, then the figure or factor: "set it to $18", "go to double that budget".
+        // A verb, then only filler, then the figure or factor.
         let by_verb = w.iter().enumerate().any(|(at, x)| {
             if !verb(x) {
                 return false;
@@ -383,16 +390,23 @@ pub fn grants(text: &str) -> bool {
                     .is_some_and(|u| matches!(u.as_str(), "dollars" | "dollar" | "usd" | "bucks"));
             target(y) || dollars
         });
-        // A factor said of the budget itself: "half of that budget", "double it".
-        let by_factor = w
-            .windows(2)
-            .any(|p| factors(&p[0]).len() == 1 && (noun(&p[1]) || pronoun(&p[1])))
-            || w.windows(3).any(|p| {
-                factors(&p[0]).len() == 1 && p[1] == "of" && (noun(&p[2]) || pronoun(&p[2]))
-            })
-            || w.windows(4).any(|p| {
-                factors(&p[0]).len() == 1 && p[1] == "of" && pronoun(&p[2]) && noun(&p[3])
-            });
+        // A factor said of the budget itself: "half of that budget", "double the budget".
+        let by_factor = w.iter().enumerate().any(|(at, x)| {
+            if factors(x).len() != 1 {
+                return false;
+            }
+            let mut rest = w[at + 1..].iter().map(String::as_str).peekable();
+            if rest.peek() == Some(&"of") {
+                rest.next();
+            }
+            if matches!(
+                rest.peek(),
+                Some(&"that" | &"this" | &"the" | &"your" | &"its" | &"my")
+            ) {
+                rest.next();
+            }
+            rest.next() == Some("budget")
+        });
         by_verb || by_factor
     })
 }
