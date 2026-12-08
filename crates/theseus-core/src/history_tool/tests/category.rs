@@ -15,6 +15,7 @@ use super::super::page::SelfScope;
 use super::{answer, args, ex, lens, noon_nov, pov, put, Board, Ex, HERE};
 use crate::exchange::{touch, Root};
 use crate::places::PlaceClass;
+use crate::view::timeline::Cursor;
 use crate::view::Present;
 use crate::Core;
 
@@ -330,9 +331,16 @@ async fn a_label_does_not_widen_a_self_loop_scope() {
         id: reefs.clone(),
         from: None,
     };
-    let got = category::answer(&r.core, &l, &o, asked.clone(), (None, 0)).unwrap();
+    let got = category::answer(&r.core, &l, &o, asked.clone(), (None, 0, &|c| c)).unwrap();
     assert!(!got.out.text.contains("ses_other"), "{}", got.out.text);
-    let open = category::answer(&r.core, &lens(&r.core.store, HERE), &o, asked, (None, 0)).unwrap();
+    let open = category::answer(
+        &r.core,
+        &lens(&r.core.store, HERE),
+        &o,
+        asked,
+        (None, 0, &|c| c),
+    )
+    .unwrap();
     assert!(open.out.text.contains("ses_other"), "{}", open.out.text);
 }
 
@@ -343,4 +351,96 @@ fn no_place_is_refused_a_category_today() {
     for class in [PlaceClass::Private, PlaceClass::Shared] {
         assert_eq!(refused_in(class), None, "{class:?}");
     }
+}
+
+/// A span's end bounds a page whatever cursor the call gives: a cursor newer than `to` shows nothing after it, for
+/// the sessions filed and for a person's exchanges alike (review r1, finding 4).
+#[tokio::test]
+async fn a_cursor_newer_than_the_span_end_does_not_widen_the_span() {
+    let r = crate::tests_places::rig();
+    let ada = id("person", "ada");
+    let mut c = Category::new(ada.clone(), "Ada", "operator");
+    c.handles = vec!["discord:555".into()];
+    write(&r.core, vec![Record::Category(c)]);
+    for (s, day) in [("ses_d11", 11), ("ses_d13", 13), ("ses_d14", 14)] {
+        write(&r.core, vec![filed(s, "person", &ada, noon_nov(day))]);
+    }
+    let theirs = crate::tests_places::session(&r.core, None);
+    let e = Ex {
+        person: Some("discord:555"),
+        at: noon_nov(13) + 5,
+        ..ex(7, "discord:dm:555", &theirs)
+    };
+    put(&r.core.store, &e);
+    r.core
+        .store
+        .append(
+            &touch(Root::Person("discord:555"), &e.turn, &theirs, e.at)
+                .into_iter()
+                .collect::<Vec<_>>(),
+        )
+        .unwrap();
+    let o = r.core.runner.ontology.snapshot(&r.core.store).unwrap();
+    let mut l = lens(&r.core.store, HERE);
+    l.span = Some(crate::recall::when::When {
+        said: "to the 12th".into(),
+        from_ms: None,
+        to_ms: Some(noon_nov(12)),
+    });
+    let newer = Cursor {
+        at_ms: noon_nov(15),
+        turn_id: String::new(),
+    };
+    let asked = Asked::Held {
+        id: ada,
+        from: None,
+    };
+    let got = category::answer(&r.core, &l, &o, asked, (Some(&newer), 0, &|c| c)).unwrap();
+    let t = got.out.text;
+    assert!(t.contains("ses_d11"), "{t}");
+    assert!(!t.contains("ses_d13") && !t.contains("ses_d14"), "{t}");
+    assert!(!t.contains("turn_0007"), "{t}");
+}
+
+/// A page stopped by its reading limit names its position by the turn's token, never by the id of a line its
+/// asker may not read (review r1's note).
+#[tokio::test]
+async fn a_reading_limit_shows_a_token_not_a_skipped_id() {
+    let r = crate::tests_places::rig();
+    let reefs = id("topic", "reefs");
+    write(
+        &r.core,
+        vec![Record::Category(Category::new(
+            reefs.clone(),
+            "Reefs",
+            "operator",
+        ))],
+    );
+    write(
+        &r.core,
+        (0..230u64)
+            .map(|i| filed(&format!("ses_hid{i:03}"), "topic", &reefs, 1_000 + i))
+            .collect(),
+    );
+    let o = r.core.runner.ontology.snapshot(&r.core.store).unwrap();
+    let mut l = lens(&r.core.store, HERE);
+    l.scope = Some(SelfScope {
+        session: "ses_self".into(),
+        anchor: HERE.into(),
+        handed: Default::default(),
+    });
+    let token = |_: Cursor| Cursor {
+        at_ms: 0,
+        turn_id: "resume:0".into(),
+    };
+    let asked = Asked::Held {
+        id: reefs,
+        from: None,
+    };
+    let got = category::answer(&r.core, &l, &o, asked, (None, 0, &token)).unwrap();
+    let t = got.out.text;
+    assert!(t.contains("reading limit"), "{t}");
+    assert!(t.contains("resume:0"), "{t}");
+    assert!(!t.contains("ses_hid"), "{t}");
+    assert_eq!(got.next.unwrap().turn_id, "resume:0");
 }

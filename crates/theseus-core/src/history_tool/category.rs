@@ -155,13 +155,15 @@ pub(crate) struct Answered {
     pub outside: bool,
 }
 
-/// The call's answer: `looks` the turn's looks before this one, `before` where the page starts.
+/// The call's answer: `looks` the turn's looks before this one, `before` where the page starts, `keep` what a
+/// position the reading limit stopped at is shown as (a turn's opaque token, `Board::keep`: a skipped line's id
+/// is never shown).
 pub(crate) fn answer(
     core: &Core,
     lens: &page::Lens<'_>,
     o: &Ontology,
     asked: Asked,
-    (before, looks): (Option<&Cursor>, u32),
+    (before, looks, keep): (Option<&Cursor>, u32, &dyn Fn(Cursor) -> Cursor),
 ) -> Result<Answered, String> {
     let plain = |text: String, meta: serde_json::Value| Answered {
         out: ToolOutput { text, meta },
@@ -198,7 +200,9 @@ pub(crate) fn answer(
             ),
             json!({"category": id.as_str(), "held": true, "lines": 0}),
         )),
-        Asked::Held { id, from } => held_page(core, lens, o, (&id, from.as_ref()), (before, looks)),
+        Asked::Held { id, from } => {
+            held_page(core, lens, o, (&id, from.as_ref()), (before, looks, keep))
+        }
     }
 }
 
@@ -386,7 +390,7 @@ fn held_page(
     lens: &page::Lens<'_>,
     o: &Ontology,
     (id, from): (&CategoryId, Option<&CategoryId>),
-    (before, looks): (Option<&Cursor>, u32),
+    (before, looks, keep): (Option<&Cursor>, u32, &dyn Fn(Cursor) -> Cursor),
 ) -> Result<Answered, String> {
     let cuts = &lens.cuts;
     let err = |e: anyhow::Error| format!("{e:#}");
@@ -408,12 +412,17 @@ fn held_page(
         }));
     }
     let span = lens.span.as_ref();
-    let start = before.cloned().or_else(|| {
-        span.and_then(|s| s.to_ms).map(|t| Cursor {
-            at_ms: t,
-            turn_id: String::new(),
-        })
+    // A span's end bounds the page whatever cursor is given: the older of the two.
+    let end = span.and_then(|s| s.to_ms).map(|t| Cursor {
+        at_ms: t,
+        turn_id: String::new(),
     });
+    let start = match (before.cloned(), end) {
+        (Some(b), Some(e)) if b.at_ms > e.at_ms => Some(e),
+        (Some(b), _) => Some(b),
+        (None, e) => e,
+    };
+    let late = |at: u64| span.and_then(|s| s.to_ms).is_some_and(|t| at > t);
     let mut merged = Merged {
         store: lens.store,
         sources,
@@ -438,6 +447,9 @@ fn held_page(
             break;
         }
         last = Some(it.cursor());
+        if late(it.at_ms) {
+            continue;
+        }
         if it.filed {
             if !lens.cut.names(&it.session) && lens.in_scope_session(&it.session) {
                 shown.push((it, None));
@@ -519,7 +531,7 @@ fn held_page(
         }
     }
     let next = match (more, &stopped) {
-        (_, Some(c)) => Some(c.clone()),
+        (_, Some(c)) => Some(keep(c.clone())),
         (true, None) => shown.last().map(|(i, _)| i.cursor()),
         (false, None) => None,
     };

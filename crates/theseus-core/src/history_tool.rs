@@ -751,7 +751,13 @@ pub(crate) async fn read(
     // A category's id or name as the label: what is filed under it, not a timeline of touches (`category`).
     if let Ok(o) = core.runner.ontology.snapshot(&core.store) {
         if let Some(asked) = category::asked(core, &o, a) {
-            let got = category::answer(core, &lens, &o, asked, (before.as_ref(), used.looks))?;
+            // A reading limit's position is kept behind the turn's token, as a walk's is.
+            let keep = |c: Cursor| match allowance {
+                Allowance::Turn { board, turn } => board.keep(turn, c),
+                Allowance::NoTurn => c,
+            };
+            let got =
+                category::answer(core, &lens, &o, asked, (before.as_ref(), used.looks, &keep))?;
             return Ok(Read::Category(got));
         }
     }

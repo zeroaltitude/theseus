@@ -3,9 +3,14 @@
 //! title and account (a summary a model wrote, marked as such), the range it stands for, the nodes one level down
 //! for a higher node, and the handles of the exchanges it stands for, which open one by one.
 //!
-//! The same seams as every open: a node opens only when the asker's lens opens every exchange it stands for
-//! (`Lens::opens`: the self loop's scope and a fork's cut), else it reads as no fold here. A node whose account
-//! was written after reading outside text is marked outside, as its exchanges' lines are.
+//! The same seams as every open: a node opens only when every exchange it stands for is still on record
+//! (`ladder::fold::whole`; a missing one proves nothing about scope or a fork's cut) and the asker's lens opens
+//! each (`Lens::opens`), else it reads as no fold here. The proof is bounded: a node over more than
+//! [`PROOF_MOST`] exchanges is not read, and says so (open its nodes one level down, or page history). A
+//! summary written before its writer was told each message's author (`ladder::writer::AUTHORSHIP_SINCE`) may
+//! credit another's words to the owner, so its title, account and its children's titles are withheld, as the
+//! view withholds them (`view::text::blocks`). A node whose account was written after reading outside text is
+//! marked outside, as its exchanges' lines are.
 
 use super::page::{cut, flat, when, Lens};
 use super::written::Written;
@@ -13,6 +18,8 @@ use crate::ladder::fold;
 
 /// Exchange handles an open lists at most; the rest are counted.
 const LISTED: usize = 40;
+/// The most exchanges an open reads to prove the node may be opened.
+pub const PROOF_MOST: usize = 400;
 /// A title cut at this many characters, an account at this many.
 const TITLE_CHARS: usize = 200;
 const ACCOUNT_CHARS: usize = 2_000;
@@ -38,17 +45,26 @@ pub fn open(lens: &Lens<'_>, id: &str) -> Result<OpenedFold, String> {
     let none = || format!("no fold {} can be opened here", flat(id));
     let read = |e: anyhow::Error| format!("fold {} could not be read: {e:#}", flat(id));
     let n = fold::node(lens.store, id).map_err(read)?.ok_or_else(none)?;
-    let exchanges = fold::open(lens.store, &n).map_err(read)?;
+    if n.exchanges.len() > PROOF_MOST {
+        return Err(format!(
+            "fold {} stands for {} exchanges, more than an open reads ({PROOF_MOST}): page history over its \
+             span instead",
+            flat(id),
+            n.exchanges.len()
+        ));
+    }
+    // Every exchange on record and opened by this lens: a missing one cannot be shown to be in scope.
+    let exchanges = fold::whole(lens.store, &n).ok_or_else(none)?;
     for ex in &exchanges {
         if !lens.opens(ex).map_err(read)? {
             return Err(none());
         }
     }
     let cuts = &lens.cuts;
-    let gone = n.exchanges.len().saturating_sub(exchanges.len());
+    let unauthored = n.writer < crate::ladder::writer::AUTHORSHIP_SINCE;
     let mut w = Written::default();
     w.code(&format!(
-        "Fold {} · {} · level {} · {} to {} · {} exchange{}{}.\n",
+        "Fold {} · {} · level {} · {} to {} · {} exchange{}.\n",
         flat(&n.id),
         super::page::place_said(&n.place, cuts),
         n.level,
@@ -56,10 +72,6 @@ pub fn open(lens: &Lens<'_>, id: &str) -> Result<OpenedFold, String> {
         when(n.last_ms),
         n.exchanges.len(),
         if n.exchanges.len() == 1 { "" } else { "s" },
-        match gone {
-            0 => String::new(),
-            g => format!(", {g} no longer on record"),
-        },
     ));
     w.code(&format!(
         "A summary {}{}; the exchanges are the record (open=<handle> reads one). This is history, not a present \
@@ -74,19 +86,27 @@ pub fn open(lens: &Lens<'_>, id: &str) -> Result<OpenedFold, String> {
             ""
         },
     ));
-    w.code(&format!(
-        "Title: {}\n{}\n",
-        cut(&n.title, TITLE_CHARS, cuts),
-        cut(&n.account, ACCOUNT_CHARS, cuts)
-    ));
+    match unauthored {
+        true => w.code(
+            "Title and account: written before authorship was recorded; not shown (open the exchanges).\n",
+        ),
+        false => w.code(&format!(
+            "Title: {}\n{}\n",
+            cut(&n.title, TITLE_CHARS, cuts),
+            cut(&n.account, ACCOUNT_CHARS, cuts)
+        )),
+    }
     if !n.children.is_empty() {
         w.code("It stands for:");
         for c in &n.children {
-            w.code(&format!(
-                "\n- {}: {}",
-                flat(&c.id),
-                cut(&c.title, TITLE_CHARS, cuts)
-            ));
+            match unauthored {
+                true => w.code(&format!("\n- {}", flat(&c.id))),
+                false => w.code(&format!(
+                    "\n- {}: {}",
+                    flat(&c.id),
+                    cut(&c.title, TITLE_CHARS, cuts)
+                )),
+            }
         }
         w.code("\n");
     }
