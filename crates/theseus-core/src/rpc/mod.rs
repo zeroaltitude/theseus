@@ -23,6 +23,7 @@ mod cites;
 mod confirms;
 #[cfg(test)]
 pub(crate) use confirms::Rides;
+mod budget_card;
 mod context;
 pub(crate) mod google;
 mod inspect;

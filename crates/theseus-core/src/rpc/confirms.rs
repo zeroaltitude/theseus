@@ -427,6 +427,8 @@ impl Core {
         self.judge_mcp_card(&who, &a, approve)?;
         // So is a command run as root (lane D).
         self.judge_sudo_card(&who, &a, approve)?;
+        // A running task's budget is money, the owner's own (issue 90).
+        self.judge_budget_card(&who, &a, approve)?;
         // An answer to a question whose self build ended is late: recorded, and nothing else.
         if let Some(r) = crate::rsi::pipeline::parked::late(&a, &who) {
             self.refused(
@@ -1011,23 +1013,6 @@ impl Core {
                 Err(
                     "this spends money or changes AWS, so only the owner answers it: press it in \
                      the DM, or answer from your own terminal"
-                        .to_string(),
-                )
-            }
-            // A running task's budget is money too (issue 90): the same refusal, by the call's input.
-            Act::Answer { action, .. }
-                if who.agent.is_some()
-                    && crate::approval::owners_alone_call(
-                        &action.tool,
-                        action
-                            .proposal
-                            .as_ref()
-                            .map_or(&serde_json::Value::Null, |p| &p.args),
-                    ) =>
-            {
-                Err(
-                    "this spends money, so only the owner answers it: press it in the DM, or \
-                     answer from your own terminal"
                         .to_string(),
                 )
             }
