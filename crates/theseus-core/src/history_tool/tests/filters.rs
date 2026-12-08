@@ -506,9 +506,11 @@ async fn an_imported_message_with_an_excluded_content_label_is_left_out() {
     assert_eq!(go(json!({})).await, vec![0, 1, 2, 3]);
     assert_eq!(go(json!({"exclude": "secret"})).await, vec![0, 1, 3]);
     assert_eq!(
-        go(json!({"exclude": "personal,confidential"})).await,
+        go(json!({"exclude": "confidential,injection"})).await,
         vec![0, 1, 2, 3]
     );
+    // `personal` names the sensitivity too: the personal conversation goes with it.
+    assert_eq!(go(json!({"exclude": "personal"})).await, vec![0, 1, 3]);
     let page = ask(
         &r.core,
         &me,
