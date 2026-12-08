@@ -105,19 +105,9 @@ impl Acts {
         if n["__typename"] != "PullRequestReviewThread" {
             return Err(refused(format!("{thread} is not a review thread")));
         }
-        self.same_pull(i, n, thread)?;
+        same_pull(i, n, thread)?;
         let first = n["comments"]["nodes"][0]["id"].as_str().map(str::to_string);
         Ok((n["isResolved"].as_bool().unwrap_or(false), first))
-    }
-
-    fn same_pull(&self, i: &Input, node: &Value, id: &str) -> Result<(), Failed> {
-        match whose(node) {
-            Some((repo, pr)) if repo == i.repo.to_ascii_lowercase() && pr == i.pr => Ok(()),
-            _ => Err(refused(format!(
-                "{id} is not on {}#{}: nothing was changed",
-                i.repo, i.pr
-            ))),
-        }
     }
 
     async fn reply(&self, i: &Input) -> Result<Done, Failed> {
@@ -210,7 +200,7 @@ impl Acts {
             Some("PullRequestReviewComment") => true,
             _ => return Err(refused(format!("{id} is not a comment on a pull request"))),
         };
-        self.same_pull(i, n, id)?;
+        same_pull(i, n, id)?;
         if n["viewerDidAuthor"] != json!(true) {
             return Err(refused(format!(
                 "{id} is not the owner's own comment: only his own are deleted"
@@ -272,6 +262,17 @@ fn made(c: &Value) -> Result<String, Failed> {
                 .into(),
             unknown: true,
         }),
+    }
+}
+
+/// Whether a thread or comment GitHub described is on the call's repository and pull request.
+fn same_pull(i: &Input, node: &Value, id: &str) -> Result<(), Failed> {
+    match whose(node) {
+        Some((repo, pr)) if repo == i.repo.to_ascii_lowercase() && pr == i.pr => Ok(()),
+        _ => Err(refused(format!(
+            "{id} is not on {}#{}: nothing was changed",
+            i.repo, i.pr
+        ))),
     }
 }
 

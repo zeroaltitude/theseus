@@ -198,62 +198,7 @@ impl State {
     fn data(&mut self, q: &str, v: &Value) -> Result<Value, String> {
         let s = |k: &str| v[k].as_str().unwrap_or("").to_string();
         if q.starts_with("mutation") {
-            if q.contains("unresolveReviewThread") || q.contains("resolveReviewThread") {
-                let to = !q.contains("unresolveReviewThread");
-                let t = self.threads.get_mut(&s("t")).ok_or("no such thread")?;
-                t.resolved = to;
-                let f = if to {
-                    "resolveReviewThread"
-                } else {
-                    "unresolveReviewThread"
-                };
-                return Ok(json!({f: {"thread": {"isResolved": to}}}));
-            }
-            if q.contains("addPullRequestReviewThreadReply") {
-                let t = self.threads.get(&s("t")).cloned().ok_or("no such thread")?;
-                let id = self.new_id("PRRC");
-                self.comments.insert(
-                    id.clone(),
-                    comment(
-                        &t.repo,
-                        t.pr,
-                        &s("b"),
-                        true,
-                        true,
-                        t.comments.first().cloned(),
-                    ),
-                );
-                self.threads
-                    .get_mut(&s("t"))
-                    .unwrap()
-                    .comments
-                    .push(id.clone());
-                return Ok(
-                    json!({"addPullRequestReviewThreadReply": {"comment": self.shown(&id)}}),
-                );
-            }
-            if q.contains("addComment") {
-                let subject = s("s");
-                let (repo, pr) = self
-                    .prs
-                    .iter()
-                    .find(|(_, (id, _))| *id == subject)
-                    .map(|(k, _)| k.clone())
-                    .ok_or("no such subject")?;
-                let id = self.new_id("IC");
-                self.comments
-                    .insert(id.clone(), comment(&repo, pr, &s("b"), true, false, None));
-                return Ok(json!({"addComment": {"commentEdge": {"node": self.shown(&id)}}}));
-            }
-            if q.contains("deleteIssueComment") || q.contains("deletePullRequestReviewComment") {
-                let id = s("c");
-                self.comments.remove(&id).ok_or("no such comment")?;
-                for t in self.threads.values_mut() {
-                    t.comments.retain(|c| *c != id);
-                }
-                return Ok(json!({"x": {"clientMutationId": null}}));
-            }
-            return Err("unknown mutation".into());
+            return self.mutation(q, v);
         }
         if q.contains("pullRequest(number") {
             let key = (
@@ -298,6 +243,64 @@ impl State {
             }}));
         }
         Err("unknown query".into())
+    }
+
+    fn mutation(&mut self, q: &str, v: &Value) -> Result<Value, String> {
+        let s = |k: &str| v[k].as_str().unwrap_or("").to_string();
+        if q.contains("unresolveReviewThread") || q.contains("resolveReviewThread") {
+            let to = !q.contains("unresolveReviewThread");
+            let t = self.threads.get_mut(&s("t")).ok_or("no such thread")?;
+            t.resolved = to;
+            let f = if to {
+                "resolveReviewThread"
+            } else {
+                "unresolveReviewThread"
+            };
+            return Ok(json!({f: {"thread": {"isResolved": to}}}));
+        }
+        if q.contains("addPullRequestReviewThreadReply") {
+            let t = self.threads.get(&s("t")).cloned().ok_or("no such thread")?;
+            let id = self.new_id("PRRC");
+            self.comments.insert(
+                id.clone(),
+                comment(
+                    &t.repo,
+                    t.pr,
+                    &s("b"),
+                    true,
+                    true,
+                    t.comments.first().cloned(),
+                ),
+            );
+            self.threads
+                .get_mut(&s("t"))
+                .unwrap()
+                .comments
+                .push(id.clone());
+            return Ok(json!({"addPullRequestReviewThreadReply": {"comment": self.shown(&id)}}));
+        }
+        if q.contains("addComment") {
+            let subject = s("s");
+            let (repo, pr) = self
+                .prs
+                .iter()
+                .find(|(_, (id, _))| *id == subject)
+                .map(|(k, _)| k.clone())
+                .ok_or("no such subject")?;
+            let id = self.new_id("IC");
+            self.comments
+                .insert(id.clone(), comment(&repo, pr, &s("b"), true, false, None));
+            return Ok(json!({"addComment": {"commentEdge": {"node": self.shown(&id)}}}));
+        }
+        if q.contains("deleteIssueComment") || q.contains("deletePullRequestReviewComment") {
+            let id = s("c");
+            self.comments.remove(&id).ok_or("no such comment")?;
+            for t in self.threads.values_mut() {
+                t.comments.retain(|c| *c != id);
+            }
+            return Ok(json!({"x": {"clientMutationId": null}}));
+        }
+        Err("unknown mutation".into())
     }
 
     fn new_id(&mut self, prefix: &str) -> String {

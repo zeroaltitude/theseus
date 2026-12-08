@@ -247,6 +247,35 @@ fn files_holding(p: &Path, needle: &[u8], out: &mut Vec<PathBuf>) {
     }
 }
 
+/// `extra`'s fields on pull request 12 of the listed repository.
+fn on12(extra: Value) -> Value {
+    let mut v = json!({"repo": REPO, "pr": 12});
+    v.as_object_mut()
+        .unwrap()
+        .extend(extra.as_object().unwrap().clone());
+    v
+}
+
+/// One call of each `(tool, input)`, each its own turn's.
+fn calls(steps: &[(&str, Value)]) -> Vec<Scripted> {
+    steps
+        .iter()
+        .enumerate()
+        .flat_map(|(i, (t, v))| call(&format!("t{i}"), t, v.clone()))
+        .collect()
+}
+
+impl Rig {
+    /// The owner's turn of `sid`, whose act ran unasked and went through: its result's words.
+    async fn acted(&self, sid: &str, label: &str) -> String {
+        let res = self.owners_turn(sid, label).await;
+        assert_ne!(res.stop_reason, "awaiting_confirm", "{label}: {res:?}");
+        let last = self.results(sid).pop().unwrap();
+        assert_eq!(last.0, ResultStatus::Ok, "{label}: {}", last.1);
+        last.1
+    }
+}
+
 /// The inverse the last `github.acted` row recorded, as a call.
 fn inverse(r: &Rig) -> (String, Value) {
     let rows = r.rows("github.acted");
@@ -263,13 +292,7 @@ fn inverse(r: &Rig) -> (String, Value) {
 /// card is raised and undo.v2 raises nothing.
 #[tokio::test]
 async fn each_act_changes_github_and_its_recorded_inverse_undoes_it() {
-    let pr = |input: Value| {
-        let mut v = json!({"repo": REPO, "pr": 12});
-        v.as_object_mut()
-            .unwrap()
-            .extend(input.as_object().unwrap().clone());
-        v
-    };
+    let pr = on12;
     let reply = pr(json!({"thread": "PRRT_a", "body": "Renamed in the next commit."}));
     let del_reply = pr(json!({"comment": "PRRC_new1", "thread": "PRRT_a"}));
     let thread = pr(json!({"thread": "PRRT_a"}));
@@ -288,25 +311,10 @@ async fn each_act_changes_github_and_its_recorded_inverse_undoes_it() {
         ("github_comment_delete", del_own.clone()),
         ("github_pr_comment", repost.clone()),
     ];
-    let script = steps
-        .iter()
-        .enumerate()
-        .flat_map(|(i, (t, v))| call(&format!("t{i}"), t, v.clone()))
-        .collect();
-    let r = rig(script, unasked).await;
+    let r = rig(calls(&steps), unasked).await;
     r.gh.mine(REPO, 12, "IC_own", "An old note.", None);
     let sid = r.dm();
-    let (rr, s2) = (&r, sid.clone());
-    let go = move |label: &'static str| {
-        let (r, sid) = (rr, s2.clone());
-        async move {
-            let res = r.owners_turn(&sid, label).await;
-            assert_ne!(res.stop_reason, "awaiting_confirm", "{label}: {res:?}");
-            let last = r.results(&sid).pop().unwrap();
-            assert_eq!(last.0, ResultStatus::Ok, "{label}: {}", last.1);
-            last.1
-        }
-    };
+    let go = |label: &'static str| r.acted(&sid, label);
     // A reply, and its inverse.
     let said = go("reply").await;
     assert!(said.contains("Undo: github_comment_delete"), "{said}");
@@ -374,65 +382,42 @@ async fn each_act_changes_github_and_its_recorded_inverse_undoes_it() {
     }
 }
 
+/// What `a_delete_takes_only_the_owners_own…` tries to delete: a review reply of the owner's, his
+/// comment on another pull request, one holding a secret's value, the first comment of a thread he
+/// began, and a reviewer's comment.
+fn deletes_to_try(r: &Rig) {
+    r.gh.mine(REPO, 12, "PRRC_mine", "Done, thanks.", Some("PRRT_a"));
+    r.gh.mine(REPO, 13, "IC_other_pr", "Mine, elsewhere.", None);
+    r.gh.mine(REPO, 12, "IC_secret", &format!("oops: {KEY}"), None);
+    r.gh.thread(REPO, 12, "PRRT_m");
+    r.gh.st().comments.get_mut("PRRT_m_c0").unwrap().mine = true;
+    r.gh.mine(REPO, 12, "IC_theirs", "LGTM", None);
+    r.gh.st().comments.get_mut("IC_theirs").unwrap().mine = false;
+}
+
 /// A review reply of the owner's, deleted, is posted back in its own thread; a thread's first
 /// comment, another's comment, a comment of another pull request, a reply named with a thread it is
 /// not in, and a comment whose words hold a secret's value (which no act would post back) are not
 /// deleted, and GitHub hears no delete for them.
 #[tokio::test]
 async fn a_delete_takes_only_the_owners_own_and_a_review_reply_goes_back_to_its_thread() {
-    let at12 = |c: &str, t: Option<&str>| match t {
-        Some(t) => json!({"repo": REPO, "pr": 12, "comment": c, "thread": t}),
-        None => json!({"repo": REPO, "pr": 12, "comment": c}),
-    };
-    let script = [
-        call(
-            "t1",
-            "github_comment_delete",
-            at12("PRRC_mine", Some("PRRT_a")),
-        ),
-        call(
-            "t2",
+    let del = |c: &str| on12(json!({"comment": c}));
+    let del_in = |c: &str, t: &str| on12(json!({"comment": c, "thread": t}));
+    let steps = [
+        ("github_comment_delete", del_in("PRRC_mine", "PRRT_a")),
+        (
             "github_thread_reply",
-            json!({"repo": REPO, "pr": 12, "thread": "PRRT_a", "body": "Done, thanks."}),
+            on12(json!({"thread": "PRRT_a", "body": "Done, thanks."})),
         ),
-        call(
-            "t3",
-            "github_comment_delete",
-            at12("PRRT_m_c0", Some("PRRT_m")),
-        ),
-        call("t4", "github_comment_delete", at12("IC_theirs", None)),
-        call("t5", "github_comment_delete", at12("IC_other_pr", None)),
-        call(
-            "t6",
-            "github_thread_resolve",
-            json!({"repo": REPO, "pr": 12, "thread": "PRRT_b"}),
-        ),
-        call(
-            "t7",
-            "github_comment_delete",
-            at12("PRRC_new1", Some("PRRT_m")),
-        ),
-        call("t8", "github_comment_delete", at12("IC_secret", None)),
-    ]
-    .concat();
-    let r = rig(script, unasked).await;
-    r.gh.mine(REPO, 12, "PRRC_mine", "Done, thanks.", Some("PRRT_a"));
-    r.gh.mine(REPO, 13, "IC_other_pr", "Mine, elsewhere.", None);
-    r.gh.mine(REPO, 12, "IC_secret", &format!("oops: {KEY}"), None);
-    // A thread the owner began: its first comment is his.
-    r.gh.thread(REPO, 12, "PRRT_m");
-    r.gh.st().comments.get_mut("PRRT_m_c0").unwrap().mine = true;
-    r.gh.st().comments.insert(
-        "IC_theirs".into(),
-        super::fake::Comment {
-            repo: REPO.into(),
-            pr: 12,
-            body: "LGTM".into(),
-            mine: false,
-            review: false,
-            reply_to: None,
-        },
-    );
+        ("github_comment_delete", del_in("PRRT_m_c0", "PRRT_m")),
+        ("github_comment_delete", del("IC_theirs")),
+        ("github_comment_delete", del("IC_other_pr")),
+        ("github_thread_resolve", on12(json!({"thread": "PRRT_b"}))),
+        ("github_comment_delete", del_in("PRRC_new1", "PRRT_m")),
+        ("github_comment_delete", del("IC_secret")),
+    ];
+    let r = rig(calls(&steps), unasked).await;
+    deletes_to_try(&r);
     let sid = r.dm();
     r.owners_turn(&sid, "delete it").await;
     assert_eq!(
