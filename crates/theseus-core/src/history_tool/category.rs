@@ -253,8 +253,8 @@ fn fold(s: &str) -> String {
 
 /// The edit distance between two short strings (64 characters of each at most).
 fn distance(a: &str, b: &str) -> usize {
-    let (a, b): (Vec<char>, Vec<char>) =
-        (a.chars().take(64).collect(), b.chars().take(64).collect());
+    let a: Vec<char> = a.chars().take(64).collect(); // plain cut: a bound on a ranking's work, never shown
+    let b: Vec<char> = b.chars().take(64).collect(); // plain cut: the same bound
     let mut row: Vec<usize> = (0..=b.len()).collect();
     for (i, x) in a.iter().enumerate() {
         let mut prev = row[0];
