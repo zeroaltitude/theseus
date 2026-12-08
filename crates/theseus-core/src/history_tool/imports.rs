@@ -201,7 +201,7 @@ pub(super) async fn read(
     };
     let source = a.source.as_deref().map(str::trim).filter(|s| !s.is_empty());
     let scope = Scope {
-        book,
+        book: book.clone(),
         source: source.map(str::to_string),
         ids: held.as_ref().map(|(ids, _)| ids.clone()),
         narrow: narrow.clone(),
@@ -334,7 +334,9 @@ pub(super) fn render(
 
 /// What a page says of the narrowing the call gave: its label, source, include and exclude, as the call named them.
 fn narrowing(a: &HistoryArgs, cuts: &crate::scrub::Cuts) -> String {
-    let some = |s: &Option<String>| s.as_deref().map(str::trim).filter(|s| !s.is_empty());
+    fn some(s: &Option<String>) -> Option<&str> {
+        s.as_deref().map(str::trim).filter(|s| !s.is_empty())
+    }
     let mut said = String::new();
     if let Some(l) = some(&a.label) {
         said.push_str(&format!(", filed under {}", cut(l, 80, cuts)));

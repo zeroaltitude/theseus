@@ -24,6 +24,7 @@ use crate::view::{Anchor, Handle, PointOfView, Present};
 mod category;
 mod edges;
 mod every;
+mod filters;
 mod fold;
 mod handles;
 mod kept;
