@@ -510,6 +510,14 @@ mod tests {
             let from = k(key, "50.0");
             real(&[&from]);
             assert_eq!(needs(&from, &k(key, "40.0")), Needs::Card, "{key} tighter");
+            assert_eq!(
+                needs(&from, &from.replace("50.0", "50.0000001")),
+                Needs::Card,
+                "{key} the same micro-dollars"
+            );
+            assert!(press::press_replaces_code(
+                &between(&from, &k(key, "9.0"))[0].path
+            ));
             assert_eq!(needs(&k(key, "40.0"), &from), Needs::Card, "{key} raised");
             for v in ["0.0000004", "0.0000005", "0.0000006", "0.000001"] {
                 let micros = theseus_kernel::usd_to_micros(v.parse().unwrap());
@@ -528,6 +536,18 @@ mod tests {
         real(&[&hard("10"), &hard("0")]);
         assert_eq!(needs(&hard("10"), &hard("0")), Needs::Card, "0 never stops");
         assert_eq!(needs(&hard("5"), &hard("10")), Needs::Card);
+        assert_eq!(needs(&hard("10"), &hard("5")), Needs::Card, "a lower stop");
+        assert_eq!(
+            needs(&hard("0"), &hard("5")),
+            Needs::Card,
+            "from never to a stop"
+        );
+        let step = |v: &str| k("daily_notice_step_usd", v);
+        assert_eq!(
+            needs(&step("200.0"), &step("100.0")),
+            Needs::Card,
+            "every spend key"
+        );
         let day = |v: &str| format!("[self.budget]\nday_usd = {v}\n");
         assert_eq!(
             needs(&day("5.0"), &day("3.0")),
