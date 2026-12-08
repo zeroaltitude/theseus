@@ -63,6 +63,35 @@ fn script(req: &ProviderRequest, mode: &str) -> Scripted {
     match mode.split('|').collect::<Vec<_>>().as_slice() {
         ["open", budget] => create(budget.parse().unwrap()),
         ["update", id, v, to, said] => update(id, v, to, said),
+        // Two calls in one turn on the same words.
+        ["twice", id, v, first, second, said] => Scripted::tools(
+            "Changing it twice.",
+            &[
+                (
+                    "u1",
+                    "task_update",
+                    json!({"id": id, "version": v.parse::<u64>().unwrap(),
+                           "patch": {"budget_usd": first.parse::<f64>().unwrap()}, "said": said}),
+                ),
+                (
+                    "u2",
+                    "task_update",
+                    json!({"id": id, "version": v.parse::<u64>().unwrap(),
+                           "patch": {"budget_usd": second.parse::<f64>().unwrap()}, "said": said}),
+                ),
+            ],
+        ),
+        // A second task under the same conversation.
+        ["second"] => Scripted::tools(
+            "Another.",
+            &[(
+                "t_two",
+                "task_create",
+                json!({"brief": "TASKBRIEF Another job.", "title": "Other card", "budget_usd": 2.0,
+                       "fidelity_ack": true,
+                       "arrangement": {"pieces": [{"quote": "build the tide card for Wrenfield", "role": "objective"}]}}),
+            )],
+        ),
         _ => Scripted::text("Noted."),
     }
 }
@@ -228,31 +257,62 @@ async fn no_cited_message_or_an_old_one_keeps_the_card() {
     assert_eq!(the_task(&r).1.budget.limit_micros, micros(9.0));
 }
 
-/// His message is spent by the act: the same words cannot raise it again.
+/// His message is spent by the act: in the same turn a second call on the same words goes to the card.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_consumed_message_cannot_raise_a_budget_twice() {
     let r = rig(false, limit_10);
     let (sid, _) = opened(&r, 9.0).await;
     let (rec, _) = the_task(&r);
-    let (res, _) = r
-        .turn(&sid, &format!("update|{}|{}|18|{QUOTE}", rec.id, rec.version), WORDS)
+    let mode = format!("twice|{}|{}|18|36|{QUOTE}", rec.id, rec.version);
+    let (res, _) = r.turn(&sid, &mode, WORDS).await;
+    assert!(res.awaiting_confirm.is_some(), "the second call asks: {res:?}");
+    assert_eq!(the_task(&r).1.budget.limit_micros, micros(18.0), "only the first applied");
+    assert_eq!(changes(&r).len(), 1);
+    // And words of an earlier turn are no word of a later one's.
+    let (rec, _) = the_task(&r);
+    let (later, _) = r
+        .turn(&sid, &format!("update|{}|{}|36|{QUOTE}", rec.id, rec.version), "and again, please")
         .await;
-    assert!(res.awaiting_confirm.is_none(), "{res:?}");
+    assert!(later.awaiting_confirm.is_some(), "an old message: the card");
     assert_eq!(the_task(&r).1.budget.limit_micros, micros(18.0));
-    // A second raise on the same words, in the same turn's exchange, goes to the card.
-    let r2 = rig(false, limit_10);
-    let (sid2, _) = opened(&r2, 9.0).await;
-    let (rec2, _) = the_task(&r2);
-    let (a, _) = r2
-        .turn(&sid2, &format!("update|{}|{}|18|{QUOTE}", rec2.id, rec2.version), WORDS)
-        .await;
-    assert!(a.awaiting_confirm.is_none());
-    let (rec2, _) = the_task(&r2);
-    let (b, _) = r2
-        .turn(&sid2, &format!("update|{}|{}|36|{QUOTE}", rec2.id, rec2.version), "and again")
-        .await;
-    assert!(b.awaiting_confirm.is_some(), "the old message is not this turn's");
-    assert_eq!(the_task(&r2).1.budget.limit_micros, micros(18.0));
+}
+
+/// With two tasks running, "that budget" is no one's: the words do not apply, the card asks.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn his_words_need_one_task_they_can_be_about() {
+    let r = rig(false, limit_10);
+    let (sid, _) = opened(&r, 9.0).await;
+    let (rec, _) = the_task(&r);
+    r.turn(&sid, "second", "and one more, START: build the tide card for Wrenfield").await;
+    let mode = format!("update|{}|{}|18|{QUOTE}", rec.id, rec.version);
+    let (res, _) = r.turn(&sid, &mode, WORDS).await;
+    assert!(res.awaiting_confirm.is_some(), "two tasks: the card");
+    assert_eq!(the_task(&r).1.budget.limit_micros, micros(9.0));
+}
+
+/// An agent's process is not the owner at the card: its yes to a budget change is refused, the
+/// question keeps waiting, and the owner's own yes counts.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_agents_yes_to_a_budget_change_is_refused() {
+    let r = rig(false, limit_10);
+    let (sid, _) = opened(&r, 9.0).await;
+    let (rec, _) = the_task(&r);
+    let mode = format!("update|{}|{}|40|{QUOTE}", rec.id, rec.version);
+    let (res, _) = r.turn(&sid, &mode, WORDS).await;
+    let corr = res.awaiting_confirm.clone().expect("the card");
+    let agent = crate::approval::Answerer {
+        label: "agent:claude".into(),
+        surface: crate::approval::Surface::Cli,
+        discord: None,
+        agent: Some("claude".into()),
+    };
+    let e = r.core.confirm_action(&corr, true, None, agent).unwrap_err();
+    assert!(e.to_string().contains("only the owner answers it"), "{e:#}");
+    assert_eq!(the_task(&r).1.budget.limit_micros, micros(9.0), "nothing changed");
+    assert!(
+        r.core.kernel.pending_confirms().unwrap().iter().any(|a| a.correlation_id == corr),
+        "it still waits"
+    );
 }
 
 /// Another speaker's turn: his words are not the owner's, so the card is raised.
@@ -286,14 +346,23 @@ async fn a_task_cannot_raise_its_own_budget() {
     assert!(changes(&r).is_empty());
 }
 
-/// Lowering: allowed, even below what the task has spent; it only notifies.
+/// Lowering: his words name half of the budget; it applies, with no card.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn his_words_can_lower_a_budget_below_the_spend() {
+async fn his_words_can_lower_a_budget() {
     let r = rig(false, limit_10);
     let (sid, _) = opened(&r, 9.0).await;
     let (rec, _) = the_task(&r);
+    let mode = format!("update|{}|{}|4.5|half of that budget", rec.id, rec.version);
     let (res, _) = r
-        .turn(&sid, &format!("update|{}|{}|4.5|{QUOTE}", rec.id, rec.version), "I'm good with half of that budget, it is plenty")
+        .turn(&sid, &mode, "I'm good with half of that budget, it is plenty")
         .await;
-    let _ = res;
+    assert!(res.awaiting_confirm.is_none(), "{res:?}");
+    assert!(res.output.contains("Lowered task"), "{}", res.output);
+    let (_, task) = the_task(&r);
+    assert_eq!(task.budget.limit_micros, micros(4.5));
+    assert_eq!(
+        parent_of(&r, &task).budget.reservations.get(&theseus_kernel::carve_key(&task.id)),
+        Some(&micros(4.5))
+    );
+    assert_eq!(changes(&r).len(), 1);
 }

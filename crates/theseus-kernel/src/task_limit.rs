@@ -16,7 +16,11 @@
 //!   not lift the stop of the conversation the task is under.
 //! - **Under a limit that asks**, a raise is carved from what the parent has
 //!   left, as a task opens, and is refused with the figures when it has less.
-//! - A task that ended has no budget to change.
+//! - **In flight is kept.** A cut never gives the parent back what the task has dispatched
+//!   (its reserved calls and unknown holds): the carve keeps that much until the calls settle,
+//!   and `carry` then trims it to what is left.
+//! - A task that ended has no budget to change. A change to the figure the task has is no change:
+//!   nothing is written (`unchanged`), so a call run again after a crash writes only its own records.
 
 use anyhow::{bail, Result};
 use serde_json::json;
@@ -39,6 +43,10 @@ pub struct LimitChanged {
     pub past_parent: bool,
     /// A budget question the raise withdrew, so the task goes on.
     pub withdrew: Option<String>,
+    /// The task already had that limit: nothing was written, so a call run
+    /// again after a crash finds its change made and writes only its own
+    /// records.
+    pub unchanged: bool,
 }
 
 impl Kernel {
@@ -73,7 +81,15 @@ impl Kernel {
             .ok_or_else(|| KernelError::UnknownExecution(parent_id.clone()))?;
         let from = task.budget.limit_micros;
         if to == from {
-            bail!("task {task_id}'s budget is {} already", usd(from));
+            return Ok(LimitChanged {
+                spent: task.budget.spent_micros,
+                past_parent: to > parent.budget.limit_micros,
+                task,
+                from,
+                to,
+                withdrew: None,
+                unchanged: true,
+            });
         }
         if to > from && !self.overdraws(&task) {
             let room = self.room(&parent);
@@ -88,10 +104,17 @@ impl Kernel {
             }
         }
         let now = self.now_ms();
-        // The parent's carve is what the task can still spend.
+        // The parent's carve is what the task can still spend, and never less than what it holds in
+        // flight: a cut does not give back money a dispatched call may still settle at.
         let key = carve_key(&task.id);
         let old = parent.budget.reservations.get(&key).copied().unwrap_or(0);
-        let still = to.saturating_sub(task.budget.spent_micros);
+        let in_flight = task
+            .budget
+            .reserved_micros
+            .saturating_add(task.budget.held_unknown_micros);
+        let still = to
+            .saturating_sub(task.budget.spent_micros)
+            .max(in_flight);
         let carved = match to > from {
             true => old.saturating_add(to - from).min(still),
             false => old.min(still),
@@ -130,6 +153,7 @@ impl Kernel {
             to,
             past_parent,
             withdrew: followed.withdrew,
+            unchanged: false,
         })
     }
 }

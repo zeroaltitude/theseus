@@ -95,7 +95,9 @@ fn a_budget_change_that_is_refused_writes_nothing() {
     let before = w.kernel.store().last_position();
     let said = |r: anyhow::Result<crate::task_limit::LimitChanged>| format!("{:#}", r.unwrap_err());
     assert!(said(w.kernel.change_task_limit(&t.id, 0, "x")).contains("more than $0"));
-    assert!(said(w.kernel.change_task_limit(&t.id, 80_000, "x")).contains("already"));
+    let same = w.kernel.change_task_limit(&t.id, 80_000, "x").unwrap();
+    assert!(same.unchanged, "the figure it has is no change");
+    assert_eq!(w.kernel.store().last_position(), before, "and writes nothing");
     assert!(said(w.kernel.change_task_limit(&parent.id, 10, "x")).contains("not a task"));
     assert!(said(w.kernel.change_task_limit("exe_nope", 10, "x")).contains("exe_nope"));
     w.kernel.cancel_execution(&t.id, "operator").unwrap();
@@ -120,4 +122,24 @@ fn under_a_limit_that_asks_a_raise_needs_what_the_parent_has_left() {
     assert_eq!(exec(&w, &parent.id).budget.available(), 0);
     w.kernel.change_task_limit(&t.id, 30_000, "x").unwrap();
     assert_eq!(exec(&w, &parent.id).budget.available(), 70_000);
+}
+
+/// A cut does not give back what the task has in flight: a call dispatched at $70 may still settle
+/// at $70, so the carve keeps it until it settles, and then `carry` trims it.
+#[test]
+fn a_cut_keeps_what_the_task_has_in_flight() {
+    let w = world_with(limited(100_000));
+    let (_, parent, g) = following(&w);
+    let t = open(&w, &g, 80_000);
+    let tg = w.kernel.admit(&t.id).unwrap();
+    let call = dispatched(&w, &tg, PROVIDER_TOOL, 70_000);
+    w.kernel.change_task_limit(&t.id, 10_000, "x").unwrap();
+    assert_eq!(carve(&w, &parent.id, &t.id), Some(70_000), "the call may settle at 70,000");
+    assert_eq!(exec(&w, &parent.id).budget.available(), 30_000);
+    w.kernel
+        .accept_completion(&completion(&call.correlation_id, Outcome::Succeeded, Some(65_000)))
+        .unwrap();
+    assert_eq!(exec(&w, &parent.id).budget.spent_micros, 65_000);
+    assert_eq!(carve(&w, &parent.id, &t.id), None, "settled: nothing is left to carve");
+    drop(tg);
 }

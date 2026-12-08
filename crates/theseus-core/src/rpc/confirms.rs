@@ -1006,7 +1006,14 @@ impl Core {
             // answer on the CLI to a question that spends or changes either
             // is refused, and the question keeps waiting.
             Act::Answer { action, .. }
-                if who.agent.is_some() && crate::approval::owners_alone(&action.tool) =>
+                if who.agent.is_some()
+                    && crate::approval::owners_alone_call(
+                        &action.tool,
+                        action
+                            .proposal
+                            .as_ref()
+                            .map_or(&serde_json::Value::Null, |p| &p.args),
+                    ) =>
             {
                 Err(
                     "this spends money or changes AWS, so only the owner answers it: press it in \

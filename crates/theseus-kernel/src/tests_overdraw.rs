@@ -231,3 +231,32 @@ fn a_notifying_limit_stops_at_its_hard_multiple() {
     assert!(hard_stopped(plan(&w, &g, PROVIDER_TOOL, 20_000_000)).is_none());
     assert!(over_budget(r));
 }
+
+/// A task of a task asks at its own limit, but the conversation's hard multiple still reads the chain
+/// above it, and what is in flight below the conversation counts: its own calls and its tasks'.
+#[test]
+fn a_task_of_a_task_and_the_calls_in_flight_below_count_against_the_conversations_stop() {
+    let w = world_with(notifying(100_000));
+    let (_, root, g) = following(&w);
+    // A task asked for 50x the conversation's limit, and a task of that task under it.
+    let a = w
+        .kernel
+        .open_task(&g, &new_id("act"), 5_000_000, None, false, |_| Ok(vec![]))
+        .unwrap()
+        .task;
+    let ag = w.kernel.admit(&a.id).unwrap();
+    let b = w
+        .kernel
+        .open_task(&ag, &new_id("act"), 4_000_000, None, false, |_| Ok(vec![]))
+        .unwrap()
+        .task;
+    assert!(!w.kernel.overdraws(&b), "a task of a task asks at its own limit");
+    let bg = w.kernel.admit(&b.id).unwrap();
+    // The conversation's cap is 1,000,000. Its own call in flight (300,000), a sibling-side call in
+    // its first task (400,000) and this one's 300,000 reach it exactly; one more unit stops it.
+    plan(&w, &g, PROVIDER_TOOL, 300_000).unwrap();
+    plan(&w, &ag, PROVIDER_TOOL, 400_000).unwrap();
+    plan(&w, &bg, PROVIDER_TOOL, 300_000).expect("exactly to the stop fits");
+    let stop = hard_stopped(plan(&w, &bg, PROVIDER_TOOL, 1)).expect("the conversation's stop");
+    assert_eq!((stop.limit, stop.cap()), (root.budget.limit_micros, 1_000_000), "{stop}");
+}

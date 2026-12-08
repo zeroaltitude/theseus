@@ -130,6 +130,7 @@ pub fn by_words(tc: &TurnCtx<'_>, input: &Value) -> Result<String, Why> {
     let all = super::all(tc.store).map_err(|_| "the task graph cannot be read")?;
     let rec = super::resolve(&all, &i.id).map_err(|_| "the call does not name one task")?;
     let now = limit_of(tc, rec).ok_or("the task has no running session")?;
+    sole_task(tc, rec)?;
     if ev.is_task() {
         return Err("a task's own session never changes a budget on words");
     }
@@ -156,6 +157,14 @@ pub fn by_words(tc: &TurnCtx<'_>, input: &Value) -> Result<String, Why> {
     };
     if !current {
         return Err("the message is not one of this turn's own");
+    }
+    // A message he sent after it may take it back: only the last of the exchange is a yes.
+    let last = match ev.exchange() {
+        Ok(Some(ex)) => ex.messages.last().cloned().or(ex.ask),
+        _ => None,
+    };
+    if last.as_deref() != Some(said) {
+        return Err("he said more after that message");
     }
     if spent(tc, said) {
         return Err("that message has authorised a change already");
@@ -199,6 +208,24 @@ fn said_node(ev: &Records<'_>, said: &str) -> Option<String> {
     }
 }
 
+/// His words are about this task: it is this conversation's own, and the only one of its tasks
+/// that has not ended, so "that budget" and "it" can mean no other.
+fn sole_task(tc: &TurnCtx<'_>, rec: &TaskRecord) -> Result<(), Why> {
+    let id = super::execution_of(rec).ok_or("the task has no running session")?;
+    let open = tc
+        .kernel
+        .open_tasks()
+        .map_err(|_| "the open tasks cannot be read")?;
+    let mine: Vec<&theseus_kernel::Execution> = open
+        .iter()
+        .filter(|t| t.parent.as_deref() == Some(tc.execution_id))
+        .collect();
+    match mine.as_slice() {
+        [only] if only.id == id => Ok(()),
+        _ => Err("this conversation has no one task running that his words can be about"),
+    }
+}
+
 /// The task's budget as it stands: its execution's limit.
 fn limit_of(tc: &TurnCtx<'_>, rec: &TaskRecord) -> Option<Micros> {
     let id = super::execution_of(rec)?;
@@ -215,37 +242,46 @@ fn spent(tc: &TurnCtx<'_>, node: &str) -> bool {
     )
 }
 
-/// Whether `his` names `to`: a figure that is it, to the cent, or a factor
-/// of `now` that works out to it, to a hundredth.
+/// Whether `his` names `to`: the one dollar figure it holds, to the cent, or the one factor of
+/// `now` it holds, to a hundredth.
 ///
-/// A message that says no anywhere in it names nothing: "don't double it" and
-/// "no, not $18" must never read as the figure they refuse, and a yes that
-/// carries a "not" goes to the card, the safe side.
+/// A message that says no anywhere in it names nothing ("don't double it", "no, not $18"), and a
+/// yes that carries a "not" goes to the card, the safe side. So does a message with two figures
+/// ("the invoice is $100; make it $18"), two different factors, or a figure and a factor: which one
+/// is the budget is a thing only he can say, at the card.
 pub fn names(his: &str, to: Micros, now: Micros) -> bool {
     let cent = 10_000;
     if negated(his) {
         return false;
     }
-    figures(his)
-        .iter()
-        .any(|f| usd_to_micros(*f).abs_diff(to) <= cent)
-        || factors(his).iter().any(|k| {
+    let (mut figs, mut facs) = (figures(his), factors(his));
+    figs.sort_by(f64::total_cmp);
+    figs.dedup_by(|a, b| (*a - *b).abs() < 0.005);
+    facs.sort_by(f64::total_cmp);
+    facs.dedup();
+    match (figs.as_slice(), facs.as_slice()) {
+        ([f], []) => usd_to_micros(*f).abs_diff(to) <= cent,
+        ([], [k]) => {
             let want = (now as f64 * k).round();
             (want - to as f64).abs() <= (want / 100.0).max(cent as f64)
-        })
+        }
+        _ => false,
+    }
 }
 
 /// Whether a message refuses anything: a negation, a stop, a swap.
 fn negated(text: &str) -> bool {
     text.to_lowercase()
+        .replace(['\u{2019}', '\u{2018}', '`', '\u{b4}'], "'")
         .split(|c: char| !(c.is_alphanumeric() || c == '\''))
         .any(|w| {
-            matches!(
-                w,
-                "no" | "not" | "never" | "nor" | "without" | "stop" | "instead" | "cancel"
-                    | "don't" | "dont" | "doesn't" | "won't" | "can't" | "cannot" | "shouldn't"
-                    | "wouldn't" | "isn't" | "aren't" | "didn't" | "n't"
-            )
+            w.ends_with("n't")
+                || matches!(
+                    w,
+                    "no" | "not" | "never" | "nor" | "without" | "stop" | "instead" | "cancel"
+                        | "dont" | "wont" | "cant" | "cannot" | "hold" | "wait" | "except"
+                        | "but" | "unless" | "rather"
+                )
         })
 }
 
@@ -381,33 +417,49 @@ pub fn run<'a>(
         }
     }
     let past = past_note(tc, &exec, &changed);
-    done.text = match changed.to < changed.from {
-        true => format!(
-            "Lowered task {}'s budget from {} to {}.{}",
+    done.text = match (changed.unchanged, changed.to < changed.from) {
+        (true, _) => format!(
+            "Task {}'s budget is {} already; nothing was changed.",
             crate::task::short(&rec.session.clone().unwrap_or_default()),
-            usd(changed.from),
-            usd(changed.to),
-            match changed.spent > changed.to {
-                true => format!(
-                    " It has spent {} already, past the new budget: it notifies at its next \
-                     check and goes on, and the hard multiple still stops it.",
-                    usd(changed.spent)
-                ),
-                false => String::new(),
-            }
+            usd(changed.to)
         ),
-        false => format!(
-            "Raised task {}'s budget from {} to {} ({} spent so far).{past}",
-            crate::task::short(&rec.session.clone().unwrap_or_default()),
-            usd(changed.from),
-            usd(changed.to),
-            usd(changed.spent)
-        ),
+        (_, lowered) => change_text(&rec, &changed, lowered, &past),
     };
     done.meta = json!({"task": rec.id, "execution": exec, "from_usd": micros_to_usd(changed.from),
         "to_usd": micros_to_usd(changed.to), "spent_usd": micros_to_usd(changed.spent),
         "past_parent_limit": changed.past_parent, "by_words": words.is_ok()});
     Ok(done)
+}
+
+/// The result of a raise or a cut, in the words the model passes on.
+fn change_text(
+    rec: &TaskRecord,
+    c: &theseus_kernel::LimitChanged,
+    lowered: bool,
+    past: &str,
+) -> String {
+    let short = crate::task::short(rec.session.as_deref().unwrap_or_default());
+    match lowered {
+        true => format!(
+            "Lowered task {short}'s budget from {} to {}.{}",
+            usd(c.from),
+            usd(c.to),
+            match c.spent > c.to {
+                true => format!(
+                    " It has spent {} already, past the new budget: it notifies at its next check \
+                     and goes on, and the hard multiple of the new budget still stops it.",
+                    usd(c.spent)
+                ),
+                false => String::new(),
+            }
+        ),
+        false => format!(
+            "Raised task {short}'s budget from {} to {} ({} spent so far).{past}",
+            usd(c.from),
+            usd(c.to),
+            usd(c.spent)
+        ),
+    }
 }
 
 /// A node that is the owner's own message of this conversation.

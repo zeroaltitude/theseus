@@ -253,6 +253,15 @@ pub(crate) fn owners_alone(tool: &str) -> bool {
     tool == theseus_kernel::BUDGET_TOOL || (tool.starts_with("aws.") && !AWS_READS.contains(&tool))
 }
 
+/// `owners_alone`, for a call whose input says more than its name does: a running task's budget
+/// (`task.update { patch: { budget_usd } }`, issue 90) is money, so an agent's yes to its card is
+/// refused as the budget question's is.
+pub(crate) fn owners_alone_call(tool: &str, input: &serde_json::Value) -> bool {
+    owners_alone(tool)
+        || (tool == crate::task_graph::tools::UPDATE
+            && crate::task_graph::budget::is_budget(input))
+}
+
 /// Where a Discord card says an approval can also be answered: the owner's
 /// own surfaces, both private places (`web_on`: `[web] enabled`).
 pub fn elsewhere(web_on: bool) -> &'static str {
