@@ -155,6 +155,7 @@ async fn the_total_is_what_budgets_lists_as_lifetime_to_the_cent() {
 /// a second accounting row names it; a failed turn has no model; a turn with no known cost is counted and not
 /// priced; the costliest groups come first, and what a limit leaves out is counted and summed.
 #[test]
+#[expect(clippy::too_many_lines, reason = "shape budget: split it")]
 fn windows_days_models_duplicates_and_limits() {
     let (core, _dir) = core_with(vec![]);
     let (s1, s2) = (session(&core), session(&core));
@@ -378,6 +379,7 @@ fn an_imported_session_has_no_cost_recorded_and_is_never_zero() {
 /// is `unknown`); a topic is each topic the session holds, counted in each (so the groups may add to more than
 /// the total, which says so); a place is the exchange's, else where the session speaks.
 #[test]
+#[expect(clippy::too_many_lines, reason = "shape budget: split it")]
 fn person_topic_and_place_come_from_the_exchange_and_the_memberships() {
     let (core, _dir) = core_with(vec![]);
     let ada = core

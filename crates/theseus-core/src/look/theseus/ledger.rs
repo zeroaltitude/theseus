@@ -501,20 +501,34 @@ fn counted(core: &Core, a: &Ask, by: Count, cuts: &Cuts, outside: &Cell<bool>) -
     }
     let more = list.len().saturating_sub(GROUPS);
     for (key, g) in list.iter().take(GROUPS) {
-        let name = match by {
-            Count::Tool => ident(core, key, cuts, outside),
-            _ => cut(key, NAME_CHARS, cuts),
-        };
-        let _ = write!(out, "- {name} · {}", g.n);
-        if let Some((_, at, kind, cause)) = &g.newest {
-            let _ = write!(out, " · newest {kind} {}: {cause}", when(*at));
-        }
-        out.push('\n');
+        out.push_str(&group_line(core, by, key, g, cuts, outside));
     }
     if more > 0 {
         let _ = writeln!(out, "… and {more} more");
     }
     out
+}
+
+/// One group of a count: its name (a tool's is an identifier of the server's, so it may be quoted), its rows,
+/// and the newest cause among them.
+fn group_line(
+    core: &Core,
+    by: Count,
+    key: &str,
+    g: &Group,
+    cuts: &Cuts,
+    outside: &Cell<bool>,
+) -> String {
+    let name = match by {
+        Count::Tool => ident(core, key, cuts, outside),
+        _ => cut(key, NAME_CHARS, cuts),
+    };
+    let mut line = format!("- {name} · {}", g.n);
+    if let Some((_, at, kind, cause)) = &g.newest {
+        let _ = write!(line, " · newest {kind} {}: {cause}", when(*at));
+    }
+    line.push('\n');
+    line
 }
 
 /// The tool a row is about: its own `tool`, else its producer's (`harness:proc.run` is `proc.run`).
