@@ -41,6 +41,7 @@ joined, a task, a shared channel: refused; his DM and the terminal: allowed as b
   anywhere. It is a separate gate from the wall.
 - **Shared places** (places the owner has not marked private) keep the public tools only.
 - **Every other user of `capture::owner_alone`** keeps its meaning (the terminal and an owner's DM; a guild channel is
-  never "alone"): see "Left alone" in `~/reports/theseus-b237-wall/report.md` for each and why: the owner's own words
-  as standing records, the observer's cards, `self.file` and `self.pause`, the secret's typed value, the reply hold
-  and the capture judge. The wall alone changed.
+  never "alone"). Each acts on the owner's words or shows what is private to him, and a trusted channel has other
+  writers whose words can be mixed into a turn: the owner's own words as standing records, the observer's cards,
+  `self.file` and `self.pause` (each with a wall of its own), the secret's typed value, the reply hold and the capture
+  judge. The owner can revisit them one by one. The wall alone changed.

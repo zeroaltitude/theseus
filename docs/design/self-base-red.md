@@ -97,8 +97,11 @@ edit an existing test, held by the keel guard and the reviews only, as before th
 
 ## Line 4: the view's own faults
 
-What the 2026-11-27 and 2026-12-03 reds were, and what is repaired: `~/reports/theseus-b232-selfheal/step1.md` (the
-classification), summarised in `crates/theseus-core/src/sandbox/self_build.rs`'s record of what the view holds.
+What the 2026-11-27 and 2026-12-03 reds were, and what is repaired. All 19 were gone on main when they were classified:
+fourteen join tests met the view's older git (a merge-tree option it lacks; the test helper now merges in a throwaway
+tree on every git), three sign-in tests read the host's kernel (they now say whether their host is WSL), one was a flake
+that did not recur in three full runs, and one test assumed a developer's directory the view does not hold (it now sets
+its own). `crates/theseus-core/src/sandbox/self_build.rs`'s record of what the view holds summarises it.
 
 ## Residual risks, stated
 
