@@ -9,8 +9,12 @@ it is and with the better one of issue 97, and neither depends on the other.
 ## One judgment of the call's content: `call_kind.v1`
 
 A new Jev pack, asked about a program call (`proc.run`, one command or a batch's steps) and nothing else. Its state is
-the call's command whole (a `bash -c` script is read to its end, cut in the middle past the state's cap, where the undo
-state clips each word at 200 characters) and the groups standing in the call's conversation. Four questions:
+the call's command whole (a `bash -c` script is read to its end, where the undo state clips each word at 200
+characters) and the groups standing in the call's conversation. For a group it is judged on what runs, as the owner's
+card shows it: the plan's summary (each step and the directory it runs in, resolved; `command` as the line it runs) and
+the call's environment, and the group keeps its own call in exactly those words. A state cut or dropped anywhere groups
+nothing (its cap is 12,000 tokens), and a call too long to be shown whole as a group's call offers no group. Four
+questions:
 
 | Question | Kind | What reads it | Its bar |
 |---|---|---|---|
@@ -61,7 +65,8 @@ lose something there with no copy, which is the owner's word each time), and the
   with the group's own call beside it, says at each question's confirm bar that the call is of the group's kind, the same as the
   group's call (the same repository or project, nothing beyond it), and not final. A covered call runs under the
   order's own word, at least `notify`, with a notice naming the group and how to end it; a `group.covered` row records
-  the judgment that read it and the one the group was granted on.
+  the judgment that read it and the one the group was granted on. The standing groups and the injection flag are read
+  again once the answer comes, so a group ended or lapsed while the judgment ran covers nothing.
 - **What it never covers.** A call of another kind, of kind `other` or `local`, judged final or unsure of it, or under any confirm bar; a call of
   another conversation, or of a task a conversation started (another session); a call another layer makes wait (the
   floor, a place's ceiling, a tightening, a granted secret, `[policy.tools]`, `proc.sudo`, the acts' own ask: no

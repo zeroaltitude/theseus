@@ -79,6 +79,15 @@ fn a_stale_offer_or_a_full_session_offers_nothing() {
     );
 }
 
+/// A call too long to be shown whole as a group's call offers no group: a group's call is never cut.
+#[test]
+fn a_call_too_long_to_show_whole_offers_no_group() {
+    let b = Board::default();
+    let long = "x".repeat(super::CALL_CHARS + 1);
+    b.offer("s1", "c1", Kind::ReviewPosts, &long, "jdg_1");
+    assert_eq!(b.offered("s1", "c1", theseus_protocol::now_unix_ms()), None);
+}
+
 /// Ending a group takes it off at once; an id nothing stands under ends nothing.
 #[test]
 fn the_owners_end_takes_a_group_off_at_once() {

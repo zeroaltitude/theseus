@@ -47,8 +47,9 @@ pub const MAX_GROUPS: usize = theseus_judge::builders::CALL_KIND_GROUPS;
 pub const OFFER_TTL_MS: u64 = 24 * 3_600_000;
 /// The most offers kept at once, across conversations; the oldest go first.
 const MAX_OFFERS: usize = 256;
-/// A group's call as Jev and the owner read it, at most, in characters.
-pub const CALL_CHARS: usize = 1_500;
+/// A group's call as Jev and the owner read it, at most, in characters: the state's own bound for it, so a group's
+/// call is never cut.
+pub const CALL_CHARS: usize = theseus_judge::builders::GROUP_CALL_CHARS;
 
 /// A covered call's notice `setting` begins so.
 pub const SETTING: &str = "ran under a group you allowed: ";
@@ -113,7 +114,9 @@ impl Board {
             .collect()
     }
 
-    /// A raised call's offer, for its card: `call` is the call's digest ([`digest`]).
+    /// A raised call's offer, for its card: `call` is the call's digest ([`digest`]), `summary` the words the call was
+    /// judged in, which the group keeps whole. A call whose words are past [`CALL_CHARS`] offers nothing: a group's
+    /// call is never shown to a later judgment cut (review r1).
     pub(crate) fn offer(
         &self,
         session: &str,
@@ -122,6 +125,9 @@ impl Board {
         summary: &str,
         judgment: &str,
     ) {
+        if summary.chars().count() > CALL_CHARS {
+            return;
+        }
         let now = theseus_protocol::now_unix_ms();
         let mut all = self.offers.lock().unwrap();
         all.retain(|_, o| now.saturating_sub(o.at_ms) < OFFER_TTL_MS);
@@ -138,7 +144,7 @@ impl Board {
             (session.to_string(), call.to_string()),
             Offer {
                 kind,
-                call: clip(summary, CALL_CHARS),
+                call: summary.to_string(),
                 judgment: judgment.to_string(),
                 at_ms: now,
             },
@@ -165,7 +171,12 @@ impl Board {
         kind: Kind,
         now_ms: u64,
     ) -> Option<Group> {
-        if self.open(session, now_ms).len() >= MAX_GROUPS {
+        // The cap is checked and the group put under one hold of the board, so two presses at once cannot pass it
+        // together (review r1); the offer is taken only once the cap has room.
+        let mut groups = self.groups.lock().unwrap();
+        let standing = groups.entry(session.to_string()).or_default();
+        standing.retain(|g| g.until_ms > now_ms);
+        if standing.len() >= MAX_GROUPS {
             return None;
         }
         let o = {
@@ -186,12 +197,7 @@ impl Board {
             judgment: o.judgment,
             until_ms: now_ms + TTL_HOURS * 3_600_000,
         };
-        self.groups
-            .lock()
-            .unwrap()
-            .entry(session.to_string())
-            .or_default()
-            .push(g.clone());
+        standing.push(g.clone());
         Some(g)
     }
 

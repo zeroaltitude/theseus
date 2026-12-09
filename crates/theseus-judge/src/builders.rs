@@ -843,7 +843,7 @@ mod sweep_names;
 mod task_words;
 
 pub use allow_said::AllowSaidInput;
-pub use call_kind::{command_of, CallGroup, CallKindInput, CALL_KIND_GROUPS};
+pub use call_kind::{command_of, CallGroup, CallKindInput, CALL_KIND_GROUPS, GROUP_CALL_CHARS};
 pub use citation::{pair_key, CitationInput, CitedSentence, CITATION_PAIRS};
 pub use compare::{CompareInput, CompareReply};
 pub use content::{

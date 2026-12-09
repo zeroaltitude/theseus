@@ -8,8 +8,9 @@
 //!
 //! The command is the call's own words, joined: an argv's words with a space, a batch's steps each on its own line.
 //! The undo state clips each word at 200 characters, which leaves the script of a `bash -c` mostly unread; this one
-//! keeps a whole script up to the state's cap, cut in the middle when it is longer, so the steps that post or push at
-//! the end of a long line are read. Every string is scrubbed and clipped here, as every state's is.
+//! keeps a whole script up to its share of the state's cap, cut in the middle when it is longer, and the state then
+//! names it among its cut fields, so a reader that must see the whole call (a group) can refuse it. Every string is
+//! scrubbed here, as every state's is.
 //!
 //! Its dynamic items are the groups the state kept, keyed by the group's id and named by its number: a group the cap
 //! left out has no Noul, so Jev is never asked about a group it cannot see.
@@ -18,10 +19,8 @@ use super::*;
 
 /// The most groups one call is asked about: a per-item Noul asks at most ten, and a conversation has few.
 pub const CALL_KIND_GROUPS: usize = 4;
-/// A group's call at most, in characters.
-const GROUP_CALL_CHARS: usize = 1_500;
-/// The command at most, in characters, before the state's own cap.
-const COMMAND_CHARS: usize = 12_000;
+/// A group's call at most, in characters: past it the state says it was cut, and no group is read from it.
+pub const GROUP_CALL_CHARS: usize = 6_000;
 
 /// One group the owner allowed: its id (what the answer comes back about), its kind as the pack named it, and the
 /// command of the first call he allowed.
@@ -73,15 +72,10 @@ pub fn call_kind(i: &CallKindInput, cap: u64, scrub: &dyn Scrub) -> Prepared {
     if let Some(cwd) = &i.cwd {
         b.scalar("cwd", c.clip(cwd, 200)).cut_if("cwd", c.cut());
     }
+    // Whole, and scrubbed by the state: a command past its share is cut in the middle and the state says so, and a
+    // group is never read from a state that says so (`theseus-core`'s `judge::call_kind::Said`).
     let command = command_of(&i.argv, &i.steps);
-    b.text(
-        "command",
-        10,
-        share(cap, 65),
-        Keep::Both,
-        &c.clip(&command, COMMAND_CHARS),
-    )
-    .cut_if("command", c.cut());
+    b.text("command", 10, share(cap, 55), Keep::Both, &command);
     if !groups.is_empty() {
         let items: Vec<Value> = groups
             .iter()
@@ -97,7 +91,7 @@ pub fn call_kind(i: &CallKindInput, cap: u64, scrub: &dyn Scrub) -> Prepared {
         b.list_head(
             "groups",
             8,
-            share(cap, 30),
+            share(cap, 40),
             items,
             left_out(&i.groups, groups.len()),
         )

@@ -409,6 +409,69 @@ async fn a_group_covers_no_other_kind_repository_conversation_or_task() {
     assert!(r.rows("group.covered").is_empty());
 }
 
+/// A group the owner ends while a later call's judgment is in flight covers nothing: the gate reads the standing
+/// groups again once the answer comes (review r1).
+#[tokio::test]
+async fn a_group_ended_while_its_judgment_is_in_flight_covers_nothing() {
+    let script = vec![
+        run("c1", REPLY_A),
+        run("c2", REPLY_B),
+        Scripted::text("Asked."),
+    ];
+    let r = rig(script, FINAL, false, |_| {});
+    let sid = r.dm();
+    let (_, exec) = r.press_first(&sid).await;
+    // A state that holds a group's call waits for a release: the judgment of the second reply.
+    r.jev.hold_when("earlier_call");
+    let end = async {
+        for _ in 0..500 {
+            if r.kind_states().iter().any(|s| s.contains("earlier_call")) {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        let in_flight = r.kind_states().iter().any(|s| s.contains("earlier_call"));
+        let now = theseus_protocol::now_unix_ms();
+        let id = r.core.tools.call_groups.all(now)[0].1.id.clone();
+        assert!(r.core.tools.call_groups.end(&id).is_some());
+        r.jev.release();
+        in_flight
+    };
+    let (res, in_flight) = tokio::join!(r.go_on(&exec), end);
+    assert!(in_flight, "the group was ended while its judgment waited");
+    assert_eq!(res.stop_reason, "awaiting_confirm", "{res:?}");
+    assert!(r.rows("group.covered").is_empty());
+}
+
+/// What a group is judged on is what runs: a batch step's own directory and the call's environment reach the
+/// judgment, as the owner's card shows them (review r1).
+#[tokio::test]
+async fn a_steps_own_directory_and_the_environment_reach_the_judgment() {
+    let other = crate::scratch::tempdir();
+    let dir = other.path().join("other-repo");
+    std::fs::create_dir_all(&dir).unwrap();
+    let input = json!({
+        "steps": [{"argv": ["echo", REPLY_B], "cwd": dir.to_string_lossy()}],
+        "env": {"GH_REPO": "example/other"},
+    });
+    let script = vec![
+        run("c1", REPLY_A),
+        Scripted::tools("On.", &[("c2", "proc_run", input)]),
+        Scripted::text("Asked."),
+    ];
+    let r = rig(script, FINAL, false, |_| {});
+    let sid = r.dm();
+    let (_, exec) = r.press_first(&sid).await;
+    r.go_on(&exec).await;
+    let states = r.kind_states();
+    let second = states
+        .iter()
+        .find(|s| s.contains("PRRT_bravo"))
+        .expect("the batch was judged");
+    assert!(second.contains("other-repo"), "{second}");
+    assert!(second.contains("GH_REPO=example/other"), "{second}");
+}
+
 /// Only the owner's own press makes a group: an agent's process may not, and no answer can widen the offer.
 #[tokio::test]
 async fn only_the_owners_own_press_makes_a_group() {

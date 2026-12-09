@@ -151,6 +151,24 @@ fn any_doubt_keeps_a_call_out_of_every_group() {
     );
 }
 
+/// A state cut or dropped anywhere is no ground for a group: the part not shown could hold a merge or another
+/// repository (review r1). The line still rides on `typed`.
+#[test]
+fn a_cut_state_groups_nothing() {
+    for (cut, dropped) in [
+        (vec!["command".to_string()], vec![]),
+        (vec![], vec!["groups".to_string()]),
+    ] {
+        let mut j = judged(sure_post(), Mode::Live);
+        j.state.truncated = cut;
+        j.state.dropped = dropped;
+        let s = Said::of(&j).unwrap();
+        assert!(s.typed);
+        assert_eq!(s.groupable(), None);
+        assert!(!s.belongs("grp_a", Kind::ReviewPosts));
+    }
+}
+
 /// The line rides on `typed` at its confirm bar, true; a no, or an unsure answer, gives none.
 #[test]
 fn the_line_rides_on_typed_at_its_confirm_bar() {

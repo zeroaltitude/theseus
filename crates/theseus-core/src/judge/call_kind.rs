@@ -109,18 +109,22 @@ impl Said {
             judgment: j.id.clone(),
             ..Said::default()
         };
+        // A group reads the whole call and the whole group's call, or nothing: a state cut or dropped anywhere is no
+        // evidence that the part not shown holds no merge, no push elsewhere, no other repository (review r1).
+        let whole = j.state.truncated.is_empty() && j.state.dropped.is_empty();
         for a in &j.answers {
             let sure = a.band.band != Band::Escalate;
+            let grouping = sure && whole;
             match (a.def.as_str(), &a.answer) {
                 (TYPED, Answer::Noul { .. }) => s.typed = sure && a.band.top == Top::Noul(true),
-                (KIND, Answer::Choice { choice, .. }) if sure => s.kind = Kind::of_id(choice),
+                (KIND, Answer::Choice { choice, .. }) if grouping => s.kind = Kind::of_id(choice),
                 (FINAL, Answer::Noul { .. }) => {
-                    s.not_final = sure && a.band.top == Top::Noul(false)
+                    s.not_final = grouping && a.band.top == Top::Noul(false);
                 }
                 (SAME, Answer::Noul { .. }) => {
                     if let Some(id) = &a.about {
-                        s.same
-                            .insert(id.clone(), sure && a.band.top == Top::Noul(true));
+                        let same = grouping && a.band.top == Top::Noul(true);
+                        s.same.insert(id.clone(), same);
                     }
                 }
                 _ => {}

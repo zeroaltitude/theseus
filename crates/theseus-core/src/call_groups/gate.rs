@@ -39,11 +39,31 @@ impl ToolRuntime {
         let judge = self.judge.get()?;
         let now = theseus_protocol::now_unix_ms();
         let groups = self.call_groups.open(session, now);
-        let said = judge
-            .judge_call_kind(session, input_of(tool.name(), input, &groups))
-            .await?;
+        // What the call does, as the owner's card shows it: the plan's summary names each step and the directory it
+        // runs in, resolved (a batch step's own included), and `command` as the line it runs; the call's environment
+        // is said beside it (review r1). The group's own call is kept in exactly these words.
+        let evidence = evidence(plan, input);
+        let asked = CallKindInput {
+            tool: tool.name().to_string(),
+            argv: vec![evidence.clone()],
+            steps: vec![],
+            cwd: None,
+            groups: groups_of(&groups),
+        };
+        let said = judge.judge_call_kind(session, asked).await?;
         let kind = said.groupable()?;
-        if let Some(g) = groups.iter().find(|g| said.belongs(&g.id, g.kind)) {
+        // Read again after the judgment, which may take seconds: a group the owner ended or that lapsed meanwhile,
+        // and a flag raised meanwhile, cover nothing (review r1).
+        let standing = self
+            .call_groups
+            .open(session, theseus_protocol::now_unix_ms());
+        let covering = standing
+            .iter()
+            .find(|g| groups.iter().any(|j| j.id == g.id) && said.belongs(&g.id, g.kind));
+        if flagged(at) {
+            return None;
+        }
+        if let Some(g) = covering {
             tc.record(&crate::fact::call_groups::GroupCovered {
                 group: &g.id,
                 kind: g.kind.id(),
@@ -56,12 +76,43 @@ impl ToolRuntime {
         }
         let call = digest(tool.name(), input);
         self.call_groups
-            .offer(session, &call, kind, &plan.summary, &said.judgment);
+            .offer(session, &call, kind, &evidence, &said.judgment);
         None
     }
 }
 
-/// The pack's input for a program call: its argv, or its batch's steps, its directory, and the groups standing.
+/// The groups as the pack's state names them.
+fn groups_of(groups: &[Group]) -> Vec<CallGroup> {
+    groups
+        .iter()
+        .map(|g| CallGroup {
+            key: g.id.clone(),
+            kind: g.kind.id().to_string(),
+            call: g.call.clone(),
+        })
+        .collect()
+}
+
+/// A program call as the gate judges it for a group: its plan's summary (each step and its resolved directory), and
+/// its environment's names and values (the state scrubs every secret value it knows).
+pub(crate) fn evidence(plan: &Plan, input: &Value) -> String {
+    let env: Vec<String> = input
+        .get("env")
+        .and_then(Value::as_object)
+        .map(|m| {
+            m.iter()
+                .map(|(k, v)| format!("{k}={}", v.as_str().unwrap_or_default()))
+                .collect()
+        })
+        .unwrap_or_default();
+    match env.is_empty() {
+        true => plan.summary.clone(),
+        false => format!("{} (with environment {})", plan.summary, env.join(" ")),
+    }
+}
+
+/// The steering line's input for a program call, read before its plan reaches the job: its argv (or `command`), or its
+/// batch's steps, its directory, and the groups standing. Only the line reads it; a group reads [`evidence`].
 pub(crate) fn input_of(tool: &str, input: &Value, groups: &[Group]) -> CallKindInput {
     let words = |v: &Value| -> Vec<String> {
         v.as_array()
@@ -77,19 +128,17 @@ pub(crate) fn input_of(tool: &str, input: &Value, groups: &[Group]) -> CallKindI
         .and_then(Value::as_array)
         .map(|s| s.iter().map(|step| words(&step["argv"])).collect())
         .unwrap_or_default();
+    // `command` runs as `bash -c` (`proc.run`'s plan).
+    let argv = match input.get("command").and_then(Value::as_str) {
+        Some(line) => vec!["bash".to_string(), "-c".to_string(), line.to_string()],
+        None => input.get("argv").map(words).unwrap_or_default(),
+    };
     CallKindInput {
         tool: tool.to_string(),
-        argv: input.get("argv").map(words).unwrap_or_default(),
+        argv,
         steps,
         cwd: input.get("cwd").and_then(Value::as_str).map(str::to_string),
-        groups: groups
-            .iter()
-            .map(|g| CallGroup {
-                key: g.id.clone(),
-                kind: g.kind.id().to_string(),
-                call: g.call.clone(),
-            })
-            .collect(),
+        groups: groups_of(groups),
     }
 }
 
