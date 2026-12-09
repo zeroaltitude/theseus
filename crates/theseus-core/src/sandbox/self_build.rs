@@ -182,7 +182,10 @@ fn lookup_paths() -> Vec<PathBuf> {
         .map(crate::config::expand)
         .collect();
     out.push(node_home(&home));
-    out.extend(git_lookup(&home));
+    for f in git_lookup(&home) {
+        out.extend(includes_of(&f, &home));
+        out.push(f);
+    }
     out.extend(
         std::env::current_exe()
             .ok()
@@ -196,21 +199,57 @@ fn lookup_paths() -> Vec<PathBuf> {
 static LINKS: std::sync::OnceLock<Vec<(PathBuf, PathBuf)>> = std::sync::OnceLock::new();
 
 fn links_now() -> Vec<(PathBuf, PathBuf)> {
-    let home = crate::config::expand("~");
     let mut out: Vec<(PathBuf, PathBuf)> = Vec::new();
     for p in lookup_paths() {
-        for a in p.ancestors() {
-            if a == home || !a.starts_with(&home) {
-                break;
-            }
-            if let Ok(target) = std::fs::read_link(a) {
-                if !out.iter().any(|(l, _)| l == a) {
-                    out.push((a.to_path_buf(), target));
-                }
+        for (link, target) in link_chain(&p) {
+            if !out.iter().any(|(l, _)| *l == link) {
+                out.push((link, target));
             }
         }
     }
     out
+}
+
+/// Every link met while `p` is resolved, component by component as the kernel does, each with what
+/// it reads (review r3's B2): a link's own target is resolved in turn, so a chain of links (a
+/// toolchain at `~/.rustup -> toolchains/current -> rust-v1`) is held link by link, not only its
+/// first. At most 40 links are followed, as the kernel's limit.
+fn link_chain(p: &Path) -> Vec<(PathBuf, PathBuf)> {
+    use std::collections::VecDeque;
+    use std::path::Component;
+    let mut found = Vec::new();
+    let mut todo: VecDeque<std::ffi::OsString> = VecDeque::new();
+    let push_front = |todo: &mut VecDeque<std::ffi::OsString>, path: &Path| {
+        for c in path.components().rev() {
+            todo.push_front(c.as_os_str().to_os_string());
+        }
+    };
+    push_front(&mut todo, p);
+    let mut at = PathBuf::from("/");
+    let mut followed = 0;
+    while let Some(c) = todo.pop_front() {
+        match Path::new(&c).components().next() {
+            Some(Component::RootDir) => at = PathBuf::from("/"),
+            Some(Component::ParentDir) => {
+                at.pop();
+            }
+            Some(Component::Normal(n)) => {
+                let next = at.join(n);
+                match std::fs::read_link(&next) {
+                    Ok(target) if followed < 40 => {
+                        followed += 1;
+                        found.push((next, target.clone()));
+                        // The target, resolved from the link's own directory, then the rest.
+                        push_front(&mut todo, &at.join(&target));
+                        at = PathBuf::from("/");
+                    }
+                    _ => at = next,
+                }
+            }
+            _ => {}
+        }
+    }
+    found
 }
 
 /// Hold every link a run is looked up by to where it led when first asked (review r2's B1, B2). A
@@ -376,28 +415,39 @@ fn includes_of(file: &Path, home: &Path) -> Vec<PathBuf> {
         };
         let mut inside = false;
         for line in text.lines().map(str::trim) {
-            if line.starts_with('[') {
-                let head = line.to_ascii_lowercase();
-                inside = head.starts_with("[include]") || head.starts_with("[includeif");
-                continue;
-            }
+            let line = match line.strip_prefix('[') {
+                Some(_) => {
+                    let Some((head, rest)) = line.split_once(']') else {
+                        continue;
+                    };
+                    let head = head.to_ascii_lowercase();
+                    inside = head == "[include" || head.starts_with("[includeif");
+                    // A variable may follow its section's header on the same line.
+                    rest.trim()
+                }
+                None => line,
+            };
             let Some((key, value)) = line.split_once('=') else {
                 continue;
             };
             if !inside || !key.trim().eq_ignore_ascii_case("path") {
                 continue;
             }
-            let value = value.trim().trim_matches('"');
+            let value = git_value(value);
+            if value.is_empty() {
+                continue;
+            }
             let path = match value.strip_prefix("~/") {
                 Some(rest) => home.join(rest),
-                None if Path::new(value).is_absolute() => PathBuf::from(value),
+                None if Path::new(&value).is_absolute() => PathBuf::from(&value),
                 None => file
                     .parent()
-                    .map_or_else(|| PathBuf::from(value), |d| d.join(value)),
+                    .map_or_else(|| PathBuf::from(&value), |d| d.join(&value)),
             };
             if !out.contains(&path) {
                 out.push(path.clone());
-                if depth < 3 {
+                // Git follows includes ten deep.
+                if depth < 10 {
                     walk(&path, home, depth + 1, out);
                 }
             }
@@ -405,6 +455,43 @@ fn includes_of(file: &Path, home: &Path) -> Vec<PathBuf> {
     }
     let mut out = Vec::new();
     walk(file, home, 1, &mut out);
+    out
+}
+
+/// A configuration value as git reads it (review r3's B1): double quotes group and are dropped, a
+/// backslash takes the next character (`\n`, `\t` and `\b` as git names them), and an unquoted `#`
+/// or `;` begins a comment; whitespace outside quotes at either end is dropped.
+pub fn git_value(raw: &str) -> String {
+    let mut out = String::new();
+    let (mut quoted, mut kept) = (false, 0usize);
+    let mut chars = raw.trim_start().chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '"' => {
+                quoted = !quoted;
+                kept = out.len();
+            }
+            '\\' => {
+                let e = match chars.next() {
+                    Some('n') => '\n',
+                    Some('t') => '\t',
+                    Some('b') => '\u{8}',
+                    Some(other) => other,
+                    None => break,
+                };
+                out.push(e);
+                kept = out.len();
+            }
+            '#' | ';' if !quoted => break,
+            c => {
+                out.push(c);
+                if quoted || !c.is_whitespace() {
+                    kept = out.len();
+                }
+            }
+        }
+    }
+    out.truncate(kept);
     out
 }
 
@@ -556,5 +643,51 @@ mod tests {
             .collect();
         assert_eq!(aside.len(), 1, "what the run put there is kept aside");
         assert_eq!(keep_links(), Ok(()), "and it holds again");
+    }
+
+    /// Review r3's B1: an include path is read as git reads it, an inline comment dropped, quotes and escapes
+    /// taken; and a variable on its section's header line counts.
+    #[test]
+    fn an_include_path_is_read_as_git_reads_it() {
+        assert_eq!(git_value(" ~/git-extra # local settings"), "~/git-extra");
+        assert_eq!(git_value(" \"~/a b\" ; why"), "~/a b");
+        assert_eq!(git_value(" ~/a\\#b"), "~/a#b");
+        assert_eq!(git_value(" \"~/x#y\""), "~/x#y");
+        let d = tempfile::tempdir().unwrap();
+        let home = d.path().canonicalize().unwrap();
+        std::fs::write(
+            home.join(".gitconfig"),
+            "[include]\n\tpath = ~/git-extra # local settings\n[includeIf \"gitdir:~/w/\"] path = w.inc\n",
+        )
+        .unwrap();
+        std::fs::write(home.join("git-extra"), "[include]\npath = ~/deeper\n").unwrap();
+        let got = includes_of(&home.join(".gitconfig"), &home);
+        for want in ["git-extra", "w.inc", "deeper"] {
+            assert!(got.contains(&home.join(want)), "{want}: {got:?}");
+        }
+    }
+
+    /// Review r3's B2, KEY: a chain of links is held link by link: the second link of
+    /// `.rustup -> toolchains/current -> rust-v1`, repointed, is put back.
+    #[test]
+    fn every_link_of_a_chain_is_held() {
+        let d = tempfile::tempdir().unwrap();
+        let home = d.path().canonicalize().unwrap();
+        std::fs::create_dir_all(home.join("toolchains/rust-v1")).unwrap();
+        std::fs::create_dir_all(home.join("planted")).unwrap();
+        std::os::unix::fs::symlink("rust-v1", home.join("toolchains/current")).unwrap();
+        std::os::unix::fs::symlink("toolchains/current", home.join(".rustup")).unwrap();
+        let chain = link_chain(&home.join(".rustup"));
+        assert_eq!(chain.len(), 2, "{chain:?}");
+        std::env::set_var("HOME", &home);
+        assert_eq!(keep_links(), Ok(()));
+        std::fs::remove_file(home.join("toolchains/current")).unwrap();
+        std::os::unix::fs::symlink("../planted", home.join("toolchains/current")).unwrap();
+        let said = keep_links().unwrap_err();
+        assert!(said.contains("toolchains/current"), "{said}");
+        assert_eq!(
+            std::fs::read_link(home.join("toolchains/current")).unwrap(),
+            PathBuf::from("rust-v1")
+        );
     }
 }

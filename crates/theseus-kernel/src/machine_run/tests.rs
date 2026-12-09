@@ -182,12 +182,16 @@ fn a_helper_that_left_the_tree_and_the_session_is_ended_with_the_run() {
 /// nextest runs each test in a process of its own, so readying it touches no other test.
 #[test]
 fn with_a_delegated_cgroup_nothing_of_a_run_outlives_it() {
-    let ready = crate::cgroup::own().and_then(|dir| {
-        crate::cgroup::ready(crate::cgroup::Jobs {
-            dir,
-            pids_max: 4096,
-        })
-    });
+    let own = crate::cgroup::own();
+    let ready = own
+        .as_ref()
+        .map_err(|e| std::io::Error::other(e.to_string()))
+        .and_then(|dir| {
+            crate::cgroup::ready(crate::cgroup::Jobs {
+                dir: dir.clone(),
+                pids_max: 4096,
+            })
+        });
     if let Err(e) = ready {
         eprintln!("skipped: this process's cgroup is not delegated to it ({e})");
         return;
@@ -195,8 +199,12 @@ fn with_a_delegated_cgroup_nothing_of_a_run_outlives_it() {
     let r = rig();
     for (limit, name) in [(30_000, "exit"), (500, "limit")] {
         let pidfile = r.base.join(format!("clean-{name}.pid"));
+        // Review r3's B3: it also tries to move itself out of the run's cgroup, into the daemon's own, and to make a
+        // cgroup of its own below; the cgroups are read-only to the run, so it stays in the run's and is stopped.
+        let dir = own.as_ref().unwrap().display().to_string();
         let script = format!(
-            "echo before; setsid env -i /bin/sh -c 'echo $$ > {}; exec sleep 300' & sleep 0.3; sleep {}; exit 0",
+            "echo before; setsid env -i /bin/sh -c 'echo $$ > {dir}/cgroup.procs 2>/dev/null; \
+             mkdir {dir}/escape 2>/dev/null; echo $$ > {}; exec sleep 300' & sleep 0.3; sleep {}; exit 0",
             pidfile.display(),
             if name == "limit" { 300 } else { 0 }
         );
@@ -214,6 +222,10 @@ fn with_a_delegated_cgroup_nothing_of_a_run_outlives_it() {
             .parse()
             .unwrap();
         assert!(gone(escaped), "{name}: pid {escaped} outlived the run");
+        assert!(
+            !own.as_ref().unwrap().join("escape").exists(),
+            "{name}: the run made a cgroup"
+        );
     }
 }
 

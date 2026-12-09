@@ -64,16 +64,19 @@ Beside it (`Sandbox::self_build_mask`):
   missing one is made empty first, so a run cannot make one).
 
 **Links and ancestors** (review round 2): a mask protects what a link leads to, never the link. So the daemon
-records, at the loop's first run, where each link among those lookup paths (and the directories between the home and
-each) leads, and before and after every run, before every self command and before every git call of its own in a self
+records, at the loop's first run, every link met while resolving each of those lookup paths (a chain of links link
+by link, and git's configuration with every file it includes, read as git reads a value, comments and quotes
+included), and before and after every run, before every self command and before every git call of its own in a self
 tree it puts back any that changed (what was put there is moved aside, never removed) and fails that run, saying so
 (`sandbox::keep_links`). Every directory between the home and a protected path is held in place (`MaskSpec::pin`), so
 none can be moved away with its cover and another put in its place. A missing shared cache, and a missing file git's
 configuration includes, is made first, so a run cannot make one for the next.
 
 A run ends whole (B3): **where the daemon's cgroup is delegated** (the owner's install), the command moves itself
-into a cgroup of the run's own before its exec, and its end (exit, limit or the daemon's stop) stops every process in
-it, whatever tree, session or environment it left; a command that cannot be moved there does not start. Without
+into a cgroup of the run's own before its exec, then sees every cgroup read-only (so no process of it can move itself
+out or make one below), and its end (exit, limit or the daemon's stop) stops every process in it, whatever tree,
+session or environment it left; a run that leaves anything alive fails; a command that cannot be moved there does not
+start. Without
 delegation (a test, a daemon outside such a unit) the end finds what is left by the session, the tree and a mark in
 the environment; a process that left all three and cleared its environment is not found there. A clocked run reads
 its output for at most five seconds past its end, and then its readers stop and their pipes close.
@@ -143,7 +146,7 @@ The nightly read closes an open base-red item, done and remembered nowhere, once
 sighting ran main's whole suite on its merge and recorded no base red for its test (`backlog::base_red::cleared`;
 review round 1's B4). Only a join is evidence about main: a branch's own green gate is a change nobody has read, and
 may never join. The join's row says whether its gate's suite was whole (`numbers.suite: full`, from the gate's own
-`suite filters: none` line, which a run under a default-filter or a withheld set never prints), and which tests it
+final `suite set: FULL` line, with nothing in its log saying a filter applied, a mismatch or a withheld set), and which tests it
 found red on its base (`numbers.base_red`). The night's note says what closed; the same test red again files afresh. Tested on the recorded shape of the 2026-12-09 gates
 (`rpc/tests_self_backlog/base_reds_clear.rs`).
 

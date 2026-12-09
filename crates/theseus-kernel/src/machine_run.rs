@@ -100,12 +100,15 @@ impl Run {
     }
 
     /// What is left of the run once its command has ended: its cgroup emptied, its session and
-    /// marked processes killed.
-    fn end(&self, pid: u32) {
-        if let Some(cg) = &self.cg {
-            cg.stop(Duration::ZERO, &mut || Left::Unknown);
-        }
+    /// marked processes killed. What outlived that, in words, when anything did: the run is then no
+    /// clean end (review r3's B3).
+    fn end(&self, pid: u32) -> Option<String> {
+        let left = self
+            .cg
+            .as_ref()
+            .and_then(|cg| cg.stop(Duration::ZERO, &mut || Left::Unknown).why());
         end_session(pid, &self.mark);
+        left
     }
 }
 
@@ -127,6 +130,18 @@ fn start(
     (mut env, run): (Vec<(String, String)>, &Run),
     (out, err): (Stdio, Stdio),
 ) -> Result<Child, String> {
+    // With a cgroup of its own, the run sees every cgroup read-only once it is in its own (review
+    // r3's B3): the daemon's user owns its delegated cgroups and its session's, so a process of the
+    // run could otherwise move itself out of the run's, or make one below it, and outlive the end.
+    let mut spec;
+    let mask = match &run.cg {
+        Some(_) => {
+            spec = mask.clone();
+            spec.read_only.push(std::path::PathBuf::from(CGROUPS));
+            &spec
+        }
+        None => mask,
+    };
     env.retain(|(k, _)| k != MARK);
     env.push((MARK.to_string(), run.mark.clone()));
     let procs = match &run.cg {
@@ -180,12 +195,17 @@ fn start(
     child
 }
 
+/// Where the cgroups are, which a run with a cgroup of its own sees read-only.
+const CGROUPS: &str = "/sys/fs/cgroup";
+
 /// What the end of a run did, in words, and its exit code.
 struct Ended {
     code: Option<i32>,
     signal: Option<i32>,
     cut: Option<Cut>,
     how: String,
+    /// What outlived the end, in words: no clean end, whatever the exit code.
+    left: Option<String>,
 }
 
 /// Wait for `child` under `patience`; at its end, whatever is left of its session is killed. Cut by
@@ -198,12 +218,13 @@ fn wait(child: &mut Child, patience: &mut Patience, run: &Run) -> Result<Ended, 
     loop {
         match child.try_wait() {
             Ok(Some(status)) => {
-                run.end(pid);
+                let left = run.end(pid);
                 return Ok(Ended {
                     code: status.code(),
                     signal: status.signal(),
                     cut: None,
                     how: format!("exit {status}"),
+                    left,
                 });
             }
             Ok(None) => {
@@ -212,11 +233,12 @@ fn wait(child: &mut Child, patience: &mut Patience, run: &Run) -> Result<Ended, 
                     let left = run.stop(pid, grace);
                     let _ = child.kill();
                     let status = child.wait().ok();
-                    run.end(pid);
+                    let after = run.end(pid);
                     return Ok(Ended {
                         code: status.and_then(|s| s.code()),
                         signal: status.and_then(|s| s.signal()),
                         cut: None,
+                        left: after,
                         how: match left {
                             Some(left) => format!("stopped by the daemon's stop, and {left}"),
                             None => "stopped by the daemon's stop".into(),
@@ -227,7 +249,7 @@ fn wait(child: &mut Child, patience: &mut Patience, run: &Run) -> Result<Ended, 
                     let left = run.stop(pid, GRACE);
                     let _ = child.kill();
                     let status = child.wait().ok();
-                    run.end(pid);
+                    let after = run.end(pid);
                     let how = match left {
                         Some(left) => format!("its tree was stopped, and {left}"),
                         None => "its tree was stopped".into(),
@@ -237,6 +259,7 @@ fn wait(child: &mut Child, patience: &mut Patience, run: &Run) -> Result<Ended, 
                         signal: status.and_then(|s| s.signal()),
                         cut: Some(cut),
                         how,
+                        left: after,
                     });
                 }
                 let left = patience.sleep();
@@ -248,7 +271,7 @@ fn wait(child: &mut Child, patience: &mut Patience, run: &Run) -> Result<Ended, 
             Err(e) => {
                 let _ = child.kill();
                 let _ = child.wait();
-                run.end(pid);
+                let _ = run.end(pid);
                 return Err(format!("the command could not be waited for: {e}"));
             }
         }
@@ -258,6 +281,9 @@ fn wait(child: &mut Child, patience: &mut Patience, run: &Run) -> Result<Ended, 
 /// Why a run that ended is no answer of the command's, or none: its limit's words, the daemon's
 /// stop, or the signal that ended it.
 fn failure(e: &Ended, patience: &Patience) -> Option<String> {
+    if let Some(left) = &e.left {
+        return Some(format!("the run did not end whole: {left}"));
+    }
     if let Some(c) = e.cut {
         return Some(patience.words(c, &e.how));
     }
