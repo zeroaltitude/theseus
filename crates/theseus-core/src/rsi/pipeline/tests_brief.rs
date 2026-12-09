@@ -15,7 +15,7 @@ async fn a_started_build_is_told_the_rules_first() {
     assert!(o.starts_with(&rules(3)), "{o}");
     assert!(o.contains("Your tree is "), "{o}");
     let (rules_at, task_at) = (
-        o.find("Before you build").unwrap(),
+        o.find("How your change is checked").unwrap(),
         o.find("Fix the cause").unwrap_or(usize::MAX),
     );
     assert!(rules_at < task_at, "the rules come before the task: {o}");

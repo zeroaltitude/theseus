@@ -59,7 +59,7 @@ pub fn objective_of(c: &Candidate, item: &str) -> String {
     let test = c.title.strip_prefix(TITLE).unwrap_or(&c.title);
     format!(
         "The problem: main's test `{test}` fails in the loop's own gate, the same way on plain main (the unmodified \
-         base) as on the branches that do not touch it, so every self build carries it as a known red. Seen {} \
+         base) as on branches that leave it untouched, so every self build carries it as a known red. Seen {} \
          times; the evidence is on this task, with the gate's words.\n\n\
          It is fixed when the test passes in the loop's gate for the right reason: what it checks is true where the \
          loop runs it (on this machine, as the daemon's user, under the light mask every shell command of the \

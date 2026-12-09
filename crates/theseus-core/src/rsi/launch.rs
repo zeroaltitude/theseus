@@ -133,6 +133,7 @@ impl Launcher {
     /// Run the command on the machine and wait, on the calling thread. Its exit code; a stop at its
     /// limit or a start that failed is an error.
     pub fn run_blocking(&self, p: &Place, j: &Job<'_>) -> Result<Option<i32>> {
+        crate::sandbox::keep_links().map_err(|why| anyhow::anyhow!("{why}"))?;
         let scratch = scratch_in(j.tree);
         let (mask, env, _packages) = self.prepare_held(p, j, &scratch);
         let log = std::fs::File::create(j.log).context("opening the build's log")?;
@@ -145,6 +146,8 @@ impl Launcher {
             ..
         } = machine_run::run_logged(&mask, &Self::argv(j), &j.tree.dir, env, log, ms);
         let _ = super::tree::remove_all(&scratch);
+        let _ = scratch.parent().map(std::fs::remove_dir);
+        crate::sandbox::keep_links().map_err(|why| anyhow::anyhow!("{why}"))?;
         if timed_out {
             // Both sides of this join carry something the stop needs: x1zz8's
             // distinction between a silent build and one still printing at its
@@ -174,6 +177,7 @@ impl Launcher {
     /// stream cut there is followed in the log by a line of this code's saying so, and the result says it too
     /// (`Clocked::cut`), which nothing the job prints can set.
     pub fn run_clocked(&self, p: &Place, j: &Job<'_>) -> Result<Clocked> {
+        crate::sandbox::keep_links().map_err(|why| anyhow::anyhow!("{why}"))?;
         let scratch = scratch_in(j.tree);
         let (mask, env, _packages) = self.prepare_held(p, j, &scratch);
         let ms = u64::try_from(j.limit.as_millis()).unwrap_or(u64::MAX);
@@ -185,6 +189,8 @@ impl Launcher {
             CLOCKED_OUTPUT,
         );
         let _ = super::tree::remove_all(&scratch);
+        let _ = scratch.parent().map(std::fs::remove_dir);
+        crate::sandbox::keep_links().map_err(|why| anyhow::anyhow!("{why}"))?;
         let kept = |text: String, was_cut: bool, name: &str| {
             if !was_cut {
                 return text;

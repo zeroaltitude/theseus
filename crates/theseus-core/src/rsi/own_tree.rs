@@ -303,12 +303,13 @@ pub(crate) fn tree_gone(
 /// git directory read-only and, of the loop's own directory, only this session's tree, its build
 /// tree, its item's build folder and its review scratch shown (`Sandbox::self_command_mask`). Its
 /// writes elsewhere persist as any command's do; what the daemon reads after a build (its git, main's
-/// gate, the gates' logs, the reports) it cannot write.
+/// gate, the gates' logs, the reports) it cannot write. Err when a link later runs are looked up by
+/// was changed and has just been put back (`sandbox::keep_links`): the command does not start.
 pub(crate) fn command_mask(
     rt: &ToolRuntime,
     session: &str,
     env: &[(String, String)],
-) -> Option<theseus_kernel::mask::MaskSpec> {
+) -> Option<Result<theseus_kernel::mask::MaskSpec, String>> {
     let (core, trees) = self_session(rt, session)?;
     let repo = core
         .cfg
@@ -324,9 +325,12 @@ pub(crate) fn command_mask(
         own.push(state.join("self").join("target").join(&slug));
         own.push(builder_dir::dir_in(&state, &slug));
     }
-    own.extend(super::own_removals::review_tmp(rt, session));
+    own.extend(super::own_removals::review_scratch(rt, session));
     own.retain(|p| p.exists());
-    Some(rt.sandbox.self_command_mask(&state, &repo, &own, env))
+    if let Err(why) = crate::sandbox::keep_links() {
+        return Some(Err(why));
+    }
+    Some(Ok(rt.sandbox.self_command_mask(&state, &repo, &own, env)))
 }
 
 /// The slug of the self item `session` works on, which names its reports and

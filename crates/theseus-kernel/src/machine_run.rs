@@ -7,16 +7,18 @@
 //! as the overflow uid, a private process table.
 //!
 //! The command starts from the calling thread, with no job record and no frame, as a probe's does:
-//! the caller waits on a blocking thread. It is a session of its own (`setsid`), and every process
-//! of it carries a mark in its environment ([`MARK`], a value of this run's own), so the end reaches
-//! every process of the run: when the command exits, what it left is killed, as L1's init took its
-//! namespace with it; when its limit or the daemon's stop ends it, its whole tree is stopped first
-//! (`tree::stop`), then the command, then the rest. The rest is found three ways, each a process of
-//! the daemon's own user: its session, its process group, and the mark, which a daemonizing helper
-//! that left both (a double fork and `setsid`, its parent gone) still carries. Only a process that
-//! also cleared its own environment escapes, and that is code written to escape, which the review
-//! reads. A clocked run's output is read for at most [`DRAIN`] past the end, so a process that kept
-//! a copy of it never holds the run open.
+//! the caller waits on a blocking thread. **Where the daemon's cgroup is delegated to it** (the
+//! owner's install: a systemd unit with `Delegate=yes`, readied by `cgroup::ready`), the command
+//! moves itself into a cgroup of the run's own before its exec, and the end is exact: when the
+//! command exits, its limit passes or the daemon's stop asks, every process in that cgroup is
+//! stopped (`cgroup::Job::stop`), whatever tree, group, session or environment it left, and the run
+//! is not over until the cgroup is empty. A command that cannot be moved there does not start.
+//! **Without delegation** (a test, a daemon outside such a unit) the end is found three ways, each a
+//! process of the daemon's own user: the command's session (`setsid`), its tree, and a mark every
+//! process of it carries in its environment ([`MARK`]); a process that left all three and cleared its
+//! environment is not found there. A clocked run's output is read for at most [`DRAIN`] past the
+//! end, and then its readers are stopped and their pipes closed, so a process that kept a copy
+//! holds nothing of the run's open.
 //!
 //! A mask that cannot be made is a command that does not start, as for every shell child: there is
 //! no run without it.
@@ -46,6 +48,9 @@ pub const MARK: &str = "THESEUS_RUN_MARK";
 /// How long a clocked run's output is read for after the run has ended.
 pub const DRAIN: Duration = Duration::from_secs(5);
 
+/// The longest one wait of a clocked run's reader for bytes before it looks at the clock.
+const LOOK: Duration = Duration::from_millis(100);
+
 /// A mark no other run of this process has: the pid, the time, a count.
 fn mark() -> String {
     use std::sync::atomic::{AtomicU64, Ordering};
@@ -63,17 +68,75 @@ fn mark() -> String {
 /// Which of a command's streams carried more than the bytes kept of it.
 pub use crate::probe_run::Cut as Kept;
 
+/// One run: its mark, and its cgroup where the daemon's is delegated.
+struct Run {
+    mark: String,
+    cg: Option<crate::cgroup::Job>,
+}
+
+impl Run {
+    /// A run of its own mark, in a cgroup of its own when the daemon's is delegated; an error when
+    /// the cgroup cannot be made where it should be.
+    fn new() -> Result<Self, String> {
+        let mark = mark();
+        let cg = match crate::cgroup::ready_jobs() {
+            Some(jobs) => Some(
+                crate::cgroup::Job::make(jobs, &format!("self-{mark}"))
+                    .map_err(|e| format!("the run's cgroup could not be made: {e}"))?,
+            ),
+            None => None,
+        };
+        Ok(Self { mark, cg })
+    }
+
+    /// Stop every process of the run, `pid` the command's: its cgroup's, all of them; without one,
+    /// its tree. With `grace` for SIGTERM first. What it left, in words, when anything.
+    fn stop(&self, pid: u32, grace: Duration) -> Option<String> {
+        let stopped = match &self.cg {
+            Some(cg) => cg.stop(grace, &mut || Left::Unknown),
+            None => tree::stop(pid, grace, &mut || Left::Unknown),
+        };
+        stopped.why()
+    }
+
+    /// What is left of the run once its command has ended: its cgroup emptied, its session and
+    /// marked processes killed.
+    fn end(&self, pid: u32) {
+        if let Some(cg) = &self.cg {
+            cg.stop(Duration::ZERO, &mut || Left::Unknown);
+        }
+        end_session(pid, &self.mark);
+    }
+}
+
+impl Drop for Run {
+    fn drop(&mut self) {
+        if let Some(cg) = &self.cg {
+            cg.remove();
+        }
+    }
+}
+
 /// The command `argv` in `cwd` with `env` as its whole environment, its standard input
-/// `/dev/null`, under `mask`: started, or why it could not be (the mask, the spawn).
+/// `/dev/null`, under `mask`, in `run`'s cgroup: started, or why it could not be (the mask, the
+/// cgroup, the spawn).
 fn start(
     mask: &MaskSpec,
     argv: &[String],
     cwd: &Path,
-    (mut env, mark): (Vec<(String, String)>, &str),
+    (mut env, run): (Vec<(String, String)>, &Run),
     (out, err): (Stdio, Stdio),
 ) -> Result<Child, String> {
     env.retain(|(k, _)| k != MARK);
-    env.push((MARK.to_string(), mark.to_string()));
+    env.push((MARK.to_string(), run.mark.clone()));
+    let procs = match &run.cg {
+        Some(cg) => Some(
+            cg.procs()
+                .map_err(|e| format!("the run's cgroup could not be opened: {e}"))?,
+        ),
+        None => None,
+    };
+    let procs_fd = procs.as_ref().map(std::os::fd::AsRawFd::as_raw_fd);
     let Some(program) = argv.first() else {
         return Err("no command".into());
     };
@@ -93,6 +156,12 @@ fn start(
     // nothing, and touch only the child.
     unsafe {
         command.pre_exec(move || {
+            // Into the run's cgroup first, so nothing it starts is born outside it.
+            if let Some(fd) = procs_fd {
+                if libc::write(fd, c"0".as_ptr().cast(), 1) != 1 {
+                    return Err(std::io::Error::last_os_error());
+                }
+            }
             if libc::setsid() < 0 {
                 return Err(std::io::Error::last_os_error());
             }
@@ -105,8 +174,10 @@ fn start(
             Ok(())
         });
     }
-    children::spawn(Kind::Owned, || command.spawn(), |c: &Child| Some(c.id()))
-        .map_err(|e| format!("the command could not start under the mask: {e}"))
+    let child = children::spawn(Kind::Owned, || command.spawn(), |c: &Child| Some(c.id()))
+        .map_err(|e| format!("the command could not start under the mask: {e}"));
+    drop(procs);
+    child
 }
 
 /// What the end of a run did, in words, and its exit code.
@@ -120,14 +191,14 @@ struct Ended {
 /// Wait for `child` under `patience`; at its end, whatever is left of its session is killed. Cut by
 /// its limit, or by the daemon's stop (`own_runs`, which lists the run while it goes so its stop can
 /// end it and say what it waits for): its tree, then it, then its session.
-fn wait(child: &mut Child, patience: &mut Patience, mark: &str) -> Result<Ended, String> {
+fn wait(child: &mut Child, patience: &mut Patience, run: &Run) -> Result<Ended, String> {
     let pid = child.id();
     let pidfd = crate::job_wait::pidfd(pid);
     let _listed = crate::own_runs::hold("self-build", pid);
     loop {
         match child.try_wait() {
             Ok(Some(status)) => {
-                end_session(pid, mark);
+                run.end(pid);
                 return Ok(Ended {
                     code: status.code(),
                     signal: status.signal(),
@@ -138,26 +209,26 @@ fn wait(child: &mut Child, patience: &mut Patience, mark: &str) -> Result<Ended,
             Ok(None) => {
                 // The daemon is stopping: its own run ends, and every process of it with it.
                 if let Some(grace) = crate::own_runs::asked() {
-                    let stopped = tree::stop(pid, grace, &mut || Left::Unknown);
+                    let left = run.stop(pid, grace);
                     let _ = child.kill();
                     let status = child.wait().ok();
-                    end_session(pid, mark);
+                    run.end(pid);
                     return Ok(Ended {
                         code: status.and_then(|s| s.code()),
                         signal: status.and_then(|s| s.signal()),
                         cut: None,
-                        how: match stopped.why() {
+                        how: match left {
                             Some(left) => format!("stopped by the daemon's stop, and {left}"),
                             None => "stopped by the daemon's stop".into(),
                         },
                     });
                 }
                 if let Some(cut) = patience.check() {
-                    let stopped = tree::stop(pid, GRACE, &mut || Left::Unknown);
+                    let left = run.stop(pid, GRACE);
                     let _ = child.kill();
                     let status = child.wait().ok();
-                    end_session(pid, mark);
-                    let how = match stopped.why() {
+                    run.end(pid);
+                    let how = match left {
                         Some(left) => format!("its tree was stopped, and {left}"),
                         None => "its tree was stopped".into(),
                     };
@@ -177,7 +248,7 @@ fn wait(child: &mut Child, patience: &mut Patience, mark: &str) -> Result<Ended,
             Err(e) => {
                 let _ = child.kill();
                 let _ = child.wait();
-                end_session(pid, mark);
+                run.end(pid);
                 return Err(format!("the command could not be waited for: {e}"));
             }
         }
@@ -289,12 +360,15 @@ pub fn run_logged(
     let mut patience = Patience::silence(limit_ms, Instant::now(), move || {
         sized.metadata().map_or(0, |m| m.len())
     });
-    let mark = mark();
-    let mut child = match start(mask, argv, cwd, (env, &mark), (log.into(), err.into())) {
+    let owned = match Run::new() {
+        Ok(r) => r,
+        Err(why) => return failed(why),
+    };
+    let mut child = match start(mask, argv, cwd, (env, &owned), (log.into(), err.into())) {
         Ok(c) => c,
         Err(why) => return failed(why),
     };
-    let ended = wait(&mut child, &mut patience, &mark);
+    let ended = wait(&mut child, &mut patience, &owned);
     let mut detail = serde_json::json!({});
     patience.note(&mut detail);
     match ended {
@@ -330,12 +404,15 @@ pub fn run_with(
         };
         (run, Kept::default())
     };
-    let mark = mark();
+    let owned = match Run::new() {
+        Ok(r) => r,
+        Err(why) => return none(why),
+    };
     let started = start(
         mask,
         argv,
         cwd,
-        (env, &mark),
+        (env, &owned),
         (Stdio::piped(), Stdio::piped()),
     );
     let mut child = match started {
@@ -355,23 +432,26 @@ pub fn run_with(
             .take()
             .map(|e| File::from(std::os::fd::OwnedFd::from(e))),
     ];
+    let until = std::sync::Arc::new(std::sync::Mutex::new(None::<Instant>));
     let readers = streams.map(|s| {
         let kept: Kept1 = std::sync::Arc::default();
-        let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
-        let into = kept.clone();
-        std::thread::spawn(move || {
+        let (into, by) = (kept.clone(), until.clone());
+        let reader = std::thread::spawn(move || {
             if let Some(f) = s {
-                head(f, max_bytes, &into);
+                head(f, max_bytes, &into, &by);
             }
-            let _ = done_tx.send(());
         });
-        (kept, done_rx)
+        (kept, reader)
     });
     let mut patience = Patience::clock(limit_ms, Instant::now());
-    let ended = wait(&mut child, &mut patience, &mark);
-    let until = Instant::now() + DRAIN;
-    let [(stdout, out_cut), (stderr, err_cut)] = readers.map(|(kept, done)| {
-        let _ = done.recv_timeout(until.saturating_duration_since(Instant::now()));
+    let ended = wait(&mut child, &mut patience, &owned);
+    if let Ok(mut u) = until.lock() {
+        *u = Some(Instant::now() + DRAIN);
+    }
+    // Each reader ends at its stream's end or at `DRAIN` past the run's, whichever is first, and its
+    // pipe closes with it: nothing of the run's is left open.
+    let [(stdout, out_cut), (stderr, err_cut)] = readers.map(|(kept, reader)| {
+        let _ = reader.join();
         let k = kept.lock().map(|k| k.clone()).unwrap_or_default();
         (String::from_utf8_lossy(&k.0).into_owned(), k.1)
     });
@@ -400,10 +480,30 @@ pub fn run_with(
 type Kept1 = std::sync::Arc<std::sync::Mutex<(Vec<u8>, bool)>>;
 
 /// The first `max` bytes a stream carries, kept in `into` as they come, and whether it carried
-/// more; the rest is read and dropped until the writer closes.
-fn head(mut f: File, max: usize, into: &std::sync::Mutex<(Vec<u8>, bool)>) {
+/// more; the rest is read and dropped until the writer closes, or until the time `until` names once
+/// it names one. Each wait for bytes is at most [`LOOK`], so that time is seen.
+fn head(
+    mut f: File,
+    max: usize,
+    into: &std::sync::Mutex<(Vec<u8>, bool)>,
+    until: &std::sync::Mutex<Option<Instant>>,
+) {
+    use std::os::fd::AsRawFd;
     let mut chunk = [0u8; 8192];
     loop {
+        let due = until.lock().ok().and_then(|u| *u);
+        if due.is_some_and(|u| Instant::now() >= u) {
+            break;
+        }
+        let mut p = libc::pollfd {
+            fd: f.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        // SAFETY: one pollfd over this reader's own descriptor, for the call's length.
+        if unsafe { libc::poll(&mut p, 1, LOOK.as_millis() as i32) } <= 0 {
+            continue;
+        }
         match f.read(&mut chunk) {
             Ok(0) | Err(_) => break,
             Ok(n) => {

@@ -218,6 +218,25 @@ fn a_self_sessions_command_reads_what_later_runs_trust() {
     assert_eq!(top, ["builder", "trees"].map(PathBuf::from));
 }
 
+/// Review r2's B1 and B2: every directory between the home and a protected path is held in place, so none can be
+/// moved away with its cover and another put in its place; the home itself is not (it is not the run's to move).
+#[test]
+fn the_directories_above_a_protected_path_are_held_in_place() {
+    let r = rig();
+    let mask = sandbox().self_command_mask(&r.state, &r.repo, &[], &[]);
+    let home = theseus_tools::paths::canonical_best_effort(&crate::config::expand("~"));
+    let cache =
+        theseus_tools::paths::canonical_best_effort(&crate::config::expand("~/.cache/theseus"));
+    if cache.starts_with(&home) && cache.parent() != Some(home.as_path()) {
+        assert!(
+            mask.pin.contains(&cache.parent().unwrap().to_path_buf()),
+            "{:?}",
+            mask.pin
+        );
+    }
+    assert!(!mask.pin.contains(&home), "{:?}", mask.pin);
+}
+
 /// A hidden entry can name a directory that holds the tree (a state dir hidden whole). A cover
 /// over it would cover the tree too and the gate would find no script; it is dropped, and every
 /// other cover kept, by name.

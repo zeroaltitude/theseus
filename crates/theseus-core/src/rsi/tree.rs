@@ -248,16 +248,22 @@ pub(super) fn rerun_env() -> Vec<(String, String)> {
     vec![(CARGO_INCREMENTAL.0.into(), CARGO_INCREMENTAL.1.into())]
 }
 
-/// Whether a gate's log says its suite ran the whole set (issue 96): main's gate prints, before its suite, that no
-/// default-filter applies (`gate: suite filters: none (`), and a run under a filter or a withheld set says so. A log
-/// with neither line (a gate that stopped before its suite, a stand-in) is no whole run.
+/// Whether a gate's log says its suite ran the whole set (issue 96; review r2's B4): main's gate says so after the
+/// suite, from nextest's own summary and from whether anything filtered the run (`gate: suite set: FULL`), and that
+/// line is required; a run whose log anywhere says it was partial (`suite set: PARTIAL`), that a filter was active or
+/// applied (`suite filters: ACTIVE`, nextest's `via profile` default-filter line), that the banner and nextest disagree
+/// (`gate: MISMATCH`), or that a withheld set was excluded, is not. A log with none of it (a gate that stopped before
+/// its suite, a stand-in) is no whole run.
 pub fn suite_whole(log: &Path) -> bool {
     let text = std::fs::read_to_string(log).unwrap_or_default();
-    text.lines()
-        .any(|l| l.starts_with("gate: suite filters: none ("))
+    let said = |p: &str| text.lines().any(|l| l.trim_start().starts_with(p));
+    said("gate: suite set: FULL")
+        && !said("gate: suite set: PARTIAL")
+        && !said("gate: suite filters: ACTIVE")
+        && !said("gate: MISMATCH")
         && !text
             .lines()
-            .any(|l| l.starts_with("gate: suite filters: ACTIVE"))
+            .any(|l| l.contains("via profile.") && l.contains("default-filter"))
         && !text.contains("withheld set is EXCLUDING")
 }
 
@@ -343,6 +349,11 @@ impl Place {
     /// runs a program are off (`tree_git`); a directory that is neither the repo nor a
     /// worktree of it gets no git.
     pub(super) fn git_command(&self, dir: &Path, args: &[&str]) -> Result<Command> {
+        // Git's user configuration as this git will read it: a link to it a run changed is put back
+        // first, and this git does not run (issue 96, review r2's B1).
+        if self.launcher.is_some() {
+            crate::sandbox::keep_links().map_err(|why| anyhow!("{why}"))?;
+        }
         let mut c = super::tree_git::command(&self.repo, dir, args)?;
         c.env("GIT_TERMINAL_PROMPT", "0")
             .stdin(Stdio::null())

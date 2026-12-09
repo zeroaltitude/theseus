@@ -378,7 +378,7 @@ fn a_planted_build_rs_cannot_see_the_sealed_dir() {
     let repo = r.path("repo");
     std::fs::write(
         r.path("tree/Cargo.toml"),
-        "[package]\nname = \"probe\"\nversion = \"0.0.0\"\nedition = \"2021\"\n",
+        "[package]\nname = \"probe\"\nversion = \"0.0.0\"\nedition = \"2021\"\n\n[workspace]\n",
     )
     .unwrap();
     std::fs::create_dir_all(r.path("tree/src")).unwrap();
@@ -434,7 +434,7 @@ fn a_new_crate_fails_offline() {
     let r = Rig::new();
     std::fs::write(
         r.path("tree/Cargo.toml"),
-        "[package]\nname = \"wants\"\nversion = \"0.0.0\"\nedition = \"2021\"\n\n\
+        "[package]\nname = \"wants\"\nversion = \"0.0.0\"\nedition = \"2021\"\n\n[workspace]\n\n\
          [dependencies]\ntheseus-no-such-crate-zq = \"1\"\n",
     )
     .unwrap();
@@ -526,7 +526,7 @@ fn a_tiny_crates_gate_passes_in_the_self_build_view() {
     let r = Rig::new();
     std::fs::write(
         r.path("tree/Cargo.toml"),
-        "[package]\nname = \"tiny\"\nversion = \"0.0.0\"\nedition = \"2021\"\n",
+        "[package]\nname = \"tiny\"\nversion = \"0.0.0\"\nedition = \"2021\"\n\n[workspace]\n",
     )
     .unwrap();
     std::fs::create_dir_all(r.path("tree/src")).unwrap();
@@ -713,7 +713,7 @@ fn tiny_crate(r: &Rig) {
     std::fs::create_dir_all(t.join("src")).unwrap();
     std::fs::write(
         t.join("Cargo.toml"),
-        "[package]\nname = \"tiny\"\nversion = \"0.0.0\"\nedition = \"2021\"\n",
+        "[package]\nname = \"tiny\"\nversion = \"0.0.0\"\nedition = \"2021\"\n\n[workspace]\n",
     )
     .unwrap();
     std::fs::write(

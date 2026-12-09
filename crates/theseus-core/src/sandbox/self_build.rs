@@ -86,6 +86,7 @@ impl Sandbox {
         shown.extend(b.packages.map(canon));
         shown.extend(b.read_only.iter().map(|p| canon(p)));
         let mut spec = self.loop_mask(b.state, b.repo, shown, b.read_only, env);
+        make_shared_caches();
         let caches = shared_caches().into_iter().chain(b.packages.map(canon));
         for (i, dir) in caches.enumerate() {
             spec.overlay.push(Overlay {
@@ -111,6 +112,7 @@ impl Sandbox {
         let canon = theseus_tools::paths::canonical_best_effort;
         let shown = own.iter().map(|p| canon(p)).collect();
         let mut spec = self.loop_mask(state, repo, shown, &[], env);
+        make_shared_caches();
         spec.read_only.extend(shared_caches());
         spec
     }
@@ -147,7 +149,124 @@ impl Sandbox {
             .extend(crate::rsi::tree_git::common_dir(&repo));
         spec.read_only.extend(read_only.iter().map(|p| canon(p)));
         spec.read_only.extend(trusted_inputs());
+        // Nothing above a protected path may be moved away with it and another put in its place
+        // (review r2's B1, B2): each directory between the home and one is held in place.
+        let home = canon(&crate::config::expand("~"));
+        let protected: Vec<PathBuf> = spec
+            .read_only
+            .iter()
+            .cloned()
+            .chain(shared_caches())
+            .collect();
+        for p in protected {
+            for a in p.ancestors().skip(1) {
+                if a == home || !a.starts_with(&home) {
+                    break;
+                }
+                if !spec.pin.iter().any(|x| x == a) {
+                    spec.pin.push(a.to_path_buf());
+                }
+            }
+        }
         spec
+    }
+}
+
+/// The paths a run of branch code is looked up by that the daemon or a later run trusts, as they
+/// are named, before any link is followed: the shared caches, the toolchains, git's user
+/// configuration, and the daemon's own program's directory.
+fn lookup_paths() -> Vec<PathBuf> {
+    let home = crate::config::expand("~");
+    let mut out: Vec<PathBuf> = ["~/.cargo", "~/.npm", "~/.cache/theseus", "~/.rustup"]
+        .into_iter()
+        .map(crate::config::expand)
+        .collect();
+    out.push(node_home(&home));
+    out.extend(git_lookup(&home));
+    out.extend(
+        std::env::current_exe()
+            .ok()
+            .and_then(|e| e.parent().map(Path::to_path_buf)),
+    );
+    out
+}
+
+/// The links among the paths a run is looked up by (`lookup_paths`) and the directories between the
+/// home and each, with where each led when first asked: what [`keep_links`] holds them to.
+static LINKS: std::sync::OnceLock<Vec<(PathBuf, PathBuf)>> = std::sync::OnceLock::new();
+
+fn links_now() -> Vec<(PathBuf, PathBuf)> {
+    let home = crate::config::expand("~");
+    let mut out: Vec<(PathBuf, PathBuf)> = Vec::new();
+    for p in lookup_paths() {
+        for a in p.ancestors() {
+            if a == home || !a.starts_with(&home) {
+                break;
+            }
+            if let Ok(target) = std::fs::read_link(a) {
+                if !out.iter().any(|(l, _)| l == a) {
+                    out.push((a.to_path_buf(), target));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Hold every link a run is looked up by to where it led when first asked (review r2's B1, B2). A
+/// mask protects what a link leads to and never the link, which a run of branch code could point
+/// elsewhere for every later run and for the daemon's own git; so before and after each run, before
+/// each self session's command and before each of the daemon's git calls in a self tree, each such
+/// link is read, and one that changed is put back (what was put in its place is moved aside beside
+/// it, `<name>.theseus-moved-<ms>`, never removed). Err names what was put back: the run that did
+/// it fails, and the owner reads why. The first call records the links; it is made at the loop's
+/// first run, before any branch code has run.
+pub fn keep_links() -> Result<(), String> {
+    let first = LINKS.get_or_init(links_now);
+    let mut put_back = Vec::new();
+    for (link, target) in first {
+        if std::fs::read_link(link).ok().as_ref() == Some(target) {
+            continue;
+        }
+        if std::fs::symlink_metadata(link).is_ok() {
+            let aside = PathBuf::from(format!(
+                "{}.theseus-moved-{}",
+                link.display(),
+                theseus_protocol::now_unix_ms()
+            ));
+            if let Err(e) = std::fs::rename(link, &aside) {
+                return Err(format!(
+                    "{} was changed and could not be moved aside: {e}",
+                    link.display()
+                ));
+            }
+        }
+        if let Err(e) = std::os::unix::fs::symlink(target, link) {
+            return Err(format!(
+                "{} was changed and could not be put back to {}: {e}",
+                link.display(),
+                target.display()
+            ));
+        }
+        put_back.push(link.display().to_string());
+    }
+    match put_back.is_empty() {
+        true => Ok(()),
+        false => Err(format!(
+            "a run changed what later runs are looked up by, and it was put back: {}",
+            put_back.join(", ")
+        )),
+    }
+}
+
+/// The shared caches made if they are not there, so each is a run's overlay (or read-only) from the
+/// first run, never a directory a run makes for the next (review r2's B2).
+fn make_shared_caches() {
+    for p in ["~/.cargo", "~/.npm", "~/.cache/theseus"] {
+        let p = crate::config::expand(p);
+        if let Err(e) = std::fs::create_dir_all(&p) {
+            tracing::warn!(path = %p.display(), error = %e, "a shared cache could not be made");
+        }
     }
 }
 
@@ -187,30 +306,18 @@ pub fn trusted_inputs() -> Vec<PathBuf> {
 /// not there is made, empty (an empty file is no configuration), so a run cannot make one the
 /// daemon's git would read next.
 pub fn git_config(home: &Path) -> Vec<PathBuf> {
-    let mut files: Vec<PathBuf> = match std::env::var_os("GIT_CONFIG_GLOBAL") {
-        Some(g) => vec![PathBuf::from(g)],
-        None => {
-            let xdg = std::env::var_os("XDG_CONFIG_HOME")
-                .map(PathBuf::from)
-                .filter(|p| p.is_absolute())
-                .unwrap_or_else(|| home.join(".config"));
-            vec![home.join(".gitconfig"), xdg.join("git").join("config")]
-        }
-    };
+    let files = git_lookup(home);
     for f in &files {
-        if std::fs::symlink_metadata(f).is_err() {
-            let made = f
-                .parent()
-                .map_or(Ok(()), std::fs::create_dir_all)
-                .and_then(|()| std::fs::write(f, b""));
-            if let Err(e) = made {
-                tracing::warn!(path = %f.display(), error = %e, "git's user configuration could not be made empty");
-            }
-        }
+        make_empty(f);
     }
     let mut out = Vec::new();
-    for f in std::mem::take(&mut files) {
-        out.extend(includes_of(&f, home));
+    for f in files {
+        let includes = includes_of(&f, home);
+        // An include that is not there is made empty, so a run cannot make it (review r2's B1).
+        for i in &includes {
+            make_empty(i);
+        }
+        out.extend(includes);
         // The XDG directory whole: its attributes and ignore files beside its config.
         match f
             .parent()
@@ -228,6 +335,36 @@ pub fn git_config(home: &Path) -> Vec<PathBuf> {
         }
     }
     seen
+}
+
+/// The files the daemon's git reads its user configuration from, as named: `GIT_CONFIG_GLOBAL`
+/// when the daemon has it, else `~/.gitconfig` and the XDG `git/config`.
+fn git_lookup(home: &Path) -> Vec<PathBuf> {
+    match std::env::var_os("GIT_CONFIG_GLOBAL") {
+        Some(g) => vec![PathBuf::from(g)],
+        None => {
+            let xdg = std::env::var_os("XDG_CONFIG_HOME")
+                .map(PathBuf::from)
+                .filter(|p| p.is_absolute())
+                .unwrap_or_else(|| home.join(".config"));
+            vec![home.join(".gitconfig"), xdg.join("git").join("config")]
+        }
+    }
+}
+
+/// `f` made, empty, with the directories above it, when nothing is there: an empty configuration
+/// file is no configuration.
+fn make_empty(f: &Path) {
+    if std::fs::symlink_metadata(f).is_ok() {
+        return;
+    }
+    let made = f
+        .parent()
+        .map_or(Ok(()), std::fs::create_dir_all)
+        .and_then(|()| std::fs::write(f, b""));
+    if let Err(e) = made {
+        tracing::warn!(path = %f.display(), error = %e, "a git configuration file could not be made empty");
+    }
 }
 
 /// The files `file`'s `[include]` and `[includeIf "..."]` sections name by `path`, a `~/` one under
@@ -381,5 +518,43 @@ mod tests {
                 (root.join("trees"), vec!["t".into()]),
             ]
         );
+    }
+
+    /// Review r2's B1 and B2, KEY: a link later runs are looked up by is held to where it first led. A run that points
+    /// it elsewhere is put back at the next check, what it put there is moved aside (never removed), and the check
+    /// says so. A home of this test's own (nextest runs each test in a process of its own, so its `HOME` is this
+    /// test's alone).
+    #[test]
+    fn a_link_a_run_repointed_is_put_back_and_said() {
+        let d = tempfile::tempdir().unwrap();
+        let home = d.path().canonicalize().unwrap();
+        std::fs::create_dir_all(home.join("toolchains/rust")).unwrap();
+        std::fs::create_dir_all(home.join("planted")).unwrap();
+        std::os::unix::fs::symlink("toolchains/rust", home.join(".rustup")).unwrap();
+        std::env::set_var("HOME", &home);
+        assert_eq!(keep_links(), Ok(()), "the first check records the links");
+        assert_eq!(keep_links(), Ok(()), "nothing changed");
+        std::fs::remove_file(home.join(".rustup")).unwrap();
+        std::os::unix::fs::symlink("planted", home.join(".rustup")).unwrap();
+        let said = keep_links().unwrap_err();
+        assert!(
+            said.contains(".rustup") && said.contains("put back"),
+            "{said}"
+        );
+        assert_eq!(
+            std::fs::read_link(home.join(".rustup")).unwrap(),
+            PathBuf::from("toolchains/rust")
+        );
+        let aside: Vec<_> = std::fs::read_dir(&home)
+            .unwrap()
+            .flatten()
+            .filter(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .starts_with(".rustup.theseus-moved-")
+            })
+            .collect();
+        assert_eq!(aside.len(), 1, "what the run put there is kept aside");
+        assert_eq!(keep_links(), Ok(()), "and it holds again");
     }
 }

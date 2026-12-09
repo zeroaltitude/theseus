@@ -696,10 +696,18 @@ impl ToolRuntime {
         // its own, and no other tool's job is a shell's (`proc.sudo`'s, for one, stays outside).
         // A self session's command has the loop's own records kept from it besides (issue 96:
         // `own_tree::command_mask`).
-        let mask = (sandbox.is_none() && tool.name() == crate::sandbox::PROC_RUN).then(|| {
-            crate::rsi::own_tree::command_mask(self, tc.session_id, &env)
-                .unwrap_or_else(|| self.sandbox.mask_for(&env))
-        });
+        let mask = match (sandbox.is_none() && tool.name() == crate::sandbox::PROC_RUN)
+            .then(|| crate::rsi::own_tree::command_mask(self, tc.session_id, &env))
+        {
+            None => None,
+            Some(None) => Some(self.sandbox.mask_for(&env)),
+            Some(Some(Ok(m))) => Some(m),
+            Some(Some(Err(why))) => {
+                return self
+                    .settle_job_failure(tc, correlation_id, tool.name(), call, &why)
+                    .map(Err);
+            }
+        };
         let mut args = WrapperArgs {
             spool_dir: spool.dir().to_path_buf(),
             correlation_id: correlation_id.into(),

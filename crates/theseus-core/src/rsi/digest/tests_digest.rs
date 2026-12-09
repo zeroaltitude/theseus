@@ -237,7 +237,7 @@ fn a_retried_item_is_a_build_per_row_and_the_label_says_so() {
 
 /// Issue 96: the week's digest says where the builds ran (on the machine, no L1), how many tests the
 /// gates found red on main the same way (each test once, the join's own not counted), and how many
-/// base-red items the nights closed because a green gate ran their test.
+/// base-red items the nights closed because main's whole suite ran their test at a join.
 #[test]
 fn the_digest_says_where_the_builds_ran_and_what_they_showed_of_main() {
     let red = |test: &str, point: &str, n: u64| {
@@ -280,7 +280,10 @@ fn the_digest_says_where_the_builds_ran_and_what_they_showed_of_main() {
         "{t}"
     );
     assert!(t.contains("by the gates: 2;"), "{t}");
-    assert!(t.contains("because a green gate ran their test: 1."), "{t}");
+    assert!(
+        t.contains("because main's whole suite ran their test at a join: 1."),
+        "{t}"
+    );
     // A week with no build says nothing of where builds ran.
     let none = week(&[], &Outcomes::of_rows(&all[..4], SINCE, UNTIL), false);
     assert!(!none.contains("Where they run"), "{none}");

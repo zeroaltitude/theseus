@@ -175,8 +175,53 @@ fn a_helper_that_left_the_tree_and_the_session_is_ended_with_the_run() {
     }
 }
 
-/// Review r1's B3: a process that kept a copy of the output and escaped the end (it cleared its environment, so no
-/// mark finds it) never holds a clocked run open: the run returns within `DRAIN` of its end, with what it read.
+/// Review r2's B3, KEY: where the daemon's cgroup is delegated, a run owns every process it started whatever it did:
+/// one that left the tree, the session and its environment (`setsid env -i`, a double fork) and kept the output open
+/// is gone once the run returns, at its exit and at its limit, and the run returns within `DRAIN` of its end. Skipped,
+/// saying so, where this test process's cgroup cannot be readied (no delegation: a shell, an unprivileged runner);
+/// nextest runs each test in a process of its own, so readying it touches no other test.
+#[test]
+fn with_a_delegated_cgroup_nothing_of_a_run_outlives_it() {
+    let ready = crate::cgroup::own().and_then(|dir| {
+        crate::cgroup::ready(crate::cgroup::Jobs {
+            dir,
+            pids_max: 4096,
+        })
+    });
+    if let Err(e) = ready {
+        eprintln!("skipped: this process's cgroup is not delegated to it ({e})");
+        return;
+    }
+    let r = rig();
+    for (limit, name) in [(30_000, "exit"), (500, "limit")] {
+        let pidfile = r.base.join(format!("clean-{name}.pid"));
+        let script = format!(
+            "echo before; setsid env -i /bin/sh -c 'echo $$ > {}; exec sleep 300' & sleep 0.3; sleep {}; exit 0",
+            pidfile.display(),
+            if name == "limit" { 300 } else { 0 }
+        );
+        let t0 = Instant::now();
+        let (run, _) = run_with(&r.mask(), &sh(&script), (&r.base, env()), limit, 4096);
+        assert!(
+            t0.elapsed() < DRAIN + Duration::from_secs(20),
+            "{name}: {:?}",
+            t0.elapsed()
+        );
+        assert!(run.stdout.contains("before"), "{name}: {run:?}");
+        let escaped: u32 = std::fs::read_to_string(&pidfile)
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        assert!(gone(escaped), "{name}: pid {escaped} outlived the run");
+    }
+}
+
+/// Review r1's B3, without a delegated cgroup: a process that kept a copy of the output and escaped every other way
+/// to find it (it cleared its environment) never holds a clocked run open: the run returns within `DRAIN` of its end,
+/// with what it read, and its readers have ended (the pipe is closed on the run's side). The escaped process is this
+/// test's to end: without a cgroup nothing finds it, which `with_a_delegated_cgroup_nothing_of_a_run_outlives_it`
+/// covers where one is.
 #[test]
 fn an_escaped_process_holding_the_output_does_not_hold_the_run() {
     let r = rig();

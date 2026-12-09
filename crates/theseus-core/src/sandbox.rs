@@ -37,7 +37,7 @@ pub use doors::{
     AgentCovers,
 };
 pub use self_build::{
-    env as self_build_env, node_home, supply_chain, veils_down, SelfBuild, NODE_PIN,
+    env as self_build_env, keep_links, node_home, supply_chain, veils_down, SelfBuild, NODE_PIN,
     VIEW as SELF_BUILD_VIEW,
 };
 

@@ -148,8 +148,9 @@ async fn a_self_builders_sandboxed_command_keeps_one_directory_and_builds_in_it(
     assert!(!folder.starts_with(r.f.place.trees().canonicalize().unwrap()));
 }
 
-/// No other call gets it: not another principal's, not a self session's call at L0, not a self
-/// session whose tree is not open. The folder is not made for them either.
+/// No other principal's call gets it, nor a self session whose tree is not open; the folder is not
+/// made for them. A self session's call at L0 does get it (issue 96: its commands run on the
+/// machine, and cargo builds in its own folder there as it did in L1).
 #[tokio::test]
 async fn only_a_self_builders_sandboxed_command_with_an_open_tree_gets_the_folder() {
     let kept = Arc::new(Kept::default());
@@ -164,14 +165,22 @@ async fn only_a_self_builders_sandboxed_command_with_an_open_tree_gets_the_folde
     assert!(first.env.iter().all(|(k, _)| k != "CARGO_TARGET_DIR"));
     assert!(!builder_dir::root_in(&state(&r)).exists(), "none made");
 
-    // A self session's call at L0 has no view to bind it in.
+    // A self session's call at L0 builds in its folder too, and is masked as a self command.
     r.turn(&sid, "proc_run", built(&t.dir, false)).await;
     let l0 = kept.args.lock().unwrap()[1].clone();
     assert!(l0.sandbox.is_none());
-    assert!(l0.env.iter().all(|(k, _)| k != "CARGO_TARGET_DIR"));
+    let folder = builder_dir::dir_in(&state(&r), "sails");
+    let target = builder_dir::target_in(&folder).display().to_string();
     assert!(
-        !builder_dir::root_in(&state(&r)).exists(),
-        "none made at L0"
+        l0.env
+            .iter()
+            .any(|(k, v)| k == "CARGO_TARGET_DIR" && *v == target),
+        "{:?}",
+        l0.env
+    );
+    assert!(
+        l0.mask.is_some_and(|m| !m.read_only.is_empty()),
+        "a self command's mask"
     );
 
     // A self session whose item has no open tree.

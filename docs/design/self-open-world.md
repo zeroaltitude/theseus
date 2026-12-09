@@ -63,10 +63,20 @@ Beside it (`Sandbox::self_build_mask`):
   (`GIT_CONFIG_GLOBAL`, else `~/.gitconfig` and the XDG `git/` directory, and every file their includes name; a
   missing one is made empty first, so a run cannot make one).
 
-A run ends whole (B3): every process of it carries a mark in its environment, and its end (exit, limit or the
-daemon's stop) kills every process of the daemon's user that carries the mark, beside its tree, group and session,
-so a daemonizing helper that left all three is ended too. Only a process that also cleared its own environment
-escapes, which is code written to escape; a clocked run reads its output for at most five seconds past its end.
+**Links and ancestors** (review round 2): a mask protects what a link leads to, never the link. So the daemon
+records, at the loop's first run, where each link among those lookup paths (and the directories between the home and
+each) leads, and before and after every run, before every self command and before every git call of its own in a self
+tree it puts back any that changed (what was put there is moved aside, never removed) and fails that run, saying so
+(`sandbox::keep_links`). Every directory between the home and a protected path is held in place (`MaskSpec::pin`), so
+none can be moved away with its cover and another put in its place. A missing shared cache, and a missing file git's
+configuration includes, is made first, so a run cannot make one for the next.
+
+A run ends whole (B3): **where the daemon's cgroup is delegated** (the owner's install), the command moves itself
+into a cgroup of the run's own before its exec, and its end (exit, limit or the daemon's stop) stops every process in
+it, whatever tree, session or environment it left; a command that cannot be moved there does not start. Without
+delegation (a test, a daemon outside such a unit) the end finds what is left by the session, the tree and a mark in
+the environment; a process that left all three and cleared its environment is not found there. A clocked run reads
+its output for at most five seconds past its end, and then its readers stop and their pipes close.
 
 A self session's own commands (the builder's, the fixer's, a review's) get the same kind of mask
 (`own_tree::command_mask`): the loop's git directory, the shared caches and the trusted inputs read-only (its cargo
