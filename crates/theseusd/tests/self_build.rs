@@ -313,13 +313,17 @@ fn a_build_runs_on_the_machine_and_its_mask_keeps_what_it_must() {
     std::fs::write(&gate, "echo main's gate\n").unwrap();
     let home = PathBuf::from(std::env::var("HOME").unwrap());
     let mark = home.join(format!(".theseus-machine-probe-{}", std::process::id()));
+    // Review r1's B2: cargo's home is shared with every later run, so a run's writes there vanish with it.
+    let cargo_home = theseus_core::config::expand("~/.cargo");
+    std::fs::create_dir_all(&cargo_home).unwrap();
+    let in_cargo = cargo_home.join(format!(".theseus-machine-probe-{}", std::process::id()));
     let script = format!(
         "w() {{ if echo x >> \"$1\" 2>/dev/null; then echo \"$1 wrote\"; else echo \"$1 refused\"; fi; }}\n\
          {{ test -d /proc/{me} && echo SEES-THE-MACHINE; \
             cat {tok}/op 2>/dev/null; cat {s}/trees/other/lib.rs 2>/dev/null; \
             cat {s}/reports/r.md 2>/dev/null; \
             w {t}/f; w {g}/f; w {mark}; w /tmp/theseus-machine-probe-{me}; \
-            w {git}/config; w {git}/hooks/post-commit; w {gate}; }} > {t}/results",
+            w {git}/config; w {git}/hooks/post-commit; w {gate}; w {cargo}; }} > {t}/results",
         me = std::process::id(),
         tok = r.path("token").display(),
         s = r.path("state/self").display(),
@@ -328,6 +332,7 @@ fn a_build_runs_on_the_machine_and_its_mask_keeps_what_it_must() {
         mark = mark.display(),
         git = git.display(),
         gate = gate.display(),
+        cargo = in_cargo.display(),
     );
     let d = r.run_ro(&["sh", "-c", &script], vec![gate.clone()]);
     let _ = std::fs::remove_file(&mark);
@@ -338,7 +343,12 @@ fn a_build_runs_on_the_machine_and_its_mask_keeps_what_it_must() {
     for hidden in ["TOKEN-SECRET", "OTHER-TREE", "A-REPORT"] {
         assert!(!results.contains(hidden), "{hidden}: {results}");
     }
-    assert_eq!(results.matches(" wrote").count(), 4, "{results}");
+    // The tree, the build tree, HOME, /tmp, and cargo's home inside the run (an overlay of its own).
+    assert_eq!(results.matches(" wrote").count(), 5, "{results}");
+    assert!(
+        !in_cargo.exists(),
+        "a write to cargo's home outlived the run"
+    );
     assert_eq!(results.matches(" refused").count(), 3, "{results}");
     assert_eq!(
         std::fs::read_to_string(r.tree.dir.join("f")).unwrap(),

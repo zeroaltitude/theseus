@@ -94,6 +94,23 @@ pub struct MaskSpec {
     /// keeps its own flags: name it too.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub read_only: Vec<PathBuf>,
+    /// Directories whose writes vanish with the child (issue 96, review r1's B2: what L1's overlays
+    /// gave a self build): an overlay of the directory over itself, its upper layer in the
+    /// [`Overlay::scratch`] the caller made for this child alone, after the veils and before the
+    /// read-only binds. Every other place the directory is seen at is made read-only. Where the
+    /// overlay cannot be mounted, the directory is shown read-only instead: never writable.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub overlay: Vec<Overlay>,
+}
+
+/// A directory whose writes land in `scratch` and vanish with it (`MaskSpec::overlay`).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Overlay {
+    /// The directory, absolute.
+    pub dir: PathBuf,
+    /// An empty directory of this child's alone, on a filesystem that takes user extended
+    /// attributes: the overlay's upper and work directories are made in it.
+    pub scratch: PathBuf,
 }
 
 /// A directory shown but for some of its entries (issue 77, line 1): a read-only tmpfs over it,
@@ -164,6 +181,7 @@ pub enum Step {
     Shown,
     Pin,
     ReadOnly,
+    Overlay,
 }
 
 impl Step {
@@ -171,7 +189,7 @@ impl Step {
         use Step::*;
         [
             Namespaces, Setgroups, UidMap, GidMap, Private, Stage, Empty, File, Dir, NoNewPrivs,
-            Own, Veil, Shown, Pin, ReadOnly,
+            Own, Veil, Shown, Pin, ReadOnly, Overlay,
         ]
         .into_iter()
         .find(|s| *s as i32 == n)
@@ -195,6 +213,7 @@ impl Step {
             Step::Shown => "showing a veiled directory's entry",
             Step::Pin => "holding a path in place",
             Step::ReadOnly => "showing a path read-only",
+            Step::Overlay => "overlaying a directory",
         }
     }
 }
@@ -227,6 +246,10 @@ pub struct Mask {
     read_only: Vec<CString>,
     /// Every path shown read-only, each alias included, for the job's record and the tests.
     pub read_only_at: Vec<PathBuf>,
+    /// The overlays: each directory and its mount's options, made after the veils.
+    overlays: Vec<(CString, CString)>,
+    /// Every directory overlaid, for the job's record and the tests.
+    pub overlaid: Vec<PathBuf>,
     /// Every path covered, each alias included, for the job's record and the tests.
     pub covered: Vec<PathBuf>,
     /// Where each door is shown in the child, for the tests.
@@ -357,6 +380,66 @@ impl Covers {
     }
 }
 
+/// An overlay's directory and options, the directories, and their other places.
+type Overlays = (Vec<(CString, CString)>, Vec<PathBuf>, Vec<PathBuf>);
+
+/// The overlays of `wanted` whose directories are there, made ready: each directory's mount options
+/// (its upper and work directories made in its scratch now), the directories, and every other place
+/// one is seen at, which the child sees read-only. A path that would not read back from the options
+/// (a `,`, a `:` or a `\\` in it) is an error: no option is guessed.
+fn overlays_of(wanted: &[Overlay], mounts: &Mounts) -> io::Result<Overlays> {
+    let (mut made, mut dirs, mut aliases) = (Vec::new(), Vec::new(), Vec::new());
+    for o in wanted
+        .iter()
+        .filter(|o| o.dir.is_absolute() && o.scratch.is_absolute())
+    {
+        let Some((real, true)) = there(&o.dir) else {
+            continue;
+        };
+        let (upper, work) = (o.scratch.join("upper"), o.scratch.join("work"));
+        std::fs::create_dir_all(&upper)?;
+        std::fs::create_dir_all(&work)?;
+        for p in [&real, &upper, &work] {
+            let t = p.to_string_lossy();
+            if t.contains([',', ':', '\\']) {
+                return Err(io::Error::other(format!(
+                    "{} cannot be named in an overlay's options",
+                    p.display()
+                )));
+            }
+        }
+        let data = format!(
+            "lowerdir={},upperdir={},workdir={},userxattr",
+            real.display(),
+            upper.display(),
+            work.display()
+        );
+        made.push((
+            c(&real)?,
+            CString::new(data).map_err(|_| io::Error::other("a NUL byte"))?,
+        ));
+        aliases.extend(mounts.exposed(&real).into_iter().map(|(p, _)| p));
+        dirs.push(real);
+    }
+    Ok((made, dirs, aliases))
+}
+
+/// An overlay of `dir` over itself with `data`'s layers: what the child writes there lands in the
+/// upper layer, and the directory itself is unchanged.
+unsafe fn overlay(dir: &CStr, data: &CStr) -> Result<(), libc::c_int> {
+    let flags = libc::MS_NOSUID | libc::MS_NODEV;
+    match libc::mount(
+        c"overlay".as_ptr(),
+        dir.as_ptr(),
+        c"overlay".as_ptr(),
+        flags,
+        data.as_ptr().cast(),
+    ) {
+        0 => Ok(()),
+        _ => Err(errno()),
+    }
+}
+
 /// Each of `paths` that is there, made canonical, and every other place it is seen at
 /// ([`Mounts::exposed`]), each once, with whether it is a directory: what a pin or a read-only bind
 /// is made at.
@@ -402,9 +485,11 @@ impl Mask {
         let mut covers = Covers::default();
         let (veils, veiled) = veils_of(spec, &mounts, &mut covers)?;
         let pinned = every_place(&spec.pin, &mounts);
+        let (overlays, overlaid, aliases) = overlays_of(&spec.overlay, &mounts)?;
         let read_only: Vec<PathBuf> = every_place(&spec.read_only, &mounts)
             .into_iter()
             .map(|(p, _)| p)
+            .chain(aliases)
             .collect();
         for p in spec.hide.iter().filter(|p| p.is_absolute()) {
             let Some((real, is_dir)) = there(p) else {
@@ -479,6 +564,8 @@ impl Mask {
             pinned: pinned.into_iter().map(|(p, _)| p).collect(),
             read_only: read_only.iter().map(|p| c(p)).collect::<io::Result<_>>()?,
             read_only_at: read_only,
+            overlays,
+            overlaid,
             covered,
             shown,
         })
@@ -506,6 +593,12 @@ impl Mask {
         }
         for v in &self.veils {
             veil(v)?;
+        }
+        // After the veils; a directory whose overlay cannot be mounted is shown read-only instead.
+        for (dir, data) in &self.overlays {
+            if overlay(dir, data).is_err() {
+                shown_read_only(dir)?;
+            }
         }
         // After the veils, so a path shown read-only inside a veiled directory is made read-only
         // where the veil shows it; before the covers, so a cover inside one is still made.

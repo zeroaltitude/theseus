@@ -1,9 +1,10 @@
 //! Base-red items close on their own once their reds are gone (issue 96), through the whole night,
 //! on the recorded shape of the 2026-12-08/09 gates: one self gate recorded nine sudo tests and the
 //! process-listing test as base reds (the self build's L1 view showed root's files as the overflow
-//! uid, and the listing test raced its child), and the nights filed an item for each. A later
-//! green gate that recorded only the sudo reds closes the listing test's item and no other; a
-//! green gate with no base red closes the rest; a red gate closes nothing.
+//! uid, and the listing test raced its child), and the nights filed an item for each. A later join
+//! whose gate ran main's whole suite and recorded only the sudo reds closes the listing test's item
+//! and no other; such a join with no base red closes the rest; a branch's own green gate and a join
+//! whose suite was partial close nothing.
 
 use super::*;
 
@@ -56,6 +57,20 @@ fn built(c: &Core, branch: &str, gate: &str) {
     c.rec(None).record(&row);
 }
 
+/// A join's `self.joined` row: its gate ran the suite `suite` (`full` or `partial`) and recorded `reds` as base reds,
+/// as `join::joining` writes it.
+fn joined(c: &Core, branch: &str, suite: &str, reds: &[&str]) {
+    let reds: Vec<String> = reds.iter().map(|t| format!("theseus-core {t}")).collect();
+    seed(
+        c,
+        "self.joined",
+        json!({"item": branch, "branch": branch, "head": "d2926709122b7e1ce031ef357160a0368fc6453a",
+               "merge": "5f1e2d3c4b5a69788796a5b4c3d2e1f0aabbccdd", "gate": "green", "cost_usd": 7.5,
+               "why": "recorded", "numbers": {"tries": 1, "base": "30532db5cb12", "suite": suite, "base_red": reds}}),
+        tick(),
+    );
+}
+
 fn state_of(c: &Core, test: &str) -> String {
     let title = format!("Base red: theseus-core {test}");
     listed(c)
@@ -65,11 +80,12 @@ fn state_of(c: &Core, test: &str) -> String {
         .unwrap_or_else(|| format!("not filed: {test}"))
 }
 
-/// KEY: the recorded night files an item a test; a green gate that recorded only the sudo reds
-/// closes the listing test's item, done, and leaves the nine open; a green gate with no base red
-/// closes the nine. A red gate in between closes nothing. The night's note says what closed.
+/// KEY: the recorded night files an item a test; a branch's own green gate and a join whose suite was partial close
+/// nothing; a join whose whole suite recorded only the sudo reds closes the listing test's item, done, and leaves the
+/// nine open; a join with no base red closes the nine. The night's note says what closed, and the same red again
+/// files afresh.
 #[test]
-fn the_base_red_items_close_once_a_green_gate_ran_their_tests() {
+fn the_base_red_items_close_once_mains_whole_suite_ran_their_tests_at_a_join() {
     let c = acting(0, 40);
     let a = "self/20261209-tsk-01a2594bb0e071fdb62f20c5285effa6";
     for t in SUDO.iter().chain([&LISTING]) {
@@ -82,17 +98,18 @@ fn the_base_red_items_close_once_a_green_gate_ran_their_tests() {
         assert_eq!(state_of(&c, t), "proposed", "{t}");
     }
 
-    // A red gate with none of them recorded is no evidence: nothing closes.
-    built(&c, "self/20261209-tsk-red", "red");
+    // A branch's own green gate is no join, and a join whose suite was partial ran no proof.
+    built(&c, "self/20261209-tsk-green-branch", "green");
+    joined(&c, "self/20261209-tsk-partial", "partial", &[]);
     let quiet = c.backlog_night(step_now()).unwrap();
     assert!(quiet.cleared.is_empty(), "{:?}", quiet.cleared);
 
-    // Green over the nine known base reds: the listing test ran and was not red.
+    // A join whose whole suite was green over the nine known base reds: the listing test ran and passed.
     let b = "self/20261209-tsk-01a25aacb55a73aa8874dc523cff23f6";
     for t in SUDO {
         base_red(&c, b, t);
     }
-    built(&c, b, "green");
+    joined(&c, b, "full", &SUDO);
     let second = c.backlog_night(step_now()).unwrap();
     assert_eq!(second.cleared.len(), 1, "{:?}", second.cleared);
     assert_eq!(state_of(&c, LISTING), "done");
@@ -108,8 +125,8 @@ fn the_base_red_items_close_once_a_green_gate_ran_their_tests() {
     assert!(note.contains("closed, its red is gone"), "{note}");
     assert!(note.contains("1 closed"), "{note}");
 
-    // A green gate with no base red: the nine close too, and nothing is remembered as dropped.
-    built(&c, "self/20261209-tsk-green", "green");
+    // A join with no base red: the nine close too, and nothing is remembered as dropped.
+    joined(&c, "self/20261209-tsk-clean", "full", &[]);
     let third = c.backlog_night(step_now()).unwrap();
     assert_eq!(third.cleared.len(), 9, "{:?}", third.cleared);
     for t in SUDO {

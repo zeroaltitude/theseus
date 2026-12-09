@@ -11,9 +11,9 @@
 //! item's evidence, and that scope is gone with the rest of the fixer's file bounds. What holds a weakened test
 //! now is what holds anyone's: the independent review and the keel at the join.
 //!
-//! **And it closes on its own** (issue 96, [`cleared`]): once a green self gate runs the test without recording it
-//! as a base red, the next night closes the item, done, remembering nothing, so the cause files again if the
-//! test goes red again.
+//! **And it closes on its own** (issue 96, [`cleared`]): once a join's gate runs main's whole suite on its merge
+//! without recording the test as a base red, the next night closes the item, done, remembering nothing, so the
+//! cause files again if the test goes red again.
 
 use sha2::{Digest, Sha256};
 
@@ -71,56 +71,58 @@ pub fn objective_of(c: &Candidate, item: &str) -> String {
     )
 }
 
-/// A green self gate, as the ledger tells it: when it ended, its branch and head, and the base reds
-/// it recorded (the causes of the tests that failed there the same way as on its base).
-struct Green {
+/// A join, as its row tells it: when, its branch and merge, whether its gate ran the whole suite, and the base reds
+/// its gate recorded (the causes of the tests that failed there the same way as on its base).
+struct Joined {
     at_ms: u64,
     branch: String,
-    head: String,
+    merge: String,
+    whole: bool,
     reds: Vec<String>,
 }
 
-/// The open base-red items whose test has passed since they were last seen (issue 96), each with the
-/// words it closes with: a green self gate ended after the item's last sighting, and that gate
-/// recorded no base red for the item's test. A green gate ran the whole suite, so a test it did not
-/// record as a base red passed in it, or was cleared by a second look, or is gone. `rows` are the
-/// ledger's `self.branch.built` and `self.base.red` rows, oldest first (`join::rows_of`); `open` is
-/// each open item's id, its cause and when it was last seen. A gate's base reds are its own branch's
-/// `self.base.red` rows at the gate (`point: gate`) since that branch's last built row.
+/// The open base-red items whose test has passed on main since they were last seen (issue 96), each with the words
+/// it closes with: a join ended after the item's last sighting, main's gate on its merge ran the whole suite
+/// (`numbers.suite: full`, which no filtered or withheld run writes), and the join recorded no base red for the
+/// item's test (`numbers.base_red`). A whole suite that passed but for its recorded base reds ran the test and saw it
+/// pass, or saw it pass on a second look, or the merge took it away; and the merge is main's from then on, reviewed,
+/// gated and joined. A branch's own gate is never this evidence: a change that no review has read, or that never
+/// joins, says nothing of main. `rows` are the ledger's `self.joined` rows, oldest first (`join::rows_of`); `open` is
+/// each open item's id, its cause and when it was last seen.
 pub fn cleared(rows: &[LedgerRow], open: &[(String, String, u64)]) -> Vec<(String, String)> {
-    let mut pending: std::collections::HashMap<String, Vec<String>> = Default::default();
-    let mut greens: Vec<Green> = Vec::new();
-    for r in rows {
-        let d = &r.data;
-        let branch = d["branch"].as_str().unwrap_or_default().to_string();
-        if r.is_kind("self.base.red") && d["point"] == "gate" {
-            if let (Some(b), Some(t)) = (d["binary"].as_str(), d["test"].as_str()) {
-                pending.entry(branch).or_default().push(cause_of(b, t));
+    let joins: Vec<Joined> = rows
+        .iter()
+        .filter(|r| r.is_kind("self.joined"))
+        .map(|r| {
+            let n = &r.data["numbers"];
+            let merge = r.data["merge"].as_str().unwrap_or_default();
+            Joined {
+                at_ms: r.at_unix_ms,
+                branch: r.data["branch"].as_str().unwrap_or_default().to_string(),
+                merge: merge[..merge.len().min(12)].to_string(),
+                whole: n["suite"] == "full",
+                reds: n["base_red"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|v| v.as_str()?.split_once(' '))
+                    .map(|(binary, test)| cause_of(binary, test))
+                    .collect(),
             }
-        } else if r.is_kind("self.branch.built") {
-            let reds = pending.remove(&branch).unwrap_or_default();
-            if d["gate"] == "green" {
-                let head = d["head"].as_str().unwrap_or_default();
-                greens.push(Green {
-                    at_ms: r.at_unix_ms,
-                    branch,
-                    head: head[..head.len().min(12)].to_string(),
-                    reds,
-                });
-            }
-        }
-    }
+        })
+        .collect();
     open.iter()
         .filter(|(_, cause, _)| cause.starts_with(KEY))
         .filter_map(|(item, cause, last_ms)| {
-            let g = greens
+            let j = joins
                 .iter()
-                .find(|g| g.at_ms > *last_ms && !g.reds.contains(cause))?;
+                .find(|j| j.whole && j.at_ms > *last_ms && !j.reds.contains(cause))?;
             Some((
                 item.clone(),
                 format!(
-                    "cleared: its test was not red in the green gate of {} at {}, after it was last seen",
-                    g.branch, g.head
+                    "cleared: its test was not red in main's whole suite at the join of {} as {}, after it was last \
+                     seen",
+                    j.branch, j.merge
                 ),
             ))
         })

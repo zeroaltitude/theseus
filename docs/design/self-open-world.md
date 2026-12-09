@@ -53,11 +53,29 @@ Beside it (`Sandbox::self_build_mask`):
   choose what the daemon runs and what the next gate judges with. L1 held this by overlaying the repo;
 - **of the loop's own directory (`<state>/self`) only the build's tree, its build tree and its packages are shown**
   (nested veils): never another item's tree, the gates' logs (which the base-red split and the reports read), the
-  reports, the review scratch or the install scripts.
+  reports, the review scratch or the install scripts;
+- **the caches later runs share are overlays of the run's own** (`MaskSpec::overlay`, review round 1's B2): cargo's
+  home (its tools such as `cargo-nextest`, its config, its registry's sources), npm's cache, the bench history and
+  the packages the pipeline fetched take the build's writes in a scratch directory of the run's build tree, and
+  keep none, as L1's overlays did; a directory whose overlay cannot be mounted is shown read-only instead;
+- **what the daemon or a later run trusts is read-only** (B1, B2): the toolchains (`~/.rustup`, the pinned node),
+  the directory the daemon's own program is in, and git's user configuration as the daemon's git reads it
+  (`GIT_CONFIG_GLOBAL`, else `~/.gitconfig` and the XDG `git/` directory, and every file their includes name; a
+  missing one is made empty first, so a run cannot make one).
+
+A run ends whole (B3): every process of it carries a mark in its environment, and its end (exit, limit or the
+daemon's stop) kills every process of the daemon's user that carries the mark, beside its tree, group and session,
+so a daemonizing helper that left all three is ended too. Only a process that also cleared its own environment
+escapes, which is code written to escape; a clocked run reads its output for at most five seconds past its end.
 
 A self session's own commands (the builder's, the fixer's, a review's) get the same kind of mask
-(`own_tree::command_mask`): the loop's git directory read-only, and of the loop's directory only that session's
-tree, build tree, build folder and review scratch.
+(`own_tree::command_mask`): the loop's git directory, the shared caches and the trusted inputs read-only (its cargo
+and npm use caches in its build folder), and of the loop's directory only that session's tree, build tree, build
+folder and review scratch.
+
+**What a run can still write that outlives it**: the rest of the daemon's user's home (a file a later program of the
+owner's reads at its start, a helper a git credential setting names, a dotfile), as any shell command of the
+daemon's can. The review reads what a branch's code does; nothing here watches it.
 
 ## The trade the owner is asked to make
 
@@ -111,10 +129,12 @@ both say it ("a fault that needs one of those, say so").
 
 ## Base reds close on their own
 
-The nightly read closes an open base-red item, done and remembered nowhere, once a green self gate ran after the
-item's last sighting without recording its test as a base red (`backlog::base_red::cleared`): a green gate ran the
-whole suite, so its test passed there, or was cleared by a second look, or is gone. The night's note says what
-closed; the same test red again files afresh. Tested on the recorded shape of the 2026-12-09 gates
+The nightly read closes an open base-red item, done and remembered nowhere, once a join after the item's last
+sighting ran main's whole suite on its merge and recorded no base red for its test (`backlog::base_red::cleared`;
+review round 1's B4). Only a join is evidence about main: a branch's own green gate is a change nobody has read, and
+may never join. The join's row says whether its gate's suite was whole (`numbers.suite: full`, from the gate's own
+`suite filters: none` line, which a run under a default-filter or a withheld set never prints), and which tests it
+found red on its base (`numbers.base_red`). The night's note says what closed; the same test red again files afresh. Tested on the recorded shape of the 2026-12-09 gates
 (`rpc/tests_self_backlog/base_reds_clear.rs`).
 
 ## The digest

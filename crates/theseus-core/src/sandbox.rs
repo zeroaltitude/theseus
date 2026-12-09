@@ -954,6 +954,7 @@ impl Sandbox {
             doors: self.door.lock().unwrap().iter().cloned().collect(),
             pin: self.pinned.lock().unwrap().clone(),
             read_only: Vec::new(),
+            overlay: Vec::new(),
         }
     }
 
@@ -1509,6 +1510,7 @@ mod tests {
                 state: &state,
                 read_only: &ro,
                 packages: None,
+                scratch: &target.join(".theseus-run/1"),
             },
             &[],
         );
@@ -1557,6 +1559,55 @@ mod tests {
             .position(|v| v.dir == loop_dir.join("trees"))
             .unwrap();
         assert!(first < inner);
+    }
+
+    /// Review r1's B1 and B2: a self build's mask makes the shared caches overlays of the run's own scratch,
+    /// and shows the toolchains, git's user configuration and the daemon's own program's directory read-only.
+    #[test]
+    fn a_self_builds_mask_overlays_the_caches_and_reads_what_later_runs_trust() {
+        let d = tempfile::tempdir().unwrap();
+        let state = d.path().canonicalize().unwrap();
+        let target = state.join("self/target/t");
+        std::fs::create_dir_all(&target).unwrap();
+        let sb = Sandbox::new(&SandboxConfig::default(), &[], &[]);
+        let spec = sb.self_build_mask(
+            &SelfBuild {
+                tree: &state.join("self/trees/t"),
+                target: &target,
+                repo: &state.join("repo"),
+                state: &state,
+                read_only: &[],
+                packages: None,
+                scratch: &target.join(".theseus-run/1"),
+            },
+            &[],
+        );
+        let canon =
+            |p: &str| theseus_tools::paths::canonical_best_effort(&crate::config::expand(p));
+        for cache in ["~/.cargo", "~/.npm", "~/.cache/theseus"] {
+            let o = spec.overlay.iter().find(|o| o.dir == canon(cache));
+            let o = o.unwrap_or_else(|| panic!("{cache}: {:?}", spec.overlay));
+            assert!(
+                o.scratch.starts_with(target.join(".theseus-run/1")),
+                "{o:?}"
+            );
+        }
+        for trusted in [canon("~/.rustup"), canon("~/.gitconfig")] {
+            assert!(
+                spec.read_only.contains(&trusted),
+                "{}: {:?}",
+                trusted.display(),
+                spec.read_only
+            );
+        }
+        let exe = std::env::current_exe().unwrap();
+        let exe_dir = theseus_tools::paths::canonical_best_effort(&exe);
+        assert!(
+            spec.read_only
+                .contains(&exe_dir.parent().unwrap().to_path_buf()),
+            "{:?}",
+            spec.read_only
+        );
     }
 
     #[test]

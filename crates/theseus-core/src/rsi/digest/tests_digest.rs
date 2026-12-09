@@ -276,12 +276,12 @@ fn the_digest_says_where_the_builds_ran_and_what_they_showed_of_main() {
     assert_eq!((o.base_red_tests, o.base_reds_closed), (2, 1));
     let t = week(&[], &o, false);
     assert!(
-        t.contains("on the machine, as the daemon's user, under the light mask (no L1)"),
+        t.contains("on the machine, as the daemon's user, under the light mask, since issue 96"),
         "{t}"
     );
     assert!(t.contains("by the gates: 2;"), "{t}");
     assert!(t.contains("because a green gate ran their test: 1."), "{t}");
     // A week with no build says nothing of where builds ran.
     let none = week(&[], &Outcomes::of_rows(&all[..4], SINCE, UNTIL), false);
-    assert!(!none.contains("Where they ran"), "{none}");
+    assert!(!none.contains("Where they run"), "{none}");
 }

@@ -7,12 +7,16 @@
 //! as the overflow uid, a private process table.
 //!
 //! The command starts from the calling thread, with no job record and no frame, as a probe's does:
-//! the caller waits on a blocking thread. It is a session of its own (`setsid`), so the end reaches
-//! every process that stayed in it: when the command exits, what it left in its session is killed,
-//! as L1's init took its namespace with it; when its limit stops it, its whole tree is stopped
-//! first (`tree::stop`), then the command, then the session. A process that leaves both the
-//! session and the tree before the end is not reached: it is the daemon's to reap as an orphan
-//! (`children`), and the build's own capacity guard is what bounds how many run.
+//! the caller waits on a blocking thread. It is a session of its own (`setsid`), and every process
+//! of it carries a mark in its environment ([`MARK`], a value of this run's own), so the end reaches
+//! every process of the run: when the command exits, what it left is killed, as L1's init took its
+//! namespace with it; when its limit or the daemon's stop ends it, its whole tree is stopped first
+//! (`tree::stop`), then the command, then the rest. The rest is found three ways, each a process of
+//! the daemon's own user: its session, its process group, and the mark, which a daemonizing helper
+//! that left both (a double fork and `setsid`, its parent gone) still carries. Only a process that
+//! also cleared its own environment escapes, and that is code written to escape, which the review
+//! reads. A clocked run's output is read for at most [`DRAIN`] past the end, so a process that kept
+//! a copy of it never holds the run open.
 //!
 //! A mask that cannot be made is a command that does not start, as for every shell child: there is
 //! no run without it.
@@ -35,6 +39,27 @@ use crate::tree::{self, Left};
 /// What the stop gives the tree after SIGTERM before it is frozen and killed.
 const GRACE: Duration = Duration::from_secs(2);
 
+/// The variable every process of a run carries, its value the run's own: how the end finds a
+/// process that left the run's session and tree.
+pub const MARK: &str = "THESEUS_RUN_MARK";
+
+/// How long a clocked run's output is read for after the run has ended.
+pub const DRAIN: Duration = Duration::from_secs(5);
+
+/// A mark no other run of this process has: the pid, the time, a count.
+fn mark() -> String {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static N: AtomicU64 = AtomicU64::new(0);
+    let ns = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    format!(
+        "{}-{ns}-{}",
+        std::process::id(),
+        N.fetch_add(1, Ordering::Relaxed)
+    )
+}
+
 /// Which of a command's streams carried more than the bytes kept of it.
 pub use crate::probe_run::Cut as Kept;
 
@@ -44,9 +69,11 @@ fn start(
     mask: &MaskSpec,
     argv: &[String],
     cwd: &Path,
-    env: Vec<(String, String)>,
+    (mut env, mark): (Vec<(String, String)>, &str),
     (out, err): (Stdio, Stdio),
 ) -> Result<Child, String> {
+    env.retain(|(k, _)| k != MARK);
+    env.push((MARK.to_string(), mark.to_string()));
     let Some(program) = argv.first() else {
         return Err("no command".into());
     };
@@ -93,14 +120,14 @@ struct Ended {
 /// Wait for `child` under `patience`; at its end, whatever is left of its session is killed. Cut by
 /// its limit, or by the daemon's stop (`own_runs`, which lists the run while it goes so its stop can
 /// end it and say what it waits for): its tree, then it, then its session.
-fn wait(child: &mut Child, patience: &mut Patience) -> Result<Ended, String> {
+fn wait(child: &mut Child, patience: &mut Patience, mark: &str) -> Result<Ended, String> {
     let pid = child.id();
     let pidfd = crate::job_wait::pidfd(pid);
     let _listed = crate::own_runs::hold("self-build", pid);
     loop {
         match child.try_wait() {
             Ok(Some(status)) => {
-                end_session(pid);
+                end_session(pid, mark);
                 return Ok(Ended {
                     code: status.code(),
                     signal: status.signal(),
@@ -114,7 +141,7 @@ fn wait(child: &mut Child, patience: &mut Patience) -> Result<Ended, String> {
                     let stopped = tree::stop(pid, grace, &mut || Left::Unknown);
                     let _ = child.kill();
                     let status = child.wait().ok();
-                    end_session(pid);
+                    end_session(pid, mark);
                     return Ok(Ended {
                         code: status.and_then(|s| s.code()),
                         signal: status.and_then(|s| s.signal()),
@@ -129,7 +156,7 @@ fn wait(child: &mut Child, patience: &mut Patience) -> Result<Ended, String> {
                     let stopped = tree::stop(pid, GRACE, &mut || Left::Unknown);
                     let _ = child.kill();
                     let status = child.wait().ok();
-                    end_session(pid);
+                    end_session(pid, mark);
                     let how = match stopped.why() {
                         Some(left) => format!("its tree was stopped, and {left}"),
                         None => "its tree was stopped".into(),
@@ -150,7 +177,7 @@ fn wait(child: &mut Child, patience: &mut Patience) -> Result<Ended, String> {
             Err(e) => {
                 let _ = child.kill();
                 let _ = child.wait();
-                end_session(pid);
+                end_session(pid, mark);
                 return Err(format!("the command could not be waited for: {e}"));
             }
         }
@@ -169,10 +196,10 @@ fn failure(e: &Ended, patience: &Patience) -> Option<String> {
     e.signal.map(|s| format!("ended by signal {s}"))
 }
 
-/// Kill every process still in the session the command led (its id is the command's pid): its
-/// process group, and every process `/proc` shows in the session, a group of its own made inside it
-/// (a test runner's) included.
-fn end_session(pid: u32) {
+/// Kill every process of the run still there: the command's process group (its id is the command's
+/// pid), every process `/proc` shows in its session (a group of its own made inside it, a test
+/// runner's, included), and every process of this user whose environment carries the run's mark.
+fn end_session(pid: u32, mark: &str) {
     let Ok(group) = libc::pid_t::try_from(pid) else {
         return;
     };
@@ -181,7 +208,11 @@ fn end_session(pid: u32) {
         libc::kill(-group, libc::SIGKILL);
     }
     let me = std::process::id();
-    for member in in_session(pid).into_iter().filter(|p| *p != me) {
+    for member in in_session(pid)
+        .into_iter()
+        .chain(marked(mark))
+        .filter(|p| *p != me)
+    {
         if let Ok(p) = libc::pid_t::try_from(member) {
             // SAFETY: a process of the session this code made; ESRCH when it is gone.
             unsafe {
@@ -189,6 +220,23 @@ fn end_session(pid: u32) {
             }
         }
     }
+}
+
+/// The processes `/proc` shows whose environment holds `MARK=mark`: those of this user, whose
+/// environment it may read.
+fn marked(mark: &str) -> Vec<u32> {
+    let want = format!("{MARK}={mark}");
+    let Ok(entries) = std::fs::read_dir("/proc") else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .filter_map(|e| e.file_name().to_str()?.parse::<u32>().ok())
+        .filter(|pid| {
+            std::fs::read(format!("/proc/{pid}/environ"))
+                .is_ok_and(|env| env.split(|b| *b == 0).any(|var| var == want.as_bytes()))
+        })
+        .collect()
 }
 
 /// The processes `/proc` shows in session `sid`.
@@ -241,11 +289,12 @@ pub fn run_logged(
     let mut patience = Patience::silence(limit_ms, Instant::now(), move || {
         sized.metadata().map_or(0, |m| m.len())
     });
-    let mut child = match start(mask, argv, cwd, env, (log.into(), err.into())) {
+    let mark = mark();
+    let mut child = match start(mask, argv, cwd, (env, &mark), (log.into(), err.into())) {
         Ok(c) => c,
         Err(why) => return failed(why),
     };
-    let ended = wait(&mut child, &mut patience);
+    let ended = wait(&mut child, &mut patience, &mark);
     let mut detail = serde_json::json!({});
     patience.note(&mut detail);
     match ended {
@@ -281,12 +330,21 @@ pub fn run_with(
         };
         (run, Kept::default())
     };
-    let mut child = match start(mask, argv, cwd, env, (Stdio::piped(), Stdio::piped())) {
+    let mark = mark();
+    let started = start(
+        mask,
+        argv,
+        cwd,
+        (env, &mark),
+        (Stdio::piped(), Stdio::piped()),
+    );
+    let mut child = match started {
         Ok(c) => c,
         Err(why) => return none(why),
     };
     // Each stream is read as it is written and only its head kept, so a command that prints
-    // without end costs its limit and no memory.
+    // without end costs its limit and no memory; what was kept is taken at the end, or at most
+    // `DRAIN` after it, so a process that kept a copy of a stream holds nothing open.
     let streams = [
         child
             .stdout
@@ -297,11 +355,26 @@ pub fn run_with(
             .take()
             .map(|e| File::from(std::os::fd::OwnedFd::from(e))),
     ];
-    let readers = streams.map(|s| std::thread::spawn(move || s.map(|f| head(f, max_bytes))));
+    let readers = streams.map(|s| {
+        let kept: Kept1 = std::sync::Arc::default();
+        let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
+        let into = kept.clone();
+        std::thread::spawn(move || {
+            if let Some(f) = s {
+                head(f, max_bytes, &into);
+            }
+            let _ = done_tx.send(());
+        });
+        (kept, done_rx)
+    });
     let mut patience = Patience::clock(limit_ms, Instant::now());
-    let ended = wait(&mut child, &mut patience);
-    let [(stdout, out_cut), (stderr, err_cut)] =
-        readers.map(|h| h.join().ok().flatten().unwrap_or_default());
+    let ended = wait(&mut child, &mut patience, &mark);
+    let until = Instant::now() + DRAIN;
+    let [(stdout, out_cut), (stderr, err_cut)] = readers.map(|(kept, done)| {
+        let _ = done.recv_timeout(until.saturating_duration_since(Instant::now()));
+        let k = kept.lock().map(|k| k.clone()).unwrap_or_default();
+        (String::from_utf8_lossy(&k.0).into_owned(), k.1)
+    });
     let kept = Kept {
         stdout: out_cut,
         stderr: err_cut,
@@ -323,23 +396,26 @@ pub fn run_with(
     (run, kept)
 }
 
-/// The first `max` bytes a stream carries, as text, and whether it carried more; the rest is read
-/// and dropped until the writer closes.
-fn head(mut f: File, max: usize) -> (String, bool) {
-    let mut buf = Vec::new();
-    let mut cut = false;
+/// What a reader has kept of one stream: its head, and whether the stream carried more.
+type Kept1 = std::sync::Arc<std::sync::Mutex<(Vec<u8>, bool)>>;
+
+/// The first `max` bytes a stream carries, kept in `into` as they come, and whether it carried
+/// more; the rest is read and dropped until the writer closes.
+fn head(mut f: File, max: usize, into: &std::sync::Mutex<(Vec<u8>, bool)>) {
     let mut chunk = [0u8; 8192];
     loop {
         match f.read(&mut chunk) {
             Ok(0) | Err(_) => break,
             Ok(n) => {
-                let room = max.saturating_sub(buf.len());
-                cut |= n > room;
-                buf.extend_from_slice(&chunk[..n.min(room)]);
+                let Ok(mut k) = into.lock() else {
+                    break;
+                };
+                let room = max.saturating_sub(k.0.len());
+                k.1 |= n > room;
+                k.0.extend_from_slice(&chunk[..n.min(room)]);
             }
         }
     }
-    (String::from_utf8_lossy(&buf).into_owned(), cut)
 }
 
 #[cfg(test)]

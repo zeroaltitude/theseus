@@ -41,7 +41,7 @@ pub struct Outcomes {
     /// Tests a gate of the week found red the same way on its base (`self.base.red` rows at a gate),
     /// each test once (issue 96).
     pub base_red_tests: u64,
-    /// Base-red items the week's nights closed because a green gate ran their test
+    /// Base-red items the week's nights closed because main's whole suite ran their test at a join
     /// (`self.backlog.dropped` rows whose reason begins `cleared:`; issue 96).
     pub base_reds_closed: u64,
 }
@@ -167,9 +167,10 @@ impl Outcomes {
         if self.built > 0 {
             // Issue 96: where the week's builds ran, and what that showed of main.
             out.push_str(&format!(
-                "- Where they ran: on the machine, as the daemon's user, under the light mask (no L1). \
-                 Tests red on main the same way, by the gates: {}; base-red items closed because a \
-                 green gate ran their test: {}.\n",
+                "- Where they run: on the machine, as the daemon's user, under the light mask, since \
+                 issue 96 (builds before it ran in L1). \
+                 Tests red on main the same way, by the gates: {}; base-red items closed because \
+                 main's whole suite ran their test at a join: {}.\n",
                 self.base_red_tests, self.base_reds_closed
             ));
         }

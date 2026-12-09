@@ -4,6 +4,7 @@
 //! build is shown its own tree and nothing else of the loop's directory.
 
 use super::*;
+use crate::mask::Overlay;
 
 const CONFIG: &str = "GIT-CONFIG-CANARY-41";
 const GATE: &str = "GATE-SCRIPT-CANARY-42";
@@ -151,4 +152,47 @@ fn a_veil_inside_a_veil_shows_one_path_and_nothing_beside_it() {
         std::fs::read_to_string(root.join("gates/gate-1.sh")).unwrap(),
         GATE
     );
+}
+
+/// Review r1's B2: a directory overlaid takes the child's writes (a file changed, one made, one removed), the child
+/// reads them back, and the real directory is as it was after the child; a namespace the child makes cannot lift the
+/// overlay to write the real one. What L1's overlays of the cargo and npm caches gave a self build.
+#[test]
+fn an_overlaid_directory_takes_the_childs_writes_and_keeps_none() {
+    let f = floor();
+    let cache = f.base.join("cargo");
+    std::fs::create_dir_all(cache.join("bin")).unwrap();
+    std::fs::write(cache.join("bin/cargo-nextest"), "REAL-TOOL").unwrap();
+    std::fs::write(cache.join("config.toml"), "REAL-CONFIG").unwrap();
+    let scratch = f.base.join("scratch");
+    std::fs::create_dir(&scratch).unwrap();
+    let spec = MaskSpec {
+        overlay: vec![Overlay {
+            dir: cache.clone(),
+            scratch,
+        }],
+        ..MaskSpec::default()
+    };
+    let m = Mask::new(&spec).unwrap();
+    assert!(m.overlaid.contains(&cache), "{:?}", m.overlaid);
+    let script = format!(
+        "c={c}; echo PLANTED > $c/bin/cargo-nextest && echo WROTE; echo new > $c/made && echo MADE; \
+         rm $c/config.toml && echo REMOVED; cat $c/bin/cargo-nextest; \
+         if command -v unshare >/dev/null; then unshare -Urm sh -c 'umount -l {c} 2>/dev/null; \
+           echo NESTED > {c}/bin/cargo-nextest 2>/dev/null; true'; fi; echo the-end",
+        c = cache.display()
+    );
+    let (out, _) = run(Some(&m), &script, &f.base);
+    for want in ["WROTE", "MADE", "REMOVED", "PLANTED", "the-end"] {
+        assert!(out.contains(want), "{want}: {out}");
+    }
+    assert_eq!(
+        std::fs::read_to_string(cache.join("bin/cargo-nextest")).unwrap(),
+        "REAL-TOOL"
+    );
+    assert_eq!(
+        std::fs::read_to_string(cache.join("config.toml")).unwrap(),
+        "REAL-CONFIG"
+    );
+    assert!(!cache.join("made").exists());
 }

@@ -539,6 +539,28 @@ pub(crate) struct Item {
 
 /// The night's note to the owner (theseus-x8b9k): what was filed, started or
 /// dropped, each in a line of plain words, then the commands.
+/// The night's counts, as its note's title says them: each kind it did, or what it kept out when it did
+/// nothing else.
+fn counts_of(night: &Night) -> Vec<String> {
+    let mut counts = vec![];
+    for (n, what) in [
+        (night.filed.len(), "new"),
+        (night.started.len() + night.started_more, "started"),
+        (night.ended.len(), "ended"),
+        (night.trimmed.len(), "dropped"),
+        (night.retired.len(), "retired"),
+        (night.cleared.len(), "closed"),
+    ] {
+        if n > 0 {
+            counts.push(format!("{n} {what}"));
+        }
+    }
+    if counts.is_empty() && night.kept_out > 0 {
+        counts.push(format!("{} kept out", night.kept_out));
+    }
+    counts
+}
+
 pub(crate) fn night_text(night: &Night, item: impl Fn(&str) -> Item) -> String {
     use crate::owner_note::{note, Kind};
     let line = |id: &str| {
@@ -587,7 +609,7 @@ pub(crate) fn night_text(night: &Night, item: impl Fn(&str) -> Item) -> String {
         (&night.retired, "retired, seen once and not again"),
         (
             &night.cleared,
-            "closed, its red is gone (a green gate ran its test)",
+            "closed, its red is gone (main's whole suite ran it at a join)",
         ),
     ] {
         for id in ids {
@@ -609,22 +631,7 @@ pub(crate) fn night_text(night: &Night, item: impl Fn(&str) -> Item) -> String {
         ));
     }
     body.push_str("Reorder or drop with `theseus self move <item> <rank>` / `theseus self drop <item>`; `theseus self backlog` lists it.");
-    let mut counts = vec![];
-    for (n, what) in [
-        (night.filed.len(), "new"),
-        (night.started.len() + night.started_more, "started"),
-        (night.ended.len(), "ended"),
-        (night.trimmed.len(), "dropped"),
-        (night.retired.len(), "retired"),
-        (night.cleared.len(), "closed"),
-    ] {
-        if n > 0 {
-            counts.push(format!("{n} {what}"));
-        }
-    }
-    if counts.is_empty() && night.kept_out > 0 {
-        counts.push(format!("{} kept out", night.kept_out));
-    }
+    let counts = counts_of(night);
     let waiting = night
         .filed
         .iter()

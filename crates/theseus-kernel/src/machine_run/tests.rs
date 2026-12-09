@@ -150,3 +150,52 @@ fn no_program_is_no_run() {
     let (run, _) = run_with(&r.mask(), &[], (&r.base, env()), 1_000, 100);
     assert!(run.code.is_none() && run.failed.is_some(), "{run:?}");
 }
+
+/// Review r1's B3: a daemonizing helper (a double fork into a session of its own, its parent gone) has left the
+/// command's tree, group and session, and is ended all the same: it carries the run's mark. The same at a stop by the
+/// clock.
+#[test]
+fn a_helper_that_left_the_tree_and_the_session_is_ended_with_the_run() {
+    let r = rig();
+    for (limit, name) in [(30_000, "exit"), (500, "limit")] {
+        let pidfile = r.base.join(format!("helper-{name}.pid"));
+        let script = format!(
+            "setsid sh -c 'sleep 300 </dev/null >/dev/null 2>&1 & echo $! > {}' & wait; sleep {}; exit 0",
+            pidfile.display(),
+            if name == "limit" { 300 } else { 0 }
+        );
+        let (run, _) = run_with(&r.mask(), &sh(&script), (&r.base, env()), limit, 4096);
+        assert!(run.code == Some(0) || name == "limit", "{run:?}");
+        let helper: u32 = std::fs::read_to_string(&pidfile)
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        assert!(gone(helper), "{name}: the helper {helper} outlived the run");
+    }
+}
+
+/// Review r1's B3: a process that kept a copy of the output and escaped the end (it cleared its environment, so no
+/// mark finds it) never holds a clocked run open: the run returns within `DRAIN` of its end, with what it read.
+#[test]
+fn an_escaped_process_holding_the_output_does_not_hold_the_run() {
+    let r = rig();
+    let pidfile = r.base.join("escaped.pid");
+    let script = format!(
+        "echo before; setsid env -i /bin/sh -c 'echo $$ > {}; exec sleep 300' & sleep 0.3; exit 0",
+        pidfile.display()
+    );
+    let t0 = Instant::now();
+    let (run, _) = run_with(&r.mask(), &sh(&script), (&r.base, env()), 30_000, 4096);
+    let took = t0.elapsed();
+    let escaped: Option<u32> = std::fs::read_to_string(&pidfile)
+        .ok()
+        .and_then(|p| p.trim().parse().ok());
+    if let Some(p) = escaped {
+        // SAFETY: the test's own escaped child.
+        unsafe { libc::kill(p as libc::pid_t, libc::SIGKILL) };
+    }
+    assert_eq!(run.code, Some(0), "{run:?}");
+    assert!(run.stdout.contains("before"), "{run:?}");
+    assert!(took < DRAIN + Duration::from_secs(20), "{took:?}");
+}

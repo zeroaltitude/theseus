@@ -189,6 +189,35 @@ fn a_launchers_job_gets_its_mask_and_its_variables() {
     assert_eq!(get("CARGO_NET_OFFLINE"), Some("true"));
 }
 
+/// Review r1's B1 and B2: a self session's own command (the builder's, the fixer's) shows the shared caches, the
+/// toolchains, git's user configuration and the loop's git directory read-only, and of the loop's directory only its
+/// own places; it gets no signing door.
+#[test]
+fn a_self_sessions_command_reads_what_later_runs_trust() {
+    let r = rig();
+    let own = [r.tree.dir.clone(), r.state.join("self/builder/t")];
+    let mask = sandbox().self_command_mask(&r.state, &r.repo, &own, &[]);
+    let canon = |p: &str| theseus_tools::paths::canonical_best_effort(&crate::config::expand(p));
+    for trusted in [
+        canon("~/.cargo"),
+        canon("~/.npm"),
+        canon("~/.rustup"),
+        canon("~/.gitconfig"),
+        r.repo.join(".git"),
+    ] {
+        assert!(
+            mask.read_only.contains(&trusted),
+            "{}: {:?}",
+            trusted.display(),
+            mask.read_only
+        );
+    }
+    assert!(mask.overlay.is_empty() && mask.doors.is_empty(), "{mask:?}");
+    let mut top = shown(&mask, &r.state.join("self"));
+    top.sort();
+    assert_eq!(top, ["builder", "trees"].map(PathBuf::from));
+}
+
 /// A hidden entry can name a directory that holds the tree (a state dir hidden whole). A cover
 /// over it would cover the tree too and the gate would find no script; it is dropped, and every
 /// other cover kept, by name.

@@ -79,9 +79,10 @@ impl Launcher {
     }
 
     /// The mask and the environment `j` runs under: the self build's mask over this daemon's floor,
-    /// and the whole of the command's environment.
+    /// and the whole of the command's environment. Its overlays' scratch is a fresh directory in the
+    /// build tree, which `run_blocking` and `run_clocked` remove when the run ends.
     pub fn prepare(&self, p: &Place, j: &Job<'_>) -> (MaskSpec, Vec<(String, String)>) {
-        let (mask, env, _pin) = self.prepare_held(p, j);
+        let (mask, env, _pin) = self.prepare_held(p, j, &scratch_in(j.tree));
         (mask, env)
     }
 
@@ -89,6 +90,7 @@ impl Launcher {
         &self,
         p: &Place,
         j: &Job<'_>,
+        scratch: &Path,
     ) -> (MaskSpec, Vec<(String, String)>, Option<Packages>) {
         let repo = theseus_tools::paths::canonical_best_effort(&p.repo);
         let home = crate::config::expand("~");
@@ -114,6 +116,7 @@ impl Launcher {
                 state: &p.state,
                 read_only: &j.ro,
                 packages: packages.as_ref().map(|k| k.dir.as_path()),
+                scratch,
             },
             &env,
         );
@@ -130,7 +133,8 @@ impl Launcher {
     /// Run the command on the machine and wait, on the calling thread. Its exit code; a stop at its
     /// limit or a start that failed is an error.
     pub fn run_blocking(&self, p: &Place, j: &Job<'_>) -> Result<Option<i32>> {
-        let (mask, env, _packages) = self.prepare_held(p, j);
+        let scratch = scratch_in(j.tree);
+        let (mask, env, _packages) = self.prepare_held(p, j, &scratch);
         let log = std::fs::File::create(j.log).context("opening the build's log")?;
         let ms = u64::try_from(j.limit.as_millis()).unwrap_or(u64::MAX);
         let Logged {
@@ -140,6 +144,7 @@ impl Launcher {
             silent_ms,
             ..
         } = machine_run::run_logged(&mask, &Self::argv(j), &j.tree.dir, env, log, ms);
+        let _ = super::tree::remove_all(&scratch);
         if timed_out {
             // Both sides of this join carry something the stop needs: x1zz8's
             // distinction between a silent build and one still printing at its
@@ -169,7 +174,8 @@ impl Launcher {
     /// stream cut there is followed in the log by a line of this code's saying so, and the result says it too
     /// (`Clocked::cut`), which nothing the job prints can set.
     pub fn run_clocked(&self, p: &Place, j: &Job<'_>) -> Result<Clocked> {
-        let (mask, env, _packages) = self.prepare_held(p, j);
+        let scratch = scratch_in(j.tree);
+        let (mask, env, _packages) = self.prepare_held(p, j, &scratch);
         let ms = u64::try_from(j.limit.as_millis()).unwrap_or(u64::MAX);
         let (r, cut) = machine_run::run_with(
             &mask,
@@ -178,6 +184,7 @@ impl Launcher {
             ms,
             CLOCKED_OUTPUT,
         );
+        let _ = super::tree::remove_all(&scratch);
         let kept = |text: String, was_cut: bool, name: &str| {
             if !was_cut {
                 return text;
@@ -222,4 +229,17 @@ impl Launcher {
         .await
         .context("the build's thread failed")?
     }
+}
+
+/// A fresh directory in `tree`'s build tree for one run's overlays (`SelfBuild::scratch`): on disk,
+/// beside what the build writes, and never one another run has.
+fn scratch_in(tree: &Tree) -> PathBuf {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static N: AtomicU64 = AtomicU64::new(0);
+    tree.target.join(".theseus-run").join(format!(
+        "{}-{}-{}",
+        std::process::id(),
+        theseus_protocol::now_unix_ms(),
+        N.fetch_add(1, Ordering::Relaxed)
+    ))
 }

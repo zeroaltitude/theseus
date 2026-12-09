@@ -135,8 +135,8 @@ pub struct Night {
     /// Open items retired: one sighting, last seen over 14 days ago. Not
     /// remembered as dropped, so the cause files again if it comes back.
     pub retired: Vec<String>,
-    /// Open base-red items closed because their test was not red in a green gate since they were
-    /// last seen (issue 96): not remembered, so the cause files again if it comes back.
+    /// Open base-red items closed because main's whole suite at a join did not find their test red
+    /// since they were last seen (issue 96): not remembered, so the cause files again if it comes back.
     pub cleared: Vec<String>,
     /// Candidates that would have ranked past the size: not filed.
     pub too_low: usize,
@@ -588,9 +588,9 @@ impl Work {
         }
     }
 
-    /// Close each open base-red item whose test was not red in a green gate since it was last seen
-    /// (issue 96; `base_red::cleared`): the red is gone, so the item is done, and nothing is
-    /// remembered, so the cause files again if the test goes red again.
+    /// Close each open base-red item whose test was not red in main's whole suite at a join since it was
+    /// last seen (issue 96; `base_red::cleared`): the red is gone from main, so the item is done, and
+    /// nothing is remembered, so the cause files again if the test goes red again.
     fn clear_base_reds(&mut self, rows: &[crate::ledger::LedgerRow], by: &str, night: &mut Night) {
         let open: Vec<(String, String, u64)> = self
             .tasks
@@ -865,9 +865,8 @@ impl Core {
         };
         // An item whose newest build never had a gate run is unjudged: its
         // cause is not filed again as though the code had failed (theseus-otkwu).
-        let built = super::join::rows_of(&self.store, &["self.branch.built", "self.base.red"])?;
-        let unjudged = match &built {
-            Some(rows) => super::infra::unjudged_items(rows),
+        let unjudged = match super::join::rows_of(&self.store, &["self.branch.built"])? {
+            Some(rows) => super::infra::unjudged_items(&rows),
             None => Default::default(),
         };
         Self::backlog_file(
@@ -878,8 +877,8 @@ impl Core {
             &mut night,
         );
         w.retire_stale("night", &mut night);
-        if let Some(rows) = &built {
-            w.clear_base_reds(rows, "night", &mut night);
+        if let Some(joins) = super::join::rows_of(&self.store, &["self.joined"])? {
+            w.clear_base_reds(&joins, "night", &mut night);
         }
         w.rank(cfg.backlog_max_open as usize, "night", &mut night);
         self.backlog_write(&mut w)?;

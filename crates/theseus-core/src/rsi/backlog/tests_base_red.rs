@@ -105,70 +105,72 @@ fn at(mut r: LedgerRow, ms: u64) -> LedgerRow {
     r
 }
 
-fn red(branch: &str, test: &str, ms: u64) -> LedgerRow {
-    let mut r = row("theseus-core", test);
-    r.data["branch"] = json!(branch);
-    at(r, ms)
-}
-
-fn built(branch: &str, gate: &str, ms: u64) -> LedgerRow {
+/// A join's row: its branch, whether its gate ran the whole suite, the base reds it recorded.
+fn joined(branch: &str, suite: &str, reds: &[&str], ms: u64) -> LedgerRow {
+    let reds: Vec<String> = reds.iter().map(|t| format!("theseus-core {t}")).collect();
     at(
         LedgerRow::named(
-            "self.branch.built",
+            "self.joined",
             None,
             None,
-            json!({"item": "x", "branch": branch, "head": "d2926709122b7e1ce031ef357160a0368fc6453a",
-                   "gate": gate}),
+            json!({"item": "x", "branch": branch, "head": "d2926709122b",
+                   "merge": "5f1e2d3c4b5a69788796a5b4c3d2e1f0aabbccdd", "gate": "green",
+                   "numbers": {"suite": suite, "base_red": reds}}),
         ),
         ms,
     )
 }
 
-/// Issue 96, KEY: an open base-red item clears when a green gate ran after it was last seen and recorded no base red
-/// for its test. Green over other known base reds clears it; green over its own does not; a red gate never does; a
-/// green gate before its last sighting does not; a cause of another kind is never touched.
+/// Issue 96, KEY: an open base-red item clears only on a join after it was last seen whose gate ran main's whole
+/// suite and recorded no base red for its test. A join over the sudo test's known red clears the listing test; a
+/// join whose suite was partial (a default-filter, a withheld set) clears nothing; a branch's own green gate is no
+/// join and clears nothing; a join before the last sighting clears nothing; another kind of cause is never touched.
 #[test]
-fn a_base_red_clears_once_a_green_gate_ran_its_test() {
+fn a_base_red_clears_only_at_a_join_whose_whole_suite_ran_its_test() {
     let (sudo, listing) = (
         "sudo::tests::the_argv_is_sudos_and_the_password_goes_to_its_input_alone",
         "look::machine::tests::the_real_machine_is_listed_and_an_environment_is_never_in_it",
     );
-    let (k_sudo, k_list) = (
-        cause_of("theseus-core", sudo),
-        cause_of("theseus-core", listing),
-    );
     let open = vec![
-        ("i_sudo".to_string(), k_sudo.clone(), 100),
-        ("i_list".to_string(), k_list.clone(), 100),
+        ("i_sudo".to_string(), cause_of("theseus-core", sudo), 100),
+        ("i_list".to_string(), cause_of("theseus-core", listing), 100),
         (
             "i_other".to_string(),
             "turn.failed:timeout".to_string(),
             100,
         ),
     ];
-    // Before: a green gate at 50, before both were last seen, and a red gate after: nothing clears.
-    let early = vec![built("self/a", "green", 50), built("self/b", "red", 200)];
-    assert!(cleared(&early, &open).is_empty());
-    // Green over the sudo test's known red: the listing test ran and passed.
-    let over = vec![red("self/c", sudo, 300), built("self/c", "green", 301)];
+    let green_build = at(
+        LedgerRow::named(
+            "self.branch.built",
+            None,
+            None,
+            json!({"item": "x", "branch": "self/b", "gate": "green"}),
+        ),
+        200,
+    );
+    let none = vec![
+        joined("self/a", "full", &[], 50),
+        green_build,
+        joined("self/p", "partial", &[], 300),
+        joined("self/old", "", &[], 310),
+    ];
+    assert!(
+        cleared(&none, &open).is_empty(),
+        "{:?}",
+        cleared(&none, &open)
+    );
+    let over = vec![joined("self/c", "full", &[sudo], 400)];
     let got = cleared(&over, &open);
     assert_eq!(got.len(), 1, "{got:?}");
     assert_eq!(got[0].0, "i_list");
     assert!(
-        got[0].1.starts_with(
-            "cleared: its test was not red in the green gate of self/c at d2926709122b"
-        ),
+        got[0].1.starts_with("cleared: its test was not red in main's whole suite at the join of self/c as 5f1e2d3c4b5a"),
         "{}",
         got[0].1
     );
-    // A green gate with no base red: both clear, and the other cause is untouched.
-    let clean = vec![built("self/d", "green", 400)];
+    let clean = vec![joined("self/d", "full", &[], 500)];
     let mut ids: Vec<String> = cleared(&clean, &open).into_iter().map(|(i, _)| i).collect();
     ids.sort();
     assert_eq!(ids, ["i_list", "i_sudo"]);
-    // A base red seen at the join is the join's, never charged to the next build of its branch's green.
-    let mut joined = red("self/e", sudo, 500);
-    joined.data["point"] = json!("join");
-    let got = cleared(&[joined, built("self/e", "green", 501)], &open);
-    assert_eq!(got.len(), 2, "{got:?}");
 }

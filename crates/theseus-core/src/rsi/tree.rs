@@ -248,6 +248,19 @@ pub(super) fn rerun_env() -> Vec<(String, String)> {
     vec![(CARGO_INCREMENTAL.0.into(), CARGO_INCREMENTAL.1.into())]
 }
 
+/// Whether a gate's log says its suite ran the whole set (issue 96): main's gate prints, before its suite, that no
+/// default-filter applies (`gate: suite filters: none (`), and a run under a filter or a withheld set says so. A log
+/// with neither line (a gate that stopped before its suite, a stand-in) is no whole run.
+pub fn suite_whole(log: &Path) -> bool {
+    let text = std::fs::read_to_string(log).unwrap_or_default();
+    text.lines()
+        .any(|l| l.starts_with("gate: suite filters: none ("))
+        && !text
+            .lines()
+            .any(|l| l.starts_with("gate: suite filters: ACTIVE"))
+        && !text.contains("withheld set is EXCLUDING")
+}
+
 /// The exit status of a gate that aborted because its tree moved while it ran: no verdict on the
 /// code, pass or fail (gate.sh's `tree_moved_status`; scripts/AGENTS.md, "A tree that moved
 /// ABORTS the gate").

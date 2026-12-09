@@ -39,7 +39,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use theseus_kernel::mask::{MaskSpec, Veil};
+use theseus_kernel::mask::{MaskSpec, Overlay, Veil};
 
 use super::Sandbox;
 
@@ -71,23 +71,36 @@ pub struct SelfBuild<'a> {
     /// The package cache the pipeline fetched for this tree's lock files
     /// (`rsi::deps::Packages`), when they differ from main's.
     pub packages: Option<&'a Path>,
+    /// An empty directory of this run's alone, in its build tree: the upper layers of its overlays.
+    pub scratch: &'a Path,
 }
 
 impl Sandbox {
     /// The mask a self build of `b` runs under, its environment `env`: what any shell child of
-    /// this daemon is masked from, and the four things this module's doc names beside it.
+    /// this daemon is masked from, and what this module's doc names beside it. Its writes to the
+    /// caches it shares with later runs (cargo's home, npm's cache, the bench history, the packages
+    /// the pipeline fetched) land in its own scratch and vanish with it, as L1's overlays did.
     pub fn self_build_mask(&self, b: &SelfBuild<'_>, env: &[(String, String)]) -> MaskSpec {
         let canon = theseus_tools::paths::canonical_best_effort;
         let mut shown: Vec<PathBuf> = vec![canon(b.tree), canon(b.target)];
         shown.extend(b.packages.map(canon));
         shown.extend(b.read_only.iter().map(|p| canon(p)));
-        self.loop_mask(b.state, b.repo, shown, b.read_only, env)
+        let mut spec = self.loop_mask(b.state, b.repo, shown, b.read_only, env);
+        let caches = shared_caches().into_iter().chain(b.packages.map(canon));
+        for (i, dir) in caches.enumerate() {
+            spec.overlay.push(Overlay {
+                dir,
+                scratch: b.scratch.join(i.to_string()),
+            });
+        }
+        spec
     }
 
     /// The mask a self session's own command runs under on the machine (issue 96: the builder's
     /// and the fixer's `cargo`, a review's commands): the same as a self build's, showing of the
     /// loop's own directory only `own` (the session's tree, its build tree, its build folder, its
-    /// review scratch), and nothing read-only beside the loop's git directory.
+    /// review scratch). Its cargo and npm use caches in its build folder, so the shared ones are
+    /// read-only to it.
     pub fn self_command_mask(
         &self,
         state: &Path,
@@ -97,7 +110,9 @@ impl Sandbox {
     ) -> MaskSpec {
         let canon = theseus_tools::paths::canonical_best_effort;
         let shown = own.iter().map(|p| canon(p)).collect();
-        self.loop_mask(state, repo, shown, &[], env)
+        let mut spec = self.loop_mask(state, repo, shown, &[], env);
+        spec.read_only.extend(shared_caches());
+        spec
     }
 
     fn loop_mask(
@@ -131,8 +146,129 @@ impl Sandbox {
         spec.read_only
             .extend(crate::rsi::tree_git::common_dir(&repo));
         spec.read_only.extend(read_only.iter().map(|p| canon(p)));
+        spec.read_only.extend(trusted_inputs());
         spec
     }
+}
+
+/// The caches a run shares with every later one: cargo's home (its registry's sources, its tools,
+/// its config), npm's cache, and the bench history. A self build writes them in an overlay of its
+/// own; a self session's command, whose cargo and npm use its build folder, reads them.
+pub fn shared_caches() -> Vec<PathBuf> {
+    let canon = theseus_tools::paths::canonical_best_effort;
+    ["~/.cargo", "~/.npm", "~/.cache/theseus"]
+        .into_iter()
+        .map(|p| canon(&crate::config::expand(p)))
+        .collect()
+}
+
+/// What the daemon or a later run trusts and a run of branch code must not write (review r1's B1,
+/// B2): the toolchains (`~/.rustup`, the pinned node), git's own configuration as the daemon's git
+/// reads it (`git_config`), and the directory the daemon's own program is in, which the next start
+/// runs.
+pub fn trusted_inputs() -> Vec<PathBuf> {
+    let canon = theseus_tools::paths::canonical_best_effort;
+    let home = crate::config::expand("~");
+    let mut out = vec![canon(&home.join(".rustup")), canon(&node_home(&home))];
+    out.extend(git_config(&home));
+    out.extend(
+        std::env::current_exe()
+            .ok()
+            .map(|e| canon(&e))
+            .and_then(|e| e.parent().map(Path::to_path_buf)),
+    );
+    out
+}
+
+/// Git's user-level configuration as the daemon's own git reads it (`rsi::tree_git`, which leaves
+/// it as the owner set it for the push and the signature): `GIT_CONFIG_GLOBAL` when the daemon has
+/// it, else `~/.gitconfig` and the XDG directory `git/` (its `config`, `attributes` and `ignore`),
+/// and every file their `[include]` and `[includeIf]` sections name. A file of the first two that is
+/// not there is made, empty (an empty file is no configuration), so a run cannot make one the
+/// daemon's git would read next.
+pub fn git_config(home: &Path) -> Vec<PathBuf> {
+    let mut files: Vec<PathBuf> = match std::env::var_os("GIT_CONFIG_GLOBAL") {
+        Some(g) => vec![PathBuf::from(g)],
+        None => {
+            let xdg = std::env::var_os("XDG_CONFIG_HOME")
+                .map(PathBuf::from)
+                .filter(|p| p.is_absolute())
+                .unwrap_or_else(|| home.join(".config"));
+            vec![home.join(".gitconfig"), xdg.join("git").join("config")]
+        }
+    };
+    for f in &files {
+        if std::fs::symlink_metadata(f).is_err() {
+            let made = f
+                .parent()
+                .map_or(Ok(()), std::fs::create_dir_all)
+                .and_then(|()| std::fs::write(f, b""));
+            if let Err(e) = made {
+                tracing::warn!(path = %f.display(), error = %e, "git's user configuration could not be made empty");
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for f in std::mem::take(&mut files) {
+        out.extend(includes_of(&f, home));
+        // The XDG directory whole: its attributes and ignore files beside its config.
+        match f
+            .parent()
+            .filter(|d| d.file_name() == Some(std::ffi::OsStr::new("git")))
+        {
+            Some(dir) => out.push(dir.to_path_buf()),
+            None => out.push(f),
+        }
+    }
+    let canon = theseus_tools::paths::canonical_best_effort;
+    let mut seen = Vec::new();
+    for p in out.into_iter().map(|p| canon(&p)) {
+        if !seen.contains(&p) {
+            seen.push(p);
+        }
+    }
+    seen
+}
+
+/// The files `file`'s `[include]` and `[includeIf "..."]` sections name by `path`, a `~/` one under
+/// `home` and a relative one beside `file`, and theirs in turn, to three levels.
+fn includes_of(file: &Path, home: &Path) -> Vec<PathBuf> {
+    fn walk(file: &Path, home: &Path, depth: u32, out: &mut Vec<PathBuf>) {
+        let Ok(text) = std::fs::read_to_string(file) else {
+            return;
+        };
+        let mut inside = false;
+        for line in text.lines().map(str::trim) {
+            if line.starts_with('[') {
+                let head = line.to_ascii_lowercase();
+                inside = head.starts_with("[include]") || head.starts_with("[includeif");
+                continue;
+            }
+            let Some((key, value)) = line.split_once('=') else {
+                continue;
+            };
+            if !inside || !key.trim().eq_ignore_ascii_case("path") {
+                continue;
+            }
+            let value = value.trim().trim_matches('"');
+            let path = match value.strip_prefix("~/") {
+                Some(rest) => home.join(rest),
+                None if Path::new(value).is_absolute() => PathBuf::from(value),
+                None => file
+                    .parent()
+                    .map_or_else(|| PathBuf::from(value), |d| d.join(value)),
+            };
+            if !out.contains(&path) {
+                out.push(path.clone());
+                if depth < 3 {
+                    walk(&path, home, depth + 1, out);
+                }
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(file, home, 1, &mut out);
+    out
 }
 
 /// The veils that show, of `root`, only the paths `shown` and the directories on the way to each:
