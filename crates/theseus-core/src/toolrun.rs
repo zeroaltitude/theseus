@@ -329,6 +329,8 @@ pub struct ToolRuntime {
     pub google: Option<Arc<crate::google::Google>>,
     /// The typed GitHub review acts, when `[github.acts] repos` names one (issue 92).
     pub github: Option<Arc<crate::github_acts::Acts>>,
+    /// The groups of similar calls the owner allowed, their cards' offers, and the steering lines (issue 98).
+    pub call_groups: Arc<crate::call_groups::Board>,
     /// Tools left out of the registry, each with why (theseus-4o4c).
     pub not_offered: Vec<String>,
     /// `file.read`'s reader (theseus-c9l6): Deepgram's key and settings, and
@@ -624,6 +626,7 @@ impl ToolRuntime {
             fit_notes: Default::default(),
             tightened: Default::default(),
             modes: Default::default(),
+            call_groups: Default::default(),
             holds: Default::default(),
             build_hold: Default::default(),
             cpu: crate::cpu::CpuPool::for_host(),
@@ -2319,6 +2322,7 @@ pub fn build_runtime(
         // Read from the store when the core starts (`Core::build`).
         tightened: Default::default(),
         modes: Default::default(),
+        call_groups: Default::default(),
         holds: Default::default(),
         build_hold: Default::default(),
         cpu,

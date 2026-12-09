@@ -50,13 +50,16 @@ pub fn key(name: &str) -> String {
 /// version stands in shadow in its root's place and a shadow undo judgment
 /// holds nothing, issue 46; and `defcon.v1`, keel by the owner's design
 /// question 8: a rewording of it is proposed on a card and lands only with
-/// his keel acknowledgement, issue 87). Only a wired root is a candidate, so
-/// a retired version needs no line here.
-pub const LEFT_ALONE: [&str; 4] = [
+/// his keel acknowledgement, issue 87; and `call_kind.v1`, which decides
+/// whether a call the owner allowed as a group may run without its card, issue
+/// 98, so a shadow rewording in its place would raise every card again). Only a
+/// wired root is a candidate, so a retired version needs no line here.
+pub const LEFT_ALONE: [&str; 5] = [
     super::inbound::ROUTE_PACK,
     "rerank.v1",
     crate::config::UNDO_PACK,
     super::defcon::PACK,
+    super::call_kind::PACK,
 ];
 
 /// One learned version, read back.

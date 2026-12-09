@@ -137,6 +137,9 @@ pub const VERBS: &[Entry] = &[
     e("answer", &[], Act),
     // A note's Undo, from a terminal (`told.undo`): the owner's act.
     e("told", &[], Act),
+    // The groups and GitHub grants (issue 98): the list is a read; ending one is the owner's act at a terminal.
+    e("grants", &["end"], Act),
+    e("grants", &[], Unserved),
     // DEFCON (issue 87): the acknowledgement and the Lock are the owner's presses; the status runs.
     e("defcon", &["ack", "lock"], Act),
     e("defcon", &[], Unserved),

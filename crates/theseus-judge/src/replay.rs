@@ -112,6 +112,7 @@ pub fn builder_identity(pack: &Pack) -> (&'static str, u32) {
         Builder::Defcon => ("defcon", crate::builders::DEFCON_VERSION),
         Builder::Undo => ("undo", UNDO_VERSION),
         Builder::AllowSaid => ("allow_said", ALLOW_SAID_VERSION),
+        Builder::CallKind => ("call_kind", crate::builders::CALL_KIND_VERSION),
     }
 }
 

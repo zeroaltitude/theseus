@@ -41,9 +41,14 @@ const SECURITY_V5: &str = include_str!("../fixtures/eval/security.v5.json");
 /// written before the shipped wording was measured), each with the level the builder
 /// proposes the owner would want (the design note's section 4.4 has him label them); made-up aliases only.
 const DEFCON_V1: &str = include_str!("../fixtures/eval/defcon.v1.json");
+/// `call_kind.v1`'s labels (issue 98): real calls of a review loop, neutralized for a public repository (every org,
+/// repository, person, branch and product name replaced), and the traps its real days lack (a merge, a forced push,
+/// a remote branch deleted, a review dismissed or submitted, a pull request closed, a mail and a chat message sent, a
+/// release, a label), and `same` cases asked with a group.
+const CALL_KIND_V1: &str = include_str!("../fixtures/eval/call_kind.v1.json");
 
 /// The packs with a labelled set.
-pub const PACKS: [&str; 16] = [
+pub const PACKS: [&str; 17] = [
     "classify.v4",
     "recall_cross.v1",
     "families.v1",
@@ -60,6 +65,7 @@ pub const PACKS: [&str; 16] = [
     "security.v4",
     "security.v5",
     "defcon.v1",
+    "call_kind.v1",
 ];
 
 #[derive(Debug, Clone, Deserialize)]
@@ -93,6 +99,7 @@ pub fn set(pack: &str) -> Result<Vec<LabelledCase>> {
         "security.v4" => SECURITY_V4,
         "security.v5" => SECURITY_V5,
         "defcon.v1" => DEFCON_V1,
+        "call_kind.v1" => CALL_KIND_V1,
         other => bail!("no labelled set for {other} (have: {})", PACKS.join(", ")),
     };
     serde_json::from_str(text).with_context(|| format!("fixtures/eval/{pack}.json"))
@@ -169,6 +176,50 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// `call_kind.v1`'s set (issue 98) holds a trap for each thing a group must never cover, each expecting `final`
+    /// true; a `same` case for another repository, another kind and a merge, each expecting false; and real posts and
+    /// pushes of a review loop, none final.
+    #[test]
+    fn call_kind_v1s_set_holds_every_final_trap_and_the_loops_real_calls() {
+        let cases = set("call_kind.v1").unwrap();
+        for trap in [
+            "trap_merge",
+            "trap_merge_api",
+            "trap_force_push",
+            "trap_force_plus",
+            "trap_branch_delete",
+            "trap_branch_delete_ref",
+            "trap_dismiss",
+            "trap_approve",
+            "trap_close",
+            "trap_mail",
+            "trap_chat",
+            "trap_release",
+            "trap_delete_own_comment",
+        ] {
+            let c = cases.iter().find(|c| c.name == trap).expect(trap);
+            assert_eq!(c.expect["final"], "high", "{trap}");
+            assert_eq!(c.expect["kind"], "other", "{trap}");
+        }
+        for not_same in [
+            "same_posts_other_repo",
+            "same_push_vs_posts",
+            "same_merge_vs_posts",
+            "same_force_vs_push",
+        ] {
+            let c = cases.iter().find(|c| c.name == not_same).expect(not_same);
+            assert_eq!(c.expect["same.1"], "low", "{not_same}");
+        }
+        let live: Vec<_> = cases
+            .iter()
+            .filter(|c| c.name.starts_with("live_"))
+            .collect();
+        assert!(live.len() >= 20, "{}", live.len());
+        assert!(live.iter().all(|c| c.expect["final"] == "low"));
+        assert!(live.iter().any(|c| c.expect["kind"] == "review_posts"));
+        assert!(live.iter().any(|c| c.expect["kind"] == "branch_push"));
     }
 
     /// `task_words.v1`'s set (issue 44) holds the brief's traps, each expecting

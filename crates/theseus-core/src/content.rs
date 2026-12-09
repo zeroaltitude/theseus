@@ -811,13 +811,40 @@ pub fn item_text(node: &Node) -> Option<&str> {
             true => return None,
             false => text.as_str(),
         },
-        Body::ToolResult { tool, content, .. } => match judges(tool) {
-            true => content.as_str(),
+        Body::ToolResult {
+            tool,
+            content,
+            meta,
+            ..
+        } => match judges(tool) {
+            true => without_own_line(content, meta),
             false => return None,
         },
         _ => return None,
     };
     (!text.trim().is_empty()).then_some(text)
+}
+
+/// A result's text without Theseus's own line naming the typed acts (issue 98), which its meta names: that line is
+/// Theseus's, not the program's output, so it is never judged as outside text. The line is written after the output
+/// and its cap, at the very end or followed by one more line of Theseus's own (the parallel group's, `toolrun::ended`):
+/// only a copy standing there goes. Any other copy, one inside the output, stays and is judged with the rest.
+fn without_own_line<'a>(content: &'a str, meta: &serde_json::Value) -> &'a str {
+    let Some(line) = meta
+        .get(crate::call_groups::hint::META)
+        .and_then(serde_json::Value::as_str)
+    else {
+        return content;
+    };
+    let Some(at) = content.rfind(&format!("\n{line}")) else {
+        return content;
+    };
+    let after = &content[at + 1 + line.len()..];
+    let last = after.is_empty() || (after.starts_with('\n') && !after[1..].contains('\n'));
+    match last {
+        true => &content[..at],
+        false => content,
+    }
 }
 
 /// One item split for the pack's state cap: `(piece, of, text)`, one-based, cut

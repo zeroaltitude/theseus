@@ -112,6 +112,10 @@ pub fn unrebuildable(b: Builder) -> Option<&'static str> {
             "an allow check's state is the operator's message and the call held at that moment, \
              which the record keeps only in the judgment's blob",
         ),
+        Builder::CallKind => Some(
+            "a call kind's state is the call and the groups the owner had allowed in its \
+             conversation at that moment, which the record keeps only in the judgment's blob",
+        ),
         Builder::Precedence => Some(
             "a precedence state is the pairs of testimony a reader held together at that moment, \
              with each source's text as it was then read, which the record keeps only in the \

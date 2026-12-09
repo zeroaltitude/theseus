@@ -75,6 +75,7 @@ mod vault_keep_waiting;
 pub(crate) use methods::ledger_tags;
 pub(crate) use spend::AXES as SPEND_AXES;
 mod agenda;
+mod call_groups;
 mod capture;
 mod card;
 mod card_stale;
