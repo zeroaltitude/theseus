@@ -234,3 +234,54 @@ fn a_retried_item_is_a_build_per_row_and_the_label_says_so() {
     assert!(t.contains("- Branch builds: 2"), "{t}");
     assert!(!t.contains("Branches built"), "{t}");
 }
+
+/// Issue 96: the week's digest says where the builds ran (on the machine, no L1), how many tests the
+/// gates found red on main the same way (each test once, the join's own not counted), and how many
+/// base-red items the nights closed because a green gate ran their test.
+#[test]
+fn the_digest_says_where_the_builds_ran_and_what_they_showed_of_main() {
+    let red = |test: &str, point: &str, n: u64| {
+        let mut r = LedgerRow::named(
+            "self.base.red",
+            None,
+            None,
+            json!({"binary": "theseus-core", "test": test, "point": point, "branch": "self/b1"}),
+        );
+        r.at_unix_ms = SINCE + n;
+        r
+    };
+    let closed = |reason: &str, n: u64| {
+        let mut r = LedgerRow::named(
+            "self.backlog.dropped",
+            None,
+            None,
+            json!({"item": format!("i{n}"), "reason": reason}),
+        );
+        r.at_unix_ms = SINCE + n;
+        r
+    };
+    let all = [
+        red("sudo::tests::a", "gate", 1),
+        red("sudo::tests::a", "gate", 2),
+        red("look::machine::tests::b", "gate", 3),
+        red("other::c", "join", 4),
+        built("green", json!(0), json!(400), 5),
+        closed(
+            "cleared: its test was not red in the green gate of self/b5 at abc",
+            6,
+        ),
+        closed("retired: one sighting, more than 14 days ago", 7),
+    ];
+    let o = Outcomes::of_rows(&all, SINCE, UNTIL);
+    assert_eq!((o.base_red_tests, o.base_reds_closed), (2, 1));
+    let t = week(&[], &o, false);
+    assert!(
+        t.contains("on the machine, as the daemon's user, under the light mask (no L1)"),
+        "{t}"
+    );
+    assert!(t.contains("by the gates: 2;"), "{t}");
+    assert!(t.contains("because a green gate ran their test: 1."), "{t}");
+    // A week with no build says nothing of where builds ran.
+    let none = week(&[], &Outcomes::of_rows(&all[..4], SINCE, UNTIL), false);
+    assert!(!none.contains("Where they ran"), "{none}");
+}
