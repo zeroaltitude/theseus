@@ -1229,7 +1229,8 @@ mod tests {
             super::super::objective_of(&cands[0], "tsk_x"),
             format!(
                 "Fix the cause `judge.failed`: Jev's judgments fail in 3 packs.\n\n\
-                 Seen in 3 packs in one night; the evidence is on this task. {tail}"
+                 Seen in 3 packs in one night; the evidence is on this task. {done} {tail}",
+                done = super::super::DONE
             )
         );
         let lone = group(vec![obs_at("role.v1", 12, 448, 3)]);
@@ -1239,8 +1240,9 @@ mod tests {
             super::super::objective_of(&lone[0], "tsk_x"),
             format!(
                 "Fix the cause `judge.failed:role.v1`: {}.\n\n\
-                 Seen 1 times; the evidence is on this task. {tail}",
-                lone[0].title
+                 Seen 1 times; the evidence is on this task. {done} {tail}",
+                lone[0].title,
+                done = super::super::DONE
             )
         );
     }

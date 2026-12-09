@@ -583,11 +583,16 @@ pub(crate) fn night_text(night: &Night, item: impl Fn(&str) -> Item) -> String {
     for id in &night.trimmed {
         body.push_str(&format!("- dropped for size: {}\n", line(id)));
     }
-    for id in &night.retired {
-        body.push_str(&format!(
-            "- retired, seen once and not again: {}\n",
-            line(id)
-        ));
+    for (ids, said) in [
+        (&night.retired, "retired, seen once and not again"),
+        (
+            &night.cleared,
+            "closed, its red is gone (a green gate ran its test)",
+        ),
+    ] {
+        for id in ids {
+            body.push_str(&format!("- {said}: {}\n", line(id)));
+        }
     }
     if night.kept_out > 0 {
         body.push_str(&format!(
@@ -611,6 +616,7 @@ pub(crate) fn night_text(night: &Night, item: impl Fn(&str) -> Item) -> String {
         (night.ended.len(), "ended"),
         (night.trimmed.len(), "dropped"),
         (night.retired.len(), "retired"),
+        (night.cleared.len(), "closed"),
     ] {
         if n > 0 {
             counts.push(format!("{n} {what}"));

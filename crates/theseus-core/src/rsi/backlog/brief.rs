@@ -1,36 +1,46 @@
-//! The rules a self build is told before it builds (issue 6, condition 1).
+//! What a self build is told before it builds (issue 6, condition 1; issue 96).
 //!
 //! In one night a change was red for unformatted code, a change broke nine existing tests it
 //! had never run, and a review rejected a change as unproved because its tests sat in the same
 //! file as the change and went with the planted revert. Each reason was learned one whole gate
-//! at a time. The builder is now told the rules first, in plain words, at the head of its
-//! brief, and told where it can run the tests its change touches without anyone's answer.
+//! at a time. The builder is now told first, in plain words, how its change is checked and how
+//! it can check it itself, at the head of its brief.
+//!
+//! **Facts about the checks, not a list of prohibitions** (issue 96; the owner, 2026-12-09: "no
+//! more guidance on what NOT to do to fix a problem, but an open world problem with a fix or a
+//! feature, that theseus has full power to run itself"): the brief says what the gate, the review
+//! and the keel read, and the builder decides how. The builder has the whole tree, tests and the
+//! gate's scripts included, and its commands run on the machine as the gate's do.
 
-/// The rules, for an item that has `tries` tries.
+/// How a change is checked, for an item that has `tries` tries.
 pub fn rules(tries: u32) -> String {
     format!(
-        "Before you build, here is what a change has to meet. A change that does not meet it \
-         fails its gate and uses one of your {tries} tries.\n\
-         1. Write your code already formatted. Theseus formats it before the gate, but it cannot \
-         format a file that does not parse.\n\
-         2. Put the tests for your change in a tests file of its own (a file named \
-         tests_<what>.rs, or in a tests folder), never in the file you changed. A review undoes \
-         your change to see whether your tests fail without it, and tests that sit in the same \
-         file go with the change: it then says your change is unproved. Declare the new file with \
-         a line of its own, `mod tests_<what>;` with `#[cfg(test)]` above it, at the start of a line \
-         in the file that holds your other modules: the review keeps that line, and only that line, \
-         when it undoes the rest. A test that only stops compiling without your change is weaker \
-         proof and the review will look for an assertion, so a new test should assert what your \
-         change changes.\n\
-         3. Run the tests your change touches before you call self.propose_change, from your \
-         tree, with proc.run and sandbox: true, for example `cargo test -p <crate> <module>`. \
-         That runs in your own sandbox and nobody has to answer for it. Run the existing tests \
-         of every file you changed too: a change that breaks one has failed.\n\
-         4. Run the lint the gate runs on each crate you changed, the same way and before you call \
-         self.propose_change: `cargo clippy -p <crate> --all-targets -- -D warnings`, from your \
-         tree, with proc.run and sandbox: true. Fix what it says: the gate fails on any warning.\n\
-         5. Theseus does not start a build while main itself is failing. If a test fails and \
-         your change did not cause it, say so in your why instead of working around it.\n\
+        "How your change is checked, so you can check it first. A change whose gate is red uses \
+         one of your {tries} tries.\n\
+         1. Theseus formats your code before the gate; it can format only a file that parses, so \
+         write it already formatted.\n\
+         2. The review proves a change by undoing it and running its tests: a test that fails \
+         without the change is the proof. Tests that sit in the file you changed go with the \
+         change when it is undone, so the proof is a tests file of its own (a file named \
+         tests_<what>.rs, or in a tests folder), declared with a line of its own, `mod \
+         tests_<what>;` with `#[cfg(test)]` above it, at the start of a line in the file that \
+         holds your other modules: the review keeps that line, and only that line, when it \
+         undoes the rest. A test that only stops compiling without your change is weaker proof \
+         and the review looks for an assertion, so a new test should assert what your change \
+         changes.\n\
+         3. Run the tests your change touches from your tree with proc.run, for example `cargo \
+         test -p <crate> <module>`: your commands run on the machine, as the gate's do, cargo \
+         builds in your item's own build folder, and nobody has to answer for them. The existing \
+         tests of every file you changed count too: a change that breaks one is red.\n\
+         4. The gate runs `cargo clippy -p <crate> --all-targets -- -D warnings` on each crate \
+         you changed, and the gate fails on any warning: run it the same way first.\n\
+         5. You have the whole tree: the code, its tests, and the gate's own scripts when the \
+         problem is in them. Whatever you change is read by an independent review on another \
+         model, judged by main's gate, and checked by the keel, which holds a weakened test, a \
+         raised limit or a keel file for the owner's signed yes, as it holds anyone's. Theseus \
+         starts no build while main itself is failing; a failure your change did not cause is \
+         evidence, and yours to fix when it is the problem in front of you: say which in your \
+         why.\n\
          6. {TESTIMONY}"
     )
 }

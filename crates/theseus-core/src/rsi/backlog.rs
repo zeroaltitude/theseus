@@ -135,6 +135,9 @@ pub struct Night {
     /// Open items retired: one sighting, last seen over 14 days ago. Not
     /// remembered as dropped, so the cause files again if it comes back.
     pub retired: Vec<String>,
+    /// Open base-red items closed because their test was not red in a green gate since they were
+    /// last seen (issue 96): not remembered, so the cause files again if it comes back.
+    pub cleared: Vec<String>,
     /// Candidates that would have ranked past the size: not filed.
     pub too_low: usize,
     pub ranked: usize,
@@ -233,6 +236,11 @@ fn min_count(key: &str) -> usize {
     }
 }
 
+/// How anyone would know a mined item is done (issue 96: an item states what is wrong, the evidence, and this).
+pub(crate) const DONE: &str =
+    "It is done when the cause is not seen again, a test that failed without your \
+     change passes with it, and the gate is green.";
+
 /// The objective a filed item carries: the problem, its evidence, what to do.
 fn objective_of(c: &Candidate, item: &str) -> String {
     if let Some(g) = &c.graduate {
@@ -252,8 +260,8 @@ fn objective_of(c: &Candidate, item: &str) -> String {
         false => format!("{} times", c.seen()),
     };
     format!(
-        "Fix the cause `{}`: {}.\n\nSeen {}; the evidence is on this task. Find the root \
-         cause, fix it with a test that fails without the fix, and call \
+        "Fix the cause `{}`: {}.\n\nSeen {}; the evidence is on this task. {DONE} Find the \
+         root cause, fix it with a test that fails without the fix, and call \
          self.propose_change {{ item: \"{item}\", issue: <the issue>, why: <one sentence> }}.",
         c.key, c.title, seen
     )
@@ -580,6 +588,25 @@ impl Work {
         }
     }
 
+    /// Close each open base-red item whose test was not red in a green gate since it was last seen
+    /// (issue 96; `base_red::cleared`): the red is gone, so the item is done, and nothing is
+    /// remembered, so the cause files again if the test goes red again.
+    fn clear_base_reds(&mut self, rows: &[crate::ledger::LedgerRow], by: &str, night: &mut Night) {
+        let open: Vec<(String, String, u64)> = self
+            .tasks
+            .values()
+            .filter(|t| is_open(t))
+            .filter_map(|t| {
+                let m = self.st.items.get(&t.id)?;
+                Some((t.id.clone(), m.cause.clone(), m.last_ms))
+            })
+            .collect();
+        for (id, why) in base_red::cleared(rows, &open) {
+            self.clear_item(&id, by, &why);
+            night.cleared.push(id);
+        }
+    }
+
     /// Take back an item made tonight, before its frame is written.
     fn forget(&mut self, id: &str) {
         self.tasks.remove(id);
@@ -611,15 +638,34 @@ impl Work {
     /// An item leaves the backlog: abandoned, with its reason; the owner's
     /// drop also remembers the cause.
     fn drop_item(&mut self, id: &str, by: &str, reason: &str, remember: bool) {
+        self.leave(id, (by, "dropped"), reason, remember, TaskState::Abandoned);
+    }
+
+    /// An open base-red item whose red is gone leaves the backlog done (issue 96), with the words
+    /// that say what showed it, and nothing remembered.
+    fn clear_item(&mut self, id: &str, by: &str, reason: &str) {
+        self.leave(id, (by, "cleared"), reason, false, TaskState::Done);
+    }
+
+    /// An item leaves the backlog in `state`, with its reason: `how` names who and how in its
+    /// evidence (`dropped:<by>`, `cleared:<by>`).
+    fn leave(
+        &mut self,
+        id: &str,
+        (by, how): (&str, &str),
+        reason: &str,
+        remember: bool,
+        state: TaskState,
+    ) {
         let (Some(m), Some(t)) = (self.st.items.get_mut(id), self.tasks.get_mut(id)) else {
             return;
         };
-        t.state = TaskState::Abandoned;
+        t.state = state;
         t.version += 1;
         t.updated_at_ms = self.now;
         t.evidence.push(TaskEvidence {
             node: None,
-            identity: format!("dropped:{by}"),
+            identity: format!("{how}:{by}"),
             note: Some(reason.into()),
             by: by.into(),
             at_ms: self.now,
@@ -819,8 +865,9 @@ impl Core {
         };
         // An item whose newest build never had a gate run is unjudged: its
         // cause is not filed again as though the code had failed (theseus-otkwu).
-        let unjudged = match super::join::rows_of(&self.store, &["self.branch.built"])? {
-            Some(rows) => super::infra::unjudged_items(&rows),
+        let built = super::join::rows_of(&self.store, &["self.branch.built", "self.base.red"])?;
+        let unjudged = match &built {
+            Some(rows) => super::infra::unjudged_items(rows),
             None => Default::default(),
         };
         Self::backlog_file(
@@ -831,6 +878,9 @@ impl Core {
             &mut night,
         );
         w.retire_stale("night", &mut night);
+        if let Some(rows) = &built {
+            w.clear_base_reds(rows, "night", &mut night);
+        }
         w.rank(cfg.backlog_max_open as usize, "night", &mut night);
         self.backlog_write(&mut w)?;
         if gate(&self.self_ctx()) != Gate::Allowed {

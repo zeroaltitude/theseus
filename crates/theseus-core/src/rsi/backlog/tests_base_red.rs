@@ -1,10 +1,9 @@
-//! A base red as an item of its own (issue 80): the cause a `self.base.red` row makes, the scope its item has, and the
-//! files and tests that scope names.
+//! A base red as an item of its own (issue 80): the cause a `self.base.red` row makes, the open problem its item
+//! states (issue 96), and when it closes on its own (issue 96).
 
 use serde_json::json;
-use theseus_protocol::tasks::TaskEvidence;
 
-use super::base_red::{allows, allows_file, cause_of, file_of, of_row, scope_from, KEY};
+use super::base_red::{cause_of, cleared, objective_of, of_row, KEY};
 use super::keel;
 use super::read::{obs, Obs};
 use crate::ledger::LedgerRow;
@@ -69,174 +68,107 @@ fn a_name_outside_the_plain_alphabet_is_not_filed() {
     assert!(seen("theseus core", "ok").is_none());
 }
 
-fn evidence(identity: &str, note: &str) -> TaskEvidence {
-    TaskEvidence {
-        node: None,
-        identity: identity.into(),
-        note: Some(note.into()),
-        by: "self-backlog".into(),
-        at_ms: 1,
+/// Issue 96: the item is an open problem: what is red and where, the evidence, how anyone would know it is fixed,
+/// that the whole tree is the builder's, and the call to make; no list of what not to do.
+#[test]
+fn a_base_reds_item_is_an_open_problem_with_no_prohibition() {
+    let o = seen(
+        "theseus-core",
+        "sudo::tests::the_shell_given_the_password_is_a_file_root_owns",
+    )
+    .unwrap();
+    let c = super::read::group(vec![o]).remove(0);
+    let text = objective_of(&c, "tsk_x");
+    for want in [
+        "The problem: main's test `theseus-core sudo::tests::the_shell_given_the_password_is_a_file_root_owns`",
+        "the evidence is on this task",
+        "It is fixed when the test passes in the loop's gate for the right reason",
+        "you have the whole tree, and you decide",
+        "self.propose_change { item: \"tsk_x\"",
+    ] {
+        assert!(text.contains(want), "{want}: {text}");
+    }
+    for gone in [
+        "Never",
+        "never",
+        "Do not",
+        "do not",
+        "in scope for editing",
+        "nothing else of a test",
+    ] {
+        assert!(!text.contains(gone), "{gone}: {text}");
     }
 }
 
-/// KEY: the scope is read from evidence the night wrote, and only when the cause digest says the title is that test's:
-/// a title a model or a branch wrote, or a digest of another test, widens nothing.
-#[test]
-fn the_scope_is_what_the_nights_own_evidence_names_and_nothing_a_word_can_widen() {
-    let cause = cause_of("theseus-core", "config_change::tests_own_command::a_test");
-    let good = evidence(
-        &format!("cause:{cause}"),
-        "Base red: theseus-core config_change::tests_own_command::a_test",
-    );
-    assert_eq!(
-        scope_from(std::slice::from_ref(&good)),
-        [(
-            "theseus-core".to_string(),
-            "config_change::tests_own_command::a_test".to_string()
-        )]
-    );
-    // The title of another test under this cause's digest, a cause that is not a base red's, and no note at all.
-    let widened = evidence(
-        &format!("cause:{cause}"),
-        "Base red: theseus-core rsi::join::tests::everything",
-    );
-    let other = evidence("cause:turn.failed:timeout", "Base red: theseus-core a::b");
-    let none = TaskEvidence { note: None, ..good };
-    assert!(scope_from(&[widened, other, none]).is_empty());
+fn at(mut r: LedgerRow, ms: u64) -> LedgerRow {
+    r.at_unix_ms = ms;
+    r
 }
 
-/// The night's evidence only: a pair a writer computed correctly but wrote under its own name grants nothing, and a
-/// second test in the evidence is no scope at all.
-#[test]
-fn only_the_nights_own_evidence_names_a_scope_and_only_one_test() {
-    let (binary, test) = ("theseus-core", "config_change::tests_own_command::a_test");
-    let pair = |by: &str, binary: &str, test: &str| TaskEvidence {
-        by: by.into(),
-        ..evidence(
-            &format!("cause:{}", cause_of(binary, test)),
-            &format!("Base red: {binary} {test}"),
-        )
-    };
-    let night = pair("self-backlog", binary, test);
-    assert_eq!(scope_from(std::slice::from_ref(&night)).len(), 1);
-    assert!(
-        scope_from(&[pair("sess_a_model_s_own_call", binary, test)]).is_empty(),
-        "a writer's own name"
-    );
-    assert!(scope_from(&[pair("owner", binary, test)]).is_empty());
-    let second = pair("self-backlog", "theseus-core", "rsi::join::tests::another");
-    assert!(
-        scope_from(&[night, second]).is_empty(),
-        "two tests are no scope"
-    );
+fn red(branch: &str, test: &str, ms: u64) -> LedgerRow {
+    let mut r = row("theseus-core", test);
+    r.data["branch"] = json!(branch);
+    at(r, ms)
 }
 
-/// The file of a test is named by its package and its whole module ancestry.
-#[test]
-fn a_tests_file_is_named_by_its_package_and_its_whole_ancestry() {
-    let (b, t) = (
-        "theseus-core",
-        "config_change::tests_own_command::a_daemon_without_the_tool_answers_nothing",
-    );
-    assert!(file_of(
-        "crates/theseus-core/src/config_change/tests_own_command.rs",
-        b,
-        t
-    ));
-    assert!(file_of(
-        "crates/theseus-core/src/config_change/tests_own_command/mod.rs",
-        b,
-        t
-    ));
-    // Another package, another directory, another module of the same file name, and the parent module's own file.
-    assert!(!file_of(
-        "crates/theseus-store/src/config_change/tests_own_command.rs",
-        b,
-        t
-    ));
-    assert!(!file_of(
-        "crates/theseus-core/src/other/tests_own_command.rs",
-        b,
-        t
-    ));
-    assert!(!file_of(
-        "crates/theseus-core/src/tests_own_command.rs",
-        b,
-        t
-    ));
-    assert!(!file_of(
-        "crates/theseus-core/src/config_change/mod.rs",
-        b,
-        t
-    ));
-    assert!(!file_of(
-        "crates/theseus-core/src/config_change/tests_other.rs",
-        b,
-        t
-    ));
-    // The conventional `tests` module is its own file (`a/tests.rs`); an inline module is never resolved.
-    assert!(file_of(
-        "crates/theseus-core/src/term/tests.rs",
-        b,
-        "term::tests::cat_echoes"
-    ));
-    assert!(file_of(
-        "crates/theseus-core/src/term/tests/mod.rs",
-        b,
-        "term::tests::cat_echoes"
-    ));
-    assert!(
-        !file_of(
-            "crates/theseus-core/src/term.rs",
-            b,
-            "term::tests::cat_echoes"
+fn built(branch: &str, gate: &str, ms: u64) -> LedgerRow {
+    at(
+        LedgerRow::named(
+            "self.branch.built",
+            None,
+            None,
+            json!({"item": "x", "branch": branch, "head": "d2926709122b7e1ce031ef357160a0368fc6453a",
+                   "gate": gate}),
         ),
-        "an inline module"
-    );
-    assert!(!file_of(
-        "crates/theseus-core/src/term/mod.rs",
-        b,
-        "term::tests::cat_echoes"
-    ));
-    assert!(!file_of(
-        "crates/theseus-core/src/other/term/tests.rs",
-        b,
-        "term::tests::cat_echoes"
-    ));
-    // An integration test binary, a bare test name, a file outside `src`, and an empty binary name name no file.
-    assert!(!file_of(
-        "crates/theseus-core/tests/x.rs",
-        "theseus-core::x",
-        "t"
-    ));
-    assert!(!file_of("crates/theseus-core/src/x.rs", b, "bare_test"));
-    assert!(!file_of(
-        "crates/theseus-core/tests/term.rs",
-        b,
-        "term::tests::t"
-    ));
-    assert!(!file_of("x.rs", "", "a::b"));
+        ms,
+    )
 }
 
+/// Issue 96, KEY: an open base-red item clears when a green gate ran after it was last seen and recorded no base red
+/// for its test. Green over other known base reds clears it; green over its own does not; a red gate never does; a
+/// green gate before its last sighting does not; a cause of another kind is never touched.
 #[test]
-fn only_the_named_test_in_its_own_file_is_allowed() {
-    let scope = [(
-        "theseus-core".to_string(),
-        "m::tests_x::the_test".to_string(),
-    )];
-    let file = "crates/theseus-core/src/m/tests_x.rs";
-    assert!(allows(&scope, file, "the_test"));
-    assert!(!allows(&scope, file, "another_test"));
-    assert!(!allows(
-        &scope,
-        "crates/theseus-core/src/m/tests_y.rs",
-        "the_test"
-    ));
-    assert!(
-        !allows(&scope, "crates/other/src/m/tests_x.rs", "the_test"),
-        "another package's file of the same name"
+fn a_base_red_clears_once_a_green_gate_ran_its_test() {
+    let (sudo, listing) = (
+        "sudo::tests::the_argv_is_sudos_and_the_password_goes_to_its_input_alone",
+        "look::machine::tests::the_real_machine_is_listed_and_an_environment_is_never_in_it",
     );
-    assert!(allows_file(&scope, file));
-    assert!(!allows_file(&scope, "crates/theseus-core/src/m/tests_y.rs"));
-    assert!(!allows(&[], file, "the_test"));
+    let (k_sudo, k_list) = (
+        cause_of("theseus-core", sudo),
+        cause_of("theseus-core", listing),
+    );
+    let open = vec![
+        ("i_sudo".to_string(), k_sudo.clone(), 100),
+        ("i_list".to_string(), k_list.clone(), 100),
+        (
+            "i_other".to_string(),
+            "turn.failed:timeout".to_string(),
+            100,
+        ),
+    ];
+    // Before: a green gate at 50, before both were last seen, and a red gate after: nothing clears.
+    let early = vec![built("self/a", "green", 50), built("self/b", "red", 200)];
+    assert!(cleared(&early, &open).is_empty());
+    // Green over the sudo test's known red: the listing test ran and passed.
+    let over = vec![red("self/c", sudo, 300), built("self/c", "green", 301)];
+    let got = cleared(&over, &open);
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert_eq!(got[0].0, "i_list");
+    assert!(
+        got[0].1.starts_with(
+            "cleared: its test was not red in the green gate of self/c at d2926709122b"
+        ),
+        "{}",
+        got[0].1
+    );
+    // A green gate with no base red: both clear, and the other cause is untouched.
+    let clean = vec![built("self/d", "green", 400)];
+    let mut ids: Vec<String> = cleared(&clean, &open).into_iter().map(|(i, _)| i).collect();
+    ids.sort();
+    assert_eq!(ids, ["i_list", "i_sudo"]);
+    // A base red seen at the join is the join's, never charged to the next build of its branch's green.
+    let mut joined = red("self/e", sudo, 500);
+    joined.data["point"] = json!("join");
+    let got = cleared(&[joined, built("self/e", "green", 501)], &open);
+    assert_eq!(got.len(), 2, "{got:?}");
 }

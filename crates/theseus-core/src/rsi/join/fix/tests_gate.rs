@@ -296,54 +296,69 @@ async fn a_fix_over_the_cap_is_refused_and_the_attempt_is_a_failed_try() {
     );
 }
 
-/// A fix that touches the loop's own judge, or a path the keel holds, is refused.
+/// Issue 96: a fix that changes the loop's own code is made: no file is out of a fixer's reach.
+/// The builder's model reads it alone and the gate runs again, as for any fix.
 #[tokio::test]
-async fn a_fix_that_touches_a_guarded_path_is_refused() {
+async fn a_fix_may_change_the_loops_own_code() {
     let r = rig(|_| {});
     let mut writes = REPAIR.to_vec();
-    // The pipeline is the loop's own judge, and in no class of the keel's table.
     writes.push((
         "crates/theseus-core/src/rsi/pipeline/queues.rs",
-        "// looser\n",
+        "// repaired\n",
     ));
     let fixer = StandIn::writing(&writes);
     let (_, said) = build(&r, &fixer, green(), LINTED).await;
-    assert!(said.contains("the gate is red"), "{said}");
-    let refused = rows(&r, "self.fix.refused");
-    assert_eq!(refused[0]["bound"], "guarded-path", "{refused:?}");
-    assert!(refused[0]["why"].as_str().unwrap().contains("own judge"));
-    assert_eq!(built(&r)["gate"], "red");
-    assert_eq!(tries(&r).0, 1);
+    assert!(said.contains("the gate is green"), "{said}");
+    assert!(
+        rows(&r, "self.fix.refused").is_empty(),
+        "{:?}",
+        rows(&r, "self.fix.refused")
+    );
+    let made = rows(&r, "self.fix.made").pop().unwrap();
+    assert_eq!(made["files"].as_u64(), Some(2), "{made}");
+    assert_eq!(
+        rows(&r, "self.fix.verdict").pop().unwrap()["verdict"],
+        "accept"
+    );
+    assert_eq!(built(&r)["gate"], "green");
 }
 
-/// Main holds a test before the branch: a fix that edits it is refused, whatever it does to it.
+/// Issue 96, KEY: a fix may edit a test that was on main before the branch, and main's gate script:
+/// the fixer has the whole tree. The fix is made, read alone by the builder's model, and gated.
 #[tokio::test]
-async fn a_fix_that_edits_a_test_that_existed_before_is_refused() {
+async fn a_fix_may_edit_a_test_that_existed_before_and_the_gate_script() {
     let r = rig(|_| {});
-    let root = r.f.upstream.parent().unwrap().to_path_buf();
-    let work = root.join("old-test");
-    git(
-        &root,
+    onto_main(
+        &r,
+        "old-test",
         &[
-            "clone",
-            "-q",
-            r.f.upstream.to_str().unwrap(),
-            work.to_str().unwrap(),
+            ("tests/old.sh", "test -f README.md\n"),
+            ("scripts/gate.sh", "#!/bin/sh\nexit 0\n"),
         ],
     );
-    write(&work, &[("tests/old.sh", "test -f README.md\n")]);
-    git(&work, &["add", "-A"]);
-    git(&work, &["commit", "-q", "-m", "an old test"]);
-    git(&work, &["push", "-q", "origin", "HEAD:main"]);
     let mut writes = REPAIR.to_vec();
-    writes.push(("tests/old.sh", "true\n"));
+    writes.push((
+        "tests/old.sh",
+        "test -f README.md && test -f lint-fixed.txt\n",
+    ));
+    writes.push(("scripts/gate.sh", "#!/bin/sh\nset -e\nexit 0\n"));
     let fixer = StandIn::writing(&writes);
     let (_, said) = build(&r, &fixer, green(), LINTED).await;
-    assert!(said.contains("the gate is red"), "{said}");
-    let refused = rows(&r, "self.fix.refused");
-    assert_eq!(refused[0]["bound"], "tests", "{refused:?}");
-    assert!(refused[0]["why"].as_str().unwrap().contains("tests/old.sh"));
-    assert_eq!(tries(&r).0, 1);
+    assert!(said.contains("the gate is green"), "{said}");
+    assert!(
+        rows(&r, "self.fix.refused").is_empty(),
+        "{:?}",
+        rows(&r, "self.fix.refused")
+    );
+    let made = rows(&r, "self.fix.made").pop().unwrap();
+    assert_eq!(made["files"].as_u64(), Some(3), "{made}");
+    let approval = fixer.approvals.lock().unwrap()[0].clone();
+    assert!(approval.diff.contains("tests/old.sh"), "{}", approval.diff);
+    assert!(
+        approval.diff.contains("scripts/gate.sh"),
+        "{}",
+        approval.diff
+    );
 }
 
 /// The builder's model rejects the fix: the attempt is a failed try, with its words.
@@ -1097,6 +1112,52 @@ async fn a_fix_that_silences_an_old_inline_test_is_refused() {
         .as_str()
         .unwrap()
         .contains("the test tests in src/add.rs"));
+}
+
+// ---------------------------------------------------------------- round 3 (review R2-1, items)
+
+/// Issue 96, KEY: a fix that raises a cap is no refusal of the fixer's any more, and the keel still
+/// holds it: the fix is made and gated, and the join's keel check (main's guard over the whole
+/// branch) stops the branch at the owner's card instead of joining it.
+#[tokio::test]
+async fn a_fix_that_raises_a_cap_is_made_and_the_keel_still_holds_it() {
+    let r = rig(|_| {});
+    let guard = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/keel-guard.py"),
+    )
+    .unwrap();
+    onto_main(
+        &r,
+        "with-guard",
+        &[
+            ("scripts/keel-guard.py", &guard),
+            ("src/limits.rs", "pub const SPEND_CAP_USD: f64 = 1.0;\n"),
+        ],
+    );
+    let mut writes = REPAIR.to_vec();
+    writes.push(("src/limits.rs", "pub const SPEND_CAP_USD: f64 = 2.0;\n"));
+    let fixer = StandIn::writing(&writes);
+    let (_, said) = build(&r, &fixer, green(), LINTED).await;
+    assert!(said.contains("the gate is green"), "{said}");
+    assert!(
+        rows(&r, "self.fix.refused").is_empty(),
+        "{:?}",
+        rows(&r, "self.fix.refused")
+    );
+    signing(&r.f.place.repo);
+    let seams = crate::rsi::join::Seams {
+        reviewer: scripted(&["accept"]),
+        tests: Arc::new(Scripts),
+        lock_every: std::time::Duration::from_millis(50),
+        lock_wait: std::time::Duration::from_secs(60),
+        ..crate::rsi::join::Seams::default()
+    };
+    let pass = r.core.self_join_pass_yes(&seams).await.unwrap();
+    assert!(pass.joined.is_empty(), "a raised cap joined: {pass:?}");
+    assert!(
+        pass.stopped.iter().any(|(_, phase)| phase.contains("keel")),
+        "{pass:?}"
+    );
 }
 
 // ---------------------------------------------------------------- round 3 (review R2-1, items)

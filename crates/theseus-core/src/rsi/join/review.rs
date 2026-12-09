@@ -130,9 +130,9 @@ fn offer(a: &Ask) -> String {
         return String::new();
     };
     format!(
-        "\n\nAnswer fix only when the change is right in what it does and a small, local repair \
-         would make it acceptable: at most {lines} lines added and removed, in at most {files} \
-         files, touching no test that existed before the branch. Never ask a fix to change what \
+        "\n\nAnswer fix when the change is right in what it does and a repair of at most {lines} \
+         lines added and removed, in at most {files} files, would make it acceptable: the repair \
+         may be in any file of the tree, its tests and the gate's scripts included, and keeps what \
          the change is for. After `VERDICT: fix`, say exactly what to repair, one line each: \
          another model makes that repair as one commit, the model that built the branch must \
          accept it, the gate and the planted revert run again, and a fresh review reads the whole."

@@ -26,15 +26,12 @@
 pub(crate) mod at_review;
 pub(crate) mod bounds;
 pub(crate) mod make;
-pub(crate) mod regions;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests_gate;
 #[cfg(test)]
 mod tests_review;
-#[cfg(test)]
-mod tests_scope;
 pub(crate) mod turns;
 
 use std::future::Future;

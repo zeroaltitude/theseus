@@ -3,9 +3,9 @@
 //! settles each call against the day's self spend exactly as the review's are.
 //!
 //! The fixer's session is given the item's tree as its own (`Board::roots`, which `own_tree`
-//! reads): the file tools write there and nowhere else, its commands run in L1 with the item's
-//! build folder, exactly as the builder's do. Nothing more: no other tree, no git of its own (the
-//! code commits), and its root is taken back when its turn ends.
+//! reads): the file tools write there, its commands run on the machine with the item's build
+//! folder, exactly as the builder's do (issue 96). The code commits what it leaves, and its root
+//! is taken back when its turn ends.
 //!
 //! Each session is registered for its role before its first turn (`rsi::roles`): what it is
 //! offered is that role's, and `self.propose_change` refuses it. Each turn has a wall-clock limit,
@@ -25,7 +25,9 @@ use crate::turn::{Target, TurnRequest};
 /// The most of a diff the fixer is given, in characters.
 const DIFF_CHARS: usize = 40_000;
 
-/// The fixer's text: the fault, the tree, the rules, and how to answer.
+/// The fixer's text (issue 96: an open problem, not a list of rules): what failed, the evidence,
+/// how anyone would know it is fixed, the tree it works in, what happens to its change after it,
+/// and how to answer.
 pub fn fix_prompt(a: &FixAsk) -> String {
     let (head, cut) = crate::scrub::safe::head(&a.diff, DIFF_CHARS);
     let mut diff = head.to_string();
@@ -34,24 +36,26 @@ pub fn fix_prompt(a: &FixAsk) -> String {
     }
     format!(
         "You are the fixer of a change Theseus made to its own source, on branch {branch} for \
-         backlog item {item}. Its {point} found a small fault. Repair that fault and nothing \
-         else, in the tree at `{tree}` (the branch, checked out): edit it with the file tools by \
-         absolute path, and run the tests you touch from that tree with proc.run and sandbox: \
-         true.\n\n\
-         The rules. Theseus checks each on your change, and a change that breaks one is refused:\n\
-         1. Change at most {lines} lines (added and removed together), in at most {files} files.\n\
-         2. Make the change right; never change what it is for.\n\
-         3. Never edit a test that existed before this branch: remove no test or assertion, add \
-         no #[ignore], raise no limit. You may repair the tests the branch itself added.\n\
-         4. Touch nothing the keel guards, nor scripts/gate.sh, scripts/keel-guard.py, or the \
-         self loop's own judge (crates/theseus-core/src/rsi/join/ and rsi/pipeline/).\n\
-         5. Do not commit, branch, stash or otherwise touch git: Theseus commits your change \
-         itself, as one commit.\n\
-         6. Your commit is then read alone by the model that built the branch, which must accept \
-         it, and the gate runs again.\n\
-         7. {testimony}\n\n\
+         backlog item {item}. Its {point} failed, and the failure is below with the item's \
+         evidence and the branch's diff.\n\n\
+         The problem: make the {point} pass by repairing what is wrong, wherever it is. You have \
+         the whole tree at `{tree}` (the branch, checked out): the code, its tests, and the \
+         gate's own scripts when the fault is in them. Edit it with the file tools by absolute \
+         path, and run what you need from that tree with proc.run: your commands run on the \
+         machine, as the gate's do. You decide how.\n\n\
+         It is done when the failure below is gone for the right reason: the change does what \
+         it set out to do, and the test or check that failed passes because what it checks is \
+         now true.\n\n\
+         What happens to your change, so you can judge it as the others will: Theseus commits \
+         and signs what you leave in the tree's files, as one commit (a fix of up to {lines} \
+         lines in {files} files is made at this point; a larger one is the builder's next \
+         attempt). The model that built the branch reads that commit alone and accepts or \
+         rejects it, and the gate runs again. Then the join's independent review reads the \
+         whole branch on another model, and the keel holds a weakened test, a raised limit or a \
+         keel file for the owner's signed yes; a fault that needs one of those, say so in your \
+         answer and the owner is asked. {testimony}\n\n\
          End your reply with one line: `FIX: done` and one sentence of why it repairs the fault, \
-         or `FIX: none` and why you will not (a fault that is not small, or not the change's own).\n\n\
+         or `FIX: none` and why it cannot be repaired here.\n\n\
          ## What failed\n\n```text\n{failure}\n```\n\n## The item's evidence\n\n{evidence}\n\n\
          ## The branch's diff against main\n\n```diff\n{diff}\n```",
         branch = a.branch,
@@ -69,18 +73,20 @@ pub fn fix_prompt(a: &FixAsk) -> String {
     )
 }
 
-/// The approver's text: the fix's commit alone, its reason, the fault it answered.
+/// The approver's text: the fix's commit alone, its reason, the fault it answered. The approver is
+/// the independent read of the fix (issue 36): what it judges is said as the questions it answers.
 pub fn approve_prompt(a: &ApproveAsk) -> String {
     let (diff, _) = crate::scrub::safe::head(&a.diff, DIFF_CHARS);
     format!(
         "You built branch {branch} of Theseus's own source, for backlog item {item}. Its {point} \
-         found a small fault, and another model, {fixer}, repaired it with the one commit below. \
-         Nobody approves their own work, so you read that commit alone and judge it: does it \
-         repair the fault, and nothing else? It must not change what the change is for, weaken \
-         a test, or reach beyond the fault. Theseus refuses a fix that edits a test that was \
-         there before the branch, but it cannot tell a repair from a changed value that an \
-         existing test reads (a constant or a limit its assertion compares with): look for that, \
-         and reject it.\n\n\
+         failed, and another model, {fixer}, repaired it with the one commit below, which may \
+         touch any file of the tree, its tests and the gate's scripts included. Nobody approves \
+         their own work, so you read that commit alone and judge it: does it repair the fault \
+         for the right reason? Does what failed now pass because what it checks is true, or \
+         because the check was changed to agree (a loosened assertion, a test skipped, a \
+         constant or a limit an assertion reads moved to fit)? Does it keep what the change is \
+         for? A test changed to describe what is true is a repair; a test changed so a fault \
+         cannot be seen is not.\n\n\
          End your reply with one line, `VERDICT: accept` or `VERDICT: reject`, and after it one \
          line per reason.\n\n## The fault it answered\n\n```text\n{failure}\n```\n\n\
          ## The fixer's reason\n\n{reason}\n\n## The commit {head}, alone\n\n```diff\n{diff}\n```",
