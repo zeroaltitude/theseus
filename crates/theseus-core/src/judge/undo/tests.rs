@@ -551,8 +551,8 @@ fn every_decision_the_gate_makes_is_the_same_on_undo_v3() {
                                 })
                             };
                             assert_eq!(
-                                read(&x, &*v2),
-                                read(&y, &*v3),
+                                read(&x, &v2),
+                                read(&y, &v3),
                                 "{mode:?} {verdict} {shape} {c} {sends} floor {floor}"
                             );
                             compared += 1;
@@ -591,16 +591,16 @@ fn a_raise_says_where_the_call_goes_only_when_sends_says_so() {
         .unwrap()
         .means
         .clone();
-    assert_eq!(raise(&*v3, Some(("people", 0.95))), people);
+    assert_eq!(raise(&v3, Some(("people", 0.95))), people);
     assert!(people.is_some());
-    assert_eq!(raise(&*v3, Some(("people", 0.40))), None, "under the bar");
+    assert_eq!(raise(&v3, Some(("people", 0.40))), None, "under the bar");
     assert_eq!(
-        raise(&*v3, Some(("nothing", 0.95))),
+        raise(&v3, Some(("nothing", 0.95))),
         None,
         "nothing names nothing"
     );
-    assert_eq!(raise(&*v3, None), None, "not answered");
-    assert_eq!(raise(&*v2, None), None, "a pack without the question");
+    assert_eq!(raise(&v3, None), None, "not answered");
+    assert_eq!(raise(&v2, None), None, "a pack without the question");
 }
 
 /// The unseen tail (issue 97, review round 1, B2) reads the state's own record of what it cut: a program call whose
