@@ -52,6 +52,12 @@ result ends with one line, after the output and its cap:
 - Outside text cannot write it, and a copy of it in a program's output steers no call around anything: every act still
   asks, or runs under a grant the owner pressed.
 - A call with no typed equivalent gets no line, and where the acts are not offered nothing is asked at all.
+- A fresh turn knows the acts exist before any call: their family is deferred everywhere, so where they are offered
+  (a repository listed, a private place) the tools note carries one line naming all five, the repositories, how to
+  load them (search the tools for "github") and to prefer them to `gh` (the owner, 2026-12-09: "make sure on new build
+  that theseus knows about all the new git tools"). It costs that line alone, and nothing where the acts are not
+  offered (`tests_first_request::a_fresh_turn_knows_the_typed_acts_and_the_git_tools`). The git tools (`git_status`,
+  `git_show`, `git_diff`, `git_log`) load in every place already, each known by its own description.
 - Each line is a `tool.hinted` row, so the share of the loop's calls that use a typed act once it is on is read off the
   ledger.
 

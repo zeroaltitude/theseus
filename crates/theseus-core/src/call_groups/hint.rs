@@ -43,7 +43,29 @@ pub fn line(repos: &[String]) -> String {
     )
 }
 
+/// The tools note's line naming the typed acts (issue 98, the owner's 2026-12-09 "make sure on new build that theseus
+/// knows about all the new git tools"): their family is deferred everywhere, so a model that does not search its
+/// tools would never learn they exist, and an act it does not know of cannot be preferred to `gh`.
+pub fn note(repos: &[String]) -> String {
+    format!(
+        "\n- GitHub review acts, for {}: github_thread_reply, github_thread_resolve, github_thread_unresolve, \
+         github_pr_comment, github_comment_delete. They are not loaded until you search your tools for \"github\". \
+         For a reply, a resolve or a pull-request comment use them, not gh in a shell: each can be undone, and one \
+         press of its card allows a pull-request author's for 8 hours.",
+        repos.join(", ")
+    )
+}
+
 impl ToolRuntime {
+    /// The tools note's line for the typed acts, where they are offered: a repository listed, and the place offers
+    /// them (a shared place does not). Empty anywhere else, so it costs nothing there.
+    pub(crate) fn acts_note(&self, offered: &impl Fn(&str) -> bool) -> String {
+        match self.github.as_ref() {
+            Some(a) if !a.repos.is_empty() && offered(crate::github_acts::REPLY) => note(&a.repos),
+            _ => String::new(),
+        }
+    }
+
     /// The repositories the acts are offered in for this turn, or none: no acts, or the wall refuses this turn.
     pub(crate) fn acts_offered(&self, tc: &TurnCtx<'_>) -> Option<Vec<String>> {
         let acts = self.github.as_ref()?;

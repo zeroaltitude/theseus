@@ -907,14 +907,14 @@ impl ToolRuntime {
             roots.join(", "),
             postures,
             crate::task_graph::PLAN_NOTE,
-            self.mcp_note(offered) + &ceiling_note,
+            self.mcp_note(&offered) + &self.acts_note(&offered) + &ceiling_note,
         )
     }
 
     /// The tools note's MCP line, when a server's tools are offered here (the
     /// place rule and the place's ceiling, 38a): where they come from, and
     /// that what they return is outside text.
-    fn mcp_note(&self, offered: impl Fn(&str) -> bool) -> String {
+    fn mcp_note(&self, offered: &impl Fn(&str) -> bool) -> String {
         let tools = self.mcp.all();
         let mut servers: Vec<&str> = tools
             .iter()

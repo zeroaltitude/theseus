@@ -255,9 +255,10 @@ fn the_profile_line_fits_every_places_room() {
     }
 }
 
-/// The typed GitHub acts (issue 92) cost the first request nothing: the owner's shape, started
-/// from a file, with a repository named, reads the same tokens in every kind of place as it does
-/// without one, and no act loads there.
+/// The typed GitHub acts (issue 92) load nowhere in a first request, and cost it only the tools note's one line
+/// naming them (issue 98: a typed act the model does not know of cannot be preferred), in the places that offer them;
+/// a place that does not offer them reads the same tokens with a repository named as without. Every figure is printed,
+/// and every place stays within its budget.
 #[test]
 fn the_github_acts_cost_the_first_request_nothing() {
     let (plain, _p) = rig_started(OWNER_SHAPE);
@@ -269,16 +270,78 @@ fn the_github_acts_cost_the_first_request_nothing() {
             plain.first_request(place).unwrap(),
             acts.first_request(place).unwrap(),
         );
+        let named = names_the_acts(&acts, place);
         eprintln!(
-            "first request, the owner's shape, {place}: {} tokens, with the GitHub acts {}",
+            "first request, the owner's shape, {place}: {} tokens, with the GitHub acts {} (the note names them: {named})",
             before.tokens, after.tokens
         );
-        assert_eq!(before.tokens, after.tokens, "{place}");
+        assert!(after.tokens - before.tokens <= ACTS_NOTE_MAX, "{place}");
+        assert_eq!(
+            named,
+            after.tokens > before.tokens,
+            "{place}: only the note costs anything"
+        );
+        if let Some(max) = guideline(place) {
+            assert!(after.tokens <= max, "{place}: {} over {max}", after.tokens);
+        }
         assert!(
             !after.loaded.iter().any(|n| n.starts_with("github_")),
             "{place}: {:?}",
             after.loaded
         );
+    }
+}
+
+/// The most the tools note's line for the acts may cost a first request, in tokens.
+const ACTS_NOTE_MAX: u64 = 120;
+
+/// Whether `place`'s first request, as the census builds it, names every typed act in its system text.
+fn names_the_acts(core: &Core, place: &str) -> bool {
+    let (live, _) = core.live_profile();
+    let next = core.runner.census_request(None, place, &live).unwrap();
+    crate::github_acts::NAMES
+        .iter()
+        .all(|n| next.spec.system_text.contains(&theseus_tools::wire_name(n)))
+}
+
+/// A fresh turn knows the typed acts exist where they are offered (the owner, 2026-12-09: "make sure on new build that
+/// theseus knows about all the new git tools"): the owner's DM and a task name all five in the system text of the exact
+/// request the census builds, with how to load them; a shared channel, which is not offered them, names none; and the
+/// git tools (`git_status`, `git_show`, `git_diff`, `git_log`) load in every place, so each is known by its own
+/// description.
+#[test]
+fn a_fresh_turn_knows_the_typed_acts_and_the_git_tools() {
+    let named = format!("{OWNER_SHAPE}\n[github.acts]\nrepos = [\"example/repo\"]\n");
+    let (acts, _a) = rig_started(&named);
+    for place in ["dm", "task", "cli"] {
+        assert!(names_the_acts(&acts, place), "{place}");
+        let (live, _) = acts.live_profile();
+        let next = acts.runner.census_request(None, place, &live).unwrap();
+        assert!(
+            next.spec
+                .system_text
+                .contains("search your tools for \"github\""),
+            "{place}"
+        );
+        assert!(next.spec.system_text.contains("example/repo"), "{place}");
+    }
+    assert!(
+        !names_the_acts(&acts, "channel"),
+        "a shared place is not offered them"
+    );
+    let (plain, _p) = rig_started(OWNER_SHAPE);
+    assert!(
+        !names_the_acts(&plain, "dm"),
+        "no repository listed, no line"
+    );
+    for place in ["dm", "task", "cli", "headless"] {
+        let loaded = acts.first_request(place).unwrap().loaded;
+        for git in ["git_status", "git_show", "git_diff", "git_log"] {
+            assert!(
+                loaded.iter().any(|n| n == git),
+                "{place}: {git} not loaded: {loaded:?}"
+            );
+        }
     }
 }
 
