@@ -193,6 +193,11 @@ ledger_kinds! {
     JudgeResumed = "judge.resumed",
     GithubActed = "github.acted",
     GithubGranted = "github.granted",
+    // Issue 98: a group's press, a call it covered, a standing grant ended, and a result's line naming the typed acts.
+    GroupGranted = "group.granted",
+    GroupCovered = "group.covered",
+    GrantEnded = "grant.ended",
+    ToolHinted = "tool.hinted",
     GoogleAuthLapsed = "google.auth_lapsed",
     GoogleAuthorized = "google.authorized",
     GoogleCalled = "google.called",

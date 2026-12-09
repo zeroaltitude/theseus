@@ -282,10 +282,20 @@ impl ToolRuntime {
         let (decision, bound) = self
             .ordered(at, tool, &admits, seen)
             .map_err(Blocked::Turned)?;
-        // Point two, on what the order returned.
-        let decision = match verdict.as_ref().filter(|v| v.raises()) {
-            None => decision,
-            Some(v) => {
+        // Point two, on what the order returned. A group the owner allowed in this conversation may cover a
+        // program call first (issue 98): it runs under the order's own word, with the group's notice, and is not
+        // raised. `call_groups::gate` says what may cover, and that nothing else is lowered.
+        let grouped = match verdict.as_ref().filter(|v| v.raises()) {
+            Some(_) => self.grouped(tc, at, tool, plan, input, &decision).await,
+            None => None,
+        };
+        let decision = match (grouped, verdict.as_ref().filter(|v| v.raises())) {
+            (Some(d), _) => {
+                seen(Layer::Reversibility, &d);
+                d
+            }
+            (None, None) => decision,
+            (None, Some(v)) => {
                 // Where the call's effect goes, in the pack's own words (issue 97), so the card says what it asks.
                 let goes = self
                     .judge

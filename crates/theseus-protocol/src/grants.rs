@@ -34,6 +34,10 @@ pub const CLEAR_FLAG: &str = "flag";
 /// repository's pull requests by one author run with a notice for some hours. Its pattern is
 /// `<owner/name> by <author>`.
 pub const KIND_GITHUB: &str = "github";
+/// A group's other yes (issue 98): approve a call undo raised, and let this conversation's calls of the same kind
+/// like it run with a notice for some hours. Its pattern is `<kind> like <call>`, the call by the digest of its tool
+/// and input.
+pub const KIND_GROUP: &str = "group";
 
 /// What a question offers besides a plain yes.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -91,9 +95,24 @@ impl GrantOffer {
             kind: KIND_GITHUB.into(),
             pattern: format!("{repo} by {author}"),
             words: format!(
-                "yes, and for {hours} hours let this conversation reply, resolve, unresolve, \
-                 comment and delete its own comments on {repo} pull requests by {author}, each \
-                 with a notice"
+                "yes, and for {hours} hours let this conversation reply, resolve, unresolve and \
+                 comment on {repo} pull requests by {author}, each with a notice (a deletion still \
+                 asks)"
+            ),
+        }
+    }
+
+    /// A group's offer (issue 98): calls of `kind` (its id) like the call `digest` names, in this conversation,
+    /// `hours` long. `words` names the kind as the owner reads it.
+    pub fn group(kind: &str, kind_words: &str, digest: &str, hours: u64) -> Self {
+        Self {
+            scope: SCOPE_SESSION.into(),
+            kind: KIND_GROUP.into(),
+            pattern: format!("{kind} like {digest}"),
+            words: format!(
+                "yes, and for {hours} hours let this conversation run calls like this one \
+                 ({kind_words}, on the same repository or project) with a notice; a merge, a \
+                 forced push, a deletion, a dismissed review or a sent message still asks"
             ),
         }
     }
@@ -102,7 +121,7 @@ impl GrantOffer {
     /// act's allow (a card carries one offer at most).
     pub fn key(&self) -> char {
         match self.kind.as_str() {
-            KIND_CLEAR | KIND_GITHUB => 'a',
+            KIND_CLEAR | KIND_GITHUB | KIND_GROUP => 'a',
             _ => 'e',
         }
     }
@@ -126,6 +145,7 @@ impl GrantOffer {
         match self.kind.as_str() {
             KIND_CLEAR => "Approve and clear",
             KIND_GITHUB => "Approve + allow for this PR author",
+            KIND_GROUP => "Approve + allow calls like this",
             _ => "Approve the plan + edits mode",
         }
     }
@@ -137,6 +157,49 @@ impl GrantOffer {
 #[serde(default)]
 pub struct GrantAnswer {
     pub pattern: String,
+}
+
+/// One standing grant of a conversation (issue 98): a group of calls, or a GitHub act's grant. In memory only: a
+/// restart ends every one.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(default)]
+pub struct StandingGrant {
+    /// What `grants.end` takes.
+    pub id: String,
+    /// The conversation or task it holds in, and no other.
+    pub session_id: String,
+    /// `group` or `github`.
+    pub kind: String,
+    /// What it allows, in the owner's words.
+    pub words: String,
+    /// When it ends by itself.
+    pub until_ms: u64,
+}
+
+/// `grants.list`'s answer: every standing grant, soonest to end first.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(default)]
+pub struct GrantsListResult {
+    pub grants: Vec<StandingGrant>,
+}
+
+/// `grants.end`'s params: the grant's id.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(default)]
+pub struct GrantsEndParams {
+    pub id: String,
+}
+
+/// `grants.end`'s answer: whether a grant of that id was standing, and what it allowed.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(default)]
+pub struct GrantsEndResult {
+    pub ended: bool,
+    pub words: String,
 }
 
 /// What edits mode's matching rule reads: the kind (`edits`) and the
@@ -195,5 +258,36 @@ mod tests {
             .option()
             .effect
             .starts_with("the call runs, and for 8 hours"));
+        assert!(
+            o.words.contains("a deletion still asks"),
+            "a deletion is another kind of call (issue 98): {}",
+            o.words
+        );
+    }
+
+    /// A group's offer names its kind and the call it is like in its pattern, answers on `a`, and says on its face
+    /// what still asks (issue 98).
+    #[test]
+    fn a_group_offer_names_its_kind_its_call_and_what_still_asks() {
+        let o = GrantOffer::group("review_posts", "replies on pull requests", "0123abcd", 8);
+        assert_eq!(
+            (o.kind.as_str(), o.pattern.as_str()),
+            (KIND_GROUP, "review_posts like 0123abcd")
+        );
+        assert_eq!(
+            (o.key(), o.button()),
+            ('a', "Approve + allow calls like this")
+        );
+        for w in [
+            "for 8 hours",
+            "replies on pull requests",
+            "a merge",
+            "a forced push",
+            "a deletion",
+            "a dismissed review",
+            "a sent message still asks",
+        ] {
+            assert!(o.words.contains(w), "{w}: {}", o.words);
+        }
     }
 }

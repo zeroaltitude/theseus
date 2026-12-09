@@ -63,6 +63,9 @@ pub const ALLOW_SAID_VERSION: u32 = 1;
 /// `task_words.v1`'s builder (module `task_words`, issue 44).
 pub const TASK_WORDS_VERSION: u32 = 1;
 
+/// `call_kind.v1`'s builder (module `call_kind`, issue 98).
+pub const CALL_KIND_VERSION: u32 = 1;
+
 /// `same_thing.v1`'s and `two_things.v1`'s builders (module `sweep`, theseus-nzzz4).
 pub const SAME_THING_VERSION: u32 = 1;
 pub const TWO_THINGS_VERSION: u32 = 1;
@@ -462,6 +465,8 @@ pub enum Input {
     /// `allow_said.v1`'s (chat-acts-are-tools, S43-1): the operator's latest
     /// message and the held call the assistant decided it means.
     AllowSaid(AllowSaidInput),
+    /// `call_kind.v1`'s (issue 98): one program call, and the groups the owner allowed in its conversation.
+    CallKind(CallKindInput),
     /// `same_thing.v1`'s (theseus-nzzz4): two categories of one kind.
     SameThing(SameThingInput),
     /// `two_things.v1`'s (theseus-nzzz4): one category and a sample of its sessions.
@@ -522,6 +527,7 @@ impl Input {
             Input::Defcon(_) => Builder::Defcon,
             Input::Precedence(_) => Builder::Precedence,
             Input::AllowSaid(_) => Builder::AllowSaid,
+            Input::CallKind(_) => Builder::CallKind,
         }
     }
 
@@ -548,6 +554,7 @@ impl Input {
             Builder::Heard => Input::Heard(serde_json::from_str(json)?),
             Builder::TaskWords => Input::TaskWords(serde_json::from_str(json)?),
             Builder::AllowSaid => Input::AllowSaid(serde_json::from_str(json)?),
+            Builder::CallKind => Input::CallKind(serde_json::from_str(json)?),
             Builder::SameThing => Input::SameThing(serde_json::from_str(json)?),
             Builder::TwoThings => Input::TwoThings(serde_json::from_str(json)?),
             Builder::SameKind => Input::SameKind(serde_json::from_str(json)?),
@@ -608,6 +615,7 @@ pub fn prepare(pack: &Pack, input: &Input, scrub: &dyn Scrub) -> Result<Prepared
         Input::Heard(i) => heard::heard(i, cap, scrub),
         Input::TaskWords(i) => task_words::task_words(i, cap, scrub),
         Input::AllowSaid(i) => allow_said::allow_said(i, cap, scrub),
+        Input::CallKind(i) => call_kind::call_kind(i, cap, scrub),
         Input::SameThing(i) => sweep::same_thing(i, cap, scrub),
         Input::TwoThings(i) => sweep::two_things(i, cap, scrub),
         Input::SameKind(i) => sweep_names::same_kind(i, cap, scrub),
@@ -816,6 +824,7 @@ pub fn loop_state(i: &LoopInput, cap: u64, scrub: &dyn Scrub) -> Prepared {
 }
 
 mod allow_said;
+mod call_kind;
 mod citation;
 mod compare;
 pub mod content;
@@ -834,6 +843,7 @@ mod sweep_names;
 mod task_words;
 
 pub use allow_said::AllowSaidInput;
+pub use call_kind::{command_of, CallGroup, CallKindInput, CALL_KIND_GROUPS, GROUP_CALL_CHARS};
 pub use citation::{pair_key, CitationInput, CitedSentence, CITATION_PAIRS};
 pub use compare::{CompareInput, CompareReply};
 pub use content::{
@@ -1422,6 +1432,7 @@ pub(crate) mod tests {
             "content.v1",
             "delay.v1",
             "defcon.v1",
+            "call_kind.v1",
         ] {
             let (p, prepared) = prepared(pack);
             golden(

@@ -69,7 +69,8 @@ Each act's call asks, at every enforcement and mode, unless a grant covers it (`
 after the routine's). The card's second button, **Approve + allow for this PR author** (`approve_grant`), approves the
 call and allows, for 8 hours:
 
-- the five acts and nothing else (no shell line, no other tool);
+- the four acts that post or resolve, and nothing else (no shell line, no other tool); since issue 98 a deletion is
+  another kind of call, asks every time, and its card offers no grant;
 - in that card's repository;
 - on pull requests that the card's pull request's author opened;
 - in that one conversation or task: a task it starts is another session, and gets nothing.
@@ -80,7 +81,9 @@ client, task or model can widen it, and nothing but that press writes a grant. O
 from his DM, his terminal or the web UI, never an agent's process or a channel. A grant never lowers the floor, a
 place's ceiling, a tightening, a granted secret, a session that carries the `injection` flag, or a `[policy.tools]`
 line the owner wrote for an act. A restart forgets every grant (the next call asks); the `github.granted` row records
-each press. The routines' grants never name the acts.
+each press. The routines' grants never name the acts. `theseus grants` lists the standing ones and `theseus grants end
+ID` ends one at once (issue 98, [call-groups.md](call-groups.md)), which also steers a shell line that does an act's
+work to the act.
 
 ## Outside text
 

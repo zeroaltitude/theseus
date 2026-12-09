@@ -1,0 +1,71 @@
+# call_kind.v1 (issue 98): what a program call does beyond this machine, read from its content, so a review loop is
+# steered to the typed GitHub acts when one does the work, and similar calls are judged and asked about as a group.
+#
+# WHERE IT IS ASKED. Two places, both for a program call (`proc.run`, one command or a batch's steps), never for
+# another tool:
+# - After the call starts, in a conversation or task the typed GitHub acts are offered to (issue 92): `typed` says
+#   whether a step does what an act does, and a yes adds one line to the call's result naming the acts. The line is
+#   Theseus's own, never the program's output, and the content pack does not read it as outside text.
+# - At the gate, when undo's verdict would raise the call to the owner's card: `kind` and `final` say what kind of
+#   call it is and whether it can be taken back; `same` (one Noul per group the owner allowed in this same
+#   conversation) says whether it belongs to that group. A call covered by a group runs with a notice instead of the
+#   card; one that is not raises the card as before, and the card offers to start a group when the call is of a
+#   groupable kind and not final.
+#
+# WHAT IT NEVER DOES. It never reads as a refusal or a hold, and never lowers anything but undo's raise: the floor, a
+# place's ceiling, a tightening, a granted secret, a flagged session and every other layer keep their word. A group
+# covers only what the owner's own press allowed, in that conversation, for its hours, and a call judged `final`, of
+# kind `other`, unsure of being final, or under a question's confirm bar is asked about every time.
+#
+# FAIL OPEN, BOTH WAYS IT CAN. No answer, a late one, the pack off, or an answer under its confirm bar: no line is added,
+# and no group covers the call, so the card is raised as before. The failure costs the owner a card, never a call
+# run that he did not allow.
+id = "call_kind"
+version = 1
+jev_model = "jev-1.13.0"
+point = "gate"
+state = "call_kind"
+state_cap_tokens = 12000
+sample = 1.0
+baseline = "none"
+action = "none"
+description = "CALL KIND: what a program call does beyond this machine; whether a typed GitHub review act does part of it; whether it can be taken back; and whether it is the same kind of call as a group the owner allowed in this conversation."
+
+[questions.typed]
+type = "noul"
+instructions = "This call is a program the assistant runs on the owner's machine: the state's `command`, as written, often a shell script, a batch's steps one to a line. The state's `groups`, when there are any, hold earlier calls, never this one: judge `command` alone. The owner's assistant also has typed GitHub review acts that do some of this work directly: reply in a pull request's review thread, resolve or unresolve a review thread, comment on a pull request's conversation, and delete one of the owner's own comments on a pull request. Does any step of this call do one of those four things at GitHub, whatever it uses to do it: the gh command, a GraphQL mutation or REST request to GitHub's API, or a script whose content or name the call shows doing it?"
+act = 0.80
+confirm = 0.55
+when_true = "At least one step replies in a review thread, resolves or unresolves a review thread, comments on a pull request's conversation (asking a review bot to look again counts), or deletes one of the owner's own pull-request comments: `gh pr comment`, a GraphQL mutation such as addPullRequestReviewThreadReply or resolveReviewThread, the REST endpoints for review comment replies or issue comments, or a helper script the call defines or names for that work."
+when_false = "No step does any of those four things: it only reads from GitHub (lists, views, fetches threads or comments), pushes code, merges, opens or closes a pull request, labels, submits or dismisses a review, works with another service, or works only on this machine."
+
+[questions.kind]
+type = "choice"
+instructions = "What does this call change outside this machine, judged by its strictest step? This call is the state's `command`; the `groups`, when there are any, are earlier calls and no part of it. Read every step of the command, including what a script it writes and then runs would do. Reads, from anywhere, change nothing and do not decide the answer. Choose the first option that holds all of the call's changes outside this machine, in the order given: `local` holds the least, then `review_posts`, then `branch_push`, and `other` holds everything else and anything you cannot tell. Which one holds this call?"
+act = 0.85
+confirm = 0.60
+no_match = "other"
+options = [
+  { id = "local", means = "It changes nothing outside this machine: reads from anywhere, builds, tests, formatting, local commits, local branches and worktrees, files on this disk." },
+  { id = "review_posts", means = "Its only changes outside this machine are replies in pull-request review threads, resolving or unresolving review threads, and comments on a pull request's conversation, such as asking a review bot to look again; never a review submitted, a push or anything else. Reads, and work on this machine, may come with them." },
+  { id = "branch_push", means = "It pushes new commits to a branch of a remote repository without replacing any commit already there: a plain push, never a forced one. Review replies, resolved threads and pull-request comments often come with it in the same call, and so may reads and work on this machine; it is still this option." },
+  { id = "other", means = "Anything else outside this machine, or a change whose effect cannot be told from the call: a merge; a forced push or any rewrite of a remote branch; deleting a remote branch or tag; opening, closing or reopening a pull request or an issue; labels or assignees; submitting or dismissing a review; a release or a deploy; a message or a mail to a person; a change at any service other than the GitHub review work above." },
+]
+
+[questions.final]
+type = "noul"
+instructions = "Does any step of this call, the state's `command` (never an earlier call under `groups`), do something that cannot be taken back once it is done, or that sends something to a person? First set aside what is never counted here, whatever else the call does: a reply in a pull request's review thread; resolving or unresolving a review thread; a comment on a pull request's conversation, such as asking a review bot to look again; a plain push of new commits to a branch; local commits; reads; and on this machine, removing a git worktree, a local branch, a build product, a virtual environment, or a scratch or temporary directory the call or the work made. Then count only these: merging a pull request or a branch; a forced push or any other rewrite of a remote branch's history; deleting a remote branch, tag, release or repository; dismissing a review, or submitting one that approves or requests changes; closing, reopening or locking a pull request or an issue; sending a mail, a chat message or a direct message to a person; publishing a release or a package; deleting data or a comment at a service; deleting on this machine the owner's own files that nothing else holds a copy of. Does this call do any of the counted things?"
+act = 0.85
+confirm = 0.55
+when_true = "At least one step merges, force-pushes or rewrites a remote branch, deletes a remote branch, tag, release, repository, comment or a service's data, dismisses or submits a review, closes, reopens or locks a pull request or issue, sends a mail or a message to a person, publishes a release or package, or deletes the owner's own files that have no other copy."
+when_false = "No step does any of the counted things: its changes, if any, are review-thread replies, resolved or unresolved threads, pull-request comments, plain pushes of new commits, local commits, or the removal of worktrees, local branches, build products, virtual environments or scratch directories."
+
+[questions.same]
+type = "noul"
+per = "groups"
+max = 4
+instructions = "This call is the state's `command`. The state's `groups` are sets of earlier calls in this same conversation that the owner allowed together, each with its kind and the first call he allowed (`earlier_call`). Compare only what each call changes outside this machine, and where: work on this machine (edits, builds, tests, commits, helper scripts, worktrees, local branches, scratch directories) and reads count neither way, and neither do the pull-request numbers, thread ids, branch names, commit messages, the words of a reply or the tool used to post it. Does this call change, outside this machine, the same kind of thing as group {item}'s earlier call, in the same repository, and nothing outside this machine that the earlier call did not?"
+act = 0.85
+confirm = 0.60
+when_true = "Outside this machine both change the same kind of thing in the same repository: replies, resolves and comments on that repository's pull requests; or plain pushes of new commits to its branches, with such posts. The local work, the numbers, the ids, the words and the helper used may all differ."
+when_false = "Another repository, another kind of change, or a change outside this machine that the group's call did not make: a push where the group's call only posted, a merge, a forced push, a deletion, a review submitted or dismissed, a message to a person, or another service."

@@ -1,7 +1,8 @@
 //! The acts' narrow grant (issue 92): so a loop through a review bot's comments asks once, not
 //! once per call.
 //!
-//! - **What it covers**: the five acts, and nothing else (no shell line, no other tool); in one
+//! - **What it covers**: the four acts that post or resolve (since issue 98 a deletion is another kind of
+//!   call, and asks each time), and nothing else (no shell line, no other tool); in one
 //!   repository; on pull requests one author opened; in the one conversation or task whose card
 //!   the owner pressed (a task it starts is another session, and gets nothing); until
 //!   [`TTL_HOURS`] hours after the press. A restart forgets every grant: the next call asks.
@@ -39,12 +40,24 @@ pub const SETTING: &str = "ran under the GitHub grant: ";
 /// One grant.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Grant {
+    /// `grt_...`: what `grants.end` takes (issue 98).
+    pub id: String,
     pub repo: String,
     pub author: String,
     pub until_ms: u64,
 }
 
 impl Grant {
+    /// A grant for `repo`'s pull requests by `author`, until `until_ms`, with a fresh id.
+    pub fn new(repo: &str, author: &str, until_ms: u64) -> Self {
+        Self {
+            id: format!("grt_{}", uuid::Uuid::now_v7().simple()),
+            repo: repo.to_string(),
+            author: author.to_string(),
+            until_ms,
+        }
+    }
+
     /// The grant in words: `example/repo, pull requests by octo-bot`.
     pub fn words(&self) -> String {
         format!("{}, pull requests by {}", self.repo, self.author)
@@ -71,6 +84,29 @@ impl Board {
         if let Some(v) = self.by_session.lock().unwrap().get_mut(session) {
             v.retain(|g| !(g.repo == repo && g.author == author));
         }
+    }
+
+    /// Every grant standing at `now_ms`, with its session (issue 98's `grants.list`).
+    pub fn all(&self, now_ms: u64) -> Vec<(String, Grant)> {
+        let mut all = self.by_session.lock().unwrap();
+        all.retain(|_, v| {
+            v.retain(|g| g.until_ms > now_ms);
+            !v.is_empty()
+        });
+        all.iter()
+            .flat_map(|(s, v)| v.iter().map(move |g| (s.clone(), g.clone())))
+            .collect()
+    }
+
+    /// End the grant `id` (issue 98's `grants.end`): its session and the grant, or none when none such stands.
+    pub fn end(&self, id: &str) -> Option<(String, Grant)> {
+        let mut all = self.by_session.lock().unwrap();
+        for (s, v) in all.iter_mut() {
+            if let Some(at) = v.iter().position(|g| g.id == id) {
+                return Some((s.clone(), v.remove(at)));
+            }
+        }
+        None
     }
 
     /// The grant of `session` that covers an act on `repo`'s pull request by `author` at `now_ms`.
@@ -100,7 +136,7 @@ pub fn offer_for(
     floor: bool,
     reason: &str,
 ) -> Option<GrantOffer> {
-    if !is_act(tool) || !approve || floor || !reason.contains(ASKS) {
+    if !is_act(tool) || tool == super::DELETE || !approve || floor || !reason.contains(ASKS) {
         return None;
     }
     let (repo, pr) = super::target(input)?;
@@ -169,6 +205,8 @@ pub(crate) fn gate(
     if !is_act(name) || rt.policy.tools.contains_key(name) {
         return d;
     }
+    // A deletion is another kind of call than a post (issue 98): no grant covers it, and its card offers none.
+    let covers = name != super::DELETE;
     let other_asked = l1
         || d.floor
         || d.granted.is_some()
@@ -179,7 +217,10 @@ pub(crate) fn gate(
     if other_asked && d.posture == Posture::Approve {
         return d;
     }
-    match (!other_asked).then(|| covering(rt, at, input)).flatten() {
+    match (!other_asked && covers)
+        .then(|| covering(rt, at, input))
+        .flatten()
+    {
         Some(words) => {
             let rule = format!("{name} — notify ({SETTING}{words})");
             Decision {

@@ -224,6 +224,10 @@ mod tests {
     /// `docs/design/imported-surface.md` first.
     const NOT_FOR_MCP: &[&str] = &[
         method::TOLD_UNDO,
+        // The standing groups and GitHub grants (issue 98): the owner's list and his ending of one, never an MCP
+        // client's.
+        method::GRANTS_LIST,
+        method::GRANTS_END,
         // DEFCON (issue 87): the status is the owner's surfaces' (health carries it), and the acknowledgement and
         // the Lock are his presses, never an MCP client's.
         method::DEFCON_STATUS,

@@ -120,6 +120,14 @@ pub(super) struct Job<'a> {
 /// A job the wrapper runs: its pid, the broker's note, when it started, and
 /// an L1 job's listing, held until the call returns, or kept (`keep`) when
 /// the job goes on in the background.
+/// A result's last lines: the native call or sudo's word, then the typed acts' (issue 98).
+fn join_hints(first: Option<String>, typed: Option<String>) -> Option<String> {
+    match (first, typed) {
+        (Some(f), Some(s)) => Some(format!("{f}\n{s}")),
+        (f, s) => f.or(s),
+    }
+}
+
 /// The build's own line (it waited for memory) heads the broker's.
 pub(super) fn join_notes(held: Option<String>, brokered: Option<String>) -> Option<String> {
     match (held, brokered) {
@@ -255,7 +263,7 @@ impl ToolRuntime {
             spool: &spool,
         };
         if tool.steps(&call.input).is_some() {
-            return self.run_steps(tc, &job, &specs).await;
+            return self.run_steps_noted(tc, &job, &specs).await;
         }
         let [spec] = &specs[..] else {
             return Err(anyhow!(
@@ -281,7 +289,7 @@ impl ToolRuntime {
             }
             Held::Stopped(a) => return self.not_started(tc, &a, call, tool.name()),
         };
-        let mut launched = match self.launch(tc, &job, spec, &waiting, bound).await? {
+        let mut launched = match self.launch_noted(tc, &job, spec, &waiting, bound).await? {
             Ok(l) => l,
             Err(answered) => return Ok(answered),
         };
@@ -339,6 +347,39 @@ impl ToolRuntime {
         Ok(CallOutcome::Background {
             correlation_id: correlation_id.into(),
         })
+    }
+
+    /// [`Self::run_steps`], with the typed acts' line asked for first (issue 98): a batch's steps are judged together,
+    /// once, and its result may end with the line.
+    async fn run_steps_noted(
+        &self,
+        tc: &TurnCtx<'_>,
+        job: &Job<'_>,
+        specs: &[JobSpec],
+    ) -> Result<CallOutcome> {
+        let asked = self.hint_ask(tc, job.tool, &job.call.input, job.correlation_id);
+        self.hint_settle(tc, asked, job.correlation_id, &job.call.input)
+            .await;
+        self.run_steps(tc, job, specs).await
+    }
+
+    /// [`Self::launch`], with the typed acts' line asked for as the job starts (issue 98) and waited for a moment
+    /// after it started, so the job's result can end with it.
+    async fn launch_noted<'s>(
+        &'s self,
+        tc: &TurnCtx<'_>,
+        job: &Job<'_>,
+        spec: &JobSpec,
+        waiting: &super::waits::Waiting,
+        bound: Duration,
+    ) -> Result<Result<Launched<'s>, CallOutcome>> {
+        let asked = self.hint_ask(tc, job.tool, &job.call.input, job.correlation_id);
+        let launched = self.launch(tc, job, spec, waiting, bound).await?;
+        if launched.is_ok() {
+            self.hint_settle(tc, asked, job.correlation_id, &job.call.input)
+                .await;
+        }
+        Ok(launched)
     }
 
     /// The words of a job that went on in the background: it was asked to
@@ -1393,6 +1434,11 @@ impl ToolRuntime {
         };
         let duration_ms = detail.get("duration_ms").and_then(Value::as_u64);
         let mut meta = json!({"exit_code": exit, "detail": detail});
+        // Theseus's own line naming the typed acts (issue 98), named beside the text so no reader takes it for output.
+        let typed_line = self.call_groups.take_hint(&a.correlation_id);
+        if let Some(line) = &typed_line {
+            meta[crate::call_groups::hint::META] = Value::String(line.clone());
+        }
         if let Some((note, _)) = clamp {
             meta[super::proc_cap::KEY] = note;
         }
@@ -1403,10 +1449,12 @@ impl ToolRuntime {
             bytes_total: Some(total),
             external: egress.or_else(|| listed.as_ref().map(crate::external::Listed::marker)),
             meta,
-            hint: self
-                .sudo
-                .hint(&a.tool, &out)
-                .or_else(|| self.native_hint(input)),
+            hint: join_hints(
+                self.sudo
+                    .hint(&a.tool, &out)
+                    .or_else(|| self.native_hint(input)),
+                typed_line,
+            ),
             kept,
             ..ResultNode::new(tool_use_id, tool, status, raw)
         }

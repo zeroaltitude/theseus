@@ -157,11 +157,7 @@ fn code_says_each_act_is_reversible_and_no_other_tool() {
 #[test]
 fn a_grant_covers_one_session_repository_and_author_until_it_ends() {
     let b = Board::default();
-    let g = |until_ms| Grant {
-        repo: "example/repo".into(),
-        author: "octo-bot".into(),
-        until_ms,
-    };
+    let g = |until_ms| Grant::new("example/repo", "octo-bot", until_ms);
     b.add("s1", g(1_000));
     assert!(b.cover("s1", "Example/Repo", "OCTO-BOT", 999).is_some());
     assert!(

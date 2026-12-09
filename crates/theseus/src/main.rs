@@ -30,6 +30,7 @@ mod extend;
 mod follow;
 mod fork;
 mod google_cmd;
+mod grants_cmd;
 mod harness;
 mod help_cmd;
 mod herdr;
@@ -845,6 +846,13 @@ enum Cmd {
     Told {
         #[command(subcommand)]
         cmd: told_cmd::ToldCmd,
+    },
+    /// The groups of similar calls and the GitHub grants you allowed, standing now, with their
+    /// ids; `grants end ID` ends one at once (refused inside a job). A restart ends them all.
+    #[command(hide = true)]
+    Grants {
+        #[command(subcommand)]
+        cmd: Option<grants_cmd::GrantsCmd>,
     },
     /// The owner card, proposed from your imported history: `card` lists what
     /// waits as questions (Keep, Edit, Not this), what you kept and declined, and the spend;
@@ -1674,6 +1682,7 @@ async fn run(cli: Cli) -> Result<()> {
         Cmd::SelfImprove { cmd } => self_cmd::run(c, json, cmd).await,
         Cmd::Persona { cmd } => persona_cmd::run(c, json, cmd.unwrap_or_default()).await,
         Cmd::Standing { cmd } => standing_cmd::run(c, json, cmd.unwrap_or_default()).await,
+        Cmd::Grants { cmd } => grants_cmd::run(c, json, cmd).await,
         cmd @ (Cmd::Told { .. } | Cmd::Defcon { .. }) => owner_cmd(c, json, cmd).await,
         Cmd::WatchFor { cmd } => watch_cmd::go(c, json, cmd).await,
         Cmd::Thread { cmd } => thread::run(c, json, cmd).await,

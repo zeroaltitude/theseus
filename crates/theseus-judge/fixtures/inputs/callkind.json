@@ -1,0 +1,16 @@
+{
+  "tool": "proc.run",
+  "argv": [
+    "bash",
+    "-c",
+    "cd ~/src/repo && ./tools/reply.sh PRRT_example1 \"Fixed in abc1234: the test now checks the exact value.\" && gh pr comment 12 --body '@review-bot review'"
+  ],
+  "cwd": "/home/user/src",
+  "groups": [
+    {
+      "key": "grp_example1",
+      "kind": "review_posts",
+      "call": "run `bash -c cd ~/src/repo && gh pr comment 11 --body '@review-bot review'` in /home/user/src"
+    }
+  ]
+}

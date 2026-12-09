@@ -329,6 +329,8 @@ pub struct ToolRuntime {
     pub google: Option<Arc<crate::google::Google>>,
     /// The typed GitHub review acts, when `[github.acts] repos` names one (issue 92).
     pub github: Option<Arc<crate::github_acts::Acts>>,
+    /// The groups of similar calls the owner allowed, their cards' offers, and the steering lines (issue 98).
+    pub call_groups: Arc<crate::call_groups::Board>,
     /// Tools left out of the registry, each with why (theseus-4o4c).
     pub not_offered: Vec<String>,
     /// `file.read`'s reader (theseus-c9l6): Deepgram's key and settings, and
@@ -624,6 +626,7 @@ impl ToolRuntime {
             fit_notes: Default::default(),
             tightened: Default::default(),
             modes: Default::default(),
+            call_groups: Default::default(),
             holds: Default::default(),
             build_hold: Default::default(),
             cpu: crate::cpu::CpuPool::for_host(),
@@ -904,14 +907,14 @@ impl ToolRuntime {
             roots.join(", "),
             postures,
             crate::task_graph::PLAN_NOTE,
-            self.mcp_note(offered) + &ceiling_note,
+            self.mcp_note(&offered) + &self.acts_note(&offered) + &ceiling_note,
         )
     }
 
     /// The tools note's MCP line, when a server's tools are offered here (the
     /// place rule and the place's ceiling, 38a): where they come from, and
     /// that what they return is outside text.
-    fn mcp_note(&self, offered: impl Fn(&str) -> bool) -> String {
+    fn mcp_note(&self, offered: &impl Fn(&str) -> bool) -> String {
         let tools = self.mcp.all();
         let mut servers: Vec<&str> = tools
             .iter()
@@ -2319,6 +2322,7 @@ pub fn build_runtime(
         // Read from the store when the core starts (`Core::build`).
         tightened: Default::default(),
         modes: Default::default(),
+        call_groups: Default::default(),
         holds: Default::default(),
         build_hold: Default::default(),
         cpu,

@@ -58,6 +58,12 @@ impl Core {
             let (floor, why) = (decision.floor, &decision.reason);
             crate::github_acts::grant::offer_for(acts, tool, input, approve, floor, why)
         })
+        .or_else(|| {
+            // A group of calls like this one, where undo raised it and its judgment allows one (issue 98).
+            let board = &self.tools.call_groups;
+            let floor = decision.floor;
+            crate::call_groups::offer_for(board, &session.session_id, tool, input, approve, floor)
+        })
     }
 
     /// `action.confirm` with `grant`: approve the call and take its offer.
@@ -95,6 +101,9 @@ impl Core {
         }
         if offered.kind == theseus_protocol::grants::KIND_GITHUB {
             return self.confirm_github(&a, correlation_id, note, who, &offered);
+        }
+        if offered.kind == theseus_protocol::grants::KIND_GROUP {
+            return self.confirm_group(&a, correlation_id, note, who, &offered);
         }
         // A plan's second yes is a mode: the plan's own tool moves the
         // conversation once the call runs (theseus-lyxy).
@@ -162,11 +171,7 @@ impl Core {
         };
         let until_ms = theseus_protocol::now_unix_ms() + TTL_HOURS * 3_600_000;
         let by = who.who();
-        let grant = Grant {
-            repo: repo.clone(),
-            author: author.clone(),
-            until_ms,
-        };
+        let grant = Grant::new(&repo, &author, until_ms);
         acts.grants.add(&a.session_id, grant);
         let done = self.confirm_action_with(correlation_id, true, note, who, Default::default());
         match &done {

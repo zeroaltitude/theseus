@@ -104,7 +104,7 @@ pub(crate) fn inbound_only(c: &mut crate::Config) {
 /// Health's lines once the turn's judged point has read the ladder: the
 /// three packs the owner put live stand as his adoption, under the
 /// config's ceiling (26a).
-const INBOUND_ALONE: [&str; 22] = [
+const INBOUND_ALONE: [&str; 23] = [
     "loop.v2: off",
     "security.v5: off (the config's ceiling; on the ladder: live (owner: decision of 2026-12-06 00:29 (issue 77): the command labels told at their notice bar catch more of what they mean, at the precision they had, measured on the owner's real calls and a held-out half; a new compiled version goes live on landing (docs/development.md)))",
     "classify.v5: live",
@@ -130,6 +130,8 @@ const INBOUND_ALONE: [&str; 22] = [
     "undo.v3: off",
     // DEFCON's judge (issue 87): asked by its tender alone, which a test's core does not start.
     "defcon.v1: live",
+    // What a program call does beyond this machine (issue 98): asked at a program call's start and undo's raise.
+    "call_kind.v1: live",
 ];
 
 /// A judgment row's answer to question `q`.

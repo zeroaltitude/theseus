@@ -239,11 +239,7 @@ async fn a_task_holds_no_grant_and_an_ended_grant_covers_nothing() {
     ];
     let r = rig(script, |_| {}).await;
     let acts = r.core.tools.github.clone().unwrap();
-    let grant = |until_ms| Grant {
-        repo: REPO.into(),
-        author: "octo-bot".into(),
-        until_ms,
-    };
+    let grant = |until_ms| Grant::new(REPO, "octo-bot", until_ms);
     let sid = r.dm();
     acts.grants.add(&sid, grant(u64::MAX));
     let t = task(&r, &sid, false);

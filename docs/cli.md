@@ -229,6 +229,9 @@ A wake is a turn scheduled for a time; a reminder is a wake that posts a note.
 - **`standing`**: the owner's standing orders, preferences and facts, kept in every prompt of their scope.
   `theseus standing add --kind order "no emoji"`; `standing revoke ID`. The agent reads the list with `look.theseus`
   `standing`.
+- **`grants`**: the groups of similar calls and the GitHub act grants you allowed, standing now, each with its id,
+  its conversation, what it allows and the time left. `theseus grants`; `theseus grants end ID` ends one at once
+  (refused inside a job). A restart ends them all (issue 98, `docs/design/call-groups.md`).
 - **`told`**: undo an act Theseus did without asking, from its note. `theseus told undo POST` (the note's
   full post id) is what the note's "Undo:" line names when the act has no command of its own; it goes
   through the same door as the note's Undo button. Yours alone, refused inside a job.

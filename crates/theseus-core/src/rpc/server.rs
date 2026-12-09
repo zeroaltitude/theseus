@@ -364,6 +364,9 @@ impl Core {
             method::PROFILE_RELEASE => reply(self.profile_release(conn)?),
             method::PROFILE_PINS => reply(self.profile_pins().map_err(RpcFailure::invalid)?),
             method::PROFILE_UNPIN => route(or_empty(params), |p| self.profile_unpin(p, conn)),
+            // The standing groups and GitHub grants, listed and ended (issue 98).
+            method::GRANTS_LIST => reply(self.grants_list()),
+            method::GRANTS_END => route(params, |p| self.grants_end(p, conn)),
             method::SESSION_HISTORY => route(params, |p| self.session_history(p)),
             // The first watch of any kind seeds the push (theseus-tq04).
             method::SESSION_WATCH => reply(self.session_watch(parse(params)?, conn).await?),

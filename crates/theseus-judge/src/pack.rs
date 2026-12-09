@@ -77,6 +77,7 @@ pub const EMBEDDED: &[(&str, &str)] = &[
     ("defcon.v1", include_str!("../packs/defcon.v1.toml")),
     ("undo.v3", include_str!("../packs/undo.v3.toml")),
     ("allow_said.v1", include_str!("../packs/allow_said.v1.toml")),
+    ("call_kind.v1", include_str!("../packs/call_kind.v1.toml")),
 ];
 
 /// The versions this build retired from [`EMBEDDED`] (issue 44): the shadows
@@ -592,6 +593,8 @@ pub enum Builder {
     /// `allow_said.v1`'s: the operator's latest message and the held call the
     /// assistant decided it means (chat-acts-are-tools, S43-1).
     AllowSaid,
+    /// `call_kind.v1`'s: one program call, and the groups the owner allowed in its conversation (issue 98).
+    CallKind,
 }
 
 /// What decides when the pack does not (§2.4's baseline column).
@@ -712,6 +715,9 @@ pub enum Source {
     /// `precedence.v1`'s pairs of testimony that may disagree (theseus-3nk),
     /// numbered: at most ten, as a per-item Noul asks.
     SourcePairs,
+    /// The groups of calls the owner allowed in a conversation (`call_kind.v1`, issue 98), numbered: at most
+    /// four.
+    Groups,
 }
 
 /// One dynamic item: its key (an option id, or what a per-item Noul is
