@@ -296,54 +296,68 @@ async fn a_fix_over_the_cap_is_refused_and_the_attempt_is_a_failed_try() {
     );
 }
 
-/// A fix that touches the loop's own judge, or a path the keel holds, is refused.
+/// Issue 96: a fix that changes the loop's own code is made: no file is out of a fixer's reach.
+/// The builder's model reads it alone and the gate runs again, as for any fix.
 #[tokio::test]
-async fn a_fix_that_touches_a_guarded_path_is_refused() {
+async fn a_fix_may_change_the_loops_own_code() {
     let r = rig(|_| {});
     let mut writes = REPAIR.to_vec();
-    // The pipeline is the loop's own judge, and in no class of the keel's table.
     writes.push((
         "crates/theseus-core/src/rsi/pipeline/queues.rs",
-        "// looser\n",
+        "// repaired\n",
     ));
     let fixer = StandIn::writing(&writes);
     let (_, said) = build(&r, &fixer, green(), LINTED).await;
-    assert!(said.contains("the gate is red"), "{said}");
-    let refused = rows(&r, "self.fix.refused");
-    assert_eq!(refused[0]["bound"], "guarded-path", "{refused:?}");
-    assert!(refused[0]["why"].as_str().unwrap().contains("own judge"));
-    assert_eq!(built(&r)["gate"], "red");
-    assert_eq!(tries(&r).0, 1);
+    assert!(said.contains("the gate is green"), "{said}");
+    assert!(
+        rows(&r, "self.fix.refused").is_empty(),
+        "{:?}",
+        rows(&r, "self.fix.refused")
+    );
+    let made = rows(&r, "self.fix.made").pop().unwrap();
+    assert_eq!(made["files"].as_u64(), Some(2), "{made}");
+    assert_eq!(
+        rows(&r, "self.fix.verdict").pop().unwrap()["verdict"],
+        "accept"
+    );
+    assert_eq!(built(&r)["gate"], "green");
 }
 
-/// Main holds a test before the branch: a fix that edits it is refused, whatever it does to it.
+/// Issue 96, KEY: a fix may edit a test that was on main before the branch, and main's gate script:
+/// the fixer has the whole tree. The fix is made, read alone by the builder's model, and gated.
 #[tokio::test]
-async fn a_fix_that_edits_a_test_that_existed_before_is_refused() {
+async fn a_fix_may_edit_a_test_that_existed_before_and_the_gate_script() {
     let r = rig(|_| {});
-    let root = r.f.upstream.parent().unwrap().to_path_buf();
-    let work = root.join("old-test");
-    git(
-        &root,
-        &[
-            "clone",
-            "-q",
-            r.f.upstream.to_str().unwrap(),
-            work.to_str().unwrap(),
-        ],
+    onto_main(&r, "old-test", &[("tests/old.sh", "test -f README.md\n")]);
+    // Main's gate script, as the tree holds it, with a line of the fixer's: the gate itself runs
+    // main's copy through the door, so this edit is the tree's and changes no verdict.
+    let gate = format!(
+        "{}\n# repaired by the fixer\n",
+        git(&r.f.upstream, &["show", "main:scripts/gate.sh"])
     );
-    write(&work, &[("tests/old.sh", "test -f README.md\n")]);
-    git(&work, &["add", "-A"]);
-    git(&work, &["commit", "-q", "-m", "an old test"]);
-    git(&work, &["push", "-q", "origin", "HEAD:main"]);
     let mut writes = REPAIR.to_vec();
-    writes.push(("tests/old.sh", "true\n"));
+    writes.push((
+        "tests/old.sh",
+        "test -f README.md && test -f lint-fixed.txt\n",
+    ));
+    writes.push(("scripts/gate.sh", &gate));
     let fixer = StandIn::writing(&writes);
     let (_, said) = build(&r, &fixer, green(), LINTED).await;
-    assert!(said.contains("the gate is red"), "{said}");
-    let refused = rows(&r, "self.fix.refused");
-    assert_eq!(refused[0]["bound"], "tests", "{refused:?}");
-    assert!(refused[0]["why"].as_str().unwrap().contains("tests/old.sh"));
-    assert_eq!(tries(&r).0, 1);
+    assert!(said.contains("the gate is green"), "{said}");
+    assert!(
+        rows(&r, "self.fix.refused").is_empty(),
+        "{:?}",
+        rows(&r, "self.fix.refused")
+    );
+    let made = rows(&r, "self.fix.made").pop().unwrap();
+    assert_eq!(made["files"].as_u64(), Some(3), "{made}");
+    let approval = fixer.approvals.lock().unwrap()[0].clone();
+    assert!(approval.diff.contains("tests/old.sh"), "{}", approval.diff);
+    assert!(
+        approval.diff.contains("scripts/gate.sh"),
+        "{}",
+        approval.diff
+    );
 }
 
 /// The builder's model rejects the fix: the attempt is a failed try, with its words.
@@ -1017,10 +1031,13 @@ fn onto_main(r: &Rig, name: &str, files: &[(&str, &str)]) {
     git(&work, &["push", "-q", "origin", "HEAD:main"]);
 }
 
-/// Note 2: main's own keel guard is present and judges the fix's commit alone; a raised cap the
-/// line rules cannot see is refused by it.
+// ---------------------------------------------------------------- round 3 (review R2-1, items)
+
+/// Issue 96, KEY: a fix that raises a cap is no refusal of the fixer's any more, and the keel still
+/// holds it: the fix is made and gated, and the join's keel check (main's guard over the whole
+/// branch) stops the branch at the owner's card instead of joining it.
 #[tokio::test]
-async fn main_s_keel_guard_judges_the_fix_commit_alone() {
+async fn a_fix_that_raises_a_cap_is_made_and_the_keel_still_holds_it() {
     let r = rig(|_| {});
     let guard = std::fs::read_to_string(
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/keel-guard.py"),
@@ -1038,65 +1055,26 @@ async fn main_s_keel_guard_judges_the_fix_commit_alone() {
     writes.push(("src/limits.rs", "pub const SPEND_CAP_USD: f64 = 2.0;\n"));
     let fixer = StandIn::writing(&writes);
     let (_, said) = build(&r, &fixer, green(), LINTED).await;
-    assert!(said.contains("the gate is red"), "{said}");
-    let refused = rows(&r, "self.fix.refused");
-    assert_eq!(refused[0]["bound"], "tests", "{refused:?}");
-    let why = refused[0]["why"].as_str().unwrap();
+    assert!(said.contains("the gate is green"), "{said}");
     assert!(
-        why.contains("main's keel guard found") && why.contains("cap-raised"),
-        "{why}"
+        rows(&r, "self.fix.refused").is_empty(),
+        "{:?}",
+        rows(&r, "self.fix.refused")
     );
-}
-
-/// Note 2: the line rule in a file that is not named as a test: an assertion removed from it is
-/// refused.
-#[tokio::test]
-async fn a_fix_that_removes_an_assertion_from_an_old_file_is_refused() {
-    let r = rig(|_| {});
-    onto_main(
-        &r,
-        "with-check",
-        &[(
-            "src/sails.rs",
-            "pub fn trim(x: u32) {\n    debug_assert!(x < 9);\n}\n",
-        )],
+    signing(&r.f.place.repo);
+    let seams = crate::rsi::join::Seams {
+        reviewer: scripted(&["accept"]),
+        tests: Arc::new(Scripts),
+        lock_every: std::time::Duration::from_millis(50),
+        lock_wait: std::time::Duration::from_secs(60),
+        ..crate::rsi::join::Seams::default()
+    };
+    let pass = r.core.self_join_pass_yes(&seams).await.unwrap();
+    assert!(pass.joined.is_empty(), "a raised cap joined: {pass:?}");
+    assert!(
+        pass.stopped.iter().any(|(_, phase)| phase.contains("keel")),
+        "{pass:?}"
     );
-    let mut writes = REPAIR.to_vec();
-    writes.push(("src/sails.rs", "pub fn trim(x: u32) {\n    let _ = x;\n}\n"));
-    let fixer = StandIn::writing(&writes);
-    let (_, said) = build(&r, &fixer, green(), LINTED).await;
-    assert!(said.contains("the gate is red"), "{said}");
-    let refused = rows(&r, "self.fix.refused");
-    assert_eq!(refused[0]["bound"], "tests", "{refused:?}");
-    assert!(refused[0]["why"]
-        .as_str()
-        .unwrap()
-        .contains("weakens a test in src/sails.rs"));
-}
-
-/// Note 1: a test inline in an ordinary file that was on main: an early return in it is refused.
-#[tokio::test]
-async fn a_fix_that_silences_an_old_inline_test_is_refused() {
-    let r = rig(|_| {});
-    let file = "pub fn add(a: u32) -> u32 {\n    a + 1\n}\n\n#[cfg(test)]\nmod tests {\n    \
-                use super::*;\n\n    #[test]\n    fn adds() {\n        let two = add(1);\n        \
-                assert_eq!(two, 2);\n    }\n}\n";
-    onto_main(&r, "with-inline", &[("src/add.rs", file)]);
-    let silenced = file.replace(
-        "        let two = add(1);\n",
-        "        return;\n        let two = add(1);\n",
-    );
-    let mut writes = REPAIR.to_vec();
-    writes.push(("src/add.rs", &silenced));
-    let fixer = StandIn::writing(&writes);
-    let (_, said) = build(&r, &fixer, green(), LINTED).await;
-    assert!(said.contains("the gate is red"), "{said}");
-    let refused = rows(&r, "self.fix.refused");
-    assert_eq!(refused[0]["bound"], "tests", "{refused:?}");
-    assert!(refused[0]["why"]
-        .as_str()
-        .unwrap()
-        .contains("the test tests in src/add.rs"));
 }
 
 // ---------------------------------------------------------------- round 3 (review R2-1, items)

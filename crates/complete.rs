@@ -115,9 +115,9 @@
 //
 // `CARGO_MANIFEST_DIR` is the including crate's own directory, so the path
 // is the same however deep in `src/` the including file sits. The repository
-// already reaches across a crate boundary for a test helper this way
-// (`crates/theseusd/tests/jail_stop.rs` takes theseus-sandbox's
-// `tests/common/mod.rs`).
+// reached across a crate boundary for a test helper this way before
+// (theseusd's `tests/jail_stop.rs` took theseus-sandbox's
+// `tests/common/mod.rs` until issue 96 retired it).
 //
 // Standard library only, and no `dev-dependencies` of its own.
 

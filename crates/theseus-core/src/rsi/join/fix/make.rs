@@ -354,16 +354,13 @@ impl Job<'_> {
     async fn bounded(&self, before: &str, head: &str) -> Result<Change, String> {
         let cfg = &self.core.cfg.self_fix;
         let (lines, files) = (cfg.lines, cfg.files);
-        let (p, dir, main) = (self.place.clone(), self.tree.dir.clone(), self.main.clone());
+        let (p, dir) = (self.place.clone(), self.tree.dir.clone());
         let (b, h) = (before.to_string(), head.to_string());
-        let scope = crate::rsi::backlog::base_red::scope_of(&self.core.store, self.item);
         let judged = blocking(move || {
             let c = Change::of(&p, &dir, &b, &h)?;
-            let base = git::merge_base(&p, &main, &b)?;
-            let refusal = bounds::size(&c, lines, files)
-                .or_else(|| bounds::guarded(&c))
-                .or_else(|| bounds::tests(&p, &dir, &base, &b, &c, &scope))
-                .or_else(|| bounds::guard(&p, &dir, &main, &b, &h));
+            // Which files the fix touches is no bound (issue 96): the join's keel check reads them,
+            // the whole branch's, as it reads a builder's.
+            let refusal = bounds::size(&c, lines, files);
             Ok((c, refusal))
         })
         .await;

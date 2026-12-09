@@ -5,13 +5,14 @@
 //!
 //! - **The counter is main's**, pinned to the join's base: the blob `<base>:scripts/stats.py`,
 //!   frozen under `<state>/self/gates/`, never the branch's copy nor the merged tree's.
-//! - **It runs in L1**, as every command in a join's tree does (`Place::jail`), with the tree its one
-//!   lasting write: the build directory its view gives it is a throwaway one, never the gate's
-//!   (`Tree::target`), and is removed after it. Its two runs (`--range`, then `--count-head`) share one
+//! - **It runs through the daemon's launcher**, as every command in a join's tree does
+//!   (`Place::launcher`: on the machine, under the self build's mask), with the tree its one lasting
+//!   write: the build directory it is given is a throwaway one, never the gate's (`Tree::target`), and
+//!   is removed after it. Its two runs (`--range`, then `--count-head`) share one
 //!   limit, on the clock.
 //! - **Containment is the whole tree, read from the file system** ([`stats_tree`]): no git reads the
 //!   tree's files for the count, so the count runs nothing the tree's attributes select (a filter, a
-//!   diff driver) outside L1. Before and after the counter, every path is taken with its kind, bits
+//!   diff driver) outside the self build's mask. Before and after the counter, every path is taken with its kind, bits
 //!   and content; nothing but STATS.md may differ, and it must be a plain file of UTF-8 text no
 //!   larger than [`STATS_MAX`].
 //! - **The fold reads no attributes from the tree**: the blob is written from the bytes checked, the
@@ -37,7 +38,7 @@ use anyhow::{anyhow, bail, Context, Result};
 use theseus_kernel::children::{self, Kind};
 
 use super::stats_tree::{self, Snapshot};
-use crate::rsi::jail::{Clocked, Job};
+use crate::rsi::launch::{Clocked, Job};
 use crate::rsi::tree::{Place, Tree};
 use crate::scrub::Cuts;
 
@@ -312,7 +313,7 @@ fn run(
     let mut argv: Vec<OsString> = vec!["python3".into(), "-I".into(), frozen.into()];
     argv.extend(args.iter().map(OsString::from));
     argv.extend(["--root".into(), job.dir.clone().into()]);
-    let Clocked { code, cut } = match p.jail()? {
+    let Clocked { code, cut } = match p.launcher()? {
         Some(j) => j
             .run_clocked(
                 p,
@@ -326,8 +327,8 @@ fn run(
                 },
             )
             .with_context(|| format!("main's counter ({}) did not finish", args[0]))?,
-        // Only a test's place has no jail (`Place::jail`): its stand-in counter runs at L0, as its
-        // stand-in gate does, its whole output kept.
+        // Only a test's place has no launcher (`Place::launcher`): its stand-in counter runs as a
+        // plain child, as its stand-in gate does, its whole output kept.
         None => Clocked {
             code: at_l0(p, job, &argv, &log, left)?,
             cut: false,

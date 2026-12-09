@@ -27,6 +27,7 @@ mod job_line;
 mod job_wait;
 pub mod kernel;
 mod locks;
+pub mod machine_run;
 pub mod mask;
 pub mod mcp_l1;
 pub mod outbox;

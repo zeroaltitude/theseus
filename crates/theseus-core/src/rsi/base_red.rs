@@ -39,9 +39,9 @@
 //! those are the inputs of the checks that did not run. It is held, naming them, until the base red is
 //! repaired.
 //!
-//! **Never an edit of a test**: this module only reads and runs. The loop does not edit a test to dodge its
-//! own red; a base red is filed as an item of its own (`backlog::base_red`) that a builder may work on its own
-//! branch with that test in scope.
+//! **It only reads and runs**: this module edits nothing. A base red is filed as an item of its own
+//! (`backlog::base_red`), an open problem a builder works on its own branch with the whole tree, and closed by the
+//! next night once a green gate runs the test (issue 96).
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;

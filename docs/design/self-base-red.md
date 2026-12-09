@@ -1,5 +1,9 @@
 # The self loop tells main's red from its branch's (issue 80)
 
+> **Since issue 96 (2026-12-09)** the loop's builds, tests and gates run on the machine, not in L1, and the fixer's
+> scope bounds are gone: [self-open-world.md](self-open-world.md). Where this page says L1, the self-build view, the
+> fixer's `tests` or `guarded-path` bound, or a base red's scope, it is the record of what was.
+
 The owner, 2026-12-06: self-improvement should recover from a red that main causes without a person.
 
 On 2026-12-03 a self build's gate went red on a test main had gained that day: it ran its command in a directory the

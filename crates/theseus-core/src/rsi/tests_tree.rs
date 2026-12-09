@@ -96,7 +96,7 @@ pub(super) fn fixture_full(gate: &str, may: Option<&str>) -> Fixture {
             repo: root.join("repo"),
             state,
             env: hermetic(),
-            jail: None,
+            launcher: None,
             notify: None,
             stop: None,
             // The fixture's process owns its trees, as a daemon's does; a core over the same state shares it.
@@ -943,4 +943,37 @@ async fn the_frozen_script_mode_is_repaired_on_a_copy_frozen_before_the_fix() {
         String::from_utf8_lossy(&out.stdout),
         String::from_utf8_lossy(&out.stderr)
     );
+}
+
+/// Review r2's B4, KEY: a suite is whole only on the gate's own final word, `suite set: FULL`, with nothing in the log
+/// saying a filter applied. The case the review gave: the banner before the suite says no filter (a quoted TOML key its
+/// scan missed), and nextest then applies one and the gate says PARTIAL; that is no whole suite. Nor is a log with no
+/// final line, or one where the banner and nextest disagree.
+#[test]
+fn a_suite_is_whole_only_on_the_gates_final_full_line() {
+    let d = tempfile::tempdir().unwrap();
+    let log = |name: &str, text: &str| {
+        let p = d.path().join(name);
+        std::fs::write(&p, text).unwrap();
+        super::tree::suite_whole(&p)
+    };
+    let banner = "gate: suite filters: none (no default-filter in .config/nextest.toml, and the gate passes no -E)\n";
+    assert!(log(
+        "full",
+        &format!("{banner}     Summary [ 9.1s] 10 tests run: 10 passed, 2 skipped\ngate: suite set: FULL, no filter and no test left out (10 tests run: 10 passed, 2 skipped)\n")
+    ));
+    assert!(!log(
+        "quoted-key",
+        &format!("{banner}     Starting 9 tests across 3 binaries (3 skipped, including 1 test via profile.default.default-filter)\n     Summary [ 9.1s] 9 tests run: 9 passed, 3 skipped\ngate: suite set: PARTIAL, run under a default-filter (9 tests run): not the full set, so not a landing's verdict\n")
+    ));
+    assert!(!log(
+        "applied-only",
+        &format!("{banner}     Starting 9 tests across 3 binaries (3 skipped, including 1 test via profile.default.default-filter)\ngate: suite set: FULL, no filter and no test left out (9 tests run)\n")
+    ));
+    assert!(!log(
+        "mismatch",
+        &format!("{banner}gate: MISMATCH: the banner said no default-filter, and nextest excluded 1 test(s) by one\ngate: suite set: FULL, no filter (9 tests run)\n")
+    ));
+    assert!(!log("no-final-line", banner));
+    assert!(!log("empty", ""));
 }

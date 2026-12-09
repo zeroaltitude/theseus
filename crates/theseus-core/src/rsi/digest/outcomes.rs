@@ -38,12 +38,19 @@ pub struct Outcomes {
     /// Fixes not tried because no model other than the builder's could make or approve one
     /// (`self.fix.refused` with the bound `not-independent`): a setting, not a fault of a fix.
     pub fixes_not_independent: u64,
+    /// Tests a gate of the week found red the same way on its base (`self.base.red` rows at a gate),
+    /// each test once (issue 96).
+    pub base_red_tests: u64,
+    /// Base-red items the week's nights closed because main's whole suite ran their test at a join
+    /// (`self.backlog.dropped` rows whose reason begins `cleared:`; issue 96).
+    pub base_reds_closed: u64,
 }
 
 impl Outcomes {
     /// Count `rows` (any order) that fall in `[since, until]`.
     pub fn of_rows(rows: &[LedgerRow], since: u64, until: u64) -> Self {
         let mut o = Self::default();
+        let mut reds = std::collections::BTreeSet::new();
         for r in rows
             .iter()
             .filter(|r| r.at_unix_ms >= since && r.at_unix_ms <= until)
@@ -66,9 +73,20 @@ impl Outcomes {
                     o.fixes_not_independent += 1;
                 }
                 "self.fix.refused" => o.fixes_refused += 1,
+                "self.base.red" if r.data["point"] == "gate" => {
+                    reds.insert((r.data["binary"].to_string(), r.data["test"].to_string()));
+                }
+                "self.backlog.dropped"
+                    if r.data["reason"]
+                        .as_str()
+                        .is_some_and(|w| w.starts_with("cleared:")) =>
+                {
+                    o.base_reds_closed += 1;
+                }
                 _ => {}
             }
         }
+        o.base_red_tests = reds.len() as u64;
         o
     }
 
@@ -144,6 +162,16 @@ impl Outcomes {
                 "- Not fixed in place {} times: the fixer or its approver would have been the \
                  model that built the branch, so set [self] reviewer_profile to another model.\n",
                 self.fixes_not_independent
+            ));
+        }
+        if self.built > 0 {
+            // Issue 96: where the week's builds ran, and what that showed of main.
+            out.push_str(&format!(
+                "- Where they run: on the machine, as the daemon's user, under the light mask, since \
+                 issue 96 (builds before it ran in L1). \
+                 Tests red on main the same way, by the gates: {}; base-red items closed because \
+                 main's whole suite ran their test at a join: {}.\n",
+                self.base_red_tests, self.base_reds_closed
             ));
         }
         let floor = if cost_is_floor { "at least " } else { "" };

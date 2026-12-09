@@ -66,6 +66,8 @@ impl Core {
                 "self.fix.made",
                 "self.fix.verdict",
                 "self.fix.refused",
+                "self.base.red",
+                "self.backlog.dropped",
             ],
         )? {
             Some(all) => Outcomes::of_rows(&all, since, until),

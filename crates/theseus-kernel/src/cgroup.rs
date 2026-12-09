@@ -131,6 +131,15 @@ impl Job {
         }
     }
 
+    /// Its `cgroup.procs`, open to write: a child writes `0` to it between its fork and its exec to
+    /// move itself in (`machine_run`, whose child std spawns and `clone3` cannot place at its birth).
+    pub(crate) fn procs(&self) -> io::Result<OwnedFd> {
+        Ok(fs::OpenOptions::new()
+            .write(true)
+            .open(self.dir.join("cgroup.procs"))?
+            .into())
+    }
+
     /// For `clone3`'s `CLONE_INTO_CGROUP`.
     pub(crate) fn fd(&self) -> BorrowedFd<'_> {
         self.fd.as_fd()

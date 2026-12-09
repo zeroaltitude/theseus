@@ -60,7 +60,7 @@ use crate::toolrun::ToolRuntime;
 /// The session's review scratch, resolved, or none. It is registered by the code that made it
 /// (`CheckTurn`), and is checked to be a directory strictly under the reviews' own, so a registry
 /// entry can never name anything else.
-fn review_scratch(rt: &ToolRuntime, session: &str) -> Option<PathBuf> {
+pub(crate) fn review_scratch(rt: &ToolRuntime, session: &str) -> Option<PathBuf> {
     // The registry first: almost every session has none, and the state dir is not resolved for it.
     let registered = rt.self_pr.review_scratch(session)?;
     let state = paths::canonical_best_effort(&rt.self_pr.state);

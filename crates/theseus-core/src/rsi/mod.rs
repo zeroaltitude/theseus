@@ -60,8 +60,8 @@ pub(crate) mod digest;
 pub mod evidence;
 pub mod exams;
 pub mod infra;
-pub mod jail;
 pub mod join;
+pub mod launch;
 mod log;
 pub mod mine;
 pub mod mint;
@@ -90,7 +90,7 @@ mod tests_fmt;
 #[cfg(test)]
 mod tests_identity;
 #[cfg(test)]
-mod tests_jail;
+mod tests_launch;
 #[cfg(test)]
 mod tests_lease;
 #[cfg(test)]

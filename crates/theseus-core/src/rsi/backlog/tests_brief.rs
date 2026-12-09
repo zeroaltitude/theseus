@@ -15,18 +15,33 @@ fn the_rules_name_formatting_a_tests_file_and_where_to_run_tests() {
         "uses one of your 3 tries",
         "already formatted",
         "tests file of its own",
-        "never in the file you changed",
         "go with the change",
         "mod tests_<what>;",
         "weaker proof",
         "should assert what your change changes",
         "cargo clippy -p <crate> --all-targets -- -D warnings",
         "the gate fails on any warning",
-        "proc.run and sandbox: true",
-        "nobody has to answer for it",
-        "does not start a build while main itself is failing",
+        "from your tree with proc.run",
+        "run on the machine, as the gate's do",
+        "nobody has to answer for them",
+        "starts no build while main itself is failing",
+        // Issue 96: the whole tree, and what checks a change, said as facts.
+        "You have the whole tree",
+        "the gate's own scripts",
+        "independent review on another model",
+        "the owner's signed yes",
     ] {
         assert!(text.contains(want), "{want}: {text}");
+    }
+    // Issue 96: no list of prohibitions, and no sandbox the builder is sent to.
+    for gone in [
+        "never in the file",
+        "sandbox: true",
+        "Never ",
+        "Do not ",
+        "do not ",
+    ] {
+        assert!(!text.contains(gone), "{gone}: {text}");
     }
     // The number is the setting's.
     assert!(rules(5).contains("one of your 5 tries"));

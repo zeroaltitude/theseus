@@ -1,5 +1,9 @@
 # The self builder's build folder
 
+> **Since issue 96 (2026-12-09)** the loop's builds, tests and gates run on the machine, not in L1, and the fixer's
+> scope bounds are gone: [self-open-world.md](self-open-world.md). Where this page says L1, the self-build view, the
+> fixer's `tests` or `guarded-path` bound, or a base red's scope, it is the record of what was.
+
 Issue 20 of the self-improvement loop (the line "The builder cannot run the tests of what it writes"). The self
 builder is a model session whose `proc.run` commands run in L1, where everything a command writes lands in scratch
 (1 GB by default) and is thrown away when the command ends. A test build of the core is several gigabytes, so the
