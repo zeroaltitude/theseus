@@ -46,19 +46,22 @@ impl Core {
             && crate::places::owner_in_private(who, &self.runner.place_rule, &self.cfg).is_ok()
     }
 
-    /// Count an ordered request that is another participant's input to `session` from its arrival
-    /// until it is answered (issue 93; `toolrun::waits::inbound`): a `turn.submit` judged as its
-    /// node will be once written (`exchange::others_in`), so a prompt the owner did not choose, or a
-    /// message whose mark is another's (a job's, a chat author who is not the owner, a transport's
-    /// with no named author). One whose params cannot be read counts: it is refused soon after.
+    /// Count a request that is another participant's input to the session it names from its line's
+    /// arrival until it is answered (issue 93; `toolrun::waits::inbound`): a `turn.submit` judged as
+    /// its node will be once written (`exchange::others_in`), so a prompt the owner did not choose,
+    /// or a message whose mark is another's (a job's, a chat author who is not the owner, a
+    /// transport's with no named author). One whose params cannot be read counts: it is refused
+    /// soon after. A submission that names no session opens a new one, which holds no call.
     pub(super) fn enter_inbound(
         &self,
         name: &str,
         params: &Value,
-        session: Option<&str>,
         conn: Conn<'_>,
     ) -> Option<crate::toolrun::waits::inbound::Entered> {
-        let session = session.filter(|_| name == method::TURN_SUBMIT)?;
+        if name != method::TURN_SUBMIT {
+            return None;
+        }
+        let session = params.get("session_id").and_then(Value::as_str)?;
         let mut who: serde_json::Map<String, Value> = WHO
             .iter()
             .filter_map(|k| Some(((*k).to_string(), params.get(*k)?.clone())))

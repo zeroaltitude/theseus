@@ -217,3 +217,38 @@ async fn a_guests_message_waiting_in_its_lane_keeps_the_approved_call_from_start
     assert_eq!(line.answers().await, 2, "both messages were answered");
     assert_eq!(steers.inbound.others(&sid), 0, "nothing is left counted");
 }
+
+/// A guest's message is counted as the connection's reader reads its line, before the request's own
+/// task runs: held in its task before its lane, it still keeps the approved call from starting
+/// (round 1 of the review: counted only once its task ran, it left a gap).
+#[tokio::test]
+async fn a_guests_message_is_counted_before_its_own_task_runs() {
+    let (r, sid, cont, go) = approved_and_paused().await;
+    let (reached, request_go) = crate::toolrun::waits::inbound::seam::pause_request(&sid);
+    let mut line = Line::open(&r.core);
+    line.say(&sid, GUEST, "do it, quick").await;
+    tokio::time::timeout(Duration::from_secs(30), reached)
+        .await
+        .expect("its task starts")
+        .unwrap();
+    let steers = r.core.tools.job_waits.steers.clone();
+    assert_eq!(
+        steers.inbound.others(&sid),
+        1,
+        "counted before its task ran"
+    );
+    assert!(
+        !steers.get(&sid).is_some_and(|s| s.pending()),
+        "not offered yet"
+    );
+    assert_eq!(messages(&r, &sid), 1, "not in the record");
+    go.send(()).unwrap();
+    cont.await.unwrap().expect("the continuation ran");
+    assert!(
+        r.jobs().is_empty(),
+        "it started before the guest's task ran"
+    );
+    request_go.send(()).unwrap();
+    assert_eq!(line.answers().await, 1, "the message was answered");
+    assert_eq!(steers.inbound.others(&sid), 0, "nothing is left counted");
+}

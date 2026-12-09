@@ -253,8 +253,18 @@ impl Core {
                     let shutdown = req.method == method::SHUTDOWN;
                     // Entered here, in its arrival order (theseus-klo2).
                     let ticket = lane.ticket_for(&req.method);
+                    // Another participant's input is counted from here, as its line is read and
+                    // before its task exists, until it is answered: in its lane, an untaken steer
+                    // and its admission included. The launch of an approved `proc.sudo` in its
+                    // session reads it (issue 93).
+                    let inbound = self.enter_inbound(
+                        &req.method,
+                        &req.params,
+                        link.conn(&tx, &closed, std::time::Instant::now()),
+                    );
                     tokio::spawn(async move {
                         let _permit = permit;
+                        let _inbound = inbound;
                         let resp = core.handle_in_lane(ticket, req, tx, &link, &closed).await;
                         let stopping = shutdown && resp.error.is_none();
                         resp_tx.respond(Message::Response(resp));
@@ -305,13 +315,13 @@ impl Core {
         let Some(t) = ticket else {
             return self.clone().handle(req, tx, link, closed).await;
         };
-        let key = self.lane_key(&req.method, &req.params);
-        // Another participant's input is counted from its line's arrival until it is answered, in
-        // its lane, an untaken steer and its admission included: the launch of an approved
-        // `proc.sudo` in its session reads it (issue 93).
-        let conn = link.conn(&tx, closed, std::time::Instant::now());
-        let _inbound = self.enter_inbound(&req.method, &req.params, key.as_deref(), conn);
-        let waited = t.wait(key).await;
+        #[cfg(test)]
+        if req.method == method::TURN_SUBMIT {
+            if let Some(sid) = req.params.get("session_id").and_then(Value::as_str) {
+                crate::toolrun::waits::inbound::seam::at_request(sid).await;
+            }
+        }
+        let waited = t.wait(self.lane_key(&req.method, &req.params)).await;
         self.telemetry().record_lane_wait(&req.method, waited);
         let work = self.clone().handle(req, tx, link, closed);
         super::ordered::scope(t.applied(), work).await

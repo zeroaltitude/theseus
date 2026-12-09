@@ -19,7 +19,8 @@
 //! an input entering then waits for the spawn, so it is after the launch, and
 //! one that entered before is either counted or already in the record (its
 //! count is left only after its node is written). Nothing awaits inside the
-//! hold.
+//! hold. An input is counted as the connection's reader reads its line, before
+//! the request's own task exists, so no scheduling gap precedes the count.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -42,7 +43,7 @@ struct Door {
 pub struct Entered {
     doors: Doors,
     session: String,
-    door: Arc<Door>,
+    door: Option<Arc<Door>>,
 }
 
 impl Inbound {
@@ -54,7 +55,7 @@ impl Inbound {
         Entered {
             doors: self.doors.clone(),
             session: session.to_string(),
-            door,
+            door: Some(door),
         }
     }
 
@@ -77,15 +78,16 @@ impl Inbound {
             let n: MutexGuard<'_, usize> = door.others.lock().unwrap();
             f(*n)
         };
-        forget_if_unused(&self.doors, session, &door);
+        release(&self.doors, session, door);
         out
     }
 
     /// The inputs of another's in flight for `session` now: a look that holds
     /// nothing, for a check that is made again under the door.
     pub fn others(&self, session: &str) -> usize {
-        let door = self.doors.lock().unwrap().get(session).cloned();
-        door.map_or(0, |d| *d.others.lock().unwrap())
+        // Read under the map's lock, with no handle of its own to release.
+        let doors = self.doors.lock().unwrap();
+        doors.get(session).map_or(0, |d| *d.others.lock().unwrap())
     }
 
     /// Sessions with a door: none is kept once its last input is answered.
@@ -95,57 +97,86 @@ impl Inbound {
     }
 }
 
-/// A door no one else holds is forgotten: a clone is made only under the
-/// map's lock, so two holders (the map's and the caller's) mean none else,
-/// and no input of another's is counted on it.
-fn forget_if_unused(doors: &Doors, session: &str, door: &Arc<Door>) {
+/// Let go of a handle on `session`'s door, and forget the door once no one holds it. Every handle is made and
+/// let go of under the map's lock, so the map's own is the last one exactly when none is left, and then no input
+/// of another's is counted on it.
+fn release(doors: &Doors, session: &str, door: Arc<Door>) {
     let mut doors = doors.lock().unwrap();
-    if Arc::strong_count(door) == 2 && doors.get(session).is_some_and(|d| Arc::ptr_eq(d, door)) {
+    drop(door);
+    if doors
+        .get(session)
+        .is_some_and(|d| Arc::strong_count(d) == 1)
+    {
         doors.remove(session);
     }
 }
 
 impl Drop for Entered {
     fn drop(&mut self) {
-        *self.door.others.lock().unwrap() -= 1;
-        forget_if_unused(&self.doors, &self.session, &self.door);
+        if let Some(door) = self.door.take() {
+            *door.others.lock().unwrap() -= 1;
+            release(&self.doors, &self.session, door);
+        }
     }
 }
 
-/// A test's seam: the next approved `proc.sudo` of a session pauses just
-/// before its launch's look, so a test can put another's input in flight.
+/// A test's seams: the next approved `proc.sudo` of a session pauses just before its launch's look
+/// (`at_launch`), and the next `turn.submit` to a session pauses in its task before its lane
+/// (`at_request`), so a test can hold another's input, or the launch, where it wants.
 #[cfg(test)]
 pub(crate) mod seam {
     use std::sync::Mutex;
     use tokio::sync::oneshot;
 
-    type Pause = (String, oneshot::Sender<()>, oneshot::Receiver<()>);
+    type Pause = (
+        &'static str,
+        String,
+        oneshot::Sender<()>,
+        oneshot::Receiver<()>,
+    );
     static PAUSES: Mutex<Vec<Pause>> = Mutex::new(Vec::new());
 
-    /// Pause `session`'s next launch: the receiver says it reached the
-    /// launch, the sender lets it go on.
-    pub(crate) fn pause(session: &str) -> (oneshot::Receiver<()>, oneshot::Sender<()>) {
+    fn pause_at(at: &'static str, session: &str) -> (oneshot::Receiver<()>, oneshot::Sender<()>) {
         let (reached_tx, reached) = oneshot::channel();
         let (go, go_rx) = oneshot::channel();
         PAUSES
             .lock()
             .unwrap()
-            .push((session.to_string(), reached_tx, go_rx));
+            .push((at, session.to_string(), reached_tx, go_rx));
         (reached, go)
+    }
+
+    async fn paused(at: &'static str, session: &str) {
+        let pause = {
+            let mut p = PAUSES.lock().unwrap();
+            p.iter()
+                .position(|(a, s, ..)| *a == at && s == session)
+                .map(|i| p.remove(i))
+        };
+        if let Some((_, _, reached, go)) = pause {
+            let _ = reached.send(());
+            let _ = go.await;
+        }
+    }
+
+    /// Pause `session`'s next launch: the receiver says it reached the launch, the sender lets it go on.
+    pub(crate) fn pause(session: &str) -> (oneshot::Receiver<()>, oneshot::Sender<()>) {
+        pause_at("launch", session)
+    }
+
+    /// Pause the next `turn.submit` to `session` in its task, before its lane.
+    pub(crate) fn pause_request(session: &str) -> (oneshot::Receiver<()>, oneshot::Sender<()>) {
+        pause_at("request", session)
     }
 
     /// Where the launch pauses, when a test asked.
     pub(crate) async fn at_launch(session: &str) {
-        let pause = {
-            let mut p = PAUSES.lock().unwrap();
-            p.iter()
-                .position(|(s, ..)| s == session)
-                .map(|i| p.remove(i))
-        };
-        if let Some((_, reached, go)) = pause {
-            let _ = reached.send(());
-            let _ = go.await;
-        }
+        paused("launch", session).await;
+    }
+
+    /// Where a request's task pauses, when a test asked.
+    pub(crate) async fn at_request(session: &str) {
+        paused("request", session).await;
     }
 }
 
@@ -168,6 +199,34 @@ mod tests {
         assert_eq!(inbound.others("ses_a"), 1);
         drop((b, c));
         assert_eq!(inbound.others("ses_a") + inbound.others("ses_b"), 0);
+        assert_eq!(inbound.doors(), 0, "no door is kept");
+    }
+
+    /// Readers, launches and inputs on one session from many threads leave no door behind once all
+    /// are done: every handle is let go of under the map's lock.
+    #[test]
+    fn no_door_outlives_its_last_holder() {
+        let inbound = Arc::new(Inbound::default());
+        let threads: Vec<_> = (0..8)
+            .map(|i| {
+                let inbound = inbound.clone();
+                std::thread::spawn(move || {
+                    for _ in 0..200 {
+                        match i % 3 {
+                            0 => drop(inbound.enter("ses_a")),
+                            1 => {
+                                let _ = inbound.others("ses_a");
+                            }
+                            _ => inbound.held("ses_a", |_| ()),
+                        }
+                    }
+                })
+            })
+            .collect();
+        for t in threads {
+            t.join().unwrap();
+        }
+        assert_eq!(inbound.others("ses_a"), 0);
         assert_eq!(inbound.doors(), 0, "no door is kept");
     }
 
