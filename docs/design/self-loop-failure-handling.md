@@ -1,5 +1,9 @@
 # The self-improvement loop's failure handling
 
+> **Since issue 96 (2026-12-09)** the loop's builds, tests and gates run on the machine, not in L1, and the fixer's
+> scope bounds are gone: [self-open-world.md](self-open-world.md). Where this page says L1, the self-build view, the
+> fixer's `tests` or `guarded-path` bound, or a base red's scope, it is the record of what was.
+
 Issue 6 of release 1.0.7 (the loop as a machine that keeps going unattended). One night the loop made eight red builds
 or rejections for two items and announced every one, learned each reason one whole gate at a time, lost two builds to a
 tree that vanished under a running gate, started builds on a red main, and left an item "in progress" with no build

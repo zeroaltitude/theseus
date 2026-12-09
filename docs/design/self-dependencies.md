@@ -1,5 +1,9 @@
 # Libraries for a self build
 
+> **Since issue 96 (2026-12-09)** the loop's builds, tests and gates run on the machine, not in L1, and the fixer's
+> scope bounds are gone: [self-open-world.md](self-open-world.md). Where this page says L1, the self-build view, the
+> fixer's `tests` or `guarded-path` bound, or a base red's scope, it is the record of what was.
+
 Issue 20 of the self-improvement loop, the line "The builder cannot try a library the machine does not already hold".
 The owner's decision (2026-11-15 17:46:56, chat message 1571687985215308000, "A"): let the builder download libraries so
 it can try them, and have any change that adds one stop at his card before it joins.

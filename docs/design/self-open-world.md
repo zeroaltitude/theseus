@@ -1,0 +1,123 @@
+# The self loop without a sandbox, and items as open problems (issue 96)
+
+The owner's decision of 2026-12-09, in his words: "(1) no more sandbox for self improvement builds; (2) no more
+guidance on what NOT to do to fix a problem, but an open world problem with a fix or a feature, that theseus has
+full power to run itself". This is what was built for it, what stays and why, and the one trade the owner is asked
+to make.
+
+## What went wrong
+
+- **The loop's builds ran in L1**, a different machine from the one its code runs on. L1's user namespace maps the
+  daemon's uid alone, so root's files show as the overflow uid (65534); its pid namespace hides the machine's
+  processes; its `/tmp`, devices and network are its own. Nine of main's sudo tests (the shell and sudo must be
+  root's) failed there and nowhere else, and so did a process-listing test that races its own child. Each self gate
+  carried them as reds, the loop filed a "Base red" item for each, and tried each for about half an hour and $7.
+  None could go green, and one try loosened `sudo::program`'s root check to fit the view.
+- **Each item told the loop what it may not do.** The fixer was held to the item's subject test, kept off the keel
+  table's paths and the loop's own code, and refused when main's keel guard flagged its commit alone. The prompts
+  carried the rules as a numbered list. Fixes ended as "not a fixer's to edit" while the fault was in front of it.
+
+## What runs where now
+
+**The loop's builds, tests and gates run on the machine, as the daemon's user** (`rsi/launch.rs`, which replaces
+`rsi/jail.rs`; `theseus_kernel::machine_run`): the branch's gate, its tests, the planted revert, the second look,
+the base-red run, the join's count, the merge's gate and the install's build, in the loop's own clone, worktrees and
+build trees, under the budget, the capacity guard and the kill switch, as before. The command leads a session of its
+own; at its end what it left in its session is killed, and at its limit or the daemon's stop its tree is stopped
+first. Nothing asks first whether L1 can run.
+
+**The builder's and the fixer's own commands run on the machine too**: `proc.run` without `sandbox: true`, with the
+item's build folder as cargo's target and temporary directory (it was their one writable place in L1). The brief no
+longer sends them to the sandbox; a call that asks for it still gets L1.
+
+**What L1 gave that is gone**: the user and pid namespaces, the view built from nothing, the overlays, the network
+cut, seccomp, the limits, the facility grants (`Facilities` is kept in `theseus-sandbox`, unused, with what was
+measured of it) and the withheld test set.
+
+## What stays between branch code and the owner's authority, and why it must
+
+A branch's code is written by a model and run by the gate before anyone has read it. The daemon's socket answers for
+the owner (`peer_proc`: "a light guard ... the boundary is the DM's card and L1"), the config file sets the budget
+and `[self] install`, the vault's daemon and the signing door sign, the multiplexers type into the owner's panes,
+and WSL's interop runs Windows programs as him. A build that reached any of them could resume the kill switch,
+answer for the owner, raise its own budget, or run as him outside every check. So the self build runs under the
+**light mask** every shell command of the daemon's already runs under (`theseus_kernel::mask`): the floor, the
+daemon's socket, the vault's daemon, the multiplexers, the doors out and the other agents' credentials are covered.
+Beside it (`Sandbox::self_build_mask`):
+
+- **no signing door**: a build signs nothing; the loop's commits are the daemon's own;
+- **cargo's publish token and `~/.aws` are covered**, as L1 hid them;
+- **the loop's git directory and main's gate are read-only** (`MaskSpec::read_only`, new in the kernel's mask). The
+  daemon's own git runs in the clone after the build, outside every mask, and reads the clone's config, refs and
+  replace refs; the next gate runs main's frozen copy of `scripts/gate.sh`. A build that could write either would
+  choose what the daemon runs and what the next gate judges with. L1 held this by overlaying the repo;
+- **of the loop's own directory (`<state>/self`) only the build's tree, its build tree and its packages are shown**
+  (nested veils): never another item's tree, the gates' logs (which the base-red split and the reports read), the
+  reports, the review scratch or the install scripts.
+
+A self session's own commands (the builder's, the fixer's, a review's) get the same kind of mask
+(`own_tree::command_mask`): the loop's git directory read-only, and of the loop's directory only that session's
+tree, build tree, build folder and review scratch.
+
+## The trade the owner is asked to make
+
+Covering a path needs a mount namespace, and an unprivileged daemon can make one only inside a user namespace of its
+own, where every uid but its own is unmapped: **root's files show as the overflow uid under any mask**. Measured on
+this host: `unshare --user --map-current-user --mount stat -c %u /bin/sh /usr/bin/sudo` prints `65534 65534`; without
+the namespace, `0 0`. So:
+
+| | root's files | the floor, the socket, the git directory |
+|---|---|---|
+| L1 (until issue 96) | 65534 | hidden |
+| the light mask (now) | 65534 | hidden |
+| no mask | 0 | reachable by branch code |
+
+What this lane does: the process-listing test is fixed (it waits for its child's `exec`), and it passes on the
+machine. The nine sudo tests still fail in the loop's run, as they fail under every shell command of the daemon's,
+and the loop's base-red items for them stay open. The choices, each the owner's:
+
+1. **Keep the light mask** (as built): the floor stays hidden; the nine sudo tests stay red in the loop's own gate
+   (they pass in every lane gate and on the machine).
+2. **No mask for builds**: root's files show as root and the nine pass; branch code then holds the owner's authority
+   (the socket, the config, the multiplexers, interop) for as long as its gate runs. Reviewed, gated and joined code
+   would still be the only code that reaches main.
+3. **A root-run cover**: the build's mask made in a mount namespace of the init user namespace by a small root helper
+   (as `theseus-root-install` is for installs), then the uid dropped to the daemon's. Both properties hold; it needs
+   a privileged helper and the owner's yes.
+
+## Items are open problems
+
+The text the builder and the fixer receive states what is wrong or wanted, the evidence, and how anyone would know it
+is done (`backlog::DONE`, `backlog::base_red::objective_of`, `backlog/filed.rs`), and holds no list of what not to
+do. The builder's brief (`backlog/brief.rs`) says how a change is checked, as facts it can check first, and that it
+has the whole tree, tests and the gate's own scripts included. The fixer's prompt (`join/fix/turns.rs`) is the
+failure, the whole tree, what done is, and what reads its change after it. The fixer's scope bounds are gone: the
+`tests` bound (the subject-test-only rule, the narrow line rule, the inline-test regions, a base red's scope), the
+`guarded-path` bound (the keel table's paths and the loop's own judge) and the fixer-side keel guard run.
+
+## What stays, because it is what makes the output trustworthy
+
+- the independent review on a model other than the builder's, and the fixer's approver (the builder's model reads the
+  fix alone; nobody approves their own work);
+- main's gate, through the door, and its verdict;
+- signed commits: only Theseus commits, and signs, what a builder or fixer leaves (`bounds::State`, `history`);
+- the keel at the join (`join::keel`: its classes and main's guard over the whole branch), which holds a weakened
+  test, a raised limit or a keel file for the owner's signed acknowledgement, a fixer's as a builder's;
+- the budget and the kill switch, and `[self] install` for what may be installed;
+- the fixer's `size` bound and its one fix per point: the owner's `[self_fix]` settings.
+
+Where one of these blocks an honest fix, the loop says so and the owner is asked: the brief and the fixer's prompt
+both say it ("a fault that needs one of those, say so").
+
+## Base reds close on their own
+
+The nightly read closes an open base-red item, done and remembered nowhere, once a green self gate ran after the
+item's last sighting without recording its test as a base red (`backlog::base_red::cleared`): a green gate ran the
+whole suite, so its test passed there, or was cleared by a second look, or is gone. The night's note says what
+closed; the same test red again files afresh. Tested on the recorded shape of the 2026-12-09 gates
+(`rpc/tests_self_backlog/base_reds_clear.rs`).
+
+## The digest
+
+A week with builds says where they ran (on the machine, under the light mask, no L1), how many tests its gates found
+red on main the same way, and how many base-red items closed (`rsi/digest/outcomes.rs`).
