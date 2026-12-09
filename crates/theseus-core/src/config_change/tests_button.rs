@@ -169,7 +169,7 @@ fn a_self_session_cannot_propose_a_host() {
         let why = judged(Facts {
             class: crate::places::PlaceClass::Private,
             task: false,
-            place: Some("discord:dm:4100000000000000001"),
+            others: false,
             principal: Some(principal),
         });
         assert_eq!(why, Some(NOT_THE_OWNER), "{principal}");
