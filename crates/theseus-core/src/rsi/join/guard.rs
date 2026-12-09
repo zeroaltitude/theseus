@@ -58,6 +58,12 @@ fn sweeping() -> MutexGuard<'static, ()> {
     SWEEP.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// The sweep's lock, held by a caller that decides what is at a path and must not have a join's opener claim it in
+/// between (`stray`: the move of a directory the loop did not open, issue 89).
+pub(crate) fn hold_sweep() -> MutexGuard<'static, ()> {
+    sweeping()
+}
+
 /// Claim `dir` for an open by this process, before anything is done at the path: refused when this process has it
 /// open already (its lifetime not ended). Ended by [`closed_here`] when the tree is closed or its open fails: a
 /// record is an open this process has under way, not a count of live passes. Taken under the lock the sweep holds,

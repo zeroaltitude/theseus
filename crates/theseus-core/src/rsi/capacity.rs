@@ -4,7 +4,10 @@
 //!
 //! 1. **Slots**: fewer builds in flight than `[self] pipeline_builds`, and
 //!    fewer self trees open (`<state>/self/trees/<slug>`) than that too, so a
-//!    tree a red build left behind holds its slot until it is closed.
+//!    tree a red build left behind holds its slot until it is closed. A tree
+//!    is one the loop opened (its mark) or an item owns (a worktree of the
+//!    repo): a directory that is neither is no build and counts for nothing
+//!    (`rsi::stray`, issue 89), whatever [`trees_open`] finds in the folder.
 //! 2. **Disk**: the build trees' filesystem keeps `[self] min_free_gb` free
 //!    (`statvfs`, as [`crate::disk`] reads the state dir's).
 //! 3. **Memory**: memory pressure (`some avg10` of `/proc/pressure/memory`)
@@ -171,8 +174,8 @@ impl Hold {
     }
 }
 
-/// The self trees open under `trees`: one directory each (a `.keel` mark
-/// beside one is no tree).
+/// The directories under `trees`, one each (a `.keel` mark beside one is no tree). Every directory: the slots'
+/// count is `stray::counted`, which leaves out the ones the loop did not open (issue 89).
 pub fn trees_open(trees: &Path) -> usize {
     std::fs::read_dir(trees)
         .map(|d| {

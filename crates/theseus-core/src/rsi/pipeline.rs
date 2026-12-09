@@ -79,6 +79,7 @@ pub(crate) mod installing;
 pub mod main_red;
 pub(crate) mod parked;
 pub(crate) mod queues;
+mod set_aside;
 mod stale;
 mod tender;
 #[cfg(test)]
@@ -116,6 +117,8 @@ mod tests_sealed_line;
 #[cfg(test)]
 mod tests_stale;
 #[cfg(test)]
+mod tests_stray;
+#[cfg(test)]
 mod tests_told_drop;
 #[cfg(test)]
 mod tests_trees;
@@ -133,6 +136,7 @@ use theseus_store::{kinds, NewRecord};
 
 use self::queues::{Entry, Queues};
 use super::capacity::{self, Hold, Probe};
+use super::stray;
 use super::{gate, tree, Gate};
 use crate::fact::rsi_pipeline::{
     Cleared, Ended, Held, Moved, Parked, Queued, Returned, Started, Transition,
@@ -141,6 +145,8 @@ use crate::rpc::Core;
 
 /// The META record of what the pipeline said.
 pub const MARK_KEY: &str = "self.pipeline";
+/// The reason a `self.pipeline.cleared` row carries when it set a directory the loop did not open aside (issue 89).
+pub use self::set_aside::REASON as REASON_SET_ASIDE;
 /// How long a started build counts as building before its turn has begun.
 pub const GRACE: Duration = Duration::from_secs(5 * 60);
 /// The keys the mark keeps (oldest dropped first).
@@ -278,6 +284,8 @@ pub struct Seams {
     pub join: super::join::Seams,
     /// How long a started build counts as building before its turn begins.
     pub grace: Duration,
+    /// The clock the pass that sets aside a directory the loop did not open reads; a test's later one. None: now.
+    pub aside_now: Option<u64>,
 }
 
 impl Default for Seams {
@@ -293,6 +301,7 @@ impl Default for Seams {
             },
             join: super::join::Seams::default(),
             grace: GRACE,
+            aside_now: None,
         }
     }
 }
@@ -491,6 +500,11 @@ impl Core {
             told: vec![],
         };
         self.pipeline_moves(&place, &q, &mut w, &mut tick).await?;
+        // A directory the loop did not open, old and unused, is set aside; it held no slot anyway (issue 89).
+        let now = seams
+            .aside_now
+            .unwrap_or_else(theseus_protocol::now_unix_ms);
+        set_aside::strays(&place, &q, &mut w, now)?;
         tick.said.extend(self.pipeline_write(&mut w)?);
         for text in std::mem::take(&mut w.told) {
             self.stage_self_digest(&text);
@@ -723,19 +737,19 @@ impl Core {
             .into_iter()
             .find(|p| p.exists())
             .unwrap_or_else(|| place.state.clone());
+        // A slot is a tree the loop opened or an item owns (`stray`): a directory neither is no build, and
+        // holds nothing (issue 89).
+        let owned = theseus_store::blocking(|| stray::counted(place));
         // A ready item's own tree (a halted build's) is no slot taken: its
         // start uses it.
         let waits = waiting
             .iter()
             .filter(|e| {
-                place
-                    .trees()
-                    .join(tree::slug(&e.item))
-                    .join(".git")
-                    .exists()
+                let slug = tree::slug(&e.item);
+                owned.contains(&slug) && place.trees().join(&slug).join(".git").exists()
             })
             .count();
-        let trees = capacity::trees_open(&place.trees()).saturating_sub(waits);
+        let trees = owned.len().saturating_sub(waits);
         let (room, hold) = capacity::check(
             &*seams.probe,
             &at,
@@ -765,7 +779,7 @@ impl Core {
             let mut why = h.why(&room);
             // A tree held the slot: say which, so it is a name to look for (issue 6).
             if matches!(h, Hold::Slots) {
-                let open = capacity::trees_named(&place.trees());
+                let open = owned;
                 if !open.is_empty() {
                     why = format!("{why}; open now: {}", open.join(", "));
                 }
@@ -945,7 +959,9 @@ impl Core {
         if reason != "dropped" && self.tools.self_pr.failed_keel_hold(&e.item) {
             return Ok(());
         }
-        remove_trees(place, e, reason, w)
+        remove_trees(place, e, reason, w)?;
+        // What its build made beside its tree (`orig-<slug>`) goes with it, aside (issue 89).
+        self.set_aside_carried(place, e, reason, w)
     }
 }
 

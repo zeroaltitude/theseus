@@ -133,6 +133,27 @@ pub(super) fn rig_with(slots: u32, day_usd: f64) -> Rig {
     }
 }
 
+/// A tree the loop did not open that still is one: a worktree of its repo, no mark and no item's, as an owner's is.
+/// A plain directory is none (issue 89): it holds no slot, and the loop sets it aside.
+pub(super) fn owners_worktree(r: &Rig, name: &str) {
+    let place = &r.f.place;
+    std::fs::create_dir_all(place.trees()).unwrap();
+    let dir = std::fs::canonicalize(place.trees()).unwrap().join(name);
+    place
+        .git_ok(
+            &place.repo,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "--detach",
+                &dir.to_string_lossy(),
+                "origin/main",
+            ],
+        )
+        .unwrap();
+}
+
 impl Rig {
     pub(super) fn seams(&self) -> Seams {
         Seams {
@@ -301,7 +322,7 @@ async fn the_guard_holds_on_low_disk_pressure_and_trees_with_the_slots_free() {
     *r.host.load.lock().unwrap() = None;
     let place = r.core.tools.self_pr.place("/nowhere");
     for slug in ["tsk-left-a", "tsk-left-b"] {
-        std::fs::create_dir_all(place.trees().join(slug)).unwrap();
+        owners_worktree(&r, slug);
     }
     let t = r.tick().await;
     assert_eq!(t.hold.as_deref(), Some("slots"), "two trees fill two slots");

@@ -173,6 +173,7 @@ const BARE: &[(&str, &str)] = &[
     ("theseus-core/src/rsi/tests_fetch_bound.rs", "test-only"),
     ("theseus-core/src/rsi/tests_identity.rs", "test-only"),
     ("theseus-core/src/rsi/tests_pr.rs", "test-only"),
+    ("theseus-core/src/rsi/tests_stray.rs", "test-only"),
     ("theseus-core/src/rsi/tests_tree.rs", "test-only"),
     (
         "theseus-core/src/sudo/tests.rs",
