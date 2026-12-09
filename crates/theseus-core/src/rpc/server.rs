@@ -285,7 +285,7 @@ impl Core {
         ),
         tx: &Outbound,
         (resp_tx, flush_tx): (&Outbound, &mpsc::UnboundedSender<oneshot::Sender<()>>),
-        link: &Link,
+        link: &Arc<Link>,
         closed: &watch::Receiver<()>,
     ) {
         let inbound = self.enter_inbound(
