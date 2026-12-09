@@ -307,3 +307,46 @@ fn the_settings_family_has_the_read_and_a_bounded_cost() {
         fam.tokens
     );
 }
+
+/// Issue 94: what the GitHub acts are switched on in is a read of the setting, whether the file has
+/// no `[github.acts]` at all, an empty list, an endpoint alone, or a list, and the answer says the
+/// owner's own press writes it, never "no value".
+#[test]
+fn the_github_acts_setting_is_a_read_of_what_is_switched_on() {
+    for (text, want) in [
+        (FILE.to_string(), "an empty list"),
+        (
+            format!("{FILE}\n[github.acts]\nrepos = []\n"),
+            "an empty list",
+        ),
+        (
+            format!("{FILE}\n[github.acts]\nendpoint = \"http://127.0.0.1:7498\"\n"),
+            "an empty list",
+        ),
+        (
+            format!("{FILE}\n[github.acts]\nrepos = [\"example/repo\", \"example/other\"]\n"),
+            "\"example/repo\", \"example/other\"",
+        ),
+    ] {
+        for p in ["github.acts.repos", "github.acts"] {
+            let said = read(&text, &[p]);
+            assert!(
+                said.contains("- github.acts.repos: ")
+                    && said.contains(want)
+                    && !said.contains("no value")
+                    && said.contains("own press of Approve")
+                    && said.contains("five GitHub acts"),
+                "{p}: {said}"
+            );
+        }
+    }
+    // The list's own line asks for the press alone.
+    let said = read(FILE, &["github.acts.repos"]);
+    assert!(!said.contains("second proof"), "{said}");
+    // The address keeps the code beside the press.
+    let said = read(
+        &format!("{FILE}\n[github.acts]\nendpoint = \"http://127.0.0.1:7498\"\n"),
+        &["github.acts.endpoint"],
+    );
+    assert!(said.contains("second proof as well"), "{said}");
+}

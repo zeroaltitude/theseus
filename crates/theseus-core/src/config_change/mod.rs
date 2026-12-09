@@ -224,15 +224,14 @@ impl Tool for Propose {
 
     fn description(&self) -> &str {
         "Change a Theseus setting (a budget, a cap, a switch, a server), on the owner's word: the only way to change one. \
-         The settings file is never opened, listed or searched, and the shell is not the way. Name each setting by \
+         The settings file is never opened, and the shell is not the way. Name each setting by \
          its path (`self.budget.usd`, `import.notes.enabled`, or a whole table such as `mcp.servers.<name>`) with \
          its new value, or `remove: true`, and give a one-line reason in the owner's words. Never write TOML or text \
          for the file. The result says each setting's value before, set or default, so no look is needed first \
          (`config.show` reads other settings). Theseus checks that the settings still load, then shows the owner one \
          card with each value before and after; only their yes changes anything, and the daemon writes it itself. \
-         A setting that governs what Theseus may do (approvals, secrets, the sandbox, folders, who the owner is, \
-         spending) needs a second proof as well; the work hosts, AWS, budgets and the GitHub review acts \
-         (`github.acts.repos`, a list of owner/name: turning them on for a repository is adding it) take the owner's own press of Approve instead. A secret in the vault is used by `vault.use`, whose run form and \
+         A setting that governs what Theseus may do (approvals, secrets, the sandbox, folders, who the owner is) \
+         needs a second proof as well; spending, hosts, AWS and GitHub acts (`github.acts.repos`) take the owner's press instead. A secret in the vault is used by `vault.use`, whose run form and \
          pure use need no second proof, never by writing an `op://` reference here. A fact its maker publishes (a model's exact name, a provider's address and \
          protocol) may be looked up with the web tools rather than asked for: give it with a `source`, never a \
          guess. The owner still confirms, on the card, where a secret is sent. Offered only to the owner, in a \
@@ -936,9 +935,9 @@ pub(crate) mod tests_answer;
 #[cfg(test)]
 mod tests_button;
 #[cfg(test)]
-mod tests_github_press;
-#[cfg(test)]
 mod tests_code;
+#[cfg(test)]
+mod tests_github_press;
 #[cfg(test)]
 pub(crate) mod tests_hold;
 #[cfg(test)]

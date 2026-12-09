@@ -108,6 +108,9 @@ pub(crate) fn effective(text: &str) -> Result<Value, String> {
             v[k] = x;
         }
     }
+    // `[github.acts] repos` leaves itself out of what the loader writes while it is empty, and an
+    // empty list is the value that says no act is switched on (issue 94): put it back.
+    v["github"]["acts"]["repos"] = serde_json::json!(cfg.github.acts.repos);
     Ok(v)
 }
 
@@ -366,12 +369,12 @@ impl Tool for Show {
     }
 
     fn description(&self) -> &str {
-        "Read a Theseus setting by name: its value now, default or set, and whether it restarts; never open the settings \
-         file. The file is never opened, listed or searched, and the shell is not the way. Name each setting by its \
-         path (`discord.task_channel_cap`, or a table such as `kernel` to list its settings; `github.acts` for what the GitHub acts are switched on in); the answer also says \
-         whether a change needs the second proof or the owner's own press. A secret's value, and the names of vault items, are never given. To \
+        "Read a Theseus setting by name: its value now, default or set, and whether it restarts. The settings file is \
+         never opened or searched, and the shell is not the way. Name each setting by its \
+         path (`discord.task_channel_cap`, or a table such as `kernel` to list its settings); the answer also says \
+         whether a change needs the second proof. A secret's value, and the names of vault items, are never given. To \
          change a setting, call `config.propose`; its result says each value before, so a plain change needs no read \
-         first. Changes nothing. Offered only to the owner, in a private place."
+         first. Offered only to the owner, in a private place."
     }
 
     fn input_schema(&self) -> Value {
