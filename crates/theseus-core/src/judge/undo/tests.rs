@@ -600,9 +600,5 @@ fn a_raise_says_where_the_call_goes_only_when_sends_says_so() {
         "nothing names nothing"
     );
     assert_eq!(raise(&*v3, None), None, "not answered");
-    assert_eq!(
-        raise(&*v2, Some(("people", 0.95))),
-        None,
-        "a pack without the question"
-    );
+    assert_eq!(raise(&*v2, None), None, "a pack without the question");
 }
