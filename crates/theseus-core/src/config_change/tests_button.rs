@@ -17,7 +17,7 @@ fn host() -> serde_json::Value {
 }
 
 /// The owner, in a channel of a guild.
-fn owner_in_channel() -> Answerer {
+pub(super) fn owner_in_channel() -> Answerer {
     Answerer {
         label: format!("discord:{OWNER}"),
         surface: Surface::Discord,
@@ -30,7 +30,7 @@ fn owner_in_channel() -> Answerer {
     }
 }
 
-fn agent() -> Answerer {
+pub(super) fn agent() -> Answerer {
     Answerer {
         label: "agent:claude".into(),
         surface: Surface::Cli,

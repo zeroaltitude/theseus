@@ -1,6 +1,7 @@
-//! The approve-button rule (issue 87, slice 2; decision D-A of the work-hosts design): any change
-//! THESEUS authors to the host list (`[work_hosts]`, `[policy.hosts]`), to AWS (`[aws]`,
-//! `[policy.aws]`) or to any budget line raises the owner's own press of Approve, as a
+//! The approve-button rule (issue 87, slice 2; decision D-A of the work-hosts design; issue 94
+//! adds the GitHub acts): any change THESEUS authors to the host list (`[work_hosts]`,
+//! `[policy.hosts]`), to AWS (`[aws]`, `[policy.aws]`), to any budget line or to the repositories
+//! the typed GitHub acts work in (`[github.acts]`) raises the owner's own press of Approve, as a
 //! `proc.sudo` card does. The owner's words, 2026-12-08: "Any change THESEUS authors to the host
 //! list, the AWS policy, or any budget raises the owner's APPROVE BUTTON (the proc.sudo pattern),
 //! for ANY self-authored change, not an authenticator code."
@@ -66,8 +67,15 @@ pub const HOST_CEILINGS: [&str; 5] = [
 ];
 
 /// The tables whose every setting takes the owner's press: the host list, its postures, AWS and
-/// its policy (the guardrails among them).
-pub const PRESS_TABLES: [&str; 4] = ["work_hosts", "aws", "policy.hosts", "policy.aws"];
+/// its policy (the guardrails among them), and the repositories the typed GitHub acts work in
+/// (`[github.acts]`, issue 94; its `endpoint` is an address and keeps the code, below).
+pub const PRESS_TABLES: [&str; 5] = [
+    "work_hosts",
+    "aws",
+    "policy.hosts",
+    "policy.aws",
+    "github.acts",
+];
 
 /// Whether `path` is at or under `shape` (dotted).
 fn under(path: &[String], shape: &str) -> bool {
@@ -115,15 +123,18 @@ pub const ARG: &str = "press";
 
 /// The words of a yes that reaches the write on a card the press was never asked of.
 pub const NOT_ASKED: &str =
-    "this change is to the host list, AWS or a budget line, which takes the owner's own press, \
-     and the card was not asked for it, so nothing was written: ask for the change again";
+    "this change is to the host list, AWS, a budget line or the GitHub acts' repositories, which \
+     takes the owner's own press, and the card was not asked for it, so nothing was written: ask \
+     for the change again";
 
 /// Why an answer that is not the owner in person does not press it (`places::owner_in_person_of`).
 pub const WHY: &str =
-    "a change Theseus proposes to the host list, AWS or a budget line is the owner's own press";
+    "a change Theseus proposes to the host list, AWS, a budget line or the GitHub acts is the \
+     owner's own press";
 
 /// What is given, in the refusal's words for an answer from a channel.
-pub const GIVEN: &str = "a change to the host list, AWS or a budget line is approved";
+pub const GIVEN: &str =
+    "a change to the host list, AWS, a budget line or the GitHub acts is approved";
 
 /// Why a floor hold is the owner's press in person: Theseus's settings are on the floor.
 pub const FLOOR_WHY: &str =
@@ -156,14 +167,55 @@ pub fn is_card(a: &Action) -> bool {
     a.tool == super::ACK && a.proposal.as_ref().is_some_and(|p| marked(&p.args))
 }
 
+/// The repositories a change adds to and removes from `[github.acts] repos`, as the card says them
+/// (issue 94): the card shows the lists whole, and this names the difference, read from the same
+/// settings the write is judged by. Empty when the change does not touch the list.
+pub fn repo_lines(settings: &[Setting]) -> String {
+    let names = |v: &Option<Value>| -> Vec<String> {
+        v.as_ref()
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(|x| x.as_str().map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let mut out = String::new();
+    for s in settings.iter().filter(|s| s.path == REPOS) {
+        let (before, after) = (names(&s.before), names(&s.after));
+        let only = |a: &[String], b: &[String]| -> String {
+            let d: Vec<&str> = a
+                .iter()
+                .filter(|r| !b.contains(r))
+                .map(String::as_str)
+                .collect();
+            match d.is_empty() {
+                true => "none".into(),
+                false => d.join(", "),
+            }
+        };
+        out.push_str(&format!(
+            "GitHub acts, repositories added: {}; removed: {}.\n",
+            only(&after, &before),
+            only(&before, &after)
+        ));
+    }
+    out
+}
+
+/// The path of the repositories the typed GitHub acts work in.
+const REPOS: [&str; 3] = ["github", "acts", "repos"];
+
 /// The card's line for a change that takes the press, or `None`.
 pub fn line(settings: &[Setting]) -> Option<String> {
     let named = paths(settings);
     (!named.is_empty()).then(|| {
         format!(
             "These take your own press of Approve, in person (a DM with you, your own terminal or \
-             the web UI; never words, an agent's process or a channel): {}.\n",
-            named.join(", ")
+             the web UI; never words, an agent's process or a channel): {}.\n{}",
+            named.join(", "),
+            repo_lines(settings)
         )
     })
 }
@@ -199,6 +251,7 @@ mod tests {
             "[memory]\nsynth_limit_usd_per_day = 9.0\n",
             "[self.budget]\nday_usd = 9.0\n",
             "[work_hosts.buildbox]\nrunaway_factor = 2.0\n",
+            "[github.acts]\nrepos = [\"example/repo\"]\n",
         ] {
             assert!(needs(&between("", after)), "{after}");
         }
@@ -238,5 +291,55 @@ mod tests {
             "{l}"
         );
         assert!(line(&between("", "[import.notes]\nenabled = false\n")).is_none());
+    }
+
+    /// Issue 94: the table of the typed GitHub acts is held in the press class, and in the class
+    /// that REPLACES the code, but its `endpoint` is an address and keeps the code beside the
+    /// press. A table that is not the acts' stays out.
+    #[test]
+    fn the_github_acts_table_is_in_the_press_class() {
+        let p = |s: &str| -> Vec<String> { s.split('.').map(String::from).collect() };
+        for path in ["github.acts", "github.acts.repos"] {
+            assert!(needs_press(&p(path)), "{path}");
+            assert!(
+                press_replaces_code(&p(path)),
+                "{path}: the press, not the code"
+            );
+            assert!(crate::config::sensitivity::is_sensitive(&p(path)), "{path}");
+            assert_eq!(
+                crate::config::sensitivity::proof_reason(&p(path), None, None),
+                None,
+                "{path}: no code"
+            );
+        }
+        let e = p("github.acts.endpoint");
+        assert!(needs_press(&e), "its endpoint takes the press ...");
+        assert!(
+            !press_replaces_code(&e),
+            "... and keeps the code (an address)"
+        );
+        assert!(crate::config::sensitivity::proof_reason(&e, None, None).is_some());
+        for other in ["github.token_env", "web.enabled"] {
+            assert!(!needs_press(&p(other)), "{other}");
+        }
+    }
+
+    #[test]
+    fn the_card_names_the_repositories_added_and_removed() {
+        let s = between(
+            "[github.acts]\nrepos = [\"example/old\", \"example/keep\"]\n",
+            "[github.acts]\nrepos = [\"example/keep\", \"example/new\"]\n",
+        );
+        let l = line(&s).expect("a line");
+        assert!(l.contains("github.acts.repos"), "{l}");
+        assert!(
+            l.contains("added: example/new; removed: example/old."),
+            "{l}"
+        );
+        let first = line(&between("", "[github.acts]\nrepos = [\"example/repo\"]\n")).unwrap();
+        assert!(
+            first.contains("added: example/repo; removed: none."),
+            "{first}"
+        );
     }
 }

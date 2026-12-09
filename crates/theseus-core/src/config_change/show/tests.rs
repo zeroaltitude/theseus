@@ -46,11 +46,14 @@ fn a_setting_says_its_value_its_source_its_weight_and_its_restart() {
         "{said}"
     );
     assert!(!said.contains("no value"), "{said}");
+    // A budget line takes the owner's own press, not the code (D-A).
     let said = read(FILE, &["self.budget.day_usd"]);
     assert!(
-        said.contains("a sensitive change (") && said.contains("second proof"),
+        said.contains("a sensitive change (") && said.contains("own press of Approve"),
         "{said}"
     );
+    let said = read(FILE, &["sandbox.pids"]);
+    assert!(said.contains("second proof"), "{said}");
     let said = read(FILE, &["places.owner"]);
     assert!(said.contains("fresh code"), "{said}");
 }

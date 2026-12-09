@@ -1989,7 +1989,7 @@ warn_days = 30                          # warn when the token expires within thi
 # Only in the repositories named here (default none: no act is offered); each call waits for your
 # press, whose second button allows one repository and one pull-request author for 8 hours.
 # [github.acts]
-# repos = ["example/repo"]              # owner/name; a change Theseus proposes takes your card and code
+# repos = ["example/repo"]              # owner/name; Theseus can propose adding one: it takes your own press of Approve, no code
 # endpoint = "http://127.0.0.1:7498"    # tests and scratch daemons only: a stand-in for GitHub on this machine
 
 # ---------------------------------------------------------------- telemetry
