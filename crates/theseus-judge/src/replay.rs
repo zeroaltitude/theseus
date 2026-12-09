@@ -109,6 +109,7 @@ pub fn builder_identity(pack: &Pack) -> (&'static str, u32) {
             crate::builders::content_builder_version(pack.version),
         ),
         Builder::Delay => ("delay", DELAY_VERSION),
+        Builder::Defcon => ("defcon", crate::builders::DEFCON_VERSION),
         Builder::Undo => ("undo", UNDO_VERSION),
         Builder::AllowSaid => ("allow_said", ALLOW_SAID_VERSION),
     }

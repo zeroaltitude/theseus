@@ -1805,10 +1805,12 @@ impl Inner {
         let (positions, more, count) =
             self.index
                 .page(q.kind, &q.tags, (lo, hi), q.after.is_none(), q.limit)?;
+        let records = self.read_many(&positions)?;
         Ok(Some(PageOut {
             first: positions.first().copied(),
             last: positions.last().copied(),
-            records: self.read_many(&positions)?,
+            omitted: positions.len().saturating_sub(records.len()),
+            records,
             more,
             count,
         }))

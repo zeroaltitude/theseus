@@ -384,11 +384,7 @@ impl TurnRunner {
             turn_id: t.tc.turn_id.into(),
             loops: t.loops,
             output: std::mem::take(&mut t.output),
-            stop_reason: if t.stop_reason.is_empty() {
-                "end_turn".into()
-            } else {
-                t.stop_reason.clone()
-            },
+            stop_reason: stop_reason_of(&t),
             provider_stop_reason: last.and_then(|r| r.stop_reason.clone()),
             model: last.map_or_else(|| t.target.model.clone(), |r| r.model.clone()),
             provider: t.target.provider.clone(),
@@ -426,6 +422,8 @@ impl TurnRunner {
             filed: None,
             inspect_url: self.cfg.cockpit.turn_link(t.tc.session_id, t.tc.turn_id),
             labels,
+            // DEFCON at settle (issue 87): the footer says it at every level, 4 included.
+            defcon: Some(self.defcon.snapshot().mark),
         };
         result.raised = self.defer_ended(&mut t);
         self.initiative_rows(&mut t, &mut result, late);
@@ -537,4 +535,13 @@ pub(crate) fn recent_spend(
 ) -> Option<theseus_protocol::RecentSpend> {
     let e = kernel.execution(execution_id).ok().flatten()?;
     kernel.recent_spend(&e).map(|r| r.usd())
+}
+
+/// Why the Advancer ended the turn, as the result says it: `end_turn` when nothing set another reason.
+fn stop_reason_of(t: &Turn<'_>) -> String {
+    if t.stop_reason.is_empty() {
+        "end_turn".into()
+    } else {
+        t.stop_reason.clone()
+    }
 }

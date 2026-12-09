@@ -795,6 +795,8 @@ impl Chat {
         {
             parts.push(r.stop_reason.clone());
         }
+        // DEFCON at settle (issue 87), at every level; none from a daemon before it.
+        parts.extend(r.defcon.map(|m| m.words()));
         self.say_plain(Sty::Dim, &format!("  {}", parts.join(" · ")));
         // The turn in the cockpit (theseus-x9swu); `/inspect` prints it again.
         if let Some(u) = &r.inspect_url {

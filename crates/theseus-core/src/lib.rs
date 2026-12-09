@@ -46,6 +46,7 @@ pub mod correction;
 pub mod cpu;
 pub mod crash;
 pub mod day_ceiling;
+pub mod defcon;
 pub mod disk;
 pub mod egress;
 pub mod engage;

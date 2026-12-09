@@ -28,6 +28,8 @@ impl Shared {
             self.remind_press(i, press, who).await;
         } else if let Some(write) = super::onto_card::parse(custom_id) {
             self.onto_press(i, write, who, discord).await;
+        } else if let Some(card_ms) = super::defcon::parse(custom_id) {
+            self.defcon_press(i, card_ms, who, discord).await;
         } else {
             return self.notice_press_more(i, custom_id, who, discord).await;
         }

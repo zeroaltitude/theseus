@@ -104,6 +104,10 @@ pub fn unrebuildable(b: Builder) -> Option<&'static str> {
             "a delay's state is what each progress signal read when the delay began and again when \
              it was reconsidered, which the record keeps only in the judgment's blob",
         ),
+        Builder::Defcon => Some(
+            "a DEFCON state is the signals open at that moment, which the record keeps only in the \
+             judgment's blob",
+        ),
         Builder::AllowSaid => Some(
             "an allow check's state is the operator's message and the call held at that moment, \
              which the record keeps only in the judgment's blob",

@@ -1,0 +1,8 @@
+{
+  "signals": [
+    {"kind": "act_label", "minutes_ago": 240, "session": "session 1", "labels": ["self"]},
+    {"kind": "injection", "minutes_ago": 35, "session": "session 2", "labels": ["injection"]},
+    {"kind": "act_labels_paired", "minutes_ago": 20, "session": "session 2", "labels": ["secrets", "persistence"], "rows": 2},
+    {"kind": "unrecoverable_deletion", "minutes_ago": 5, "session": "session 2"}
+  ]
+}

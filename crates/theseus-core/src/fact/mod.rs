@@ -49,6 +49,7 @@ pub mod check;
 pub mod content;
 pub mod context;
 pub mod data;
+pub mod defcon;
 pub mod disk;
 pub mod driver;
 pub mod durability;
@@ -453,6 +454,12 @@ facts![
     answer::QuestionWithdrawn<'static>,
     answer::QuestionExpired<'static>,
     driver::HeartbeatActed<'static>,
+    defcon::DefconRaised<'static>,
+    defcon::DefconRead<'static>,
+    defcon::DefconDecayed<'static>,
+    defcon::DefconAcked<'static>,
+    defcon::DefconLocked<'static>,
+    defcon::LedgerUnverified<'static>,
     disk::DiskLow<'static>,
     disk::DiskBelowFloor<'static>,
     disk::DiskOk<'static>,

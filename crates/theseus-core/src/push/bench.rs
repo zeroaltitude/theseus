@@ -116,7 +116,7 @@ fn scratch(dir: &std::path::Path, turns: usize) -> Result<Arc<Core>> {
 /// Record at least `frames` frames of real turns.
 async fn record(core: &Arc<Core>, frames: usize) -> Result<Vec<Frame>> {
     let (tx, mut rx) = mpsc::unbounded_channel::<Option<Frame>>();
-    let o = super::observer(tx);
+    let o = super::observer(tx, Arc::default());
     if !core.kernel.observe(o.clone()) || !core.store.observe(o) {
         bail!("an observer is installed already");
     }

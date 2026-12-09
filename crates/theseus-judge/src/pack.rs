@@ -74,6 +74,7 @@ pub const EMBEDDED: &[(&str, &str)] = &[
     ("content.v4", include_str!("../packs/content.v4.toml")),
     ("split.v1", include_str!("../packs/split.v1.toml")),
     ("delay.v1", include_str!("../packs/delay.v1.toml")),
+    ("defcon.v1", include_str!("../packs/defcon.v1.toml")),
     ("undo.v2", include_str!("../packs/undo.v2.toml")),
     ("allow_said.v1", include_str!("../packs/allow_said.v1.toml")),
 ];
@@ -501,6 +502,9 @@ pub enum Point {
     /// A delay in a turn, asked at the one reconsideration point after the
     /// free pre-check could not answer it (`delay.v1`, theseus-5x8ry).
     Delay,
+    /// Off every turn: the daemon's DEFCON tender, over the open signal rows
+    /// (`defcon.v1`, issue 87).
+    Defcon,
 }
 
 /// The state builder a pack names (a closed set, in code).
@@ -567,6 +571,9 @@ pub enum Builder {
     /// `delay.v1`'s: one delayed piece of work, its elapsed and cost, and
     /// each progress signal with whether it moved (theseus-5x8ry).
     Delay,
+    /// `defcon.v1`'s: the open DEFCON signal rows as fixed words and numbers
+    /// (issue 87).
+    Defcon,
     /// `undo.v1`'s: one tool call, and what code found about putting back what
     /// it would change (theseus-p5kln).
     Undo,

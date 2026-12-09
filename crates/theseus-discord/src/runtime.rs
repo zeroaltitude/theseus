@@ -62,6 +62,7 @@ mod capture_card;
 pub(crate) mod card_question;
 pub(crate) mod consent;
 pub(crate) mod content;
+pub(crate) mod defcon;
 pub(crate) mod google_sign_in;
 pub(crate) mod grant;
 pub(crate) mod mcp_sign_in;

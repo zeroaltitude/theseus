@@ -343,6 +343,10 @@ export const EXPLAINERS: Record<string, Explainer> = {
     'Show which hosts sandboxed jobs reached, and which they were refused.',
     'The counters give connections, bytes up and down, and refusals since the start. Below, one row per host a job reached (connections and bytes) or was refused, with the job and the reason.',
     'Sandboxed jobs may reach only the hosts allowed to them. A refusal you did not expect means a job tried to go somewhere it should not, and a host you did not expect among the reached ones is worth a question.'),
+  'policy.defcon': e(
+    'Show DEFCON, the Theseus-wide notice of how worried you should be, with the signals behind it, and let you acknowledge the hard ones.',
+    'The title is the level (4 normal, 3 Watch, 2 Guarded, 1 Locked; lower is worse) and how many signals are open. One row per open signal: hard ones hold the level until you acknowledge them, soft ones clear by themselves after a quiet day. Acknowledge clears exactly the signals listed, after a confirmation.',
+    'Nothing is closed or locked by any level: it is a notice. A hard signal means something went wrong that you should look at today; acknowledge it once you have.'),
   'policy.tightenings': e(
     'List the tightenings: “make actions like this ask in the future”.',
     'One row per tightening with the tool and the condition it applies to, and an undo.',

@@ -716,3 +716,72 @@ fn each_terms_count_follows_its_keys_and_equals_a_walk() {
         Some(settled)
     );
 }
+
+/// A page says how many records it left out: a corrupt frame's record is refused and left out of `records`, and
+/// `omitted` counts it, so a reader that must not take a missing record for an absent one can refuse the page
+/// (DEFCON's signal reads, issue 87).
+#[test]
+fn a_page_counts_the_records_it_left_out() {
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = WalConfig {
+        segment_bytes: 400,
+        fsync: false,
+        ..Default::default()
+    };
+    let s = WalStore::open(dir.path(), cfg.clone())
+        .unwrap()
+        .with_checkpoint_every(0);
+    let mut at = Vec::new();
+    for i in 0..12u64 {
+        at.extend(s.append(&[row("signing.refused", None, i)]).unwrap());
+    }
+    s.checkpoint().unwrap();
+    for i in 12..14u64 {
+        s.append(&[row("signing.refused", None, i)]).unwrap();
+    }
+    drop(s);
+    // The first record's payload, one byte flipped (header 12, mark 8, count 4, record header 28): only its frame's
+    // crc knows, and the history check marks the segment.
+    let seg = dir.path().join("wal").join(format!("{:09}.seg", 1));
+    let mut b = std::fs::read(&seg).unwrap();
+    b[12 + 8 + 4 + 28 + 3] ^= 0x01;
+    std::fs::write(&seg, &b).unwrap();
+    let s = WalStore::open(dir.path(), cfg).unwrap();
+    assert!(s.verify_history(|_| {}).is_err());
+    let q = |tags: Vec<String>| Page {
+        kind: kinds::LEDGER,
+        tags,
+        after: Some(0),
+        before: None,
+        since_ms: None,
+        until_ms: None,
+        limit: 50,
+    };
+    for tags in [vec![], vec![ledger_kind("signing.refused")]] {
+        let got = s.page(&q(tags)).unwrap().unwrap();
+        // The refused segment's records (at least the flipped one) are left out, and each is counted.
+        assert!(
+            got.omitted >= 1,
+            "the refused record is counted: {}",
+            got.omitted
+        );
+        // Every row written is returned or counted (an untagged page also lists the store's own ledger rows).
+        assert!(
+            got.records.len() + got.omitted >= 14,
+            "every listed position is returned or counted"
+        );
+        assert!(
+            got.first <= got.records.first().map(|r| r.position),
+            "the cursors keep the left-out positions"
+        );
+    }
+    // A page past the refused records omits nothing.
+    let rest = s
+        .page(&Page {
+            after: Some(at[11]),
+            ..q(vec![ledger_kind("signing.refused")])
+        })
+        .unwrap()
+        .unwrap();
+    assert_eq!((rest.omitted, rest.records.len()), (0, 2));
+}

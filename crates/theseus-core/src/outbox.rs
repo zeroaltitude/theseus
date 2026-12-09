@@ -118,6 +118,8 @@ pub const OPERATOR_KINDS: &[&str] = &[
     "google_sign_in",
     // The owner's Confirm alerts button, which a turn offers (issue 59).
     "aws_alerts",
+    // DEFCON worsened (issue 87): one alert a worsening, with its Acknowledge button.
+    "defcon",
 ];
 /// The downstream key of a post that creates messages: Discord's nonce.
 pub const NONCE_KEY: &str = "discord.nonce";
@@ -1720,6 +1722,7 @@ mod tests {
         "capture/act.rs",
         "card/dm.rs",
         "day_ceiling.rs",
+        "defcon/tend.rs",
         "initiative/digest.rs",
         "initiative/speak.rs",
         "judge/notice.rs",

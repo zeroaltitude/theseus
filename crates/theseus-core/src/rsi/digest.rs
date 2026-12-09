@@ -72,6 +72,8 @@ impl Core {
             None => Outcomes::default(),
         };
         let mut text = digest_text(&rows, &outcomes, more, since, until, &self.self_state());
+        // DEFCON's week (issue 87): its worsenings and how each ended.
+        text.push_str(&self.defcon_week(since, until));
         if more {
             text.push_str(&format!(
                 "\n(Read the newest {MAX_ROWS} ledger rows of the week; there are more, so every \

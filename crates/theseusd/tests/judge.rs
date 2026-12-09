@@ -178,7 +178,9 @@ fn a_start_with_the_judge_on_builds_nothing_of_it() {
             "delay.v1: live",
             // Live from theseus-p5kln: `[judge] reversibility` is on by
             // default, the owner's own word of 2026-11-12.
-            "undo.v2: live"
+            "undo.v2: live",
+            // DEFCON's judge (issue 87): it notifies only, under the floor.
+            "defcon.v1: live"
         ])
     );
     assert_eq!(rig.rows("pack.mode").len(), 3, "one adoption row each");

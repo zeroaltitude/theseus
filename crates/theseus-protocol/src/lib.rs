@@ -34,6 +34,7 @@ pub mod own_file;
 pub mod subagent;
 pub use subagent::SubagentAnswer;
 pub mod cred;
+pub mod defcon;
 pub mod defer;
 pub mod diff;
 pub mod digest_google;
@@ -1002,6 +1003,11 @@ pub struct TurnSubmitResult {
     /// byte-identical to the footer before this field.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub labels: Vec<content::LabelLink>,
+    /// DEFCON at settle (issue 87): every reply's footer says it, at every level, `DEFCON 4` included. Absent
+    /// from a daemon before it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub defcon: Option<defcon::DefconMark>,
 }
 
 fn is_zero_u32(n: &u32) -> bool {

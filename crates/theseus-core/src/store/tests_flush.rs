@@ -36,6 +36,7 @@ fn refusing() -> (Store, tempfile::TempDir) {
         retained_faults: Default::default(),
         page_fault: Default::default(),
         page_window: Default::default(),
+        page_omit: Default::default(),
         scope_fault: Default::default(),
     };
     store.defer_within(Duration::from_millis(100));

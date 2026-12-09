@@ -78,6 +78,7 @@ mod agenda;
 mod capture;
 mod card;
 mod card_stale;
+mod defcon;
 mod digest;
 #[cfg(test)]
 pub(crate) use digest::Raw;
@@ -990,6 +991,7 @@ impl Core {
             effort_refusals: Default::default(),
             yes_facts: Default::default(),
             exchanges: Default::default(),
+            defcon: Default::default(),
             last_request: Default::default(),
             cache_numbers: Default::default(),
             judge,

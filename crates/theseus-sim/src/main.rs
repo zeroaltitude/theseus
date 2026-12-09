@@ -36,6 +36,7 @@ use rand::rngs::StdRng;
 use rand::{Rng, RngCore, SeedableRng};
 use theseus_store::{chain, kinds, NewRecord, Store, WalConfig, WalStore};
 
+mod defcon_replay;
 mod discord_cli;
 mod fake_mcp;
 mod fake_model;
@@ -159,6 +160,28 @@ enum Cmd {
         categories: u64,
         #[arg(long, default_value_t = 0, requires = "categories")]
         memberships: u64,
+    },
+    /// DEFCON's shadow replay (issue 87, slice 4; design §4.4): the classifier and the floor over a store's real
+    /// ledger windows, read-only, printing only counts, levels and signal kinds. `--set` writes the windows'
+    /// scrubbed judge inputs as an unlabelled `jev-probe --eval` set for the owner to label (never commit it);
+    /// `--probe` runs `defcon.v1` over it (the judge's credential in that program's own environment) and prints the levels.
+    DefconReplay {
+        /// The store's WAL directory (`<state>/store/wal`), read only.
+        #[arg(long)]
+        wal: PathBuf,
+        #[arg(long, default_value_t = 30)]
+        days: u64,
+        #[arg(long, default_value_t = 6)]
+        every_hours: u64,
+        /// Write the windows' judge inputs here, as an unlabelled eval set.
+        #[arg(long)]
+        set: Option<PathBuf>,
+        /// Run the pack over `--set` with this `jev-probe`.
+        #[arg(long, requires = "set")]
+        probe: Option<PathBuf>,
+        /// The probe's spend cap, in dollars.
+        #[arg(long, default_value_t = 0.5)]
+        max_usd: f64,
     },
     /// A store of the owner's shape, of invented text, for the memory spike's
     /// bench (theseus-xxac7): about 1.6 chunks a node.
@@ -476,6 +499,29 @@ fn main() -> Result<()> {
         Cmd::SynthMemory { dir, nodes, seed } => {
             let m = memsynth::generate(&dir, nodes, seed)?;
             println!("{}", serde_json::to_string(&m).context("the summary")?);
+            Ok(())
+        }
+        Cmd::DefconReplay {
+            wal,
+            days,
+            every_hours,
+            set,
+            probe,
+            max_usd,
+        } => {
+            let opts = defcon_replay::Opts {
+                wal,
+                days,
+                every_hours,
+                set,
+                probe,
+                max_usd,
+            };
+            // Its output and its errors are in fixed words: never a path, a row's text or a cause's own words.
+            print!(
+                "{}",
+                defcon_replay::run(&opts, theseus_protocol::now_unix_ms())?
+            );
             Ok(())
         }
         Cmd::SynthStore {

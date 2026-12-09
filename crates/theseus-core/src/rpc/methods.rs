@@ -110,6 +110,8 @@ impl Core {
                 interactive: self.bus.interactive_watchers() as u64,
                 ..self.push.status(self.bus.all_watchers())
             }),
+            // DEFCON (issue 87): the tender's state, read from memory.
+            defcon: Some(self.runner.defcon.status()),
             aws: self.tools.aws.as_ref().map(|a| a.status()),
             google: self.tools.google.as_ref().map(|g| g.status()),
             // Asked of the tender by `health_now`, never here: this answers

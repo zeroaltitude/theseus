@@ -224,6 +224,11 @@ mod tests {
     /// `docs/design/imported-surface.md` first.
     const NOT_FOR_MCP: &[&str] = &[
         method::TOLD_UNDO,
+        // DEFCON (issue 87): the status is the owner's surfaces' (health carries it), and the acknowledgement and
+        // the Lock are his presses, never an MCP client's.
+        method::DEFCON_STATUS,
+        method::DEFCON_ACK,
+        method::DEFCON_LOCK,
         method::OWNER_PROOF_ENROLL,
         method::OWNER_PROOF_CONFIRM,
         method::OWNER_PROOF_STATUS,

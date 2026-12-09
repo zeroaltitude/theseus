@@ -8,10 +8,11 @@
 // Operations page's own: an answer is `work.answer`, a message is `turn.submit`, each confirmed where that page
 // confirms it.
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { useSearchParams } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { CalendarClock, Circle, CircleAlert, CircleCheck, CircleDollarSign, CircleDot, CircleHelp, CirclePause, CircleX, Clock, Inbox, Keyboard, ListTodo, Loader, MessageCircle, MessagesSquare, PencilLine, Plus, Radio, ShieldQuestion, type LucideIcon } from 'lucide-react'
-import type { ConfirmRequest, SessionInfo, SessionListResult, TaskListResult } from '@protocol'
+import type { ConfirmRequest, Health, SessionInfo, SessionListResult, TaskListResult } from '@protocol'
 import { useConn, useRpc } from '@/lib/rpc'
+import { DEFCON_HREF } from '@/lib/defcon'
 import { useTick } from '@/lib/hooks'
 import { useHistoryRows } from '@/lib/history'
 import { useWorkBoard } from '@/lib/workwatch'
@@ -64,6 +65,9 @@ export default function SimpleOps() {
   const { data: tl } = useRpc<TaskListResult>('task.list', {}, 3000)
   const { data: cl } = useRpc<{ confirms: ConfirmRequest[] }>('confirm.list', undefined, 1500)
   const { data: sl } = useRpc<SessionListResult>('session.list', undefined, 5000)
+  // DEFCON (issue 87), Theseus-wide and a notice only: its number here when it is worse than 4.
+  const { data: health } = useRpc<Health>('health', undefined, 5000)
+  const defcon = health?.defcon && health.defcon.level < 4 ? health.defcon : null
   const history = useHistoryRows()
   const linked = useConn((s) => s.status === 'open')
 
@@ -109,6 +113,12 @@ export default function SimpleOps() {
         <Stat n={counts.done} label="done today" onClick={() => jump('ops-done')} title="work that ended since midnight" />
         <Stat n={usd(spend.usd)} label="spent today" tone="money" title="what today's model calls cost, from the ledger" />
       </Panel>
+      {defcon && (
+        <Link to={DEFCON_HREF} data-testid="defcon-warning" title="A notice only: nothing is closed by it. This opens the open signals and their Acknowledge."
+          className={cn('block shrink-0 rounded-lg px-3 py-2 text-[12.5px] ring-1 hover:brightness-110', defcon.level === 3 ? 'bg-wait/10 text-wait ring-wait/30' : 'bg-fault/10 text-fault ring-fault/30')}>
+          <span className="font-semibold">DEFCON {defcon.level}</span> ({defcon.name}): {defcon.meaning} <span className="underline decoration-dotted underline-offset-2">See the signals</span>
+        </Link>
+      )}
       {!linked && <div role="status" className="shrink-0 rounded-lg bg-wait/10 px-3 py-2 text-[12.5px] text-wait ring-1 ring-wait/30">Not connected to Theseus. What is shown is what was last read; the page reconnects by itself.</div>}
       {error && <div className="shrink-0 rounded-lg bg-fault/10 px-3 py-2 text-[12.5px] text-fault ring-1 ring-fault/30">The board could not be read: {error}</div>}
       <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[minmax(340px,460px)_minmax(0,1fr)]">

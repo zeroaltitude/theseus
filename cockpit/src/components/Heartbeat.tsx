@@ -32,10 +32,11 @@ import { useWorkBoard } from '@/lib/workwatch'
 import { workingCount } from '@/lib/taskboard'
 import { useAsOf, type World } from '@/lib/timemachine'
 import {
-  binaryLamp, configLamp, discordLamp, diskLamp, healthSummary, kernelLamp, linkLamp, memoryLamp, providerLamp, secretsLamp, webLamp,
+  binaryLamp, configLamp, defconLamp, discordLamp, diskLamp, healthSummary, kernelLamp, linkLamp, memoryLamp, providerLamp, secretsLamp, webLamp,
   type Lamp,
 } from '@/lib/healthwords'
 import type { Tone } from '@/lib/taxonomy'
+import { DEFCON_HREF } from '@/lib/defcon'
 import { LiveDot } from './ui'
 import { HomeMark } from './HomeMark'
 import { DiskAttention } from './DiskSpool'
@@ -81,6 +82,8 @@ function Heartbeat({ world }: { world: World | null }) {
   const lamps = useMemo<Lamp[]>(() => [
     linkLamp({ status, rtt }), kernelLamp(h), providerLamp(h), discordLamp(h), configLamp(h), secretsLamp(h), webLamp(h), memoryLamp(h),
     binaryLamp(h?.binary, binaryLine(h?.binary)), diskLamp(h?.disk, diskSummary(h?.disk)),
+    // DEFCON (issue 87): a lamp only while it is worse than 4.
+    ...[defconLamp(h)].filter((l): l is Lamp => l !== null),
   ], [h, status, rtt])
 
   return (
@@ -111,6 +114,13 @@ function Heartbeat({ world }: { world: World | null }) {
           </button>
         )}
         <DiskAttention disk={h?.disk} />
+        {h?.defcon && h.defcon.level < 4 && (
+          // DEFCON (issue 87): worse than 4, the warning opens the Policy view's signals and their Acknowledge.
+          <Link to={DEFCON_HREF} data-testid="defcon-warning" title={`DEFCON ${h.defcon.level} (${h.defcon.name}): ${h.defcon.meaning} A notice only: nothing is closed by it. This opens the signals and their Acknowledge.`}
+            className={cn('flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1 text-[11px] ring-1', h.defcon.level === 3 ? 'bg-wait/10 text-wait ring-wait/40 hover:bg-wait/20' : 'bg-fault/10 text-fault ring-fault/40 hover:bg-fault/20')}>
+            <span className="font-semibold uppercase tracking-wider">DEFCON {h.defcon.level}</span>
+          </Link>
+        )}
         <HealthLamps lamps={lamps} />
         <Readout label={<>spent <span className="text-ink-faint/80">· cache</span></>} then={!!g} tone="money"
           value={<>{spent !== undefined ? usd(spent) : '—'}<span className="ml-1.5 text-[11px] text-ink-faint">{usage ? `${(cacheHit * 100).toFixed(0)}%` : '—'}</span></>}

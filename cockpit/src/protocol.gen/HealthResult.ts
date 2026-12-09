@@ -9,6 +9,7 @@ import type { ConfigStatus } from "./ConfigStatus";
 import type { ContextStatus } from "./ContextStatus";
 import type { CrashStatus } from "./CrashStatus";
 import type { DayCeilingBudget } from "./DayCeilingBudget";
+import type { DefconStatus } from "./DefconStatus";
 import type { DeferHealth } from "./DeferHealth";
 import type { DiskStatus } from "./DiskStatus";
 import type { ExtendHealth } from "./ExtendHealth";
@@ -199,6 +200,11 @@ spool: SpoolStatus,
  * The push (theseus-in3): its board, its watchers, and its seed. Absent from a daemon before it.
  */
 push?: PushStatus, 
+/**
+ * DEFCON (issue 87): the level, the open signals, and why it could not be computed when it could not. Absent
+ * from a daemon before it.
+ */
+defcon?: DefconStatus, 
 /**
  * The AWS accounts the config binds (AWS design §3.10), each as its check left it; or none.
  */

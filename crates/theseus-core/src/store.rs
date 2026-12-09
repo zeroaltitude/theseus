@@ -183,6 +183,10 @@ pub struct Store {
     /// start (`shape_window`).
     #[cfg(test)]
     page_window: Arc<std::sync::atomic::AtomicBool>,
+    /// A ledger row kind whose records a page leaves out and counts as omitted, as the store does a corrupt
+    /// frame's (`omit_ledger_kind`).
+    #[cfg(test)]
+    page_omit: Arc<Mutex<Option<String>>>,
     /// Whether a scope read fails (`fail_scope_reads`).
     #[cfg(test)]
     scope_fault: Arc<std::sync::atomic::AtomicBool>,
@@ -725,6 +729,8 @@ impl Store {
             #[cfg(test)]
             page_window: Default::default(),
             #[cfg(test)]
+            page_omit: Default::default(),
+            #[cfg(test)]
             scope_fault: Default::default(),
         })
     }
@@ -797,6 +803,20 @@ impl Store {
     pub fn fail_ledger_pages(&self) {
         self.page_fault
             .store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Let ledger page reads succeed again after [`Store::fail_ledger_pages`], as a disk that came back would.
+    #[cfg(test)]
+    pub fn heal_ledger_pages(&self) {
+        self.page_fault
+            .store(false, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Leave the ledger rows of `kind` out of every page and count them as omitted (`None`: none), as the store
+    /// does a record whose frame it refuses.
+    #[cfg(test)]
+    pub fn omit_ledger_kind(&self, kind: Option<&str>) {
+        *self.page_omit.lock().unwrap() = kind.map(str::to_string);
     }
 
     /// Make every ledger page read answer none while `on`, as the store does while the index's shape is
@@ -1301,6 +1321,17 @@ impl Store {
         #[cfg(test)]
         if self.page_window.load(std::sync::atomic::Ordering::Relaxed) {
             return Ok(None);
+        }
+        #[cfg(test)]
+        if let Some(kind) = self.page_omit.lock().unwrap().clone() {
+            let tag = format!("\"kind\":\"{kind}\"");
+            return Ok(self.inner.page(page)?.map(|mut out| {
+                let before = out.records.len();
+                out.records
+                    .retain(|r| !String::from_utf8_lossy(&r.payload).contains(&tag));
+                out.omitted += before - out.records.len();
+                out
+            }));
         }
         self.inner.page(page)
     }
@@ -2029,6 +2060,7 @@ pub(crate) mod tests {
             retained_faults: Default::default(),
             page_fault: Default::default(),
             page_window: Default::default(),
+            page_omit: Default::default(),
             scope_fault: Default::default(),
         }
         .for_turn("ses_t");

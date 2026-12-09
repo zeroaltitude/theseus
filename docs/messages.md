@@ -54,6 +54,7 @@ Core paths are under `crates/theseus-core/src/`, Discord's under `crates/theseus
 | Message | Built in | Trigger | Channel, kind | Head |
 |---|---|---|---|---|
 | Self backlog, last night | `rsi/backlog/start.rs` `night_text` | the nightly backlog read filed, started or dropped items, and the builds the pipeline started since the last note (`rsi/backlog/folded.rs`) | DM, `self_digest` | FYI, or Action when an item waits for the owner's word |
+| DEFCON worsened | `defcon/tend.rs` `dm_body` | the displayed level worsened: a hard signal's floor, Jev's reading, a judge that did not answer, or the start's recomputation; one message per worsening, naming the open signals' rows, with **Acknowledge** when a hard signal is open | DM, `defcon` | Alert |
 | Weekly self digest | `rsi/digest.rs` `week_post` | a week since the last digest, `[self]` posting | DM, `self_digest` | FYI |
 | Self notice (the night's) | `rsi/digest/notice.rs` `notice_text` | the first tick after `[initiative] morning_hour` with something landed or waiting | DM, `self_digest` | FYI, or Action when something waits |
 | Self change installed | `rsi/join/install.rs` `notice` | a joined self branch installed | DM, `self_join` | FYI |

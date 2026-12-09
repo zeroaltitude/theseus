@@ -6,19 +6,25 @@
 // The reads are the push's: `policy.explain` is read again on a tightening, its undo, and a change of any
 // execution (a hold), never on a timer. State is in the address: `?session=`, `?place=` (the place opened), `?tool=`
 // (the tool opened), `?q=` and `?result=`. Under the time machine it shows the present, and its undo is off.
-import { useMemo } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router'
-import { ChevronDown, ChevronRight, Lock, Search, ShieldCheck } from 'lucide-react'
-import type { ExplainCondition, ExplainLayer, Health, PlaceExplain, PolicyExplainResult, SessionInfo, ToolExplain } from '@protocol'
+//
+// DEFCON (issue 87, slice 4; design note "Work hosts", §4.7): the open signals, each with the owner's Acknowledge
+// (`defcon.ack`, bound to the signals listed, under the daemon's own owner-in-person check). Every DEFCON warning
+// (the Ship's lamp, the simple Ops line) leads here, `#defcon`. A notice only: nothing is closed by it.
+import { useEffect, useMemo } from 'react'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router'
+import { CheckCheck, ChevronDown, ChevronRight, Lock, Search, ShieldAlert, ShieldCheck } from 'lucide-react'
+import type { DefconSignalView, DefconStatus, ExplainCondition, ExplainLayer, Health, PlaceExplain, PolicyExplainResult, SessionInfo, ToolExplain } from '@protocol'
 import { useRpc } from '@/lib/rpc'
 import { useTick } from '@/lib/hooks'
 import { useHistoryRows } from '@/lib/history'
 import { useAsOf } from '@/lib/timemachine'
 import { ceilingWords } from '@/lib/ceiling'
 import { RESULTS, filterTools, isResult, placeSummary, sortTools, toolLine, type Result } from '@/lib/policyview'
-import { cn, short } from '@/lib/format'
-import { Empty, Panel, Pill } from '@/components/ui'
+import { ago, cn, short } from '@/lib/format'
+import { ackAsk, ackParams, defconTitle, hardListed, signalLine, signalsListed } from '@/lib/defcon'
+import { Btn, Empty, Panel, Pill } from '@/components/ui'
 import { Tightenings } from '@/components/Tightenings'
+import { useAct } from '@/components/ConfirmCard'
 import type { Tone } from '@/lib/taxonomy'
 
 const TONE: Record<string, Tone> = { open: 'ok', notify: 'live', approve: 'wait', refused: 'fault' }
@@ -94,6 +100,7 @@ export default function Policy() {
           {data && <div className="num px-1 text-[11px] text-ink-faint">each tool’s result is for a call inside {data.roots.length ? data.roots.join(', ') : 'the workspace roots'} that no condition matches{isFetching ? ' · reading…' : ''}</div>}
         </div>
         <div className="flex min-w-0 flex-col gap-3">
+          <DefconPanel now={now} disabled={asOf !== null} />
           <Panel help="policy.tightenings" title={<>Tightenings · “Make actions like this ask in the future” · {(h?.tightenings ?? []).length}</>} icon={<Lock size={13} />} bodyClassName="p-2.5">
             <Tightenings tight={h?.tightenings ?? []} title={title} now={now} log={log} disabled={asOf !== null}
               onOpen={(sid, cid) => nav(`/session/${sid}${cid ? `?call=${cid}` : ''}`)} />
@@ -101,6 +108,51 @@ export default function Policy() {
         </div>
       </div>
     </div>
+  )
+}
+
+/** DEFCON's open signals with the owner's Acknowledge (design §4.7). Each press names exactly the hard signals it was
+ *  shown (`ackParams`), so a signal raised after the list was read is never cleared by it. */
+function DefconPanel({ now, disabled }: { now: number; disabled: boolean }) {
+  const { data: st, error } = useRpc<DefconStatus>('defcon.status', undefined, 5000)
+  const { busy, run } = useAct()
+  const { hash } = useLocation()
+  useEffect(() => {
+    if (hash === '#defcon') document.getElementById('defcon')?.scrollIntoView({ block: 'start' })
+  }, [hash, st !== undefined])
+  const hard = hardListed(st)
+  const listed = signalsListed(st)
+  const press = (key: string, these: readonly DefconSignalView[]) => {
+    const params = ackParams(these)
+    if (params) void run(key, 'defcon.ack', params, ackAsk(these))
+  }
+  return (
+    <section id="defcon">
+      <Panel help="policy.defcon" title={defconTitle(st)} icon={<ShieldAlert size={13} />} bodyClassName="p-2.5"
+        actions={hard.length > 1 && !disabled
+          ? <Btn tone="ok" busy={busy === 'all'} title="acknowledge every hard signal listed here, and no other" onClick={() => press('all', hard)}><CheckCheck size={12} /> Acknowledge all {hard.length}</Btn>
+          : undefined}>
+        <div className="flex flex-col gap-2" data-defcon>
+          {error && <div className="text-[12px] text-fault">defcon.status failed: {String((error as Error).message ?? error)}</div>}
+          {st && <div className="text-[12.5px] text-ink-dim">{st.meaning}</div>}
+          {st?.problem && <div className="text-[12px] text-wait">{st.problem}</div>}
+          {st && !listed.length && <div className="px-1 text-[12px] text-ink-faint">no open signal</div>}
+          {listed.map((s) => (
+            <div key={s.id} className="flex items-center gap-3 rounded-lg px-3 py-1.5 ring-1 ring-line" data-defcon-signal={s.id}>
+              <Pill tone={s.hard ? 'fault' : 'wait'}>{s.hard ? 'hard' : 'soft'}</Pill>
+              <div className="min-w-0 flex-1">
+                <div className="text-[12.5px]">{s.what}</div>
+                <div className="num text-[11px] text-ink-faint">{signalLine(s)} · {ago(s.at_ms, now)}</div>
+              </div>
+              {s.hard && (disabled
+                ? <span className="num text-[11px] text-ink-faint">the acknowledgement is off in the past</span>
+                : <Btn tone="ok" busy={busy === s.id} title="clears this signal from the display once you have looked; it locks and unlocks nothing" onClick={() => press(s.id, [s])}>Acknowledge</Btn>)}
+            </div>
+          ))}
+          <div className="px-1 text-[11px] text-ink-faint">A notice only: nothing is closed by it. Only your own press acknowledges a hard signal; soft ones clear by themselves.</div>
+        </div>
+      </Panel>
+    </section>
   )
 }
 

@@ -244,6 +244,8 @@ pub struct TurnRunner {
     pub yes_facts: crate::yes_fact::Staged,
     /// The turns' shared part of their exchanges (issue 44).
     pub exchanges: crate::exchange::Board,
+    /// DEFCON (issue 87): the level every footer and every turn's block reads, kept by its tender.
+    pub defcon: Arc<crate::defcon::DefconTender>,
 }
 
 /// What a `/stop` tells the turn that holds its execution while the model's
