@@ -595,32 +595,18 @@ impl ToolRuntime {
                     .settle_job_failure(tc, correlation_id, tool.name(), call, crate::sudo::AT_L1)
                     .map(Err);
             }
-            true => {
-                // The wall is asked again here (issue 91): a call the owner approved runs from
-                // `run_confirmed` and from a recovered authorization without the gate, and another
-                // participant's message may have joined the conversation between his press and now,
-                // or be on its way in (issue 93): asked once more at the spawn, under the door.
-                let others = self.job_waits.steers.inbound.others(tc.session_id);
-                if let Some(why) = crate::sudo::refusal_at_launch(tc, tool.name(), &call.id, others)
-                {
+            true => match self
+                .sudo_ready(tc, tool.name(), &call.id, spec, path.as_deref())
+                .await
+            {
+                Ok(p) => Some(p),
+                Err(why) => {
                     return self
                         .settle_job_failure(tc, correlation_id, tool.name(), call, &why)
                         .map(Err);
                 }
-                match self.sudo.prepare(&spec.argv, path.as_deref()).await {
-                    Ok(p) => Some(p),
-                    Err(why) => {
-                        return self
-                            .settle_job_failure(tc, correlation_id, tool.name(), call, &why)
-                            .map(Err);
-                    }
-                }
-            }
+            },
         };
-        #[cfg(test)]
-        if sudo.is_some() {
-            super::waits::inbound::seam::at_launch(tc.session_id).await;
-        }
         let as_run;
         let spec = match &sudo {
             Some(p) => {
@@ -817,40 +803,22 @@ impl ToolRuntime {
                 paths,
             })
         });
-        // A sudo job's password goes with the spawn, as its input, or nowhere;
-        // its copy here is wiped as it is dropped. An approved `proc.sudo` is
-        // asked once more at the spawn itself, under its session's door
-        // (issue 93): another participant's input that has reached the daemon
-        // and is not in the record yet (in its lane, an untaken steer, waiting
-        // for its admission) refuses it, and one arriving now enters after it.
-        let launched = match &sudo {
-            Some(p) => self.job_waits.steers.inbound.held(tc.session_id, |others| {
-                match crate::sudo::refusal_at_launch(tc, tool.name(), &call.id, others) {
-                    Some(why) => Err(why),
-                    None => Ok(match &p.stdin {
-                        Some(bytes) => {
-                            self.launcher
-                                .launch_fed(spool, &args, waiting.done(), bytes)
-                        }
-                        None => self.launcher.launch(spool, &args, waiting.done()),
-                    }),
-                }
-            }),
-            None => Ok(self.launcher.launch(spool, &args, waiting.done())),
-        };
+        let launched = self.spawn(
+            tc,
+            (tool.name(), &call.id),
+            sudo.as_ref(),
+            spool,
+            &args,
+            waiting,
+        );
         drop(sudo);
         wipe(&mut args);
         let pid = match launched {
-            Ok(Ok(p)) => p,
-            failed => {
+            Ok(p) => p,
+            Err(why) => {
                 if let Some(run) = &self_run {
                     self.self_pr.watch.end(run, None);
                 }
-                let why = match failed {
-                    Err(why) => why,
-                    Ok(Err(e)) => format!("could not start the job: {e}"),
-                    Ok(Ok(_)) => unreachable!("matched above"),
-                };
                 return self
                     .settle_job_failure(tc, correlation_id, tool.name(), call, &why)
                     .map(Err);
@@ -1069,6 +1037,57 @@ impl ToolRuntime {
     /// is asked to stop its tree, and its cancel walks to a verdict. A
     /// cancel step on an action the stop already settled writes nothing, so
     /// the `job.stopped_at_launch` row is what says the job was stopped.
+    /// An approved `proc.sudo`'s argv and password, once the wall is asked again (issue 91): a call
+    /// the owner approved runs from `run_confirmed` and from a recovered authorization without the
+    /// gate, and another participant's message may have joined the conversation between his press
+    /// and now, or be on its way in (issue 93; asked once more at the spawn, under the door).
+    async fn sudo_ready(
+        &self,
+        tc: &TurnCtx<'_>,
+        tool: &str,
+        call_id: &str,
+        spec: &JobSpec,
+        path: Option<&str>,
+    ) -> std::result::Result<crate::sudo::Prepared, String> {
+        let others = self.job_waits.steers.inbound.others(tc.session_id);
+        if let Some(why) = crate::sudo::refusal_at_launch(tc, tool, call_id, others) {
+            return Err(why);
+        }
+        let p = self.sudo.prepare(&spec.argv, path).await?;
+        #[cfg(test)]
+        super::waits::inbound::seam::at_launch(tc.session_id).await;
+        Ok(p)
+    }
+
+    /// Start the job: its pid, or why it was not started. A sudo job's password goes with the
+    /// spawn, as its input, or nowhere. An approved `proc.sudo` is asked once more at the spawn
+    /// itself, under its session's door (issue 93): another participant's input that has reached
+    /// the daemon and is not in the record yet (in its lane, an untaken steer, waiting for its
+    /// admission) refuses it, and one arriving now enters after it.
+    fn spawn(
+        &self,
+        tc: &TurnCtx<'_>,
+        (tool, call_id): (&str, &str),
+        sudo: Option<&crate::sudo::Prepared>,
+        spool: &Spool,
+        args: &WrapperArgs,
+        waiting: &super::waits::Waiting,
+    ) -> std::result::Result<u32, String> {
+        let started = |r: Result<u32>| r.map_err(|e| format!("could not start the job: {e}"));
+        let Some(p) = sudo else {
+            return started(self.launcher.launch(spool, args, waiting.done()));
+        };
+        self.job_waits.steers.inbound.held(tc.session_id, |others| {
+            if let Some(why) = crate::sudo::refusal_at_launch(tc, tool, call_id, others) {
+                return Err(why);
+            }
+            started(match &p.stdin {
+                Some(bytes) => self.launcher.launch_fed(spool, args, waiting.done(), bytes),
+                None => self.launcher.launch(spool, args, waiting.done()),
+            })
+        })
+    }
+
     async fn stop_launched(&self, tc: &TurnCtx<'_>, correlation_id: &str, pid: u32) {
         let ended = self
             .terminate_all(tc.kernel, tc.store, &[correlation_id.to_string()], false)
