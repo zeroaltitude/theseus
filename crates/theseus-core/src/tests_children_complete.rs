@@ -165,6 +165,7 @@ const BARE: &[(&str, &str)] = &[
         "test-only",
     ),
     ("theseus-core/src/rsi/revert/tests.rs", "test-only"),
+    ("theseus-core/src/rsi/watch/tests.rs", "test-only"),
     (
         "theseus-core/src/rsi/revert/tests/fetch_retry.rs",
         "test-only",

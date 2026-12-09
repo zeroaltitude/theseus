@@ -368,9 +368,15 @@ impl Place {
     /// `git -C <dir> <args>`, as a child of the daemon's, never prompting.
     pub fn git(&self, dir: &Path, args: &[&str]) -> Result<Output> {
         let mut c = self.git_command(dir, args)?;
+        // What this git writes in the clone is the daemon's, never a watched run's (issue 99).
+        let own = super::watch::DaemonGit::before(&self.repo, args);
         let child = children::spawn(Kind::Owned, || c.spawn(), |c| Some(c.id()))
             .context("git could not start")?;
-        Ok(child.wait_with_output()?)
+        let out = child.wait_with_output();
+        if let Some(own) = own {
+            own.done(out.as_ref().is_ok_and(|o| o.status.success()));
+        }
+        Ok(out?)
     }
 
     /// Who a self commit is by: the repo's `user.name` and `user.email`, which
@@ -462,13 +468,17 @@ impl Place {
             return Ok(None);
         };
         let out = self.gates().join(format!("{name}-{blob}.sh"));
-        if !out.exists() {
-            std::fs::create_dir_all(self.gates())?;
-            let o = self.git(&self.repo, &["cat-file", "blob", &blob])?;
-            if !o.status.success() {
-                bail!("main's {path} could not be read");
-            }
+        // Main's blob is read every time and the copy written again when it differs (issue 99): the
+        // loop's runs are bare, so a run could have written the copy the next gate would run.
+        std::fs::create_dir_all(self.gates())?;
+        let o = self.git(&self.repo, &["cat-file", "blob", &blob])?;
+        if !o.status.success() {
+            bail!("main's {path} could not be read");
+        }
+        if std::fs::read(&out).ok().as_deref() != Some(o.stdout.as_slice()) {
             let tmp = out.with_extension("tmp");
+            // A link left at the temporary name is removed, never written through.
+            let _ = std::fs::remove_file(&tmp);
             std::fs::write(&tmp, &o.stdout)?;
             // Before the rename, so the script is never visible unexecutable.
             std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o700))?;
@@ -930,6 +940,7 @@ pub(super) async fn rerun_tests_named(
             }
             argv.extend(command);
             let job = Job {
+                kind: "tests",
                 tree,
                 ro: vec![],
                 argv,
@@ -1066,6 +1077,7 @@ async fn launched(
         env.push(("THESEUS_GATE_NO_BENCH".into(), "1".into()));
     }
     let job = Job {
+        kind: if benches { "merge gate" } else { "gate" },
         tree,
         ro: vec![script.to_path_buf()],
         argv,

@@ -184,6 +184,7 @@ pub async fn planted_self_job(core: &Arc<theseus_core::Core>, state_dir: &std::p
             };
             let log = root.join(format!("gate-{}.log", theseus_protocol::now_unix_ms()));
             let job = Job {
+                kind: "planted",
                 tree: &tree,
                 ro: Vec::new(),
                 argv: ["sh", "-c", body.as_str()].map(OsString::from).to_vec(),

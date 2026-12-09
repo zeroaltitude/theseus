@@ -18,6 +18,8 @@ use crate::rsi::tree;
 struct Kept {
     args: Mutex<Vec<WrapperArgs>>,
     hold: bool,
+    /// A file the launch writes to before it returns, as a command that writes at once would.
+    writes: Option<PathBuf>,
 }
 
 impl crate::toolrun::JobLauncher for Kept {
@@ -28,6 +30,11 @@ impl crate::toolrun::JobLauncher for Kept {
         _: crate::toolrun::JobDone,
     ) -> anyhow::Result<u32> {
         self.args.lock().unwrap().push(args.clone());
+        if let Some(f) = &self.writes {
+            let mut text = std::fs::read_to_string(f).unwrap_or_default();
+            text.push_str("# written as the command started\n");
+            std::fs::write(f, text)?;
+        }
         if !self.hold {
             let out = spool.result_path(&args.correlation_id);
             std::fs::write(&out, "built\n")?;
@@ -315,4 +322,52 @@ async fn the_folder_is_beside_the_trees_and_on_the_disk_the_capacity_check_reads
     let read = std::fs::metadata(p.root()).unwrap().dev();
     assert_eq!(std::fs::metadata(&folder).unwrap().dev(), read);
     assert!(builder_dir::size(&folder) >= 4096, "its bytes are counted");
+}
+
+/// Review r1's B2, through the job's own launch: a self session's command that writes the daemon's
+/// config as it starts (here, inside the launch itself, before the pid is back) is still the run's
+/// reach, and the owner is told: the run's first look is taken before the launch.
+#[tokio::test]
+async fn a_command_that_writes_the_config_as_it_starts_is_told() {
+    let config = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(config.path(), "[self]\n").unwrap();
+    let path = config.path().to_path_buf();
+    let kept = Arc::new(Kept {
+        writes: Some(path.clone()),
+        ..Kept::default()
+    });
+    let r = rig_launching(
+        fixture(),
+        SelfMode::Act,
+        None,
+        |cfg| {
+            cfg.policy.tools.remove("proc.run");
+            cfg.tools.proc_sync_secs = 1;
+            cfg.config_file = Some(path.clone());
+        },
+        Some(kept.clone()),
+    );
+    let (sid, t) = item(&r, "sails");
+    r.turn(&sid, "proc_run", built(&t.dir, false)).await;
+    let t0 = std::time::Instant::now();
+    let told = loop {
+        let told = r
+            .core
+            .kernel
+            .outbox_actions()
+            .unwrap()
+            .into_iter()
+            .filter(|a| crate::outbox::kind_of(a) == "notice")
+            .filter(|a| {
+                crate::outbox::body_of(a)["text"].as_str().is_some_and(|t| {
+                    t.contains("A self run reached") && t.contains("The daemon's config")
+                })
+            })
+            .count();
+        if told > 0 || t0.elapsed() > std::time::Duration::from_secs(20) {
+            break told;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    };
+    assert_eq!(told, 1, "the owner is told once");
 }

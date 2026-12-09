@@ -75,6 +75,7 @@ fn a_stopped_launched_job_names_its_phase() -> Result<(), String> {
     {
         let log = p(&format!("stopped-{i}.log"));
         let job = Job {
+            kind: "test",
             tree: &tree,
             ro: Vec::new(),
             argv: ["sh", "-c", body].map(OsString::from).to_vec(),
@@ -191,6 +192,7 @@ fn the_counter_runs_on_the_machine_with_python_and_git() -> Result<(), String> {
         argv.extend(args.iter().map(OsString::from));
         argv.extend(["--root".into(), tree.dir.clone().into_os_string()]);
         let job = Job {
+            kind: "test",
             tree: &tree,
             ro: vec![frozen.clone()],
             argv,
@@ -238,6 +240,7 @@ fn a_stopped_launched_job_leaves_nothing_of_itself_running() -> Result<(), Strin
     );
     let log = dir.path().join("stopped.log");
     let job = Job {
+        kind: "test",
         tree: &tree,
         ro: Vec::new(),
         argv: ["sh".into(), "-c".into(), OsString::from(body)].to_vec(),
@@ -278,6 +281,7 @@ fn a_clocked_job_that_keeps_printing_is_stopped_at_its_limit() -> Result<(), Str
     }
     let log = dir.path().join("printing.log");
     let job = Job {
+        kind: "test",
         tree: &tree,
         ro: Vec::new(),
         argv: ["sh", "-c", "while :; do echo tick; sleep 0.2; done"]

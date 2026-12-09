@@ -65,6 +65,28 @@ fn mark() -> String {
     )
 }
 
+/// The mark `env` gives a run as [`MARK`], when it gives one that names nothing but itself: no
+/// `=`, no NUL, no `/` (it names the run's cgroup), at most 200 bytes.
+fn given_mark(env: &[(String, String)]) -> Option<String> {
+    env.iter()
+        .rev()
+        .find(|(k, _)| k == MARK)
+        .map(|(_, v)| v.clone())
+        .filter(|v| {
+            !v.is_empty()
+                && v.len() <= 200
+                && !v.contains(['=', '\0', '/'])
+                && v != "."
+                && v != ".."
+        })
+}
+
+/// The cgroup a run of `mark` is in, where the daemon's is delegated: its name under the daemon's
+/// jobs' cgroup.
+pub fn cgroup_name(mark: &str) -> String {
+    format!("self-{mark}")
+}
+
 /// Which of a command's streams carried more than the bytes kept of it.
 pub use crate::probe_run::Cut as Kept;
 
@@ -76,12 +98,14 @@ struct Run {
 
 impl Run {
     /// A run of its own mark, in a cgroup of its own when the daemon's is delegated; an error when
-    /// the cgroup cannot be made where it should be.
-    fn new() -> Result<Self, String> {
-        let mark = mark();
+    /// the cgroup cannot be made where it should be. The mark is the one `env` gives as [`MARK`]
+    /// when it gives one (issue 99: the daemon's watch names the run by it, finds its processes by
+    /// it and its cgroup, `self-<mark>`), and a fresh one otherwise.
+    fn new(env: &[(String, String)]) -> Result<Self, String> {
+        let mark = given_mark(env).unwrap_or_else(mark);
         let cg = match crate::cgroup::ready_jobs() {
             Some(jobs) => Some(
-                crate::cgroup::Job::make(jobs, &format!("self-{mark}"))
+                crate::cgroup::Job::make(jobs, &cgroup_name(&mark))
                     .map_err(|e| format!("the run's cgroup could not be made: {e}"))?,
             ),
             None => None,
@@ -386,7 +410,7 @@ pub fn run_logged(
     let mut patience = Patience::silence(limit_ms, Instant::now(), move || {
         sized.metadata().map_or(0, |m| m.len())
     });
-    let owned = match Run::new() {
+    let owned = match Run::new(&env) {
         Ok(r) => r,
         Err(why) => return failed(why),
     };
@@ -430,7 +454,7 @@ pub fn run_with(
         };
         (run, Kept::default())
     };
-    let owned = match Run::new() {
+    let owned = match Run::new(&env) {
         Ok(r) => r,
         Err(why) => return none(why),
     };

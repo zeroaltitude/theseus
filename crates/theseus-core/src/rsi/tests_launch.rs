@@ -80,6 +80,7 @@ fn rig() -> Rig {
 impl Rig {
     fn job(&self) -> Job<'_> {
         Job {
+            kind: "test",
             tree: &self.tree,
             ro: vec![self.gate.clone()],
             argv: vec!["true".into()],

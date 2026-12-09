@@ -34,6 +34,7 @@ use theseus_kernel::probe_run::Logged;
 
 use super::deps::Packages;
 use super::tree::{phase_note, Place, Tree};
+use super::watch::{self, Watch};
 use crate::sandbox::Sandbox;
 use crate::sandbox::{self_build_env, SelfBuild};
 
@@ -53,6 +54,8 @@ pub struct Clocked {
 #[derive(Clone)]
 pub struct Launcher {
     sandbox: Arc<Sandbox>,
+    /// The daemon's watch over the loop's runs (issue 99); none for a test's launcher.
+    watch: Option<Arc<Watch>>,
 }
 
 impl std::fmt::Debug for Launcher {
@@ -63,6 +66,8 @@ impl std::fmt::Debug for Launcher {
 
 /// One command of a self build.
 pub struct Job<'a> {
+    /// What the run is, as its `self.run` row names it: `gate`, `tests`, `planted revert`, ...
+    pub kind: &'static str,
     pub tree: &'a Tree,
     /// More files the command reads and must not write (main's copy of the gate).
     pub ro: Vec<PathBuf>,
@@ -75,7 +80,37 @@ pub struct Job<'a> {
 
 impl Launcher {
     pub fn new(sandbox: Arc<Sandbox>) -> Self {
-        Self { sandbox }
+        Self {
+            sandbox,
+            watch: None,
+        }
+    }
+
+    /// This launcher, its runs watched by `watch` (issue 99): each is looked at while it runs, its
+    /// row written when it ends, and the owner told at once of a reach he approves.
+    #[must_use]
+    pub fn watched(mut self, watch: Arc<Watch>) -> Self {
+        self.watch = Some(watch);
+        self
+    }
+
+    /// The run `j` begins under the watch, with the mark its processes will carry; none without a
+    /// watch.
+    fn begin(&self, p: &Place, j: &Job<'_>) -> Option<(Arc<Watch>, Arc<watch::Run>)> {
+        let w = self.watch.clone()?;
+        // What main's keel guard holds, looked at in the run's tree.
+        let keel = w.keel(&p.repo);
+        let paths = w.paths(&p.state, Some(j.tree.dir.clone()), keel);
+        let run = w.begin(watch::Begin {
+            kind: j.kind.to_string(),
+            branch: Some(j.tree.branch.clone()),
+            tree: j.tree.dir.clone(),
+            command: Self::argv(j).join(" "),
+            mark: watch::mark(j.kind),
+            pid: None,
+            paths,
+        });
+        Some((w, run))
     }
 
     /// The mask and the environment `j` runs under: the self build's mask over this daemon's floor,
@@ -133,9 +168,21 @@ impl Launcher {
     /// Run the command on the machine and wait, on the calling thread. Its exit code; a stop at its
     /// limit or a start that failed is an error.
     pub fn run_blocking(&self, p: &Place, j: &Job<'_>) -> Result<Option<i32>> {
+        let watched = self.begin(p, j);
+        let r = self.run_blocking_as(p, j, watched.as_ref().map(|(_, r)| r.mark()));
+        if let Some((w, run)) = watched {
+            w.end(&run, r.as_ref().ok().copied().flatten());
+        }
+        r
+    }
+
+    fn run_blocking_as(&self, p: &Place, j: &Job<'_>, mark: Option<&str>) -> Result<Option<i32>> {
         crate::sandbox::keep_links().map_err(|why| anyhow::anyhow!("{why}"))?;
         let scratch = scratch_in(j.tree);
-        let (mask, env, _packages) = self.prepare_held(p, j, &scratch);
+        let (mask, mut env, _packages) = self.prepare_held(p, j, &scratch);
+        if let Some(m) = mark {
+            env.push((machine_run::MARK.to_string(), m.to_string()));
+        }
         let log = std::fs::File::create(j.log).context("opening the build's log")?;
         let ms = u64::try_from(j.limit.as_millis()).unwrap_or(u64::MAX);
         let Logged {
@@ -177,9 +224,21 @@ impl Launcher {
     /// stream cut there is followed in the log by a line of this code's saying so, and the result says it too
     /// (`Clocked::cut`), which nothing the job prints can set.
     pub fn run_clocked(&self, p: &Place, j: &Job<'_>) -> Result<Clocked> {
+        let watched = self.begin(p, j);
+        let r = self.run_clocked_as(p, j, watched.as_ref().map(|(_, r)| r.mark()));
+        if let Some((w, run)) = watched {
+            w.end(&run, r.as_ref().ok().and_then(|c| c.code));
+        }
+        r
+    }
+
+    fn run_clocked_as(&self, p: &Place, j: &Job<'_>, mark: Option<&str>) -> Result<Clocked> {
         crate::sandbox::keep_links().map_err(|why| anyhow::anyhow!("{why}"))?;
         let scratch = scratch_in(j.tree);
-        let (mask, env, _packages) = self.prepare_held(p, j, &scratch);
+        let (mask, mut env, _packages) = self.prepare_held(p, j, &scratch);
+        if let Some(m) = mark {
+            env.push((machine_run::MARK.to_string(), m.to_string()));
+        }
         let ms = u64::try_from(j.limit.as_millis()).unwrap_or(u64::MAX);
         let (r, cut) = machine_run::run_with(
             &mask,
@@ -221,8 +280,10 @@ impl Launcher {
         let (launcher, place) = (self.clone(), p.clone());
         let (tree, log) = (j.tree.clone(), j.log.to_path_buf());
         let owned = (j.ro, j.argv, j.env, j.limit);
+        let kind = j.kind;
         tokio::task::spawn_blocking(move || {
             let job = Job {
+                kind,
                 tree: &tree,
                 ro: owned.0,
                 argv: owned.1,

@@ -691,6 +691,17 @@ impl ToolRuntime {
         // A git given a secret, or the git a gh given one runs: no hooks and
         // no fsmonitor program (theseus-ur1t).
         brokered.pin(&mut env);
+        // A self session's own command is a run of the loop's own, watched (issue 99): its
+        // processes carry its mark, and it is looked at until its wrapper ends.
+        let watched = (sandbox.is_none() && tool.name() == crate::sandbox::PROC_RUN)
+            .then(|| crate::rsi::own_tree::run_tree(self, tc.session_id))
+            .flatten()
+            .map(|tree| (tree, crate::rsi::watch::mark("command")));
+        if let Some((_, mark)) = &watched {
+            let key = theseus_kernel::machine_run::MARK;
+            env.retain(|(k, _)| k != key);
+            env.push((key.to_string(), mark.clone()));
+        }
         // The light mask (2026-12-05): an L0 `proc.run` command is born unable to see Theseus's
         // floor, its socket or the owner's multiplexers (`Sandbox::mask`). An L1 job has a view of
         // its own, and no other tool's job is a shell's (`proc.sudo`'s, for one, stays outside).
@@ -750,6 +761,23 @@ impl ToolRuntime {
         }
         // What lies beside the work, for its result's `[new files]` line.
         beside::before(tc.execution_id, correlation_id, &spec.cwd);
+        // A self session's command is watched from before it starts (issue 99).
+        let self_run = watched.map(|(tree, mark)| {
+            let w = &self.self_pr.watch;
+            let paths = w.paths_for(self.self_pr.state_dir(), &tree);
+            w.begin(crate::rsi::watch::Begin {
+                kind: "command".into(),
+                branch: self
+                    .self_pr
+                    .core()
+                    .and_then(|c| c.runner.self_budget.branch_of(tc.session_id)),
+                tree,
+                command: spec.argv.join(" "),
+                mark,
+                pid: None,
+                paths,
+            })
+        });
         // A sudo job's password goes with the spawn, as its input, or nowhere;
         // its copy here is wiped as it is dropped.
         let launched = match sudo.as_ref().and_then(|p| p.stdin.as_ref()) {
@@ -763,6 +791,9 @@ impl ToolRuntime {
         let pid = match launched {
             Ok(p) => p,
             Err(e) => {
+                if let Some(run) = &self_run {
+                    self.self_pr.watch.end(run, None);
+                }
                 return self
                     .settle_job_failure(
                         tc,
@@ -774,6 +805,9 @@ impl ToolRuntime {
                     .map(Err);
             }
         };
+        if let Some(run) = &self_run {
+            self.self_pr.watch.started(run, pid);
+        }
         let granted = crate::broker::got(&brokered.granted);
         let withheld: Vec<String> = brokered
             .withheld

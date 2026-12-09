@@ -113,6 +113,7 @@ pub(super) fn build(p: &Place, tree: &Tree, merge: &str) -> Result<()> {
     let code = launcher.run_blocking(
         p,
         &Job {
+            kind: "install build",
             tree,
             ro: Vec::new(),
             argv,

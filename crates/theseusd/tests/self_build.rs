@@ -198,6 +198,7 @@ impl Rig {
     fn run_ro(&self, argv: &[&str], ro: Vec<PathBuf>) -> Value {
         let log = self.path("job.log");
         let job = Job {
+            kind: "test",
             tree: &self.tree,
             ro,
             argv: argv.iter().map(OsString::from).collect(),

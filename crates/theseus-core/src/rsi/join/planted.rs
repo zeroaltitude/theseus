@@ -399,6 +399,7 @@ pub(super) fn on_the_machine(
     let code = launcher.run_blocking(
         p,
         &Job {
+            kind: "planted revert",
             tree: t,
             ro: Vec::new(),
             argv,

@@ -1,4 +1,4 @@
-# The self loop without a sandbox, and items as open problems (issue 96)
+# The self loop without a sandbox, and items as open problems (issues 96 and 99)
 
 The owner's decision of 2026-12-09, in his words: "(1) no more sandbox for self improvement builds; (2) no more
 guidance on what NOT to do to fix a problem, but an open world problem with a fix or a feature, that theseus has
@@ -115,6 +115,44 @@ and the loop's base-red items for them stay open. The choices, each the owner's:
 3. **A root-run cover**: the build's mask made in a mount namespace of the init user namespace by a small root helper
    (as `theseus-root-install` is for installs), then the uid dropped to the daemon's. Both properties hold; it needs
    a privileged helper and the owner's yes.
+
+## The loop's runs are watched (issue 99)
+
+The owner's decision of 2026-12-09: whether the loop's runs holding his authority is a problem is to be
+**observed**, not only guarded in advance. So every run of the loop's own is watched, whatever view it runs in.
+
+**What is watched** (`rsi/watch.rs`; each run of the loop's own carries a mark, `THESEUS_RUN_MARK`, and where the
+daemon's cgroup is delegated a cgroup of its own, by which the daemon finds its processes; the daemon looks every two
+seconds from outside the run):
+
+- **each run's ledger row**, `self.run`: what it ran (gate, merge gate, tests, planted revert, count, install build,
+  or a session's command), in which tree and branch, under which budget (the day's spend and line, the branch's), the
+  view (`rsi::watch::VIEW`), its exit and seconds, and everything it was seen to reach outside its tree;
+- **told to the owner at once**, an Alert in his DM through the outbox (once a run and reach): a run that changed the
+  daemon's config, the loop's clone (its config, hooks, `info/`, main's and origin's refs, replace refs), git's own
+  configuration as the daemon's git reads it (the system's and the user's files and every file they or the clone's
+  config include: a signing program, a hook path), main's frozen gate scripts, or a keel file in its tree (main's
+  guard's hold, read from `origin/main`: its `KEEL_FILES`, every file under the directories it holds whole, and the
+  tree's `scripts/gate.sh`; a self session's command in an item's tree is looked at the same way), or whose process
+  reached the daemon's socket and read as the owner;
+- **recorded only**: the daemon's socket reached as a job, a signing program (`gpg`, `ssh-keygen`, `op`, ...) or a
+  network program (`curl`, `ssh`, `gh`, ...) running, a TCP connection off the machine;
+- **the weekly digest** says how many builds, tests and gates ran, how many of the sessions' commands, what each kind
+  of reach was and how often, and which runs were told.
+
+A run's first look is taken before it starts (a session's command before its wrapper is launched). What the daemon
+itself writes while a run is live is its own, and only that: its config write (said before it is made), and of a git
+call of its own that succeeds, what that command writes (a fetch, origin's refs; `config`, the clone's config; a
+commit or merge, main's and origin's refs; never a hook, `info/`, a replace ref or git's user configuration), are
+recorded thing by thing with what they left there. A run's look takes a changed thing as the daemon's only when it
+holds exactly what the daemon's latest write to it left, and that write then excuses nothing again: a run that puts
+back an older value the daemon once wrote is the run's. A read of the daemon's, and a failed call, excuse nothing.
+What is still ambiguous: a run that writes the very thing a concurrent daemon command writes, to the value that
+command leaves, in the same moment. **What the watch is not:** a guard. Nothing is stopped or put back by it. It sees what a build
+does in the ordinary course, not what code that sets out to hide does: a change made and undone between two looks; a
+process that clears its environment, leaves the run's cgroup and is re-parented; a read (of the sealed sets, of a
+secret) that leaves no trace in a file or a connection; a run that stops the daemon or rewrites its store. That is the
+trade the owner took; the rows are the evidence for whether it was a good one.
 
 ## Items are open problems
 

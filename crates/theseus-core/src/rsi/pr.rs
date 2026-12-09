@@ -94,6 +94,9 @@ pub struct Board {
     trees_owner: Mutex<Option<super::trees_lock::TreesOwner>>,
     /// Whether this daemon has said, once, that another holds the trees.
     trees_told: std::sync::atomic::AtomicBool,
+    /// The watch over the loop's runs (issue 99): each run's row, and the owner told at once of
+    /// what he approves.
+    pub(crate) watch: Arc<super::watch::Watch>,
 }
 
 impl Board {
@@ -260,6 +263,7 @@ impl Board {
 
     pub fn attach(&self, core: &Arc<Core>) {
         let _ = self.core.set(Arc::downgrade(core));
+        self.watch.attach(core);
     }
 
     #[cfg(test)]
@@ -281,7 +285,7 @@ impl Board {
             return None;
         }
         let core = self.core.get()?.upgrade()?;
-        Some(super::launch::Launcher::new(core.tools.sandbox.clone()))
+        Some(super::launch::Launcher::new(core.tools.sandbox.clone()).watched(self.watch.clone()))
     }
 
     pub(crate) fn place(&self, repo: &str) -> Place {

@@ -115,6 +115,7 @@ pub(crate) mod tree_git;
 pub mod tree_lease;
 pub mod tree_main;
 pub mod trees_lock;
+pub mod watch;
 
 use std::sync::{Mutex, PoisonError, RwLock};
 

@@ -298,6 +298,17 @@ pub(crate) fn tree_gone(
     !tree.is_dir() && !cwd.is_dir() && paths::within(&paths::canonical_best_effort(&cwd), &tree)
 }
 
+/// Where a self session's own command is said to run, or none for a session that is no self
+/// session: its item's tree, or the trees root when it has none (a review's). Such a command is
+/// watched as a run of the loop's own (issue 99, `rsi::watch`).
+pub(crate) fn run_tree(rt: &ToolRuntime, session: &str) -> Option<PathBuf> {
+    let (core, trees) = self_session(rt, session)?;
+    Some(match root_of(rt, &core.store, session) {
+        Some(root) => trees.join(tree::slug(&root)),
+        None => trees,
+    })
+}
+
 /// The mask a self session's own command at L0 runs under (issue 96), or none for a session that is
 /// no self session (it gets the light mask every shell child gets): that light mask, with the loop's
 /// git directory read-only and, of the loop's own directory, only this session's tree, its build

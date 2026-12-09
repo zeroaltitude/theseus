@@ -318,6 +318,7 @@ fn run(
             .run_clocked(
                 p,
                 &Job {
+                    kind: "count",
                     tree: job,
                     ro: vec![frozen.to_path_buf()],
                     argv,
