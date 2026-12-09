@@ -428,6 +428,8 @@ impl Core {
         // So is a command run as root (lane D).
         self.judge_sudo_card(&who, &a, approve)?;
         self.judge_github_card(&who, &a, approve)?;
+        // A running task's budget is money, the owner's own (issue 90).
+        self.judge_budget_card(&who, &a, approve)?;
         // An answer to a question whose self build ended is late: recorded, and nothing else.
         if let Some(r) = crate::rsi::pipeline::parked::late(&a, &who) {
             self.refused(

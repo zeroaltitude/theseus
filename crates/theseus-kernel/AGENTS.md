@@ -99,9 +99,15 @@ Key modules: `kernel.rs`, `tx.rs`, `locks.rs`, `job.rs`, `cgroup.rs`, `children.
 - `overdraw.rs` (theseus-usei): a spend limit that notifies (`KernelConfig::spend_limit_notify`): a provider
   call's reservation past an unpinned limit (or a task's whose parent's is unpinned) is made, never refused
   (`OverBudget`); every other tool's still is, and so is any call under a pinned limit. `open_task` then carves what
-  the task asked for, up to the parent's whole limit. At `KernelConfig::spend_hard_multiple` (10) times the limit a
-  provider call whose reservation would pass it is refused anyway, `KernelError::HardStop`, nothing written
-  (theseus-jse4). Tests: `tests_overdraw.rs`.
+  the task asked for, even past the parent's whole limit (issue 90; it was capped there). At
+  `KernelConfig::spend_hard_multiple` (10) times the limit a provider call whose reservation would pass it is refused
+  anyway, `KernelError::HardStop`, nothing written (theseus-jse4); a task's call is held to every execution above it
+  that notifies as well, since its own limit may be past its parent's, and a task's carve is not a call in flight
+  (`calls_held`). Tests: `tests_overdraw.rs`.
+- `task_limit.rs` (issue 90): `Kernel::change_task_limit`, a running task's budget raised or lowered in one frame: the
+  task's limit, its parent's carve (what the task can still spend), and one `budget.limit_changed` row (old and new
+  limit, `by`, the carve before and after). Under a limit that asks a raise needs the parent's room; a cut below the
+  spend is allowed. The core's `task.update { budget_usd }` is its only caller. Tests: `tests_task_limit.rs`.
 - `spend_window.rs` (issue 75): a conversation's limit (no parent, unpinned) counts its spend in the trailing
   `KernelConfig::spend_window_ms` (`[kernel] spend_window_hours`, 168; the kernel's own default 0 counts the whole
   spend). `Kernel::limit_spent` / `room` / `limit_window_ms` are what `plan`'s gate, `hard_stop`, the carves

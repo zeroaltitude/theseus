@@ -239,10 +239,11 @@ impl Kernel {
             return Err(e.into());
         }
         // Never more than the failed one had, and no more than the parent has
-        // left; under a limit that notifies, up to the parent's whole limit.
+        // left; under a limit that notifies, what the failed one had (issue
+        // 90: its budget may have been past the parent's limit).
         let want = failed.budget.limit_micros;
         let limit = match self.overdraws(&parent) {
-            true => want.min(parent.budget.limit_micros),
+            true => want,
             false => want.min(available_before),
         };
         if limit == 0 {

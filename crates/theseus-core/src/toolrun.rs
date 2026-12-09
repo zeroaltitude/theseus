@@ -1932,6 +1932,15 @@ impl ToolRuntime {
             crate::rsi::pr::PROPOSE => Err(crate::rsi::pr::INTERRUPTED.into()),
             // Read-only, and for a self session alone (theseus-cudar).
             crate::rsi::evidence::EVIDENCE => self.run_evidence(tc, &call.input),
+            // A running task's budget, on the owner's words or his yes (issue 90).
+            crate::task_graph::tools::UPDATE
+                if crate::task_graph::budget::is_budget(&call.input) =>
+            {
+                let approved = ran_at == Posture::Approve;
+                let core = self.config_change.core();
+                crate::task_graph::budget::run(core, tc, &call.input, correlation_id, approved)
+                    .map(|d| edit.take(d))
+            }
             name if crate::task_graph::tools::is_edit(name) => {
                 let said_yes = ran_at == Posture::Approve;
                 let approved = said_yes

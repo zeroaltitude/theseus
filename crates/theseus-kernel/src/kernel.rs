@@ -1658,6 +1658,19 @@ impl Kernel {
         now: u64,
         why: &str,
     ) -> Result<(LimitFollowed, Vec<NewRecord>)> {
+        self.limit_to_by(e, to, now, why, None)
+    }
+
+    /// `limit_to`, its row carrying `extra`'s fields as well (who changed a
+    /// task's limit, and what it did to its parent's carve: issue 90).
+    pub(crate) fn limit_to_by(
+        &self,
+        e: &mut Execution,
+        to: Micros,
+        now: u64,
+        why: &str,
+        extra: Option<Value>,
+    ) -> Result<(LimitFollowed, Vec<NewRecord>)> {
         let from = e.budget.limit_micros;
         e.budget.limit_micros = to;
         e.updated_at_ms = now;
@@ -1700,23 +1713,23 @@ impl Kernel {
             e.resume_pending = true;
         }
         let b = &e.budget;
-        records.push(self.ledger(
-            LedgerKind::BudgetLimitChanged,
-            Some(&e.session_id),
-            json!({
-                "execution_id": e.id,
-                "from_usd": micros_to_usd(from),
-                "to_usd": micros_to_usd(to),
-                "spent_usd": micros_to_usd(b.spent_micros),
-                "reserved_usd": micros_to_usd(b.reserved_micros),
-                "held_unknown_usd": micros_to_usd(b.held_unknown_micros),
-                "available_usd": micros_to_usd(b.available()),
-                "state": e.state,
-                "withdrew": withdrew,
-                "proceeds": proceeds,
-                "why": why,
-            }),
-        )?);
+        let mut row = json!({
+            "execution_id": e.id,
+            "from_usd": micros_to_usd(from),
+            "to_usd": micros_to_usd(to),
+            "spent_usd": micros_to_usd(b.spent_micros),
+            "reserved_usd": micros_to_usd(b.reserved_micros),
+            "held_unknown_usd": micros_to_usd(b.held_unknown_micros),
+            "available_usd": micros_to_usd(b.available()),
+            "state": e.state,
+            "withdrew": withdrew,
+            "proceeds": proceeds,
+            "why": why,
+        });
+        if let (Some(Value::Object(more)), Some(row)) = (extra, row.as_object_mut()) {
+            row.extend(more);
+        }
+        records.push(self.ledger(LedgerKind::BudgetLimitChanged, Some(&e.session_id), row)?);
         if woke {
             records.push(self.ledger(
                 LedgerKind::ExecutionQueued,

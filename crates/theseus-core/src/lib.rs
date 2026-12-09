@@ -745,6 +745,8 @@ mod tests_sudo;
 #[cfg(test)]
 mod tests_task_brief;
 #[cfg(test)]
+mod tests_task_budget;
+#[cfg(test)]
 mod tests_task_checkpoint;
 #[cfg(test)]
 mod tests_task_claims;

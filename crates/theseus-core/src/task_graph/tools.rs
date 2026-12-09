@@ -73,6 +73,10 @@ struct Patch {
     /// it (theseus-n5ui2).
     #[serde(default)]
     due: Option<String>,
+    /// A running task's budget in dollars, raised or lowered (issue 90;
+    /// `budget.rs`). It changes alone.
+    #[serde(default)]
+    budget_usd: Option<f64>,
 }
 
 impl Patch {
@@ -91,6 +95,7 @@ impl Patch {
             && self.deps.is_none()
             && self.owner.is_none()
             && self.due.is_none()
+            && self.budget_usd.is_none()
             && self.layer1().is_none()
     }
 }
@@ -199,8 +204,28 @@ fn update_in(input: &Value) -> Result<UpdateIn, String> {
     let i: UpdateIn = parse(input)?;
     if i.patch.is_empty() {
         return Err(
-            "the patch changes nothing: give title, deps, owner, objective, or acceptance".into(),
+            "the patch changes nothing: give title, deps, owner, objective, acceptance, or \
+             budget_usd"
+                .into(),
         );
+    }
+    if i.patch.budget_usd.is_some()
+        && (i.patch.title.is_some()
+            || i.patch.deps.is_some()
+            || i.patch.owner.is_some()
+            || i.patch.due.is_some()
+            || i.patch.layer1().is_some())
+    {
+        return Err(
+            "a budget changes alone: `patch` holds only `budget_usd`; send the other edits as \
+             another call"
+                .into(),
+        );
+    }
+    if let Some(b) = i.patch.budget_usd {
+        if !(b.is_finite() && b > 0.0) {
+            return Err(format!("budget_usd must be more than $0, not {b}"));
+        }
     }
     if let Some(t) = &i.patch.title {
         title_ok(t)?;
@@ -288,6 +313,9 @@ pub fn change_of(
     name: &str,
     input: &Value,
 ) -> Option<theseus_protocol::tasks::TaskChange> {
+    if name == UPDATE && super::budget::is_budget(input) {
+        return super::budget::change_of(store, input);
+    }
     authority_of(name, input)?;
     let id = input.get("id")?.as_str()?;
     let all = super::all(store).ok()?;
@@ -362,6 +390,15 @@ pub fn authority_for(
     abandon_follows_posture: bool,
 ) -> Plan {
     let mut plan = plan;
+    // A budget change (issue 90) is the owner's: his own words in this turn do it without a card
+    // (`budget.rs`), and anything else keeps the card. It is no layer-1 change, so none of the
+    // rules below read it.
+    if name == UPDATE && super::budget::is_budget(input) {
+        if super::budget::by_words(tc, input).is_ok() {
+            plan.authority = None;
+        }
+        return plan;
+    }
     // The operator set `task.close` below approve: abandoning then follows it,
     // a notice, not a hard-coded ask. Objective and acceptance still ask.
     if name == CLOSE && abandon_follows_posture {
@@ -415,7 +452,7 @@ impl Tool for TaskUpdate {
          to either becomes a proposal that waits for the operator's yes, and nothing changes \
          until then. On any other task (a plan item, a split's child) they apply at once. On \
          the operator's task, name the operator's message that asks the change in `said`, and \
-         its `kind`."
+         its `kind`. `budget_usd` raises or lowers a running task's budget, alone in the patch."
     }
 
     fn input_schema(&self) -> Value {
@@ -431,6 +468,7 @@ impl Tool for TaskUpdate {
                         "deps": {"type": "array", "items": {"type": "string"}, "description": "The tasks it waits on, replacing the list."},
                         "owner": {"type": "string", "description": "`agent`, or a person."},
                         "due": {"type": "string", "description": "A milestone's or project's date (`2026-11-03`, `fri 09:00`, `in 3d`), or `none`. A milestone's date sets its reminder."},
+                        "budget_usd": {"type": "number", "exclusiveMinimum": 0, "description": "A running task's budget in dollars, up or down; alone in the patch. The owner's: on his own words in this turn that name the figure (cite them in `said`), else his yes at a card."},
                         "objective": {"type": "string", "description": "On the operator's task, a proposal that waits for the operator."},
                         "acceptance": {"type": "array", "items": {"type": "string"}, "description": "One line each. On the operator's task, a proposal that waits for the operator."}
                     },
@@ -465,6 +503,7 @@ impl Tool for TaskUpdate {
             ("deps", i.patch.deps.is_some()),
             ("owner", i.patch.owner.is_some()),
             ("due", i.patch.due.is_some()),
+            ("budget_usd", i.patch.budget_usd.is_some()),
             ("objective", i.patch.objective.is_some()),
             ("acceptance", i.patch.acceptance.is_some()),
         ] {
@@ -479,7 +518,7 @@ impl Tool for TaskUpdate {
                 i.version,
                 fields.join(", ")
             ),
-            authority: authority_of(UPDATE, input),
+            authority: authority_of(UPDATE, input).or_else(|| super::budget::authority_of(input)),
             ..Default::default()
         })
     }
@@ -732,6 +771,9 @@ fn update<'a>(
     let mut done = Done::default();
     let now = theseus_protocol::now_unix_ms();
     let i = update_in(input)?;
+    if i.patch.budget_usd.is_some() {
+        return Err("a budget change runs through the budget path (`budget.rs`)".into());
+    }
     let (lock, mut rec) = locked(tc, &i.id)?;
     done.locks.push(lock);
     cas(tc, &rec, i.version)?;

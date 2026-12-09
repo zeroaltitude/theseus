@@ -25,22 +25,28 @@ use crate::fact::limits::{LoopsReached, SpendReached};
 /// The failure's class when the hard multiple refused a call (theseus-jse4).
 pub const HARD_STOP_CLASS: &str = "spend_hard_stop";
 
-/// Each execution's spend at its last check, in memory (theseus-jse4): a
-/// multiple crossed by a settle outside a loop's own call (a task's carry, a
-/// call between two checks) is noticed at the next check, never skipped to
-/// the next multiple. A start begins with none: an execution's first check
-/// marks it.
+/// Each execution's spend, and the limit it was judged against, at its last
+/// check, in memory (theseus-jse4): a multiple crossed by a settle outside a
+/// loop's own call (a task's carry, a call between two checks) is noticed at
+/// the next check, never skipped to the next multiple. A start begins with
+/// none: an execution's first check marks it. A limit that moved since the
+/// mark (a task's budget raised or lowered, issue 90) re-arms the notices:
+/// the next check judges the whole spend against the new limit, so a spend
+/// already past a lowered limit is noticed once, and a raised one is noticed
+/// at its new multiples.
 #[derive(Debug, Default)]
-pub struct SpendMarks(std::sync::Mutex<std::collections::HashMap<String, Micros>>);
+pub struct SpendMarks(std::sync::Mutex<std::collections::HashMap<String, (Micros, Micros)>>);
 
 impl SpendMarks {
-    /// Mark `id` at `spent`: what it was marked at before, if it was.
-    fn swap(&self, id: &str, spent: Micros) -> Option<Micros> {
+    /// Mark `id` at `spent` against `limit`: the spend it was marked at
+    /// before, if it was, and none when that was under another limit.
+    fn swap(&self, id: &str, spent: Micros, limit: Micros) -> Option<Micros> {
         let mut m = self
             .0
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        m.insert(id.to_string(), spent)
+        m.insert(id.to_string(), (spent, limit))
+            .map(|(was, under)| if under == limit { was } else { 0 })
     }
 }
 
@@ -67,7 +73,7 @@ impl TurnRunner {
             return Ok(());
         };
         let (spent, limit) = (seen.spent, e.budget.limit_micros);
-        let Some(before) = self.spend_marks.swap(&e.id, spent) else {
+        let Some(before) = self.spend_marks.swap(&e.id, spent, limit) else {
             return Ok(());
         };
         let from = seen.low.map_or(before, |low| low.min(before));

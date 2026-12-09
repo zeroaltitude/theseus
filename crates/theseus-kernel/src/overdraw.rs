@@ -3,8 +3,8 @@
 //! provider call whose reservation passes its execution's limit is still
 //! planned, reserved, and recorded, never refused, and the turn that made it
 //! tells the session's place once the spend reaches the limit, and once at
-//! each multiple after. A task's carve is then what it asked for, up to its
-//! parent's whole limit, even past what its parent has left.
+//! each multiple after. A task's carve is then what it asked for, even past
+//! what its parent has left and past its parent's whole limit (issue 90).
 //!
 //! What still asks: every other reservation (an AWS hands group's), and a
 //! limit its opener or a place named (`Budget::pinned`: an MCP client's
@@ -53,27 +53,96 @@ impl Kernel {
 
     /// Refuse a reservation of `need` for `tool` that a limit that notifies
     /// lets past `e`'s limit, when it would pass the hard multiple.
+    ///
+    /// **A task is held to the chain above it too** (issue 90). A task's limit
+    /// may be past its parent's (the owner's yes, a raise), so ten times its
+    /// own limit is no bound on a runaway: each execution above it that
+    /// notifies counts the task's settled spend as its own (`carry`), and a
+    /// provider call whose reservation would take any of them past its own
+    /// multiple is refused, with that execution's figures, whether or not the
+    /// task itself notifies (a task of a task asks at its own limit, which may
+    /// be a thousand times the conversation's). What is in flight under that
+    /// execution counts: its own calls, and those of every task below it. What
+    /// a task's carve holds is not a call in flight: it is spend as the task
+    /// spends it, so a big carve does not stop the parent's own calls.
     pub fn hard_stop(&self, e: &Execution, tool: &str, need: Micros) -> Result<(), KernelError> {
         let multiple = self.config().spend_hard_multiple;
-        let b = &e.budget;
-        if multiple == 0 || b.limit_micros == 0 || !self.overdraws_for(e, tool) {
+        if multiple == 0 || tool != PROVIDER_TOOL {
             return Ok(());
         }
-        let cap = b.limit_micros.saturating_mul(multiple);
-        let spent = self.limit_spent(e);
-        let after = spent.saturating_add(b.reserved_micros).saturating_add(need);
+        let held = calls_held(&e.budget);
+        if e.budget.limit_micros > 0 && self.overdraws(e) {
+            self.past_multiple(e, held, need, multiple)?;
+        }
+        let mut seen = std::collections::HashSet::from([e.id.clone()]);
+        let mut at = e.parent.clone();
+        while let Some(id) = at.filter(|id| seen.insert(id.clone())) {
+            let Some(above) = self.execution(&id).ok().flatten() else {
+                break;
+            };
+            if above.budget.limit_micros > 0 && self.overdraws(&above) {
+                let below = self.in_flight_below(&above, &e.id);
+                let own = calls_held(&above.budget);
+                self.past_multiple(
+                    &above,
+                    held.saturating_add(own).saturating_add(below),
+                    need,
+                    multiple,
+                )?;
+            }
+            at = above.parent;
+        }
+        Ok(())
+    }
+
+    /// What the tasks below `above` (but `except`, whose calls the caller
+    /// counts) have in flight.
+    fn in_flight_below(&self, above: &Execution, except: &str) -> Micros {
+        self.task_tree(&above.id)
+            .unwrap_or_default()
+            .iter()
+            .filter(|t| t.id != except)
+            .map(|t| calls_held(&t.budget))
+            .fold(0, Micros::saturating_add)
+    }
+
+    /// `HardStop` when `x`'s spend, with `held` in flight below it and `need`
+    /// more, passes `multiple` times its limit.
+    fn past_multiple(
+        &self,
+        x: &Execution,
+        held: Micros,
+        need: Micros,
+        multiple: u64,
+    ) -> Result<(), KernelError> {
+        let limit = x.budget.limit_micros;
+        let cap = limit.saturating_mul(multiple);
+        let spent = self.limit_spent(x);
+        let after = spent.saturating_add(held).saturating_add(need);
         if after <= cap {
             return Ok(());
         }
         Err(KernelError::HardStop(Box::new(HardStop {
             multiple,
-            limit: b.limit_micros,
+            limit,
             spent,
-            held: b.reserved_micros,
+            held,
             needed: need,
-            window_ms: self.limit_window_ms(e),
+            window_ms: self.limit_window_ms(x),
         })))
     }
+}
+
+/// What `b` holds for calls in flight: its reservations but the carves of its
+/// tasks, which are spend as their tasks spend it.
+fn calls_held(b: &Budget) -> Micros {
+    let carved: Micros = b
+        .reservations
+        .iter()
+        .filter(|(k, _)| k.starts_with(crate::tasks::CARVE_PREFIX))
+        .map(|(_, v)| *v)
+        .sum();
+    b.reserved_micros.saturating_sub(carved)
 }
 
 /// `[kernel] spend_limit_hard_multiple`'s default: 10 times the limit.

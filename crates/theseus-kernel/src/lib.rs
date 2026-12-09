@@ -48,6 +48,7 @@ pub mod spool;
 pub mod stops;
 pub mod task_depth;
 pub mod task_edit;
+pub mod task_limit;
 pub mod tasks;
 pub mod terms;
 pub mod tree;
@@ -110,6 +111,8 @@ mod tests_stops;
 #[cfg(test)]
 mod tests_task_edit;
 #[cfg(test)]
+mod tests_task_limit;
+#[cfg(test)]
 mod tests_tasks;
 #[cfg(test)]
 mod tests_terms;
@@ -142,6 +145,7 @@ pub use routines::{Reschedule, RoutineDue, RoutineFired, RoutinePlan, RunPlan};
 pub use spend_window::{window_words, NoticeSpend, Rebuilt, Recent, SpendWindow};
 pub use spool::Spool;
 pub use stops::Stop;
+pub use task_limit::LimitChanged;
 pub use tasks::{carve_key, task_ids, Opening, TakenReports, TaskOpen};
 pub use types::*;
 pub use waiting::WaitingByWake;

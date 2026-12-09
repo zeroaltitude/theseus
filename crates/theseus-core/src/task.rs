@@ -13,8 +13,12 @@
 //!   question go where the parent's go, and name the task.
 //! - **Its budget** is carved from what the parent has left: `budget_usd`, or
 //!   a quarter of what is left, capped at all of it. Under a limit that
-//!   notifies, from the parent's whole limit instead (theseus-usei). Its spend counts against
-//!   the parent (the kernel's carve and carry).
+//!   notifies, a quarter of the parent's whole limit by default (theseus-usei), and a
+//!   `budget_usd` or the sum in the owner's quoted yes is what was asked, even past
+//!   the parent's limit (issue 90); the result says so. Its spend counts against the
+//!   parent (the kernel's carve and carry), and the hard multiple still ends a runaway.
+//!   A running task's budget is changed with `task.update`'s `budget_usd`
+//!   (`task_graph/budget.rs`).
 //! - **Its arrangement** (M5 27, theseus-vug.2; `arrangement.rs`). A task
 //!   starts only from quoted pieces of this session: the messages that define
 //!   the work, resolved to nodes and written into the child after the brief,
@@ -277,8 +281,8 @@ impl Tool for TaskCreate {
          postures, and context files, and reports back here when it is done. It returns at once \
          with the task's id, and you carry on. The task sees only the brief, not this \
          conversation, so write the brief as a complete instruction: what to do, where, and what \
-         to report. Its budget is `budget_usd`, capped at what this session has left; without it, \
-         a quarter of what is left. What it spends counts against this session. Its report \
+         to report. Its budget is `budget_usd`, capped at what this session has left unless its limit \
+         only notifies; without it, a quarter of what is left. What it spends counts against this session. Its report \
          reaches the person at once, and you read it at this conversation's next turn. With \
          `wake_parent: true`, the report starts that turn by itself, so you can review the result \
          and start the next task of a chain; leave it off for work the person will ask about. A \
@@ -324,7 +328,7 @@ impl Tool for TaskCreate {
                 "budget_usd": {
                     "type": "number",
                     "exclusiveMinimum": 0,
-                    "description": "Spend limit in US dollars, capped at what this session has left (default: a quarter of it)."
+                    "description": "Spend limit in US dollars, capped at what this session has left unless its limit only notifies, when it is what you ask (default: a quarter of the session's limit)."
                 },
                 "wake_parent": {
                     "type": "boolean",
@@ -912,21 +916,23 @@ pub fn create<'a>(
             crate::pursuit::opened(tc, &p);
         }
     }
-    let capped = i.budget_usd.is_some() && want > limit;
-    let budget = if capped && limit > opened.available_before {
-        // Under a limit that notifies, the cap is the parent's whole limit.
-        format!(
-            "{} (you asked for {}, and this session's limit is {})",
-            usd(limit),
-            usd(want),
-            usd(parent.budget.limit_micros)
-        )
-    } else if capped {
+    // Under a limit that asks, a budget past what the session has left is capped at it. Under one that
+    // notifies it is what was asked, even past the session's limit (issue 90), and the words say so.
+    let capped = (i.budget_usd.is_some() || named.is_some()) && want > limit;
+    let past = limit > parent.budget.limit_micros && tc.kernel.overdraws(&parent);
+    let budget = if capped {
         format!(
             "{} (you asked for {}, and this session had {} left)",
             usd(limit),
             usd(want),
             usd(opened.available_before)
+        )
+    } else if past {
+        format!(
+            "{} (past this session's limit of {}: that limit only notifies, the task's spend counts \
+             in this session's as it is spent, and the hard multiple still stops a runaway)",
+            usd(limit),
+            usd(parent.budget.limit_micros)
         )
     } else {
         usd(limit)
@@ -985,6 +991,7 @@ pub fn create<'a>(
         "asked_usd": micros_to_usd(want),
         "left_usd": micros_to_usd(opened.available_before),
         "capped": capped,
+        "past_parent_limit": past,
         "opened": opened.opened,
         "wake_parent": task.wake_parent,
         "starts_at_ms": start,
