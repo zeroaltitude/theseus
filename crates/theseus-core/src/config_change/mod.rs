@@ -8,7 +8,7 @@
 //! 1. **The tool** (`config.propose`, here): the owner's own turn names
 //!    settings and new values (or a removal) and a one-line reason. Never
 //!    text to write. It changes nothing by itself. Who may call it is
-//!    `wall.rs`: the owner, alone in a private place, in their own session.
+//!    `wall.rs`: the owner, in a private place, on their own turn, in their own session.
 //! 2. **The candidate** (`edit.rs`): the file as it is on disk now with the
 //!    named changes made on its own text, comments and order kept, then
 //!    loaded and checked exactly as a start loads it (`Config::parse`). One
@@ -421,8 +421,8 @@ pub fn restart(
     input: &Value,
     correlation_id: &str,
 ) -> Result<(String, Value), String> {
-    if let Some(wall_why) = wall::refusal(tc) {
-        return Err(wall_why.into());
+    if let Some(wall_why) = wall::refusal_for(tc, RESTART) {
+        return Err(wall_why);
     }
     if let Ok(done) = proposed_by_call(tc, correlation_id) {
         return Ok(done);
@@ -955,6 +955,8 @@ mod tests_quiet;
 mod tests_source;
 #[cfg(test)]
 mod tests_undo;
+#[cfg(test)]
+pub(crate) mod tests_wall;
 #[cfg(test)]
 mod tests_withdrawn;
 #[cfg(test)]

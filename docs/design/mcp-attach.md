@@ -35,7 +35,7 @@ and `crates/theseus-core/src/mcp/attached.rs`.
 
 ## The order, and what each step may do
 
-1. **The wall** (`config_change/wall.rs`): the owner, alone in a private place, in their own session, as `config.propose`.
+1. **The wall** (`config_change/wall.rs`): the owner, in a private place, on their own turn, in their own session, as `config.propose`.
    A job, a task, the self loop, an MCP client and a shared place are refused, in words that name `mcp.attach`. A
    message that came through an agent's process (`peer_proc`) is refused too, and so is a turn that continues it after
    an approval or a wait (the session keeps the agent behind its last input); the card is answered only by the owner in

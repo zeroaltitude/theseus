@@ -9,9 +9,9 @@
 //!
 //! - **Who.** The owner's own turn in a private place, by the wall the settings tools keep
 //!   (`config_change::wall`: never a shared place, a task, a routine's run, the self loop, a job or a
-//!   connected client), and two walls more, as `mcp.attach` and `proc.sudo` keep them: a message that
-//!   came through an agent's process is not his own word, and neither is another participant's turn
-//!   (issue 76). A shared place is not offered the tool at all (`places`), and a call made there
+//!   connected client; another participant's turn is refused there too, issue 76: a trusted channel is
+//!   his, another speaker's turn in it is not), and one wall more, as `mcp.attach` and `proc.sudo`
+//!   keep it: a message that came through an agent's process is not his own word. A shared place is not offered the tool at all (`places`), and a call made there
 //!   anyway is declined by that rule, in its own words.
 //! - **No card.** It starts one connection and changes no setting, so it asks nothing. It inherits
 //!   `[policy] enforcement`, as the looks and the sign-in offer do, and the shipped template's `notify`
@@ -329,7 +329,7 @@ impl Tool for Restart {
 }
 
 /// Why this turn may not restart a server, or none: the settings' wall, then a message that came
-/// through an agent's process, then another participant's turn (issue 76).
+/// through an agent's process. The wall refuses another participant's turn (issue 76, 91).
 pub fn refusal(tc: &TurnCtx<'_>) -> Option<String> {
     if let Some(why) = wall::refusal(tc) {
         return Some(worded(why));
@@ -341,42 +341,18 @@ pub fn refusal(tc: &TurnCtx<'_>) -> Option<String> {
         .get_meta::<String>(&crate::rpc::agent_input_key(tc.session_id))
         .ok()
         .flatten();
-    if let Some(agent) = tc.sink.agent.clone().or(kept) {
-        return Some(format!(
+    tc.sink.agent.clone().or(kept).map(|agent| {
+        format!(
             "{RESTART} is the owner's own act, and this message came through an agent's process \
              ({agent}): it is not offered. The owner asks in their own words, from a DM, their own \
              terminal or the web UI"
-        ));
-    }
-    tc.others_turn().then(|| {
-        format!(
-            "{RESTART} is the owner's own act, and this turn is another participant's (a guest's, a \
-             bot's or a job's): it is not offered here"
         )
     })
 }
 
 /// The wall's refusal in this tool's words.
-fn worded(why: &str) -> String {
-    let what = "start an MCP server again";
-    match why {
-        w if w == wall::NOT_PRIVATE => format!(
-            "{RESTART} can {what}, so it is only for the owner's own private place: it is not \
-             offered in a shared one"
-        ),
-        w if w == wall::NOT_ALONE => format!(
-            "{RESTART} can {what}, so it is for a place only the owner writes in: this one is \
-             shared with others"
-        ),
-        w if w == wall::NOT_A_TASK => format!(
-            "{RESTART} is not for a task's session (a routine's run is one): a task may not {what}; \
-             report what is needed and the owner asks for it"
-        ),
-        _ => format!(
-            "{RESTART} is only for the owner's own conversation: this session belongs to a job, the \
-             self-improvement loop or a connected client, none of which may {what}"
-        ),
-    }
+pub(crate) fn worded(why: &str) -> String {
+    wall::words(why, RESTART, "start an MCP server again")
 }
 
 /// What a call run again after a restart answers: whether the server was started again is not known,

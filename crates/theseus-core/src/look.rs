@@ -23,9 +23,9 @@
 //!   conversation's last messages, never another's.
 //!
 //! **The wall** is `config.show`'s: the owner's own turn, in a private place
-//! only they write in (`config_change::wall`; a job, a task, the self loop, a
-//! session an MCP client opened and a shared place are refused in their own
-//! words), told and not asked in a clean turn, and **asked first** when the
+//! (`config_change::wall`; another participant's turn there, a job, a task, the
+//! self loop, a session an MCP client opened and a shared place are refused in
+//! their own words), told and not asked in a clean turn, and **asked first** when the
 //! turn has read text from outside since the owner's last message: a turn that
 //! was tricked must not list the vault's names, or map what Theseus runs on,
 //! unasked ([`ask_if_outside`]).
@@ -111,22 +111,8 @@ pub(crate) fn refusal(tc: &TurnCtx<'_>, tool: &str) -> Option<String> {
 }
 
 /// The wall's refusal, in this tool's own words.
-fn worded(why: Option<&'static str>, tool: &str) -> Option<String> {
-    let what = about(tool);
-    Some(match why? {
-        w if w == wall::NOT_PRIVATE => format!(
-            "{tool} can {what}, so it is only for the owner's own private place: it is not offered in a shared one"
-        ),
-        w if w == wall::NOT_ALONE => format!(
-            "{tool} can {what}, so it is for a place only the owner writes in: this one is shared with others"
-        ),
-        w if w == wall::NOT_A_TASK => format!(
-            "{tool} is not for a task's session: a task may not {what}; report what is needed and the owner asks for it"
-        ),
-        _ => format!(
-            "{tool} is only for the owner's own conversation: this session belongs to a job, the self-improvement loop or a connected client, none of which may {what}"
-        ),
-    })
+pub(crate) fn worded(why: Option<&'static str>, tool: &str) -> Option<String> {
+    Some(wall::words(why?, tool, about(tool)))
 }
 
 /// The gate's hold on a look that is not free: when the turn has read text

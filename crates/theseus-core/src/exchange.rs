@@ -451,33 +451,75 @@ pub fn others_in(
     turn: &str,
     opened: Option<&OwnerMark>,
 ) -> bool {
-    use crate::node::Origin;
-    let other = |m: &OwnerMark| m.peer == Peer::Job || m.person().is_some_and(|p| p != OWNER);
-    if opened.is_some_and(other) {
+    if opened.is_some_and(other_mark) {
         return true;
     }
-    let said = |n: &crate::stub::Stub, o: Origin| {
-        n.kind == crate::stub::Kind::UserMessage && n.origin == o
-    };
     let mine = |n: &crate::stub::Stub| n.turn_id.as_deref() == Some(turn);
-    // A prompt he chose himself (its record, written at its submission).
-    let his_prompt = |n: &crate::stub::Stub| {
-        n.origin == Origin::Mcp && n.turn_id.as_deref().is_some_and(|t| prompt_owned(store, t))
-    };
-    // Another's input: a person's message by its mark, a prompt by whether he chose it.
-    let others = |n: &crate::stub::Stub| match n.origin {
-        Origin::Mcp => !his_prompt(n),
-        _ => mark(store, &n.id).ok().flatten().is_some_and(|m| other(&m)),
-    };
-    let input = |n: &&crate::stub::Stub| said(n, Origin::Operator) || said(n, Origin::Mcp);
-    let inputs = nodes.iter().map(|(_, n)| n).filter(input);
+    let inputs = nodes.iter().map(|(_, n)| n).filter(|n| is_input(n));
     let mut this_turn = inputs.clone().filter(|n| mine(n)).peekable();
     if this_turn.peek().is_some() {
         // Its own input: another's when any of it is, a prompt he did not choose whatever joined it.
-        return this_turn.any(others);
+        return this_turn.any(|n| others_node(store, n));
     }
     // None: the conversation's last input, read from the end, past the prompts he chose.
-    inputs.rev().find(|n| !his_prompt(n)).is_some_and(others)
+    inputs
+        .rev()
+        .find(|n| !his_prompt(store, n))
+        .is_some_and(|n| others_node(store, n))
+}
+
+/// Whether another participant's input came after position `after` of the transcript (issue 91): a
+/// person's message by its mark, a prompt he did not choose, or the input that opened the turn now
+/// (`opened`). It is the question a call already approved asks again where it runs: what was true
+/// when the owner approved it stays true, and what came since is read alone, with no look-back to
+/// the input before the call.
+pub fn others_after(
+    store: &Store,
+    nodes: &[(u64, crate::stub::Stub)],
+    after: u64,
+    opened: Option<&OwnerMark>,
+) -> bool {
+    opened.is_some_and(other_mark)
+        || nodes
+            .iter()
+            .filter(|(p, n)| *p > after && is_input(n))
+            .any(|(_, n)| others_node(store, n))
+}
+
+/// A message's mark is another participant's: a job's, a chat author who is not the owner, or a
+/// chat transport's message whose author is not named (issue 91: a coalesced batch of several
+/// people's messages, or a call's mixed speakers, carry no one author, and what cannot be shown to
+/// be the owner's is not).
+fn other_mark(m: &OwnerMark) -> bool {
+    m.peer == Peer::Job
+        || match m.person() {
+            Some(p) => p != OWNER,
+            None => m.peer == Peer::Transport,
+        }
+}
+
+/// A person's message or an MCP prompt.
+fn is_input(n: &crate::stub::Stub) -> bool {
+    use crate::node::Origin;
+    n.kind == crate::stub::Kind::UserMessage && matches!(n.origin, Origin::Operator | Origin::Mcp)
+}
+
+/// A prompt he chose himself (its record, written at its submission).
+fn his_prompt(store: &Store, n: &crate::stub::Stub) -> bool {
+    n.origin == crate::node::Origin::Mcp
+        && n.turn_id.as_deref().is_some_and(|t| prompt_owned(store, t))
+}
+
+/// Another's input: a person's message by its mark, a prompt by whether he chose it.
+fn others_node(store: &Store, n: &crate::stub::Stub) -> bool {
+    match n.origin {
+        crate::node::Origin::Mcp => !his_prompt(store, n),
+        // A mark that cannot be read is not shown to be the owner's.
+        _ => match mark(store, &n.id) {
+            Ok(m) => m.is_some_and(|m| other_mark(&m)),
+            Err(_) => true,
+        },
+    }
 }
 
 /// A mark's record.

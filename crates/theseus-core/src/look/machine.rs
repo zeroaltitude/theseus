@@ -1,7 +1,7 @@
 //! `proc.list` and `host.info` (the owner's amendment to #230, 2026-12-05: default safe tools for common looks): what
 //! runs on this machine and what the machine is, with no shell. They are what `ps`, `pgrep`, `pidof`, `date`, `uname`,
-//! `uptime`, `free` and `df` were run for, and they keep `look.*`'s wall: the owner's own turn in a private place only
-//! they write in (`look::refusal`), told and not asked in a clean turn, and asked first when the turn has read text from
+//! `uptime`, `free` and `df` were run for, and they keep `look.*`'s wall: the owner's own turn in a private place
+//! (`look::refusal`), told and not asked in a clean turn, and asked first when the turn has read text from
 //! outside since the owner's last message (`look::ask_if_outside`). A map of what runs here, and of how the machine is
 //! set up, is what a tricked turn must not draw unasked.
 //!

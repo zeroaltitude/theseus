@@ -6,7 +6,8 @@ app on your phone. This page is the whole of it, for the person who owns the mac
 
 ## The idea in four lines
 
-- You ask in a private place: your own terminal, the cockpit, or a direct message to Theseus. "Raise the day's ceiling
+- You ask in a private place: your own terminal, the cockpit, a direct message to Theseus, or a channel you marked
+  `private = true` in the bindings file (your word that you trust it). "Raise the day's ceiling
   to 300." "Turn the notes import off." "Attach the word-count server."
 - Theseus does not write the settings file. It works out the change, checks that Theseus would still start with it, and
   shows you **one card**.
@@ -14,7 +15,10 @@ app on your phone. This page is the whole of it, for the person who owns the mac
   copy of the file as it was.
 - If Theseus does not start well on the new settings, it goes back to the copy, by itself, and tells you.
 
-Nothing here is offered in a shared channel, to anyone but you, or to a program that is only a tool of a conversation.
+Nothing here is offered in a shared channel (one you have not marked private), to anyone but you, or to a program that is
+only a tool of a conversation. In a channel you trust it is offered on your own turn only: a message from another person
+or another agent's bot in that channel, one that opens the turn or joins it, leaves every one of these refused, in words
+that say it is another participant's turn.
 
 ## Pair the authenticator app (once)
 

@@ -106,6 +106,7 @@ impl TurnRunner {
             let mut node = Node::user_with(sid, Some(turn_id), &m.author, &m.text, files);
             node.surface.clone_from(&m.surface);
             records.push(node.record()?);
+            records.extend(Self::mark_with(&node, m.arrival.as_deref(), sid));
             if let Some(id) = &m.reply_to {
                 records.extend(crate::recall::cite::origin_record(&node.id, "discord", id));
                 t.reply_to = Some(id.clone());

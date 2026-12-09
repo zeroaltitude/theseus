@@ -45,13 +45,13 @@ nothing runs and no card is made).
 
 **The call** is refused at the gate, before any card (`sudo::refusal`), unless all of these hold:
 
-1. the settings' wall (`config_change::wall`): a private place only the owner writes in (his DM, his terminal, the web
-   UI; not a guild channel, even one bound private), his own conversation (not a task's session, a routine's run, the
-   self-improvement loop's or an MCP client's);
+1. the settings' wall (`config_change::wall`): a private place (his DM, his terminal, the web UI, or a guild channel he
+   bound `private = true`), his own conversation (not a task's session, a routine's run, the self-improvement loop's or
+   an MCP client's), and, since issue 91, his own turn: the wall itself refuses another participant's (below);
 2. no agent's or job's process submitted the turn's input (`EventSink::agent`, kept per session for the turns that go
    on after an approval, as `mcp.attach`'s wall keeps it): a `theseus ask` from a job, or an agent at the terminal;
-3. the turn is not another participant's (`TurnCtx::others_turn`): a guest's message, a bot's addressed to Theseus
-   (issue 76), a job's, or an MCP prompt the owner did not choose.
+3. the turn is not another participant's (`TurnCtx::others_turn`, asked by the wall since issue 91): a guest's message,
+   a bot's addressed to Theseus (issue 76), a job's, or an MCP prompt the owner did not choose.
 
 A continuation of the owner's own turn (after one card is answered, or a job ends) may raise the next card: each call
 still waits for its own press.

@@ -22,7 +22,7 @@
 //!
 //! For each of these it still says whether the setting is set, whether a change
 //! is sensitive and whether it restarts. The wall is `config.history`'s: the
-//! owner, alone in a private place, in their own session. A turn that has read
+//! owner, in a private place, on their own turn, in their own session. A turn that has read
 //! text from outside since the owner's last message is asked, not free: the
 //! gate puts the call to the owner (`ask_if_outside`), so a turn that was
 //! tricked cannot map the owner's permissions for nothing.

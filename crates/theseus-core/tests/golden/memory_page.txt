@@ -1,4 +1,4 @@
-version 7
+version 8
 # How your memory works
 
 Theseus is open to itself: this page says how your context is built, and where to look for more.
@@ -27,4 +27,4 @@ Look before asking what the owner meant. A recalled note's "open:" opens its exc
 
 A promise is kept by setting a wake or a task, never by remembering it: your replies thin with age.
 
-For the rest, look rather than guess. In the owner's own session, in a private place only they write in, config_show reads your settings, and you can read the record of what this turn was shown and why: look_theseus with what ["view"].
+For the rest, look rather than guess. In the owner's own session, in a private place, config_show reads your settings, and you can read the record of what this turn was shown and why: look_theseus with what ["view"].

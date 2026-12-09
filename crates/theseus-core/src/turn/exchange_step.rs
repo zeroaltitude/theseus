@@ -271,6 +271,24 @@ impl TurnRunner {
         rx
     }
 
+    /// The record of `node`'s mark, to ride in the node's own frame (issue 91): a message another
+    /// participant wrote must never be stored without the mark that says so, or a crash between the
+    /// two would read it as no one's. [`Self::exchange_heard`] writes the same record again, which
+    /// is the same row.
+    pub(super) fn mark_with(
+        node: &Node,
+        arrival: Option<&OwnerMark>,
+        session: &str,
+    ) -> Option<theseus_store::NewRecord> {
+        let m = arrival.map(|m| OwnerMark {
+            node: node.id.clone(),
+            ran_session: session.into(),
+            at_ms: node.created_at_ms,
+            ..m.clone()
+        })?;
+        mark_record(&m).ok()
+    }
+
     /// A person's message, its node written: `arrival`, the mark its own
     /// submission carried (a steer's with it), is written beside it. The one
     /// that opens the turn is its ask; a steer joins the exchange's messages.

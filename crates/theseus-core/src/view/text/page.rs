@@ -13,7 +13,7 @@ use std::borrow::Cow;
 use crate::ladder::{FOLD_STEP, WINDOW_FLOOR};
 
 /// The page's version: raised with every change to [`MEMORY_PAGE`].
-pub const MEMORY_PAGE_VERSION: u32 = 7;
+pub const MEMORY_PAGE_VERSION: u32 = 8;
 
 /// The most the page may be, in tokens by today's estimate ([`super::tokens`]).
 pub const PAGE_TOKENS: u64 = 1_000;
@@ -71,7 +71,7 @@ within the turn's allowance; unloaded, search for it.
 
 A promise is kept by setting a wake or a task, never by remembering it: your replies thin with age.
 
-For the rest, look rather than guess. In the owner's own session, in a private place only they write in, \
+For the rest, look rather than guess. In the owner's own session, in a private place, \
 config_show reads your settings, and you can read the record of what this turn was shown and why: look_theseus with what [\"view\"].
 ";
 

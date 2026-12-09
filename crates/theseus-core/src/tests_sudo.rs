@@ -595,32 +595,55 @@ fn refused_call() -> Vec<Scripted> {
     vec![sudo(json!({"argv": ["true"]})), Scripted::text("Refused.")]
 }
 
-/// Only the owner's own turn, in a place only he writes in, may call it: a
-/// shared place, a private guild channel and a task are each refused before
-/// any card (the rest of the callers who may not: the next test). The owner's
-/// own DM asks.
+/// The wall (issue 91): the owner's own turn in a private place may call it, a guild channel he
+/// trusts included, and nobody else's: another person's turn in that channel, a task, a shared
+/// channel are each refused before any card. His DM and the terminal ask, as before. (The rest of
+/// the callers who may not: the next test.)
 #[tokio::test]
 async fn only_the_owners_own_private_turn_may_call_it() {
     let call = refused_call;
-    // A shared channel and a private one in a guild.
-    for (place, says) in [
-        ("channel:900000000000000077", "not offered in a shared one"),
-        (
-            "channel:900000000000000078",
-            "a place only the owner writes in",
-        ),
-    ] {
-        let r = rig(call(), |_| {});
+    let trusted = "channel:900000000000000078";
+    let bind = |r: &Rig| {
         r.core.bind_places(vec![crate::places::BoundPlace {
-            target: "discord:channel:900000000000000078".into(),
+            target: format!("discord:{trusted}"),
             name: "#lab".into(),
             private: true,
             ..Default::default()
         }]);
-        let sid = r.session(Some(place));
-        let res = r.owners_turn(&sid, "do it").await;
-        refused(&r, &sid, &res, says, place);
-    }
+    };
+    // His own turn in the channel he trusts asks, as in his DM.
+    let r = rig(call(), |_| {});
+    bind(&r);
+    let sid = r.session(Some(trusted));
+    let mark = crate::config_change::tests_wall::mark_of(OWNER, true);
+    let res = r
+        .turn_with(&sid, "do it", |s| {
+            s.with_arrival(Some(mark)).from_owner(true)
+        })
+        .await;
+    assert_eq!(res.stop_reason, "awaiting_confirm", "{res:?}");
+    // Another person's turn in it is refused, in the wall's words for another's turn.
+    let r = rig(call(), |_| {});
+    bind(&r);
+    let sid = r.session(Some(trusted));
+    let guest = crate::config_change::tests_wall::mark_of(OWNER + 404, false);
+    let res = r
+        .turn_with(&sid, "do it", |s| s.with_arrival(Some(guest)))
+        .await;
+    refused(
+        &r,
+        &sid,
+        &res,
+        crate::config_change::wall::OTHERS_TAIL,
+        "a guest in a trusted channel",
+    );
+    // A shared channel is not offered it.
+    let r = rig(call(), |_| {});
+    bind(&r);
+    let place = "channel:900000000000000077";
+    let sid = r.session(Some(place));
+    let res = r.owners_turn(&sid, "do it").await;
+    refused(&r, &sid, &res, "not offered in a shared one", place);
     // A task's session.
     let r = rig(call(), |_| {});
     let parent = r.session(None);
@@ -643,11 +666,13 @@ async fn only_the_owners_own_private_turn_may_call_it() {
         "not for a task's session",
         "task",
     );
-    // The owner's own DM asks.
-    let r = rig(call(), |_| {});
-    let sid = r.session(Some(&format!("dm:{OWNER}")));
-    let res = r.owners_turn(&sid, "do it").await;
-    assert_eq!(res.stop_reason, "awaiting_confirm", "{res:?}");
+    // The owner's own DM and his terminal ask.
+    for place in [Some(format!("dm:{OWNER}")), None] {
+        let r = rig(call(), |_| {});
+        let sid = r.session(place.as_deref());
+        let res = r.owners_turn(&sid, "do it").await;
+        assert_eq!(res.stop_reason, "awaiting_confirm", "{place:?}: {res:?}");
+    }
 }
 
 /// Nor may the self loop, an MCP client's session, an agent's or a job's
@@ -778,6 +803,56 @@ async fn only_the_owners_own_press_approves_it() {
         .unwrap()
         .unwrap();
     assert_eq!(r.jobs().len(), 1);
+}
+
+/// The wall is asked again where the approved call runs (issue 91): the owner's own press on a card
+/// raised in the channel he trusts runs it, unless another participant's message has joined the
+/// conversation since, which the continuation reads as the last input; then nothing runs.
+#[tokio::test]
+async fn an_approved_call_does_not_run_after_another_participants_message() {
+    for guest_speaks in [false, true] {
+        let trusted = "channel:900000000000000078";
+        let r = rig(vec![sudo(json!({"argv": ["true"]}))], |_| {});
+        r.core.bind_places(vec![crate::places::BoundPlace {
+            target: format!("discord:{trusted}"),
+            name: "#lab".into(),
+            private: true,
+            ..Default::default()
+        }]);
+        let sid = r.session(Some(trusted));
+        let own = crate::config_change::tests_wall::mark_of(OWNER, true);
+        let res = r
+            .turn_with(&sid, "do it", |s| {
+                s.with_arrival(Some(own)).from_owner(true)
+            })
+            .await;
+        assert_eq!(res.stop_reason, "awaiting_confirm", "{res:?}");
+        let q = r.core.pending_confirms(&sid).unwrap().remove(0);
+        r.core
+            .confirm_action(&q.correlation_id, true, None, "test")
+            .unwrap();
+        // After his press and before the approved call runs.
+        if guest_speaks {
+            crate::config_change::tests_wall::guest_says(&r.core, &sid, "turn_guest");
+        }
+        r.core
+            .continue_execution(&res.execution_id.unwrap())
+            .await
+            .unwrap()
+            .unwrap();
+        match guest_speaks {
+            false => assert_eq!(r.jobs().len(), 1, "his press ran it"),
+            true => {
+                assert!(r.jobs().is_empty(), "it ran after a guest's message");
+                let said: Vec<String> = r.results(&sid).into_iter().map(|(_, t)| t).collect();
+                assert!(
+                    said.iter()
+                        .any(|t| t.contains(crate::config_change::wall::OTHERS_TAIL)),
+                    "{said:?}"
+                );
+            }
+        }
+    }
 }
 
 /// `policy.explain`'s probe runs the gate's order alone: for this tool it

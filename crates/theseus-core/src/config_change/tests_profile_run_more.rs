@@ -320,7 +320,12 @@ async fn a_shared_place_and_a_guild_participant_are_refused_and_start_nothing() 
         text.contains("profile.run is not offered in a shared place"),
         "{text}"
     );
-    // A channel bound private is still the guild's: whoever it lets in writes there.
+    // A channel bound private is the owner's own on his turn (issue 91); a guest's turn there is
+    // another participant's.
+    r.arrives_as(Some(super::tests_wall::mark_of(
+        super::tests_wall::GUEST,
+        false,
+    )));
     r.core.runner.place_rule.bind(vec![BoundPlace {
         target: "discord:channel:314159265358979323".into(),
         name: "#lab".into(),
@@ -332,7 +337,7 @@ async fn a_shared_place_and_a_guild_participant_are_refused_and_start_nothing() 
     let (status, text) = r.result(&guild);
     assert_ne!(status, ResultStatus::Ok, "{text}");
     assert!(
-        text.contains("profile.run") && text.contains("shared"),
+        text.contains("profile.run") && text.contains(super::wall::OTHERS_TAIL),
         "{text}"
     );
     for s in [&shared, &guild] {

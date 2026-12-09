@@ -245,6 +245,147 @@ fn a_prompt_is_the_owners_turn_only_when_he_chose_it() {
     );
 }
 
+/// A chat message whose author is not named is another's, and so is one whose mark cannot be read
+/// (issue 91): a coalesced batch of several people's messages, or a voice call's mixed speakers,
+/// carry no one author, and what cannot be shown to be the owner's is not. The owner's own message,
+/// named by his handle, is his.
+#[test]
+fn a_chat_message_not_shown_to_be_the_owners_is_another_participants() {
+    use crate::node::Node;
+    let dir = tempfile::tempdir().unwrap();
+    let store = crate::store::Store::open(&dir.path().join("store")).unwrap();
+    let rec = crate::session::SessionRecord::new(theseus_protocol::SessionKind::Conversation, None);
+    let sid = rec.session_id.clone();
+    store.put_session(&sid, &rec).unwrap();
+    let said = |turn: &str, owner_handle: Option<bool>, author: Option<&str>| {
+        let n = Node::user(&sid, Some(turn), "discord:x", "go");
+        let m = OwnerMark {
+            node: n.id.clone(),
+            in_person: false,
+            owner_handle,
+            peer: Peer::Transport,
+            agent: None,
+            surface: "discord".into(),
+            place: "discord:channel:900000000000000010".into(),
+            arrived_session: sid.clone(),
+            ran_session: sid.clone(),
+            author: author.map(str::to_string),
+            at_ms: 0,
+        };
+        let marks = vec![n.record().unwrap(), mark_record(&m).unwrap()];
+        (m, marks)
+    };
+    let (own, rows) = said("turn_own", Some(true), Some("discord:1"));
+    store.append(&rows).unwrap();
+    let (mixed, rows) = said("turn_mixed", Some(false), None);
+    store.append(&rows).unwrap();
+    let nodes = store.transcript(&sid).unwrap();
+    // As the turn's own arrival, and as a message found in its history.
+    assert!(!others_in(&store, &nodes, "turn_own", Some(&own)));
+    assert!(!others_in(&store, &nodes, "turn_own", None));
+    assert!(others_in(&store, &nodes, "turn_mixed", Some(&mixed)));
+    assert!(others_in(&store, &nodes, "turn_mixed", None));
+    assert!(
+        others_in(&store, &nodes, "turn_wake", None),
+        "a turn with no input acts on the last message, which is no one's shown"
+    );
+}
+
+/// A mark that cannot be read is not the owner's (issue 91), and what an approved call asks again
+/// where it runs reads only the input after the call: an earlier guest's message does not refuse the
+/// owner's own prompt's call, a later one does, and so does the turn that now opens it.
+#[test]
+fn an_approved_calls_wall_reads_only_what_came_after_the_call() {
+    use crate::node::{Body, Node};
+    let dir = tempfile::tempdir().unwrap();
+    let store = crate::store::Store::open(&dir.path().join("store")).unwrap();
+    let rec = crate::session::SessionRecord::new(theseus_protocol::SessionKind::Conversation, None);
+    let sid = rec.session_id.clone();
+    store.put_session(&sid, &rec).unwrap();
+    let mark = |n: &Node| OwnerMark {
+        node: n.id.clone(),
+        in_person: false,
+        owner_handle: Some(false),
+        peer: Peer::Transport,
+        agent: None,
+        surface: "discord".into(),
+        place: "discord:channel:900000000000000010".into(),
+        arrived_session: sid.clone(),
+        ran_session: sid.clone(),
+        author: Some("discord:900000000000000404".into()),
+        at_ms: 0,
+    };
+    // A guest spoke; then the owner chose a prompt, and its turn made a call.
+    let guest = Node::user(&sid, Some("turn_g"), "discord:g", "hi");
+    store
+        .append(&[guest.record().unwrap(), mark_record(&mark(&guest)).unwrap()])
+        .unwrap();
+    let prompt = Node::prompt_message(&sid, Some("turn_p"), "prompt:docs/x", "Do it.", vec![]);
+    store
+        .append(&[
+            prompt.record().unwrap(),
+            prompt_owner_record("turn_p").unwrap(),
+        ])
+        .unwrap();
+    let call = Node::tool_call(
+        &sid,
+        Some("turn_p"),
+        Some(0),
+        Body::ToolCall {
+            tool_use_id: "c1".into(),
+            tool: "proc.sudo".into(),
+            wire_name: "proc_sudo".into(),
+            input: serde_json::json!({}),
+            assistant_node: String::new(),
+            correlation_id: None,
+            gate: None,
+        },
+    );
+    store.append(&[call.record().unwrap()]).unwrap();
+    let nodes = store.transcript(&sid).unwrap();
+    let at = nodes
+        .iter()
+        .find(|(_, n)| n.kind == crate::stub::Kind::ToolCall)
+        .map(|(p, _)| *p)
+        .unwrap();
+    assert!(
+        !others_after(&store, &nodes, at, None),
+        "the guest was before the call"
+    );
+    assert!(
+        others_in(&store, &nodes, "turn_next", None),
+        "the look-back of a turn with no input reaches the guest"
+    );
+    let later = Node::user(&sid, Some("turn_g2"), "discord:g", "now");
+    store
+        .append(&[later.record().unwrap(), mark_record(&mark(&later)).unwrap()])
+        .unwrap();
+    let nodes = store.transcript(&sid).unwrap();
+    assert!(
+        others_after(&store, &nodes, at, None),
+        "a guest after the call"
+    );
+    assert!(
+        others_after(&store, &nodes[..nodes.len() - 2], at, Some(&mark(&later))),
+        "the input that opens the turn now"
+    );
+    // A mark record that cannot be read is another's.
+    let bad = Node::user(&sid, Some("turn_bad"), "discord:g", "x");
+    store
+        .append(&[
+            bad.record().unwrap(),
+            theseus_store::NewRecord::json(
+                theseus_store::kinds::META,
+                Some(&format!("{SAID_PREFIX}{}", bad.id)),
+                &"not a mark",
+            )
+            .unwrap(),
+        ])
+        .unwrap();
+    let nodes = store.transcript(&sid).unwrap();
+    assert!(others_in(&store, &nodes, "turn_bad", None));
+}
+
 /// A conversation a prompt opened (issue 76, check 5): a job's prompt (no record) stands for the
 /// turns with no input after it, so a wake it set is another participant's; the owner's prompt
 /// stands for its own turn alone, so a wake after it acts on the input before it (none here: no
