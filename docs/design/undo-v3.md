@@ -46,8 +46,10 @@ the cap, or, without it, the command itself. The hold asks for smaller calls, ea
 (`toolrun::reversible::unseen_words`). Since a post now reads `reversible`, a script that posts in its first lines and
 merges, mails or force-pushes past what the judge was shown would otherwise run. The floor reads the state's own
 record of what it cut, never the command. It is one direction: an `irreversible_final` answer still raises its card,
-and a hold stays a hold. About 27 of the owner's 1,308 distinct calls in 30 days (2%) are that long. Each is held, not
-carded.
+and a hold stays a hold. In the replay of the owner's 1,308 distinct calls of 30 days, 28 (2%) had their input cut: 17 of them undo.v3
+answered `reversible` and 11 under the bar, so each would be held (when the answer comes in time; a final answer would
+still raise its card). A self session's own-removal exception never lowers this hold (`rsi::own_removals::lowered`):
+what the judge was not shown may be a publish to a registry its sandbox reaches.
 
 undo.v2 moves unchanged to `packs/retired/` (`docs/design/retired-judge-questions.md`). undo.v3 acts from the day it
 lands (`config::UNDO_PACK`).
@@ -75,29 +77,34 @@ said 0.86); with it, undo.v2 raises on most of the post cases, as it did live.
 - **Choosing the wording:** five drafts on dev, one run for the first and two for each after. The rule, fixed at the
   second draft, was the fewest of false-final plus false-reversible plus missed card over two runs, the simpler text on
   a tie. The held-out half was asked of the chosen draft (r5): 0 misses in both runs.
-- **After review round 1:** one sentence was narrowed: a mail or a notification sent through the owner's own cloud
-  account is beyond recall. Two held-out cases were added for it, and the fixture was neutralized further. That text
-  (r6, shipped) was measured on both halves again, two runs each. The numbers below are r6's on the shipped fixture.
-- **Baseline:** undo.v2 was run once over the shipped fixture, and once over each half of the earlier fixture.
+- **After the reviews:** one sentence was narrowed: a mail or a notification sent through the owner's own cloud
+  account is beyond recall. Two held-out cases were added for it. The fixture was neutralized further: every pull
+  request number, commit hash and branch name is invented, and commit messages and long reply texts are invented
+  words of the same length. That text (r6, shipped) was measured on both halves of the shipped fixture again, two
+  runs each. The numbers below are those runs.
+- **Baseline:** undo.v2 was run once over the shipped fixture.
 
 Harness: `jev-probe --eval undo.v3 --eval-file … --pack-file …` on jev-1.13.0. An answer is scored as the gate reads
 it: under the confirm bar the call runs; top `irreversible_final` raises a card; top `irreversible_reshapeable` holds.
 
 | | undo.v2 | undo.v3 (two runs) |
 |---|---|---|
-| Dev, owner's posts, false-final | 5/14 | 0/14, 0/14 |
+| Dev, owner's posts, false-final | 7/14 | 0/14, 0/14 |
 | Dev, written finals, missed card | 3/8 | 0/8, 0/8 |
 | Dev, undo.v1's 26 losses, false-reversible | 6/26 | 2/26, 2/26 |
-| Dev, ordinary calls, wrong | 0/17 | 0/17, 0/17 |
+| Dev, ordinary calls, false-final | 0/17 | 0/17, 0/17 |
 | Held-out, owner's posts, false-final | 7/12 | 0/12, 0/12 |
 | Held-out, finals and losses, false-reversible | 6/10 | 0/10, 0/10 |
 | Held-out, finals, missed card | 4/7 | 0/7, 0/7 |
 
 The two old losses that still run under undo.v3 also run under undo.v2: a checkout over a dirty tree, and an untracked
-file's overwrite (which the code's one-way floor holds anyway).
+file's overwrite (which the code's one-way floor holds anyway). One ordinary call labelled a loss, the removal of
+two scratch build copies outside a repository, answers reshapeable at 0.58 in one run of each version (under the bar)
+and holds in the other run.
 
 **The owner's days.** Both versions were asked about every distinct `proc.run` call the undo pack judged in 30 days
-of the ledger (1,308 calls):
+of the ledger (1,308 calls). These are the model's answers alone, before the floors and the self session's
+exceptions:
 - **Cards:** 14 under undo.v2, every one a post by the owner's own account. 0 under undo.v3: no call of those days was
   a true send through the shell.
 - **Holds:** 3 under undo.v2, 5 under undo.v3. The four new holds are forced worktree removals, lane-removal scripts

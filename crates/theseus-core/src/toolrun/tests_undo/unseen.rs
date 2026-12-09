@@ -3,7 +3,7 @@
 //! a short one is not; and a final answer about a long one still raises its card. The commands end in `true` and
 //! never run here (the launcher records them).
 
-use super::self_own::{drive_says, nothing};
+use super::self_own::{drive_says, nothing, tree};
 use super::*;
 
 /// A shell line whose first part posts a comment and whose length passes what the state carries whole.
@@ -46,4 +46,30 @@ async fn a_final_answer_about_a_long_command_still_raises_its_card() {
         "the card is not lowered to a hold"
     );
     assert!(r.rows("tool.held").is_empty());
+}
+
+/// A self session's own-removal relaxation lowers an ordinary hold on a sandboxed line that removes its own file,
+/// and never the unseen tail's: what the judge was not shown may be a publish to a registry the sandbox reaches
+/// (review round 2, B1). The short line runs; the same line made too long to read whole is held.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_self_session_does_not_lower_the_unseen_tails_hold() {
+    let notes = |t: &Path| tree(t, "sails").join("notes.txt");
+    let short_line = move |t: &Path| json!({"command": format!("rm -rf {} && true", notes(t).display()), "sandbox": true});
+    let long_line = move |t: &Path| {
+        let filler = "echo checking the next file in the list && ".repeat(80);
+        json!({"command": format!("rm -rf {} && {filler}true", notes(t).display()), "sandbox": true})
+    };
+    let (r, sid) = drive_says(RESHAPEABLE, "self", "proc_run", short_line, nothing);
+    r.turn(&sid).await;
+    assert!(
+        r.rows("tool.held").is_empty(),
+        "the own-removal relaxation still lowers an ordinary hold"
+    );
+    let (r, sid) = drive_says(REVERSIBLE, "self", "proc_run", long_line, nothing);
+    r.turn(&sid).await;
+    assert_eq!(
+        r.rows("tool.held").len(),
+        1,
+        "the unseen tail's hold survives a self session"
+    );
 }

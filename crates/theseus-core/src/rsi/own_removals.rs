@@ -205,7 +205,10 @@ pub(crate) fn lowered(
     input: &Value,
     v: UndoVerdict,
 ) -> UndoVerdict {
-    if !v.holds() {
+    // A hold for the unseen tail (issue 97, `judge/undo/floor.rs` `unseen`) is never lowered: what the judge was not
+    // shown may be no removal at all, and a sandbox whose network reaches a package registry does not confine a
+    // publish the way it confines a removal.
+    if !v.holds() || v.unseen {
         return v;
     }
     let Some(own) = Own::of(rt, session) else {
