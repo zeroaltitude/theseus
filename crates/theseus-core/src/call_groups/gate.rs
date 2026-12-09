@@ -93,22 +93,20 @@ fn groups_of(groups: &[Group]) -> Vec<CallGroup> {
         .collect()
 }
 
-/// A program call as the gate judges it for a group: its plan's summary (each step and its resolved directory), and
-/// its environment's names and values (the state scrubs every secret value it knows).
+/// A program call as the gate judges it for a group, and as a group keeps its own call: one JSON object, so no two
+/// different calls read alike (review r2). `runs` is the plan's summary, each step with the directory it runs in,
+/// resolved; then the call's own `argv` or `command` or `steps` (each step's argv and directory) and `cwd`, as arrays and
+/// strings with their boundaries; and `env`, its names and values as an object. Null fields are left out. The state
+/// scrubs every secret value it knows.
 pub(crate) fn evidence(plan: &Plan, input: &Value) -> String {
-    let env: Vec<String> = input
-        .get("env")
-        .and_then(Value::as_object)
-        .map(|m| {
-            m.iter()
-                .map(|(k, v)| format!("{k}={}", v.as_str().unwrap_or_default()))
-                .collect()
-        })
-        .unwrap_or_default();
-    match env.is_empty() {
-        true => plan.summary.clone(),
-        false => format!("{} (with environment {})", plan.summary, env.join(" ")),
+    let mut e = serde_json::Map::new();
+    e.insert("runs".into(), Value::String(plan.summary.clone()));
+    for k in ["argv", "command", "steps", "cwd", "env"] {
+        if let Some(v) = input.get(k).filter(|v| !v.is_null()) {
+            e.insert(k.into(), v.clone());
+        }
     }
+    Value::Object(e).to_string()
 }
 
 /// The steering line's input for a program call, read before its plan reaches the job: its argv (or `command`), or its
@@ -166,4 +164,37 @@ fn covered(d: &Decision, g: &Group, tool: &str) -> Decision {
 /// Whether the session carries the `injection` flag: no group covers its calls.
 fn flagged(at: &At<'_>) -> bool {
     (at.labels)().is_some_and(|f| f.has(crate::content::Flag::Injection))
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+    use theseus_tools::Plan;
+
+    use super::evidence;
+
+    fn plan() -> Plan {
+        Plan {
+            summary: "run `bash -c x` in /w".into(),
+            ..Default::default()
+        }
+    }
+
+    /// Two environments whose names and values joined by spaces read alike stay apart, and so do two argvs whose
+    /// words joined read alike (review r2).
+    #[test]
+    fn calls_that_differ_never_read_alike() {
+        let a = json!({"command": "x", "env": {"A": "x", "B": "echo B=gh pr merge 7"}});
+        let b = json!({"command": "x", "env": {"A": "x B=echo", "B": "gh pr merge 7"}});
+        assert_ne!(evidence(&plan(), &a), evidence(&plan(), &b));
+        let a = json!({"argv": ["sh", "-c", "a b"]});
+        let b = json!({"argv": ["sh", "-c a", "b"]});
+        assert_ne!(evidence(&plan(), &a), evidence(&plan(), &b));
+        let a = json!({"steps": [{"argv": ["gh", "pr", "comment"], "cwd": "/r1"}]});
+        let b = json!({"steps": [{"argv": ["gh", "pr", "comment"], "cwd": "/r2"}]});
+        assert_ne!(evidence(&plan(), &a), evidence(&plan(), &b));
+        let v: serde_json::Value = serde_json::from_str(&evidence(&plan(), &a)).unwrap();
+        assert_eq!(v["runs"], "run `bash -c x` in /w");
+        assert!(v.get("env").is_none());
+    }
 }

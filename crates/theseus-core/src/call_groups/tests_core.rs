@@ -469,7 +469,10 @@ async fn a_steps_own_directory_and_the_environment_reach_the_judgment() {
         .find(|s| s.contains("PRRT_bravo"))
         .expect("the batch was judged");
     assert!(second.contains("other-repo"), "{second}");
-    assert!(second.contains("GH_REPO=example/other"), "{second}");
+    assert!(
+        second.contains("GH_REPO") && second.contains("example/other"),
+        "{second}"
+    );
 }
 
 /// Only the owner's own press makes a group: an agent's process may not, and no answer can widen the offer.

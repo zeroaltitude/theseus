@@ -11,8 +11,9 @@ it is and with the better one of issue 97, and neither depends on the other.
 A new Jev pack, asked about a program call (`proc.run`, one command or a batch's steps) and nothing else. Its state is
 the call's command whole (a `bash -c` script is read to its end, where the undo state clips each word at 200
 characters) and the groups standing in the call's conversation. For a group it is judged on what runs, as the owner's
-card shows it: the plan's summary (each step and the directory it runs in, resolved; `command` as the line it runs) and
-the call's environment, and the group keeps its own call in exactly those words. A state cut or dropped anywhere groups
+card shows it, as one JSON object so no two different calls read alike: the plan's summary (each step and the
+directory it runs in, resolved), the call's own `argv`/`command`/`steps` and `cwd` with their boundaries, and its `env`
+as an object; the group keeps its own call in exactly that form. A state cut or dropped anywhere groups
 nothing (its cap is 12,000 tokens), and a call too long to be shown whole as a group's call offers no group. Four
 questions:
 
