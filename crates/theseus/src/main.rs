@@ -42,6 +42,7 @@ mod herdr_slots;
 mod herdr_sync;
 mod herdr_up;
 mod history_search;
+mod hosts_cmd;
 mod import;
 mod import_sync;
 mod inspect_cmd;
@@ -525,6 +526,13 @@ enum Cmd {
     Google {
         #[command(subcommand)]
         cmd: google_cmd::GoogleCmd,
+    },
+    /// The work hosts: `list` (the default), `probe [NAME]`, and `install NAME`, run in your own
+    /// terminal with your own access to the host, which places Theseus's key with the forced command.
+    #[command(hide = true)]
+    Hosts {
+        #[command(subcommand)]
+        cmd: Option<hosts_cmd::HostsCmd>,
     },
     /// Server health: version, live profile, providers, sessions, turns, provider errors, token totals.
     #[command(display_order = 19)]
@@ -1619,6 +1627,7 @@ async fn run(cli: Cli) -> Result<()> {
         Cmd::Policy { cmd } => cmd::policy(c, json, cmd.unwrap_or(PolicyCmd::List)).await,
         Cmd::Aws { cmd } => cmd::aws(c, json, cmd).await,
         Cmd::Google { cmd } => google_cmd::run(c, json, cmd).await,
+        Cmd::Hosts { cmd } => hosts_cmd::run(c, json, cmd).await,
         Cmd::Ontology { cmd } => ontology::ontology(c, json, cmd.unwrap_or_default()).await,
         Cmd::Health => cmd::health(c, json).await,
         Cmd::Sessions { page, cmd } => cmd::sessions(c, json, page, cmd).await,

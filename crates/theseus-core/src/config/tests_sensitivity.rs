@@ -265,12 +265,16 @@ fn the_addresses_keep_the_code_and_only_the_closed_lists_are_weaker_than_main() 
             assert!(proof_reason(p, None, Some(v)).is_some(), "{p:?}");
         }
     }
+    // (D-A, issue 87) The owner's own press of Approve replaces the code for the host list, AWS
+    // and the budget lines (`press_replaces_code`): weaker than main's code by his signed word, and
+    // held by the press at the card, the answer and the write (`config_change::press`).
     let weaker: Vec<String> = all
         .iter()
         .filter(|(p, v)| {
             reason(p).is_some()
                 && !prompt_text(p)
                 && !dropped_by_his_word(p)
+                && !crate::config_change::press::press_replaces_code(p)
                 && proof_reason(p, None, Some(v)).is_none()
         })
         .map(|(p, _)| p.join("."))

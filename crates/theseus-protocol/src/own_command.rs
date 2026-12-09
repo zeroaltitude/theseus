@@ -123,6 +123,9 @@ pub const VERBS: &[Entry] = &[
     e("card", &[], Unserved),
     e("extend", &[], Unserved),
     e("google", &[], Unserved),
+    // The work hosts (issue 87): the list and the probe are reads; the install is the owner's, with his own access.
+    e("hosts", &["install"], Act),
+    e("hosts", &[], Unserved),
     e("import", &[], Unserved),
     e("mcp", &[], Unserved),
     e("policy", &[], Unserved),

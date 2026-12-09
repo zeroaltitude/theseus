@@ -263,6 +263,9 @@ fn base_paths(cfg: &crate::Config) -> (Vec<PathBuf>, Vec<PathBuf>) {
         // The key file of Theseus's own MCP server: whoever reads it is a
         // client of that server (2026-12-05).
         canon_path(state.join(MCP_SERVER_KEY)),
+        // The work hosts' directory (issue 87): the daemon's private ssh-agent's socket, which
+        // holds the hosts' keys, and the files that pin each host's key. No job reaches it.
+        canon_path(crate::hosts::dir(&state)),
         canon("~/.config/op"),
     ]);
     // The token file the daemon was given, by flag or by environment, the

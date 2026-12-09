@@ -31,7 +31,8 @@ fn request(question: &str, settled: &str) -> ConfirmRequest {
 }
 
 /// The longest card the daemon allows: twelve settings, each value as long as
-/// a card shows whole, before and after, a sensitive one, outside text read,
+/// a card shows whole, before and after, a budget line (it takes the owner's own
+/// press, issue 87), outside text read,
 /// and the longest reason.
 fn longest() -> (ConfirmRequest, Vec<String>) {
     let values: Vec<String> = (0..12).map(|i| format!("{i:x}").repeat(380)).collect();
@@ -106,7 +107,7 @@ fn the_longest_card_is_drawn_whole_in_messages_each_under_the_limit() {
         assert!(all.contains(&format!("{v}!")));
     }
     assert!(
-        all.contains("second proof") && all.contains("Take care"),
+        all.contains("own press of Approve, in person") && all.contains("Take care"),
         "{all}"
     );
     for raw in ["config.ack", "execution_id", "asked_by", "{\""] {

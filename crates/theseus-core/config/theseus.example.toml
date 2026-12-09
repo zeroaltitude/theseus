@@ -378,6 +378,7 @@ brave_api_key = "op://<your vault>/<Brave Search API key item>/notesPlain"   # w
 # mcp_server_key = "op://<your vault>/<MCP server key item>/password"   # the MCP server's key ([mcp_server])
 # sudo_password = "op://<your vault>/<sudo password item>/password"   # the password proc.sudo gives sudo ([sudo])
 # signing_passphrase = "op://<your vault>/<signing key item>/password"   # the signing key's passphrase, preset into gpg-agent ([signing])
+# work_host_key = "op://<your vault>/<ssh key item>/private key?ssh-format=openssh"   # the work hosts' private key, held by the daemon alone ([work_hosts])
 
 # ---------------------------------------------------------------- broker
 # What a job can get, plainly: only a secret a program's grant in this
@@ -1149,6 +1150,52 @@ keep_by_discord = true
 # [signing]
 # key = "0123456789ABCDEF0123456789ABCDEF01234567"   # the signing key's whole fingerprint
 # passphrase = "signing_passphrase"     # the [secrets] entry holding its passphrase; unset, a command signs only while your own unlock holds
+
+# ---------------------------------------------------------------- work hosts
+# The machines you own that Theseus may later send typed work to (builds,
+# tests, a gate, a command), each in its own table (docs/design/work-hosts.md).
+# No job is sent to a host yet: Theseus reaches each one with its runner's
+# probe alone, and health's hosts: line says what it found (its headroom, the
+# caps its user manager allows, "money lines inert at cost 0", a resource note
+# gone stale, and credential-class files in its login, by name only). The
+# daemon, never a job, connects: with a key from the vault held in its own
+# memory and a private ssh-agent under the state directory (no job reaches
+# it; no key is ever a file in your ssh directory), the host's key pinned by
+# its fingerprint, and a forced command on the host that serves the probe and
+# nothing else. `theseus hosts install <name>`, in your own terminal with your
+# own access, puts the runner and that line on the host and prints the
+# fingerprint for host_key. A change Theseus proposes to these tables, to AWS
+# or to any budget line is your own press of Approve, never words, an agent's
+# process or a channel. With no table here, nothing changes.
+# [work_hosts]
+# order = ["m1max", "workstation"]      # where a typed job goes when the call names no host
+# [work_hosts.m1max]
+# label = "the M1 Max build box"
+# reach = "ssh"                         # "ssh", or "local" (this machine)
+# address = "build.example.test"        # the host's name or address
+# user = "builder"                      # the login on the host
+# host_key = "SHA256:EWMzCOYfLsj6pwPUI39WiQAFovZlfJ1WCqkl0vhlXnw"   # its host key's fingerprint, pinned: any other key quarantines the host
+# credential = "work_host_key"          # the [secrets] entry holding the private key; no [broker] grant may name it
+# arch = "aarch64"                      # "aarch64" or "x86_64"
+# holds = "dedicated"                   # "dedicated" (kept for builds) or "personal" (anything else; always this machine)
+# kinds = ["build", "test", "clippy", "gate", "run"]   # the kinds of job it takes
+# fallback = "next"                     # when it is down or full: "next" (the next host, then this machine), "wait" or "refuse"
+# cpus = 10                             # the resource note: its declared capacity, which health checks against the probe
+# ram_gb = 30
+# disk_gb = 1000
+# plan_share = 0.85                     # the most of its RAM and CPU ever planned (default 0.85 dedicated, 0.6 personal)
+# disk_floor_gb = 120                   # under it no job starts there (default 50)
+# max_job_hours = 3                     # the longest a job's time limit may be (default 3)
+# starts_per_hour = 12                  # a notice past it (default 12)
+# slots = 3                             # used only when it cannot report its load or cap a job (default 2)
+# cost_usd_per_hour = 0.0               # 0 for a machine you own: the money lines below are inert, and health says so
+# monthly_budget_usd = 100              # the AWS lines, by the same names; they bind through cost_usd_per_hour
+# monthly_warn_usd = 50
+# hourly_alert_usd = 1.0
+# runaway_factor = 10.0                 # also brakes starts: past factor x starts_per_hour
+# [policy.hosts]                        # a host job's posture by "host:kind", then kind
+# build = "open"                        # build, test, clippy and gate run with no notice
+# run = "notify"                        # any other command gives a notice
 
 # ---------------------------------------------------------------- index
 # The index tender (M6): `theseus-index`, installed beside theseusd. It starts

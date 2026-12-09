@@ -138,6 +138,7 @@ impl Core {
             warm: Some(self.warmth.health()),
             cache: Some(self.cache_health()),
             threads: None,
+            hosts: self.tools.hosts.health(theseus_protocol::now_unix_ms()),
         }
     }
 

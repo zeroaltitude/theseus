@@ -423,6 +423,8 @@ pub struct ToolRuntime {
     pub sudo: crate::sudo::Board,
     /// The signing door's key and passphrase (issue 79): `crate::signing`.
     pub signing: crate::signing::Signing,
+    /// The work hosts, their keys' private agent and their probes (issue 87): `crate::hosts`.
+    pub hosts: Arc<crate::hosts::Hosts>,
     /// The configured profiles, each what it runs on: a check's `profile`
     /// names one (M5 28a).
     pub profiles: BTreeMap<String, crate::session::TargetRef>,
@@ -667,6 +669,7 @@ impl ToolRuntime {
             self_pr: Arc::new(crate::rsi::pr::Board::new(tmp.join("state"))),
             sudo: Default::default(),
             signing: Default::default(),
+            hosts: Default::default(),
             extend: Arc::new(crate::extend::Extensions::new(
                 tmp.join("extensions"),
                 vec![],
@@ -2244,6 +2247,7 @@ pub fn build_runtime(
     });
     let sudo = crate::sudo::Board::new(cfg, secrets.clone());
     let signing = crate::signing::Signing::new(cfg, secrets.clone());
+    let hosts = Arc::new(crate::hosts::Hosts::new(cfg, secrets.clone(), &state));
     // A program's name is resolved on the daemon's own PATH (theseus-dcy).
     let broker = Broker::new(&cfg.broker, secrets, std::env::var("PATH").ok());
     // web.search's key: its calls run at no looser a posture than the
@@ -2363,6 +2367,7 @@ pub fn build_runtime(
         self_pr,
         sudo,
         signing,
+        hosts,
         profiles: cfg
             .all_profiles()
             .iter()

@@ -1062,7 +1062,7 @@ async fn a_task_and_a_shared_place_cannot_propose() {
 async fn a_sensitive_change_is_asked_with_the_second_proof_marked() {
     let r = rig();
     for call in [
-        change("kernel.daily_spend_ceiling_usd", json!(300)),
+        change("sandbox.pids", json!(300)),
         change("mcp.servers.files", json!({"command": ["files-server"]})),
         change("policy.enforcement", json!("open")),
         change("discord.rest_proxy", json!("evil.test:80")),

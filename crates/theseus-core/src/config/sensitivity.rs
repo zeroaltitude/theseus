@@ -25,7 +25,7 @@
 //! index, or a renamed key reaches the same keys, and each is classified.
 
 /// A top-level table every key of which is sensitive, and why.
-pub const SENSITIVE_TABLES: [(&str, &str); 19] = [
+pub const SENSITIVE_TABLES: [(&str, &str); 20] = [
     ("policy", "what needs approval"),
     ("secrets", "where secrets come from"),
     ("sandbox", "the sandbox and the hosts it allows"),
@@ -59,6 +59,10 @@ pub const SENSITIVE_TABLES: [(&str, &str); 19] = [
     (
         "signing",
         "the key masked jobs may sign with, and the secret the daemon unlocks it with",
+    ),
+    (
+        "work_hosts",
+        "the machines Theseus may send work to, how it reaches them, and their ceilings",
     ),
 ];
 
@@ -129,11 +133,9 @@ pub const SPEND_REASON: &str = "a spending ceiling or budget";
 /// Why a key of the sandbox's kind is sensitive (`key_reason`).
 pub const SANDBOX_REASON: &str = "the sandbox, what may run, and the hosts it may reach";
 
-/// Whether a key (lower case) is a spending ceiling or budget.
+/// Whether a key (lower case) is a spending ceiling or budget: `config_change::press`'s, on the keel list.
 fn spend_key(k: &str) -> bool {
-    ["usd", "budget", "ceiling", "spend", "runaway"]
-        .iter()
-        .any(|s| k.contains(s))
+    crate::config_change::press::spend_key(k)
 }
 
 /// What the settings' own words say about a key, whatever its table: the
@@ -148,6 +150,7 @@ pub fn key_reason(key: &str) -> Option<&'static str> {
         || is("secrets")
         || is("env")
         || is("credentials")
+        || is("credential")
         || is("token")
         || is("key")
         || has("access_key")
@@ -426,6 +429,10 @@ pub fn proof_reason(
 ) -> Option<String> {
     if needs_fresh_proof(path, after) {
         return Some("who the owner is, or the second proof itself".into());
+    }
+    // (D-A) The owner's own press of Approve replaces the code for hosts, AWS and budgets.
+    if crate::config_change::press::press_replaces_code(path) {
+        return None;
     }
     let first = path.first()?.as_str();
     if KEPT_TABLES.contains(&first) {

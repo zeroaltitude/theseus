@@ -280,6 +280,8 @@ pub mod method {
         GOOGLE_AUTH_BEGIN = "google.auth.begin", GOOGLE_AUTH_FINISH = "google.auth.finish", GOOGLE_REVOKE = "google.revoke", GOOGLE_STATUS = "google.status",
         /// The calendars over a window, for the owner's page (`calendar::CalendarWindowResult`); its `calendar.changed` carries no content. The owner, in a private place.
         CALENDAR_WINDOW = "calendar.window",
+        /// Work hosts (issue 87, slice 2): the listed hosts with Theseus's public key and the runner, and a probe of one or all. The owner's.
+        HOSTS_LIST = "hosts.list", HOSTS_PROBE = "hosts.probe",
     }
 }
 

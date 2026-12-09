@@ -71,7 +71,7 @@ pub(super) fn prefixed(name: &str) -> bool {
         || name == method::LEDGER_VERIFY
         || name == method::CONFIG_HISTORY
         || name == method::CONFIG_WHOLE
-        || name == method::TOOL_DEFER
+        || super::hosts::routed(name)
         || name == method::FORECAST_CALIBRATION
         || name == method::TURN_INSPECT
         || name == method::PERSONA_LIST
@@ -186,8 +186,8 @@ impl Core {
         if name == method::LEDGER_VERIFY {
             return super::server::reply(self.ledger_verify(params).await?);
         }
-        if name == method::TOOL_DEFER {
-            return super::server::reply(self.tool_defer());
+        if super::hosts::routed(name) {
+            return self.rpc_hosts(name, params).await;
         }
         self.rpc_import(name, params, conn).await
     }

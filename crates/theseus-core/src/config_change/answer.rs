@@ -236,6 +236,8 @@ impl Core {
             (false, false) => proof_seam::Needs::of(&settings),
         };
         proof_seam::at_yes(&self.store, &a.correlation_id, needs)?;
+        // The owner's own press (D-A): the settings that really change, read again here.
+        super::press::at_yes(args, &settings)?;
         let (previous, copy) = write::keep_previous(&w.state, &now).map_err(|e| {
             format!("the previous settings could not be kept, so nothing was written: {e}")
         })?;

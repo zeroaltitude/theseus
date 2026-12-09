@@ -1,0 +1,128 @@
+#!/bin/sh
+# The work-host runner (issue 87, slice 2; docs/design/work-hosts.md). It lives on a work host
+# at ~/.theseus-runner/runner, where `theseus hosts install` copies it, and is the forced command
+# of Theseus's key there:
+#
+#     restrict,command="<home>/.theseus-runner/runner serve" <Theseus's public key>
+#
+# so whatever a client asks, only this starts, and it reads the request from
+# SSH_ORIGINAL_COMMAND. Slice 2 serves ONE verb, `probe`, given exactly: anything else, a second
+# word, a shell metacharacter, an empty request (an interactive login), is refused with exit 64
+# and nothing runs. Even with the key, there is no shell.
+#
+#   runner serve     the forced command: reads SSH_ORIGINAL_COMMAND, serves `probe` only
+#   runner probe     the probe, run directly (by the owner at install, or by the daemon for its
+#                    own machine, a `local` host)
+#
+# The probe prints ONE line of JSON and reads nothing but these: /proc/meminfo, /proc/pressure/
+# memory, /proc/loadavg, the CPU count, df of the login's home, the controllers the login's user
+# manager delegates, the runner's own sha256, and which credential-class files exist in the
+# login's home, by NAME only: no file is opened, read or listed beyond a test of its existence.
+#
+# This file is on the keel list (scripts/keel-guard.py): widening what it serves is the owner's.
+set -eu
+umask 077
+PATH=/usr/local/bin:/usr/bin:/bin
+export PATH
+LC_ALL=C
+export LC_ALL
+
+# Credential-class files, relative to the login's home: what a build running as this login could
+# read. Names only (question 3 of the design).
+CREDENTIAL_FILES='.ssh/id_rsa .ssh/id_ecdsa .ssh/id_ecdsa_sk .ssh/id_ed25519 .ssh/id_ed25519_sk .ssh/id_dsa
+.aws/credentials .aws/config .config/gh/hosts.yml .git-credentials .netrc .docker/config.json
+.kube/config .npmrc .pypirc .cargo/credentials.toml .cargo/credentials .config/gcloud/credentials.db
+.config/gcloud/application_default_credentials.json .gnupg/private-keys-v1.d .password-store
+.vault-token .terraform.d/credentials.tfrc.json'
+
+refuse() {
+	echo "theseus host runner: refused: $1" >&2
+	exit 64
+}
+
+num() { # the first field of a line, or null
+	case ${1:-} in
+	'' | *[!0-9.]*) printf 'null' ;;
+	*) printf '%s' "$1" ;;
+	esac
+}
+
+meminfo() { # kB of a /proc/meminfo field, or empty
+	awk -v k="$1:" '$1 == k { print $2; exit }' /proc/meminfo 2>/dev/null || true
+}
+
+caps() { # the controllers the login's user manager delegates, as a JSON list
+	uid=$(id -u)
+	f=/sys/fs/cgroup/user.slice/user-$uid.slice/user@$uid.service/cgroup.controllers
+	out=''
+	if [ -r "$f" ]; then
+		for c in $(cat "$f"); do
+			case $c in
+			memory | cpu) out="$out${out:+,}\"$c\"" ;;
+			esac
+		done
+	fi
+	printf '[%s]' "$out"
+}
+
+credentials() { # the credential-class files that exist, as a JSON list of names
+	out=''
+	for rel in $CREDENTIAL_FILES; do
+		if [ -e "$HOME/$rel" ]; then
+			out="$out${out:+,}\"$rel\""
+		fi
+	done
+	for pem in "$HOME"/.ssh/*.pem; do
+		[ -e "$pem" ] || continue
+		name=${pem##*/}
+		case $name in
+		*[!A-Za-z0-9._-]*) name='(a .pem file)' ;;
+		esac
+		out="$out${out:+,}\".ssh/$name\""
+	done
+	printf '[%s]' "$out"
+}
+
+probe() {
+	total=$(meminfo MemTotal)
+	avail=$(meminfo MemAvailable)
+	psi=''
+	if [ -r /proc/pressure/memory ]; then
+		psi=$(awk '$1 == "some" { sub("avg10=", "", $2); print $2; exit }' /proc/pressure/memory 2>/dev/null || true)
+	fi
+	load5=$(awk '{ print $2 }' /proc/loadavg 2>/dev/null || true)
+	cpus=$(getconf _NPROCESSORS_ONLN 2>/dev/null || nproc 2>/dev/null || true)
+	disk=$(df -Pk "$HOME" 2>/dev/null | awk 'NR == 2 { print $2, $4 }' || true)
+	disk_total=${disk% *}
+	disk_free=${disk#* }
+	[ -n "$disk" ] || { disk_total=''; disk_free=''; }
+	digest=$(sha256sum "$0" 2>/dev/null | awk '{ print $1 }' || true)
+	case $digest in
+	*[!0-9a-f]* | '') digest_json=null ;;
+	*) digest_json="\"$digest\"" ;;
+	esac
+	printf '{"runner":"theseus-host-runner","version":1,"digest":%s,"cpus":%s,"mem_total_kb":%s,"mem_available_kb":%s,"psi_some_avg10":%s,"load5":%s,"disk_total_kb":%s,"disk_free_kb":%s,"caps":%s,"credential_files":%s}\n' \
+		"$digest_json" "$(num "$cpus")" "$(num "$total")" "$(num "$avail")" "$(num "$psi")" \
+		"$(num "$load5")" "$(num "$disk_total")" "$(num "$disk_free")" "$(caps)" "$(credentials)"
+}
+
+case ${1:-} in
+serve)
+	[ "$#" -eq 1 ] || refuse "serve takes no argument"
+	# The request is the client's whole command line, as sshd passed it. Exactly one verb, as
+	# one word, is served; nothing is split, expanded or evaluated.
+	request=${SSH_ORIGINAL_COMMAND-}
+	case $request in
+	probe) probe ;;
+	'') refuse "no request: there is no shell here" ;;
+	*) refuse "only probe is served" ;;
+	esac
+	;;
+probe)
+	[ "$#" -eq 1 ] || refuse "probe takes no argument"
+	probe
+	;;
+*)
+	refuse "the verbs are serve (the forced command) and probe"
+	;;
+esac

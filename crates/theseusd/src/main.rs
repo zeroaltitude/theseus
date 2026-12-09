@@ -1319,6 +1319,9 @@ fn warm_after_serving(core: &Arc<Core>) {
     // The signing door and the key's preset (issue 79), when `[signing]`
     // names a key: gpg asked where the agent is, the door bound, the mask told.
     core.signing_after_serving();
+    // The work hosts (issue 87), when `[work_hosts]` lists any: the private agent started with
+    // their keys, and each host probed once in the background. No job is sent.
+    core.hosts_after_serving();
 }
 
 /// The owner's own instruction file's first start (`Core::own_file_first_start`).

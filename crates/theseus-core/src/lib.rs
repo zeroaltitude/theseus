@@ -68,6 +68,7 @@ pub mod google;
 pub mod graph;
 pub mod harness;
 pub mod history_tool;
+pub mod hosts;
 pub mod import;
 pub mod initiative;
 pub mod item_labels;

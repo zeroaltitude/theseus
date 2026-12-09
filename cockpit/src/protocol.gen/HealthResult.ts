@@ -17,6 +17,7 @@ import type { GoogleStatus } from "./GoogleStatus";
 import type { GrantStatus } from "./GrantStatus";
 import type { HarnessOnly } from "./HarnessOnly";
 import type { HealthImported } from "./HealthImported";
+import type { HostsHealth } from "./HostsHealth";
 import type { IndexHealth } from "./IndexHealth";
 import type { JudgeHealth } from "./JudgeHealth";
 import type { KernelStatus } from "./KernelStatus";
@@ -302,4 +303,9 @@ features?: Features,
  * while the day is at or past its ceiling, so health's first line says
  * so.
  */
-day_spend?: DayCeilingBudget, };
+day_spend?: DayCeilingBudget, 
+/**
+ * The work hosts (issue 87): each host's reach and headroom, and what health warns of; none
+ * when no host is listed.
+ */
+hosts?: HostsHealth, };

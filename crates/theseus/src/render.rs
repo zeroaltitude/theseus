@@ -1763,6 +1763,17 @@ fn push_accepted(o: &mut Vec<Line>, h: &theseus_protocol::HealthResult) {
     }
 }
 
+/// Health's `hosts:` line and its warnings (issue 87), as the daemon wrote them; nothing when no
+/// work host is listed.
+pub fn hosts_lines(h: Option<&theseus_protocol::hosts::HostsHealth>) -> Vec<String> {
+    h.map(|h| {
+        std::iter::once(h.line.clone())
+            .chain(h.warnings.iter().cloned())
+            .collect()
+    })
+    .unwrap_or_default()
+}
+
 /// `theseus health`: every line, `now_ms` for the ones that say how long ago.
 /// All `Plain`.
 #[expect(clippy::too_many_lines, reason = "shape budget: split it")]
@@ -1888,6 +1899,7 @@ pub fn health_lines(h: &theseus_protocol::HealthResult, now_ms: u64) -> Vec<Line
     for line in aws_lines(h.aws.as_ref(), now_ms)
         .into_iter()
         .chain(google::google_lines(h.google.as_ref()))
+        .chain(hosts_lines(h.hosts.as_ref()))
     {
         push(o, Tag::Plain, &line);
     }

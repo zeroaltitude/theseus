@@ -58,6 +58,7 @@ pub mod fan_out;
 pub mod flow;
 pub mod github;
 pub mod google;
+pub mod hosts;
 pub mod import;
 pub mod index;
 pub mod initiative;
@@ -455,6 +456,9 @@ facts![
     disk::DiskLow<'static>,
     disk::DiskBelowFloor<'static>,
     disk::DiskOk<'static>,
+    hosts::HostReached<'static>,
+    hosts::HostUnreachable<'static>,
+    hosts::HostKeyMismatch<'static>,
     signing::SigningReady<'static>,
     signing::SigningPreset<'static>,
     signing::SigningSigned<'static>,

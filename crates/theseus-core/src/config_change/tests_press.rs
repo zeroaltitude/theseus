@@ -13,7 +13,8 @@ use crate::owner_proof::{Footing, Proofs};
 use crate::tests_m3::{rpc_as, surface};
 
 /// A sensitive setting that asks for a code, or a window of the place.
-const CEILING: &str = "kernel.daily_spend_ceiling_usd";
+/// A sensitive setting that keeps the code (the sandbox; budget lines take the owner's press since D-A).
+const CEILING: &str = "sandbox.pids";
 /// The owner's Discord id, as the rig's `[places] owner` has it.
 const OWNER: &str = "4100000000000000001";
 
@@ -96,7 +97,7 @@ async fn a_press_inside_the_window_makes_the_change_with_no_code() {
     let before = r.core.proofs.status().windows;
     let q = ask(&r, CEILING, json!(300)).await;
     press(&r, &q, None).await.unwrap();
-    assert!(r.file_text().contains("daily_spend_ceiling_usd"));
+    assert!(r.file_text().contains("pids"));
     assert!(!waiting(&r, &q));
     assert_eq!(r.rows("owner.proof.window_used").len(), 1);
     assert_eq!(r.core.proofs.status().windows, before, "no window moved");

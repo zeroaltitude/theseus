@@ -291,6 +291,11 @@ A wake is a turn scheduled for a time; a reminder is a wake that posts a note.
   Its `secrets` line also says the daemon's own vault reads today (`vault today: 9 runs of op, 14 entries read (automatic
   reads stay within 2000 a day)`), when the next try of a failing entry is, and, when the retries stopped at the day's
   ceiling, why and when they start again (after midnight, or when Theseus is next started).
+- **`hosts`**: the work hosts the config lists (issue 87; `docs/design/work-hosts.md`). `theseus hosts` lists them,
+  with each one's pinned key and last probe; `theseus hosts probe [NAME]` probes one or all (the runner's `probe`
+  alone: its reach, headroom and caps); `theseus hosts install NAME`, run in your own terminal with your own access
+  to the host, copies the runner there, places Theseus's public key in the login's `authorized_keys` with the forced
+  command, prints the host key's fingerprint for `host_key`, and probes. No job is sent to a host yet.
 - **`self`**: self-improvement: what Theseus changed about itself, halt and resume. `theseus self log`; `self halt`; `self patterns [--top N]` (the pattern miner's recurring tool-call sequences, read-only).
 - **`rpc`**: send a raw JSON-RPC request. `theseus rpc health`.
 - **`help`**: print the command list or a command's help. `theseus help ask`.
