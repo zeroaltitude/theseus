@@ -23,7 +23,7 @@ const GUEST: u64 = 900_000_000_000_000_404;
 struct Line {
     w: tokio::io::WriteHalf<tokio::io::DuplexStream>,
     r: tokio::io::Lines<BufReader<tokio::io::ReadHalf<tokio::io::DuplexStream>>>,
-    next: i64,
+    next: u64,
 }
 
 impl Line {
@@ -64,7 +64,7 @@ impl Line {
     }
 
     /// The answers to every request sent, in any order.
-    async fn answers(mut self) -> usize {
+    async fn answers(mut self) -> u64 {
         let mut n = 0;
         while n < self.next - 1 {
             let l = self.r.next_line().await.unwrap().unwrap();
@@ -72,7 +72,7 @@ impl Line {
                 n += 1;
             }
         }
-        usize::try_from(n).unwrap()
+        n
     }
 }
 
