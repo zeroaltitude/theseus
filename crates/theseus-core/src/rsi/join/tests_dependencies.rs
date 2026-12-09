@@ -187,7 +187,7 @@ async fn a_lock_file_that_cannot_be_read_is_held() {
     );
 }
 
-/// **KEY (review round 1): the other L1 builds of a branch's code get the same refusal as its
+/// **KEY (review round 1): the other launched builds of a branch's code get the same refusal as its
 /// gate**: the planted revert's tests and the install's build ask for the packages of the tree's
 /// lock files before they run, so a dependency that may not be fetched stops there with the
 /// reason, and nothing is run. (A dependency that may be fetched is bound to the cache the
@@ -199,8 +199,8 @@ async fn the_planted_revert_and_the_install_ask_for_the_packages_too() {
     let mut place = f.place;
     let cfg = crate::sandbox::SandboxConfig::default();
     let sandbox = crate::sandbox::Sandbox::new(&cfg, &[std::path::PathBuf::from("/work")], &[]);
-    let jail = crate::rsi::jail::Jail::new(Arc::new(sandbox));
-    place.jail = Some(jail.clone());
+    let launcher = crate::rsi::launch::Launcher::new(Arc::new(sandbox));
+    place.launcher = Some(launcher.clone());
     let t = crate::rsi::tree::open(&place, "git-crate", 1_792_000_000_000).unwrap();
     std::fs::write(
         t.dir.join("Cargo.lock"),
@@ -213,9 +213,9 @@ async fn the_planted_revert_and_the_install_ask_for_the_packages_too() {
     )
     .unwrap();
     // On a blocking thread, as the pipeline calls them.
-    let (p2, t2, j2) = (place.clone(), t.clone(), jail.clone());
+    let (p2, t2, j2) = (place.clone(), t.clone(), launcher.clone());
     let planted = tokio::task::spawn_blocking(move || {
-        super::planted::in_l1(&j2, &p2, &t2, "all()").unwrap_err()
+        super::planted::on_the_machine(&j2, &p2, &t2, "all()").unwrap_err()
     })
     .await
     .unwrap();

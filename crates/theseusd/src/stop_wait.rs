@@ -136,7 +136,8 @@ impl Watch {
 }
 
 /// A test's plant (a debug build's `THESEUS_TEST_SELF_JOB`): a self build's command, the variable's shell text,
-/// started at serving through the gate's own launcher (`Jail::run`, in L1, waited for on the blocking pool), as
+/// started at serving through the gate's own launcher (`Launcher::run`, on the machine under the self build's
+/// mask, waited for on the blocking pool), as
 /// the self pipeline starts its gate; serving waits until its run is going (at most 10 s). With
 /// `THESEUS_TEST_SELF_JOB_LOCK`, a join lock at that directory is taken first and released after, as the join holds
 /// its lock across its gate. What it does not hold: the pipeline before the gate (its tree, its trees lock,
@@ -145,11 +146,11 @@ pub async fn planted_self_job(core: &Arc<theseus_core::Core>, state_dir: &std::p
     #[cfg(debug_assertions)]
     if let Ok(body) = std::env::var("THESEUS_TEST_SELF_JOB") {
         use std::ffi::OsString;
-        use theseus_core::rsi::jail::{Jail, Job};
         use theseus_core::rsi::join::lock;
+        use theseus_core::rsi::launch::{Job, Launcher};
         use theseus_core::rsi::tree::{Place, Tree};
         let root = state_dir.join("planted-self-job");
-        let jail = Jail::new(core.tools.sandbox.clone());
+        let launcher = Launcher::new(core.tools.sandbox.clone());
         let lock_dir = std::env::var_os("THESEUS_TEST_SELF_JOB_LOCK").map(std::path::PathBuf::from);
         tokio::spawn(async move {
             for d in ["repo", "state", "tree", "target"] {
@@ -176,7 +177,7 @@ pub async fn planted_self_job(core: &Arc<theseus_core::Core>, state_dir: &std::p
                 repo: root.join("repo"),
                 state: root.join("state"),
                 env: Vec::new(),
-                jail: None,
+                launcher: None,
                 notify: None,
                 stop: None,
                 owner: None,
@@ -191,7 +192,7 @@ pub async fn planted_self_job(core: &Arc<theseus_core::Core>, state_dir: &std::p
                 limit: Duration::from_secs(3600),
             };
             tracing::info!("planted self job: started");
-            let _ = jail.run(&place, job).await;
+            let _ = launcher.run(&place, job).await;
             tracing::info!("planted self job: its result came back");
             if let Some(h) = held {
                 let _ = h.release("planted");

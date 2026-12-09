@@ -17,11 +17,13 @@
 //!   `CARGO_TARGET_DIR`, no compiler wrapper, and none of the daemon's own
 //!   `THESEUS_*` variables. When main has `scripts/may-build.sh`, the gate
 //!   waits until it says yes (that script is main's, and runs at L0).
-//!   **The gate runs the branch's code in L1** (theseus-pw1q.21.1): a place
-//!   made by a daemon carries a [`Jail`], and the gate, in the view
-//!   `sandbox::self_build_view` gives it, can write only the tree and its
-//!   build tree, reaches no network, and sees nothing of Theseus's floor or
-//!   the sealed sets. A place with no jail (a test's stand-in gate) runs at L0.
+//!   **The gate runs the branch's code on the machine** (issue 96): a place
+//!   made by a daemon carries a [`Launcher`], and the gate runs as the
+//!   daemon's user under the mask `sandbox::Sandbox::self_build_mask` gives
+//!   it: the machine as any build sees it, with Theseus's floor, the sealed
+//!   sets and the daemon's socket covered, the loop's git directory and
+//!   main's gate read-only, and of the loop's own directory only its tree. A
+//!   place with no launcher (a test's stand-in gate) runs a plain child.
 //! - [`push`] pushes only to `refs/heads/self/*` on the named remote, never
 //!   main and never forced, after the scrub: every line the branch adds and
 //!   every commit message is read by the daemon's scrubber (each secret it
@@ -47,7 +49,7 @@ use anyhow::{anyhow, bail, Context, Result};
 use theseus_kernel::children::{self, Kind};
 use theseus_kernel::patience::{Cut, Patience};
 
-use super::jail::{Jail, Job};
+use super::launch::{Job, Launcher};
 
 /// Where self branches are built: the repo they are cut from, the state dir
 /// their trees live under, and any environment every git call and the gate
@@ -57,9 +59,9 @@ pub struct Place {
     pub repo: PathBuf,
     pub state: PathBuf,
     pub env: Vec<(OsString, OsString)>,
-    /// L1, where the branch's code runs: always in a daemon, none in a test
-    /// that stands in for the gate.
-    pub jail: Option<Jail>,
+    /// Where the branch's code runs (on the machine, under the self build's
+    /// mask): always in a daemon, none in a test that stands in for the gate.
+    pub launcher: Option<Launcher>,
     /// Where the gate's inform notices go (a wait for may-build that has
     /// lasted a window). None in a test's place: no notice, never an error.
     pub notify: Option<Notify>,
@@ -268,14 +270,16 @@ pub(super) fn could_not_run(text: &str) -> bool {
 }
 
 impl Place {
-    /// L1 for the branch's code. A place with none runs a stand-in at L0
-    /// in this crate's own tests; anywhere else it is an error, so a self
-    /// build never runs outside L1.
-    pub fn jail(&self) -> Result<Option<&Jail>> {
-        match &self.jail {
-            Some(j) => Ok(Some(j)),
+    /// The launcher for the branch's code. A place with none runs a stand-in
+    /// as a plain child in this crate's own tests; anywhere else it is an
+    /// error, so a self build never runs without the self build's mask.
+    pub fn launcher(&self) -> Result<Option<&Launcher>> {
+        match &self.launcher {
+            Some(l) => Ok(Some(l)),
             None if cfg!(test) => Ok(None),
-            None => bail!("a self build runs in L1, and this place has no sandbox to run it in"),
+            None => bail!(
+                "a self build runs under the self build's mask, and this place has no launcher"
+            ),
         }
     }
 
@@ -859,7 +863,7 @@ pub async fn gate_with_benches(p: &Place, tree: &Tree) -> Result<Gated> {
 }
 
 /// The tests `expr` names, alone, in the tree: what a red suite's failures get once more
-/// (`rerun`). The gate's own way of running them (L1 in a daemon, nice 19, the tree's own build
+/// (`rerun`). The gate's own way of running them (the launcher in a daemon, nice 19, the tree's own build
 /// folder, which the gate's run left built), without its other phases. Its exit and its log,
 /// kept beside the gate's. The tree stays for as long as it runs (`tree_lease`).
 pub async fn rerun_tests(p: &Place, tree: &Tree, expr: &str) -> Result<(Option<i32>, PathBuf)> {
@@ -894,7 +898,7 @@ pub(super) async fn rerun_tests_named(
     ]
     .map(OsString::from)
     .to_vec();
-    let status = match p.jail()? {
+    let status = match p.launcher()? {
         Some(j) => {
             let mut argv: Vec<OsString> = vec!["nice".into(), "-n".into(), "19".into()];
             if on_path("ionice") {
@@ -909,9 +913,9 @@ pub(super) async fn rerun_tests_named(
                 log: &log,
                 limit: GATE_SILENCE,
             };
-            j.run(p, job).await.map_err(|e| {
-                e.context("the tests did not run in L1, and a self build never runs at L0")
-            })?
+            j.run(p, job)
+                .await
+                .map_err(|e| e.context("the tests did not run"))?
         }
         None => {
             run_niced_command(p, tree, &command, &log, Bound::Silence(GATE_SILENCE), true).await?
@@ -969,8 +973,8 @@ async fn gate_with(p: &Place, tree: &Tree, benches: bool) -> Result<Gated> {
             unrunnable: *infra,
         }));
     }
-    let status = match p.jail()? {
-        Some(j) => jailed(j, p, tree, &script, &log, benches).await,
+    let status = match p.launcher()? {
+        Some(l) => launched(l, p, tree, &script, &log, benches).await,
         None => {
             run_niced(
                 p,
@@ -1015,10 +1019,10 @@ async fn gate_with(p: &Place, tree: &Tree, benches: bool) -> Result<Gated> {
     }))
 }
 
-/// Main's gate in L1: the same command line as `run_niced`'s, over the
-/// self-build view, with the variables the gate reads and no others.
-async fn jailed(
-    jail: &Jail,
+/// Main's gate on the machine: the same command line as `run_niced`'s, under
+/// the self build's mask, with the variables the gate reads and no others.
+async fn launched(
+    launcher: &Launcher,
     p: &Place,
     tree: &Tree,
     script: &Path,
@@ -1045,9 +1049,10 @@ async fn jailed(
         log,
         limit: GATE_SILENCE,
     };
-    jail.run(p, job)
+    launcher
+        .run(p, job)
         .await
-        .map_err(|e| e.context("the gate did not run in L1, and a self build never runs at L0"))
+        .map_err(|e| e.context("the gate did not run"))
 }
 
 /// What the wait for may-build measures time with: the real clock, or a
@@ -1165,8 +1170,8 @@ pub(super) fn wait_notice_for_test(slug: &str, log: &str) -> String {
 }
 
 /// The phase a gate log was last in, as a stop says it: its last `gate: `
-/// line, or that the log has none yet. The stop at L0 and the stop in a
-/// daemon's jail say it the same way.
+/// line, or that the log has none yet. The stop of a test's stand-in and the
+/// stop of a daemon's launcher say it the same way.
 pub(super) fn phase_note(log: &Path) -> String {
     let last = std::fs::read_to_string(log).ok().and_then(|text| {
         text.lines()
@@ -1262,7 +1267,7 @@ async fn run_niced_command(
         .context("the gate could not start")?;
     let pid = child.id();
     // The log's length is the gate's sign of life: the same bound as a
-    // jailed run's, `theseus_kernel::patience` (theseus-x1zz8). A predicate
+    // launched run's, `theseus_kernel::patience` (theseus-x1zz8). A predicate
     // keeps the hard clock instead, so its caller's loop stays responsive.
     let ms = u64::try_from(limit.as_millis()).unwrap_or(u64::MAX);
     let t0 = std::time::Instant::now();

@@ -96,7 +96,7 @@ pub(super) fn fixture_full(gate: &str, may: Option<&str>) -> Fixture {
             repo: root.join("repo"),
             state,
             env: hermetic(),
-            jail: None,
+            launcher: None,
             notify: None,
             stop: None,
             // The fixture's process owns its trees, as a daemon's does; a core over the same state shares it.

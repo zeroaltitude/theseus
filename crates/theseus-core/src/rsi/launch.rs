@@ -1,19 +1,26 @@
-//! Where a self branch's code runs (theseus-pw1q.21.1; RSI loop 1, §4.2):
-//! in L1, always. A branch is unreviewed code until the join accepts it, and
-//! its gate, its tests, its `build.rs` and its scripts run as the operator's
-//! uid; at L0 that code could read a sealed holdout set (theseus-pw1q.5) or
-//! the store. [`Jail`] is the one launcher: the branch's gate, the planted
-//! revert's test runs, the merge gate with its benches, auto-revert's gate and
-//! the install's build all come through it, over [`Sandbox::self_build_view`]
-//! (the tree and its build tree read-write, no network, the floor hidden).
+//! Where a self branch's code runs (issue 96; the owner, 2026-12-09: "no more sandbox for self
+//! improvement builds"): **on the machine, as the daemon's user**, like any build of the
+//! repository. [`Launcher`] is the one launcher: the branch's gate, the planted revert's test runs,
+//! the second look, the base-red run, the merge gate with its benches, auto-revert's gate, the
+//! join's count and the install's build all come through it, and each runs in the loop's own tree
+//! with its own build tree, under the mask `sandbox::Sandbox::self_build_mask` gives it (the light
+//! mask every shell child of the daemon has, with the loop's git directory and main's gate shown
+//! read-only and of the loop's own directory only what the build needs:
+//! `sandbox/self_build.rs` says what and why).
 //!
-//! A [`Place`] carries a jail in a daemon (`Board::place`); a test's place has
-//! none and runs its stand-in gate at L0, as before. Nothing falls back: a
-//! host that cannot run L1 builds nothing (`rsi::pr` asks first), and a job
-//! that cannot start in L1 is an error here, never an L0 run.
+//! This module was `rsi/jail.rs` until issue 96: an L1 launcher, whose view was a different machine
+//! from the one the code runs on (root's files as the overflow uid, a private process table, no
+//! network, its own `/tmp` and devices), and which required L1 or refused to build at all
+//! (`rsi::pr` asked first). Both are gone: nothing asks whether L1 can run, and a host that can
+//! make the light mask, as every host that runs a shell command of the daemon's can, builds. What
+//! is left of the jail is what is still used: one launcher, its job, its two bounds (silence and
+//! the clock), its log.
 //!
-//! Main's `may-build.sh` still runs at L0 beside the daemon: it is main's own
-//! reviewed script, and it only reads the machine's load.
+//! A [`Place`] carries a launcher in a daemon (`Board::place`); a test's place has none and runs
+//! its stand-in gate as a plain child, as before.
+//!
+//! Main's `may-build.sh` runs beside the daemon, outside this launcher: it is main's own reviewed
+//! script, and it only reads the machine's load.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -21,18 +28,19 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{bail, Context, Result};
-use theseus_kernel::job::L1;
-use theseus_kernel::probe_run::{self, Logged};
+use theseus_kernel::machine_run;
+use theseus_kernel::mask::MaskSpec;
+use theseus_kernel::probe_run::Logged;
 
 use super::deps::Packages;
 use super::tree::{phase_note, Place, Tree};
 use crate::sandbox::Sandbox;
 use crate::sandbox::{self_build_env, SelfBuild};
 
-/// The most of each stream `Jail::run_clocked` keeps.
+/// The most of each stream `Launcher::run_clocked` keeps.
 pub const CLOCKED_OUTPUT: usize = 64 * 1024;
 
-/// What a clocked job did (`Jail::run_clocked`).
+/// What a clocked job did (`Launcher::run_clocked`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Clocked {
     /// Its exit status; none when a signal ended it.
@@ -41,22 +49,22 @@ pub struct Clocked {
     pub cut: bool,
 }
 
-/// L1 for a daemon's self builds.
+/// The launcher of a daemon's self builds: on the machine, under the self build's mask.
 #[derive(Clone)]
-pub struct Jail {
+pub struct Launcher {
     sandbox: Arc<Sandbox>,
 }
 
-impl std::fmt::Debug for Jail {
+impl std::fmt::Debug for Launcher {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("Jail")
+        f.write_str("Launcher")
     }
 }
 
 /// One command of a self build.
 pub struct Job<'a> {
     pub tree: &'a Tree,
-    /// More read-only files the command needs (main's copy of the gate).
+    /// More files the command reads and must not write (main's copy of the gate).
     pub ro: Vec<PathBuf>,
     pub argv: Vec<OsString>,
     /// Variables beside `sandbox::self_build_env`'s.
@@ -65,44 +73,29 @@ pub struct Job<'a> {
     pub limit: Duration,
 }
 
-impl Jail {
+impl Launcher {
     pub fn new(sandbox: Arc<Sandbox>) -> Self {
         Self { sandbox }
     }
 
-    /// Why L1 cannot run a self build on this host, or `None`: the same
-    /// refusal health shows for L1 (a daemon that runs as root, theseus-pv6i).
-    pub fn refusal(&self) -> Option<String> {
-        self.sandbox.refusal().map(str::to_string)
-    }
-
-    /// The view and the environment `j` runs in: the self-build view over
-    /// this daemon's floor, and the whole of the command's environment.
-    pub fn prepare(&self, p: &Place, j: &Job<'_>) -> (L1, Vec<(String, String)>) {
-        let (view, env, _pin) = self.prepare_held(p, j);
-        (view, env)
+    /// The mask and the environment `j` runs under: the self build's mask over this daemon's floor,
+    /// and the whole of the command's environment.
+    pub fn prepare(&self, p: &Place, j: &Job<'_>) -> (MaskSpec, Vec<(String, String)>) {
+        let (mask, env, _pin) = self.prepare_held(p, j);
+        (mask, env)
     }
 
     fn prepare_held(
         &self,
         p: &Place,
         j: &Job<'_>,
-    ) -> (L1, Vec<(String, String)>, Option<Packages>) {
+    ) -> (MaskSpec, Vec<(String, String)>, Option<Packages>) {
         let repo = theseus_tools::paths::canonical_best_effort(&p.repo);
         let home = crate::config::expand("~");
-        // The packages the pipeline fetched for this tree's lock files, whichever
-        // tree they were fetched for (`deps::provide`, keyed by the lock files'
-        // content): the only thing of the registries this view sees, and it
-        // still has no network.
+        // The packages the pipeline fetched for this tree's lock files, whichever tree they were
+        // fetched for (`deps::provide`, keyed by the lock files' content): cargo and npm read them
+        // as their home and cache, and still fetch nothing themselves.
         let packages = Packages::of(p, j.tree);
-        let view = self.sandbox.self_build_view(&SelfBuild {
-            tree: &j.tree.dir,
-            target: &j.tree.target,
-            repo: &repo,
-            ro: &j.ro,
-            home: &home,
-            packages: packages.as_ref().map(|k| k.dir.as_path()),
-        });
         let mut env = self_build_env(&home, &j.tree.target);
         env.extend(j.env.iter().cloned());
         env.extend(p.env.iter().map(|(k, v)| {
@@ -113,19 +106,31 @@ impl Jail {
         }));
         // Last, so nothing before it names another cache for cargo or npm.
         env.extend(packages.iter().flat_map(Packages::env));
-        (view, env, packages)
+        let mask = self.sandbox.self_build_mask(
+            &SelfBuild {
+                tree: &j.tree.dir,
+                target: &j.tree.target,
+                repo: &repo,
+                state: &p.state,
+                read_only: &j.ro,
+                packages: packages.as_ref().map(|k| k.dir.as_path()),
+            },
+            &env,
+        );
+        (mask, env, packages)
     }
 
-    /// Run the command in L1 and wait, on the calling thread (which lives as
-    /// long as the job: the init dies with the thread that spawned it). Its
-    /// exit code; a deadline or a start that failed is an error.
-    pub fn run_blocking(&self, p: &Place, j: &Job<'_>) -> Result<Option<i32>> {
-        let (view, env, _packages) = self.prepare_held(p, j);
-        let argv: Vec<String> = j
-            .argv
+    fn argv(j: &Job<'_>) -> Vec<String> {
+        j.argv
             .iter()
             .map(|a| a.to_string_lossy().into_owned())
-            .collect();
+            .collect()
+    }
+
+    /// Run the command on the machine and wait, on the calling thread. Its exit code; a stop at its
+    /// limit or a start that failed is an error.
+    pub fn run_blocking(&self, p: &Place, j: &Job<'_>) -> Result<Option<i32>> {
+        let (mask, env, _packages) = self.prepare_held(p, j);
         let log = std::fs::File::create(j.log).context("opening the build's log")?;
         let ms = u64::try_from(j.limit.as_millis()).unwrap_or(u64::MAX);
         let Logged {
@@ -134,7 +139,7 @@ impl Jail {
             failed,
             silent_ms,
             ..
-        } = probe_run::run_logged(&view, &argv, &j.tree.dir, env, log, ms);
+        } = machine_run::run_logged(&mask, &Self::argv(j), &j.tree.dir, env, log, ms);
         if timed_out {
             // Both sides of this join carry something the stop needs: x1zz8's
             // distinction between a silent build and one still printing at its
@@ -164,18 +169,12 @@ impl Jail {
     /// stream cut there is followed in the log by a line of this code's saying so, and the result says it too
     /// (`Clocked::cut`), which nothing the job prints can set.
     pub fn run_clocked(&self, p: &Place, j: &Job<'_>) -> Result<Clocked> {
-        let (view, env, _packages) = self.prepare_held(p, j);
-        let argv: Vec<String> = j
-            .argv
-            .iter()
-            .map(|a| a.to_string_lossy().into_owned())
-            .collect();
+        let (mask, env, _packages) = self.prepare_held(p, j);
         let ms = u64::try_from(j.limit.as_millis()).unwrap_or(u64::MAX);
-        let (r, cut) = probe_run::run_with(
-            &view,
-            &argv,
+        let (r, cut) = machine_run::run_with(
+            &mask,
+            &Self::argv(j),
             (j.tree.dir.as_path(), env),
-            "self-build",
             ms,
             CLOCKED_OUTPUT,
         );
@@ -206,7 +205,7 @@ impl Jail {
 
     /// `run_blocking` on the blocking pool.
     pub async fn run(&self, p: &Place, j: Job<'_>) -> Result<Option<i32>> {
-        let (jail, place) = (self.clone(), p.clone());
+        let (launcher, place) = (self.clone(), p.clone());
         let (tree, log) = (j.tree.clone(), j.log.to_path_buf());
         let owned = (j.ro, j.argv, j.env, j.limit);
         tokio::task::spawn_blocking(move || {
@@ -218,7 +217,7 @@ impl Jail {
                 log: &log,
                 limit: owned.3,
             };
-            jail.run_blocking(&place, &job)
+            launcher.run_blocking(&place, &job)
         })
         .await
         .context("the build's thread failed")?
