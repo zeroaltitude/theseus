@@ -169,7 +169,7 @@ fn an_overlaid_directory_takes_the_childs_writes_and_keeps_none() {
     let spec = MaskSpec {
         overlay: vec![Overlay {
             dir: cache.clone(),
-            scratch,
+            scratch: scratch.clone(),
         }],
         ..MaskSpec::default()
     };
@@ -195,4 +195,10 @@ fn an_overlaid_directory_takes_the_childs_writes_and_keeps_none() {
         "REAL-CONFIG"
     );
     assert!(!cache.join("made").exists());
+    // The overlay leaves its work directory mode 000 (the kernel's `work/work`): opened up, so the
+    // test's temporary directory, and the gate's around it, can be removed.
+    use std::os::unix::fs::PermissionsExt;
+    for d in ["work/work", "work"] {
+        let _ = std::fs::set_permissions(scratch.join(d), std::fs::Permissions::from_mode(0o700));
+    }
 }
