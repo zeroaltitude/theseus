@@ -157,7 +157,7 @@ async fn a_self_builders_sandboxed_command_keeps_one_directory_and_builds_in_it(
 
 /// No other principal's call gets it, nor a self session whose tree is not open; the folder is not
 /// made for them. A self session's call at L0 does get it (issue 96: its commands run on the
-/// machine, and cargo builds in its own folder there as it did in L1).
+/// machine, and cargo builds in its own folder there as it did in L1; watched since issue 99).
 #[tokio::test]
 async fn only_a_self_builders_sandboxed_command_with_an_open_tree_gets_the_folder() {
     let kept = Arc::new(Kept::default());
@@ -172,7 +172,7 @@ async fn only_a_self_builders_sandboxed_command_with_an_open_tree_gets_the_folde
     assert!(first.env.iter().all(|(k, _)| k != "CARGO_TARGET_DIR"));
     assert!(!builder_dir::root_in(&state(&r)).exists(), "none made");
 
-    // A self session's call at L0 builds in its folder too, and is masked as a self command.
+    // A self session's call at L0 builds in its folder too, under the light mask, watched (issue 99).
     r.turn(&sid, "proc_run", built(&t.dir, false)).await;
     let l0 = kept.args.lock().unwrap()[1].clone();
     assert!(l0.sandbox.is_none());
@@ -185,9 +185,13 @@ async fn only_a_self_builders_sandboxed_command_with_an_open_tree_gets_the_folde
         "{:?}",
         l0.env
     );
+    assert!(l0.mask.is_some(), "a self command keeps the light mask");
     assert!(
-        l0.mask.is_some_and(|m| !m.read_only.is_empty()),
-        "a self command's mask"
+        l0.env
+            .iter()
+            .any(|(k, v)| k == theseus_kernel::machine_run::MARK && v.starts_with("command-")),
+        "a self command carries its run's mark: {:?}",
+        l0.env
     );
 
     // A self session whose item has no open tree.

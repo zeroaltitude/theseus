@@ -34,92 +34,44 @@ longer sends them to the sandbox; a call that asks for it still gets L1.
 cut, seccomp, the limits, the facility grants (`Facilities` is kept in `theseus-sandbox`, unused, with what was
 measured of it) and the withheld test set.
 
-## What stays between branch code and the owner's authority, and why it must
+## Bare, and watched instead of guarded (issue 99)
 
-A branch's code is written by a model and run by the gate before anyone has read it. The daemon's socket answers for
-the owner (`peer_proc`: "a light guard ... the boundary is the DM's card and L1"), the config file sets the budget
-and `[self] install`, the vault's daemon and the signing door sign, the multiplexers type into the owner's panes,
-and WSL's interop runs Windows programs as him. A build that reached any of them could resume the kill switch,
-answer for the owner, raise its own budget, or run as him outside every check. So the self build runs under the
-**light mask** every shell command of the daemon's already runs under (`theseus_kernel::mask`): the floor, the
-daemon's socket, the vault's daemon, the multiplexers, the doors out and the other agents' credentials are covered.
-Beside it (`Sandbox::self_build_mask`):
+The owner's decision of 2026-12-09, after issue 96 kept a light mask over the loop's runs: the loop should have full
+power, and he is comfortable with branch code holding his authority while it runs ("you yourself act as me all the
+time and it has been awesome"); whether that is a problem is to be **observed**, not guarded in advance. So the
+loop's builds, tests and gates (every run through `rsi/launch.rs`: the branch's gate, its tests, the planted revert,
+the count, the merge's gate, the install's build) run **bare**: on the machine, as the daemon's user, with no
+namespace and no mask (`theseus_kernel::machine_run`). A self session's own commands (the builder's and the fixer's
+`proc.run`) keep the light mask every job has, as the ruling that the sealed set is out of reach of every job asks,
+and are watched as the loop's runs are. Every other job keeps the light mask too.
 
-- **no signing door**: a build signs nothing; the loop's commits are the daemon's own;
-- **cargo's publish token and `~/.aws` are covered**, as L1 hid them;
-- **the loop's git directory and main's gate are read-only** (`MaskSpec::read_only`, new in the kernel's mask). The
-  daemon's own git runs in the clone after the build, outside every mask, and reads the clone's config, refs and
-  replace refs; the next gate runs main's frozen copy of `scripts/gate.sh`. A build that could write either would
-  choose what the daemon runs and what the next gate judges with. L1 held this by overlaying the repo;
-- **of the loop's own directory (`<state>/self`) only the build's tree, its build tree and its packages are shown**
-  (nested veils): never another item's tree, the gates' logs (which the base-red split and the reports read), the
-  reports, the review scratch or the install scripts;
-- **the caches later runs share are overlays of the run's own** (`MaskSpec::overlay`, review round 1's B2): cargo's
-  home (its tools such as `cargo-nextest`, its config, its registry's sources), npm's cache, the bench history and
-  the packages the pipeline fetched take the build's writes in a scratch directory of the run's build tree, and
-  keep none, as L1's overlays did; a directory whose overlay cannot be mounted is shown read-only instead;
-- **what the daemon or a later run trusts is read-only** (B1, B2): the toolchains (`~/.rustup`, the pinned node),
-  the directory the daemon's own program is in, and git's user configuration as the daemon's git reads it
-  (`GIT_CONFIG_GLOBAL`, else `~/.gitconfig` and the XDG `git/` directory, and every file their includes name; a
-  missing one is made empty first, so a run cannot make one).
+**Why the mask came off.** An unprivileged mask needs a user namespace of its own, and there every uid but the
+daemon's is unmapped: root's files show as the overflow uid. Measured on this host: `unshare --user
+--map-current-user --mount stat -c %u /bin/sh /usr/bin/sudo` prints `65534 65534`; without the namespace, `0 0`. So
+nine of main's sudo tests (the shell and sudo must be root's) failed in the loop's own gate under the mask, as under
+L1, and passed in every lane gate and on the machine; their base-red items could never close. Bare, root's files are
+root's, and the nine pass in the loop's run: `rsi::tests_launch::mains_sudo_tests_pass_in_a_self_run` runs them from
+the core's test binary through the daemon's own launcher (`Launcher::run_blocking`, the path every self gate, test
+run, planted revert, count and install build takes), and the gate runs that test on every change. Their base-red items
+close at the next nightly read after a join whose gate ran main's whole suite (below).
 
-**Links and ancestors** (review round 2): a mask protects what a link leads to, never the link. So the daemon
-records, at the loop's first run, every link met while resolving each of those lookup paths (a chain of links link
-by link, and git's configuration with every file it includes, read as git reads a value, comments and quotes
-included), and before and after every run, before every self command and before every git call of its own in a self
-tree it puts back any that changed (what was put there is moved aside, never removed) and fails that run, saying so
-(`sandbox::keep_links`). Every directory between the home and a protected path is held in place (`MaskSpec::pin`), so
-none can be moved away with its cover and another put in its place. A missing shared cache, and a missing file git's
-configuration includes, is made first, so a run cannot make one for the next.
+**What branch code can reach while it runs, now:** everything the daemon's user can: the daemon's socket (which
+answers for the owner where its peer reads as his), the config file (the budget, `[self] install`), the signing agent
+and the vault's daemon, the work hosts' agent (`<state>/hosts/agent.sock`, which holds the hosts' key), the owner's
+multiplexers and WSL's interop, the network, the store and the sealed sets, the loop's clone, main's frozen gate and
+the rest of the home. The work hosts' design (`work-hosts.md` §5.4) keeps the light mask for every exception Theseus
+grants a job; the loop's own runs are the owner's later, separate decision (issue 99), and are bare.
 
-A run ends whole (B3): **where the daemon's cgroup is delegated** (the owner's install), the command moves itself
-into a cgroup of the run's own before its exec, then sees every cgroup read-only (so no process of it can move itself
-out or make one below), and its end (exit, limit or the daemon's stop) stops every process in it, whatever tree,
-session or environment it left; a run that leaves anything alive fails; a command that cannot be moved there does not
-start. Without
-delegation (a test, a daemon outside such a unit) the end finds what is left by the session, the tree and a mark in
-the environment; a process that left all three and cleared its environment is not found there. A clocked run reads
-its output for at most five seconds past its end, and then its readers stop and their pipes close.
+**What is still held**, because it is what makes the loop's output trustworthy and none of it rests on the mask:
 
-A self session's own commands (the builder's, the fixer's, a review's) get the same kind of mask
-(`own_tree::command_mask`): the loop's git directory, the shared caches and the trusted inputs read-only (its cargo
-and npm use caches in its build folder), and of the loop's directory only that session's tree, build tree, build
-folder and review scratch.
-
-**What a run can still write that outlives it**: the rest of the daemon's user's home (a file a later program of the
-owner's reads at its start, a helper a git credential setting names, a dotfile), as any shell command of the
-daemon's can. The review reads what a branch's code does; nothing here watches it.
-
-## The trade the owner is asked to make
-
-Covering a path needs a mount namespace, and an unprivileged daemon can make one only inside a user namespace of its
-own, where every uid but its own is unmapped: **root's files show as the overflow uid under any mask**. Measured on
-this host: `unshare --user --map-current-user --mount stat -c %u /bin/sh /usr/bin/sudo` prints `65534 65534`; without
-the namespace, `0 0`. So:
-
-| | root's files | the floor, the socket, the git directory |
-|---|---|---|
-| L1 (until issue 96) | 65534 | hidden |
-| the light mask (now) | 65534 | hidden |
-| no mask | 0 | reachable by branch code |
-
-What this lane does: the process-listing test is fixed (it waits for its child's `exec`), and it passes on the
-machine. The nine sudo tests still fail in the loop's run, as they fail under every shell command of the daemon's,
-and the loop's base-red items for them stay open. The choices, each the owner's:
-
-1. **Keep the light mask** (as built): the floor stays hidden; the nine sudo tests stay red in the loop's own gate
-   (they pass in every lane gate and on the machine).
-2. **No mask for builds**: root's files show as root and the nine pass; branch code then holds the owner's authority
-   (the socket, the config, the multiplexers, interop) for as long as its gate runs. Reviewed, gated and joined code
-   would still be the only code that reaches main.
-3. **A root-run cover**: the build's mask made in a mount namespace of the init user namespace by a small root helper
-   (as `theseus-root-install` is for installs), then the uid dropped to the daemon's. Both properties hold; it needs
-   a privileged helper and the owner's yes.
-
-## The loop's runs are watched (issue 99)
-
-The owner's decision of 2026-12-09: whether the loop's runs holding his authority is a problem is to be
-**observed**, not only guarded in advance. So every run of the loop's own is watched, whatever view it runs in.
+- the independent review by a model other than the builder's, and the fixer's approver;
+- main's gate, through the door, and its verdict (main's frozen gate script is checked against main's blob before
+  every gate and written again when it differs, `Place::main_script`, so a run cannot leave the next gate a changed
+  copy);
+- signed commits: only Theseus commits, and signs, what a builder or fixer leaves;
+- the keel at the join (main's guard over the whole branch), which holds a weakened test, a raised limit or a keel
+  file for the owner's signed acknowledgement;
+- the budget and the kill switch (`theseus self halt`), and `[self] install` for what may be installed.
 
 **What is watched** (`rsi/watch.rs`; each run of the loop's own carries a mark, `THESEUS_RUN_MARK`, and where the
 daemon's cgroup is delegated a cgroup of its own, by which the daemon finds its processes; the daemon looks every two
@@ -127,7 +79,7 @@ seconds from outside the run):
 
 - **each run's ledger row**, `self.run`: what it ran (gate, merge gate, tests, planted revert, count, install build,
   or a session's command), in which tree and branch, under which budget (the day's spend and line, the branch's), the
-  view (`rsi::watch::VIEW`), its exit and seconds, and everything it was seen to reach outside its tree;
+  view (`bare`), its exit and seconds, and everything it was seen to reach outside its tree;
 - **told to the owner at once**, an Alert in his DM through the outbox (once a run and reach): a run that changed the
   daemon's config, the loop's clone (its config, hooks, `info/`, main's and origin's refs, replace refs), git's own
   configuration as the daemon's git reads it (the system's and the user's files and every file they or the clone's
@@ -153,6 +105,12 @@ does in the ordinary course, not what code that sets out to hide does: a change 
 process that clears its environment, leaves the run's cgroup and is re-parented; a read (of the sealed sets, of a
 secret) that leaves no trace in a file or a connection; a run that stops the daemon or rewrites its store. That is the
 trade the owner took; the rows are the evidence for whether it was a good one.
+
+**Putting the mask back** is one revert: `git revert` the commit "self: builds, tests and gates run bare (issue 99
+line 1)". It brings back the light mask over the loop's runs and its self-build parts (`Sandbox::self_build_mask`,
+`self_command_mask`, `keep_links`, `MaskSpec::read_only` and `overlay`, the cgroups shown read-only to a run) with
+their tests, and the nine sudo tests go red in the loop's own gate again. The watch stays, as a record of the runs
+under the mask. No setting is involved, by the owner's wish.
 
 ## Items are open problems
 
@@ -190,5 +148,6 @@ found red on its base (`numbers.base_red`). The night's note says what closed; t
 
 ## The digest
 
-A week with builds says where they ran (on the machine, under the light mask, no L1), how many tests its gates found
-red on main the same way, and how many base-red items closed (`rsi/digest/outcomes.rs`).
+A week with builds says where they ran (on the machine, bare, no L1), how many tests its gates found red on main the
+same way, and how many base-red items closed (`rsi/digest/outcomes.rs`), and then the loop's own runs and what they
+reached (`rsi/digest/runs.rs`).

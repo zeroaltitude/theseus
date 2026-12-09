@@ -6,13 +6,13 @@
 //! - **The counter is main's**, pinned to the join's base: the blob `<base>:scripts/stats.py`,
 //!   frozen under `<state>/self/gates/`, never the branch's copy nor the merged tree's.
 //! - **It runs through the daemon's launcher**, as every command in a join's tree does
-//!   (`Place::launcher`: on the machine, under the self build's mask), with the tree its one lasting
+//!   (`Place::launcher`: on the machine, bare and watched), with the tree its one lasting
 //!   write: the build directory it is given is a throwaway one, never the gate's (`Tree::target`), and
 //!   is removed after it. Its two runs (`--range`, then `--count-head`) share one
 //!   limit, on the clock.
 //! - **Containment is the whole tree, read from the file system** ([`stats_tree`]): no git reads the
 //!   tree's files for the count, so the count runs nothing the tree's attributes select (a filter, a
-//!   diff driver) outside the self build's mask. Before and after the counter, every path is taken with its kind, bits
+//!   diff driver) outside the launcher's run. Before and after the counter, every path is taken with its kind, bits
 //!   and content; nothing but STATS.md may differ, and it must be a plain file of UTF-8 text no
 //!   larger than [`STATS_MAX`].
 //! - **The fold reads no attributes from the tree**: the blob is written from the bytes checked, the
@@ -320,7 +320,6 @@ fn run(
                 &Job {
                     kind: "count",
                     tree: job,
-                    ro: vec![frozen.to_path_buf()],
                     argv,
                     env: Vec::new(),
                     log: &log,

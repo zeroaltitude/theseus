@@ -167,8 +167,8 @@ impl Outcomes {
         if self.built > 0 {
             // Issue 96: where the week's builds ran, and what that showed of main.
             out.push_str(&format!(
-                "- Where they run: on the machine, as the daemon's user, under the light mask, since \
-                 issue 96 (builds before it ran in L1). \
+                "- Where they run: on the machine, as the daemon's user, bare (no mask) since issue \
+                 99, watched (below); in L1 before issue 96. \
                  Tests red on main the same way, by the gates: {}; base-red items closed because \
                  main's whole suite ran their test at a join: {}.\n",
                 self.base_red_tests, self.base_reds_closed

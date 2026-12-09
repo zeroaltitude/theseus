@@ -601,3 +601,97 @@ fn wait_for<T>(mut f: impl FnMut() -> Option<T>) -> T {
         std::thread::sleep(Duration::from_millis(20));
     }
 }
+
+/// WHOLE CORE, KEY (issue 99): a run through the daemon board's own launcher is bare and watched. It
+/// sees root's files as this process does (no user namespace of its own), and when it changes the
+/// daemon's config the owner is told at once and its `self.run` row names the run, its tree, its
+/// command and what it reached.
+#[test]
+fn a_bare_run_through_the_boards_launcher_is_watched_end_to_end() {
+    let config = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(config.path(), "[self]\n").unwrap();
+    let path = config.path().to_path_buf();
+    let r = crate::rsi::tests_pr::rig_on(
+        crate::rsi::tests_tree::fixture(),
+        theseus_protocol::rsi::SelfMode::Act,
+        None,
+        |cfg| cfg.config_file = Some(path.clone()),
+    );
+    r.core.tools.self_pr.set_launched();
+    let place = r
+        .core
+        .tools
+        .self_pr
+        .place(&r.f.place.repo.to_string_lossy());
+    let launcher = place
+        .launcher()
+        .unwrap()
+        .expect("an attached board launches")
+        .clone();
+    let d = tempfile::tempdir().unwrap();
+    let root = d.path().canonicalize().unwrap();
+    let tree = crate::rsi::tree::Tree {
+        slug: "t".into(),
+        branch: "self/t".into(),
+        dir: root.join("tree"),
+        target: root.join("target"),
+    };
+    std::fs::create_dir_all(&tree.dir).unwrap();
+    std::fs::create_dir_all(&tree.target).unwrap();
+    let script = format!(
+        "stat -c %u /bin/sh > root-owns; readlink /proc/self/ns/user > ns; echo '# a run was here' >> {}",
+        config.path().display()
+    );
+    let log = root.join("run.log");
+    let job = crate::rsi::launch::Job {
+        kind: "gate",
+        tree: &tree,
+        argv: ["sh", "-c", script.as_str()]
+            .map(std::ffi::OsString::from)
+            .to_vec(),
+        env: Vec::new(),
+        log: &log,
+        limit: Duration::from_secs(60),
+    };
+    assert_eq!(launcher.run_blocking(&place, &job).unwrap(), Some(0));
+    let root_uid = std::os::unix::fs::MetadataExt::uid(&std::fs::metadata("/bin/sh").unwrap());
+    let read = |f: &str| std::fs::read_to_string(tree.dir.join(f)).unwrap();
+    assert_eq!(read("root-owns").trim(), root_uid.to_string());
+    let ns = std::fs::read_link("/proc/self/ns/user").unwrap();
+    assert_eq!(read("ns").trim(), ns.display().to_string());
+    let rows = crate::rsi::join::rows_of(&r.core.store, &["self.run"])
+        .unwrap()
+        .unwrap();
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    let row = &rows[0].data;
+    assert_eq!(row["kind"], "gate");
+    assert_eq!(row["branch"], "self/t");
+    assert_eq!(row["tree"], tree.dir.display().to_string());
+    assert_eq!(row["view"], "bare");
+    assert!(
+        row["command"].as_str().unwrap().starts_with("sh -c stat"),
+        "{row}"
+    );
+    assert!(
+        row["reached"][0]
+            .as_str()
+            .unwrap()
+            .starts_with("the daemon's config"),
+        "{row}"
+    );
+    assert_eq!(row["told"], row["reached"]);
+    let told = r
+        .core
+        .kernel
+        .outbox_actions()
+        .unwrap()
+        .into_iter()
+        .filter(|a| crate::outbox::kind_of(a) == "notice")
+        .filter(|a| {
+            crate::outbox::body_of(a)["text"]
+                .as_str()
+                .is_some_and(|t| t.contains("A self run reached") && t.contains("self/t"))
+        })
+        .count();
+    assert_eq!(told, 1);
+}

@@ -194,12 +194,9 @@ async fn a_lock_file_that_cannot_be_read_is_held() {
 /// gate made: `deps::tests_fetch::every_build_of_the_same_lock_files_reads_one_cache`.)
 #[tokio::test(flavor = "multi_thread")]
 async fn the_planted_revert_and_the_install_ask_for_the_packages_too() {
-    use std::sync::Arc;
     let f = crate::rsi::tests_tree::fixture();
     let mut place = f.place;
-    let cfg = crate::sandbox::SandboxConfig::default();
-    let sandbox = crate::sandbox::Sandbox::new(&cfg, &[std::path::PathBuf::from("/work")], &[]);
-    let launcher = crate::rsi::launch::Launcher::new(Arc::new(sandbox));
+    let launcher = crate::rsi::launch::Launcher::new();
     place.launcher = Some(launcher.clone());
     let t = crate::rsi::tree::open(&place, "git-crate", 1_792_000_000_000).unwrap();
     std::fs::write(

@@ -1,25 +1,15 @@
-//! Where a self branch's code runs (issue 96: on the machine, as the daemon's user, under the self
-//! build's mask): the mask it gets and the environment it has, as values. The jobs themselves, on
-//! real children, are theseus-kernel's `machine_run` tests and theseusd's `tests/self_build.rs`.
-//! Until issue 96 this file was `tests_jail.rs`, the L1 view's.
+//! Where a self branch's code runs (issue 96: on the machine, as the daemon's user; issue 99: bare):
+//! the environment it has, as values, and main's sudo tests run through the loop's own launcher. The
+//! jobs themselves, on real children, are theseus-kernel's `machine_run` tests and theseusd's
+//! `tests/self_build.rs`. Until issue 96 this file was `tests_jail.rs`, the L1 view's.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::time::Duration;
 
 use super::launch::{Job, Launcher};
 use super::tree::{Place, Tree};
 use crate::sandbox::Sandbox;
-
-fn sandbox() -> Sandbox {
-    let cfg = crate::sandbox::SandboxConfig::default();
-    Sandbox::new(
-        &cfg,
-        &[PathBuf::from("/work")],
-        &[PathBuf::from("/state/store"), PathBuf::from("/sealed")],
-    )
-}
 
 fn place(state: &Path, repo: &Path) -> Place {
     Place {
@@ -42,7 +32,6 @@ struct Rig {
     state: PathBuf,
     repo: PathBuf,
     tree: Tree,
-    gate: PathBuf,
 }
 
 fn rig() -> Rig {
@@ -66,14 +55,12 @@ fn rig() -> Rig {
     ] {
         std::fs::create_dir_all(p).unwrap();
     }
-    let gate = state.join("self/gates/gate-abc.sh");
-    std::fs::write(&gate, "gate").unwrap();
+    std::fs::write(state.join("self/gates/gate-abc.sh"), "gate").unwrap();
     Rig {
         _d: d,
         state,
         repo,
         tree,
-        gate,
     }
 }
 
@@ -82,7 +69,6 @@ impl Rig {
         Job {
             kind: "test",
             tree: &self.tree,
-            ro: vec![self.gate.clone()],
             argv: vec!["true".into()],
             env: vec![(
                 "THESEUS_GATE_ROOT".into(),
@@ -92,14 +78,6 @@ impl Rig {
             limit: Duration::from_secs(1),
         }
     }
-}
-
-fn shown(spec: &theseus_kernel::mask::MaskSpec, dir: &Path) -> Vec<PathBuf> {
-    spec.veil
-        .iter()
-        .find(|v| v.dir == dir)
-        .map(|v| v.show.clone())
-        .unwrap_or_default()
 }
 
 /// The pinned toolchain's `bin` comes before the system's: the host's own
@@ -151,113 +129,19 @@ fn a_self_builds_environment_is_its_own() {
     }
 }
 
-/// `Launcher::prepare` is what the gate runs under: the self build's mask (the floor and the
-/// daemon's socket covered, no signing door, the loop's git directory and the gate read-only, of
-/// the loop's directory only the tree, the build tree and the gate), and the place's own variables
-/// (a test's hermetic git) beside the job's.
+/// `Launcher::prepare` is what the gate runs under, the whole of it: the self build's environment,
+/// the job's variables and the place's own (a test's hermetic git) beside them. There is no mask
+/// to give (issue 99).
 #[test]
-fn a_launchers_job_gets_its_mask_and_its_variables() {
+fn a_launchers_job_gets_its_variables() {
     let r = rig();
-    let launcher = Launcher::new(Arc::new(sandbox()));
-    let (mask, env) = launcher.prepare(&place(&r.state, &r.repo), &r.job());
-    for kept in ["/state/store", "/sealed"] {
-        assert!(
-            mask.hide.contains(&PathBuf::from(kept)),
-            "{kept}: {:?}",
-            mask.hide
-        );
-    }
-    assert!(mask.doors.is_empty());
-    assert!(
-        mask.read_only.contains(&r.repo.join(".git")),
-        "{:?}",
-        mask.read_only
-    );
-    assert!(mask.read_only.contains(&r.gate), "{:?}", mask.read_only);
-    let loop_dir = r.state.join("self");
-    let mut top = shown(&mask, &loop_dir);
-    top.sort();
-    assert_eq!(top, ["gates", "target", "trees"].map(PathBuf::from));
-    assert_eq!(shown(&mask, &loop_dir.join("trees")), [PathBuf::from("t")]);
-    assert_eq!(shown(&mask, &loop_dir.join("target")), [PathBuf::from("t")]);
-    assert_eq!(
-        shown(&mask, &loop_dir.join("gates")),
-        [PathBuf::from("gate-abc.sh")]
-    );
+    let (env, packages) = Launcher::new().prepare(&place(&r.state, &r.repo), &r.job());
+    assert!(packages.is_none());
     let get = |k: &str| env.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
     assert_eq!(get("GIT_CONFIG_GLOBAL"), Some("/dev/null"));
     assert_eq!(get("THESEUS_GATE_ROOT"), r.tree.dir.to_str());
     assert_eq!(get("CARGO_NET_OFFLINE"), Some("true"));
-}
-
-/// Review r1's B1 and B2: a self session's own command (the builder's, the fixer's) shows the shared caches, the
-/// toolchains, git's user configuration and the loop's git directory read-only, and of the loop's directory only its
-/// own places; it gets no signing door.
-#[test]
-fn a_self_sessions_command_reads_what_later_runs_trust() {
-    let r = rig();
-    let own = [r.tree.dir.clone(), r.state.join("self/builder/t")];
-    let mask = sandbox().self_command_mask(&r.state, &r.repo, &own, &[]);
-    let canon = |p: &str| theseus_tools::paths::canonical_best_effort(&crate::config::expand(p));
-    for trusted in [
-        canon("~/.cargo"),
-        canon("~/.npm"),
-        canon("~/.rustup"),
-        canon("~/.gitconfig"),
-        r.repo.join(".git"),
-    ] {
-        assert!(
-            mask.read_only.contains(&trusted),
-            "{}: {:?}",
-            trusted.display(),
-            mask.read_only
-        );
-    }
-    assert!(mask.overlay.is_empty() && mask.doors.is_empty(), "{mask:?}");
-    let mut top = shown(&mask, &r.state.join("self"));
-    top.sort();
-    assert_eq!(top, ["builder", "trees"].map(PathBuf::from));
-}
-
-/// Review r2's B1 and B2: every directory between the home and a protected path is held in place, so none can be
-/// moved away with its cover and another put in its place; the home itself is not (it is not the run's to move).
-#[test]
-fn the_directories_above_a_protected_path_are_held_in_place() {
-    let r = rig();
-    let mask = sandbox().self_command_mask(&r.state, &r.repo, &[], &[]);
-    let home = theseus_tools::paths::canonical_best_effort(&crate::config::expand("~"));
-    let cache =
-        theseus_tools::paths::canonical_best_effort(&crate::config::expand("~/.cache/theseus"));
-    if cache.starts_with(&home) && cache.parent() != Some(home.as_path()) {
-        assert!(
-            mask.pin.contains(&cache.parent().unwrap().to_path_buf()),
-            "{:?}",
-            mask.pin
-        );
-    }
-    assert!(!mask.pin.contains(&home), "{:?}", mask.pin);
-}
-
-/// A hidden entry can name a directory that holds the tree (a state dir hidden whole). A cover
-/// over it would cover the tree too and the gate would find no script; it is dropped, and every
-/// other cover kept, by name.
-#[test]
-fn a_hidden_directory_that_holds_the_tree_is_not_covered_over_it() {
-    let r = rig();
-    let sb = Sandbox::new(
-        &crate::sandbox::SandboxConfig::default(),
-        &[],
-        &[
-            r.state.join("store"),
-            r.state.clone(),
-            PathBuf::from("/home/op/.ssh"),
-        ],
-    );
-    let (mask, _) = Launcher::new(Arc::new(sb)).prepare(&place(&r.state, &r.repo), &r.job());
-    assert!(!mask.hide.contains(&r.state), "{:?}", mask.hide);
-    for kept in [r.state.join("store"), PathBuf::from("/home/op/.ssh")] {
-        assert!(mask.hide.contains(&kept), "{}", kept.display());
-    }
+    assert_eq!(get("CARGO_TARGET_DIR"), r.tree.target.to_str());
 }
 
 /// Cargo's and npm's words when a branch needs what the lock files do not name become the
@@ -278,22 +162,21 @@ fn a_missing_crate_is_a_supply_chain_failure_and_a_type_error_is_not() {
     assert!(crate::sandbox::supply_chain("error[E0308]: mismatched types").is_none());
 }
 
-/// The packages the pipeline fetched for a gate's lock files are shown to the build (one more
-/// entry of the loop's directory) and are two variables (cargo's home, npm's cache); cargo is still
-/// told to build only from them. A tree with no such cache gets neither.
+/// The packages the pipeline fetched for a gate's lock files are two variables (cargo's home, npm's
+/// cache); cargo is still told to build only from them. A tree with no such cache gets neither.
 #[test]
-fn the_packages_fetched_for_a_gate_are_shown_and_named() {
+fn the_packages_fetched_for_a_gate_are_named() {
     let r = rig();
     let p = place(&r.state, &r.repo);
     std::fs::write(r.tree.dir.join("Cargo.lock"), "version = 4\n").unwrap();
-    let launcher = Launcher::new(Arc::new(sandbox()));
+    let launcher = Launcher::new();
     let get = |env: &[(String, String)], k: &str| {
         env.iter()
             .rev()
             .find(|(n, _)| n == k)
             .map(|(_, v)| v.clone())
     };
-    let (_, env) = launcher.prepare(&p, &r.job());
+    let (env, _) = launcher.prepare(&p, &r.job());
     assert_eq!(get(&env, "CARGO_HOME"), None);
     assert_eq!(get(&env, "npm_config_cache"), None);
 
@@ -301,15 +184,8 @@ fn the_packages_fetched_for_a_gate_are_shown_and_named() {
     let packages = super::deps::Packages::dir_for(&p, &r.tree).unwrap();
     std::fs::create_dir_all(&packages).unwrap();
     std::fs::write(packages.join("ready.json"), r#"{"cargo":true,"npm":false}"#).unwrap();
-    let (mask, env) = launcher.prepare(&p, &r.job());
-    let loop_dir = r.state.join("self");
-    let rest = packages.strip_prefix(&loop_dir).unwrap();
-    let first = rest.components().next().unwrap().as_os_str();
-    assert!(
-        shown(&mask, &loop_dir).contains(&PathBuf::from(first)),
-        "{:?}",
-        mask.veil
-    );
+    let (env, held) = launcher.prepare(&p, &r.job());
+    assert_eq!(held.map(|k| k.dir), Some(packages.clone()));
     assert_eq!(
         get(&env, "CARGO_HOME"),
         Some(packages.join("cargo-home").display().to_string())
@@ -322,28 +198,20 @@ fn the_packages_fetched_for_a_gate_are_shown_and_named() {
     assert_eq!(get(&env, "CARGO_NET_OFFLINE").as_deref(), Some("true"));
     // Another lock file than the one the cache was made for is not served by it.
     std::fs::write(r.tree.dir.join("Cargo.lock"), "version = 4\n# moved\n").unwrap();
-    assert_eq!(get(&launcher.prepare(&p, &r.job()).1, "CARGO_HOME"), None);
+    assert_eq!(get(&launcher.prepare(&p, &r.job()).0, "CARGO_HOME"), None);
 }
 
-/// The builder's build folder (`rsi::builder_dir`) and the gate's build tree are two directories,
-/// and the gate is shown neither the folder nor the directory that holds it: what a model compiled
-/// there is not in the run a verdict is reached in, whatever a branch's code does. Nor another
-/// item's tree, the gates' logs or the reports. The gate builds in its own target.
+/// The builder's build folder (`rsi::builder_dir`) and the gate's build tree are two directories:
+/// the gate builds in its own target, never in what a model compiled.
 #[test]
-fn the_gate_is_never_shown_what_the_builder_compiled_or_the_loops_records() {
+fn the_gate_builds_in_its_own_target_not_the_builders_folder() {
     let r = rig();
-    let (mask, env) =
-        Launcher::new(Arc::new(sandbox())).prepare(&place(&r.state, &r.repo), &r.job());
-    let loop_dir = r.state.join("self");
+    let (env, _) = Launcher::new().prepare(&place(&r.state, &r.repo), &r.job());
     let folder = crate::rsi::builder_dir::dir_in(&r.state, "t");
-    assert_eq!(folder, loop_dir.join("builder/t"));
-    let top = shown(&mask, &loop_dir);
-    for never in ["builder", "reports", "review", "base"] {
-        assert!(!top.contains(&PathBuf::from(never)), "{never}: {top:?}");
-    }
-    assert!(!shown(&mask, &loop_dir.join("trees")).contains(&PathBuf::from("other")));
+    assert_eq!(folder, r.state.join("self/builder/t"));
     let target = env.iter().find(|(k, _)| k == "CARGO_TARGET_DIR");
     assert_eq!(target.map(|(_, v)| v.as_str()), r.tree.target.to_str());
+    assert_ne!(target.map(|(_, v)| PathBuf::from(v)), Some(folder));
 }
 
 /// The builder's view is an ordinary job's with the one directory added, and that directory is
@@ -498,4 +366,62 @@ fn removal_never_chmods_through_a_link() {
     std::fs::set_permissions(&outside, std::fs::Permissions::from_mode(0o755)).unwrap();
     assert!(!folder.exists());
     assert_eq!(mode, 0o555, "the link's target was not touched");
+}
+
+/// Main's nine sudo tests, which read root's own uid on `/usr/bin/sudo` and the shell: the nine the
+/// 2026-12-09 gates recorded as base reds (`rpc/tests_self_backlog/base_reds_clear.rs`), one of them
+/// since renamed (`only_the_owners_press_approves_it`).
+const SUDO: [&str; 9] = [
+    "sudo::tests::a_password_that_cannot_be_kept_out_of_view_is_refused",
+    "sudo::tests::only_a_sudo_root_owns_in_directories_root_owns_is_trusted",
+    "sudo::tests::the_argv_is_sudos_and_the_password_goes_to_its_input_alone",
+    "sudo::tests::the_shell_given_the_password_is_a_file_root_owns",
+    "tests_sudo::a_password_the_command_prints_is_scrubbed_from_its_result",
+    "tests_sudo::an_approved_call_does_not_run_after_another_participants_message",
+    "tests_sudo::every_call_asks_whatever_would_let_another_run_unasked",
+    "tests_sudo::only_the_owners_own_press_approves_it",
+    "tests_sudo::the_owners_press_runs_one_call_and_the_password_goes_to_sudos_input_alone",
+];
+
+/// KEY (issue 99): main's nine sudo tests pass in the loop's own run. They failed in every self gate
+/// while the loop's builds ran under L1 and then the light mask (in a user namespace root's files are
+/// the overflow uid's) and passed everywhere else. This runs them, from this very test binary, through
+/// the daemon's own launcher (`Launcher::run_blocking`, the path every self gate, test run, planted
+/// revert and install build takes), and each must pass there. It skips itself inside a self run (the
+/// suite runs them there already) and on a machine with no `sudo` (no such test can read one).
+#[test]
+fn mains_sudo_tests_pass_in_a_self_run() {
+    if std::env::var_os(theseus_kernel::machine_run::MARK).is_some() {
+        eprintln!("skipped: already inside a self run, where the suite runs these tests");
+        return;
+    }
+    if !Path::new("/usr/bin/sudo").exists() {
+        eprintln!("skipped: no /usr/bin/sudo on this machine");
+        return;
+    }
+    let r = rig();
+    let exe = std::env::current_exe().unwrap();
+    let mut argv: Vec<OsString> = vec![
+        exe.into(),
+        "--exact".into(),
+        "--test-threads".into(),
+        "1".into(),
+    ];
+    argv.extend(SUDO.iter().map(OsString::from));
+    let log = r.tree.dir.join("sudo.log");
+    let job = Job {
+        kind: "tests",
+        tree: &r.tree,
+        argv,
+        env: Vec::new(),
+        log: &log,
+        limit: Duration::from_secs(600),
+    };
+    let code = Launcher::new()
+        .run_blocking(&place(&r.state, &r.repo), &job)
+        .unwrap();
+    let said = std::fs::read_to_string(&log).unwrap_or_default();
+    let tail = &said[said.len().saturating_sub(6000)..];
+    assert_eq!(code, Some(0), "{tail}");
+    assert!(said.contains("9 passed; 0 failed"), "{tail}");
 }

@@ -1,18 +1,22 @@
-//! A self build's command on the machine (issue 96): the branch's gate, its tests, the planted
-//! revert's runs and the install's build, run as the daemon's own user, with the machine's own
-//! processes, devices, network and files as any build of the repository sees them, under the light
-//! mask (`crate::mask`) the caller gives it and nothing else. It replaces the L1 path these took
-//! (`probe_run`'s `run_logged` and `run_with` over a self-build view), whose user and pid
-//! namespaces gave the build a picture of the machine that was not the machine's: root's files
-//! as the overflow uid, a private process table.
+//! A self build's command on the machine (issue 96; bare since issue 99): the branch's gate, its
+//! tests, the planted revert's runs and the install's build, run as the daemon's own user, with the
+//! machine's own processes, devices, network and files as any build of the repository sees them,
+//! and no namespace or mask of any kind: root's files are root's. It replaces the L1 path these
+//! took (`probe_run`'s `run_logged` and `run_with` over a self-build view), whose user and pid
+//! namespaces gave the build a picture of the machine that was not the machine's: root's files as
+//! the overflow uid, a private process table; and, from issue 96 to issue 99, the light mask
+//! (`crate::mask`), whose user namespace showed root's files as the overflow uid all the same.
 //!
 //! The command starts from the calling thread, with no job record and no frame, as a probe's does:
 //! the caller waits on a blocking thread. **Where the daemon's cgroup is delegated to it** (the
 //! owner's install: a systemd unit with `Delegate=yes`, readied by `cgroup::ready`), the command
-//! moves itself into a cgroup of the run's own before its exec, and the end is exact: when the
-//! command exits, its limit passes or the daemon's stop asks, every process in that cgroup is
-//! stopped (`cgroup::Job::stop`), whatever tree, group, session or environment it left, and the run
-//! is not over until the cgroup is empty. A command that cannot be moved there does not start.
+//! moves itself into a cgroup of the run's own before its exec: when the command exits, its limit
+//! passes or the daemon's stop asks, every process in that cgroup is stopped (`cgroup::Job::stop`),
+//! whatever tree, group, session or environment it left, and the run is not over until the cgroup
+//! is empty. A command that cannot be moved there does not start. The daemon's user owns its
+//! delegated cgroups, so a process of the run can move itself out of the run's: with no mask (issue
+//! 99) nothing shows it the cgroups read-only, and the session and the mark below are then what
+//! find it.
 //! **Without delegation** (a test, a daemon outside such a unit) the end is found three ways, each a
 //! process of the daemon's own user: the command's session (`setsid`), its tree, and a mark every
 //! process of it carries in its environment ([`MARK`]); a process that left all three and cleared its
@@ -20,8 +24,8 @@
 //! end, and then its readers are stopped and their pipes closed, so a process that kept a copy
 //! holds nothing of the run's open.
 //!
-//! A mask that cannot be made is a command that does not start, as for every shell child: there is
-//! no run without it.
+//! The run's mark ([`MARK`]) is the caller's when it gives one: the daemon's watch over the loop's
+//! runs (theseus-core's `rsi::watch`) finds the run's processes by it and by its cgroup.
 
 use std::fs::File;
 use std::io::Read;
@@ -33,7 +37,6 @@ use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use crate::children::{self, Kind};
-use crate::mask::{Mask, MaskSpec};
 use crate::patience::{Cut, Patience};
 use crate::probe_run::{Logged, ProbeRun};
 use crate::tree::{self, Left};
@@ -145,27 +148,13 @@ impl Drop for Run {
 }
 
 /// The command `argv` in `cwd` with `env` as its whole environment, its standard input
-/// `/dev/null`, under `mask`, in `run`'s cgroup: started, or why it could not be (the mask, the
-/// cgroup, the spawn).
+/// `/dev/null`, in `run`'s cgroup: started, or why it could not be (the cgroup, the spawn).
 fn start(
-    mask: &MaskSpec,
     argv: &[String],
     cwd: &Path,
     (mut env, run): (Vec<(String, String)>, &Run),
     (out, err): (Stdio, Stdio),
 ) -> Result<Child, String> {
-    // With a cgroup of its own, the run sees every cgroup read-only once it is in its own (review
-    // r3's B3): the daemon's user owns its delegated cgroups and its session's, so a process of the
-    // run could otherwise move itself out of the run's, or make one below it, and outlive the end.
-    let mut spec;
-    let mask = match &run.cg {
-        Some(_) => {
-            spec = mask.clone();
-            spec.read_only.push(std::path::PathBuf::from(CGROUPS));
-            &spec
-        }
-        None => mask,
-    };
     env.retain(|(k, _)| k != MARK);
     env.push((MARK.to_string(), run.mark.clone()));
     let procs = match &run.cg {
@@ -179,7 +168,6 @@ fn start(
     let Some(program) = argv.first() else {
         return Err("no command".into());
     };
-    let made = Mask::new(mask).map_err(|e| format!("the mask could not be made: {e}"))?;
     let dir = std::ffi::CString::new(cwd.as_os_str().as_bytes())
         .map_err(|_| "the working directory holds a NUL byte".to_string())?;
     let mut command = Command::new(program);
@@ -191,8 +179,8 @@ fn start(
         .env_clear()
         .envs(env)
         .current_dir(cwd);
-    // SAFETY: setsid, the mask's raw system calls and chdir are async-signal-safe, allocate
-    // nothing, and touch only the child.
+    // SAFETY: write, setsid and chdir are async-signal-safe, allocate nothing, and touch only the
+    // child.
     unsafe {
         command.pre_exec(move || {
             // Into the run's cgroup first, so nothing it starts is born outside it.
@@ -204,9 +192,6 @@ fn start(
             if libc::setsid() < 0 {
                 return Err(std::io::Error::last_os_error());
             }
-            made.apply()
-                .map_err(|(_, n)| std::io::Error::from_raw_os_error(n))?;
-            // The mask took the working directory again under its covers; this is the caller's.
             if libc::chdir(dir.as_ptr()) != 0 {
                 return Err(std::io::Error::last_os_error());
             }
@@ -214,13 +199,10 @@ fn start(
         });
     }
     let child = children::spawn(Kind::Owned, || command.spawn(), |c: &Child| Some(c.id()))
-        .map_err(|e| format!("the command could not start under the mask: {e}"));
+        .map_err(|e| format!("the command could not start: {e}"));
     drop(procs);
     child
 }
-
-/// Where the cgroups are, which a run with a cgroup of its own sees read-only.
-const CGROUPS: &str = "/sys/fs/cgroup";
 
 /// What the end of a run did, in words, and its exit code.
 struct Ended {
@@ -382,12 +364,11 @@ fn session_of(pid: u32) -> Option<u32> {
         .ok()
 }
 
-/// `argv` on the machine under `mask`, with `env` as its whole environment, its output on `log`,
+/// `argv` on the machine, with `env` as its whole environment, its output on `log`,
 /// stopped when it has printed nothing for `limit_ms` (with the ceiling past it, as every job's
 /// limit is: `patience`). The same answer as `probe_run::run_logged`'s, which it replaces for a self
 /// build.
 pub fn run_logged(
-    mask: &MaskSpec,
     argv: &[String],
     cwd: &Path,
     env: Vec<(String, String)>,
@@ -414,7 +395,7 @@ pub fn run_logged(
         Ok(r) => r,
         Err(why) => return failed(why),
     };
-    let mut child = match start(mask, argv, cwd, (env, &owned), (log.into(), err.into())) {
+    let mut child = match start(argv, cwd, (env, &owned), (log.into(), err.into())) {
         Ok(c) => c,
         Err(why) => return failed(why),
     };
@@ -435,11 +416,10 @@ pub fn run_logged(
     }
 }
 
-/// `argv` on the machine under `mask`, bounded by the clock: stopped `limit_ms` after it starts,
+/// `argv` on the machine, bounded by the clock: stopped `limit_ms` after it starts,
 /// printing or not. At most `max_bytes` of each stream are kept, and which were cut is said. The
 /// same answer as `probe_run::run_with`'s, which it replaces for a self build.
 pub fn run_with(
-    mask: &MaskSpec,
     argv: &[String],
     (cwd, env): (&Path, Vec<(String, String)>),
     limit_ms: u64,
@@ -458,13 +438,7 @@ pub fn run_with(
         Ok(r) => r,
         Err(why) => return none(why),
     };
-    let started = start(
-        mask,
-        argv,
-        cwd,
-        (env, &owned),
-        (Stdio::piped(), Stdio::piped()),
-    );
+    let started = start(argv, cwd, (env, &owned), (Stdio::piped(), Stdio::piped()));
     let mut child = match started {
         Ok(c) => c,
         Err(why) => return none(why),

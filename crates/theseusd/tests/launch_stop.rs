@@ -1,21 +1,17 @@
-//! A self build's job stopped at its limit through the daemon's launcher (issue 96: on the machine,
-//! under the self build's mask) names the phase its log was last in (theseus-vv4km); a log with no
+//! A self build's job stopped at its limit through the daemon's launcher (issue 96: on the machine;
+//! bare since issue 99) names the phase its log was last in (theseus-vv4km); a log with no
 //! phase line says so. Until issue 96 this file was `jail_stop.rs`, a test binary of its own
 //! (`harness = false`), because the L1 launcher started its init as `/proc/self/exe job-sandbox`; the
 //! machine's launcher starts the command itself, so these are ordinary tests now.
 //!
-//! Unprivileged: as root the mask refuses every self build's command, and the case only checks that
-//! refusal.
-//!
 //! The self-join's count (issue 45) runs main's frozen `scripts/stats.py` the same way, so two more
-//! cases hold what that step relies on: `python3` and `git` work under the mask, reading the
-//! repository it shows read-only, and a stopped job leaves nothing of itself running, not even a
+//! cases hold what that step relies on: `python3` and `git` work in the run, reading the
+//! repository, and a stopped job leaves nothing of itself running, not even a
 //! process that left the job's group.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use theseus_core::rsi::launch::{Clocked, Job, Launcher, CLOCKED_OUTPUT};
@@ -33,20 +29,11 @@ fn check(ok: bool, why: impl Into<String>) -> Result<(), String> {
 /// last `gate: ` line, or says there is none.
 #[test]
 fn a_stopped_launched_job_names_its_phase() -> Result<(), String> {
-    if refused_as_root()? {
-        return Ok(());
-    }
     let dir = tempfile::tempdir().map_err(|e| format!("a temp dir: {e}"))?;
     let p = |s: &str| dir.path().join(s);
     for d in ["repo/state", "repo/sealed", "tree", "target"] {
         std::fs::create_dir_all(p(d)).map_err(|e| format!("{d}: {e}"))?;
     }
-    let mut cfg = theseus_core::Config::example();
-    // The rig's state dir on the config: `sandbox_for` takes no directory
-    // (theseus-0h9f3, the owner's word of 2026-11-11 11:34).
-    cfg.server.state_dir = p("repo/state").to_string_lossy().into_owned();
-    cfg.self_improve.sealed.dir = Some(p("repo/sealed").to_string_lossy().into_owned());
-    let sandbox = theseus_core::toolrun::sandbox_for(&cfg);
     let tree = Tree {
         slug: "t".into(),
         branch: "self/t".into(),
@@ -62,7 +49,7 @@ fn a_stopped_launched_job_names_its_phase() -> Result<(), String> {
         stop: None,
         owner: None,
     };
-    let launcher = Launcher::new(Arc::new(sandbox));
+    let launcher = Launcher::new();
     for (i, (body, want)) in [
         (
             "echo 'gate: phase suite'; exec sleep 60",
@@ -77,7 +64,6 @@ fn a_stopped_launched_job_names_its_phase() -> Result<(), String> {
         let job = Job {
             kind: "test",
             tree: &tree,
-            ro: Vec::new(),
             argv: ["sh", "-c", body].map(OsString::from).to_vec(),
             env: Vec::new(),
             log: &log,
@@ -94,19 +80,6 @@ fn a_stopped_launched_job_names_its_phase() -> Result<(), String> {
     Ok(())
 }
 
-/// As root the mask refuses every self build's command; then that refusal is all a case checks.
-fn refused_as_root() -> Result<bool, String> {
-    if unsafe { libc::geteuid() } != 0 {
-        return Ok(false);
-    }
-    check(
-        theseus_kernel::mask::refused_here().is_some(),
-        "the mask accepted a root daemon's command",
-    )?;
-    eprintln!("skipped: the mask refuses a root daemon's self builds; run as an ordinary user");
-    Ok(true)
-}
-
 /// A launcher over `root` (a repository at `repo/`, its tree at `tree/`), as the daemon's place has
 /// one, on disk.
 fn launched_rig(root: &Path) -> Result<(Place, Tree, Launcher), String> {
@@ -114,10 +87,6 @@ fn launched_rig(root: &Path) -> Result<(Place, Tree, Launcher), String> {
     for d in ["repo/state", "repo/sealed", "target"] {
         std::fs::create_dir_all(p(d)).map_err(|e| format!("{d}: {e}"))?;
     }
-    let mut cfg = theseus_core::Config::example();
-    cfg.server.state_dir = p("repo/state").to_string_lossy().into_owned();
-    cfg.self_improve.sealed.dir = Some(p("repo/sealed").to_string_lossy().into_owned());
-    let sandbox = theseus_core::toolrun::sandbox_for(&cfg);
     let tree = Tree {
         slug: "t".into(),
         branch: "self/t".into(),
@@ -133,7 +102,7 @@ fn launched_rig(root: &Path) -> Result<(Place, Tree, Launcher), String> {
         stop: None,
         owner: None,
     };
-    Ok((place, tree, Launcher::new(Arc::new(sandbox))))
+    Ok((place, tree, Launcher::new()))
 }
 
 fn git(at: &Path, args: &[&str]) -> Result<String, String> {
@@ -153,16 +122,12 @@ fn git(at: &Path, args: &[&str]) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&o.stdout).trim().to_string())
 }
 
-/// The join's count, as it runs: main's `scripts/stats.py`, frozen outside the tree and shown
-/// read-only, run with `python3 -I` on the machine over a detached worktree holding a made merge, on
-/// the clock (`Launcher::run_clocked`). It counts (git reads the repository, whose git directory the
-/// mask shows read-only) and writes STATS.md in the tree, and its `--range` prints the change in
-/// lines.
+/// The join's count, as it runs: main's `scripts/stats.py`, frozen outside the tree, run with
+/// `python3 -I` on the machine over a detached worktree holding a made merge, on the clock
+/// (`Launcher::run_clocked`). It counts (git reads the repository) and writes STATS.md in the tree,
+/// and its `--range` prints the change in lines.
 #[test]
 fn the_counter_runs_on_the_machine_with_python_and_git() -> Result<(), String> {
-    if refused_as_root()? {
-        return Ok(());
-    }
     let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).map_err(|e| format!("{e}"))?;
     let (place, tree, launcher) = launched_rig(dir.path())?;
     let repo = place.repo.clone();
@@ -194,7 +159,6 @@ fn the_counter_runs_on_the_machine_with_python_and_git() -> Result<(), String> {
         let job = Job {
             kind: "test",
             tree: &tree,
-            ro: vec![frozen.clone()],
             argv,
             env: Vec::new(),
             log,
@@ -227,9 +191,6 @@ fn the_counter_runs_on_the_machine_with_python_and_git() -> Result<(), String> {
 /// group by `setsid` too: one that would write a file after the stop never writes it.
 #[test]
 fn a_stopped_launched_job_leaves_nothing_of_itself_running() -> Result<(), String> {
-    if refused_as_root()? {
-        return Ok(());
-    }
     let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).map_err(|e| format!("{e}"))?;
     let (place, tree, launcher) = launched_rig(dir.path())?;
     std::fs::create_dir_all(&tree.dir).map_err(|e| format!("{e}"))?;
@@ -242,7 +203,6 @@ fn a_stopped_launched_job_leaves_nothing_of_itself_running() -> Result<(), Strin
     let job = Job {
         kind: "test",
         tree: &tree,
-        ro: Vec::new(),
         argv: ["sh".into(), "-c".into(), OsString::from(body)].to_vec(),
         env: Vec::new(),
         log: &log,
@@ -271,9 +231,6 @@ fn a_stopped_launched_job_leaves_nothing_of_itself_running() -> Result<(), Strin
 /// limit, where a build's bound on silence would let it run on to 24 times that.
 #[test]
 fn a_clocked_job_that_keeps_printing_is_stopped_at_its_limit() -> Result<(), String> {
-    if refused_as_root()? {
-        return Ok(());
-    }
     let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).map_err(|e| format!("{e}"))?;
     let (place, tree, launcher) = launched_rig(dir.path())?;
     for d in [&tree.dir, &tree.target] {
@@ -283,7 +240,6 @@ fn a_clocked_job_that_keeps_printing_is_stopped_at_its_limit() -> Result<(), Str
     let job = Job {
         kind: "test",
         tree: &tree,
-        ro: Vec::new(),
         argv: ["sh", "-c", "while :; do echo tick; sleep 0.2; done"]
             .map(OsString::from)
             .to_vec(),
@@ -314,9 +270,6 @@ fn a_clocked_job_that_keeps_printing_is_stopped_at_its_limit() -> Result<(), Str
 /// prints one line more, exiting 0 all the same, gives none, and its log says in this code's words that it was cut.
 #[test]
 fn a_range_whose_output_was_cut_gives_no_lines() -> Result<(), String> {
-    if refused_as_root()? {
-        return Ok(());
-    }
     let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).map_err(|e| format!("{e}"))?;
     let (mut place, tree, launcher) = launched_rig(dir.path())?;
     place.launcher = Some(launcher);

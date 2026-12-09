@@ -115,7 +115,6 @@ pub(super) fn build(p: &Place, tree: &Tree, merge: &str) -> Result<()> {
         &Job {
             kind: "install build",
             tree,
-            ro: Vec::new(),
             argv,
             env: vec![("THESEUS_COMMIT".into(), merge.into())],
             log: &log,

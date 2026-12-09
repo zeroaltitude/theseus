@@ -49,9 +49,9 @@ const KEEL_KEPT: Duration = Duration::from_secs(60);
 /// How often the live runs are looked at.
 pub const TICK: Duration = Duration::from_secs(2);
 
-/// How the loop's builds, tests and gates run, as each `self.run` row says it: on the machine under
-/// the self build's light mask (issue 96; `rsi::launch`).
-pub const VIEW: &str = "light mask";
+/// How the loop's builds, tests and gates run, as each `self.run` row says it: `bare`, on the
+/// machine with no mask (issue 99 line 1; `rsi::launch`).
+pub const VIEW: &str = "bare";
 
 /// What the daemon itself wrote, in order: each thing (its part and name) with its digest after
 /// the write. A run's look takes a changed thing as the daemon's only when it holds exactly what the

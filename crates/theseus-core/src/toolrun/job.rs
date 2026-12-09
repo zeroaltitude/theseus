@@ -705,20 +705,11 @@ impl ToolRuntime {
         // The light mask (2026-12-05): an L0 `proc.run` command is born unable to see Theseus's
         // floor, its socket or the owner's multiplexers (`Sandbox::mask`). An L1 job has a view of
         // its own, and no other tool's job is a shell's (`proc.sudo`'s, for one, stays outside).
-        // A self session's command has the loop's own records kept from it besides (issue 96:
-        // `own_tree::command_mask`).
-        let mask = match (sandbox.is_none() && tool.name() == crate::sandbox::PROC_RUN)
-            .then(|| crate::rsi::own_tree::command_mask(self, tc.session_id, &env))
-        {
-            None => None,
-            Some(None) => Some(self.sandbox.mask_for(&env)),
-            Some(Some(Ok(m))) => Some(m),
-            Some(Some(Err(why))) => {
-                return self
-                    .settle_job_failure(tc, correlation_id, tool.name(), call, &why)
-                    .map(Err);
-            }
-        };
+        // A self session's command keeps it (the sealed set is out of reach of every job) and is
+        // watched besides; the loop's builds, tests and gates, through its launcher, are bare (issue
+        // 99).
+        let mask = (sandbox.is_none() && tool.name() == crate::sandbox::PROC_RUN)
+            .then(|| self.sandbox.mask_for(&env));
         let mut args = WrapperArgs {
             spool_dir: spool.dir().to_path_buf(),
             correlation_id: correlation_id.into(),

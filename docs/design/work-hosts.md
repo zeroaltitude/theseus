@@ -852,7 +852,9 @@ Each one has:
 This list is deterministic and keel. No exception, by Theseus or by the self loop, can:
 - **change owner-only settings** (`config/sensitivity.rs`'s tables), or **touch the keel** (`KEEL_FILES`,
   `KEEL_PREFIXES`, `keel-signers`, the guard itself);
-- **uncover the guarded files (the floor) or lift the light mask** on this machine;
+- **uncover the guarded files (the floor) or lift the light mask** on this machine (the self loop's own builds, tests
+  and gates through its launcher are the one place the mask is off, by the owner's decision of 2026-12-09, issue 99:
+  they run bare and are watched, `self-open-world.md`; no exception can extend that to another job);
 - **reach the signing door** beyond its filter, or **the daemon's socket**;
 - **reach the owner's agent or multiplexer sockets**;
 - **reach other agents' credentials** (the mask's agent-credential class, and the veil);
