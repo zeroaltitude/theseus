@@ -438,7 +438,10 @@ impl ToolRuntime {
             .get()
             .and_then(|j| j.pack(undo::PACK_NAME))
             .and_then(|p| v.shape_means(&p));
-        let why = words(&plan.summary, means.as_deref());
+        let why = match v.unseen {
+            true => unseen_words(&plan.summary),
+            false => words(&plan.summary, means.as_deref()),
+        };
         // A self session is told what does run for it (`rsi::own_removals`).
         let why = match crate::rsi::own_removals::what_runs(self, tc.session_id) {
             Some(runs) => format!("{why} {runs}"),
@@ -481,6 +484,17 @@ pub(crate) fn words(summary: &str, means: Option<&str>) -> String {
         ),
     }
     s
+}
+
+/// What the model reads when a program call is held because the judge was shown only its head (`floor::unseen`,
+/// issue 97): what it could not see may lose or send anything, so the same work is asked for in calls short enough
+/// to be read whole.
+pub(crate) fn unseen_words(summary: &str) -> String {
+    format!(
+        "{summary}: this command is longer than the reversibility check can read whole, and what it could not see \
+         may lose or send something that cannot be taken back. Do the same work in smaller calls, each short enough \
+         to be read whole (a script's steps as separate calls, or a batch of a few steps), and say what each does."
+    )
 }
 
 /// Point two: the decision the order returned, raised to `approve`. The

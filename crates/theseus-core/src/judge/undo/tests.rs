@@ -602,3 +602,52 @@ fn a_raise_says_where_the_call_goes_only_when_sends_says_so() {
     assert_eq!(raise(&*v3, None), None, "not answered");
     assert_eq!(raise(&*v2, None), None, "a pack without the question");
 }
+
+/// The unseen tail (issue 97, review round 1, B2) reads the state's own record of what it cut: a program call whose
+/// whole input did not fit is unseen, a short one and any call that is not a program are not.
+#[test]
+fn a_program_call_whose_input_the_state_cut_is_unseen() {
+    let pack = theseus_judge::pack::by_name("undo.v3").expect("undo.v3 is embedded");
+    let built = |cmd: &str, is_program: bool| {
+        let argv = vec!["bash".to_string(), "-c".to_string(), cmd.to_string()];
+        let mut c = call();
+        c.tool = "proc.run".into();
+        c.class = "run".into();
+        c.targets.clear();
+        c.argv = argv.clone();
+        c.other_args = Some(json!({ "argv": argv }));
+        c.is_program = is_program;
+        let input = theseus_judge::builders::UndoInput {
+            tool: c.tool.clone(),
+            class: c.class.clone(),
+            posture: String::new(),
+            argv: c.argv.clone(),
+            steps: Vec::new(),
+            targets: Vec::new(),
+            url: None,
+            other_args: c.other_args.clone(),
+            cwd: None,
+            cwd_kind: None,
+            sandbox: Some(Sandbox::L0),
+            remote_keeps: None,
+            terminal_tail: None,
+        };
+        let state = theseus_judge::prepare(
+            &pack,
+            &theseus_judge::Input::Undo(input),
+            &theseus_judge::NoScrub,
+        )
+        .unwrap();
+        super::floor::unseen(&c, &state.state)
+    };
+    let long = format!(
+        "gh pr comment 12 --body 'Fixed.' && {}true",
+        "echo one more step && ".repeat(200)
+    );
+    assert!(built(&long, true), "a long program call");
+    assert!(
+        !built("gh pr comment 12 --body 'Fixed.'", true),
+        "a short one"
+    );
+    assert!(!built(&long, false), "not a program");
+}

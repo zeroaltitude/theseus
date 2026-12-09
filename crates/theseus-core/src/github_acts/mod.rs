@@ -76,6 +76,7 @@ pub fn undo_verdict(tool: &str) -> Option<UndoVerdict> {
         sends: None,
         p: 1.0,
         floored: false,
+        unseen: false,
     })
 }
 

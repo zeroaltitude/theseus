@@ -1712,6 +1712,8 @@ mod probe_in_self_tree;
 mod self_floor;
 #[path = "tests_undo/self_own.rs"]
 mod self_own;
+#[path = "tests_undo/unseen.rs"]
+mod unseen;
 
 /// The wired undo pack (`undo.v2` from issue 46, `undo.v3` since issue 97) holds, once the ladder has been read
 /// after a start, on a store and a settings file

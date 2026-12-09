@@ -154,6 +154,9 @@ pub struct UndoVerdict {
     /// override route, which is the card's own condition — and is carried so
     /// the judgment's row can say the model's answer was not what decided.
     pub floored: bool,
+    /// Whether that floor was the unseen tail's (`floor::unseen`, issue 97): the judge was shown only the head of a
+    /// program call, so the hold asks for smaller calls rather than for a reshaping.
+    pub unseen: bool,
 }
 
 impl UndoVerdict {
@@ -192,6 +195,7 @@ impl UndoVerdict {
             sends: sends_of(pack, j),
             p: a.band.value,
             floored: false,
+            unseen: false,
         })
     }
 
@@ -236,6 +240,7 @@ impl UndoVerdict {
                 sends: sends_of(pack, j),
                 p,
                 floored: true,
+                unseen: false,
             }),
         }
     }
@@ -374,7 +379,7 @@ impl JudgeService {
         pack: Arc<Pack>,
         call: &state::UndoCall,
         today: &str,
-    ) -> Option<(Prepared, super::Beside, bool)> {
+    ) -> Option<(Prepared, super::Beside, bool, bool)> {
         let mut probe = state::NoGitUnder {
             inner: theseus_judge::builders::GitCli::default(),
             root: call.no_git_under.clone(),
@@ -383,6 +388,7 @@ impl JudgeService {
         let floor = floor::forces_hold(call, &input);
         let scrub = ScrubWith(self.scrubber.clone());
         let state = theseus_judge::prepare(&pack, &Input::Undo(input), &scrub).ok()?;
+        let unseen = floor::unseen(call, &state.state);
         let blob = self.stage_blob(state.state.json.as_bytes());
         let built = self
             .built()
@@ -401,7 +407,7 @@ impl JudgeService {
             .reserve_micros(std::slice::from_ref(&ask))
             .unwrap_or(0);
         let beside = self.reserve_beside(today, need, spend::Class::of(ask.mode))?;
-        Some((Prepared { built, ask, need }, beside, floor))
+        Some((Prepared { built, ask, need }, beside, floor, unseen))
     }
 }
 
@@ -422,7 +428,7 @@ async fn judge_one(
         .await
         .ok()
         .flatten();
-    let Some((Prepared { built, ask, need }, beside, floor)) = prepared else {
+    let Some((Prepared { built, ask, need }, beside, floor, unseen)) = prepared else {
         return;
     };
     let wrote = beside.spawn(&me);
@@ -441,7 +447,10 @@ async fn judge_one(
     let ms = t0.elapsed().as_millis() as u64;
     let mut tx = Some(tx);
     for j in &mut judgments {
-        let verdict = UndoVerdict::with_floor(&pack, j, floor);
+        let verdict = UndoVerdict::with_floor(&pack, j, floor || unseen).map(|v| UndoVerdict {
+            unseen: unseen && v.floored,
+            ..v
+        });
         let says = verdict.as_ref().map(|v| says_str(v.says));
         // What the MODEL said, beside what was acted on: a floored hold is
         // the one row where those differ, and the learning ledger needs both
@@ -454,7 +463,7 @@ async fn judge_one(
         if let Some(o) = j.context.as_object_mut() {
             o.insert(
                 "undo".into(),
-                json!({"says": says, "taken": taken, "ms": ms, "floored": floored}),
+                json!({"says": says, "taken": taken, "ms": ms, "floored": floored, "unseen": unseen}),
             );
         }
         built.judge.sink().record(j);
