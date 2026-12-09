@@ -950,6 +950,7 @@ impl Sandbox {
             veil,
             doors: self.door.lock().unwrap().iter().cloned().collect(),
             pin: self.pinned.lock().unwrap().clone(),
+            read_only: Vec::new(),
         }
     }
 

@@ -9,6 +9,7 @@ use std::os::fd::AsRawFd;
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::net::UnixListener;
 
+mod read_only;
 mod veil;
 
 /// A stand-in for Theseus's state: a directory, a file and a socket to hide,

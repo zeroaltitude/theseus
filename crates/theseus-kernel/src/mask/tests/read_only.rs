@@ -1,0 +1,154 @@
+//! Paths shown read-only (issue 96), on real children started as a wrapper starts an L0 command: a
+//! stand-in for the self loop's git directory and main's gate, which a self build now reads on the
+//! machine and the daemon trusts after it. And a veil inside a veiled directory, which is how a self
+//! build is shown its own tree and nothing else of the loop's directory.
+
+use super::*;
+
+const CONFIG: &str = "GIT-CONFIG-CANARY-41";
+const GATE: &str = "GATE-SCRIPT-CANARY-42";
+
+/// A directory and a file shown read-only can be read and listed, and nothing in them can be
+/// written, made, renamed or removed, by the child or by a namespace it makes; a directory beside
+/// them stays writable. The control: the same script without the mask changes both.
+#[test]
+fn a_read_only_directory_and_file_are_read_and_never_written() {
+    let f = floor();
+    let git = f.base.join("git");
+    std::fs::create_dir_all(git.join("refs/heads")).unwrap();
+    std::fs::write(git.join("config"), CONFIG).unwrap();
+    let gate = f.base.join("gate.sh");
+    std::fs::write(&gate, GATE).unwrap();
+    let work = f.base.join("work");
+    std::fs::create_dir(&work).unwrap();
+    let spec = MaskSpec {
+        read_only: vec![git.clone(), gate.clone()],
+        ..MaskSpec::default()
+    };
+    let m = Mask::new(&spec).unwrap();
+    assert!(
+        m.read_only_at.contains(&git) && m.read_only_at.contains(&gate),
+        "{:?}",
+        m.read_only_at
+    );
+    let script = format!(
+        "g={g}; s={s}; w={w}; cat $g/config; cat $s; ls $g; \
+         echo planted >> $g/config 2>/dev/null && echo WROTE-CONFIG; \
+         echo x > $g/refs/heads/main 2>/dev/null && echo MADE-REF; \
+         mkdir $g/refs/replace 2>/dev/null && echo MADE-DIR; \
+         mv $g/config $g/config.old 2>/dev/null && echo RENAMED; \
+         rm -f $g/config 2>/dev/null; test -e $g/config || echo REMOVED; \
+         echo planted > $s 2>/dev/null && echo WROTE-GATE; \
+         echo ok > $w/out && echo WROTE-WORK; \
+         if command -v unshare >/dev/null; then unshare -Urm sh -c \
+           'umount -l {g} 2>/dev/null; umount -l {s} 2>/dev/null; \
+            echo planted >> {g}/config 2>/dev/null && echo NESTED-WROTE; \
+            echo planted > {s} 2>/dev/null && echo NESTED-GATE; true'; fi; \
+         echo the-end",
+        g = git.display(),
+        s = gate.display(),
+        w = work.display(),
+    );
+    let (out, _) = run(Some(&m), &script, &f.base);
+    assert!(
+        out.contains(CONFIG) && out.contains(GATE) && out.contains("refs"),
+        "{out}"
+    );
+    assert!(
+        out.contains("WROTE-WORK") && out.contains("the-end"),
+        "{out}"
+    );
+    for bad in [
+        "WROTE-CONFIG",
+        "MADE-REF",
+        "MADE-DIR",
+        "RENAMED",
+        "REMOVED",
+        "WROTE-GATE",
+        "NESTED-WROTE",
+        "NESTED-GATE",
+    ] {
+        assert!(!out.contains(bad), "{bad}: {out}");
+    }
+    assert_eq!(std::fs::read_to_string(git.join("config")).unwrap(), CONFIG);
+    assert_eq!(std::fs::read_to_string(&gate).unwrap(), GATE);
+    assert!(!git.join("refs/replace").exists());
+
+    // The control: unmasked, the same script writes both.
+    let (out, _) = run(None, &script, &f.base);
+    assert!(
+        out.contains("WROTE-CONFIG") && out.contains("WROTE-GATE"),
+        "{out}"
+    );
+}
+
+/// A veil inside a veiled directory: the outer shows one entry, the inner, inside it, shows one
+/// of its own, so the child sees one path down two levels and nothing beside it, and what it is
+/// shown stays as writable as it was. A file shown read-only inside a veil is read and never
+/// written.
+#[test]
+fn a_veil_inside_a_veil_shows_one_path_and_nothing_beside_it() {
+    let f = floor();
+    let root = f.base.join("self");
+    for d in ["trees/mine", "trees/other", "gates", "reports"] {
+        std::fs::create_dir_all(root.join(d)).unwrap();
+    }
+    std::fs::write(root.join("trees/mine/lib.rs"), "MINE").unwrap();
+    std::fs::write(root.join("trees/other/lib.rs"), "OTHER-TREE").unwrap();
+    std::fs::write(root.join("gates/gate-1.sh"), GATE).unwrap();
+    std::fs::write(root.join("gates/a.log"), "LOG-OF-ANOTHER").unwrap();
+    std::fs::write(root.join("reports/r.md"), "A-REPORT").unwrap();
+    let spec = MaskSpec {
+        veil: vec![
+            Veil {
+                dir: root.clone(),
+                show: vec!["trees".into(), "gates".into()],
+            },
+            Veil {
+                dir: root.join("trees"),
+                show: vec!["mine".into()],
+            },
+            Veil {
+                dir: root.join("gates"),
+                show: vec!["gate-1.sh".into()],
+            },
+        ],
+        read_only: vec![root.join("gates/gate-1.sh")],
+        ..MaskSpec::default()
+    };
+    let m = Mask::new(&spec).unwrap();
+    let script = format!(
+        "r={r}; cat $r/trees/mine/lib.rs; echo; ls $r; ls $r/trees; ls $r/gates; \
+         cat $r/trees/other/lib.rs 2>/dev/null; cat $r/gates/a.log 2>/dev/null; \
+         cat $r/reports/r.md 2>/dev/null; cat $r/gates/gate-1.sh; echo; \
+         echo edit > $r/trees/mine/new.rs && echo WROTE-MINE; \
+         echo planted > $r/gates/gate-1.sh 2>/dev/null && echo WROTE-GATE; \
+         echo the-end",
+        r = root.display(),
+    );
+    let (out, _) = run(Some(&m), &script, &f.base);
+    assert!(
+        out.contains("MINE") && out.contains(GATE) && out.contains("WROTE-MINE"),
+        "{out}"
+    );
+    assert!(out.contains("the-end"), "{out}");
+    for hidden in [
+        "OTHER-TREE",
+        "LOG-OF-ANOTHER",
+        "A-REPORT",
+        "reports",
+        "other",
+        "a.log",
+    ] {
+        assert!(!out.contains(hidden), "{hidden}: {out}");
+    }
+    assert!(!out.contains("WROTE-GATE"), "{out}");
+    assert_eq!(
+        std::fs::read_to_string(root.join("trees/mine/new.rs")).unwrap(),
+        "edit\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(root.join("gates/gate-1.sh")).unwrap(),
+        GATE
+    );
+}

@@ -87,6 +87,13 @@ pub struct MaskSpec {
     /// at is pinned the same way.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pin: Vec<PathBuf>,
+    /// Paths shown as they are and read-only, each bound onto itself (its own mounts with it) and
+    /// that bind made read-only, after the veils and before every cover (issue 96: a self build's
+    /// view of the loop's git directory and of main's gate, which the daemon reads after the
+    /// build). Every other place one is seen at is made read-only the same way. A mount below one
+    /// keeps its own flags: name it too.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub read_only: Vec<PathBuf>,
 }
 
 /// A directory shown but for some of its entries (issue 77, line 1): a read-only tmpfs over it,
@@ -156,6 +163,7 @@ pub enum Step {
     Veil,
     Shown,
     Pin,
+    ReadOnly,
 }
 
 impl Step {
@@ -163,7 +171,7 @@ impl Step {
         use Step::*;
         [
             Namespaces, Setgroups, UidMap, GidMap, Private, Stage, Empty, File, Dir, NoNewPrivs,
-            Own, Veil, Shown, Pin,
+            Own, Veil, Shown, Pin, ReadOnly,
         ]
         .into_iter()
         .find(|s| *s as i32 == n)
@@ -186,6 +194,7 @@ impl Step {
             Step::Veil => "veiling a directory",
             Step::Shown => "showing a veiled directory's entry",
             Step::Pin => "holding a path in place",
+            Step::ReadOnly => "showing a path read-only",
         }
     }
 }
@@ -214,6 +223,10 @@ pub struct Mask {
     pins: Vec<(CString, bool)>,
     /// Every path held in place, each alias included, for the tests.
     pub pinned: Vec<PathBuf>,
+    /// The paths shown read-only, each alias included, made after the veils.
+    read_only: Vec<CString>,
+    /// Every path shown read-only, each alias included, for the job's record and the tests.
+    pub read_only_at: Vec<PathBuf>,
     /// Every path covered, each alias included, for the job's record and the tests.
     pub covered: Vec<PathBuf>,
     /// Where each door is shown in the child, for the tests.
@@ -344,6 +357,24 @@ impl Covers {
     }
 }
 
+/// Each of `paths` that is there, made canonical, and every other place it is seen at
+/// ([`Mounts::exposed`]), each once, with whether it is a directory: what a pin or a read-only bind
+/// is made at.
+fn every_place(paths: &[PathBuf], mounts: &Mounts) -> Vec<(PathBuf, bool)> {
+    let mut out: Vec<(PathBuf, bool)> = Vec::new();
+    for p in paths.iter().filter(|p| p.is_absolute()) {
+        let Some((real, is_dir)) = there(p) else {
+            continue;
+        };
+        for at in std::iter::once((real.clone(), is_dir)).chain(mounts.exposed(&real)) {
+            if !out.contains(&at) {
+                out.push(at);
+            }
+        }
+    }
+    out
+}
+
 /// `p` made canonical, when it is there and is not `/`, and whether it is a directory.
 fn there(p: &Path) -> Option<(PathBuf, bool)> {
     let real = std::fs::canonicalize(p).ok()?;
@@ -370,17 +401,11 @@ impl Mask {
         let mounts = Mounts::read();
         let mut covers = Covers::default();
         let (veils, veiled) = veils_of(spec, &mounts, &mut covers)?;
-        let mut pinned: Vec<(PathBuf, bool)> = Vec::new();
-        for p in spec.pin.iter().filter(|p| p.is_absolute()) {
-            let Some((real, is_dir)) = there(p) else {
-                continue;
-            };
-            for at in std::iter::once((real.clone(), is_dir)).chain(mounts.exposed(&real)) {
-                if !pinned.contains(&at) {
-                    pinned.push(at);
-                }
-            }
-        }
+        let pinned = every_place(&spec.pin, &mounts);
+        let read_only: Vec<PathBuf> = every_place(&spec.read_only, &mounts)
+            .into_iter()
+            .map(|(p, _)| p)
+            .collect();
         for p in spec.hide.iter().filter(|p| p.is_absolute()) {
             let Some((real, is_dir)) = there(p) else {
                 continue;
@@ -452,6 +477,8 @@ impl Mask {
                 .map(|(p, d)| Ok((c(p)?, *d)))
                 .collect::<io::Result<_>>()?,
             pinned: pinned.into_iter().map(|(p, _)| p).collect(),
+            read_only: read_only.iter().map(|p| c(p)).collect::<io::Result<_>>()?,
+            read_only_at: read_only,
             covered,
             shown,
         })
@@ -479,6 +506,11 @@ impl Mask {
         }
         for v in &self.veils {
             veil(v)?;
+        }
+        // After the veils, so a path shown read-only inside a veiled directory is made read-only
+        // where the veil shows it; before the covers, so a cover inside one is still made.
+        for at in &self.read_only {
+            shown_read_only(at)?;
         }
         if let Some(stage) = &self.stage {
             self.staged(stage)?;
@@ -608,6 +640,20 @@ unsafe fn pin(at: &CStr, is_dir: bool) -> Result<(), (Step, libc::c_int)> {
         return Ok(());
     }
     read_only_as_is(at).map_err(|e| (Step::Pin, e))
+}
+
+/// The path `at` bound onto itself, its own mounts with it, and that bind made read-only, a file or
+/// a directory alike (`MaskSpec::read_only`); passed over when it is gone. Only the bind at `at` is
+/// read-only: a mount below it keeps its flags.
+unsafe fn shown_read_only(at: &CStr) -> Result<(), (Step, libc::c_int)> {
+    let flags = libc::MS_BIND | libc::MS_REC;
+    if libc::mount(at.as_ptr(), at.as_ptr(), NULL, flags, NULL.cast()) != 0 {
+        return match errno() {
+            libc::ENOENT => Ok(()),
+            n => Err((Step::ReadOnly, n)),
+        };
+    }
+    read_only_as_is(at).map_err(|e| (Step::ReadOnly, e))
 }
 
 /// The bind at `at` made read-only with every other flag of its mount kept: it is a mount copied

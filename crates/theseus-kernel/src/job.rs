@@ -106,10 +106,10 @@ pub struct L1 {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub egress_dns: Option<theseus_sandbox::egress::Resolver>,
     /// Read-write binds at the same paths (theseus-pw1q.21.1): the only
-    /// writes an L1 job keeps. **Only the core's self-build launcher sets
-    /// it** (`sandbox::self_build_view`): `proc.run`'s plan and every other
-    /// builder leave it empty, so no model input reaches it, and a view
-    /// that is not a self build's is as it was.
+    /// writes an L1 job keeps. **Only a self builder's view sets it**
+    /// (`sandbox::Sandbox::with_builder_folder`, its item's build folder):
+    /// `proc.run`'s plan and every other builder leave it empty, so no model
+    /// input reaches it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rw: Vec<PathBuf>,
     /// The host facilities the view grants beyond the contract's floor: a
