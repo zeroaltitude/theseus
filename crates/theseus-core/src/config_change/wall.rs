@@ -48,6 +48,22 @@ pub fn refusal(tc: &TurnCtx<'_>) -> Option<&'static str> {
 /// (`TurnCtx::others_since`) can make it another participant's. Without `since`, the turn's own
 /// reading (`TurnCtx::others_turn`).
 pub fn refusal_since(tc: &TurnCtx<'_>, since: Option<&str>) -> Option<&'static str> {
+    refusal_with(tc, || match since {
+        Some(id) => tc.others_since(id),
+        None => tc.others_turn(),
+    })
+}
+
+/// [`refusal_since`] for the approved call `since` where it starts (issue 93): another participant's
+/// input that has reached the daemon and is not in the record yet (`waiting`, from
+/// `toolrun::waits::inbound`: in its lane, an untaken steer, or waiting for its admission) makes the
+/// turn another participant's as the record would once it is written.
+pub fn refusal_at_launch(tc: &TurnCtx<'_>, since: &str, waiting: usize) -> Option<&'static str> {
+    refusal_with(tc, || waiting > 0 || tc.others_since(since))
+}
+
+/// The wall, with `others` read only when the earlier clauses pass.
+fn refusal_with(tc: &TurnCtx<'_>, others: impl FnOnce() -> bool) -> Option<&'static str> {
     // A session record that cannot be read is read as a task's.
     let task = tc.task.is_some()
         || match tc
@@ -70,11 +86,7 @@ pub fn refusal_since(tc: &TurnCtx<'_>, since: Option<&str>) -> Option<&'static s
     judged(Facts {
         class: tc.class,
         task,
-        others: in_the_running
-            && match since {
-                Some(id) => tc.others_since(id),
-                None => tc.others_turn(),
-            },
+        others: in_the_running && others(),
         principal: principal.as_deref(),
     })
 }

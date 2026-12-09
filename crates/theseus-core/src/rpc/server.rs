@@ -305,7 +305,13 @@ impl Core {
         let Some(t) = ticket else {
             return self.clone().handle(req, tx, link, closed).await;
         };
-        let waited = t.wait(self.lane_key(&req.method, &req.params)).await;
+        let key = self.lane_key(&req.method, &req.params);
+        // Another participant's input is counted from its line's arrival until it is answered, in
+        // its lane, an untaken steer and its admission included: the launch of an approved
+        // `proc.sudo` in its session reads it (issue 93).
+        let conn = link.conn(&tx, closed, std::time::Instant::now());
+        let _inbound = self.enter_inbound(&req.method, &req.params, key.as_deref(), conn);
+        let waited = t.wait(key).await;
         self.telemetry().record_lane_wait(&req.method, waited);
         let work = self.clone().handle(req, tx, link, closed);
         super::ordered::scope(t.applied(), work).await

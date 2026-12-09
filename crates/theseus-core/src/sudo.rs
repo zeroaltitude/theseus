@@ -300,22 +300,36 @@ pub fn asks(tool: &str, d: Decision, summary: &str) -> Decision {
 /// For `proc.sudo`, the settings' wall (`config_change::wall`), then an
 /// agent's or a job's input. The wall refuses another participant's turn (issue 91).
 pub fn refusal(tc: &TurnCtx<'_>, tool: &str) -> Option<String> {
-    refusal_since(tc, tool, None)
-}
-
-/// [`refusal`], for the approved call `tool_use_id` where it runs (issue 91): the wall reads only
-/// the input that came after the call (`wall::refusal_since`).
-pub fn refusal_at_run(tc: &TurnCtx<'_>, tool: &str, tool_use_id: &str) -> Option<String> {
-    refusal_since(tc, tool, Some(tool_use_id))
-}
-
-fn refusal_since(tc: &TurnCtx<'_>, tool: &str, since: Option<&str>) -> Option<String> {
     if tool != TOOL {
         return None;
     }
-    if let Some(why) = crate::config_change::wall::refusal_since(tc, since) {
-        return Some(worded(why));
+    match crate::config_change::wall::refusal(tc) {
+        Some(why) => Some(worded(why)),
+        None => agents_input(tc),
     }
+}
+
+/// [`refusal`] for the approved call `tool_use_id` where it starts (issues 91 and 93): the wall
+/// reads only the input that came after the call (`wall::refusal_at_launch`), and `waiting`, the
+/// inputs of another participant's that have reached the daemon and are not in the record yet
+/// (`toolrun::waits::inbound`), which the spawn reads under its session's door.
+pub fn refusal_at_launch(
+    tc: &TurnCtx<'_>,
+    tool: &str,
+    tool_use_id: &str,
+    waiting: usize,
+) -> Option<String> {
+    if tool != TOOL {
+        return None;
+    }
+    match crate::config_change::wall::refusal_at_launch(tc, tool_use_id, waiting) {
+        Some(why) => Some(worded(why)),
+        None => agents_input(tc),
+    }
+}
+
+/// The refusal of a turn whose input came through an agent's process, or none.
+fn agents_input(tc: &TurnCtx<'_>) -> Option<String> {
     // The agent behind this turn's input: on the sink, and, for a turn that
     // goes on after an approval or a wait, as the input path kept it.
     let kept = tc

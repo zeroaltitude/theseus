@@ -598,8 +598,11 @@ impl ToolRuntime {
             true => {
                 // The wall is asked again here (issue 91): a call the owner approved runs from
                 // `run_confirmed` and from a recovered authorization without the gate, and another
-                // participant's message may have joined the conversation between his press and now.
-                if let Some(why) = crate::sudo::refusal_at_run(tc, tool.name(), &call.id) {
+                // participant's message may have joined the conversation between his press and now,
+                // or be on its way in (issue 93): asked once more at the spawn, under the door.
+                let others = self.job_waits.steers.inbound.others(tc.session_id);
+                if let Some(why) = crate::sudo::refusal_at_launch(tc, tool.name(), &call.id, others)
+                {
                     return self
                         .settle_job_failure(tc, correlation_id, tool.name(), call, &why)
                         .map(Err);
@@ -614,6 +617,10 @@ impl ToolRuntime {
                 }
             }
         };
+        #[cfg(test)]
+        if sudo.is_some() {
+            super::waits::inbound::seam::at_launch(tc.session_id).await;
+        }
         let as_run;
         let spec = match &sudo {
             Some(p) => {
@@ -811,29 +818,41 @@ impl ToolRuntime {
             })
         });
         // A sudo job's password goes with the spawn, as its input, or nowhere;
-        // its copy here is wiped as it is dropped.
-        let launched = match sudo.as_ref().and_then(|p| p.stdin.as_ref()) {
-            Some(bytes) => self
-                .launcher
-                .launch_fed(spool, &args, waiting.done(), bytes),
-            None => self.launcher.launch(spool, &args, waiting.done()),
+        // its copy here is wiped as it is dropped. An approved `proc.sudo` is
+        // asked once more at the spawn itself, under its session's door
+        // (issue 93): another participant's input that has reached the daemon
+        // and is not in the record yet (in its lane, an untaken steer, waiting
+        // for its admission) refuses it, and one arriving now enters after it.
+        let launched = match &sudo {
+            Some(p) => self.job_waits.steers.inbound.held(tc.session_id, |others| {
+                match crate::sudo::refusal_at_launch(tc, tool.name(), &call.id, others) {
+                    Some(why) => Err(why),
+                    None => Ok(match &p.stdin {
+                        Some(bytes) => {
+                            self.launcher
+                                .launch_fed(spool, &args, waiting.done(), bytes)
+                        }
+                        None => self.launcher.launch(spool, &args, waiting.done()),
+                    }),
+                }
+            }),
+            None => Ok(self.launcher.launch(spool, &args, waiting.done())),
         };
         drop(sudo);
         wipe(&mut args);
         let pid = match launched {
-            Ok(p) => p,
-            Err(e) => {
+            Ok(Ok(p)) => p,
+            failed => {
                 if let Some(run) = &self_run {
                     self.self_pr.watch.end(run, None);
                 }
+                let why = match failed {
+                    Err(why) => why,
+                    Ok(Err(e)) => format!("could not start the job: {e}"),
+                    Ok(Ok(_)) => unreachable!("matched above"),
+                };
                 return self
-                    .settle_job_failure(
-                        tc,
-                        correlation_id,
-                        tool.name(),
-                        call,
-                        &format!("could not start the job: {e}"),
-                    )
+                    .settle_job_failure(tc, correlation_id, tool.name(), call, &why)
                     .map(Err);
             }
         };
