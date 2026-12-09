@@ -152,76 +152,133 @@ fn the_fix_line_is_read_as_the_reviews_verdict_is() {
     assert!(!done && why.contains("neither done nor none"), "{why}");
 }
 
-fn change(files: &[(&str, u64, u64)], diff: &str) -> Change {
+fn change(files: &[(&str, u64, u64)]) -> Change {
     Change {
         files: files
             .iter()
             .map(|(p, a, d)| ((*p).to_string(), *a, *d))
             .collect(),
-        diff: diff.into(),
     }
 }
 
 #[test]
 fn the_size_bound_counts_lines_both_ways_and_files() {
-    let c = change(&[("a.rs", 30, 30)], "");
+    let c = change(&[("a.rs", 30, 30)]);
     assert_eq!(bounds::size(&c, 60, 6), None);
-    let r = bounds::size(&change(&[("a.rs", 31, 30)], ""), 60, 6).unwrap();
+    let r = bounds::size(&change(&[("a.rs", 31, 30)]), 60, 6).unwrap();
     assert_eq!(r.bound, "size");
     assert!(r.why.contains("61 lines in 1 files"), "{}", r.why);
     let seven: Vec<(String, u64, u64)> = (0..7).map(|i| (format!("f{i}.rs"), 1, 0)).collect();
-    let c = Change {
-        files: seven,
-        diff: String::new(),
-    };
+    let c = Change { files: seven };
     assert_eq!(bounds::size(&c, 60, 6).unwrap().bound, "size");
 }
 
-/// The keel's own table and the loop's judge are out of a fix's reach.
+/// Issue 96, KEY: which files a fix touches is no bound. A fix that changes a test that was on main,
+/// main's gate script, the keel guard or the loop's own code is judged by its size alone here; the
+/// join's keel check is what holds a weakened test or a keel file for the owner, and it still does:
+/// the same change, read by the keel table the join reads, is held.
 #[test]
-fn a_guarded_path_or_the_loops_own_judge_is_refused() {
+fn a_fix_may_touch_any_file_and_only_its_size_is_judged() {
     for path in [
+        "tests/old.sh",
+        "crates/theseus-core/src/sudo/tests.rs",
         "scripts/gate.sh",
         "scripts/keel-guard.py",
         "crates/theseus-core/src/rsi/join/review.rs",
-        "crates/theseus-core/src/rsi/join.rs",
-        "crates/theseus-core/src/rsi/base_red.rs",
-        "crates/theseus-core/src/rsi/backlog/base_red.rs",
         "crates/theseus-core/src/rsi/pipeline/queues.rs",
-        "crates/theseus-core/src/policy.rs",
         "crates/theseus-sandbox/src/lib.rs",
     ] {
-        let r = bounds::guarded(&change(&[(path, 1, 0)], "")).unwrap_or_else(|| panic!("{path}"));
-        assert_eq!(r.bound, "guarded-path");
+        assert_eq!(
+            bounds::size(&change(&[(path, 3, 2)]), 60, 6),
+            None,
+            "{path}"
+        );
     }
-    assert_eq!(
-        bounds::guarded(&change(
-            &[("crates/theseus-core/src/rsi/tree_fmt.rs", 1, 0)],
-            ""
-        )),
-        None
+    // The keel still reads such a change at the join, as it reads a builder's.
+    let held = crate::rsi::join::keel::classify(&["scripts/keel-guard.py".to_string()], "");
+    assert!(
+        !held.is_empty(),
+        "the keel guard's own file is held for the owner"
     );
 }
 
+/// Issue 96, KEY: the fixer is given an open problem, not a list of rules: what failed, the whole
+/// tree (tests and the gate's scripts named), how anyone would know it is done, and what reads its
+/// change after it (the builder's model, the gate, the independent review, the keel), with no
+/// prohibition line. The approver judges a test changed to agree with a fault, never a test as such.
 #[test]
-fn a_test_file_is_known_by_its_name_or_folder() {
-    for p in [
-        "tests/fix.sh",
-        "crates/a/src/tests.rs",
-        "crates/a/src/rsi/tests_pr.rs",
-        "crates/a/src/rsi/tests_pr/gated.rs",
-        "scripts/test_keel_guard.py",
-        "cockpit/src/board.test.ts",
+fn the_fixer_is_given_an_open_problem_with_no_prohibition() {
+    let r = crate::rsi::join::tests::rig(theseus_protocol::rsi::SelfMode::Act);
+    let live = r.core.live_profile().0;
+    let target = r
+        .core
+        .runner
+        .resolve_target(&live, Some("fable"), None, None)
+        .unwrap();
+    let ask = FixAsk {
+        item: "trim".into(),
+        branch: "self/20261209-trim".into(),
+        head: "abc".into(),
+        point: super::Point::Gate,
+        tree: "/t/trim".into(),
+        slug: "trim".into(),
+        diff: String::new(),
+        failure: "a red suite".into(),
+        evidence: "- ledger:7".into(),
+        target: target.clone(),
+        lines: 60,
+        files: 6,
+    };
+    let text = super::turns::fix_prompt(&ask);
+    for want in [
+        "The problem: make the gate pass",
+        "You have the whole tree at `/t/trim`",
+        "its tests, and the gate's own scripts",
+        "run on the machine, as the gate's do",
+        "You decide how.",
+        "It is done when",
+        "accepts or rejects it, and the gate runs again",
+        "independent review",
+        "the owner's signed yes",
+        "`FIX: done`",
     ] {
-        assert!(bounds::is_test_file(p), "{p}");
+        assert!(text.contains(want), "{want}: {text}");
     }
-    for p in [
-        "crates/a/src/turn.rs",
-        "README.md",
-        "crates/a/src/contest.rs",
+    for gone in [
+        "Never",
+        "Do not",
+        "do not",
+        "Touch nothing",
+        "nothing else",
+        "sandbox: true",
+        "The rules.",
+        "not a fixer",
     ] {
-        assert!(!bounds::is_test_file(p), "{p}");
+        assert!(!text.contains(gone), "{gone}: {text}");
     }
+    let approve = super::turns::approve_prompt(&ApproveAsk {
+        item: "trim".into(),
+        branch: "self/20261209-trim".into(),
+        head: "def".into(),
+        point: super::Point::Gate,
+        diff: String::new(),
+        reason: "it repairs the fault".into(),
+        failure: "a red suite".into(),
+        fixer: "fable".into(),
+        target,
+    });
+    assert!(
+        approve.contains("Nobody approves their own work"),
+        "{approve}"
+    );
+    assert!(
+        approve.contains("a test changed so a fault cannot be seen is not"),
+        "{approve}"
+    );
+    assert!(
+        !approve.contains("Theseus refuses a fix that edits a test"),
+        "{approve}"
+    );
 }
 
 /// The confinement the fixer's session gets is the builder's, read by the builder's own rule:

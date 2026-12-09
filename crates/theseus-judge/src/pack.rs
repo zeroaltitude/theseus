@@ -75,7 +75,7 @@ pub const EMBEDDED: &[(&str, &str)] = &[
     ("split.v1", include_str!("../packs/split.v1.toml")),
     ("delay.v1", include_str!("../packs/delay.v1.toml")),
     ("defcon.v1", include_str!("../packs/defcon.v1.toml")),
-    ("undo.v2", include_str!("../packs/undo.v2.toml")),
+    ("undo.v3", include_str!("../packs/undo.v3.toml")),
     ("allow_said.v1", include_str!("../packs/allow_said.v1.toml")),
     ("call_kind.v1", include_str!("../packs/call_kind.v1.toml")),
 ];
@@ -125,6 +125,9 @@ pub const RETIRED: &[&str] = &[
     "loop.v1",
     // Its advice for overwriting a file kept no copy; undo.v2 keeps the original (issue 46).
     "undo.v1",
+    // It judged every post to another party's service beyond recall, a comment the owner's own account takes back
+    // included; undo.v3 tells the two apart (issue 97).
+    "undo.v2",
 ];
 
 /// Each retired version's rollback rules, as its file declares them (the
@@ -340,6 +343,14 @@ max_ms = 300
 min_samples = 20
 "#,
     ),
+    (
+        "undo.v2",
+        r#"[[rollback]]
+rule = "labels_per_day"
+label = "held wrongly"
+count = 3
+"#,
+    ),
 ];
 
 /// A retired version's own rollback rules; `None` for a name this build did
@@ -462,6 +473,7 @@ pub fn retired(name: &str) -> Option<Arc<Pack>> {
         ("onto.v1", include_str!("../packs/retired/onto.v1.toml")),
         ("loop.v1", include_str!("../packs/retired/loop.v1.toml")),
         ("undo.v1", include_str!("../packs/retired/undo.v1.toml")),
+        ("undo.v2", include_str!("../packs/retired/undo.v2.toml")),
     ];
     static PARSED: OnceLock<Vec<Arc<Pack>>> = OnceLock::new();
     let parsed = PARSED.get_or_init(|| {

@@ -1,5 +1,9 @@
 # The self loop repairs a small fault in place (issue 36)
 
+> **Since issue 96 (2026-12-09)** the loop's builds, tests and gates run on the machine, not in L1, and the fixer's
+> scope bounds are gone: [self-open-world.md](self-open-world.md). Where this page says L1, the self-build view, the
+> fixer's `tests` or `guarded-path` bound, or a base red's scope, it is the record of what was.
+
 The owner, 2026-11-20: make the reviewer a reviewer and fixer. Before this, a self build whose gate was red was never
 seen by the reviewer, and a review that rejected for something small sent the item back: a one-line repair cost a whole
 new build, a whole new gate and one of the item's tries. The code is `crates/theseus-core/src/rsi/join/fix.rs` and the

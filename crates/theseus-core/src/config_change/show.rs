@@ -108,6 +108,9 @@ pub(crate) fn effective(text: &str) -> Result<Value, String> {
             v[k] = x;
         }
     }
+    // `[github.acts] repos` leaves itself out of what the loader writes while it is empty, and an
+    // empty list is the value that says no act is switched on (issue 94): put it back.
+    v["github"]["acts"]["repos"] = serde_json::json!(cfg.github.acts.repos);
     Ok(v)
 }
 
@@ -202,9 +205,17 @@ pub(crate) fn line(path: &[String], now: Option<&Value>, file: &Value) -> String
         Some(_) => "set in the settings file",
         None => "the default (the file does not set it)",
     };
+    let pressed = super::press::needs_press(path);
     let change = match (sensitivity::reason(path), sensitivity::needs_fresh_proof(path, None)) {
         (Some(why), true) => format!(
             "a sensitive change ({why}): it asks for a fresh code from the authenticator app every time"
+        ),
+        // The owner's own press of Approve replaces the code (D-A, issue 94): said as it is.
+        (Some(why), false) if super::press::press_replaces_code(path) => format!(
+            "a sensitive change ({why}): it takes the owner's own press of Approve, in person (a DM, his terminal or the web UI), with no code"
+        ),
+        (Some(why), false) if pressed => format!(
+            "a sensitive change ({why}): it takes the owner's own press of Approve in person, and the second proof as well"
         ),
         (Some(why), false) => format!(
             "a sensitive change ({why}): it needs the second proof as well as the owner's yes"
@@ -215,8 +226,13 @@ pub(crate) fn line(path: &[String], now: Option<&Value>, file: &Value) -> String
         true => "takes effect after a restart",
         false => "takes effect at once",
     };
+    // The typed GitHub acts' setting says what it switches on (issue 94).
+    let says = match path.len() >= 2 && path[0] == "github" && path[1] == "acts" {
+        true => format!(" · {}", crate::config::github_acts::SAYS),
+        false => String::new(),
+    };
     format!(
-        "- {}: {value} · {from} · {change} · {restart}",
+        "- {}: {value} · {from} · {change} · {restart}{says}",
         edit::dotted(path)
     )
 }
@@ -353,12 +369,12 @@ impl Tool for Show {
     }
 
     fn description(&self) -> &str {
-        "Read a Theseus setting by name: its value now, default or set, and whether it restarts; never open the settings \
-         file. The file is never opened, listed or searched, and the shell is not the way. Name each setting by its \
+        "Read a Theseus setting by name: its value now, default or set, and whether it restarts. The settings file is \
+         never opened or searched, and the shell is not the way. Name each setting by its \
          path (`discord.task_channel_cap`, or a table such as `kernel` to list its settings); the answer also says \
          whether a change needs the second proof. A secret's value, and the names of vault items, are never given. To \
          change a setting, call `config.propose`; its result says each value before, so a plain change needs no read \
-         first. Changes nothing. Offered only to the owner, in a private place."
+         first. Offered only to the owner, in a private place."
     }
 
     fn input_schema(&self) -> Value {

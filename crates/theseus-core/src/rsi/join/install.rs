@@ -33,7 +33,7 @@ use super::verify;
 use crate::fact::rsi_install::SelfInstallVerified;
 use crate::fact::rsi_join::SelfInstalled;
 use crate::rpc::Core;
-use crate::rsi::jail::Job;
+use crate::rsi::launch::Job;
 use crate::rsi::tree::{self, Place, Tree};
 
 /// The binaries an install swaps in (`scripts/build.sh --installed`):
@@ -88,12 +88,13 @@ pub fn script(target: &Path, prefix: &Path, marker: &Path, merge: &str) -> Strin
     )
 }
 
-/// The build, in L1: `scripts/build.sh --profile release` in the merged
-/// tree, into its build tree, as the install always built it, at nice 19.
+/// The build, through the daemon's launcher (on the machine, under the self
+/// build's mask): `scripts/build.sh --profile release` in the merged tree, into
+/// its build tree, as the install always built it, at nice 19.
 pub(super) fn build(p: &Place, tree: &Tree, merge: &str) -> Result<()> {
-    let jail = p
-        .jail()?
-        .context("an install builds in L1, and this place has none")?;
+    let launcher = p
+        .launcher()?
+        .context("an install builds through the daemon's launcher, and this place has none")?;
     // The merge's own lock files, whose crates the owner has just agreed to, are fetched the same
     // way the merge's gate had them (`deps`).
     let _packages = crate::rsi::deps::provide_blocking(p, tree)?;
@@ -109,7 +110,7 @@ pub(super) fn build(p: &Place, tree: &Tree, merge: &str) -> Result<()> {
     ]
     .map(Into::into)
     .to_vec();
-    let code = jail.run_blocking(
+    let code = launcher.run_blocking(
         p,
         &Job {
             tree,

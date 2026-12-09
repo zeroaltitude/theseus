@@ -251,12 +251,12 @@ fn read_tree(p: &Place, tree: &Tree) -> anyhow::Result<Read> {
 
 /// Make the package cache the gate on `tree` reads, from the registries
 /// themselves, if the tree's lock files differ from main's. What may not be
-/// fetched is refused whatever the place; only a place with a sandbox (a daemon's)
-/// fetches, because only a sandbox's view reads the cache: a test's stand-in gate
-/// runs at L0 and no test ever reaches a registry.
+/// fetched is refused whatever the place; only a place with a launcher (a daemon's)
+/// fetches, because only a launched build reads the cache: a test's stand-in gate
+/// runs as a plain child and no test ever reaches a registry.
 pub async fn provide(p: &Place, tree: &Tree) -> Provided {
     let (ends, home) = (Endpoints::registries(), crate::config::expand("~"));
-    provide_with(p, tree, &ends, &home, p.jail.is_some()).await
+    provide_with(p, tree, &ends, &home, p.launcher.is_some()).await
 }
 
 /// [`provide`] for the builds that run on a blocking thread (the planted revert's tests, the

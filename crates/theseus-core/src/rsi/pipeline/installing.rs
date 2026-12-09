@@ -543,7 +543,7 @@ pub fn said(i: &Installing) -> String {
             format!("installing {short}: its unit {u} copies the build in and restarts the daemon")
         }
         (None, _) => {
-            format!("installing {short}: its build in L1, then its unit, which restarts the daemon")
+            format!("installing {short}: its build on the machine, then its unit, which restarts the daemon")
         }
     }
 }

@@ -36,7 +36,10 @@ pub use doors::{
     agent_credentials, credential_copy, credential_name, doors, home_covers, private_dirs,
     AgentCovers,
 };
-pub use self_build::{env as self_build_env, node_home, supply_chain, SelfBuild, NODE_PIN};
+pub use self_build::{
+    env as self_build_env, keep_links, node_home, supply_chain, veils_down, SelfBuild, NODE_PIN,
+    VIEW as SELF_BUILD_VIEW,
+};
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -761,7 +764,7 @@ impl Sandbox {
             // Each job's own, from its proposal (`for_job`).
             egress: Vec::new(),
             egress_dns: crate::egress::test_dns(),
-            // Only a self build's launcher sets either (`self_build_view`).
+            // Only a self builder's view sets `rw` (`with_builder_folder`); no view grants a facility.
             rw: Vec::new(),
             facilities: theseus_sandbox::Facilities::NONE,
         };
@@ -950,6 +953,8 @@ impl Sandbox {
             veil,
             doors: self.door.lock().unwrap().iter().cloned().collect(),
             pin: self.pinned.lock().unwrap().clone(),
+            read_only: Vec::new(),
+            overlay: Vec::new(),
         }
     }
 
@@ -1466,54 +1471,143 @@ mod tests {
         assert_eq!(both.iter().filter(|p| **p == aws).count(), 1, "{both:?}");
     }
 
-    /// The two tests above read the view a job gets. A self build's view is
-    /// the only one that drops anything from that list — a directory that
-    /// holds its own binds (theseus-cr481) — so the same promise is made of
-    /// it here, where it is weakest: a self build *binds* `~/.cargo` as an
-    /// overlay, and cargo's token sits inside it. A mask is dropped only when
-    /// a bind lies **below** it, never when a bind lies above it, so the
-    /// token stays hidden under a bound directory, `~/.aws` and the floor
-    /// with it.
+    /// A self build's mask (issue 96: on the machine, no L1) covers what a shell child's does, and
+    /// beside it the credentials L1 hid, with no signing door; it shows the loop's git directory
+    /// and main's gate read-only, and of the loop's own directory only the build's tree, its build
+    /// tree and the gate: never another tree, the gates' logs or the reports. A floor path that
+    /// holds none of those is covered as for any job.
     #[test]
-    fn credentials_stay_hidden_in_a_self_build_view_that_binds_their_directory() {
-        let real = |p: &str| theseus_tools::paths::canonical_best_effort(&crate::config::expand(p));
-        let home = crate::config::expand("~");
-        let home = Path::new(&home);
-        // The floor, the sealed set among it, and three more hidden entries:
-        // the state dir's subdirectories, not the state dir itself.
-        let state = home.join(".theseus");
-        let sealed = PathBuf::from("/srv/theseus-sealed");
-        let floor = [state.join("store"), state.join("spool"), sealed.clone()];
-        let more = [real("~/.aws"), real("~/.ssh"), state.join("self/gates")];
-        let all: Vec<PathBuf> = floor.iter().chain(&more).cloned().collect();
-        let sb = Sandbox::new(&SandboxConfig::default(), &[], &all);
-        let (tree, target) = (state.join("self/trees/t"), state.join("self/target/t"));
-        let gate = state.join("self/gates/gate-abc.sh");
+    fn a_self_builds_mask_covers_the_floor_and_shows_only_its_own() {
+        let d = tempfile::tempdir().unwrap();
+        let state = d.path().canonicalize().unwrap();
+        let loop_dir = state.join("self");
+        for p in [
+            "trees/t",
+            "trees/other",
+            "target/t",
+            "gates",
+            "reports",
+            "repo/.git/hooks",
+        ] {
+            std::fs::create_dir_all(loop_dir.join(p)).unwrap();
+        }
+        let gate = loop_dir.join("gates/gate-abc.sh");
+        std::fs::write(&gate, "gate").unwrap();
+        let floor = [state.join("store"), state.join("spool")];
+        let sb = Sandbox::new(&SandboxConfig::default(), &[], &floor);
+        sb.hide(state.join("theseus.sock"));
+        let (tree, target, repo) = (
+            loop_dir.join("trees/t"),
+            loop_dir.join("target/t"),
+            loop_dir.join("repo"),
+        );
         let ro = [gate.clone()];
-        let view = sb.self_build_view(&SelfBuild {
-            tree: &tree,
-            target: &target,
-            repo: Path::new("/repo"),
-            ro: &ro,
-            home,
-            packages: None,
-        });
-        // `~/.cargo` is bound as an overlay ...
-        assert!(view.workspace.contains(&home.join(".cargo")));
-        // ... and every credential inside it is hidden still, by name.
+        let spec = sb.self_build_mask(
+            &SelfBuild {
+                tree: &tree,
+                target: &target,
+                repo: &repo,
+                state: &state,
+                read_only: &ro,
+                packages: None,
+                scratch: &target.join(".theseus-run/1"),
+            },
+            &[],
+        );
+        for keep in floor.iter().chain([&state.join("theseus.sock")]) {
+            assert!(
+                spec.hide.contains(keep),
+                "{}: {:?}",
+                keep.display(),
+                spec.hide
+            );
+        }
         for f in CREDENTIALS {
-            assert!(view.hidden.contains(&real(f)), "{f}: {:?}", view.hidden);
+            let real = theseus_tools::paths::canonical_best_effort(&crate::config::expand(f));
+            assert!(spec.hide.contains(&real), "{f}: {:?}", spec.hide);
         }
-        // The floor, the sealed set and the rest of the hidden set, by name.
-        for keep in floor.iter().chain(&more[..2]) {
-            assert!(view.hidden.contains(keep), "{}", keep.display());
+        assert!(spec.doors.is_empty(), "a build gets no signing door");
+        assert!(
+            spec.read_only.contains(&repo.join(".git")),
+            "{:?}",
+            spec.read_only
+        );
+        assert!(spec.read_only.contains(&gate), "{:?}", spec.read_only);
+        let shown = |dir: &Path| {
+            spec.veil
+                .iter()
+                .find(|v| v.dir == dir)
+                .map(|v| v.show.clone())
+                .unwrap_or_default()
+        };
+        let mut top = shown(&loop_dir);
+        top.sort();
+        let want: Vec<PathBuf> = ["gates", "repo", "target", "trees"]
+            .map(PathBuf::from)
+            .to_vec();
+        assert_eq!(top, want);
+        assert_eq!(shown(&loop_dir.join("trees")), [PathBuf::from("t")]);
+        assert_eq!(
+            shown(&loop_dir.join("gates")),
+            [PathBuf::from("gate-abc.sh")]
+        );
+        // Outermost first, so each veil is made before the ones inside it.
+        let first = spec.veil.iter().position(|v| v.dir == loop_dir).unwrap();
+        let inner = spec
+            .veil
+            .iter()
+            .position(|v| v.dir == loop_dir.join("trees"))
+            .unwrap();
+        assert!(first < inner);
+    }
+
+    /// Review r1's B1 and B2: a self build's mask makes the shared caches overlays of the run's own scratch,
+    /// and shows the toolchains, git's user configuration and the daemon's own program's directory read-only.
+    #[test]
+    fn a_self_builds_mask_overlays_the_caches_and_reads_what_later_runs_trust() {
+        let d = tempfile::tempdir().unwrap();
+        let state = d.path().canonicalize().unwrap();
+        let target = state.join("self/target/t");
+        std::fs::create_dir_all(&target).unwrap();
+        let sb = Sandbox::new(&SandboxConfig::default(), &[], &[]);
+        let spec = sb.self_build_mask(
+            &SelfBuild {
+                tree: &state.join("self/trees/t"),
+                target: &target,
+                repo: &state.join("repo"),
+                state: &state,
+                read_only: &[],
+                packages: None,
+                scratch: &target.join(".theseus-run/1"),
+            },
+            &[],
+        );
+        let canon =
+            |p: &str| theseus_tools::paths::canonical_best_effort(&crate::config::expand(p));
+        for cache in ["~/.cargo", "~/.npm", "~/.cache/theseus"] {
+            let o = spec.overlay.iter().find(|o| o.dir == canon(cache));
+            let o = o.unwrap_or_else(|| panic!("{cache}: {:?}", spec.overlay));
+            assert!(
+                o.scratch.starts_with(target.join(".theseus-run/1")),
+                "{o:?}"
+            );
         }
-        assert!(view.hidden.contains(&sealed), "the sealed set");
-        // The one mask dropped is the directory that holds the gate script.
-        assert!(!view.hidden.contains(&state.join("self/gates")));
-        assert!(view.ro_paths.contains(&gate), "the gate is bound");
-        // Nothing writable beyond the tree and its build tree.
-        assert_eq!(view.rw, [tree, target]);
+        for trusted in [canon("~/.rustup"), canon("~/.gitconfig")] {
+            assert!(
+                spec.read_only.contains(&trusted),
+                "{}: {:?}",
+                trusted.display(),
+                spec.read_only
+            );
+        }
+        let exe = std::env::current_exe().unwrap();
+        let exe_dir = theseus_tools::paths::canonical_best_effort(&exe);
+        assert!(
+            spec.read_only
+                .contains(&exe_dir.parent().unwrap().to_path_buf()),
+            "{:?}",
+            spec.read_only
+        );
     }
 
     #[test]

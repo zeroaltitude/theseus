@@ -294,7 +294,7 @@ async fn a_turn_that_ends_with_no_tool_calls_is_judged_once_in_shadow() {
             "delay.v1: live",
             // Live from theseus-p5kln: `[judge] reversibility` is on by
             // default, the owner's own word of 2026-11-12.
-            "undo.v2: live",
+            "undo.v3: live",
             // DEFCON's judge (issue 87): it notifies only, under the floor.
             "defcon.v1: live",
             // What a program call does beyond this machine (issue 98): a steering line and the owner's groups.
@@ -513,7 +513,7 @@ async fn an_off_judge_or_pack_calls_nothing() {
             "delay.v1: live",
             // Live from theseus-p5kln: `[judge] reversibility` is on by
             // default, the owner's own word of 2026-11-12.
-            "undo.v2: live",
+            "undo.v3: live",
             // DEFCON's judge (issue 87): it notifies only, under the floor.
             "defcon.v1: live",
             // What a program call does beyond this machine (issue 98): a steering line and the owner's groups.

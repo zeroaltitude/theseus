@@ -79,9 +79,11 @@ pub(crate) mod state;
 #[path = "undo/floor.rs"]
 pub(crate) mod floor;
 
-/// The question whose answer decides, and the one that words the hold.
+/// The question whose answer decides, the one that words the hold, and (since `undo.v3`, issue 97) the one that
+/// words the card: where what a raised call cannot take back would go. `sends` decides nothing.
 pub const VERDICT: &str = "reversible";
 pub const SHAPE: &str = "shape";
+pub const SENDS: &str = "sends";
 
 /// The three options of the deciding question, as the pack names them.
 pub const REVERSIBLE: &str = "reversible";
@@ -141,6 +143,9 @@ pub struct UndoVerdict {
     /// the `shape` question's own confirm bar; `none` and a weaker answer
     /// are both `None`. The words are the pack's, not this module's.
     pub shape: Option<String>,
+    /// Where what the call cannot take back would go (`undo.v3`'s `sends`, at or above its confirm bar; `nothing`,
+    /// a weaker answer and a pack without the question are all `None`). The card's words only: it decides nothing.
+    pub sends: Option<String>,
     /// The deciding answer's confidence.
     pub p: f64,
     /// Whether CODE forced this hold rather than the model choosing it
@@ -149,6 +154,9 @@ pub struct UndoVerdict {
     /// override route, which is the card's own condition — and is carried so
     /// the judgment's row can say the model's answer was not what decided.
     pub floored: bool,
+    /// Whether that floor was the unseen tail's (`floor::unseen`, issue 97): the judge was shown only the head of a
+    /// program call, so the hold asks for smaller calls rather than for a reshaping.
+    pub unseen: bool,
 }
 
 impl UndoVerdict {
@@ -184,8 +192,10 @@ impl UndoVerdict {
             judgment: j.id.clone(),
             says,
             shape: shape_of(pack, j),
+            sends: sends_of(pack, j),
             p: a.band.value,
             floored: false,
+            unseen: false,
         })
     }
 
@@ -227,8 +237,10 @@ impl UndoVerdict {
                 judgment,
                 says: Says::Reshapeable,
                 shape: shape_of(pack, j),
+                sends: sends_of(pack, j),
                 p,
                 floored: true,
+                unseen: false,
             }),
         }
     }
@@ -243,6 +255,17 @@ impl UndoVerdict {
     /// (consumption point two).
     pub fn raises(&self) -> bool {
         self.says == Says::Final
+    }
+
+    /// The pack's own sentence for where the call's effect goes, for the card's words (issue 97).
+    /// None when `sends` named no place, or when the pack has no such question.
+    pub fn sends_means(&self, pack: &Pack) -> Option<String> {
+        let id = self.sends.as_deref()?;
+        let q = pack.question(SENDS)?;
+        q.options
+            .iter()
+            .find(|o| o.id == id)
+            .and_then(|o| o.means.clone())
     }
 
     /// The pack's own sentence for the shape it chose, for the hold's words.
@@ -275,6 +298,26 @@ fn answered(j: &Judgment) -> Option<(String, f64)> {
         return None;
     };
     Some((j.id.clone(), a.band.value))
+}
+
+/// Where the pack said the call's effect goes, at or above the `sends` question's confirm bar; `nothing` is no place,
+/// and so is a pack that does not ask it (`undo.v2`).
+fn sends_of(pack: &Pack, j: &Judgment) -> Option<String> {
+    let a = j.answer(SENDS)?;
+    let Answer::Choice { choice, .. } = &a.answer else {
+        return None;
+    };
+    if a.band.band == Band::Escalate
+        || a.band.top != Top::Choice(choice.clone())
+        || choice == "nothing"
+    {
+        return None;
+    }
+    pack.question(SENDS)?
+        .options
+        .iter()
+        .any(|o| &o.id == choice)
+        .then(|| choice.clone())
 }
 
 /// The shape the pack chose, at or above the `shape` question's confirm bar;
@@ -336,7 +379,7 @@ impl JudgeService {
         pack: Arc<Pack>,
         call: &state::UndoCall,
         today: &str,
-    ) -> Option<(Prepared, super::Beside, bool)> {
+    ) -> Option<(Prepared, super::Beside, bool, bool)> {
         let mut probe = state::NoGitUnder {
             inner: theseus_judge::builders::GitCli::default(),
             root: call.no_git_under.clone(),
@@ -345,6 +388,7 @@ impl JudgeService {
         let floor = floor::forces_hold(call, &input);
         let scrub = ScrubWith(self.scrubber.clone());
         let state = theseus_judge::prepare(&pack, &Input::Undo(input), &scrub).ok()?;
+        let unseen = floor::unseen(call, &state.state);
         let blob = self.stage_blob(state.state.json.as_bytes());
         let built = self
             .built()
@@ -363,7 +407,7 @@ impl JudgeService {
             .reserve_micros(std::slice::from_ref(&ask))
             .unwrap_or(0);
         let beside = self.reserve_beside(today, need, spend::Class::of(ask.mode))?;
-        Some((Prepared { built, ask, need }, beside, floor))
+        Some((Prepared { built, ask, need }, beside, floor, unseen))
     }
 }
 
@@ -384,7 +428,7 @@ async fn judge_one(
         .await
         .ok()
         .flatten();
-    let Some((Prepared { built, ask, need }, beside, floor)) = prepared else {
+    let Some((Prepared { built, ask, need }, beside, floor, unseen)) = prepared else {
         return;
     };
     let wrote = beside.spawn(&me);
@@ -403,7 +447,10 @@ async fn judge_one(
     let ms = t0.elapsed().as_millis() as u64;
     let mut tx = Some(tx);
     for j in &mut judgments {
-        let verdict = UndoVerdict::with_floor(&pack, j, floor);
+        let verdict = UndoVerdict::with_floor(&pack, j, floor || unseen).map(|v| UndoVerdict {
+            unseen: unseen && v.floored,
+            ..v
+        });
         let says = verdict.as_ref().map(|v| says_str(v.says));
         // What the MODEL said, beside what was acted on: a floored hold is
         // the one row where those differ, and the learning ledger needs both
@@ -416,7 +463,7 @@ async fn judge_one(
         if let Some(o) = j.context.as_object_mut() {
             o.insert(
                 "undo".into(),
-                json!({"says": says, "taken": taken, "ms": ms, "floored": floored}),
+                json!({"says": says, "taken": taken, "ms": ms, "floored": floored, "unseen": unseen}),
             );
         }
         built.judge.sink().record(j);

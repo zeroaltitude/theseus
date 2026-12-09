@@ -132,7 +132,7 @@ fn the_schemas_are_plain_and_the_plans_say_what_and_where() {
     assert!(build(&cfg, &board, &scrub, false).is_none());
 }
 
-/// Code says every act is reversible, so undo.v2 is never asked about one and never raises or
+/// Code says every act is reversible, so the undo pack is never asked about one and never raises or
 /// holds it; any other tool is the pack's.
 #[test]
 fn code_says_each_act_is_reversible_and_no_other_tool() {

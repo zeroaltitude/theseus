@@ -1,6 +1,7 @@
 //! `[github.acts]` (issue 92): the repositories the typed GitHub acts work on. Empty, the
-//! default: no act is offered. Only the owner writes it; a change Theseus proposes takes his card
-//! and code (`config/sensitivity.rs`, `GITHUB_ACTS_REASON`).
+//! default: no act is offered. Only the owner writes it; a change Theseus proposes is his own
+//! press of Approve, with no code (issue 94: `config_change::press`; `endpoint`, an address,
+//! keeps the code beside it).
 
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
@@ -43,6 +44,17 @@ impl GitHubActs {
         Ok(())
     }
 }
+
+/// What `config.show` says of this setting (issue 94), after the setting's own line, so that "what
+/// can you do on GitHub?" is answered by a read of it and "turn on the GitHub acts for this
+/// repository" leads to a `config.propose` of `github.acts.repos` on the owner's turn. It is read
+/// only from a tool result, so it costs no first request anything.
+pub const SAYS: &str =
+    "[github.acts] repos lists the repositories where the five GitHub acts work, as the \
+     owner's account: reply in a review thread, resolve a thread, unresolve a thread, comment on a \
+     pull request, and delete your own comment. Empty means none is switched on. To switch them on \
+     or off for a repository, propose the new whole list with config.propose (path \
+     github.acts.repos, a list of owner/name): the owner presses Approve himself, with no code";
 
 /// Whether `r` is `owner/name` as GitHub spells one.
 pub fn repo_ok(r: &str) -> bool {

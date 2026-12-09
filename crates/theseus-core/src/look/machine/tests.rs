@@ -359,6 +359,19 @@ fn the_real_machine_is_listed_and_an_environment_is_never_in_it() {
         .env("THESEUS_PROCLIST_CANARY", "ENVIRONMENT-CANARY-7f3a")
         .spawn()
         .expect("bash");
+    // The machine is read once the child has run its `exec`: before it, the child is bash, whose
+    // own arguments hold the tag too, and a read then lists it under bash's (issue 96: the race the
+    // self loop's gates saw as a red on main). At most 10 s; the assertions below fail if it never
+    // comes.
+    let cmdline = format!("/proc/{}/cmdline", child.id());
+    let t0 = std::time::Instant::now();
+    while std::fs::read(&cmdline)
+        .map(|c| c.split(|b| *b == 0).next() != Some(tag.as_bytes()))
+        .unwrap_or(true)
+        && t0.elapsed() < std::time::Duration::from_secs(10)
+    {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
     let m = Machine::read();
     let t = list_words(
         &m,

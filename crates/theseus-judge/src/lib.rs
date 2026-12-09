@@ -106,6 +106,8 @@ mod tests_security_v5;
 mod tests_threads;
 #[cfg(test)]
 mod tests_undo_v2;
+#[cfg(test)]
+mod tests_undo_v3;
 
 pub use band::{Band, Banded, Thresholds};
 pub use builders::{prepare, Input, Prepared};

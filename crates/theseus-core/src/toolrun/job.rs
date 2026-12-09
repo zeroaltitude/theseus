@@ -626,9 +626,11 @@ impl ToolRuntime {
             None => spec,
         };
         let set: Vec<&str> = spec.env.iter().map(|(k, _)| k.as_str()).collect();
-        // A self builder's L1 command keeps one directory, its item's build
-        // folder, and cargo builds in it (`rsi::builder_dir`).
-        let build = match class.l1().then(|| {
+        // A self builder's command keeps one directory, its item's build folder, and cargo builds
+        // in it (`rsi::builder_dir`): in L1 the one place it writes, on the machine (issue 96) the
+        // place its builds and temporary files go. No other session's command is looked at.
+        let builder = class.l1() || crate::rsi::own_tree::is_self(self, tc.session_id);
+        let build = match builder.then(|| {
             theseus_store::blocking(|| crate::rsi::own_tree::builder_folder(self, tc.session_id))
         }) {
             Some(Ok(Some(dir))) => {
@@ -695,10 +697,18 @@ impl ToolRuntime {
             (_, view) => view,
         };
         // A self builder's command may also reach the registries, and keeps package caches of its
-        // own inside that folder (`rsi::deps::builder`). No other session's job is changed.
+        // own inside that folder (`rsi::deps::builder`); on the machine it has the network every
+        // command has, and the caches are the same. No other session's job is changed.
         let mut sandbox = sandbox;
-        if let (Some(dir), Some(view)) = (&build, sandbox.as_mut()) {
-            let made = theseus_store::blocking(|| crate::rsi::deps::builder::apply(view, dir));
+        if let Some(dir) = &build {
+            let made = match sandbox.as_mut() {
+                Some(view) => {
+                    theseus_store::blocking(|| crate::rsi::deps::builder::apply(view, dir))
+                }
+                None => theseus_store::blocking(|| {
+                    std::fs::create_dir_all(crate::rsi::deps::builder::cache_in(dir))
+                }),
+            };
             if let Err(e) = made {
                 return self
                     .settle_job_failure(
@@ -725,8 +735,20 @@ impl ToolRuntime {
         // The light mask (2026-12-05): an L0 `proc.run` command is born unable to see Theseus's
         // floor, its socket or the owner's multiplexers (`Sandbox::mask`). An L1 job has a view of
         // its own, and no other tool's job is a shell's (`proc.sudo`'s, for one, stays outside).
-        let mask = (sandbox.is_none() && tool.name() == crate::sandbox::PROC_RUN)
-            .then(|| self.sandbox.mask_for(&env));
+        // A self session's command has the loop's own records kept from it besides (issue 96:
+        // `own_tree::command_mask`).
+        let mask = match (sandbox.is_none() && tool.name() == crate::sandbox::PROC_RUN)
+            .then(|| crate::rsi::own_tree::command_mask(self, tc.session_id, &env))
+        {
+            None => None,
+            Some(None) => Some(self.sandbox.mask_for(&env)),
+            Some(Some(Ok(m))) => Some(m),
+            Some(Some(Err(why))) => {
+                return self
+                    .settle_job_failure(tc, correlation_id, tool.name(), call, &why)
+                    .map(Err);
+            }
+        };
         let mut args = WrapperArgs {
             spool_dir: spool.dir().to_path_buf(),
             correlation_id: correlation_id.into(),

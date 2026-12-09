@@ -60,7 +60,7 @@ use crate::toolrun::ToolRuntime;
 /// The session's review scratch, resolved, or none. It is registered by the code that made it
 /// (`CheckTurn`), and is checked to be a directory strictly under the reviews' own, so a registry
 /// entry can never name anything else.
-fn review_scratch(rt: &ToolRuntime, session: &str) -> Option<PathBuf> {
+pub(crate) fn review_scratch(rt: &ToolRuntime, session: &str) -> Option<PathBuf> {
     // The registry first: almost every session has none, and the state dir is not resolved for it.
     let registered = rt.self_pr.review_scratch(session)?;
     let state = paths::canonical_best_effort(&rt.self_pr.state);
@@ -205,7 +205,10 @@ pub(crate) fn lowered(
     input: &Value,
     v: UndoVerdict,
 ) -> UndoVerdict {
-    if !v.holds() {
+    // A hold for the unseen tail (issue 97, `judge/undo/floor.rs` `unseen`) is never lowered: what the judge was not
+    // shown may be no removal at all, and a sandbox whose network reaches a package registry does not confine a
+    // publish the way it confines a removal.
+    if !v.holds() || v.unseen {
         return v;
     }
     let Some(own) = Own::of(rt, session) else {

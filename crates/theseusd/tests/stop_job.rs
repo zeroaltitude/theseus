@@ -1,13 +1,13 @@
 //! A stop never waits behind a self build (issue 63), with the real `theseusd`: a self build's command started
-//! through the gate's own launcher (the debug build's plant, `THESEUS_TEST_SELF_JOB`: `Jail::run`, in L1, waited
-//! for on the runtime's blocking pool) that would not end by itself for an hour. The runtime's drop waited for that
+//! through the gate's own launcher (the debug build's plant, `THESEUS_TEST_SELF_JOB`: `Launcher::run`, on the
+//! machine under the self build's mask since issue 96, waited for on the runtime's blocking pool) that would not end by itself for an hour. The runtime's drop waited for that
 //! thread with no bound, so the stop's phases all ran and the process never ended. Now the stop ends the job, every
 //! process of it, and goes on: within seconds, with nothing of the job left and nothing else signalled.
 //!
 //! The restart in place, the same end, is `config_copy.rs`'s
 //! `a_restart_in_place_ends_a_self_build_that_would_not_end_by_itself`.
 //!
-//! Real L1, unprivileged: as root L1 refuses every job (theseus-pv6i), and then there is nothing to stop.
+//! Unprivileged: as root the mask refuses every self build's command, and then there is nothing to stop.
 
 mod common;
 
@@ -24,9 +24,7 @@ const STOPPED_WITHIN: Duration = Duration::from_secs(20);
 
 fn as_root() -> bool {
     if unsafe { libc::geteuid() } == 0 {
-        eprintln!(
-            "skipped: L1 refuses a root daemon's jobs (theseus-pv6i); run as an ordinary user"
-        );
+        eprintln!("skipped: the mask refuses a root daemon's self builds; run as an ordinary user");
         return true;
     }
     false
@@ -132,7 +130,7 @@ fn a_self_build_that_ignores_sigterm_is_killed_at_the_stop() {
     eprintln!("stopped in {took:?}");
 }
 
-/// The job's init is in the daemon's process group; the stop ends the job through its own namespace and never
+/// The job leads a session of its own; the stop ends it through its tree and its session and never
 /// signals the group: a process beside the daemon in it is still running after the stop.
 #[test]
 fn a_stop_never_signals_the_daemons_process_group() {

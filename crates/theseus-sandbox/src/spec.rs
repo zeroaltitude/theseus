@@ -62,10 +62,13 @@ pub struct Spec {
 }
 
 /// Host facilities a view may be granted beyond what every L1 job gets
-/// (theseus-1eemp). Each is off by default, and **the only caller that turns
-/// one on is `theseus_core::sandbox::self_build_view`**: the model's
-/// `proc.run` builds its view in `for_job`, which cannot reach this field,
-/// so a view that is not a self build's is as it was.
+/// (theseus-1eemp). Each is off by default, and **no caller turns one on
+/// since issue 96**: the one that did, `theseus_core::sandbox::self_build_view`,
+/// went with self builds leaving L1 (they run on the machine, where the
+/// sandbox, the terminal and the device nodes are the machine's own). The
+/// model's `proc.run` builds its view in `for_job`, which cannot reach this
+/// field. The grants are kept, unused, with what was measured of them, for a
+/// view that needs one again.
 ///
 /// **Why they exist.** A self build runs the suite on the code it wrote, and
 /// 108 of that suite's tests have the sandbox, the terminal and the device

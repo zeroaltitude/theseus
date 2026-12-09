@@ -846,6 +846,7 @@ fn a_green_build_frees_its_slot_for_the_night() {
     );
 }
 
+mod base_reds_clear;
 mod infra;
 mod issues;
 mod refusals;

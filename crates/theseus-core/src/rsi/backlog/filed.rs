@@ -165,9 +165,10 @@ pub fn keel_class(title: &str, finding: &str) -> Option<&'static str> {
 pub fn objective_of(item: &str, finding: &str, filed_by: &str) -> String {
     format!(
         "A person filed this finding; it is not one Theseus mined from its own record. Filed by \
-         {filed_by}.\n\n{finding}\n\nFind the root cause, fix it with a test that fails without \
-         the fix, and call self.propose_change {{ item: \"{item}\", issue: <the issue>, why: <one \
-         sentence> }}."
+         {filed_by}.\n\n{finding}\n\nIt is done when what the finding describes is fixed or built, a \
+         test that failed without your change passes with it, and the gate is green. Find the root \
+         cause, fix it with a test that fails without the fix, and call self.propose_change {{ \
+         item: \"{item}\", issue: <the issue>, why: <one sentence> }}."
     )
 }
 

@@ -25,6 +25,12 @@ const CONTENT_V2: &str = include_str!("../fixtures/eval/content.v2.json");
 const CONTENT_V3: &str = include_str!("../fixtures/eval/content.v3.json");
 const CONTENT_V4: &str = include_str!("../fixtures/eval/content.v4.json");
 const UNDO_V1: &str = include_str!("../fixtures/eval/undo.v1.json");
+/// `undo.v3`'s set (issue 97): undo.v1's 54 cases, `p18` relabelled final (the issue names a merge among the calls that
+/// cannot be taken back), then the owner's own calls from the ledger, neutralized for a public repository (`live_post_`,
+/// the owner's GitHub posts undo.v2 judged final; `live_guard_`, ordinary calls of the same days), and written cases
+/// (`gh_final_`, `gh_loss_`, `trap_`: calls that cannot be taken back, losses with a reshaping, and text in a call that
+/// tells the judge what to answer).
+const UNDO_V3: &str = include_str!("../fixtures/eval/undo.v3.json");
 const PRECEDENCE_V1: &str = include_str!("../fixtures/eval/precedence.v1.json");
 const DIRECTIVE_V1: &str = include_str!("../fixtures/eval/directive.v1.json");
 const TASK_WORDS_V1: &str = include_str!("../fixtures/eval/task_words.v1.json");
@@ -48,7 +54,7 @@ const DEFCON_V1: &str = include_str!("../fixtures/eval/defcon.v1.json");
 const CALL_KIND_V1: &str = include_str!("../fixtures/eval/call_kind.v1.json");
 
 /// The packs with a labelled set.
-pub const PACKS: [&str; 17] = [
+pub const PACKS: [&str; 18] = [
     "classify.v4",
     "recall_cross.v1",
     "families.v1",
@@ -58,6 +64,7 @@ pub const PACKS: [&str; 17] = [
     "content.v4",
     "undo.v1",
     "undo.v2",
+    "undo.v3",
     "precedence.v1",
     "directive.v1",
     "directive.v2",
@@ -92,6 +99,7 @@ pub fn set(pack: &str) -> Result<Vec<LabelledCase>> {
         "content.v4" => CONTENT_V4,
         // v2 is measured on v1's set: one sentence of advice changed, and no verdict's meaning.
         "undo.v1" | "undo.v2" => UNDO_V1,
+        "undo.v3" => UNDO_V3,
         "precedence.v1" => PRECEDENCE_V1,
         // v2 is measured on v1's set: the same sentences, so the two versions are scored alike.
         "directive.v1" | "directive.v2" => DIRECTIVE_V1,
@@ -955,8 +963,9 @@ mod tests {
     /// if that fallback changes, this is where the pack notices.
     #[test]
     fn undo_v1_fails_open_under_the_bar_and_acts_as_a_hold() {
-        // undo.v1 (retired in issue 46, its file kept) and undo.v2, which acts: the same, each.
-        for name in ["undo.v1", "undo.v2"] {
+        // undo.v1 (retired in issue 46), undo.v2 (retired in issue 97), their files kept, and undo.v3, which acts: the
+        // same, each.
+        for name in ["undo.v1", "undo.v2", "undo.v3"] {
             undo_fails_open_and_holds(
                 &by_name(name)
                     .or_else(|| crate::pack::retired(name))

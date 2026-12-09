@@ -362,6 +362,13 @@ impl Run<'_> {
                 if !known.is_empty() {
                     numbers["base_red"] = json!(known);
                 }
+                // Whether the merge's gate ran the whole suite: what lets a later night close a base red this
+                // join did not record (issue 96, `backlog::base_red::cleared`).
+                numbers["suite"] = json!(if crate::rsi::tree::suite_whole(&run.log) {
+                    "full"
+                } else {
+                    "partial"
+                });
                 if m.uncounted != m.merge {
                     numbers["uncounted"] = json!(m.uncounted);
                 }

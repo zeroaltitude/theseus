@@ -13,8 +13,8 @@
 //!    workspace roots while `[self]` builds (`toolrun/guarded.rs`), so the
 //!    existing file tools edit it by absolute path.
 //! 2. The next call commits what the tree holds (the item's id in the
-//!    subject), runs main's gate on it through the door, in L1 (the branch's
-//!    code runs nowhere else, theseus-pw1q.21.1: `super::jail`), writes the frozen
+//!    subject), runs main's gate on it through the door, on the machine under
+//!    the self build's mask (issue 96: `super::launch`), writes the frozen
 //!    report at `<state>/self/reports/<branch with / as ->.md` (what, why,
 //!    the numbers, the verdict, the cost; it ends `<!-- REPORT COMPLETE -->`
 //!    and is never written again), and closes the tree of a green branch.
@@ -85,12 +85,10 @@ pub struct Board {
     /// A test's switch (`set_resets_fail`): how many resets of a self tree after a fix fail;
     /// never set in a daemon.
     resets_fail: std::sync::atomic::AtomicUsize,
-    /// A test's place runs its stand-in gate at L0 unless it asks for L1
-    /// (`set_jailed`); a daemon's never does (`Place::jail`).
+    /// A test's place runs its stand-in gate as a plain child unless it asks for the daemon's
+    /// launcher (`set_launched`); a daemon's never does (`Place::launcher`).
     #[cfg(test)]
-    jailed: std::sync::atomic::AtomicBool,
-    #[cfg(test)]
-    l1: Mutex<Option<Option<String>>>,
+    launched: std::sync::atomic::AtomicBool,
     /// The lock on the self loop's trees, once this daemon holds it (issue 41, `trees_lock`): taken at the first
     /// place asked for, and asked again while another daemon holds it.
     trees_owner: Mutex<Option<super::trees_lock::TreesOwner>>,
@@ -269,52 +267,21 @@ impl Board {
         *self.env.lock().unwrap_or_else(PoisonError::into_inner) = env;
     }
 
-    /// Why L1 cannot run a self build here, or `None`: the refusal health
-    /// shows (a daemon that runs as root), else `theseusd check`'s own probe,
-    /// `/bin/true` started as a job starts.
-    #[cfg(not(test))]
-    async fn l1_unavailable(&self, core: &Core) -> Option<String> {
-        let sandbox = &core.tools.sandbox;
-        if let Some(why) = sandbox.refusal() {
-            return Some(why.to_string());
-        }
-        sandbox.self_test().await.why
-    }
-
-    /// A test's L1 works unless it says it does not: the unit tests' binary
-    /// cannot start a real one (the daemon's tests do).
     #[cfg(test)]
-    #[allow(clippy::unused_async, reason = "the daemon's version awaits")]
-    async fn l1_unavailable(&self, _: &Core) -> Option<String> {
-        self.l1
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
-            .flatten()
-    }
-
-    /// A test's answer to "can L1 run here", in place of the probe.
-    #[cfg(test)]
-    pub fn set_l1(&self, unavailable: Option<&str>) {
-        *self.l1.lock().unwrap_or_else(PoisonError::into_inner) =
-            Some(unavailable.map(str::to_string));
-    }
-
-    #[cfg(test)]
-    pub fn set_jailed(&self) {
-        self.jailed
+    pub fn set_launched(&self) {
+        self.launched
             .store(true, std::sync::atomic::Ordering::Relaxed);
     }
 
-    /// L1 for a self build: the daemon's sandbox (its floor and its sealed
-    /// sets hidden). A test's place has none unless it asks.
-    fn jail(&self) -> Option<super::jail::Jail> {
+    /// The launcher of a self build: on the machine, under the self build's mask over the
+    /// daemon's floor (`sandbox::Sandbox::self_build_mask`). A test's place has none unless it asks.
+    fn launcher(&self) -> Option<super::launch::Launcher> {
         #[cfg(test)]
-        if !self.jailed.load(std::sync::atomic::Ordering::Relaxed) {
+        if !self.launched.load(std::sync::atomic::Ordering::Relaxed) {
             return None;
         }
         let core = self.core.get()?.upgrade()?;
-        Some(super::jail::Jail::new(core.tools.sandbox.clone()))
+        Some(super::launch::Launcher::new(core.tools.sandbox.clone()))
     }
 
     pub(crate) fn place(&self, repo: &str) -> Place {
@@ -326,7 +293,7 @@ impl Board {
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .clone(),
-            jail: self.jail(),
+            launcher: self.launcher(),
             notify: self.notify(),
             stop: None,
             owner: self.trees_owner(),
@@ -596,18 +563,10 @@ pub async fn propose(
     let Some(repo) = core.cfg.self_improve.repo.clone() else {
         return Err("Not run: [self] repo is unset, so there are no self branches.".into());
     };
-    // A self build's code (its gate, its tests, its build) runs in L1 and
-    // nowhere else (theseus-pw1q.21.1), so a sealed set is out of its reach:
-    // it builds whether or not one is set. A host that cannot run L1 builds
-    // nothing.
-    if halted_now.is_none() {
-        if let Some(why) = board.l1_unavailable(&core).await {
-            return Err(format!(
-                "Not run: a self build runs its code in L1 and nowhere else, and L1 cannot run on \
-             this host: {why}"
-            ));
-        }
-    }
+    // A self build's code (its gate, its tests, its build) runs on the machine under the self
+    // build's mask, which covers the sealed sets with the rest of the floor, so it builds whether
+    // or not one is set (issue 96: nothing asks first whether L1 can run; a mask that cannot be
+    // made is a build that does not start, and says why).
     let mut place = board.place(&repo);
     place.stop = Some(stop_of(&core, tc.execution_id));
     let (p, item) = (place.clone(), i.item.clone());

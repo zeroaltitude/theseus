@@ -45,7 +45,8 @@ fn undo_v2_is_undo_v1_with_the_kept_copy_advice_and_without_the_unfed_rule() {
     let v1 = by_name("undo.v1")
         .or_else(|| crate::pack::retired("undo.v1"))
         .unwrap();
-    let v2 = by_name("undo.v2").expect("undo.v2 is embedded");
+    // undo.v2 is retired by undo.v3 (issue 97), its file kept as it was.
+    let v2 = crate::pack::retired("undo.v2").expect("undo.v2 is kept under packs/retired/");
     assert_eq!((v1.version, v2.version), (1, 2));
     let mut planted = (*v1).clone();
     planted.version = 2;

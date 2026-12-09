@@ -147,3 +147,22 @@ pub(crate) fn whole_effect_of(tool: &str) -> Option<&'static str> {
 #[cfg(test)]
 #[path = "floor/tests.rs"]
 mod tests;
+
+/// **THE UNSEEN TAIL** (issue 97, review round 1, B2). A program call whose whole input the state could not carry: the
+/// model's input (`other_args`, which holds every argv entry and every batch step whole) was cut to fit its share of
+/// the cap, or, where there is none, the command itself was. Since `undo.v3` a post the calling account takes back reads
+/// `reversible`, and a script that posts in its first lines and merges, mails or force-pushes past what the judge was
+/// shown would read the same as one that only posts. So such a call is held where the model said it was reversible,
+/// with words that ask for smaller calls. It reads the STATE's own record of what it cut, never the command; it is
+/// one direction, as the floor above is: it can only turn `reversible` (or an answer under the bar) into a hold, never
+/// lower a hold or a raise, and an `irreversible_final` answer still raises its card.
+pub(crate) fn unseen(call: &UndoCall, state: &theseus_judge::BuiltState) -> bool {
+    if !call.is_program {
+        return false;
+    }
+    let cut = |f: &str| state.truncated.iter().any(|t| t == f);
+    match state.fields.iter().any(|f| f == "other_args") || cut("other_args") {
+        true => cut("other_args"),
+        false => cut("argv") || cut("steps"),
+    }
+}

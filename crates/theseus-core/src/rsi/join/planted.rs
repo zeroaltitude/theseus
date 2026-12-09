@@ -51,7 +51,7 @@ use anyhow::Result;
 use theseus_kernel::children::{self, Kind};
 
 use super::git;
-use crate::rsi::jail::{Jail, Job};
+use crate::rsi::launch::{Job, Launcher};
 use crate::rsi::tree::{self, Place, Tree};
 
 /// Whether a reviewer can run the experiment that checks a build-broke proof inside the sandbox.
@@ -328,8 +328,8 @@ impl Tests for Cargo {
             .map(|n| format!("test(/(^|::){n}$/)"))
             .collect::<Vec<_>>()
             .join(" | ");
-        if let Some(jail) = p.jail()? {
-            return in_l1(jail, p, t, &expr);
+        if let Some(launcher) = p.launcher()? {
+            return on_the_machine(launcher, p, t, &expr);
         }
         let mut c = Command::new("nice");
         c.args([
@@ -366,10 +366,16 @@ impl Tests for Cargo {
     }
 }
 
-/// The same run in L1 (theseus-pw1q.21.1): the branch's tests are the
-/// branch's code, and run below the floor like its gate. Its output is a
-/// log under the gates, whose tail is the verdict's words.
-pub(super) fn in_l1(jail: &Jail, p: &Place, t: &Tree, expr: &str) -> Result<(Ran, String)> {
+/// The same run through the daemon's launcher (issue 96): the branch's tests
+/// are the branch's code, and run on the machine under the self build's mask,
+/// like its gate. Its output is a log under the gates, whose tail is the
+/// verdict's words.
+pub(super) fn on_the_machine(
+    launcher: &Launcher,
+    p: &Place,
+    t: &Tree,
+    expr: &str,
+) -> Result<(Ran, String)> {
     // A branch that changed its lock files has its packages in the cache the gate made for the
     // same lock files, and made again here when that one is gone (`deps`).
     let _packages = crate::rsi::deps::provide_blocking(p, t)?;
@@ -390,7 +396,7 @@ pub(super) fn in_l1(jail: &Jail, p: &Place, t: &Tree, expr: &str) -> Result<(Ran
     ]
     .map(Into::into)
     .to_vec();
-    let code = jail.run_blocking(
+    let code = launcher.run_blocking(
         p,
         &Job {
             tree: t,

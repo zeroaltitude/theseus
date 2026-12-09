@@ -129,8 +129,9 @@ Cloud commits are unsigned. The join's merge commit is signed.
 ### Self branches
 
 Since v1, Theseus builds branches for its own backlog, named `self/<date>-<slug>`. Each lives in a dedicated clone, in
-a worktree with its own build directory under the daemon's state directory. Its gate runs below the sandbox floor:
-no network, and only the tree and its build directory are writable. See [Self-improvement](#self-improvement).
+a worktree with its own build directory under the daemon's state directory. Since issue 96 its gate runs on the
+machine, as the daemon's user, under the light mask every shell command of the daemon's has, with the loop's git
+directory and main's gate read-only. See [Self-improvement](#self-improvement).
 
 ## Proof: what every change carries
 
@@ -654,7 +655,13 @@ under its own text; there is no shadow period and no ladder wait.
   kept or retired by its use.
 - **It builds the top items** as `self/<date>-<slug>` branches.
   - Each has its own worktree and build directory.
-  - Its gate is `main`'s, run through the door, below the sandbox floor.
+  - Its gate is `main`'s, run through the door, on the machine as the daemon's user (issue 96: no L1). What stays
+    between the branch's code and the owner's authority is the light mask: the floor, the daemon's socket and the
+    other doors out covered, the loop's git directory and main's gate read-only, and of the loop's own directory
+    only the build's tree ([`design/self-open-world.md`](design/self-open-world.md)).
+  - Its item is an open problem: what is wrong or wanted, the evidence, and how anyone would know it is done, with
+    no list of what not to do. The builder and the fixer have the whole tree, its tests and the gate's own scripts
+    included; the review, the gate and the keel judge what they change.
   - It pushes nothing. The branch stays on this machine. Only the join sends anything to the remote, and only after
     the owner has read the change and said yes to its card (below). The scrub of every added line and commit message
     still runs, where the push used to and again before the card.
@@ -691,7 +698,7 @@ under its own text; there is no shadow period and no ladder wait.
 
   **Libraries** ([`design/self-dependencies.md`](design/self-dependencies.md)): the builder's own commands may reach the
   cargo and npm registries (a closed list of three hosts, `rsi/deps/hosts.rs`) and keep what they download in a package
-  cache of their own, which no gate reads. A gate has no network. Before the gate of a branch whose lock files differ
+  cache of their own, which no gate reads. A gate builds only what its lock files name (cargo runs `--offline`). Before the gate of a branch whose lock files differ
   from main's, the daemon fetches exactly the packages those files name, from the registries, each checked against its
   lock file's checksum, and the gate reads them from there. A dependency from any other source (a git URL, another
   registry, a path outside the tree, a `[patch]` or `[source]`) is refused, with the reason. A change of dependencies
