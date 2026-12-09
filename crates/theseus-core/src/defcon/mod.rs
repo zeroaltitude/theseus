@@ -22,6 +22,8 @@ mod tests;
 #[cfg(test)]
 mod tests_core;
 #[cfg(test)]
+mod tests_first_read;
+#[cfg(test)]
 mod tests_recovery;
 pub mod words;
 

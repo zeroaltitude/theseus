@@ -73,12 +73,19 @@ impl DefconVerdict {
     }
 }
 
+/// How long a reading waits for the judge's key to resolve: the bound a turn waits for its secrets.
+const KEY_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
+
 impl JudgeService {
     /// Ask `defcon.v1` about the open signals. `None`: the judge did not answer (see the module).
     pub async fn judge_defcon(&self, input: DefconInput) -> Option<DefconVerdict> {
         if self.mode_for(PACK, SESSION).mode == PackMode::Off {
             return None;
         }
+        // The key is resolved after the daemon serves, and the first reading after a start can come before it
+        // (issue 93: at a start with no saved level, 183 ms before it, so the call was skipped for want of a key and
+        // the display read "the judge did not answer"). Wait for it, as a turn waits for its secrets.
+        let _ = self.secrets.wait(&self.cfg.key_secret, KEY_WAIT).await;
         let pack = self.pack(PACK)?;
         let rt = tokio::runtime::Handle::try_current().ok()?;
         let (tx, rx) = oneshot::channel();
