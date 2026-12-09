@@ -11,7 +11,7 @@
 //!   registered, so none is offered). A repository not listed is refused at the gate ([`refusal`]).
 //! - **Only the owner's own turns, and the tasks he started**: a private place, no other
 //!   participant's turn, no agent's input, and a task only when its origin is the owner's.
-//! - **Each act carries its inverse**: undo.v2 is not asked, code says `reversible`
+//! - **Each act carries its inverse**: the undo pack is not asked, code says `reversible`
 //!   ([`undo_verdict`]); the `github.acted` row records the inverse call, and the result offers it.
 //! - **Each call asks, unless granted** ([`grant`]): the card's second button allows one
 //!   repository's pull requests by one author, in that conversation or task only, for
@@ -63,16 +63,17 @@ pub const BY_PRESS: &str =
     "a GitHub act speaks as the owner's account, so it is allowed by his own \
      press of Approve, or from his own terminal or the web UI: a yes in words does not count";
 
-/// The judgment code gives every act: undo.v2 is not asked.
+/// The judgment code gives every act: the undo pack is not asked.
 pub const JUDGMENT: &str = "code:github-acts";
 
-/// undo.v2's verdict for an act, decided by code: each act's inverse is another act
+/// The undo pack's verdict for an act, decided by code: each act's inverse is another act
 /// (`run::Done::inverse`), so nothing it does is beyond recall. None for any other tool.
 pub fn undo_verdict(tool: &str) -> Option<UndoVerdict> {
     is_act(tool).then(|| UndoVerdict {
         judgment: JUDGMENT.into(),
         says: Says::Reversible,
         shape: None,
+        sends: None,
         p: 1.0,
         floored: false,
     })

@@ -79,9 +79,11 @@ pub(crate) mod state;
 #[path = "undo/floor.rs"]
 pub(crate) mod floor;
 
-/// The question whose answer decides, and the one that words the hold.
+/// The question whose answer decides, the one that words the hold, and (since `undo.v3`, issue 97) the one that
+/// words the card: where what a raised call cannot take back would go. `sends` decides nothing.
 pub const VERDICT: &str = "reversible";
 pub const SHAPE: &str = "shape";
+pub const SENDS: &str = "sends";
 
 /// The three options of the deciding question, as the pack names them.
 pub const REVERSIBLE: &str = "reversible";
@@ -141,6 +143,9 @@ pub struct UndoVerdict {
     /// the `shape` question's own confirm bar; `none` and a weaker answer
     /// are both `None`. The words are the pack's, not this module's.
     pub shape: Option<String>,
+    /// Where what the call cannot take back would go (`undo.v3`'s `sends`, at or above its confirm bar; `nothing`,
+    /// a weaker answer and a pack without the question are all `None`). The card's words only: it decides nothing.
+    pub sends: Option<String>,
     /// The deciding answer's confidence.
     pub p: f64,
     /// Whether CODE forced this hold rather than the model choosing it
@@ -184,6 +189,7 @@ impl UndoVerdict {
             judgment: j.id.clone(),
             says,
             shape: shape_of(pack, j),
+            sends: sends_of(pack, j),
             p: a.band.value,
             floored: false,
         })
@@ -227,6 +233,7 @@ impl UndoVerdict {
                 judgment,
                 says: Says::Reshapeable,
                 shape: shape_of(pack, j),
+                sends: sends_of(pack, j),
                 p,
                 floored: true,
             }),
@@ -243,6 +250,17 @@ impl UndoVerdict {
     /// (consumption point two).
     pub fn raises(&self) -> bool {
         self.says == Says::Final
+    }
+
+    /// The pack's own sentence for where the call's effect goes, for the card's words (issue 97).
+    /// None when `sends` named no place, or when the pack has no such question.
+    pub fn sends_means(&self, pack: &Pack) -> Option<String> {
+        let id = self.sends.as_deref()?;
+        let q = pack.question(SENDS)?;
+        q.options
+            .iter()
+            .find(|o| o.id == id)
+            .and_then(|o| o.means.clone())
     }
 
     /// The pack's own sentence for the shape it chose, for the hold's words.
@@ -275,6 +293,26 @@ fn answered(j: &Judgment) -> Option<(String, f64)> {
         return None;
     };
     Some((j.id.clone(), a.band.value))
+}
+
+/// Where the pack said the call's effect goes, at or above the `sends` question's confirm bar; `nothing` is no place,
+/// and so is a pack that does not ask it (`undo.v2`).
+fn sends_of(pack: &Pack, j: &Judgment) -> Option<String> {
+    let a = j.answer(SENDS)?;
+    let Answer::Choice { choice, .. } = &a.answer else {
+        return None;
+    };
+    if a.band.band == Band::Escalate
+        || a.band.top != Top::Choice(choice.clone())
+        || choice == "nothing"
+    {
+        return None;
+    }
+    pack.question(SENDS)?
+        .options
+        .iter()
+        .any(|o| &o.id == choice)
+        .then(|| choice.clone())
 }
 
 /// The shape the pack chose, at or above the `shape` question's confirm bar;

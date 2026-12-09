@@ -127,7 +127,7 @@ const INBOUND_ALONE: [&str; 22] = [
     "delay.v1: live",
     // Off in this rig: `inbound_only` turns it off, because the reversibility
     // layer asks about every tool call (theseus-p5kln).
-    "undo.v2: off",
+    "undo.v3: off",
     // DEFCON's judge (issue 87): asked by its tender alone, which a test's core does not start.
     "defcon.v1: live",
 ];

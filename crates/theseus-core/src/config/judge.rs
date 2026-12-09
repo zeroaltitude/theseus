@@ -238,11 +238,12 @@ pub const PREVIOUS_NOTICES_PACKS: &[&str] = crate::judge::gate::PREVIOUS;
 /// own constant, so a new version cannot leave the switch on a retired one.
 pub const STOP_PACK: &str = crate::judge::LOOP_PACK;
 
-/// The pack `reversibility` switches: `undo.v2` (issue 46; `undo.v1` with its
-/// advice for overwriting a file corrected), whose learned versions its line
-/// binds too (`JudgeService::capped_by_root`). The learning loop leaves it
-/// alone (`judge::lineage::LEFT_ALONE`).
-pub const UNDO_PACK: &str = "undo.v2";
+/// The pack `reversibility` switches: `undo.v3` (issue 97; `undo.v2` with a post
+/// the calling account can itself take back told apart from a send that arrives
+/// for good, and a `sends` question for the card's words), whose learned versions
+/// its line binds too (`JudgeService::capped_by_root`). The learning loop leaves
+/// it alone (`judge::lineage::LEFT_ALONE`).
+pub const UNDO_PACK: &str = "undo.v3";
 
 fn live() -> PackMode {
     PackMode::Live

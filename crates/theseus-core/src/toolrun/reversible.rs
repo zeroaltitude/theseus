@@ -286,7 +286,13 @@ impl ToolRuntime {
         let decision = match verdict.as_ref().filter(|v| v.raises()) {
             None => decision,
             Some(v) => {
-                let d = raised(decision, tool.name(), &plan.summary);
+                // Where the call's effect goes, in the pack's own words (issue 97), so the card says what it asks.
+                let goes = self
+                    .judge
+                    .get()
+                    .and_then(|j| j.pack(undo::PACK_NAME))
+                    .and_then(|p| v.sends_means(&p));
+                let d = raised(decision, tool.name(), &plan.summary, goes.as_deref());
                 seen(Layer::Reversibility, &d);
                 tc.record(&crate::fact::tool::ToolRaised {
                     tool: tool.name(),
@@ -479,18 +485,28 @@ pub(crate) fn words(summary: &str, means: Option<&str>) -> String {
 
 /// Point two: the decision the order returned, raised to `approve`. The
 /// `why` is the clause every surface shows the owner
-/// (`needs_you::rule_clause` reads the last `— approve (…)`).
-fn raised(d: Decision, tool: &str, summary: &str) -> Decision {
+/// (`needs_you::rule_clause` reads the last `— approve (…)`). Where the pack
+/// said the call's effect goes (`sends`, issue 97), the clause says it in the
+/// pack's own words, so the owner reads what he approves: "undo.v3: this goes
+/// to people, as a mail or a message they receive, and nothing would bring it
+/// back". Without a place it says what it always said.
+pub(crate) fn raised(d: Decision, tool: &str, summary: &str, goes: Option<&str>) -> Decision {
     d.at_least(
         Posture::Approve,
-        &format!(
-            "{}: nothing would bring back what this loses",
-            crate::judge::undo::PACK_NAME
-        ),
+        &raise_words(goes),
         "[judge] reversibility",
         tool,
         summary,
     )
+}
+
+/// The raise's clause, with or without the place the call's effect goes.
+pub(crate) fn raise_words(goes: Option<&str>) -> String {
+    let pack = crate::judge::undo::PACK_NAME;
+    match goes {
+        Some(m) => format!("{pack}: this goes {m}, and nothing would bring it back"),
+        None => format!("{pack}: nothing would bring back what this loses"),
+    }
 }
 
 /// The `reason` a held call's gate record and result node carry, beside

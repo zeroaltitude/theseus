@@ -194,3 +194,13 @@ fn a_settings_table_for_undo_v1_loads_and_is_named_retired() {
     assert!(lines[0].contains("judge.packs.\"undo.v1\""), "{}", lines[0]);
     assert_eq!(cfg.judge.retired(), ["judge.packs.\"undo.v1\""]);
 }
+
+/// The same for undo.v2, retired by undo.v3 (issue 97): a table that lowered undo.v2 lowers nothing now.
+#[test]
+fn a_settings_table_for_undo_v2_loads_and_is_named_retired() {
+    let (cfg, warnings) = parse("[judge.packs.\"undo.v2\"]\nrung = \"off\"\n").unwrap();
+    let lines = trimmed(&warnings);
+    assert_eq!(lines.len(), 1, "{warnings:?}");
+    assert!(lines[0].contains("judge.packs.\"undo.v2\""), "{}", lines[0]);
+    assert_eq!(cfg.judge.retired(), ["judge.packs.\"undo.v2\""]);
+}

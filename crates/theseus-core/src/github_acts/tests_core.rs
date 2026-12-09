@@ -289,7 +289,7 @@ fn inverse(r: &Rig) -> (String, Value) {
 /// Each act changes GitHub as it says, its row records its inverse, and that inverse, run as the
 /// next call, puts GitHub back: a reply is deleted, a resolve unresolved and an unresolve
 /// resolved, a comment deleted, and a deleted comment's words posted back where they were. No
-/// card is raised and undo.v2 raises nothing.
+/// card is raised and the undo pack raises nothing.
 #[tokio::test]
 async fn each_act_changes_github_and_its_recorded_inverse_undoes_it() {
     let pr = on12;

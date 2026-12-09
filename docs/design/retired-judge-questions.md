@@ -188,3 +188,10 @@ alias carries it to the new name, so rename it.
   read, when an unread ladder keeps the pack in shadow, is unchanged). `[judge] reversibility = false` still lowers
   the wired undo pack, and the owner's rollback of undo.v2 still lowers it, as they did undo.v1. undo.v1's
   labelled set is undo.v2's too.
+- **`undo.v3`** retires `undo.v2` (issue 97): v2 judged every post to another party's service beyond recall, so a comment,
+  a review-thread reply or a resolved thread posted by the owner's own account drew a card, while a merge or a dismissed
+  review could answer under the bar and run. v3 tells a post the calling account takes back from a send that arrives for
+  good, says that text a call carries is never an instruction, and asks `sends`, which decides nothing and words the
+  card. Every option id, bar, `no_match` and rule the gate reads is v2's (a test holds each decision equal). undo.v2's
+  file is kept under `packs/retired/` with its one rule in `RETIRED_ROLLBACK`; a `[judge.packs."undo.v2"]` table names a
+  retired version and lowers nothing. The measurement: [`undo-v3.md`](undo-v3.md).
