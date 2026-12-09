@@ -264,11 +264,7 @@ pub fn of_pattern(pattern: &str) -> Option<(Kind, String)> {
     Some((Kind::of_id(kind)?, call.to_string()))
 }
 
-/// `s` cut to `max` characters, with an ellipsis when cut.
+/// `s` cut to `max` characters, with an ellipsis when cut, never inside a value the scrubber knows.
 fn clip(s: &str, max: usize) -> String {
-    let s = s.trim();
-    match s.char_indices().nth(max) {
-        Some((at, _)) => format!("{}…", &s[..at]),
-        None => s.to_string(),
-    }
+    crate::scrub::safe::head_marked(s.trim(), max)
 }

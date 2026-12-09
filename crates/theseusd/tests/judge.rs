@@ -180,7 +180,9 @@ fn a_start_with_the_judge_on_builds_nothing_of_it() {
             // default, the owner's own word of 2026-11-12.
             "undo.v2: live",
             // DEFCON's judge (issue 87): it notifies only, under the floor.
-            "defcon.v1: live"
+            "defcon.v1: live",
+            // What a program call does beyond this machine (issue 98): a steering line and the owner's groups.
+            "call_kind.v1: live"
         ])
     );
     assert_eq!(rig.rows("pack.mode").len(), 3, "one adoption row each");

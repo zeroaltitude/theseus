@@ -119,7 +119,7 @@ impl ToolRuntime {
         if let Ok(Ok(Some(judgment))) = tokio::time::timeout(WAIT, rx).await {
             let asked = super::gate::input_of("", input, &[]);
             let command = theseus_judge::builders::command_of(&asked.argv, &asked.steps);
-            let summary: String = command.chars().take(300).collect();
+            let summary = crate::scrub::safe::head_marked(&command, 300);
             tc.record(&crate::fact::call_groups::ToolHinted {
                 correlation_id,
                 judgment: &judgment,
