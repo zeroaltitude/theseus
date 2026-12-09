@@ -406,6 +406,12 @@ impl Core {
         conn: Conn<'_>,
         a: &Action,
     ) -> Result<WorkAnswerResult, RpcFailure> {
+        // A grant is a press, never words (issue 92): a typed answer takes no offer.
+        if p.typed {
+            return Err(refused(
+                "a grant is taken by the owner's own press of its button, never by words",
+            ));
+        }
         let offered = self
             .pending_confirms(&a.session_id)?
             .into_iter()

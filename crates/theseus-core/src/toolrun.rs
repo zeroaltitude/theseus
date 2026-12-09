@@ -327,6 +327,8 @@ pub struct ToolRuntime {
     /// design §3.5); None when it binds none.
     pub aws: Option<Arc<crate::aws::Aws>>,
     pub google: Option<Arc<crate::google::Google>>,
+    /// The typed GitHub review acts, when `[github.acts] repos` names one (issue 92).
+    pub github: Option<Arc<crate::github_acts::Acts>>,
     /// Tools left out of the registry, each with why (theseus-4o4c).
     pub not_offered: Vec<String>,
     /// `file.read`'s reader (theseus-c9l6): Deepgram's key and settings, and
@@ -628,6 +630,7 @@ impl ToolRuntime {
             disk: Arc::new(crate::disk::Disk::new(tmp.clone(), 0, 0)),
             aws: None,
             google: None,
+            github: None,
             not_offered: Vec::new(),
             files: Arc::new(crate::file_read::Reader::disabled()),
             question_due: Default::default(),
@@ -1343,6 +1346,8 @@ impl ToolRuntime {
             .and_then(|t| self.routines.grant_for(tc.kernel, tc.store, t));
         // A one-run grant ends with its turn: a later turn's call finds none (issue 64).
         crate::config_change::vault_use::once::end_other_turns(self, tc);
+        // A GitHub act's pull request's author, which its grant and its offer name (issue 92).
+        self.github_author(tc, tool, &call.input).await;
         let at = order::At {
             place: tc.place(),
             labels: &|| crate::content_wait::flags_of(tc.store, tc.session_id),
@@ -2087,6 +2092,7 @@ pub fn build_runtime(
     // runs until a call, or the daemon's check after serving.
     let aws = crate::aws::Aws::from_config(&cfg.aws, secrets.clone()).filter(|_| t.enabled);
     let google = crate::google::build(cfg, &secrets, t.enabled);
+    let github = crate::github_acts::build(cfg, &secrets, &scrubber, t.enabled);
     let proc_env = job_env(&t.proc_env);
     // With a signing key, what the door's setup will cover, covered from the first job on (issue 79,
     // review r1's B1): the door's directory, made now, and the agent's key files and home sockets.
@@ -2138,6 +2144,7 @@ pub fn build_runtime(
         );
         aws_tools
             .chain(google_tools)
+            .chain(github.iter().flat_map(|g| g.tools()))
             .for_each(|tool| r.register(tool));
         for tool in lsp.iter().flat_map(|b| b.tools()) {
             r.register(tool);
@@ -2317,6 +2324,7 @@ pub fn build_runtime(
         )),
         aws,
         google,
+        github,
         not_offered,
         files,
         question_due: Default::default(),

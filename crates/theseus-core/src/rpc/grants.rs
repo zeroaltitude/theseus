@@ -3,8 +3,9 @@
 //!
 //! - The offer on a question: `grant_offer_of`, computed from the call's
 //!   stored gate record the way the turn computed it when it asked, so
-//!   `confirm.list`, a card and the push say the same. Only `plan.present`
-//!   offers one: "yes, and move this conversation to edits mode".
+//!   `confirm.list`, a card and the push say the same: `plan.present`'s
+//!   "yes, and move this conversation to edits mode", a held look's clear, and
+//!   a GitHub act's allow for one repository and author (issue 92).
 //! - The answer: `action.confirm { grant }` (`confirm_granting`). The daemon
 //!   recomputes its own offer and takes the answer only when it echoes that
 //!   offer's pattern, so a client cannot widen it; the plan's own tool moves
@@ -31,7 +32,7 @@ impl Core {
         &self,
         session: &SessionRecord,
         tool: &str,
-        _input: &Value,
+        input: &Value,
         gate: Option<&GateRecord>,
     ) -> Option<GrantOffer> {
         let decision = gate?.decision.as_ref()?;
@@ -51,6 +52,11 @@ impl Core {
                 decision.floor,
                 &decision.reason,
             )
+        })
+        .or_else(|| {
+            let acts = self.tools.github.as_ref()?;
+            let (floor, why) = (decision.floor, &decision.reason);
+            crate::github_acts::grant::offer_for(acts, tool, input, approve, floor, why)
         })
     }
 
@@ -87,6 +93,9 @@ impl Core {
         if offered.kind == theseus_protocol::grants::KIND_CLEAR {
             return self.confirm_clearing(&rec, correlation_id, note, who, &offered);
         }
+        if offered.kind == theseus_protocol::grants::KIND_GITHUB {
+            return self.confirm_github(&a, correlation_id, note, who, &offered);
+        }
         // A plan's second yes is a mode: the plan's own tool moves the
         // conversation once the call runs (theseus-lyxy).
         let modes = &self.tools.modes;
@@ -94,6 +103,83 @@ impl Core {
         let done = self.confirm_action_with(correlation_id, true, note, who, Default::default());
         if done.is_err() {
             modes.unpick(correlation_id);
+        }
+        done
+    }
+}
+
+impl Core {
+    /// `Err` when `who` may not approve `a`, a typed GitHub act's card (issue 92): only the owner in
+    /// person, as a sudo card is answered (`sudo_card.rs`), since an act speaks as his GitHub account. A
+    /// yes from an agent's or a job's process is refused whatever its surface, a channel is refused as a
+    /// place, and the card keeps waiting. A no is anyone's the place rule lets answer.
+    pub(super) fn judge_github_card(
+        &self,
+        who: &Answerer,
+        a: &theseus_kernel::Action,
+        approve: bool,
+    ) -> Result<()> {
+        if !approve || !crate::github_acts::is_act(&a.tool) {
+            return Ok(());
+        }
+        let verdict = crate::places::owner_in_person_of(
+            who,
+            &self.runner.place_rule,
+            &self.cfg,
+            "a GitHub act speaks as the owner's account and is his own to allow",
+            "a GitHub act is allowed",
+        );
+        let Err(why) = verdict else {
+            return Ok(());
+        };
+        let r = crate::approval::Refusal {
+            who: who.who(),
+            via: who.via(),
+            why,
+        };
+        self.refused(super::confirms::Act::Answer { action: a, approve }, who, &r)?;
+        Err(r.into())
+    }
+
+    /// A GitHub act's "Approve + allow" (issue 92): only the owner's own press, in person (no
+    /// agent's process, no channel), as a sudo card's is. The grant is the one the daemon offered,
+    /// for the act's own session, and is in place before the call is approved, so the turn that
+    /// goes on finds it; a press that does not go through takes it back.
+    fn confirm_github(
+        &self,
+        a: &theseus_kernel::Action,
+        correlation_id: &str,
+        note: Option<&str>,
+        who: Answerer,
+        offered: &GrantOffer,
+    ) -> Result<theseus_protocol::ActionConfirmResult> {
+        use crate::github_acts::grant::{of_pattern, Grant, TTL_HOURS};
+        // Before the grant is in place: only the owner in person.
+        self.judge_github_card(&who, a, true)?;
+        let (Some(acts), Some((repo, author))) = (&self.tools.github, of_pattern(&offered.pattern))
+        else {
+            bail!("{correlation_id} offers no GitHub grant here. Nothing changed.");
+        };
+        let until_ms = theseus_protocol::now_unix_ms() + TTL_HOURS * 3_600_000;
+        let by = who.who();
+        let grant = Grant {
+            repo: repo.clone(),
+            author: author.clone(),
+            until_ms,
+        };
+        acts.grants.add(&a.session_id, grant);
+        let done = self.confirm_action_with(correlation_id, true, note, who, Default::default());
+        match &done {
+            Ok(_) => self
+                .session_rec(&a.session_id)
+                .record(&crate::fact::github::GithubGranted {
+                    session: &a.session_id,
+                    repo: &repo,
+                    author: &author,
+                    until_ms,
+                    by: &by,
+                }),
+            Err(_) => acts.grants.remove(&a.session_id, &repo, &author),
         }
         done
     }

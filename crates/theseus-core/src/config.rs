@@ -14,6 +14,7 @@ use crate::secrets::{OpReader, SecretRef};
 
 mod aws;
 pub(crate) mod context;
+pub mod github_acts;
 mod google;
 pub(crate) mod google_calendars;
 pub use context::ContextConfig;
@@ -1166,6 +1167,9 @@ pub struct GitHubConfig {
     /// Warn when the token expires within this many days.
     #[serde(default = "default_warn_days")]
     pub warn_days: i64,
+    /// `[github.acts]`: the repositories the typed review acts work on (issue 92).
+    #[serde(default, skip_serializing_if = "github_acts::GitHubActs::is_default")]
+    pub acts: github_acts::GitHubActs,
 }
 
 fn default_github_secret() -> String {
@@ -1180,6 +1184,7 @@ impl Default for GitHubConfig {
         Self {
             token_secret: default_github_secret(),
             warn_days: default_warn_days(),
+            acts: Default::default(),
         }
     }
 }
@@ -1923,6 +1928,7 @@ impl Config {
                 .chain(crate::config_change::prompt_file::NAMES)
                 .chain(crate::aws::NAMES)
                 .chain(crate::google::NAMES)
+                .chain(crate::github_acts::NAMES)
                 .chain(crate::term::NAMES)
                 .chain(crate::lsp::NAMES)
                 .chain(crate::history_tool::NAMES)
@@ -2041,6 +2047,7 @@ impl Config {
         }
         self.validate_aws()?;
         self.validate_google()?;
+        self.github.acts.validate()?;
         self.validate_mcp()
     }
 

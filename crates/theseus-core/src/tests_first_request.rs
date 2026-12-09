@@ -254,3 +254,30 @@ fn the_profile_line_fits_every_places_room() {
         );
     }
 }
+
+/// The typed GitHub acts (issue 92) cost the first request nothing: the owner's shape, started
+/// from a file, with a repository named, reads the same tokens in every kind of place as it does
+/// without one, and no act loads there.
+#[test]
+fn the_github_acts_cost_the_first_request_nothing() {
+    let (plain, _p) = rig_started(OWNER_SHAPE);
+    let named = format!("{OWNER_SHAPE}\n[github.acts]\nrepos = [\"example/repo\"]\n");
+    let (acts, _a) = rig_started(&named);
+    assert!(acts.tools.github.is_some() && plain.tools.github.is_none());
+    for place in PLACES {
+        let (before, after) = (
+            plain.first_request(place).unwrap(),
+            acts.first_request(place).unwrap(),
+        );
+        eprintln!(
+            "first request, the owner's shape, {place}: {} tokens, with the GitHub acts {}",
+            before.tokens, after.tokens
+        );
+        assert_eq!(before.tokens, after.tokens, "{place}");
+        assert!(
+            !after.loaded.iter().any(|n| n.starts_with("github_")),
+            "{place}: {:?}",
+            after.loaded
+        );
+    }
+}

@@ -30,6 +30,10 @@ pub const KIND_CLEAR: &str = "clear";
 pub const CLEAR_OUTSIDE: &str = "outside";
 /// What a clear's press clears: the session's `injection` flag.
 pub const CLEAR_FLAG: &str = "flag";
+/// A typed GitHub act's other yes (issue 92): approve it, and let this conversation's acts on one
+/// repository's pull requests by one author run with a notice for some hours. Its pattern is
+/// `<owner/name> by <author>`.
+pub const KIND_GITHUB: &str = "github";
 
 /// What a question offers besides a plain yes.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -80,10 +84,25 @@ impl GrantOffer {
         }
     }
 
-    /// The key a surface answers it with: `e` for edits mode, `a` for a clear.
+    /// A GitHub act's offer (issue 92): one repository, one pull-request author, `hours` long.
+    pub fn github(repo: &str, author: &str, hours: u64) -> Self {
+        Self {
+            scope: SCOPE_SESSION.into(),
+            kind: KIND_GITHUB.into(),
+            pattern: format!("{repo} by {author}"),
+            words: format!(
+                "yes, and for {hours} hours let this conversation reply, resolve, unresolve, \
+                 comment and delete its own comments on {repo} pull requests by {author}, each \
+                 with a notice"
+            ),
+        }
+    }
+
+    /// The key a surface answers it with: `e` for edits mode, `a` for a clear or a GitHub
+    /// act's allow (a card carries one offer at most).
     pub fn key(&self) -> char {
         match self.kind.as_str() {
-            KIND_CLEAR => 'a',
+            KIND_CLEAR | KIND_GITHUB => 'a',
             _ => 'e',
         }
     }
@@ -106,6 +125,7 @@ impl GrantOffer {
     pub fn button(&self) -> &'static str {
         match self.kind.as_str() {
             KIND_CLEAR => "Approve and clear",
+            KIND_GITHUB => "Approve + allow for this PR author",
             _ => "Approve the plan + edits mode",
         }
     }
@@ -158,5 +178,22 @@ mod tests {
         }
         assert!(GrantOffer::clear(true).words.contains("flag"));
         assert!(GrantOffer::clear(false).words.contains("outside"));
+    }
+
+    /// A GitHub act's offer names its repository and author in its pattern, answers on `a`,
+    /// and says what the press allows (issue 92).
+    #[test]
+    fn a_github_offer_names_one_repository_and_one_author() {
+        let o = GrantOffer::github("example/repo", "octo-bot", 8);
+        assert_eq!(
+            (o.kind.as_str(), o.pattern.as_str()),
+            (KIND_GITHUB, "example/repo by octo-bot")
+        );
+        assert_eq!((o.key(), o.scope.as_str()), ('a', SCOPE_SESSION));
+        assert!(o.words.contains("for 8 hours") && o.words.contains("pull requests by octo-bot"));
+        assert!(o
+            .option()
+            .effect
+            .starts_with("the call runs, and for 8 hours"));
     }
 }

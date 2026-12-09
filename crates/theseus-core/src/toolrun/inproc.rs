@@ -254,6 +254,7 @@ impl ToolRuntime {
             fact::term::of_result(&tc.rec(), &meta);
         }
         fact::google::of_result(&tc.rec(), &meta);
+        fact::github::of_result(&tc.rec(), &meta);
         let c = Completion {
             correlation_id: correlation_id.into(),
             outcome: if status == ResultStatus::Ok {

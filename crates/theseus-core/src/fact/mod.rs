@@ -56,6 +56,7 @@ pub mod extend;
 pub mod extend_hands;
 pub mod fan_out;
 pub mod flow;
+pub mod github;
 pub mod google;
 pub mod import;
 pub mod index;

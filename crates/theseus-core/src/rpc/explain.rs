@@ -318,6 +318,7 @@ impl Core {
             | Layer::Glide
             | Layer::Mode
             | Layer::Routine
+            | Layer::Github
             | Layer::Reversibility => {
                 return None
             }

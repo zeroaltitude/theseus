@@ -194,6 +194,7 @@ const ADDRESSES: &[&str] = &[
     "cockpit.public_url",
     "discord.gateway_proxy",
     "discord.rest_proxy",
+    "github.acts.endpoint",
     "google.endpoint",
     "judge.api_base",
     "mcp.servers.docs.url",

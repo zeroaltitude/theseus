@@ -9,10 +9,11 @@
 //! L0's floor, lists, and posture with its tightening), a granted secret's
 //! posture, a language server's start (by a call, L2, or an edit, L3), a
 //! shared place's word on a private address, the place's floor, a glide's
-//! place rule (38b), a routine's grant, a shared place's card for a told
+//! place rule (38b), a routine's grant, a GitHub act's ask and grant (issue
+//! 92), a shared place's card for a told
 //! private address (issue 57), and an MCP client's floor (`order`). Each
-//! after the first only raises the posture, but for a routine's grant and a
-//! mode, which lower what their own rules cover.
+//! after the first only raises the posture, but for a routine's grant, a
+//! GitHub act's grant and a mode, which lower what their own rules cover.
 
 use serde_json::Value;
 use theseus_tools::{Plan, Tool};
@@ -68,6 +69,8 @@ pub(crate) enum Layer {
     Glide,
     /// A routine's grant (theseus-52tut): its named tools run unasked.
     Routine,
+    /// A GitHub act's ask, and its grant (issue 92).
+    Github,
     /// An MCP client's floor (step 41b).
     McpClient,
     /// `undo.v1`'s raise, applied to what this order RETURNED
@@ -182,6 +185,10 @@ impl ToolRuntime {
         let decision =
             crate::routine::grant::gate(self, at, tool, plan, input, bound.l1(), decision);
         seen(Layer::Routine, &decision);
+        // A GitHub act asks, unless its session's grant covers it (issue 92).
+        let decision =
+            crate::github_acts::grant::gate(self, at, tool, plan, input, bound.l1(), decision);
+        seen(Layer::Github, &decision);
         // A literal loopback or LAN address is told, not asked (issue 57), but in a shared place
         // it keeps its card, which no layer above may lower.
         let decision =

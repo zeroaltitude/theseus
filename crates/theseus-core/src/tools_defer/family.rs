@@ -84,6 +84,11 @@ pub const FAMILIES: &[(&str, &str)] = &[
         "language servers: definitions, references, diagnostics, renames",
     ),
     ("channels", "post to other places and channels"),
+    // The typed GitHub review acts (issue 92): offered only where `[github.acts]` names a repository.
+    (
+        "github",
+        "GitHub pull-request review: reply in a review thread, resolve or unresolve it, comment on a pull request, delete your own comment",
+    ),
     // The AWS tools are five families, by use (theseus-3msy0): the whole set is 6,869
     // tokens, more than any place can add, and a message that names one tool needs only
     // that tool's family (each is at most 1,300 tokens; `aws::tests` holds the cap).
@@ -216,6 +221,7 @@ pub fn of_wire(wire: &str) -> String {
             "term" => "terminals",
             "lsp" => "code",
             "channel" => "channels",
+            "github" => "github",
             "aws" => aws_family(wire),
             "gmail" => "mail",
             "calendar" => "calendar",
@@ -431,6 +437,8 @@ mod tests {
             ("proc_sudo", "sudo"),
             ("lsp_definition", "code"),
             ("channel_post", "channels"),
+            ("github_thread_reply", "github"),
+            ("github_comment_delete", "github"),
             ("aws_call", "aws"),
             ("aws_describe", "aws"),
             ("aws_whoami", "aws"),
