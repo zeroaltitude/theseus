@@ -113,8 +113,8 @@ a setting nobody has classified counts as sensitive):
 - a spending ceiling or budget;
 - Theseus's own prompt text, the models and providers it uses, how outside text is handled, and what may see private
   text;
-- which AWS accounts, Google access and secrets broker it uses, and the GitHub repositories the typed review acts
-  work in (`[github.acts] repos`, issue 92: `docs/design/github-acts.md`);
+- which AWS accounts, Google access and secrets broker it uses (the GitHub repositories the typed review acts work in,
+  `[github.acts] repos`, are your own press of Approve instead: see "Hosts, AWS and budgets", below);
 - where Theseus listens and keeps its state;
 - self-improvement: its mode, its budget, and what it may change;
 - the proof itself, and attaching or removing an MCP server;
@@ -125,15 +125,23 @@ owner`, and `[discord] bindings_file`, the file that says who the owner is on Di
 its state (`[server] state_dir`, which holds that file and the proof's own), a change to the proof's own settings
 (`[owner_proof]`), and turning `[self] install` to `auto` (below).
 
-## Hosts, AWS and budgets: your own press
+## Hosts, AWS, budgets and the GitHub acts: your own press
 
-A change Theseus proposes to the work hosts (`[work_hosts]`, `[policy.hosts]`), to AWS (`[aws]`, `[policy.aws]`) or
-to any budget line (every `*_usd` setting, every spend limit, ceiling or runaway line, a host's ceilings, and
-`[self.budget]`) is your own press of **Approve**, as a `proc.sudo` card is (`docs/design/work-hosts.md`, §1.4). The
+A change Theseus proposes to the work hosts (`[work_hosts]`, `[policy.hosts]`), to AWS (`[aws]`, `[policy.aws]`), to
+any budget line (every `*_usd` setting, every spend limit, ceiling or runaway line, a host's ceilings, and
+`[self.budget]`) or to the repositories the typed GitHub acts work in (`[github.acts] repos`, issue 94) is your own press of **Approve**, as a `proc.sudo` card is (`docs/design/work-hosts.md`, §1.4). The
 card says so and names each such setting. Only your press counts: in a DM with you, from your own terminal, or in
 the web UI. A yes in words, an answer from an agent's or a job's process, and a press in a channel are refused, and
 the card keeps waiting. One press writes exactly the change the card shows, and only while the file is the one it
 was made on.
+
+**The GitHub acts.** Say "turn on the GitHub acts for this repository" and Theseus proposes the new `repos` list; the
+card names the setting and the repositories it adds and removes ("GitHub acts, repositories added: example/repo;
+removed: none."), and your press of Approve writes it: no code, and no hand edit of the file. Ask "what can you do
+on GitHub?" and it reads the setting (`config.show github.acts`) and says which repositories are listed (none, by
+default) and what the five acts are: reply in a review thread, resolve a thread, unresolve it, comment on a pull
+request, and delete your own comment. Each act then still waits for its own card (`docs/design/github-acts.md`).
+`[github.acts] endpoint` is an address, so it keeps the code beside the press.
 
 The press replaces the code for these settings, with three exceptions that keep the code beside the press: a key
 that names where a secret is read from (a host's `credential`, an AWS account's key names), an address, and a gate's

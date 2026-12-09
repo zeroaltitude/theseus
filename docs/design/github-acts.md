@@ -38,10 +38,15 @@ owner's own setting, for his shell use, and these acts do not use it.
 
 - **`[github.acts] repos`**: the repositories the acts work in. Empty by default, and then no act is registered, so
   none is offered. A call naming another repository is refused at the gate, before any card, and GitHub hears
-  nothing. The table is sensitive (`config/sensitivity.rs`, `GITHUB_ACTS_REASON`): a change Theseus proposes takes
-  the owner's card and his authenticator code. The work-hosts design's Approve button for hosts, AWS and budgets
-  (its §1.4) is not built on this base, so this uses the settings wall as it stands. The owner editing his own file
-  is untouched.
+  nothing. A change Theseus proposes to the table is **the owner's own press of Approve, with no authenticator code**
+  (issue 94), by the same rule as the work hosts, AWS and budgets (`config_change/press.rs`; `docs/settings.md`,
+  "Hosts, AWS, budgets and the GitHub acts: your own press"; the work-hosts design's §1.4): his press in a DM, at his
+  terminal or in the web UI counts; a yes in words, an agent's or a job's answer, and a press in a channel stay
+  refused; one press writes exactly the change the card shows, only while the file is the one it was made on. The card
+  names the setting and the repositories added and removed. The table stays sensitive (`GITHUB_ACTS_REASON`); only
+  `endpoint`, an address, keeps the code beside the press. The owner editing his own file is untouched. So no one
+  hand-edits the file, and Theseus can say what is switched on (a read of the setting, `config.show github.acts`,
+  whose answer carries the setting's own description) and propose the change in one step.
 - **The owner's own turns, and tasks he started**: a private place only he writes in, no agent's or job's input, no
   other participant's turn (a guest's, a bot's), the operator's principal; in a task, one whose record says the owner
   started it (not self-started). Refused at the gate otherwise, before any card.

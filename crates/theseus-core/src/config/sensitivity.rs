@@ -291,7 +291,9 @@ pub fn needs_fresh_proof(path: &[String], after: Option<&serde_json::Value>) -> 
 }
 
 /// Why `[github.acts]` is sensitive ([`reason`]): which repositories Theseus replies, resolves
-/// and comments in, under a grant without a card each time.
+/// and comments in, under a grant without a card each time. Still sensitive (a change takes the
+/// card), but since issue 94 the owner's own press of Approve replaces the code for it
+/// (`config_change::press`), except for `endpoint`, an address.
 pub const GITHUB_ACTS_REASON: &str =
     "the GitHub repositories Theseus may reply, resolve and comment in (issue 92)";
 
