@@ -17,13 +17,12 @@
 //!   `CARGO_TARGET_DIR`, no compiler wrapper, and none of the daemon's own
 //!   `THESEUS_*` variables. When main has `scripts/may-build.sh`, the gate
 //!   waits until it says yes (that script is main's, and runs at L0).
-//!   **The gate runs the branch's code on the machine** (issue 96): a place
-//!   made by a daemon carries a [`Launcher`], and the gate runs as the
-//!   daemon's user under the mask `sandbox::Sandbox::self_build_mask` gives
-//!   it: the machine as any build sees it, with Theseus's floor, the sealed
-//!   sets and the daemon's socket covered, the loop's git directory and
-//!   main's gate read-only, and of the loop's own directory only its tree. A
-//!   place with no launcher (a test's stand-in gate) runs a plain child.
+//!   **The gate runs the branch's code on the machine** (issue 96), bare
+//!   (issue 99): a place made by a daemon carries a [`Launcher`], and the
+//!   gate runs as the daemon's user with nothing between it and the machine,
+//!   watched (`super::watch`). Main's frozen gate is checked against main's
+//!   blob before every gate. A place with no launcher (a test's stand-in
+//!   gate) runs a plain child.
 //! - [`push`] pushes only to `refs/heads/self/*` on the named remote, never
 //!   main and never forced, after the scrub: every line the branch adds and
 //!   every commit message is read by the daemon's scrubber (each secret it
@@ -291,14 +290,14 @@ pub(super) fn could_not_run(text: &str) -> bool {
 impl Place {
     /// The launcher for the branch's code. A place with none runs a stand-in
     /// as a plain child in this crate's own tests; anywhere else it is an
-    /// error, so a self build never runs without the self build's mask.
+    /// error, so a self build never runs without the daemon's launcher and its watch.
     pub fn launcher(&self) -> Result<Option<&Launcher>> {
         match &self.launcher {
             Some(l) => Ok(Some(l)),
             None if cfg!(test) => Ok(None),
-            None => bail!(
-                "a self build runs under the self build's mask, and this place has no launcher"
-            ),
+            None => {
+                bail!("a self build runs through the daemon's launcher, and this place has none")
+            }
         }
     }
 
@@ -349,11 +348,6 @@ impl Place {
     /// runs a program are off (`tree_git`); a directory that is neither the repo nor a
     /// worktree of it gets no git.
     pub(super) fn git_command(&self, dir: &Path, args: &[&str]) -> Result<Command> {
-        // Git's user configuration as this git will read it: a link to it a run changed is put back
-        // first, and this git does not run (issue 96, review r2's B1).
-        if self.launcher.is_some() {
-            crate::sandbox::keep_links().map_err(|why| anyhow!("{why}"))?;
-        }
         let mut c = super::tree_git::command(&self.repo, dir, args)?;
         c.env("GIT_TERMINAL_PROMPT", "0")
             .stdin(Stdio::null())
@@ -368,9 +362,15 @@ impl Place {
     /// `git -C <dir> <args>`, as a child of the daemon's, never prompting.
     pub fn git(&self, dir: &Path, args: &[&str]) -> Result<Output> {
         let mut c = self.git_command(dir, args)?;
+        // What this git writes in the clone is the daemon's, never a watched run's (issue 99).
+        let own = super::watch::DaemonGit::before(&self.repo, args);
         let child = children::spawn(Kind::Owned, || c.spawn(), |c| Some(c.id()))
             .context("git could not start")?;
-        Ok(child.wait_with_output()?)
+        let out = child.wait_with_output();
+        if let Some(own) = own {
+            own.done(out.as_ref().is_ok_and(|o| o.status.success()));
+        }
+        Ok(out?)
     }
 
     /// Who a self commit is by: the repo's `user.name` and `user.email`, which
@@ -462,13 +462,17 @@ impl Place {
             return Ok(None);
         };
         let out = self.gates().join(format!("{name}-{blob}.sh"));
-        if !out.exists() {
-            std::fs::create_dir_all(self.gates())?;
-            let o = self.git(&self.repo, &["cat-file", "blob", &blob])?;
-            if !o.status.success() {
-                bail!("main's {path} could not be read");
-            }
+        // Main's blob is read every time and the copy written again when it differs (issue 99): the
+        // loop's runs are bare, so a run could have written the copy the next gate would run.
+        std::fs::create_dir_all(self.gates())?;
+        let o = self.git(&self.repo, &["cat-file", "blob", &blob])?;
+        if !o.status.success() {
+            bail!("main's {path} could not be read");
+        }
+        if std::fs::read(&out).ok().as_deref() != Some(o.stdout.as_slice()) {
             let tmp = out.with_extension("tmp");
+            // A link left at the temporary name is removed, never written through.
+            let _ = std::fs::remove_file(&tmp);
             std::fs::write(&tmp, &o.stdout)?;
             // Before the rename, so the script is never visible unexecutable.
             std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o700))?;
@@ -930,8 +934,8 @@ pub(super) async fn rerun_tests_named(
             }
             argv.extend(command);
             let job = Job {
+                kind: "tests",
                 tree,
-                ro: vec![],
                 argv,
                 env: rerun_env(),
                 log: &log,
@@ -1044,7 +1048,7 @@ async fn gate_with(p: &Place, tree: &Tree, benches: bool) -> Result<Gated> {
 }
 
 /// Main's gate on the machine: the same command line as `run_niced`'s, under
-/// the self build's mask, with the variables the gate reads and no others.
+/// the machine (bare, watched), with the variables the gate reads and no others.
 async fn launched(
     launcher: &Launcher,
     p: &Place,
@@ -1066,8 +1070,8 @@ async fn launched(
         env.push(("THESEUS_GATE_NO_BENCH".into(), "1".into()));
     }
     let job = Job {
+        kind: if benches { "merge gate" } else { "gate" },
         tree,
-        ro: vec![script.to_path_buf()],
         argv,
         env,
         log,

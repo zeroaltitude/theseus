@@ -367,7 +367,7 @@ impl Tests for Cargo {
 }
 
 /// The same run through the daemon's launcher (issue 96): the branch's tests
-/// are the branch's code, and run on the machine under the self build's mask,
+/// are the branch's code, and run on the machine, bare and watched,
 /// like its gate. Its output is a log under the gates, whose tail is the
 /// verdict's words.
 pub(super) fn on_the_machine(
@@ -399,8 +399,8 @@ pub(super) fn on_the_machine(
     let code = launcher.run_blocking(
         p,
         &Job {
+            kind: "planted revert",
             tree: t,
-            ro: Vec::new(),
             argv,
             env: Vec::new(),
             log: &log,

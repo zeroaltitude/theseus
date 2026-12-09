@@ -239,6 +239,9 @@ pub fn drop_kept(state: &Path, kind: Kept, sha: &str) {
 /// Write `text` as the config at `file`: the old permissions kept, the new
 /// text complete or not there at all.
 pub fn write_config(file: &Path, text: &str) -> std::io::Result<()> {
+    // The daemon's own write, which the self loop's watch takes as no run's (issue 99): said
+    // before the write, so no look between the two takes it for a run's.
+    crate::rsi::watch::daemon_wrote_config(text);
     let mode = std::fs::metadata(file)
         .ok()
         .map(|m| m.permissions().mode() & 0o7777);

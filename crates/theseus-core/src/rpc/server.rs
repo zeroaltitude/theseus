@@ -134,6 +134,20 @@ impl Link {
 }
 
 impl Core {
+    /// The connection `link`, shared. A process of a self run of the loop's own reaching this socket
+    /// is that run's reach, and the owner is told at once when it reads as him (issue 99,
+    /// `rsi::watch`).
+    fn watched(&self, link: Link) -> Arc<Link> {
+        if let Some(pid) = link.pid {
+            let peer = &link.peer;
+            self.tools
+                .self_pr
+                .watch
+                .peer(pid, || *peer.behind() == crate::peer_proc::Behind::Owner);
+        }
+        Arc::new(link)
+    }
+
     /// The NDJSON byte budget, including its final newline. In-process clients
     /// use the same configured budget before writing to their sole connection.
     pub fn request_line_cap(&self) -> usize {
@@ -153,7 +167,7 @@ impl Core {
         R: AsyncRead + Unpin + Send + 'static,
         W: AsyncWrite + Unpin + Send + 'static,
     {
-        let link = Arc::new(Link::new(client, &self.cfg.policy.agent_processes));
+        let link = self.watched(Link::new(client, &self.cfg.policy.agent_processes));
         let client = link.label.clone();
         // One ordered outbound queue: notifications and responses share it, so a
         // turn's events always precede its response on the wire. Past the

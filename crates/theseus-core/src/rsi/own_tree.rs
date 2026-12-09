@@ -15,9 +15,9 @@
 //! and the sealed sets keep their holds, a path that resolves out of the
 //! tree (or out of the trees root) by a link or `..` is judged where it
 //! lands, a write in another tree asks, and `proc.run` is untouched by this rule (its command
-//! runs on the machine under the self session's mask, [`command_mask`], with the build folder
-//! below as its cargo's target; or in L1 when it asks for the sandbox, where that folder is its one
-//! writable place).
+//! runs on the machine under the light mask, watched, issue 99, [`run_tree`], with the build folder below as its
+//! cargo's target; or in L1 when it asks for the sandbox, where that folder is its one writable
+//! place).
 //! A session of any other principal gets neither.
 //!
 //! The tree is named by the task's id, which the backlog gives the model as
@@ -298,39 +298,15 @@ pub(crate) fn tree_gone(
     !tree.is_dir() && !cwd.is_dir() && paths::within(&paths::canonical_best_effort(&cwd), &tree)
 }
 
-/// The mask a self session's own command at L0 runs under (issue 96), or none for a session that is
-/// no self session (it gets the light mask every shell child gets): that light mask, with the loop's
-/// git directory read-only and, of the loop's own directory, only this session's tree, its build
-/// tree, its item's build folder and its review scratch shown (`Sandbox::self_command_mask`). Its
-/// writes elsewhere persist as any command's do; what the daemon reads after a build (its git, main's
-/// gate, the gates' logs, the reports) it cannot write. Err when a link later runs are looked up by
-/// was changed and has just been put back (`sandbox::keep_links`): the command does not start.
-pub(crate) fn command_mask(
-    rt: &ToolRuntime,
-    session: &str,
-    env: &[(String, String)],
-) -> Option<Result<theseus_kernel::mask::MaskSpec, String>> {
+/// Where a self session's own command is said to run, or none for a session that is no self
+/// session: its item's tree, or the trees root when it has none (a review's). Such a command keeps
+/// the light mask every job has and is watched as a run of the loop's own (issue 99, `rsi::watch`).
+pub(crate) fn run_tree(rt: &ToolRuntime, session: &str) -> Option<PathBuf> {
     let (core, trees) = self_session(rt, session)?;
-    let repo = core
-        .cfg
-        .self_improve
-        .repo
-        .as_deref()
-        .map(crate::config::expand)?;
-    let state = paths::canonical_best_effort(&rt.self_pr.state);
-    let mut own: Vec<PathBuf> = Vec::new();
-    if let Some(root) = root_of(rt, &core.store, session) {
-        let slug = tree::slug(&root);
-        own.push(trees.join(&slug));
-        own.push(state.join("self").join("target").join(&slug));
-        own.push(builder_dir::dir_in(&state, &slug));
-    }
-    own.extend(super::own_removals::review_scratch(rt, session));
-    own.retain(|p| p.exists());
-    if let Err(why) = crate::sandbox::keep_links() {
-        return Some(Err(why));
-    }
-    Some(Ok(rt.sandbox.self_command_mask(&state, &repo, &own, env)))
+    Some(match root_of(rt, &core.store, session) {
+        Some(root) => trees.join(tree::slug(&root)),
+        None => trees,
+    })
 }
 
 /// The slug of the self item `session` works on, which names its reports and

@@ -382,6 +382,15 @@ pub const SELF_ROWS: &[SelfRowKind] = &[
         doc: "The model that built the branch read the fix's commit alone, and accepted or \
               rejected it.",
     },
+    SelfRowKind {
+        name: "self.run",
+        fields: &["kind", "branch", "tree", "command", "budget", "reached"],
+        doc: "One run of the loop's own (issue 99): a build, a test run or a gate of a branch's \
+              code, or a self session's own command, with what it ran, in which tree, under which \
+              budget, and what it was seen to reach outside its tree (the daemon's config, its \
+              socket, the loop's clone, main's frozen gate, a keel file, a signing or network \
+              program, a connection off the machine).",
+    },
 ];
 
 /// `[self] mode`, as the daemon read it at its start.

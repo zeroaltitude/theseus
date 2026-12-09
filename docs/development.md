@@ -130,8 +130,8 @@ Cloud commits are unsigned. The join's merge commit is signed.
 
 Since v1, Theseus builds branches for its own backlog, named `self/<date>-<slug>`. Each lives in a dedicated clone, in
 a worktree with its own build directory under the daemon's state directory. Since issue 96 its gate runs on the
-machine, as the daemon's user, under the light mask every shell command of the daemon's has, with the loop's git
-directory and main's gate read-only. See [Self-improvement](#self-improvement).
+machine, as the daemon's user, and since issue 99 bare (no mask: root's files are root's, and main's sudo tests pass
+there), watched rather than guarded. See [Self-improvement](#self-improvement).
 
 ## Proof: what every change carries
 
@@ -655,10 +655,15 @@ under its own text; there is no shadow period and no ladder wait.
   kept or retired by its use.
 - **It builds the top items** as `self/<date>-<slug>` branches.
   - Each has its own worktree and build directory.
-  - Its gate is `main`'s, run through the door, on the machine as the daemon's user (issue 96: no L1). What stays
-    between the branch's code and the owner's authority is the light mask: the floor, the daemon's socket and the
-    other doors out covered, the loop's git directory and main's gate read-only, and of the loop's own directory
-    only the build's tree ([`design/self-open-world.md`](design/self-open-world.md)).
+  - Its gate is `main`'s, run through the door, on the machine as the daemon's user (issue 96: no L1), bare (issue
+    99: no mask either). Branch code holds the owner's authority while it runs (the daemon's socket, its config, the
+    signing agent, the network); the owner chose that, and asked that it be watched, not guarded. Each run of the
+    loop's own leaves a `self.run` row (what it ran, in which tree, under which budget, what it reached outside its
+    tree); a run that changes the config, the loop's clone, main's frozen gate or a keel file, or reaches the
+    daemon's socket as the owner, is an Alert in his DM at once; the weekly digest counts the runs and what they
+    reached. What still holds is the review by another model, the gate, signed commits, the keel at the join with
+    the owner's signed acknowledgement, the budget, the kill switch and `[self] install`. Putting the mask back is
+    one revert ([`design/self-open-world.md`](design/self-open-world.md)).
   - Its item is an open problem: what is wrong or wanted, the evidence, and how anyone would know it is done, with
     no list of what not to do. The builder and the fixer have the whole tree, its tests and the gate's own scripts
     included; the review, the gate and the keel judge what they change.

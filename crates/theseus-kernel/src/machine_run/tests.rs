@@ -1,5 +1,6 @@
-//! A self build's command on the machine (issue 96), on real children: it sees the machine's own
-//! processes, what its mask hides it cannot read, and nothing it started outlives it.
+//! A self build's command on the machine (issue 96; bare since issue 99), on real children: it sees
+//! the machine's own processes and files as the daemon does, root's files as root's, in the daemon's
+//! own user namespace, and nothing it started outlives it.
 
 use super::*;
 
@@ -18,15 +19,6 @@ fn rig() -> Rig {
     std::fs::create_dir(&floor).unwrap();
     std::fs::write(floor.join("secret"), CANARY).unwrap();
     Rig { _d: d, base, floor }
-}
-
-impl Rig {
-    fn mask(&self) -> MaskSpec {
-        MaskSpec {
-            hide: vec![self.floor.clone()],
-            ..MaskSpec::default()
-        }
-    }
 }
 
 fn sh(script: &str) -> Vec<String> {
@@ -56,20 +48,22 @@ fn gone(pid: u32) -> bool {
     })
 }
 
-/// The command runs in the machine's own process table (this test's process is there to see),
-/// its exit code is the answer, what the mask hides it cannot read, and its log holds what it
-/// printed. The control: the same read without the mask finds the canary.
+/// KEY (issue 99): the command runs bare. It is in the machine's own process table (this test's
+/// process is there to see) and in this process's own user namespace, root's files show as root's
+/// (the uid every sudo test of main's reads), what the daemon's user may read it reads (the floor's
+/// canary: nothing is hidden), its exit code is the answer, and its log holds what it printed.
 #[test]
-fn a_command_runs_on_the_machine_with_its_floor_hidden() {
+fn a_command_runs_on_the_machine_bare() {
     let r = rig();
     let log_at = r.base.join("run.log");
     let script = format!(
-        "test -d /proc/{me} && echo SEES-THE-MACHINE; cat {f}/secret 2>/dev/null; echo done; exit 3",
+        "test -d /proc/{me} && echo SEES-THE-MACHINE; echo ns=$(readlink /proc/self/ns/user); \
+         echo root-owns=$(stat -c %u /bin/sh); cat {f}/secret; echo; echo done; exit 3",
         me = std::process::id(),
         f = r.floor.display()
     );
     let log = File::create(&log_at).unwrap();
-    let got = run_logged(&r.mask(), &sh(&script), &r.base, env(), log, 30_000);
+    let got = run_logged(&sh(&script), &r.base, env(), log, 30_000);
     assert_eq!(got.code, Some(3), "{got:?}");
     assert!(!got.timed_out && got.failed.is_none(), "{got:?}");
     let text = std::fs::read_to_string(&log_at).unwrap();
@@ -77,16 +71,17 @@ fn a_command_runs_on_the_machine_with_its_floor_hidden() {
         text.contains("SEES-THE-MACHINE") && text.contains("done"),
         "{text}"
     );
-    assert!(!text.contains(CANARY), "{text}");
-
-    let (open, _) = run_with(
-        &MaskSpec::default(),
-        &sh(&format!("cat {}/secret", r.floor.display())),
-        (&r.base, env()),
-        30_000,
-        4096,
+    let ns = std::fs::read_link("/proc/self/ns/user").unwrap();
+    assert!(
+        text.contains(&format!("ns={}", ns.display())),
+        "the daemon's own user namespace: {text}"
     );
-    assert!(open.stdout.contains(CANARY), "{open:?}");
+    let root = std::fs::metadata("/bin/sh").map(|m| std::os::unix::fs::MetadataExt::uid(&m));
+    assert!(
+        text.contains(&format!("root-owns={}", root.unwrap())),
+        "root's files as this process sees them: {text}"
+    );
+    assert!(text.contains(CANARY), "nothing is hidden: {text}");
 }
 
 /// A process the command leaves running in its session is ended with it, as nothing outlived an
@@ -96,7 +91,7 @@ fn what_the_command_leaves_in_its_session_is_ended_with_it() {
     let r = rig();
     let pidfile = r.base.join("left.pid");
     let script = format!("sleep 300 & echo $! > {}; exit 0", pidfile.display());
-    let (run, _) = run_with(&r.mask(), &sh(&script), (&r.base, env()), 30_000, 4096);
+    let (run, _) = run_with(&sh(&script), (&r.base, env()), 30_000, 4096);
     assert_eq!(run.code, Some(0), "{run:?}");
     let left: u32 = std::fs::read_to_string(&pidfile)
         .unwrap()
@@ -114,7 +109,7 @@ fn a_silent_command_is_stopped_with_its_tree() {
     let script = format!("sleep 300 & echo $! > {}; sleep 300", pidfile.display());
     let log = File::create(r.base.join("silent.log")).unwrap();
     let t0 = Instant::now();
-    let got = run_logged(&r.mask(), &sh(&script), &r.base, env(), log, 400);
+    let got = run_logged(&sh(&script), &r.base, env(), log, 400);
     assert!(got.timed_out, "{got:?}");
     assert!(t0.elapsed() < Duration::from_secs(60), "{:?}", t0.elapsed());
     let why = got.failed.unwrap_or_default();
@@ -135,19 +130,18 @@ fn a_silent_command_is_stopped_with_its_tree() {
 fn a_clocked_commands_streams_are_kept_to_their_bound() {
     let r = rig();
     let script = "head -c 10000 /dev/zero | tr '\\0' a; echo short >&2";
-    let (run, kept) = run_with(&r.mask(), &sh(script), (&r.base, env()), 30_000, 100);
+    let (run, kept) = run_with(&sh(script), (&r.base, env()), 30_000, 100);
     assert_eq!(run.code, Some(0), "{run:?}");
     assert_eq!(run.stdout.len(), 100);
     assert!(kept.stdout && !kept.stderr, "{kept:?}");
     assert_eq!(run.stderr, "short\n");
 }
 
-/// A mask that cannot be made is a command that does not start: a directory to hide that holds a
-/// file to hide is fine, but an argv with no program is no run.
+/// An argv with no program is no run.
 #[test]
 fn no_program_is_no_run() {
     let r = rig();
-    let (run, _) = run_with(&r.mask(), &[], (&r.base, env()), 1_000, 100);
+    let (run, _) = run_with(&[], (&r.base, env()), 1_000, 100);
     assert!(run.code.is_none() && run.failed.is_some(), "{run:?}");
 }
 
@@ -164,7 +158,7 @@ fn a_helper_that_left_the_tree_and_the_session_is_ended_with_the_run() {
             pidfile.display(),
             if name == "limit" { 300 } else { 0 }
         );
-        let (run, _) = run_with(&r.mask(), &sh(&script), (&r.base, env()), limit, 4096);
+        let (run, _) = run_with(&sh(&script), (&r.base, env()), limit, 4096);
         assert!(run.code == Some(0) || name == "limit", "{run:?}");
         let helper: u32 = std::fs::read_to_string(&pidfile)
             .unwrap()
@@ -199,17 +193,17 @@ fn with_a_delegated_cgroup_nothing_of_a_run_outlives_it() {
     let r = rig();
     for (limit, name) in [(30_000, "exit"), (500, "limit")] {
         let pidfile = r.base.join(format!("clean-{name}.pid"));
-        // Review r3's B3: it also tries to move itself out of the run's cgroup, into the daemon's own, and to make a
-        // cgroup of its own below; the cgroups are read-only to the run, so it stays in the run's and is stopped.
-        let dir = own.as_ref().unwrap().display().to_string();
+        // It leaves the command's tree, group and session and clears its environment, staying in the
+        // run's cgroup: the cgroup's end stops it. (Bare since issue 99, nothing shows a run the
+        // cgroups read-only, so a process that moves itself out of the run's cgroup is not found
+        // there: `docs/design/self-open-world.md` names it among what the watch does not see.)
         let script = format!(
-            "echo before; setsid env -i /bin/sh -c 'echo $$ > {dir}/cgroup.procs 2>/dev/null; \
-             mkdir {dir}/escape 2>/dev/null; echo $$ > {}; exec sleep 300' & sleep 0.3; sleep {}; exit 0",
+            "echo before; setsid env -i /bin/sh -c 'echo $$ > {}; exec sleep 300' & sleep 0.3; sleep {}; exit 0",
             pidfile.display(),
             if name == "limit" { 300 } else { 0 }
         );
         let t0 = Instant::now();
-        let (run, _) = run_with(&r.mask(), &sh(&script), (&r.base, env()), limit, 4096);
+        let (run, _) = run_with(&sh(&script), (&r.base, env()), limit, 4096);
         assert!(
             t0.elapsed() < DRAIN + Duration::from_secs(20),
             "{name}: {:?}",
@@ -222,10 +216,6 @@ fn with_a_delegated_cgroup_nothing_of_a_run_outlives_it() {
             .parse()
             .unwrap();
         assert!(gone(escaped), "{name}: pid {escaped} outlived the run");
-        assert!(
-            !own.as_ref().unwrap().join("escape").exists(),
-            "{name}: the run made a cgroup"
-        );
     }
 }
 
@@ -243,7 +233,7 @@ fn an_escaped_process_holding_the_output_does_not_hold_the_run() {
         pidfile.display()
     );
     let t0 = Instant::now();
-    let (run, _) = run_with(&r.mask(), &sh(&script), (&r.base, env()), 30_000, 4096);
+    let (run, _) = run_with(&sh(&script), (&r.base, env()), 30_000, 4096);
     let took = t0.elapsed();
     let escaped: Option<u32> = std::fs::read_to_string(&pidfile)
         .ok()

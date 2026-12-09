@@ -157,6 +157,8 @@ pub fn fetch_within(p: &Place, remote: &str, limit: Duration) -> Result<()> {
     let args = ["fetch", "-q", remote];
     let mut c = p.git_command(&p.repo, &args)?;
     c.process_group(0);
+    // What the fetch writes in the clone is the daemon's, never a watched run's (issue 99).
+    let own = crate::rsi::watch::DaemonGit::before(&p.repo, &args);
     let mut child = children::spawn(Kind::Owned, || c.spawn(), |c| Some(c.id()))
         .context("git could not start")?;
     let pid = child.id();
@@ -178,6 +180,9 @@ pub fn fetch_within(p: &Place, remote: &str, limit: Duration) -> Result<()> {
     });
     // Reaps the child, which the kill ends.
     let status = child.wait();
+    if let Some(own) = own {
+        own.done(status.as_ref().is_ok_and(std::process::ExitStatus::success));
+    }
     drop(done);
     let timed_out = watcher.join().unwrap_or(false);
     if timed_out {

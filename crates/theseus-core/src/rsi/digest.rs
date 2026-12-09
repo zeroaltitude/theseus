@@ -10,6 +10,7 @@
 pub(crate) mod notice;
 pub use notice::NOTICE_KEY;
 pub(crate) mod outcomes;
+pub(crate) mod runs;
 pub use outcomes::Outcomes;
 #[cfg(test)]
 mod tests_digest;
@@ -74,6 +75,10 @@ impl Core {
             None => Outcomes::default(),
         };
         let mut text = digest_text(&rows, &outcomes, more, since, until, &self.self_state());
+        // The loop's own runs, bare and watched (issue 99): how many, and what each reached.
+        if let Some(all) = super::join::rows_of(&self.store, &["self.run"])? {
+            text.push_str(&runs::Runs::of_rows(&all, since, until).lines());
+        }
         // DEFCON's week (issue 87): its worsenings and how each ended.
         text.push_str(&self.defcon_week(since, until));
         if more {

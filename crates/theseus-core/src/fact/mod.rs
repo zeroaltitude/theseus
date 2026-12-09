@@ -105,6 +105,7 @@ pub mod rsi_narrow;
 pub mod rsi_pipeline;
 pub mod rsi_pr;
 pub mod rsi_revert;
+pub mod rsi_run;
 pub mod rsi_sealed;
 pub mod sandbox;
 pub mod signing;
@@ -614,6 +615,7 @@ facts![
     rsi_fix::NoFix,
     rsi_fix::Verdict,
     rsi_base_red::BaseRed,
+    rsi_run::SelfRun,
     rsi_install::SelfInstallNotInstalled,
     rsi_install::SelfInstallMismatch,
     rsi_install::SelfInstallVerified,

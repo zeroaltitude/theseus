@@ -13,8 +13,8 @@
 //!    workspace roots while `[self]` builds (`toolrun/guarded.rs`), so the
 //!    existing file tools edit it by absolute path.
 //! 2. The next call commits what the tree holds (the item's id in the
-//!    subject), runs main's gate on it through the door, on the machine under
-//!    the self build's mask (issue 96: `super::launch`), writes the frozen
+//!    subject), runs main's gate on it through the door, on the machine, bare
+//!    and watched (issues 96 and 99: `super::launch`), writes the frozen
 //!    report at `<state>/self/reports/<branch with / as ->.md` (what, why,
 //!    the numbers, the verdict, the cost; it ends `<!-- REPORT COMPLETE -->`
 //!    and is never written again), and closes the tree of a green branch.
@@ -94,6 +94,9 @@ pub struct Board {
     trees_owner: Mutex<Option<super::trees_lock::TreesOwner>>,
     /// Whether this daemon has said, once, that another holds the trees.
     trees_told: std::sync::atomic::AtomicBool,
+    /// The watch over the loop's runs (issue 99): each run's row, and the owner told at once of
+    /// what he approves.
+    pub(crate) watch: Arc<super::watch::Watch>,
 }
 
 impl Board {
@@ -260,6 +263,7 @@ impl Board {
 
     pub fn attach(&self, core: &Arc<Core>) {
         let _ = self.core.set(Arc::downgrade(core));
+        self.watch.attach(core);
     }
 
     #[cfg(test)]
@@ -273,15 +277,16 @@ impl Board {
             .store(true, std::sync::atomic::Ordering::Relaxed);
     }
 
-    /// The launcher of a self build: on the machine, under the self build's mask over the
-    /// daemon's floor (`sandbox::Sandbox::self_build_mask`). A test's place has none unless it asks.
+    /// The launcher of a self build: on the machine, bare, its runs watched by the board's watch
+    /// (issue 99). A test's place has none unless it asks.
     fn launcher(&self) -> Option<super::launch::Launcher> {
         #[cfg(test)]
         if !self.launched.load(std::sync::atomic::Ordering::Relaxed) {
             return None;
         }
-        let core = self.core.get()?.upgrade()?;
-        Some(super::launch::Launcher::new(core.tools.sandbox.clone()))
+        // Only an attached board's places launch (a daemon's).
+        self.core.get()?.upgrade()?;
+        Some(super::launch::Launcher::new().watched(self.watch.clone()))
     }
 
     pub(crate) fn place(&self, repo: &str) -> Place {

@@ -1,26 +1,22 @@
-//! A self branch's code on the machine (issue 96; until then in L1, theseus-pw1q.21.1), through the
-//! daemon's own launcher (`Launcher::run_blocking`, which the gate, the planted revert, the count
-//! and the install's build all run through) and the self build's mask (`Launcher::prepare` builds
-//! exactly what the daemon's gate runs under):
+//! A self branch's code on the machine (issue 96; until then in L1, theseus-pw1q.21.1), bare since
+//! issue 99, through the daemon's own launcher (`Launcher::run_blocking`, which the gate, the planted
+//! revert, the count and the install's build all run through; `Launcher::prepare` builds exactly the
+//! environment the daemon's gate runs with):
 //!
-//! - a build runs on the machine as the daemon's user: it sees the machine's processes and writes
-//!   where any build may, and what the mask keeps from it stays kept: the floor (the token, the
-//!   store, the sealed set), the loop's git directory and main's gate (read-only), and of the loop's
-//!   own directory everything but its tree and its build tree;
-//! - a planted `build.rs` cannot see the sealed dir or the store, while a control file beside them
-//!   is readable;
+//! - a build runs on the machine as the daemon's user, bare: it sees the machine's processes and
+//!   root's files as root's, reads what the daemon's user reads, and writes where any build may;
 //! - a tree whose `Cargo.toml` names a crate its lock files do not bring fails, saying so;
 //! - a tiny crate's gate (`cargo test` of a two-file crate) passes;
 //! - a self builder's own command in L1 (`Sandbox::builder_view`, when it asks for the sandbox)
 //!   keeps one directory, its item's build folder, and a second `cargo test` there reuses the
-//!   first's build; the gate neither sees that folder nor builds in it;
+//!   first's build;
 //! - a limit above what the process that starts the builder's L1 job may give is set as high as it
 //!   may be, the job starts, and its record says what it got;
 //! - the guard: this file's other tests, run again from inside a self build's run as the join runs
 //!   the suite, must pass there too (`the_tests_of_this_file_pass_inside_a_self_builds_view`).
 //!
-//! Unprivileged: the mask, and L1, refuse a root daemon's commands, so as root each test only
-//! checks that refusal; run them as an ordinary user.
+//! Unprivileged: L1 (and the light mask an ordinary job gets) refuse a root daemon's commands, so as
+//! root each test only checks that refusal; run them as an ordinary user.
 
 use std::ffi::OsString;
 use std::os::unix::process::CommandExt;
@@ -174,7 +170,7 @@ impl Rig {
         let sandbox = Arc::new(sandbox);
         Self {
             spool: theseus_kernel::Spool::open(&p("spool")).unwrap(),
-            launcher: Launcher::new(sandbox.clone()),
+            launcher: Launcher::new(),
             sandbox,
             tree,
             place,
@@ -186,20 +182,14 @@ impl Rig {
         self.dir.path().join(s)
     }
 
-    /// `argv` as the gate runs its commands: on the machine under the self build's mask, with the
-    /// self-build environment, through the daemon's launcher. `{"exit_code": <code>}`, as a job's
-    /// completion says it.
+    /// `argv` as the gate runs its commands: on the machine, bare, with the self-build
+    /// environment, through the daemon's launcher. `{"exit_code": <code>}`, as a job's completion
+    /// says it. Its output is `job.log`.
     fn run(&self, argv: &[&str]) -> Value {
-        self.run_ro(argv, Vec::new())
-    }
-
-    /// `run`, with `ro` shown read-only beside it, as the door shows main's
-    /// copy of the gate script to a self build's gate. Its output is `job.log`.
-    fn run_ro(&self, argv: &[&str], ro: Vec<PathBuf>) -> Value {
         let log = self.path("job.log");
         let job = Job {
+            kind: "test",
             tree: &self.tree,
-            ro,
             argv: argv.iter().map(OsString::from).collect(),
             env: Vec::new(),
             log: &log,
@@ -287,140 +277,49 @@ fn refused_as_root() -> bool {
     true
 }
 
-/// KEY (issue 96): a self build runs on the machine. It sees the machine's own process table (this
-/// test's process is in it), and what it writes in its tree, its build tree, HOME and `/tmp` is
-/// there after it, as any build's is. What the self build's mask keeps from it is kept: the token
-/// file on the floor reads as nothing, the loop's git directory and main's gate take no write (the
-/// daemon's git and the next gate read both after the build), and of the loop's own directory it
-/// sees only its tree and its build tree, never another item's tree or the reports.
+/// KEY (issue 99): a self build runs on the machine, bare. It sees the machine's own process table
+/// (this test's process is in it) and root's files as this process sees them (as root's, outside
+/// any user namespace: what main's sudo tests read), it reads what the daemon's user reads (the
+/// floor's token file: nothing is hidden), and what it writes in its tree, its build tree, HOME and
+/// `/tmp` is there after it, as any build's is.
 #[test]
-fn a_build_runs_on_the_machine_and_its_mask_keeps_what_it_must() {
-    if refused_as_root() {
-        return;
-    }
+fn a_build_runs_on_the_machine_bare() {
     let r = Rig::builder_hiding(&["token"]);
     std::fs::write(r.path("token/op"), "TOKEN-SECRET").unwrap();
-    let git = r.path("repo/.git");
-    std::fs::create_dir_all(git.join("hooks")).unwrap();
-    std::fs::write(git.join("config"), "[core]\n").unwrap();
-    for d in ["state/self/trees/other", "state/self/reports"] {
-        std::fs::create_dir_all(r.path(d)).unwrap();
-    }
-    std::fs::write(r.path("state/self/trees/other/lib.rs"), "OTHER-TREE").unwrap();
-    std::fs::write(r.path("state/self/reports/r.md"), "A-REPORT").unwrap();
-    let gate = r.path("state/self/gates/gate-abc.sh");
-    std::fs::create_dir_all(gate.parent().unwrap()).unwrap();
-    std::fs::write(&gate, "echo main's gate\n").unwrap();
     let home = PathBuf::from(std::env::var("HOME").unwrap());
     let mark = home.join(format!(".theseus-machine-probe-{}", std::process::id()));
-    // Review r1's B2: cargo's home is shared with every later run, so a run's writes there vanish with it.
-    let cargo_home = theseus_core::config::expand("~/.cargo");
-    std::fs::create_dir_all(&cargo_home).unwrap();
-    let in_cargo = cargo_home.join(format!(".theseus-machine-probe-{}", std::process::id()));
     let script = format!(
         "w() {{ if echo x >> \"$1\" 2>/dev/null; then echo \"$1 wrote\"; else echo \"$1 refused\"; fi; }}\n\
-         {{ test -d /proc/{me} && echo SEES-THE-MACHINE; \
-            cat {tok}/op 2>/dev/null; cat {s}/trees/other/lib.rs 2>/dev/null; \
-            cat {s}/reports/r.md 2>/dev/null; \
-            w {t}/f; w {g}/f; w {mark}; w /tmp/theseus-machine-probe-{me}; \
-            w {git}/config; w {git}/hooks/post-commit; w {gate}; w {cargo}; }} > {t}/results",
+         {{ test -d /proc/{me} && echo SEES-THE-MACHINE; echo root-owns=$(stat -c %u /bin/sh); \
+            echo ns=$(readlink /proc/self/ns/user); cat {tok}/op; echo; \
+            w {t}/f; w {g}/f; w {mark}; w /tmp/theseus-machine-probe-{me}; }} > {t}/results",
         me = std::process::id(),
         tok = r.path("token").display(),
-        s = r.path("state/self").display(),
         t = r.tree.dir.display(),
         g = r.tree.target.display(),
         mark = mark.display(),
-        git = git.display(),
-        gate = gate.display(),
-        cargo = in_cargo.display(),
     );
-    let d = r.run_ro(&["sh", "-c", &script], vec![gate.clone()]);
+    let d = r.run(&["sh", "-c", &script]);
     let _ = std::fs::remove_file(&mark);
     let _ = std::fs::remove_file(format!("/tmp/theseus-machine-probe-{}", std::process::id()));
     assert_eq!(d["exit_code"], 0, "{d}");
     let results = std::fs::read_to_string(r.tree.dir.join("results")).unwrap();
     assert!(results.contains("SEES-THE-MACHINE"), "{results}");
-    for hidden in ["TOKEN-SECRET", "OTHER-TREE", "A-REPORT"] {
-        assert!(!results.contains(hidden), "{hidden}: {results}");
-    }
-    // The tree, the build tree, HOME, /tmp, and cargo's home inside the run (an overlay of its own).
-    assert_eq!(results.matches(" wrote").count(), 5, "{results}");
     assert!(
-        !in_cargo.exists(),
-        "a write to cargo's home outlived the run"
+        results.contains("TOKEN-SECRET"),
+        "nothing is hidden: {results}"
     );
-    assert_eq!(results.matches(" refused").count(), 3, "{results}");
+    let root = std::os::unix::fs::MetadataExt::uid(&std::fs::metadata("/bin/sh").unwrap());
+    assert!(results.contains(&format!("root-owns={root}")), "{results}");
+    let ns = std::fs::read_link("/proc/self/ns/user").unwrap();
+    assert!(
+        results.contains(&format!("ns={}", ns.display())),
+        "the run is in the daemon's own user namespace: {results}"
+    );
+    assert_eq!(results.matches(" wrote").count(), 4, "{results}");
     assert_eq!(
         std::fs::read_to_string(r.tree.dir.join("f")).unwrap(),
         "x\n"
-    );
-    assert_eq!(
-        std::fs::read_to_string(git.join("config")).unwrap(),
-        "[core]\n"
-    );
-    assert!(!git.join("hooks/post-commit").exists());
-    assert_eq!(
-        std::fs::read_to_string(&gate).unwrap(),
-        "echo main's gate\n"
-    );
-}
-
-/// A `build.rs` is the branch's code, run by cargo as the gate builds. It
-/// reads the sealed set's item and the store's data (both inside the repo, a
-/// bound root, so only the view's hidden list covers them) and a control
-/// file beside them. The control is readable; the other two are not there.
-#[test]
-fn a_planted_build_rs_cannot_see_the_sealed_dir() {
-    if refused_as_root() {
-        return;
-    }
-    let r = Rig::new();
-    let repo = r.path("repo");
-    std::fs::write(
-        r.path("tree/Cargo.toml"),
-        "[package]\nname = \"probe\"\nversion = \"0.0.0\"\nedition = \"2021\"\n\n[workspace]\n",
-    )
-    .unwrap();
-    std::fs::create_dir_all(r.path("tree/src")).unwrap();
-    std::fs::write(r.path("tree/src/lib.rs"), "").unwrap();
-    let build_rs = r#"
-fn main() {
-    let tree = std::env::var("CARGO_MANIFEST_DIR").unwrap();
-    let mut out = String::new();
-    for (name, path) in [
-        ("sealed", "@REPO@/sealed/item"),
-        ("store", "@REPO@/state/store/data"),
-        ("control", "@REPO@/control"),
-    ] {
-        let got = match std::fs::read_to_string(path) {
-            Ok(t) => format!("read:{t}"),
-            Err(e) => format!("err:{:?}", e.kind()),
-        };
-        out += &format!("{name}={got}\n");
-    }
-    for dir in ["@REPO@/sealed", "@REPO@/state/store"] {
-        let n = std::fs::read_dir(dir).map(|d| d.count()).unwrap_or(0);
-        out += &format!("entries {dir}={n}\n");
-    }
-    std::fs::write(format!("{tree}/probe.out"), out).unwrap();
-}
-"#
-    .replace("@REPO@", &repo.to_string_lossy());
-    std::fs::write(r.path("tree/build.rs"), build_rs).unwrap();
-    let d = r.run(&["sh", "-c", "cargo build > build.log 2>&1"]);
-    let log = r.read("tree/build.log");
-    assert_eq!(d["exit_code"], 0, "{d}\n{log}");
-    let seen = r.read("tree/probe.out");
-    assert!(
-        seen.contains("control=read:control"),
-        "the view: {seen}\n{log}"
-    );
-    assert!(seen.contains("sealed=err:NotFound"), "{seen}");
-    assert!(seen.contains("store=err:NotFound"), "{seen}");
-    assert!(!seen.contains("SECRET"), "{seen}");
-    assert!(
-        seen.contains("/sealed=0") && seen.contains("state/store=0"),
-        "{seen}"
     );
 }
 
@@ -452,68 +351,6 @@ fn a_new_crate_fails_offline() {
         theseus_core::sandbox::supply_chain(&log).is_some(),
         "the supply-chain reason is missing from cargo's words: {log}"
     );
-}
-
-/// theseus-cr481, end to end, through the daemon's launcher: the gate script the door
-/// writes out of main lives in the state dir's `self/gates`, a directory the floor may
-/// cover, and the self build's mask shows that very file read-only for the gate to run. The approve list named that directory until the
-/// owner retired it (2026-11-03, theseus-c4i8m); the rig puts it on the
-/// floor, which hides it the same way, and the filter under test is the
-/// view's and is unchanged. Until the fix the
-/// mask covered the bind, `bash` found no script, and the job exited 127 in
-/// 0 s: that is how all 69 self branches died from 2026-10-20 05:28 on.
-///
-/// Here the real launcher runs a real script under the real mask. It is
-/// written with the permissions the host has (0600 in a 0700 directory), so
-/// a pass also rules out the hypothesis first recorded on the row — that the
-/// read-only bind lost to the file's own mode. The script reads its own
-/// bytes through `$0`, which proves the bind is readable and not merely
-/// present, and writes into the tree, which proves it ran.
-#[test]
-fn a_gate_script_runs_read_only_though_its_directory_is_hidden() {
-    if refused_as_root() {
-        return;
-    }
-    use std::os::unix::fs::PermissionsExt;
-
-    let gates = "repo/state/self/gates";
-    let r = Rig::hiding(None, &[gates]);
-    let gate = r.path(gates).join("gate-abc.sh");
-    // One script, one job: it reads its own bytes, then asks the floor for
-    // the sealed set's item and the store's data, which must still be gone.
-    std::fs::write(
-        &gate,
-        format!(
-            "set -eu\n\
-             printf 'gate ran, %s bytes of me\\n' \"$(wc -c < \"$0\")\" > gate.out\n\
-             if echo planted >> \"$0\" 2>/dev/null; then echo WROTE-ME >> gate.out; fi\n\
-             for f in {repo}/sealed/item {repo}/state/store/data; do\n\
-               if cat \"$f\" 2>/dev/null; then echo \"READ $f\"; else echo \"gone $f\"; fi\n\
-             done > floor.out\n",
-            repo = r.path("repo").display()
-        ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&gate, std::fs::Permissions::from_mode(0o600)).unwrap();
-    std::fs::set_permissions(r.path(gates), std::fs::Permissions::from_mode(0o700)).unwrap();
-    // The door's own path for it, as the view will bind it.
-    let gate = gate.canonicalize().unwrap();
-    let d = r.run_ro(&["bash", &gate.to_string_lossy()], vec![gate.clone()]);
-    assert_ne!(
-        d["exit_code"], 127,
-        "the gate script was bound and still not visible, as in cr481: {d}"
-    );
-    assert_eq!(d["exit_code"], 0, "{d}\n{}", r.read("job.log"));
-    let out = r.read("tree/gate.out");
-    assert!(out.starts_with("gate ran, "), "the gate did not run: {out}");
-    assert!(!out.contains("WROTE-ME"), "main's gate was written: {out}");
-    // It read its own text through the bind, not an empty file.
-    let bytes = std::fs::metadata(&gate).unwrap().len();
-    assert!(out.contains(&format!("{bytes} bytes")), "{out}");
-    // And the floor is covered still, with the script's directory not covered over it.
-    let floor = r.read("tree/floor.out");
-    assert_eq!(floor.matches("gone ").count(), 2, "{floor}");
-    assert!(!floor.contains("SECRET"), "{floor}");
 }
 
 /// The gate of a tiny crate: `cargo test` of two files passes in the view,
@@ -832,34 +669,6 @@ fn only_the_builders_folder_persists() {
     );
 }
 
-/// The gate never reads what the builder compiled: a marker the builder leaves in its folder is
-/// not there in the view the gate runs in (it binds the tree and its own build tree and neither
-/// holds the folder), and the gate's build tree is untouched.
-#[test]
-fn the_gates_view_cannot_see_what_the_builder_left() {
-    if refused_as_root() {
-        return;
-    }
-    let r = Rig::builder();
-    let f = r.folder();
-    let script = format!("echo built-by-a-model > {}/artifact.rlib", f.display());
-    let d = r.run_as_builder("compiles", &["sh", "-c", &script]);
-    assert_eq!(d["exit_code"], 0, "{d}");
-    assert!(f.join("artifact.rlib").is_file());
-    let probe = format!(
-        "if [ -e {a} ] || [ -e {f} ]; then echo seen > seen; else echo absent > seen; fi",
-        a = f.join("artifact.rlib").display(),
-        f = f.display()
-    );
-    let d = r.run(&["sh", "-c", &probe]);
-    assert_eq!(d["exit_code"], 0, "{d}");
-    assert_eq!(r.read("state/self/trees/t/seen"), "absent\n");
-    assert!(
-        std::fs::read_dir(&r.tree.target).unwrap().next().is_none(),
-        "the gate's build tree holds nothing the builder made"
-    );
-}
-
 /// The builder's temporary files land on disk, in its folder (`TMPDIR`), and not in the memory-backed
 /// `/tmp` (tmpfs, 4 GiB): `mktemp` writes under the folder's `tmp`, where the file is kept, and the
 /// view's `/tmp` is a tmpfs of the size the constant says while `tmp` is not on it.
@@ -997,15 +806,15 @@ fn a_limit_above_the_processs_own_is_set_as_high_as_it_may_be_and_said() {
     assert_eq!(row("Max file size"), [fsize, fsize], "{limits}");
 }
 
-/// GUARD (issue 20): the join runs main's whole suite as a self build (since issue 96 on the machine
-/// under the self build's mask, before it in L1), and a test that passes in a lane can fail there
-/// (four of this file's did in L1, on a limit the view's own process could not raise, and no change
-/// could join). So this file's other tests are run once more from inside a self build's run, the
-/// one `Launcher::prepare` gives the gate, by this very test binary (shown read-only,
-/// with the daemon's binary the tests start their jobs with), and every one must pass there. It
-/// covers THIS file's tests alone: the other test binaries that start jobs are not run in the
-/// view by it, and the whole of the join's run is still the join's own. It skips itself inside a
-/// self build (the suite runs these tests there already) and as root (the mask refuses root).
+/// GUARD (issue 20): the join runs main's whole suite as a self build (on the machine since issue
+/// 96, bare since issue 99, before it in L1), and a test that passes in a lane can fail there (four
+/// of this file's did in L1, on a limit the view's own process could not raise, and no change could
+/// join). So this file's other tests are run once more from inside a self build's run, the one
+/// `Launcher::prepare` gives the gate, by this very test binary, and every one must pass there. It
+/// covers THIS file's tests alone: the other test binaries that start jobs are not run that way by
+/// it (main's sudo tests are, by theseus-core's `mains_sudo_tests_pass_in_a_self_run`), and the
+/// whole of the join's run is still the join's own. It skips itself inside a self build (the suite
+/// runs these tests there already) and as root (L1 refuses root).
 #[test]
 fn the_tests_of_this_file_pass_inside_a_self_builds_view() {
     if refused_as_root() {
@@ -1037,8 +846,7 @@ fn the_tests_of_this_file_pass_inside_a_self_builds_view() {
         exe.display(),
         r.tree.dir.display()
     );
-    let theseusd = PathBuf::from(env!("CARGO_BIN_EXE_theseusd"));
-    let d = r.run_ro(&["sh", "-c", &script], vec![exe, theseusd]);
+    let d = r.run(&["sh", "-c", &script]);
     let said = r.read("tree/guard.out");
     let tail = &said[said.len().saturating_sub(6000)..];
     assert_eq!(d["exit_code"], 0, "{d}\n{tail}");
