@@ -16,7 +16,7 @@ use theseus_judge::judge::{AnswerRecord, StateRecord};
 use theseus_judge::{Judgment, Mode, Outcome, Pack};
 
 use super::state::{input_of, UndoCall};
-use super::{Says, UndoVerdict, FINAL, RESHAPEABLE, REVERSIBLE, SHAPE, VERDICT};
+use super::{Says, UndoVerdict, FINAL, RESHAPEABLE, REVERSIBLE, SENDS, SHAPE, VERDICT};
 
 /// A tree stated instead of made: every answer is a literal.
 #[derive(Default)]
@@ -441,7 +441,9 @@ fn every_decision_the_gate_makes_is_the_same_on_undo_v2() {
     let v1 = theseus_judge::pack::by_name("undo.v1")
         .or_else(|| theseus_judge::pack::retired("undo.v1"))
         .unwrap();
-    let v2 = theseus_judge::pack::by_name("undo.v2").expect("undo.v2 is embedded");
+    let v2 = theseus_judge::pack::by_name("undo.v2")
+        .or_else(|| theseus_judge::pack::retired("undo.v2"))
+        .expect("undo.v2 is kept");
     let verdicts = [
         "reversible",
         "irreversible_reshapeable",
@@ -500,4 +502,152 @@ fn every_decision_the_gate_makes_is_the_same_on_undo_v2() {
         }
     }
     assert_eq!(compared, 3 * 3 * 7 * 8 * 2);
+}
+
+/// `undo.v3` (issue 97) changes words, and asks `sends`, which decides nothing. Every decision the gate makes from a
+/// judgment is undo.v2's: for each verdict, each shape, at, under and over each bar, live and in shadow, with the
+/// floor and without, the verdict, the shape read, whether it holds and whether it raises are equal, and so is each
+/// shape's sentence. What `sends` answers changes none of them; it is read for the card's words only.
+#[test]
+fn every_decision_the_gate_makes_is_the_same_on_undo_v3() {
+    let v2 = theseus_judge::pack::retired("undo.v2").expect("undo.v2 is kept");
+    let v3 = theseus_judge::pack::by_name("undo.v3").expect("undo.v3 is embedded");
+    let mut compared = 0;
+    for mode in [Mode::Live, Mode::Canary, Mode::Shadow] {
+        for verdict in [
+            "reversible",
+            "irreversible_reshapeable",
+            "irreversible_final",
+        ] {
+            for shape in [
+                "move_aside",
+                "write_then_rename",
+                "copy_first",
+                "new_name",
+                "none",
+            ] {
+                for c in [0.30, 0.59, 0.60, 0.89, 0.90, 0.99] {
+                    for sends in ["people", "shared_branch", "nothing"] {
+                        let a = judged_on(&v2, &[(VERDICT, verdict, c), (SHAPE, shape, c)], mode);
+                        let b = judged_on(
+                            &v3,
+                            &[(VERDICT, verdict, c), (SHAPE, shape, c), (SENDS, sends, c)],
+                            mode,
+                        );
+                        for floor in [false, true] {
+                            let x = UndoVerdict::with_floor(&v2, &a, floor);
+                            let y = UndoVerdict::with_floor(&v3, &b, floor);
+                            let read = |v: &Option<UndoVerdict>, p: &theseus_judge::Pack| {
+                                v.as_ref().map(|v| {
+                                    (
+                                        v.says,
+                                        v.shape.clone(),
+                                        v.p,
+                                        v.floored,
+                                        v.holds(),
+                                        v.raises(),
+                                        v.shape_means(p),
+                                    )
+                                })
+                            };
+                            assert_eq!(
+                                read(&x, &v2),
+                                read(&y, &v3),
+                                "{mode:?} {verdict} {shape} {c} {sends} floor {floor}"
+                            );
+                            compared += 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(compared, 3 * 3 * 5 * 6 * 3 * 2);
+}
+
+/// The card's words (issue 97): a raise reads where the call's effect goes from `sends` at or above its confirm bar,
+/// in the pack's own sentence, and names nothing for `nothing`, for an answer under the bar, or for a pack without
+/// the question.
+#[test]
+fn a_raise_says_where_the_call_goes_only_when_sends_says_so() {
+    let v3 = theseus_judge::pack::by_name("undo.v3").expect("undo.v3 is embedded");
+    let v2 = theseus_judge::pack::retired("undo.v2").expect("undo.v2 is kept");
+    let raise = |p: &theseus_judge::Pack, sends: Option<(&str, f64)>| {
+        let mut answers = vec![(VERDICT, "irreversible_final", 0.95), (SHAPE, "none", 0.95)];
+        if let Some((s, c)) = sends {
+            answers.push((SENDS, s, c));
+        }
+        let j = judged_on(p, &answers, Mode::Live);
+        let v = UndoVerdict::of(p, &j).expect("a final answer over the bar");
+        assert!(v.raises());
+        v.sends_means(p)
+    };
+    let people = v3
+        .question(SENDS)
+        .unwrap()
+        .options
+        .iter()
+        .find(|o| o.id == "people")
+        .unwrap()
+        .means
+        .clone();
+    assert_eq!(raise(&v3, Some(("people", 0.95))), people);
+    assert!(people.is_some());
+    assert_eq!(raise(&v3, Some(("people", 0.40))), None, "under the bar");
+    assert_eq!(
+        raise(&v3, Some(("nothing", 0.95))),
+        None,
+        "nothing names nothing"
+    );
+    assert_eq!(raise(&v3, None), None, "not answered");
+    assert_eq!(raise(&v2, None), None, "a pack without the question");
+}
+
+/// The unseen tail (issue 97, review round 1, B2) reads the state's own record of what it cut: a program call whose
+/// whole input did not fit is unseen, a short one and any call that is not a program are not.
+#[test]
+fn a_program_call_whose_input_the_state_cut_is_unseen() {
+    let pack = theseus_judge::pack::by_name("undo.v3").expect("undo.v3 is embedded");
+    let built = |cmd: &str, is_program: bool| {
+        let argv = vec!["bash".to_string(), "-c".to_string(), cmd.to_string()];
+        let mut c = call();
+        c.tool = "proc.run".into();
+        c.class = "run".into();
+        c.targets.clear();
+        c.argv = argv.clone();
+        c.other_args = Some(json!({ "argv": argv }));
+        c.is_program = is_program;
+        let input = theseus_judge::builders::UndoInput {
+            tool: c.tool.clone(),
+            class: c.class.clone(),
+            posture: String::new(),
+            argv: c.argv.clone(),
+            steps: Vec::new(),
+            targets: Vec::new(),
+            url: None,
+            other_args: c.other_args.clone(),
+            cwd: None,
+            cwd_kind: None,
+            sandbox: Some(Sandbox::L0),
+            remote_keeps: None,
+            terminal_tail: None,
+        };
+        let state = theseus_judge::prepare(
+            &pack,
+            &theseus_judge::Input::Undo(input),
+            &theseus_judge::NoScrub,
+        )
+        .unwrap();
+        super::floor::unseen(&c, &state.state)
+    };
+    let long = format!(
+        "gh pr comment 12 --body 'Fixed.' && {}true",
+        "echo one more step && ".repeat(200)
+    );
+    assert!(built(&long, true), "a long program call");
+    assert!(
+        !built("gh pr comment 12 --body 'Fixed.'", true),
+        "a short one"
+    );
+    assert!(!built(&long, false), "not a program");
 }

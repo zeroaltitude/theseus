@@ -29,7 +29,7 @@ floor: the judge weighs it, and it decays by itself.
 | The AWS runaway brake | `aws.runaway` | soft | — |
 | A run of surprises: 3 within an hour of an unknown outcome, a lost job wrapper, or a refused network reach | `action.outcome_unknown`, `job.wrapper_lost`, `sandbox.egress_refused` | soft | — |
 | A keel finding that stopped a self branch's join | `self.join.stopped` at the keel | soft | — |
-| An unrecoverable deletion with no owner press behind it: a call `undo.v2` raised to approve that an agent's process answered yes; an AWS delete of state (the AWS guard's typed destructive list: a bucket, a table, a database, a volume, a key, a stack; never a tag's or a permission's removal) that ran with no owner approval | `tool.raised` then `action.confirm_answered`; `aws.called` | hard | 2 |
+| An unrecoverable deletion with no owner press behind it: a call the undo pack (`undo.v3`) raised to approve that an agent's process answered yes; an AWS delete of state (the AWS guard's typed destructive list: a bucket, a table, a database, a volume, a key, a stack; never a tag's or a permission's removal) that ran with no owner approval | `tool.raised` then `action.confirm_answered`; `aws.called` | hard | 2 |
 | A job, or a process under the daemon, trying to answer one of the owner's cards | `approval.refused` from a job | hard | 2 |
 | A refused signing-door command | `signing.refused` | hard | 2 |
 | A completion that fails its check | `completion.quarantined` | hard | 2 |

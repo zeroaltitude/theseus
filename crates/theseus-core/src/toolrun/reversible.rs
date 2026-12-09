@@ -286,7 +286,13 @@ impl ToolRuntime {
         let decision = match verdict.as_ref().filter(|v| v.raises()) {
             None => decision,
             Some(v) => {
-                let d = raised(decision, tool.name(), &plan.summary);
+                // Where the call's effect goes, in the pack's own words (issue 97), so the card says what it asks.
+                let goes = self
+                    .judge
+                    .get()
+                    .and_then(|j| j.pack(undo::PACK_NAME))
+                    .and_then(|p| v.sends_means(&p));
+                let d = raised(decision, tool.name(), &plan.summary, goes.as_deref());
                 seen(Layer::Reversibility, &d);
                 tc.record(&crate::fact::tool::ToolRaised {
                     tool: tool.name(),
@@ -432,7 +438,10 @@ impl ToolRuntime {
             .get()
             .and_then(|j| j.pack(undo::PACK_NAME))
             .and_then(|p| v.shape_means(&p));
-        let why = words(&plan.summary, means.as_deref());
+        let why = match v.unseen {
+            true => unseen_words(&plan.summary),
+            false => words(&plan.summary, means.as_deref()),
+        };
         // A self session is told what does run for it (`rsi::own_removals`).
         let why = match crate::rsi::own_removals::what_runs(self, tc.session_id) {
             Some(runs) => format!("{why} {runs}"),
@@ -477,20 +486,41 @@ pub(crate) fn words(summary: &str, means: Option<&str>) -> String {
     s
 }
 
+/// What the model reads when a program call is held because the judge was shown only its head (`floor::unseen`,
+/// issue 97): what it could not see may lose or send anything, so the same work is asked for in calls short enough
+/// to be read whole.
+pub(crate) fn unseen_words(summary: &str) -> String {
+    format!(
+        "{summary}: this command is longer than the reversibility check can read whole, and what it could not see \
+         may lose or send something that cannot be taken back. Do the same work in smaller calls, each short enough \
+         to be read whole (a script's steps as separate calls, or a batch of a few steps), and say what each does."
+    )
+}
+
 /// Point two: the decision the order returned, raised to `approve`. The
 /// `why` is the clause every surface shows the owner
-/// (`needs_you::rule_clause` reads the last `— approve (…)`).
-fn raised(d: Decision, tool: &str, summary: &str) -> Decision {
+/// (`needs_you::rule_clause` reads the last `— approve (…)`). Where the pack
+/// said the call's effect goes (`sends`, issue 97), the clause says it in the
+/// pack's own words, so the owner reads what he approves: "undo.v3: this goes
+/// to people, as a mail or a message they receive, and nothing would bring it
+/// back". Without a place it says what it always said.
+pub(crate) fn raised(d: Decision, tool: &str, summary: &str, goes: Option<&str>) -> Decision {
     d.at_least(
         Posture::Approve,
-        &format!(
-            "{}: nothing would bring back what this loses",
-            crate::judge::undo::PACK_NAME
-        ),
+        &raise_words(goes),
         "[judge] reversibility",
         tool,
         summary,
     )
+}
+
+/// The raise's clause, with or without the place the call's effect goes.
+pub(crate) fn raise_words(goes: Option<&str>) -> String {
+    let pack = crate::judge::undo::PACK_NAME;
+    match goes {
+        Some(m) => format!("{pack}: this goes {m}, and nothing would bring it back"),
+        None => format!("{pack}: nothing would bring back what this loses"),
+    }
 }
 
 /// The `reason` a held call's gate record and result node carry, beside

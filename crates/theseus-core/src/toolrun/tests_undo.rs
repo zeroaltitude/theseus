@@ -501,6 +501,46 @@ async fn a_final_verdict_survives_auto_mode() {
     assert_eq!(r.jev.seen().len(), 1);
 }
 
+/// The card says where the call's effect goes (issue 97): with `sends` answered over its bar, the clause the owner
+/// reads is the pack's own place, and without one it is the sentence it always was.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_raise_names_where_the_call_goes_on_the_card() {
+    let r = rig(FINAL, 0.95, false, |_| {});
+    r.jev.script(
+        "sends",
+        Jev::Choice {
+            option: "people".into(),
+            confidence: 0.95,
+        },
+    );
+    let sid = r.session();
+    r.turn(&sid).await;
+    let cards = r.rows("tool.confirm_requested");
+    assert_eq!(cards.len(), 1, "the owner is asked: {cards:?}");
+    let words = crate::toolrun::reversible::raise_words(Some(
+        "to people, as a mail or a message they receive",
+    ));
+    assert_eq!(
+        words,
+        format!(
+            "{}: this goes to people, as a mail or a message they receive, and nothing would bring it back",
+            crate::judge::undo::PACK_NAME
+        )
+    );
+    assert!(
+        cards[0].to_string().contains(&words),
+        "the card names the place: {}",
+        cards[0]
+    );
+    assert_eq!(
+        crate::toolrun::reversible::raise_words(None),
+        format!(
+            "{}: nothing would bring back what this loses",
+            crate::judge::undo::PACK_NAME
+        )
+    );
+}
+
 /// 0d sits AFTER the outright refusals (`p5kln-p0-judge-egress`): a call the
 /// sealed holdout refuses has its content, its paths and the bytes it was
 /// about to write refused before anything reaches a model. The positive
@@ -1672,8 +1712,11 @@ mod probe_in_self_tree;
 mod self_floor;
 #[path = "tests_undo/self_own.rs"]
 mod self_own;
+#[path = "tests_undo/unseen.rs"]
+mod unseen;
 
-/// `undo.v2` (issue 46) holds, once the ladder has been read after a start, on a store and a settings file
+/// The wired undo pack (`undo.v2` from issue 46, `undo.v3` since issue 97) holds, once the ladder has been read
+/// after a start, on a store and a settings file
 /// written for `undo.v1` (the warm-up before that read is as it was). A `[judge.packs."undo.v1"]` table that
 /// switched the old version off names a retired version and lowers nothing now: undo.v2 is asked, its judgment is
 /// live, and the call is held. A rollback of undo.v2 is written under its own name and leaves undo.v1's standing
@@ -1699,7 +1742,15 @@ async fn the_undo_gate_holds_on_undo_v2_from_the_first_call_and_after_a_rollback
         .cloned()
         .collect();
     asked.sort();
-    assert_eq!(asked, ["undo.v2/reversible", "undo.v2/shape"]);
+    // undo.v3 (issue 97) asks a third question, `sends`, which decides nothing and words the card.
+    assert_eq!(
+        asked,
+        [
+            format!("{PACK_NAME}/reversible"),
+            format!("{PACK_NAME}/sends"),
+            format!("{PACK_NAME}/shape")
+        ]
+    );
     let j = &r.core.runner.judge;
     assert_eq!(
         j.mode_for(PACK_NAME, &sid).mode,
