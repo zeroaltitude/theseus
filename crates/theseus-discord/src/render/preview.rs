@@ -11,7 +11,8 @@ const HUNK_CHARS: usize = 800;
 /// `\n```diff … ```` for a request whose preview is a diff, a plan's
 /// numbered steps as a quote for one whose preview is text (theseus-lyxy: a
 /// plan is its question, so its card must show it), and the draft a send
-/// binds as a quote for a mail's; nothing else.
+/// binds as a quote for a mail's, and the words a GitHub act posts, whole, for a
+/// post's; nothing else.
 pub fn hunk(req: &ConfirmRequest) -> String {
     let Some(p) = req.preview.as_ref() else {
         return String::new();
@@ -21,6 +22,11 @@ pub fn hunk(req: &ConfirmRequest) -> String {
     }
     if p.kind == ConfirmPreview::MAIL {
         return mail(&p.body);
+    }
+    // The words a GitHub act posts, whole (issue 93): `post::fit` moves them above a card
+    // whose message cannot hold them.
+    if p.kind == ConfirmPreview::POST {
+        return super::post::quote(&p.body);
     }
     if p.kind != ConfirmPreview::DIFF {
         return String::new();

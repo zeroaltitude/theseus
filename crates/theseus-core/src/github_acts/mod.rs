@@ -40,6 +40,8 @@ pub(crate) mod fake;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_card;
+#[cfg(test)]
 mod tests_core;
 #[cfg(test)]
 mod tests_grant;

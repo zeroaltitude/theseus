@@ -40,6 +40,7 @@ mod heldquestion;
 pub(crate) mod history;
 pub(crate) mod horizon;
 pub(crate) mod leaving;
+pub(crate) mod post;
 mod preview;
 pub(crate) mod process;
 mod refold;

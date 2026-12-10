@@ -180,6 +180,13 @@ pub fn details(req: &theseus_protocol::ConfirmRequest) -> String {
     let hunk = super::preview::hunk(req);
     if !hunk.is_empty() && t.chars().count() + hunk.chars().count() < 1900 {
         t.push_str(&hunk);
+    } else if let Some(words) = super::post::words(req) {
+        // A GitHub act's words are never cut (issue 93): this note says where they are whole.
+        t.push_str(&format!(
+            "\n-# Its words, {} characters, are too long for this note: they are whole on its \
+             card, in `theseus answer` and in the web UI",
+            words.chars().count()
+        ));
     }
     clip(&t, 2000)
 }

@@ -170,6 +170,12 @@ pub fn preview_lines(c: &ConfirmRequest) -> Vec<Line> {
                 )
             })
             .collect(),
+        // The words a GitHub act posts (issue 93): every line whole, never clipped; a
+        // screen wraps them.
+        ConfirmPreview::POST => theseus_protocol::diff::post_shown(&p.body)
+            .lines()
+            .map(|l| Line::new(Tag::Dim, format!("      │ {l}")))
+            .collect(),
         _ => p
             .body
             .lines()
@@ -287,6 +293,24 @@ mod tests {
             };
             assert!(!ended_lines(&ended).is_empty());
         }
+    }
+
+    /// A GitHub act's words (issue 93) are every line whole, never clipped, and a character a
+    /// reader would not see is written out.
+    #[test]
+    fn a_posts_words_are_every_line_whole() {
+        let long = "word ".repeat(80);
+        let confirm = ConfirmRequest {
+            preview: Some(ConfirmPreview {
+                kind: ConfirmPreview::POST.into(),
+                body: format!("{long}\nthen\u{1b}[2J"),
+            }),
+            ..ConfirmRequest::default()
+        };
+        let l = preview_lines(&confirm);
+        assert_eq!(l.len(), 2);
+        assert!(l[0].text.ends_with(&long), "{}", l[0].text);
+        assert!(l[1].text.ends_with("then\\u{1b}[2J"), "{}", l[1].text);
     }
 
     #[test]

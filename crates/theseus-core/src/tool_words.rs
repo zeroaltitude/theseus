@@ -90,6 +90,8 @@ impl ToolRuntime {
             // The plan is the question (theseus-lyxy): the steps, numbered.
             crate::policy::modes::PLAN_PRESENT => plan_text(input),
             crate::google::mail::SEND => mail(self, tool, input, ctx),
+            // A GitHub reply or comment: the words it posts, whole (issue 93).
+            t if crate::github_acts::is_act(t) => crate::github_acts::tool::preview(t, input),
             _ => theseus_tools::change::preview(tool, input, ctx),
         }?;
         p.body = self.scrubber.scrub(&p.body).0;

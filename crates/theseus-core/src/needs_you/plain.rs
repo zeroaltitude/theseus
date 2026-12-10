@@ -172,6 +172,9 @@ pub fn what_of(req: &ConfirmRequest, g: &Gloss) -> String {
             Some(b) => format!("start a background task: {}", work_words(b)),
             None => short(&summarize(tool, input).replace('`', "'"), 120),
         },
+        // A GitHub act: where, and which thread or comment (issue 93); its words are the preview.
+        (t, ..) if crate::github_acts::is_act(t) => crate::github_acts::tool::plain(t, input)
+            .unwrap_or_else(|| short(&summarize(tool, input).replace('`', "'"), 120)),
         ("http.fetch", ..) => match text(input, "url") {
             Some(u) => format!("fetch `{}`", short(u, 100)),
             None => "fetch a web page".into(),

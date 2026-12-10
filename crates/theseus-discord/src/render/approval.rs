@@ -5,7 +5,7 @@
 
 use theseus_protocol::{owner_proof::ProofStanding, plain::PlainWords, ConfirmRequest};
 
-use super::{clip_middle, preview, summarize, CardText, Route, ASK, FLOOR_ASK};
+use super::{clip_middle, post, preview, summarize, CardText, Route, ASK, FLOOR_ASK};
 
 /// How a plain approval card opens (a floor call's lock replaces the hand).
 pub const OPEN: &str = "✋ **Approve?** ";
@@ -108,15 +108,16 @@ pub fn card(req: &ConfirmRequest, p: &PlainWords, route: &Route, elsewhere: &str
         (_, Some(t)) => format!(" · or `theseus answer {} approve`", t.short),
         (e, None) => format!(" · you can also answer {e}"),
     };
-    let content = format!(
-        "{open}{line}\nrisk: {risk} · why it asks: {}{}\n**Approve** runs this one call · \
-         {}**Decline** refuses it; {who} is told and carries on{}\n-# {place}{}{or}",
-        why_it_asks(req, p),
-        preview::hunk(req),
-        clear_clause(req),
-        proof_clause(req),
-        super::heldquestion::footer_clause(req)
-    );
+    let (why, clear, proof) = (why_it_asks(req, p), clear_clause(req), proof_clause(req));
+    let footer = super::heldquestion::footer_clause(req);
+    // A GitHub act's words, whole (issue 93): above the card when its message cannot hold them.
+    let (content, more) = post::fit(req, preview::hunk(req), |hunk| {
+        format!(
+            "{open}{line}\nrisk: {risk} · why it asks: {why}{hunk}\n**Approve** runs this one \
+             call · {clear}**Decline** refuses it; {who} is told and carries on{proof}\n-# \
+             {place}{footer}{or}"
+        )
+    });
     CardText {
         content,
         line: if req.floor {
@@ -125,7 +126,7 @@ pub fn card(req: &ConfirmRequest, p: &PlainWords, route: &Route, elsewhere: &str
             line
         },
         budget: false,
-        more: Vec::new(),
+        more,
     }
 }
 
@@ -180,12 +181,11 @@ pub(super) fn classic(
     elsewhere: &str,
 ) -> CardText {
     let line = format!("{task}`{}` {}", req.tool, summarize(&req.tool, &req.input));
-    let mut content = format!("{}{line}", if req.floor { FLOOR_ASK } else { ASK });
+    let mut head = format!("{}{line}", if req.floor { FLOOR_ASK } else { ASK });
     if !req.reason.is_empty() {
-        content.push_str(&format!("\n{}", clip_middle(&req.reason, 300)));
+        head.push_str(&format!("\n{}", clip_middle(&req.reason, 300)));
     }
-    content.push_str(&preview::hunk(req));
-    content.push_str(&proof_clause(req));
+    let proof = proof_clause(req);
     let asked_for = match route {
         Route::Dm { place, .. } => format!("for {place} · "),
         _ => String::new(),
@@ -194,10 +194,10 @@ pub(super) fn classic(
         "" => String::new(),
         e => format!(" · you can also answer {e}"),
     };
-    content.push_str(&format!(
-        "\n-# {asked_for}{}{also}",
-        super::heldquestion::footer_clause(req)
-    ));
+    let footer = super::heldquestion::footer_clause(req);
+    let (content, more) = post::fit(req, preview::hunk(req), |hunk| {
+        format!("{head}{hunk}{proof}\n-# {asked_for}{footer}{also}")
+    });
     CardText {
         content,
         line: if req.floor {
@@ -206,7 +206,7 @@ pub(super) fn classic(
             line
         },
         budget: false,
-        more: Vec::new(),
+        more,
     }
 }
 
