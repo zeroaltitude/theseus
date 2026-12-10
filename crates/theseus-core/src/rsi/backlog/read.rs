@@ -463,6 +463,24 @@ fn of_action_failed(mut o: Obs, d: &Value) -> Option<Obs> {
     Some(o)
 }
 
+/// Whether a `tool.invalid_input` row's reason is the gate's word and not the toolet's: a
+/// reversibility hold (`undo: …`), a place's (`place: …`), a mode's (`mode: …`) or a content
+/// label's (`content: …`) refusal. The call never ran, and nothing the model sent was invalid.
+fn is_gate_refusal(reason: &str) -> bool {
+    [
+        crate::toolrun::reversible::HELD_REASON,
+        crate::toolrun::PLACE_REFUSAL,
+        "mode",
+        crate::policy::modes::CONTENT_REFUSAL,
+    ]
+    .iter()
+    .any(|lead| {
+        reason
+            .strip_prefix(lead)
+            .is_some_and(|rest| rest.starts_with(':'))
+    })
+}
+
 /// What one ledger row shows, if it shows a problem.
 pub fn of_row(pos: u64, row: &LedgerRow) -> Option<Obs> {
     let d = &row.data;
@@ -514,6 +532,13 @@ pub fn of_row(pos: u64, row: &LedgerRow) -> Option<Obs> {
             (o.person, o.work) = (true, 3);
         }
         "tool.invalid_input" => {
+            // The row is also the record of a call the gate did not let run: a reversibility
+            // hold, a place's, a mode's or a content label's refusal. Those are the gate
+            // working, and the model re-plans them; only input the toolet rejected is a
+            // fault in what the model sends.
+            if is_gate_refusal(d["reason"].as_str().unwrap_or("")) {
+                return None;
+            }
             let t = word(&d["tool"]);
             o.key = format!("tool.invalid_input:{t}");
             o.title = format!("The model sends {t} invalid input");

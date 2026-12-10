@@ -72,6 +72,8 @@ mod tests_attempts;
 mod tests_base_red;
 #[cfg(test)]
 mod tests_brief;
+#[cfg(test)]
+mod tests_invalid_input;
 pub(crate) mod tool;
 mod word;
 
