@@ -166,24 +166,6 @@ pub fn refusal_reason(why: &str) -> String {
 /// the nightly read filed it as the model sending invalid input.
 pub const OWNER_REFUSAL: &str = "owner";
 
-/// The words a `reason` of the gate's record begins with when the gate
-/// refused the call by a rule of code (a place's, a mode's, a content
-/// label's, the owner's wall), not because its input was invalid.
-pub fn is_rule_refusal_reason(reason: &str) -> bool {
-    [
-        crate::toolrun::PLACE_REFUSAL,
-        "mode",
-        CONTENT_REFUSAL,
-        OWNER_REFUSAL,
-    ]
-    .iter()
-    .any(|w| {
-        reason
-            .strip_prefix(w)
-            .is_some_and(|rest| rest.starts_with(": "))
-    })
-}
-
 impl ToolRuntime {
     /// `refusal`, a self session's write to git's own files (`own_tree::git_refusal`), and
     /// then plan mode's: a read-only conversation refuses a call whose class is not a read.

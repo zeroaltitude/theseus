@@ -16,8 +16,8 @@ fn refused(tool: &str, reason: &str) -> LedgerRow {
     )
 }
 
-/// The owner's wall, as the gate records it now, files nothing; so do a place's, a mode's and a
-/// content label's refusals, which are rules working as the wall is.
+/// The owner's wall, as the gate records it now, files nothing; nor do a place's, a mode's or a
+/// content label's refusals, or a hold, which are the gate working as the wall is.
 #[test]
 fn a_refusal_by_a_rule_of_code_is_not_a_cause() {
     let owners = crate::policy::modes::refusal_reason(
@@ -30,6 +30,7 @@ fn a_refusal_by_a_rule_of_code_is_not_a_cause() {
         "place: github.thread_reply is not offered in #lab",
         "mode: plan mode: read-only; present the plan with plan_present",
         "content: this session is holding: injection",
+        "undo: move_aside (jdg_1)",
     ] {
         assert!(
             of_row(1, &refused("github.thread_reply", reason)).is_none(),
@@ -38,15 +39,14 @@ fn a_refusal_by_a_rule_of_code_is_not_a_cause() {
     }
 }
 
-/// Input the tool could not read still files, as does a hold (a judgment, which can be wrong),
-/// and a row with no reason at all.
+/// Input the tool could not read still files, as does a word that only begins like the wall's.
 #[test]
-fn invalid_input_and_a_hold_still_file() {
+fn input_the_tool_rejected_still_files() {
     for reason in [
         "validation: invalid input: thread is not a node id",
-        "held: delete (undo.v1)",
         "not json",
         "placement: a word that only begins like a place's",
+        "ownership: a word that only begins like the owner's wall",
     ] {
         let o = of_row(1, &refused("github.thread_reply", reason));
         assert_eq!(
