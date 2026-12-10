@@ -194,6 +194,13 @@ fn lines(r: &Rig) -> Vec<Value> {
         .collect()
 }
 
+/// Wait for the pursuit's line that says `words`. A line is a post in a frame of its own, written after the
+/// pursuit's record is kept (`pursuit_lines::stage`), so a test that has just read the record may be ahead of it.
+async fn said(r: &Rig, words: &str) {
+    let has = |l: &Value| l["text"].as_str().is_some_and(|t| t.contains(words));
+    until_within("line of the pursuit's", 30, || lines(r).iter().any(has)).await;
+}
+
 fn graph(r: &Rig) -> Vec<crate::task_graph::TaskRecord> {
     crate::task_graph::all(&r.core.store).unwrap()
 }
@@ -418,6 +425,7 @@ async fn a_stall_waits_on_one_named_question_and_the_owners_resume_goes_on() {
         read().state == State::WaitingHuman
     })
     .await;
+    said(&r, "waits on you").await;
     let w = read();
     assert!(
         w.question.as_deref().unwrap().contains("no progress"),
@@ -539,6 +547,7 @@ async fn a_spent_budget_stops_the_calls_and_the_owners_resume_adds_ten_dollars()
         read().state == State::WaitingHuman
     })
     .await;
+    said(&r, "has spent its budget of $4.00").await;
     let w = read();
     assert_eq!(w.asked_for.as_deref(), Some("budget"), "{w:?}");
     let task_calls = (r.model.requests.lock().unwrap().iter())
