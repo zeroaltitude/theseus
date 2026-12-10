@@ -206,6 +206,7 @@ impl Fact for InvalidInput<'_> {
     fn narrate(&self, say: &mut Say<'_>) {
         let place = format!("{}: ", crate::toolrun::PLACE_REFUSAL);
         let content = format!("{}: ", crate::policy::modes::CONTENT_REFUSAL);
+        let owner = format!("{}: ", crate::policy::modes::OWNER_REFUSAL);
         let why = match self.reason.starts_with(&place) {
             true => "this place is shared, and the call reaches past what a shared place may",
             false if self.reason.starts_with("mode: ") => {
@@ -217,6 +218,11 @@ impl Fact for InvalidInput<'_> {
             false if self.reason.starts_with(&content) => {
                 "this conversation is holding a content label, so only a local read of files and \
                  code runs"
+            }
+            // A GitHub act's owner's wall, as a content freeze above: once read
+            // as a shared place's, in a private place.
+            false if self.reason.starts_with(&owner) => {
+                "it is the owner's own act, and this turn may not make it"
             }
             false => "the input is invalid",
         };

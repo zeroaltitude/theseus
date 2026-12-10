@@ -144,7 +144,8 @@ pub fn is_content_refusal(why: &str) -> bool {
 }
 
 /// A refusal's `reason` in the gate's record: a place's is `place: …`, a
-/// mode's `mode: …`, a content label's `content: …`.
+/// mode's `mode: …`, a content label's `content: …`, and a GitHub act's
+/// owner's wall `owner: …` ([`OWNER_REFUSAL`]).
 pub fn refusal_reason(why: &str) -> String {
     if is_refusal(why) {
         return format!("mode: {why}");
@@ -152,7 +153,35 @@ pub fn refusal_reason(why: &str) -> String {
     if is_content_refusal(why) {
         return format!("{CONTENT_REFUSAL}: {why}");
     }
+    if crate::github_acts::is_refusal(why) {
+        return format!("{OWNER_REFUSAL}: {why}");
+    }
     format!("{}: {why}", crate::toolrun::PLACE_REFUSAL)
+}
+
+/// The gate's record's word for a call refused because it is the owner's own
+/// act (`github_acts::refusal`: his wall, or a repository he has not listed).
+/// It had only the place's word, so a task he did not start, refused in a
+/// private place, was recorded and narrated as a shared place's refusal, and
+/// the nightly read filed it as the model sending invalid input.
+pub const OWNER_REFUSAL: &str = "owner";
+
+/// The words a `reason` of the gate's record begins with when the gate
+/// refused the call by a rule of code (a place's, a mode's, a content
+/// label's, the owner's wall), not because its input was invalid.
+pub fn is_rule_refusal_reason(reason: &str) -> bool {
+    [
+        crate::toolrun::PLACE_REFUSAL,
+        "mode",
+        CONTENT_REFUSAL,
+        OWNER_REFUSAL,
+    ]
+    .iter()
+    .any(|w| {
+        reason
+            .strip_prefix(w)
+            .is_some_and(|rest| rest.starts_with(": "))
+    })
 }
 
 impl ToolRuntime {

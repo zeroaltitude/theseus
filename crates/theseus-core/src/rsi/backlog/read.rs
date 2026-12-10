@@ -514,6 +514,13 @@ pub fn of_row(pos: u64, row: &LedgerRow) -> Option<Obs> {
             (o.person, o.work) = (true, 3);
         }
         "tool.invalid_input" => {
+            // A call the gate refused by a rule of code (a place's, a mode's, a content label's,
+            // the owner's wall) is the rule working, as a tool's refusal is (`refusals`): the
+            // model's input was sound, so there is no invalid input to fix. A hold (`held: …`)
+            // and a validation error still file.
+            if crate::policy::modes::is_rule_refusal_reason(d["reason"].as_str().unwrap_or("")) {
+                return None;
+            }
             let t = word(&d["tool"]);
             o.key = format!("tool.invalid_input:{t}");
             o.title = format!("The model sends {t} invalid input");
