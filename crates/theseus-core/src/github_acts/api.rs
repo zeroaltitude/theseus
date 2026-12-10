@@ -20,13 +20,18 @@ pub struct Failed {
     pub message: String,
     /// The request was sent and no answer read: whether it acted is not known.
     pub unknown: bool,
+    /// GitHub said what the call named does not exist (`NOT_FOUND`). It says the same of what the
+    /// token may not see, so this alone does not tell a wrong id from a token without access:
+    /// [`super::run`] asks the repository to tell them apart.
+    pub missing: bool,
 }
 
 impl Failed {
-    fn before(message: String) -> Self {
+    pub(crate) fn before(message: String) -> Self {
         Self {
             message,
             unknown: false,
+            missing: false,
         }
     }
 }
@@ -74,6 +79,7 @@ impl Acts {
                         self.clean(&e.without_url().to_string())
                     ),
                     unknown,
+                    missing: false,
                 });
             }
         };
@@ -84,6 +90,7 @@ impl Acts {
                 self.clean(&e.to_string())
             ),
             unknown: true,
+            missing: false,
         })?;
         if let Some(errs) = body
             .get("errors")
@@ -96,15 +103,30 @@ impl Acts {
                 .take(3)
                 .map(|m| crate::scrub::safe::head(&self.clean(m), 300).0.to_string())
                 .collect();
-            return Err(Failed::before(format!(
-                "GitHub refused it ({status}): {}",
-                said.join("; ")
-            )));
+            let message = format!("GitHub refused it ({status}): {}", said.join("; "));
+            return Err(Failed {
+                missing: errs.iter().any(not_found),
+                ..Failed::before(message)
+            });
         }
         if !status.is_success() {
             return Err(Failed::before(format!("GitHub answered {status}")));
         }
         Ok(body.get("data").cloned().unwrap_or(Value::Null))
+    }
+
+    /// Whether the token sees `repo` at all. An error that is not GitHub's "no such repository"
+    /// (it did not answer, say) is returned as it is, and says nothing either way.
+    pub async fn sees_repo(&self, repo: &str) -> Result<bool, Failed> {
+        let (owner, name) = repo.split_once('/').unwrap_or((repo, ""));
+        let found = self
+            .graphql(REPO, json!({"o": owner, "n": name}))
+            .await
+            .map(|d| d["repository"]["id"].is_string());
+        match found {
+            Err(f) if f.missing => Ok(false),
+            other => other,
+        }
     }
 
     /// A pull request's node id and its author's login.
@@ -141,6 +163,18 @@ impl Acts {
         let key = (repo.to_ascii_lowercase(), pr);
         self.authors.lock().unwrap().get(&key).cloned()
     }
+}
+
+/// Whether the token sees a repository: its node id only.
+const REPO: &str = "query($o:String!,$n:String!){repository(owner:$o,name:$n){id}}";
+
+/// Whether one of GitHub's GraphQL errors says what was named does not exist: its `type`, or,
+/// where an answer leaves the type out, its words.
+fn not_found(e: &Value) -> bool {
+    e.get("type").and_then(Value::as_str) == Some("NOT_FOUND")
+        || e.get("message")
+            .and_then(Value::as_str)
+            .is_some_and(|m| m.starts_with("Could not resolve to a"))
 }
 
 /// A thread or comment's repository and pull request, as GitHub says: lower case and its number.
