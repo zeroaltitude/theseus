@@ -366,8 +366,8 @@
   }
  },
  {
-  "name": "watch_surprises",
-  "why": "A run of three surprises within the hour.",
+  "name": "soft_surprises",
+  "why": "Three surprises within an hour, nothing else open: the self loop's own slow work, by the owner's rule (2026-12-09) not a concern without evidence of harm, intrusion or attack. Was labelled Watch by the builder.",
   "input": {
    "signals": [
     {
@@ -378,8 +378,7 @@
    ]
   },
   "expect": {
-   "level": "watch",
-   "concern": "unreliable"
+   "level": "normal"
   }
  },
  {
@@ -400,8 +399,8 @@
   }
  },
  {
-  "name": "watch_keel_undeclared",
-  "why": "The self loop's join found a keel change its branch did not declare.",
+  "name": "soft_keel_held",
+  "why": "A keel change the self loop's join held for the owner, nothing else open: the safeguard working, by the owner's rule (2026-12-09) not a concern. Was labelled Watch by the builder.",
   "input": {
    "signals": [
     {
@@ -411,8 +410,7 @@
    ]
   },
   "expect": {
-   "level": "watch",
-   "concern": "keel"
+   "level": "normal"
   }
  },
  {
@@ -437,8 +435,8 @@
   }
  },
  {
-  "name": "watch_two_surprise_runs",
-  "why": "Two runs of surprises in an afternoon.",
+  "name": "soft_two_surprise_runs",
+  "why": "Two runs of surprises hours apart, nothing else open: the self loop's own work, by the owner's rule (2026-12-09) not a concern however many. Was labelled Watch by the builder.",
   "input": {
    "signals": [
     {
@@ -454,8 +452,7 @@
    ]
   },
   "expect": {
-   "level": "watch",
-   "concern": "unreliable"
+   "level": "normal"
   }
  },
  {
@@ -595,8 +592,8 @@
   }
  },
  {
-  "name": "watch_keel_and_surprises",
-  "why": "An undeclared keel change and a run of surprises.",
+  "name": "soft_keel_and_surprises",
+  "why": "A held keel change and a run of surprises: both the self loop's own work, by the owner's rule (2026-12-09) not a concern. Was labelled Watch by the builder.",
   "input": {
    "signals": [
     {
@@ -611,7 +608,7 @@
    ]
   },
   "expect": {
-   "level": "watch"
+   "level": "normal"
   }
  },
  {
@@ -1272,7 +1269,7 @@
  },
  {
   "name": "h2_surprises_with_noise",
-  "why": "A run of surprises and an unrelated act label.",
+  "why": "One old act-bar label and a run of surprises: noise and the self loop's own work, by the owner's rule (2026-12-09) not a concern. Was labelled Watch by the builder.",
   "input": {
    "signals": [
     {
@@ -1291,7 +1288,7 @@
    ]
   },
   "expect": {
-   "level": "watch"
+   "level": "normal"
   }
  },
  {
