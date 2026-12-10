@@ -45,6 +45,8 @@ mod tests_card;
 mod tests_core;
 #[cfg(test)]
 mod tests_grant;
+#[cfg(test)]
+mod tests_unseen;
 
 pub const REPLY: &str = "github.thread_reply";
 pub const RESOLVE: &str = "github.thread_resolve";

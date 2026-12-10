@@ -77,6 +77,10 @@ struct Model {
     home: Option<(String, String)>,
     /// The ticket of the newest snapshot applied (`Tasks::snapshot`).
     applied: u64,
+    /// A test holds the model as not loaded (`Tasks::loaded_for_tests`), whatever answer of a watch
+    /// asked before then is applied meanwhile: a place's first session is watched again 100 ms on.
+    #[cfg(test)]
+    unloaded: bool,
 }
 
 pub(crate) struct Tasks {
@@ -142,16 +146,23 @@ impl Tasks {
         self.tickets.fetch_add(1, Ordering::SeqCst) + 1
     }
 
-    /// A test says the model is, or is not, loaded.
+    /// A test says the model is, or is not, loaded. Not loaded holds until the test says loaded:
+    /// a watch's answer on its way does not load it under the test.
     #[cfg(test)]
     pub fn loaded_for_tests(&self, loaded: bool) {
-        self.model.lock().unwrap().applied = u64::from(loaded);
+        let mut m = self.model.lock().unwrap();
+        (m.applied, m.unloaded) = (u64::from(loaded), !loaded);
     }
 
     /// Whether a `work.watch` answer has been applied: before it the model
     /// knows of nothing, and an item missing from it is not an item gone.
     pub fn loaded(&self) -> bool {
-        self.model.lock().unwrap().applied > 0
+        let m = self.model.lock().unwrap();
+        #[cfg(test)]
+        if m.unloaded {
+            return false;
+        }
+        m.applied > 0
     }
 
     /// Ask for the watch again, once for a burst of reasons.

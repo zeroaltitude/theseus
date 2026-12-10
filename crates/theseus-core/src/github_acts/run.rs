@@ -46,10 +46,7 @@ impl Done {
 }
 
 fn refused(why: String) -> Failed {
-    Failed {
-        message: why,
-        unknown: false,
-    }
+    Failed::before(why)
 }
 
 impl Acts {
@@ -100,7 +97,10 @@ impl Acts {
     /// The thread the call names, checked to be in its pull request: whether it is resolved, and
     /// its first comment's id (every reply in it is a reply to that one).
     async fn thread(&self, i: &Input, thread: &str) -> Result<(bool, Option<String>), Failed> {
-        let data = self.graphql(THREAD, json!({"t": thread})).await?;
+        let data = match self.graphql(THREAD, json!({"t": thread})).await {
+            Ok(d) => d,
+            Err(f) => return Err(self.unseen(i, thread, f).await),
+        };
         let n = &data["node"];
         if n["__typename"] != "PullRequestReviewThread" {
             return Err(refused(format!("{thread} is not a review thread")));
@@ -108,6 +108,34 @@ impl Acts {
         same_pull(i, n, thread)?;
         let first = n["comments"]["nodes"][0]["id"].as_str().map(str::to_string);
         Ok((n["isResolved"].as_bool().unwrap_or(false), first))
+    }
+
+    /// GitHub's "no such node" for the id a call names, told apart by asking for the repository:
+    /// GitHub answers a token that may not see a repository just as it answers a wrong id, and
+    /// the two are mended by different hands (the owner gives the token access; the caller reads
+    /// the right id). Either way nothing was sent, and the same call again fails the same way.
+    async fn unseen(&self, i: &Input, id: &str, f: Failed) -> Failed {
+        if !f.missing {
+            return f;
+        }
+        let said = format!("GitHub said: {}", f.message);
+        match self.sees_repo(&i.repo).await {
+            Ok(false) => refused(format!(
+                "the GitHub token ([secrets] {}) cannot see {}: GitHub answers that neither {id} \
+                 nor the repository exists, which is how it answers a token without access to it. \
+                 Nothing was sent, and calling again with this or any other id of {} fails the \
+                 same way: the owner must give the token access to {} (a fine-grained token's \
+                 repositories, or the organization's approval of the token). {said}",
+                self.token_secret, i.repo, i.repo, i.repo
+            )),
+            Ok(true) => refused(format!(
+                "GitHub knows no node {id}, though the token sees {}: the id is wrong, or what it \
+                 named was deleted. Nothing was sent; read {}#{}'s review threads again for the \
+                 id, and do not call again with this one. {said}",
+                i.repo, i.repo, i.pr
+            )),
+            Err(_) => f,
+        }
     }
 
     async fn reply(&self, i: &Input) -> Result<Done, Failed> {
@@ -153,6 +181,7 @@ impl Acts {
             return Err(Failed {
                 message: format!("GitHub did not say the thread is {word} now"),
                 unknown: true,
+                missing: false,
             });
         }
         let back = if resolve {
@@ -193,7 +222,10 @@ impl Acts {
 
     async fn delete(&self, i: &Input) -> Result<Done, Failed> {
         let id = i.comment.as_deref().unwrap_or("");
-        let data = self.graphql(COMMENT_OF, json!({"c": id})).await?;
+        let data = match self.graphql(COMMENT_OF, json!({"c": id})).await {
+            Ok(d) => d,
+            Err(f) => return Err(self.unseen(i, id, f).await),
+        };
         let n = &data["node"];
         let review = match n["__typename"].as_str() {
             Some("IssueComment") => false,
@@ -261,6 +293,7 @@ fn made(c: &Value) -> Result<String, Failed> {
             message: "GitHub's answer named no comment, so whether it was posted is not known"
                 .into(),
             unknown: true,
+            missing: false,
         }),
     }
 }
