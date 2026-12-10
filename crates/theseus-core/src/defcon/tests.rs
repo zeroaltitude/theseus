@@ -379,8 +379,9 @@ fn three_surprises_within_an_hour_make_one_signal() {
 
 /// An unknown outcome that is settled later is no surprise (issue 93). The self loop's proposal is marked unknown at
 /// its deadline and resolves minutes later: three of them in an hour count nothing once each is resolved, whatever
-/// the outcome. An unknown never settled still counts; a settlement of another call, or one before the unknown,
-/// settles nothing; and the tender's own read drops the surprise when the settlements arrive after it.
+/// the known outcome. An unknown never settled still counts; a settlement of another call, one before the unknown,
+/// or one that leaves the outcome unknown settles nothing; and a later read drops the surprise when the settlements
+/// arrive after it.
 #[test]
 fn an_unknown_outcome_settled_later_is_no_surprise() {
     let unknown = |p: u64, at: u64, c: &str| {
@@ -440,7 +441,31 @@ fn an_unknown_outcome_settled_later_is_no_surprise() {
         unknown(4, T + 120_000, "c"),
     ]);
     assert_eq!(kinds(&before), [("surprises", false)]);
-    // The tender's read: the surprise is open, then gone when the settlements come in a later read.
+    // A resolution that leaves the outcome unknown settles nothing: the owner settling only the money, or another
+    // unknown completion.
+    let mut money = three.clone();
+    money.push(row(
+        4,
+        T + 21 * 60_000,
+        "action.resolved",
+        Some("s1"),
+        json!({"correlation_id": "a", "outcome": "unknown", "owner": true}),
+    ));
+    money.push(resolved(5, T + 22 * 60_000, "b", "unknown"));
+    money.push(row(
+        6,
+        T + 23 * 60_000,
+        "action.resolved",
+        Some("s1"),
+        json!({"correlation_id": "c"}),
+    ));
+    assert_eq!(
+        kinds(&money),
+        [("surprises", false)],
+        "still unknown: still a surprise"
+    );
+    // The state's merge of two reads: the surprise is open, then gone when the settlements come in the later one
+    // (`tests_core` drives the same through a whole core's ledger and tick).
     let mut s = state_with(three, T + 5 * 60_000);
     assert_eq!(s.counts(), (0, 1));
     s.take(settled[3..].to_vec(), T + 100 * 60_000);

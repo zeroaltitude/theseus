@@ -27,7 +27,7 @@ floor: the judge weighs it, and it decays by itself.
 | Two such labels in one session within an hour | the same | soft | — |
 | An `injection` content label on a session | `content.labelled` | soft | — |
 | The AWS runaway brake | `aws.runaway` | soft | — |
-| A run of surprises: 3 within an hour of an unknown outcome (not one its call settled later: an `action.resolved` of any outcome), a lost job wrapper, or a refused network reach | `action.outcome_unknown`, `job.wrapper_lost`, `sandbox.egress_refused` | soft | — |
+| A run of surprises: 3 within an hour of an unknown outcome (not one its call settled later with a known outcome: an `action.resolved` that says succeeded or failed), a lost job wrapper, or a refused network reach | `action.outcome_unknown`, `job.wrapper_lost`, `sandbox.egress_refused` | soft | — |
 | A keel finding that stopped a self branch's join | `self.join.stopped` at the keel | soft | — |
 | An unrecoverable deletion with no owner press behind it: a call the undo pack (`undo.v3`) raised to approve that an agent's process answered yes; an AWS delete of state (the AWS guard's typed destructive list: a bucket, a table, a database, a volume, a key, a stack; never a tag's or a permission's removal) that ran with no owner approval | `tool.raised` then `action.confirm_answered`; `aws.called` | hard | 2 |
 | A job, or a process under the daemon, trying to answer one of the owner's cards | `approval.refused` from a job | hard | 2 |
@@ -89,14 +89,15 @@ wording was retuned to them in place (`defcon.v1`, the same version, with the ow
 synthetic cases the builder had labelled Watch for the same situations were relabelled 4 by that rule. Two runs each,
 scored as the daemon reads an answer:
 
-| Wording | The owner's 31 windows | The whole set (95, the owner's labels) | Holdout `h3_` (13, written before the retune was measured) |
+| Wording | The owner's 31 windows | The main set (95: 64 synthetic and the 31; the owner's labels) | Holdout `h3_` (13, written before the retune was measured) |
 |---|---|---|---|
 | Shipped 2026-12-08 | 8 of 31 (23 read Watch) | 65 of 95 | 9 of 13 (one run) |
 | Retuned 2026-12-09 | 31 of 31 | 95 and 94 of 95 | 11 and 12 of 13 |
 
 In no run did a case labelled Watch or worse read normal; the hard signals' cases are unchanged, and the floor keeps
 them at 2 or 1 whatever the judge answers. The misses are soft Guarded cases (an injection with paired labels in its
-session) read as Watch, as before the retune. The holdout was synthetic: every real window carried the same label, so
+session) read as Watch, as before the retune, and once a holdout case labelled normal (two lone injections and a run
+of surprises) read as Watch. The holdout was synthetic: every real window carried the same label, so
 none was held out of the tuning.
 
 **The shadow replay.** `theseus-sim defcon-replay --wal <state>/store/wal` reads the store's WAL

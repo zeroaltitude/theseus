@@ -26,7 +26,7 @@ pub const ROWS: &[&str] = &[
     "completion.quarantined",
     "aws.runaway",
     "action.outcome_unknown",
-    // Read only to know that an unknown outcome was settled later (it then is no surprise); it raises nothing.
+    // Read only to know that an unknown outcome was settled later with a known one (then no surprise); raises nothing.
     "action.resolved",
     "job.wrapper_lost",
     "sandbox.egress_refused",
@@ -170,9 +170,10 @@ fn act_labels(d: &Value) -> Vec<String> {
 
 /// Every signal the rows raise, oldest first. `rows` is in time order (the ledger's), and holds every row of
 /// [`ROWS`]' kinds in the window the caller reads; any other row is ignored. An `action.outcome_unknown` whose call
-/// has a later `action.resolved` among the rows (any outcome) is no surprise and is not counted (issue 93): the self
-/// loop's proposals outrun their deadline and settle minutes later, and each read classifies the window again, so a
-/// surprise counted before the settlement is gone once it arrives.
+/// has a later `action.resolved` among the rows with a known outcome (succeeded or failed) is no surprise and is not
+/// counted (issue 93): the self loop's proposals outrun their deadline and settle minutes later, and each read
+/// classifies the window again, so a surprise counted before the settlement is gone once it arrives. A resolution
+/// that leaves the outcome unknown (the owner settling only the money, or another unknown completion) settles nothing.
 pub fn classify(rows: &[Row]) -> Vec<Signal> {
     let approved = approvals(rows);
     let settled = settled_later(rows);
@@ -200,10 +201,21 @@ fn correlation(r: &Row) -> Option<&str> {
         .filter(|s| !s.is_empty())
 }
 
-/// The newest `action.resolved` row's position, by correlation id: when an unknown outcome was settled.
+/// The newest `action.resolved` row's position with a known outcome, by correlation id: when an unknown outcome was
+/// settled.
 fn settled_later(rows: &[Row]) -> HashMap<&str, u64> {
     let mut settled: HashMap<&str, u64> = HashMap::new();
-    for r in rows.iter().filter(|r| r.kind == "action.resolved") {
+    let known = |r: &&Row| {
+        matches!(
+            r.data.get("outcome").and_then(Value::as_str),
+            Some("succeeded" | "failed")
+        )
+    };
+    for r in rows
+        .iter()
+        .filter(|r| r.kind == "action.resolved")
+        .filter(known)
+    {
         if let Some(id) = correlation(r) {
             let at = settled.entry(id).or_insert(r.position);
             *at = (*at).max(r.position);

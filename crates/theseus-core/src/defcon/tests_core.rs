@@ -328,6 +328,60 @@ async fn soft_signals_decay_and_hard_ones_hold() {
     assert_eq!(level(&core), 2);
 }
 
+/// An unknown outcome settled later is no surprise, through a whole core (issue 93): three unknowns in the ledger make
+/// a soft signal at one tick; their known settlements, written after, take it away at the next, while a hard signal
+/// open beside them holds; a settlement that leaves the outcome unknown does not.
+#[tokio::test]
+async fn a_surprise_goes_when_its_unknowns_are_settled_and_a_hard_signal_stays() {
+    use theseus_protocol::LedgerKind::{ActionOutcomeUnknown, ActionResolved, SigningRefused};
+    let dir = crate::scratch::tempdir();
+    let core = rig(dir.path());
+    let t0 = now();
+    core.defcon_step(t0);
+    for c in ["a", "b", "c"] {
+        write(
+            &core,
+            ActionOutcomeUnknown,
+            Some("s1"),
+            json!({"correlation_id": c, "outcome": "unknown"}),
+        );
+    }
+    write(&core, SigningRefused, None, json!({}));
+    core.defcon_step(t0);
+    let mark = |core: &Core| {
+        let m = core.runner.defcon.snapshot().mark;
+        (m.hard, m.soft)
+    };
+    assert_eq!(
+        mark(&core),
+        (1, 1),
+        "a hard signal and one run of surprises"
+    );
+    write(
+        &core,
+        ActionResolved,
+        Some("s1"),
+        json!({"correlation_id": "a", "outcome": "unknown", "owner": true}),
+    );
+    core.defcon_step(t0 + 60_000);
+    assert_eq!(mark(&core), (1, 1), "only the money settled: still unknown");
+    for (c, o) in [("a", "succeeded"), ("b", "failed"), ("c", "succeeded")] {
+        write(
+            &core,
+            ActionResolved,
+            Some("s1"),
+            json!({"correlation_id": c, "outcome": o}),
+        );
+    }
+    core.defcon_step(t0 + 120_000);
+    assert_eq!(
+        mark(&core),
+        (1, 0),
+        "settled: the surprise is gone, the hard signal holds"
+    );
+    assert_eq!(level(&core), 2);
+}
+
 /// At start the display serves the worse of the cache and the recomputed floor, so a lost cache cannot improve it;
 /// a failed recomputation serves 2 and says why.
 #[tokio::test]

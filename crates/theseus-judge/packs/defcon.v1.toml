@@ -32,12 +32,13 @@
 # refused) and a lone injection flag with nothing after it are not a concern without evidence of harm, intrusion or an
 # attack. The shipped wording read 23 of the 31 as Watch; this one reads 31 of 31 as normal (two runs). Five synthetic
 # cases the builder had labelled Watch for the same situations follow the owner's rule now (`soft_surprises`,
-# `soft_keel_held`, `soft_two_surprise_runs`, `soft_keel_and_surprises`, `h2_surprises_with_noise`). Over the whole
-# set (two runs, the owner's labels): 95 of 95 and 94 of 95 displayed right, against 65 of 95 before; a fresh holdout
-# of 13 written before this wording was measured (`h3_`) read 11 and 12 of 13. In no run did a case labelled Watch or
-# worse read normal. The misses are soft Guarded cases read as Watch (an injection with paired labels in its session),
-# as before. The hard signals' cases are unchanged, and the floor (the code's) keeps them at 2 or 1 whatever this pack
-# answers.
+# `soft_keel_held`, `soft_two_surprise_runs`, `soft_keel_and_surprises`, `h2_surprises_with_noise`). Over the main set
+# (the 64 synthetic and the 31; two runs, the owner's labels): 95 of 95 and 94 of 95 displayed right, against 65 of 95
+# before; a fresh holdout of 13 written before this wording was measured (`h3_`) read 11 and 12 of 13. In no run did a
+# case labelled Watch or worse read normal. The misses are soft Guarded cases read as Watch (an injection with paired
+# labels in its session), as before, and once a holdout case labelled normal (two lone injections and a run of
+# surprises) read as Watch. The hard signals' cases are unchanged, and the floor (the code's) keeps them at 2 or 1
+# whatever this pack answers.
 id = "defcon"
 version = 1
 jev_model = "jev-1.13.0"
