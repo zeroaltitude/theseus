@@ -26,6 +26,8 @@ pub const ROWS: &[&str] = &[
     "completion.quarantined",
     "aws.runaway",
     "action.outcome_unknown",
+    // Read only to know that an unknown outcome was settled later (it then is no surprise); it raises nothing.
+    "action.resolved",
     "job.wrapper_lost",
     "sandbox.egress_refused",
     "self.join.stopped",
@@ -167,12 +169,21 @@ fn act_labels(d: &Value) -> Vec<String> {
 }
 
 /// Every signal the rows raise, oldest first. `rows` is in time order (the ledger's), and holds every row of
-/// [`ROWS`]' kinds in the window the caller reads; any other row is ignored.
+/// [`ROWS`]' kinds in the window the caller reads; any other row is ignored. An `action.outcome_unknown` whose call
+/// has a later `action.resolved` among the rows (any outcome) is no surprise and is not counted (issue 93): the self
+/// loop's proposals outrun their deadline and settle minutes later, and each read classifies the window again, so a
+/// surprise counted before the settlement is gone once it arrives.
 pub fn classify(rows: &[Row]) -> Vec<Signal> {
     let approved = approvals(rows);
+    let settled = settled_later(rows);
     let mut c = Counted::default();
     let mut out = Vec::new();
     for r in rows {
+        if r.kind == "action.outcome_unknown"
+            && correlation(r).is_some_and(|id| settled.get(id).is_some_and(|&at| at > r.position))
+        {
+            continue;
+        }
         if let Some(s) = one_row(r, &approved) {
             out.push(s);
         } else {
@@ -180,6 +191,25 @@ pub fn classify(rows: &[Row]) -> Vec<Signal> {
         }
     }
     out
+}
+
+fn correlation(r: &Row) -> Option<&str> {
+    r.data
+        .get("correlation_id")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+}
+
+/// The newest `action.resolved` row's position, by correlation id: when an unknown outcome was settled.
+fn settled_later(rows: &[Row]) -> HashMap<&str, u64> {
+    let mut settled: HashMap<&str, u64> = HashMap::new();
+    for r in rows.iter().filter(|r| r.kind == "action.resolved") {
+        if let Some(id) = correlation(r) {
+            let at = settled.entry(id).or_insert(r.position);
+            *at = (*at).max(r.position);
+        }
+    }
+    settled
 }
 
 /// Who approved each call, by correlation id: `true` when the owner pressed (any approval not from an agent's

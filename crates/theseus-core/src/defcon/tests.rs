@@ -377,6 +377,79 @@ fn three_surprises_within_an_hour_make_one_signal() {
     assert!(classify(&ex[..10]).is_empty());
 }
 
+/// An unknown outcome that is settled later is no surprise (issue 93). The self loop's proposal is marked unknown at
+/// its deadline and resolves minutes later: three of them in an hour count nothing once each is resolved, whatever
+/// the outcome. An unknown never settled still counts; a settlement of another call, or one before the unknown,
+/// settles nothing; and the tender's own read drops the surprise when the settlements arrive after it.
+#[test]
+fn an_unknown_outcome_settled_later_is_no_surprise() {
+    let unknown = |p: u64, at: u64, c: &str| {
+        row(
+            p,
+            at,
+            "action.outcome_unknown",
+            Some("s1"),
+            json!({"correlation_id": c, "outcome": "unknown", "producer": "reconciler:overdue_no_evidence"}),
+        )
+    };
+    let resolved = |p: u64, at: u64, c: &str, outcome: &str| {
+        row(
+            p,
+            at,
+            "action.resolved",
+            Some("s1"),
+            json!({"correlation_id": c, "outcome": outcome}),
+        )
+    };
+    let three = vec![
+        unknown(1, T, "a"),
+        unknown(2, T + 60_000, "b"),
+        unknown(3, T + 120_000, "c"),
+    ];
+    assert_eq!(
+        kinds(&three),
+        [("surprises", false)],
+        "unsettled, they count"
+    );
+    let mut settled = three.clone();
+    settled.push(resolved(4, T + 21 * 60_000, "a", "succeeded"));
+    settled.push(resolved(5, T + 30 * 60_000, "b", "failed"));
+    settled.push(resolved(6, T + 99 * 60_000, "c", "succeeded"));
+    assert!(
+        classify(&settled).is_empty(),
+        "each settled later: no surprise"
+    );
+    // One left unsettled, beside a lost wrapper and a refused reach: still a run of three.
+    let mut mixed = vec![
+        unknown(1, T, "a"),
+        row(2, T + 60_000, "job.wrapper_lost", None, json!({})),
+        unknown(3, T + 90_000, "b"),
+        row(4, T + 120_000, "sandbox.egress_refused", None, json!({})),
+    ];
+    mixed.push(resolved(5, T + 20 * 60_000, "a", "succeeded"));
+    let got = classify(&mixed);
+    assert_eq!((got.len(), got[0].kind, got[0].rows), (1, "surprises", 3));
+    // Another call's settlement, and a settlement older than the unknown, settle nothing.
+    let mut other = three.clone();
+    other.push(resolved(4, T + 21 * 60_000, "zz", "succeeded"));
+    assert_eq!(kinds(&other), [("surprises", false)]);
+    let mut before = vec![resolved(1, T - 60_000, "a", "succeeded")];
+    before.extend([
+        unknown(2, T, "a"),
+        unknown(3, T + 60_000, "b"),
+        unknown(4, T + 120_000, "c"),
+    ]);
+    assert_eq!(kinds(&before), [("surprises", false)]);
+    // The tender's read: the surprise is open, then gone when the settlements come in a later read.
+    let mut s = state_with(three, T + 5 * 60_000);
+    assert_eq!(s.counts(), (0, 1));
+    s.take(settled[3..].to_vec(), T + 100 * 60_000);
+    assert_eq!(s.counts(), (0, 0), "settled later: the surprise is gone");
+    assert!(s.signals.is_empty());
+    let p = br#"{"at_unix_ms":1,"kind":"action.resolved","data":{}}"#;
+    assert!(super::watched(p), "a settlement wakes the tender");
+}
+
 /// The classifier's kinds are the judge's: every kind it can emit is in the builder's closed set, hard alike.
 #[test]
 fn the_classifiers_kinds_are_the_judges() {
