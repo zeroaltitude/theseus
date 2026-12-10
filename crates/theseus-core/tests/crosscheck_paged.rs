@@ -68,10 +68,12 @@ static COUNTING: Counting = Counting;
 /// A ledger of `n` rows of mixed kinds, in the shapes the check reads: an
 /// `aws.called` row with one request id, one with several, a job's row with a
 /// correlation id, a row with neither, and a heavy row of another kind (a
-/// 16 KiB text in its data) every seventh row. Ids are invented.
+/// 16 KiB text in its data) every seventh row. Ids are invented. The store is
+/// not synced per row: what is held here is what a read finds and holds, and
+/// thousands of syncs of a temp dir on a busy disk outlast the test's limit.
 fn ledger(n: usize) -> (tempfile::TempDir, Store) {
     let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(&dir.path().join("store")).unwrap();
+    let store = Store::open_unsynced(&dir.path().join("store")).unwrap();
     for i in 0..n {
         let (kind, data): (&str, Value) = match i % 7 {
             0 => (

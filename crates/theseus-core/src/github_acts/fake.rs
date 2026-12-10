@@ -181,7 +181,10 @@ impl State {
         let req: Value = serde_json::from_slice(body).unwrap_or_default();
         let q = req["query"].as_str().unwrap_or("").to_string();
         let v = &req["variables"];
-        let said = |m: String| json!({"errors": [{"message": m}]});
+        let said = |m: String| match m.starts_with("Could not resolve to a") {
+            true => json!({"errors": [{"type": "NOT_FOUND", "message": m}]}),
+            false => json!({"errors": [{"message": m}]}),
+        };
         let echo = if self.echo_auth {
             format!(" (sent {auth})")
         } else {
@@ -210,6 +213,19 @@ impl State {
                 .get(&key)
                 .map(|(id, a)| json!({"id": id, "author": {"login": a}}));
             return Ok(json!({"repository": {"pullRequest": p}}));
+        }
+        // A repository it holds nothing of is one the token may not see: GitHub answers that it
+        // does not exist, as it answers for every node in it.
+        if q.contains("repository(owner") {
+            let repo = format!("{}/{}", s("o"), s("n"));
+            let known = self.prs.keys().any(|(r, _)| *r == repo)
+                || self.threads.values().any(|t| t.repo == repo);
+            if !known {
+                return Err(format!(
+                    "Could not resolve to a Repository with the name '{repo}'."
+                ));
+            }
+            return Ok(json!({"repository": {"id": format!("R_{repo}")}}));
         }
         if q.contains("on PullRequestReviewThread") {
             let id = s("t");

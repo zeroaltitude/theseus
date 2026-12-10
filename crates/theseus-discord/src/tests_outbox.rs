@@ -1476,9 +1476,18 @@ async fn a_lane_after_a_restart_finds_an_unpinned_board() {
     let first = lane("before");
     let _ = first.send(board("1 open, 0 closed"));
     let f = fake.clone();
-    until("the board made", 10, move || {
-        !boards(&f, CHANNEL).is_empty()
-    })
+    // The lane records the board's id when Discord answers the create, and only then tries the
+    // pin: the pin's request is the sign the record is kept, which the restart below finds it by.
+    until(
+        "the board made, recorded and its pin tried",
+        10,
+        move || {
+            !boards(&f, CHANNEL).is_empty()
+                && f.seen()
+                    .iter()
+                    .any(|s| s.method == "PUT" && s.path.contains("/pins/"))
+        },
+    )
     .await;
     assert!(!boards(&fake, CHANNEL)[0].pinned, "the pin was refused");
     drop(first);
