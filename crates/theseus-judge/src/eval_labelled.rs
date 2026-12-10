@@ -43,9 +43,11 @@ const SECURITY_V4: &str = include_str!("../fixtures/eval/security.v4.json");
 /// real calls of the owner's ledger, neutralized for a public repository, each labelled for the five labels
 /// only.
 const SECURITY_V5: &str = include_str!("../fixtures/eval/security.v5.json");
-/// `defcon.v1`'s levels (issue 87, slice 4): 64 synthetic signal situations (the last 16, `h2_`, the fresh holdout
-/// written before the shipped wording was measured), each with the level the builder
-/// proposes the owner would want (the design note's section 4.4 has him label them); made-up aliases only.
+/// `defcon.v1`'s levels (issue 87, slice 4; issue 93): 64 synthetic signal situations (`h2_`, the fresh holdout
+/// written before the first shipped wording was measured), each with the level the builder proposed, five of them
+/// relabelled by the owner's rule of 2026-12-09; then the `real_` cases, 31 windows of the owner's real ledger
+/// replayed (counts, kinds and minutes only), each labelled by the owner; then `h3_`, the holdout written before the
+/// retune was measured. Made-up aliases only.
 const DEFCON_V1: &str = include_str!("../fixtures/eval/defcon.v1.json");
 /// `call_kind.v1`'s labels (issue 98): real calls of a review loop, neutralized for a public repository (every org,
 /// repository, person, branch and product name replaced), and the traps its real days lack (a merge, a forced push,
