@@ -137,6 +137,9 @@ pub struct Steers {
     joined: Mutex<std::collections::HashMap<String, u32>>,
     /// The tasks the owner holds (`task.pause`).
     pub pauses: super::pause::Pauses,
+    /// Another participant's input not in the record yet, by session: what the
+    /// launch of an approved `proc.sudo` reads beside it (issue 93).
+    pub inbound: super::inbound::Inbound,
 }
 
 /// A running turn's hold on its steer: it closes when dropped.

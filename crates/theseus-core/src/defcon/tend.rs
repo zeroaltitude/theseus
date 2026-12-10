@@ -21,7 +21,7 @@
 //! - **The ledger walk** (`theseus_store::chain_walk::verify`), daily and ten minutes after a start, against the
 //!   last good head: a broken link writes `ledger.unverified` once, which is the `chain_failed` signal (floor 1).
 
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, RwLock, Weak};
 use std::time::Duration;
 
@@ -64,6 +64,13 @@ const STEPS: &[&str] = &[
 ];
 /// The history's length.
 const HISTORY: usize = 20;
+/// The longest wait, in judge periods, before an unanswered reading is asked again.
+const RETRY_MAX: u64 = 16;
+
+/// The judge periods to wait before the next reading, after `unanswered` in a row: 1, 1, 2, 4, ... `RETRY_MAX`.
+pub(super) fn retry_after(unanswered: u32) -> u64 {
+    (1u64 << unanswered.saturating_sub(1).min(4)).min(RETRY_MAX)
+}
 
 /// The tender's state, shared by the footer, the turn's block, `defcon.*` and health.
 pub struct DefconTender {
@@ -74,8 +81,12 @@ pub struct DefconTender {
     last_judge_ms: AtomicU64,
     /// The newest signal time a reading covered.
     judged_through: AtomicU64,
-    /// A reading is owed at start. (The acknowledgement's reading is the state's `ack_permit`.)
+    /// A reading is owed at start, and again after one the judge did not answer. (The acknowledgement's reading is the
+    /// state's `ack_permit`.)
     owed: AtomicBool,
+    /// The readings in a row the judge did not answer with signals open: the next is asked again, later each time
+    /// (issue 93).
+    unanswered: AtomicU32,
     next_verify_ms: AtomicU64,
     started: AtomicBool,
     /// Moves whose frame failed, written again at the next tick (their DM with them).
@@ -95,6 +106,7 @@ impl Default for DefconTender {
             last_judge_ms: AtomicU64::new(0),
             judged_through: AtomicU64::new(0),
             owed: AtomicBool::new(false),
+            unanswered: AtomicU32::new(0),
             next_verify_ms: AtomicU64::new(u64::MAX),
             started: AtomicBool::new(false),
             pending: Mutex::new(Vec::new()),
@@ -423,7 +435,8 @@ impl Core {
             // The level cannot be computed: no reading may move it until the rows read again.
             return due;
         }
-        let judge_at = t.last_judge_ms.load(Ordering::SeqCst) + JUDGE_EVERY_MS;
+        let judge_at = t.last_judge_ms.load(Ordering::SeqCst)
+            + JUDGE_EVERY_MS * retry_after(t.unanswered.load(Ordering::SeqCst));
         let owed = self.defcon_owed();
         if owed && now >= judge_at {
             self.defcon_read(now).await;
@@ -564,11 +577,21 @@ impl Core {
         t.owed.store(false, Ordering::SeqCst);
         t.last_judge_ms.store(now, Ordering::SeqCst);
         t.judged_through.store(newest, Ordering::SeqCst);
-        let verdict = if input.signals.is_empty() {
-            None
-        } else {
+        let asked = !input.signals.is_empty();
+        let verdict = if asked {
             self.defcon_judge(input).await
+        } else {
+            None
         };
+        // A reading the judge did not answer is owed again, so the display does not stay on "the judge did not
+        // answer" while the judge is up (issue 93): a minute on, then twice as long each time, at most RETRY_MAX
+        // minutes. The retry reads the signals open then, and writes its own `defcon.read`.
+        if asked && verdict.is_none() {
+            t.unanswered.fetch_add(1, Ordering::SeqCst);
+            t.owed.store(true, Ordering::SeqCst);
+        } else {
+            t.unanswered.store(0, Ordering::SeqCst);
+        }
         let c = self.clone();
         let _ =
             tokio::task::spawn_blocking(move || c.defcon_apply_bound(verdict, permit, now)).await;

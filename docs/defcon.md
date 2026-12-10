@@ -27,7 +27,7 @@ floor: the judge weighs it, and it decays by itself.
 | Two such labels in one session within an hour | the same | soft | — |
 | An `injection` content label on a session | `content.labelled` | soft | — |
 | The AWS runaway brake | `aws.runaway` | soft | — |
-| A run of surprises: 3 within an hour of an unknown outcome, a lost job wrapper, or a refused network reach | `action.outcome_unknown`, `job.wrapper_lost`, `sandbox.egress_refused` | soft | — |
+| A run of surprises: 3 within an hour of an unknown outcome (not one its call settled later with a known outcome: an `action.resolved` that says succeeded or failed), a lost job wrapper, or a refused network reach | `action.outcome_unknown`, `job.wrapper_lost`, `sandbox.egress_refused` | soft | — |
 | A keel finding that stopped a self branch's join | `self.join.stopped` at the keel | soft | — |
 | An unrecoverable deletion with no owner press behind it: a call the undo pack (`undo.v3`) raised to approve that an agent's process answered yes; an AWS delete of state (the AWS guard's typed destructive list: a bucket, a table, a database, a volume, a key, a stack; never a tag's or a permission's removal) that ran with no owner approval | `tool.raised` then `action.confirm_answered`; `aws.called` | hard | 2 |
 | A job, or a process under the daemon, trying to answer one of the owner's cards | `approval.refused` from a job | hard | 2 |
@@ -80,12 +80,27 @@ With the shipped wording, no synthetic case labelled Watch or worse read normal 
 soft-noise case read normal. The `concern` question (which only picks the meaning's sentence) is weaker: it often
 names exposure where the label says steering.
 
-**What has NOT been done.** The design's benchmark (section 4.4) also asks for windows of the owner's **real**
-ledger replayed through the classifier, **labelled by the owner**, and held to a frozen holdout. That replay has not
-been run and nothing in it has been labelled, so the acceptance condition of section 4.4 is **not met**. Whether the
-judge may ship before it is the owner's decision.
+**The owner's labels (issue 93, 2026-12-09).** The replay was run over 30 days of the owner's ledger (a copy of a
+backup, read-only), and its 31 windows with a signal open were labelled by the owner, every one of them 4. His rule:
+the self loop's own work (runs of surprises from its long proposals, a self build held at the keel, a build job's
+egress refused) and a lone injection flag with nothing after it are not a concern without evidence of harm, intrusion
+or an attack. Those windows are now the `real_` cases of the set, carrying only what the judge reads, and the shipped
+wording was retuned to them in place (`defcon.v1`, the same version, with the owner's keel acknowledgement). Five
+synthetic cases the builder had labelled Watch for the same situations were relabelled 4 by that rule. Two runs each,
+scored as the daemon reads an answer:
 
-**The shadow replay, for when he runs it.** `theseus-sim defcon-replay --wal <state>/store/wal` reads the store's WAL
+| Wording | The owner's 31 windows | The main set (95: 64 synthetic and the 31; the owner's labels) | Holdout `h3_` (13, written before the retune was measured) |
+|---|---|---|---|
+| Shipped 2026-12-08 | 8 of 31 (23 read Watch) | 65 of 95 | 9 of 13 (one run) |
+| Retuned 2026-12-09 | 31 of 31 | 95 and 94 of 95 | 11 and 12 of 13 |
+
+In no run did a case labelled Watch or worse read normal; the hard signals' cases are unchanged, and the floor keeps
+them at 2 or 1 whatever the judge answers. The misses are soft Guarded cases (an injection with paired labels in its
+session) read as Watch, as before the retune, and once a holdout case labelled normal (two lone injections and a run
+of surprises) read as Watch. The holdout was synthetic: every real window carried the same label, so
+none was held out of the tuning.
+
+**The shadow replay.** `theseus-sim defcon-replay --wal <state>/store/wal` reads the store's WAL
 read-only (the daemon may be running), and for windows ending every six hours over the last 30 days runs the
 classifier and the floor over each window. It approximates the tender's open set rather than replaying its history:
 a soft signal counts as open for 24 hours after its own row (the tender counts quiet from the newest signal, and holds
@@ -94,9 +109,9 @@ row closes it. Label with that in mind. It prints counts, levels and signal kind
 row's text, a session id, a host name, a path or a command. `--set FILE` writes the windows' judge inputs (kinds,
 minutes, session and host aliases, closed-set label names, counts) as an unlabelled `jev-probe --eval` set for the
 owner to label; `--probe <jev-probe>` also runs `defcon.v1` over it, with the judge's credential in that program's own environment,
-and prints each window's level as the daemon would show it. The set is the owner's and is never committed. Once he
-has labelled it, freeze a holdout from it before reading it, and report the two bars: no window he labelled Watch or
-worse reads normal, and soft noise alone mostly reads normal.
+and prints each window's level as the daemon would show it. The unlabelled set is the owner's and is never committed;
+windows he has labelled go into the fixture's `real_` cases with the same fields only, checked with the scrub. Report
+the two bars: no window he labelled Watch or worse reads normal, and soft noise alone mostly reads normal.
 
 ## Decay
 

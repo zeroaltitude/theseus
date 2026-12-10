@@ -244,24 +244,16 @@ impl Core {
                         )));
                         continue;
                     };
-                    let core = self.clone();
-                    let tx = tx.clone();
-                    let resp_tx = resp_tx.clone();
-                    let flush_tx = flush_tx.clone();
-                    let link = link.clone();
-                    let closed = closed_rx.clone();
-                    let shutdown = req.method == method::SHUTDOWN;
                     // Entered here, in its arrival order (theseus-klo2).
                     let ticket = lane.ticket_for(&req.method);
-                    tokio::spawn(async move {
-                        let _permit = permit;
-                        let resp = core.handle_in_lane(ticket, req, tx, &link, &closed).await;
-                        let stopping = shutdown && resp.error.is_none();
-                        resp_tx.respond(Message::Response(resp));
-                        if stopping {
-                            core.wake_after_answer(&flush_tx).await;
-                        }
-                    });
+                    self.spawn_request(
+                        req,
+                        (permit, ticket),
+                        &tx,
+                        (&resp_tx, &flush_tx),
+                        &link,
+                        &closed_rx,
+                    );
                 }
                 Message::Notification(n) => {
                     tracing::debug!(method = %n.method, "client notification ignored");
@@ -278,6 +270,43 @@ impl Core {
         self.narrator.unwatch(&client);
         let _ = writer_task.await;
         Ok(())
+    }
+
+    /// One request's task, its lane ticket already taken in its arrival order. Another participant's
+    /// input is counted here, as its line is read and before its task exists, until it is answered:
+    /// in its lane, an untaken steer and its admission included. The launch of an approved
+    /// `proc.sudo` in its session reads it (issue 93).
+    fn spawn_request(
+        self: &Arc<Self>,
+        req: Request,
+        (permit, ticket): (
+            tokio::sync::OwnedSemaphorePermit,
+            Option<super::ordered::Ticket>,
+        ),
+        tx: &Outbound,
+        (resp_tx, flush_tx): (&Outbound, &mpsc::UnboundedSender<oneshot::Sender<()>>),
+        link: &Arc<Link>,
+        closed: &watch::Receiver<()>,
+    ) {
+        let inbound = self.enter_inbound(
+            &req.method,
+            &req.params,
+            link.conn(tx, closed, std::time::Instant::now()),
+        );
+        let core = self.clone();
+        let (tx, resp_tx, flush_tx) = (tx.clone(), resp_tx.clone(), flush_tx.clone());
+        let (link, closed) = (link.clone(), closed.clone());
+        let shutdown = req.method == method::SHUTDOWN;
+        tokio::spawn(async move {
+            let _permit = permit;
+            let _inbound = inbound;
+            let resp = core.handle_in_lane(ticket, req, tx, &link, &closed).await;
+            let stopping = shutdown && resp.error.is_none();
+            resp_tx.respond(Message::Response(resp));
+            if stopping {
+                core.wake_after_answer(&flush_tx).await;
+            }
+        });
     }
 
     /// Wake the serving loops for a client's `shutdown` once its answer is on
@@ -305,6 +334,12 @@ impl Core {
         let Some(t) = ticket else {
             return self.clone().handle(req, tx, link, closed).await;
         };
+        #[cfg(test)]
+        if req.method == method::TURN_SUBMIT {
+            if let Some(sid) = req.params.get("session_id").and_then(Value::as_str) {
+                crate::toolrun::waits::inbound::seam::at_request(sid).await;
+            }
+        }
         let waited = t.wait(self.lane_key(&req.method, &req.params)).await;
         self.telemetry().record_lane_wait(&req.method, waited);
         let work = self.clone().handle(req, tx, link, closed);

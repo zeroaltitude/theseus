@@ -490,7 +490,7 @@ pub fn others_after(
 /// chat transport's message whose author is not named (issue 91: a coalesced batch of several
 /// people's messages, or a call's mixed speakers, carry no one author, and what cannot be shown to
 /// be the owner's is not).
-fn other_mark(m: &OwnerMark) -> bool {
+pub(crate) fn other_mark(m: &OwnerMark) -> bool {
     m.peer == Peer::Job
         || match m.person() {
             Some(p) => p != OWNER,
