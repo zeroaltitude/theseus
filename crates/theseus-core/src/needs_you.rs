@@ -73,6 +73,9 @@ impl Core {
                 *s = self.exits.text(s).0.into_owned();
             }
         }
+        if let Some(p) = &mut display.preview {
+            p.body = self.exits.text(&p.body).0.into_owned();
+        }
         display
     }
 
@@ -367,7 +370,17 @@ pub fn card_body(
         // draws them (the card's `what` is the change in one line).
         "settings": settings_of(a, req),
         "floor": req.floor,
+        "post": post_of(req),
     })
+}
+
+/// The words a GitHub act posts, whole, for the post that draws them (issue 93): the
+/// question's `post` preview, or null for any other.
+fn post_of(req: &ConfirmRequest) -> serde_json::Value {
+    req.preview
+        .as_ref()
+        .filter(|p| p.kind == theseus_protocol::ConfirmPreview::POST)
+        .map_or(serde_json::Value::Null, |p| json!(p.body))
 }
 
 /// A settings question's words for its needs-you post, or null for any other.
@@ -471,6 +484,7 @@ pub fn body_of(a: &Action, req: &ConfirmRequest, who: &str) -> serde_json::Value
         "expires_at_ms": (req.expires_at_ms > 0).then_some(req.expires_at_ms),
         "held": is_held(req),
         "requested_at_ms": req.requested_at_ms,
+        "post": post_of(req),
     })
 }
 

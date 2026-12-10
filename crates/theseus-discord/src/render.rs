@@ -57,7 +57,7 @@ mod tests_pin;
 pub(crate) mod v2;
 mod wakes;
 pub use approval::strip_ask;
-pub use ask::{details as question_details, needs_you};
+pub use ask::{details as question_details, needs_you, needs_you_parts};
 pub use board::{board, tasks_here, BOARD_HEAD, BOARD_KEY};
 pub use reply::{reply_parts, reply_parts_in, wake_header};
 use step::{render_turn, step_loop, STEP_ROLL};

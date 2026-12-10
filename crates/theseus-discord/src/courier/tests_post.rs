@@ -146,3 +146,67 @@ async fn a_short_replys_card_is_one_message_with_its_words() {
         c.content
     );
 }
+
+/// A question escalated to the owner's DM as a needs-you card (`[notify] dm_cards`): a long
+/// post's words go first, whole and silent, and the card with its buttons last (review r1).
+#[tokio::test]
+async fn a_needs_you_cards_long_post_goes_first_and_the_card_last() {
+    let d = tempfile::tempdir().unwrap();
+    let fake = FakeDiscord::start();
+    let core = crate::runtime::tests::core_with(d.path(), SecretBoard::empty(), |c| {
+        c.discord.rest_proxy = Some(fake.addr.clone());
+        c.places.owner = Some(vec![format!("discord:{OWNER}")]);
+    });
+    let shared = crate::runtime::shared_for_tests(&core);
+    shared.add_dm(OWNER, "the owner".into());
+    let mut lane = Lane::new(
+        shared,
+        theseus_core::outbox::OPERATOR_TARGET.into(),
+        "operator",
+        "the operator".into(),
+        None,
+        None,
+    );
+    let text: String = "Fixed: the import runs first, @everyone. 漢字 🚀\n"
+        .chars()
+        .cycle()
+        .take(5_000)
+        .collect();
+    let card = json!({"who": "How is the review going?", "what": "reply as you on tidewater/harbor-ops#7",
+        "why": "", "risk": "writes", "yes": "runs this one call.", "no": "refuses it.", "held": ""});
+    let a = core
+        .outbox
+        .to_operator(
+            None,
+            json!({"kind": "needs_you", "question": "act_01J00000000000000000ne3d", "card": card,
+                "choices": [], "asked_by": "x", "prompt": "reply", "post": text}),
+        )
+        .unwrap();
+    let plan = lane.plan(&a).await.unwrap();
+    let (last, parts) = plan.writes.split_last().expect("writes");
+    assert!(parts.len() >= 3, "{} parts", parts.len());
+    for p in parts {
+        assert!(p.key.starts_with(render::settings::PART_KEY), "{}", p.key);
+        assert_eq!(p.buttons, Buttons::Keep);
+        assert!(!p.ping);
+        assert!(render::post::units(&p.content) <= 2_000);
+    }
+    assert!(last.key.starts_with("confirm:"), "{}", last.key);
+    assert!(
+        matches!(last.buttons, Buttons::Card(..)),
+        "the card carries the buttons"
+    );
+    assert!(
+        last.content.contains("just above this card"),
+        "{}",
+        last.content
+    );
+    let rows: String = parts
+        .iter()
+        .flat_map(|p| p.content.lines())
+        .filter_map(|l| l.strip_prefix("> "))
+        .map(|r| r.replace('\u{200b}', ""))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert_eq!(rows, text);
+}

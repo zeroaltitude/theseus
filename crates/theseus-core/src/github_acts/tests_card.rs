@@ -106,8 +106,27 @@ async fn a_posts_preview_is_its_whole_body_at_any_length() {
         };
         let r = rig(call("t1", tool, input.clone()), |_| {}).await;
         let q = asked(&r, &input).await;
-        let p = q.preview.expect("a post's preview");
+        let p = q.preview.clone().expect("a post's preview");
         assert_eq!(p.body, text, "{tool} at {n}");
+        // The needs-you card's payload (a question escalated to the owner's DM) carries the
+        // words whole too, from the display copy the escalation draws (review r1).
+        let a = r
+            .core
+            .kernel
+            .pending_confirms()
+            .unwrap()
+            .into_iter()
+            .find(|a| a.correlation_id == q.correlation_id)
+            .expect("its action");
+        let shown = r.core.display_question(&q);
+        let body = crate::needs_you::card_body(&a, &shown, "Theseus", None);
+        assert_eq!(body["post"], json!(text), "{tool} at {n}: the card's post");
+        let line = crate::needs_you::body_of(&a, &shown, "Theseus");
+        assert_eq!(
+            line["post"],
+            json!(text),
+            "{tool} at {n}: the one-line post's"
+        );
         assert!(
             q.plain
                 .unwrap()

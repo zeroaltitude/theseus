@@ -271,3 +271,50 @@ fn details_never_cut_a_posts_words_silently() {
         "{d}"
     );
 }
+
+/// Details is counted as Discord counts (UTF-16): a post of 1,200 emoji (2,400 units, 1,200
+/// characters) gets the pointer, and the note stays under the limit (review r1).
+#[test]
+fn details_count_an_emoji_post_as_discord_does() {
+    let rockets = "🚀".repeat(1_200);
+    let q = asked("github.pr_comment", on(json!({"body": rockets})));
+    let d = crate::render::question_details(&q);
+    assert!(units(&d) <= DISCORD_LIMIT, "{} units", units(&d));
+    assert!(
+        d.contains("Its words, 1200 characters, are too long for this note"),
+        "{d}"
+    );
+}
+
+/// The needs-you card (a question escalated to the owner's DM): a short post's words quoted in
+/// it, a long one's first as messages of their own, read back exactly, each under the limit
+/// (review r1).
+#[test]
+fn the_needs_you_card_shows_a_posts_words_whole() {
+    let card = json!({"who": "How is the review going?", "what": "reply as you on tidewater/harbor-ops#7",
+        "why": "", "risk": "writes", "yes": "runs this one call.", "no": "refuses it.", "held": ""});
+    for n in [50, 5_000] {
+        let text = body(n);
+        let b = json!({"kind": "needs_you", "question": "act_1", "card": card, "choices": [],
+            "asked_by": "x", "prompt": "reply", "post": text});
+        let (content, before) = crate::render::needs_you_parts(&b);
+        let mut msgs = before.clone();
+        msgs.push(content.clone());
+        assert_eq!(read_back(&msgs), text, "{n}");
+        inert(&msgs);
+        assert!(content.contains("-# Needs you"), "{content}");
+        match n {
+            50 => assert!(before.is_empty(), "{n}"),
+            _ => {
+                assert!(before.len() >= 3, "{}", before.len());
+                assert!(content.contains("just above this card"), "{content}");
+            }
+        }
+    }
+    // Without a post, the card is as it was.
+    let plain = json!({"kind": "needs_you", "question": "act_1", "card": card, "choices": []});
+    assert_eq!(
+        crate::render::needs_you_parts(&plain),
+        (crate::render::needs_you(&plain), vec![])
+    );
+}

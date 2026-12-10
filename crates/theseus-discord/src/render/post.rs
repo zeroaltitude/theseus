@@ -32,7 +32,7 @@ pub(crate) fn units(s: &str) -> usize {
 }
 
 /// The words of a post preview, if `req` carries one.
-pub(super) fn words(req: &ConfirmRequest) -> Option<&str> {
+pub(crate) fn words(req: &ConfirmRequest) -> Option<&str> {
     req.preview
         .as_ref()
         .filter(|p| p.kind == ConfirmPreview::POST)
@@ -148,14 +148,39 @@ pub(super) fn fit(
     hunk: String,
     card: impl Fn(&str) -> String,
 ) -> (String, Vec<String>) {
-    let whole = card(&hunk);
     match words(req) {
-        Some(body) if units(&whole) > PART_LIMIT => {
-            let parts = messages(body);
-            (card(&above(body, parts.len())), parts)
-        }
-        _ => (whole, Vec::new()),
+        Some(body) => around(body, card),
+        None => (card(&hunk), Vec::new()),
     }
+}
+
+/// A message drawn around a post's words, `body`: the whole quote in it when it holds them,
+/// else the words first as messages of their own and the message saying where they are.
+pub(crate) fn around(body: &str, card: impl Fn(&str) -> String) -> (String, Vec<String>) {
+    let whole = card(&quote(body));
+    if units(&whole) <= PART_LIMIT {
+        return (whole, Vec::new());
+    }
+    let parts = messages(body);
+    (card(&above(body, parts.len())), parts)
+}
+
+/// `s` in at most `max` UTF-16 units (how Discord counts), cut with an ellipsis if longer.
+pub(crate) fn clip_units(s: &str, max: usize) -> String {
+    if units(s) <= max {
+        return s.to_string();
+    }
+    let mut out = String::new();
+    let mut used = 1;
+    for c in s.chars() {
+        if used + c.len_utf16() > max {
+            break;
+        }
+        used += c.len_utf16();
+        out.push(c);
+    }
+    out.push('…');
+    out
 }
 
 #[cfg(test)]
