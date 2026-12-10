@@ -2476,6 +2476,8 @@ mod tests_late_reply;
 #[cfg(test)]
 mod tests_operator;
 #[cfg(test)]
+mod tests_post;
+#[cfg(test)]
 mod tests_recall;
 #[cfg(test)]
 mod tests_self_note;

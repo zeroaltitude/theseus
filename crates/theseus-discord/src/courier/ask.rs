@@ -217,20 +217,36 @@ impl Lane {
             };
             self.shared.replies.asked().plan(&key, vec![entry]);
         }
-        let content = crate::render::needs_you(body);
+        // A GitHub act's words, whole (issue 93): before the post when it cannot hold them.
+        let (content, before) = crate::render::needs_you_parts(body);
         let line = line_of(body);
         let ping = body["silent"] != true && self.pings(Event::NeedsYou);
-        Ok(Plan {
-            writes: vec![Write {
-                key,
+        let mut writes: Vec<Write> = before
+            .into_iter()
+            .enumerate()
+            .map(|(i, part)| Write {
+                key: format!("{}{q}:{i}", crate::render::settings::PART_KEY),
                 channel,
-                content,
-                buttons,
+                content: part,
+                buttons: Buttons::Keep,
                 reply_to: None,
                 message: None,
                 mentions: vec![],
-                ping,
-            }],
+                ping: false,
+            })
+            .collect();
+        writes.push(Write {
+            key,
+            channel,
+            content,
+            buttons,
+            reply_to: None,
+            message: None,
+            mentions: vec![],
+            ping,
+        });
+        Ok(Plan {
+            writes,
             extra: json!({"place": place, "question": q, "line": line}),
         })
     }

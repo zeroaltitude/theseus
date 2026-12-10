@@ -7,6 +7,7 @@
  */
 export type ConfirmPreview = { 
 /**
- * `diff`, `command`, `text` or `mail`.
+ * `diff`, `command`, `text`, `mail` or `post` (the words a GitHub act posts, whole and
+ * exactly as they run: a surface shows every character, never a cut).
  */
 kind: string, body: string, };

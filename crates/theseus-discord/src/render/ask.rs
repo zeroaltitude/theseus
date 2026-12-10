@@ -27,8 +27,22 @@ pub fn settled(closed: &Closed, line: &str) -> String {
 /// when it expires, or since when it has been held (a Discord timestamp the
 /// client draws).
 pub fn needs_you(body: &serde_json::Value) -> String {
+    needs_you_with(body, "")
+}
+
+/// The needs-you post as its messages (issue 93): a GitHub act's words (`post`) whole, in the
+/// post when it holds them, else first as messages of their own, the post with its buttons last.
+pub fn needs_you_parts(body: &serde_json::Value) -> (String, Vec<String>) {
+    match body["post"].as_str() {
+        Some(words) => super::post::around(words, |hunk| needs_you_with(body, hunk)),
+        None => (needs_you(body), Vec::new()),
+    }
+}
+
+/// [`needs_you`], with `hunk` (a post's quoted words) under what it wants.
+fn needs_you_with(body: &serde_json::Value, hunk: &str) -> String {
     if body["card"].is_object() {
-        return card_text(body);
+        return card_text(body, hunk);
     }
     let who = body["asked_by"].as_str().unwrap_or("A task");
     let prompt = body["prompt"].as_str().unwrap_or("");
@@ -36,6 +50,7 @@ pub fn needs_you(body: &serde_json::Value) -> String {
     for (i, c) in body["choices"].as_array().into_iter().flatten().enumerate() {
         t.push_str(&format!("\n{}. {}", i + 1, c.as_str().unwrap_or("")));
     }
+    t.push_str(hunk);
     // Held, not expired, past its first life (theseus-la5oc): the same two
     // clauses `card_text` says below, for the one-line post (`dm_cards` off).
     if body["held"] == true {
@@ -54,7 +69,7 @@ pub fn needs_you(body: &serde_json::Value) -> String {
 /// A needs-you card in plain words (theseus-suvpe): what it wants in bold (a
 /// batch's card leads with its number), a question's options numbered, why it
 /// asks, and what yes does; then when it expires and how to answer it.
-fn card_text(body: &serde_json::Value) -> String {
+fn card_text(body: &serde_json::Value, hunk: &str) -> String {
     let c = &body["card"];
     let said = |k: &str| c[k].as_str().unwrap_or("");
     let lead = match (c["n"].as_u64(), c["of"].as_u64()) {
@@ -99,6 +114,7 @@ fn card_text(body: &serde_json::Value) -> String {
             t.push_str(&format!("\n{}", clip(said("yes"), 200)));
         }
     }
+    t.push_str(hunk);
     t.push_str("\n-# Needs you");
     t.push_str(&when_clause(body));
     // A call the floor holds is approved by its own button or `theseus answer`
@@ -178,10 +194,18 @@ pub fn details(req: &theseus_protocol::ConfirmRequest) -> String {
     }
     t.push_str(&format!("\n**Id:** `{}`", req.correlation_id));
     let hunk = super::preview::hunk(req);
-    if !hunk.is_empty() && t.chars().count() + hunk.chars().count() < 1900 {
+    // Counted as Discord counts (UTF-16): a post of emoji is twice its characters.
+    if !hunk.is_empty() && super::post::units(&t) + super::post::units(&hunk) < 1900 {
         t.push_str(&hunk);
+    } else if let Some(words) = super::post::words(req) {
+        // A GitHub act's words are never cut (issue 93): this note says where they are whole.
+        t.push_str(&format!(
+            "\n-# Its words, {} characters, are too long for this note: they are whole on its \
+             card, in `theseus answer` and in the web UI",
+            words.chars().count()
+        ));
     }
-    clip(&t, 2000)
+    super::post::clip_units(&clip(&t, 2000), 2000)
 }
 
 fn tail(id: &str) -> String {

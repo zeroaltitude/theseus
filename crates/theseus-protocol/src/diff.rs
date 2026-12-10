@@ -33,7 +33,8 @@ pub struct ToolDiff {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct ConfirmPreview {
-    /// `diff`, `command`, `text` or `mail`.
+    /// `diff`, `command`, `text`, `mail` or `post` (the words a GitHub act posts, whole and
+    /// exactly as they run: a surface shows every character, never a cut).
     pub kind: String,
     pub body: String,
 }
@@ -43,6 +44,29 @@ impl ConfirmPreview {
     pub const COMMAND: &'static str = "command";
     pub const TEXT: &'static str = "text";
     pub const MAIL: &'static str = "mail";
+    pub const POST: &'static str = "post";
+}
+
+/// A `post` preview's words as a surface shows them (issue 93): every character as it is,
+/// except one a reader would not see (a control character other than a newline or a tab, a
+/// zero-width or direction mark, a soft hyphen), which is written out as `\u{..}`, so the owner
+/// sees that it is there and a card can never show other words than the ones that post.
+pub fn post_shown(body: &str) -> String {
+    let unseen = |c: char| {
+        (c.is_control() && c != '\n' && c != '\t')
+            || matches!(c, '\u{00ad}' | '\u{061c}' | '\u{180e}' | '\u{feff}')
+            || ('\u{200b}'..='\u{200f}').contains(&c)
+            || ('\u{202a}'..='\u{202e}').contains(&c)
+            || ('\u{2060}'..='\u{206f}').contains(&c)
+    };
+    let mut out = String::with_capacity(body.len());
+    for c in body.chars() {
+        match unseen(c) {
+            true => out.push_str(&format!("\\u{{{:x}}}", u32::from(c))),
+            false => out.push(c),
+        }
+    }
+    out
 }
 
 /// `unified` cut at a line edge to `DIFF_CAP` bytes, and whether it was cut.
@@ -356,5 +380,16 @@ mod tests {
         assert!(d.starts_with("--- /dev/null\n+++ a.txt\n@@ -0,0 +1,2 @@\n+x\n+y\n"));
         let r = rows(&d);
         assert_eq!(r.last().map(|x| x.kind), Some(Kind::Note));
+    }
+
+    /// A post's words are shown as they are, but for what a reader would not see, written out.
+    #[test]
+    fn a_posts_unseen_characters_are_written_out_and_the_rest_kept() {
+        let seen = "café 漢字 🚀\n\tindented @everyone ```x```";
+        assert_eq!(post_shown(seen), seen);
+        assert_eq!(
+            post_shown("a\u{202e}b\u{1b}[2Jc\u{200b}d\r"),
+            "a\\u{202e}b\\u{1b}[2Jc\\u{200b}d\\u{d}"
+        );
     }
 }

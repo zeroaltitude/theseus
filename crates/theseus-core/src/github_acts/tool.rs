@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use serde::Deserialize;
 use serde_json::{json, Value};
+use theseus_protocol::ConfirmPreview;
 use theseus_tools::{AsyncRun, Backend, Plan, Retry, Tool, ToolClass, ToolCtx};
 
 use super::{Acts, COMMENT, DELETE, REPLY, RESOLVE, UNRESOLVE};
@@ -30,6 +31,11 @@ impl Kind {
         Kind::Comment,
         Kind::Delete,
     ];
+
+    /// The act a tool's name is, if it is one.
+    pub fn of(tool: &str) -> Option<Kind> {
+        Self::ALL.into_iter().find(|k| k.name() == tool)
+    }
 
     pub fn name(self) -> &'static str {
         match self {
@@ -141,6 +147,31 @@ impl Input {
         Ok(i)
     }
 
+    /// What the call does, as a card's plain words open with it (issue 93): the verb, the pull
+    /// request, and the thread or comment it names. The words a reply or comment posts are the
+    /// question's preview ([`preview`]), whole.
+    pub fn plain(&self, kind: Kind) -> String {
+        let at = format!("{}#{}", self.repo, self.pr);
+        let id = |s: &Option<String>| format!("`{}`", s.as_deref().unwrap_or(""));
+        let chars = self.body.as_deref().map_or(0, |b| b.chars().count());
+        let thread = id(&self.thread);
+        match kind {
+            Kind::Reply => {
+                format!("reply as you on {at}, in review thread {thread} ({chars} characters)")
+            }
+            Kind::Resolve => format!("resolve review thread {thread} on {at}"),
+            Kind::Unresolve => format!("unresolve review thread {thread} on {at}"),
+            Kind::Comment => format!("comment as you on {at} ({chars} characters)"),
+            Kind::Delete => {
+                let inside = match self.thread {
+                    Some(_) => format!(", in review thread {thread}"),
+                    None => String::new(),
+                };
+                format!("delete your comment {} on {at}{inside}", id(&self.comment))
+            }
+        }
+    }
+
     /// The call in one line, for the card and the record.
     pub fn summary(&self, kind: Kind) -> String {
         let at = format!("{}#{}", self.repo, self.pr);
@@ -160,6 +191,23 @@ impl Input {
             ),
         }
     }
+}
+
+/// The plain words of a call of `tool` (an act's name), when it is an act and its input reads.
+pub fn plain(tool: &str, input: &Value) -> Option<String> {
+    let kind = Kind::of(tool)?;
+    Some(Input::of(kind, input).ok()?.plain(kind))
+}
+
+/// What a reply's or a comment's question shows: the words it posts, whole and exactly as the
+/// call carries them (issue 93). The question is bound to the call's input, so what the owner
+/// reads is what runs; a text holding a secret's value is shown masked, and refused at the run.
+pub fn preview(tool: &str, input: &Value) -> Option<ConfirmPreview> {
+    Kind::of(tool).filter(|k| matches!(k, Kind::Reply | Kind::Comment))?;
+    Some(ConfirmPreview {
+        kind: ConfirmPreview::POST.into(),
+        body: input.get("body")?.as_str()?.to_string(),
+    })
 }
 
 /// One act, holding the configured acts.
