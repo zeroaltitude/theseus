@@ -277,11 +277,7 @@ impl OpenAi {
             let chunk = match tokio::time::timeout(budget, stream.next()).await {
                 Ok(Some(Ok(c))) => c,
                 Ok(Some(Err(e))) => {
-                    return Err(ProviderError::Stream {
-                        kind: "transport".into(),
-                        message: format!("reading stream: {e}"),
-                    }
-                    .into())
+                    return Err(super::stream_read_error(&e).into());
                 }
                 Ok(None) => break,
                 Err(_) => {

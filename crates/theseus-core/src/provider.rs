@@ -894,6 +894,8 @@ pub mod openai;
 #[cfg(test)]
 mod tests_count;
 #[cfg(test)]
+mod tests_stream_cause;
+#[cfg(test)]
 mod tests_timeouts;
 #[cfg(test)]
 mod tests_warm;
@@ -1123,11 +1125,7 @@ impl Anthropic {
             let chunk = match tokio::time::timeout(budget, stream.next()).await {
                 Ok(Some(Ok(c))) => c,
                 Ok(Some(Err(e))) => {
-                    return Err(ProviderError::Stream {
-                        kind: "transport".into(),
-                        message: format!("reading stream: {e}"),
-                    }
-                    .into())
+                    return Err(stream_read_error(&e).into());
                 }
                 Ok(None) => break,
                 Err(_) => {
@@ -1194,6 +1192,34 @@ impl Provider for Anthropic {
     fn count_tokens<'a>(&'a self, req: &'a ProviderRequest) -> CountFuture<'a> {
         Box::pin(self.count_impl(req))
     }
+}
+
+/// A response body that broke while it was read. reqwest words every such
+/// failure (a reset, an h2 `RST_STREAM` or `GOAWAY`, a close before the
+/// promised length) as "error decoding response body" and keeps what
+/// happened in the error's sources, so the whole chain is written down: the
+/// ledger then says which of them it was, and not one line for all.
+pub(crate) fn stream_read_error(e: &(dyn std::error::Error + 'static)) -> ProviderError {
+    ProviderError::Stream {
+        kind: "transport".into(),
+        message: format!("reading stream: {}", error_chain(e)),
+    }
+}
+
+/// An error and its sources, joined by `: `, a source whose words the error
+/// before it already holds left out (some wrap theirs into their own).
+pub(crate) fn error_chain(e: &(dyn std::error::Error + 'static)) -> String {
+    let mut out = e.to_string();
+    let mut next = e.source();
+    while let Some(s) = next {
+        let words = s.to_string();
+        if !words.is_empty() && !out.contains(&words) {
+            out.push_str(": ");
+            out.push_str(&words);
+        }
+        next = s.source();
+    }
+    out
 }
 
 /// The event stream's lines, from its chunks as they arrive. The network cuts
