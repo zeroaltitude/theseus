@@ -201,8 +201,7 @@ It needs its own request ahead of the batch, or one more question in the route l
 on. That costs latency on the turn's path, and is the trade the follow-up must measure. It should start in shadow,
 labelled against the owner's own turns as route was.
 
-**Staged as its own follow-up issue**, not built here. The draft body is
-`~/reports/theseus-capture-bar/focus-issue-draft.md`, for Tabitha to file.
+**Staged as its own follow-up issue**, not built here. A draft of its body is kept outside the repository, for Tabitha to file.
 
 **A second follow-up, noted only: the cold-cache fresh re-route of an idle session.** An unsure pick never moves a
 session down. So a conversation moved to Opus by one hard turn stays there through days of light messages, as the
@@ -293,7 +292,6 @@ Each arm asked Jev about all 207 (picks compared as Jev gave them):
   stall.
 - The 2026-12-11 turns are after the copy was taken, so they are not in it. The next backup holds them.
 
-**Judge spend for this measurement: $0.250** of the $2.00 cap: 16 runs, 1,968 calls. The table is
-`~/reports/theseus-capture-bar/judge-input/evals/spend.md`.
+**Judge spend for this measurement: $0.250** of the $2.00 cap: 16 runs, 1,968 calls. The run-by-run table is kept outside the repository, beside the measurement's outputs.
 
 *— written by Tabitha/Claude*
