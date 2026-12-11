@@ -9,6 +9,11 @@
 //!   person's message and the final reply only (never tool results), with the
 //!   model that wrote it and the exchange's marks. An exchange with none reads
 //!   as [`did::NOT_SUMMARISED`] and its handle.
+//! - **A `ran` record** (`ran.<turn id>`, [`ran::RanLine`], issue 103): the
+//!   exchange's own tool calls (tool, a masked and scrubbed digest, outcome),
+//!   written by code in the turn's last frame, beside the `did` line and never
+//!   in place of it. The history tool and the ledger look show it to the owner
+//!   in a private place.
 //! - **A fold node** (`fold.<place>␁<level>␁<first ms>`, the view contract's
 //!   key, [`fold::FoldNode`]; shown to the view as `crate::view::fold::FoldNode`): [`FOLD_STEP`] consecutive
 //!   exchanges of a place at the first level: the person's words in them by
@@ -43,6 +48,7 @@ pub mod build;
 pub mod did;
 pub mod fold;
 pub mod gists;
+pub mod ran;
 pub mod read;
 pub mod view;
 pub mod writer;
@@ -61,6 +67,8 @@ mod tests_gists_fidelity;
 mod tests_job;
 #[cfg(test)]
 pub(crate) mod tests_moved;
+#[cfg(test)]
+mod tests_ran;
 
 /// The window's floor: the newest exchanges no fold takes (30 since 2026-11-24; 20 before), the default of
 /// `[context] here_exchanges`. A place with fewer has them all; a request's budget can still shorten all but the

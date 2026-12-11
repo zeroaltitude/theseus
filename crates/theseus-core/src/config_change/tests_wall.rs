@@ -53,6 +53,9 @@ const CALLERS: &[(&str, &[&str])] = &[
     ("config_change/vault_use/request.rs", &["http.request"]),
     // DEFCON's acknowledgement, the owner's press (issue 102).
     ("defcon/ack_tool.rs", &["defcon.ack"]),
+    // `context.history` is never refused by the wall: it asks only whether a page may show the turn's own calls
+    // (issue 103), driven by `tests_bot_turns::a_message_that_joins_the_owners_turn_withholds_his_calls`.
+    ("history_tool.rs", &[]),
     (
         "look.rs",
         &[

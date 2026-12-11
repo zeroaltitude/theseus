@@ -74,6 +74,7 @@ fn line(l: HistoryLine, cuts: &crate::scrub::Cuts) -> HistoryReadLine {
         reply_begins,
         outside,
         labels,
+        ran: _,
         quotes: _,
     } = l;
     let outside = outside || person.as_deref().is_some_and(|p| p != OWNER);
@@ -316,6 +317,7 @@ mod tests {
             reply_begins: None,
             outside: false,
             labels: None,
+            ran: None,
             quotes: Default::default(),
         };
         let read = line(l, &crate::scrub::Cuts::live());

@@ -1,7 +1,8 @@
 //! `look.theseus`'s `ledger` and `spend` parts (issue 86), through the whole core on the settings rig: the owner's
 //! own turn reads the ledger's rows and a judgment, and the sessions' spend, behind the look's wall (a task is
 //! refused, as for every part); a failure's words and a judgment's context mark the turn as holding text from
-//! outside, a plain row does not, and no tool input or message text is in what it reads. Every name is invented.
+//! outside, a plain row does not, and no message text and no tool input is in what it reads, but a call's masked digest
+//! (issue 103). Every name is invented.
 
 use serde_json::{json, Value};
 use theseus_store::{kinds, NewRecord};
@@ -67,7 +68,10 @@ async fn the_owner_reads_the_ledger_and_the_spend_and_text_from_outside_is_marke
         plain.contains("tool.job_started") && plain.contains("pid 9"),
         "{plain}"
     );
-    assert!(!plain.contains(ARGV) && !plain.contains(SAID), "{plain}");
+    // A job's argv is never read; a call's row shows its plan's line as the call's digest, in the owner's own
+    // private turn only (issue 103), and that is not text from outside: it is the call the agent made.
+    assert!(!plain.contains(ARGV), "{plain}");
+    assert!(plain.contains(&format!("proc.run `{SAID}`")), "{plain}");
     assert!(!outside, "a plain row holds no text from outside");
     assert!(r.asked().is_empty(), "no card: {:?}", r.asked());
 

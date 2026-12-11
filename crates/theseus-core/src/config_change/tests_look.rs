@@ -349,6 +349,16 @@ async fn the_shell_on_the_vaults_program_is_not_the_floors() {
 /// from a vault's note when `vault_note` (the looks and no settings tools) and
 /// from nothing when not.
 pub(super) fn deferred_core(vault_note: bool) -> (Arc<crate::Core>, tempfile::TempDir) {
+    deferred_core_with(vault_note, false)
+}
+
+/// [`deferred_core`], and with `looks` a daemon with no vault's note is given the three deferred looks as well, so
+/// that what two daemons differ by is the other deferred families alone (`tests_profile`): the self card's rule on
+/// reading back one's own calls (issue 103) rides on `look.theseus` and is the look family's cost, not theirs.
+pub(super) fn deferred_core_with(
+    vault_note: bool,
+    looks: bool,
+) -> (Arc<crate::Core>, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
     let mut cfg = crate::Config::example();
     cfg.server.state_dir = dir.path().to_string_lossy().into_owned();
@@ -371,6 +381,11 @@ pub(super) fn deferred_core(vault_note: bool) -> (Arc<crate::Core>, tempfile::Te
         parts
             .toollets
             .push(Arc::new(crate::look::machine::HostInfo));
+    }
+    if !vault_note && looks {
+        parts.toollets.push(Arc::new(crate::look::LookTheseus));
+        parts.toollets.push(Arc::new(crate::look::LookVault));
+        parts.toollets.push(Arc::new(crate::look::LookWork));
     }
     (crate::Core::build(parts).unwrap(), dir)
 }

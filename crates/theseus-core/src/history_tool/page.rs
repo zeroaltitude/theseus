@@ -250,7 +250,20 @@ pub struct Lens<'a> {
     pub page: usize,
     /// What the call leaves out (`exclude`): empty leaves nothing, and nothing here ever adds to a read.
     pub exclude: super::exclude::Exclude,
+    /// Whether a line shows its exchange's own tool calls ([`Calls`]): only for the owner's turn in a private
+    /// place (`history_tool::calls_for`); none for every other reader.
+    pub calls: Option<Calls>,
 }
+
+/// A page that shows its exchanges' own tool calls (`ladder::ran`, issue 103), for an exchange of a private place
+/// only: the asked words, each of which a call's digest may hold instead of the exchange's text.
+#[derive(Debug, Clone, Default)]
+pub struct Calls {
+    pub words: Vec<String>,
+}
+
+/// A line's calls, at most (characters).
+pub const RAN_CHARS: usize = 320;
 
 /// What a self-loop session that does not build reads of history (`view_gate::Verified::own_place_only`), as
 /// its view lays it: the exchanges it ran itself at its verified anchor (`view_gate::own_exchange`), and the run it was
@@ -467,6 +480,7 @@ impl Lens<'_> {
         });
         let (did, did_q) = did.unzip();
         let (reply_begins, reply_q) = reply.unzip();
+        let ran = self.ran_line(ex);
         HistoryLine {
             handle: Handle(ex.turn_id.clone()),
             place: ex.place.clone(),
@@ -477,12 +491,41 @@ impl Lens<'_> {
             reply_begins,
             outside,
             labels: None,
+            ran,
             quotes: LineQuotes {
                 words: words_q,
                 did: did_q.flatten(),
                 reply: reply_q.flatten(),
             },
         }
+    }
+
+    /// Exchange `ex`'s own calls as one line, when this page shows calls and `ex` is of a private place; the calls
+    /// the asked words name first. Cut at [`RAN_CHARS`], never inside a known value.
+    fn ran_line(&self, ex: &Exchange) -> Option<String> {
+        let calls = self.calls.as_ref().filter(|_| ex.private)?;
+        let r = crate::ladder::ran::ran(self.store, &ex.turn_id)
+            .ok()
+            .flatten()?;
+        let line = crate::ladder::ran::line(&r, crate::ladder::ran::LINE_CALLS, &calls.words);
+        Some(cut(&line, RAN_CHARS, &self.cuts))
+    }
+
+    /// Whether a words search admits exchange `turn` by its own calls: this page shows calls, the exchange is of a
+    /// private place, and its calls hold every asked word ([`crate::ladder::ran::matches`]).
+    fn ran_holds(&self, turn: &str) -> bool {
+        let Some(calls) = self.calls.as_ref().filter(|c| !c.words.is_empty()) else {
+            return false;
+        };
+        let private = exchange::exchange(self.store, turn)
+            .ok()
+            .flatten()
+            .is_some_and(|ex| ex.private);
+        private
+            && crate::ladder::ran::ran(self.store, turn)
+                .ok()
+                .flatten()
+                .is_some_and(|r| crate::ladder::ran::matches(&r, &calls.words))
     }
 
     /// `text`, the whole text of a field of `source`'s record (a node's or a `did` line's, by id and WAL
@@ -546,7 +589,10 @@ impl Lens<'_> {
                     break 'walk;
                 }
                 if self.span.as_ref().is_some_and(|s| !s.holds(r.at_ms))
-                    || self.words.as_ref().is_some_and(|w| !w.contains(&r.turn_id))
+                    || self
+                        .words
+                        .as_ref()
+                        .is_some_and(|w| !w.contains(&r.turn_id) && !self.ran_holds(&r.turn_id))
                 {
                     at = Some(r.cursor());
                     continue;
@@ -1059,6 +1105,10 @@ pub(super) fn write_line(w: &mut Written, l: &HistoryLine, cuts: &Cuts) {
             w.code("\u{bb}");
         }
         (None, None) => w.code(crate::ladder::did::NOT_SUMMARISED),
+    }
+    // The calls are the code's own words, from the turn's own nodes (`ladder::ran`).
+    if let Some(r) = &l.ran {
+        w.code(&format!(" · you ran: {}", flat(r)));
     }
     let labels = (l.labels.as_deref()).map_or_else(String::new, |x| format!(" · {}", flat(x)));
     w.code(&format!("{labels} · {}", flat(&l.handle.0)));

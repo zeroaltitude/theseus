@@ -304,7 +304,7 @@ pub(super) async fn programs(
                 return (String::new(), false);
             };
             match part {
-                "ledger" => ledger::words(&core, &i, &cuts),
+                "ledger" => ledger::words_with(&core, &i, &cuts, class == PlaceClass::Private),
                 _ => spend::words(&core, &i, class, &cuts),
             }
         })

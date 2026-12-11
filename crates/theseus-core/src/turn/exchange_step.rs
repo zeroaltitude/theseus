@@ -139,7 +139,34 @@ pub(super) fn failed(t: &mut Turn<'_>, class: &str) {
         ex.end_ms = Some(theseus_protocol::now_unix_ms());
         ex.stop = Some(format!("failed: {class}"));
         defer(t, exchange_record(&ex).ok());
+        // A failed turn's calls ran too; with no runner here, no call is told apart as a read.
+        ran(t, &ex.turn_id, &|_| false);
     }
+}
+
+/// The turn's own calls (`ladder::ran`, issue 103): written beside its exchange's end in the same frame (no frame
+/// more), and only when it ran a call. They are read by the turn's id, decoding the turn's own nodes and none of the
+/// rest of the session (`Store::nodes_holding`; `tests_tiering` holds a turn's decodes to its new nodes). A turn
+/// whose every call was answered without being judged (one id on two calls, a tool the request did not load) ran
+/// none and has no record. `read` says which tools only read.
+fn ran(t: &Turn<'_>, turn: &str, read: &dyn Fn(&str) -> bool) {
+    if t.tool_calls == 0 {
+        return;
+    }
+    let nodes = match t.tc.store.nodes_holding(t.tc.session_id, turn) {
+        Ok(n) => n,
+        Err(e) => {
+            tracing::warn!(error = %format!("{e:#}"), "a turn's calls were not recorded");
+            return;
+        }
+    };
+    let r = crate::ladder::ran::of_nodes(
+        (turn, t.tc.session_id),
+        nodes.iter().map(|n| &**n),
+        t.tc.scrubber,
+        read,
+    );
+    defer(t, r.and_then(|r| crate::ladder::ran::ran_record(&r).ok()));
 }
 
 impl TurnRunner {
@@ -449,6 +476,11 @@ impl TurnRunner {
         ex.reply = t.said.last().map(|(_, id)| id.clone());
         ex.stop = Some(result.stop_reason.clone());
         defer(t, exchange_record(&ex).ok());
+        let registry = &self.tools.registry;
+        let read = |tool: &str| {
+            (registry.get(tool)).is_some_and(|x| x.class() == theseus_tools::ToolClass::Read)
+        };
+        ran(t, &ex.turn_id, &read);
         let things = t
             .exchange
             .things

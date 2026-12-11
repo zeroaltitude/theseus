@@ -315,6 +315,7 @@ pub(super) fn project(
             reply_begins: None,
             outside,
             labels: None,
+            ran: None,
             quotes: LineQuotes {
                 words,
                 ..LineQuotes::default()

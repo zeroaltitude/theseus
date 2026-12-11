@@ -1481,6 +1481,36 @@ impl Store {
         Ok(found)
     }
 
+    /// A session's nodes whose stored bytes hold `needle`, oldest first, read as [`Self::last_node_holding`] reads:
+    /// in pages of [`NOTE_PAGE`] records, decoding only the nodes whose bytes hold the needle. A turn's own calls,
+    /// read at its end by their turn's id (`ladder::ran`, issue 103), decode the turn's nodes and none of the rest;
+    /// those are kept in the cache, as the next turn reads them.
+    pub fn nodes_holding(
+        &self,
+        session_id: &str,
+        needle: &str,
+    ) -> Result<Vec<Arc<crate::node::Node>>> {
+        let needle = needle.as_bytes();
+        let mut out = Vec::new();
+        let mut after = 0u64;
+        loop {
+            let page = self.inner.scan_scope(session_id, after, NOTE_PAGE)?;
+            let Some(last) = page.last().map(|r| r.position) else {
+                break;
+            };
+            for r in page.iter().filter(|r| r.kind == kinds::NODE) {
+                if needle.is_empty() || r.payload.windows(needle.len()).any(|w| w == needle) {
+                    out.push(self.cache.node(r.position, &r.payload)?);
+                }
+            }
+            if page.len() < NOTE_PAGE {
+                break;
+            }
+            after = last;
+        }
+        Ok(out)
+    }
+
     fn scan_nodes(&self, session_id: &str) -> Result<Vec<(u64, crate::node::Node)>> {
         self.node_records(session_id)?
             .into_iter()

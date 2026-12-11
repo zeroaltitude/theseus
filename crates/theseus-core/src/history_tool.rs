@@ -434,6 +434,7 @@ impl Board {
             Err(e) => return fail(&e),
         };
         let pov = pov_of(&core, tc.session_id, tc.turn_id, tc.dir, tc.class);
+        let calls = calls_for(tc);
         // The one place check of a category's read (`category::refused_in`): none refused today (D2).
         if a.label.is_some() {
             if let Some(why) = category::refused_in(tc.class) {
@@ -446,7 +447,7 @@ impl Board {
             tc.turn_id.to_string(),
         );
         Box::pin(async move {
-            answer(&core, &board, (&session, &turn), &pov, &a)
+            answer_with(&core, &board, (&session, &turn), (&pov, calls), &a)
                 .await
                 .map(|o| {
                     let external = marker(&o);
@@ -455,6 +456,22 @@ impl Board {
                 .map_err(ToolFailure::new)
         })
     }
+}
+
+/// Whether a turn's history shows its exchanges' own tool calls (`ladder::ran`, issue 103): only where the owner's
+/// own tools may run, by the one wall they share (`config_change::wall`): a private place, a turn no other
+/// participant opened or joined (a guest, a bot, a job), the operator's own principal, and no task's session.
+/// Anywhere else a page stays as it was; only the calls are withheld.
+pub(crate) fn calls_for(tc: &crate::toolrun::TurnCtx<'_>) -> bool {
+    crate::config_change::wall::refusal(tc).is_none()
+}
+
+/// A call's `words`, each lower-cased: what a call's digest is matched with (`ladder::ran::matches`).
+fn words_of(a: &HistoryArgs) -> Vec<String> {
+    (a.words.as_deref().unwrap_or_default())
+        .split_whitespace()
+        .map(str::to_lowercase)
+        .collect()
 }
 
 /// Where a turn is anchored: where its message arrived; else where its reply is delivered
@@ -575,12 +592,24 @@ pub(crate) fn turn_lens<'a>(
     )
 }
 
-/// A call's answer, for `session`'s `turn` seen from `pov`.
+/// A call's answer, for `session`'s `turn` seen from `pov`; its lines show no calls (the tests' way in).
+#[cfg(test)]
 pub(crate) async fn answer(
     core: &Arc<Core>,
     board: &Board,
-    (session, turn): (&str, &str),
+    ids: (&str, &str),
     pov: &PointOfView,
+    a: &HistoryArgs,
+) -> Result<ToolOutput, String> {
+    answer_with(core, board, ids, (pov, false), a).await
+}
+
+/// [`answer`], its lines showing their exchanges' own tool calls when `calls` ([`calls_for`]).
+pub(crate) async fn answer_with(
+    core: &Arc<Core>,
+    board: &Board,
+    (session, turn): (&str, &str),
+    (pov, calls): (&PointOfView, bool),
     a: &HistoryArgs,
 ) -> Result<ToolOutput, String> {
     let Anchor::Place(here) = &pov.anchor else {
@@ -591,7 +620,8 @@ pub(crate) async fn answer(
     let used = count(core, &allowance, a);
     let in_view = page::in_view(&core.store, session, here).map_err(|e| format!("{e:#}"))?;
     let scope = self_scope(&core.runner, session)?;
-    let lens = lens_for(core, here, in_view, (Some(session), scope), a, pov.now_ms)?;
+    let mut lens = lens_for(core, here, in_view, (Some(session), scope), a, pov.now_ms)?;
+    lens.calls = calls.then(|| page::Calls { words: words_of(a) });
     let span = lens.span.clone();
     Ok(match read(core, lens, &allowance, used, a).await? {
         Read::OpensUsed { opens } => ToolOutput {
@@ -716,6 +746,7 @@ pub(crate) fn lens_for<'a>(
         cuts: core.tools.scrubber.cuts(),
         page: core.cfg.context.sizes().page,
         exclude,
+        calls: None,
     })
 }
 
@@ -737,6 +768,7 @@ pub(crate) fn open_lens<'a>(
         cuts: runner.tools.scrubber.cuts(),
         page: runner.cfg.context.sizes().page,
         exclude: Default::default(),
+        calls: None,
     })
 }
 

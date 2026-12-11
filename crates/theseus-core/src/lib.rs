@@ -799,6 +799,8 @@ mod tests_tier_work;
 #[cfg(test)]
 mod tests_tiering;
 #[cfg(test)]
+mod tests_tool_recall;
+#[cfg(test)]
 mod tests_tool_words;
 #[cfg(test)]
 mod tests_trim_tokens;

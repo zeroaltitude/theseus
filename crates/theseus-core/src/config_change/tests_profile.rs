@@ -367,13 +367,13 @@ async fn a_message_that_is_not_the_owners_own_input_holds_nothing() {
 }
 
 /// What the family costs a request, deferred as it is: nothing, measured against the same daemon
-/// without the two tools (a deferred tool is counted at a constant and the family's summary is read
+/// without the two tools (the looks given to both, so their self card rule is in both) (a deferred tool is counted at a constant and the family's summary is read
 /// only in the answer to a search), and what loading it by default would add, which is more than
 /// the 400 under which the owner's rule would load it. A bound, not a budget.
 #[test]
 fn the_profile_family_is_deferred_and_adds_nothing_to_a_request() {
     let (with, _a) = super::tests_look::deferred_core(true);
-    let (without, _b) = super::tests_look::deferred_core(false);
+    let (without, _b) = super::tests_look::deferred_core_with(false, true);
     let d = with.tool_defer();
     let dm = d.places.iter().find(|p| p.place == "dm").expect("dm");
     let fam = dm

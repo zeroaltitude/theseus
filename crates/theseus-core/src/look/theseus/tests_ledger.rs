@@ -608,3 +608,67 @@ fn a_search_that_stops_at_its_bound_never_says_no_rows() {
         "{text}"
     );
 }
+
+/// Issue 103: for the owner's turn in a private place, a call's row shows its tool, its command's digest (a
+/// secret in it masked, a vault value scrubbed) and the outcome its turn's `ran` record names; one whose turn
+/// has no record yet says so. Anywhere else the same row shows none of its input.
+#[test]
+fn a_calls_row_shows_its_command_and_outcome_only_to_the_owners_private_turn() {
+    let (c, _dir) = core();
+    let t = now() - 60_000;
+    let push = json!({"argv": ["git", "push", "origin", "feature/tide"]});
+    put(
+        &c,
+        t,
+        "tool.notified",
+        Some("ses_one"),
+        json!({"tool": "proc.run", "input": push, "summary": "run `git push origin feature/tide`",
+               "turn_id": "turn_a", "tool_use_id": "toolu_a"}),
+    );
+    let creds = json!({"argv": ["deploy", "--token", VAULT, "https://u:ghs_InventedInventedInvented01@forge.example/x.git"]});
+    put(
+        &c,
+        t + 1,
+        "tool.notified",
+        Some("ses_one"),
+        json!({"tool": "proc.run", "input": creds, "summary": "run deploy", "turn_id": "turn_b",
+               "tool_use_id": "toolu_b"}),
+    );
+    let rec = crate::ladder::ran::RanLine {
+        turn_id: "turn_a".into(),
+        session_id: "ses_one".into(),
+        calls: vec![crate::ladder::ran::Ran {
+            tool_use_id: "toolu_a".into(),
+            tool: "proc.run".into(),
+            digest: "git push origin feature/tide".into(),
+            outcome: "exit 1".into(),
+            read: false,
+        }],
+        more: 0,
+        at_ms: t,
+    };
+    c.store
+        .append(&[crate::ladder::ran::ran_record(&rec).unwrap()])
+        .unwrap();
+    let i: Input =
+        serde_json::from_value(json!({"what": ["ledger"], "kind": "tool.notified", "since": "1h"}))
+            .unwrap();
+    let cuts = c.tools.scrubber.cuts();
+    let (text, _) = ledger::words_with(&c, &i, &cuts, true);
+    assert!(
+        text.contains("proc.run `git push origin feature/tide`: exit 1"),
+        "{text}"
+    );
+    // A page's line is flat: square brackets read as round ones.
+    assert!(text.contains("proc.run `deploy --token (secret) https://(secret)@forge.example/x.git` (its turn's record of outcomes has none yet)"), "{text}");
+    assert!(!text.contains(VAULT) && !text.contains("ghs_"), "{text}");
+    assert!(
+        text.contains("a call's command only as its masked digest"),
+        "{text}"
+    );
+    let (plain, _) = ledger::words(&c, &i, &cuts);
+    assert!(
+        !plain.contains("git push") && !plain.contains("deploy"),
+        "{plain}"
+    );
+}
