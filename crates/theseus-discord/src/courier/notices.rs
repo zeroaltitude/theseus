@@ -4,6 +4,10 @@
 //! announcements (`theseus_core::outbox::announces`) and every FYI note
 //! (`owner_note::Kind::Fyi`) of a kind on [`INFORMING`]; everything that
 //! needs the owner keeps his DM. With none bound, every post keeps the DM.
+//! The owner's rule (issue 100, 2026-12-11): "async, timed, scheduled" goes
+//! here, conversational stays in the DM; a post that says `"announce": false`
+//! is conversational and keeps the DM whatever its kind and head say
+//! (`docs/design/notify-channel.md`).
 //!
 //! The DM never waits on the notices place:
 //! - an FYI whose write there Discord refuses for good (the channel is gone,
