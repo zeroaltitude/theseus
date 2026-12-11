@@ -144,10 +144,16 @@ pub(super) fn failed(t: &mut Turn<'_>, class: &str) {
     }
 }
 
-/// The turn's own calls (`ladder::ran`, issue 103): read from its kept transcript, written beside its exchange's
-/// end in the same frame (no frame more), and only when it made a call. `read` says which tools only read.
+/// The turn's own calls (`ladder::ran`, issue 103): written beside its exchange's end in the same frame (no frame
+/// more), and only when it ran a call. They are read by the turn's id, decoding the turn's own nodes and none of the
+/// rest of the session (`Store::nodes_holding`; `tests_tiering` holds a turn's decodes to its new nodes). A turn
+/// whose every call was answered without being judged (one id on two calls, a tool the request did not load) ran
+/// none and has no record. `read` says which tools only read.
 fn ran(t: &Turn<'_>, turn: &str, read: &dyn Fn(&str) -> bool) {
-    let nodes = match t.tc.store.transcript(t.tc.session_id) {
+    if t.tool_calls == 0 {
+        return;
+    }
+    let nodes = match t.tc.store.nodes_holding(t.tc.session_id, turn) {
         Ok(n) => n,
         Err(e) => {
             tracing::warn!(error = %format!("{e:#}"), "a turn's calls were not recorded");
@@ -156,7 +162,7 @@ fn ran(t: &Turn<'_>, turn: &str, read: &dyn Fn(&str) -> bool) {
     };
     let r = crate::ladder::ran::of_nodes(
         (turn, t.tc.session_id),
-        nodes.iter().map(|(_, n)| &**n),
+        nodes.iter().map(|n| &**n),
         t.tc.scrubber,
         read,
     );
