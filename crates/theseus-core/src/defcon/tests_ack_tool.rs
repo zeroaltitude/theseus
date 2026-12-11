@@ -88,13 +88,24 @@ fn session(core: &Core, place: &str) -> String {
 
 /// The owner's own turn in `sid`, typed in person.
 async fn owners_turn(core: &Arc<Core>, sid: &str, input: &str) -> TurnSubmitResult {
+    let mark = crate::view_gate::test_mark(&core.runner, sid, true);
+    turn_as(core, sid, input, |s| {
+        s.with_arrival(Some(mark)).from_owner(true)
+    })
+    .await
+}
+
+/// A turn in `sid` whose input arrives as `sink` says.
+async fn turn_as(
+    core: &Arc<Core>,
+    sid: &str,
+    input: &str,
+    sink: impl FnOnce(crate::bus::EventSink) -> crate::bus::EventSink,
+) -> TurnSubmitResult {
     let rec: SessionRecord = core.store.get_session(sid).unwrap().unwrap();
     let (live, _) = core.live_profile();
     let target = core.runner.resolve_target(&live, None, None, None).unwrap();
-    let mark = crate::view_gate::test_mark(&core.runner, sid, true);
-    let sink = crate::bus::EventSink::new(core.bus.clone(), sid, None)
-        .with_arrival(Some(mark))
-        .from_owner(true);
+    let sink = sink(crate::bus::EventSink::new(core.bus.clone(), sid, None));
     core.runner
         .run(TurnRequest {
             prompt: None,
@@ -454,4 +465,106 @@ fn two_first_drawings_of_a_card_get_the_same_frozen_card() {
         !called.load(std::sync::atomic::Ordering::SeqCst),
         "the losing drawing never makes a candidate"
     );
+}
+
+/// The call refused in a turn, before any card: nothing waits, nothing is acknowledged, and the result says why.
+fn refused_here(core: &Core, sid: &str, res: &TurnSubmitResult, says: &str, who: &str) {
+    assert_ne!(res.stop_reason, "awaiting_confirm", "{who}: {res:?}");
+    assert!(
+        core.pending_confirms(sid).unwrap().is_empty(),
+        "{who}: a card was raised"
+    );
+    let results = said(core, sid);
+    assert_eq!(results.len(), 1, "{who}: {results:?}");
+    assert!(results[0].contains(says), "{who}: {}", results[0]);
+    assert!(
+        rows(core, "defcon.acked").is_empty(),
+        "{who}: it acknowledged"
+    );
+}
+
+/// The wall, as `proc.sudo`'s (issue 91; `config_change::tests_wall`'s cases): the owner's own turn in a private place
+/// may call it, a guild channel he trusts included, and nobody else's. Another person's turn in that channel, a task and
+/// a shared channel are each refused before any card; his DM and the terminal ask.
+#[tokio::test]
+async fn only_the_owners_own_private_turn_may_call_it() {
+    let trusted = "channel:900000000000000078";
+    let fresh = || {
+        let dir = crate::scratch::tempdir();
+        let core = rig(dir.path(), call(json!({})));
+        two_hard(&core);
+        core.bind_places(vec![crate::places::BoundPlace {
+            target: format!("discord:{trusted}"),
+            name: "#lab".into(),
+            private: true,
+            ..Default::default()
+        }]);
+        (core, dir)
+    };
+    // His own turn in the channel he trusts asks, as in his DM.
+    let (core, _d) = fresh();
+    let sid = session(&core, trusted);
+    let mark = crate::config_change::tests_wall::mark_of(OWNER, true);
+    let res = turn_as(&core, &sid, "acknowledge them", |s| {
+        s.with_arrival(Some(mark)).from_owner(true)
+    })
+    .await;
+    assert_eq!(res.stop_reason, "awaiting_confirm", "{res:?}");
+    // Another person's turn in it.
+    let (core, _d) = fresh();
+    let sid = session(&core, trusted);
+    let guest = crate::config_change::tests_wall::mark_of(OWNER + 404, false);
+    let res = turn_as(&core, &sid, "acknowledge them", |s| {
+        s.with_arrival(Some(guest))
+    })
+    .await;
+    refused_here(
+        &core,
+        &sid,
+        &res,
+        crate::config_change::wall::OTHERS_TAIL,
+        "a guest",
+    );
+    // A shared channel.
+    let (core, _d) = fresh();
+    let place = "channel:900000000000000077";
+    let sid = session(&core, place);
+    let res = owners_turn(&core, &sid, "acknowledge them").await;
+    refused_here(&core, &sid, &res, "not offered in a shared one", place);
+    // A task's session.
+    let (core, _d) = fresh();
+    let parent = session(&core, "dm:1");
+    let mut rec = SessionRecord::new(SessionKind::Task, None);
+    rec.task = Some(crate::session::TaskOf {
+        parent_session: parent,
+        parent_execution: "exe_none".into(),
+        by: "call_none".into(),
+        target: None,
+        arrangement: None,
+        check: None,
+        notify_done: false,
+    });
+    core.store.put_session(&rec.session_id, &rec).unwrap();
+    let res = owners_turn(&core, &rec.session_id, "acknowledge them").await;
+    refused_here(
+        &core,
+        &rec.session_id,
+        &res,
+        "not for a task's session",
+        "a task",
+    );
+    // His DM and his terminal ask.
+    for place in [Some(format!("dm:{OWNER}")), None] {
+        let (core, _d) = fresh();
+        let sid = match &place {
+            Some(p) => session(&core, p),
+            None => {
+                let r = SessionRecord::new(SessionKind::Conversation, None);
+                core.store.put_session(&r.session_id, &r).unwrap();
+                r.session_id
+            }
+        };
+        let res = owners_turn(&core, &sid, "acknowledge them").await;
+        assert_eq!(res.stop_reason, "awaiting_confirm", "{place:?}: {res:?}");
+    }
 }

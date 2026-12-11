@@ -83,6 +83,11 @@ const OWN_RIGS: &[(&str, &str)] = &[
         "mcp.restart",
         "mcp::tests::restart::the_wall_is_the_owners_own_turn_in_a_private_place",
     ),
+    // Refused at the gate, before any card, as `proc.sudo` is (issue 102).
+    (
+        "defcon.ack",
+        "defcon::tests_ack_tool::only_the_owners_own_private_turn_may_call_it",
+    ),
 ];
 
 /// Each tool this file drives, with an input it takes.
@@ -142,8 +147,6 @@ fn matrix() -> Vec<(&'static str, Value)> {
             json!({"profile": "haiku", "work": "say hello"}),
         ),
         ("ontology.proposals_offer", json!({})),
-        // It asks the owner whatever is open; in his own place the call waits on his card.
-        ("defcon.ack", json!({})),
     ]
 }
 
