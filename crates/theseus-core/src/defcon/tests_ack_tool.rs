@@ -405,3 +405,43 @@ async fn a_signal_the_card_never_showed_is_not_acknowledged() {
     assert!(rows(&core, "defcon.acked").is_empty());
     assert_eq!(core.defcon_status().hard, 2);
 }
+
+/// Review r2's B2: the card is frozen once, whoever draws it first. One drawing is inside its own list's making when a
+/// second begins; the second waits, and both, and the store, get the first's card, never the second's candidate.
+#[test]
+fn two_first_drawings_of_a_card_get_the_same_frozen_card() {
+    use super::ack_tool::{card_of, freeze, Card};
+    let dir = crate::scratch::tempdir();
+    let store = Arc::new(Store::open(&dir.path().join("store")).unwrap());
+    let card = |id: &str| Card {
+        ids: vec![id.into()],
+        body: format!("card {id}"),
+    };
+    let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+    let first = {
+        let (store, a) = (store.clone(), card("A"));
+        std::thread::spawn(move || {
+            freeze(&store, "act_1", move || {
+                entered_tx.send(()).unwrap();
+                release_rx.recv().unwrap();
+                a
+            })
+        })
+    };
+    entered_rx.recv().unwrap();
+    let second = {
+        let (store, b) = (store.clone(), card("B"));
+        std::thread::spawn(move || freeze(&store, "act_1", move || b))
+    };
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    release_tx.send(()).unwrap();
+    let (one, two) = (first.join().unwrap(), second.join().unwrap());
+    assert_eq!(one, Some(card("A")));
+    assert_eq!(
+        two,
+        Some(card("A")),
+        "the second drawing gets the first's card"
+    );
+    assert_eq!(card_of(&store, "act_1"), Some(card("A")));
+}

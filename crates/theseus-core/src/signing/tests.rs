@@ -1317,11 +1317,13 @@ fn a_home_without_the_signing_parts_key_files_is_not_shown_to_be_the_agents() {
     assert!(super::unproven_home(&dir.path().join("other"), std::slice::from_ref(&a)).is_some());
 }
 
-/// Review r1's B1: a refusal names a job only by the daemon's own record of its running wrappers (the pid files it
-/// writes in its state directory, which the mask hides), never by what a process says of itself. Real processes whose
-/// command lines are a wrapper's (`<prog> job-wrapper --spool S --correlation-id ID --`): a forged wrapper started under
-/// the real one names the real one's job, a forged one alone names none, and a pid file naming a process that is not
-/// that job's wrapper (a pid used again) names nothing.
+/// Review r1's and r2's B1: a refusal names a job only by the daemon's own record of its running wrappers (the pid
+/// files it writes in its state directory, which the mask hides), never by what a process says of itself, and a record
+/// counts only for the process born by the time it was written. Real processes whose command lines are a wrapper's
+/// (`<prog> job-wrapper --spool S --correlation-id ID --`): an outer one (`act_g`) and, under it, an inner one that
+/// claims `act_real`. With no pid file neither names a job; the outer's record names `act_g` for the inner; a fresh
+/// record of `act_real` naming the inner names it; the same record made older than the inner process (a pid a dead
+/// wrapper left that the inner took later) does not, and the genuine ancestor's job is named again.
 #[test]
 fn a_refusal_names_a_job_only_by_the_daemons_own_record_of_its_wrapper() {
     use std::process::Command;
@@ -1329,32 +1331,31 @@ fn a_refusal_names_a_job_only_by_the_daemons_own_record_of_its_wrapper() {
     let spool_dir = dir.path().join("spool");
     let spool = theseus_kernel::Spool::open(&spool_dir).unwrap();
     let s = spool_dir.display().to_string();
-    let (real, forged) = (dir.path().join("real"), dir.path().join("forged"));
-    std::fs::create_dir_all(&real).unwrap();
-    std::fs::create_dir_all(&forged).unwrap();
-    let mark = dir.path().join("forged.pid");
-    // The forged wrapper writes its own pid, then waits; the real one starts it, then waits.
+    let (outer, inner_dir) = (dir.path().join("outer"), dir.path().join("inner"));
+    std::fs::create_dir_all(&outer).unwrap();
+    std::fs::create_dir_all(&inner_dir).unwrap();
+    let mark = dir.path().join("inner.pid");
     std::fs::write(
-        forged.join("job-wrapper"),
+        inner_dir.join("job-wrapper"),
         format!("echo $$ > {}\nsleep 30\n:\n", mark.display()),
     )
     .unwrap();
     std::fs::write(
-        real.join("job-wrapper"),
+        outer.join("job-wrapper"),
         format!(
-            "cd {}\nsh job-wrapper --spool {s} --correlation-id planted-text-by-a-job --\n:\n",
-            forged.display()
+            "cd {}\nsh job-wrapper --spool {s} --correlation-id act_real --\n:\n",
+            inner_dir.display()
         ),
     )
     .unwrap();
     let mut wrapper = Command::new("sh")
-        .current_dir(&real)
+        .current_dir(&outer)
         .args([
             "job-wrapper",
             "--spool",
             &s,
             "--correlation-id",
-            "act_real",
+            "act_g",
             "--",
         ])
         .spawn()
@@ -1369,22 +1370,36 @@ fn a_refusal_names_a_job_only_by_the_daemons_own_record_of_its_wrapper() {
         }
         assert!(
             start.elapsed().as_secs() < 10,
-            "the forged wrapper did not start"
+            "the inner wrapper did not start"
         );
         std::thread::sleep(std::time::Duration::from_millis(20));
     };
-    // No pid file yet: no job, though both command lines claim one.
-    assert_eq!(super::job_of(inner, &spool), None);
-    spool.write_pid("act_real", wrapper.id()).unwrap();
+    assert_eq!(
+        super::job_of(inner, &spool),
+        None,
+        "no record: no job, whatever the argv says"
+    );
+    spool.write_pid("act_g", wrapper.id()).unwrap();
+    assert_eq!(super::job_of(inner, &spool).as_deref(), Some("act_g"));
+    spool.write_pid("act_real", inner).unwrap();
     assert_eq!(
         super::job_of(inner, &spool).as_deref(),
         Some("act_real"),
-        "the daemon's wrapper among the ancestors, not the forged id"
+        "a record written after its process was born names it"
     );
-    // A pid file naming a process that is not that job's wrapper names nothing.
-    spool.write_pid("act_other", inner).unwrap();
-    assert_eq!(super::job_of(inner, &spool).as_deref(), Some("act_real"));
-    spool.remove_pid(&"act_real".to_string());
+    // The same record, older than the process it names: a reused pid claiming the recorded id.
+    std::fs::File::options()
+        .write(true)
+        .open(spool.pid_path("act_real"))
+        .unwrap()
+        .set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(60))
+        .unwrap();
+    assert_eq!(
+        super::job_of(inner, &spool).as_deref(),
+        Some("act_g"),
+        "a stale record does not supersede the genuine ancestor"
+    );
+    spool.remove_pid(&"act_g".to_string());
     assert_eq!(super::job_of(inner, &spool), None);
     wrapper.kill().ok();
     wrapper.wait().ok();

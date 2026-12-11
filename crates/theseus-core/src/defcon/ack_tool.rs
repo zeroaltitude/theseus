@@ -9,8 +9,9 @@
 //!   enough to judge (the owner's rule of that week). It is a `post` preview, so Discord sends a list too long for
 //!   the card's message first, as messages of its own, and the card with its buttons last (review r1's B3: a `text`
 //!   preview is cut at 800 characters there).
-//! - **Frozen when it is made** ([`Card`]): the first time the card is drawn, its ids and its words are kept in the
-//!   store under the call's id ([`CARD_KEY`]), and every later drawing is that copy, so what the owner reads cannot
+//! - **Frozen when it is made** ([`Card`], [`freeze`]): the first time the card is drawn, its ids and its words are
+//!   kept in the store under the call's id ([`CARD_KEY`]), once, under a lock (two first drawings get the same card:
+//!   review r2's B2), and every later drawing is that copy, so what the owner reads cannot
 //!   move under him (review r1's B2: the tender reads rows a moment after they are written, so a bound by time alone
 //!   could take in a signal the card never showed).
 //! - **The press is his** ([`judge_card`]): Approve is answered only by the owner in person (his DM, his own
@@ -80,6 +81,29 @@ pub struct Card {
 /// The card kept for the call `call`, if one was.
 pub fn card_of(store: &crate::store::Store, call: &str) -> Option<Card> {
     store.get_meta(&format!("{CARD_KEY}{call}")).ok().flatten()
+}
+
+/// One card frozen at a time, in the daemon: the push's drawing, `confirm.list`'s and the courier's
+/// can each be the first (review r2's B2).
+static FREEZING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// The call `call`'s card, frozen once: under [`FREEZING`], the kept card if there is one, else
+/// `make`'s, kept, then returned. Every caller gets the card that was kept first, never its own
+/// candidate when another's won. None when it cannot be kept.
+pub fn freeze(
+    store: &crate::store::Store,
+    call: &str,
+    make: impl FnOnce() -> Card,
+) -> Option<Card> {
+    let _one = FREEZING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(c) = card_of(store, call) {
+        return Some(c);
+    }
+    let card = make();
+    store.put_meta(&format!("{CARD_KEY}{call}"), &card).ok()?;
+    Some(card)
 }
 
 /// Why the gate asks, at every posture.
@@ -290,24 +314,20 @@ pub fn preview(
         kind: ConfirmPreview::POST.into(),
         body,
     };
-    if let Some(c) = card_of(&core.store, call) {
-        return Some(post(c.body));
-    }
     let i = parse(input).ok()?;
-    let card = match listed(core, i.signal.as_deref(), requested_at_ms) {
-        Ok((level, signals)) => Card {
-            ids: signals.iter().map(|s| s.id.clone()).collect(),
-            body: card_text(level, &signals),
-        },
-        Err(why) => Card {
-            ids: vec![],
-            body: format!("{why}. Approve acknowledges nothing."),
-        },
-    };
     // Kept before it is shown: a card that cannot be kept is not shown, so no press acts on a list nobody kept.
-    core.store
-        .put_meta(&format!("{CARD_KEY}{call}"), &card)
-        .ok()?;
+    let card = freeze(&core.store, call, || {
+        match listed(core, i.signal.as_deref(), requested_at_ms) {
+            Ok((level, signals)) => Card {
+                ids: signals.iter().map(|s| s.id.clone()).collect(),
+                body: card_text(level, &signals),
+            },
+            Err(why) => Card {
+                ids: vec![],
+                body: format!("{why}. Approve acknowledges nothing."),
+            },
+        }
+    })?;
     Some(post(card.body))
 }
 

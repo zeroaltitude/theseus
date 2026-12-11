@@ -1447,9 +1447,12 @@ const ANCESTORS: usize = 32;
 /// The job `pid` runs under: the nearest of its ancestors (itself included) that is one of this
 /// daemon's running job wrappers, by the daemon's own record (`Spool::running`, the pid files the
 /// daemon writes as it spawns each wrapper, in its state directory, which the mask hides from every
-/// job), and still that job's wrapper (`job::wrapper_alive`, so a pid a dead wrapper left that was
-/// used again names nothing). The id is the daemon's own file name, never a process's argv: a
-/// process can call itself a wrapper of any job (review r1's B1). None when no running wrapper is
+/// job). The id is the daemon's own file name, never a process's argv: a process can call itself a
+/// wrapper of any job (review r1's B1). A recorded pid counts only for the process born by the time
+/// its record was written ([`born_by`]: the daemon writes the file just after the spawn, so a pid a
+/// dead wrapper left and another process took later is younger than its file), whose command line
+/// is that job's wrapper's (`job::holder`, `Holder::Wrapper` alone: a process in its exec proves
+/// nothing) (review r2's B1). None when no running wrapper is
 /// among the ancestors, or a process exited before it was read. One directory read and a few
 /// small reads of `/proc/<pid>/stat`, once per refusal.
 fn job_of(pid: u32, spool: &theseus_kernel::spool::Spool) -> Option<String> {
@@ -1474,13 +1477,43 @@ fn job_of(pid: u32, spool: &theseus_kernel::spool::Spool) -> Option<String> {
             return None;
         }
         if let Some(id) = running.get(&at) {
-            if theseus_kernel::job::wrapper_alive(at, id) {
+            let wrapper = matches!(
+                theseus_kernel::job::holder(at, id),
+                theseus_kernel::job::Holder::Wrapper
+            );
+            if wrapper && born_by(at, &spool.pid_path(id)) {
                 return Some(id.clone());
             }
         }
         at = parent_of(at)?;
     }
     None
+}
+
+/// How much later than its record a recorded wrapper may seem to have started: the process's start is
+/// counted in clock ticks (10 ms) and its age read from `/proc/uptime` (10 ms).
+const BORN_SLACK_MS: u64 = 50;
+
+/// Whether `pid` was born by the time `record` (its pid file) was last written: its age is at least
+/// the file's, less [`BORN_SLACK_MS`]. Both ages are read now, so no boot time is needed. False when
+/// either cannot be read.
+fn born_by(pid: u32, record: &Path) -> bool {
+    let Ok(written) = std::fs::metadata(record).and_then(|m| m.modified()) else {
+        return false;
+    };
+    let file_ms = std::time::SystemTime::now()
+        .duration_since(written)
+        .map_or(0, |d| d.as_millis() as u64);
+    let (Some(now), Some(start)) = (now_ticks(), started(pid)) else {
+        return false;
+    };
+    // SAFETY: sysconf has no preconditions.
+    let hz = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
+    if hz <= 0 {
+        return false;
+    }
+    let proc_ms = now.saturating_sub(start) * 1000 / hz as u64;
+    proc_ms + BORN_SLACK_MS >= file_ms
 }
 
 /// `pid`'s parent, as `/proc/<pid>/stat` gives it (the field after the state, counted from the
