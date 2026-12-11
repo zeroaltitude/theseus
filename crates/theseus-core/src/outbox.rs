@@ -1755,6 +1755,7 @@ mod tests {
         "rsi/digest/notice.rs",
         "rsi/narrow.rs",
         "rsi/pr.rs",
+        "rsi/revert/doing.rs",
         "rule_notice.rs",
         "sweep_notice.rs",
         "turn/admission.rs",

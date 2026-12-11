@@ -47,9 +47,11 @@ mod tests {
             json!({"kind": "disk", "state": state, "left": left, "free_mb": 4000,
                 "total_mb": 100000, "warn_mb": 5120, "floor_mb": 1024})
         };
+        // Issue 100: a warning that stops nothing is an FYI, so it goes to the notify channel; below
+        // the floor jobs stop, an Alert in the DM.
         assert_eq!(
             disk_note(&body("low", json!("ok"))),
-            "⚠️ Alert · The disk is low\nfree space under the state dir: 4,000 MB free of \
+            "ℹ️ FYI · The disk is low\nfree space under the state dir: 4,000 MB free of \
              100,000 MB (health warns below 5,120 MB)"
         );
         assert_eq!(
