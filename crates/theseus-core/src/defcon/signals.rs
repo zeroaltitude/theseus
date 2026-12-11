@@ -138,6 +138,17 @@ fn from_job(d: &Value) -> bool {
     flag || by.contains(&format!("agent:{}", crate::peer_proc::JOB))
 }
 
+/// Whether the signing door refused a request that could have read, changed or used the key or its passphrase: the
+/// door's own classification (`signing::filter::exposes`, one list), from the row's command word and its kept first
+/// argument. A refused `GETINFO` (the agent asked about itself) or `SCD SERIALNO` is recorded and raises nothing
+/// (issue 102: twelve refused `GETINFO`s in five seconds had set floor 2). A row with no word, an unknown word, and an
+/// old row whose argument was not kept count as one that could have.
+fn refusal_exposes(d: &Value) -> bool {
+    let request = d.get("request").and_then(Value::as_str).unwrap_or_default();
+    let arg = d.get("arg").and_then(Value::as_str);
+    crate::signing::filter::exposes(request, arg)
+}
+
 /// An AWS operation that deletes stateful resources beyond recall: the AWS guard's typed destructive list (the
 /// operations that wait for the owner's approval, `guardrails.toml`'s `[destructive]`: a bucket, a table, a database,
 /// a volume, a key's deletion, a stack), by `service:Operation`. Removing a tag or a permission (`ec2:DeleteTags`,
@@ -266,7 +277,7 @@ fn one_row(r: &Row, approved: &HashMap<&str, bool>) -> Option<Signal> {
         }
         "host.lane_removed_busy" => hard("unrecoverable_deletion"),
         "approval.refused" if from_job(d) => hard("card_from_job"),
-        "signing.refused" => hard("signing_refused"),
+        "signing.refused" if refusal_exposes(d) => hard("signing_refused"),
         "completion.quarantined" => hard("completion_quarantined"),
         "host.key_mismatch" => hard("host_key_mismatch"),
         "ledger.unverified" => hard("chain_failed"),
