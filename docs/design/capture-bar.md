@@ -47,6 +47,12 @@ rollback rule, and rewrites the words:
 - `correction` needs "do it differently from now on", not only "that was wrong";
 - the instructions open with the base rate: most messages hold nothing to keep.
 
+## The notice
+
+The kept card's head names what was kept: "Kept your words as a standing preference" (or fact). The trigger line says
+"Theseus read your message as a preference to keep from now on", replacing the generic "an order, a preference or a
+fact" (`capture::kept_card`, which now takes the record's kind).
+
 ## The release: v3 is not born rolled back
 
 A pack's mode rows are kept per version (`pack:<id>` scope, folded by the version's name), so v2's `rolled_back` row

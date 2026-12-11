@@ -123,6 +123,43 @@ fn between_half_and_the_act_bar_it_is_asked_and_not_kept() {
     }
 }
 
+/// The kept card's head names what was kept (issue 101), not "an order, a
+/// preference or a fact"; the ask for the confirm band says why it asks.
+#[test]
+fn the_kept_card_names_the_kind_and_the_unsure_ask_says_why() {
+    let pref = kept_card(
+        StandingKind::Preference,
+        "📌 Kept as a standing preference: x",
+    );
+    let first = pref.lines().next().unwrap();
+    assert!(
+        first.contains("Kept your words as a standing preference"),
+        "{first}"
+    );
+    assert!(!pref.contains("an order, a preference or a fact"), "{pref}");
+    let fact = kept_card(StandingKind::Fact, "📌 Kept as a standing fact: y");
+    assert!(
+        fact.lines()
+            .next()
+            .unwrap()
+            .contains("Kept your words as a standing fact"),
+        "{fact}"
+    );
+    assert!(fact.contains("as a fact to keep"), "{fact}");
+    assert!(crate::owner_note::is_headed(&pref), "{pref}");
+    let ask = ask_line(
+        StandingKind::Fact,
+        &StandingScope::Everywhere,
+        "unsure",
+        "I live in Lisbon",
+    );
+    assert!(
+        ask.starts_with("📌 Keep as a standing fact everywhere?"),
+        "{ask}"
+    );
+    assert!(ask.contains("not sure enough"), "{ask}");
+}
+
 #[test]
 fn below_half_nothing_is_kept_or_asked() {
     let st = State::default();

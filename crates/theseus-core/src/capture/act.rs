@@ -83,7 +83,7 @@ struct Ctx<'a> {
 }
 
 impl Core {
-    /// `directive.v2`'s judgment of a message, acted on. A judgment that is
+    /// `directive.v3`'s judgment of a message, acted on. A judgment that is
     /// not live, or that names nothing, does nothing. A failure is logged and
     /// changes no turn. Blocking: it runs in the inbound point's task, off
     /// every turn's path.
@@ -258,7 +258,7 @@ impl Core {
         // CLI's and the web UI's too, which hear the narrative line as well. The card carries
         // his own words, so it is his DM's alone: `standing_card` is no informing kind, and
         // never goes to a notices place, which may be shared.
-        let body = json!({"kind": "standing_card", "text": super::kept_card(&notice),
+        let body = json!({"kind": "standing_card", "text": super::kept_card(kind, &notice),
             "card": {"mode": "kept", "id": rec.id}});
         let post = Some(self.outbox.stage_to_operator(Some(&m.session), body)?);
         let done = Done::Kept(rec.id.clone());

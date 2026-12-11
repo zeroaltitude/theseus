@@ -8,8 +8,8 @@
 //! bar moved to 0.75 on 2026-12-11, issue 101):
 //!
 //! - **the act band, 0.75 and up**: a preference, a fact or a correction is
-//!   kept as a standing record (source `capture:<node>`), with a notice and an
-//!   undo (`standing.revoke` ends the record). Its
+//!   kept as a standing record (source `capture:<node>`), with a notice that
+//!   names what was kept and an undo (`standing.revoke` ends the record). Its
 //!   scope is the one Jev judged when it is sure of it, else where the words
 //!   were said (a Discord place, else the session).
 //! - **the confirm band, 0.50 to 0.75**: asked (keep, keep everywhere, or not
@@ -314,12 +314,20 @@ pub fn kept_line(kind: StandingKind, scope: &StandingScope, surface: &str, line:
     )
 }
 
-/// The DM's card for a kept record (theseus-x8b9k): its line under the head.
-pub fn kept_card(line: &str) -> String {
+/// The DM's card for a kept record (theseus-x8b9k): its line under the head,
+/// which names what was kept (issue 101).
+pub fn kept_card(kind: StandingKind, line: &str) -> String {
     crate::owner_note::note(
         crate::owner_note::Kind::Fyi,
-        "Kept your words as a standing record",
-        "Theseus read your message as an order, a preference or a fact to keep",
+        &format!("Kept your words as a standing {}", kind.name()),
+        &format!(
+            "Theseus read your message as {} {} to keep from now on",
+            match kind {
+                StandingKind::Order => "an",
+                _ => "a",
+            },
+            kind.name()
+        ),
         line,
     )
 }
