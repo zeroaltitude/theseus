@@ -12,7 +12,7 @@ fn v13() -> std::sync::Arc<Pack> {
 }
 
 fn v14() -> std::sync::Arc<Pack> {
-    by_name("route.v14").expect("route.v14 is embedded")
+    crate::pack::retired("route.v14").expect("route.v14 is retired, its file kept")
 }
 
 fn means<'a>(p: &'a Pack, option: &str) -> &'a str {
@@ -108,13 +108,14 @@ fn route_v14s_parent_says_an_unsure_answer_leans_up_to_sonnet() {
     assert!(parent.contains("this question's no-match, so an answer under the bar runs it"));
 }
 
-/// The cases (VERSION 7) declare route.v14 and read as they did for route.v13: the same cases, labels and `must`
-/// list. W22 (the hardest design) is a `must` labelled Fable at max, W50 (unsolved after Opus tried it twice)
+/// The cases (VERSION 7) declared route.v14 and read as they did for route.v13: the same cases, labels and `must`
+/// list. VERSION 8 declares route.v15 (issue 101, part 2), read by route.v14 as it read VERSION 7, with the focus cases
+/// added and nothing moved. W22 (the hardest design) is a `must` labelled Fable at max, W50 (unsolved after Opus tried it twice)
 /// Fable, and W42 (a design among two named indexes) Opus.
 #[test]
 fn the_cases_declare_route_v14_and_moved_no_label() {
     let s = CaseSet::parse(V10, &v14()).unwrap();
-    assert_eq!(s.pack, "route.v14");
+    assert_eq!(s.pack, "route.v15");
     let old = CaseSet::parse(V10, &v13()).unwrap();
     assert_eq!(old.cases, s.cases);
     let case = |id: &str| s.cases.iter().find(|c| c.id == id).unwrap();

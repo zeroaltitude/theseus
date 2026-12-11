@@ -1013,6 +1013,9 @@ impl TurnRunner {
                 .map(super::tier::InjectionBudget::row),
             ran,
             open,
+            model_probabilities: verdict
+                .filter(|v| v.model.is_some())
+                .and_then(|v| self.judge.odds(&v.judgment)),
         });
         let prior = t.route.result.take();
         let persona_shown = prior.and_then(|r| r.persona);

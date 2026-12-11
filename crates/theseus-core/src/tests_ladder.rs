@@ -620,7 +620,7 @@ async fn each_adopted_rule_fires_on_its_events_and_not_on_a_near_miss() {
     type Event = fn(String) -> CanaryEvent;
     let cases: [(&str, usize, Event, &str); 4] = [
         (
-            "route.v14",
+            "route.v15",
             5,
             |day| CanaryEvent::Pinned { day },
             "pins_per_day",
@@ -815,7 +815,7 @@ async fn max_mode_shadow_caps_every_pack_after_a_restart() {
     let c = core_at(dir.path(), None, |_| {});
     c.pack_promote(&promote("loop.v2", "canary", Some(1.0)), "cli")
         .unwrap();
-    c.pack_promote(&promote("classify.v5", "live", None), "cli")
+    c.pack_promote(&promote("classify.v6", "live", None), "cli")
         .unwrap();
     drop(c);
     let c = core_at(dir.path(), None, |cfg| {
@@ -883,10 +883,10 @@ async fn a_canary_judgment_records_its_arm() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_three_live_packs_are_adopted_once_after_serving() {
     let dir = tempfile::tempdir().unwrap();
-    let live = ["route.v14", "rerank.v1", SECURITY_PACK];
+    let live = ["route.v15", "rerank.v1", SECURITY_PACK];
     let why = |p: &str| {
         match p {
-        "route.v14" => "decision of 2026-12-02 15:43: an unsure answer leans up to Sonnet, and the hardest work goes to Fable before Opus at its utmost effort; a new compiled version goes live on landing (docs/development.md)",
+        "route.v15" => "decision of 2026-12-11 10:29 (issue 101): the judges read this conversation first (HERE) and other places as background (EVERYWHERE), as the context system does; a new compiled version goes live on landing (docs/development.md)",
         SECURITY_PACK => WHY_SECURITY_V5,
         _ => "decision of 2026-10-04",
     }

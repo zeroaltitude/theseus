@@ -56,10 +56,10 @@ fn the_rollback_rules_no_production_code_can_feed_are_exactly_these() {
     assert_eq!(
         declared, 10,
         "the embedded packs declare 10 rollback rules in all (15 left with the versions issue 44 retired, 3 with route.v10 in issue 46, \
-         route.v12 declares two where route.v11 declared three, classify.v5 none where classify.v4 declared one, \
+         route.v12 declares two where route.v11 declared three, classify.v5 and classify.v6 none where classify.v4 declared one, \
          loop.v2 one where loop.v1 declared four, and undo.v2 one where undo.v1 declared two (undo.v3, issue 97, the same one); security.v4 declares \
          the two its pack's adoption gave security.v3, which declared none, both fed; and security.v5, the gate's \
-         since issue 77, declares v4's two, both fed; directive.v3, capture's since issue 101, declares directive.v2's one beside it)"
+         since issue 77, declares v4's two, both fed; directive.v3, capture's since issue 101, declares directive.v2's one beside it; route.v15, issue 101's second part, route.v14's two)"
     );
     assert_eq!(
         dead, expected,

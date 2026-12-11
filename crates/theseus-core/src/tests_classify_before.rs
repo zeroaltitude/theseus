@@ -1,4 +1,5 @@
-//! A message judged by `classify.v4` just before the build that made `classify.v5` the wired version (issue 46)
+//! A message judged by `classify.v5` just before the build that made `classify.v6` the wired version (issue 101,
+//! part 2; the same holds for `classify.v4` and `classify.v5` at issue 46)
 //! still gives its answers to every reader that looks a message's classify judgment up: the exchange row's
 //! judged answers, the task its words addressed, and the offer of a task. Those readers once compared the
 //! judgment's pack with the wired name only, so a repoint would have dropped that message's answers.
@@ -56,7 +57,7 @@ fn noul(question: &str, p: f64) -> AnswerRecord {
     }
 }
 
-/// A live `classify.v4` judgment of `NODE`, as the sink wrote it before the upgrade.
+/// A live `classify.v5` judgment of `NODE`, as the sink wrote it before the upgrade.
 fn v4_judgment() -> Judgment {
     let answers = vec![
         choice("kind", "new_ask", &["new_ask", "follow_up", "other"]),
@@ -64,7 +65,7 @@ fn v4_judgment() -> Judgment {
         noul("offer_task", 0.97),
     ];
     serde_json::from_value(json!({
-        "id": "jdg_classify_before", "pack": "classify.v4", "version": 4, "pack_sha256": "00",
+        "id": "jdg_classify_before", "pack": "classify.v5", "version": 5, "pack_sha256": "00",
         "point": "inbound", "mode": "live", "model": "jev-1.13.0", "answered_by": "jev-1.13.0",
         "model_drift": false,
         "state": {"sha256": "00", "bytes": 2, "tokens": 1, "cap_tokens": 3000, "builder": "inbound",

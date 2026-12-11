@@ -29,11 +29,14 @@ pub const LOOP_VERSION: u32 = 1;
 pub const SECURITY_VERSION: u32 = 1;
 /// `security.v2`'s builder (module `security2`).
 pub const SECURITY2_VERSION: u32 = 1;
-pub const INBOUND_VERSION: u32 = 1;
+/// Version 2 (issue 101, part 2): the state gains `here` (module `here`), and the core takes
+/// `previous_human_message`, `last_reply` and `minutes_since_last_message` from HERE alone.
+pub const INBOUND_VERSION: u32 = 2;
 /// The three slices of the inbound input the route family reads, each its own state
 /// (module `slices`, theseus-h66v4.6). Version 2 of the route and effort slices (route.v13,
-/// effort.v2) adds `objective`, and the route slice `previous_turn`.
-pub const ROUTE_SLICE_VERSION: u32 = 2;
+/// effort.v2) adds `objective`, and the route slice `previous_turn`. Version 3 of the route slice (issue 101,
+/// part 2) adds `here` and `everywhere`, as `INBOUND_VERSION` 2 does.
+pub const ROUTE_SLICE_VERSION: u32 = 3;
 pub const EFFORT_SLICE_VERSION: u32 = 2;
 pub const WORK_SLICE_VERSION: u32 = 1;
 /// `undo.v1`'s builder (module `undo`, theseus-p5kln).
@@ -291,6 +294,10 @@ mod job;
 pub use job::{job, job_input, JobInput, JobKind};
 mod persona;
 pub use persona::{PersonaInput, ThreadNow, TurnInput, PERSONAS as PERSONA_OPTIONS};
+mod here;
+pub use here::{
+    ElsewhereLine, HereInput, HereLine, EVERYWHERE_LINES, HERE_EXCHANGES, HERE_NONE, HERE_UNREAD,
+};
 
 /// The `inbound` state's input, shared by `classify.v1`, `classify.v2` and
 /// `role.v1`, so their states are byte-identical and they ride one request.
@@ -308,6 +315,15 @@ pub struct InboundInput {
     pub last_reply: Option<String>,
     #[serde(default)]
     pub minutes_since_last_message: Option<u64>,
+    /// HERE (issue 101, part 2): the place's own newest exchanges before the message, oldest first, and the
+    /// one source of the three fields above. Absent from a state built before it (and from one whose input
+    /// has none), so such a state is byte for byte the one before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub here: Option<HereInput>,
+    /// EVERYWHERE (issue 101, part 2): the newest exchanges of other places, oldest first, each labelled
+    /// with its place; left out when there are none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub everywhere: Vec<ElsewhereLine>,
     #[serde(default)]
     pub live_tasks: Vec<TaskInput>,
     /// The live threads, most recent first; left out of the state, and the
@@ -1001,8 +1017,8 @@ fn security_fields(
 
 /// The `inbound` state for `classify.v1` and `role.v1`: the message, who
 /// sent it and where, the previous human message and the last reply
-/// (trimmed), the live tasks, the minutes since the last message, and the
-/// current role. Its dynamic items: the live tasks (for `addressed_task`)
+/// (trimmed), the minutes since the last message, the place's own newest
+/// exchanges (`here`), the live tasks, and the current role. Its dynamic items: the live tasks (for `addressed_task`)
 /// and the roles table (for `role`).
 pub fn inbound(i: &InboundInput, cap: u64, scrub: &dyn Scrub) -> Prepared {
     let c = Clipper::new(scrub);
@@ -1033,6 +1049,8 @@ pub fn inbound(i: &InboundInput, cap: u64, scrub: &dyn Scrub) -> Prepared {
     if let Some(m) = i.minutes_since_last_message {
         b.scalar("minutes_since_last_message", m);
     }
+    // HERE only: EVERYWHERE rides the route slice alone (module `here`).
+    here::here(&mut b, &c, cap, i);
     let task_items: Vec<Value> = tasks
         .iter()
         .map(|t| {
@@ -1382,7 +1400,7 @@ pub(crate) mod tests {
     }
 
     /// The `inbound` fixture with three live threads, which backs
-    /// classify.v5's golden request (theseus-98bz.9; classify.v4's before issue 46).
+    /// classify.v6's golden request (theseus-98bz.9; classify.v4's before issue 46, classify.v5's before issue 101).
     fn threads_fixture() -> String {
         std::fs::read_to_string(format!(
             "{}/fixtures/inputs/inbound.threads.json",
@@ -1411,7 +1429,7 @@ pub(crate) mod tests {
             "classify.v2",
             "classify.v3",
             "classify.v4",
-            "classify.v5",
+            "classify.v6",
             "route.v5",
             "continue.v1",
             "categorize.v1",
@@ -1455,8 +1473,8 @@ pub(crate) mod tests {
             let (_, prepared) = match p.name().as_str() {
                 "route.v6" | "route.v7" | "route.v8" => prepared_from(p, &names_fixture()),
                 "onto.v2" => prepared_from(p, &onto_fixture()),
-                // classify.v5 asks no `thread` or `scope`, even with live threads in its input.
-                "classify.v5" => prepared_from(p, &threads_fixture()),
+                // classify.v6 asks no `thread` or `scope`, even with live threads in its input.
+                "classify.v6" => prepared_from(p, &threads_fixture()),
                 name => prepared(name),
             };
             let questions = p
@@ -1758,6 +1776,26 @@ pub(crate) mod tests {
                     previous_human_message: Some(big.clone()),
                     last_reply: Some(big.clone()),
                     minutes_since_last_message: Some(1),
+                    here: Some(HereInput {
+                        lines: (0..2_000)
+                            .map(|_| HereLine {
+                                minutes_ago: 1,
+                                who: big.clone(),
+                                said: big.clone(),
+                                reply: Some(big.clone()),
+                            })
+                            .collect(),
+                        unread: false,
+                    }),
+                    everywhere: (0..2_000)
+                        .map(|_| ElsewhereLine {
+                            place: big.clone(),
+                            minutes_ago: 1,
+                            who: big.clone(),
+                            said: big.clone(),
+                            did: Some(big.clone()),
+                        })
+                        .collect(),
                     live_tasks: (0..2_000)
                         .map(|i| TaskInput {
                             id: format!("t{i}"),

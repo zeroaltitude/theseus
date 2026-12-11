@@ -274,9 +274,9 @@ async fn a_turn_that_ends_with_no_tool_calls_is_judged_once_in_shadow() {
         [
             "loop.v2: shadow",
             "security.v5: live (owner: decision of 2026-12-06 00:29 (issue 77): the command labels told at their notice bar catch more of what they mean, at the precision they had, measured on the owner's real calls and a held-out half; a new compiled version goes live on landing (docs/development.md))",
-            "classify.v5: off",
+            "classify.v6: off",
             "split.v1: off",
-            "route.v14: off (the config's ceiling; on the ladder: live (owner: decision of 2026-12-02 15:43: an unsure answer leans up to Sonnet, and the hardest work goes to Fable before Opus at its utmost effort; a new compiled version goes live on landing (docs/development.md)))",
+            "route.v15: off (the config's ceiling; on the ladder: live (owner: decision of 2026-12-11 10:29 (issue 101): the judges read this conversation first (HERE) and other places as background (EVERYWHERE), as the context system does; a new compiled version goes live on landing (docs/development.md)))",
         "directive.v3: off (the config's ceiling; on the ladder: live (owner: decision of 2026-12-11 (issue 101): a question is never a standing record, and a record is kept only at 0.75 and up, asked below; a new compiled version goes live on landing (docs/development.md)))",
         "onto.v2: off",
         "same_thing.v1: live",
@@ -493,9 +493,9 @@ async fn an_off_judge_or_pack_calls_nothing() {
         [
             "loop.v2: off",
             "security.v5: live (owner: decision of 2026-12-06 00:29 (issue 77): the command labels told at their notice bar catch more of what they mean, at the precision they had, measured on the owner's real calls and a held-out half; a new compiled version goes live on landing (docs/development.md))",
-            "classify.v5: off",
+            "classify.v6: off",
             "split.v1: off",
-            "route.v14: off (the config's ceiling; on the ladder: live (owner: decision of 2026-12-02 15:43: an unsure answer leans up to Sonnet, and the hardest work goes to Fable before Opus at its utmost effort; a new compiled version goes live on landing (docs/development.md)))",
+            "route.v15: off (the config's ceiling; on the ladder: live (owner: decision of 2026-12-11 10:29 (issue 101): the judges read this conversation first (HERE) and other places as background (EVERYWHERE), as the context system does; a new compiled version goes live on landing (docs/development.md)))",
         "directive.v3: off (the config's ceiling; on the ladder: live (owner: decision of 2026-12-11 (issue 101): a question is never a standing record, and a record is kept only at 0.75 and up, asked below; a new compiled version goes live on landing (docs/development.md)))",
         "onto.v2: off",
         "same_thing.v1: live",

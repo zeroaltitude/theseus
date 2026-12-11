@@ -11,7 +11,7 @@
 //! keeps them, read beside each file's own (`rules::rules_of`); a rule a
 //! pack's file declares itself wins over the table's of the same kind, so
 //! the table's number is the one for a version whose file names none
-//! (route.v14 names its own 5 pins a day). Each is a day's brake: its
+//! (route.v14 and route.v15 name their own 5 pins a day). Each is a day's brake: its
 //! rollback lapses at the next local midnight.
 
 use theseus_judge::learn::RollbackRule;
@@ -40,12 +40,12 @@ pub struct Adopted {
 /// (`route.v1` to `route.v8`) were adopted the same way; their rows are in the
 /// store, and the build no longer embeds them (`route.v5` to `route.v8` were
 /// retired in issue 44, `route.v10` and `route.v11` in issue 46, `route.v12` by route.v13,
-/// `route.v13` by route.v14). A stored adoption of a retired version is checked by its own
+/// `route.v13` by route.v14, `route.v14` by route.v15). A stored adoption of a retired version is checked by its own
 /// file's rules (`rules::rules_of`).
 pub const ADOPTED: &[Adopted] = &[
     Adopted {
-        pack: "route.v14",
-        why: WHY_ROUTE_V14,
+        pack: "route.v15",
+        why: WHY_ROUTE_V15,
     },
     Adopted {
         pack: "rerank.v1",
@@ -64,9 +64,16 @@ pub const ADOPTED: &[Adopted] = &[
 /// `route.v14`'s adoption row's reason: the owner's decision of 2026-12-02
 /// 15:43, and the standing rule that a new compiled version of a judgment
 /// pack goes live on landing (`docs/development.md`, "Self-improvement").
-/// (`route.v13`'s stored row keeps its own reason.)
+/// (`route.v13`'s stored row keeps its own reason.) Its own stored row keeps this one.
 pub const WHY_ROUTE_V14: &str = "decision of 2026-12-02 15:43: an unsure answer leans up to Sonnet, and the hardest work goes to Fable before Opus at its utmost effort; a new compiled version goes live on landing (docs/development.md)";
 
+/// `route.v15`'s adoption row's reason (issue 101, part 2): the owner's word of
+/// 2026-12-11 10:29 to 10:34 that the judges see the current conversation
+/// weighted higher, the inbound state following the context system (HERE and
+/// EVERYWHERE), folded into issue 101's branch; and the standing rule that a
+/// new compiled version goes live on landing. route.v14's stored row keeps its
+/// own reason.
+pub const WHY_ROUTE_V15: &str = "decision of 2026-12-11 10:29 (issue 101): the judges read this conversation first (HERE) and other places as background (EVERYWHERE), as the context system does; a new compiled version goes live on landing (docs/development.md)";
 /// `security.v5`'s adoption row's reason (issue 77): the owner's decision of
 /// 2026-12-06 00:29, that the command labels be told at notice bars that catch
 /// more of what they mean at the precision they had, measured on his real calls

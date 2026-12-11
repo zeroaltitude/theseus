@@ -49,16 +49,17 @@ use crate::node::{Body, Node, Origin};
 use crate::places::PlaceClass;
 use crate::trace::Trace;
 
-/// CLASSIFY (§2.4), at `inbound`: `classify.v5` since issue 46, `classify.v4`
+/// CLASSIFY (§2.4), at `inbound`: `classify.v6` since issue 101 (part 2: the conversation so far is
+/// `here`, this place's own exchanges); `classify.v5` since issue 46, `classify.v4`
 /// without the `thread` and `scope` questions, which no turn could ask once
 /// threads were narrowed to explicit addresses; v3 added the `offer_task`
 /// question (theseus-bh3t.5), which finds work described for later.
 /// `classify.v2` to `classify.v4` are retired (`pack::RETIRED`), their
 /// judgments still read.
-pub const CLASSIFY_PACK: &str = "classify.v5";
-/// The classify version [`CLASSIFY_PACK`] replaced (issue 46). A message judged
+pub const CLASSIFY_PACK: &str = "classify.v6";
+/// The classify version [`CLASSIFY_PACK`] replaced (issue 101, part 2; `classify.v4` before it, issue 46). A message judged
 /// by it just before the upgrade keeps its answers: [`reads_as_classify`].
-pub const CLASSIFY_BEFORE: &str = "classify.v4";
+pub const CLASSIFY_BEFORE: &str = "classify.v5";
 
 /// Whether a judgment of `pack` is the classify judgment a reader takes a
 /// message's answers from: the wired version's, or the one it replaced, for a
@@ -71,16 +72,18 @@ pub fn reads_as_classify(pack: &str) -> bool {
 pub const OFFER_QUESTION: &str = "offer_task";
 /// ROUTE (25e), at `inbound`, in a request of its own beside the batch:
 /// live.
-/// The acting route pack: `route.v14` (the owner, 2026-12-02 15:43), where Jev chooses
+/// The acting route pack: `route.v15` (issue 101, part 2, the owner's 2026-12-11 10:29: the work of this
+/// conversation, `here`, first, and other places, `everywhere`, as background), with route.v14's options, bars
+/// and rules. route.v14 (the owner, 2026-12-02 15:43), where Jev chooses
 /// the model directly (`effort.v2`, `work.v1` and `split.v1` are asked beside it), live
 /// at once with its own rollback rules (the ladder's adoption row, `judge::ladder::adopt`).
 /// It is `route.v13` (no default model: cheap models for trivial work, Opus and Fable for
 /// the hard work their blocks name, a short reply judged by the work it continues, no
 /// `deepseek_flash` option) with the hardest work on Fable before Opus at its utmost
 /// effort, and a `parent` that says an unsure answer leans up to Sonnet
-/// (`routing::model::unsure_up`). `route.v13` and earlier are retired (`pack::RETIRED`),
+/// (`routing::model::unsure_up`). `route.v14` and earlier are retired (`pack::RETIRED`),
 /// their judgments still read, and the ladder never runs them again.
-pub const ROUTE_PACK: &str = "route.v14";
+pub const ROUTE_PACK: &str = "route.v15";
 /// DIRECTIVE (theseus-slvl.5), at `inbound`, batched with `classify.v1` and
 /// `role.v1` (no request of its own), live: asked only for the owner's own
 /// message in a place only the owner writes in (`Inbound.capture`).
@@ -128,6 +131,22 @@ pub const PACKS: [&str; 5] = [
 /// Whether `pack` is `onto.v1` or a learned version standing in its place.
 pub(super) fn is_onto(pack: &Pack) -> bool {
     pack.name().starts_with("onto.")
+}
+
+/// How many route judgments' `model` probabilities the service keeps for their `route.decided` rows: far
+/// more than are ever between a judgment and its row (a turn's wait, a late verdict's next message, a
+/// task's checkpoints).
+pub const ODDS_KEPT: usize = 512;
+
+/// Every option's probability of a route judgment's `model` answer, in the question's order: what Jev
+/// answered, whatever the bars did with it.
+pub fn model_odds(j: &theseus_judge::Judgment) -> Option<Vec<(String, f64)>> {
+    match &j.answer("model")?.answer {
+        theseus_judge::Answer::Choice { probabilities, .. } if !probabilities.is_empty() => {
+            Some(probabilities.clone())
+        }
+        _ => None,
+    }
 }
 
 /// What a turn waits on for `route.v1`'s verdict: `None` when Jev gave none
@@ -604,6 +623,27 @@ impl JudgeService {
         }
     }
 
+    /// Keeps the route pack's `model` probabilities of `judgments` for their `route.decided` row.
+    pub(crate) fn keep_odds(&self, judgments: &[theseus_judge::Judgment]) {
+        let mut kept = self.odds.lock().unwrap_or_else(|e| e.into_inner());
+        for j in judgments.iter().filter(|j| j.pack == ROUTE_PACK) {
+            let Some(odds) = model_odds(j) else { continue };
+            kept.push_back((j.id.clone(), odds));
+            while kept.len() > ODDS_KEPT {
+                kept.pop_front();
+            }
+        }
+    }
+
+    /// The `model` probabilities of route judgment `judgment`, if it is among the newest kept.
+    pub fn odds(&self, judgment: &str) -> Option<Vec<(String, f64)>> {
+        let kept = self.odds.lock().unwrap_or_else(|e| e.into_inner());
+        kept.iter()
+            .rev()
+            .find(|(id, _)| id == judgment)
+            .map(|(_, o)| o.clone())
+    }
+
     /// Whether Jev's breaker is open now: a live verdict would not come, so
     /// the turn does not wait for one.
     pub fn breaker_open(&self) -> bool {
@@ -765,6 +805,13 @@ impl JudgeService {
             .collect();
         let live_tasks = self.live_tasks(&msg.kernel, &msg.execution_id);
         let mut input = input(&nodes, msg, live_tasks);
+        // HERE and EVERYWHERE (issue 101, part 2): the place's own conversation and other places', and
+        // the previous message, the last reply and the minutes since from HERE alone.
+        let said_at = nodes
+            .iter()
+            .find(|n| n.id == msg.node_id)
+            .map_or_else(theseus_protocol::now_unix_ms, |n| n.created_at_ms);
+        focus(&mut input, self.glance_of(msg).as_ref(), said_at);
         // The route facts: the clock is the daemon's, the models are the
         // session's own record (theseus-9f72b).
         let before = nodes
@@ -802,6 +849,61 @@ impl JudgeService {
                 .map(|p| Box::new(crate::routing::effort::previous::told(p)));
         input.route = Some(facts);
         Some(input)
+    }
+
+    /// HERE and EVERYWHERE for the message's turn, through the turn's own permit: the place and person of
+    /// the message's mark, or of the turn's exchange for a message with no node (a checkpoint's), a task's
+    /// turn at the task's own place (`Verified::of_turn`). `None` when the place cannot be read, or the read
+    /// fails: the state then says HERE was not read, and borrows nothing.
+    fn glance_of(&self, msg: &Inbound) -> Option<crate::view::select::glance::Glance> {
+        use crate::view::select::glance::{glance, At};
+        let store = &self.store;
+        let marked = match msg.node_id.is_empty() {
+            true => None,
+            false => crate::exchange::mark(store, &msg.node_id).ok().flatten(),
+        };
+        let (place, person) = match marked {
+            Some(m) => (Some(m.place.clone()), m.person()),
+            None => match crate::exchange::exchange(store, &msg.turn_id)
+                .ok()
+                .flatten()
+            {
+                Some(e) => (Some(e.place), e.person),
+                None => (None, None),
+            },
+        };
+        let (gate, anchor) = match self.core() {
+            Some(core) => {
+                let v = crate::view_gate::Verified::of_turn(
+                    &core.runner,
+                    &msg.session_id,
+                    place.as_deref(),
+                );
+                // A task's turn is at the task's own place (`Verified::of_turn`).
+                let anchor = Some(v.pov().anchor.clone());
+                let gate = crate::view::permit::Permit::scoped(
+                    store,
+                    (&msg.session_id, &msg.turn_id),
+                    &v,
+                    &[],
+                );
+                (gate, anchor)
+            }
+            None => (crate::view::permit::Permit::unscoped(), place),
+        };
+        let anchor = anchor.filter(|p| p != "unknown")?;
+        let at = At {
+            place: &anchor,
+            person: person.as_deref(),
+            turn: Some(&msg.turn_id),
+            before: None,
+            now_ms: theseus_protocol::now_unix_ms(),
+            here: theseus_judge::builders::HERE_EXCHANGES,
+            everywhere: theseus_judge::builders::EVERYWHERE_LINES,
+        };
+        glance(store, &gate, &at)
+            .map_err(|e| tracing::warn!(error = %format!("{e:#}"), "judge: HERE and EVERYWHERE were not read"))
+            .ok()
     }
 
     /// The session's live tasks, oldest first: each one's id, its brief's
@@ -887,6 +989,10 @@ pub fn input(nodes: &[Node], msg: &Inbound, live_tasks: Vec<TaskInput>) -> Inbou
         previous_human_message,
         last_reply,
         minutes_since_last_message,
+        // HERE and EVERYWHERE are `focus`'s, from the view (issue 101, part 2): none here, so a caller that
+        // reads only the transcript (onto's history and replay) builds the state it always did.
+        here: None,
+        everywhere: Vec::new(),
         live_tasks,
         // No turn offers live threads any more (XD3); the field stays, so an
         // old state still reads.
@@ -926,6 +1032,69 @@ pub fn input(nodes: &[Node], msg: &Inbound, live_tasks: Vec<TaskInput>) -> Inbou
             })
             .collect(),
     }
+}
+
+/// Who opened an exchange, as the state names them: the owner as `operator` (as `author` does), anyone else
+/// unnamed, as a shared place's person always is.
+fn who(person: Option<&str>) -> &'static str {
+    match person {
+        Some(crate::exchange::OWNER) => "operator",
+        Some(_) => "another person",
+        None => "no person (a wake, a report or a task)",
+    }
+}
+
+/// HERE and EVERYWHERE into the input (issue 101, part 2), and `previous_human_message`, `last_reply` and
+/// `minutes_since_last_message` from HERE alone: its newest exchange's words, the newest reply it holds,
+/// and the minutes from that exchange's end (or start) to `said_at`. With no glance the state says HERE
+/// was not read; with no exchange, that the message is the place's first; either way none of the three is
+/// borrowed from the session's transcript, whose nodes may be another subject's or weeks old.
+pub fn focus(
+    input: &mut InboundInput,
+    glance: Option<&crate::view::select::glance::Glance>,
+    said_at: u64,
+) {
+    use theseus_judge::builders::{ElsewhereLine, HereInput, HereLine};
+    let ago = |ms: u64| said_at.saturating_sub(ms) / 60_000;
+    let Some(g) = glance else {
+        input.here = Some(HereInput {
+            lines: Vec::new(),
+            unread: true,
+        });
+        input.everywhere = Vec::new();
+        input.previous_human_message = None;
+        input.last_reply = None;
+        input.minutes_since_last_message = None;
+        return;
+    };
+    let newest = g.here.last();
+    input.previous_human_message = newest.map(|s| s.said.clone()).filter(|w| !w.is_empty());
+    input.last_reply = g.here.iter().rev().find_map(|s| s.reply.clone());
+    input.minutes_since_last_message = newest.map(|s| ago(s.end_ms.unwrap_or(s.start_ms)));
+    input.here = Some(HereInput {
+        lines: g
+            .here
+            .iter()
+            .map(|s| HereLine {
+                minutes_ago: ago(s.start_ms),
+                who: who(s.person.as_deref()).into(),
+                said: s.said.clone(),
+                reply: s.reply.clone(),
+            })
+            .collect(),
+        unread: false,
+    });
+    input.everywhere = g
+        .everywhere
+        .iter()
+        .map(|s| ElsewhereLine {
+            place: s.place.clone(),
+            minutes_ago: ago(s.start_ms),
+            who: who(s.person.as_deref()).into(),
+            said: s.said.clone(),
+            did: s.did.clone(),
+        })
+        .collect();
 }
 
 /// The point's asks, ready to send, and the budget's frame to write beside
@@ -1217,6 +1386,9 @@ async fn judge_inbound(
             "judge: route.v1 judged"
         );
         let cost_micros: u64 = judgments.iter().filter_map(|j| j.cost_micros).sum();
+        if let Some(svc) = me.upgrade() {
+            svc.keep_odds(&judgments);
+        }
         if let Some((kernel, execution)) = &to_task {
             charge(kernel, execution, cost_micros);
         }
@@ -1304,6 +1476,95 @@ async fn capture_after(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn seen(
+        turn: &str,
+        place: &str,
+        start_ms: u64,
+        said: &str,
+        reply: Option<&str>,
+    ) -> crate::view::select::glance::Seen {
+        crate::view::select::glance::Seen {
+            turn_id: turn.into(),
+            place: place.into(),
+            person: Some(crate::exchange::OWNER.into()),
+            start_ms,
+            end_ms: Some(start_ms + 60_000),
+            said: said.into(),
+            reply: reply.map(Into::into),
+            did: None,
+        }
+    }
+
+    /// Issue 101, part 2: the three fields come from HERE alone; other places never lend them, and a session's
+    /// transcript is never read for them.
+    #[test]
+    fn focus_takes_the_previous_message_and_the_last_reply_from_here_alone() {
+        use crate::view::select::glance::Glance;
+        let mut input = InboundInput {
+            message: "and the hedge".into(),
+            previous_human_message: Some("an old message from the transcript".into()),
+            last_reply: Some("a reply from weeks ago".into()),
+            minutes_since_last_message: Some(56_000),
+            ..InboundInput::default()
+        };
+        let g = Glance {
+            here: vec![
+                seen(
+                    "t1",
+                    "discord:channel:1",
+                    1_000_000,
+                    "Trim the roses.",
+                    Some("Trimmed."),
+                ),
+                seen(
+                    "t2",
+                    "discord:channel:1",
+                    2_000_000,
+                    "Now the lavender.",
+                    None,
+                ),
+            ],
+            everywhere: vec![seen(
+                "t9",
+                "local:/srv/orchard",
+                2_500_000,
+                "Count the pears.",
+                Some("Done."),
+            )],
+        };
+        focus(&mut input, Some(&g), 2_000_000 + 60_000 + 5 * 60_000);
+        assert_eq!(
+            input.previous_human_message.as_deref(),
+            Some("Now the lavender.")
+        );
+        // The newest exchange is unanswered: the newest reply HERE holds.
+        assert_eq!(input.last_reply.as_deref(), Some("Trimmed."));
+        assert_eq!(input.minutes_since_last_message, Some(5));
+        let here = input.here.as_ref().unwrap();
+        assert_eq!(here.lines.len(), 2);
+        assert_eq!(here.lines[0].who, "operator");
+        assert_eq!(input.everywhere[0].place, "local:/srv/orchard");
+        // A place's first message: none of the three, and HERE says so.
+        focus(&mut input, Some(&Glance::default()), 3_000_000);
+        assert!(input.previous_human_message.is_none() && input.last_reply.is_none());
+        assert!(input.minutes_since_last_message.is_none());
+        let here = input.here.as_ref().unwrap();
+        assert!(here.lines.is_empty() && !here.unread);
+        // HERE not read: said so, and nothing borrowed.
+        input.previous_human_message = Some("transcript".into());
+        focus(&mut input, None, 3_000_000);
+        assert!(input.here.as_ref().unwrap().unread);
+        assert!(input.previous_human_message.is_none() && input.everywhere.is_empty());
+    }
+
+    /// Another person is never named in the state; a wake's exchange says no person opened it.
+    #[test]
+    fn who_names_the_owner_as_the_operator_and_no_one_else() {
+        assert_eq!(who(Some(crate::exchange::OWNER)), "operator");
+        assert_eq!(who(Some("Mirela Vantongeren")), "another person");
+        assert!(who(None).starts_with("no person"));
+    }
 
     #[test]
     fn a_slash_command_is_a_slash_and_a_name_and_a_path_is_not() {

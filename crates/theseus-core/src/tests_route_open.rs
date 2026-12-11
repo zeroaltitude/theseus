@@ -178,7 +178,7 @@ async fn jev_names_opus_and_the_turn_runs_there_at_the_effort_it_named() {
     assert_eq!(req.output_config.as_ref().unwrap()["effort"], "high");
     assert_eq!(
         asked(&jev),
-        ["route.v14/model"],
+        ["route.v15/model"],
         "the route pack asks the model: no `effort`, no `mode`, no `context`, no `personal`"
     );
     // The effort, the task type and the split are each asked of a pack of their own, in the batch.
@@ -192,7 +192,7 @@ async fn jev_names_opus_and_the_turn_runs_there_at_the_effort_it_named() {
                 .unwrap_or_default()
         })
         .filter(|id| {
-            !id.starts_with("route.v14/")
+            !id.starts_with("route.v15/")
                 && !id.starts_with("classify.")
                 && !id.starts_with("role.")
         })
@@ -211,6 +211,30 @@ async fn jev_names_opus_and_the_turn_runs_there_at_the_effort_it_named() {
     );
     let d = &decided(&o.r.core.store)[0];
     assert_eq!(d["pick"], "opus");
+    // Issue 101, part 2: the whole vector of the `model` answer, every option in the question's order.
+    let odds = d["model_probabilities"]
+        .as_array()
+        .expect("the row keeps the probabilities");
+    let pack = o.r.core.runner.judge.route_pack().unwrap();
+    let options: Vec<&str> = pack
+        .questions
+        .iter()
+        .find(|q| q.id == "model")
+        .unwrap()
+        .options
+        .iter()
+        .map(|o| o.id.as_str())
+        .collect();
+    let ids: Vec<&str> = odds.iter().map(|p| p[0].as_str().unwrap()).collect();
+    assert_eq!(
+        ids, options,
+        "one number per option, in the question's order"
+    );
+    let top = odds
+        .iter()
+        .max_by(|a, b| a[1].as_f64().partial_cmp(&b[1].as_f64()).unwrap())
+        .unwrap();
+    assert_eq!(top[0], "opus");
     assert!(d.get("context").is_none(), "no context answer on the row");
     assert_eq!(d["profile"], "opus");
     assert_eq!(d["switch"], true);
@@ -446,7 +470,7 @@ async fn a_pinned_turn_is_not_asked_the_model_or_the_effort() {
     let jev = FakeJev::start().unwrap();
     says(&jev, "haiku", "low", 0.97);
     let o = open(&jev, 1, |_| {});
-    // `route.v14/...` ids are read off the requests the fake Jev saw.
+    // `route.v15/...` ids are read off the requests the fake Jev saw.
     let res = turn(
         &o.r.core,
         None,
@@ -464,7 +488,7 @@ async fn a_pinned_turn_is_not_asked_the_model_or_the_effort() {
         asked.is_empty(),
         "one persona and a pin: the route pack asks nothing: {asked:?}"
     );
-    for gone in ["route.v14/model", "route.v14/effort"] {
+    for gone in ["route.v15/model", "route.v15/effort"] {
         assert!(
             !asked.contains(&gone.to_string()),
             "{gone} is not asked of a pin: {asked:?}"
@@ -769,13 +793,16 @@ async fn the_daemons_state_has_the_fields_a_replay_case_is_held_to() {
         .seen()
         .iter()
         .rev()
-        .find(|s| s.body["questions"].get("route.v14/model").is_some())
+        .find(|s| s.body["questions"].get("route.v15/model").is_some())
         .map(|s| s.body["state"].clone())
         .expect("a route request");
     let dynamic = [
         "previous_human_message",
         "last_reply",
         "minutes_since_last_message",
+        // HERE and EVERYWHERE (issue 101, part 2): the conversation, not a fact.
+        "here",
+        "everywhere",
     ];
     let mut keys: Vec<String> = state
         .as_object()

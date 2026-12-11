@@ -27,6 +27,12 @@ impl Permit {
         Permit(None)
     }
 
+    /// A permit with no scope for a reader that has no turn's `Verified` to hand (the judges' inbound state
+    /// when no core is attached, and its replay over a copy of a store): as [`Self::of`].
+    pub fn unscoped() -> Self {
+        Permit(None)
+    }
+
     /// The permit of `session`'s turn `turn` for `verified`: for the turn of a self-loop session that does not
     /// build, its own place (`view_gate::own_turns` at the anchor) and the turns of the run it was `handed` as
     /// a fork (none for a session that is no fork); an unread scope, nothing; every other turn, as

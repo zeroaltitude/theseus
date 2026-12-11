@@ -81,7 +81,7 @@ async fn before_the_warm_read_a_judged_turn_reads_and_writes_nothing_of_the_ladd
         // writes the adoptions before it).
         let c = core_at(dir.path(), work.path(), Some(&jev));
         let p = PackRollbackParams {
-            pack: "route.v14".into(),
+            pack: "route.v15".into(),
             why: Some("too many switches".into()),
             off: false,
         };
@@ -97,8 +97,8 @@ async fn before_the_warm_read_a_judged_turn_reads_and_writes_nothing_of_the_ladd
     // Every point judged: the inbound batch's two, the gate's one, and
     // the loop's end.
     let want = [
-        "classify.v5",
-        "route.v14",
+        "classify.v6",
+        "route.v15",
         crate::judge::gate::SECURITY_PACK,
         "loop.v2",
     ];
@@ -122,7 +122,7 @@ async fn before_the_warm_read_a_judged_turn_reads_and_writes_nothing_of_the_ladd
     assert_eq!(j.ladder().reads(), 0, "nothing of the ladder was read");
     assert_eq!(pack_modes(&c), before, "no pack.mode row written");
     // What would act judges in shadow until the read.
-    for p in ["route.v14", "rerank.v1", crate::judge::gate::SECURITY_PACK] {
+    for p in ["route.v15", "rerank.v1", crate::judge::gate::SECURITY_PACK] {
         assert_eq!(j.mode_for(p, &res.session_id).mode, PackMode::Shadow, "{p}");
     }
     assert!(
@@ -142,9 +142,9 @@ async fn before_the_warm_read_a_judged_turn_reads_and_writes_nothing_of_the_ladd
     c.warm_ladder();
     until("the warm read", || j.ladder_read()).await;
     assert_eq!(j.ladder().reads(), 1);
-    assert_eq!(j.ladder().standing("route.v14").rung, Rung::RolledBack);
+    assert_eq!(j.ladder().standing("route.v15").rung, Rung::RolledBack);
     assert_eq!(
-        j.mode_for("route.v14", &res.session_id).mode,
+        j.mode_for("route.v15", &res.session_id).mode,
         PackMode::Shadow,
         "rolled back"
     );

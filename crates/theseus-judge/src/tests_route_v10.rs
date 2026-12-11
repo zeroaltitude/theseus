@@ -289,7 +289,7 @@ fn persona_seal_and_personal_are_the_earlier_packs_word_for_word() {
 #[test]
 fn the_cases_hold_the_designs_counts_and_ids() {
     let s = set();
-    assert_eq!(s.pack, "route.v14");
+    assert_eq!(s.pack, "route.v15");
     // 71 replay cases: L1 to L20, W1 to W38 (W39 and W40 are daemon tests), the
     // three switch-cost cases W41 to W43, W44, the second half of the pair
     // the owner made of W33 on 2026-11-03 ("If a stall is due to bad planning,
@@ -300,9 +300,10 @@ fn the_cases_hold_the_designs_counts_and_ids() {
         .map(|n| format!("L{n}"))
         .chain((1..=38).map(|n| format!("W{n}")))
         .chain((41..=53).map(|n| format!("W{n}")))
+        .chain((1..=8).map(|n| format!("F{n}")))
         .collect();
     assert_eq!(ids, want.iter().map(String::as_str).collect::<Vec<_>>());
-    assert_eq!(s.cases.len() as u32 + PINNED, 73);
+    assert_eq!(s.cases.len() as u32 + PINNED, 81);
     // The design's table of counts, less the two pins (haiku W40, fable W39), with
     // W1 and W13 relabelled to sonnet and W41 (sonnet), W42 (opus) and W43 (haiku) added;
     // then the owner's 2026-11-03 rulings: L10 sonnet -> haiku, and W44 (sonnet) added.
@@ -311,7 +312,8 @@ fn the_cases_hold_the_designs_counts_and_ids() {
     // Then W14 sonnet -> deepseek_flash: the state no longer carries its data rule, so it is W11's state.
     // Then VERSION 6 (route.v13, the owner's 2026-12-02 "I'll take your recommendation"): W8 and W26 sonnet ->
     // opus, W11 and W14 deepseek_flash -> sonnet (route.v13 offers no Flash), and W45 to W53 added (haiku 4,
-    // fable 2, opus 2, sonnet 1).
+    // fable 2, opus 2, sonnet 1). Then VERSION 8 (issue 101, part 2): the focus cases F1 to F8 (haiku 4, opus 3,
+    // sonnet 1), each with its `here` and `everywhere`.
     let counts: BTreeMap<String, u32> = model_counts(&s);
     let n = |m: &str| counts.get(m).copied().unwrap_or(0);
     assert_eq!(
@@ -322,7 +324,7 @@ fn the_cases_hold_the_designs_counts_and_ids() {
             n("fable"),
             n("deepseek_flash")
         ),
-        (20, 29, 16, 6, 0)
+        (24, 30, 19, 6, 0)
     );
     // The `must` cases: fourteen in the design, W40 being a daemon test.
     let must: Vec<&str> = s
@@ -749,6 +751,20 @@ fn every_cases_state_is_the_daemons_shape() {
         // theseus-h66v4.8: and the cheaper model where the daemon names one.
         if !c.state.cheaper_model.is_empty() {
             want.push("cheaper_model".into());
+        }
+        // A focus case (issue 101, part 2): its HERE, the previous message and the last reply HERE's newest gives,
+        // and its EVERYWHERE.
+        if let Some(here) = &c.state.here {
+            want.push("here".into());
+            if !here.is_empty() {
+                want.push("previous_human_message".into());
+            }
+            if here.iter().any(|l| l.reply.is_some()) {
+                want.push("last_reply".into());
+            }
+        }
+        if !c.state.everywhere.is_empty() {
+            want.push("everywhere".into());
         }
         // A fresh session or a job has no model that answered: neither key.
         want.retain(|k| match k.as_str() {

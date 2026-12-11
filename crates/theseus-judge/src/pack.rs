@@ -48,14 +48,16 @@ pub const EMBEDDED: &[(&str, &str)] = &[
     ("security.v3", include_str!("../packs/security.v3.toml")),
     ("security.v4", include_str!("../packs/security.v4.toml")),
     ("security.v5", include_str!("../packs/security.v5.toml")),
-    ("classify.v5", include_str!("../packs/classify.v5.toml")),
+    // v6 since issue 101, part 2: the conversation so far is `here`, this place's own exchanges.
+    ("classify.v6", include_str!("../packs/classify.v6.toml")),
     // v2 stays for its stored judgments; v3 is capture's since issue 101 (a question is no standing record, the act
     // bar at 0.75).
     ("directive.v2", include_str!("../packs/directive.v2.toml")),
     ("directive.v3", include_str!("../packs/directive.v3.toml")),
     ("categorize.v1", include_str!("../packs/categorize.v1.toml")),
     ("rerank.v1", include_str!("../packs/rerank.v1.toml")),
-    ("route.v14", include_str!("../packs/route.v14.toml")),
+    // v15 since issue 101, part 2: the work of THIS conversation first (`here`), other places as background.
+    ("route.v15", include_str!("../packs/route.v15.toml")),
     ("effort.v2", include_str!("../packs/effort.v2.toml")),
     ("work.v1", include_str!("../packs/work.v1.toml")),
     ("citation.v1", include_str!("../packs/citation.v1.toml")),
@@ -97,6 +99,9 @@ pub const RETIRED: &[&str] = &[
     "classify.v2",
     "classify.v3",
     "classify.v4",
+    // The previous message and the last reply read off a session's old transcript, with no place, age or window:
+    // classify.v6's text, with `here`, replaces it (issue 101, part 2).
+    "classify.v5",
     "route.v5",
     "route.v6",
     "route.v7",
@@ -109,6 +114,9 @@ pub const RETIRED: &[&str] = &[
     // The hardest design on Opus, or under the bar, and an unsure answer kept below Sonnet: route.v14's text
     // replaces it (the owner, 2026-12-02 15:43).
     "route.v13",
+    // The previous message and the last reply read off a session's old transcript, with no place, age or window,
+    // and no word of other places: route.v15's text, with `here` and `everywhere`, replaces it (issue 101, part 2).
+    "route.v14",
     "effort.v1",
     "content.v1",
     "content.v2",
@@ -263,6 +271,19 @@ count = 5
     ),
     (
         "route.v13",
+        r#"[[rollback]]
+rule = "labels_per_day"
+label = "wrong model"
+count = 3
+
+[[rollback]]
+rule = "pins_per_day"      # the operator overriding Jev's model often is the clearest signal it chose wrong
+count = 5
+"#,
+    ),
+    ("classify.v5", r#""#),
+    (
+        "route.v14",
         r#"[[rollback]]
 rule = "labels_per_day"
 label = "wrong model"
@@ -430,6 +451,10 @@ pub fn retired(name: &str) -> Option<Arc<Pack>> {
             "classify.v4",
             include_str!("../packs/retired/classify.v4.toml"),
         ),
+        (
+            "classify.v5",
+            include_str!("../packs/retired/classify.v5.toml"),
+        ),
         ("route.v5", include_str!("../packs/retired/route.v5.toml")),
         ("route.v6", include_str!("../packs/retired/route.v6.toml")),
         ("route.v7", include_str!("../packs/retired/route.v7.toml")),
@@ -438,6 +463,7 @@ pub fn retired(name: &str) -> Option<Arc<Pack>> {
         ("route.v11", include_str!("../packs/retired/route.v11.toml")),
         ("route.v12", include_str!("../packs/retired/route.v12.toml")),
         ("route.v13", include_str!("../packs/retired/route.v13.toml")),
+        ("route.v14", include_str!("../packs/retired/route.v14.toml")),
         ("effort.v1", include_str!("../packs/retired/effort.v1.toml")),
         (
             "content.v1",

@@ -236,7 +236,7 @@ fn classify_v5_is_classify_v4_without_thread_and_scope() {
     let v4 = by_name("classify.v4")
         .or_else(|| crate::pack::retired("classify.v4"))
         .unwrap();
-    let v5 = by_name("classify.v5").expect("classify.v5 is embedded");
+    let v5 = crate::pack::retired("classify.v5").expect("classify.v5 is retired, its file kept");
     assert_eq!((v4.version, v5.version), (4, 5));
     assert_eq!((v4.action, v5.action), (Action::ThreadRoute, Action::None));
     let mut planted = (*v4).clone();

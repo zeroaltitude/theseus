@@ -412,7 +412,7 @@ fn the_models_options_and_the_daemons_table_are_one_list() {
     // The acting pack: rows of the table in its order (route.v14 offers no Flash, which stays the
     // operator's pin), then the one option that is not a model; `model::offered` is those rows, the
     // candidates the switch's price weighs.
-    let acting = theseus_judge::pack::by_name("route.v14").expect("route.v14");
+    let acting = theseus_judge::pack::by_name("route.v15").expect("route.v15");
     assert_eq!(model::unknown_options(&acting), Vec::<String>::new());
     let mut want: Vec<String> = model::offered(&acting)
         .iter()

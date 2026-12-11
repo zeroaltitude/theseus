@@ -14,6 +14,10 @@
 # one line by the core: Jev answers choices and probabilities, not text. Measured on `fixtures/eval/directive.v3.json`
 # (docs/design/capture-bar.md). Rolled back by the owner's undos (label "wrong capture"); `[standing] capture = false`
 # turns it off, and `theseus packs rollback directive.v3` puts it back in shadow.
+# Amended in place before it ever shipped (issue 101, part 2, the same branch): the shared inbound state gained `here`
+# (this place's own newest exchanges; `docs/design/judge-focus.md`), and the `kind` instructions gain one sentence, before
+# the question, saying `here` only explains what a short message refers to and is not the message's own words. Measured again on the
+# same 49 cases before and after (docs/design/capture-bar.md).
 id = "directive"
 version = 3
 jev_model = "jev-1.13.0"
@@ -28,7 +32,7 @@ description = "DIRECTIVE: whether a message sets a standing order, a preference 
 [questions.kind]
 type = "choice"
 decides = true
-instructions = "Most messages are a question, a request, a complaint, a reaction or a passing thought, and hold nothing to keep. Does the person's new message itself state something that should hold from now on: a rule for the assistant, how they want work done or answers given, or a lasting fact about themself?"
+instructions = "Most messages are a question, a request, a complaint, a reaction or a passing thought, and hold nothing to keep. Judge the message's own words: the state's `here` (this place's own conversation, oldest first) only tells you what a short message refers to, and what was said there earlier is not this message's. Does the person's new message itself state something that should hold from now on: a rule for the assistant, how they want work done or answers given, or a lasting fact about themself?"
 act = 0.75
 confirm = 0.50
 no_match = "none"

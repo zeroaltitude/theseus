@@ -163,7 +163,7 @@ mod tests {
             judged("security.v5", "jdg_s3", false),
         ];
         for i in 0..1_200 {
-            frame.push(judged("route.v14", &format!("jdg_r{i}"), false));
+            frame.push(judged("route.v15", &format!("jdg_r{i}"), false));
             if frame.len() >= 400 {
                 store.append(&frame).unwrap();
                 frame.clear();

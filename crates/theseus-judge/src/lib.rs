@@ -63,6 +63,8 @@ mod tests;
 #[cfg(test)]
 mod tests_content_v4;
 #[cfg(test)]
+mod tests_here;
+#[cfg(test)]
 mod tests_job_sites;
 #[cfg(test)]
 mod tests_loop_v2;

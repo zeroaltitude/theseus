@@ -127,7 +127,7 @@ thinking_display = "summarized"
 max_loops = 40
 refusal_fallbacks = true
 
-# The profiles that run the models Jev chooses among (route.v14): Haiku 5.5, Sonnet 5.5,
+# The profiles that run the models Jev chooses among (route.v15): Haiku 5.5, Sonnet 5.5,
 # Opus 5.5 and Fable 5.2 (DeepSeek Flash's, below, is a pin while no route pack offers it).
 # A profile is also a pin: `-P`, `theseus profile use`, a place's profile, or a key such as
 # the synth_profile of [memory].
@@ -174,7 +174,7 @@ model = "glm-5.3"
 max_loops = 40
 
 # DeepSeek, a China-origin model: a route pack's `deepseek_flash` option runs on the profile that
-# names its model (route.v14 offers none, so it is a pin until one does). Add its key first (the
+# names its model (route.v15 offers none, so it is a pin until one does). Add its key first (the
 # deepseek_api_key under the secrets table), then un-comment this block. It thinks without being
 # asked and takes three effort levels: low, high and max.
 # [profiles.dsflash]
@@ -1521,7 +1521,7 @@ resident_mb = 128                         # the index's memory at rest, the mode
 
 # ---------------------------------------------------------------- ontology
 # Jev files each message's session into the ontology (`onto.v2`, in the inbound batch
-# beside `classify.v5`): which topic, project, event, resource, capability
+# beside `classify.v6`): which topic, project, event, resource, capability
 # and expertise it is about, and whether a new one is called for. From `act` Theseus
 # writes the membership (origin `jev`) and mints a new category, and tells you in the
 # reply's footer (`filed: topic > theseus > ontology (new)`); a mint sends one card to
@@ -1740,7 +1740,7 @@ output_mb = 64                          # the largest file an L1 job may write; 
 # changes no turn. Among the packs that judge: loop.v2, at each turn that ends
 # with no tool calls (where does the work on the ask stand?); security.v5, at
 # each call that acts once the gate has decided (how risky is it, and does it touch secrets, Theseus itself,
-# persistence or privilege, or hide what it runs?); classify.v5, at each message a person sends
+# persistence or privilege, or hide what it runs?); classify.v6, at each message a person sends
 # (what kind of message is it?),
 # but not at a slash command, a wake's turn, a report's turn, or a task's first
 # turn; categorize.v1, at
@@ -1821,7 +1821,7 @@ max_errors = 40                         # the most the writer reads, newest firs
 margin = 0.02                           # at the minimum sample, precision and recall each up by this on every deciding question
 
 # ---------------------------------------------------------------- routing
-# Jev chooses the model (route.v14, theseus-h66v4). While [judge] is on, the route pack asks at
+# Jev chooses the model (route.v15, theseus-h66v4). While [judge] is on, the route pack asks at
 # each message you send which model it needs and the effort its reply needs, from one
 # table of the models on offer (price, origin, thinking, what each is for and not for), and the
 # turn runs on the configured profile that runs the model Jev picked: its provider's key settled,
