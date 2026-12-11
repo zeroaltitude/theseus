@@ -436,7 +436,10 @@ async fn a_message_that_joins_the_owners_turn_withholds_his_calls() {
         let mut fake = FakeProvider::scripted(vec![
             Scripted::tools("", &[("p", "proc_run", run)]),
             Scripted::text("Surveyed."),
-            Scripted::tools("", &[("r", "fs_read", json!({"path": notes.to_string_lossy()}))]),
+            Scripted::tools(
+                "",
+                &[("r", "fs_read", json!({"path": notes.to_string_lossy()}))],
+            ),
             Scripted::tools("", &[("h", "context_history", json!({"place": "*"}))]),
             Scripted::text("Done."),
         ]);

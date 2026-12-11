@@ -170,8 +170,11 @@ pub fn digest(tool: &str, input: &Value, plan: Option<&str>, scrubber: &Scrubber
 /// A program call's argv, or each of its steps' argv; none for a call that holds neither.
 fn argvs(input: &Value) -> Option<Vec<Vec<String>>> {
     let list = |v: &Value| -> Option<Vec<String>> {
-        v.as_array()
-            .map(|a| a.iter().map(|s| s.as_str().unwrap_or_default().to_string()).collect())
+        v.as_array().map(|a| {
+            a.iter()
+                .map(|s| s.as_str().unwrap_or_default().to_string())
+                .collect()
+        })
     };
     match (input.get("argv"), input.get("steps")) {
         (Some(argv), _) => list(argv).map(|a| vec![a]),
@@ -252,7 +255,10 @@ pub fn mask_argv(argv: &[String], scrubber: &Scrubber) -> String {
             hide = Some(how);
             continue;
         }
-        let mysql = matches!(prog.as_str(), "mysql" | "mariadb" | "mysqldump" | "mysqladmin");
+        let mysql = matches!(
+            prog.as_str(),
+            "mysql" | "mariadb" | "mysqldump" | "mysqladmin"
+        );
         if mysql && a.starts_with("-p") && a.len() > 2 {
             out.push(format!("-p{SECRET}"));
             continue;
@@ -296,7 +302,9 @@ fn values_line(input: &Value, scrubber: &Scrubber) -> String {
             false => mask(&scrubber.scrub(&text).0),
         })
     };
-    let named = FIRST.iter().filter_map(|k| m.get(*k).and_then(|v| shown(k, v)));
+    let named = FIRST
+        .iter()
+        .filter_map(|k| m.get(*k).and_then(|v| shown(k, v)));
     let rest = (m.iter())
         .filter(|(k, _)| !FIRST.contains(&k.as_str()))
         .filter_map(|(k, v)| shown(k, v));

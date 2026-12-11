@@ -4,7 +4,9 @@
 
 use serde_json::json;
 
-use super::ran::{self, line, mask, mask_argv, matches, outcome, Ran, RanLine, DIGEST_CHARS, SECRET};
+use super::ran::{
+    self, line, mask, mask_argv, matches, outcome, Ran, RanLine, DIGEST_CHARS, SECRET,
+};
 use crate::node::{Body, Node, ResultStatus};
 use crate::scrub::Scrubber;
 
@@ -204,17 +206,46 @@ fn a_secret_argument_is_hidden_whole_and_vault_values_are_matched_before_masking
     let d = mask_argv(&argv(&["sh", "-c", &format!("echo {spaced} | tool")]), &s);
     assert!(!d.contains("blanks") && d.contains("redacted"), "{d}");
     for (args, want) in [
-        (vec!["redis-cli", "-a", "demoPass12", "PING"], format!("redis-cli -a {SECRET} PING")),
-        (vec!["sshpass", "-p", "demoPass12", "ssh", "host"], format!("sshpass -p {SECRET} ssh host")),
-        (vec!["curl", "-u", "ann:demoPass12", "https://x.example"], format!("curl -u ann:{SECRET} https://x.example")),
-        (vec!["docker", "login", "-u", "ann", "-p", "demoPass12"], format!("docker login -u ann -p {SECRET}")),
-        (vec!["mysql", "-pdemoPass12", "db"], format!("mysql -p{SECRET} db")),
-        (vec!["env", "DB_PASSWORD=demo pass", "run"], format!("env DB_PASSWORD={SECRET} run")),
-        (vec!["mkdir", "-p", "out/dir"], "mkdir -p out/dir".to_string()),
-        (vec!["git", "push", "origin", "feature/tide"], "git push origin feature/tide".to_string()),
+        (
+            vec!["redis-cli", "-a", "demoPass12", "PING"],
+            format!("redis-cli -a {SECRET} PING"),
+        ),
+        (
+            vec!["sshpass", "-p", "demoPass12", "ssh", "host"],
+            format!("sshpass -p {SECRET} ssh host"),
+        ),
+        (
+            vec!["curl", "-u", "ann:demoPass12", "https://x.example"],
+            format!("curl -u ann:{SECRET} https://x.example"),
+        ),
+        (
+            vec!["docker", "login", "-u", "ann", "-p", "demoPass12"],
+            format!("docker login -u ann -p {SECRET}"),
+        ),
+        (
+            vec!["mysql", "-pdemoPass12", "db"],
+            format!("mysql -p{SECRET} db"),
+        ),
+        (
+            vec!["env", "DB_PASSWORD=demo pass", "run"],
+            format!("env DB_PASSWORD={SECRET} run"),
+        ),
+        (
+            vec!["mkdir", "-p", "out/dir"],
+            "mkdir -p out/dir".to_string(),
+        ),
+        (
+            vec!["git", "push", "origin", "feature/tide"],
+            "git push origin feature/tide".to_string(),
+        ),
     ] {
         assert_eq!(mask_argv(&argv(&args), &none()), want, "{args:?}");
     }
-    let d = ran::digest("x.y", &json!({"password": "demo pass", "name": "tide"}), None, &none());
+    let d = ran::digest(
+        "x.y",
+        &json!({"password": "demo pass", "name": "tide"}),
+        None,
+        &none(),
+    );
     assert_eq!(d, format!("tide {SECRET}"));
 }
