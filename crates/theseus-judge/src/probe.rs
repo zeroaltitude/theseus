@@ -293,57 +293,63 @@ async fn run(args: Args) -> Result<()> {
         }
     }
     if !args.pack.is_empty() {
-        let path = args.input.as_ref().context("--pack needs --input")?;
-        let text =
-            std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
-        let packs: Vec<Arc<Pack>> = args
-            .pack
-            .iter()
-            .map(|n| by_name(n).with_context(|| format!("no embedded pack {n}")))
-            .collect::<Result<_>>()?;
-        let mut asks = Vec::new();
-        for p in &packs {
-            let input = Input::parse(p.builder, &text)
-                .with_context(|| format!("{} as {:?} input", path.display(), p.builder))?;
-            let prepared = prepare(p, &input, &NoScrub)?;
-            asks.push(Ask::new(
-                p.clone(),
-                &prepared,
-                Mode::Shadow,
-                json!({"probe": true}),
-            ));
-        }
-        let judge = JevJudge::new(client, price::builtin(), BreakerConfig::default());
-        let judgments = judge
-            .judge(DecisionPoint {
-                asks: asks.clone(),
-                urgency: Urgency::Shadow,
-            })
-            .await;
-        let mut counted = std::collections::BTreeSet::new();
-        for (a, j) in asks.iter().zip(&judgments) {
-            report_judgment(a, j);
-            // One call per batch, whatever it carried.
-            let call = j.call.as_ref().map(|c| c.id.clone()).unwrap_or_default();
-            if counted.insert(call) {
-                let usage = judgments
-                    .iter()
-                    .filter(|o| o.call == j.call)
-                    .filter_map(|o| o.usage)
-                    .fold(None, |acc: Option<Usage>, u| {
-                        let a = acc.unwrap_or_default();
-                        Some(Usage {
-                            input_tokens: a.input_tokens + u.input_tokens,
-                            output_tokens: a.output_tokens + u.output_tokens,
-                        })
-                    });
-                tally.add(j.timing.http_ms, usage);
-            }
-        }
+        judge_packs(&args, client, &mut tally).await?;
     } else if !args.discover && !args.l1 {
         bail!("nothing to do: pass --discover, --l1, or --pack with --input");
     }
     tally.print();
+    Ok(())
+}
+
+/// `--pack` with `--input`: the packs asked once, as one batch, and their judgments printed and tallied.
+async fn judge_packs(args: &Args, client: JevClient, tally: &mut Tally) -> Result<()> {
+    let path = args.input.as_ref().context("--pack needs --input")?;
+    let text =
+        std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+    let packs: Vec<Arc<Pack>> = args
+        .pack
+        .iter()
+        .map(|n| by_name(n).with_context(|| format!("no embedded pack {n}")))
+        .collect::<Result<_>>()?;
+    let mut asks = Vec::new();
+    for p in &packs {
+        let input = Input::parse(p.builder, &text)
+            .with_context(|| format!("{} as {:?} input", path.display(), p.builder))?;
+        let prepared = prepare(p, &input, &NoScrub)?;
+        asks.push(Ask::new(
+            p.clone(),
+            &prepared,
+            Mode::Shadow,
+            json!({"probe": true}),
+        ));
+    }
+    let judge = JevJudge::new(client, price::builtin(), BreakerConfig::default());
+    let judgments = judge
+        .judge(DecisionPoint {
+            asks: asks.clone(),
+            urgency: Urgency::Shadow,
+        })
+        .await;
+    let mut counted = std::collections::BTreeSet::new();
+    for (a, j) in asks.iter().zip(&judgments) {
+        report_judgment(a, j);
+        // One call per batch, whatever it carried.
+        let call = j.call.as_ref().map(|c| c.id.clone()).unwrap_or_default();
+        if counted.insert(call) {
+            let usage = judgments
+                .iter()
+                .filter(|o| o.call == j.call)
+                .filter_map(|o| o.usage)
+                .fold(None, |acc: Option<Usage>, u| {
+                    let a = acc.unwrap_or_default();
+                    Some(Usage {
+                        input_tokens: a.input_tokens + u.input_tokens,
+                        output_tokens: a.output_tokens + u.output_tokens,
+                    })
+                });
+            tally.add(j.timing.http_ms, usage);
+        }
+    }
     Ok(())
 }
 
