@@ -321,8 +321,7 @@ pub struct Watch {
     keel: Mutex<Option<(Instant, PathBuf, Vec<String>)>>,
     /// The messages sent within the hour, for every live run (issue 100).
     sent: Mutex<Sent>,
-    /// A test's clock, moved on by this many seconds.
-    #[cfg(test)]
+    /// Seconds the hour's clock is moved on by: always 0 but in a test (`Watch::later`).
     skew: AtomicU64,
 }
 
@@ -557,10 +556,7 @@ impl Watch {
 
     /// Now, as the hour of [`Sent`] reads it (a test's clock may be moved on).
     fn clock(&self) -> Instant {
-        let now = Instant::now();
-        #[cfg(test)]
-        let now = now + Duration::from_secs(self.skew.load(Ordering::SeqCst));
-        now
+        Instant::now() + Duration::from_secs(self.skew.load(Ordering::SeqCst))
     }
 
     /// Move a test's clock on by `by`.
