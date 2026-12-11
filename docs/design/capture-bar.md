@@ -115,6 +115,6 @@ assistant did not ask, read as `correction` at 0.27) is below confirm. It is onl
 
 No deterministic question detector was added: the pack holds the rule on every case measured.
 
-Spend: about $0.02 of judge calls (`jev-probe --eval directive.v2 --pack-file` on the candidate, then the final text).
+Spend: $0.012 of judge calls (seven `jev-probe --eval` runs: v2 twice on the whole set, the candidate twice on the dev half and twice on the whole set, one that the loader refused before any call).
 
 *— written by Tabitha/Claude*
