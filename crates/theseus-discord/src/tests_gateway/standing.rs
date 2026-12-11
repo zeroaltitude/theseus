@@ -111,10 +111,10 @@ async fn a_kept_card_has_undo_and_an_ask_has_keep_and_the_owners_press_counts() 
         })
     })
     .await;
-    // An unsure one is kept as a sure one is, with its Undo (issue 57).
+    // An unsure one is asked, never kept (issue 101; issue 57 had kept it).
     let unsure = heard(&r, "reply briefly", Band::Confirm, 0.6);
     assert!(
-        matches!(unsure, theseus_core::capture::act::Done::Kept(_)),
+        matches!(unsure, theseus_core::capture::act::Done::Asked(_)),
         "{unsure:?}"
     );
     // A correction said twice is asked: Keep, Keep everywhere is not offered

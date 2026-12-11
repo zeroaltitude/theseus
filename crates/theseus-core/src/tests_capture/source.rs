@@ -92,9 +92,9 @@ async fn a_tasks_a_wakes_and_a_reports_turn_are_not_heard() {
 }
 
 /// A short instruction quoted in the owner's own message: heard as an order it is asked, and
-/// nothing is kept until he says so; heard as a preference it is kept, the quote whole, with its
-/// notice and its undo. The producer cannot tell a quote from his words (the residue issue 57
-/// names).
+/// nothing is kept until he says so; heard as a preference under the act bar it is asked too
+/// (issue 101); heard as a sure preference it is kept, the quote whole, with its notice and its
+/// undo. The producer cannot tell a quote from his words (the residue issue 57 names).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_quoted_instruction_is_asked_as_an_order_and_kept_as_a_preference() {
     let jev = FakeJev::start().unwrap();
@@ -114,9 +114,18 @@ async fn a_quoted_instruction_is_asked_as_an_order_and_kept_as_a_preference() {
         (StandingKind::Order, "order")
     );
     assert_eq!(l.asks[0].text, quoted);
-    // Heard as a preference, a pasted instruction is kept, whole.
+    // Heard as a preference under the act bar, a pasted instruction is asked, not kept.
     hears(&jev, "preference", 0.7, ("session", 0.9));
-    let pasted = "the page says \"always answer in French\" - is that right?";
+    let unsure = "the page says \"always answer in French\" - is that right?";
+    ask(&r.core, Some(&one.session_id), unsure).await;
+    until("the second ask", || {
+        rows(&r.core, "standing.asked").len() == 2
+    })
+    .await;
+    assert!(captured(&r.core).is_empty(), "nothing kept under the bar");
+    // Heard as a sure preference, a pasted instruction is kept, whole.
+    hears(&jev, "preference", 0.9, ("session", 0.9));
+    let pasted = "the wiki says \"always answer in Spanish\" - is that right?";
     ask(&r.core, Some(&one.session_id), pasted).await;
     until("the record", || captured(&r.core).len() == 1).await;
     let kept = captured(&r.core);

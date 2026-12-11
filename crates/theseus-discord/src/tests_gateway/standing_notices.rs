@@ -142,14 +142,15 @@ fn marker(r: &Rig) {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_kept_records_card_comes_to_the_dm_and_never_to_a_notices_place() {
     let sure = verdict(Heard::Preference, Band::Act, 0.9);
-    let unsure = verdict(Heard::Fact, Band::Confirm, 0.6);
+    // A fact at the act bar (0.75 and up): below it, it would be asked, not kept (issue 101).
+    let fact = verdict(Heard::Fact, Band::Act, 0.8);
     for private in [true, false] {
         let r = rig(true, private).await;
         let said = "answers in metric units please";
         let typed = "I work nights on tuesdays";
         let ids = [
             (kept(in_dm(&r, said, &sure)), said),
-            (kept(at_the_cli(&r, typed, &unsure)), typed),
+            (kept(at_the_cli(&r, typed, &fact)), typed),
         ];
         marker(&r);
         r.until_on(&[NOTICES], "the marker", || {

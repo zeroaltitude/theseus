@@ -185,7 +185,7 @@ fn a_start_with_the_judge_on_builds_nothing_of_it() {
             "call_kind.v1: live"
         ])
     );
-    assert_eq!(rig.rows("pack.mode").len(), 3, "one adoption row each");
+    assert_eq!(rig.rows("pack.mode").len(), 4, "one adoption row each");
     assert!(rig.rows("judge.call").is_empty());
     rig.stop(d);
 }
