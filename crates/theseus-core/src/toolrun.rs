@@ -1946,7 +1946,7 @@ impl ToolRuntime {
                 tc,
                 self.profile.take_yes(correlation_id),
                 &call.input,
-                correlation_id,
+                (correlation_id, &call.id),
                 ran_at == Posture::Approve,
             ),
             // A running task's budget, on the owner's words or his yes (issue 90).

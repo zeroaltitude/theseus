@@ -61,6 +61,19 @@ fn write(core: &Core, kind: LedgerKind, data: Value) {
         .unwrap();
 }
 
+/// The tool results of `sid`, for a failure's message.
+fn said(core: &Core, sid: &str) -> Vec<String> {
+    core.store
+        .session_nodes(sid)
+        .unwrap()
+        .into_iter()
+        .filter_map(|(_, n)| match n.body {
+            crate::node::Body::ToolResult { content, .. } => Some(content),
+            _ => None,
+        })
+        .collect()
+}
+
 fn rows(core: &Core, kind: &str) -> Vec<Value> {
     crate::test_support::rows(core, kind)
 }
@@ -206,7 +219,7 @@ async fn the_owners_press_acknowledges_exactly_what_the_card_listed() {
         .unwrap();
     assert_eq!(cont.output, "Done.");
     let acked = rows(&core, "defcon.acked");
-    assert_eq!(acked.len(), 1, "{acked:?}");
+    assert_eq!(acked.len(), 1, "{acked:?}: {:?}", said(&core, &sid));
     let mut got: Vec<String> = acked[0]["signals"]
         .as_array()
         .unwrap()
@@ -268,6 +281,7 @@ async fn decline_leaves_them_open_and_one_named_signal_is_acknowledged_alone() {
         .await
         .unwrap();
     let acked = rows(&core, "defcon.acked");
+    assert_eq!(acked.len(), 1, "{:?}", said(&core, &sid));
     assert_eq!(acked[0]["signals"], json!([one]));
     assert_eq!(acked[0]["all"], false);
     assert_eq!(core.defcon_status().hard, 1);
@@ -356,6 +370,7 @@ async fn a_signal_the_card_never_showed_is_not_acknowledged() {
         .await
         .unwrap();
     let acked = rows(&core, "defcon.acked");
+    assert_eq!(acked.len(), 1, "{:?}", said(&core, &sid));
     assert_eq!(acked[0]["signals"], json!([shown]));
     assert_eq!(
         core.defcon_status().hard,

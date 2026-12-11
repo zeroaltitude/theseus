@@ -531,12 +531,10 @@ fn the_rows_say_so(core: &Core) {
             .all(|p| p["arg"].is_null()),
         "{refused:?}"
     );
-    assert!(
-        refused
-            .iter()
-            .all(|p| p["job"].as_str().is_some_and(|j| !j.is_empty())),
-        "each refusal names its job: {refused:?}"
-    );
+    // The job a refusal names comes only from the daemon's own pid files of its running wrappers
+    // (`signing::job_of`); a test core's launcher runs the wrapper on a thread (`InlineLauncher`), so
+    // there is no wrapper process and no job is named. Real processes: `signing/tests.rs`.
+    assert!(refused.iter().all(|p| p["job"].is_null()), "{refused:?}");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

@@ -325,14 +325,15 @@ pub fn run(
     tc: &TurnCtx<'_>,
     pressed: Option<Answerer>,
     input: &Value,
-    call_id: &str,
+    (call_id, tool_use_id): (&str, &str),
     approved: bool,
 ) -> Result<(String, Value), String> {
     let i = parse(input)?;
     if !approved {
         return Err(NOT_PRESSED.into());
     }
-    if let Some(why) = crate::config_change::wall::refusal_since(tc, Some(call_id)) {
+    // Only the input that came after the call (its tool use, `tool_use_id`) can make the turn another's now.
+    if let Some(why) = crate::config_change::wall::refusal_since(tc, Some(tool_use_id)) {
         return Err(format!(
             "Refused: {}",
             crate::config_change::wall::words(why, TOOL, WHAT)
