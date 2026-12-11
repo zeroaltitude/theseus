@@ -80,15 +80,26 @@ seconds from outside the run):
 - **each run's ledger row**, `self.run`: what it ran (gate, merge gate, tests, planted revert, count, install build,
   or a session's command), in which tree and branch, under which budget (the day's spend and line, the branch's), the
   view (`bare`), its exit and seconds, and everything it was seen to reach outside its tree;
-- **told to the owner at once**, an Alert in his DM through the outbox (once a run and reach): a run that changed the
-  daemon's config, the loop's clone (its config, hooks, `info/`, main's and origin's refs, replace refs), git's own
-  configuration as the daemon's git reads it (the system's and the user's files and every file they or the clone's
-  config include: a signing program, a hook path), main's frozen gate scripts, or a keel file in its tree (main's
-  guard's hold, read from `origin/main`: its `KEEL_FILES`, every file under the directories it holds whole, and the
-  tree's `scripts/gate.sh`; a self session's command in an item's tree is looked at the same way), or whose process
-  reached the daemon's socket and read as the owner;
+- **told to the owner at once**, an FYI through the outbox of the post kind `notice` (issue 100, the owner,
+  2026-12-11: "this should be in the notify channel not my DM"): the Discord binding writes it in the announcement
+  place, `theseus-notify` (bound by `notify = true`), and in his DM when none is bound, as every FYI goes. It is told
+  for a run that changed the daemon's config, the loop's clone (its config, hooks, `info/`, main's and origin's refs,
+  replace refs), git's own configuration as the daemon's git reads it (the system's and the user's files and every
+  file they or the clone's config include: a signing program, a hook path), main's frozen gate scripts, or a keel
+  file (main's guard's hold, read from `origin/main`: its `KEEL_FILES`, every file under the directories it holds
+  whole, and the tree's `scripts/gate.sh`) in a tree that is not one of the loop's own item trees (a merge's, a
+  planted revert's or an install's phase tree, the unmodified base's tree), or whose process reached the daemon's
+  socket and read as the owner. **One unique message an hour** (the owner: "dedupe, don't squash unique
+  messages"): a message is the run's tree and what was seen, never its command line, and the same message is sent
+  at most once an hour; several live runs in one tree that see one change make one message, and a different file or
+  tree is always sent. The map is the watch's, shared by every live run, bounded (1,024 messages, the oldest
+  forgotten first, which can only send a message again), and a restart forgets it. Every reach is still in its
+  run's row and the digest;
 - **recorded only**: the daemon's socket reached as a job, a signing program (`gpg`, `ssh-keygen`, `op`, ...) or a
-  network program (`curl`, `ssh`, `gh`, ...) running, a TCP connection off the machine;
+  network program (`curl`, `ssh`, `gh`, ...) running, a TCP connection off the machine, and a keel file changed in
+  the loop's own item tree (a worktree right under `<state>/self/trees` that the loop did not mark as a phase tree):
+  its builder edits keel files there in the ordinary course while its long commands run, and the keel guard and the
+  owner's signed acknowledgement hold them at the join (issue 100);
 - **the weekly digest** says how many builds, tests and gates ran, how many of the sessions' commands, what each kind
   of reach was and how often, and which runs were told.
 

@@ -46,6 +46,8 @@ fn rig() -> Rig {
             "scripts/keel-signers".into(),
             "scripts/keel-guard.py".into(),
         ],
+        // Not one of the loop's item trees: a keel file changed here is told (issue 100).
+        item: false,
     };
     Rig { _d: d, paths }
 }
@@ -152,8 +154,9 @@ fn a_run_that_changes_the_config_is_told_once_and_its_row_says_so() {
     let kept = w.kept();
     assert_eq!(kept.told.len(), 1, "told once: {:?}", kept.told);
     let note = &kept.told[0];
+    // Issue 100: an FYI (it asks nothing and stops nothing), so it goes to the announcement place.
     assert!(
-        note.starts_with("⚠️ Alert · A self run reached outside its tree\n"),
+        note.starts_with("ℹ️ FYI · A self run reached outside its tree\n"),
         "{note}"
     );
     assert!(note.contains("the self gate of self/t"), "{note}");
@@ -534,7 +537,9 @@ fn the_digest_counts_the_runs_and_what_they_reached() {
 }
 
 /// WHOLE CORE: the watch the daemon's self board holds tells the owner through the core's outbox, as
-/// a DM Alert (not a quiet notice), and the run's `self.run` row is in the ledger.
+/// an FYI of the post kind `notice` (issue 100: the kind the Discord binding moves to the
+/// announcement place, `courier/notices.rs::informs`; it was a DM Alert), and the run's `self.run`
+/// row is in the ledger.
 #[test]
 fn through_the_core_the_owner_is_told_in_his_dm_and_the_row_is_written() {
     let config = tempfile::NamedTempFile::new().unwrap();
@@ -574,11 +579,18 @@ fn through_the_core_the_owner_is_told_in_his_dm_and_the_row_is_written() {
         })
         .collect();
     assert_eq!(told.len(), 1, "{told:?}");
-    assert_ne!(told[0]["quiet"], true, "an Alert pings: {:?}", told[0]);
+    assert_ne!(
+        told[0]["quiet"], true,
+        "posted as the other FYI notices are: {:?}",
+        told[0]
+    );
     assert_eq!(
         crate::owner_note::kind_of(told[0]["text"].as_str().unwrap()),
-        Some(crate::owner_note::Kind::Alert)
+        Some(crate::owner_note::Kind::Fyi)
     );
+    assert!(crate::owner_note::is_headed(
+        told[0]["text"].as_str().unwrap()
+    ));
     let rows = crate::rsi::join::rows_of(&r.core.store, &["self.run"])
         .unwrap()
         .unwrap();

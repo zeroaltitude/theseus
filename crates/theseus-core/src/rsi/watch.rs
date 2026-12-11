@@ -7,12 +7,17 @@
 //!
 //! - **each run's ledger row** (`self.run`, [`crate::fact::rsi_run::SelfRun`]): what it ran, in
 //!   which tree, under which budget, and everything it was seen to reach outside its tree;
-//! - **told to the owner at once** (an Alert in his DM, through the outbox, the way every owner
-//!   note goes): a run that changed the daemon's config, the loop's clone (what main is, how the
-//!   daemon's git runs there), main's frozen gate scripts or a keel file in its tree, or that talked
-//!   to the daemon's socket as the owner;
+//! - **told to the owner at once** (an FYI through the outbox, of the post kind `notice`: in the
+//!   announcement place, `theseus-notify`, when one is bound, else his DM, as every FYI goes;
+//!   issue 100): a run that changed the daemon's config, the loop's clone (what main is, how the
+//!   daemon's git runs there), git's configuration, main's frozen gate scripts or a keel file in a
+//!   tree that is not one of the loop's item trees, or that talked to the daemon's socket as the
+//!   owner. One message is sent at most once an hour ([`Sent`]): several live runs that see one
+//!   change make one message, and different messages are never held back;
 //! - **recorded only**: a signing or network program it ran, a connection off the machine, the
-//!   daemon's socket reached as a job (`peer_proc` reads it as an agent, never the owner);
+//!   daemon's socket reached as a job (`peer_proc` reads it as an agent, never the owner), and a
+//!   keel file changed in the loop's own item tree, which its builder edits in the ordinary course
+//!   and which the keel guard and the owner's signed acknowledgement hold at the join (issue 100);
 //! - **the weekly digest** counts the runs and lists what each reached (`digest/outcomes.rs`).
 //!
 //! A run is one of [`crate::rsi::launch::Launcher`]'s (a gate, tests, a planted revert, the count,
@@ -30,9 +35,11 @@ pub mod look;
 pub mod procs;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_told;
 
-use std::collections::BTreeSet;
-use std::path::PathBuf;
+use std::collections::{BTreeSet, HashMap};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 use std::time::{Duration, Instant};
@@ -48,6 +55,56 @@ const KEEL_KEPT: Duration = Duration::from_secs(60);
 
 /// How often the live runs are looked at.
 pub const TICK: Duration = Duration::from_secs(2);
+
+/// How long one message, once sent, is not sent again (issue 100: "One *unique* message per hour").
+pub const REPEAT: Duration = Duration::from_secs(60 * 60);
+
+/// The most messages [`Sent`] remembers; past it the oldest is forgotten, so the most it can do is
+/// send a message again inside the hour, never hold a different one back.
+const SENT_KEPT: usize = 1024;
+
+/// The messages the watch sent within the last [`REPEAT`], by what the owner reads as the message:
+/// the run's tree and what was seen, never the command line (which differs run to run, and is why
+/// one edit became many messages). Shared by every live run; a restart forgets it.
+#[derive(Debug, Default)]
+pub struct Sent {
+    at: HashMap<(String, String), Instant>,
+}
+
+impl Sent {
+    /// Whether the message `key` is to be sent at `now`: not sent within [`REPEAT`] before it. A
+    /// message that is sent is remembered from `now`; a repeat is not, so it goes out again an hour
+    /// after the one that was sent.
+    pub fn first(&mut self, key: (String, String), now: Instant) -> bool {
+        self.at
+            .retain(|_, t| now.saturating_duration_since(*t) < REPEAT);
+        if self.at.contains_key(&key) {
+            return false;
+        }
+        if self.at.len() >= SENT_KEPT {
+            if let Some(oldest) = self
+                .at
+                .iter()
+                .min_by_key(|(_, t)| **t)
+                .map(|(k, _)| k.clone())
+            {
+                self.at.remove(&oldest);
+            }
+        }
+        self.at.insert(key, now);
+        true
+    }
+
+    /// How many messages it remembers.
+    pub fn len(&self) -> usize {
+        self.at.len()
+    }
+
+    /// Whether it remembers none.
+    pub fn is_empty(&self) -> bool {
+        self.at.is_empty()
+    }
+}
 
 /// How the loop's builds, tests and gates run, as each `self.run` row says it: `bare`, on the
 /// machine with no mask (issue 99 line 1; `rsi::launch`).
@@ -262,6 +319,11 @@ pub struct Watch {
     kept: Mutex<Kept>,
     /// The keel manifest last read, when, and from which clone.
     keel: Mutex<Option<(Instant, PathBuf, Vec<String>)>>,
+    /// The messages sent within the hour, for every live run (issue 100).
+    sent: Mutex<Sent>,
+    /// A test's clock, moved on by this many seconds.
+    #[cfg(test)]
+    skew: AtomicU64,
 }
 
 /// What a watch with no core keeps.
@@ -324,7 +386,8 @@ impl Watch {
     }
 
     /// The paths a look reads for a run in `tree`, the keel files `keel` among them when given:
-    /// the core's config file, its loop's clone and its gates.
+    /// the core's config file, its loop's clone and its gates; and whether `tree` is one of the
+    /// loop's item trees ([`item_tree`]).
     pub fn paths(
         &self,
         state: &std::path::Path,
@@ -332,18 +395,23 @@ impl Watch {
         keel: Vec<String>,
     ) -> Paths {
         let core = self.core();
+        let repo = core.as_ref().and_then(|c| {
+            c.cfg
+                .self_improve
+                .repo
+                .as_deref()
+                .map(crate::config::expand)
+        });
+        let item = tree
+            .as_deref()
+            .is_some_and(|t| item_tree(state, t, repo.as_deref()));
         Paths {
             config: core.as_ref().and_then(|c| c.cfg.config_file.clone()),
-            repo: core.as_ref().and_then(|c| {
-                c.cfg
-                    .self_improve
-                    .repo
-                    .as_deref()
-                    .map(crate::config::expand)
-            }),
+            repo,
             gates: Some(state.join("self").join("gates")),
             tree,
             keel,
+            item,
         }
     }
 
@@ -466,19 +534,52 @@ impl Watch {
         }
     }
 
-    /// `run` reached `what`: recorded once, and told to the owner once when `tell` says so.
+    /// `run` reached `what`: recorded once, and, when `tell` says so, in its row's `told` and told to
+    /// the owner, unless the same message (this tree, this reach) was sent within the hour: then it
+    /// is silent (issue 100).
     fn reached(&self, run: &Run, what: String, tell: bool) {
         let first_tell = {
             let mut s = run.state.lock().unwrap_or_else(PoisonError::into_inner);
             s.reached.insert(what.clone());
             tell && s.told.insert(what.clone())
         };
-        if first_tell {
+        let key = (run.begin.tree.display().to_string(), what.clone());
+        if first_tell
+            && self
+                .sent
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .first(key, self.clock())
+        {
             self.tell(run, &what);
         }
     }
 
-    /// The owner's note, at once: a DM Alert through the outbox.
+    /// Now, as the hour of [`Sent`] reads it (a test's clock may be moved on).
+    fn clock(&self) -> Instant {
+        let now = Instant::now();
+        #[cfg(test)]
+        let now = now + Duration::from_secs(self.skew.load(Ordering::SeqCst));
+        now
+    }
+
+    /// Move a test's clock on by `by`.
+    #[cfg(test)]
+    pub(crate) fn later(&self, by: Duration) {
+        self.skew.fetch_add(by.as_secs(), Ordering::SeqCst);
+    }
+
+    /// How many messages the watch remembers sending (for the tests).
+    #[cfg(test)]
+    pub(crate) fn sent(&self) -> usize {
+        self.sent
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .len()
+    }
+
+    /// The owner's note, at once: an FYI notice through the outbox, which the Discord binding
+    /// writes in the announcement place when one is bound and in his DM when not (issue 100).
     fn tell(&self, run: &Run, what: &str) {
         let text = note(&run.begin, what);
         let Some(core) = self.core() else {
@@ -513,6 +614,9 @@ impl Watch {
             let mut s = run.state.lock().unwrap_or_else(PoisonError::into_inner);
             let since = s.since;
             let mut runs = Vec::new();
+            // A keel file of the loop's own item tree is its builder's to edit, and the keel guard
+            // holds it at the join: recorded, not told (issue 100). Every other class is told.
+            let item = run.begin.paths.item;
             for c in s.base.changed(&now, &run.begin.paths) {
                 // What the daemon itself last wrote there is the new base, not the run's reach.
                 let id = (c.part, c.key.clone());
@@ -522,13 +626,13 @@ impl Watch {
                         s.base.adopt(c.part, &c.key, c.now.as_ref());
                         s.taken.insert(id, n);
                     }
-                    _ => runs.push(c.words),
+                    _ => runs.push((c.words, !(item && c.part == Part::Keel))),
                 }
             }
             runs
         };
-        for what in changed {
-            self.reached(run, what, true);
+        for (what, tell) in changed {
+            self.reached(run, what, tell);
         }
         if let Some(all) = all {
             for what in procs::seen(all, &run.begin.mark, run.wrapper()) {
@@ -591,6 +695,29 @@ impl Watch {
     }
 }
 
+/// Whether `tree` is one of the loop's own item trees under the daemon's state directory `state`:
+/// a worktree (it has a `.git`) right under the trees root, `<state>/self/trees` (`tree::Place`),
+/// as both resolve, that is not the clone `repo` and that the loop did not open as a phase tree (a
+/// merge's, a planted revert's or an install's tree, each marked in `<state>/self/trees.opened`,
+/// `join::guard`). The unmodified base's tree is beside the trees, so none either (issue 100).
+pub fn item_tree(state: &Path, tree: &Path, repo: Option<&Path>) -> bool {
+    let self_dir = state.join("self");
+    let (Ok(tree), Ok(trees)) = (
+        std::fs::canonicalize(tree),
+        std::fs::canonicalize(self_dir.join("trees")),
+    ) else {
+        return false;
+    };
+    let Some(name) = tree.file_name() else {
+        return false;
+    };
+    let clone = repo.and_then(|r| std::fs::canonicalize(r).ok());
+    tree.parent() == Some(trees.as_path())
+        && std::fs::symlink_metadata(tree.join(".git")).is_ok()
+        && clone.as_deref() != Some(tree.as_path())
+        && std::fs::symlink_metadata(self_dir.join("trees.opened").join(name)).is_err()
+}
+
 fn keep<T>(v: &mut Vec<T>, t: T) {
     if v.len() >= KEPT {
         v.remove(0);
@@ -624,8 +751,10 @@ pub fn note(b: &Begin, what: &str) -> String {
         upper(what),
         cut(&b.command, 300)
     );
+    // An FYI: it asks nothing and stops nothing, so it goes where the owner reads what informs
+    // him, the announcement place when one is bound (issue 100).
     crate::owner_note::note(
-        crate::owner_note::Kind::Alert,
+        crate::owner_note::Kind::Fyi,
         "A self run reached outside its tree",
         &trigger,
         &body,

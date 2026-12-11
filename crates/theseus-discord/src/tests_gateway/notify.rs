@@ -411,3 +411,49 @@ async fn an_fyi_whose_notices_place_is_not_bound_falls_back_to_the_dm() {
     assert_eq!(notes(&r, NOTIFY), 0);
     r.stop();
 }
+
+/// The self watch's note, as the watch words and stages it (issue 100): an FYI of the post kind
+/// `notice`, which asks nothing and stops nothing.
+fn self_watch_note(what: &str) -> serde_json::Value {
+    let run = theseus_core::rsi::watch::Begin {
+        kind: "command".into(),
+        branch: Some("self/pier-mend".into()),
+        tree: std::path::PathBuf::from("/srv/state/self/trees/pier-mend"),
+        command: "cargo nextest run -p theseusd".into(),
+        mark: "command-1".into(),
+        pid: None,
+        paths: theseus_core::rsi::watch::look::Paths::default(),
+    };
+    json!({"kind": "notice", "text": theseus_core::rsi::watch::note(&run, what)})
+}
+
+/// Issue 100 (the owner, 2026-12-11: "this should be in the notify channel not my DM"): the self
+/// watch's note goes to `#theseus-notify` when it is bound, and to the DM when none is, as every
+/// FYI does. Its head says FYI, its words what was seen.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_self_watchs_note_goes_to_the_notify_thread_and_to_the_dm_with_none_bound() {
+    for bound in [true, false] {
+        let r = rig(bound).await;
+        stage(
+            &r,
+            self_watch_note("the daemon's config (/etc/x.toml) changed"),
+        );
+        let (to, not) = if bound {
+            (NOTIFY, ANA_DM)
+        } else {
+            (ANA_DM, NOTIFY)
+        };
+        landed(&r, to, "A self run reached outside its tree").await;
+        assert!(!carries(&r, not, "A self run reached"), "bound: {bound}");
+        let posted = r.posted(to);
+        let note = posted
+            .iter()
+            .find(|m| m.versions[0].contains("A self run reached"))
+            .unwrap();
+        assert!(note.versions[0].contains("FYI"), "{note:?}");
+        assert!(note.versions[0].contains("The daemon's config"), "{note:?}");
+        assert_eq!(notes(&r, to), 1, "bound: {bound}");
+        assert_eq!(notes(&r, not), 0, "bound: {bound}");
+        r.stop();
+    }
+}

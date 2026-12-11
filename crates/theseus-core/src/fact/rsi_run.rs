@@ -28,7 +28,8 @@ pub struct SelfRun {
     pub budget: Value,
     /// What it was seen to reach outside its tree, each once, in words.
     pub reached: Vec<String>,
-    /// The reaches the owner was told of as they were seen.
+    /// The reaches of a class the owner is told of, as they were seen. Each message goes out once
+    /// an hour, so a reach here may have been told by an earlier run's message (issue 100).
     pub told: Vec<String>,
     /// Its exit code, when it ended with one; its seconds.
     pub exit: Option<i32>,
