@@ -154,6 +154,7 @@ fn lens<'a>(store: &'a Store, here: &str) -> Lens<'a> {
         cuts: crate::scrub::Cuts::none(),
         page: crate::view::history::PAGE_EXCHANGES,
         exclude: Default::default(),
+        calls: None,
     }
 }
 
@@ -2091,6 +2092,7 @@ fn a_pages_place_person_and_span_stop_before_a_known_value() {
             reply_begins: None,
             outside: true,
             labels: None,
+            ran: None,
             quotes: Default::default(),
         }],
         next: None,

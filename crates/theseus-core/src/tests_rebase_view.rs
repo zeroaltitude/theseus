@@ -95,6 +95,7 @@ async fn a_bare_history_call_begins_where_the_views_window_does() {
         cuts: crate::scrub::Cuts::none(),
         page: crate::view::history::PAGE_EXCHANGES,
         exclude: Default::default(),
+        calls: None,
     };
     let paged: Vec<String> = (lens
         .walk(&HistoryArgs::default(), None, 0)
@@ -326,6 +327,7 @@ fn bare_page(c: &crate::Core, session: &str, here: &str) -> Vec<String> {
         cuts: crate::scrub::Cuts::none(),
         page: crate::view::history::PAGE_EXCHANGES,
         exclude: Default::default(),
+        calls: None,
     };
     let walked = lens.walk(&HistoryArgs::default(), None, 0).unwrap();
     walked.page.lines.into_iter().map(|l| l.handle.0).collect()

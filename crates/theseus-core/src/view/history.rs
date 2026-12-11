@@ -103,6 +103,10 @@ pub struct HistoryLine {
     /// On a content label's page: what the label was on, and whether the owner removed it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub labels: Option<String>,
+    /// The exchange's own tool calls (`ladder::ran`, issue 103), in the code's words: shown to the owner in a
+    /// private place, for an exchange of a private place; none anywhere else.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ran: Option<String>,
     /// Where the words it shows are read from, for a page kept by reference (issue 49). Never sent.
     #[serde(skip)]
     pub quotes: LineQuotes,
