@@ -64,8 +64,11 @@ Two changes close that:
 
 - `directive.v3` is adopted (`ladder::adopt::ADOPTED`, `WHY_DIRECTIVE_V3`), as `security.v5` and `route.v14` are. Its
   adoption row is written at the first ladder read after the install, and its count starts there.
-- `Ladder::check_in` writes any pending adoption before it counts. The warm read defers the adoption to a quiet moment
-  between turns, and a label landing in that window would otherwise count from position 0.
+- `Ladder::land` (before it keeps the arriving event) and the nightly `recheck` write any pending adoption first. The
+  warm read defers the adoption to a quiet moment between turns, and a label landing in that window would otherwise
+  count from position 0. The arriving event counts after the new row. Nothing is adopted from the empty stand-in a
+  failed store read hands over (`Loaded::read`): that would write live rows over the owner's rollbacks
+  (`tests_reread::a_failed_first_read_adopts_nothing_over_a_rollback`).
 
 `tests_ladder::a_new_directive_version_is_not_born_rolled_back_by_the_days_labels` replays that day: v2 wired live and
 rolled back by five labels, then the new build's warm read, a label before the adoption, v3 still live, v2 still rolled

@@ -246,11 +246,9 @@ async fn an_unsure_directive_is_asked_and_kept_only_by_the_owners_answer() {
     );
     assert_eq!(a.scope, StandingScope::Session(one.session_id.clone()));
     let asked = rows(&r.core, "standing.asked");
-    assert!(
-        asked[0]["line"]
-            .as_str()
-            .unwrap()
-            .starts_with("📌 Keep as a standing preference in this session?"),
+    assert_eq!(
+        (asked[0]["kind"].as_str(), asked[0]["why"].as_str()),
+        (Some("preference"), Some("unsure")),
         "{asked:?}"
     );
     let kept = call_on(
