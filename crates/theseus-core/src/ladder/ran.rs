@@ -7,9 +7,11 @@
 //!
 //! Each call keeps its tool, a short digest of its command or argument, and its outcome. A digest is built by
 //! code: a program's argv (a long absolute path shortened to its last part), else the gate's own one-line plan,
-//! else the input's first short values. Before it is kept, a word shaped like a secret (`secret_shaped`), the
-//! value of a flag or a variable named like one, and a URL's credentials become `[secret]`, every value the vault
-//! has given is replaced by the scrubber, and the digest is cut at [`DIGEST_CHARS`]. At most [`MAX_CALLS`] calls
+//! else the input's first short values. Every value the vault has given is scrubbed first, on each whole
+//! argument or value, before anything else changes it; then the argument after a secret-named flag (or a
+//! short flag known to take one) is hidden whole, as is the value of `--name=value`, `NAME=value` or a field
+//! named like a secret, a URL's credentials, and any word shaped like a secret (`secret_shaped`); and the
+//! digest is cut at [`DIGEST_CHARS`]. At most [`MAX_CALLS`] calls
 //! are kept, and how many more there were. Nothing here is sent to a model on its own: the history tool and the
 //! ledger look read it, for the owner in a private place only.
 
@@ -145,76 +147,160 @@ pub fn outcome(body: &Body) -> Option<String> {
     })
 }
 
-/// A call's digest: a program's argv, else the plan's line, else the input's first short values; masked
-/// ([`mask`]), scrubbed of every value the vault has given, on one line, cut at [`DIGEST_CHARS`].
+/// A call's digest: a program's argv (each step's, joined by `&&`), else the plan's line, else the input's first
+/// short values. Every value the vault has given is scrubbed first, on each whole argument or value before
+/// anything else touches it, so a value holding blanks is still matched whole; then what may be a secret is
+/// masked ([`mask_argv`], [`mask`]); then it is one line, cut at [`DIGEST_CHARS`].
 pub fn digest(tool: &str, input: &Value, plan: Option<&str>, scrubber: &Scrubber) -> String {
-    let raw = match argv_line(input) {
-        Some(line) if tool == "proc.run" || tool == "proc.sudo" => line,
+    let raw = match argvs(input) {
+        Some(steps) if tool == "proc.run" || tool == "proc.sudo" => steps
+            .iter()
+            .map(|argv| mask_argv(argv, scrubber))
+            .collect::<Vec<_>>()
+            .join(" && "),
         _ => match plan.map(str::trim).filter(|p| !p.is_empty()) {
-            Some(p) => p.to_string(),
-            None => values_line(input),
+            Some(p) => mask(&scrubber.scrub(p).0),
+            None => values_line(input, scrubber),
         },
     };
-    let masked = mask(&raw);
-    let scrubbed = scrubber.scrub(&masked).0;
-    let one = scrubbed.replace('`', "'");
+    let one = raw.replace('`', "'");
     super::cut(&one, DIGEST_CHARS)
 }
 
-/// A program call's argv as one line, or its steps' joined by `&&`; none for a call that holds neither.
-fn argv_line(input: &Value) -> Option<String> {
-    let join = |v: &Value| {
-        v.as_array().map(|a| {
-            a.iter()
-                .map(|s| s.as_str().unwrap_or_default())
-                .collect::<Vec<_>>()
-                .join(" ")
-        })
+/// A program call's argv, or each of its steps' argv; none for a call that holds neither.
+fn argvs(input: &Value) -> Option<Vec<Vec<String>>> {
+    let list = |v: &Value| -> Option<Vec<String>> {
+        v.as_array()
+            .map(|a| a.iter().map(|s| s.as_str().unwrap_or_default().to_string()).collect())
     };
     match (input.get("argv"), input.get("steps")) {
-        (Some(argv), _) => join(argv),
+        (Some(argv), _) => list(argv).map(|a| vec![a]),
         (None, Some(steps)) => Some(
             steps
                 .as_array()
                 .into_iter()
                 .flatten()
-                .filter_map(|s| join(&s["argv"]))
-                .collect::<Vec<_>>()
-                .join(" && "),
+                .filter_map(|s| list(&s["argv"]))
+                .collect(),
         ),
         _ => None,
     }
 }
 
-/// The input's string and number values, in the order the keys most often name what a call acted on.
-fn values_line(input: &Value) -> String {
+/// How a program's flag carries a secret in the argument after it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Next {
+    /// The whole argument is the secret.
+    Whole,
+    /// `user:secret`: what follows the first colon.
+    AfterColon,
+}
+
+/// The short flags that take a secret, by program (its file name): `redis-cli -a`, `sshpass -p`, `curl -u`,
+/// and a registry login's `-p` (`docker`, `podman`, `helm`, `nerdctl` with `login` in the argv).
+fn short_flag(prog: &str, argv: &[String], flag: &str) -> Option<Next> {
+    let login = argv.iter().any(|a| a == "login");
+    match (prog, flag) {
+        ("redis-cli", "-a") | ("sshpass", "-p") => Some(Next::Whole),
+        ("curl", "-u" | "--user") => Some(Next::AfterColon),
+        ("docker" | "podman" | "helm" | "nerdctl", "-p") if login => Some(Next::Whole),
+        _ => None,
+    }
+}
+
+/// A program call's argv as one line, masked argument by argument: each argument scrubbed of the vault's
+/// values first, whole; the argument after a secret-named long flag (`--password`, `--token`, ...) or a short
+/// flag that takes one ([`short_flag`]) hidden whole, blanks and all; `--name=value` and `NAME=value` with a
+/// secret's name hide all of the value; `mysql -p<password>` hides what is attached; any other argument is
+/// masked word by word ([`mask`]).
+pub fn mask_argv(argv: &[String], scrubber: &Scrubber) -> String {
+    let prog = argv
+        .first()
+        .map(|a| a.rsplit('/').next().unwrap_or(a).to_string())
+        .unwrap_or_default();
+    let mut out: Vec<String> = Vec::new();
+    let mut hide: Option<Next> = None;
+    for (i, raw) in argv.iter().enumerate() {
+        let a = scrubber.scrub(raw).0;
+        if let Some(how) = hide.take() {
+            out.push(match (how, a.split_once(':')) {
+                (Next::AfterColon, Some((user, _))) => format!("{user}:{SECRET}"),
+                _ => SECRET.into(),
+            });
+            continue;
+        }
+        if i == 0 {
+            out.push(mask(&a));
+            continue;
+        }
+        if let Some(flag) = a.strip_prefix("--") {
+            match flag.split_once('=') {
+                Some((name, v)) if secret_name(name) && !v.is_empty() => {
+                    out.push(format!("--{name}={SECRET}"));
+                    continue;
+                }
+                None if secret_name(flag) => {
+                    out.push(a.clone());
+                    hide = Some(Next::Whole);
+                    continue;
+                }
+                _ => {}
+            }
+        }
+        if let Some(how) = short_flag(&prog, argv, &a) {
+            out.push(a.clone());
+            hide = Some(how);
+            continue;
+        }
+        let mysql = matches!(prog.as_str(), "mysql" | "mariadb" | "mysqldump" | "mysqladmin");
+        if mysql && a.starts_with("-p") && a.len() > 2 {
+            out.push(format!("-p{SECRET}"));
+            continue;
+        }
+        if let Some((name, v)) = a.split_once('=') {
+            if !name.contains(char::is_whitespace) && secret_name(name) && !v.is_empty() {
+                out.push(format!("{name}={SECRET}"));
+                continue;
+            }
+        }
+        out.push(mask(&a));
+    }
+    out.join(" ")
+}
+
+/// The input's string and number values, in the order the keys most often name what a call acted on; each
+/// scrubbed of the vault's values first, a field whose name is a secret's shown as `[secret]`, the rest masked.
+fn values_line(input: &Value, scrubber: &Scrubber) -> String {
     const FIRST: [&str; 10] = [
         "path", "url", "query", "repo", "words", "open", "what", "kind", "name", "id",
     ];
     let Some(m) = input.as_object() else {
         return String::new();
     };
-    let shown = |v: &Value| match v {
-        Value::String(s) => Some(s.clone()),
-        Value::Number(n) => Some(n.to_string()),
-        Value::Array(a) => Some(
-            a.iter()
+    let shown = |k: &str, v: &Value| -> Option<String> {
+        let text = match v {
+            Value::String(s) => s.clone(),
+            Value::Number(n) => n.to_string(),
+            Value::Array(a) => a
+                .iter()
                 .filter_map(Value::as_str)
                 .collect::<Vec<_>>()
                 .join(","),
-        ),
-        _ => None,
+            _ => return None,
+        };
+        if text.trim().is_empty() {
+            return None;
+        }
+        Some(match secret_name(k) {
+            true => SECRET.into(),
+            false => mask(&scrubber.scrub(&text).0),
+        })
     };
-    let named = FIRST.iter().filter_map(|k| m.get(*k).and_then(shown));
+    let named = FIRST.iter().filter_map(|k| m.get(*k).and_then(|v| shown(k, v)));
     let rest = (m.iter())
         .filter(|(k, _)| !FIRST.contains(&k.as_str()))
-        .filter_map(|(_, v)| shown(v));
-    named
-        .chain(rest)
-        .filter(|s| !s.trim().is_empty())
-        .take(3)
-        .collect::<Vec<_>>()
-        .join(" ")
+        .filter_map(|(k, v)| shown(k, v));
+    named.chain(rest).take(3).collect::<Vec<_>>().join(" ")
 }
 
 /// Names a flag or a variable holds a secret under.

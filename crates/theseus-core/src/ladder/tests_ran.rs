@@ -4,7 +4,7 @@
 
 use serde_json::json;
 
-use super::ran::{self, line, mask, matches, outcome, Ran, RanLine, DIGEST_CHARS, SECRET};
+use super::ran::{self, line, mask, mask_argv, matches, outcome, Ran, RanLine, DIGEST_CHARS, SECRET};
 use crate::node::{Body, Node, ResultStatus};
 use crate::scrub::Scrubber;
 
@@ -179,4 +179,42 @@ fn a_turns_calls_are_read_from_its_own_nodes() {
         .collect();
     assert_eq!(got, [("make", "ok"), ("make install", "no result")]);
     assert!(ran::of_nodes(("t3", "ses_t"), nodes.iter(), &none(), &|_| false).is_none());
+}
+
+fn argv(words: &[&str]) -> Vec<String> {
+    words.iter().map(|w| w.to_string()).collect()
+}
+
+/// Review r1's B2: a vault value is scrubbed on the whole argument before anything else (a passphrase of several
+/// words, or one with doubled blanks, is still matched whole); the argument after a secret flag is hidden whole,
+/// blanks and all, known or not; the short flags that take a secret are known; a field named like a secret is
+/// hidden.
+#[test]
+fn a_secret_argument_is_hidden_whole_and_vault_values_are_matched_before_masking() {
+    let phrase = "correct horse battery staple";
+    let known = Scrubber::with_values(vec![(phrase.into(), "deploy_pass".into())]);
+    let d = mask_argv(&argv(&["deploy", "--password", phrase]), &known);
+    assert_eq!(d, format!("deploy --password {SECRET}"));
+    let d = mask_argv(&argv(&["deploy", "--password", phrase]), &none());
+    assert_eq!(d, format!("deploy --password {SECRET}"));
+    let d = mask_argv(&argv(&["deploy", &format!("--password={phrase}")]), &none());
+    assert_eq!(d, format!("deploy --password={SECRET}"));
+    let spaced = "two  blanks  inside";
+    let s = Scrubber::with_values(vec![(spaced.into(), "odd".into())]);
+    let d = mask_argv(&argv(&["sh", "-c", &format!("echo {spaced} | tool")]), &s);
+    assert!(!d.contains("blanks") && d.contains("redacted"), "{d}");
+    for (args, want) in [
+        (vec!["redis-cli", "-a", "demoPass12", "PING"], format!("redis-cli -a {SECRET} PING")),
+        (vec!["sshpass", "-p", "demoPass12", "ssh", "host"], format!("sshpass -p {SECRET} ssh host")),
+        (vec!["curl", "-u", "ann:demoPass12", "https://x.example"], format!("curl -u ann:{SECRET} https://x.example")),
+        (vec!["docker", "login", "-u", "ann", "-p", "demoPass12"], format!("docker login -u ann -p {SECRET}")),
+        (vec!["mysql", "-pdemoPass12", "db"], format!("mysql -p{SECRET} db")),
+        (vec!["env", "DB_PASSWORD=demo pass", "run"], format!("env DB_PASSWORD={SECRET} run")),
+        (vec!["mkdir", "-p", "out/dir"], "mkdir -p out/dir".to_string()),
+        (vec!["git", "push", "origin", "feature/tide"], "git push origin feature/tide".to_string()),
+    ] {
+        assert_eq!(mask_argv(&argv(&args), &none()), want, "{args:?}");
+    }
+    let d = ran::digest("x.y", &json!({"password": "demo pass", "name": "tide"}), None, &none());
+    assert_eq!(d, format!("tide {SECRET}"));
 }

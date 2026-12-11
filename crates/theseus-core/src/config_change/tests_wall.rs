@@ -51,6 +51,9 @@ const CALLERS: &[(&str, &[&str])] = &[
     ("config_change/vault_keep.rs", &["vault.keep"]),
     ("config_change/vault_use.rs", &["vault.use"]),
     ("config_change/vault_use/request.rs", &["http.request"]),
+    // `context.history` is never refused by the wall: it asks only whether a page may show the turn's own calls
+    // (issue 103), driven by `tests_bot_turns::a_message_that_joins_the_owners_turn_withholds_his_calls`.
+    ("history_tool.rs", &[]),
     (
         "look.rs",
         &[

@@ -7,6 +7,7 @@
 //!   turn; the binding never sends a bot's while its place's turn runs, but a turn begun from the terminal is no
 //!   place's to hold back): what the owner's message allowed in chat ends, and a task the turn would start is
 //!   refused.
+//! - The same joined turn's look back still answers, but shows none of the owner's own calls (issue 103).
 
 use std::sync::{Arc, Mutex};
 
@@ -400,6 +401,130 @@ async fn a_message_that_joins_the_owners_turn_in_a_trusted_channel_refuses_his_l
                 assert!(text.contains(said), "{text}");
             }
             false => assert!(!text.contains(said), "{text}"),
+        }
+    }
+}
+
+/// Review r1's B1 (issue 103): the owner's own turn in a private place reads his exchanges' own calls in his look
+/// back; once a bot's message has joined his turn it is another participant's (`config_change::wall`), and the
+/// same look back still answers with the exchanges' words but shows none of his calls. First the owner's turn runs
+/// a program; then his next turn, held at its first model call, reads a file, and a bot's message is offered and
+/// joins it at the loop boundary; then it looks back.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_message_that_joins_the_owners_turn_withholds_his_calls() {
+    for joined in [true, false] {
+        let trusted = "channel:900000000000000079";
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("work");
+        std::fs::create_dir_all(&root).unwrap();
+        let root = root.canonicalize().unwrap();
+        let notes = root.join("notes.txt");
+        std::fs::write(&notes, "the survey").unwrap();
+        let mut cfg = Config::example();
+        cfg.server.state_dir = dir.path().join("state").to_string_lossy().into_owned();
+        cfg.tools.projects_dir = Some(root.to_string_lossy().into_owned());
+        cfg.tools.roots = vec![];
+        cfg.policy.enforcement = Posture::Notify;
+        cfg.policy.tools.remove("proc.run");
+        cfg.places.owner = Some(vec!["discord:900000000000000001".into()]);
+        cfg.config_file = Some(dir.path().join("theseus.toml"));
+        cfg.judge.enabled = false;
+        cfg.model.end_note = false;
+        let store = Store::open(&dir.path().join("store")).unwrap();
+        let gate = crate::provider::RequestGate::at(2);
+        let run = json!({"argv": ["echo", "tide-survey"], "cwd": root.to_string_lossy()});
+        let mut fake = FakeProvider::scripted(vec![
+            Scripted::tools("", &[("p", "proc_run", run)]),
+            Scripted::text("Surveyed."),
+            Scripted::tools("", &[("r", "fs_read", json!({"path": notes.to_string_lossy()}))]),
+            Scripted::tools("", &[("h", "context_history", json!({"place": "*"}))]),
+            Scripted::text("Done."),
+        ]);
+        fake.gate = Some(gate.clone());
+        let core = Core::build(crate::rpc::Parts::for_tests(cfg, Arc::new(fake), store)).unwrap();
+        core.bind_places(vec![crate::places::BoundPlace {
+            target: format!("discord:{trusted}"),
+            name: "#lab".into(),
+            private: true,
+            ..Default::default()
+        }]);
+        let rec = SessionRecord::new(SessionKind::Conversation, None);
+        core.store.put_session(&rec.session_id, &rec).unwrap();
+        core.outbox.bind_place(trusted, &rec.session_id).unwrap();
+        let sid = rec.session_id.clone();
+        let owners = |input: &str| {
+            let rec: SessionRecord = core.store.get_session(&sid).unwrap().unwrap();
+            let (live, _) = core.live_profile();
+            let target = core.runner.resolve_target(&live, None, None, None).unwrap();
+            let mark = crate::config_change::tests_wall::mark_of(900_000_000_000_000_001, true);
+            TurnRequest {
+                prompt: None,
+                surface: None,
+                session: rec,
+                input: Some(input.into()),
+                target,
+                sink: EventSink::new(core.bus.clone(), &sid, None)
+                    .with_arrival(Some(mark))
+                    .from_owner(true),
+                author: "test".into(),
+                attachments: vec![],
+                arrived: core.runner.tools.chat_acts.heard.test_arrival(&sid),
+                reply_to: None,
+                answer_at: None,
+            }
+        };
+        core.runner.run(owners("survey the tide")).await.unwrap();
+        let next = owners("did you survey it?");
+        let c = core.clone();
+        let next = tokio::spawn(async move { c.runner.run(next).await.unwrap() });
+        gate.reached().await;
+        let guest = match joined {
+            true => {
+                let (c, s) = (core.clone(), sid.clone());
+                let g = tokio::spawn(async move { bots_turn(&c, &s, "and the bay?").await });
+                until("the message offered to his turn", 15, || {
+                    core.runner.tools.job_waits.steers.any()
+                })
+                .await;
+                Some(g)
+            }
+            false => None,
+        };
+        gate.open();
+        next.await.unwrap();
+        if let Some(g) = guest {
+            g.await.unwrap();
+        }
+        let (status, page) = core
+            .store
+            .session_nodes(&sid)
+            .unwrap()
+            .into_iter()
+            .find_map(|(_, n)| match n.body {
+                Body::ToolResult {
+                    tool,
+                    status,
+                    content,
+                    parts,
+                    ..
+                } if tool == "context.history" => Some((
+                    status,
+                    crate::tests_places::kept_text(&core, content, &parts),
+                )),
+                _ => None,
+            })
+            .expect("the look back's result");
+        assert_eq!(status, ResultStatus::Ok, "{page}");
+        assert!(page.contains("survey the tide"), "{page}");
+        match joined {
+            true => {
+                assert!(!page.contains("you ran"), "{page}");
+                assert!(!page.contains("tide-survey"), "{page}");
+            }
+            false => assert!(
+                page.contains("you ran: proc.run `echo tide-survey`: ok"),
+                "{page}"
+            ),
         }
     }
 }

@@ -2,7 +2,8 @@
 //! through `proc.run`, rejected and then pushed, and the next turn asks whether it pushed. The turn's own calls
 //! are recorded by code as it ends (`ladder::ran`), and the history tool's page shows them to the owner in a
 //! private place: both pushes, the branch named, each outcome, and a credential in the second push's URL masked.
-//! `git` is a stand-in first on the jobs' PATH: its first push is refused, its second goes through.
+//! `git` is a stand-in first on the jobs' PATH: its first push is refused, its second goes through. That another
+//! participant's turn reads no calls is `tests_bot_turns::a_message_that_joins_the_owners_turn_withholds_his_calls`.
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -11,16 +12,13 @@ use std::sync::Arc;
 use serde_json::json;
 use theseus_protocol::SessionKind;
 
-use crate::history_tool::calls_for;
 use crate::ladder::ran;
 use crate::node::Body;
-use crate::places::PlaceClass;
 use crate::policy::Posture;
 use crate::provider::{FakeProvider, Scripted};
 use crate::rpc::{Core, Parts};
 use crate::session::SessionRecord;
 use crate::store::Store;
-use crate::view::{Anchor, PointOfView, Present};
 use crate::Config;
 
 const OWNER: u64 = 271_828_182_845_904_523;
@@ -176,23 +174,4 @@ async fn a_push_rejected_then_pushed_is_read_back_by_the_next_turn() {
     assert!(!page.contains(TOKEN) && !page.contains("ghs_"), "{page}");
     assert!(!format!("{rec:?}").contains("ghs_"));
     let _ = &r.root;
-}
-
-/// Only the owner's own turn in a private place reads the calls; a shared place's page stays as it was.
-#[test]
-fn calls_are_read_only_by_the_owners_turn_in_a_private_place() {
-    let pov = |person: Option<&str>| PointOfView {
-        anchor: Anchor::Place("dm".into()),
-        person: person.map(str::to_string),
-        present: Present::Open,
-        at_hand: None,
-        now_ms: 1,
-    };
-    assert!(calls_for(PlaceClass::Private, &pov(Some("owner"))));
-    assert!(!calls_for(PlaceClass::Shared, &pov(Some("owner"))));
-    assert!(!calls_for(
-        PlaceClass::Private,
-        &pov(Some("discord:someone"))
-    ));
-    assert!(!calls_for(PlaceClass::Private, &pov(None)));
 }

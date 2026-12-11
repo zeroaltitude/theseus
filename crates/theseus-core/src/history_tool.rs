@@ -434,7 +434,7 @@ impl Board {
             Err(e) => return fail(&e),
         };
         let pov = pov_of(&core, tc.session_id, tc.turn_id, tc.dir, tc.class);
-        let calls = calls_for(tc.class, &pov);
+        let calls = calls_for(tc);
         // The one place check of a category's read (`category::refused_in`): none refused today (D2).
         if a.label.is_some() {
             if let Some(why) = category::refused_in(tc.class) {
@@ -458,10 +458,12 @@ impl Board {
     }
 }
 
-/// Whether a turn's history shows its exchanges' own tool calls (`ladder::ran`, issue 103): the owner's own turn
-/// (its message carries his mark) in a private place. Anywhere else a page stays as it was.
-pub(crate) fn calls_for(class: crate::places::PlaceClass, pov: &PointOfView) -> bool {
-    class == crate::places::PlaceClass::Private && pov.person.as_deref() == Some(exchange::OWNER)
+/// Whether a turn's history shows its exchanges' own tool calls (`ladder::ran`, issue 103): only where the owner's
+/// own tools may run, by the one wall they share (`config_change::wall`): a private place, a turn no other
+/// participant opened or joined (a guest, a bot, a job), the operator's own principal, and no task's session.
+/// Anywhere else a page stays as it was; only the calls are withheld.
+pub(crate) fn calls_for(tc: &crate::toolrun::TurnCtx<'_>) -> bool {
+    crate::config_change::wall::refusal(tc).is_none()
 }
 
 /// A call's `words`, each lower-cased: what a call's digest is matched with (`ladder::ran::matches`).
