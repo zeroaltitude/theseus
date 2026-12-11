@@ -1941,14 +1941,7 @@ impl ToolRuntime {
             // Read-only, and for a self session alone (theseus-cudar).
             crate::rsi::evidence::EVIDENCE => self.run_evidence(tc, &call.input),
             // DEFCON's acknowledgement, on the owner's own press (issue 102).
-            crate::defcon::ack_tool::TOOL => crate::defcon::ack_tool::run(
-                self.config_change.core(),
-                tc,
-                self.profile.take_yes(correlation_id),
-                &call.input,
-                (correlation_id, &call.id),
-                ran_at == Posture::Approve,
-            ),
+            crate::defcon::ack_tool::TOOL => self.defcon_ack(tc, correlation_id, call, ran_at),
             // A running task's budget, on the owner's words or his yes (issue 90).
             crate::task_graph::tools::UPDATE
                 if crate::task_graph::budget::is_budget(&call.input) =>
@@ -1969,6 +1962,24 @@ impl ToolRuntime {
             other => Err(format!("{other} is not a tool the harness runs")),
         };
         self.harness_done(tc, correlation_id, tool, call, (started, t0), (done, edit))
+    }
+
+    /// `defcon.ack`'s run (issue 102): on the owner's kept press, the card's ids acknowledged.
+    fn defcon_ack(
+        &self,
+        tc: &TurnCtx<'_>,
+        correlation_id: &str,
+        call: &ToolUse,
+        ran_at: Posture,
+    ) -> Result<(String, Value), String> {
+        crate::defcon::ack_tool::run(
+            self.config_change.core(),
+            tc,
+            self.profile.take_yes(correlation_id),
+            &call.input,
+            (correlation_id, &call.id),
+            ran_at == Posture::Approve,
+        )
     }
 
     fn harness_started(tc: &TurnCtx<'_>, correlation_id: &str, tool: &dyn Tool, call: &ToolUse) {
