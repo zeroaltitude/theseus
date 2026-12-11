@@ -1411,6 +1411,8 @@ fn a_refusal_names_a_job_only_by_the_daemons_own_registry_of_its_wrappers() {
     }
     theseus_kernel::children::sweep();
     assert_eq!(super::job_of(inner), None);
+    // The sweep reaped it, so this wait finds nothing left to wait for.
+    let _ = wrapper.wait();
     lone.kill().ok();
     lone.wait().ok();
     let _ = Command::new("kill").arg(inner.to_string()).status();
