@@ -51,6 +51,8 @@ const CALLERS: &[(&str, &[&str])] = &[
     ("config_change/vault_keep.rs", &["vault.keep"]),
     ("config_change/vault_use.rs", &["vault.use"]),
     ("config_change/vault_use/request.rs", &["http.request"]),
+    // DEFCON's acknowledgement, the owner's press (issue 102).
+    ("defcon/ack_tool.rs", &["defcon.ack"]),
     (
         "look.rs",
         &[
@@ -140,6 +142,8 @@ fn matrix() -> Vec<(&'static str, Value)> {
             json!({"profile": "haiku", "work": "say hello"}),
         ),
         ("ontology.proposals_offer", json!({})),
+        // It asks the owner whatever is open; in his own place the call waits on his card.
+        ("defcon.ack", json!({})),
     ]
 }
 
