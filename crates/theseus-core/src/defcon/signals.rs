@@ -142,7 +142,7 @@ fn from_job(d: &Value) -> bool {
 /// door's own classification (`signing::filter::exposes`, one list), from the row's command word and its kept first
 /// argument. A refused `GETINFO` (the agent asked about itself) or `SCD SERIALNO` is recorded and raises nothing
 /// (issue 102: twelve refused `GETINFO`s in five seconds had set floor 2). A row with no word, an unknown word, and an
-/// old row whose argument was not kept count as one that could have.
+/// old `SCD` row whose argument was not kept count as one that could have.
 fn refusal_exposes(d: &Value) -> bool {
     let request = d.get("request").and_then(Value::as_str).unwrap_or_default();
     let arg = d.get("arg").and_then(Value::as_str);

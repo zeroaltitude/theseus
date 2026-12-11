@@ -1316,3 +1316,27 @@ fn a_home_without_the_signing_parts_key_files_is_not_shown_to_be_the_agents() {
     // Another home that holds nothing: not the agent's.
     assert!(super::unproven_home(&dir.path().join("other"), std::slice::from_ref(&a)).is_some());
 }
+
+/// Review r1's B1: a refusal names a job only by the daemon's own record of its running wrappers (the pid files it
+/// writes in its state directory, which the mask hides), never by what a process says of itself. A process no pid file
+/// names is no job's, and a pid file naming a process that is not that job's wrapper (a pid used again) names nothing.
+#[test]
+fn a_refusal_names_a_job_only_by_the_daemons_own_record_of_its_wrapper() {
+    let dir = tempfile::tempdir().unwrap();
+    let spool = theseus_kernel::Spool::open(dir.path()).unwrap();
+    let mut child = std::process::Command::new("sleep")
+        .arg("30")
+        .spawn()
+        .unwrap();
+    let pid = child.id();
+    assert_eq!(super::job_of(pid, &spool), None, "no pid file names it");
+    spool.write_pid("act_real", pid).unwrap();
+    assert_eq!(
+        super::job_of(pid, &spool),
+        None,
+        "a pid file naming a process that is not that job's wrapper names nothing"
+    );
+    assert_eq!(super::job_of(std::process::id(), &spool), None);
+    child.kill().ok();
+    child.wait().ok();
+}

@@ -1428,13 +1428,9 @@ impl door::Desk for Desk {
     }
 
     fn refused(&self, refused: &filter::Refused, pid: Option<u32>) {
-        let spool = self
-            .core
-            .tools
-            .spool
-            .as_ref()
-            .map(|s| s.dir().to_path_buf());
-        let job = pid.zip(spool).and_then(|(p, s)| job_of(p, &s));
+        let job = pid
+            .zip(self.core.tools.spool.as_ref())
+            .and_then(|(p, s)| job_of(p, s));
         self.core.signing_row(&SigningRefused {
             request: &refused.request,
             arg: refused.arg,
@@ -1448,23 +1444,38 @@ impl door::Desk for Desk {
 /// wrapper (wrapper, shell, git, gpg), and a nested build or test runner a few more.
 const ANCESTORS: usize = 32;
 
-/// The job `pid` runs under: the correlation id of the nearest of its ancestors (itself included)
-/// that is one of this daemon's job wrappers ([`wrapper_of`], the spool `spool`); none when no
-/// such wrapper is among them, or a process exited before it was read. A few small reads of
-/// `/proc`, made once per refusal.
-fn job_of(pid: u32, spool: &Path) -> Option<String> {
-    use theseus_kernel::job::{job_in_cmdline, WrapperIdentity};
+/// The job `pid` runs under: the nearest of its ancestors (itself included) that is one of this
+/// daemon's running job wrappers, by the daemon's own record (`Spool::running`, the pid files the
+/// daemon writes as it spawns each wrapper, in its state directory, which the mask hides from every
+/// job), and still that job's wrapper (`job::wrapper_alive`, so a pid a dead wrapper left that was
+/// used again names nothing). The id is the daemon's own file name, never a process's argv: a
+/// process can call itself a wrapper of any job (review r1's B1). None when no running wrapper is
+/// among the ancestors, or a process exited before it was read. One directory read and a few
+/// small reads of `/proc/<pid>/stat`, once per refusal.
+fn job_of(pid: u32, spool: &theseus_kernel::spool::Spool) -> Option<String> {
+    let running: std::collections::HashMap<u32, String> = spool
+        .running()
+        .into_iter()
+        .filter(|(id, _)| {
+            !id.is_empty()
+                && id.len() <= 64
+                && id
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+        })
+        .map(|(id, p)| (p, id))
+        .collect();
+    if running.is_empty() {
+        return None;
+    }
     let mut at = pid;
     for _ in 0..ANCESTORS {
         if at <= 1 {
             return None;
         }
-        if let Ok(c) = std::fs::read(format!("/proc/{at}/cmdline")) {
-            if wrapper_of(&c, spool) {
-                return match job_in_cmdline(&c) {
-                    WrapperIdentity::Job(id) => Some(id),
-                    _ => None,
-                };
+        if let Some(id) = running.get(&at) {
+            if theseus_kernel::job::wrapper_alive(at, id) {
+                return Some(id.clone());
             }
         }
         at = parent_of(at)?;
