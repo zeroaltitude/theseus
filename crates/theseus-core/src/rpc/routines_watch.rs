@@ -200,8 +200,13 @@ impl Core {
     fn tell_dropped(&self, a: &Action, purpose: &str, text: &str, mut records: Vec<NewRecord>) {
         let mut post = None;
         if self.runner.place_rule.owner_dm_bound() {
-            let body = json!({"kind": "notice", "text": text, "quiet": true,
-                              "purpose": purpose, "correlation_id": a.correlation_id});
+            let mut body = json!({"kind": "notice", "text": text, "quiet": true,
+                                  "purpose": purpose, "correlation_id": a.correlation_id});
+            // A dropped call is a scheduled run's news, and the run goes on: an announcement (issue
+            // 100). A run stopped for the same tool again asks him to change its grant: the DM.
+            if purpose == "routine_question_dropped" {
+                body[crate::outbox::ANNOUNCE_KEY] = true.into();
+            }
             match self.outbox.stage_to_operator(Some(&a.session_id), body) {
                 Ok((p, more)) => {
                     records.extend(more);

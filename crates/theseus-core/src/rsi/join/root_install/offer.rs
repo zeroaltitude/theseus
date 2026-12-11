@@ -38,6 +38,16 @@ impl Core {
         }
     }
 
+    /// A line of news to the owner that asks nothing: an announcement (issue 100).
+    pub(crate) fn root_announce(&self, text: String) {
+        if let Err(e) = self.outbox.to_operator(
+            None,
+            json!({"kind": "notice", "text": text, crate::outbox::ANNOUNCE_KEY: true}),
+        ) {
+            tracing::warn!(error = %format!("{e:#}"), "self-install: the owner's notice was not written");
+        }
+    }
+
     /// A line to the owner, where approvals go.
     pub(crate) fn root_tell(&self, text: String) {
         if let Err(e) = self

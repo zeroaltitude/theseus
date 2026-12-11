@@ -24,6 +24,10 @@ pub struct Paths {
     /// directory held whole, every file under it), when they are watched.
     pub tree: Option<PathBuf>,
     pub keel: Vec<String>,
+    /// The tree is one of the loop's own item trees (`Watch::paths`): a keel file changed there
+    /// is recorded, not told, since the keel guard and the owner's signed acknowledgement hold it
+    /// at the join (issue 100). A phase tree, the base's tree, the clone or any other tree is not.
+    pub item: bool,
 }
 
 /// One look: a digest of each thing watched, by its name. A thing that is not there has none.

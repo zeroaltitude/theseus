@@ -290,8 +290,11 @@ impl Core {
         );
         match self
             .outbox
-            .stage_to_operator(Some(session), json!({"kind": "notice", "text": text}))
-        {
+            // The answer to his press: the conversation's, in his DM (issue 100).
+            .stage_to_operator(
+                Some(session),
+                json!({"kind": "notice", "text": text, crate::outbox::ANNOUNCE_KEY: false}),
+            ) {
             Ok((post, frame)) => match self.store.append(&frame) {
                 Ok(_) => self.outbox.posted(&post),
                 Err(e) => {

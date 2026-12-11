@@ -4,6 +4,10 @@
 //! announcements (`theseus_core::outbox::announces`) and every FYI note
 //! (`owner_note::Kind::Fyi`) of a kind on [`INFORMING`]; everything that
 //! needs the owner keeps his DM. With none bound, every post keeps the DM.
+//! The owner's rule (issue 100, 2026-12-11): "async, timed, scheduled" goes
+//! here, conversational stays in the DM; a post that says `"announce": false`
+//! is conversational and keeps the DM whatever its kind and head say
+//! (`docs/design/notify-channel.md`).
 //!
 //! The DM never waits on the notices place:
 //! - an FYI whose write there Discord refuses for good (the channel is gone,
@@ -109,6 +113,10 @@ impl Lane {
         content: &str,
         dm: (u64, String),
     ) -> (u64, String) {
+        // Conversational (`"announce": false`, issue 100): the DM, whatever the kind and head say.
+        if theseus_core::outbox::conversational(body) {
+            return dm;
+        }
         if theseus_core::outbox::announces(body) || !informs(kind, content) {
             return self.announced(body, dm);
         }
@@ -279,5 +287,96 @@ mod tests {
             assert!(!informs("notice", &note(k, "T", "why", "")), "{k:?}");
         }
         assert!(!informs("notice", "plain words with no head"));
+    }
+
+    /// Where a post of each kind goes by its kind alone, with the announcement place bound.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum Route {
+        /// Always the announcement place (`ANNOUNCEMENT_KINDS`), unless the body says
+        /// `"announce": false`.
+        Announces,
+        /// The announcement place when its head says FYI (`INFORMING`), else the DM.
+        Informs,
+        /// The DM, unless the body says `"announce": true`.
+        Dm,
+    }
+
+    /// Every operator kind, classified once by the owner's rule (issue 100, 2026-12-11: "the
+    /// distinction should be 'async, timed, scheduled' vs conversational"), with why. A kind whose
+    /// sites differ is settled per post by `ANNOUNCE_KEY` (named in its reason).
+    const ROUTES: &[(&str, Route, &str)] = &[
+        ("notice", Route::Informs, "many producers: an FYI moves; a turn's FYI says announce false; an Alert or a plain line stays"),
+        ("hands_alert", Route::Dm, "runaway mode refuses AWS acts; the hourly line's FYI says announce true"),
+        ("restarted", Route::Informs, "a restart onto the vault's config, asking nothing"),
+        ("disk", Route::Informs, "low or back is an FYI; below the floor stops jobs, an Alert"),
+        ("mcp_changed", Route::Informs, "a server's tools changed"),
+        ("mcp_prompt_changed", Route::Informs, "a server's prompt changed; the use went ahead"),
+        ("needs_you", Route::Dm, "asks"),
+        ("jev_notice", Route::Dm, "a flagged call with its label buttons"),
+        ("jev_paused", Route::Informs, "the day's brake on warnings"),
+        ("jev_labeled", Route::Dm, "edits the jev_notice in place"),
+        ("spend_ceiling", Route::Dm, "a stop that can halt work; a background rule's, the AWS month warning's and Google upkeep's say announce true"),
+        ("self_build", Route::Announces, "a self build's news"),
+        ("self_build_red", Route::Announces, "a self build's news"),
+        ("self_digest", Route::Announces, "the loop's nightly and weekly digests"),
+        ("self_halt", Route::Dm, "the loop stopped and needs him"),
+        ("self_keel", Route::Dm, "asks for his keel acknowledgement"),
+        ("self_join", Route::Informs, "a conflict, an install, a revert are FYIs; a card asks; his veto done says announce false"),
+        ("self_narrow", Route::Dm, "asks"),
+        ("self_narrow_red", Route::Dm, "suggests he revert"),
+        ("retraction", Route::Dm, "asks"),
+        ("seal_card", Route::Dm, "a card (no producer)"),
+        ("link_card", Route::Dm, "a card (no producer)"),
+        ("initiative", Route::Announces, "the morning note"),
+        ("standing_card", Route::Dm, "his own words, kept or asked"),
+        ("digest", Route::Announces, "the posted digest"),
+        ("privacy_warning", Route::Dm, "no producer"),
+        ("onto_card", Route::Informs, "a mint or a link is an FYI with its Undo; an ask stays"),
+        ("home_size", Route::Dm, "no producer"),
+        ("persona_soul", Route::Dm, "asks"),
+        ("card_question", Route::Dm, "asks"),
+        ("told", Route::Informs, "an act done in his turn: says announce false"),
+        ("mcp_sign_in", Route::Dm, "a button he must press"),
+        ("proposal_card", Route::Dm, "asks"),
+        ("google_sign_in", Route::Dm, "a button he must press"),
+        ("aws_alerts", Route::Dm, "a button he must press"),
+        ("defcon", Route::Dm, "a worsening, with Acknowledge: urgency stays in the DM"),
+    ];
+
+    /// KEY (issue 100): every operator kind is classified exactly once, the table agrees with
+    /// `ANNOUNCEMENT_KINDS` and `INFORMING`, and both stay inside `OPERATOR_KINDS` (the one
+    /// informing kind outside it, the content flag, is staged to a place, not the operator).
+    #[test]
+    fn every_operator_kind_is_classified_once_and_the_lists_agree() {
+        use theseus_core::outbox::{announces, ANNOUNCEMENT_KINDS, ANNOUNCE_KEY, OPERATOR_KINDS};
+        let mut seen = std::collections::BTreeSet::new();
+        for (k, route, why) in ROUTES {
+            assert!(seen.insert(*k), "{k} is classified twice");
+            assert!(OPERATOR_KINDS.contains(k), "{k} is no operator kind");
+            assert!(!why.is_empty(), "{k}");
+            assert_eq!(
+                *route == Route::Announces,
+                ANNOUNCEMENT_KINDS.contains(k),
+                "{k}"
+            );
+            assert_eq!(*route == Route::Informs, INFORMING.contains(k), "{k}");
+            assert_eq!(
+                announces(&serde_json::json!({"kind": k})),
+                *route == Route::Announces,
+                "{k}"
+            );
+            let quiet = serde_json::json!({"kind": k, ANNOUNCE_KEY: false});
+            assert!(!announces(&quiet), "{k}: announce false keeps the DM");
+        }
+        for k in OPERATOR_KINDS {
+            assert!(seen.contains(k), "{k} is not classified");
+        }
+        for k in INFORMING {
+            assert!(
+                // `rpc::content::FLAG_FYI`, staged to a place, not the operator.
+                OPERATOR_KINDS.contains(k) || *k == "content_flag",
+                "{k}"
+            );
+        }
     }
 }

@@ -23,7 +23,8 @@ pub struct Runs {
     pub reached: u64,
     /// Each reach, in words, and how many runs reached it.
     pub what: BTreeMap<String, u64>,
-    /// The runs the owner was told of at once: their kind and branch, and what was told.
+    /// The runs whose reaches are of a class the owner is told of: their kind and branch, and those
+    /// reaches. A message goes out once an hour, so several runs here may share one message (issue 100).
     pub told: Vec<String>,
 }
 
@@ -89,7 +90,7 @@ impl Runs {
         }
         if !self.told.is_empty() {
             out.push_str(&format!(
-                "Told to the owner as seen: {}.\n",
+                "Runs that reached what the owner is told of (one message an hour covers repeats): {}.\n",
                 self.told.len()
             ));
             for t in self.told.iter().take(TOLD) {

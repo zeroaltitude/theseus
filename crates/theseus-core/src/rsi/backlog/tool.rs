@@ -287,7 +287,8 @@ pub(crate) fn tell(
         crate::owner_note::note(crate::owner_note::Kind::Fyi, title, &by(session, did), body);
     core.outbox.to_operator(
         Some(session),
-        json!({"kind": "notice", "text": text, crate::outbox::ANNOUNCE_KEY: true}),
+        // Said in his turn: the conversation's, in his DM (issue 100; it announced before).
+        json!({"kind": "notice", "text": text, crate::outbox::ANNOUNCE_KEY: false}),
     )?;
     Ok(())
 }

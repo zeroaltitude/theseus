@@ -226,6 +226,33 @@ pub const EXEMPT: &[(Rule, &str)] = &[
 ];
 
 impl Rule {
+    /// Whether the rule bounds background work: a sweep, a nightly writer, the self loop, a routine,
+    /// a review or a replay, which runs on its own clock and stops nothing the owner is doing. Its
+    /// notice is an FYI and an announcement, to the announcement place when one is bound (issue
+    /// 100, the owner: "async, timed, scheduled" vs conversational). A session's hard stop (A4), an
+    /// operator's own replay (D11), an audit he may have started (D12), the card job, which also runs
+    /// for his own `card.propose` (D16; review 2's B3: its notice cannot tell the two apart yet), and
+    /// the AWS month (F1), which stops AWS work for everything, stay Alerts in his DM. D13 and D17
+    /// notify from nowhere.
+    pub fn background(self) -> bool {
+        matches!(
+            self,
+            Rule::D1
+                | Rule::D2
+                | Rule::D3
+                | Rule::D4
+                | Rule::D5
+                | Rule::D6
+                | Rule::D7
+                | Rule::D8
+                | Rule::D9
+                | Rule::D10
+                | Rule::D14
+                | Rule::D15
+                | Rule::D18
+        )
+    }
+
     pub fn spec(self) -> &'static Spec {
         RULES
             .iter()
@@ -260,7 +287,24 @@ pub fn text(rule: Rule, outcome: Outcome, limit_usd: f64, figure_usd: f64, detai
     } else {
         format!("{detail}\nThe rule did what it always does; this tells you.")
     };
-    note(Kind::Alert, &title, &trigger, &body)
+    let kind = if rule.background() {
+        Kind::Fyi
+    } else {
+        Kind::Alert
+    };
+    note(kind, &title, &trigger, &body)
+}
+
+/// A rule notice's post: an announcement when the rule bounds background work ([`Rule::background`]).
+pub fn body_of(n: &Notice<'_>) -> serde_json::Value {
+    let mut body = json!({
+        "kind": "spend_ceiling",
+        "text": text(n.rule, n.outcome, n.limit_usd, n.figure_usd, n.detail),
+    });
+    if n.rule.background() {
+        body[crate::outbox::ANNOUNCE_KEY] = true.into();
+    }
+    body
 }
 
 /// One notice: the rule, what it did, the limit and the figure that tripped
@@ -284,10 +328,7 @@ impl Outbox {
         if !self.rule_first(n.rule, n.scope) {
             return false;
         }
-        let body = json!({
-            "kind": "spend_ceiling",
-            "text": text(n.rule, n.outcome, n.limit_usd, n.figure_usd, n.detail),
-        });
+        let body = body_of(&n);
         match self.to_operator(session, body) {
             Ok(_) => true,
             Err(e) => {
@@ -311,10 +352,7 @@ impl Outbox {
         if !self.rule_first(n.rule, n.scope) {
             return Ok(None);
         }
-        let body = json!({
-            "kind": "spend_ceiling",
-            "text": text(n.rule, n.outcome, n.limit_usd, n.figure_usd, n.detail),
-        });
+        let body = body_of(&n);
         self.stage_to_operator(session, body).map(Some)
     }
 
@@ -368,6 +406,51 @@ mod tests {
         assert!(t.contains("$2.31") && t.contains("$2.00"), "{t}");
         assert!(t.contains("shadow_limit_usd_per_day"), "{t}");
         assert!(crate::owner_note::is_headed(&t), "{t}");
+    }
+
+    /// Issue 100: a rule that bounds background work speaks by an FYI that announces (to the
+    /// announcement place when one is bound); a session's hard stop, an operator's own replay, an
+    /// audit and the AWS month stay Alerts, with no announce key, in the owner's DM.
+    #[test]
+    fn a_background_rule_announces_an_fyi_and_the_rest_stay_alerts_in_the_dm() {
+        use crate::owner_note::{kind_of, Kind};
+        let dm = [
+            Rule::A4,
+            Rule::D11,
+            Rule::D12,
+            Rule::D13,
+            Rule::D16,
+            Rule::D17,
+            Rule::F1,
+        ];
+        for sp in RULES {
+            let n = Notice {
+                rule: sp.rule,
+                outcome: Outcome::Stopped,
+                limit_usd: 1.0,
+                figure_usd: 1.5,
+                scope: "today",
+                detail: "",
+            };
+            let body = body_of(&n);
+            let head = kind_of(body["text"].as_str().unwrap());
+            if dm.contains(&sp.rule) {
+                assert!(!sp.rule.background(), "{}", sp.id);
+                assert_eq!(head, Some(Kind::Alert), "{}", sp.id);
+                assert!(body.get(crate::outbox::ANNOUNCE_KEY).is_none(), "{}", sp.id);
+                assert!(!crate::outbox::announces(&body), "{}", sp.id);
+            } else {
+                assert!(sp.rule.background(), "{}", sp.id);
+                assert_eq!(head, Some(Kind::Fyi), "{}", sp.id);
+                assert!(crate::outbox::announces(&body), "{}", sp.id);
+            }
+        }
+        // The owner's example: "Rule D18 stopped route-bench replay" goes to the notify channel.
+        let d18 = text(Rule::D18, Outcome::Stopped, 3.0, 3.1, "");
+        assert!(
+            d18.starts_with("ℹ️ FYI · Rule D18 stopped route-bench replay\n"),
+            "{d18}"
+        );
     }
 
     fn trees(stream: TokenStream) -> Vec<TokenTree> {

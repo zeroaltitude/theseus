@@ -152,22 +152,38 @@ pub const ANNOUNCEMENT_KINDS: &[&str] = &[
     "self_build_red",
 ];
 
-/// The body key a post sets when its kind alone cannot say whether it is an
-/// announcement (theseus-nuqut): `"announce": true` says it is. Only
-/// `spend_ceiling` needs it today — the AWS month warning and the Google
-/// upkeep note set it, and the day ceiling's warning does not, because it can
-/// stop work and so stays in the owner's DM.
+/// The body key a post sets when its kind alone cannot say where it goes
+/// (theseus-nuqut; issue 100). The owner's rule, 2026-12-11: *"the distinction
+/// should be 'async, timed, scheduled' vs conversational"*.
+/// - `"announce": true`: an announcement, to the announcement place when one
+///   is bound: something async, timed or scheduled that asks nothing and can
+///   stop no work of his (the AWS month warning, the Google upkeep note, a
+///   background sweep's rule notice, a routine's dropped call). The day
+///   ceiling's stop does not set it: it can stop work, so it stays in his DM.
+/// - `"announce": false`: conversational, so it stays in the owner's DM
+///   whatever its kind or its head says. Used for an FYI born of a turn or a
+///   press of his (a vault key used, a call held, his veto done), which an
+///   informing kind with an FYI head would otherwise move.
+/// - absent: the kind decides ([`ANNOUNCEMENT_KINDS`]), and for an informing
+///   kind the head (the Discord binding's `notices::informs`).
 pub const ANNOUNCE_KEY: &str = "announce";
 
 /// Whether a post staged to [`OPERATOR_TARGET`] is an announcement rather
-/// than something that needs the owner: [`ANNOUNCEMENT_KINDS`], or
-/// [`ANNOUNCE_KEY`] set true on the body.
+/// than something that needs the owner: [`ANNOUNCE_KEY`] set true on the body,
+/// or a kind of [`ANNOUNCEMENT_KINDS`] whose body does not set it false.
 #[must_use]
 pub fn announces(body: &Value) -> bool {
-    if body[ANNOUNCE_KEY].as_bool() == Some(true) {
-        return true;
+    match body[ANNOUNCE_KEY].as_bool() {
+        Some(said) => said,
+        None => ANNOUNCEMENT_KINDS.contains(&body["kind"].as_str().unwrap_or("")),
     }
-    ANNOUNCEMENT_KINDS.contains(&body["kind"].as_str().unwrap_or(""))
+}
+
+/// Whether a post says it is conversational (`"announce": false`): it stays in
+/// the owner's DM whatever its kind or head (issue 100).
+#[must_use]
+pub fn conversational(body: &Value) -> bool {
+    body[ANNOUNCE_KEY].as_bool() == Some(false)
 }
 
 /// How a card's question closed, as its settle says.
@@ -1739,6 +1755,7 @@ mod tests {
         "rsi/digest/notice.rs",
         "rsi/narrow.rs",
         "rsi/pr.rs",
+        "rsi/revert/doing.rs",
         "rule_notice.rs",
         "sweep_notice.rs",
         "turn/admission.rs",
@@ -1945,6 +1962,20 @@ mod tests {
         // A body with no kind at all announces nothing.
         assert!(!announces(&json!({})));
         assert_eq!(ANNOUNCE_KEY, "announce");
+        // Issue 100: `"announce": false` is conversational. It keeps even a kind that announces in
+        // the owner's DM, and only `false` says so.
+        for k in ANNOUNCEMENT_KINDS {
+            let body = json!({"kind": k, "text": "x", ANNOUNCE_KEY: false});
+            assert!(!announces(&body), "{k}");
+            assert!(conversational(&body), "{k}");
+        }
+        for v in [json!(true), json!("false"), json!(0), Value::Null] {
+            assert!(
+                !conversational(&json!({"kind": "notice", ANNOUNCE_KEY: v})),
+                "{v}"
+            );
+        }
+        assert!(!conversational(&json!({"kind": "notice"})));
     }
 
     /// Staged is listed, at run time (theseus-gm7bd): a kind nobody listed

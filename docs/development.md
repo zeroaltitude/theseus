@@ -659,9 +659,11 @@ under its own text; there is no shadow period and no ladder wait.
     99: no mask either). Branch code holds the owner's authority while it runs (the daemon's socket, its config, the
     signing agent, the network); the owner chose that, and asked that it be watched, not guarded. Each run of the
     loop's own leaves a `self.run` row (what it ran, in which tree, under which budget, what it reached outside its
-    tree); a run that changes the config, the loop's clone, main's frozen gate or a keel file, or reaches the
-    daemon's socket as the owner, is an Alert in his DM at once; the weekly digest counts the runs and what they
-    reached. What still holds is the review by another model, the gate, signed commits, the keel at the join with
+    tree); a run that changes the config, the loop's clone, main's frozen gate or a keel file outside the loop's own
+    item tree, or reaches the daemon's socket as the owner, is an FYI at once, in the announcement place
+    (`theseus-notify`) when one is bound, else his DM, each message at most once an hour (issue 100); a keel file
+    edited in the item's own tree is recorded only, since the keel at the join holds it; the weekly digest counts
+    the runs and what they reached. What still holds is the review by another model, the gate, signed commits, the keel at the join with
     the owner's signed acknowledgement, the budget, the kill switch and `[self] install`. Putting the mask back is
     one revert ([`design/self-open-world.md`](design/self-open-world.md)).
   - Its item is an open problem: what is wrong or wanted, the evidence, and how anyone would know it is done, with

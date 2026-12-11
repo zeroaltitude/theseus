@@ -411,3 +411,126 @@ async fn an_fyi_whose_notices_place_is_not_bound_falls_back_to_the_dm() {
     assert_eq!(notes(&r, NOTIFY), 0);
     r.stop();
 }
+
+/// The self watch's note, as the watch words and stages it (issue 100): an FYI of the post kind
+/// `notice`, which asks nothing and stops nothing.
+fn self_watch_note(what: &str) -> serde_json::Value {
+    let run = theseus_core::rsi::watch::Begin {
+        kind: "command".into(),
+        branch: Some("self/pier-mend".into()),
+        tree: std::path::PathBuf::from("/srv/state/self/trees/pier-mend"),
+        command: "cargo nextest run -p theseusd".into(),
+        mark: "command-1".into(),
+        pid: None,
+        paths: theseus_core::rsi::watch::look::Paths::default(),
+    };
+    json!({"kind": "notice", "text": theseus_core::rsi::watch::note(&run, what)})
+}
+
+/// Issue 100 (the owner, 2026-12-11: "this should be in the notify channel not my DM"): the self
+/// watch's note goes to `#theseus-notify` when it is bound, and to the DM when none is, as every
+/// FYI does. Its head says FYI, its words what was seen.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_self_watchs_note_goes_to_the_notify_thread_and_to_the_dm_with_none_bound() {
+    for bound in [true, false] {
+        let r = rig(bound).await;
+        stage(
+            &r,
+            self_watch_note("the daemon's config (/etc/x.toml) changed"),
+        );
+        let (to, not) = if bound {
+            (NOTIFY, ANA_DM)
+        } else {
+            (ANA_DM, NOTIFY)
+        };
+        landed(&r, to, "A self run reached outside its tree").await;
+        assert!(!carries(&r, not, "A self run reached"), "bound: {bound}");
+        let posted = r.posted(to);
+        let note = posted
+            .iter()
+            .find(|m| m.versions[0].contains("A self run reached"))
+            .unwrap();
+        assert!(note.versions[0].contains("FYI"), "{note:?}");
+        assert!(note.versions[0].contains("The daemon's config"), "{note:?}");
+        assert_eq!(notes(&r, to), 1, "bound: {bound}");
+        assert_eq!(notes(&r, not), 0, "bound: {bound}");
+        r.stop();
+    }
+}
+
+/// A background rule's notice, as the core stages it, with `detail` for the test to find.
+fn rule_body(rule: theseus_core::rule_notice::Rule, detail: &str) -> serde_json::Value {
+    use theseus_core::rule_notice::{body_of, Notice, Outcome};
+    body_of(&Notice {
+        rule,
+        outcome: Outcome::Stopped,
+        limit_usd: 3.0,
+        figure_usd: 3.1,
+        scope: "today",
+        detail,
+    })
+}
+
+fn disk(state: &str) -> serde_json::Value {
+    json!({"kind": "disk", "state": state, "free_mb": 900, "total_mb": 100_000,
+           "warn_mb": 5_120, "floor_mb": 1_024})
+}
+
+/// Issue 100 (the owner, 2026-12-11: "the distinction should be 'async, timed, scheduled' vs
+/// conversational"). With the thread bound, what is async and asks nothing goes there: a
+/// background rule's stop (D18, his example), the disk running low, the loop's revert of its own
+/// change, and a scheduled routine's dropped call. What can stop work or is born of his own turn or
+/// press stays in his DM: the AWS month's stop (F1), the disk below its floor, a vault key used in
+/// his turn and his veto done (`"announce": false`, whatever the kind and head say).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn async_notes_go_to_the_notify_thread_and_conversational_ones_stay_in_the_dm() {
+    use theseus_core::owner_note::{note, Kind};
+    use theseus_core::rule_notice::Rule;
+    let r = rig(true).await;
+    stage(&r, rule_body(Rule::D18, "notify-d18"));
+    stage(&r, disk("low"));
+    stage(
+        &r,
+        json!({"kind": "self_join",
+               "text": note(Kind::Fyi, "Theseus reverted its own change", "its gate signal", "notify-revert")}),
+    );
+    stage(
+        &r,
+        json!({"kind": "notice", "text": "notify-routine: the call was dropped", "quiet": true,
+               "announce": true}),
+    );
+    stage(&r, rule_body(Rule::F1, "dm-f1"));
+    stage(&r, disk("below_floor"));
+    stage(
+        &r,
+        json!({"kind": "notice", "announce": false,
+               "text": note(Kind::Fyi, "A key from the vault, for one run", "in your turn", "dm-vault")}),
+    );
+    stage(
+        &r,
+        json!({"kind": "self_join", "announce": false,
+               "text": note(Kind::Fyi, "Your veto of self branch x is done", "you vetoed it", "dm-veto")}),
+    );
+    let moved = [
+        "notify-d18",
+        "The disk is low",
+        "notify-revert",
+        "notify-routine",
+    ];
+    for text in moved {
+        landed(&r, NOTIFY, text).await;
+        assert!(
+            !carries(&r, ANA_DM, text),
+            "{text:?} is async: not in the DM"
+        );
+    }
+    let kept = ["dm-f1", "below the floor", "dm-vault", "dm-veto"];
+    for text in kept {
+        landed(&r, ANA_DM, text).await;
+        assert!(!carries(&r, NOTIFY, text), "{text:?} stays in the DM");
+    }
+    assert!(carries(&r, NOTIFY, "Rule D18 stopped route-bench replay"));
+    assert_eq!(notes(&r, NOTIFY), moved.len());
+    assert_eq!(notes(&r, ANA_DM), kept.len());
+    r.stop();
+}

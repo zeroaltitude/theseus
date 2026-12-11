@@ -67,8 +67,9 @@ impl Fact for HourAlert<'_> {
 
 /// The alert in words, as the notice and the narrative say it.
 pub(crate) fn words(a: &HourAlert<'_>) -> String {
+    // An FYI: it refuses nothing, and it is timed (issue 100).
     crate::owner_note::note(
-        crate::owner_note::Kind::Alert,
+        crate::owner_note::Kind::Fyi,
         &format!(
             "AWS hands spent past this hour's line on account {}",
             a.account
@@ -204,7 +205,7 @@ pub fn refresh(core: &Core, reaper: &Reaper) -> Result<()> {
             core.rec(None).announce(&alert);
             if let Err(e) = core
                 .outbox
-                .to_operator(None, json!({"kind": "hands_alert", "text": words(&alert)}))
+                .to_operator(None, json!({"kind": "hands_alert", "text": words(&alert), crate::outbox::ANNOUNCE_KEY: true}))
             {
                 tracing::warn!(error = %format!("{e:#}"), "hands: the hour's notice was not written");
             }
