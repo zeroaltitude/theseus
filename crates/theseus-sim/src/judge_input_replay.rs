@@ -258,6 +258,135 @@ fn place_of(
     }
 }
 
+/// The state a judgment row names, from its blob.
+fn stored_state(store: &Store, d: &Value) -> Option<Value> {
+    let digest = d["context"]["blob"]
+        .as_str()
+        .or_else(|| d["state"]["sha256"].as_str())
+        .unwrap_or_default();
+    store
+        .blobs()
+        .base64(digest)
+        .and_then(|b| theseus_core::blobs::decode(&b).ok())
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+}
+
+/// Whether `old` rebuilds the stored `state`'s bytes, and the names of the fields that differ when it does not.
+fn rebuilds(old: &InboundInput, state: &Value, d: &Value) -> (bool, Vec<String>) {
+    let cap = d["state"]["cap_tokens"].as_u64().unwrap_or(3000);
+    let rebuilt = route_state(old, cap, &NoScrub).state;
+    let sha_match = d["state"]["sha256"].as_str() == Some(rebuilt.sha256.as_str());
+    let rv = rebuilt.value();
+    let differs = state
+        .as_object()
+        .map(|o| {
+            o.iter()
+                .filter(|(k, v)| rv.get(k.as_str()) != Some(v))
+                .map(|(k, _)| k.clone())
+                .chain(
+                    rv.as_object()
+                        .into_iter()
+                        .flat_map(|r| r.keys())
+                        .filter(|k| !o.contains_key(*k))
+                        .cloned(),
+                )
+                .collect()
+        })
+        .unwrap_or_default();
+    (sha_match, differs)
+}
+
+/// HERE and EVERYWHERE as of the judgment's minting (`minted_ms`): what the live path saw at that moment (a
+/// checkpoint sees what other places said while its turn ran), never a reply or summary written after it, through
+/// the session's fork cut. `Ok(None)`: no place to read. `Err(why)`: excluded, and counted under `why`.
+fn as_of(
+    store: &Store,
+    (session, turn, seen_at): (&str, &str, u64),
+    place: Option<&str>,
+    person: Option<&str>,
+) -> std::result::Result<Option<theseus_core::view::select::glance::Glance>, &'static str> {
+    let Some(place) = place.filter(|p| *p != "unknown") else {
+        return Ok(None);
+    };
+    let a = At {
+        place,
+        person,
+        turn: Some(turn),
+        before: Some(Cursor {
+            at_ms: seen_at,
+            turn_id: turn.to_string(),
+        }),
+        now_ms: seen_at,
+        here: HERE_EXCHANGES,
+        everywhere: EVERYWHERE_LINES,
+    };
+    let cut =
+        theseus_core::fork::cut::Cut::of(store, session).map_err(|_| "cut_unread_excluded")?;
+    let sessions = theseus_core::view::select::glance::Sessions::with_cut(cut);
+    let gate = theseus_core::view::permit::Permit::unscoped();
+    // A place whose `/new` mark postdates the message: its HERE then is not known. Excluded and counted, never
+    // replayed as a first message.
+    glance(store, &gate, &sessions, &a)
+        .map(Some)
+        .map_err(|_| "excluded_mark_after_message")
+}
+
+/// One judgment's numbers for the meta file.
+struct Row<'a> {
+    id: &'a str,
+    at: u64,
+    session: &'a str,
+    node: &'a str,
+    rec: Value,
+    sha_match: bool,
+    differs: Vec<String>,
+}
+
+type Out = std::io::BufWriter<std::fs::File>;
+
+/// One judgment's two inputs and its numbers-only meta line.
+fn write_row(
+    (old_f, new_f, meta_f): &mut (&mut Out, &mut Out, &mut Out),
+    r: &Row<'_>,
+    (old, new): (&InboundInput, &InboundInput),
+    read: Option<&theseus_core::view::select::glance::Glance>,
+) -> Result<()> {
+    let here_n = read.map_or(0, |g| g.here.len());
+    let every_n = read.map_or(0, |g| g.everywhere.len());
+    writeln!(old_f, "{}", json!({"id": r.id, "input": old}))?;
+    writeln!(new_f, "{}", json!({"id": r.id, "input": new}))?;
+    writeln!(
+        meta_f,
+        "{}",
+        json!({
+            "id": r.id, "at_ms": r.at, "session": r.session, "place_kind": old.place_kind,
+            "source": if r.node.is_empty() { "no node (a checkpoint, brief or wake)" } else { "message" },
+            "recorded": r.rec, "sha_match": r.sha_match, "differs": r.differs, "here": here_n, "everywhere": every_n,
+            "prev_same": old.previous_human_message == new.previous_human_message,
+            "last_same": old.last_reply == new.last_reply,
+            "had_prev": old.previous_human_message.is_some(), "has_prev": new.previous_human_message.is_some(),
+            "had_last": old.last_reply.is_some(), "has_last": new.last_reply.is_some(),
+        })
+    )?;
+    Ok(())
+}
+
+/// A judgment's recorded `model` answer, its stored state, and the input read back from it; `Err(why)`: left out,
+/// counted under `why`. A background job's route ask builds its own input (`builders::job_input`) and never read a
+/// transcript: not a person's turn, and not this replay's.
+fn old_of(
+    store: &Store,
+    d: &Value,
+) -> std::result::Result<(Value, Value, InboundInput), &'static str> {
+    let rec = recorded(d).ok_or("no_model_answer")?;
+    let state = stored_state(store, d).ok_or("state_missing")?;
+    let old = input_of_state(&state).ok_or("state_unread")?;
+    if old.place_kind == "job" {
+        return Err("job_asks_skipped");
+    }
+    Ok((rec, state, old))
+}
+
 pub fn run(o: Opts) -> Result<()> {
     if o.out.exists() {
         bail!("{} exists: refusing to overwrite", o.out.display());
@@ -281,61 +410,20 @@ pub fn run(o: Opts) -> Result<()> {
     let (mut old_f, mut new_f, mut meta_f) =
         (file("old.jsonl")?, file("new.jsonl")?, file("meta.jsonl")?);
     let mut counts: BTreeMap<&str, u64> = BTreeMap::new();
-    let gate = theseus_core::view::permit::Permit::unscoped();
     for (at, r) in rows.into_iter().filter(|(at, _)| *at >= since) {
         let d = &r["data"];
         if d["pack"] != o.pack.as_str() {
             continue;
         }
         *counts.entry("judgments").or_default() += 1;
-        let Some(rec) = recorded(d) else {
-            *counts.entry("no_model_answer").or_default() += 1;
-            continue;
+        let (rec, state, old) = match old_of(&store, d) {
+            Ok(x) => x,
+            Err(why) => {
+                *counts.entry(why).or_default() += 1;
+                continue;
+            }
         };
-        let digest = d["context"]["blob"]
-            .as_str()
-            .or_else(|| d["state"]["sha256"].as_str())
-            .unwrap_or_default();
-        let state: Option<Value> = store
-            .blobs()
-            .base64(digest)
-            .and_then(|b| theseus_core::blobs::decode(&b).ok())
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok());
-        let Some(state) = state else {
-            *counts.entry("state_missing").or_default() += 1;
-            continue;
-        };
-        let Some(old) = input_of_state(&state) else {
-            *counts.entry("state_unread").or_default() += 1;
-            continue;
-        };
-        // A background job's route ask builds its own input (`builders::job_input`) and never read a transcript:
-        // not a person's turn, and not this replay's.
-        if old.place_kind == "job" {
-            *counts.entry("job_asks_skipped").or_default() += 1;
-            continue;
-        }
-        let cap = d["state"]["cap_tokens"].as_u64().unwrap_or(3000);
-        let rebuilt = route_state(&old, cap, &NoScrub).state;
-        let sha_match = d["state"]["sha256"].as_str() == Some(rebuilt.sha256.as_str());
-        // Which of the stored state's fields the rebuilt input does not give back the same (names only).
-        let rv = rebuilt.value();
-        let differs: Vec<String> = state
-            .as_object()
-            .map(|o| {
-                o.iter()
-                    .filter(|(k, v)| rv.get(k.as_str()) != Some(v))
-                    .map(|(k, _)| k.clone())
-                    .chain(
-                        rv.as_object()
-                            .into_iter()
-                            .flat_map(|r| r.keys())
-                            .filter(|k| !o.contains_key(*k))
-                            .cloned(),
-                    )
-                    .collect()
-            })
-            .unwrap_or_default();
+        let (sha_match, differs) = rebuilds(&old, &state, d);
         *counts
             .entry(if sha_match {
                 "sha_match"
@@ -354,40 +442,17 @@ pub fn run(o: Opts) -> Result<()> {
             continue;
         };
         let mut new = old.clone();
-        let read = match place.as_deref().filter(|p| *p != "unknown") {
-            Some(place) => {
-                // As of the judgment's minting: what the live path saw at that moment (a checkpoint sees what other
-                // places said while its turn ran), never a reply or summary written after it.
-                let a = At {
-                    place,
-                    person: person.as_deref(),
-                    turn: Some(turn),
-                    before: Some(Cursor {
-                        at_ms: seen_at,
-                        turn_id: turn.to_string(),
-                    }),
-                    now_ms: seen_at,
-                    here: HERE_EXCHANGES,
-                    everywhere: EVERYWHERE_LINES,
-                };
-                let sessions = match theseus_core::fork::cut::Cut::of(&store, session) {
-                    Ok(cut) => theseus_core::view::select::glance::Sessions::with_cut(cut),
-                    Err(_) => {
-                        *counts.entry("cut_unread_excluded").or_default() += 1;
-                        continue;
-                    }
-                };
-                match glance(&store, &gate, &sessions, &a) {
-                    Ok(g) => Some(g),
-                    // The place's `/new` mark postdates the message: its HERE then is not known. Excluded and
-                    // counted, never replayed as a first message.
-                    Err(_) => {
-                        *counts.entry("excluded_mark_after_message").or_default() += 1;
-                        continue;
-                    }
-                }
+        let read = match as_of(
+            &store,
+            (session, turn, seen_at),
+            place.as_deref(),
+            person.as_deref(),
+        ) {
+            Ok(r) => r,
+            Err(why) => {
+                *counts.entry(why).or_default() += 1;
+                continue;
             }
-            None => None,
         };
         *counts
             .entry(if read.is_some() {
@@ -398,22 +463,20 @@ pub fn run(o: Opts) -> Result<()> {
             .or_default() += 1;
         theseus_core::judge::inbound::focus(&mut new, read.as_ref(), seen_at);
         *counts.entry("scrubbed_values").or_default() += u64::from(scrub_new(&mut new, &scrub));
-        let here_n = read.as_ref().map_or(0, |g| g.here.len());
-        let every_n = read.as_ref().map_or(0, |g| g.everywhere.len());
-        writeln!(old_f, "{}", json!({"id": id, "input": old}))?;
-        writeln!(new_f, "{}", json!({"id": id, "input": new}))?;
-        writeln!(
-            meta_f,
-            "{}",
-            json!({
-                "id": id, "at_ms": at, "session": session, "place_kind": old.place_kind,
-                "source": if node.is_empty() { "no node (a checkpoint, brief or wake)" } else { "message" },
-                "recorded": rec, "sha_match": sha_match, "differs": differs, "here": here_n, "everywhere": every_n,
-                "prev_same": old.previous_human_message == new.previous_human_message,
-                "last_same": old.last_reply == new.last_reply,
-                "had_prev": old.previous_human_message.is_some(), "has_prev": new.previous_human_message.is_some(),
-                "had_last": old.last_reply.is_some(), "has_last": new.last_reply.is_some(),
-            })
+        let row = Row {
+            id,
+            at,
+            session,
+            node,
+            rec,
+            sha_match,
+            differs,
+        };
+        write_row(
+            &mut (&mut old_f, &mut new_f, &mut meta_f),
+            &row,
+            (&old, &new),
+            read.as_ref(),
         )?;
     }
     for f in [&mut old_f, &mut new_f, &mut meta_f] {
