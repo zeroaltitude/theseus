@@ -1,0 +1,360 @@
+//! The `ran` record (`ran.<turn>`, issue 103): what an exchange's own tool calls were, written by code when its
+//! turn ends, from the turn's tool-call and tool-result nodes, so that "did I do X?" asked right after a turn
+//! reads a true answer. The `did` line ([`super::did`]) is written later by a small model from the person's
+//! message and the final reply alone, and never reads the calls; this record sits beside it under its own key.
+//! Neither replaces the other: a reader shows the `did` line (or the reply's beginning) and, where the calls may
+//! be shown, the calls too.
+//!
+//! Each call keeps its tool, a short digest of its command or argument, and its outcome. A digest is built by
+//! code: a program's argv (a long absolute path shortened to its last part), else the gate's own one-line plan,
+//! else the input's first short values. Before it is kept, a word shaped like a secret (`secret_shaped`), the
+//! value of a flag or a variable named like one, and a URL's credentials become `[secret]`, every value the vault
+//! has given is replaced by the scrubber, and the digest is cut at [`DIGEST_CHARS`]. At most [`MAX_CALLS`] calls
+//! are kept, and how many more there were. Nothing here is sent to a model on its own: the history tool and the
+//! ledger look read it, for the owner in a private place only.
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use theseus_store::{kinds, NewRecord};
+
+use crate::node::{Body, Node, ResultStatus};
+use crate::scrub::Scrubber;
+use crate::store::Store;
+
+/// A turn's calls: `ran.<turn id>`.
+pub const RAN_PREFIX: &str = "ran.";
+/// A digest's characters at most.
+pub const DIGEST_CHARS: usize = 72;
+/// The calls a record keeps at most; the rest are counted.
+pub const MAX_CALLS: usize = 24;
+/// The calls a line names at most, by default; the rest are counted.
+pub const LINE_CALLS: usize = 3;
+/// What a masked word reads as.
+pub const SECRET: &str = "[secret]";
+
+/// One exchange's calls.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RanLine {
+    pub turn_id: String,
+    pub session_id: String,
+    pub calls: Vec<Ran>,
+    /// Calls past [`MAX_CALLS`], not kept.
+    #[serde(default)]
+    pub more: u32,
+    pub at_ms: u64,
+}
+
+/// One call: its tool, its digest, its outcome, and whether its tool only reads.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Ran {
+    pub tool_use_id: String,
+    pub tool: String,
+    pub digest: String,
+    pub outcome: String,
+    #[serde(default)]
+    pub read: bool,
+}
+
+/// Exchange `turn`'s record, if one was written.
+pub fn ran(store: &Store, turn: &str) -> anyhow::Result<Option<RanLine>> {
+    store.get_meta(&format!("{RAN_PREFIX}{turn}"))
+}
+
+/// A record's record.
+pub fn ran_record(r: &RanLine) -> anyhow::Result<NewRecord> {
+    NewRecord::json(kinds::META, Some(&format!("{RAN_PREFIX}{}", r.turn_id)), r)
+}
+
+/// Turn `turn`'s calls in `session`, read from its nodes (each call matched to its result by its id), with
+/// `read` saying which tools only read. None when the turn made no call.
+pub fn of_nodes<'n>(
+    (turn, session): (&str, &str),
+    nodes: impl Iterator<Item = &'n Node>,
+    scrubber: &Scrubber,
+    read: &dyn Fn(&str) -> bool,
+) -> Option<RanLine> {
+    let mut calls: Vec<Ran> = Vec::new();
+    let mut results: Vec<(String, String)> = Vec::new();
+    for n in nodes.filter(|n| n.turn_id.as_deref() == Some(turn)) {
+        match &n.body {
+            Body::ToolCall {
+                tool_use_id,
+                tool,
+                input,
+                gate,
+                ..
+            } => {
+                let plan = gate.as_ref().and_then(|g| g.plan.as_ref());
+                calls.push(Ran {
+                    tool_use_id: tool_use_id.clone(),
+                    tool: tool.clone(),
+                    digest: digest(tool, input, plan.map(|p| p.summary.as_str()), scrubber),
+                    outcome: "no result".into(),
+                    read: read(tool),
+                });
+            }
+            Body::ToolResult { tool_use_id, .. } => {
+                if let Some(o) = outcome(&n.body) {
+                    results.push((tool_use_id.clone(), o));
+                }
+            }
+            _ => {}
+        }
+    }
+    if calls.is_empty() {
+        return None;
+    }
+    // A late result of the same call (a job's) arrives after its first: the newest one stands.
+    for (id, o) in results {
+        if let Some(c) = calls.iter_mut().find(|c| c.tool_use_id == id) {
+            c.outcome = o;
+        }
+    }
+    let more = calls.len().saturating_sub(MAX_CALLS);
+    calls.truncate(MAX_CALLS);
+    Some(RanLine {
+        turn_id: turn.into(),
+        session_id: session.into(),
+        calls,
+        more: u32::try_from(more).unwrap_or(u32::MAX),
+        at_ms: theseus_protocol::now_unix_ms(),
+    })
+}
+
+/// A result's outcome in a word or two: a program's exit code, else how the call ended.
+pub fn outcome(body: &Body) -> Option<String> {
+    let Body::ToolResult {
+        status,
+        is_error,
+        meta,
+        ..
+    } = body
+    else {
+        return None;
+    };
+    let exit = meta.get("exit_code").and_then(Value::as_i64);
+    Some(match (status, exit) {
+        (ResultStatus::Background, _) => "running as a job".into(),
+        (ResultStatus::Ok | ResultStatus::Error, Some(0)) => "ok".into(),
+        (ResultStatus::Ok | ResultStatus::Error, Some(code)) => format!("exit {code}"),
+        (ResultStatus::Ok, None) if !is_error => "ok".into(),
+        (ResultStatus::Ok | ResultStatus::Error, None) => "failed".into(),
+        (ResultStatus::Declined, _) => "declined".into(),
+        (ResultStatus::Unknown, _) => "outcome unknown".into(),
+        (ResultStatus::Cancelled, _) => "cancelled".into(),
+    })
+}
+
+/// A call's digest: a program's argv, else the plan's line, else the input's first short values; masked
+/// ([`mask`]), scrubbed of every value the vault has given, on one line, cut at [`DIGEST_CHARS`].
+pub fn digest(tool: &str, input: &Value, plan: Option<&str>, scrubber: &Scrubber) -> String {
+    let raw = match argv_line(input) {
+        Some(line) if tool == "proc.run" || tool == "proc.sudo" => line,
+        _ => match plan.map(str::trim).filter(|p| !p.is_empty()) {
+            Some(p) => p.to_string(),
+            None => values_line(input),
+        },
+    };
+    let masked = mask(&raw);
+    let scrubbed = scrubber.scrub(&masked).0;
+    let one = scrubbed.replace('`', "'");
+    super::cut(&one, DIGEST_CHARS)
+}
+
+/// A program call's argv as one line, or its steps' joined by `&&`; none for a call that holds neither.
+fn argv_line(input: &Value) -> Option<String> {
+    let join = |v: &Value| {
+        v.as_array().map(|a| {
+            a.iter()
+                .map(|s| s.as_str().unwrap_or_default())
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+    };
+    match (input.get("argv"), input.get("steps")) {
+        (Some(argv), _) => join(argv),
+        (None, Some(steps)) => Some(
+            steps
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|s| join(&s["argv"]))
+                .collect::<Vec<_>>()
+                .join(" && "),
+        ),
+        _ => None,
+    }
+}
+
+/// The input's string and number values, in the order the keys most often name what a call acted on.
+fn values_line(input: &Value) -> String {
+    const FIRST: [&str; 10] = [
+        "path", "url", "query", "repo", "words", "open", "what", "kind", "name", "id",
+    ];
+    let Some(m) = input.as_object() else {
+        return String::new();
+    };
+    let shown = |v: &Value| match v {
+        Value::String(s) => Some(s.clone()),
+        Value::Number(n) => Some(n.to_string()),
+        Value::Array(a) => Some(
+            a.iter()
+                .filter_map(Value::as_str)
+                .collect::<Vec<_>>()
+                .join(","),
+        ),
+        _ => None,
+    };
+    let named = FIRST.iter().filter_map(|k| m.get(*k).and_then(shown));
+    let rest = (m.iter())
+        .filter(|(k, _)| !FIRST.contains(&k.as_str()))
+        .filter_map(|(_, v)| shown(v));
+    named
+        .chain(rest)
+        .filter(|s| !s.trim().is_empty())
+        .take(3)
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Names a flag or a variable holds a secret under.
+const SECRET_NAMES: [&str; 9] = [
+    "token",
+    "secret",
+    "passw",
+    "passphrase",
+    "apikey",
+    "api-key",
+    "api_key",
+    "credential",
+    "auth",
+];
+
+fn secret_name(name: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    SECRET_NAMES.iter().any(|s| n.contains(s))
+        || n == "key"
+        || n.ends_with("_key")
+        || n.ends_with("-key")
+}
+
+/// `text`, its words split at blanks, each masked: a word shaped like a secret; the value of `--flag=value` or
+/// `NAME=value` whose name holds a secret's; the word after such a flag, and the value after `Bearer`, `Basic`
+/// or an `Authorization:` header (its scheme word kept); a URL's credentials. The words are joined by single
+/// blanks.
+pub fn mask(text: &str) -> String {
+    let mut out: Vec<String> = Vec::new();
+    let mut hide_next = false;
+    for w in text.split_whitespace() {
+        let lower = w.to_ascii_lowercase();
+        let bare = lower.trim_matches(|c| matches!(c, '"' | '\'' | ':'));
+        // A scheme word keeps the value after it hidden: `Authorization: Bearer <value>`.
+        if matches!(bare, "bearer" | "basic" | "authorization") || (hide_next && bare == "token") {
+            out.push(w.into());
+            hide_next = true;
+            continue;
+        }
+        if hide_next {
+            out.push(SECRET.into());
+            hide_next = false;
+            continue;
+        }
+        if let Some(flag) = w.strip_prefix("--").filter(|f| !f.contains('=')) {
+            out.push(w.into());
+            hide_next = secret_name(flag);
+            continue;
+        }
+        out.push(mask_word(w));
+    }
+    out.join(" ")
+}
+
+fn mask_word(w: &str) -> String {
+    if let Some((name, value)) = w.split_once('=') {
+        let name_bare = name.trim_start_matches('-');
+        if !value.is_empty() && secret_name(name_bare) {
+            return format!("{name}={SECRET}");
+        }
+    }
+    if let Some((scheme, rest)) = w.split_once("://") {
+        if let Some((cred, host)) = rest.split_once('@').filter(|(c, _)| !c.contains('/')) {
+            if !cred.is_empty() {
+                return format!("{scheme}://{SECRET}@{}", mask_word(host));
+            }
+        }
+    }
+    if crate::rsi::mine::read::secret_shaped(w) {
+        return SECRET.into();
+    }
+    short_path(w)
+}
+
+/// A long absolute path as its last part (`…/name`): the digest names what was acted on, not where it lives.
+fn short_path(w: &str) -> String {
+    let parts = w.split('/').filter(|p| !p.is_empty()).count();
+    match (
+        w.starts_with('/'),
+        parts > 2,
+        w.rsplit('/').find(|p| !p.is_empty()),
+    ) {
+        (true, true, Some(last)) => format!("\u{2026}/{last}"),
+        _ => w.to_string(),
+    }
+}
+
+/// The record as one line: at most `most` calls, those matching `words` first (any of its words, in a digest
+/// or a tool's name, any case), then calls that change something, then reads, shown in the order they ran,
+/// each as ``tool `digest`: outcome``, and how many more there were.
+pub fn line(r: &RanLine, most: usize, words: &[String]) -> String {
+    let words: Vec<String> = words.iter().map(|w| w.to_lowercase()).collect();
+    let hits = |c: &Ran| {
+        let hay = format!("{} {}", c.tool, c.digest).to_lowercase();
+        words.iter().any(|w| hay.contains(w.as_str()))
+    };
+    let mut order: Vec<usize> = (0..r.calls.len()).collect();
+    order.sort_by_key(|&i| {
+        let c = &r.calls[i];
+        (!hits(c), c.read, i)
+    });
+    let mut chosen: Vec<usize> = order.into_iter().take(most).collect();
+    chosen.sort_unstable();
+    let mut out = chosen
+        .iter()
+        .map(|&i| {
+            let c = &r.calls[i];
+            format!("{} `{}`: {}", c.tool, c.digest, c.outcome)
+        })
+        .collect::<Vec<_>>()
+        .join("; ");
+    let left = (r.calls.len() - chosen.len()) as u64 + u64::from(r.more);
+    if left > 0 {
+        out.push_str(&format!(
+            "; {left} more call{}",
+            if left == 1 { "" } else { "s" }
+        ));
+    }
+    out
+}
+
+/// Whether every word of `words` is in one of the record's calls (any case): a words search's other way in.
+pub fn matches(r: &RanLine, words: &[String]) -> bool {
+    !words.is_empty()
+        && words.iter().all(|w| {
+            let w = w.to_lowercase();
+            r.calls.iter().any(|c| {
+                format!("{} {}", c.tool, c.digest)
+                    .to_lowercase()
+                    .contains(&w)
+            })
+        })
+}
+
+/// The call `tool_use_id` of exchange `turn`'s record, if both are on record.
+pub fn call(store: &Store, turn: &str, tool_use_id: &str) -> Option<Ran> {
+    ran(store, turn)
+        .ok()
+        .flatten()?
+        .calls
+        .into_iter()
+        .find(|c| c.tool_use_id == tool_use_id)
+}
