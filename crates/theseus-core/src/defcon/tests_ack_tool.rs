@@ -144,7 +144,7 @@ async fn the_owners_press_acknowledges_exactly_what_the_card_listed() {
     let q = core.pending_confirms(&sid).unwrap().remove(0);
     assert_eq!(q.tool, super::ack_tool::TOOL);
     let p = q.preview.clone().expect("the card lists the signals");
-    assert_eq!(p.kind, ConfirmPreview::TEXT);
+    assert_eq!(p.kind, ConfirmPreview::POST, "a post: no surface cuts it");
     for id in &ids {
         assert!(p.body.contains(id.as_str()), "{id}: {}", p.body);
     }
@@ -219,7 +219,7 @@ async fn the_owners_press_acknowledges_exactly_what_the_card_listed() {
     assert_eq!(got, want, "exactly what the card listed");
     assert_eq!(acked[0]["via"], "tool defcon_ack (cli)");
     assert_eq!(acked[0]["by"], "the CLI");
-    assert_eq!(acked[0]["all"], true);
+    assert_eq!(acked[0]["all"], false, "the card's ids are named");
     let st = core.defcon_status();
     assert_eq!(st.hard, 1, "the later one stays open: {:?}", st.open);
     assert!(st.open.iter().all(|s| !ids.contains(&s.id)));
@@ -306,4 +306,87 @@ fn it_is_deferred_in_every_places_first_request() {
             "{place}: {loaded:?}"
         );
     }
+}
+
+/// Review r1's B2: what the card showed is frozen when it is made. A hard row written before the call but read by the
+/// tender only after the card was drawn (so its time is inside the bound) is not acknowledged, and every later drawing
+/// of the card is the first one. A card whose kept copy is gone acknowledges nothing.
+#[tokio::test]
+async fn a_signal_the_card_never_showed_is_not_acknowledged() {
+    let dir = crate::scratch::tempdir();
+    let core = rig(dir.path(), call(json!({})));
+    core.defcon_step(now());
+    write(
+        &core,
+        LedgerKind::SigningRefused,
+        json!({"request": "GET_PASSPHRASE"}),
+    );
+    core.defcon_step(now());
+    let shown = core.defcon_status().open[0].id.clone();
+    // Written now, before the call is planned, and not read by the tender until after the card.
+    write(
+        &core,
+        LedgerKind::CompletionQuarantined,
+        json!({"correlation_id": "c9"}),
+    );
+    let sid = session(&core, &format!("dm:{OWNER}"));
+    let res = owners_turn(&core, &sid, "acknowledge them").await;
+    let q = core.pending_confirms(&sid).unwrap().remove(0);
+    let first = q.preview.clone().unwrap().body;
+    assert!(
+        first.contains(&shown) && first.contains("Total: 1."),
+        "{first}"
+    );
+    core.defcon_step(now());
+    assert_eq!(
+        core.defcon_status().hard,
+        2,
+        "the tender has read the second row now"
+    );
+    let again = core.pending_confirms(&sid).unwrap().remove(0);
+    assert_eq!(again.preview.unwrap().body, first, "the card is frozen");
+    core.confirm_action(
+        &q.correlation_id,
+        true,
+        None,
+        crate::test_support::owner_cli(),
+    )
+    .unwrap();
+    core.continue_execution(&res.execution_id.unwrap())
+        .await
+        .unwrap();
+    let acked = rows(&core, "defcon.acked");
+    assert_eq!(acked[0]["signals"], json!([shown]));
+    assert_eq!(
+        core.defcon_status().hard,
+        1,
+        "the one the card never showed stays open"
+    );
+
+    // A card whose kept copy is gone: nothing is acknowledged.
+    let dir = crate::scratch::tempdir();
+    let core = rig(dir.path(), call(json!({})));
+    two_hard(&core);
+    let sid = session(&core, &format!("dm:{OWNER}"));
+    let res = owners_turn(&core, &sid, "acknowledge them").await;
+    let q = core.pending_confirms(&sid).unwrap().remove(0);
+    core.store
+        .delete_meta(&format!(
+            "{}{}",
+            super::ack_tool::CARD_KEY,
+            q.correlation_id
+        ))
+        .unwrap();
+    core.confirm_action(
+        &q.correlation_id,
+        true,
+        None,
+        crate::test_support::owner_cli(),
+    )
+    .unwrap();
+    core.continue_execution(&res.execution_id.unwrap())
+        .await
+        .unwrap();
+    assert!(rows(&core, "defcon.acked").is_empty());
+    assert_eq!(core.defcon_status().hard, 2);
 }

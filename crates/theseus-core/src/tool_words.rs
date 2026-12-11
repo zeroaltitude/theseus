@@ -79,7 +79,7 @@ impl ToolRuntime {
         dir: Option<&str>,
         tool: &str,
         input: &Value,
-        requested_at_ms: u64,
+        asked: (&str, u64),
     ) -> Option<ConfirmPreview> {
         let mut ctx = self.ctx.clone();
         ctx.cwd = self.cwd_for(dir);
@@ -97,7 +97,8 @@ impl ToolRuntime {
             crate::defcon::ack_tool::TOOL => crate::defcon::ack_tool::preview(
                 self.config_change.core().as_deref(),
                 input,
-                requested_at_ms,
+                asked.0,
+                asked.1,
             ),
             _ => theseus_tools::change::preview(tool, input, ctx),
         }?;

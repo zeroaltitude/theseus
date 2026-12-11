@@ -138,9 +138,12 @@ impl Core {
             change: crate::task_graph::tools::change_of(&self.store, tool, input),
             options: Vec::new(),
             may_answer: None,
-            preview: self
-                .tools
-                .preview(session.dir.as_deref(), tool, input, a.planned_at_ms),
+            preview: self.tools.preview(
+                session.dir.as_deref(),
+                tool,
+                input,
+                (&a.correlation_id, a.planned_at_ms),
+            ),
             grant_offer: self.grant_offer_of(session, tool, input, gate.as_deref()),
             plain: None,
         });

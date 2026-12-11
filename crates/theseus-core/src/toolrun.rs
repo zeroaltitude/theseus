@@ -1696,7 +1696,12 @@ impl ToolRuntime {
                 title: None,
             }),
             change: crate::task_graph::tools::change_of(tc.store, tool, &call.input),
-            preview: self.preview(tc.dir, tool, &call.input, a.planned_at_ms),
+            preview: self.preview(
+                tc.dir,
+                tool,
+                &call.input,
+                (&a.correlation_id, a.planned_at_ms),
+            ),
             ..Default::default()
         });
         // The question in plain words, for the screens that hear it pushed

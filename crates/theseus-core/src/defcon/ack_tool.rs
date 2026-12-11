@@ -6,13 +6,20 @@
 //!
 //! - **The card names what it acknowledges** ([`preview`]): every open hard signal it covers, each with its id,
 //!   its kind, what it means and when it was raised, and the total. The list is whole, never cut: a card must show
-//!   enough to judge (the owner's rule of that week).
+//!   enough to judge (the owner's rule of that week). It is a `post` preview, so Discord sends a list too long for
+//!   the card's message first, as messages of its own, and the card with its buttons last (review r1's B3: a `text`
+//!   preview is cut at 800 characters there).
+//! - **Frozen when it is made** ([`Card`]): the first time the card is drawn, its ids and its words are kept in the
+//!   store under the call's id ([`CARD_KEY`]), and every later drawing is that copy, so what the owner reads cannot
+//!   move under him (review r1's B2: the tender reads rows a moment after they are written, so a bound by time alone
+//!   could take in a signal the card never showed).
 //! - **The press is his** ([`judge_card`]): Approve is answered only by the owner in person (his DM, his own
 //!   terminal or the web UI; never an agent's process or a channel), and a yes in words is refused
 //!   ([`BY_PRESS`]). The call asks at every posture (`Plan::authority`, and [`asks`] after the order).
-//! - **Exactly what the card listed** ([`run`]): the call's own planned time bounds the card's list and the
-//!   acknowledgement alike (`defcon_acknowledge`'s `before_ms`), so a signal raised after the card stays open. The
-//!   row is the existing `defcon.acked`, its `via` naming the tool and the surface pressed.
+//! - **Exactly what the card listed** ([`run`]): the frozen ids, those of them still open, and no other; the call's
+//!   own planned time bounds them too (`defcon_acknowledge`'s `before_ms`). With no frozen card (it could not be
+//!   kept) nothing is acknowledged. The row is the existing `defcon.acked`, its `via` naming the tool and the surface
+//!   pressed.
 //! - **Only the owner's own turn** ([`refusal`]): the settings' wall (`config_change::wall`: a private place, not a
 //!   task, the operator's own execution, not another participant's turn), and no agent's input; asked again where
 //!   the approved call runs. A shared place is never offered it (`places::offered`).
@@ -24,7 +31,7 @@
 
 use std::sync::Arc;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use theseus_kernel::Action;
 use theseus_protocol::defcon::DefconSignalView;
@@ -53,6 +60,27 @@ const WHAT: &str = "acknowledge DEFCON's hard signals";
 /// Why the approved call does not act: no press of the owner's was kept for it.
 pub const NOT_PRESSED: &str = "Refused: defcon_ack acknowledges only on the owner's own press of Approve on its \
      card, and none was found for this call. Nothing was acknowledged; call defcon_ack again for a fresh card";
+
+/// Why the approved call does not act: its card was not kept, so what the owner saw is not known.
+pub const NO_CARD: &str =
+    "Refused: the list this call's card showed was not kept, so nothing was acknowledged; \
+     call defcon_ack again for a fresh card";
+
+/// Where a call's card is kept in META: this, then the call's id.
+pub const CARD_KEY: &str = "defcon.ack_card.";
+
+/// A card as it was first drawn: the ids it lists and its words. Kept in the store, so a restart between the card
+/// and the press leaves the press acting on exactly this.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Card {
+    pub ids: Vec<String>,
+    pub body: String,
+}
+
+/// The card kept for the call `call`, if one was.
+pub fn card_of(store: &crate::store::Store, call: &str) -> Option<Card> {
+    store.get_meta(&format!("{CARD_KEY}{call}")).ok().flatten()
+}
 
 /// Why the gate asks, at every posture.
 const ASKS: &str = "the owner's acknowledgement of DEFCON, his own press";
@@ -224,7 +252,7 @@ fn when(at_ms: u64) -> String {
 
 /// The card's text: the level, every signal it acknowledges on its own line (id, kind, meaning, when), and the
 /// total. Never cut.
-pub(crate) fn card_text(level: u8, signals: &[DefconSignalView]) -> String {
+pub fn card_text(level: u8, signals: &[DefconSignalView]) -> String {
     let n = signals.len();
     let mut out = format!(
         "Acknowledge {n} open hard signal{} of DEFCON {level} ({}):",
@@ -248,23 +276,39 @@ pub(crate) fn card_text(level: u8, signals: &[DefconSignalView]) -> String {
     out
 }
 
-/// The card's preview for a call made at `requested_at_ms`: the signals it covers, as [`card_text`] says them,
-/// or why there are none.
+/// The card's preview for the call `call`, made at `requested_at_ms`: the kept card when there is one, else the
+/// signals it covers now, as [`card_text`] says them (or why there are none), kept as the call's card before it is
+/// shown. A `post` preview, so no surface cuts it.
 pub fn preview(
     core: Option<&crate::rpc::Core>,
     input: &Value,
+    call: &str,
     requested_at_ms: u64,
 ) -> Option<ConfirmPreview> {
     let core = core?;
-    let i = parse(input).ok()?;
-    let body = match listed(core, i.signal.as_deref(), requested_at_ms) {
-        Ok((level, signals)) => card_text(level, &signals),
-        Err(why) => format!("{why}. Approve acknowledges nothing."),
-    };
-    Some(ConfirmPreview {
-        kind: ConfirmPreview::TEXT.into(),
+    let post = |body: String| ConfirmPreview {
+        kind: ConfirmPreview::POST.into(),
         body,
-    })
+    };
+    if let Some(c) = card_of(&core.store, call) {
+        return Some(post(c.body));
+    }
+    let i = parse(input).ok()?;
+    let card = match listed(core, i.signal.as_deref(), requested_at_ms) {
+        Ok((level, signals)) => Card {
+            ids: signals.iter().map(|s| s.id.clone()).collect(),
+            body: card_text(level, &signals),
+        },
+        Err(why) => Card {
+            ids: vec![],
+            body: format!("{why}. Approve acknowledges nothing."),
+        },
+    };
+    // Kept before it is shown: a card that cannot be kept is not shown, so no press acts on a list nobody kept.
+    core.store
+        .put_meta(&format!("{CARD_KEY}{call}"), &card)
+        .ok()?;
+    Some(post(card.body))
 }
 
 /// The card's plain words.
@@ -274,8 +318,8 @@ pub fn plain(input: &Value) -> String {
 }
 
 /// The approved call `call_id`, where it runs: the owner's press taken back (`profile_tool::Board`'s kept yes,
-/// as the hold's), the wall asked again over the input since the call, and the signals the card listed
-/// acknowledged, bounded by the call's own planned time. `approved` is false unless it ran on an Approve.
+/// as the hold's), the wall asked again over the input since the call, and the ids its kept [`Card`] listed that
+/// are still open acknowledged, bounded by the call's own planned time. `approved` is false unless it ran on an Approve.
 pub fn run(
     core: Option<Arc<crate::rpc::Core>>,
     tc: &TurnCtx<'_>,
@@ -308,25 +352,54 @@ pub fn run(
         .ok_or(NOT_PRESSED)?;
     let core =
         core.ok_or("Refused: DEFCON is not reachable from this runtime; nothing was acknowledged")?;
+    let card = card_of(&core.store, call_id).ok_or(NO_CARD)?;
+    if let Some(one) = &i.signal {
+        // The card of a call naming one signal lists that one or none.
+        if card.ids.iter().any(|id| id != one) {
+            return Err(NO_CARD.into());
+        }
+    }
     let before = action.planned_at_ms;
-    let ids = i.signal.clone().map(|s| vec![s]);
+    // Exactly the ids the card showed that are still open: one acknowledged since (its button, the CLI) is not
+    // acknowledged again, and no other id is ever taken in.
+    let open: Vec<String> = core
+        .runner
+        .defcon
+        .status()
+        .open
+        .into_iter()
+        .filter(|s| s.hard && s.at_ms <= before)
+        .map(|s| s.id)
+        .collect();
+    let ids: Vec<String> = card
+        .ids
+        .iter()
+        .filter(|id| open.contains(id))
+        .cloned()
+        .collect();
     let via = format!("tool {WIRE} ({})", who.via());
-    let acked = core
-        .defcon_acknowledge(
-            ids,
+    let acked = if ids.is_empty() {
+        vec![]
+    } else {
+        core.defcon_acknowledge(
+            Some(ids),
             Some(before),
             &who.who(),
             &via,
             theseus_protocol::now_unix_ms(),
         )
-        .map_err(|e| format!("Refused: {e:#}; nothing was acknowledged"))?;
+        .map_err(|e| format!("Refused: {e:#}; nothing was acknowledged"))?
+    };
     let level = core.runner.defcon.snapshot().mark.level;
     let text = format!(
         "Acknowledged {} hard signal{} on the owner's press: {}. DEFCON is now {level} ({}).",
         acked.len(),
         if acked.len() == 1 { "" } else { "s" },
         if acked.is_empty() {
-            "none was still open".to_string()
+            format!(
+                "none of the {} the card listed was still open",
+                card.ids.len()
+            )
         } else {
             acked.join(", ")
         },

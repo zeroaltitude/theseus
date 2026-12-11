@@ -318,3 +318,61 @@ fn the_needs_you_card_shows_a_posts_words_whole() {
         (crate::render::needs_you(&plain), vec![])
     );
 }
+
+/// Issue 102 (review r1's B3): `defcon_ack`'s card lists every signal it acknowledges, whole. Fourteen signals (the
+/// 05:33 burst was twelve) are well past the 800 characters a text preview is cut at; as a post preview they go first
+/// as messages of their own, read back exactly, every id and the total among them, with no cut marker anywhere.
+#[test]
+fn the_defcon_ack_card_shows_every_signal_whole() {
+    use theseus_protocol::defcon::DefconSignalView;
+    let signals: Vec<DefconSignalView> = (0..14u64)
+        .map(|i| DefconSignalView {
+            id: format!("signing_refused@{}", 1_208_469 + 2 * i),
+            kind: "signing_refused".into(),
+            hard: true,
+            at_ms: 1_765_456_397_000 + i * 400,
+            row: "signing.refused".into(),
+            session_id: None,
+            what: String::new(),
+        })
+        .collect();
+    let text = theseus_core::defcon::ack_tool::card_text(2, &signals);
+    assert!(text.chars().count() > 1_600, "{}", text.chars().count());
+    let q = ConfirmRequest {
+        correlation_id: "act_01J00000000000000defcon02".into(),
+        session_id: "ses_dm".into(),
+        execution_id: "exe_dm".into(),
+        tool: "defcon.ack".into(),
+        input: json!({}),
+        reason: "acknowledge DEFCON's open hard signals: defcon.ack — approve".into(),
+        by: "operator".into(),
+        requested_at_ms: 1,
+        expires_at_ms: 1_790_000_000_000,
+        preview: Some(theseus_protocol::ConfirmPreview {
+            kind: theseus_protocol::ConfirmPreview::POST.into(),
+            body: text.clone(),
+        }),
+        plain: Some(PlainWords {
+            who: "clear those false positives".into(),
+            what: "acknowledge DEFCON's open hard signals".into(),
+            why: String::new(),
+            held: "the owner's acknowledgement of DEFCON, his own press".into(),
+            risk: "writes".into(),
+            yes: "runs this one call.".into(),
+            no: "refuses it; the session is told and carries on without it.".into(),
+            detail: String::new(),
+        }),
+        ..ConfirmRequest::default()
+    };
+    let c = card(&q, &Route::Here, "");
+    let msgs = sent(&c);
+    assert_eq!(read_back(&msgs), text);
+    for s in &signals {
+        assert!(read_back(&msgs).contains(&s.id), "{}", s.id);
+    }
+    assert!(read_back(&msgs).contains("Total: 14."));
+    for m in &msgs {
+        assert!(units(m) <= DISCORD_LIMIT, "{} units", units(m));
+        assert!(!m.contains("is cut"), "{m}");
+    }
+}
