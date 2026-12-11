@@ -488,6 +488,8 @@ async fn an_ungranted_tool_asks_once_and_the_run_ends_blocked_naming_it() {
         "{text}"
     );
     assert_eq!(d[0]["quiet"], true, "inform: never a ping");
+    // Issue 100: the run goes on, so its news announces (the notify channel when one is bound).
+    assert!(crate::outbox::announces(&d[0]), "{d:?}");
     assert!(
         std::fs::read_to_string(r.note()).is_ok_and(|t| !t.contains("06:13")),
         "the edit did not run"
@@ -558,7 +560,17 @@ async fn a_run_that_cannot_go_on_without_a_dropped_tool_returns_to_its_schedule(
     let n = dropped(&r.core, "routine_rescheduled");
     assert_eq!(n.len(), 1, "{n:?}");
     assert!(n[0]["text"].as_str().unwrap().contains("fs.edit"), "{n:?}");
-    assert_eq!(dropped(&r.core, "routine_question_dropped").len(), 1);
+    // Issue 100, review 2's B2: the run stopped and asks him to change its grant, so it stays in
+    // his DM (no announce key, no FYI head); the first drop, which let the run go on, announced.
+    assert!(!crate::outbox::announces(&n[0]), "{n:?}");
+    assert_eq!(
+        crate::owner_note::kind_of(n[0]["text"].as_str().unwrap()),
+        None,
+        "{n:?}"
+    );
+    let first = dropped(&r.core, "routine_question_dropped");
+    assert_eq!(first.len(), 1);
+    assert!(crate::outbox::announces(&first[0]), "{first:?}");
     // Never told as blocked.
     assert!(notices(&r.core).is_empty(), "{:?}", notices(&r.core));
     assert_eq!(info(&r.core, &id).await["streak"].as_u64().unwrap_or(0), 0);

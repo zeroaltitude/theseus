@@ -32,12 +32,12 @@ informs, by `"announce": true` when its kind does not, and keeps a turn's FYI in
 Moved to the announcement place:
 
 - the self watch's note;
-- the rule notices of background work: D1 to D10, D14 to D16 and D18 (`rule_notice::Rule::background`);
+- the rule notices of background work: D1 to D10, D14, D15 and D18 (`rule_notice::Rule::background`);
 - the hourly AWS hands line;
 - the disk running low;
 - the ledger-gap rule;
 - the loop's revert of its own change;
-- a scheduled routine's dropped or stopped call;
+- a scheduled routine's dropped call (the run goes on);
 - the self build's quiet notices;
 - "Theseus is back, running the change it joined".
 
@@ -52,7 +52,9 @@ Kept in the DM as conversational:
 
 Unchanged, in the DM:
 
-- A4 (a session's hard stop), D11 (his own replay), D12 (an audit he may start) and F1 (the AWS month's stop);
+- A4 (a session's hard stop), D11 (his own replay), D12 (an audit he may start), D16 (the card job, which also runs
+  for his own `card.propose`) and F1 (the AWS month's stop);
+- a routine's run stopped for an ungranted tool asked twice (it asks him to change the grant);
 - the day ceiling, both its stop and its warning;
 - runaway mode;
 - the disk below its floor;

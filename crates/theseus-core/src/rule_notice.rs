@@ -230,8 +230,10 @@ impl Rule {
     /// a review or a replay, which runs on its own clock and stops nothing the owner is doing. Its
     /// notice is an FYI and an announcement, to the announcement place when one is bound (issue
     /// 100, the owner: "async, timed, scheduled" vs conversational). A session's hard stop (A4), an
-    /// operator's own replay (D11), an audit he may have started (D12) and the AWS month (F1), which
-    /// stops AWS work for everything, stay Alerts in his DM. D13 and D17 notify from nowhere.
+    /// operator's own replay (D11), an audit he may have started (D12), the card job, which also runs
+    /// for his own `card.propose` (D16; review 2's B3: its notice cannot tell the two apart yet), and
+    /// the AWS month (F1), which stops AWS work for everything, stay Alerts in his DM. D13 and D17
+    /// notify from nowhere.
     pub fn background(self) -> bool {
         matches!(
             self,
@@ -247,7 +249,6 @@ impl Rule {
                 | Rule::D10
                 | Rule::D14
                 | Rule::D15
-                | Rule::D16
                 | Rule::D18
         )
     }
@@ -418,6 +419,7 @@ mod tests {
             Rule::D11,
             Rule::D12,
             Rule::D13,
+            Rule::D16,
             Rule::D17,
             Rule::F1,
         ];
