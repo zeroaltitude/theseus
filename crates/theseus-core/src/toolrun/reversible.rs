@@ -185,7 +185,12 @@ impl ToolRuntime {
     ) -> Decided {
         // A GitHub act is the owner's too, and only in a repository he listed (issue 92).
         let github = || crate::github_acts::refusal(self.github.as_ref(), tc, tool.name(), input);
-        if let Some(why) = crate::sudo::refusal(tc, tool.name()).or_else(github) {
+        // So is DEFCON's acknowledgement (issue 102).
+        let defcon = || crate::defcon::ack_tool::refusal(tc, tool.name());
+        if let Some(why) = crate::sudo::refusal(tc, tool.name())
+            .or_else(github)
+            .or_else(defcon)
+        {
             return Decided::Stopped {
                 why,
                 refused: true,
@@ -194,7 +199,9 @@ impl ToolRuntime {
         }
         match self.decided(tc, at, tool, plan, input, glided).await {
             Decided::Runs(d, class) => {
-                Decided::Runs(crate::sudo::asks(tool.name(), d, &plan.summary), class)
+                let d = crate::sudo::asks(tool.name(), d, &plan.summary);
+                let d = crate::defcon::ack_tool::asks(tool.name(), d, &plan.summary);
+                Decided::Runs(d, class)
             }
             stopped => stopped,
         }

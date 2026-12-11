@@ -138,7 +138,9 @@ impl Core {
             change: crate::task_graph::tools::change_of(&self.store, tool, input),
             options: Vec::new(),
             may_answer: None,
-            preview: self.tools.preview(session.dir.as_deref(), tool, input),
+            preview: self
+                .tools
+                .preview(session.dir.as_deref(), tool, input, a.planned_at_ms),
             grant_offer: self.grant_offer_of(session, tool, input, gate.as_deref()),
             plain: None,
         });
@@ -430,6 +432,8 @@ impl Core {
         self.judge_github_card(&who, &a, approve)?;
         // A running task's budget is money, the owner's own (issue 90).
         self.judge_budget_card(&who, &a, approve)?;
+        // DEFCON's acknowledgement is the owner's own press (issue 102).
+        self.judge_defcon_card(&who, &a, approve)?;
         // An answer to a question whose self build ended is late: recorded, and nothing else.
         if let Some(r) = crate::rsi::pipeline::parked::late(&a, &who) {
             self.refused(
@@ -617,7 +621,10 @@ impl Core {
         // before the wake can start the continuation that runs it. The guard drops it unless the
         // confirm is bound below: an error, a panic unwinding through the frame, or an early
         // return all let go of it.
-        let held_yes = (approve && a.tool == crate::profile_tool::HOLD).then(|| {
+        // DEFCON's acknowledgement keeps its yes the same way (issue 102): the row names who pressed.
+        let keeps_yes =
+            a.tool == crate::profile_tool::HOLD || a.tool == crate::defcon::ack_tool::TOOL;
+        let held_yes = (approve && keeps_yes).then(|| {
             self.tools.profile.keep_yes_until_bound(
                 correlation_id,
                 &a.session_id,

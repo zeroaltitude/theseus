@@ -1948,6 +1948,7 @@ impl Config {
                 .chain(crate::rsi::pr::NAMES)
                 .chain(crate::rsi::evidence::NAMES)
                 .chain(crate::sudo::NAMES)
+                .chain(crate::defcon::ack_tool::NAMES)
         };
         for name in self.policy.tools.keys() {
             let known = match name.strip_prefix(crate::policy::MCP_PREFIX) {

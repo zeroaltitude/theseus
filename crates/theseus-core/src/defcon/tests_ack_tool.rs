@@ -1,0 +1,309 @@
+//! `defcon.ack` through the whole core (issue 102, line 3): the model calls it in the owner's DM; his card names every
+//! open hard signal it covers, whole, with the total; only his own press acknowledges, exactly what the card listed and
+//! nothing raised after it, in the existing `defcon.acked` row with `via` naming the tool; Decline, an agent's
+//! process, a channel and a yes in words acknowledge nothing; a shared place is not offered it; and it is deferred in
+//! every place's first request.
+
+use std::path::Path;
+use std::sync::Arc;
+
+use serde_json::{json, Value};
+use theseus_protocol::{ConfirmPreview, LedgerKind, SessionKind, TurnSubmitResult};
+
+use crate::ledger::LedgerRow;
+use crate::policy::Posture;
+use crate::provider::{FakeProvider, Scripted};
+use crate::session::SessionRecord;
+use crate::store::Store;
+use crate::turn::TurnRequest;
+use crate::{Config, Core};
+
+/// The owner's Discord id, as `[places] owner` names it.
+const OWNER: u64 = 900_000_000_000_000_007;
+
+fn now() -> u64 {
+    theseus_protocol::now_unix_ms()
+}
+
+/// A daemon started from a settings file (so the tool is registered), whose owner is [`OWNER`], with `script`.
+fn rig(dir: &Path, script: Vec<Scripted>) -> Arc<Core> {
+    rig_with(dir, Arc::new(FakeProvider::scripted(script)))
+}
+
+/// [`rig`], answered by `fake`.
+fn rig_with(dir: &Path, fake: Arc<FakeProvider>) -> Arc<Core> {
+    let root = dir.join("work");
+    std::fs::create_dir_all(&root).unwrap();
+    let mut cfg = Config::example();
+    cfg.server.state_dir = dir.join("state").to_string_lossy().into_owned();
+    cfg.tools.projects_dir = Some(root.canonicalize().unwrap().to_string_lossy().into_owned());
+    cfg.tools.roots = vec![];
+    cfg.policy.enforcement = Posture::Notify;
+    cfg.places.owner = Some(vec![format!("discord:{OWNER}")]);
+    cfg.config_file = Some(dir.join("theseus.toml"));
+    cfg.index.enabled = false;
+    cfg.validate().unwrap();
+    let store = Store::open(&dir.join("store")).unwrap();
+    Core::build(crate::rpc::Parts::for_tests(cfg, fake, store)).unwrap()
+}
+
+/// One call of `defcon_ack` with `input`, then a closing line.
+fn call(input: Value) -> Vec<Scripted> {
+    vec![
+        Scripted::tools("On it.", &[("t1", "defcon_ack", input)]),
+        Scripted::text("Done."),
+    ]
+}
+
+fn write(core: &Core, kind: LedgerKind, data: Value) {
+    core.store
+        .append_ledger(&LedgerRow::new(kind, None, None, data))
+        .unwrap();
+}
+
+fn rows(core: &Core, kind: &str) -> Vec<Value> {
+    crate::test_support::rows(core, kind)
+}
+
+/// A conversation bound to `place`.
+fn session(core: &Core, place: &str) -> String {
+    let r = SessionRecord::new(SessionKind::Conversation, None);
+    core.store.put_session(&r.session_id, &r).unwrap();
+    core.outbox.bind_place(place, &r.session_id).unwrap();
+    r.session_id
+}
+
+/// The owner's own turn in `sid`, typed in person.
+async fn owners_turn(core: &Arc<Core>, sid: &str, input: &str) -> TurnSubmitResult {
+    let rec: SessionRecord = core.store.get_session(sid).unwrap().unwrap();
+    let (live, _) = core.live_profile();
+    let target = core.runner.resolve_target(&live, None, None, None).unwrap();
+    let mark = crate::view_gate::test_mark(&core.runner, sid, true);
+    let sink = crate::bus::EventSink::new(core.bus.clone(), sid, None)
+        .with_arrival(Some(mark))
+        .from_owner(true);
+    core.runner
+        .run(TurnRequest {
+            prompt: None,
+            surface: None,
+            session: rec,
+            input: Some(input.into()),
+            target,
+            sink,
+            author: "test".into(),
+            attachments: vec![],
+            arrived: None,
+            reply_to: None,
+            answer_at: None,
+        })
+        .await
+        .unwrap()
+}
+
+/// Two hard signals (a refused passphrase request, a quarantined completion) and a refused `GETINFO`, which is
+/// none: the open hard ids, oldest first.
+fn two_hard(core: &Core) -> Vec<String> {
+    core.defcon_step(now());
+    write(
+        core,
+        LedgerKind::SigningRefused,
+        json!({"request": "GET_PASSPHRASE", "pid": 7}),
+    );
+    write(
+        core,
+        LedgerKind::SigningRefused,
+        json!({"request": "GETINFO", "arg": "pid", "pid": 8}),
+    );
+    write(
+        core,
+        LedgerKind::CompletionQuarantined,
+        json!({"correlation_id": "c1"}),
+    );
+    core.defcon_step(now());
+    let st = core.defcon_status();
+    let ids: Vec<String> = st
+        .open
+        .iter()
+        .filter(|s| s.hard)
+        .map(|s| s.id.clone())
+        .collect();
+    assert_eq!(ids.len(), 2, "{:?}", st.open);
+    ids
+}
+
+/// The card names every signal it covers, whole, and the total; only the owner's press acknowledges, exactly those,
+/// and a signal raised after the card stays open. The row is `defcon.acked`, its `via` naming the tool.
+#[tokio::test]
+async fn the_owners_press_acknowledges_exactly_what_the_card_listed() {
+    let dir = crate::scratch::tempdir();
+    let core = rig(dir.path(), call(json!({})));
+    let ids = two_hard(&core);
+    let sid = session(&core, &format!("dm:{OWNER}"));
+    let res = owners_turn(&core, &sid, "clear those false positives").await;
+    assert_eq!(res.stop_reason, "awaiting_confirm", "{res:?}");
+    let q = core.pending_confirms(&sid).unwrap().remove(0);
+    assert_eq!(q.tool, super::ack_tool::TOOL);
+    let p = q.preview.clone().expect("the card lists the signals");
+    assert_eq!(p.kind, ConfirmPreview::TEXT);
+    for id in &ids {
+        assert!(p.body.contains(id.as_str()), "{id}: {}", p.body);
+    }
+    assert!(p.body.contains("Total: 2."), "{}", p.body);
+    assert!(p.body.contains("signing_refused") && p.body.contains("completion_quarantined"));
+    assert!(!p.body.contains("more"), "never cut: {}", p.body);
+    assert_eq!(
+        q.plain.as_ref().map(|w| w.what.as_str()),
+        Some("acknowledge DEFCON's open hard signals")
+    );
+
+    // A hard signal raised after the card: the press does not cover it.
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    write(
+        &core,
+        LedgerKind::SigningRefused,
+        json!({"request": "EXPORT_KEY"}),
+    );
+    core.defcon_step(now());
+    assert_eq!(core.defcon_status().hard, 3);
+
+    // Not the owner's hand: an agent's process, a channel, a yes in words. Nothing is acknowledged.
+    let agent = crate::approval::Answerer {
+        label: "the CLI".into(),
+        surface: crate::approval::Surface::Cli,
+        discord: None,
+        agent: Some("agent:claude".into()),
+    };
+    for who in [agent, crate::test_support::stranger()] {
+        assert!(
+            core.confirm_action_with(
+                &q.correlation_id,
+                true,
+                None,
+                who.clone(),
+                Default::default()
+            )
+            .is_err(),
+            "{who:?}"
+        );
+    }
+    let typed = core
+        .answer_plain_act(&q, "yes", None, crate::test_support::owner_cli())
+        .unwrap_err();
+    assert!(typed.contains("a yes in words does not count"), "{typed}");
+    assert!(rows(&core, "defcon.acked").is_empty());
+
+    core.confirm_action(
+        &q.correlation_id,
+        true,
+        None,
+        crate::test_support::owner_cli(),
+    )
+    .unwrap();
+    let cont = core
+        .continue_execution(&res.execution_id.unwrap())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(cont.output, "Done.");
+    let acked = rows(&core, "defcon.acked");
+    assert_eq!(acked.len(), 1, "{acked:?}");
+    let mut got: Vec<String> = acked[0]["signals"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap().to_string())
+        .collect();
+    got.sort();
+    let mut want = ids.clone();
+    want.sort();
+    assert_eq!(got, want, "exactly what the card listed");
+    assert_eq!(acked[0]["via"], "tool defcon_ack (cli)");
+    assert_eq!(acked[0]["by"], "the CLI");
+    assert_eq!(acked[0]["all"], true);
+    let st = core.defcon_status();
+    assert_eq!(st.hard, 1, "the later one stays open: {:?}", st.open);
+    assert!(st.open.iter().all(|s| !ids.contains(&s.id)));
+}
+
+/// Decline acknowledges nothing; one signal named acknowledges that one alone (`all` false); and a call naming a
+/// signal that is not open is refused before any card.
+#[tokio::test]
+async fn decline_leaves_them_open_and_one_named_signal_is_acknowledged_alone() {
+    let dir = crate::scratch::tempdir();
+    let core = rig(dir.path(), call(json!({})));
+    two_hard(&core);
+    let sid = session(&core, &format!("dm:{OWNER}"));
+    let res = owners_turn(&core, &sid, "acknowledge them").await;
+    let q = core.pending_confirms(&sid).unwrap().remove(0);
+    core.confirm_action(&q.correlation_id, false, Some("not yet"), "test")
+        .unwrap();
+    core.continue_execution(&res.execution_id.unwrap())
+        .await
+        .unwrap();
+    assert!(rows(&core, "defcon.acked").is_empty());
+    assert_eq!(core.defcon_status().hard, 2);
+
+    // One signal named: the script is given once its id is known.
+    let dir = crate::scratch::tempdir();
+    let fake = Arc::new(FakeProvider::scripted(vec![]));
+    let core = rig_with(dir.path(), fake.clone());
+    let one = two_hard(&core)[0].clone();
+    fake.script
+        .lock()
+        .unwrap()
+        .extend(call(json!({"signal": one})));
+    let sid = session(&core, &format!("dm:{OWNER}"));
+    let res = owners_turn(&core, &sid, "acknowledge the first").await;
+    let q = core.pending_confirms(&sid).unwrap().remove(0);
+    let body = q.preview.clone().unwrap().body;
+    assert!(body.contains(&one) && body.contains("Total: 1."), "{body}");
+    core.confirm_action(
+        &q.correlation_id,
+        true,
+        None,
+        crate::test_support::owner_cli(),
+    )
+    .unwrap();
+    core.continue_execution(&res.execution_id.unwrap())
+        .await
+        .unwrap();
+    let acked = rows(&core, "defcon.acked");
+    assert_eq!(acked[0]["signals"], json!([one]));
+    assert_eq!(acked[0]["all"], false);
+    assert_eq!(core.defcon_status().hard, 1);
+}
+
+/// A shared place is not offered it: the call is refused and no card is made.
+#[tokio::test]
+async fn a_shared_place_gets_no_card() {
+    let dir = crate::scratch::tempdir();
+    let core = rig(dir.path(), call(json!({})));
+    two_hard(&core);
+    let sid = session(&core, "discord:9001");
+    let res = owners_turn(&core, &sid, "acknowledge them").await;
+    assert_ne!(res.stop_reason, "awaiting_confirm", "{res:?}");
+    assert!(core.pending_confirms(&sid).unwrap().is_empty());
+    assert!(rows(&core, "defcon.acked").is_empty());
+    assert_eq!(core.defcon_status().hard, 2);
+}
+
+/// Deferred everywhere: on the owner's shape started from a file (where it is registered), no place's first request
+/// loads it, and its family is its own.
+#[test]
+fn it_is_deferred_in_every_places_first_request() {
+    let (started, _dir) =
+        crate::tests_first_request::rig_started(crate::tests_first_request::OWNER_SHAPE);
+    assert!(started.tools.registry.get(super::ack_tool::TOOL).is_some());
+    assert_eq!(
+        crate::tools_defer::family::of_wire(super::ack_tool::WIRE),
+        "defcon"
+    );
+    for kind in crate::tools_defer::PlaceKind::ALL {
+        let place = kind.as_str();
+        let loaded = started.first_request(place).unwrap().loaded;
+        assert!(
+            !loaded.iter().any(|t| t == super::ack_tool::WIRE),
+            "{place}: {loaded:?}"
+        );
+    }
+}

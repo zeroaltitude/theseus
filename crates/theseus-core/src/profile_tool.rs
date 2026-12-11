@@ -286,9 +286,10 @@ pub struct Board {
     /// only, as a staged post's source is; the answer itself is in the result node. Each is
     /// kept with its session, so a turn that ends without posting is swept (`forget`).
     answers: std::sync::Mutex<std::collections::HashMap<String, Held>>,
-    /// Who pressed the owner's yes on a hold's card, by the call's id, until the approved call
-    /// runs and takes it (`keep_yes`, `take_yes`): in memory only, so a restart between the yes
-    /// and the call leaves the hold refused, which is the way to fail.
+    /// Who pressed the owner's yes on a hold's card (or on `defcon.ack`'s, issue 102), by the
+    /// call's id, until the approved call runs and takes it (`keep_yes`, `take_yes`): in memory
+    /// only, so a restart between the yes and the call leaves the call refused, which is the way
+    /// to fail.
     yes: std::sync::Mutex<std::collections::HashMap<String, Pressed>>,
 }
 

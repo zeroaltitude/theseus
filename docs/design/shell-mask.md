@@ -88,7 +88,9 @@ the device and inode the daemon recorded when it bound it (`MaskDoor::dev`, `ino
 shows the child nothing. A door that cannot be made is passed over, and the child starts without it.
 
 The door (`theseus_core::signing`) judges each line the job's gpg sends on its own, against an allow list read off
-the agent's own log for gpg 2.2 and 2.4: `RESET`, `NOP`, `BYE`, `GETINFO version`, `HAVEKEY` and `KEYINFO` for the
+the agent's own log for gpg 2.2 and 2.4: `RESET`, `NOP`, `BYE`, `GETINFO version` (and, since issue 102, the other
+`GETINFO`s that say how the agent is set up: `restricted`, `s2k_count`, `s2k_count_cal`, `s2k_time`, `scd_running`,
+`jent_active`; never `pid`, a socket's name or the environment), `HAVEKEY` and `KEYINFO` for the
 key's own parts (`HAVEKEY --list` answered at the door with them alone), `SIGKEY` for a part that may sign,
 `SETKEYDESC`, `SETHASH` and `PKSIGN`. Every `OPTION` is answered at the door, which sets `pinentry-mode=error` on the
 agent itself, so no pinentry ever asks the owner for a job and the loopback mode, which would ask the job, is never on;
@@ -98,7 +100,10 @@ decrypting, a smartcard's requests, the agent's value store, reloading or killin
 again from what was read. With `[signing] passphrase` set too, the daemon presets the passphrase into gpg-agent itself
 (the request `gpg-preset-passphrase` sends, on its own connection), once it serves and whenever a signature finds the
 key locked. Rows: `signing.ready`, `signing.preset`, `signing.signed` (no hash, no signature) and `signing.refused` (the
-request's word alone). With `[signing]` set, the mask also hides, from the daemon's first job on (before the door's
+request's word, its first argument only when that is a `GETINFO` or `SCD` subcommand from a closed list, and the job
+whose wrapper is among the asking process's ancestors; issue 102). A refusal is a DEFCON hard signal only when the
+request could have exposed the key (`signing::filter::exposes`): a refused `GETINFO`, `SCD SERIALNO` or `SCD GETINFO`
+is recorded and raises nothing. With `[signing]` set, the mask also hides, from the daemon's first job on (before the door's
 setup has run: review r1's B1), the door's own directory (made when the runtime is built) and, in the GnuPG home each
 child's own environment names (`Sandbox::mask_for`: its login shell's or its call's `GNUPGHOME`, else `~/.gnupg`; review
 r2's B1), the agent's key files (`private-keys-v1.d`: the agent does every secret-key operation, so a job's gpg never

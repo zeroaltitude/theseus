@@ -14,11 +14,14 @@
 //! - **Nobody lowers the display but the owner** (his press on the card, `rpc/defcon.rs`) and the decay clock.
 //!   There is no RPC that appends a row; the judge cannot write below the floor; its inputs are rows, not words.
 
+pub mod ack_tool;
 pub mod floor;
 pub mod signals;
 mod tend;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_ack_tool;
 #[cfg(test)]
 mod tests_core;
 #[cfg(test)]

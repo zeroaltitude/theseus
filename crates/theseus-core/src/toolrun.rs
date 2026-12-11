@@ -1696,7 +1696,7 @@ impl ToolRuntime {
                 title: None,
             }),
             change: crate::task_graph::tools::change_of(tc.store, tool, &call.input),
-            preview: self.preview(tc.dir, tool, &call.input),
+            preview: self.preview(tc.dir, tool, &call.input, a.planned_at_ms),
             ..Default::default()
         });
         // The question in plain words, for the screens that hear it pushed
@@ -1935,6 +1935,15 @@ impl ToolRuntime {
             crate::rsi::pr::PROPOSE => Err(crate::rsi::pr::INTERRUPTED.into()),
             // Read-only, and for a self session alone (theseus-cudar).
             crate::rsi::evidence::EVIDENCE => self.run_evidence(tc, &call.input),
+            // DEFCON's acknowledgement, on the owner's own press (issue 102).
+            crate::defcon::ack_tool::TOOL => crate::defcon::ack_tool::run(
+                self.config_change.core(),
+                tc,
+                self.profile.take_yes(correlation_id),
+                &call.input,
+                correlation_id,
+                ran_at == Posture::Approve,
+            ),
             // A running task's budget, on the owner's words or his yes (issue 90).
             crate::task_graph::tools::UPDATE
                 if crate::task_graph::budget::is_budget(&call.input) =>
@@ -2205,6 +2214,8 @@ pub fn build_runtime(
         crate::profile_tool::register(cfg, &mut r);
         // A command as root, every call the owner's own press (lane D).
         crate::sudo::register(cfg, &mut r);
+        // The owner's DEFCON acknowledgement, as a tool with his press (issue 102).
+        crate::defcon::ack_tool::register(cfg, &mut r);
         r.register(Arc::new(crate::glide::ChannelPost));
         // The files people gave the session (theseus-c9l6).
         r.register(Arc::new(crate::file_read::FileRead));
