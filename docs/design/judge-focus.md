@@ -1,0 +1,289 @@
+# The judges' inbound state follows the context system: HERE first, EVERYWHERE as background
+
+**Issue 101, part 2** (folded into the capture-bar branch by the owner's word). What was found, what this branch
+does, how it was measured, and the next step the owner described: a `focus` judgment. Only the first three are
+built here.
+
+## 1. What was found
+
+On 2026-12-11 the owner asked why Theseus was answering in a Discord channel on Opus. The trace: route.v14 had
+moved that channel's conversation to Opus on 2026-12-05 (Opus 0.66, Sonnet 0.31), and the light messages of
+2026-12-11 gave unsure picks under the 0.40 confirm bar, which never move a session down. His reading of the trace,
+10:29:
+
+> "You're citing messages that were not on the catorce channel at all, but /are/ part of Theseus' universal context
+> ... the current implementation is weighting both the historical part of the context and the current
+> conversational context as equal ... we want the jev to see the current focus as weighted higher ... maybe ... we
+> need a judgment as to what the current focus of the conversation is ... maintaining focus ... switching to a new
+> historical topic."
+
+And at 10:32:
+
+> "I thought when we designed the new context system, we already had a 'historical' context block of the last N of
+> every node, and a local in this conversation context block with a trailing 15 or 30 -- right?"
+
+He was right about the model's context. Since 2026-11-24 a turn's context has HERE (this place's last 30 exchanges,
+a window of 30 to 49, with a pager) and EVERYWHERE (every other place's newest, each with its place, with its own
+pager): `docs/design/context-point-of-view.md`, "The shape of a turn's context". **The judges' inbound state did
+not follow it.** `judge::inbound::input` built the state from the session's transcript (`Store::session_nodes`):
+`previous_human_message` was the newest operator message among the nodes before the message, `last_reply` the
+newest reply, and `minutes_since_last_message` the gap to the node before. No place, no window, no `/new` mark, no
+age, and no word of any other place. Every pack on that state read those fields: route.v14 (the model), classify,
+directive, onto, split, and effort through its own slice.
+
+**What a session is, checked against the owner's ledger** (counts and ids only). A Discord channel's conversation
+is one session per place (`discord.session.<place>` names it), live until a `/new` starts a successor; the channel's
+session in question was opened on 2026-09-27. A direct message is the same, one session per DM place. A session's
+exchanges are each recorded with their own place (the owner's mark), and a session can in principle carry another
+place's turn (a thread answered where its last message came from, a wake at its target), so the transcript is not a
+place's conversation by construction. In this case, though, every exchange the ledger holds for that session is the
+channel's own. The cause was not another place. It was the transcript itself:
+
+- The 2026-12-05 judgment that moved the channel to Opus (`jdg_01a249ecaeac73cf8c8098b7a6f2e94c`) was a **turn
+  checkpoint**: a running turn asked again in its 18th loop, with no message node of its own (`context.node` empty).
+- With no node, `input` took every node of the session as "before" the message. So `previous_human_message` was the
+  running turn's OWN opening message, and `last_reply` was the newest non-empty reply in the whole transcript, which
+  was **39 days old** (2026-10-27), because the turn's own loop replies were empty tool-call messages. The state was
+  cut there (`truncated: ["last_reply"]`), and nothing in it said how old that reply was.
+- The messages the owner saw cited at 10:17 were from another place. They were in the MODEL's context, its
+  EVERYWHERE block, which is right for the model, and were taken by the trace as the judge's evidence. The judge's
+  own evidence was the old transcript above. Both are the same failure from the owner's side: what the judge weighed
+  was not the conversation the message belonged to, and nothing told it what was current.
+
+## 2. What this branch does
+
+### 2.1 The state: HERE and EVERYWHERE
+
+`InboundInput` gains two blocks, built by `theseus-judge`'s `builders/here.rs` from what the core reads:
+
+- **`here`**: the place's own newest exchanges before the message, at most 6, oldest first. Each has its age in
+  minutes, who opened it (`operator`, or `another person`, never named, as `author` is not in a shared place) and
+  both sides, each clipped to 240 characters. A place's first message gets `here = "none: this is the first message
+  in this place"`; a place whose exchanges could not be read gets `here = "unread: ..."`.
+- **`everywhere`**: the newest 3 exchanges of OTHER places, oldest first. Each has its place (the key the model's own
+  EVERYWHERE block heads it with), its age, who opened it, its words clipped to 200 characters, and its one-line
+  `did` summary when the ladder wrote one.
+
+`previous_human_message`, `last_reply` and `minutes_since_last_message` now come from HERE alone
+(`judge::inbound::focus`): the newest exchange's words, the newest reply HERE holds, and the minutes from that
+exchange's end. A place's first message has none of the three and borrows nothing. A checkpoint's HERE leaves out
+its own running turn, so its "previous message" is the exchange before the turn, not the turn's opener.
+
+The core reads both through the view (`view/select/glance.rs`), no second walker:
+
+- HERE is read on the place's own timeline newest first, through the view's walker (`select::walk::Walk`), as the
+  ladder's window is made (`ladder::read::window`). Only exchanges since the place's `/new` mark count, only those
+  recorded at this place, and only those the turn's gate admits (`Permit::scoped`, so a self-loop reviewer's turn
+  sees its own place only). It is the window's newest end. It is read by the timeline rather than through the
+  ladder because the replay asks it as of a past message, and the ladder knows only today's window.
+- EVERYWHERE is the view's own selector (`select::Everywhere::look`) with its count set to 3. It leaves out this
+  place, tasks' own workings, wakes and what the gate denies, and gives nothing to a turn no person opened, as the
+  model is told nothing either.
+- Both read through a timeline that pages from a cursor (`At::before`): `None` for a live turn; the judged turn's
+  own start in the replay.
+
+**Where each block rides.** `here` rides every state built from the inbound input: the shared batch state
+(classify, directive, onto, split) and the route slice. **`everywhere` rides the route slice alone.** The shared
+state is also onto's, which files the session by what the message is about, and split's; neither should read
+another place's subject as this message's. classify and directive judge the message against this conversation,
+which is `here`. The effort slice keeps its three fields (the message, the previous message and the last reply),
+which now come from HERE.
+
+**Size and trim order.** Every state stays under its `state_cap_tokens` (3,000). `here` takes at most 30% of the
+cap and `everywhere` 10%. When the whole state is over the cap, `everywhere` (priority 2, the lowest) shrinks first,
+its oldest line first, and then goes. `here` (priority 3) shrinks next, its oldest exchange first. Only then do the
+message's own fields shrink. A test drives the route state through rising pressure and holds that order
+(`tests_here::the_trim_order_is_everywhere_first_then_the_oldest_of_here_then_the_message`).
+
+**Versions.** The inbound builder is version 2, the route slice version 3. A state built from an input with no
+`here` and no `everywhere` is byte for byte what it was (`skip_serializing_if`, as earlier additions did). The
+state goldens are unchanged, and a test holds it.
+
+### 2.2 The words
+
+- **route.v15** (route.v14 retired): the `model` question tells Jev to judge the work of THIS conversation first.
+  `here` is that conversation, and its newest exchange is `previous_human_message` and `last_reply`. `here = none`
+  means nothing before the message is its work, and an exchange hours or days old is weak evidence of what the
+  message continues. `everywhere` is OTHER conversations: background only, never this message's work unless the
+  message plainly returns to that subject, and never a reason to move up. Options, bars, `no_match`, the persona
+  question and the rollback rules are route.v14's, word for word. It is adopted live on landing, as route.v14 was.
+- **classify.v6** (classify.v5 retired, its judgments still read as classify's, `CLASSIFY_BEFORE`): the `kind`
+  question names `here` as the conversation so far, says it counts first, and says `here = none` leaves nothing to
+  follow up or correct.
+- **directive.v3**, amended in place, since it has never shipped (it is this branch's first part). Its `kind`
+  question gains one sentence: `here` only explains what a short message refers to, and what was said there
+  earlier is not this message's words.
+- **onto.v2 and split.v1 keep their versions.** Their questions ask only about "the person's new message", and their
+  words name no conversation field. Their state gains `here`, where it already carried the previous message and the
+  last reply.
+- `role.v1` is retired and asked by nothing; there is no role pack to change.
+
+The owner's "current focus weighted higher" is done here by the state's shape and the packs' words, with no new
+judgment.
+
+### 2.3 The whole probability vector on `route.decided`
+
+Every `route.decided` row whose judgment answered `model` now carries `model_probabilities`: every option's
+probability, in the question's order, as option ids and numbers only. Example shape: `[["haiku", 0.01],
+["sonnet", 0.31], ["opus", 0.66], ["fable", 0.01], ["parent", 0.01]]`. This holds in every place, shared rooms
+included, and on a checkpoint's row as well as a message's. Until now the row kept only the pick and its
+`pick_confidence`. The vector was in the judgment's own row only (`theseus judge show <id> --json`), and a
+checkpoint's row kept neither. So "why this model?" can now be answered from the ledger alone: the pick, how sure
+Jev was, and what came second.
+
+The numbers come from the judgment the verdict was made from. The judge service keeps the newest 512 route
+judgments' vectors in memory by judgment id (`JudgeService::keep_odds`, `odds`), as it keeps late verdicts, and the
+row copies the one for its own judgment. A row whose judgment fell out of that list (none in practice: a turn's
+wait, a late verdict's next message, a task's checkpoints are all far fewer) carries none. The judgment's own row
+keeps the same numbers durably. `routing.rs` (a keel file) is untouched: the vector travels beside the verdict, not
+inside it. The row's data is JSON, so no store format changes. Tests:
+`fact::route::tests::the_row_keeps_the_whole_probability_vector_in_the_questions_order` (the row) and the route
+open test that runs a turn through a fake Jev and reads the row back.
+
+**Privacy.** The ledger row holds option ids and numbers only, never a word of the message or the state.
+
+## 3. How it was measured
+
+Two measurements, both with the live judge (jev-1.13.0): the labelled cases, and a replay of the owner's own recorded
+route judgments. Reports hold counts, ids, models and probabilities only, never a word of a message. The test cases are
+invented words. The case files' sha256 sums were recorded before the first run.
+
+**The tools** (used once here, and kept for the focus follow-up):
+
+- `theseus-sim judge-input-replay --store COPY --days 30` reads a COPY of a store, never the daemon's own (opening a
+  store may write). For every recorded route judgment it takes the state the judgment was asked on, from its blob.
+  It reads that state back into the builder's input and checks that the input rebuilds the stored bytes exactly
+  (`sha_match`). It then reads HERE and EVERYWHERE as of that message through the view's own reader, and runs
+  `judge::inbound::focus`, the daemon's function, over the input.
+- It writes two `jev-probe --replay` input files (old and new) and a numbers-only meta file into a new 0700
+  directory. The input files hold the owner's words, so they are working files: deleted after use, never committed.
+- `jev-probe --replay FILE --pack P [--replay-pack-file F]` asks one pack about each input and prints numbers only:
+  the choice, its confidence, its band, and every option's probability.
+- `jev-probe --dump-route-cases` writes the labelled route cases' inputs, as the daemon's replay builds them, for
+  `--replay`.
+
+## 4. The next step: a `focus` judgment (described, not built)
+
+The owner's words name it: "we need a judgment as to what the current focus of the conversation is ... maintaining
+focus ... switching to a new historical topic". On the plan, 10:34: "Yes, and please fold that in with the existing
+work unless that already got merged built and pushed". This branch does the state and the words. The judgment is
+the next issue.
+
+**The question.** Asked first at `inbound`, for every person's message, on the shared inbound state plus a short
+list of recent topics:
+
+- `focus` Choice: `maintain` (the message continues this place's current conversation), `resume` (it returns to an
+  earlier topic, here or elsewhere), `new` (a new topic), `unclear`.
+- `resumed` Choice, asked only when `focus` could be `resume`: which earlier topic it returns to, from a short list
+  of recent topics **with ids**. Jev answers choices and probabilities, not text, so the topics are a list code
+  builds: HERE's own topics, the topics of EVERYWHERE's lines, and the place's recent ladder nodes. The view's
+  recognition already files topics per exchange (`docs/design/names.md`).
+
+**Who reads it.** The other inbound questions read its answer as a field, so the route, classify and directive
+judge the work the message is about:
+
+- `maintain`: HERE as today;
+- `resume` of a topic: that topic's exchanges as the context, wherever they were said;
+- `new`: neither, so a light new message never inherits a hard earlier one;
+- `unclear`: today's behaviour.
+
+It needs its own request ahead of the batch, or one more question in the route lane whose answer the others wait
+on. That costs latency on the turn's path, and is the trade the follow-up must measure. It should start in shadow,
+labelled against the owner's own turns as route was.
+
+**Staged as its own follow-up issue**, not built here. The draft body is
+`~/reports/theseus-capture-bar/focus-issue-draft.md`, for Tabitha to file.
+
+**A second follow-up, noted only: the cold-cache fresh re-route of an idle session.** An unsure pick never moves a
+session down. So a conversation moved to Opus by one hard turn stays there through days of light messages, as the
+channel did from 2026-12-05 to 2026-12-11. Once the prompt cache has expired, the move back costs nothing in cache.
+A message after a long idle could be routed as if fresh (no "stay" bias, or the unsure rule leaning to the mode model
+from above as well as below). That is the owner's to decide, and it is not part of this branch.
+
+**Not in scope here:** the focus judgment itself; the cold-cache re-route; security.v5's "concealed" wording;
+anything outside the inbound state.
+
+## 5. The measurement (2026-12-11)
+
+**The labelled route cases.** 79 cases: route.v14's 71, plus the 8 focus cases. Each focus case has a `here` and an
+`everywhere`: a thanks or a greeting in a light conversation while hard work goes on elsewhere; a short "yes" that
+inherits THIS conversation's unsolved problem; a message that plainly returns to another place's subject; a trivial
+question after a hard exchange days old. Two runs of each arm. `parent` is scored as the daemon runs it (the unsure
+answer leans up to Sonnet, never down from Opus or Fable).
+
+| Arm | model (of 79) | at the confirm bar | `must` (of 13) | focus (of 8) |
+|---|---|---|---|---|
+| route.v14, the old state (no `here`, no `everywhere`) | 74, 74 | 71, 71 | 13, 13 | 8, 8 |
+| route.v15, the new state | 74, 73 | 72, 71 | 13, 13 | 8, 8 |
+
+No regression; route.v14's `must` cases all pass. The focus cases pass under route.v14 as well. In a case, the
+previous message and the last reply are HERE's newest exchange in both arms, so the cases test the words more than
+the fault. The fault shows on the owner's own turns, below.
+
+**directive.v3** before and after its in-place amendment, on its own 49 cases (50 expectations), two runs each: before
+50 and 49 met, after 50 and 50. **classify** has no labelled set for the questions it still asks: `classify.v4.json`
+labels only `thread` and `scope`, which classify.v5 already dropped (0 of 9 met for v5, by construction). classify.v6's
+words are held by its golden request and the core's tests only. That is a gap, said here, and the focus follow-up's
+labelled set should cover `kind`.
+
+**The owner's own turns.** The store copy is the backup taken before build 238's install (2026-12-10 14:37), and the
+window is the 30 days before its newest judgment. It holds 4,405 recorded route.v14 judgments:
+
+- 4,171 are background jobs' route asks. These build their own input, never read a transcript, and are not person
+  turns, so they are left out.
+- 27 answered no `model`.
+- That leaves **207 judgments of the owner's own turns**: 85 in his direct messages, 4 in a Discord channel, and the
+  rest at the terminal (31 messages, 87 checkpoints, briefs or wakes). There is no shared-room judgment in the window.
+- All 207 states were read back and rebuilt byte-exactly.
+- What the new state changes:
+  - the previous message differs in 148 of the 207, and the last reply in 80;
+  - 111 have `here = none`: a terminal checkpoint whose turn is the place's only exchange, or a place whose earlier
+    exchanges predate the exchange ledger, as the channel's 2026-10-27 exchange does;
+  - 59 get EVERYWHERE lines.
+
+Each arm asked Jev about all 207 (picks compared as Jev gave them):
+
+| Comparison | picks that differ (of 207) | down | up |
+|---|---|---|---|
+| route.v14 on the old state, asked twice (the noise) | 14 | 8 | 6 |
+| route.v14 asked again vs the recorded pick | 8 and 12 | | |
+| route.v15 vs route.v14, both on the old state (the words alone) | 12 | 7 | 5 |
+| route.v15 on the new state vs route.v14 on the old (this branch), run a | **38** | **29** | 9 |
+| the same, run b | **35** | **27** | 8 |
+| route.v15, new state vs old state (the state alone) | 34 | 26 | 8 |
+
+- **The words alone change nothing beyond the noise. The state does.** About 21 to 24 more picks change than the
+  noise, mostly down.
+- The moves: Opus to Sonnet 26 and 25 times, Sonnet to Opus 4 and 6.
+- 28 and 25 of the changes are terminal checkpoints, briefs or wakes. There the old state's "previous message" was
+  the running turn's own opener, which kept a long task's checkpoints on Opus. A typical shift goes from Opus at 0.46
+  to 0.50 to Sonnet at 0.55 to 0.70.
+- 9 changes per run are in his direct messages (85 judged).
+- The session with the most changes is the owner's DM session (`ses_…461b55e`, 9 of 85). Next come terminal sessions
+  `ses_…a8615` (3 to 4 of 12) and `ses_…08ca03` (2 to 4 of 6).
+
+**The 2026-12-05 channel judgments.** One message and three checkpoints in the channel's session:
+
+| Judgment | Recorded (route.v14) | route.v14 asked again | route.v15, new state |
+|---|---|---|---|
+| The message | Sonnet 0.24 | Opus 0.30, 0.32 | Sonnet 0.37, 0.41 |
+| The checkpoint that moved it (`…a6f2e94c`) | Opus 0.57 | Opus 0.59, 0.60 | Opus 0.44, 0.52 |
+| The next checkpoint | Opus 0.57 | Opus 0.61 | Opus 0.52, 0.51 |
+| The last checkpoint | Opus 0.81 | Opus 0.82 | Opus 0.71, 0.73 |
+
+- For the checkpoint that moved the channel to Opus, the vector goes from Opus 0.67 / Sonnet 0.30 to Opus 0.55 to
+  0.62 / Sonnet 0.31 to 0.35.
+- **This branch alone would NOT have kept that channel off Opus.** The checkpoint's own text says the task had made no
+  progress for 8 loops. route.v14's stall rule (a stall from bad planning is worth a better model) still reads that
+  as Opus's, from the message alone.
+- What the new state removes is the 39-day-old reply and the turn's own opener posing as the previous message. Jev is
+  less sure of Opus for it, but still picks Opus.
+- The channel stayed on Opus through the light messages of 2026-12-11 because an unsure pick never moves a session
+  down. That is the cold-cache re-route (§4), and the focus judgment's `new` would stop a light message inheriting the
+  stall.
+- The 2026-12-11 turns are after the copy was taken, so they are not in it. The next backup holds them.
+
+**Judge spend for this measurement: $0.189** of the $2.00 cap: 14 runs, 1,554 calls. The table is
+`~/reports/theseus-capture-bar/judge-input/evals/spend.md`.
+
+*— written by Tabitha/Claude*
