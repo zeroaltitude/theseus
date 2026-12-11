@@ -405,6 +405,73 @@ async fn a_message_that_joins_the_owners_turn_in_a_trusted_channel_refuses_his_l
     }
 }
 
+/// The owner's private place for [`a_message_that_joins_the_owners_turn_withholds_his_calls`]: its scripted model
+/// runs a program in the first turn, then reads a file (held at the gate) and looks back in the next; the core,
+/// the gate and the session.
+fn recall_rig(dir: &std::path::Path) -> (Arc<Core>, Arc<crate::provider::RequestGate>, String) {
+    let trusted = "channel:900000000000000079";
+    let root = dir.join("work");
+    std::fs::create_dir_all(&root).unwrap();
+    let root = root.canonicalize().unwrap();
+    let notes = root.join("notes.txt");
+    std::fs::write(&notes, "the survey").unwrap();
+    let mut cfg = Config::example();
+    cfg.server.state_dir = dir.join("state").to_string_lossy().into_owned();
+    cfg.tools.projects_dir = Some(root.to_string_lossy().into_owned());
+    cfg.tools.roots = vec![];
+    cfg.policy.enforcement = Posture::Notify;
+    cfg.policy.tools.remove("proc.run");
+    cfg.places.owner = Some(vec!["discord:900000000000000001".into()]);
+    cfg.config_file = Some(dir.join("theseus.toml"));
+    cfg.judge.enabled = false;
+    cfg.model.end_note = false;
+    let store = Store::open(&dir.join("store")).unwrap();
+    let gate = crate::provider::RequestGate::at(2);
+    let run = json!({"argv": ["echo", "tide-survey"], "cwd": root.to_string_lossy()});
+    let read = json!({"path": notes.to_string_lossy()});
+    let mut fake = FakeProvider::scripted(vec![
+        Scripted::tools("", &[("p", "proc_run", run)]),
+        Scripted::text("Surveyed."),
+        Scripted::tools("", &[("r", "fs_read", read)]),
+        Scripted::tools("", &[("h", "context_history", json!({"place": "*"}))]),
+        Scripted::text("Done."),
+    ]);
+    fake.gate = Some(gate.clone());
+    let core = Core::build(crate::rpc::Parts::for_tests(cfg, Arc::new(fake), store)).unwrap();
+    core.bind_places(vec![crate::places::BoundPlace {
+        target: format!("discord:{trusted}"),
+        name: "#lab".into(),
+        private: true,
+        ..Default::default()
+    }]);
+    let rec = SessionRecord::new(SessionKind::Conversation, None);
+    core.store.put_session(&rec.session_id, &rec).unwrap();
+    core.outbox.bind_place(trusted, &rec.session_id).unwrap();
+    (core, gate, rec.session_id)
+}
+
+/// The session's `context.history` result: its status and its kept text.
+fn history_result(core: &Arc<Core>, sid: &str) -> (ResultStatus, String) {
+    core.store
+        .session_nodes(sid)
+        .unwrap()
+        .into_iter()
+        .find_map(|(_, n)| match n.body {
+            Body::ToolResult {
+                tool,
+                status,
+                content,
+                parts,
+                ..
+            } if tool == "context.history" => Some((
+                status,
+                crate::tests_places::kept_text(core, content, &parts),
+            )),
+            _ => None,
+        })
+        .expect("the look back's result")
+}
+
 /// Review r1's B1 (issue 103): the owner's own turn in a private place reads his exchanges' own calls in his look
 /// back; once a bot's message has joined his turn it is another participant's (`config_change::wall`), and the
 /// same look back still answers with the exchanges' words but shows none of his calls. First the owner's turn runs
@@ -413,48 +480,8 @@ async fn a_message_that_joins_the_owners_turn_in_a_trusted_channel_refuses_his_l
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_message_that_joins_the_owners_turn_withholds_his_calls() {
     for joined in [true, false] {
-        let trusted = "channel:900000000000000079";
         let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().join("work");
-        std::fs::create_dir_all(&root).unwrap();
-        let root = root.canonicalize().unwrap();
-        let notes = root.join("notes.txt");
-        std::fs::write(&notes, "the survey").unwrap();
-        let mut cfg = Config::example();
-        cfg.server.state_dir = dir.path().join("state").to_string_lossy().into_owned();
-        cfg.tools.projects_dir = Some(root.to_string_lossy().into_owned());
-        cfg.tools.roots = vec![];
-        cfg.policy.enforcement = Posture::Notify;
-        cfg.policy.tools.remove("proc.run");
-        cfg.places.owner = Some(vec!["discord:900000000000000001".into()]);
-        cfg.config_file = Some(dir.path().join("theseus.toml"));
-        cfg.judge.enabled = false;
-        cfg.model.end_note = false;
-        let store = Store::open(&dir.path().join("store")).unwrap();
-        let gate = crate::provider::RequestGate::at(2);
-        let run = json!({"argv": ["echo", "tide-survey"], "cwd": root.to_string_lossy()});
-        let mut fake = FakeProvider::scripted(vec![
-            Scripted::tools("", &[("p", "proc_run", run)]),
-            Scripted::text("Surveyed."),
-            Scripted::tools(
-                "",
-                &[("r", "fs_read", json!({"path": notes.to_string_lossy()}))],
-            ),
-            Scripted::tools("", &[("h", "context_history", json!({"place": "*"}))]),
-            Scripted::text("Done."),
-        ]);
-        fake.gate = Some(gate.clone());
-        let core = Core::build(crate::rpc::Parts::for_tests(cfg, Arc::new(fake), store)).unwrap();
-        core.bind_places(vec![crate::places::BoundPlace {
-            target: format!("discord:{trusted}"),
-            name: "#lab".into(),
-            private: true,
-            ..Default::default()
-        }]);
-        let rec = SessionRecord::new(SessionKind::Conversation, None);
-        core.store.put_session(&rec.session_id, &rec).unwrap();
-        core.outbox.bind_place(trusted, &rec.session_id).unwrap();
-        let sid = rec.session_id.clone();
+        let (core, gate, sid) = recall_rig(dir.path());
         let owners = |input: &str| {
             let rec: SessionRecord = core.store.get_session(&sid).unwrap().unwrap();
             let (live, _) = core.live_profile();
@@ -498,25 +525,7 @@ async fn a_message_that_joins_the_owners_turn_withholds_his_calls() {
         if let Some(g) = guest {
             g.await.unwrap();
         }
-        let (status, page) = core
-            .store
-            .session_nodes(&sid)
-            .unwrap()
-            .into_iter()
-            .find_map(|(_, n)| match n.body {
-                Body::ToolResult {
-                    tool,
-                    status,
-                    content,
-                    parts,
-                    ..
-                } if tool == "context.history" => Some((
-                    status,
-                    crate::tests_places::kept_text(&core, content, &parts),
-                )),
-                _ => None,
-            })
-            .expect("the look back's result");
+        let (status, page) = history_result(&core, &sid);
         assert_eq!(status, ResultStatus::Ok, "{page}");
         assert!(page.contains("survey the tide"), "{page}");
         match joined {
