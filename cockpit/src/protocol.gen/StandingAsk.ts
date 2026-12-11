@@ -20,7 +20,7 @@ text: string,
  */
 scope: StandingScope, 
 /**
- * Why it was asked: `unsure` (between 0.5 and 0.8), `order` (an order is
+ * Why it was asked: `unsure` (between 0.5 and the act bar), `order` (an order is
  * never kept unasked), or `twice` (a correction made twice in a week).
  */
 why: string, 

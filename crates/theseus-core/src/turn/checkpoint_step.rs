@@ -685,6 +685,7 @@ impl TurnRunner {
             injection: None,
             ran: self.ran_of(profile),
             open: None,
+            model_probabilities: v.and_then(|v| self.judge.odds(&v.judgment)),
         });
     }
 }

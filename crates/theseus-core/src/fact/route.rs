@@ -56,6 +56,11 @@ pub struct RouteDecided<'a> {
     /// What route.v10 adds (theseus-h66v4): absent while another pack acts, so
     /// the row is byte for byte what it was.
     pub open: Option<RouteOpen>,
+    /// Every option's probability in the route pack's `model` answer, in the question's order (issue 101,
+    /// part 2): numbers and option ids only, on every row whose judgment answered `model`, in every place,
+    /// shared rooms too, so "why this model?" is answered from the ledger. Absent when no `model` was
+    /// answered (a pin, a steer, no verdict), so such a row is byte for byte what it was.
+    pub model_probabilities: Option<Vec<(String, f64)>>,
 }
 
 /// route.v10's part of a `route.decided` row: the acting pack, what Jev picked
@@ -122,6 +127,12 @@ impl Fact for RouteDecided<'_> {
                     row[k] = v;
                 }
             }
+        }
+        if let Some(p) = &self.model_probabilities {
+            row["model_probabilities"] = json!(p
+                .iter()
+                .map(|(option, p)| json!([option, p]))
+                .collect::<Vec<_>>());
         }
         if let Some(i) = &self.injection {
             row["injection"] = i.clone();
@@ -307,10 +318,77 @@ mod tests {
                 origin: "unknown",
             },
             open: None,
+            model_probabilities: None,
         });
         let lines = narrator.tail();
         assert_eq!(lines.len(), 1);
         lines[0].text.clone()
+    }
+
+    fn row_with(probabilities: Option<Vec<(String, f64)>>) -> Value {
+        RouteDecided {
+            mode: Some("opus"),
+            confidence: Some(0.57),
+            judgment: Some("jdg_a"),
+            from: "sonnet",
+            profile: "opus",
+            reason: "verdict",
+            switch: true,
+            est_tokens: 0,
+            wait_ms: 0,
+            late: false,
+            answered_ms: None,
+            source: None,
+            follows: None,
+            effort: None,
+            effort_confidence: None,
+            effort_reason: None,
+            effort_applied: false,
+            effort_ran: None,
+            effort_sent: None,
+            checkpoint: None,
+            injection: None,
+            ran: Ran {
+                provider: None,
+                model: None,
+                origin: "unknown",
+            },
+            open: None,
+            model_probabilities: probabilities,
+        }
+        .row()
+    }
+
+    /// Issue 101, part 2: the row keeps every option's probability of the `model` answer, in the
+    /// question's order, numbers and option ids only; a row with none is byte for byte what it was.
+    #[test]
+    fn the_row_keeps_the_whole_probability_vector_in_the_questions_order() {
+        let odds = vec![
+            ("haiku".to_string(), 0.01),
+            ("sonnet".to_string(), 0.31),
+            ("opus".to_string(), 0.66),
+            ("fable".to_string(), 0.01),
+            ("parent".to_string(), 0.01),
+        ];
+        let row = row_with(Some(odds));
+        assert_eq!(
+            row["model_probabilities"],
+            serde_json::json!([
+                ["haiku", 0.01],
+                ["sonnet", 0.31],
+                ["opus", 0.66],
+                ["fable", 0.01],
+                ["parent", 0.01]
+            ])
+        );
+        let bare = row_with(None);
+        assert!(bare.get("model_probabilities").is_none());
+        let mut with = row;
+        with.as_object_mut().unwrap().remove("model_probabilities");
+        assert_eq!(
+            serde_json::to_string(&with).unwrap(),
+            serde_json::to_string(&bare).unwrap()
+        );
     }
 
     /// A turn checkpoint moves the conversation, a task checkpoint the task (theseus-1qexl:

@@ -269,6 +269,9 @@ pub(crate) struct Loaded {
     /// Pack ids braked today by their own step (a `judge.paused` row,
     /// `what: "notices"`, read by its day's key: `rules::brakes_today`).
     pub(crate) brakes: BTreeSet<String>,
+    /// The store was read into it (`load`); false in the empty stand-in a
+    /// failed read hands to `with`'s closure, where nothing may be adopted.
+    pub(crate) read: bool,
 }
 
 /// A clock in unix ms: the wall's, or a test's on tokio's paused clock.
@@ -525,6 +528,7 @@ impl Ladder {
         self.scan_at(Scan::Begun);
         let mut l = Loaded {
             day: crate::judge::spend::local_day(self.now()),
+            read: true,
             ..Loaded::default()
         };
         let mut ids: BTreeSet<String> = self

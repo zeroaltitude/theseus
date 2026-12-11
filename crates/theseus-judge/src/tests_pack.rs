@@ -74,12 +74,12 @@ fn every_choice_question_declares_a_no_match() {
     );
     // And the default is carried onto every question as it is asked, which
     // is how it reaches the answer record.
-    let route = by_name("route.v14").expect("route.v14");
+    let route = by_name("route.v15").expect("route.v15");
     let asked = route.ask(&Dynamic::default());
     let model = asked
         .iter()
         .find(|a| a.def == "model")
-        .expect("route.v14 asks `model`");
+        .expect("route.v15 asks `model`");
     assert_eq!(model.no_match.as_deref(), Some("parent"));
 }
 
@@ -91,7 +91,7 @@ fn an_answer_runs_jevs_option_above_the_bar_and_the_declared_default_under_it() 
     use crate::band::band;
     use crate::client::Answer;
     use crate::judge::AnswerRecord;
-    let route = by_name("route.v14").expect("route.v14");
+    let route = by_name("route.v15").expect("route.v15");
     let def = route.question("model").expect("`model`");
     let rec = |confidence: f64| {
         let answer = Answer::Choice {
@@ -791,7 +791,7 @@ fn the_six_packs_ask_what_the_design_says() {
             ],
         ),
         (
-            "classify.v5",
+            "classify.v6",
             &[
                 "Inbound Inbound Conversation None",
                 "addressed_task Choice from Tasks + [none] only_when Tasks",
@@ -823,6 +823,15 @@ fn the_six_packs_ask_what_the_design_says() {
         ),
         (
             "directive.v2",
+            &[
+                "Inbound Inbound None Capture",
+                "kind Choice decides [none order preference fact correction]",
+                "scope Choice [session place everywhere unsure]",
+                "rollback [labels_per_day]",
+            ],
+        ),
+        (
+            "directive.v3",
             &[
                 "Inbound Inbound None Capture",
                 "kind Choice decides [none order preference fact correction]",
@@ -955,7 +964,7 @@ fn the_six_packs_ask_what_the_design_says() {
             ],
         ),
         (
-            "route.v14",
+            "route.v15",
             &[
                 "Inbound Route SessionProfile Route",
                 "model Choice decides [haiku sonnet opus fable parent]",
@@ -988,9 +997,11 @@ fn the_six_packs_ask_what_the_design_says() {
         assert_eq!(p.jev_model, "jev-1.13.0", "{name}");
         assert_eq!(p.sample, 1.0, "{name}: Q16 samples every event");
         // Conservative, but for `directive.v1`, whose bands the owner set:
-        // keep at 0.80, ask from 0.50 (2026-10-13, killer OD5).
+        // keep at 0.80, ask from 0.50 (2026-10-13, killer OD5); and v3, keep
+        // at 0.75 (the owner, 2026-12-11, issue 101: "75% or above seems right").
         let bands = match *name {
             "directive.v1" | "directive.v2" => (0.80, 0.50),
+            "directive.v3" => (0.75, 0.50),
             _ => (0.90, 0.60),
         };
         for q in &p.questions {
@@ -999,7 +1010,12 @@ fn the_six_packs_ask_what_the_design_says() {
             let bands = if matches!(
                 (*name, q.id.as_str()),
                 (
-                    "route.v10" | "route.v11" | "route.v12" | "route.v13" | "route.v14",
+                    "route.v10"
+                        | "route.v11"
+                        | "route.v12"
+                        | "route.v13"
+                        | "route.v14"
+                        | "route.v15",
                     "model"
                 )
             ) {
@@ -1098,6 +1114,11 @@ fn the_six_packs_ask_what_the_design_says() {
         "directive.v2 keeps v1's rules"
     );
     assert_eq!(
+        rules("directive.v3"),
+        rules("directive.v1"),
+        "directive.v3 keeps v1's rules"
+    );
+    assert_eq!(
         rules("directive.v1"),
         vec![RollbackRule::LabelsPerDay {
             label: "wrong capture".into(),
@@ -1122,10 +1143,10 @@ fn the_loaders_rules_hold_on_all_the_packs() {
     let six: Vec<&(&str, &str)> = EMBEDDED.iter().filter(|(f, _)| *f != "probe.v1").collect();
     assert_eq!(
         six.len(),
-        31,
-        "loop.v2, security.v3, security.v4, security.v5, classify.v5, categorize.v1, rerank.v1, \
-         route.v14, effort.v2, work.v1, citation.v1, people.v1, people_seen.v1, compare.v1, \
-         heard.v1, directive.v2, onto.v2, same_thing.v1, two_things.v1, same_kind.v1, name_it.v1, \
+        32,
+        "loop.v2, security.v3, security.v4, security.v5, classify.v6, categorize.v1, rerank.v1, \
+         route.v15, effort.v2, work.v1, citation.v1, people.v1, people_seen.v1, compare.v1, \
+         heard.v1, directive.v2, directive.v3, onto.v2, same_thing.v1, two_things.v1, same_kind.v1, name_it.v1, \
          families.v1, content.v4, split.v1, undo.v3, delay.v1, defcon.v1, precedence.v1, \
          allow_said.v1, task_words.v1 and call_kind.v1 (the versions issue 44 retired are under \
          packs/retired/)"
@@ -1272,7 +1293,7 @@ fn split_v1_is_one_deciding_question_about_the_work() {
     }
     assert_eq!(
         p.builder,
-        by_name("classify.v5").unwrap().builder,
+        by_name("classify.v6").unwrap().builder,
         "it batches with classify"
     );
 }
@@ -1938,7 +1959,7 @@ fn a_retired_versions_rollback_rules_are_its_files() {
             "{name}"
         );
     }
-    assert!(crate::pack::retired_rollback("route.v14").is_none());
+    assert!(crate::pack::retired_rollback("route.v15").is_none());
 }
 
 /// Retiring a family's last version keeps the family readable: `role` and

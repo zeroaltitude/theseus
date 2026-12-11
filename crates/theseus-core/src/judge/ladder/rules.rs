@@ -116,6 +116,7 @@ impl Ladder {
     /// cannot fire; `tests_rollback_census` in theseus-judge holds the list.
     pub fn land(&self, pack: &str, event: CanaryEvent) -> Vec<PackModeRow> {
         self.with(|l, me| {
+            me.adopt_before_count(l);
             let id = id_of(pack).to_string();
             let spend = matches!(event, CanaryEvent::TaskSpend { .. });
             let f = crate::fact::ladder::PackEventLanded {
@@ -248,6 +249,23 @@ impl Ladder {
     pub fn recheck(&self) -> Vec<PackModeRow> {
         // A failed read is already warned in `reread`; the check runs on what stands.
         let _ = self.reread();
-        self.with(|l, me| me.check_in(l, None, true))
+        self.with(|l, me| {
+            me.adopt_before_count(l);
+            me.check_in(l, None, true)
+        })
+    }
+
+    /// An adoption still waiting for its quiet moment (the warm read defers it)
+    /// is written before an event is kept or a rule counts: a version's count
+    /// starts at its own row, never at the events its family had that day
+    /// before it went live (issue 101: directive.v3 lands on a day
+    /// directive.v2's "wrong capture" labels already rolled v2 back), and the
+    /// event that arrives counts after it. Only on a ladder actually read: the
+    /// empty stand-in `with` hands over when the store cannot be read knows no
+    /// row, and adopting there would write live rows over the owner's.
+    fn adopt_before_count(&self, l: &mut Loaded) {
+        if l.read && adopt::missing(self, l) {
+            adopt::adopt_missing(self, l);
+        }
     }
 }

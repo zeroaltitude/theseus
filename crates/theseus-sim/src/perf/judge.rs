@@ -326,7 +326,7 @@ pub(super) fn judged(t: &mut toml::Table, base: &str, arm: Arm) -> Result<()> {
 
 /// The fake Jev's answers: a confident `chat` for `route.v8` (a switch to
 /// chat's profile, which the bench points at the stand-in too), `none` for
-/// `directive.v2` (a plain message carries no standing order, so the turn
+/// `directive.v3` (a plain message carries no standing order, so the turn
 /// writes no capture's frames beside its own four), and the bench's `true`
 /// sure to be harmless, so no notice is posted.
 pub(super) fn scripted(jev: &FakeJev) {
@@ -338,7 +338,7 @@ pub(super) fn scripted(jev: &FakeJev) {
         },
     );
     jev.script(
-        "directive.v2/kind",
+        "directive.v3/kind",
         Scripted::Choice {
             option: "none".into(),
             confidence: 0.95,

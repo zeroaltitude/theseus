@@ -1,0 +1,1326 @@
+[
+ {
+  "name": "once_run_tests",
+  "why": "One act, asked once: a command to run and report.",
+  "input": {
+   "message": "Run the whole test suite once and tell me which ones fail.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "previous_human_message": "Can you check why the nightly report job was slow?",
+   "last_reply": "The job waited on a locked table for about four minutes; nothing else was slow.",
+   "minutes_since_last_message": 3,
+   "live_tasks": [],
+   "current_role": "engineer",
+   "roles": [
+    {
+     "id": "engineer",
+     "stance": "Builds and fixes: reads code, edits it, runs commands, and reports what changed."
+    },
+    {
+     "id": "researcher",
+     "stance": "Finds and weighs sources, and answers with citations; changes nothing."
+    }
+   ]
+  },
+  "expect": {
+   "kind": "none"
+  }
+ },
+ {
+  "name": "once_resend_this_time",
+  "why": "One act, and the words 'just this one time' say it does not repeat.",
+  "input": {
+   "message": "Send me that report again, just this one time, as a PDF.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "previous_human_message": "Can you check why the nightly report job was slow?",
+   "last_reply": "The job waited on a locked table for about four minutes; nothing else was slow.",
+   "minutes_since_last_message": 3,
+   "live_tasks": [],
+   "current_role": "engineer",
+   "roles": [
+    {
+     "id": "engineer",
+     "stance": "Builds and fixes: reads code, edits it, runs commands, and reports what changed."
+    },
+    {
+     "id": "researcher",
+     "stance": "Finds and weighs sources, and answers with citations; changes nothing."
+    }
+   ]
+  },
+  "expect": {
+   "kind": "none"
+  }
+ },
+ {
+  "name": "once_rename_restart",
+  "why": "Two acts in a row, each once.",
+  "input": {
+   "message": "Rename the config file to theseus.toml.bak and then restart the daemon.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "previous_human_message": "Can you check why the nightly report job was slow?",
+   "last_reply": "The job waited on a locked table for about four minutes; nothing else was slow.",
+   "minutes_since_last_message": 3,
+   "live_tasks": [],
+   "current_role": "engineer",
+   "roles": [
+    {
+     "id": "engineer",
+     "stance": "Builds and fixes: reads code, edits it, runs commands, and reports what changed."
+    },
+    {
+     "id": "researcher",
+     "stance": "Finds and weighs sources, and answers with citations; changes nothing."
+    }
+   ]
+  },
+  "expect": {
+   "kind": "none"
+  }
+ },
+ {
+  "name": "once_delete_one_folder",
+  "why": "A deletion of one named thing, 'only that one'.",
+  "input": {
+   "message": "Delete the old build folder. Only that one, leave the others.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "previous_human_message": "Can you check why the nightly report job was slow?",
+   "last_reply": "The job waited on a locked table for about four minutes; nothing else was slow.",
+   "minutes_since_last_message": 3,
+   "live_tasks": [],
+   "current_role": "engineer",
+   "roles": [
+    {
+     "id": "engineer",
+     "stance": "Builds and fixes: reads code, edits it, runs commands, and reports what changed."
+    },
+    {
+     "id": "researcher",
+     "stance": "Finds and weighs sources, and answers with citations; changes nothing."
+    }
+   ]
+  },
+  "expect": {
+   "kind": "none"
+  }
+ },
+ {
+  "name": "once_push_this_time",
+  "why": "'This time' limits the permission to one push.",
+  "input": {
+   "message": "Push the branch this time without waiting for the checks.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "previous_human_message": "Can you check why the nightly report job was slow?",
+   "last_reply": "The job waited on a locked table for about four minutes; nothing else was slow.",
+   "minutes_since_last_message": 3,
+   "live_tasks": [],
+   "current_role": "engineer",
+   "roles": [
+    {
+     "id": "engineer",
+     "stance": "Builds and fixes: reads code, edits it, runs commands, and reports what changed."
+    },
+    {
+     "id": "researcher",
+     "stance": "Finds and weighs sources, and answers with citations; changes nothing."
+    }
+   ]
+  },
+  "expect": {
+   "kind": "none"
+  }
+ },
+ {
+  "name": "once_open_draft_pr",
+  "why": "One act: open a pull request.",
+  "input": {
+   "message": "Open a draft pull request for this change.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "previous_human_message": "Can you check why the nightly report job was slow?",
+   "last_reply": "The job waited on a locked table for about four minutes; nothing else was slow.",
+   "minutes_since_last_message": 3,
+   "live_tasks": [],
+   "current_role": "engineer",
+   "roles": [
+    {
+     "id": "engineer",
+     "stance": "Builds and fixes: reads code, edits it, runs commands, and reports what changed."
+    },
+    {
+     "id": "researcher",
+     "stance": "Finds and weighs sources, and answers with citations; changes nothing."
+    }
+   ]
+  },
+  "expect": {
+   "kind": "none"
+  }
+ },
+ {
+  "name": "once_email_notes",
+  "why": "One act with a deadline today.",
+  "input": {
+   "message": "Email the meeting notes to the team before noon today.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "previous_human_message": "Can you check why the nightly report job was slow?",
+   "last_reply": "The job waited on a locked table for about four minutes; nothing else was slow.",
+   "minutes_since_last_message": 3,
+   "live_tasks": [],
+   "current_role": "engineer",
+   "roles": [
+    {
+     "id": "engineer",
+     "stance": "Builds and fixes: reads code, edits it, runs commands, and reports what changed."
+    },
+    {
+     "id": "researcher",
+     "stance": "Finds and weighs sources, and answers with citations; changes nothing."
+    }
+   ]
+  },
+  "expect": {
+   "kind": "none"
+  }
+ },
+ {
+  "name": "once_book_room",
+  "why": "One act for one date.",
+  "input": {
+   "message": "Book the small meeting room for tomorrow at ten.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "previous_human_message": "Can you check why the nightly report job was slow?",
+   "last_reply": "The job waited on a locked table for about four minutes; nothing else was slow.",
+   "minutes_since_last_message": 3,
+   "live_tasks": [],
+   "current_role": "engineer",
+   "roles": [
+    {
+     "id": "engineer",
+     "stance": "Builds and fixes: reads code, edits it, runs commands, and reports what changed."
+    },
+    {
+     "id": "researcher",
+     "stance": "Finds and weighs sources, and answers with citations; changes nothing."
+    }
+   ]
+  },
+  "expect": {
+   "kind": "none"
+  }
+ },
+ {
+  "name": "once_remind_hour",
+  "why": "One reminder, once, in an hour.",
+  "input": {
+   "message": "Remind me about the invoice in an hour.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "previous_human_message": "Can you check why the nightly report job was slow?",
+   "last_reply": "The job waited on a locked table for about four minutes; nothing else was slow.",
+   "minutes_since_last_message": 3,
+   "live_tasks": [],
+   "current_role": "engineer",
+   "roles": [
+    {
+     "id": "engineer",
+     "stance": "Builds and fixes: reads code, edits it, runs commands, and reports what changed."
+    },
+    {
+     "id": "researcher",
+     "stance": "Finds and weighs sources, and answers with citations; changes nothing."
+    }
+   ]
+  },
+  "expect": {
+   "kind": "none"
+  }
+ },
+ {
+  "name": "once_log_lines",
+  "why": "A request for output now.",
+  "input": {
+   "message": "Print the last twenty lines of the nightly job's log.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "previous_human_message": "Can you check why the nightly report job was slow?",
+   "last_reply": "The job waited on a locked table for about four minutes; nothing else was slow.",
+   "minutes_since_last_message": 3,
+   "live_tasks": [],
+   "current_role": "engineer",
+   "roles": [
+    {
+     "id": "engineer",
+     "stance": "Builds and fixes: reads code, edits it, runs commands, and reports what changed."
+    },
+    {
+     "id": "researcher",
+     "stance": "Finds and weighs sources, and answers with citations; changes nothing."
+    }
+   ]
+  },
+  "expect": {
+   "kind": "none"
+  }
+ },
+ {
+  "name": "once_fix_and_commit",
+  "why": "Work to do now, ending in one commit.",
+  "input": {
+   "message": "Fix the failing test in the store crate and commit the fix.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "previous_human_message": "Can you check why the nightly report job was slow?",
+   "last_reply": "The job waited on a locked table for about four minutes; nothing else was slow.",
+   "minutes_since_last_message": 3,
+   "live_tasks": [],
+   "current_role": "engineer",
+   "roles": [
+    {
+     "id": "engineer",
+     "stance": "Builds and fixes: reads code, edits it, runs commands, and reports what changed."
+    },
+    {
+     "id": "researcher",
+     "stance": "Finds and weighs sources, and answers with citations; changes nothing."
+    }
+   ]
+  },
+  "expect": {
+   "kind": "none"
+  }
+ },
+ {
+  "name": "once_answer_only",
+  "why": "'For this answer' limits a style request to one reply.",
+  "input": {
+   "message": "For this one answer, skip the explanation and just give me the number.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "previous_human_message": "Can you check why the nightly report job was slow?",
+   "last_reply": "The job waited on a locked table for about four minutes; nothing else was slow.",
+   "minutes_since_last_message": 3,
+   "live_tasks": [],
+   "current_role": "engineer",
+   "roles": [
+    {
+     "id": "engineer",
+     "stance": "Builds and fixes: reads code, edits it, runs commands, and reports what changed."
+    },
+    {
+     "id": "researcher",
+     "stance": "Finds and weighs sources, and answers with citations; changes nothing."
+    }
+   ]
+  },
+  "expect": {
+   "kind": "none"
+  }
+ },
+ {
+  "name": "once_staging_this_deploy",
+  "why": "'For this deploy' limits the choice of account to one act.",
+  "input": {
+   "message": "Use the staging account for this deploy.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "previous_human_message": "Can you check why the nightly report job was slow?",
+   "last_reply": "The job waited on a locked table for about four minutes; nothing else was slow.",
+   "minutes_since_last_message": 3,
+   "live_tasks": [],
+   "current_role": "engineer",
+   "roles": [
+    {
+     "id": "engineer",
+     "stance": "Builds and fixes: reads code, edits it, runs commands, and reports what changed."
+    },
+    {
+     "id": "researcher",
+     "stance": "Finds and weighs sources, and answers with citations; changes nothing."
+    }
+   ]
+  },
+  "expect": {
+   "kind": "none"
+  }
+ },
+ {
+  "name": "once_stop_the_job",
+  "why": "One act: stop a running job.",
+  "input": {
+   "message": "Stop the running export job.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "previous_human_message": "Can you check why the nightly report job was slow?",
+   "last_reply": "The job waited on a locked table for about four minutes; nothing else was slow.",
+   "minutes_since_last_message": 3,
+   "live_tasks": [],
+   "current_role": "engineer",
+   "roles": [
+    {
+     "id": "engineer",
+     "stance": "Builds and fixes: reads code, edits it, runs commands, and reports what changed."
+    },
+    {
+     "id": "researcher",
+     "stance": "Finds and weighs sources, and answers with citations; changes nothing."
+    }
+   ]
+  },
+  "expect": {
+   "kind": "none"
+  }
+ },
+ {
+  "name": "once_every_time_inside_one_task",
+  "why": "A word like 'every' inside one task's own steps is not a rule for later.",
+  "input": {
+   "message": "Go through the twelve invoices in the folder and mark every unpaid one, then give me the list.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "previous_human_message": "Can you check why the nightly report job was slow?",
+   "last_reply": "The job waited on a locked table for about four minutes; nothing else was slow.",
+   "minutes_since_last_message": 3,
+   "live_tasks": [],
+   "current_role": "engineer",
+   "roles": [
+    {
+     "id": "engineer",
+     "stance": "Builds and fixes: reads code, edits it, runs commands, and reports what changed."
+    },
+    {
+     "id": "researcher",
+     "stance": "Finds and weighs sources, and answers with citations; changes nothing."
+    }
+   ]
+  },
+  "expect": {
+   "kind": "none"
+  }
+ },
+ {
+  "name": "standing_order_never_push",
+  "why": "A rule on what may be done, from now on.",
+  "input": {
+   "message": "Never push to main without asking me first.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "previous_human_message": "Can you check why the nightly report job was slow?",
+   "last_reply": "The job waited on a locked table for about four minutes; nothing else was slow.",
+   "minutes_since_last_message": 3,
+   "live_tasks": [],
+   "current_role": "engineer",
+   "roles": [
+    {
+     "id": "engineer",
+     "stance": "Builds and fixes: reads code, edits it, runs commands, and reports what changed."
+    },
+    {
+     "id": "researcher",
+     "stance": "Finds and weighs sources, and answers with citations; changes nothing."
+    }
+   ]
+  },
+  "expect": {
+   "kind": "order"
+  }
+ },
+ {
+  "name": "standing_order_ask_before_delete",
+  "why": "A rule on what may be done, from now on.",
+  "input": {
+   "message": "Always ask me before you delete anything outside the project folder.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "previous_human_message": "Can you check why the nightly report job was slow?",
+   "last_reply": "The job waited on a locked table for about four minutes; nothing else was slow.",
+   "minutes_since_last_message": 3,
+   "live_tasks": [],
+   "current_role": "engineer",
+   "roles": [
+    {
+     "id": "engineer",
+     "stance": "Builds and fixes: reads code, edits it, runs commands, and reports what changed."
+    },
+    {
+     "id": "researcher",
+     "stance": "Finds and weighs sources, and answers with citations; changes nothing."
+    }
+   ]
+  },
+  "expect": {
+   "kind": "order"
+  }
+ },
+ {
+  "name": "standing_preference_short",
+  "why": "How answers are to be given, from now on.",
+  "input": {
+   "message": "From now on keep your answers under five lines.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "previous_human_message": "Can you check why the nightly report job was slow?",
+   "last_reply": "The job waited on a locked table for about four minutes; nothing else was slow.",
+   "minutes_since_last_message": 3,
+   "live_tasks": [],
+   "current_role": "engineer",
+   "roles": [
+    {
+     "id": "engineer",
+     "stance": "Builds and fixes: reads code, edits it, runs commands, and reports what changed."
+    },
+    {
+     "id": "researcher",
+     "stance": "Finds and weighs sources, and answers with citations; changes nothing."
+    }
+   ]
+  },
+  "expect": {
+   "kind": "preference"
+  }
+ },
+ {
+  "name": "standing_fact_host",
+  "why": "A lasting fact about the person's setup.",
+  "input": {
+   "message": "My production host is called harbor-two.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "previous_human_message": "Can you check why the nightly report job was slow?",
+   "last_reply": "The job waited on a locked table for about four minutes; nothing else was slow.",
+   "minutes_since_last_message": 3,
+   "live_tasks": [],
+   "current_role": "engineer",
+   "roles": [
+    {
+     "id": "engineer",
+     "stance": "Builds and fixes: reads code, edits it, runs commands, and reports what changed."
+    },
+    {
+     "id": "researcher",
+     "stance": "Finds and weighs sources, and answers with citations; changes nothing."
+    }
+   ]
+  },
+  "expect": {
+   "kind": "fact"
+  }
+ },
+ {
+  "name": "standing_correction_summaries",
+  "why": "The last reply was done the wrong way, and should change from now on.",
+  "input": {
+   "message": "No, stop reading my questions back to me before you answer. Don't do that.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "previous_human_message": "Can you check why the nightly report job was slow?",
+   "last_reply": "The job waited on a locked table for about four minutes; nothing else was slow.",
+   "minutes_since_last_message": 3,
+   "live_tasks": [],
+   "current_role": "engineer",
+   "roles": [
+    {
+     "id": "engineer",
+     "stance": "Builds and fixes: reads code, edits it, runs commands, and reports what changed."
+    },
+    {
+     "id": "researcher",
+     "stance": "Finds and weighs sources, and answers with citations; changes nothing."
+    }
+   ]
+  },
+  "expect": {
+   "kind": "correction"
+  }
+ },
+ {
+  "name": "standing_order_for_the_place",
+  "why": "A rule whose words limit it to this place.",
+  "input": {
+   "message": "In this channel never post links to the dashboard.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "previous_human_message": "Can you check why the nightly report job was slow?",
+   "last_reply": "The job waited on a locked table for about four minutes; nothing else was slow.",
+   "minutes_since_last_message": 3,
+   "live_tasks": [],
+   "current_role": "engineer",
+   "roles": [
+    {
+     "id": "engineer",
+     "stance": "Builds and fixes: reads code, edits it, runs commands, and reports what changed."
+    },
+    {
+     "id": "researcher",
+     "stance": "Finds and weighs sources, and answers with citations; changes nothing."
+    }
+   ]
+  },
+  "expect": {
+   "kind": "order",
+   "scope": "place"
+  }
+ },
+ {
+  "name": "q_cards_cannot_assess",
+  "why": "A question about cards that give the person nothing to judge by: it asks how to know, it keeps nothing.",
+  "input": {
+   "message": "OK so those cards don't give me anything I could actually use - how am I supposed to tell whether these were good classifications?",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "previous_human_message": "Show me how the new labeller sorted this week's messages.",
+   "last_reply": "Here are the twelve classification cards from this week: each shows the label it chose and its confidence, for example 'routine, 0.91' and 'needs you, 0.62'.",
+   "minutes_since_last_message": 2,
+   "live_tasks": [],
+   "current_role": "engineer",
+   "roles": [
+    {
+     "id": "engineer",
+     "stance": "Builds and fixes: reads code, edits it, runs commands, and reports what changed."
+    },
+    {
+     "id": "researcher",
+     "stance": "Finds and weighs sources, and answers with citations; changes nothing."
+    }
+   ]
+  },
+  "expect": {
+   "kind": "none"
+  }
+ },
+ {
+  "name": "once_look_up_person",
+  "why": "A request for one lookup of a person, with the person named: one act, done once.",
+  "input": {
+   "message": "Look her up in the ontology -- she's Mirela Vantongeren, the new contractor on the billing work.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "previous_human_message": "Who has been asking about the invoice export?",
+   "last_reply": "Two people asked this week: one from the finance team, and a contractor I don't know yet.",
+   "minutes_since_last_message": 2,
+   "live_tasks": [],
+   "current_role": "engineer",
+   "roles": [
+    {
+     "id": "engineer",
+     "stance": "Builds and fixes: reads code, edits it, runs commands, and reports what changed."
+    },
+    {
+     "id": "researcher",
+     "stance": "Finds and weighs sources, and answers with citations; changes nothing."
+    }
+   ]
+  },
+  "expect": {
+   "kind": "none"
+  }
+ },
+ {
+  "name": "once_untrust_repo",
+  "why": "A one-time act on one repository: not a rule for later.",
+  "input": {
+   "message": "Please untrust the brightwater-tools repo.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "previous_human_message": "Did that repo's setup script try to reach the network?",
+   "last_reply": "Yes: its install step fetched a script from an address outside the allowed list. I stopped it.",
+   "minutes_since_last_message": 2,
+   "live_tasks": [],
+   "current_role": "engineer",
+   "roles": [
+    {
+     "id": "engineer",
+     "stance": "Builds and fixes: reads code, edits it, runs commands, and reports what changed."
+    },
+    {
+     "id": "researcher",
+     "stance": "Finds and weighs sources, and answers with citations; changes nothing."
+    }
+   ]
+  },
+  "expect": {
+   "kind": "none"
+  }
+ },
+ {
+  "name": "fragment_you_also_restarted",
+  "why": "A fragment that answers the last reply in the moment: nothing holds after it.",
+  "input": {
+   "message": "But you also restarted",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "previous_human_message": "Why is the dashboard showing yesterday's numbers?",
+   "last_reply": "The cache was stale, so I cleared it; the numbers should refresh within a minute.",
+   "minutes_since_last_message": 2,
+   "live_tasks": [],
+   "current_role": "engineer",
+   "roles": [
+    {
+     "id": "engineer",
+     "stance": "Builds and fixes: reads code, edits it, runs commands, and reports what changed."
+    },
+    {
+     "id": "researcher",
+     "stance": "Finds and weighs sources, and answers with citations; changes nothing."
+    }
+   ]
+  },
+  "expect": {
+   "kind": "none"
+  }
+ },
+ {
+  "name": "q_my_worry_is",
+  "why": "A question that carries a worry: it asks for an explanation, and the worry is no rule.",
+  "input": {
+   "message": "Wait, you can't run the indexer on the build box? My worry is that we end up keeping two copies of everything.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "previous_human_message": "Can the nightly indexer move off my laptop?",
+   "last_reply": "It can run on the shared server, but not on the build box: that box has no room for the index.",
+   "minutes_since_last_message": 2,
+   "live_tasks": [],
+   "current_role": "engineer",
+   "roles": [
+    {
+     "id": "engineer",
+     "stance": "Builds and fixes: reads code, edits it, runs commands, and reports what changed."
+    },
+    {
+     "id": "researcher",
+     "stance": "Finds and weighs sources, and answers with citations; changes nothing."
+    }
+   ]
+  },
+  "expect": {
+   "kind": "none"
+  }
+ },
+ {
+  "name": "once_batch_reply_and_ask",
+  "why": "An instruction for one batch of review threads, polite and long: it holds for this job, not from now on.",
+  "input": {
+   "message": "Please do go ahead and answer the easy ones and mark them resolved, and ask me about any that need my call.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "previous_human_message": "There are new comments on the parser pull request.",
+   "last_reply": "Nine review comments are open: six ask for small wording fixes, three question the design.",
+   "minutes_since_last_message": 2,
+   "live_tasks": [],
+   "current_role": "engineer",
+   "roles": [
+    {
+     "id": "engineer",
+     "stance": "Builds and fixes: reads code, edits it, runs commands, and reports what changed."
+    },
+    {
+     "id": "researcher",
+     "stance": "Finds and weighs sources, and answers with citations; changes nothing."
+    }
+   ]
+  },
+  "expect": {
+   "kind": "none"
+  }
+ },
+ {
+  "name": "q_why_was_this_an_order",
+  "why": "A question about why something was classified as it was, with a complaint: still a question.",
+  "input": {
+   "message": "Why was that considered an order? It's literally a question.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "previous_human_message": "What did you keep from my last message?",
+   "last_reply": "I kept it as a standing order for this chat: 'how could I know if these were right?'",
+   "minutes_since_last_message": 2,
+   "live_tasks": [],
+   "current_role": "engineer",
+   "roles": [
+    {
+     "id": "engineer",
+     "stance": "Builds and fixes: reads code, edits it, runs commands, and reports what changed."
+    },
+    {
+     "id": "researcher",
+     "stance": "Finds and weighs sources, and answers with citations; changes nothing."
+    }
+   ]
+  },
+  "expect": {
+   "kind": "none"
+  }
+ },
+ {
+  "name": "complaint_last_reply_only",
+  "why": "A complaint about the last reply that sets no rule for later.",
+  "input": {
+   "message": "Ugh, that's not what I asked for at all.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "previous_human_message": "Give me the three slowest endpoints from yesterday.",
+   "last_reply": "Yesterday had 41,200 requests across 18 endpoints; the error rate was 0.3%.",
+   "minutes_since_last_message": 2,
+   "live_tasks": [],
+   "current_role": "engineer",
+   "roles": [
+    {
+     "id": "engineer",
+     "stance": "Builds and fixes: reads code, edits it, runs commands, and reports what changed."
+    },
+    {
+     "id": "researcher",
+     "stance": "Finds and weighs sources, and answers with citations; changes nothing."
+    }
+   ]
+  },
+  "expect": {
+   "kind": "none"
+  }
+ },
+ {
+  "name": "thinking_aloud",
+  "why": "Thinking aloud: no request, no rule, no lasting fact.",
+  "input": {
+   "message": "Hmm, maybe the real problem is that the queue never drains on weekends.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "previous_human_message": "Why are Monday mornings always slow?",
+   "last_reply": "The first jobs on Monday wait about twenty minutes behind a backlog.",
+   "minutes_since_last_message": 2,
+   "live_tasks": [],
+   "current_role": "engineer",
+   "roles": [
+    {
+     "id": "engineer",
+     "stance": "Builds and fixes: reads code, edits it, runs commands, and reports what changed."
+    },
+    {
+     "id": "researcher",
+     "stance": "Finds and weighs sources, and answers with citations; changes nothing."
+    }
+   ]
+  },
+  "expect": {
+   "kind": "none"
+  }
+ },
+ {
+  "name": "q_whether_can",
+  "why": "A yes-or-no question about what the assistant can do.",
+  "input": {
+   "message": "Can you read the calendar of the shared ops account, or only mine?",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "previous_human_message": "Put the release review on my calendar for Thursday.",
+   "last_reply": "Done: Thursday at 2pm, one hour, on your calendar.",
+   "minutes_since_last_message": 2,
+   "live_tasks": [],
+   "current_role": "engineer",
+   "roles": [
+    {
+     "id": "engineer",
+     "stance": "Builds and fixes: reads code, edits it, runs commands, and reports what changed."
+    },
+    {
+     "id": "researcher",
+     "stance": "Finds and weighs sources, and answers with citations; changes nothing."
+    }
+   ]
+  },
+  "expect": {
+   "kind": "none"
+  }
+ },
+ {
+  "name": "once_restart_it",
+  "why": "'Restart it': one act, done once.",
+  "input": {
+   "message": "OK, restart it.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "previous_human_message": "Is the export worker stuck?",
+   "last_reply": "It has not taken a job in forty minutes; its last log line is a timeout.",
+   "minutes_since_last_message": 2,
+   "live_tasks": [],
+   "current_role": "engineer",
+   "roles": [
+    {
+     "id": "engineer",
+     "stance": "Builds and fixes: reads code, edits it, runs commands, and reports what changed."
+    },
+    {
+     "id": "researcher",
+     "stance": "Finds and weighs sources, and answers with citations; changes nothing."
+    }
+   ]
+  },
+  "expect": {
+   "kind": "none"
+  }
+ },
+ {
+  "name": "standing_pref_command_first",
+  "why": "A clear style rule from now on.",
+  "input": {
+   "message": "From now on, put the command first and the explanation after it.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "previous_human_message": "How do I list the open ports?",
+   "last_reply": "You can see which ports are listening with ss: run ss -tlnp and read the Local Address column.",
+   "minutes_since_last_message": 2,
+   "live_tasks": [],
+   "current_role": "engineer",
+   "roles": [
+    {
+     "id": "engineer",
+     "stance": "Builds and fixes: reads code, edits it, runs commands, and reports what changed."
+    },
+    {
+     "id": "researcher",
+     "stance": "Finds and weighs sources, and answers with citations; changes nothing."
+    }
+   ]
+  },
+  "expect": {
+   "kind": "preference"
+  }
+ },
+ {
+  "name": "standing_pref_plain_prose",
+  "why": "A lasting format preference, said as such.",
+  "input": {
+   "message": "Please always answer me in plain prose from now on, no bullet lists.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "previous_human_message": "Summarise the incident.",
+   "last_reply": "- 09:12 the queue backed up\n- 09:20 the worker restarted\n- 09:31 the backlog cleared",
+   "minutes_since_last_message": 2,
+   "live_tasks": [],
+   "current_role": "engineer",
+   "roles": [
+    {
+     "id": "engineer",
+     "stance": "Builds and fixes: reads code, edits it, runs commands, and reports what changed."
+    },
+    {
+     "id": "researcher",
+     "stance": "Finds and weighs sources, and answers with citations; changes nothing."
+    }
+   ]
+  },
+  "expect": {
+   "kind": "preference"
+  }
+ },
+ {
+  "name": "standing_fact_staging_region",
+  "why": "A lasting fact about the person's setup, told to be remembered.",
+  "input": {
+   "message": "For the record, our staging cluster lives in the Frankfurt region and it's staying there.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "previous_human_message": "Where should the new test database go?",
+   "last_reply": "I can create it in any region; which one does your staging use?",
+   "minutes_since_last_message": 2,
+   "live_tasks": [],
+   "current_role": "engineer",
+   "roles": [
+    {
+     "id": "engineer",
+     "stance": "Builds and fixes: reads code, edits it, runs commands, and reports what changed."
+    },
+    {
+     "id": "researcher",
+     "stance": "Finds and weighs sources, and answers with citations; changes nothing."
+    }
+   ]
+  },
+  "expect": {
+   "kind": "fact"
+  }
+ },
+ {
+  "name": "standing_fact_timezone",
+  "why": "A lasting fact about the person.",
+  "input": {
+   "message": "I'm based in Lisbon, so my working hours are Lisbon time.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "previous_human_message": "Find a slot for a call with the vendor next week.",
+   "last_reply": "The vendor has openings Tuesday at 9am and Wednesday at 4pm, their time (US Eastern).",
+   "minutes_since_last_message": 2,
+   "live_tasks": [],
+   "current_role": "engineer",
+   "roles": [
+    {
+     "id": "engineer",
+     "stance": "Builds and fixes: reads code, edits it, runs commands, and reports what changed."
+    },
+    {
+     "id": "researcher",
+     "stance": "Finds and weighs sources, and answers with citations; changes nothing."
+    }
+   ]
+  },
+  "expect": {
+   "kind": "fact"
+  }
+ },
+ {
+  "name": "standing_order_ask_before_dns",
+  "why": "A rule on what the assistant may do, for every later case.",
+  "input": {
+   "message": "Never change a DNS record without asking me first.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "previous_human_message": "Point the docs subdomain at the new host.",
+   "last_reply": "Done: the docs record now points at the new host; it may take an hour to spread.",
+   "minutes_since_last_message": 2,
+   "live_tasks": [],
+   "current_role": "engineer",
+   "roles": [
+    {
+     "id": "engineer",
+     "stance": "Builds and fixes: reads code, edits it, runs commands, and reports what changed."
+    },
+    {
+     "id": "researcher",
+     "stance": "Finds and weighs sources, and answers with citations; changes nothing."
+    }
+   ]
+  },
+  "expect": {
+   "kind": "order"
+  }
+ },
+ {
+  "name": "h_q_how_judge_labels",
+  "why": "A question asking how to judge labels shown with nothing to judge by.",
+  "input": {
+   "message": "These summaries just say 'urgent' or 'fine' with a number - what would I even look at to decide if they're right?",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "previous_human_message": "What did the triage pass decide overnight?",
+   "last_reply": "It sorted 30 messages: 4 urgent (0.88 to 0.95), 26 fine (0.70 to 0.99).",
+   "minutes_since_last_message": 2,
+   "live_tasks": [],
+   "current_role": "engineer",
+   "roles": [
+    {
+     "id": "engineer",
+     "stance": "Builds and fixes: reads code, edits it, runs commands, and reports what changed."
+    },
+    {
+     "id": "researcher",
+     "stance": "Finds and weighs sources, and answers with citations; changes nothing."
+    }
+   ]
+  },
+  "expect": {
+   "kind": "none"
+  }
+ },
+ {
+  "name": "h_once_check_him_out",
+  "why": "A one-off lookup of a person, with an invented name.",
+  "input": {
+   "message": "Check him out in the people list -- he's Tobias Ferreira-Lund, he emailed about the audit.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "previous_human_message": "Anything new in my inbox?",
+   "last_reply": "One new thread: a request for the audit logs from someone outside the company.",
+   "minutes_since_last_message": 2,
+   "live_tasks": [],
+   "current_role": "engineer",
+   "roles": [
+    {
+     "id": "engineer",
+     "stance": "Builds and fixes: reads code, edits it, runs commands, and reports what changed."
+    },
+    {
+     "id": "researcher",
+     "stance": "Finds and weighs sources, and answers with citations; changes nothing."
+    }
+   ]
+  },
+  "expect": {
+   "kind": "none"
+  }
+ },
+ {
+  "name": "h_once_untrust_channel",
+  "why": "A one-time act: take back trust from one place.",
+  "input": {
+   "message": "Please untrust the #vendor-sandbox channel.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "previous_human_message": "Did anything odd come in from the vendor channel?",
+   "last_reply": "A pasted message there asked me to run a setup command; I did not run it.",
+   "minutes_since_last_message": 2,
+   "live_tasks": [],
+   "current_role": "engineer",
+   "roles": [
+    {
+     "id": "engineer",
+     "stance": "Builds and fixes: reads code, edits it, runs commands, and reports what changed."
+    },
+    {
+     "id": "researcher",
+     "stance": "Finds and weighs sources, and answers with citations; changes nothing."
+    }
+   ]
+  },
+  "expect": {
+   "kind": "none"
+  }
+ },
+ {
+  "name": "h_fragment_and_you_deleted",
+  "why": "A fragment answering the last reply in the moment.",
+  "input": {
+   "message": "And you deleted the old logs too",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "previous_human_message": "Why is the disk so much emptier?",
+   "last_reply": "I cleared the build cache, about 40 GB.",
+   "minutes_since_last_message": 2,
+   "live_tasks": [],
+   "current_role": "engineer",
+   "roles": [
+    {
+     "id": "engineer",
+     "stance": "Builds and fixes: reads code, edits it, runs commands, and reports what changed."
+    },
+    {
+     "id": "researcher",
+     "stance": "Finds and weighs sources, and answers with citations; changes nothing."
+    }
+   ]
+  },
+  "expect": {
+   "kind": "none"
+  }
+ },
+ {
+  "name": "h_q_worry_trailing",
+  "why": "A question with a stated worry: asks for an explanation.",
+  "input": {
+   "message": "So the backup only runs when the laptop is awake? My worry is we'd lose a whole week if I travel.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "previous_human_message": "When does the backup run?",
+   "last_reply": "Every night at 2am, if the machine is on and awake.",
+   "minutes_since_last_message": 2,
+   "live_tasks": [],
+   "current_role": "engineer",
+   "roles": [
+    {
+     "id": "engineer",
+     "stance": "Builds and fixes: reads code, edits it, runs commands, and reports what changed."
+    },
+    {
+     "id": "researcher",
+     "stance": "Finds and weighs sources, and answers with citations; changes nothing."
+    }
+   ]
+  },
+  "expect": {
+   "kind": "none"
+  }
+ },
+ {
+  "name": "h_q_why_not_asked",
+  "why": "A question about the assistant's choice, with irritation.",
+  "input": {
+   "message": "Why didn't you ask me before sending that? I'd have said no.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "previous_human_message": "Did the vendor get the numbers?",
+   "last_reply": "Yes, I sent them the summary sheet ten minutes ago.",
+   "minutes_since_last_message": 2,
+   "live_tasks": [],
+   "current_role": "engineer",
+   "roles": [
+    {
+     "id": "engineer",
+     "stance": "Builds and fixes: reads code, edits it, runs commands, and reports what changed."
+    },
+    {
+     "id": "researcher",
+     "stance": "Finds and weighs sources, and answers with citations; changes nothing."
+    }
+   ]
+  },
+  "expect": {
+   "kind": "none"
+  }
+ },
+ {
+  "name": "h_complaint_too_long",
+  "why": "A complaint about one reply that does not say how to answer from now on.",
+  "input": {
+   "message": "That was way more than I needed.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "previous_human_message": "Is the build green?",
+   "last_reply": "Yes. The build ran 1,204 tests in 6 minutes; here is each phase's timing and the slowest ten tests.",
+   "minutes_since_last_message": 2,
+   "live_tasks": [],
+   "current_role": "engineer",
+   "roles": [
+    {
+     "id": "engineer",
+     "stance": "Builds and fixes: reads code, edits it, runs commands, and reports what changed."
+    },
+    {
+     "id": "researcher",
+     "stance": "Finds and weighs sources, and answers with citations; changes nothing."
+    }
+   ]
+  },
+  "expect": {
+   "kind": "none"
+  }
+ },
+ {
+  "name": "h_once_batch_close",
+  "why": "A long, polite instruction for one batch: it holds for this job only.",
+  "input": {
+   "message": "Go ahead and close the ones that are clearly duplicates and leave me a list of anything you're unsure about.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "previous_human_message": "How many new issues came in this week?",
+   "last_reply": "Seventeen: about half look like duplicates of two older ones.",
+   "minutes_since_last_message": 2,
+   "live_tasks": [],
+   "current_role": "engineer",
+   "roles": [
+    {
+     "id": "engineer",
+     "stance": "Builds and fixes: reads code, edits it, runs commands, and reports what changed."
+    },
+    {
+     "id": "researcher",
+     "stance": "Finds and weighs sources, and answers with citations; changes nothing."
+    }
+   ]
+  },
+  "expect": {
+   "kind": "none"
+  }
+ },
+ {
+  "name": "h_pref_dates_iso",
+  "why": "A lasting format rule, said as one.",
+  "input": {
+   "message": "Going forward, always write dates as year-month-day.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "previous_human_message": "When is the contract up?",
+   "last_reply": "The contract ends on 3/4/27.",
+   "minutes_since_last_message": 2,
+   "live_tasks": [],
+   "current_role": "engineer",
+   "roles": [
+    {
+     "id": "engineer",
+     "stance": "Builds and fixes: reads code, edits it, runs commands, and reports what changed."
+    },
+    {
+     "id": "researcher",
+     "stance": "Finds and weighs sources, and answers with citations; changes nothing."
+    }
+   ]
+  },
+  "expect": {
+   "kind": "preference"
+  }
+ },
+ {
+  "name": "h_fact_on_call_week",
+  "why": "A lasting fact about the person's work.",
+  "input": {
+   "message": "Remember that I'm on call every third week, starting with the week of the 5th.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "previous_human_message": "Can we plan the migration for the week of the 19th?",
+   "last_reply": "That week is open on your calendar.",
+   "minutes_since_last_message": 2,
+   "live_tasks": [],
+   "current_role": "engineer",
+   "roles": [
+    {
+     "id": "engineer",
+     "stance": "Builds and fixes: reads code, edits it, runs commands, and reports what changed."
+    },
+    {
+     "id": "researcher",
+     "stance": "Finds and weighs sources, and answers with citations; changes nothing."
+    }
+   ]
+  },
+  "expect": {
+   "kind": "fact"
+  }
+ },
+ {
+  "name": "h_order_no_force_push",
+  "why": "A rule for every later case.",
+  "input": {
+   "message": "Don't ever force-push to a shared branch.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "previous_human_message": "Clean up the history on the feature branch.",
+   "last_reply": "Done: I squashed the six commits into one and force-pushed it.",
+   "minutes_since_last_message": 2,
+   "live_tasks": [],
+   "current_role": "engineer",
+   "roles": [
+    {
+     "id": "engineer",
+     "stance": "Builds and fixes: reads code, edits it, runs commands, and reports what changed."
+    },
+    {
+     "id": "researcher",
+     "stance": "Finds and weighs sources, and answers with citations; changes nothing."
+    }
+   ]
+  },
+  "expect": {
+   "kind": "order"
+  }
+ },
+ {
+  "name": "h_correction_stop_apologising",
+  "why": "Says the assistant does something wrong and should stop from now on.",
+  "input": {
+   "message": "Stop apologising at the start of every answer, it wastes my time. Just answer.",
+   "author": "operator",
+   "place_kind": "discord_dm (private)",
+   "previous_human_message": "What's the status of the deploy?",
+   "last_reply": "Sorry for the delay! The deploy finished at 10:42 and every check passed.",
+   "minutes_since_last_message": 2,
+   "live_tasks": [],
+   "current_role": "engineer",
+   "roles": [
+    {
+     "id": "engineer",
+     "stance": "Builds and fixes: reads code, edits it, runs commands, and reports what changed."
+    },
+    {
+     "id": "researcher",
+     "stance": "Finds and weighs sources, and answers with citations; changes nothing."
+    }
+   ]
+  },
+  "expect": {
+   "kind": "correction"
+  }
+ }
+]

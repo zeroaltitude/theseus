@@ -1,0 +1,64 @@
+# directive.v3 (DIRECTIVE, issue 101, 2026-12-11): directive.v2's questions, state and rollback rule, with the `kind`
+# answers saying what is NOT a standing record. A question (it asks what, why, how or whether, or asks for an
+# explanation), a complaint about the last reply that sets no rule, a request for one act ("check him out", "untrust
+# that", "restart it"), a fragment of the moment and thinking aloud are all `none`. A preference, a fact or an order
+# must state what holds from now on. A correction needs "differently from now on", not only "that was wrong". v2
+# kept a question as a standing preference at 0.54, and the owner revoked it: "A question is also not a preference".
+# The act bar is 0.75 for both questions (the owner's number: "75% or above seems right"; v2's was 0.80). The core
+# keeps a record only in the act band. Between 0.50 and 0.75 it asks the owner (keep, keep everywhere, or not this).
+# Below 0.50 it keeps a correction only to notice it said twice. An `order` (a rule or a limit) is always asked,
+# never kept on confidence alone. Live from the day it lands, in place of v2, by the owner's standing word ("ship it
+# as a new version, but put it into action immediately", 2026-11-14 13:56 MST); v2 stays embedded, its judgments
+# under its own text. At `inbound`, batched with classify and route (the same state, one request: no call of its
+# own), asked only for the owner's own words in a private place. The words kept are the message's own, normalised to
+# one line by the core: Jev answers choices and probabilities, not text. Measured on `fixtures/eval/directive.v3.json`
+# (docs/design/capture-bar.md). Rolled back by the owner's undos (label "wrong capture"); `[standing] capture = false`
+# turns it off, and `theseus packs rollback directive.v3` puts it back in shadow.
+# Amended in place before it ever shipped (issue 101, part 2, the same branch): the shared inbound state gained `here`
+# (this place's own newest exchanges; `docs/design/judge-focus.md`), and the `kind` instructions gain one sentence, before
+# the question, saying `here` only explains what a short message refers to and is not the message's own words. Measured again on the
+# same 49 cases before and after (docs/design/capture-bar.md).
+id = "directive"
+version = 3
+jev_model = "jev-1.13.0"
+point = "inbound"
+state = "inbound"
+state_cap_tokens = 3000
+sample = 1.0
+baseline = "none"
+action = "capture"
+description = "DIRECTIVE: whether a message sets a standing order, a preference or a fact about the person, or corrects the last reply, and for what scope."
+
+[questions.kind]
+type = "choice"
+decides = true
+instructions = "Most messages are a question, a request, a complaint, a reaction or a passing thought, and hold nothing to keep. Judge the message's own words: the state's `here` (this place's own conversation, oldest first) only tells you what a short message refers to, and what was said there earlier is not this message's. Does the person's new message itself state something that should hold from now on: a rule for the assistant, how they want work done or answers given, or a lasting fact about themself?"
+act = 0.75
+confirm = 0.50
+no_match = "none"
+options = [
+  { id = "none", means = "Nothing to keep: it holds only for this moment. This is the answer for: a QUESTION (it asks what, why, how, whether or if; it asks for information, an explanation or a check), even when it also voices a worry, an opinion or a complaint; a complaint or reaction about the last reply that does not say how to work from now on; a request for one act, done once (run this, look this person up, check them out, untrust that, restart it, send that, fix it, book it, remind me once, handle these items), even when it says \"only\", \"this time\", \"just this once\", \"every\" or \"any\" about the items of that one job, or names a place or a person; a fragment that only makes sense against the last reply (\"but you also restarted\", \"and the logs too\"); and thinking aloud." },
+  { id = "order", means = "It states a rule or a limit on what the assistant may do from now on, for every later case (never do X, always ask before Y). A command for one act is not a rule, and a question about what the assistant did is not one." },
+  { id = "preference", means = "It states how the person wants answers given or work done from now on (style, length, format, tone), as a lasting wish: \"from now on\", \"always\", \"going forward\", or a plain statement of how they like it. A complaint about one reply that names no way to work later is not one." },
+  { id = "fact", means = "It tells the assistant a lasting fact about the person, their work, or their setup, to be remembered. A fact that only explains a question or a one-time request (who someone is, why they ask) is not one." },
+  { id = "correction", means = "It says the assistant's last reply or action was done the wrong way AND that it should be done differently from now on (stop doing X, don't do that again). A complaint, a question about why it happened, or an ask to fix only this one answer, is `none`." },
+]
+
+[questions.scope]
+type = "choice"
+instructions = "Where does what the person said hold?"
+act = 0.75
+confirm = 0.50
+no_match = "unsure"
+options = [
+  { id = "session", means = "Only in this conversation." },
+  { id = "place", means = "Only in this place or on this surface, such as this channel or this terminal." },
+  { id = "everywhere", means = "Everywhere the person talks to the assistant." },
+  { id = "unsure", means = "The message does not say." },
+]
+
+# §2.7: the owner's undos.
+[[rollback]]
+rule = "labels_per_day"
+label = "wrong capture"
+count = 3

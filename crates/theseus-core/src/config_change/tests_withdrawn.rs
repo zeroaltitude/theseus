@@ -36,7 +36,7 @@ fn verdict(heard: Heard) -> Verdict {
         said: Said::Place,
         sure_of_scope: true,
         judgment: "jdg_x".into(),
-        pack: "directive.v2".into(),
+        pack: "directive.v3".into(),
     }
 }
 

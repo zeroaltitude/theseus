@@ -682,7 +682,7 @@ fn route_seen(id: &str, session: &str, at_ms: u64, chosen: Option<&str>) -> crat
         context["chosen"] = json!(c);
     }
     let answers = vec![choice("model", "opus", 0.95, &["haiku", "sonnet", "opus"])];
-    let mut j = judgment(id, "route.v14", answers, context, 300);
+    let mut j = judgment(id, "route.v15", answers, context, 300);
     if chosen.is_none() {
         j.mode = theseus_judge::Mode::Live;
     }

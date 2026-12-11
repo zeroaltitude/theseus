@@ -230,7 +230,7 @@ fn the_effort_and_work_slices_are_their_own_states() {
 /// every other key is as it was.
 #[test]
 fn no_judge_state_carries_restricted_models() {
-    let directive = crate::pack::by_name("directive.v2").unwrap();
+    let directive = crate::pack::by_name("directive.v3").unwrap();
     for r in [RestrictedModels::Allowed, RestrictedModels::NotAllowed] {
         let mut f = facts();
         f.restricted_models = r;

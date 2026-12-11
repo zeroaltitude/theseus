@@ -81,7 +81,7 @@ async fn before_the_warm_read_a_judged_turn_reads_and_writes_nothing_of_the_ladd
         // writes the adoptions before it).
         let c = core_at(dir.path(), work.path(), Some(&jev));
         let p = PackRollbackParams {
-            pack: "route.v14".into(),
+            pack: "route.v15".into(),
             why: Some("too many switches".into()),
             off: false,
         };
@@ -90,15 +90,15 @@ async fn before_the_warm_read_a_judged_turn_reads_and_writes_nothing_of_the_ladd
     let c = core_at(dir.path(), work.path(), Some(&jev));
     let j = &c.runner.judge;
     let before = pack_modes(&c);
-    assert_eq!(before, 4, "three adoptions and the rollback");
+    assert_eq!(before, 5, "four adoptions and the rollback");
 
     let res = turn(&c, None, "Say hi, then tell me.").await;
     assert_eq!(res.tool_calls, 1, "{res:?}");
     // Every point judged: the inbound batch's two, the gate's one, and
     // the loop's end.
     let want = [
-        "classify.v5",
-        "route.v14",
+        "classify.v6",
+        "route.v15",
         crate::judge::gate::SECURITY_PACK,
         "loop.v2",
     ];
@@ -122,7 +122,7 @@ async fn before_the_warm_read_a_judged_turn_reads_and_writes_nothing_of_the_ladd
     assert_eq!(j.ladder().reads(), 0, "nothing of the ladder was read");
     assert_eq!(pack_modes(&c), before, "no pack.mode row written");
     // What would act judges in shadow until the read.
-    for p in ["route.v14", "rerank.v1", crate::judge::gate::SECURITY_PACK] {
+    for p in ["route.v15", "rerank.v1", crate::judge::gate::SECURITY_PACK] {
         assert_eq!(j.mode_for(p, &res.session_id).mode, PackMode::Shadow, "{p}");
     }
     assert!(
@@ -142,9 +142,9 @@ async fn before_the_warm_read_a_judged_turn_reads_and_writes_nothing_of_the_ladd
     c.warm_ladder();
     until("the warm read", || j.ladder_read()).await;
     assert_eq!(j.ladder().reads(), 1);
-    assert_eq!(j.ladder().standing("route.v14").rung, Rung::RolledBack);
+    assert_eq!(j.ladder().standing("route.v15").rung, Rung::RolledBack);
     assert_eq!(
-        j.mode_for("route.v14", &res.session_id).mode,
+        j.mode_for("route.v15", &res.session_id).mode,
         PackMode::Shadow,
         "rolled back"
     );
@@ -165,7 +165,7 @@ async fn before_the_warm_read_a_judged_turn_reads_and_writes_nothing_of_the_ladd
     assert_eq!(j.ladder().reads(), 1, "the new day read nothing");
 }
 
-/// On a fresh store the warm read writes the three adoptions, between
+/// On a fresh store the warm read writes the four adoptions, between
 /// turns: none while a turn runs, all once it has ended and a quiet stretch
 /// has passed. The turn is held well past the warm read's own quiet stretch
 /// after serving (its 500 ms sleep), so a read that only slept, and never
@@ -194,7 +194,7 @@ async fn the_warm_reads_adoptions_wait_for_a_moment_between_turns() {
     );
     let ended = Instant::now();
     drop(running);
-    until("the adoptions", || pack_modes(&c) == 3).await;
+    until("the adoptions", || pack_modes(&c) == 4).await;
     assert!(
         ended.elapsed() >= crate::memory_pass::QUIET,
         "written a quiet stretch after the turn ended, not before"

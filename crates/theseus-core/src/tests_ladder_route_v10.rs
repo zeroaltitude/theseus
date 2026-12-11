@@ -58,7 +58,7 @@ fn route_v10_is_armed_with_its_own_three_rules_and_no_others() {
     );
     let mut two = three;
     two.remove(1);
-    assert_eq!(ladder::rules::rules_of(V10), two, "route.v14's own two");
+    assert_eq!(ladder::rules::rules_of(V10), two, "route.v15's own two");
 }
 
 /// A pack whose file declares no pins rule keeps the adoption's: route.v8 still
@@ -189,7 +189,7 @@ async fn a_slow_on_path_p95_rolls_route_v10_back() {
     assert_eq!(
         j.ladder().standing(V10).rung,
         Rung::Live,
-        "route.v14 has no such rule"
+        "route.v15 has no such rule"
     );
 }
 
@@ -206,7 +206,7 @@ async fn pack_list_shows_the_three_rules_and_health_a_rollback() {
     assert_eq!(
         info.rules,
         ["labels_per_day", "pins_per_day"],
-        "route.v14's two"
+        "route.v15's two"
     );
     let day = j.today();
     for _ in 0..5 {
@@ -218,5 +218,5 @@ async fn pack_list_shows_the_three_rules_and_health_a_rollback() {
         .into_iter()
         .find(|l| l.starts_with(V10))
         .expect("a health line");
-    assert_eq!(line, "route.v14: rolled back until 00:00 (pins_per_day)");
+    assert_eq!(line, "route.v15: rolled back until 00:00 (pins_per_day)");
 }

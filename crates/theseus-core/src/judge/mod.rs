@@ -250,6 +250,11 @@ pub struct JudgeService {
     /// another profile within 10 minutes after it is `route.v1`'s ladder
     /// event (26a's `pins_per_day`). In memory, as `late` is.
     routed: Mutex<std::collections::HashMap<String, (u64, String)>>,
+    /// The route pack's `model` answers, every option's probability in the question's order, by judgment id,
+    /// the newest [`inbound::ODDS_KEPT`]: what `route.decided` copies beside its pick (issue 101, part 2), so
+    /// "why this model?" is answered from the ledger alone. In memory, as `late` is: the judgment's own row
+    /// holds the same numbers durably, and a row whose judgment fell out of this list says none.
+    odds: Mutex<std::collections::VecDeque<(String, inbound::Odds)>>,
     /// Turns whose message `classify.v3` found to be deferrable work, each
     /// with its brief, until the turn's reply takes it; and the replies
     /// written before their batch landed (theseus-bh3t.5, `offer.rs`).
@@ -398,6 +403,7 @@ impl JudgeService {
             }),
             late: Mutex::default(),
             routed: Mutex::default(),
+            odds: Mutex::default(),
             offers: Mutex::default(),
             onto: onto::Point::default(),
             corrections: Default::default(),

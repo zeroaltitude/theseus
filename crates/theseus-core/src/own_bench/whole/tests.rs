@@ -525,7 +525,7 @@ fn plant_route(w: &World, turn: &str, pick: &str) -> String {
     let options = ["haiku", "sonnet", "opus", "fable", "deepseek_flash"];
     let j = judgment(
         "jdg_route_whole",
-        "route.v14",
+        "route.v15",
         vec![choice("model", pick, 0.95, &options)],
         json!({"session": w.sid, "turn": turn}),
         11,
@@ -632,7 +632,7 @@ async fn a_judged_match_becomes_a_machine_label_once() {
     );
     assert_eq!(
         whole.label.as_deref(),
-        Some("route.v14 model=haiku on jdg_route_whole")
+        Some("route.v15 model=haiku on jdg_route_whole")
     );
     let l = labels(&w);
     assert_eq!(l.len(), 1);
@@ -640,7 +640,7 @@ async fn a_judged_match_becomes_a_machine_label_once() {
     assert_eq!(l[0].data["question"], "model");
     assert_eq!(l[0].data["label"], "haiku");
     assert_eq!(l[0].data["weight"], crate::learning::REPLAY_WEIGHT);
-    assert_eq!(l[0].data["pack"], "route.v14");
+    assert_eq!(l[0].data["pack"], "route.v15");
     assert_unlabelable_evidence(&w, &p, &r);
     // The same turn again writes no second label.
     same(&w);

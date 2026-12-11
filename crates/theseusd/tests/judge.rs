@@ -70,10 +70,10 @@ impl Rig {
             // entering a session would be counting its own.
             let packs = table(j, "packs");
             for p in [
-                "classify.v5",
+                "classify.v6",
                 "split.v1",
-                "route.v14",
-                "directive.v2",
+                "route.v15",
+                "directive.v3",
                 "onto.v2",
                 "content.v4",
             ] {
@@ -153,10 +153,10 @@ fn a_start_with_the_judge_on_builds_nothing_of_it() {
             // Live at a turn's stop while `[judge] stop_nudge` is on (theseus-fh0u).
             "loop.v2: live",
             "security.v5: live (owner: decision of 2026-12-06 00:29 (issue 77): the command labels told at their notice bar catch more of what they mean, at the precision they had, measured on the owner's real calls and a held-out half; a new compiled version goes live on landing (docs/development.md))",
-            "classify.v5: off",
+            "classify.v6: off",
             "split.v1: off",
-            "route.v14: off (the config's ceiling; on the ladder: live (owner: decision of 2026-12-02 15:43: an unsure answer leans up to Sonnet, and the hardest work goes to Fable before Opus at its utmost effort; a new compiled version goes live on landing (docs/development.md)))",
-            "directive.v2: off",
+            "route.v15: off (the config's ceiling; on the ladder: live (owner: decision of 2026-12-11 10:29 (issue 101): the judges read this conversation first (HERE) and other places as background (EVERYWHERE), as the context system does; a new compiled version goes live on landing (docs/development.md)))",
+            "directive.v3: off (the config's ceiling; on the ladder: live (owner: decision of 2026-12-11 (issue 101): a question is never a standing record, and a record is kept only at 0.75 and up, asked below; a new compiled version goes live on landing (docs/development.md)))",
             "onto.v2: off",
             // The sweep's merge and split packs, live from their landing (theseus-nzzz4).
             "same_thing.v1: live",
@@ -185,7 +185,7 @@ fn a_start_with_the_judge_on_builds_nothing_of_it() {
             "call_kind.v1: live"
         ])
     );
-    assert_eq!(rig.rows("pack.mode").len(), 3, "one adoption row each");
+    assert_eq!(rig.rows("pack.mode").len(), 4, "one adoption row each");
     assert!(rig.rows("judge.call").is_empty());
     rig.stop(d);
 }
@@ -379,8 +379,8 @@ fn the_ladder_moves_over_the_socket_and_max_mode_caps_it_after_a_restart() {
     assert_eq!(moved(&rig), 1, "the approved card wrote its mode");
     let rows = rig.rows("pack.mode").len();
     assert_eq!(
-        rows, 5,
-        "the three live packs' adoptions, the canary, and the approved card"
+        rows, 6,
+        "the four live packs' adoptions, the canary, and the approved card"
     );
     rig.stop(d);
     let path = rig.path("config.toml");

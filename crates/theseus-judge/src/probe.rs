@@ -97,6 +97,24 @@ struct Args {
     /// the call's own reserve). The run says where it stopped.
     #[arg(long, value_name = "USD", requires = "eval")]
     max_usd: Option<f64>,
+    /// Ask the one pack `--pack` names about each builder input of this JSON-lines file
+    /// (`{"id", "input"}`, as `theseus-sim judge-input-replay` writes them), one call each, and
+    /// print numbers only: the `model` choice, confidence, band and every option's probability
+    /// (issue 101, part 2; `probe_replay`).
+    #[arg(long, value_name = "FILE", conflicts_with_all = ["eval", "input", "discover", "l1"])]
+    replay: Option<std::path::PathBuf>,
+    /// Write the route cases file's cases (`packs/route.v10.cases.toml`'s shape) as `--replay` input
+    /// lines, each case's builder input as the daemon's replay builds it (`route_cases::input`), and make
+    /// no call. The cases are the file's own invented words. Read for `--pack`'s one pack.
+    #[arg(long, value_name = "FILE", conflicts_with_all = ["eval", "input", "discover", "l1", "replay"])]
+    dump_route_cases: Option<std::path::PathBuf>,
+    /// With `--replay` or `--dump-route-cases`: the pack's file (a retired or candidate version), named
+    /// as `--pack` names it.
+    #[arg(long, value_name = "FILE")]
+    replay_pack_file: Option<std::path::PathBuf>,
+    /// With `--replay`: stop before a call that could take the run's spend past this many US dollars.
+    #[arg(long, value_name = "USD", requires = "replay")]
+    replay_max_usd: Option<f64>,
     /// Print every embedded pack's questions as Markdown, for review, and
     /// make no call.
     #[arg(long)]
@@ -228,6 +246,13 @@ async fn run(args: Args) -> Result<()> {
         print!("{}", questions_markdown()?);
         return Ok(());
     }
+    if let Some(path) = &args.dump_route_cases {
+        let [name] = args.pack.as_slice() else {
+            bail!("--dump-route-cases needs exactly one --pack");
+        };
+        let pack = crate::probe_replay::pack_of(name, args.replay_pack_file.as_deref())?;
+        return crate::probe_replay::dump_route_cases(&pack, path);
+    }
     let mut config = ClientConfig::default();
     let mut fake_for_eval: Option<FakeJev> = None;
     let key: Arc<dyn KeySource> = if args.fake {
@@ -241,6 +266,13 @@ async fn run(args: Args) -> Result<()> {
     };
     let client = JevClient::new(config, key)?;
     let mut tally = Tally::default();
+    if let Some(path) = &args.replay {
+        let [name] = args.pack.as_slice() else {
+            bail!("--replay needs exactly one --pack");
+        };
+        let pack = crate::probe_replay::pack_of(name, args.replay_pack_file.as_deref())?;
+        return crate::probe_replay::replay(client, pack, path, args.replay_max_usd).await;
+    }
     if let Some(name) = &args.eval {
         let fake = fake_for_eval.take();
         let cap = args.max_usd.map(price::usd_to_micros);
@@ -261,57 +293,63 @@ async fn run(args: Args) -> Result<()> {
         }
     }
     if !args.pack.is_empty() {
-        let path = args.input.as_ref().context("--pack needs --input")?;
-        let text =
-            std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
-        let packs: Vec<Arc<Pack>> = args
-            .pack
-            .iter()
-            .map(|n| by_name(n).with_context(|| format!("no embedded pack {n}")))
-            .collect::<Result<_>>()?;
-        let mut asks = Vec::new();
-        for p in &packs {
-            let input = Input::parse(p.builder, &text)
-                .with_context(|| format!("{} as {:?} input", path.display(), p.builder))?;
-            let prepared = prepare(p, &input, &NoScrub)?;
-            asks.push(Ask::new(
-                p.clone(),
-                &prepared,
-                Mode::Shadow,
-                json!({"probe": true}),
-            ));
-        }
-        let judge = JevJudge::new(client, price::builtin(), BreakerConfig::default());
-        let judgments = judge
-            .judge(DecisionPoint {
-                asks: asks.clone(),
-                urgency: Urgency::Shadow,
-            })
-            .await;
-        let mut counted = std::collections::BTreeSet::new();
-        for (a, j) in asks.iter().zip(&judgments) {
-            report_judgment(a, j);
-            // One call per batch, whatever it carried.
-            let call = j.call.as_ref().map(|c| c.id.clone()).unwrap_or_default();
-            if counted.insert(call) {
-                let usage = judgments
-                    .iter()
-                    .filter(|o| o.call == j.call)
-                    .filter_map(|o| o.usage)
-                    .fold(None, |acc: Option<Usage>, u| {
-                        let a = acc.unwrap_or_default();
-                        Some(Usage {
-                            input_tokens: a.input_tokens + u.input_tokens,
-                            output_tokens: a.output_tokens + u.output_tokens,
-                        })
-                    });
-                tally.add(j.timing.http_ms, usage);
-            }
-        }
+        judge_packs(&args, client, &mut tally).await?;
     } else if !args.discover && !args.l1 {
         bail!("nothing to do: pass --discover, --l1, or --pack with --input");
     }
     tally.print();
+    Ok(())
+}
+
+/// `--pack` with `--input`: the packs asked once, as one batch, and their judgments printed and tallied.
+async fn judge_packs(args: &Args, client: JevClient, tally: &mut Tally) -> Result<()> {
+    let path = args.input.as_ref().context("--pack needs --input")?;
+    let text =
+        std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+    let packs: Vec<Arc<Pack>> = args
+        .pack
+        .iter()
+        .map(|n| by_name(n).with_context(|| format!("no embedded pack {n}")))
+        .collect::<Result<_>>()?;
+    let mut asks = Vec::new();
+    for p in &packs {
+        let input = Input::parse(p.builder, &text)
+            .with_context(|| format!("{} as {:?} input", path.display(), p.builder))?;
+        let prepared = prepare(p, &input, &NoScrub)?;
+        asks.push(Ask::new(
+            p.clone(),
+            &prepared,
+            Mode::Shadow,
+            json!({"probe": true}),
+        ));
+    }
+    let judge = JevJudge::new(client, price::builtin(), BreakerConfig::default());
+    let judgments = judge
+        .judge(DecisionPoint {
+            asks: asks.clone(),
+            urgency: Urgency::Shadow,
+        })
+        .await;
+    let mut counted = std::collections::BTreeSet::new();
+    for (a, j) in asks.iter().zip(&judgments) {
+        report_judgment(a, j);
+        // One call per batch, whatever it carried.
+        let call = j.call.as_ref().map(|c| c.id.clone()).unwrap_or_default();
+        if counted.insert(call) {
+            let usage = judgments
+                .iter()
+                .filter(|o| o.call == j.call)
+                .filter_map(|o| o.usage)
+                .fold(None, |acc: Option<Usage>, u| {
+                    let a = acc.unwrap_or_default();
+                    Some(Usage {
+                        input_tokens: a.input_tokens + u.input_tokens,
+                        output_tokens: a.output_tokens + u.output_tokens,
+                    })
+                });
+            tally.add(j.timing.http_ms, usage);
+        }
+    }
     Ok(())
 }
 

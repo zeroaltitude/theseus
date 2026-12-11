@@ -9,6 +9,7 @@ use super::{Piece, PointOfView, Slot, Snapshot};
 
 mod beside;
 pub mod everywhere;
+pub mod glance;
 mod here;
 mod make;
 mod people;

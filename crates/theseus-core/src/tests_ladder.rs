@@ -24,7 +24,7 @@ use theseus_store::{kinds, NewRecord};
 use crate::approval::{Answerer, Surface};
 use crate::config::PackMode;
 use crate::judge::gate::SECURITY_PACK;
-use crate::judge::ladder::adopt::WHY_SECURITY_V5;
+use crate::judge::ladder::adopt::{WHY_DIRECTIVE_V3, WHY_SECURITY_V5};
 use crate::judge::ladder::{self, ArmOf, Rung};
 use crate::ledger::LedgerRow;
 use crate::provider::FakeProvider;
@@ -620,7 +620,7 @@ async fn each_adopted_rule_fires_on_its_events_and_not_on_a_near_miss() {
     type Event = fn(String) -> CanaryEvent;
     let cases: [(&str, usize, Event, &str); 4] = [
         (
-            "route.v14",
+            "route.v15",
             5,
             |day| CanaryEvent::Pinned { day },
             "pins_per_day",
@@ -815,7 +815,7 @@ async fn max_mode_shadow_caps_every_pack_after_a_restart() {
     let c = core_at(dir.path(), None, |_| {});
     c.pack_promote(&promote("loop.v2", "canary", Some(1.0)), "cli")
         .unwrap();
-    c.pack_promote(&promote("classify.v5", "live", None), "cli")
+    c.pack_promote(&promote("classify.v6", "live", None), "cli")
         .unwrap();
     drop(c);
     let c = core_at(dir.path(), None, |cfg| {
@@ -883,10 +883,10 @@ async fn a_canary_judgment_records_its_arm() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_three_live_packs_are_adopted_once_after_serving() {
     let dir = tempfile::tempdir().unwrap();
-    let live = ["route.v14", "rerank.v1", SECURITY_PACK];
+    let live = ["route.v15", "rerank.v1", SECURITY_PACK];
     let why = |p: &str| {
         match p {
-        "route.v14" => "decision of 2026-12-02 15:43: an unsure answer leans up to Sonnet, and the hardest work goes to Fable before Opus at its utmost effort; a new compiled version goes live on landing (docs/development.md)",
+        "route.v15" => "decision of 2026-12-11 10:29 (issue 101): the judges read this conversation first (HERE) and other places as background (EVERYWHERE), as the context system does; a new compiled version goes live on landing (docs/development.md)",
         SECURITY_PACK => WHY_SECURITY_V5,
         _ => "decision of 2026-10-04",
     }
@@ -1147,4 +1147,65 @@ async fn a_re_read_that_fails_leaves_the_ladder_as_it_stands() {
     l.recheck();
     c.store.fail_scope_reads(false);
     live("after a nightly check that could not read");
+}
+
+/// A new directive version lands on a day its family's labels already rolled
+/// the old one back (issue 101: directive.v2's "wrong capture" rule fired on
+/// 2026-12-11). A pack's events are kept per pack id and day, and a version
+/// counts those after its latest row, so with no row of its own the new one
+/// would count the old one's labels and be born rolled back. Its adoption row
+/// starts its count, and it is written before any count, even when a label
+/// lands between the warm read and the adoption's quiet moment. The old
+/// version stays rolled back, and the rule still guards the new one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_new_directive_version_is_not_born_rolled_back_by_the_days_labels() {
+    let dir = tempfile::tempdir().unwrap();
+    let wrong = json!("wrong capture");
+    let mine = |c: &Core, pack: &str| -> Vec<PackModeRow> {
+        rows(c, pack)
+            .into_iter()
+            .filter(|r| r.pack == pack)
+            .collect()
+    };
+    {
+        // The build before: v2 wired live, v3 not yet.
+        let c = core_at(dir.path(), None, |_| {});
+        let l = c.runner.judge.ladder();
+        l.wire("directive.v2", PackMode::Live);
+        l.wire("directive.v3", PackMode::Off);
+        for _ in 0..5 {
+            c.runner.judge.land_label("directive.v2", &wrong);
+        }
+        assert_eq!(l.standing("directive.v2").rung, Rung::RolledBack);
+        assert!(mine(&c, "directive.v3").is_empty());
+    }
+    // The build of issue 101, the same day: the warm read, then a label lands
+    // before the deferred adoption.
+    let c = core_at(dir.path(), None, |_| {});
+    let j = &c.runner.judge;
+    j.read_ladder();
+    assert!(j.ladder().adoption_missing(), "v3's adoption waits");
+    j.land_label("directive.v3", &wrong);
+    let s = j.ladder().standing("directive.v3");
+    assert_eq!(s.rung, Rung::Live, "{s:?}");
+    let r = mine(&c, "directive.v3");
+    assert_eq!(r.len(), 1, "{r:?}");
+    assert_eq!(
+        (r[0].mode.as_str(), r[0].via.as_str(), r[0].why.as_str()),
+        ("live", "adoption", WHY_DIRECTIVE_V3)
+    );
+    assert_eq!(
+        j.ladder().standing("directive.v2").rung,
+        Rung::RolledBack,
+        "the old version stays where its rule put it"
+    );
+    // Three after its own row roll it back: the rule still guards it.
+    j.land_label("directive.v3", &wrong);
+    assert_eq!(j.ladder().standing("directive.v3").rung, Rung::Live);
+    j.land_label("directive.v3", &wrong);
+    let back = mine(&c, "directive.v3").pop().unwrap();
+    assert_eq!(
+        (back.mode.as_str(), back.rule.as_deref()),
+        ("rolled_back", Some("labels_per_day"))
+    );
 }

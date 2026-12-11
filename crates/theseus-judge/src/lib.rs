@@ -57,11 +57,15 @@ pub mod fake;
 
 #[cfg(feature = "probe")]
 pub mod probe;
+#[cfg(feature = "probe")]
+mod probe_replay;
 
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests_content_v4;
+#[cfg(test)]
+mod tests_here;
 #[cfg(test)]
 mod tests_job_sites;
 #[cfg(test)]

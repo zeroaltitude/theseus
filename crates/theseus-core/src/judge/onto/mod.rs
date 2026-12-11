@@ -62,7 +62,7 @@ mod tests_history_declared;
 pub use name::NAMES;
 
 /// `onto.v2` (issue 46; `onto.v1`, theseus-xzxqv, without the questions that
-/// fed the private mark), at `inbound`, in the batch beside `classify.v5`.
+/// fed the private mark), at `inbound`, in the batch beside `classify.v6`.
 pub const ONTO_PACK: &str = "onto.v2";
 
 /// What the footers and the naming calls hold: in memory, bounded.

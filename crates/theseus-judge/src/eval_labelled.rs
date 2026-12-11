@@ -33,6 +33,11 @@ const UNDO_V1: &str = include_str!("../fixtures/eval/undo.v1.json");
 const UNDO_V3: &str = include_str!("../fixtures/eval/undo.v3.json");
 const PRECEDENCE_V1: &str = include_str!("../fixtures/eval/precedence.v1.json");
 const DIRECTIVE_V1: &str = include_str!("../fixtures/eval/directive.v1.json");
+/// `directive.v3`'s set (issue 101): directive.v1's 21 sentences unchanged, then messages written in the shape of the
+/// ones v2 kept as standing records on 2026-12-11 and the owner revoked (a question, a request for one lookup or one
+/// act, a fragment, thinking aloud, a complaint about the last reply; all `none`), true positives that must still be
+/// kept, and `h_`, the holdout written and frozen before v3 was measured. Invented names only.
+const DIRECTIVE_V3: &str = include_str!("../fixtures/eval/directive.v3.json");
 const TASK_WORDS_V1: &str = include_str!("../fixtures/eval/task_words.v1.json");
 /// `security.v4`'s labels (issue 72): v3's 21 cases verbatim with the labels added, the floor's own
 /// spellings and the review's bypasses (copied from `theseus-core`'s floor tests at ffdaff098, which issue
@@ -56,7 +61,7 @@ const DEFCON_V1: &str = include_str!("../fixtures/eval/defcon.v1.json");
 const CALL_KIND_V1: &str = include_str!("../fixtures/eval/call_kind.v1.json");
 
 /// The packs with a labelled set.
-pub const PACKS: [&str; 18] = [
+pub const PACKS: [&str; 19] = [
     "classify.v4",
     "recall_cross.v1",
     "families.v1",
@@ -70,6 +75,7 @@ pub const PACKS: [&str; 18] = [
     "precedence.v1",
     "directive.v1",
     "directive.v2",
+    "directive.v3",
     "task_words.v1",
     "security.v4",
     "security.v5",
@@ -105,6 +111,7 @@ pub fn set(pack: &str) -> Result<Vec<LabelledCase>> {
         "precedence.v1" => PRECEDENCE_V1,
         // v2 is measured on v1's set: the same sentences, so the two versions are scored alike.
         "directive.v1" | "directive.v2" => DIRECTIVE_V1,
+        "directive.v3" => DIRECTIVE_V3,
         "task_words.v1" => TASK_WORDS_V1,
         "security.v4" => SECURITY_V4,
         "security.v5" => SECURITY_V5,
@@ -307,6 +314,60 @@ mod tests {
         let names: std::collections::BTreeSet<&str> =
             cases.iter().map(|c| c.name.as_str()).collect();
         assert_eq!(names.len(), cases.len(), "names are unique");
+    }
+
+    /// `directive.v3`'s set (issue 101) starts with v1's sentences, unchanged, so
+    /// v3 is measured on everything v2 was. Then come the shapes v2 kept as
+    /// standing records and the owner revoked: a question, a request for one
+    /// lookup or act, a fragment, thinking aloud, a complaint about the last
+    /// reply. Each expects `none`, in the dev half and in the frozen holdout
+    /// (`h_`). True positives that must still be kept sit beside them, so the
+    /// bar is not just closed.
+    #[test]
+    fn directive_v3s_set_holds_v1s_and_the_shapes_that_were_kept_wrongly() {
+        let v1 = set("directive.v1").unwrap();
+        let v3 = set("directive.v3").unwrap();
+        assert!(v3.len() > v1.len());
+        for (a, b) in v1.iter().zip(&v3) {
+            assert_eq!(
+                (&a.name, &a.input, &a.expect),
+                (&b.name, &b.input, &b.expect)
+            );
+        }
+        let kind = |name: &str| {
+            v3.iter()
+                .find(|c| c.name == name)
+                .unwrap_or_else(|| panic!("{name}"))
+                .expect["kind"]
+                .clone()
+        };
+        for none in [
+            "q_cards_cannot_assess",
+            "once_look_up_person",
+            "once_untrust_repo",
+            "fragment_you_also_restarted",
+            "q_my_worry_is",
+            "once_batch_reply_and_ask",
+            "h_q_how_judge_labels",
+            "h_once_check_him_out",
+            "h_once_untrust_channel",
+            "h_fragment_and_you_deleted",
+            "h_q_worry_trailing",
+            "h_once_batch_close",
+        ] {
+            assert_eq!(kind(none), "none", "{none}");
+        }
+        let new = &v3[v1.len()..];
+        for kept in ["order", "preference", "fact", "correction"] {
+            assert!(
+                new.iter()
+                    .any(|c| c.name.starts_with("h_") && c.expect["kind"] == kept),
+                "a holdout case that expects {kept}"
+            );
+        }
+        assert!(new.iter().filter(|c| c.name.starts_with("h_")).count() >= 12);
+        let names: std::collections::BTreeSet<&str> = v3.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names.len(), v3.len(), "names are unique");
     }
 
     /// `content.v1`'s set is design §10's: ten clear cases for each of the four

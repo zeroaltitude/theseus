@@ -97,23 +97,67 @@ fn an_order_is_asked_at_every_confidence_and_never_kept() {
     }
 }
 
-/// Between a half and four fifths it is kept, with its notice and its undo,
-/// as it is above (issue 57).
+/// Between a half and the act bar (0.75) it is asked, never kept (issue 101:
+/// "75% or above seems right"; issue 57 had kept this band too). The owner
+/// keeps it with one press, or it goes.
 #[test]
-fn between_half_and_four_fifths_it_is_kept() {
+fn between_half_and_the_act_bar_it_is_asked_and_not_kept() {
     let st = State::default();
     for (heard, kind) in [
         (Heard::Preference, StandingKind::Preference),
         (Heard::Fact, StandingKind::Fact),
         (Heard::Correction, StandingKind::Preference),
     ] {
-        let v = verdict(heard, Band::Confirm, 0.65);
-        assert_eq!(
-            plan(&v, "keep it short", &[], &st),
-            Plan::Keep(kind),
-            "{heard:?}"
-        );
+        // 0.54 is the question the owner revoked on 2026-12-11.
+        for c in [0.54, 0.74] {
+            let v = verdict(heard, Band::Confirm, c);
+            assert_eq!(
+                plan(&v, "keep it short", &[], &st),
+                Plan::Ask {
+                    kind,
+                    why: "unsure"
+                },
+                "{heard:?} {c}"
+            );
+        }
     }
+}
+
+/// The kept card's head names what was kept (issue 101), not "an order, a
+/// preference or a fact"; the ask for the confirm band says why it asks.
+#[test]
+fn the_kept_card_names_the_kind_and_the_unsure_ask_says_why() {
+    let pref = kept_card(
+        StandingKind::Preference,
+        "📌 Kept as a standing preference: x",
+    );
+    let first = pref.lines().next().unwrap();
+    assert!(
+        first.contains("Kept your words as a standing preference"),
+        "{first}"
+    );
+    assert!(!pref.contains("an order, a preference or a fact"), "{pref}");
+    let fact = kept_card(StandingKind::Fact, "📌 Kept as a standing fact: y");
+    assert!(
+        fact.lines()
+            .next()
+            .unwrap()
+            .contains("Kept your words as a standing fact"),
+        "{fact}"
+    );
+    assert!(fact.contains("as a fact to keep"), "{fact}");
+    assert!(crate::owner_note::is_headed(&pref), "{pref}");
+    let ask = ask_line(
+        StandingKind::Fact,
+        &StandingScope::Everywhere,
+        "unsure",
+        "I live in Lisbon",
+    );
+    assert!(
+        ask.starts_with("📌 Keep as a standing fact everywhere?"),
+        "{ask}"
+    );
+    assert!(ask.contains("not sure enough"), "{ask}");
 }
 
 #[test]

@@ -107,10 +107,10 @@ pub(crate) fn inbound_only(c: &mut crate::Config) {
 const INBOUND_ALONE: [&str; 23] = [
     "loop.v2: off",
     "security.v5: off (the config's ceiling; on the ladder: live (owner: decision of 2026-12-06 00:29 (issue 77): the command labels told at their notice bar catch more of what they mean, at the precision they had, measured on the owner's real calls and a held-out half; a new compiled version goes live on landing (docs/development.md)))",
-    "classify.v5: live",
+    "classify.v6: live",
     "split.v1: shadow",
-    "route.v14: off (the config's ceiling; on the ladder: live (owner: decision of 2026-12-02 15:43: an unsure answer leans up to Sonnet, and the hardest work goes to Fable before Opus at its utmost effort; a new compiled version goes live on landing (docs/development.md)))",
-    "directive.v2: live",
+    "route.v15: off (the config's ceiling; on the ladder: live (owner: decision of 2026-12-11 10:29 (issue 101): the judges read this conversation first (HERE) and other places as background (EVERYWHERE), as the context system does; a new compiled version goes live on landing (docs/development.md)))",
+    "directive.v3: live (owner: decision of 2026-12-11 (issue 101): a question is never a standing record, and a record is kept only at 0.75 and up, asked below; a new compiled version goes live on landing (docs/development.md))",
     "onto.v2: off",
     "same_thing.v1: live",
     "two_things.v1: live",
@@ -168,10 +168,10 @@ async fn a_persons_message_is_judged_in_one_request() {
     assert_eq!(seen.len(), 1);
     let q = &seen[0].body["questions"];
     let ids: Vec<&String> = q.as_object().unwrap().keys().collect();
-    assert!(ids.iter().any(|i| *i == "classify.v5/kind"), "{ids:?}");
+    assert!(ids.iter().any(|i| *i == "classify.v6/kind"), "{ids:?}");
     assert!(
-        ids.iter().all(|i| i.starts_with("classify.v5/")),
-        "classify.v5 alone: {ids:?}"
+        ids.iter().all(|i| i.starts_with("classify.v6/")),
+        "classify.v6 alone: {ids:?}"
     );
     // No live tasks: `addressed_task` is not asked.
     assert!(!ids.iter().any(|i| i.ends_with("/addressed_task")));
@@ -179,7 +179,7 @@ async fn a_persons_message_is_judged_in_one_request() {
     let c = &row.data;
     // classify.v4 acts at its bars (the thread question, theseus-rha2).
     assert_eq!(row.kind, "judge.call");
-    assert_eq!(c["pack"], "classify.v5");
+    assert_eq!(c["pack"], "classify.v6");
     assert_eq!(c["mode"], "live");
     assert_eq!(c["point"], "inbound");
     assert_eq!(c["outcome"]["outcome"], "answered", "{c}");
@@ -245,6 +245,42 @@ async fn the_next_messages_state_reads_the_previous_message_and_the_reply() {
     );
     assert_eq!(state["last_reply"], "Done: answer 0.");
     assert_eq!(state["minutes_since_last_message"], 0);
+}
+
+/// Issue 101, part 2: the state's HERE is the place's own conversation, read through the view. The first message
+/// of a place has none and says so (no previous message, no last reply); the third carries the two exchanges
+/// before it, oldest first, both sides, and the previous message and last reply are HERE's newest.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn here_is_the_places_own_conversation_and_a_first_message_borrows_nothing() {
+    let jev = FakeJev::start().unwrap();
+    let r = rig_on(texts(3), Some(&jev), inbound_only);
+    let first = turn(&r.core, None, "Water the tomatoes in the north bed.").await;
+    let rows = until_inbound(&r.core.store, 1).await;
+    let state_of = |row: &LedgerRow| -> Value {
+        let digest = row.data["state"]["sha256"].as_str().unwrap();
+        serde_json::from_str(&std::fs::read_to_string(r.core.store.blobs().path(digest)).unwrap())
+            .unwrap()
+    };
+    let s1 = state_of(&rows[0]);
+    assert_eq!(s1["here"], theseus_judge::builders::HERE_NONE, "{s1}");
+    assert!(s1.get("previous_human_message").is_none() && s1.get("last_reply").is_none());
+    turn(&r.core, Some(&first.session_id), "Now the beans.").await;
+    until_inbound(&r.core.store, 2).await;
+    turn(&r.core, Some(&first.session_id), "and the squash").await;
+    let rows = until_inbound(&r.core.store, 3).await;
+    let s3 = state_of(&rows[2]);
+    let here = s3["here"].as_array().expect("a list");
+    assert_eq!(here.len(), 2, "{s3}");
+    assert_eq!(here[0]["said"], "Water the tomatoes in the north bed.");
+    assert_eq!(here[1]["said"], "Now the beans.");
+    assert_eq!(here[1]["who"], "operator");
+    assert_eq!(here[1]["reply"], "Done: answer 1.");
+    assert_eq!(s3["previous_human_message"], "Now the beans.");
+    assert_eq!(s3["last_reply"], "Done: answer 1.");
+    assert!(
+        s3.get("everywhere").is_none(),
+        "the shared state never carries other places"
+    );
 }
 
 /// The operator's names (`[privacy] sensitive_names`) ride Jev's state as
@@ -491,12 +527,12 @@ async fn the_inbound_batch_asks_classify_v5() {
         .unwrap()
         .keys()
         .collect();
-    assert!(ids.iter().any(|i| *i == "classify.v5/kind"), "{ids:?}");
-    assert!(ids.iter().all(|i| i.starts_with("classify.v5/")), "{ids:?}");
+    assert!(ids.iter().any(|i| *i == "classify.v6/kind"), "{ids:?}");
+    assert!(ids.iter().all(|i| i.starts_with("classify.v6/")), "{ids:?}");
     assert!(
         !ids.iter()
             .any(|i| i.ends_with("/thread") || i.ends_with("/scope")),
         "{ids:?}"
     );
-    assert_eq!(classify[0].data["pack"], "classify.v5");
+    assert_eq!(classify[0].data["pack"], "classify.v6");
 }

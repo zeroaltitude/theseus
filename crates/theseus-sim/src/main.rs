@@ -42,6 +42,7 @@ mod fake_mcp;
 mod fake_model;
 mod history;
 mod jobs;
+mod judge_input_replay;
 mod kernel_sim;
 mod lifecycle;
 mod memsynth;
@@ -183,6 +184,29 @@ enum Cmd {
         #[arg(long, default_value_t = 0.5)]
         max_usd: f64,
     },
+    /// The recorded route judgments of a COPY of a store, each with the state it was asked on and the state the
+    /// inbound builder now builds as of that message (issue 101, part 2: HERE and EVERYWHERE): two
+    /// `jev-probe --replay` input files and a numbers-only meta file in a new 0700 directory. Prints counts only.
+    /// The input files hold the owner's words: working files, deleted after use, never committed.
+    JudgeInputReplay {
+        /// The store directory of a COPY (never the daemon's own: opening it may write).
+        #[arg(long)]
+        store: PathBuf,
+        #[arg(long, default_value_t = 30)]
+        days: u64,
+        /// The route pack whose judgments are replayed.
+        #[arg(long, default_value = "route.v14")]
+        pack: String,
+        /// A new directory for the three files.
+        #[arg(long)]
+        out: PathBuf,
+        /// The config whose `[secrets]` are resolved and scrubbed out of every text read (required).
+        #[arg(long)]
+        config: PathBuf,
+        /// The 1Password service-account token file for those secrets.
+        #[arg(long)]
+        op_token_file: PathBuf,
+    },
     /// A store of the owner's shape, of invented text, for the memory spike's
     /// bench (theseus-xxac7): about 1.6 chunks a node.
     SynthMemory {
@@ -259,7 +283,7 @@ enum Cmd {
         #[arg(long = "say")]
         say: Vec<String>,
         /// Each `--choose QUESTION=OPTION:P` answers that Choice question with
-        /// OPTION at confidence P (`directive.v2/kind=preference:0.93`, theseus-slvl.5's
+        /// OPTION at confidence P (`directive.v3/kind=preference:0.93`, theseus-slvl.5's
         /// live check).
         #[arg(long = "choose")]
         choose: Vec<String>,
@@ -464,10 +488,10 @@ fn main() -> Result<()> {
             let jev = theseus_judge::fake::FakeJev::start()?;
             for c in &choose {
                 let (q, rest) = c.split_once('=').context(
-                    "--choose takes QUESTION=OPTION:P, as directive.v2/kind=preference:0.93",
+                    "--choose takes QUESTION=OPTION:P, as directive.v3/kind=preference:0.93",
                 )?;
                 let (option, p) = rest.rsplit_once(':').context(
-                    "--choose takes QUESTION=OPTION:P, as directive.v2/kind=preference:0.93",
+                    "--choose takes QUESTION=OPTION:P, as directive.v3/kind=preference:0.93",
                 )?;
                 let confidence: f64 = p.parse().context("--choose's P is a confidence")?;
                 jev.script(
@@ -524,6 +548,21 @@ fn main() -> Result<()> {
             );
             Ok(())
         }
+        Cmd::JudgeInputReplay {
+            store,
+            days,
+            pack,
+            out,
+            config,
+            op_token_file,
+        } => judge_input_replay::main(judge_input_replay::Opts {
+            store,
+            days,
+            pack,
+            out,
+            config,
+            op_token_file,
+        }),
         Cmd::SynthStore {
             dir,
             sessions,

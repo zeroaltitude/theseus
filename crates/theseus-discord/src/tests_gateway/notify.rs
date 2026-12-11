@@ -334,7 +334,8 @@ async fn with_a_notices_place_bound_an_fyi_goes_there_and_what_needs_the_owner_s
         "dm-retraction",
     );
     stage(&r, json!({"kind": "retraction", "text": retraction}));
-    let kept = theseus_core::capture::kept_card("dm-kept-standing");
+    let kept =
+        theseus_core::capture::kept_card(theseus_protocol::StandingKind::Fact, "dm-kept-standing");
     stage(
         &r,
         json!({"kind": "standing_card", "text": kept, "card": {"mode": "kept", "id": "std_1"}}),

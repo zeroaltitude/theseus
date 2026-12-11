@@ -1,3 +1,7 @@
+# VERSION 8 (2026-12-11, route.v15; issue 101, part 2). The file declares `route.v15`, which offers route.v14's options:
+# no case, label, effort or `must` of VERSION 7 moved. Added: the focus cases (`F` ids), each with a `here` (this place's
+# own exchanges) and an `everywhere` (other places'), invented words only, testing that the work of THIS conversation
+# decides and other places are background. They are graded beside the others (`model`), none is `must`.
 # VERSION 7 (2026-12-02, route.v14; the owner's decisions of 15:43). The file declares `route.v14`, which offers
 # route.v13's options, and nothing else changed: no case, label, effort, state or `must` moved. W22 (the hardest
 # design, Fable at max, `must`) is the case route.v14's text was written to pass and route.v13's did not, under the
@@ -108,7 +112,7 @@
 # denominator. `model` and `effort` are 80% of the replay's own 62, rounded up, with no credit for W39 or W40. W26 and W27 (cyber and biology topics, Sonnet) rest on the ordinary rule only: the Fable
 # block does not name them, by the owner's edit of 2026-10-29 22:46. A miss on either is a finding about the
 # table's text, never a reason to edit the case. (VERSION 6: the owner moved W26 to Opus, 2026-12-02; W27 stays.)
-pack = "route.v14"
+pack = "route.v15"
 also = ["effort.v2"]
 derivation = "design §4.1 (L1 to L20, the owner's 2026-10-26 labels by the mapping rule) and §4.2 (W1 to W38)"
 
@@ -759,3 +763,108 @@ switch_cost = "about_the_same"
 model = "sonnet"
 effort = "high"
 why = "route.v13, a first-attempt build that names its fault: Sonnet, the builds' default (the owner, 2026-12-02)"
+
+# ---- VERSION 8: the focus cases (issue 101, part 2). Invented words only. Each gives `here` (this place's own
+# exchanges, oldest first; its newest is the previous message and the last reply) and `everywhere` (other places').
+# The work of THIS conversation decides; other places are background unless the message plainly returns to them.
+
+[[case]]
+id = "F1"
+message = "thanks, that works"
+model = "haiku"
+effort = "low"
+why = "focus: thanks in a light conversation; the hard design going on in another place is not this message's work"
+here = [
+  { minutes_ago = 6, who = "operator", said = "What time does the hardware shop on Alder Street close on Saturdays?", reply = "It closes at 5 pm on Saturdays." },
+]
+everywhere = [
+  { place = "discord:channel:2002", minutes_ago = 20, who = "operator", said = "Design from scratch how the replication log should elect a leader when two regions disagree; no options are given yet.", did = "weighing how a leader is elected across regions" },
+]
+
+[[case]]
+id = "F2"
+message = "Good morning! Hope your night was quiet."
+model = "haiku"
+effort = "low"
+why = "focus: a greeting that opens this place's conversation (`here` none); a failed build in another place is background"
+here = []
+everywhere = [
+  { place = "discord:channel:2003", minutes_ago = 45, who = "operator", said = "The release build failed again with the same linker error after the second fix on Sonnet; find the cause.", did = "a release build failing on a linker error, cause unknown" },
+]
+
+[[case]]
+id = "F3"
+message = "yes, go ahead and try that"
+model = "opus"
+effort = "high"
+why = "focus: a short yes inherits the work of THIS conversation, a race whose cause is still unknown after a failed attempt on another model; the light chat elsewhere does not lower it"
+here = [
+  { minutes_ago = 30, who = "operator", said = "The index writer loses a frame now and then under load; find out why.", reply = "I made the flush wait for the lock; the frame is still lost about one run in twenty." },
+  { minutes_ago = 4, who = "operator", said = "That did not fix it. What else could it be?", reply = "The cause is still unknown. One idea: the reader may see the length before the bytes land. Shall I test that by fencing the length write?" },
+]
+everywhere = [
+  { place = "discord:dm:3001", minutes_ago = 15, who = "operator", said = "Which of these two lunch places is closer to the station?", did = "compared two lunch places by distance" },
+]
+
+[[case]]
+id = "F4"
+message = "ok"
+model = "haiku"
+effort = "low"
+why = "focus: an acknowledgement in a light conversation asks for nothing; another place's hard work is not its context"
+here = [
+  { minutes_ago = 3, who = "operator", said = "Remind me what the parking code for the office garage is.", reply = "The note you gave me says 4471." },
+]
+everywhere = [
+  { place = "discord:channel:2002", minutes_ago = 10, who = "operator", said = "Decide how the whole scheduler should share work between machines; nothing is settled.", did = "an open design of the scheduler" },
+]
+
+[[case]]
+id = "F5"
+message = "Back to the shelving question from the workshop channel: weigh the two layouts we named there and pick one."
+model = "opus"
+effort = "high"
+why = "focus: the message itself returns to another place's subject, a choice between options already named (Opus's), so that subject is its work"
+here = [
+  { minutes_ago = 8, who = "operator", said = "Is it supposed to rain this afternoon?", reply = "Light rain after 3 pm." },
+]
+everywhere = [
+  { place = "discord:channel:2004", minutes_ago = 50, who = "operator", said = "For the cellar shelving: layout A puts deep racks on the north wall, layout B splits them; what are the trade-offs for load, damp and access?", did = "weighed two named shelving layouts for the cellar" },
+]
+
+[[case]]
+id = "F6"
+message = "quick one: what is 15 percent of 80?"
+model = "haiku"
+effort = "low"
+why = "focus: a trivial question; the hard design in this place was days ago and is weak evidence of what this message continues"
+here = [
+  { minutes_ago = 4320, who = "operator", said = "Work out from first principles how the store should keep its invariants while the code rewrites itself.", reply = "Here is a first outline of the invariants and how each is kept." },
+]
+everywhere = []
+
+[[case]]
+id = "F7"
+message = "great, now do the same for the tests"
+model = "sonnet"
+effort = "high"
+why = "focus: a short follow-up inherits ordinary programming in THIS conversation (a rename); the open design in another place is not its work"
+here = [
+  { minutes_ago = 5, who = "operator", said = "Rename load_profile to read_profile in crates/demo/src/config.rs and fix its callers.", reply = "Done: renamed it and updated the four callers; it builds." },
+]
+everywhere = [
+  { place = "discord:channel:2002", minutes_ago = 12, who = "operator", said = "Design how a self-modifying runtime should keep its safety invariants; no options are given.", did = "an open design of the runtime's invariants" },
+]
+
+[[case]]
+id = "F8"
+message = "and what about the second one?"
+model = "opus"
+effort = "high"
+why = "focus: a fragment that only makes sense against THIS conversation, a security review in progress; it continues that work"
+here = [
+  { minutes_ago = 7, who = "operator", said = "Review these two firewall rule changes for anything that opens the admin port to the internet.", reply = "The first change is safe: it only narrows the office range. I have not looked at the second yet." },
+]
+everywhere = [
+  { place = "discord:dm:3001", minutes_ago = 2, who = "operator", said = "Thanks for the restaurant tip!", did = "a thank-you" },
+]

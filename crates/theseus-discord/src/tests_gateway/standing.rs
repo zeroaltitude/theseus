@@ -25,7 +25,7 @@ fn heard(r: &Rig, text: &str, band: Band, confidence: f64) -> theseus_core::capt
         said: theseus_core::capture::Said::Everywhere,
         sure_of_scope: true,
         judgment: "jdg_gateway".into(),
-        pack: "directive.v2".into(),
+        pack: "directive.v3".into(),
     };
     heard_as(r, text, &v)
 }
@@ -41,7 +41,7 @@ fn corrected(r: &Rig, text: &str) -> theseus_core::capture::act::Done {
         said: theseus_core::capture::Said::Everywhere,
         sure_of_scope: true,
         judgment: "jdg_gateway".into(),
-        pack: "directive.v2".into(),
+        pack: "directive.v3".into(),
     };
     heard_as(r, text, &v)
 }
@@ -111,10 +111,10 @@ async fn a_kept_card_has_undo_and_an_ask_has_keep_and_the_owners_press_counts() 
         })
     })
     .await;
-    // An unsure one is kept as a sure one is, with its Undo (issue 57).
+    // An unsure one is asked, never kept (issue 101; issue 57 had kept it).
     let unsure = heard(&r, "reply briefly", Band::Confirm, 0.6);
     assert!(
-        matches!(unsure, theseus_core::capture::act::Done::Kept(_)),
+        matches!(unsure, theseus_core::capture::act::Done::Asked(_)),
         "{unsure:?}"
     );
     // A correction said twice is asked: Keep, Keep everywhere is not offered

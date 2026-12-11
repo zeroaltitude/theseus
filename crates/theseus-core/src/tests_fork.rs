@@ -2012,3 +2012,107 @@ async fn a_fork_is_refused_when_an_item_it_holds_has_removals_of_neither_shape()
         refused_for(&r, &sid, &nodes[3].0, &key);
     }
 }
+
+/// Issue 101 part 2 (review round 1, B1): the judges' HERE and EVERYWHERE read through a fork's cut, as the
+/// model's view does. An ancestor's exchange begun after the point is not laid, and the reply of the exchange the
+/// point falls in (written past the point) is not shown. The same store read as no fork is the control.
+#[tokio::test]
+async fn the_judges_here_reads_through_a_forks_cut() {
+    use crate::view::select::glance::{glance, At, Sessions};
+    let r = rig();
+    let (s, nodes) = three_turns(&r).await;
+    let f = fork(&r.core, &s, &nodes[2].0); // "two", before its answer
+    let two = turn_of(&r.core, &nodes[2].0);
+    let place = crate::exchange::exchange(&r.core.store, &two)
+        .unwrap()
+        .unwrap()
+        .place;
+    let look = |sessions: &Sessions| {
+        glance(
+            &r.core.store,
+            &crate::view::permit::Permit::unscoped(),
+            sessions,
+            &At {
+                place: &place,
+                person: Some(crate::exchange::OWNER),
+                turn: None,
+                before: None,
+                now_ms: u64::MAX / 2,
+                here: 6,
+                everywhere: 3,
+            },
+        )
+        .unwrap()
+    };
+    let plain = look(&Sessions::default());
+    let said: Vec<&str> = plain.here.iter().map(|x| x.said.as_str()).collect();
+    assert_eq!(
+        said,
+        ["one", "two", "three"],
+        "the control: no fork, every exchange"
+    );
+    assert!(plain.here[1].reply.is_some(), "the control: two's answer");
+    let cut = crate::fork::cut::Cut::of(&r.core.store, &f.session_id).unwrap();
+    let forked = look(&Sessions::with_cut(cut));
+    let said: Vec<&str> = forked.here.iter().map(|x| x.said.as_str()).collect();
+    assert!(
+        !said.contains(&"three"),
+        "an exchange begun after the point: {said:?}"
+    );
+    let at_point = forked
+        .here
+        .iter()
+        .find(|x| x.said == "two")
+        .expect("the point's exchange");
+    assert_eq!(at_point.reply, None, "its answer came after the point");
+}
+
+/// Issue 101 part 2 (review round 1, B4): as of a past message, HERE shows only what was written before it (no
+/// later exchange, no reply written after it), and a place whose `/new` mark was set after it is an error, never
+/// read as a first message.
+#[tokio::test]
+async fn the_judges_here_as_of_a_message_holds_nothing_written_after_it() {
+    use crate::view::select::glance::{glance, At, Sessions};
+    use crate::view::timeline::Cursor;
+    let r = rig();
+    let (_s, nodes) = three_turns(&r).await;
+    let two = turn_of(&r.core, &nodes[2].0);
+    let ex = crate::exchange::exchange(&r.core.store, &two)
+        .unwrap()
+        .unwrap();
+    let (_, ask) = r.core.store.get_node(&nodes[2].0).unwrap().unwrap();
+    // Just after two's message was written, before its answer.
+    let cut_ms = ask.created_at_ms + 1;
+    let at = |before: u64| At {
+        place: &ex.place,
+        person: Some(crate::exchange::OWNER),
+        turn: None,
+        before: Some(Cursor {
+            at_ms: before,
+            turn_id: "turn_zzzz".into(),
+        }),
+        now_ms: before,
+        here: 6,
+        everywhere: 3,
+    };
+    let unscoped = crate::view::permit::Permit::unscoped();
+    let g = glance(&r.core.store, &unscoped, &Sessions::default(), &at(cut_ms)).unwrap();
+    let said: Vec<&str> = g.here.iter().map(|x| x.said.as_str()).collect();
+    assert_eq!(said, ["one", "two"], "nothing begun after the message");
+    assert!(g.here[0].reply.is_some(), "one's answer came before");
+    assert_eq!(g.here[1].reply, None, "two's answer came after the message");
+    assert_eq!(
+        g.here[1].end_ms, None,
+        "nor had two ended then: its age is its start's"
+    );
+    // A `/new` set after the message: the store keeps only the newest mark, so HERE then is not known.
+    let mark = crate::view::Pos {
+        at_ms: cut_ms + 10,
+        id: "turn_mark".into(),
+    };
+    r.core
+        .store
+        .append(&[crate::ladder::new_mark_record(&ex.place, &mark).unwrap()])
+        .unwrap();
+    assert!(glance(&r.core.store, &unscoped, &Sessions::default(), &at(cut_ms)).is_err());
+}

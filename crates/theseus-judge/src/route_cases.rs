@@ -171,6 +171,12 @@ pub struct CaseState {
     pub task_models: Vec<String>,
     /// The live tasks beside the message (`work.v1`'s state); none for most cases.
     pub live_tasks: Vec<crate::builders::TaskInput>,
+    /// HERE (issue 101, part 2; the focus cases): this place's own exchanges, oldest first, whose newest gives
+    /// the state its `previous_human_message` and `last_reply` as the daemon's does; `Some` of none is the
+    /// place's first message. `None` (every case before VERSION 8) builds the state those cases always had.
+    pub here: Option<Vec<crate::builders::HereLine>>,
+    /// EVERYWHERE: other places' exchanges, oldest first.
+    pub everywhere: Vec<crate::builders::ElsewhereLine>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -187,7 +193,7 @@ pub struct Case {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CaseSet {
-    /// The pack the file is written for (`route.v14`).
+    /// The pack the file is written for (`route.v15`).
     pub pack: String,
     pub cases: Vec<Case>,
 }
@@ -230,6 +236,9 @@ struct FileCase {
     task_models: Vec<String>,
     #[serde(default)]
     live_tasks: Vec<FileTask>,
+    here: Option<Vec<crate::builders::HereLine>>,
+    #[serde(default)]
+    everywhere: Vec<crate::builders::ElsewhereLine>,
     model: Option<String>,
     effort: Option<String>,
     work: Option<String>,
@@ -416,6 +425,8 @@ fn state_of(c: &FileCase, d: &FileDefaults) -> Result<CaseState, String> {
                 state: t.state.clone(),
             })
             .collect(),
+        here: c.here.clone(),
+        everywhere: c.everywhere.clone(),
     })
 }
 
@@ -441,7 +452,8 @@ pub fn declared_pack(text: &str) -> Result<String, String> {
 /// otherwise (W8 and W26 Opus, by the owner's word; W11 and W14 Sonnet) and puts its efforts on `effort.v2`'s
 /// three levels; every label is still an option of the versions before it, which read it to be compared with
 /// it, as `effort.v1` reads `effort.v2`'s labels through the file's `also` key. `route.v14` (the owner,
-/// 2026-12-02 15:43) offers route.v13's options, so the file declares it with no label moved.
+/// 2026-12-02 15:43) offers route.v13's options, so the file declares it with no label moved, and so does
+/// `route.v15` (issue 101, part 2), which adds the focus cases (`F` ids, with `here` and `everywhere`).
 fn read_as(written: &str, pack: &str) -> bool {
     const SETS: [&[&str]; 2] = [
         &[
@@ -450,6 +462,7 @@ fn read_as(written: &str, pack: &str) -> bool {
             "route.v12",
             "route.v13",
             "route.v14",
+            "route.v15",
         ],
         &["effort.v1", "effort.v2"],
     ];
@@ -545,6 +558,18 @@ pub fn input(case: &Case) -> crate::builders::InboundInput {
         },
     );
     input.live_tasks = s.live_tasks.clone();
+    // HERE as the daemon fills it (`judge::inbound::focus` in the core): the newest exchange is the previous
+    // message and the last reply, and the minutes since are its age.
+    if let Some(here) = &s.here {
+        input.previous_human_message = here.last().map(|l| l.said.clone());
+        input.last_reply = here.iter().rev().find_map(|l| l.reply.clone());
+        input.minutes_since_last_message = here.last().map(|l| l.minutes_ago);
+        input.here = Some(Box::new(crate::builders::HereInput {
+            lines: here.clone(),
+            unread: false,
+        }));
+    }
+    input.everywhere = s.everywhere.clone();
     input
 }
 

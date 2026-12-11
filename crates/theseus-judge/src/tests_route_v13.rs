@@ -191,7 +191,7 @@ fn state(pack: &str, i: &InboundInput) -> serde_json::Value {
 fn the_route_and_effort_states_carry_the_objective_and_the_route_the_previous_turn() {
     let mut f = facts();
     let plain = route_input("yes please", "discord_dm", f.clone());
-    for pack in ["route.v14", "effort.v2"] {
+    for pack in ["route.v15", "effort.v2"] {
         let v = state(pack, &plain);
         assert!(v.get("objective").is_none(), "{pack}: {v}");
     }
@@ -203,7 +203,7 @@ fn the_route_and_effort_states_carry_the_objective_and_the_route_the_previous_tu
         failed: true,
     }));
     let task = route_input("try it again", "task", f);
-    for pack in ["route.v14", "effort.v2"] {
+    for pack in ["route.v15", "effort.v2"] {
         let v = state(pack, &task);
         assert_eq!(
             v["objective"], "Rename `cn_profiles` across the crate",
@@ -216,12 +216,12 @@ fn the_route_and_effort_states_carry_the_objective_and_the_route_the_previous_tu
         );
     }
     let mut thread = route_input("go on", "discord_thread", facts());
-    thread.thread_now = Some(ThreadNow {
+    thread.thread_now = Some(Box::new(ThreadNow {
         title: "pr round".into(),
         goal: "Land the fix for the join queue.\nThen the docs.".into(),
         turns: Vec::new(),
-    });
-    for pack in ["route.v14", "effort.v2"] {
+    }));
+    for pack in ["route.v15", "effort.v2"] {
         assert_eq!(
             state(pack, &thread)["objective"],
             "Land the fix for the join queue.",

@@ -1,17 +1,28 @@
 //! Capture (theseus-slvl.5; the personality north star, theseus-slvl): the
 //! owner's words become standing records without a command.
 //!
-//! `directive.v2` rides the inbound request (`judge::inbound`, batched with
-//! `classify.v1` and `role.v1`: no call of its own) for the owner's own
+//! `directive.v3` rides the inbound request (`judge::inbound`, batched with
+//! the classify and route packs: no call of its own) for the owner's own
 //! messages in a place only the owner writes in. Its verdict is acted on here,
-//! off the turn's path, by bands (the owner's, 2026-10-13: killer OD5):
+//! off the turn's path, by bands (the owner's, 2026-10-13: killer OD5; the act
+//! bar moved to 0.75 on 2026-12-11, issue 101):
 //!
-//! - **0.50 and up**: a preference, a fact or a correction is kept as a
-//!   standing record (source `capture:<node>`), with a notice and an undo
-//!   (issue 57: the owner asked for approvals only where an act is dangerous
-//!   and cannot be undone, and `standing.revoke` ends the record). Its scope
-//!   is the one Jev judged when it is sure of it, else where the words were
-//!   said (a Discord place, else the session).
+//! - **the act band, 0.75 and up**: a preference, a fact or a correction is
+//!   kept as a standing record (source `capture:<node>`), with a notice that
+//!   names what was kept and an undo (`standing.revoke` ends the record). Its
+//!   scope is the one Jev judged when it is sure of it, else where the words
+//!   were said (a Discord place, else the session).
+//! - **the confirm band, 0.50 to 0.75**: asked (keep, keep everywhere, or not
+//!   this), never kept. Issue 57 had made this band keep as well: the owner
+//!   asks for approvals only where an act is dangerous and cannot be undone,
+//!   and a record has an undo. Issue 101 takes that back for this band only.
+//!   On 2026-12-11 every record kept below the act bar in a review of the
+//!   live ones was wrong: a question kept as a preference at 0.54, a request
+//!   for one lookup kept as a fact, a fragment of the conversation kept as a
+//!   preference. Each wrong record shapes every later answer until he finds
+//!   and revokes it. The owner: "75% or above seems right". A record below
+//!   the bar costs him one press to keep, and one he never wanted costs him
+//!   nothing.
 //! - **below 0.50**: nothing, except a correction said twice in a week
 //!   (their words overlap), which is asked (keep, keep everywhere, or not
 //!   this) even though each was below the band.
@@ -53,7 +64,7 @@ pub mod words;
 use state::State;
 
 /// The pack, by root name.
-pub const PACK: &str = "directive.v2";
+pub const PACK: &str = "directive.v3";
 
 /// The key of a kept record's `standing.captured` row: its judgment's label
 /// finds its pack there while the judge's sink has not written the judgment's
@@ -73,7 +84,7 @@ pub fn owner_alone(class: PlaceClass, place: Option<&str>) -> bool {
     class == PlaceClass::Private && place.is_none_or(|p| p.starts_with("discord:dm:"))
 }
 
-/// What the owner said, as `directive.v2`'s `kind` named it.
+/// What the owner said, as the directive pack's `kind` named it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Heard {
     Nothing,
@@ -115,7 +126,7 @@ pub enum Said {
     Unsure,
 }
 
-/// `directive.v2`'s judgment, read.
+/// The directive pack's judgment, read.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Verdict {
     pub heard: Heard,
@@ -127,7 +138,7 @@ pub struct Verdict {
     /// The scope answer reached the act band.
     pub sure_of_scope: bool,
     pub judgment: String,
-    /// The pack version that judged (`directive.v2`, or a learned one).
+    /// The pack version that judged (`directive.v3`, or a learned one).
     pub pack: String,
 }
 
@@ -185,8 +196,7 @@ pub enum Plan {
     Nothing,
     /// Keep it, with a notice and an undo.
     Keep(StandingKind),
-    /// Ask the owner: `why` is `order` or `twice` (an ask kept from an earlier
-    /// build may say `unsure`).
+    /// Ask the owner: `why` is `order`, `unsure` (the confirm band) or `twice`.
     Ask {
         kind: StandingKind,
         why: &'static str,
@@ -225,14 +235,18 @@ pub fn decide(
         {
             return Plan::Nothing;
         }
-        // The act and the confirm band alike: kept, with a notice and an
-        // undo; an order is asked at either (issue 57).
-        return match k {
-            StandingKind::Order => Plan::Ask {
+        // Kept only in the act band, with a notice and an undo; asked in the
+        // confirm band (issue 101); an order is asked at either (issue 57).
+        return match (k, v.band) {
+            (StandingKind::Order, _) => Plan::Ask {
                 kind: k,
                 why: "order",
             },
-            _ => Plan::Keep(k),
+            (_, Band::Act) => Plan::Keep(k),
+            _ => Plan::Ask {
+                kind: k,
+                why: "unsure",
+            },
         };
     }
     // Below the band, only a correction counts, and only if it is said twice.
@@ -300,12 +314,20 @@ pub fn kept_line(kind: StandingKind, scope: &StandingScope, surface: &str, line:
     )
 }
 
-/// The DM's card for a kept record (theseus-x8b9k): its line under the head.
-pub fn kept_card(line: &str) -> String {
+/// The DM's card for a kept record (theseus-x8b9k): its line under the head,
+/// which names what was kept (issue 101).
+pub fn kept_card(kind: StandingKind, line: &str) -> String {
     crate::owner_note::note(
         crate::owner_note::Kind::Fyi,
-        "Kept your words as a standing record",
-        "Theseus read your message as an order, a preference or a fact to keep",
+        &format!("Kept your words as a standing {}", kind.name()),
+        &format!(
+            "Theseus read your message as {} {} to keep from now on",
+            match kind {
+                StandingKind::Order => "an",
+                _ => "a",
+            },
+            kind.name()
+        ),
         line,
     )
 }
@@ -333,7 +355,7 @@ pub fn ask_line(kind: StandingKind, scope: &StandingScope, why: &str, line: &str
             scope_words(scope)
         ),
         _ => format!(
-            "📌 Keep as a standing {} {}?",
+            "📌 Keep as a standing {} {}? I was not sure enough to keep it without asking.",
             kind.name(),
             scope_words(scope)
         ),
