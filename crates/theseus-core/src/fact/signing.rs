@@ -68,8 +68,8 @@ impl Fact for SigningSigned<'_> {
 /// The door refused a request (`signing.refused`): its command word, its first argument only when
 /// that is a word of the protocol's own (`signing::filter::Refused`: a `GETINFO` or `SCD`
 /// subcommand, never a keygrip, a cache id or data), the asking process, and the job it runs under
-/// when one of this daemon's job wrappers is among its ancestors (the wrapper's correlation id,
-/// which `tool.job_started` names with its session). Issue 102: the 05:33 refusals kept only
+/// when one of this daemon's live job wrappers is among its ancestors (by the daemon's own registry
+/// of the wrappers it spawned: the correlation id, which `tool.job_started` names with its session). Issue 102: the 05:33 refusals kept only
 /// `GETINFO`, and which `GETINFO` could not be told.
 pub struct SigningRefused<'a> {
     pub request: &'a str,

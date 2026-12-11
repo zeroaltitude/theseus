@@ -430,9 +430,15 @@ fn two_first_drawings_of_a_card_get_the_same_frozen_card() {
         })
     };
     entered_rx.recv().unwrap();
+    let called = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let second = {
-        let (store, b) = (store.clone(), card("B"));
-        std::thread::spawn(move || freeze(&store, "act_1", move || b))
+        let (store, b, called) = (store.clone(), card("B"), called.clone());
+        std::thread::spawn(move || {
+            freeze(&store, "act_1", move || {
+                called.store(true, std::sync::atomic::Ordering::SeqCst);
+                b
+            })
+        })
     };
     std::thread::sleep(std::time::Duration::from_millis(100));
     release_tx.send(()).unwrap();
@@ -444,4 +450,8 @@ fn two_first_drawings_of_a_card_get_the_same_frozen_card() {
         "the second drawing gets the first's card"
     );
     assert_eq!(card_of(&store, "act_1"), Some(card("A")));
+    assert!(
+        !called.load(std::sync::atomic::Ordering::SeqCst),
+        "the losing drawing never makes a candidate"
+    );
 }
