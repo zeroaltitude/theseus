@@ -76,8 +76,10 @@ async fn chat_filing() -> (Rig, String) {
     (r, rs[0].1.clone())
 }
 
-/// The FYI notes staged to the operator: an announcement told only (`notice`), or one with its
-/// undo (`told`, `owner_note::told`), as bodies, each with its post's id as `post`.
+/// The FYI notes staged to the operator: one told only (`notice`), or one with its undo (`told`,
+/// `owner_note::told`), as bodies, each with its post's id as `post`. Both are said in the owner's
+/// turn, so both are conversational (`"announce": false`, issue 100: they stay in his DM; the
+/// `notice` announced before).
 pub(super) fn notes(core: &Core) -> Vec<Value> {
     core.outbox
         .open_for(crate::outbox::OPERATOR_TARGET)
@@ -88,8 +90,8 @@ pub(super) fn notes(core: &Core) -> Vec<Value> {
             b
         })
         .filter(|b| {
-            (b["kind"] == "notice" && b[crate::outbox::ANNOUNCE_KEY] == true)
-                || b["kind"] == crate::owner_note::told::KIND
+            (b["kind"] == "notice" || b["kind"] == crate::owner_note::told::KIND)
+                && crate::outbox::conversational(b)
         })
         .filter(|b| {
             b["text"]

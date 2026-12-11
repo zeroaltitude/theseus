@@ -123,7 +123,7 @@ impl Core {
                 // The notice of the join ("installed and running") waited for this.
                 let noticed = self.self_installed_as(&p.merge);
                 if !matches!(noticed, Ok(Some(_))) {
-                    self.root_tell(format!(
+                    self.root_announce(format!(
                         "Theseus is back, running the change it joined ({what}, {c8}).",
                         what = p.what,
                         c8 = super::short(&p.merge)

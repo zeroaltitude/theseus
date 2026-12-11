@@ -202,20 +202,17 @@ async fn noticed_rig(notify: bool) -> Rig {
     .await
 }
 
-/// With a notices place bound the note goes there, not to the DM, and the
-/// owner's Undo there (a private place) counts; with none bound it is in the
-/// DM, as every FYI was.
+/// Issue 100 (the owner, 2026-12-11: keep "the actual channel to the conversation"): a told note
+/// is an act done in his turn, so it stays in his DM with its Undo whether or not a notices place is
+/// bound (it went to the notices place before), and his Undo there counts.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_told_note_goes_to_the_notices_place_when_one_is_bound_and_else_to_the_dm() {
+async fn a_told_note_stays_in_the_dm_whether_or_not_a_notices_place_is_bound() {
     for notify in [true, false] {
         let r = noticed_rig(notify).await;
         let (id, post) = ordered(&r);
         let custom = format!("told:undo:{post}");
         let has = |m: &Msg| m.buttons.iter().any(|b| b.custom_id == custom);
-        let (to, not) = match notify {
-            true => (NOTICES, ANA_DM),
-            false => (ANA_DM, NOTICES),
-        };
+        let (to, not) = (ANA_DM, NOTICES);
         r.until_on(&[to], "the note", || r.posted(to).iter().any(has))
             .await;
         assert!(

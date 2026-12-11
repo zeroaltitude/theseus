@@ -200,8 +200,10 @@ impl Core {
     fn tell_dropped(&self, a: &Action, purpose: &str, text: &str, mut records: Vec<NewRecord>) {
         let mut post = None;
         if self.runner.place_rule.owner_dm_bound() {
+            // A scheduled run's news, asking nothing: an announcement (issue 100).
             let body = json!({"kind": "notice", "text": text, "quiet": true,
-                              "purpose": purpose, "correlation_id": a.correlation_id});
+                              "purpose": purpose, "correlation_id": a.correlation_id,
+                              crate::outbox::ANNOUNCE_KEY: true});
             match self.outbox.stage_to_operator(Some(&a.session_id), body) {
                 Ok((p, more)) => {
                     records.extend(more);

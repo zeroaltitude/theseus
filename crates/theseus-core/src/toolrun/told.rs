@@ -87,7 +87,11 @@ impl ToolRuntime {
         };
         let posted = tc
             .outbox
-            .to_operator(Some(tc.session_id), json!({"kind": "notice", "text": text}));
+            // Born of his turn: the conversation's, in his DM (issue 100).
+            .to_operator(
+                Some(tc.session_id),
+                json!({"kind": "notice", "text": text, crate::outbox::ANNOUNCE_KEY: false}),
+            );
         if let Err(e) = posted {
             tracing::warn!(tool = tool.name(), error = %format!("{e:#}"), "the owner's note of a told call was not written");
         }

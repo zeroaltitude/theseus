@@ -44,8 +44,9 @@ pub fn gap_of(g: theseus_store::IndexGap) -> LedgerGap {
 pub fn notice_text(g: &LedgerGap) -> String {
     let l = crate::wake::local(g.since_ms);
     let n = g.batches_since;
+    // An FYI: no caller was refused, and the watcher found it on its own (issue 100).
     note(
-        Kind::Alert,
+        Kind::Fyi,
         &format!("Rule \"{RULE}\" refused a checkpoint"),
         &format!(
             "An index write failed at {} {} after its frames synced, and {n} batch{} {} reached the log since: {}",

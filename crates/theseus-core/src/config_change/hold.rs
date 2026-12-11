@@ -339,8 +339,11 @@ pub(crate) fn tell(holds: &Holds, tc: &TurnCtx<'_>, freeze: bool, name: &str) {
 pub(crate) fn tell_owner(tc: &TurnCtx<'_>, text: &str, tool: &str) {
     match tc
         .outbox
-        .stage_to_operator(Some(tc.session_id), json!({"kind": "notice", "text": text}))
-    {
+        // Born of his turn: the conversation's, in his DM (issue 100).
+        .stage_to_operator(
+            Some(tc.session_id),
+            json!({"kind": "notice", "text": text, crate::outbox::ANNOUNCE_KEY: false}),
+        ) {
         Ok((post, records)) => {
             for r in records {
                 if let Err(e) = tc.store.defer(r) {

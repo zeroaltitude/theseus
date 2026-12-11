@@ -141,7 +141,11 @@ pub fn stage(
         b => format!("{b}\n{undo_line}"),
     };
     let text = note(Kind::Fyi, title, by, &body);
-    outbox.stage_to_operator(session, json!({"kind": "told", "text": text, "undo": undo}))
+    // An act done in his turn, with its Undo: the conversation's, in his DM (issue 100).
+    outbox.stage_to_operator(
+        session,
+        json!({"kind": "told", "text": text, "undo": undo, crate::outbox::ANNOUNCE_KEY: false}),
+    )
 }
 
 /// A note's text and its undo, by its post's id: none for any other post.

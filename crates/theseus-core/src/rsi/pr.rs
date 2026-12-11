@@ -355,11 +355,13 @@ impl Board {
     }
 }
 
-/// The body of a self build's notice: quiet, or for the halt a `self_halt` post that pings.
+/// The body of a self build's notice: quiet and an announcement (the loop's own news, asking
+/// nothing; issue 100), or for the halt a `self_halt` post that pings in the DM.
 pub(super) fn notice_body(halt: bool, text: String) -> serde_json::Value {
     match halt {
         true => json!({"kind": "self_halt", "text": text}),
-        false => json!({"kind": "notice", "text": text, "quiet": true}),
+        false => json!({"kind": "notice", "text": text, "quiet": true,
+                        crate::outbox::ANNOUNCE_KEY: true}),
     }
 }
 

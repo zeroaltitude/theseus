@@ -296,7 +296,7 @@ impl Core {
                     *tested,
                     self.cfg.self_improve.install.standing_ok(),
                 );
-                self.write_with_notice(&f, text);
+                self.write_with_notice(&f, text, false);
             }
             Cause::Veto { by, place, dropped } => {
                 let f = SelfVetoed {
@@ -309,17 +309,25 @@ impl Core {
                     dropped: *dropped,
                 };
                 let text = vetoed_text(j, revert);
-                self.write_with_notice(&f, text);
+                // The answer to his own veto: the conversation's, in his DM (issue 100).
+                self.write_with_notice(&f, text, true);
             }
         }
     }
 
-    fn write_with_notice<F: crate::fact::Fact>(&self, fact: &F, text: String) {
+    fn write_with_notice<F: crate::fact::Fact>(
+        &self,
+        fact: &F,
+        text: String,
+        conversational: bool,
+    ) {
         let rec = self.rec(None);
+        let mut body = json!({"kind": "self_join", "text": text});
+        if conversational {
+            body[crate::outbox::ANNOUNCE_KEY] = false.into();
+        }
         let staged = (|| -> Result<_> {
-            let (post, mut frame) = self
-                .outbox
-                .stage_to_operator(None, json!({"kind": "self_join", "text": text}))?;
+            let (post, mut frame) = self.outbox.stage_to_operator(None, body)?;
             frame.push(rec.row(fact)?);
             self.store.append(&frame)?;
             self.outbox.posted(&post);
@@ -452,8 +460,9 @@ pub(crate) fn reverted_text(
             ""
         },
     );
+    // An FYI: the loop's own act, on its own signal, asking nothing (issue 100).
     crate::owner_note::note(
-        crate::owner_note::Kind::Alert,
+        crate::owner_note::Kind::Fyi,
         "Theseus reverted its own change",
         &format!("the {signal} signal turned red within {window} h of the join"),
         &body,

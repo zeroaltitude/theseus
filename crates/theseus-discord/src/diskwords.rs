@@ -29,7 +29,8 @@ pub(crate) fn disk_note(body: &Value) -> String {
                 &warns,
                 "Jobs run again.",
             ),
-            _ => note(Kind::Alert, "The disk is low", &warns, ""),
+            // An FYI: a warning that stops nothing (issue 100); below the floor stays an Alert.
+            _ => note(Kind::Fyi, "The disk is low", &warns, ""),
         },
         _ => note(Kind::Fyi, "The disk is back to normal", &facts, ""),
     }
