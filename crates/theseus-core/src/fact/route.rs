@@ -383,7 +383,7 @@ mod tests {
         );
         let bare = row_with(None);
         assert!(bare.get("model_probabilities").is_none());
-        let mut with = row.clone();
+        let mut with = row;
         with.as_object_mut().unwrap().remove("model_probabilities");
         assert_eq!(
             serde_json::to_string(&with).unwrap(),

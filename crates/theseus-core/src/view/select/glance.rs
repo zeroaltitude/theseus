@@ -149,8 +149,10 @@ pub fn glance(store: &Store, gate: &dyn Gate, sessions: &Sessions, at: &At<'_>) 
     };
     let base = crate::ladder::view::StoreLadder(store);
     let ladder = OnceLadder::new(&base);
-    let mut sizes = crate::config::context::Sizes::default();
-    sizes.everywhere = at.everywhere;
+    let sizes = crate::config::context::Sizes {
+        everywhere: at.everywhere,
+        ..Default::default()
+    };
     let src = Sources {
         gate,
         exchanges: &sources,

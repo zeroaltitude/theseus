@@ -138,6 +138,9 @@ pub(super) fn is_onto(pack: &Pack) -> bool {
 /// task's checkpoints).
 pub const ODDS_KEPT: usize = 512;
 
+/// One `model` answer's probabilities: each option and its number, in the question's order.
+pub type Odds = Vec<(String, f64)>;
+
 /// Every option's probability of a route judgment's `model` answer, in the question's order: what Jev
 /// answered, whatever the bars did with it.
 pub fn model_odds(j: &theseus_judge::Judgment) -> Option<Vec<(String, f64)>> {

@@ -254,7 +254,7 @@ pub struct JudgeService {
     /// the newest [`inbound::ODDS_KEPT`]: what `route.decided` copies beside its pick (issue 101, part 2), so
     /// "why this model?" is answered from the ledger alone. In memory, as `late` is: the judgment's own row
     /// holds the same numbers durably, and a row whose judgment fell out of this list says none.
-    odds: Mutex<std::collections::VecDeque<(String, Vec<(String, f64)>)>>,
+    odds: Mutex<std::collections::VecDeque<(String, inbound::Odds)>>,
     /// Turns whose message `classify.v3` found to be deferrable work, each
     /// with its brief, until the turn's reply takes it; and the replies
     /// written before their batch landed (theseus-bh3t.5, `offer.rs`).
