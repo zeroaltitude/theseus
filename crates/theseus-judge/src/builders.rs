@@ -1498,7 +1498,7 @@ pub(crate) mod tests {
         assert_eq!(c.state.json, r.state.json);
         assert_eq!(c.state.sha256, r.state.sha256);
         // classify.v3 and the route packs ride the same request, as does
-        // directive.v1 and v2 (theseus-slvl.5): the same state, byte for byte.
+        // directive.v1, v2 and v3 (theseus-slvl.5): the same state, byte for byte.
         let cp = crate::pack::retired("classify.v2").unwrap();
         let (_, c3) = prepared("classify.v3");
         assert_eq!(c.state.json, c3.state.json, "classify.v3");
@@ -1509,6 +1509,7 @@ pub(crate) mod tests {
             "route.v8",
             "directive.v1",
             "directive.v2",
+            "directive.v3",
         ] {
             let (rp, ro) = prepared(route);
             assert_eq!(c.state.json, ro.state.json, "{route}");

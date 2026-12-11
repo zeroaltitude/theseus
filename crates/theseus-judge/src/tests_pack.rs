@@ -831,6 +831,15 @@ fn the_six_packs_ask_what_the_design_says() {
             ],
         ),
         (
+            "directive.v3",
+            &[
+                "Inbound Inbound None Capture",
+                "kind Choice decides [none order preference fact correction]",
+                "scope Choice [session place everywhere unsure]",
+                "rollback [labels_per_day]",
+            ],
+        ),
+        (
             "continue.v1",
             &[
                 "Compile Continue Append None",
@@ -988,9 +997,11 @@ fn the_six_packs_ask_what_the_design_says() {
         assert_eq!(p.jev_model, "jev-1.13.0", "{name}");
         assert_eq!(p.sample, 1.0, "{name}: Q16 samples every event");
         // Conservative, but for `directive.v1`, whose bands the owner set:
-        // keep at 0.80, ask from 0.50 (2026-10-13, killer OD5).
+        // keep at 0.80, ask from 0.50 (2026-10-13, killer OD5); and v3, keep
+        // at 0.75 (the owner, 2026-12-11, issue 101: "75% or above seems right").
         let bands = match *name {
             "directive.v1" | "directive.v2" => (0.80, 0.50),
+            "directive.v3" => (0.75, 0.50),
             _ => (0.90, 0.60),
         };
         for q in &p.questions {
@@ -1098,6 +1109,11 @@ fn the_six_packs_ask_what_the_design_says() {
         "directive.v2 keeps v1's rules"
     );
     assert_eq!(
+        rules("directive.v3"),
+        rules("directive.v1"),
+        "directive.v3 keeps v1's rules"
+    );
+    assert_eq!(
         rules("directive.v1"),
         vec![RollbackRule::LabelsPerDay {
             label: "wrong capture".into(),
@@ -1122,10 +1138,10 @@ fn the_loaders_rules_hold_on_all_the_packs() {
     let six: Vec<&(&str, &str)> = EMBEDDED.iter().filter(|(f, _)| *f != "probe.v1").collect();
     assert_eq!(
         six.len(),
-        31,
+        32,
         "loop.v2, security.v3, security.v4, security.v5, classify.v5, categorize.v1, rerank.v1, \
          route.v14, effort.v2, work.v1, citation.v1, people.v1, people_seen.v1, compare.v1, \
-         heard.v1, directive.v2, onto.v2, same_thing.v1, two_things.v1, same_kind.v1, name_it.v1, \
+         heard.v1, directive.v2, directive.v3, onto.v2, same_thing.v1, two_things.v1, same_kind.v1, name_it.v1, \
          families.v1, content.v4, split.v1, undo.v3, delay.v1, defcon.v1, precedence.v1, \
          allow_said.v1, task_words.v1 and call_kind.v1 (the versions issue 44 retired are under \
          packs/retired/)"

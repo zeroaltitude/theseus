@@ -49,7 +49,10 @@ pub const EMBEDDED: &[(&str, &str)] = &[
     ("security.v4", include_str!("../packs/security.v4.toml")),
     ("security.v5", include_str!("../packs/security.v5.toml")),
     ("classify.v5", include_str!("../packs/classify.v5.toml")),
+    // v2 stays for its stored judgments; v3 is capture's since issue 101 (a question is no standing record, the act
+    // bar at 0.75).
     ("directive.v2", include_str!("../packs/directive.v2.toml")),
+    ("directive.v3", include_str!("../packs/directive.v3.toml")),
     ("categorize.v1", include_str!("../packs/categorize.v1.toml")),
     ("rerank.v1", include_str!("../packs/rerank.v1.toml")),
     ("route.v14", include_str!("../packs/route.v14.toml")),
