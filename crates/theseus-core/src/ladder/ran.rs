@@ -298,6 +298,7 @@ pub fn mask_argv(argv: &[String], scrubber: &Scrubber) -> String {
             continue;
         }
         let attached = (a.len() > 2 && !a.starts_with("--"))
+            // plain cut: a short flag's two ASCII bytes; `get` is None off a character boundary
             .then(|| a.get(..2).zip(a.get(2..)))
             .flatten();
         if let Some((flag, v)) = attached {
