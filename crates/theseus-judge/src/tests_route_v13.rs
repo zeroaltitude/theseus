@@ -216,11 +216,11 @@ fn the_route_and_effort_states_carry_the_objective_and_the_route_the_previous_tu
         );
     }
     let mut thread = route_input("go on", "discord_thread", facts());
-    thread.thread_now = Some(ThreadNow {
+    thread.thread_now = Some(Box::new(ThreadNow {
         title: "pr round".into(),
         goal: "Land the fix for the join queue.\nThen the docs.".into(),
         turns: Vec::new(),
-    });
+    }));
     for pack in ["route.v15", "effort.v2"] {
         assert_eq!(
             state(pack, &thread)["objective"],

@@ -117,7 +117,7 @@ fn fewer_than_two_personas_ask_nothing() {
 fn a_thread_adds_its_title_goal_and_last_three_turns() {
     let p = crate::pack::retired("route.v5").unwrap();
     let mut i = input();
-    i.thread_now = Some(thread());
+    i.thread_now = Some(Box::new(thread()));
     let prepared = prepare(&p, &Input::Inbound(i), &NoScrub).unwrap();
     let v = prepared.state.value();
     assert_eq!(v["thread_title"], "pr round");
@@ -156,7 +156,7 @@ fn the_state_stays_within_its_cap_and_carries_no_persona_file() {
         .collect();
     let mut t = thread();
     t.turns[4].said = "long words ".repeat(400);
-    i.thread_now = Some(t);
+    i.thread_now = Some(Box::new(t));
     let prepared = prepare(&p, &Input::Inbound(i), &NoScrub).unwrap();
     assert!(prepared.state.tokens <= p.state_cap_tokens);
     let q = p

@@ -97,14 +97,14 @@ fn the_acting_route_pack_asks_no_seal_and_no_personal_in_a_threads_session() {
             card: "A specialist.".into(),
         })
         .collect();
-    i.thread_now = Some(ThreadNow {
+    i.thread_now = Some(Box::new(ThreadNow {
         title: "pr round".into(),
         goal: "Land the fix.".into(),
         turns: vec![TurnInput {
             said: "first words".into(),
             answered_by: None,
         }],
-    });
+    }));
     let asked = |p: &Pack| {
         let prepared = prepare(p, &Input::Inbound(i.clone()), &crate::state::NoScrub).unwrap();
         let mut ids: Vec<String> = p.ask(&prepared.dynamic).into_iter().map(|a| a.id).collect();

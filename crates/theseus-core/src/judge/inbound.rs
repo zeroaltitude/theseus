@@ -1005,24 +1005,26 @@ pub fn input(nodes: &[Node], msg: &Inbound, live_tasks: Vec<TaskInput>) -> Inbou
         personas: msg.persona.personas.clone(),
         speaker: msg.persona.speaker.clone(),
         categories: msg.persona.categories.clone(),
-        thread_now: msg.persona.thread.as_ref().map(|h| ThreadNow {
-            title: h.title.clone(),
-            goal: h.goal.clone(),
-            turns: before
-                .iter()
-                .filter(|n| n.origin == Origin::Operator)
-                .filter_map(|n| match &n.body {
-                    Body::UserMessage { text, .. } => Some(TurnInput {
-                        said: text.clone(),
-                        answered_by: n
-                            .turn_id
-                            .as_deref()
-                            .and_then(|t| h.answered.iter().find(|(id, _)| id == t))
-                            .and_then(|(_, k)| k.clone()),
-                    }),
-                    _ => None,
-                })
-                .collect(),
+        thread_now: msg.persona.thread.as_ref().map(|h| {
+            Box::new(ThreadNow {
+                title: h.title.clone(),
+                goal: h.goal.clone(),
+                turns: before
+                    .iter()
+                    .filter(|n| n.origin == Origin::Operator)
+                    .filter_map(|n| match &n.body {
+                        Body::UserMessage { text, .. } => Some(TurnInput {
+                            said: text.clone(),
+                            answered_by: n
+                                .turn_id
+                                .as_deref()
+                                .and_then(|t| h.answered.iter().find(|(id, _)| id == t))
+                                .and_then(|(_, k)| k.clone()),
+                        }),
+                        _ => None,
+                    })
+                    .collect(),
+            })
         }),
         current_role: None,
         data_names: msg.data_names.clone(),
@@ -1061,10 +1063,10 @@ pub fn focus(
     use theseus_judge::builders::{ElsewhereLine, HereInput, HereLine};
     let ago = |ms: u64| said_at.saturating_sub(ms) / 60_000;
     let Some(g) = glance else {
-        input.here = Some(HereInput {
+        input.here = Some(Box::new(HereInput {
             lines: Vec::new(),
             unread: true,
-        });
+        }));
         input.everywhere = Vec::new();
         input.previous_human_message = None;
         input.last_reply = None;
@@ -1075,7 +1077,7 @@ pub fn focus(
     input.previous_human_message = newest.map(|s| s.said.clone()).filter(|w| !w.is_empty());
     input.last_reply = g.here.iter().rev().find_map(|s| s.reply.clone());
     input.minutes_since_last_message = newest.map(|s| ago(s.end_ms.unwrap_or(s.start_ms)));
-    input.here = Some(HereInput {
+    input.here = Some(Box::new(HereInput {
         lines: g
             .here
             .iter()
@@ -1087,7 +1089,7 @@ pub fn focus(
             })
             .collect(),
         unread: false,
-    });
+    }));
     input.everywhere = g
         .everywhere
         .iter()

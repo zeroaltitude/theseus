@@ -564,10 +564,10 @@ pub fn input(case: &Case) -> crate::builders::InboundInput {
         input.previous_human_message = here.last().map(|l| l.said.clone());
         input.last_reply = here.iter().rev().find_map(|l| l.reply.clone());
         input.minutes_since_last_message = here.last().map(|l| l.minutes_ago);
-        input.here = Some(crate::builders::HereInput {
+        input.here = Some(Box::new(crate::builders::HereInput {
             lines: here.clone(),
             unread: false,
-        });
+        }));
     }
     input.everywhere = s.everywhere.clone();
     input

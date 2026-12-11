@@ -319,7 +319,7 @@ pub struct InboundInput {
     /// one source of the three fields above. Absent from a state built before it (and from one whose input
     /// has none), so such a state is byte for byte the one before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub here: Option<HereInput>,
+    pub here: Option<Box<HereInput>>,
     /// EVERYWHERE (issue 101, part 2): the newest exchanges of other places, oldest first, each labelled
     /// with its place; left out when there are none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -345,8 +345,10 @@ pub struct InboundInput {
     pub speaker: Option<String>,
     /// The thread the message arrives in (`route.v5`'s `seal` question and the
     /// persona's history); left out outside a thread.
+    /// Boxed (issue 101, part 2): `Input::Inbound` is `Input`'s largest variant and sat at clippy's
+    /// `large_enum_variant` limit; boxing this (72 bytes to 8) made the room `here` and `everywhere` take.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub thread_now: Option<ThreadNow>,
+    pub thread_now: Option<Box<ThreadNow>>,
     /// The names of the categories the session is filed under (theseus-jrf4c),
     /// as evidence for `route.v6`'s `persona` question, no new question; left
     /// out when there are none, or when the question is not asked.
@@ -1776,7 +1778,7 @@ pub(crate) mod tests {
                     previous_human_message: Some(big.clone()),
                     last_reply: Some(big.clone()),
                     minutes_since_last_message: Some(1),
-                    here: Some(HereInput {
+                    here: Some(Box::new(HereInput {
                         lines: (0..2_000)
                             .map(|_| HereLine {
                                 minutes_ago: 1,
@@ -1786,7 +1788,7 @@ pub(crate) mod tests {
                             })
                             .collect(),
                         unread: false,
-                    }),
+                    })),
                     everywhere: (0..2_000)
                         .map(|_| ElsewhereLine {
                             place: big.clone(),

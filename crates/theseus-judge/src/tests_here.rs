@@ -36,7 +36,7 @@ fn input() -> InboundInput {
         previous_human_message: Some("Paint the left fence post green.".into()),
         last_reply: Some("Done: the left post is green.".into()),
         minutes_since_last_message: Some(3),
-        here: Some(HereInput {
+        here: Some(Box::new(HereInput {
             lines: vec![
                 line(
                     40,
@@ -50,7 +50,7 @@ fn input() -> InboundInput {
                 ),
             ],
             unread: false,
-        }),
+        })),
         everywhere: vec![
             elsewhere(
                 "discord:channel:1001",
@@ -107,7 +107,7 @@ fn the_shared_inbound_state_carries_here_and_never_another_places_lines() {
 #[test]
 fn a_place_with_no_earlier_exchange_says_so_and_borrows_nothing() {
     let mut i = input();
-    i.here = Some(HereInput::default());
+    i.here = Some(Box::default());
     i.previous_human_message = None;
     i.last_reply = None;
     i.minutes_since_last_message = None;
@@ -115,10 +115,10 @@ fn a_place_with_no_earlier_exchange_says_so_and_borrows_nothing() {
     assert_eq!(v["here"], HERE_NONE);
     assert!(v.get("previous_human_message").is_none());
     assert!(v.get("last_reply").is_none());
-    i.here = Some(HereInput {
+    i.here = Some(Box::new(HereInput {
         lines: Vec::new(),
         unread: true,
-    });
+    }));
     assert_eq!(state(&i, 3000)["here"], HERE_UNREAD);
 }
 
@@ -139,7 +139,7 @@ fn a_state_built_without_here_or_everywhere_is_byte_for_byte_the_one_before() {
 #[test]
 fn at_most_six_exchanges_and_three_lines_are_shown_and_the_rest_counted() {
     let mut i = input();
-    i.here = Some(HereInput {
+    i.here = Some(Box::new(HereInput {
         lines: (0..9)
             .map(|n| {
                 line(
@@ -150,7 +150,7 @@ fn at_most_six_exchanges_and_three_lines_are_shown_and_the_rest_counted() {
             })
             .collect(),
         unread: false,
-    });
+    }));
     i.everywhere = (0..5)
         .map(|n| {
             elsewhere(
@@ -180,10 +180,10 @@ fn the_trim_order_is_everywhere_first_then_the_oldest_of_here_then_the_message()
         let mut i = input();
         i.previous_human_message = Some(long.clone());
         i.last_reply = Some(long.clone());
-        i.here = Some(HereInput {
+        i.here = Some(Box::new(HereInput {
             lines: (0..6).map(|n| line(60 - n, &long, Some(&long))).collect(),
             unread: false,
-        });
+        }));
         i.everywhere = (0..3)
             .map(|n| elsewhere(&format!("discord:channel:{n}"), 100 + n, &long))
             .collect();
