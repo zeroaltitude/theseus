@@ -279,7 +279,7 @@ async fn a_shared_place_gets_no_card() {
     let dir = crate::scratch::tempdir();
     let core = rig(dir.path(), call(json!({})));
     two_hard(&core);
-    let sid = session(&core, "discord:9001");
+    let sid = session(&core, "channel:555000111");
     let res = owners_turn(&core, &sid, "acknowledge them").await;
     assert_ne!(res.stop_reason, "awaiting_confirm", "{res:?}");
     assert!(core.pending_confirms(&sid).unwrap().is_empty());
