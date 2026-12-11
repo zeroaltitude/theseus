@@ -66,16 +66,11 @@ pub(crate) fn open(ctx: &ToolCtx, path: Option<&str>) -> Result<Repo, ToolFailur
         .min_by_key(|r| r.components().count())
         .cloned()
         .unwrap_or_else(|| dir.clone());
-    let repo = gix::discover(&dir).map_err(|e| {
-        ToolFailure::new(format!(
-            "{} is not inside a git repository: {e}",
-            dir.display()
-        ))
-    })?;
+    let repo = gix::discover(&dir).map_err(|e| not_opened(&dir, e))?;
     let wd = repo
         .workdir()
         .map(paths::canonical_best_effort)
-        .ok_or_else(|| ToolFailure::new("the repository has no working tree (bare)"))?;
+        .ok_or_else(|| ToolFailure::refusal("the repository has no working tree (bare)"))?;
     let prefix = if paths::within(&wd, &root) {
         None
     } else if let Ok(rel) = root.strip_prefix(&wd) {
@@ -83,7 +78,7 @@ pub(crate) fn open(ctx: &ToolCtx, path: Option<&str>) -> Result<Repo, ToolFailur
     } else {
         // Neither above the root nor in it: a `core.worktree` that names
         // another place.
-        return Err(ToolFailure::new(format!(
+        return Err(ToolFailure::refusal(format!(
             "the repository found from {} has its working tree at {}, outside {}: git.diff and \
              git.log read only under the roots",
             dir.display(),
@@ -98,6 +93,25 @@ pub(crate) fn open(ctx: &ToolCtx, path: Option<&str>) -> Result<Repo, ToolFailur
         prefix,
         floor: ctx.floor.clone(),
     })
+}
+
+/// Why no repository opened from `dir`. A directory that is not there (a
+/// guessed path, a working copy since removed), a file, or a directory in no
+/// repository is the call's own mistake: a refusal, which the model answers
+/// with another `path`, and for which the nightly read files no cause. A
+/// directory that cannot be read, or a repository that is found and does not
+/// open, stays a failure of the tool.
+fn not_opened(dir: &Path, e: impl std::fmt::Display) -> ToolFailure {
+    let none = format!("{} is not inside a git repository: {e}", dir.display());
+    match fs::metadata(dir) {
+        Err(io) if crate::fs::names_nothing(&io) => ToolFailure::refusal(none),
+        Err(_) => ToolFailure::new(none),
+        Ok(m) if !m.is_dir() || gix::discover::upwards(dir).is_err() => ToolFailure::refusal(none),
+        Ok(_) => ToolFailure::new(format!(
+            "the repository found from {} does not open: {e}",
+            dir.display()
+        )),
+    }
 }
 
 impl Repo {
