@@ -29,7 +29,8 @@ use super::walk::Walk;
 use super::Band;
 use crate::store::Store;
 use crate::view::gate::Gate;
-use crate::view::sources_store::{Sessions, StoreSources};
+pub use crate::view::sources_store::Sessions;
+use crate::view::sources_store::StoreSources;
 
 /// The most references of the place's timeline read for HERE: enough for its exchanges when a few of the
 /// newest are another place's or denied, bounded as every walk is.
@@ -122,15 +123,28 @@ impl Snapshot for Snap<'_> {
 }
 
 /// HERE and EVERYWHERE for `at`, through `gate` (the turn's own permit; a reader that is no turn's view,
-/// such as the replay, passes an unscoped one).
-pub fn glance(store: &Store, gate: &dyn Gate, at: &At<'_>) -> Result<Glance> {
+/// such as the replay, passes an unscoped one) and `sessions` (the turn's, cut at a fork's point:
+/// `fork::window::Fork::sessions`, so no node an ancestor wrote past the point is read, and no `did` line of an
+/// exchange the point falls in or before is shown; `Sessions::default()` for a session that is no fork).
+///
+/// As of a past message (`At::before`), a reply or a summary written at or after it is not shown, and a place
+/// whose `/new` mark was set at or after it cannot be read as it stood (the store keeps only the newest mark):
+/// that is an error, never a "first message".
+pub fn glance(store: &Store, gate: &dyn Gate, sessions: &Sessions, at: &At<'_>) -> Result<Glance> {
     let mark = crate::ladder::new_mark(store, at.place)?;
-    let sessions = Sessions::default();
+    if let (Some(m), Some(b)) = (&mark, &at.before) {
+        if m.at_ms >= b.at_ms {
+            anyhow::bail!(
+                "the place's /new mark was set after the message: its HERE then is not known"
+            );
+        }
+    }
+    let cutoff = at.before.as_ref().map(|b| b.at_ms);
     let sources = StoreSources {
         store,
         mark: mark.clone().map(|m| (at.place, m)),
         recalled: Vec::new(),
-        sessions: &sessions,
+        sessions,
         own: at.turn,
     };
     let base = crate::ladder::view::StoreLadder(store);
@@ -166,14 +180,20 @@ pub fn glance(store: &Store, gate: &dyn Gate, at: &At<'_>) -> Result<Glance> {
             before: at.before.clone(),
         },
     };
-    let here = here(store, &src, &pov, &snap, at, mark.as_ref())?;
+    let here = here(store, sessions, &src, &pov, &snap, at, mark.as_ref())?;
     let mut everywhere = Vec::new();
     if !gate.own_place_only() && at.everywhere > 0 {
         let look = Everywhere::new(src).look(&pov, &snap)?;
         for p in look.pieces {
-            if let Some(mut s) = seen(store, &p.range.first.id)? {
-                s.did = crate::ladder::did::did(store, &s.turn_id)?
-                    .map(|d| crate::ladder::did::shown_line(store, &d));
+            if let Some(mut s) = seen(store, sessions, &p.range.first.id, cutoff)? {
+                // A `did` line is laid only of an exchange wholly inside a fork's point, and, as of a past
+                // message, only once the exchange had ended before it (the line is written after its end).
+                let ended = s.end_ms.is_some_and(|e| cutoff.is_none_or(|c| e < c));
+                if ended && sessions.summarised(store, &s.turn_id)? {
+                    s.did = crate::ladder::did::did(store, &s.turn_id)?
+                        .filter(|d| cutoff.is_none_or(|c| d.at_ms < c))
+                        .map(|d| crate::ladder::did::shown_line(store, &d));
+                }
                 everywhere.push(s);
             }
         }
@@ -185,6 +205,7 @@ pub fn glance(store: &Store, gate: &dyn Gate, at: &At<'_>) -> Result<Glance> {
 /// HERE: the place's newest exchanges since its mark that the gate admits, oldest first.
 fn here(
     store: &Store,
+    sessions: &Sessions,
     src: &Sources<'_>,
     pov: &PointOfView,
     snap: &dyn Snapshot,
@@ -233,7 +254,12 @@ fn here(
         if !make::admits(src, pov, &piece) {
             continue;
         }
-        if let Some(s) = seen(store, &e.turn_id)? {
+        if let Some(s) = seen(
+            store,
+            sessions,
+            &e.turn_id,
+            at.before.as_ref().map(|b| b.at_ms),
+        )? {
             out.push(s);
         }
     }
@@ -241,24 +267,34 @@ fn here(
     Ok(out)
 }
 
-/// One exchange's record and words; `None` when the ledger holds no exchange for the turn.
-fn seen(store: &Store, turn: &str) -> Result<Option<Seen>> {
+/// One exchange's record and words, read through `sessions` (a fork's cut: a node an ancestor wrote past the
+/// point is not there) and, with a `cutoff`, only what was written before it; `None` when the ledger holds no
+/// exchange for the turn.
+fn seen(
+    store: &Store,
+    sessions: &Sessions,
+    turn: &str,
+    cutoff: Option<u64>,
+) -> Result<Option<Seen>> {
     let Some(ex) = crate::exchange::exchange(store, turn)? else {
         return Ok(None);
     };
-    let words = |id: Option<&String>| -> Result<Option<String>> {
-        let Some(id) = id else { return Ok(None) };
-        Ok(store
-            .get_node(id)?
-            .and_then(|(_, n)| crate::ladder::did::words(&n))
-            .filter(|w| !w.trim().is_empty()))
+    let nodes = sessions.exchange(store, &ex.session_id, turn)?;
+    let words = |id: Option<&String>| -> Option<String> {
+        let id = id?;
+        let (_, stub) = nodes.iter().find(|(_, n)| &n.id == id)?;
+        let node = stub.node();
+        if cutoff.is_some_and(|c| node.created_at_ms >= c) {
+            return None;
+        }
+        crate::ladder::did::words(&node).filter(|w| !w.trim().is_empty())
     };
-    let said = match words(ex.ask.as_ref())? {
+    let said = match words(ex.ask.as_ref()) {
         Some(w) => w,
-        None => words(ex.messages.first())?.unwrap_or_default(),
+        None => words(ex.messages.first()).unwrap_or_default(),
     };
     Ok(Some(Seen {
-        reply: words(ex.reply.as_ref())?,
+        reply: words(ex.reply.as_ref()),
         said,
         turn_id: ex.turn_id,
         place: ex.place,

@@ -42,6 +42,88 @@ pub struct Opts {
     pub days: u64,
     pub pack: String,
     pub out: PathBuf,
+    /// The config whose `[secrets]` the daemon resolves: every value is read (1Password with `op_token_file`,
+    /// or the local `env:`/`file:` entry) and scrubbed out of every text this tool reads from the store, as the
+    /// live path's `ScrubWith` does, before anything is written for `jev-probe`. No config, no run.
+    pub config: PathBuf,
+    pub op_token_file: PathBuf,
+}
+
+/// The daemon's own exact-value scrubber over the config's resolved secrets; any value that cannot be read
+/// stops the run (fail closed: an unscrubbed copy never leaves for the judge).
+fn scrubber(config: &Path, token_file: &Path) -> Result<theseus_core::scrub::Scrubber> {
+    let text =
+        std::fs::read_to_string(config).with_context(|| format!("reading {}", config.display()))?;
+    let table: toml::Table = toml::from_str(&text).context("the config")?;
+    let secrets = table
+        .get("secrets")
+        .and_then(|s| s.as_table())
+        .cloned()
+        .unwrap_or_default();
+    let reader = theseus_core::secrets::OpReader::from_env(token_file.to_str())?;
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    let mut values = Vec::new();
+    for (name, v) in &secrets {
+        let Some(reference) = v.as_str() else {
+            continue;
+        };
+        let value = if let Some(var) = reference.strip_prefix("env:") {
+            std::env::var(var).with_context(|| format!("[secrets] {name}: env not set"))?
+        } else if let Some(path) = reference.strip_prefix("file:") {
+            let path = theseus_core::config::expand(path);
+            std::fs::read_to_string(&path)
+                .with_context(|| format!("[secrets] {name}: file not read"))?
+                .trim()
+                .to_string()
+        } else {
+            let r = theseus_core::secrets::SecretRef::parse(reference)?;
+            rt.block_on(reader.read(&r))
+                .with_context(|| format!("[secrets] {name}: not read"))?
+                .expose()
+                .to_string()
+        };
+        if !value.is_empty() {
+            values.push((value, name.clone()));
+        }
+    }
+    if values.is_empty() {
+        bail!("the config's [secrets] gave no value to scrub: refusing to write unscrubbed copies");
+    }
+    Ok(theseus_core::scrub::Scrubber::with_values(values))
+}
+
+/// Every text the replay read from the store into `input` (HERE, EVERYWHERE and the two fields from HERE),
+/// scrubbed; the number of values replaced.
+fn scrub_new(input: &mut InboundInput, s: &theseus_core::scrub::Scrubber) -> u32 {
+    let mut n = 0;
+    let mut one = |t: &mut String| {
+        let (out, k) = s.scrub(t);
+        *t = out;
+        n += k;
+    };
+    for t in [&mut input.previous_human_message, &mut input.last_reply]
+        .into_iter()
+        .flatten()
+    {
+        one(t);
+    }
+    if let Some(h) = input.here.as_mut() {
+        for l in &mut h.lines {
+            one(&mut l.said);
+            if let Some(r) = l.reply.as_mut() {
+                one(r);
+            }
+        }
+    }
+    for l in &mut input.everywhere {
+        one(&mut l.said);
+        if let Some(d) = l.did.as_mut() {
+            one(d);
+        }
+    }
+    n
 }
 
 /// The builder's input from a stored route-slice state: its own fields back into the input they came from.
@@ -173,6 +255,7 @@ pub fn run(o: Opts) -> Result<()> {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&o.out, std::fs::Permissions::from_mode(0o700))?;
     }
+    let scrub = scrubber(&o.config, &o.op_token_file)?;
     let store = Store::open(&o.store).with_context(|| format!("opening {}", o.store.display()))?;
     let rows = judge_rows(&store)?;
     let newest = rows.iter().map(|(at, _)| *at).max().unwrap_or(0);
@@ -254,23 +337,36 @@ pub fn run(o: Opts) -> Result<()> {
         let mut new = old.clone();
         let read = match place.as_deref().filter(|p| *p != "unknown") {
             Some(place) => {
-                let start = theseus_core::exchange::exchange(&store, turn)
-                    .ok()
-                    .flatten()
-                    .map_or(at, |e| e.start_ms.min(at));
+                // As of the judgment itself: what the live path saw at that moment (a checkpoint sees what other
+                // places said while its turn ran), never a reply or summary written after it.
                 let a = At {
                     place,
                     person: person.as_deref(),
                     turn: Some(turn),
                     before: Some(Cursor {
-                        at_ms: start,
+                        at_ms: at,
                         turn_id: turn.to_string(),
                     }),
                     now_ms: at,
                     here: HERE_EXCHANGES,
                     everywhere: EVERYWHERE_LINES,
                 };
-                glance(&store, &gate, &a).ok()
+                let sessions = match theseus_core::fork::cut::Cut::of(&store, session) {
+                    Ok(cut) => theseus_core::view::select::glance::Sessions::with_cut(cut),
+                    Err(_) => {
+                        *counts.entry("cut_unread_excluded").or_default() += 1;
+                        continue;
+                    }
+                };
+                match glance(&store, &gate, &sessions, &a) {
+                    Ok(g) => Some(g),
+                    // The place's `/new` mark postdates the message: its HERE then is not known. Excluded and
+                    // counted, never replayed as a first message.
+                    Err(_) => {
+                        *counts.entry("excluded_mark_after_message").or_default() += 1;
+                        continue;
+                    }
+                }
             }
             None => None,
         };
@@ -282,6 +378,7 @@ pub fn run(o: Opts) -> Result<()> {
             })
             .or_default() += 1;
         theseus_core::judge::inbound::focus(&mut new, read.as_ref(), at);
+        *counts.entry("scrubbed_values").or_default() += u64::from(scrub_new(&mut new, &scrub));
         let here_n = read.as_ref().map_or(0, |g| g.here.len());
         let every_n = read.as_ref().map_or(0, |g| g.everywhere.len());
         let id = d["id"].as_str().unwrap_or_default();

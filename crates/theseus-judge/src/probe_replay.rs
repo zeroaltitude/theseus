@@ -4,6 +4,10 @@
 //! and band, every option's probability, the call's cost, and then a summary line. The inputs hold a person's words
 //! and are never printed. `--replay-max-usd` stops before a call that could pass the cap (what was spent plus the
 //! call's own reserve), and says where it stopped.
+//!
+//! The probe holds no vault values, so it scrubs nothing itself (`NoScrub`): its input must already be scrubbed by
+//! whoever wrote it. `theseus-sim judge-input-replay` scrubs every text it reads from a store with the daemon's
+//! own exact-value scrubber over the config's resolved secrets, and refuses to run without them.
 
 use std::io::BufRead;
 use std::sync::Arc;

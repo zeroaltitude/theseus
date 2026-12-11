@@ -872,7 +872,9 @@ impl JudgeService {
                 None => (None, None),
             },
         };
-        let (gate, anchor) = match self.core() {
+        // The turn's permit and a fork's cut, as the turn's own view reads them (`Fork::permit`): an unread cut
+        // reads nothing, so HERE is said unread rather than shown past a fork's point.
+        let (gate, sessions, anchor) = match self.core() {
             Some(core) => {
                 let v = crate::view_gate::Verified::of_turn(
                     &core.runner,
@@ -881,15 +883,17 @@ impl JudgeService {
                 );
                 // A task's turn is at the task's own place (`Verified::of_turn`).
                 let anchor = Some(v.pov().anchor.clone());
-                let gate = crate::view::permit::Permit::scoped(
-                    store,
-                    (&msg.session_id, &msg.turn_id),
-                    &v,
-                    &[],
-                );
-                (gate, anchor)
+                let (fork, gate) =
+                    crate::fork::window::Fork::permit(store, &msg.session_id, &msg.turn_id, v)
+                        .map_err(|e| tracing::warn!(error = %format!("{e:#}"), "judge: a fork's cut was not read"))
+                        .ok()?;
+                (gate, fork.sessions(), anchor)
             }
-            None => (crate::view::permit::Permit::unscoped(), place),
+            None => (
+                crate::view::permit::Permit::unscoped(),
+                crate::view::select::glance::Sessions::default(),
+                place,
+            ),
         };
         let anchor = anchor.filter(|p| p != "unknown")?;
         let at = At {
@@ -901,7 +905,7 @@ impl JudgeService {
             here: theseus_judge::builders::HERE_EXCHANGES,
             everywhere: theseus_judge::builders::EVERYWHERE_LINES,
         };
-        glance(store, &gate, &at)
+        glance(store, &gate, &sessions, &at)
             .map_err(|e| tracing::warn!(error = %format!("{e:#}"), "judge: HERE and EVERYWHERE were not read"))
             .ok()
     }

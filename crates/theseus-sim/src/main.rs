@@ -200,6 +200,12 @@ enum Cmd {
         /// A new directory for the three files.
         #[arg(long)]
         out: PathBuf,
+        /// The config whose `[secrets]` are resolved and scrubbed out of every text read (required).
+        #[arg(long)]
+        config: PathBuf,
+        /// The 1Password service-account token file for those secrets.
+        #[arg(long)]
+        op_token_file: PathBuf,
     },
     /// A store of the owner's shape, of invented text, for the memory spike's
     /// bench (theseus-xxac7): about 1.6 chunks a node.
@@ -547,11 +553,15 @@ fn main() -> Result<()> {
             days,
             pack,
             out,
+            config,
+            op_token_file,
         } => judge_input_replay::main(judge_input_replay::Opts {
             store,
             days,
             pack,
             out,
+            config,
+            op_token_file,
         }),
         Cmd::SynthStore {
             dir,

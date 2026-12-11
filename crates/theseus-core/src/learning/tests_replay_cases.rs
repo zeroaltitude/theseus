@@ -321,10 +321,10 @@ async fn a_pick_under_the_confirm_bar_is_graded_as_its_questions_no_match() {
     // the bar.
     assert_eq!(
         (cases.effort_exact, cases.effort_close, cases.under_effort),
-        (70, 70, 2)
+        (78, 78, 2)
     );
-    // L2's raw `low` is right and L11's is two rungs off: the raw counts lose L11 alone.
-    assert_eq!((cases.raw_effort_exact, cases.raw_effort_close), (70, 70));
+    // L2's raw `low` is right and L11's is two rungs off: the raw counts lose L11 alone (of 79).
+    assert_eq!((cases.raw_effort_exact, cases.raw_effort_close), (78, 78));
     assert_eq!(cases.asked, ["effort"]);
     assert_eq!(cases.bar, Some(true));
 }
@@ -570,5 +570,5 @@ async fn the_embedded_text_as_a_pack_file_is_replayed_by_its_cases() {
         .await
         .unwrap();
     assert_eq!((out.judgments, out.called), (79, 79));
-    assert_eq!(out.cases.expect("a cases replay's numbers").answered, 71);
+    assert_eq!(out.cases.expect("a cases replay's numbers").answered, 79);
 }
