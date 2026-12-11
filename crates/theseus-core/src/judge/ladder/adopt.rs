@@ -55,6 +55,10 @@ pub const ADOPTED: &[Adopted] = &[
         pack: "security.v5",
         why: WHY_SECURITY_V5,
     },
+    Adopted {
+        pack: "directive.v3",
+        why: WHY_DIRECTIVE_V3,
+    },
 ];
 
 /// `route.v14`'s adoption row's reason: the owner's decision of 2026-12-02
@@ -72,6 +76,16 @@ pub const WHY_ROUTE_V14: &str = "decision of 2026-12-02 15:43: an unsure answer 
 /// v4's stored adoption keeps its own reason, the decision of 2026-12-05
 /// (issue 72), as v3's keeps the decision of 2026-10-04.
 pub const WHY_SECURITY_V5: &str = "decision of 2026-12-06 00:29 (issue 77): the command labels told at their notice bar catch more of what they mean, at the precision they had, measured on the owner's real calls and a held-out half; a new compiled version goes live on landing (docs/development.md)";
+
+/// `directive.v3`'s adoption row's reason (issue 101): the owner's decision of
+/// 2026-12-11 that a question is never a standing record and that a record is
+/// kept only at 0.75 and up, asked below; and the standing rule that a new
+/// compiled version goes live on landing. The row also starts its rollback
+/// count: the events a rule counts are those after a version's latest row,
+/// and a pack's events are kept per pack id and day, so without a row of its
+/// own v3 would count v2's "wrong capture" labels of its landing day and be
+/// born rolled back (v2's own rule fired on 2026-12-11).
+pub const WHY_DIRECTIVE_V3: &str = "decision of 2026-12-11 (issue 101): a question is never a standing record, and a record is kept only at 0.75 and up, asked below; a new compiled version goes live on landing (docs/development.md)";
 
 /// The rules this table gives a pack id (every version of it). Most are the
 /// adoption's, from the owner's decisions of 2026-10-04; `recall_cross` has
@@ -153,18 +167,22 @@ pub(crate) fn adopt_missing(ladder: &Ladder, l: &mut Loaded) {
 mod tests {
     use super::*;
 
-    /// Every adopted rule can hold as the loader checks a pack file's.
+    /// Every adopted rule can hold as the loader checks a pack file's, and
+    /// every adopted pack is guarded by rollback rules: this table's, or its
+    /// own file's (`directive.v3`'s "wrong capture" count, issue 101).
     #[test]
     fn the_adopted_rules_pass_the_loaders_checks() {
         for a in ADOPTED {
             let id = super::super::id_of(a.pack);
             let rules = rules(id);
-            assert!(!rules.is_empty(), "{id}");
+            let own = theseus_judge::pack::by_name(a.pack).map_or(0, |p| p.rollback.len());
+            assert!(!rules.is_empty() || own > 0, "{id}");
             for r in rules {
                 r.check().unwrap();
             }
         }
         assert!(rules("loop").is_empty());
+        assert!(rules("directive").is_empty(), "its file's rule only");
     }
 
     /// The cross-recall pack's breaker has a day's brake of its own

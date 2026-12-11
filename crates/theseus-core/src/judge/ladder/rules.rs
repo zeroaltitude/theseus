@@ -149,6 +149,13 @@ impl Ladder {
         only: Option<&str>,
         spend: bool,
     ) -> Vec<PackModeRow> {
+        // An adoption still waiting for its quiet moment (the warm read defers it) is written
+        // first: a version's count starts at its own row, never at the events its family had
+        // that day before it went live (issue 101: directive.v3 lands on a day directive.v2's
+        // "wrong capture" labels already rolled v2 back).
+        if adopt::missing(self, l) {
+            adopt::adopt_missing(self, l);
+        }
         let versions: Vec<String> = l
             .rows
             .keys()

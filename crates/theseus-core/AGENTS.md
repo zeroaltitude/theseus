@@ -561,16 +561,16 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   the latest slot today that has come and is later than the last claimed). Tests: `tests_work_digest.rs`, `digest::tests`.
   Tests: `tests_initiative.rs`, `initiative::promise::tests`,
   `initiative::lines::tests`, the protocol's `tests_notices.rs`.
-- **Capture** (theseus-slvl.5; `capture/`, `rpc/capture.rs`, `fact/capture.rs`, `config/standing.rs`; pack `directive.v2`; no store
+- **Capture** (theseus-slvl.5; `capture/`, `rpc/capture.rs`, `fact/capture.rs`, `config/standing.rs`; pack `directive.v3`; no store
   format: new META key `standing.capture` and new ledger kinds): the owner's words become standing records without a
-  command. `directive.v2` (live, at `inbound`) rides the batch with `classify.v1` and `role.v1` (no call of its own) and is
+  command. `directive.v3` (live, at `inbound`) rides the batch with `classify.v1` and `role.v1` (no call of its own) and is
   asked only for a message `turn.submit` noted as the owner's own (`capture::expect::Expected`, taken at the inbound point;
   never a job's `opened_from`, an MCP client's, a prompt's, or one with files) in a place only the owner writes in
   (`capture::owner_alone`: no place, or an owner's DM) and never a task's; whether those words could answer an
   outstanding card is open (`docs/design/abandon-said-in-words.md`). `judge_inbound` hands its judgment to
-  `Core::capture_directive` once the batch settles, off the turn's path. The bands are the pack's own (`act` 0.80, `confirm`
-  0.50): `capture::decide` (pure) keeps at the act and the confirm band (issue 57: told with its undo,
-  `standing.revoke`, not asked), asks an order at either, and below them only notes a correction (`standing.candidate`) to
+  `Core::capture_directive` once the batch settles, off the turn's path. The bands are the pack's own (`act` 0.75, `confirm`
+  0.50): `capture::decide` (pure) keeps at the act band only (told with its undo, `standing.revoke`); the confirm
+  band is asked (issue 101), and an order at either, and below them only notes a correction (`standing.candidate`) to
   propose it when its words overlap one noted in the last week (`capture::words::same`); a message of the same kind as a
   live record of its scope and sharing its words is `standing.repeated` and no record. A turn an agent's process sent on
   the CLI or the web (`Conn::answerer`'s reading of the peer) is never noted, marker or none. The words kept are the message's own on

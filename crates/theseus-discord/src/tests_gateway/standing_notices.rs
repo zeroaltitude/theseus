@@ -55,7 +55,7 @@ fn verdict(heard: Heard, band: Band, confidence: f64) -> Verdict {
         said: Said::Everywhere,
         sure_of_scope: true,
         judgment: "jdg_gateway".into(),
-        pack: "directive.v2".into(),
+        pack: "directive.v3".into(),
     }
 }
 

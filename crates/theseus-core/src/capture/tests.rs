@@ -97,22 +97,29 @@ fn an_order_is_asked_at_every_confidence_and_never_kept() {
     }
 }
 
-/// Between a half and four fifths it is kept, with its notice and its undo,
-/// as it is above (issue 57).
+/// Between a half and the act bar (0.75) it is asked, never kept (issue 101:
+/// "75% or above seems right"; issue 57 had kept this band too). The owner
+/// keeps it with one press, or it goes.
 #[test]
-fn between_half_and_four_fifths_it_is_kept() {
+fn between_half_and_the_act_bar_it_is_asked_and_not_kept() {
     let st = State::default();
     for (heard, kind) in [
         (Heard::Preference, StandingKind::Preference),
         (Heard::Fact, StandingKind::Fact),
         (Heard::Correction, StandingKind::Preference),
     ] {
-        let v = verdict(heard, Band::Confirm, 0.65);
-        assert_eq!(
-            plan(&v, "keep it short", &[], &st),
-            Plan::Keep(kind),
-            "{heard:?}"
-        );
+        // 0.54 is the question the owner revoked on 2026-12-11.
+        for c in [0.54, 0.74] {
+            let v = verdict(heard, Band::Confirm, c);
+            assert_eq!(
+                plan(&v, "keep it short", &[], &st),
+                Plan::Ask {
+                    kind,
+                    why: "unsure"
+                },
+                "{heard:?} {c}"
+            );
+        }
     }
 }
 

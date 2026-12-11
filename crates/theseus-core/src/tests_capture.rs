@@ -1,5 +1,5 @@
 //! Capture (theseus-slvl.5; `crate::capture`, `rpc/capture.rs`), against the
-//! fake Jev: `directive.v2` rides the inbound request with classify and role
+//! fake Jev: `directive.v3` rides the inbound request with classify and role
 //! (no call of its own), and its verdict, by band, keeps a record with a
 //! notice and an undo, asks, or does nothing; an order is always asked; a
 //! correction made twice is proposed; a message that says a record again is
@@ -76,17 +76,17 @@ async fn ask_with(core: &Arc<Core>, params: Value) -> TurnSubmitResult {
     serde_json::from_value(r.result.unwrap()).unwrap()
 }
 
-/// Script `directive.v2`: the kind it hears and how sure it is, and the scope.
+/// Script `directive.v3`: the kind it hears and how sure it is, and the scope.
 fn hears(jev: &FakeJev, kind: &str, confidence: f64, scope: (&str, f64)) {
     jev.script(
-        "directive.v2/kind",
+        "directive.v3/kind",
         Jev::Choice {
             option: kind.into(),
             confidence,
         },
     );
     jev.script(
-        "directive.v2/scope",
+        "directive.v3/scope",
         Jev::Choice {
             option: scope.0.into(),
             confidence: scope.1,
@@ -117,7 +117,7 @@ async fn list(core: &Arc<Core>) -> StandingListResult {
     serde_json::from_value(r.result.unwrap()).unwrap()
 }
 
-/// The records `directive.v2` kept, ended ones too.
+/// The records `directive.v3` kept, ended ones too.
 fn captured(core: &Core) -> Vec<theseus_protocol::StandingRecord> {
     let all = core.runner.standing.all(&core.store).unwrap();
     all.iter()
@@ -137,7 +137,7 @@ fn rig_capture(jev: &FakeJev, turns: usize) -> Rig {
     r
 }
 
-/// The batch's request: the one that holds `directive.v2`.
+/// The batch's request: the one that holds `directive.v3`.
 fn asked_directive(jev: &FakeJev) -> Vec<Value> {
     jev.seen()
         .into_iter()
@@ -145,7 +145,7 @@ fn asked_directive(jev: &FakeJev) -> Vec<Value> {
         .filter(|b| {
             b["questions"]
                 .as_object()
-                .is_some_and(|q| q.keys().any(|k| k.starts_with("directive.v2/")))
+                .is_some_and(|q| q.keys().any(|k| k.starts_with("directive.v3/")))
         })
         .collect()
 }
@@ -225,25 +225,49 @@ async fn twice(r: &Rig, sid: &str, first: &str, again: &str, n: usize) {
     .await;
 }
 
-/// Between a half and four fifths a directive is kept, with its notice, and
-/// nothing is asked (issue 57).
+/// Between a half and the act bar (0.75) a directive is asked, never kept
+/// (issue 101; issue 57 had kept it): the ask names what Jev heard and says it
+/// was not sure, and the owner's `keep` makes the record.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn an_unsure_directive_is_kept_and_nothing_is_asked() {
+async fn an_unsure_directive_is_asked_and_kept_only_by_the_owners_answer() {
     let jev = FakeJev::start().unwrap();
     hears(&jev, "preference", 0.65, ("session", 0.9));
     let r = rig_capture(&jev, 1);
     let one = ask(&r.core, None, "keep answers short").await;
-    until("the record", || captured(&r.core).len() == 1).await;
+    until("the ask", || rows(&r.core, "standing.asked").len() == 1).await;
     let l = list(&r.core).await;
-    assert!(l.asks.is_empty(), "nothing is asked: {l:?}");
+    assert!(live_of(&l).is_empty(), "nothing is kept unasked: {l:?}");
+    assert!(captured(&r.core).is_empty(), "{l:?}");
+    assert_eq!(l.asks.len(), 1, "{l:?}");
+    let a = &l.asks[0];
+    assert_eq!(
+        (a.kind, a.text.as_str(), a.why.as_str()),
+        (StandingKind::Preference, "keep answers short", "unsure")
+    );
+    assert_eq!(a.scope, StandingScope::Session(one.session_id.clone()));
+    let asked = rows(&r.core, "standing.asked");
+    assert!(
+        asked[0]["line"]
+            .as_str()
+            .unwrap()
+            .starts_with("📌 Keep as a standing preference in this session?"),
+        "{asked:?}"
+    );
+    let kept = call_on(
+        &r.core,
+        Surface::Cli,
+        "standing.answer",
+        json!({"id": a.id, "answer": "keep"}),
+    )
+    .await;
+    assert!(kept.error.is_none(), "{:?}", kept.error);
+    let l = list(&r.core).await;
+    assert!(l.asks.is_empty(), "{l:?}");
     let rec = &live_of(&l)[0].record;
     assert_eq!(
         (rec.kind, rec.text.as_str()),
         (StandingKind::Preference, "keep answers short")
     );
-    assert_eq!(rec.scope, StandingScope::Session(one.session_id.clone()));
-    assert_eq!(rows(&r.core, "standing.captured").len(), 1);
-    assert!(rows(&r.core, "standing.asked").is_empty());
 }
 
 /// What is still asked (a correction said twice, issue 57) waits: `keep`
@@ -475,7 +499,7 @@ async fn a_shared_places_message_is_never_captured() {
         said: crate::capture::Said::Everywhere,
         sure_of_scope: true,
         judgment: "jdg_x".into(),
-        pack: "directive.v2".into(),
+        pack: "directive.v3".into(),
     };
     assert_eq!(
         r.core.capture_now(&m, &v).unwrap(),
@@ -601,7 +625,7 @@ async fn the_notice_and_the_ask_reach_the_sessions_watchers() {
 }
 
 /// The inbound batch's cost is split between its packs by question count, at
-/// unequal weights: `classify.v4` and `directive.v2` ride one call (since
+/// unequal weights: `classify.v4` and `directive.v3` ride one call (since
 /// `role.v1` left the batch, issue 44, they are its two packs), each row
 /// names that call, and the two costs are the call's, split as
 /// `batch::shares` splits it.
@@ -617,10 +641,10 @@ async fn the_batchs_two_packs_split_its_cost_by_question_count() {
             .find(|d| d["pack"] == pack)
     };
     until("both rows", || {
-        of("classify.v5").is_some() && of("directive.v2").is_some()
+        of("classify.v5").is_some() && of("directive.v3").is_some()
     })
     .await;
-    let (c, d) = (of("classify.v5").unwrap(), of("directive.v2").unwrap());
+    let (c, d) = (of("classify.v5").unwrap(), of("directive.v3").unwrap());
     assert_eq!(c["call"]["id"], d["call"]["id"], "one call");
     assert_eq!(c["call"]["packs"], 2, "{c}");
     let (qc, qd) = (

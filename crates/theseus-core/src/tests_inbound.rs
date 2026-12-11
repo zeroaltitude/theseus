@@ -110,7 +110,7 @@ const INBOUND_ALONE: [&str; 23] = [
     "classify.v5: live",
     "split.v1: shadow",
     "route.v14: off (the config's ceiling; on the ladder: live (owner: decision of 2026-12-02 15:43: an unsure answer leans up to Sonnet, and the hardest work goes to Fable before Opus at its utmost effort; a new compiled version goes live on landing (docs/development.md)))",
-    "directive.v2: live",
+    "directive.v3: live (owner: decision of 2026-12-11 (issue 101): a question is never a standing record, and a record is kept only at 0.75 and up, asked below; a new compiled version goes live on landing (docs/development.md))",
     "onto.v2: off",
     "same_thing.v1: live",
     "two_things.v1: live",

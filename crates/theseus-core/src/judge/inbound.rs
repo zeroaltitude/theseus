@@ -140,7 +140,7 @@ pub type RouteWait = tokio::sync::oneshot::Receiver<Answered>;
 pub struct Early {
     pub marks: Vec<serde_json::Value>,
     pub route: Option<RouteWait>,
-    /// Where the owner's words were said, for `directive.v2` asked before
+    /// Where the owner's words were said, for `directive.v3` asked before
     /// the turn wrote its message (theseus-slvl.5 on thread-route's early
     /// judge): the turn's session and the message's node, sent at `adopt`.
     pub said: Option<tokio::sync::oneshot::Sender<(String, String)>>,
@@ -267,7 +267,7 @@ pub struct Inbound {
     /// route.v5's persona and seal inputs.
     pub persona: PersonaCtx,
     /// The message is the owner's own, in a place only the owner writes in,
-    /// and `[standing] capture` is on: `directive.v2` is asked about it.
+    /// and `[standing] capture` is on: `directive.v3` is asked about it.
     pub capture: bool,
     /// The operator's names for open and private matter (`[routing.data]`),
     /// carried to the route pack's `data` question.
@@ -1266,14 +1266,14 @@ async fn judge_inbound(
     }
     svc.budget.settle(&today, need, spent, called, failed);
     // The owner's words, acted on once the batch has settled (theseus-slvl.5):
-    // `directive.v2` rode this request, so no call was added for it.
+    // `directive.v3` rode this request, so no call was added for it.
     capture_after(&svc, (heard, said), &judgments).await;
 }
 
-/// How long an early `directive.v2` waits for its turn to write the message.
+/// How long an early `directive.v3` waits for its turn to write the message.
 const SAID_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
 
-/// The owner's words, acted on (theseus-slvl.5): the batch's `directive.v2`
+/// The owner's words, acted on (theseus-slvl.5): the batch's `directive.v3`
 /// judgment, when there is one, goes to the core.
 /// Asked early, it waits for the turn to say where the words were written,
 /// and a turn that never does (it did not run) captures nothing.
