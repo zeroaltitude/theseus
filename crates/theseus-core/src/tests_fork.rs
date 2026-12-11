@@ -25,10 +25,12 @@ const OWNER: u64 = 271_828_182_845_904_523;
 const LAB: u64 = 314_159_265_358_979_323;
 
 /// A model that answers each request with its own turn's words ("answer to
-/// <last user text>") and keeps every request.
+/// <last user text>") and keeps every request. With `pause_ms` set, it waits that long (wall clock) before
+/// answering, so a test can rely on an answer being written in a later millisecond than its exchange began.
 #[derive(Default)]
 struct Model {
     requests: Mutex<Vec<ProviderRequest>>,
+    pause_ms: std::sync::atomic::AtomicU64,
 }
 
 impl Provider for Model {
@@ -42,6 +44,11 @@ impl Provider for Model {
     ) -> ProviderFuture<'a> {
         Box::pin(async move {
             self.requests.lock().unwrap().push(req.clone());
+            let pause = self.pause_ms.load(std::sync::atomic::Ordering::Relaxed);
+            if pause > 0 {
+                // The wall clock, not tokio's: the store stamps nodes with the wall clock's milliseconds.
+                std::thread::sleep(std::time::Duration::from_millis(pause));
+            }
             let said = last_user_text(req);
             let f = FakeProvider::scripted(vec![Scripted::text(&format!("answer to {said}"))]);
             f.stream_message(req, on_delta).await
@@ -2077,14 +2084,30 @@ async fn the_judges_here_as_of_a_message_holds_nothing_written_after_it() {
     use crate::view::select::glance::{glance, At, Sessions};
     use crate::view::timeline::Cursor;
     let r = rig();
+    // Every answer is written at least 2 ms after its exchange began, so a cut 1 ms after two's start falls after
+    // two's message and before its answer on any host (a cut taken from the message's own time could fall before
+    // the exchange began: its start is a later clock read).
+    r.model
+        .pause_ms
+        .store(2, std::sync::atomic::Ordering::Relaxed);
     let (_s, nodes) = three_turns(&r).await;
     let two = turn_of(&r.core, &nodes[2].0);
     let ex = crate::exchange::exchange(&r.core.store, &two)
         .unwrap()
         .unwrap();
     let (_, ask) = r.core.store.get_node(&nodes[2].0).unwrap().unwrap();
-    // Just after two's message was written, before its answer.
-    let cut_ms = ask.created_at_ms + 1;
+    let (_, answer) = r.core.store.get_node(&nodes[3].0).unwrap().unwrap();
+    // Just after two's exchange began (HERE holds an exchange whose touch is before the cut), before its answer.
+    let cut_ms = ex.start_ms + 1;
+    assert!(
+        ask.created_at_ms < cut_ms,
+        "the setup: two's message before the cut"
+    );
+    assert!(
+        answer.created_at_ms >= cut_ms,
+        "the setup: two's answer at or after the cut ({} vs {cut_ms})",
+        answer.created_at_ms
+    );
     let at = |before: u64| At {
         place: &ex.place,
         person: Some(crate::exchange::OWNER),
