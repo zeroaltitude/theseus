@@ -70,7 +70,12 @@ fn scrubber(config: &Path, token_file: &Path) -> Result<theseus_core::scrub::Scr
             continue;
         };
         let value = if let Some(var) = reference.strip_prefix("env:") {
-            std::env::var(var).with_context(|| format!("[secrets] {name}: env not set"))?
+            // Trimmed, and an empty one refused, as the daemon resolves a local entry (`secrets::local_value`).
+            let v = std::env::var(var).unwrap_or_default().trim().to_string();
+            if v.is_empty() {
+                bail!("[secrets] {name}: env unset or empty");
+            }
+            v
         } else if let Some(path) = reference.strip_prefix("file:") {
             let path = theseus_core::config::expand(path);
             std::fs::read_to_string(&path)
@@ -195,6 +200,14 @@ pub fn input_of_state(v: &Value) -> Option<InboundInput> {
         route: Some(facts),
         ..InboundInput::default()
     })
+}
+
+/// When judgment `id` was minted: a `jdg_<uuid v7>` carries its millisecond in its first 48 bits, and the turn
+/// mints the id before the point builds its state, so nothing written after it was in that state. The ledger row's
+/// own time is later, by as long as the sink waited to write it (17 minutes for one checkpoint of 2026-12-05).
+pub fn minted_ms(id: &str) -> Option<u64> {
+    let hex = id.strip_prefix("jdg_")?;
+    u64::from_str_radix(hex.get(..12)?, 16).ok()
 }
 
 /// The `model` answer a judgment row holds: its choice, confidence and every option's probability.
@@ -334,20 +347,26 @@ pub fn run(o: Opts) -> Result<()> {
         let turn = d["context"]["turn"].as_str().unwrap_or_default();
         let node = d["context"]["node"].as_str().unwrap_or_default();
         let (place, person) = place_of(&store, session, node, turn);
+        let id = d["id"].as_str().unwrap_or_default();
+        // As of the moment the judgment was minted; a row whose id carries no time is excluded and counted.
+        let Some(seen_at) = minted_ms(id).filter(|m| *m <= at) else {
+            *counts.entry("excluded_no_mint_time").or_default() += 1;
+            continue;
+        };
         let mut new = old.clone();
         let read = match place.as_deref().filter(|p| *p != "unknown") {
             Some(place) => {
-                // As of the judgment itself: what the live path saw at that moment (a checkpoint sees what other
+                // As of the judgment's minting: what the live path saw at that moment (a checkpoint sees what other
                 // places said while its turn ran), never a reply or summary written after it.
                 let a = At {
                     place,
                     person: person.as_deref(),
                     turn: Some(turn),
                     before: Some(Cursor {
-                        at_ms: at,
+                        at_ms: seen_at,
                         turn_id: turn.to_string(),
                     }),
-                    now_ms: at,
+                    now_ms: seen_at,
                     here: HERE_EXCHANGES,
                     everywhere: EVERYWHERE_LINES,
                 };
@@ -377,11 +396,10 @@ pub fn run(o: Opts) -> Result<()> {
                 "place_unread"
             })
             .or_default() += 1;
-        theseus_core::judge::inbound::focus(&mut new, read.as_ref(), at);
+        theseus_core::judge::inbound::focus(&mut new, read.as_ref(), seen_at);
         *counts.entry("scrubbed_values").or_default() += u64::from(scrub_new(&mut new, &scrub));
         let here_n = read.as_ref().map_or(0, |g| g.here.len());
         let every_n = read.as_ref().map_or(0, |g| g.everywhere.len());
-        let id = d["id"].as_str().unwrap_or_default();
         writeln!(old_f, "{}", json!({"id": id, "input": old}))?;
         writeln!(new_f, "{}", json!({"id": id, "input": new}))?;
         writeln!(
@@ -451,4 +469,17 @@ pub fn main(o: Opts) -> Result<()> {
 
 fn show(p: &Path) -> String {
     p.display().to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_judgment_ids_mint_time_is_its_uuid_v7_millisecond() {
+        assert_eq!(
+            super::minted_ms("jdg_01a249ecaeac73cf8c8098b7a6f2e94c"),
+            Some(0x01a2_49ec_aeac)
+        );
+        assert_eq!(super::minted_ms("jdg_zz"), None);
+        assert_eq!(super::minted_ms("call_01a249ecaeac"), None);
+    }
 }

@@ -159,8 +159,10 @@ invented words. The case files' sha256 sums were recorded before the first run.
   `judge::inbound::focus`, the daemon's function, over the input.
 - It writes two `jev-probe --replay` input files (old and new) and a numbers-only meta file into a new 0700
   directory. The input files hold the owner's words, so they are working files: deleted after use, never committed.
-- **As of the message**: HERE and EVERYWHERE are read through a timeline that pages from the judgment's own time, a
-  reply or a `did` line written at or after it is not shown, a fork's cut is applied, and a place whose `/new`
+- **As of the message**: HERE and EVERYWHERE are read through a timeline that pages from the moment the judgment's
+  id was minted (a `jdg_<uuid v7>` carries its millisecond, and the turn mints it before the state is built; the
+  ledger row's own time is later by as long as the sink waited, 17 minutes for one checkpoint of 2026-12-05), a
+  reply, an end or a `did` line written at or after it is not shown, a fork's cut is applied, and a place whose `/new`
   mark postdates the message is excluded and counted, never replayed as a first message (none was, in this window).
 - **Scrubbed as the live path scrubs**: every text the tool reads from the store is passed through the daemon's
   own exact-value scrubber over the config's resolved secrets, and the tool refuses to run without them.
@@ -245,7 +247,7 @@ window is the 30 days before its newest judgment. It holds 4,405 recorded route.
   rest at the terminal (31 messages, 87 checkpoints, briefs or wakes). There is no shared-room judgment in the window.
 - All 207 states were read back and rebuilt byte-exactly.
 - What the new state changes:
-  - the previous message differs in 153 of the 207, and the last reply in 86;
+  - the previous message differs in 148 of the 207, and the last reply in 80;
   - 111 have `here = none`: a terminal checkpoint whose turn is the place's only exchange, or a place whose earlier
     exchanges predate the exchange ledger, as the channel's 2026-10-27 exchange does;
   - 59 get EVERYWHERE lines.
@@ -257,31 +259,31 @@ Each arm asked Jev about all 207 (picks compared as Jev gave them):
 | route.v14 on the old state, asked twice (the noise) | 14 | 8 | 6 |
 | route.v14 asked again vs the recorded pick | 8 and 12 | | |
 | route.v15 vs route.v14, both on the old state (the words alone) | 12 | 7 | 5 |
-| route.v15 on the new state vs route.v14 on the old (this branch), run a | **36** | **29** | 7 |
-| the same, run b | **33** | **27** | 6 |
-| route.v15, new state vs old state (the state alone) | 32 | 26 | 6 |
+| route.v15 on the new state vs route.v14 on the old (this branch), run a | **40** | **31** | 9 |
+| the same, run b | **34** | **26** | 8 |
+| route.v15, new state vs old state (the state alone) | 36 | 28 | 8 |
 
-- **The words alone change nothing beyond the noise. The state does.** About 19 to 22 more picks change than the
+- **The words alone change nothing beyond the noise. The state does.** About 20 to 26 more picks change than the
   noise, mostly down.
-- The moves: Opus to Sonnet 26 and 25 times, Sonnet to Opus 3 and 4.
-- 28 and 24 of the changes are at the terminal, almost all checkpoints, briefs or wakes. There the old state's "previous message" was
+- The moves: Opus to Sonnet 28 and 24 times, Sonnet to Opus 5 and 4.
+- 29 and 23 of the changes are at the terminal, almost all checkpoints, briefs or wakes. There the old state's "previous message" was
   the running turn's own opener, which kept a long task's checkpoints on Opus. A typical shift goes from Opus at 0.46
   to 0.50 to Sonnet at 0.55 to 0.70.
-- 7 and 8 changes are in his direct messages (85 judged).
-- The session with the most changes is the owner's DM session (`ses_…461b55e`, 7 and 8 of 85). Next come terminal sessions
+- 10 changes in each run are in his direct messages (85 judged).
+- The session with the most changes is the owner's DM session (`ses_…461b55e`, 10 of 85). Next come terminal sessions
   `ses_…a8615` (3 to 4 of 12) and `ses_…08ca03` (2 to 4 of 6).
 
 **The 2026-12-05 channel judgments.** One message and three checkpoints in the channel's session:
 
 | Judgment | Recorded (route.v14) | route.v14 asked again | route.v15, new state |
 |---|---|---|---|
-| The message | Sonnet 0.24 | Opus 0.30, 0.32 | Sonnet 0.40, 0.40 |
-| The checkpoint that moved it (`…a6f2e94c`) | Opus 0.57 | Opus 0.59, 0.60 | Opus 0.42, 0.40 |
-| The next checkpoint | Opus 0.57 | Opus 0.61 | Opus 0.46, 0.46 |
-| The last checkpoint | Opus 0.81 | Opus 0.82 | Opus 0.70, 0.71 |
+| The message | Sonnet 0.24 | Opus 0.30, 0.32 | Sonnet 0.46, 0.34 |
+| The checkpoint that moved it (`…a6f2e94c`) | Opus 0.57 | Opus 0.59, 0.60 | Opus 0.46, 0.45 |
+| The next checkpoint | Opus 0.57 | Opus 0.61 | Opus 0.50, 0.49 |
+| The last checkpoint | Opus 0.81 | Opus 0.82 | Opus 0.79, 0.76 |
 
-- For the checkpoint that moved the channel to Opus, the vector goes from Opus 0.67 / Sonnet 0.30 to Opus 0.54 /
-  Sonnet 0.39.
+- For the checkpoint that moved the channel to Opus, the vector goes from Opus 0.67 / Sonnet 0.30 to Opus 0.57 /
+  Sonnet 0.36.
 - **This branch alone would NOT have kept that channel off Opus.** The checkpoint's own text says the task had made no
   progress for 8 loops. route.v14's stall rule (a stall from bad planning is worth a better model) still reads that
   as Opus's, from the message alone.
@@ -292,6 +294,6 @@ Each arm asked Jev about all 207 (picks compared as Jev gave them):
   stall.
 - The 2026-12-11 turns are after the copy was taken, so they are not in it. The next backup holds them.
 
-**Judge spend for this measurement: $0.250** of the $2.00 cap: 16 runs, 1,968 calls. The run-by-run table is kept outside the repository, beside the measurement's outputs.
+**Judge spend for this measurement: $0.312** of the $2.00 cap: 18 runs, 2,382 calls. The run-by-run table is kept outside the repository, beside the measurement's outputs.
 
 *— written by Tabitha/Claude*

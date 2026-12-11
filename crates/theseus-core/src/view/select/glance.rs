@@ -300,7 +300,8 @@ fn seen(
         place: ex.place,
         person: ex.person,
         start_ms: ex.start_ms,
-        end_ms: ex.end_ms,
+        // An exchange still open at the cutoff had no end then: its age is its start's.
+        end_ms: ex.end_ms.filter(|e| cutoff.is_none_or(|c| *e < c)),
         did: None,
     }))
 }

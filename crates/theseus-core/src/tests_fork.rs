@@ -2101,6 +2101,10 @@ async fn the_judges_here_as_of_a_message_holds_nothing_written_after_it() {
     assert_eq!(said, ["one", "two"], "nothing begun after the message");
     assert!(g.here[0].reply.is_some(), "one's answer came before");
     assert_eq!(g.here[1].reply, None, "two's answer came after the message");
+    assert_eq!(
+        g.here[1].end_ms, None,
+        "nor had two ended then: its age is its start's"
+    );
     // A `/new` set after the message: the store keeps only the newest mark, so HERE then is not known.
     let mark = crate::view::Pos {
         at_ms: cut_ms + 10,
