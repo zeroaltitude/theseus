@@ -65,17 +65,23 @@ impl Fact for SigningSigned<'_> {
     }
 }
 
-/// The door refused a request (`signing.refused`): its command word alone, never what followed it,
-/// and the asking process.
+/// The door refused a request (`signing.refused`): its command word, its first argument only when
+/// that is a word of the protocol's own (`signing::filter::Refused`: a `GETINFO` or `SCD`
+/// subcommand, never a keygrip, a cache id or data), the asking process, and the job it runs under
+/// when one of this daemon's job wrappers is among its ancestors (the wrapper's correlation id,
+/// which `tool.job_started` names with its session). Issue 102: the 05:33 refusals kept only
+/// `GETINFO`, and which `GETINFO` could not be told.
 pub struct SigningRefused<'a> {
     pub request: &'a str,
+    pub arg: Option<&'a str>,
     pub pid: Option<u32>,
+    pub job: Option<&'a str>,
 }
 
 impl Fact for SigningRefused<'_> {
     const KIND: Option<LedgerKind> = Some(LedgerKind::SigningRefused);
 
     fn row(&self) -> Value {
-        json!({"request": self.request, "pid": self.pid})
+        json!({"request": self.request, "arg": self.arg, "pid": self.pid, "job": self.job})
     }
 }

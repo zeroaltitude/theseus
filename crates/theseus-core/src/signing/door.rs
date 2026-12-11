@@ -14,7 +14,7 @@ use futures_util::future::BoxFuture;
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
 
-use super::filter::{listed, Filter, Verdict, LINE_MAX};
+use super::filter::{listed, Filter, Refused, Verdict, LINE_MAX};
 use super::Parts;
 
 /// What the door says to the agent before anything of the job's: no pinentry, ever. A key that is
@@ -43,8 +43,9 @@ pub trait Desk: Send + Sync + 'static {
     fn launch(&self) -> BoxFuture<'_, ()>;
     /// A signature's outcome: the part's first eight digits, the asking process, the refusal.
     fn signed(&self, part: &str, pid: Option<u32>, error: Option<&str>);
-    /// A refused request's word, and the asking process.
-    fn refused(&self, request: &str, pid: Option<u32>);
+    /// A refused request as its row keeps it (its word, and its first argument only when that is
+    /// one of the protocol's own words), and the asking process.
+    fn refused(&self, refused: &Refused, pid: Option<u32>);
 }
 
 /// A door: where the real agent listens, the key's parts, and its desk.
@@ -296,8 +297,8 @@ impl Door {
                 }
                 said(cw, "OK").await?;
             }
-            Verdict::Refuse(request) => {
-                self.desk.refused(&request, pid);
+            Verdict::Refuse(refused) => {
+                self.desk.refused(&refused, pid);
                 said(cw, FORBIDDEN).await?;
             }
             Verdict::Pass(l) => {

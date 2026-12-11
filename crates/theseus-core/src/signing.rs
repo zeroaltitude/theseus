@@ -1427,9 +1427,60 @@ impl door::Desk for Desk {
         });
     }
 
-    fn refused(&self, request: &str, pid: Option<u32>) {
-        self.core.signing_row(&SigningRefused { request, pid });
+    fn refused(&self, refused: &filter::Refused, pid: Option<u32>) {
+        let spool = self
+            .core
+            .tools
+            .spool
+            .as_ref()
+            .map(|s| s.dir().to_path_buf());
+        let job = pid.zip(spool).and_then(|(p, s)| job_of(p, &s));
+        self.core.signing_row(&SigningRefused {
+            request: &refused.request,
+            arg: refused.arg,
+            pid,
+            job: job.as_deref(),
+        });
     }
+}
+
+/// How many of a process's ancestors [`job_of`] reads at most: a job's gpg is a few below its
+/// wrapper (wrapper, shell, git, gpg), and a nested build or test runner a few more.
+const ANCESTORS: usize = 32;
+
+/// The job `pid` runs under: the correlation id of the nearest of its ancestors (itself included)
+/// that is one of this daemon's job wrappers ([`wrapper_of`], the spool `spool`); none when no
+/// such wrapper is among them, or a process exited before it was read. A few small reads of
+/// `/proc`, made once per refusal.
+fn job_of(pid: u32, spool: &Path) -> Option<String> {
+    use theseus_kernel::job::{job_in_cmdline, WrapperIdentity};
+    let mut at = pid;
+    for _ in 0..ANCESTORS {
+        if at <= 1 {
+            return None;
+        }
+        if let Ok(c) = std::fs::read(format!("/proc/{at}/cmdline")) {
+            if wrapper_of(&c, spool) {
+                return match job_in_cmdline(&c) {
+                    WrapperIdentity::Job(id) => Some(id),
+                    _ => None,
+                };
+            }
+        }
+        at = parent_of(at)?;
+    }
+    None
+}
+
+/// `pid`'s parent, as `/proc/<pid>/stat` gives it (the field after the state, counted from the
+/// command name's last `)`, which may hold spaces and parentheses).
+fn parent_of(pid: u32) -> Option<u32> {
+    let text = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    text.get(text.rfind(')')? + 1..)?
+        .split_whitespace()
+        .nth(1)?
+        .parse()
+        .ok()
 }
 
 impl crate::Core {

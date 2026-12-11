@@ -12,7 +12,10 @@ use tokio::io::{AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
 
 use super::door::{read_line, Desk, Door, OWN_OPTION};
-use super::filter::{listed, Filter, Verdict, LINE_MAX};
+use super::filter::{
+    exposes, listed, Filter, Refused, Verdict, ANOTHER, GETINFO_PASSED, GETINFO_WORDS, LINE_MAX,
+    SCD_WORDS,
+};
 use super::{parts_of, Parts};
 
 const SIGN: &str = "AAAABBBBCCCCDDDDEEEEFFFF0000111122223333";
@@ -291,7 +294,7 @@ fn stand_in_agent(path: &Path, heard: Arc<Heard>, inquire: bool) {
 struct Told {
     unlocked: Mutex<Vec<String>>,
     signed: Mutex<Vec<(String, Option<String>)>>,
-    refused: Mutex<Vec<String>>,
+    refused: Mutex<Vec<Refused>>,
 }
 
 impl Desk for Told {
@@ -305,8 +308,8 @@ impl Desk for Told {
         let e = error.map(str::to_string);
         self.signed.lock().unwrap().push((part.to_string(), e));
     }
-    fn refused(&self, request: &str, _pid: Option<u32>) {
-        self.refused.lock().unwrap().push(request.to_string());
+    fn refused(&self, refused: &Refused, _pid: Option<u32>) {
+        self.refused.lock().unwrap().push(refused.clone());
     }
 }
 
@@ -438,15 +441,152 @@ async fn no_other_request_reaches_the_agent_and_each_is_recorded_by_its_word_alo
     );
     let refused = r.told.refused.lock().unwrap().clone();
     assert_eq!(refused.len(), lines.len());
-    for word in &refused {
+    for r in &refused {
         assert!(
-            !word.contains(' ') && !word.contains(SIGN),
-            "a refusal is recorded by its word alone: {word:?}"
+            !r.request.contains(' ') && !r.request.contains(SIGN),
+            "a refusal is recorded by its word: {r:?}"
+        );
+        // Its first argument only when that is one of the protocol's own words (issue 102): never
+        // a keygrip, a cache id, an option or data.
+        if let Some(a) = r.arg {
+            let words = match r.request.as_str() {
+                "GETINFO" => GETINFO_WORDS,
+                "SCD" => SCD_WORDS,
+                other => panic!("{other} keeps an argument: {a:?}"),
+            };
+            assert!(a == ANOTHER || words.contains(&a), "{r:?}");
+        }
+    }
+    let words: Vec<&str> = refused.iter().map(|r| r.request.as_str()).collect();
+    assert!(words.contains(&"GET_PASSPHRASE"), "{words:?}");
+    let getinfo: Vec<Option<&str>> = refused
+        .iter()
+        .filter(|r| r.request == "GETINFO")
+        .map(|r| r.arg)
+        .collect();
+    assert_eq!(
+        getinfo,
+        [
+            Some("std_session_env"),
+            Some("std_startup_env"),
+            Some("socket_name"),
+            Some("pid")
+        ],
+        "a refused GETINFO is recorded with its subcommand"
+    );
+    let scd: Vec<Option<&str>> = refused
+        .iter()
+        .filter(|r| r.request == "SCD")
+        .map(|r| r.arg)
+        .collect();
+    assert_eq!(scd, [Some("SERIALNO"), Some(ANOTHER)], "{refused:?}");
+}
+
+/// Issue 102: what gpg asks that is harmless gets through. The `GETINFO` subcommands that say how
+/// the agent is set up pass made again; `pid`, the socket names and the environment are refused,
+/// each recorded with its subcommand, and so is any spelling but the agent's own (lower case, one
+/// subcommand).
+#[test]
+fn a_harmless_getinfo_passes_made_again_and_any_other_is_refused_with_its_subcommand() {
+    let p = parts();
+    for k in GETINFO_PASSED {
+        let mut f = Filter::new(&p);
+        assert_eq!(
+            f.judge(format!("getinfo  {k}").as_bytes()),
+            Verdict::Pass(format!("GETINFO {k}").into_bytes()),
+            "{k}"
         );
     }
-    assert!(
-        refused.contains(&"GET_PASSPHRASE".to_string()),
-        "{refused:?}"
+    let refused = |line: &str| match Filter::new(&p).judge(line.as_bytes()) {
+        Verdict::Refuse(r) => r,
+        v => panic!("{line:?} was not refused: {v:?}"),
+    };
+    for (line, arg) in [
+        ("GETINFO pid", Some("pid")),
+        ("GETINFO socket_name", Some("socket_name")),
+        ("GETINFO ssh_socket_name", Some("ssh_socket_name")),
+        ("GETINFO std_env_names", Some("std_env_names")),
+        ("GETINFO connections", Some("connections")),
+        (
+            "GETINFO cmd_has_option HAVEKEY list",
+            Some("cmd_has_option"),
+        ),
+        ("GETINFO VERSION", Some(ANOTHER)),
+        ("GETINFO version extra", Some("version")),
+        ("GETINFO hunter2", Some(ANOTHER)),
+        ("GETINFO", None),
+    ] {
+        let r = refused(line);
+        assert_eq!((r.request.as_str(), r.arg), ("GETINFO", arg), "{line:?}");
+        assert!(!r.exposes(), "{line:?}: a refused GETINFO exposes no key");
+    }
+}
+
+/// Issue 102: the one classification of a refusal. Only a closed list is harmless (any
+/// `GETINFO`, `SCD SERIALNO`, `SCD GETINFO`); every other refused request, an unknown word, a line
+/// that is not plain text, and an old row's `SCD` with no argument kept, could have exposed the
+/// key, and stays a hard signal.
+#[test]
+fn a_refusal_exposes_the_key_unless_it_is_one_of_the_closed_harmless_few() {
+    let p = parts();
+    let harmless = |line: &str| line.starts_with("GETINFO ") || line == "SCD SERIALNO";
+    let mut lines = refused_requests();
+    lines.extend([
+        "SCD GETINFO version".into(),
+        "SCD PKSIGN OPENPGP.1".into(),
+        "FROBNICATE".into(),
+        "GETINFO\u{7f} version".into(),
+        " GETINFO version".into(),
+    ]);
+    for line in lines {
+        let Verdict::Refuse(r) = Filter::new(&p).judge(line.as_bytes()) else {
+            panic!("{line:?} was not refused");
+        };
+        let want = !(harmless(&line) || line == "SCD GETINFO version");
+        assert_eq!(r.exposes(), want, "{line:?}: {r:?}");
+    }
+    // An old row (before issue 102) kept the word alone.
+    assert!(!exposes("GETINFO", None));
+    assert!(exposes("SCD", None));
+    assert!(exposes("", None));
+    assert!(exposes("(a line that is not plain text)", None));
+    assert!(exposes("PRESET_PASSPHRASE", None));
+}
+
+/// Issue 102, through the door: a harmless `GETINFO` reaches the agent and its answer the job; a
+/// refused one, and `SCD SERIALNO`, reach nothing and are told to the desk with their subcommand.
+#[tokio::test]
+async fn a_harmless_query_reaches_the_agent_and_a_refused_one_is_told_with_its_subcommand() {
+    let r = rig(false);
+    let lines: Vec<String> = [
+        "GETINFO s2k_count",
+        "GETINFO pid",
+        "SCD SERIALNO",
+        "GETINFO version",
+        "BYE",
+    ]
+    .map(String::from)
+    .into();
+    let out = session(&r.door, &lines).await;
+    assert!(out.iter().any(|l| l == "D 2.4.8"), "{out:?}");
+    let forbidden = out.iter().filter(|l| l.contains("Forbidden")).count();
+    assert_eq!(forbidden, 2, "{out:?}");
+    let heard = r.heard.lines.lock().unwrap().clone();
+    assert_eq!(
+        heard,
+        [OWN_OPTION, "GETINFO s2k_count", "GETINFO version"].map(String::from)
+    );
+    let told = r.told.refused.lock().unwrap().clone();
+    let told: Vec<(&str, Option<&str>, bool)> = told
+        .iter()
+        .map(|r| (r.request.as_str(), r.arg, r.exposes()))
+        .collect();
+    assert_eq!(
+        told,
+        [
+            ("GETINFO", Some("pid"), false),
+            ("SCD", Some("SERIALNO"), false)
+        ]
     );
 }
 
