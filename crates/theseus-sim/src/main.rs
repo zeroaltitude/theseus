@@ -42,6 +42,7 @@ mod fake_mcp;
 mod fake_model;
 mod history;
 mod jobs;
+mod judge_input_replay;
 mod kernel_sim;
 mod lifecycle;
 mod memsynth;
@@ -182,6 +183,23 @@ enum Cmd {
         /// The probe's spend cap, in dollars.
         #[arg(long, default_value_t = 0.5)]
         max_usd: f64,
+    },
+    /// The recorded route judgments of a COPY of a store, each with the state it was asked on and the state the
+    /// inbound builder now builds as of that message (issue 101, part 2: HERE and EVERYWHERE): two
+    /// `jev-probe --replay` input files and a numbers-only meta file in a new 0700 directory. Prints counts only.
+    /// The input files hold the owner's words: working files, deleted after use, never committed.
+    JudgeInputReplay {
+        /// The store directory of a COPY (never the daemon's own: opening it may write).
+        #[arg(long)]
+        store: PathBuf,
+        #[arg(long, default_value_t = 30)]
+        days: u64,
+        /// The route pack whose judgments are replayed.
+        #[arg(long, default_value = "route.v14")]
+        pack: String,
+        /// A new directory for the three files.
+        #[arg(long)]
+        out: PathBuf,
     },
     /// A store of the owner's shape, of invented text, for the memory spike's
     /// bench (theseus-xxac7): about 1.6 chunks a node.
@@ -524,6 +542,17 @@ fn main() -> Result<()> {
             );
             Ok(())
         }
+        Cmd::JudgeInputReplay {
+            store,
+            days,
+            pack,
+            out,
+        } => judge_input_replay::main(judge_input_replay::Opts {
+            store,
+            days,
+            pack,
+            out,
+        }),
         Cmd::SynthStore {
             dir,
             sessions,

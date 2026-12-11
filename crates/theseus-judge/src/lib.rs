@@ -57,6 +57,8 @@ pub mod fake;
 
 #[cfg(feature = "probe")]
 pub mod probe;
+#[cfg(feature = "probe")]
+mod probe_replay;
 
 #[cfg(test)]
 mod tests;
