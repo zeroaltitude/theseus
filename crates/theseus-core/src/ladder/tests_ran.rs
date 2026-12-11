@@ -249,3 +249,51 @@ fn a_secret_argument_is_hidden_whole_and_vault_values_are_matched_before_masking
     );
     assert_eq!(d, format!("tide {SECRET}"));
 }
+
+/// Review r2: a credential attached to its flag is hidden as when it is separate (`curl --user=ann:pw`,
+/// `curl -uann:pw`, `redis-cli -apw`); a vault value split across arguments is hidden, every argument that
+/// holds part of it, and a digest cut through where it was keeps none of it.
+#[test]
+fn an_attached_credential_and_a_vault_value_split_across_arguments_are_hidden() {
+    for (args, want) in [
+        (
+            vec!["curl", "--user=ann:demoPass12", "https://x.example"],
+            format!("curl --user=ann:{SECRET} https://x.example"),
+        ),
+        (
+            vec!["curl", "-uann:demoPass12", "https://x.example"],
+            format!("curl -uann:{SECRET} https://x.example"),
+        ),
+        (
+            vec!["redis-cli", "-ademoPass12", "PING"],
+            format!("redis-cli -a{SECRET} PING"),
+        ),
+        (
+            vec!["sshpass", "-pdemoPass12", "ssh", "host"],
+            format!("sshpass -p{SECRET} ssh host"),
+        ),
+        (
+            vec!["git", "-C", "repo", "status"],
+            "git -C repo status".to_string(),
+        ),
+        (
+            vec!["curl", "--url=https://x.example"],
+            "curl --url=https://x.example".to_string(),
+        ),
+    ] {
+        assert_eq!(mask_argv(&argv(&args), &none()), want, "{args:?}");
+    }
+    let phrase = "correct horse battery staple";
+    let known = Scrubber::with_values(vec![(phrase.into(), "deploy_pass".into())]);
+    let d = mask_argv(
+        &argv(&["printf", "%s %s", "correct horse", "battery staple"]),
+        &known,
+    );
+    assert_eq!(d, format!("printf %s %s {SECRET} {SECRET}"), "{d}");
+    let long = format!("{}%s %s", "x".repeat(DIGEST_CHARS - 20));
+    let input = json!({"argv": ["printf", long, "correct horse", "battery staple"]});
+    let d = ran::digest("proc.run", &input, None, &known);
+    for word in ["correct", "horse", "battery", "staple"] {
+        assert!(!d.contains(word), "{d}");
+    }
+}

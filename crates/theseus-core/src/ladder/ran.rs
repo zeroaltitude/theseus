@@ -10,7 +10,8 @@
 //! else the input's first short values. Every value the vault has given is scrubbed first, on each whole
 //! argument or value, before anything else changes it; then the argument after a secret-named flag (or a
 //! short flag known to take one) is hidden whole, as is the value of `--name=value`, `NAME=value` or a field
-//! named like a secret, a URL's credentials, and any word shaped like a secret (`secret_shaped`); and the
+//! named like a secret, a URL's credentials, and any word shaped like a secret (`secret_shaped`); an argument
+//! holding part of a vault value split across arguments is hidden; the whole line is scrubbed once more; and the
 //! digest is cut at [`DIGEST_CHARS`]. At most [`MAX_CALLS`] calls
 //! are kept, and how many more there were. Nothing here is sent to a model on its own: the history tool and the
 //! ledger look read it, for the owner in a private place only.
@@ -163,7 +164,9 @@ pub fn digest(tool: &str, input: &Value, plan: Option<&str>, scrubber: &Scrubber
             None => values_line(input, scrubber),
         },
     };
-    let one = raw.replace('`', "'");
+    // Once more on the whole line, before the cut: what joining has put back together (a value split across the
+    // input's values) is still matched whole, and never cut into a fragment the scrubber cannot see.
+    let one = scrubber.scrub(&raw).0.replace('`', "'");
     super::cut(&one, DIGEST_CHARS)
 }
 
@@ -211,29 +214,62 @@ fn short_flag(prog: &str, argv: &[String], flag: &str) -> Option<Next> {
     }
 }
 
+/// The most arguments a vault value is looked for across ([`split_values`]).
+const SPAN: usize = 8;
+
+/// Which arguments hold part of a vault value split across them (`printf '%s %s' 'correct horse' 'battery
+/// staple'`): each run of up to [`SPAN`] arguments, joined by a blank as a shell would print them, is scrubbed,
+/// and every argument of the shortest run that holds a value is marked (its start moved right while the run
+/// still holds it, so the arguments before the value stay shown). Each argument is already scrubbed alone.
+fn split_values(args: &[String], scrubber: &Scrubber) -> Vec<bool> {
+    let holds = |run: &[String]| scrubber.scrub(&run.join(" ")).1 > 0;
+    let mut hidden = vec![false; args.len()];
+    for i in 0..args.len() {
+        for j in i + 1..args.len().min(i + SPAN) {
+            if holds(&args[i..=j]) {
+                let start = (i..j).rev().find(|&k| holds(&args[k..=j])).unwrap_or(i);
+                hidden[start..=j].iter_mut().for_each(|h| *h = true);
+                break;
+            }
+        }
+    }
+    hidden
+}
+
+/// A secret flag's value shown: `user:[secret]` for [`Next::AfterColon`] with a colon, else `[secret]`.
+fn hidden_value(how: Next, v: &str) -> String {
+    match (how, v.split_once(':')) {
+        (Next::AfterColon, Some((user, _))) => format!("{user}:{SECRET}"),
+        _ => SECRET.into(),
+    }
+}
+
 /// A program call's argv as one line, masked argument by argument: each argument scrubbed of the vault's
-/// values first, whole; the argument after a secret-named long flag (`--password`, `--token`, ...) or a short
-/// flag that takes one ([`short_flag`]) hidden whole, blanks and all; `--name=value` and `NAME=value` with a
-/// secret's name hide all of the value; `mysql -p<password>` hides what is attached; any other argument is
-/// masked word by word ([`mask`]).
+/// values first, whole, and any argument holding part of a vault value split across arguments hidden
+/// ([`split_values`]); the argument after a secret-named long flag (`--password`, `--token`, ...) or a short
+/// flag that takes one ([`short_flag`]) hidden whole, blanks and all, and so is its value attached (`-uann:pw`,
+/// `--user=ann:pw`); `--name=value` and `NAME=value` with a secret's name hide all of the value; `mysql
+/// -p<password>` hides what is attached; any other argument is masked word by word ([`mask`]).
 pub fn mask_argv(argv: &[String], scrubber: &Scrubber) -> String {
     let prog = argv
         .first()
         .map(|a| a.rsplit('/').next().unwrap_or(a).to_string())
         .unwrap_or_default();
+    let args: Vec<String> = argv.iter().map(|a| scrubber.scrub(a).0).collect();
+    let split = split_values(&args, scrubber);
     let mut out: Vec<String> = Vec::new();
     let mut hide: Option<Next> = None;
-    for (i, raw) in argv.iter().enumerate() {
-        let a = scrubber.scrub(raw).0;
+    for (i, a) in args.iter().enumerate() {
         if let Some(how) = hide.take() {
-            out.push(match (how, a.split_once(':')) {
-                (Next::AfterColon, Some((user, _))) => format!("{user}:{SECRET}"),
-                _ => SECRET.into(),
-            });
+            out.push(hidden_value(how, a));
+            continue;
+        }
+        if split[i] {
+            out.push(SECRET.into());
             continue;
         }
         if i == 0 {
-            out.push(mask(&a));
+            out.push(mask(a));
             continue;
         }
         if let Some(flag) = a.strip_prefix("--") {
@@ -241,6 +277,12 @@ pub fn mask_argv(argv: &[String], scrubber: &Scrubber) -> String {
                 Some((name, v)) if secret_name(name) && !v.is_empty() => {
                     out.push(format!("--{name}={SECRET}"));
                     continue;
+                }
+                Some((name, v)) if !v.is_empty() => {
+                    if let Some(how) = short_flag(&prog, argv, &format!("--{name}")) {
+                        out.push(format!("--{name}={}", hidden_value(how, v)));
+                        continue;
+                    }
                 }
                 None if secret_name(flag) => {
                     out.push(a.clone());
@@ -250,10 +292,19 @@ pub fn mask_argv(argv: &[String], scrubber: &Scrubber) -> String {
                 _ => {}
             }
         }
-        if let Some(how) = short_flag(&prog, argv, &a) {
+        if let Some(how) = short_flag(&prog, argv, a) {
             out.push(a.clone());
             hide = Some(how);
             continue;
+        }
+        let attached = (a.len() > 2 && !a.starts_with("--"))
+            .then(|| a.get(..2).zip(a.get(2..)))
+            .flatten();
+        if let Some((flag, v)) = attached {
+            if let Some(how) = short_flag(&prog, argv, flag) {
+                out.push(format!("{flag}{}", hidden_value(how, v)));
+                continue;
+            }
         }
         let mysql = matches!(
             prog.as_str(),
@@ -269,7 +320,7 @@ pub fn mask_argv(argv: &[String], scrubber: &Scrubber) -> String {
                 continue;
             }
         }
-        out.push(mask(&a));
+        out.push(mask(a));
     }
     out.join(" ")
 }
