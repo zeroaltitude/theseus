@@ -9,6 +9,7 @@ answers a turn. The code is `crates/theseus-core/src/ladder/`.
 | Record | Key | Written | Holds |
 |---|---|---|---|
 | A `did` line | `did.<turn>` | once, after the exchange ends, by a background job | at most 200 characters on what Theseus did, found or decided; the model that wrote it and the writer's version; the exchange's marks; its cost |
+| A `ran` record (issue 103) | `ran.<turn>` | by code, in the turn's last frame, beside the exchange's end; only when the turn made a call | each call's tool, a digest of its command or argument (masked, scrubbed, at most 72 characters), its outcome (`exit 1`, `ok`, `declined`, ...) and whether its tool only reads; at most 24 calls and a count of the rest |
 | A fold node | `fold.<place>␁<level>␁<first ms>␁<range digest>` (handle: `foldh.<id>`) | once per range, when its place's window or level is full | its level; the exchanges it stands for, by turn; the person's lines by node id; a title (at most 120 characters) and an account (at most 2,400); the union of its sources' marks; its handle, the id |
 | A rung | `rung.<place>␁<level>␁<u64::MAX - last ms>␁<id>` | with its node | the node's id, so a level's newest nodes are the first keys of its prefix |
 | The day's spend | `ladder.day` | a reservation before every call, its settlement after | the local day, what was settled, and the calls reserved and not yet settled (counted as spent) |
@@ -19,6 +20,18 @@ New META families only: no field on an existing record, no store-format step.
 
 ## The rules
 
+- **A `ran` record is the code's account of the calls** (issue 103; `ladder/ran.rs`). The `did` line never reads
+  the turn's tool calls, so it can only say what the final reply said: on 2026-12-11 a line said a branch was
+  "waiting for approval to push" while the push itself, a later exchange, had no line yet, and the model could not
+  read back its own calls. The record is written as the turn ends, from the turn's own tool-call and result nodes,
+  so a "did I do X?" asked right after reads a true account. It sits beside the `did` line under its own key: the
+  writer never reads it and never replaces it, and a `did` line written later does not replace it either. Before a
+  digest is kept, a word shaped like a secret, a secret-named flag's or variable's value and a URL's credentials
+  become `[secret]`, and every vault value is scrubbed. Shown only to the owner's own turn in a private place:
+  `context.history` adds "you ran: ..." to a line of a private place's exchange (the calls the asked words name
+  first, then the ones that change something, at most three, then a count), and a words search also admits an
+  exchange whose calls hold every word; `look.theseus`'s ledger shows a `tool.notified` or
+  `tool.confirm_requested` row's digest and outcome. Anywhere else both stay as they were.
 - **A `did` line reads two things**: the person's message and the final reply, each cut by code at 4,000
   characters. Tool results are read only for the marks (outside text). An exchange with no line is shown as
   "reply not summarised" and its handle (`did::Said`).
