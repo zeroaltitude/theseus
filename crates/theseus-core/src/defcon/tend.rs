@@ -860,6 +860,8 @@ impl Core {
         now: u64,
     ) -> Result<Vec<String>> {
         let t = &self.runner.defcon;
+        // Every open one the card listed, or the ones named (a `before_ms` with names only bounds them).
+        let all = ids.is_none() && before_ms.is_some();
         let mut s = t.lock();
         let open_hard: Vec<String> = s
             .open()
@@ -899,7 +901,7 @@ impl Core {
         }
         // The reading the acknowledgement owes, bound to exactly the signals still open after it.
         s.ack_permit = any_open.then(|| s.open_ids());
-        let fact = json!({"signals": acked, "all": before_ms.is_some(), "by": by, "via": via, "from": from, "to": to,
+        let fact = json!({"signals": acked, "all": all, "by": by, "via": via, "from": from, "to": to,
             "hard": s.checkpoint()});
         // Written under the state's lock; the display moves only once the row is written.
         let written =

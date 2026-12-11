@@ -170,6 +170,11 @@ pub const FAMILIES: &[(&str, &str)] = &[
         "self",
         "propose and inspect changes to Theseus itself, and list what is open on its own development",
     ),
+    // Issue 102: deferred everywhere; the owner asks for it in his own words.
+    (
+        "defcon",
+        "acknowledge DEFCON's open hard signals for the owner: a card lists every one, and his own press of Approve acknowledges them",
+    ),
 ];
 
 /// What `mcp:<server>` holds.
@@ -195,6 +200,8 @@ pub fn of_wire(wire: &str) -> String {
         "proc_run" | "proc_list" | "host_info" | "time_wait" => "commands",
         // A command as root loads only when asked for (lane D).
         "proc_sudo" => "sudo",
+        // DEFCON's acknowledgement, the owner's press (issue 102): deferred everywhere.
+        "defcon_ack" => "defcon",
         "owner_ask" => "ask",
         // The files that are Theseus's own prompt text (issue 23) are a family
         // of their own: the settings' family is held to a token bound.
@@ -435,6 +442,7 @@ mod tests {
             ("project_attach", "projects"),
             ("term_open", "terminals"),
             ("proc_sudo", "sudo"),
+            ("defcon_ack", "defcon"),
             ("lsp_definition", "code"),
             ("channel_post", "channels"),
             ("github_thread_reply", "github"),

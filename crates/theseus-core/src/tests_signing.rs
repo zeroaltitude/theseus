@@ -516,6 +516,25 @@ fn the_rows_say_so(core: &Core) {
         "{words:?}"
     );
     assert!(words.iter().all(|w| !w.contains(' ')), "{words:?}");
+    // Issue 102: a refused GETINFO names its subcommand, no other argument is kept, and each row
+    // names the job the asking gpg ran under (its wrapper's correlation id).
+    let info: Vec<&str> = refused
+        .iter()
+        .filter(|p| p["request"] == "GETINFO")
+        .filter_map(|p| p["arg"].as_str())
+        .collect();
+    assert_eq!(info, ["std_session_env"], "{refused:?}");
+    assert!(
+        refused
+            .iter()
+            .filter(|p| p["request"] != "GETINFO" && p["request"] != "SCD")
+            .all(|p| p["arg"].is_null()),
+        "{refused:?}"
+    );
+    // The job a refusal names comes only from the daemon's own pid files of its running wrappers
+    // (`signing::job_of`); a test core's launcher runs the wrapper on a thread (`InlineLauncher`), so
+    // there is no wrapper process and no job is named. Real processes: `signing/tests.rs`.
+    assert!(refused.iter().all(|p| p["job"].is_null()), "{refused:?}");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

@@ -79,6 +79,7 @@ impl ToolRuntime {
         dir: Option<&str>,
         tool: &str,
         input: &Value,
+        asked: (&str, u64),
     ) -> Option<ConfirmPreview> {
         let mut ctx = self.ctx.clone();
         ctx.cwd = self.cwd_for(dir);
@@ -92,6 +93,13 @@ impl ToolRuntime {
             crate::google::mail::SEND => mail(self, tool, input, ctx),
             // A GitHub reply or comment: the words it posts, whole (issue 93).
             t if crate::github_acts::is_act(t) => crate::github_acts::tool::preview(t, input),
+            // DEFCON's acknowledgement: every signal it covers, whole, bounded by the call's own time (issue 102).
+            crate::defcon::ack_tool::TOOL => crate::defcon::ack_tool::preview(
+                self.config_change.core().as_deref(),
+                input,
+                asked.0,
+                asked.1,
+            ),
             _ => theseus_tools::change::preview(tool, input, ctx),
         }?;
         p.body = self.scrubber.scrub(&p.body).0;

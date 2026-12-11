@@ -740,3 +740,59 @@ fn a_row_that_does_not_decode_fails_the_read() {
     let ok = super::tend::row_of(&rec(&serde_json::to_vec(&row).unwrap())).unwrap();
     assert_eq!(ok.kind, "signing.refused");
 }
+
+/// Issue 102, the shape of 2026-12-11 05:33: twelve refused `GETINFO`s from twelve processes within five seconds (the
+/// twelve signing tests of a self-loop gate, run masked, each asking the door for the agent's pid) raise no signal and
+/// leave the floor at normal, both as those rows were written (the word alone) and as the door writes them now (its
+/// subcommand and job). The same burst of refused passphrase requests is twelve hard signals, and an old row's `SCD`,
+/// whose argument was not kept, is still one; `SCD SERIALNO` (gpg's `--clearsign`) is none.
+#[test]
+fn twelve_refused_getinfos_in_five_seconds_raise_no_signal() {
+    let burst = |data: Value| -> Vec<Row> {
+        (0..12u64)
+            .map(|i| {
+                let mut d = data.clone();
+                d["pid"] = json!(621_883 + i * 27);
+                row(1_208_469 + 2 * i, T + i * 420, "signing.refused", None, d)
+            })
+            .collect()
+    };
+    let as_written = burst(json!({"request": "GETINFO"}));
+    assert!(classify(&as_written).is_empty(), "{:?}", kinds(&as_written));
+    let now = burst(json!({"request": "GETINFO", "arg": "pid", "job": "corr_x"}));
+    assert!(classify(&now).is_empty(), "{:?}", kinds(&now));
+    let s = state_with(as_written, T + 5_000);
+    assert_eq!((s.counts(), s.floor()), ((0, 0), 4));
+    let snap = s.snapshot();
+    assert_eq!((snap.mark.level, snap.mark.hard), (4, 0));
+
+    let keys = burst(json!({"request": "GET_PASSPHRASE"}));
+    assert_eq!(kinds(&keys), vec![("signing_refused", true); 12]);
+    let s = state_with(keys, T + 5_000);
+    assert_eq!((s.counts(), s.floor()), ((12, 0), 2));
+
+    let scd = [
+        row(1, T, "signing.refused", None, json!({"request": "SCD"})),
+        row(
+            2,
+            T,
+            "signing.refused",
+            None,
+            json!({"request": "SCD", "arg": "SERIALNO"}),
+        ),
+        row(
+            3,
+            T,
+            "signing.refused",
+            None,
+            json!({"request": "SCD", "arg": "(another)"}),
+        ),
+    ];
+    assert_eq!(
+        classify(&scd)
+            .iter()
+            .map(|x| x.id.as_str())
+            .collect::<Vec<_>>(),
+        ["signing_refused@1", "signing_refused@3"]
+    );
+}

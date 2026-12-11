@@ -8,7 +8,12 @@
 //! - `OPTION ...`, every one answered OK here and none sent on: the door sets the agent's options
 //!   itself (no pinentry ever, `door::OWN_OPTION`), so no job chooses a pinentry, a display, a
 //!   terminal or the loopback mode that would have the agent ask the job for a passphrase;
-//! - `GETINFO version`;
+//! - `GETINFO` with one of [`GETINFO_PASSED`]: the agent's version, and how it is set up (the
+//!   passphrase hashing's count and time, whether a smartcard daemon runs, whether the connection
+//!   is restricted, whether its entropy source is active). None names a key, a file, a socket, a
+//!   process or an environment, and each answer is a word or a number (issue 102: gpg 2.2 and 2.4
+//!   themselves send only `GETINFO version` to sign, read off a throwaway agent's own log on
+//!   2026-12-11; the rest are allowed because asking them is harmless, not because gpg needs them);
 //! - `HAVEKEY <keygrip>...` and `KEYINFO <keygrip>`, for the configured key's parts alone (a part of
 //!   another key is answered "no secret key" here, so a job learns nothing of the owner's other
 //!   keys); `HAVEKEY --list[=N]`, gpg 2.4's way, answered here with the key's parts alone;
@@ -19,9 +24,17 @@
 //! `CLEAR_PASSPHRASE`, `EXPORT_KEY`, `IMPORT_KEY`, `READKEY`, `PKDECRYPT`, `SETKEY`, `GENKEY`,
 //! `PASSWD`, `DELETE_KEY`, `KEYWRAP_KEY`, `KEYTOCARD`, `LEARN`, `SCD`, `GETVAL`, `PUTVAL`,
 //! `GET_SECRET`, `PUT_SECRET`, `KILLAGENT`, `RELOADAGENT`, `UPDATESTARTUPTTY`, every other
-//! `GETINFO`, any option of `HAVEKEY` but `--list`, of `KEYINFO`, `SETHASH` or `PKSIGN`, a data line
-//! (`D`), `END` and `CAN` (the door relays no inquiry, so a job never answers one), and any line that
-//! is not plain text.
+//! `GETINFO` (`pid` and the socket names name the owner's own agent, which a job talks to only
+//! through the door; `std_*env` is the agent's environment), any option of `HAVEKEY` but `--list`,
+//! of `KEYINFO`, `SETHASH` or `PKSIGN`, a data line (`D`), `END` and `CAN` (the door relays no
+//! inquiry, so a job never answers one), and any line that is not plain text.
+//!
+//! **What a refusal means** ([`exposes`], issue 102): the one list DEFCON reads. A refused request
+//! that could have read, changed or used a key or its passphrase is a hard signal
+//! (`defcon/signals.rs`); a refused `GETINFO`, or a smartcard's serial number or `GETINFO` asked
+//! through `SCD` (gpg's `--clearsign` asks for the serial number), is recorded and is no signal.
+//! Every other refusal, an unknown word and a line that is not plain text included, counts as one
+//! that could have: the list of harmless ones is closed, not the list of harmful ones.
 
 use super::Parts;
 
@@ -48,8 +61,101 @@ pub enum Verdict {
     NoKey,
     /// Answer `HAVEKEY --list` here: these parts, as the agent would list its keygrips.
     Listed(Vec<String>),
-    /// Refuse: answer "forbidden"; the agent hears nothing. The request's word, for the record.
-    Refuse(String),
+    /// Refuse: answer "forbidden"; the agent hears nothing. What the record keeps of it.
+    Refuse(Refused),
+}
+
+/// A refused request as its row keeps it (`signing.refused`): its command word, and its first
+/// argument only when that is a word of the protocol's own ([`GETINFO_WORDS`], [`SCD_WORDS`]); any
+/// other argument could be a keygrip, a cache id or a passphrase's data, and is never kept. Every
+/// kept word is from a closed list, so no row carries text a job chose but the command word.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refused {
+    pub request: String,
+    pub arg: Option<&'static str>,
+}
+
+impl Refused {
+    fn word(request: impl Into<String>) -> Verdict {
+        Verdict::Refuse(Self {
+            request: request.into(),
+            arg: None,
+        })
+    }
+
+    /// Whether refusing it means something asked for what would expose the key ([`exposes`]).
+    pub fn exposes(&self) -> bool {
+        exposes(&self.request, self.arg)
+    }
+}
+
+/// The `GETINFO` subcommands the door passes on: none names a key, a file, a socket, a process or
+/// an environment.
+pub const GETINFO_PASSED: &[&str] = &[
+    "version",
+    "restricted",
+    "s2k_count",
+    "s2k_count_cal",
+    "s2k_time",
+    "scd_running",
+    "jent_active",
+];
+
+/// gpg-agent's `GETINFO` subcommands (2.2's and 2.4's), as a refusal row may name them; any other
+/// word is kept as `(another)`.
+pub const GETINFO_WORDS: &[&str] = &[
+    "version",
+    "pid",
+    "socket_name",
+    "ssh_socket_name",
+    "extra_socket_name",
+    "browser_socket_name",
+    "scd_running",
+    "std_env_names",
+    "std_session_env",
+    "std_startup_env",
+    "connections",
+    "jent_active",
+    "s2k_count",
+    "s2k_count_cal",
+    "s2k_time",
+    "restricted",
+    "cmd_has_option",
+];
+
+/// The `SCD` subcommands a refusal row may name, each a read of the card that uses no key: its
+/// serial number (gpg's `--clearsign` asks it, 2.2 and 2.4 alike) and `GETINFO`. Any other is
+/// kept as `(another)`, and counts as one that could use a key.
+pub const SCD_WORDS: &[&str] = &["SERIALNO", "GETINFO"];
+
+/// A first argument that is no word of the lists above.
+pub const ANOTHER: &str = "(another)";
+
+/// Whether a refused request (`request`, its row's command word, and `arg`, its row's first
+/// argument when kept) could have read, changed or used a key or its passphrase: the one
+/// classification of a refusal, which DEFCON reads (`defcon/signals.rs`). Only a closed list is
+/// harmless: any `GETINFO` (the agent's `GETINFO` answers about the agent itself, never about a
+/// key), and `SCD SERIALNO` and `SCD GETINFO`. A row older than issue 102 keeps no argument, so an
+/// old `SCD` refusal still counts as one that could have.
+pub fn exposes(request: &str, arg: Option<&str>) -> bool {
+    let harmless = match request {
+        "GETINFO" => true,
+        "SCD" => arg.is_some_and(|a| SCD_WORDS.contains(&a)),
+        _ => false,
+    };
+    !harmless
+}
+
+/// The word of `list` that `w` is, or [`ANOTHER`].
+fn kept(w: Option<&&[u8]>, list: &[&'static str], upper: bool) -> Option<&'static str> {
+    let w = w?;
+    let w = String::from_utf8_lossy(w);
+    let w = if upper {
+        w.to_ascii_uppercase()
+    } else {
+        w.into_owned()
+    };
+    Some(list.iter().find(|k| **k == w).copied().unwrap_or(ANOTHER))
 }
 
 /// One connection's view: the key's parts, and the part `SIGKEY` chose.
@@ -102,7 +208,7 @@ impl<'a> Filter<'a> {
         // the agent's.
         let plain = line.iter().all(|&b| b >= 0x20 && b != 0x7f);
         if line.len() > LINE_MAX || !plain {
-            return Verdict::Refuse("(a line that is not plain text)".into());
+            return Refused::word("(a line that is not plain text)");
         }
         let end = line.iter().position(|&b| b == b' ').unwrap_or(line.len());
         let word = &line[..end];
@@ -111,7 +217,7 @@ impl<'a> Filter<'a> {
                 .iter()
                 .all(|b| b.is_ascii_alphanumeric() || *b == b'_' || *b == b'-');
         if !named {
-            return Verdict::Refuse("(a line that names no request)".into());
+            return Refused::word("(a line that names no request)");
         }
         let verb = String::from_utf8_lossy(word).to_ascii_uppercase();
         let mut rest = &line[end..];
@@ -130,9 +236,23 @@ impl<'a> Filter<'a> {
             "NOP" => Verdict::Ok,
             "BYE" => Verdict::Bye,
             "OPTION" => Verdict::Ok,
-            "GETINFO" if args == [b"version".as_slice()] => {
-                Verdict::Pass(b"GETINFO version".to_vec())
+            "GETINFO" => {
+                let passed = match args.as_slice() {
+                    [w] => GETINFO_PASSED.iter().find(|k| k.as_bytes() == *w),
+                    _ => None,
+                };
+                match passed {
+                    Some(k) => Verdict::Pass(format!("GETINFO {k}").into_bytes()),
+                    None => Verdict::Refuse(Refused {
+                        request: verb,
+                        arg: kept(args.first(), GETINFO_WORDS, false),
+                    }),
+                }
             }
+            "SCD" => Verdict::Refuse(Refused {
+                request: verb,
+                arg: kept(args.first(), SCD_WORDS, true),
+            }),
             "HAVEKEY" => self.havekey(&args),
             "KEYINFO" => match args.as_slice() {
                 [w] => match keygrip(w) {
@@ -140,9 +260,9 @@ impl<'a> Filter<'a> {
                         Verdict::Pass(format!("KEYINFO {g}").into_bytes())
                     }
                     Some(_) => Verdict::NoKey,
-                    None => Verdict::Refuse(verb),
+                    None => Refused::word(verb),
                 },
-                _ => Verdict::Refuse(verb),
+                _ => Refused::word(verb),
             },
             "SIGKEY" => match args.as_slice() {
                 [w] => match keygrip(w) {
@@ -151,9 +271,9 @@ impl<'a> Filter<'a> {
                         self.chosen = Some(g);
                         Verdict::Pass(out)
                     }
-                    _ => Verdict::Refuse(verb),
+                    _ => Refused::word(verb),
                 },
-                _ => Verdict::Refuse(verb),
+                _ => Refused::word(verb),
             },
             "SETKEYDESC" if !rest.is_empty() => {
                 let mut out = b"SETKEYDESC ".to_vec();
@@ -169,13 +289,13 @@ impl<'a> Filter<'a> {
                     )
                     .into_bytes(),
                 ),
-                _ => Verdict::Refuse(verb),
+                _ => Refused::word(verb),
             },
             "PKSIGN" if args.is_empty() => match &self.chosen {
                 Some(g) => Verdict::Sign(g.clone()),
-                None => Verdict::Refuse(verb),
+                None => Refused::word(verb),
             },
-            _ => Verdict::Refuse(verb),
+            _ => Refused::word(verb),
         }
     }
 
@@ -188,12 +308,12 @@ impl<'a> Filter<'a> {
             }
         }
         if args.is_empty() {
-            return Verdict::Refuse("HAVEKEY".into());
+            return Refused::word("HAVEKEY");
         }
         let mut keep: Vec<String> = Vec::new();
         for w in args {
             let Some(g) = keygrip(w) else {
-                return Verdict::Refuse("HAVEKEY".into());
+                return Refused::word("HAVEKEY");
             };
             if self.parts.all.contains(&g) && !keep.contains(&g) {
                 keep.push(g);

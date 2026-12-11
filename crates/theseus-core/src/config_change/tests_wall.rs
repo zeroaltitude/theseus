@@ -51,6 +51,8 @@ const CALLERS: &[(&str, &[&str])] = &[
     ("config_change/vault_keep.rs", &["vault.keep"]),
     ("config_change/vault_use.rs", &["vault.use"]),
     ("config_change/vault_use/request.rs", &["http.request"]),
+    // DEFCON's acknowledgement, the owner's press (issue 102).
+    ("defcon/ack_tool.rs", &["defcon.ack"]),
     (
         "look.rs",
         &[
@@ -80,6 +82,11 @@ const OWN_RIGS: &[(&str, &str)] = &[
     (
         "mcp.restart",
         "mcp::tests::restart::the_wall_is_the_owners_own_turn_in_a_private_place",
+    ),
+    // Refused at the gate, before any card, as `proc.sudo` is (issue 102).
+    (
+        "defcon.ack",
+        "defcon::tests_ack_tool::only_the_owners_own_private_turn_may_call_it",
     ),
 ];
 

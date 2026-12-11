@@ -1427,9 +1427,66 @@ impl door::Desk for Desk {
         });
     }
 
-    fn refused(&self, request: &str, pid: Option<u32>) {
-        self.core.signing_row(&SigningRefused { request, pid });
+    fn refused(&self, refused: &filter::Refused, pid: Option<u32>) {
+        let job = pid.and_then(job_of);
+        self.core.signing_row(&SigningRefused {
+            request: &refused.request,
+            arg: refused.arg,
+            pid,
+            job: job.as_deref(),
+        });
     }
+}
+
+/// How many of a process's ancestors [`job_of`] reads at most: a job's gpg is a few below its
+/// wrapper (wrapper, shell, git, gpg), and a nested build or test runner a few more.
+const ANCESTORS: usize = 32;
+
+/// The job `pid` runs under: the nearest of its ancestors (itself included) that is one of this
+/// daemon's job wrappers by the daemon's own live registry (`children::census`): a wrapper the
+/// daemon spawned and registered as it spawned it, which is still the daemon's own child and not yet
+/// reaped. While it is unreaped no other process can hold its pid, and its entry goes when it is
+/// reaped, so a pid used again names nothing; no clock and no file is read, and the id is the one
+/// the daemon registered, never a process's argv (review r1's, r2's and r3's B1). None when no such
+/// wrapper is among the ancestors, or a process exited before it was read. One read of the
+/// daemon's children and a few small reads of `/proc/<pid>/stat`, once per refusal.
+fn job_of(pid: u32) -> Option<String> {
+    let wrappers: std::collections::HashMap<u32, String> = theseus_kernel::children::census()
+        .wrappers
+        .into_iter()
+        .filter(|(_, id)| {
+            !id.is_empty()
+                && id.len() <= 64
+                && id
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+        })
+        .collect();
+    if wrappers.is_empty() {
+        return None;
+    }
+    let mut at = pid;
+    for _ in 0..ANCESTORS {
+        if at <= 1 {
+            return None;
+        }
+        if let Some(id) = wrappers.get(&at) {
+            return Some(id.clone());
+        }
+        at = parent_of(at)?;
+    }
+    None
+}
+
+/// `pid`'s parent, as `/proc/<pid>/stat` gives it (the field after the state, counted from the
+/// command name's last `)`, which may hold spaces and parentheses).
+fn parent_of(pid: u32) -> Option<u32> {
+    let text = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    text.get(text.rfind(')')? + 1..)?
+        .split_whitespace()
+        .nth(1)?
+        .parse()
+        .ok()
 }
 
 impl crate::Core {

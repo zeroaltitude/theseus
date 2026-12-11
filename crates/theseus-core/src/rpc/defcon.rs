@@ -107,6 +107,38 @@ impl Core {
         Ok(())
     }
 
+    /// `Err` when `who` may not approve `a`, a `defcon.ack` call's card (issue 102): the owner in person, as a
+    /// command run as root is (`sudo_card.rs`). An agent's or a job's process, and a channel, are refused, and the
+    /// card keeps waiting; a no is anyone's that the place rule lets answer at all. A yes in words is refused by
+    /// `judge_typed_settings` (`defcon::ack_tool::BY_PRESS`).
+    pub(super) fn judge_defcon_card(
+        &self,
+        who: &Answerer,
+        a: &theseus_kernel::Action,
+        approve: bool,
+    ) -> anyhow::Result<()> {
+        if !approve || a.tool != crate::defcon::ack_tool::TOOL {
+            return Ok(());
+        }
+        let verdict = crate::places::owner_in_person_of(
+            who,
+            &self.runner.place_rule,
+            &self.cfg,
+            "DEFCON is acknowledged by the owner's own press",
+            "DEFCON is acknowledged",
+        );
+        let Err(why) = verdict else {
+            return Ok(());
+        };
+        let r = Refusal {
+            who: who.who(),
+            via: who.via(),
+            why,
+        };
+        self.refused(Act::Answer { action: a, approve }, who, &r)?;
+        Err(r.into())
+    }
+
     pub(super) async fn rpc_defcon_status(
         self: &std::sync::Arc<Self>,
     ) -> Result<DefconStatus, RpcFailure> {
