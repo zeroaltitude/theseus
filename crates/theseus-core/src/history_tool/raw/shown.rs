@@ -89,10 +89,12 @@ pub fn texts(store: &Store, n: &Node, ex: &Exchange, see: See, cuts: &Cuts) -> T
     };
     let another = super::another(ex);
     match &n.body {
+        // A pattern (`..`), reading a message's parts, never writing them.
         Body::UserMessage {
             text,
             attachments,
             parts,
+            ..
         } => {
             let who = super::super::page::who(ex.person.as_deref(), cuts);
             out.texts.push(piece(
