@@ -43,6 +43,13 @@ pub fn refusal(tc: &TurnCtx<'_>) -> Option<&'static str> {
     refusal_since(tc, None)
 }
 
+/// The wall's clauses that hold for a whole session (its place, a task's record, the execution's principal), with
+/// no read of who spoke last: what a request may leave out of its tools and not have to offer again a turn
+/// later. A tool this refuses is refused on every call of the session, so offering it only invites a call that fails.
+pub fn standing_refusal(tc: &TurnCtx<'_>) -> Option<&'static str> {
+    refusal_with(tc, || false)
+}
+
 /// [`refusal`], for a call the owner already approved, asked again where it runs (`since`: the
 /// call's `tool_use_id`): what held at his press stays, and only the input that came after the call
 /// (`TurnCtx::others_since`) can make it another participant's. Without `since`, the turn's own

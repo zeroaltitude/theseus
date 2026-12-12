@@ -951,6 +951,8 @@ mod tests_look_parts;
 #[cfg(test)]
 mod tests_machine;
 #[cfg(test)]
+mod tests_machine_offer;
+#[cfg(test)]
 mod tests_ontology_look;
 #[cfg(test)]
 mod tests_own_command;
