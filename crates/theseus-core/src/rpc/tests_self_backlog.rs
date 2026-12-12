@@ -255,8 +255,15 @@ fn a_seeded_days_ledger_files_the_right_items_with_their_evidence() {
         .iter()
         .find(|i| i.cause == "approval.refused:self.resume")
         .unwrap();
-    assert_eq!(refused.state, "waiting_human");
+    // A keel mark holds nothing (issue 111): the item is `proposed` like any other and keeps its class, which
+    // the night's note names as what its publish card will name.
+    assert_eq!(refused.state, "proposed");
     assert_eq!(refused.keel.as_deref(), Some("security"));
+    assert!(
+        night.waiting.contains(&refused.id) && !night.waiting.contains(&turn.id),
+        "the night reports the keel-marked item, and only it: {:?}",
+        night.waiting
+    );
     // Every item is a task under one parent, filed by "self", not started.
     let tasks = crate::task_graph::all(&c.store).unwrap();
     let parents: Vec<_> = tasks
@@ -359,12 +366,14 @@ fn the_rank_is_a_function_of_the_rows_alone() {
     );
 }
 
+/// A keel mark holds nothing (issue 111): the marked item starts like any other, in its turn under the cap,
+/// and the night's note says its publish card will name what it touches (the owner's one gate).
 #[test]
-fn a_keel_marked_item_never_starts_and_the_starts_are_capped() {
+fn a_keel_marked_item_starts_like_any_other_and_the_starts_are_capped() {
     let c = acting(1, 20);
     let t0 = theseus_protocol::now_unix_ms();
     seed_day(&c, t0);
-    // A third unmarked cause, to show the cap: only one of the two start.
+    // A third unmarked cause, to show the cap: only one of the four starts a night.
     seed(
         &c,
         "action.failed",
@@ -380,11 +389,27 @@ fn a_keel_marked_item_never_starts_and_the_starts_are_capped() {
         .iter()
         .find(|i| i.cause == "approval.refused:self.resume")
         .unwrap();
-    assert_eq!(
+    assert_ne!(
         marked.state, "waiting_human",
-        "a keel item waits for the owner"
+        "a keel item no longer waits for the owner"
     );
-    assert!(marked.session.is_none());
+    assert_eq!(marked.keel.as_deref(), Some("security"), "its mark stays");
+    // The night's note names the mark as what the publish card will name, never as a wait.
+    let said =
+        crate::rsi::backlog::start::night_text(&night, |id| crate::rsi::backlog::start::Item {
+            title: items
+                .iter()
+                .find(|i| i.id == id)
+                .map(|i| i.title.clone())
+                .unwrap_or_default(),
+            count: 0,
+            since_ms: 0,
+        });
+    assert!(
+        said.contains("in a keel class (its publish card will name what it touches)"),
+        "{said}"
+    );
+    assert!(!said.contains("waits for your word"), "{said}");
     let running: Vec<_> = items.iter().filter(|i| i.state == "in_progress").collect();
     assert_eq!(running.len(), 1);
     assert_eq!(running[0].id, started.item);
@@ -408,25 +433,28 @@ fn a_keel_marked_item_never_starts_and_the_starts_are_capped() {
         "{}",
         started.objective
     );
-    // A second night starts the next one, never the marked one.
+    // Each later night starts the next one, the marked one in its turn, one a night.
     let second = c.backlog_night(n1 + DAY).unwrap();
     assert_eq!(second.started.len(), 1);
     let third = c.backlog_night(n1 + 2 * DAY).unwrap();
-    assert_eq!(
-        third.started.len(),
-        1,
-        "the third unmarked cause: {third:?}"
-    );
+    assert_eq!(third.started.len(), 1, "the third of four: {third:?}");
     let fourth = c.backlog_night(n1 + 3 * DAY).unwrap();
-    assert!(
-        fourth.started.is_empty(),
-        "only the keel item is left: {fourth:?}"
+    assert_eq!(
+        fourth.started.len(),
+        1,
+        "the keel item starts too: {fourth:?}"
     );
-    assert_eq!(rows(&c, "self.backlog.started").len(), 3);
+    let fifth = c.backlog_night(n1 + 4 * DAY).unwrap();
+    assert!(fifth.started.is_empty(), "nothing is left: {fifth:?}");
+    assert_eq!(rows(&c, "self.backlog.started").len(), 4);
     let after = listed(&c);
     assert!(after
         .iter()
-        .any(|i| i.cause == "approval.refused:self.resume" && i.state == "waiting_human"));
+        .any(|i| i.cause == "approval.refused:self.resume"
+            && i.state == "in_progress"
+            && i.keel.as_deref() == Some("security")
+            && i.session.is_some()));
+    assert!(after.iter().all(|i| i.state != "waiting_human"));
 }
 
 #[test]
@@ -755,26 +783,27 @@ fn the_night_starts_as_many_as_the_pipeline_has_free_slots() {
     assert_eq!(night_of(Some(0), 2), 0, "0 files and ranks only");
 }
 
-/// A build in flight takes one of the free slots: with three slots and two
+/// A build in flight takes one of the free slots: with four slots and three
 /// items running, a night with two more ready causes starts one, not two
 /// (theseus-awycv).
 #[test]
 fn a_build_in_flight_takes_a_slot_from_the_night() {
-    let c = core_starting(SelfMode::Act, None, 3, 20);
+    let c = core_starting(SelfMode::Act, None, 4, 20);
     c.self_resume(&SelfResumeParams::default(), &cli()).unwrap();
     let t0 = theseus_protocol::now_unix_ms();
     seed_day(&c, t0);
     let n1 = tick();
-    // The day holds two unmarked causes, and three slots are free.
+    // The day holds three causes (two unmarked, one keel-marked, which starts like any other since
+    // issue 111), and four slots are free.
     let first = c.backlog_night(n1).unwrap();
-    assert_eq!(first.started.len(), 2, "no build in flight: {first:?}");
+    assert_eq!(first.started.len(), 3, "no build in flight: {first:?}");
     let running = |c: &Core| {
         listed(c)
             .iter()
             .filter(|i| i.state == "in_progress")
             .count()
     };
-    assert_eq!(running(&c), 2);
+    assert_eq!(running(&c), 3);
     // Two more causes the next day: the one free slot starts one of them.
     for producer in ["proc", "fs"] {
         for k in 0..3 {
@@ -787,34 +816,31 @@ fn a_build_in_flight_takes_a_slot_from_the_night() {
         }
     }
     let second = c.backlog_night(n1 + DAY).unwrap();
-    assert_eq!(
-        second.started.len(),
-        1,
-        "one slot free of three: {second:?}"
-    );
-    assert_eq!(running(&c), 3);
+    assert_eq!(second.started.len(), 1, "one slot free of four: {second:?}");
+    assert_eq!(running(&c), 4);
 }
 
 /// The night's free slots are the pipeline's own: an item `in_progress`
 /// whose build has gone green since it started is reviewing, not building,
-/// and does not hold a slot (theseus-awycv). With three slots and two items
-/// started, one going green leaves two free, so the next night starts both
-/// of its two ready, not one.
+/// and does not hold a slot (theseus-awycv). With four slots and three items
+/// started (the day's keel-marked cause among them since issue 111), one
+/// going green leaves two free, so the next night starts both of its two
+/// ready, not one.
 #[test]
 fn a_green_build_frees_its_slot_for_the_night() {
-    let c = core_starting(SelfMode::Act, None, 3, 20);
+    let c = core_starting(SelfMode::Act, None, 4, 20);
     c.self_resume(&SelfResumeParams::default(), &cli()).unwrap();
     let t0 = theseus_protocol::now_unix_ms();
     seed_day(&c, t0);
     let n1 = tick();
     let first = c.backlog_night(n1).unwrap();
-    assert_eq!(first.started.len(), 2, "no build in flight: {first:?}");
+    assert_eq!(first.started.len(), 3, "no build in flight: {first:?}");
     let building: Vec<_> = listed(&c)
         .into_iter()
         .filter(|i| i.state == "in_progress")
         .map(|i| i.id)
         .collect();
-    assert_eq!(building.len(), 2);
+    assert_eq!(building.len(), 3);
     // One of them builds green: its branch waits on a review.
     c.rec(None).record(&SelfBranchBuilt {
         item: &building[0],
@@ -842,7 +868,7 @@ fn a_green_build_frees_its_slot_for_the_night() {
     assert_eq!(
         second.started.len(),
         2,
-        "one build in flight of three slots, the other in review: {second:?}"
+        "two builds in flight of four slots, the other in review: {second:?}"
     );
 }
 
@@ -1167,10 +1193,12 @@ fn a_filed_item_is_started_by_the_next_pass() {
     assert_eq!(after.state, TaskState::InProgress);
 }
 
-/// The words are read by the keel table exactly as a mined cause is, so
-/// filing a finding is not the owner's yes to touch a keel class.
+/// The words are read by the keel table exactly as a mined cause is, so a
+/// finding carries the same keel mark; since issue 111 the mark holds
+/// nothing, and the item starts like any other (the owner's yes is the
+/// publish card, which names what the change touches).
 #[test]
-fn a_findings_keel_words_make_the_item_wait_for_the_owner() {
+fn a_findings_keel_words_mark_the_item_and_it_still_starts() {
     let c = acting(1, 10);
     let r = c
         .self_file(
@@ -1180,12 +1208,19 @@ fn a_findings_keel_words_make_the_item_wait_for_the_owner() {
         .unwrap();
     let it = &listed(&c)[0];
     assert_eq!(it.keel.as_deref(), Some("sealed sets"));
-    assert_eq!(it.state, TaskState::WaitingHuman.as_str());
+    assert_eq!(it.state, TaskState::Proposed.as_str());
     let night = c.backlog_night(tick()).unwrap();
     assert!(
-        !night.started.iter().any(|s| s.item == r.item),
-        "a keel-marked item never starts: {:?}",
+        night.started.iter().any(|s| s.item == r.item),
+        "a keel-marked item starts like any other: {:?}",
         night.started
+    );
+    let after = task_of(&c, &r.item);
+    assert_eq!(after.state, TaskState::InProgress);
+    assert_eq!(
+        listed(&c)[0].keel.as_deref(),
+        Some("sealed sets"),
+        "the mark stays for the card to name"
     );
 }
 

@@ -335,8 +335,10 @@ fn mode_off_and_a_halted_switch_file_and_write_nothing() {
     assert!(crate::task_graph::all(&halted.store).unwrap().is_empty());
 }
 
+/// An extension that asked for network carries the keel mark and starts like any other item (issue 111):
+/// the port is code, so it reaches main only on the owner's publish card, which names what it touches.
 #[test]
-fn a_network_extensions_item_is_keel_marked_and_never_starts() {
+fn a_network_extensions_item_is_keel_marked_and_starts_like_any_other() {
     let c = acting(1);
     let t0 = tick();
     load(
@@ -348,12 +350,21 @@ fn a_network_extensions_item_is_keel_marked_and_never_starts() {
     }
     let n = c.backlog_night(tick()).unwrap();
     assert_eq!(n.filed.len(), 1, "{n:?}");
-    assert!(n.started.is_empty(), "a keel item never starts: {n:?}");
+    assert_eq!(
+        n.started.len(),
+        1,
+        "a keel item starts like any other: {n:?}"
+    );
+    assert!(
+        n.waiting.contains(&n.filed[0]),
+        "the night reports its mark: {n:?}"
+    );
     let item = &graduates(&c)[0];
     assert_eq!(item.cause, "graduate.ext.net:feed:3f2a1c9e0b7d");
-    assert_eq!(item.state, "waiting_human");
+    assert_eq!(n.started[0].item, item.id);
+    assert_eq!(item.state, "in_progress");
     assert_eq!(item.keel.as_deref(), Some("security"));
-    assert!(item.session.is_none());
+    assert!(item.session.is_some());
     let r = rows(&c, "self.graduate.proposed");
     assert_eq!(r[0]["keel"], "security");
     // The brief says what the grant was.
