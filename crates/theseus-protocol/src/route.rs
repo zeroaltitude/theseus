@@ -379,6 +379,7 @@ mod tests {
             "fallback",
             "cache_hold",
             "unsure",
+            "cold",
             "late",
             "unreachable",
             "no_verdict",

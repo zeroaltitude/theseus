@@ -421,6 +421,7 @@ fn reason_words(r: &str) -> &str {
         "fallback" => "a refusal's fallback",
         "cache_hold" => "held to keep the cache",
         "unsure" => "the verdict was unsure",
+        "cold" => "the prompt cache was cold, so the turn was routed fresh",
         "late" => "the verdict came too late, so the last one stood",
         "unreachable" => "the router could not be reached",
         "no_verdict" => "no verdict was read",

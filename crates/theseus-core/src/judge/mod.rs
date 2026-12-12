@@ -335,6 +335,19 @@ impl JudgeService {
         }
     }
 
+    /// A test's cache lifetime for every model, in ms: short enough that a
+    /// session's cache goes cold between two turns (issue 106's tests).
+    #[cfg(test)]
+    pub(crate) fn set_cache_ttl_ms(&self, ms: u64) {
+        *self
+            .cache_ttls
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = route_facts::CacheTtls {
+            global_ms: ms,
+            by_model: Default::default(),
+        };
+    }
+
     /// The config's cache lifetimes, which the route facts read (route.v13):
     /// `[cache] ttl`, and each model's shortest among the profiles that run it.
     pub fn set_cache_ttls(&self, cfg: &crate::Config) {

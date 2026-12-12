@@ -62,6 +62,10 @@
 //! - **The warm return** ([`warm_return`], route.v14): a switch the cache hold
 //!   would defer, to [`MODE`] or to the session's own base, goes at once while
 //!   that model's cache still lives.
+//! - **A cold cache routes fresh** ([`fresh`], issue 106): on a conversation
+//!   whose prompt cache has gone cold, no agreeing turn is waited for, and an
+//!   answer that names no model goes to the session's own base, not to the
+//!   model one hard turn moved it to.
 //!
 //! No place cap, class list, dear-tier guard, step down or switch limit is read.
 
@@ -315,6 +319,45 @@ pub fn warm_return(
             reason: Reason::Verdict,
             switch: true,
             hold: HoldNext::Clear,
+        },
+        _ => d,
+    }
+}
+
+/// The cold-cache fresh route (issue 106): the decision on a session whose
+/// prompt cache has gone cold, made as a new conversation's would be. The
+/// cache hold protects a warm cache, and there is none: so no agreeing turn is
+/// waited for (the session's context weighs nothing and any hold left from an
+/// earlier turn is dropped), and an answer that names no model
+/// ([`names_no_model`]) resolves to the session's own base (`own`, the profile
+/// a new conversation in its place starts on: the mode model under the default
+/// config), not to the model routing moved it to. A session moved to Opus by one
+/// hard turn stayed there through six days of light messages (2026-12-05 to
+/// 2026-12-11) by those three rules.
+///
+/// - **The floor applies as to any pick**: a confident pick is [`decide`]'s, and
+///   an own base that cannot run the turn (no profile, its provider or key not
+///   ready, no vision for the turn's images) leaves the stay as it was.
+/// - **What it leaves alone**: a confident pick of a model ([`decide`]'s, with
+///   no hold), an answer of no model on a session already on its own base, and
+///   no answer at all. Pins, tasks and briefs never come here (the caller asks
+///   it only for a conversation's routed message).
+pub fn fresh(cfg: &RoutingConfig, profiles: &Profiles, a: &Ask<'_>, own: &str) -> Decision {
+    let cold = Ask {
+        context_tokens: 0,
+        hold: None,
+        ..a.clone()
+    };
+    let d = decide(cfg, profiles, &cold);
+    if d.switch || d.profile != a.base || own == a.base || !names_no_model(a.verdict) {
+        return d;
+    }
+    match profiles.get(own) {
+        Some(p) if refusal(p, a).is_none() => Decision {
+            profile: own.to_string(),
+            switch: true,
+            hold: HoldNext::Clear,
+            ..d
         },
         _ => d,
     }
