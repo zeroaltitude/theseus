@@ -48,6 +48,10 @@
 - **[program-status.md](program-status.md)**: Theseus in a terminal that reads the Program Status Protocol (OSC 7501):
   each state it reports and when, the record for each running task and job, where it is not sent, and the
   protocol's rules as Theseus keeps them.
+- **[working-agreement.md](working-agreement.md)**: the rules the agents who build Theseus work by, for a fresh
+  Claude Code or Codex session: GitHub issues as the sole record, releases, lanes, the two machines, review under
+  the impact rule, the owner's keel acknowledgement, land trains, installs on the owner's go, budgets, packs and
+  benchmarks, signing, and the public-repository rules.
 - **[development.md](development.md)**: how Theseus is developed, by agents and by itself: tracking, the gate, the
   keel, review, joins, installs, version cuts and releases, and what self-improvement may change without asking.
 - **[privacy.md](privacy.md)**: what Theseus does with data, Google's included, and how to revoke access.
