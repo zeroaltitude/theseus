@@ -88,7 +88,8 @@ self loop* is Theseus building its own `self/*` branches (see [Self-improvement]
 - **A lane is a worktree of your own, outside the main tree**, on a branch of your own, with its own build directory:
   the worktree's own `target/`, or a `CARGO_TARGET_DIR` of its own with a `target` symlink to it (the gate runs
   `target/debug/theseus-sim` by a relative path). A shared target directory poisons both trees.
-- **Branch names**: `fix/<slug>` for a bug, `feat/<slug>` for a feature, `docs/<slug>` for docs,
+- **Branch names** follow the issue's label: `fix/<slug>` for a bug, `feat/<slug>` for a feature or enhancement
+  (a new pack version included, unless it fixes a wrong judgment), `docs/<slug>` for docs,
   `land/train-<date>` for a land train's integration branch. Theseus's own branches are `self/<date>-<slug>`, and
   cloud sessions use `cloud/<date>-<slug>`. Name the issue in each commit subject, `(issue N)`.
 - **Branch from a fresh `origin/main`.** Fetch first: the self loop lands on `main` by itself, several times a day.
@@ -124,7 +125,8 @@ self loop* is Theseus building its own `self/*` branches (see [Self-improvement]
 targeted test run and lane gate goes there.
 
 - **It holds no secret**: no vault token, no API key, no GitHub credential, no signing key. Work reaches it as a
-  pushed ref into a repository on the box. It fetches the public origin itself. Results come back as one-line
+  pushed ref into a repository on the box: that is not publishing (the scrub is owed before the first push to
+  GitHub), and it needs the ref committed first. It fetches the public origin itself. Results come back as one-line
   summaries, and commits made there come back as remote-tracking refs the workstation fetches. It cannot push to
   GitHub, and nothing that needs a secret runs on it.
 - **A secret may reach it only on the owner's explicit yes for one named run**, and only into memory (never a file or a
@@ -220,9 +222,11 @@ The keel is what no agent, Theseus included, may erode alone. `scripts/keel-guar
   quoted and the message's id. That writes one empty commit of `Keel:` trailers signed with his key, and his own
   device asks him to approve the signature. A prompt he did not expect is his alarm, so never run anything that
   reaches his key except at his word. Never amend, rebase or squash that commit.
-- **The ack comes last.** Commit the change itself first, gated and reviewed, with the keel finding still open. The
-  owner's empty ack commit goes on top, and its tree must hold the exact bytes he is acking. The guard counts an ack
-  only while the acked file is as it was at the ack, so any later edit to that file needs a fresh ack.
+- **The ack comes last, and the gate after it.** The keel guard is the gate's first phase, so no gate goes green while
+  a finding is open. Finish the change first: its commits, its targeted tests and the precheck's other checks, and its
+  review. Then ask. The owner's empty ack commit goes on top, its tree holding the exact bytes he is acking, and the
+  lane gate runs after it. The guard counts an ack only while the acked file is as it was at the ack, so a later edit
+  to that file (a review fix included) needs a fresh ack.
 - **A merge can void an ack.** The guard counts an ack only while the file's content equals what was acked. When two
   branches both edit a keel file, the merged tree needs a fresh ack: one empty ack commit on the land train.
 - **Never ack across a batch.** When a finding names a file the change never touched, prove where the erosion
@@ -285,7 +289,9 @@ The keel is what no agent, Theseus included, may erode alone. `scripts/keel-guar
   note. The wiring of a new version (every place that names the old one) is in
   [`crates/theseus-judge/AGENTS.md`](../crates/theseus-judge/AGENTS.md).
 - **Holdouts are frozen.** The sealed holdout sets are read only by the sealed scorer, never by an agent or a branch.
-  Choose the rule before the data runs, ask held-out data once, and never tune on it.
+  Choose the rule before the data runs, ask held-out data once, and never tune on it. The sealed hold
+  (`rsi/sealed/hold.rs`) scores Theseus's own self branches at their join; an agent's branch is measured on the
+  labelled cases instead.
 - **Every benchmark run spends money only under a cap set before it starts**, per run and per host, with the owner's
   yes for the spend. Hosts stop themselves at a deadline.
 - **Every run ends in a report** under [`benchmarks/`](benchmarks/README.md) (`<date>-<suite>[-<slug>].md`, its data and
@@ -300,10 +306,13 @@ The keel is what no agent, Theseus included, may erode alone. `scripts/keel-guar
   sessions' commits may be unsigned, and their merge is signed.
 - **Subject** `area: what changed (issue N)`, the area in lower case. **Body**: what changed and why, in plain words.
   Write the message in a file and commit with `-F`, never a heredoc on the command line.
-- **A trailer names the agent**, as `Co-Authored-By: Tabitha/Claude <noreply@anthropic.com>` does.
-  A `Keel:` trailer goes in the message's last paragraph, beside it.
-- **Prose an agent writes for GitHub or the docs ends with its attribution line**, as `*— written by Tabitha/Claude*`:
-  the agent's name and its model's.
+- **A trailer names the agent that wrote the commit, under its own name**: `Co-Authored-By: Tabitha/Claude
+  <noreply@anthropic.com>` is the trailer of the agent that builds Theseus today, and a Claude Code or Codex session
+  writes its own (`Co-Authored-By: Claude Code (<model>) <noreply@anthropic.com>`, or Codex's equivalent). Never sign
+  as another agent. A `Keel:` trailer goes in the message's last paragraph, beside it.
+- **Prose an agent writes for GitHub or the docs ends with its own attribution line**, the agent's name and its
+  model's: `*— written by Tabitha/Claude*` for the agent that builds Theseus today, `*— written by Claude Code
+  (<model>)*` for a Claude Code session.
 - **Times come from `date`**, never a guess, with the time zone.
 
 ## 12. The public repository
@@ -377,10 +386,12 @@ history. Correct it where you meet it.
 2. Find the issue. Read its body and every comment: the owner's decisions are there. Check the namespace
    ([§3](#3-branches-lanes-and-worktrees)), then set both statuses to In progress and read them back.
 3. `git fetch`. Make a worktree on `fix/<slug>` (or `feat/`, `docs/`) from `origin/main`, with its own build directory.
-4. Write the failing test, make the fix, plant the revert, and run targeted tests through `scripts/routine-test.sh`
-   on the worker machine.
-5. Run the precheck and the keel guard, commit signed with `(issue N)`, scrub the range, then push your branch only.
-6. Get a review on a different model, apply its blocking fixes, and run the lane gate.
+4. Write the failing test, make the fix, plant the revert. Run the precheck and the keel guard, and commit signed with
+   `(issue N)`.
+5. Send the committed ref to the worker machine and run the targeted tests there through `scripts/routine-test.sh`.
+   Scrub the range, then push your branch only.
+6. Get a review on a different model, apply its blocking fixes, and run the lane gate (after the owner's ack, if a
+   keel finding needed one).
 7. Report ready to the coordinator, or to the owner if you are the coordinator. Merging, building and installing
    follow [§8](#8-land-trains-builds-and-installs). An install waits for his go.
 

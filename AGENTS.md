@@ -223,7 +223,7 @@ clippy, targeted tests and lane gates run on a worker machine that holds no secr
 The scratch daemon's rules and ports, the disk, sccache, and shell traps are in "This machine" in
 `scripts/RELEASES.md`. Run tests only through `scripts/routine-test.sh` or the gate.
 
-- **The operator's daemon** runs as a bare `theseusd` on `~/.theseus`, its default socket, and web port 7433. Never
+- **The operator's daemon** runs as the user service `theseusd.service` on `~/.theseus`, its default socket, port 7433. Never
   touch it: no signal, no connection to its socket or port, and never a copy of its bindings file (two daemons would
   answer on Discord). Kill only the pids you started, never by name with `pkill` or `killall`.
 - **Your own scratch daemon** has its own `--config`, `--socket`, and `--state-dir`, on a fresh state dir or a copy of

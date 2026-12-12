@@ -516,7 +516,9 @@ for installs that this section once recorded is withdrawn.
      (`THESEUS_SIZE_ACCEPT_GROWTH=1`, with the reason recorded).
 2. **Back up** the store, the bindings, the unit, the config and the installed binaries. A newer build may move the
    store's format forward, and an older build refuses a newer store: a rollback is a restore.
-3. **Copy, then rename**, each installed binary (`build.sh --installed` prints them; `theseus-sim` stays in `target/`):
+3. **Copy, then rename**, each installed binary (`build.sh --installed` prints them; `theseus-sim` stays in `target/`).
+   Where the unit's `ExecStart` names a root-owned program directory (`/usr/local/lib/theseus/<commit>/`), the copy
+   goes through the root-install helper instead, as [setup.md](setup.md#a-root-owned-install) shows; elsewhere:
 
    ```bash
    for b in $(scripts/build.sh --installed); do
