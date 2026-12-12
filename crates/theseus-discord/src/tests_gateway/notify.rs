@@ -542,8 +542,6 @@ async fn async_notes_go_to_the_notify_thread_and_conversational_ones_stay_in_the
 /// conversation (`"announce": false`) stays in his DM as an Alert.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_background_calls_notice_goes_to_the_notify_thread_and_its_buttons_work_there() {
-    use theseus_core::ledger::LedgerRow;
-    use theseus_protocol::LedgerKind;
     // The judge on, against a fake Jev, so the gate pack stands live and a label's press edits its notice.
     let jev = theseus_judge::fake::FakeJev::start().unwrap();
     let base = jev.base();
@@ -555,37 +553,9 @@ async fn a_background_calls_notice_goes_to_the_notify_thread_and_its_buttons_wor
         c.judge.total_secs = 15;
     })
     .await;
-    let notice = |judgment: &str, announce: bool, summary: &str| {
-        json!({"kind": "jev_notice", "judgment": judgment, "tool": "proc.run", "summary": summary,
-               "percent": 65, "reasons": [], "line": "Jev: labels concealed 91% (risky 65%)",
-               "call": format!("act_{judgment}"), "task": if announce { json!("a1b2c3") } else { json!(null) },
-               "labels": ["concealed 91%"], "for_labels": true, "announce": announce})
-    };
     // The record the core writes beside each post: the notice's row, which a press finds its judgment by.
-    for (judgment, announce) in [("jdg_bg0001", true), ("jdg_dm0001", false)] {
-        let (a, mut frame) = r
-            .core
-            .outbox
-            .stage_to_operator(
-                None,
-                notice(judgment, announce, &format!("summary-{judgment}")),
-            )
-            .unwrap();
-        let row = LedgerRow::new(
-            LedgerKind::ToolNotified,
-            None,
-            None,
-            json!({"id": format!("notice_{judgment}"), "by": "judge", "judgment": judgment,
-                   "pack": "security.v6", "for_labels": true, "labels": ["concealed 91%"],
-                   "post": a.correlation_id, "tool": "proc.run"}),
-        );
-        let mut rec =
-            theseus_store::NewRecord::json(theseus_store::kinds::LEDGER, None, &row).unwrap();
-        rec.key = Some(format!("notice_{judgment}"));
-        frame.push(rec.scoped("judge:security"));
-        r.core.store.append(&frame).unwrap();
-        r.core.outbox.posted(&a);
-    }
+    stage_jev_notice(&r, "jdg_bg0001", true);
+    stage_jev_notice(&r, "jdg_dm0001", false);
     landed(&r, NOTIFY, "summary-jdg_bg0001").await;
     landed(&r, ANA_DM, "summary-jdg_dm0001").await;
     assert!(
@@ -648,4 +618,35 @@ async fn a_background_calls_notice_goes_to_the_notify_thread_and_its_buttons_wor
     })
     .await;
     r.stop();
+}
+
+/// A flagged call's notice as the core stages it (`judge::notice::post_notice`): the `jev_notice` post, for
+/// labels (`concealed`), saying `announce` as the core does for background work, and its `tool.notified` row in
+/// the same frame, which a press finds the judgment by. Its summary is `summary-<judgment>`.
+fn stage_jev_notice(r: &Rig, judgment: &str, announce: bool) {
+    use theseus_core::ledger::LedgerRow;
+    use theseus_protocol::LedgerKind;
+    let task = if announce {
+        json!("a1b2c3")
+    } else {
+        json!(null)
+    };
+    let body = json!({"kind": "jev_notice", "judgment": judgment, "tool": "proc.run",
+           "summary": format!("summary-{judgment}"), "percent": 65, "reasons": [],
+           "line": "Jev: labels concealed 91% (risky 65%)", "call": format!("act_{judgment}"), "task": task,
+           "labels": ["concealed 91%"], "for_labels": true, "announce": announce});
+    let (a, mut frame) = r.core.outbox.stage_to_operator(None, body).unwrap();
+    let row = LedgerRow::new(
+        LedgerKind::ToolNotified,
+        None,
+        None,
+        json!({"id": format!("notice_{judgment}"), "by": "judge", "judgment": judgment,
+               "pack": "security.v6", "for_labels": true, "labels": ["concealed 91%"],
+               "post": a.correlation_id, "tool": "proc.run"}),
+    );
+    let mut rec = theseus_store::NewRecord::json(theseus_store::kinds::LEDGER, None, &row).unwrap();
+    rec.key = Some(format!("notice_{judgment}"));
+    frame.push(rec.scoped("judge:security"));
+    r.core.store.append(&frame).unwrap();
+    r.core.outbox.posted(&a);
 }
