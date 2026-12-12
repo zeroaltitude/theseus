@@ -72,7 +72,7 @@ const CALL_KIND_V1: &str = include_str!("../fixtures/eval/call_kind.v1.json");
 const FOCUS_V1: &str = include_str!("../fixtures/eval/focus.v1.json");
 
 /// The packs with a labelled set.
-pub const PACKS: [&str; 20] = [
+pub const PACKS: [&str; 21] = [
     "classify.v4",
     "recall_cross.v1",
     "families.v1",
