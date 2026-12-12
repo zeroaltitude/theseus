@@ -93,33 +93,6 @@ fn named_once(spec: &mut RequestSpec) {
     }
 }
 
-/// `proc.list` and `host.info` are for the owner's own session alone (`look::machine`, the looks' wall): a task's
-/// session, a job's, the self loop's and a connected client's are refused on every call. A place's catalog is shared
-/// by every session in it, so it offers them to a task too; this takes them out of the request of a session the wall
-/// refuses for good, so the model is not offered a call that can only fail. A turn another participant joined is not
-/// judged here (`wall::standing_refusal` reads no history): the call is refused when it is made, as before.
-fn machine_looks_in_scope(tc: &crate::toolrun::TurnCtx<'_>, spec: &mut RequestSpec) {
-    let wire: Vec<String> = crate::look::machine::NAMES
-        .iter()
-        .map(|n| theseus_tools::wire_name(n))
-        .collect();
-    let named = |d: &serde_json::Value| {
-        d["name"]
-            .as_str()
-            .is_some_and(|n| wire.iter().any(|w| w == n))
-    };
-    if !spec.tools.iter().any(named) || crate::config_change::wall::standing_refusal(tc).is_none() {
-        return;
-    }
-    spec.tools = spec
-        .tools
-        .iter()
-        .filter(|d| !named(d))
-        .cloned()
-        .collect::<Vec<_>>()
-        .into();
-}
-
 /// `tools` with the first of each name, and the names that came twice; `None` when none did.
 fn once(tools: &[serde_json::Value]) -> Option<(Vec<serde_json::Value>, Vec<String>)> {
     let mut seen = BTreeSet::new();
@@ -160,7 +133,6 @@ impl TurnRunner {
     pub(super) fn defer_tools(&self, t: &mut Turn<'_>, spec: &mut RequestSpec) {
         self.chat_acts_offered(t, spec);
         self.flows_in_scope(t, spec);
-        machine_looks_in_scope(&t.tc, spec);
         named_once(spec);
         let kind = self.place_kind(t.tc.session_id, t.tc.task.is_some());
         let ceiling = t.route.injection.as_ref().map(|b| b.admit_ceiling);

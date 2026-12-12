@@ -949,9 +949,9 @@ mod tests_look_fields;
 #[cfg(test)]
 mod tests_look_parts;
 #[cfg(test)]
-mod tests_machine;
+mod tests_look_refused;
 #[cfg(test)]
-mod tests_machine_offer;
+mod tests_machine;
 #[cfg(test)]
 mod tests_ontology_look;
 #[cfg(test)]
