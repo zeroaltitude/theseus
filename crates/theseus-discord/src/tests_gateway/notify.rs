@@ -544,7 +544,17 @@ async fn async_notes_go_to_the_notify_thread_and_conversational_ones_stay_in_the
 async fn a_background_calls_notice_goes_to_the_notify_thread_and_its_buttons_work_there() {
     use theseus_core::ledger::LedgerRow;
     use theseus_protocol::LedgerKind;
-    let r = rig(true).await;
+    // The judge on, against a fake Jev, so the gate pack stands live and a label's press edits its notice.
+    let jev = theseus_judge::fake::FakeJev::start().unwrap();
+    let base = jev.base();
+    let r = Rig::start_tweaked(model, guild(), &file(true), &[], move |c| {
+        c.places.owner = Some(vec![format!("discord:{ANA}")]);
+        c.judge.enabled = true;
+        c.judge.api_base = base;
+        c.judge.connect_secs = 1;
+        c.judge.total_secs = 15;
+    })
+    .await;
     let notice = |judgment: &str, announce: bool, summary: &str| {
         json!({"kind": "jev_notice", "judgment": judgment, "tool": "proc.run", "summary": summary,
                "percent": 65, "reasons": [], "line": "Jev: labels concealed 91% (risky 65%)",
