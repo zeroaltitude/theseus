@@ -858,3 +858,99 @@ fn a_switch_back_to_a_warm_base_or_the_mode_model_is_a_warm_return() {
     };
     assert!(!model::returns_warm(&held, "haiku", &ps, &lives), "no move");
 }
+
+// ---- issue 106: a cold cache routes fresh
+
+/// The 2026-12-05 to 2026-12-11 case: a session one hard turn moved to Opus, its own base Sonnet, gets an answer
+/// that names no model after its cache has gone cold. Warm, it stays on Opus (route.v14: Opus is never moved down by
+/// an unsure answer); cold, it goes to its own base, as a new conversation in its place would start. Jev's own
+/// `parent` and the bar's are the same answer, and the reason the rule would name is kept.
+#[test]
+fn a_cold_cache_sends_an_answer_of_no_model_to_the_sessions_own_base() {
+    for sure in [false, true] {
+        let v = unsure(sure);
+        let a = ask(&v, "opus", 100_000);
+        let warm = up(&v, "opus", 100_000, "sonnet", &[]);
+        assert_eq!((warm.profile.as_str(), warm.switch), ("opus", false));
+        let got = model::fresh(&cfg(), &five_options(), &a, "sonnet");
+        let why = if sure {
+            Reason::Verdict
+        } else {
+            Reason::Unsure
+        };
+        assert_eq!(
+            (got.profile.as_str(), got.reason, got.switch, &got.hold),
+            ("sonnet", why, true, &HoldNext::Clear),
+            "sure {sure}"
+        );
+    }
+    // A session whose own base is Opus (a place set on it) is where a new conversation starts: it stays.
+    let v = unsure(false);
+    let got = model::fresh(&cfg(), &five_options(), &ask(&v, "opus", 100_000), "opus");
+    assert_eq!((got.profile.as_str(), got.switch), ("opus", false));
+    // So does a session whose own base is Haiku and that routing never moved: the operator's choice.
+    let got = model::fresh(&cfg(), &five_options(), &ask(&v, "haiku", 100_000), "haiku");
+    assert_eq!((got.profile.as_str(), got.switch), ("haiku", false));
+}
+
+/// A cold cache has nothing for the cache hold to protect: a confident pick over the cold line switches now, and
+/// a hold an earlier turn left (here for Haiku) is dropped rather than agreed with or waited on.
+#[test]
+fn a_cold_cache_waits_for_no_agreeing_turn() {
+    let v = open("sonnet");
+    let held = d(&v, "opus", COLD * 3);
+    assert_eq!(
+        (held.profile.as_str(), held.reason),
+        ("opus", Reason::CacheHold)
+    );
+    let old = Hold {
+        mode: "haiku".into(),
+        profile: "haiku".into(),
+        turn: "turn_old".into(),
+    };
+    let a = Ask {
+        hold: Some(&old),
+        ..ask(&v, "opus", COLD * 3)
+    };
+    let got = model::fresh(&cfg(), &five_options(), &a, "sonnet");
+    assert_eq!(
+        (got.profile.as_str(), got.reason, got.switch, &got.hold),
+        ("sonnet", Reason::Verdict, true, &HoldNext::Clear)
+    );
+}
+
+/// The floor holds on a cold cache: an own base that cannot run the turn (its key not ready) leaves the session
+/// where it is, as any refused pick does; no answer at all stays as it would.
+#[test]
+fn a_cold_cache_keeps_the_floor_and_reads_no_answer_as_none() {
+    let mut ps = five_options();
+    ps.get_mut("sonnet").unwrap().unusable = Some("key");
+    let v = unsure(false);
+    let got = model::fresh(&cfg(), &ps, &ask(&v, "opus", 1_000), "sonnet");
+    assert_eq!((got.profile.as_str(), got.switch), ("opus", false));
+    let v = super::tests::verdict("", 0.9);
+    let got = model::fresh(&cfg(), &five_options(), &ask(&v, "opus", 1_000), "sonnet");
+    assert_eq!(
+        (got.profile.as_str(), got.reason, got.switch),
+        ("opus", Reason::NoVerdict, false)
+    );
+}
+
+/// At `cold_switch_tokens = 0` every warm switch holds (nothing is under the line); a cold cache still holds none
+/// (the first review's B2).
+#[test]
+fn a_cold_cache_holds_no_switch_even_at_a_zero_cold_line() {
+    let mut c = cfg();
+    c.cold_switch_tokens = 0;
+    let v = open("sonnet");
+    let warm = decide(&c, &five_options(), &ask(&v, "opus", 0));
+    assert_eq!(
+        (warm.profile.as_str(), warm.reason),
+        ("opus", Reason::CacheHold)
+    );
+    let got = model::fresh(&c, &five_options(), &ask(&v, "opus", 0), "sonnet");
+    assert_eq!(
+        (got.profile.as_str(), got.reason, got.switch, &got.hold),
+        ("sonnet", Reason::Verdict, true, &HoldNext::Clear)
+    );
+}

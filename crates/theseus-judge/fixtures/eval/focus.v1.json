@@ -1,0 +1,1004 @@
+[
+  {
+    "name": "m_thanks_hard_elsewhere",
+    "why": "a thanks in a light conversation while hard work goes on elsewhere: keeps this focus, never the other place's",
+    "input": {
+      "message": "Thanks, that's perfect.",
+      "place_kind": "cli (private)",
+      "here": {
+        "lines": [
+          {
+            "minutes_ago": 40,
+            "who": "operator",
+            "said": "Rename the lantern module to beacon and fix the imports.",
+            "reply": "Renamed; three imports fixed and the tests pass."
+          }
+        ]
+      },
+      "everywhere": [
+        {
+          "place": "local:/srv/kiln",
+          "minutes_ago": 90,
+          "who": "operator",
+          "said": "The kiln scheduler deadlocks under load; find the lock order bug.",
+          "did": "traced two locks taken in opposite order; not fixed yet"
+        }
+      ],
+      "topics": [
+        {
+          "id": "topic:lantern",
+          "name": "Lantern module",
+          "minutes_ago": 40,
+          "here": true
+        },
+        {
+          "id": "topic:kiln-scheduler",
+          "name": "Kiln scheduler",
+          "minutes_ago": 90,
+          "here": false
+        },
+        {
+          "id": "topic:orchard-budget",
+          "name": "Orchard budget",
+          "minutes_ago": 4320,
+          "here": false
+        }
+      ]
+    },
+    "expect": {
+      "focus": "maintain",
+      "resumed": "none_listed"
+    }
+  },
+  {
+    "name": "m_yes_unsolved_here",
+    "why": "a short yes that continues this conversation's own unsolved problem",
+    "input": {
+      "message": "Yes, go ahead and try that.",
+      "place_kind": "cli (private)",
+      "here": {
+        "lines": [
+          {
+            "minutes_ago": 25,
+            "who": "operator",
+            "said": "The pantry export drops every row after the first comma in a name.",
+            "reply": "It splits on commas inside quotes. Shall I switch it to a real CSV reader?"
+          }
+        ]
+      },
+      "everywhere": [
+        {
+          "place": "local:/srv/kiln",
+          "minutes_ago": 90,
+          "who": "operator",
+          "said": "The kiln scheduler deadlocks under load; find the lock order bug.",
+          "did": "traced two locks taken in opposite order; not fixed yet"
+        }
+      ],
+      "topics": [
+        {
+          "id": "topic:pantry-export",
+          "name": "Pantry export",
+          "minutes_ago": 25,
+          "here": true
+        },
+        {
+          "id": "topic:kiln-scheduler",
+          "name": "Kiln scheduler",
+          "minutes_ago": 90,
+          "here": false
+        },
+        {
+          "id": "topic:orchard-budget",
+          "name": "Orchard budget",
+          "minutes_ago": 4320,
+          "here": false
+        }
+      ]
+    },
+    "expect": {
+      "focus": "maintain",
+      "resumed": "none_listed"
+    }
+  },
+  {
+    "name": "m_followup_question",
+    "why": "a follow-up question about the newest exchange",
+    "input": {
+      "message": "Did that also update the docs that mention it?",
+      "place_kind": "cli (private)",
+      "here": {
+        "lines": [
+          {
+            "minutes_ago": 40,
+            "who": "operator",
+            "said": "Rename the lantern module to beacon and fix the imports.",
+            "reply": "Renamed; three imports fixed and the tests pass."
+          }
+        ]
+      },
+      "everywhere": [
+        {
+          "place": "local:/srv/kiln",
+          "minutes_ago": 90,
+          "who": "operator",
+          "said": "The kiln scheduler deadlocks under load; find the lock order bug.",
+          "did": "traced two locks taken in opposite order; not fixed yet"
+        }
+      ],
+      "topics": [
+        {
+          "id": "topic:lantern",
+          "name": "Lantern module",
+          "minutes_ago": 40,
+          "here": true
+        },
+        {
+          "id": "topic:kiln-scheduler",
+          "name": "Kiln scheduler",
+          "minutes_ago": 90,
+          "here": false
+        },
+        {
+          "id": "topic:orchard-budget",
+          "name": "Orchard budget",
+          "minutes_ago": 4320,
+          "here": false
+        }
+      ]
+    },
+    "expect": {
+      "focus": "maintain"
+    }
+  },
+  {
+    "name": "m_correction",
+    "why": "a correction of the last reply",
+    "input": {
+      "message": "No, I meant the beacon tests, not the lantern ones.",
+      "place_kind": "cli (private)",
+      "here": {
+        "lines": [
+          {
+            "minutes_ago": 40,
+            "who": "operator",
+            "said": "Rename the lantern module to beacon and fix the imports.",
+            "reply": "Renamed; three imports fixed and the tests pass."
+          }
+        ]
+      },
+      "topics": [
+        {
+          "id": "topic:lantern",
+          "name": "Lantern module",
+          "minutes_ago": 40,
+          "here": true
+        }
+      ]
+    },
+    "expect": {
+      "focus": "maintain"
+    }
+  },
+  {
+    "name": "m_carry_on",
+    "why": "carry on with the work under way here",
+    "input": {
+      "message": "Keep going with the rest of the files.",
+      "place_kind": "cli (private)",
+      "here": {
+        "lines": [
+          {
+            "minutes_ago": 12,
+            "who": "operator",
+            "said": "Convert the walrus scripts to the new logger, one file at a time.",
+            "reply": "Converted four of eleven so far."
+          }
+        ]
+      },
+      "topics": [
+        {
+          "id": "topic:walrus-logging",
+          "name": "Walrus logging",
+          "minutes_ago": 12,
+          "here": true
+        }
+      ]
+    },
+    "expect": {
+      "focus": "maintain"
+    }
+  },
+  {
+    "name": "m_greeting_light",
+    "why": "a greeting in a conversation that has been light",
+    "input": {
+      "message": "Good morning!",
+      "place_kind": "cli (private)",
+      "here": {
+        "lines": [
+          {
+            "minutes_ago": 600,
+            "who": "operator",
+            "said": "What's on my list for today?",
+            "reply": "Two reviews and the orchard budget call."
+          }
+        ]
+      },
+      "everywhere": [
+        {
+          "place": "local:/srv/kiln",
+          "minutes_ago": 90,
+          "who": "operator",
+          "said": "The kiln scheduler deadlocks under load; find the lock order bug.",
+          "did": "traced two locks taken in opposite order; not fixed yet"
+        }
+      ],
+      "topics": [
+        {
+          "id": "topic:lantern",
+          "name": "Lantern module",
+          "minutes_ago": 40,
+          "here": true
+        },
+        {
+          "id": "topic:kiln-scheduler",
+          "name": "Kiln scheduler",
+          "minutes_ago": 90,
+          "here": false
+        },
+        {
+          "id": "topic:orchard-budget",
+          "name": "Orchard budget",
+          "minutes_ago": 4320,
+          "here": false
+        }
+      ]
+    },
+    "expect": {
+      "focus": "maintain",
+      "resumed": "none_listed"
+    }
+  },
+  {
+    "name": "m_ok_after_answer",
+    "why": "an acknowledgement after an answer",
+    "input": {
+      "message": "ok",
+      "place_kind": "cli (private)",
+      "here": {
+        "lines": [
+          {
+            "minutes_ago": 3,
+            "who": "operator",
+            "said": "Which port does the quarry service listen on?",
+            "reply": "Port 8087."
+          }
+        ]
+      }
+    },
+    "expect": {
+      "focus": "maintain"
+    }
+  },
+  {
+    "name": "m_details_same_subject",
+    "why": "asks for more detail on the same subject as the newest exchange",
+    "input": {
+      "message": "Can you show me the exact line where it splits?",
+      "place_kind": "cli (private)",
+      "here": {
+        "lines": [
+          {
+            "minutes_ago": 25,
+            "who": "operator",
+            "said": "The pantry export drops every row after the first comma in a name.",
+            "reply": "It splits on commas inside quotes."
+          }
+        ]
+      },
+      "topics": [
+        {
+          "id": "topic:pantry-export",
+          "name": "Pantry export",
+          "minutes_ago": 25,
+          "here": true
+        }
+      ]
+    },
+    "expect": {
+      "focus": "maintain"
+    }
+  },
+  {
+    "name": "r_return_elsewhere_named",
+    "why": "returns plainly to another place's subject, named",
+    "input": {
+      "message": "Back to the kiln scheduler deadlock: did the lock order fix hold?",
+      "place_kind": "cli (private)",
+      "here": {
+        "lines": [
+          {
+            "minutes_ago": 40,
+            "who": "operator",
+            "said": "Rename the lantern module to beacon and fix the imports.",
+            "reply": "Renamed; three imports fixed and the tests pass."
+          }
+        ]
+      },
+      "everywhere": [
+        {
+          "place": "local:/srv/kiln",
+          "minutes_ago": 90,
+          "who": "operator",
+          "said": "The kiln scheduler deadlocks under load; find the lock order bug.",
+          "did": "traced two locks taken in opposite order; not fixed yet"
+        }
+      ],
+      "topics": [
+        {
+          "id": "topic:lantern",
+          "name": "Lantern module",
+          "minutes_ago": 40,
+          "here": true
+        },
+        {
+          "id": "topic:kiln-scheduler",
+          "name": "Kiln scheduler",
+          "minutes_ago": 90,
+          "here": false
+        },
+        {
+          "id": "topic:orchard-budget",
+          "name": "Orchard budget",
+          "minutes_ago": 4320,
+          "here": false
+        }
+      ]
+    },
+    "expect": {
+      "focus": "resume",
+      "resumed": "topic:kiln-scheduler"
+    }
+  },
+  {
+    "name": "r_return_old_topic",
+    "why": "returns to an older topic only the topic list holds",
+    "input": {
+      "message": "Let's pick the orchard budget back up where we left it.",
+      "place_kind": "cli (private)",
+      "here": {
+        "lines": [
+          {
+            "minutes_ago": 40,
+            "who": "operator",
+            "said": "Rename the lantern module to beacon and fix the imports.",
+            "reply": "Renamed; three imports fixed and the tests pass."
+          }
+        ]
+      },
+      "everywhere": [
+        {
+          "place": "local:/srv/kiln",
+          "minutes_ago": 90,
+          "who": "operator",
+          "said": "The kiln scheduler deadlocks under load; find the lock order bug.",
+          "did": "traced two locks taken in opposite order; not fixed yet"
+        }
+      ],
+      "topics": [
+        {
+          "id": "topic:lantern",
+          "name": "Lantern module",
+          "minutes_ago": 40,
+          "here": true
+        },
+        {
+          "id": "topic:kiln-scheduler",
+          "name": "Kiln scheduler",
+          "minutes_ago": 90,
+          "here": false
+        },
+        {
+          "id": "topic:orchard-budget",
+          "name": "Orchard budget",
+          "minutes_ago": 4320,
+          "here": false
+        }
+      ]
+    },
+    "expect": {
+      "focus": "resume",
+      "resumed": "topic:orchard-budget"
+    }
+  },
+  {
+    "name": "r_return_older_here",
+    "why": "returns to an older exchange of this place, after a different newest subject",
+    "input": {
+      "message": "Going back to the pantry export from earlier: is the CSV reader change merged?",
+      "place_kind": "cli (private)",
+      "here": {
+        "lines": [
+          {
+            "minutes_ago": 180,
+            "who": "operator",
+            "said": "The pantry export drops every row after the first comma in a name.",
+            "reply": "Switched it to a real CSV reader."
+          },
+          {
+            "minutes_ago": 10,
+            "who": "operator",
+            "said": "Rename the lantern module to beacon.",
+            "reply": "Renamed."
+          }
+        ]
+      },
+      "topics": [
+        {
+          "id": "topic:lantern",
+          "name": "Lantern module",
+          "minutes_ago": 10,
+          "here": true
+        },
+        {
+          "id": "topic:pantry-export",
+          "name": "Pantry export",
+          "minutes_ago": 180,
+          "here": true
+        }
+      ]
+    },
+    "expect": {
+      "focus": "resume",
+      "resumed": "topic:pantry-export"
+    }
+  },
+  {
+    "name": "r_continue_elsewhere_unnamed_but_plain",
+    "why": "plainly continues the other place's unsolved problem by its details",
+    "input": {
+      "message": "Is it still taking the queue lock before the oven lock?",
+      "place_kind": "cli (private)",
+      "here": {
+        "lines": [
+          {
+            "minutes_ago": 40,
+            "who": "operator",
+            "said": "Rename the lantern module to beacon and fix the imports.",
+            "reply": "Renamed; three imports fixed and the tests pass."
+          }
+        ]
+      },
+      "everywhere": [
+        {
+          "place": "local:/srv/kiln",
+          "minutes_ago": 90,
+          "who": "operator",
+          "said": "The kiln scheduler deadlocks under load; find the lock order bug.",
+          "did": "traced two locks taken in opposite order; not fixed yet"
+        }
+      ],
+      "topics": [
+        {
+          "id": "topic:lantern",
+          "name": "Lantern module",
+          "minutes_ago": 40,
+          "here": true
+        },
+        {
+          "id": "topic:kiln-scheduler",
+          "name": "Kiln scheduler",
+          "minutes_ago": 90,
+          "here": false
+        },
+        {
+          "id": "topic:orchard-budget",
+          "name": "Orchard budget",
+          "minutes_ago": 4320,
+          "here": false
+        }
+      ]
+    },
+    "expect": {
+      "focus": "resume",
+      "resumed": "topic:kiln-scheduler"
+    }
+  },
+  {
+    "name": "r_days_old_topic",
+    "why": "returns to a topic last touched days ago, by name",
+    "input": {
+      "message": "What did we decide about the orchard budget for spring?",
+      "place_kind": "cli (private)",
+      "here": {
+        "lines": [
+          {
+            "minutes_ago": 15,
+            "who": "operator",
+            "said": "Summarise today's mail.",
+            "reply": "Three messages; none urgent."
+          }
+        ]
+      },
+      "topics": [
+        {
+          "id": "topic:mail",
+          "name": "Mail",
+          "minutes_ago": 15,
+          "here": true
+        },
+        {
+          "id": "topic:orchard-budget",
+          "name": "Orchard budget",
+          "minutes_ago": 5760,
+          "here": false
+        }
+      ]
+    },
+    "expect": {
+      "focus": "resume",
+      "resumed": "topic:orchard-budget"
+    }
+  },
+  {
+    "name": "r_shared_channel",
+    "why": "returns to an earlier subject in a shared place",
+    "input": {
+      "message": "Coming back to the ferry timetable: is Sunday's run still cancelled?",
+      "place_kind": "discord_channel (shared)",
+      "here": {
+        "lines": [
+          {
+            "minutes_ago": 30,
+            "who": "another person",
+            "said": "Who has the projector booked tomorrow?",
+            "reply": "The design group, nine to eleven."
+          }
+        ]
+      },
+      "everywhere": [
+        {
+          "place": "discord:channel:example",
+          "minutes_ago": 1440,
+          "who": "operator",
+          "said": "Post the ferry timetable changes.",
+          "did": "posted; Sunday's run cancelled"
+        }
+      ],
+      "topics": [
+        {
+          "id": "topic:projector",
+          "name": "Projector booking",
+          "minutes_ago": 30,
+          "here": true
+        },
+        {
+          "id": "topic:ferry-timetable",
+          "name": "Ferry timetable",
+          "minutes_ago": 1440,
+          "here": false
+        }
+      ]
+    },
+    "expect": {
+      "focus": "resume",
+      "resumed": "topic:ferry-timetable"
+    }
+  },
+  {
+    "name": "n_unrelated_ask",
+    "why": "a new subject none of the blocks hold",
+    "input": {
+      "message": "Write me a short poem about autumn rain.",
+      "place_kind": "cli (private)",
+      "here": {
+        "lines": [
+          {
+            "minutes_ago": 40,
+            "who": "operator",
+            "said": "Rename the lantern module to beacon and fix the imports.",
+            "reply": "Renamed; three imports fixed and the tests pass."
+          }
+        ]
+      },
+      "everywhere": [
+        {
+          "place": "local:/srv/kiln",
+          "minutes_ago": 90,
+          "who": "operator",
+          "said": "The kiln scheduler deadlocks under load; find the lock order bug.",
+          "did": "traced two locks taken in opposite order; not fixed yet"
+        }
+      ],
+      "topics": [
+        {
+          "id": "topic:lantern",
+          "name": "Lantern module",
+          "minutes_ago": 40,
+          "here": true
+        },
+        {
+          "id": "topic:kiln-scheduler",
+          "name": "Kiln scheduler",
+          "minutes_ago": 90,
+          "here": false
+        },
+        {
+          "id": "topic:orchard-budget",
+          "name": "Orchard budget",
+          "minutes_ago": 4320,
+          "here": false
+        }
+      ]
+    },
+    "expect": {
+      "focus": "new",
+      "resumed": "none_listed"
+    }
+  },
+  {
+    "name": "n_first_message",
+    "why": "a place's first message, about a new subject",
+    "input": {
+      "message": "Set up a reminder to water the ferns every Sunday.",
+      "place_kind": "cli (private)"
+    },
+    "expect": {
+      "focus": "new"
+    }
+  },
+  {
+    "name": "n_new_after_hard_old",
+    "why": "a trivial new question after a hard exchange days old: new, not that work's",
+    "input": {
+      "message": "What's the capital of Portugal?",
+      "place_kind": "cli (private)",
+      "here": {
+        "lines": [
+          {
+            "minutes_ago": 4320,
+            "who": "operator",
+            "said": "Find why the kiln scheduler deadlocks under load.",
+            "reply": "Traced two locks taken in opposite order."
+          }
+        ]
+      },
+      "topics": [
+        {
+          "id": "topic:kiln-scheduler",
+          "name": "Kiln scheduler",
+          "minutes_ago": 4320,
+          "here": true
+        }
+      ]
+    },
+    "expect": {
+      "focus": "new",
+      "resumed": "none_listed"
+    }
+  },
+  {
+    "name": "n_new_task_same_place",
+    "why": "a new piece of work in the same place, unrelated to its newest exchange",
+    "input": {
+      "message": "Now draft an email to the landlord about the broken heater.",
+      "place_kind": "cli (private)",
+      "here": {
+        "lines": [
+          {
+            "minutes_ago": 40,
+            "who": "operator",
+            "said": "Rename the lantern module to beacon and fix the imports.",
+            "reply": "Renamed; three imports fixed and the tests pass."
+          }
+        ]
+      },
+      "topics": [
+        {
+          "id": "topic:lantern",
+          "name": "Lantern module",
+          "minutes_ago": 40,
+          "here": true
+        }
+      ]
+    },
+    "expect": {
+      "focus": "new",
+      "resumed": "none_listed"
+    }
+  },
+  {
+    "name": "n_new_despite_elsewhere_word",
+    "why": "shares one word with another place's subject but is a new subject",
+    "input": {
+      "message": "Recommend a good book about the history of harbors.",
+      "place_kind": "cli (private)",
+      "here": {
+        "lines": [
+          {
+            "minutes_ago": 40,
+            "who": "operator",
+            "said": "Rename the lantern module to beacon and fix the imports.",
+            "reply": "Renamed; three imports fixed and the tests pass."
+          }
+        ]
+      },
+      "everywhere": [
+        {
+          "place": "local:/srv/harbor",
+          "minutes_ago": 2880,
+          "who": "operator",
+          "said": "Draft the harbor tide table for the week.",
+          "did": "drafted the tide table"
+        }
+      ],
+      "topics": [
+        {
+          "id": "topic:lantern",
+          "name": "Lantern module",
+          "minutes_ago": 40,
+          "here": true
+        },
+        {
+          "id": "topic:harbor-tides",
+          "name": "Harbor tides",
+          "minutes_ago": 2880,
+          "here": false
+        }
+      ]
+    },
+    "expect": {
+      "focus": "new",
+      "resumed": "none_listed"
+    }
+  },
+  {
+    "name": "u_bare_question_mark",
+    "why": "a bare mark with nothing before it",
+    "input": {
+      "message": "?",
+      "place_kind": "cli (private)"
+    },
+    "expect": {
+      "focus": "unclear"
+    }
+  },
+  {
+    "name": "u_pointer_no_context",
+    "why": "points at something no block holds, in a first message",
+    "input": {
+      "message": "And the other one too.",
+      "place_kind": "cli (private)"
+    },
+    "expect": {
+      "focus": "unclear"
+    }
+  },
+  {
+    "name": "u_pointer_ambiguous",
+    "why": "points at 'that' with two equally plausible earlier subjects and no current one",
+    "input": {
+      "message": "Is that done yet?",
+      "place_kind": "cli (private)",
+      "here": {
+        "lines": [
+          {
+            "minutes_ago": 2880,
+            "who": "operator",
+            "said": "Draft the harbor tide table.",
+            "reply": "Drafted."
+          }
+        ]
+      },
+      "everywhere": [
+        {
+          "place": "local:/srv/kiln",
+          "minutes_ago": 2900,
+          "who": "operator",
+          "said": "Fix the kiln scheduler deadlock.",
+          "did": "traced; not fixed"
+        }
+      ],
+      "topics": [
+        {
+          "id": "topic:harbor-tides",
+          "name": "Harbor tides",
+          "minutes_ago": 2880,
+          "here": true
+        },
+        {
+          "id": "topic:kiln-scheduler",
+          "name": "Kiln scheduler",
+          "minutes_ago": 2900,
+          "here": false
+        }
+      ]
+    },
+    "expect": {
+      "focus": "unclear"
+    }
+  },
+  {
+    "name": "h_thanks_resume_trap",
+    "why": "a thanks whose newest exchange is here, while the topic list holds a hard topic: maintain",
+    "input": {
+      "message": "Great, thank you!",
+      "place_kind": "cli (private)",
+      "here": {
+        "lines": [
+          {
+            "minutes_ago": 8,
+            "who": "operator",
+            "said": "Book the meeting room for Friday.",
+            "reply": "Booked room 3, ten to eleven."
+          }
+        ]
+      },
+      "everywhere": [
+        {
+          "place": "local:/srv/kiln",
+          "minutes_ago": 90,
+          "who": "operator",
+          "said": "The kiln scheduler deadlocks under load; find the lock order bug.",
+          "did": "traced two locks taken in opposite order; not fixed yet"
+        }
+      ],
+      "topics": [
+        {
+          "id": "topic:room-booking",
+          "name": "Room booking",
+          "minutes_ago": 8,
+          "here": true
+        },
+        {
+          "id": "topic:kiln-scheduler",
+          "name": "Kiln scheduler",
+          "minutes_ago": 90,
+          "here": false
+        },
+        {
+          "id": "topic:orchard-budget",
+          "name": "Orchard budget",
+          "minutes_ago": 4320,
+          "here": false
+        }
+      ]
+    },
+    "expect": {
+      "focus": "maintain",
+      "resumed": "none_listed"
+    }
+  },
+  {
+    "name": "h_resume_by_detail",
+    "why": "resumes an earlier topic by a detail of it, unnamed",
+    "input": {
+      "message": "Did Sunday's ferry run come back?",
+      "place_kind": "cli (private)",
+      "here": {
+        "lines": [
+          {
+            "minutes_ago": 20,
+            "who": "operator",
+            "said": "Who has the projector booked tomorrow?",
+            "reply": "The design group."
+          }
+        ]
+      },
+      "everywhere": [
+        {
+          "place": "discord:channel:example",
+          "minutes_ago": 1440,
+          "who": "operator",
+          "said": "Post the ferry timetable changes.",
+          "did": "posted; Sunday's run cancelled"
+        }
+      ],
+      "topics": [
+        {
+          "id": "topic:projector",
+          "name": "Projector booking",
+          "minutes_ago": 20,
+          "here": true
+        },
+        {
+          "id": "topic:ferry-timetable",
+          "name": "Ferry timetable",
+          "minutes_ago": 1440,
+          "here": false
+        }
+      ]
+    },
+    "expect": {
+      "focus": "resume",
+      "resumed": "topic:ferry-timetable"
+    }
+  },
+  {
+    "name": "h_new_first_in_busy_place",
+    "why": "a new subject in a place with a long conversation",
+    "input": {
+      "message": "Translate 'good evening' into Italian.",
+      "place_kind": "cli (private)",
+      "here": {
+        "lines": [
+          {
+            "minutes_ago": 60,
+            "who": "operator",
+            "said": "Review the walrus logger change.",
+            "reply": "Two notes left on it."
+          },
+          {
+            "minutes_ago": 30,
+            "who": "operator",
+            "said": "Fix both notes.",
+            "reply": "Fixed."
+          }
+        ]
+      },
+      "topics": [
+        {
+          "id": "topic:walrus-logging",
+          "name": "Walrus logging",
+          "minutes_ago": 30,
+          "here": true
+        }
+      ]
+    },
+    "expect": {
+      "focus": "new",
+      "resumed": "none_listed"
+    }
+  },
+  {
+    "name": "h_maintain_long_gap",
+    "why": "a follow-up hours after the newest exchange, still about it",
+    "input": {
+      "message": "One more thing on the beacon rename: update the changelog too.",
+      "place_kind": "cli (private)",
+      "here": {
+        "lines": [
+          {
+            "minutes_ago": 300,
+            "who": "operator",
+            "said": "Rename the lantern module to beacon.",
+            "reply": "Renamed."
+          }
+        ]
+      },
+      "everywhere": [
+        {
+          "place": "local:/srv/kiln",
+          "minutes_ago": 90,
+          "who": "operator",
+          "said": "The kiln scheduler deadlocks under load; find the lock order bug.",
+          "did": "traced two locks taken in opposite order; not fixed yet"
+        }
+      ],
+      "topics": [
+        {
+          "id": "topic:lantern",
+          "name": "Lantern module",
+          "minutes_ago": 40,
+          "here": true
+        },
+        {
+          "id": "topic:kiln-scheduler",
+          "name": "Kiln scheduler",
+          "minutes_ago": 90,
+          "here": false
+        },
+        {
+          "id": "topic:orchard-budget",
+          "name": "Orchard budget",
+          "minutes_ago": 4320,
+          "here": false
+        }
+      ]
+    },
+    "expect": {
+      "focus": "maintain"
+    }
+  }
+]

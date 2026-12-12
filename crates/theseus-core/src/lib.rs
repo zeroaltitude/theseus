@@ -401,6 +401,8 @@ mod tests_floor_shapes;
 #[cfg(test)]
 mod tests_floor_stdio;
 #[cfg(test)]
+mod tests_focus;
+#[cfg(test)]
 mod tests_fork;
 #[cfg(test)]
 mod tests_fresh_recall;
@@ -656,6 +658,8 @@ mod tests_route;
 mod tests_route_base;
 #[cfg(test)]
 mod tests_route_cliff;
+#[cfg(test)]
+mod tests_route_cold;
 #[cfg(test)]
 mod tests_route_correct;
 #[cfg(test)]

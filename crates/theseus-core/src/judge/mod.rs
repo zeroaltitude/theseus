@@ -41,6 +41,7 @@ pub mod content;
 pub mod defcon;
 pub mod delay;
 pub mod families;
+pub mod focus;
 pub mod gate;
 pub mod heard;
 pub mod inbound;
@@ -233,6 +234,11 @@ pub struct JudgeService {
     /// have come before it lets the turn go on (theseus-1b2zm).
     #[cfg(test)]
     pub(crate) route_answers: std::sync::atomic::AtomicU64,
+    /// `focus.v1` is asked in this test (issue 107). Off by default in tests: its shadow request would be one
+    /// more call for every test that counts a point's requests or questions, and the tests that are about it
+    /// turn it on ([`Self::focus_in_tests`]).
+    #[cfg(test)]
+    pub(crate) focus_tests: std::sync::atomic::AtomicBool,
     /// How long each model's prompt cache lives (`route_facts::CacheTtls`): the
     /// route facts name no warm model past it (route.v13). The core sets it from
     /// its config ([`Self::set_cache_ttls`]); a service built without one keeps
@@ -335,6 +341,19 @@ impl JudgeService {
         }
     }
 
+    /// A test's cache lifetime for every model, in ms: short enough that a
+    /// session's cache goes cold between two turns (issue 106's tests).
+    #[cfg(test)]
+    pub(crate) fn set_cache_ttl_ms(&self, ms: u64) {
+        *self
+            .cache_ttls
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = route_facts::CacheTtls {
+            global_ms: ms,
+            by_model: Default::default(),
+        };
+    }
+
     /// The config's cache lifetimes, which the route facts read (route.v13):
     /// `[cache] ttl`, and each model's shortest among the profiles that run it.
     pub fn set_cache_ttls(&self, cfg: &crate::Config) {
@@ -425,7 +444,16 @@ impl JudgeService {
             history_bounds: OnceLock::new(),
             #[cfg(test)]
             unbuilt: Default::default(),
+            #[cfg(test)]
+            focus_tests: Default::default(),
         })
+    }
+
+    /// `focus.v1` is asked from here on in this test (issue 107).
+    #[cfg(test)]
+    pub(crate) fn focus_in_tests(&self) {
+        self.focus_tests
+            .store(true, std::sync::atomic::Ordering::SeqCst);
     }
 
     /// A test's judge in Jev's place for the rerank's call.

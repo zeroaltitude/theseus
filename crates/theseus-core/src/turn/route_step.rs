@@ -118,6 +118,45 @@ pub(super) struct RouteState {
     pub(super) families: super::families_step::Judged,
     /// The static fan-out cue fired for this turn (theseus-z9mze.4), so its tail line rides.
     pub(super) fan_out: bool,
+    /// The session's prompt cache was cold and that changed the decision: the
+    /// turn was routed fresh (issue 106, `routing::model::fresh`), and its row
+    /// says `cold`.
+    pub(super) cold: Option<Cold>,
+}
+
+/// A cold cache, as the turn read it (issue 106): how long since the session's
+/// newest reply, and how long that reply's model's cache lives. Both in ms.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Cold {
+    pub(super) idle_ms: u64,
+    pub(super) ttl_ms: u64,
+}
+
+impl Cold {
+    /// The words of the row's detail: `the cache was cold (3 days idle, past
+    /// its 1 h life): routed fresh`, and where it went.
+    fn words(self, from: &str, d: &Decision) -> String {
+        let head = format!(
+            "the cache was cold ({} idle, past its {} life): routed fresh",
+            span(self.idle_ms),
+            span(self.ttl_ms)
+        );
+        match d.switch {
+            true => format!("{head}, {from} to {}", d.profile),
+            false => format!("{head}, with no agreeing turn waited for"),
+        }
+    }
+}
+
+/// A span in the words a person reads: minutes under two hours, hours under
+/// two days, else days.
+fn span(ms: u64) -> String {
+    const MIN: u64 = 60_000;
+    match ms / MIN {
+        m if m < 120 => format!("{m} min"),
+        m if m < 48 * 60 => format!("{} h", m / 60),
+        m => format!("{} days", m / (24 * 60)),
+    }
 }
 
 impl RouteState {
@@ -628,7 +667,8 @@ impl TurnRunner {
             *m == t.target.model
                 && self.stay_keeps_cache(t, spec, verdict.as_ref(), compiled.est_tokens, at)
         });
-        let decision = self.decide(t, session, ask, &compiled, warm.as_deref());
+        let (decision, cold) = self.decide(t, session, ask, &compiled, warm.as_deref());
+        t.route.cold = cold;
         t.route.effort = verdict.as_ref().and_then(|v| {
             self.route_effort(t, v, decision.as_ref(), (&*spec, compiled.est_tokens), at)
         });
@@ -811,15 +851,17 @@ impl TurnRunner {
         (steering, verdict, reason): (&Option<Steering>, &Option<Verdict>, Option<Reason>),
         compiled: &Compiled,
         warm: Option<&str>,
-    ) -> Option<Decision> {
+    ) -> (Option<Decision>, Option<Cold>) {
         let fixed = self.fixed_prefix_tokens(&t.target.model, compiled);
         let context = compiled.est_tokens.saturating_sub(fixed);
         match (steering, verdict, reason) {
-            (Some(s), _, _) => Some(self.decide_steer(t, session, s)),
+            (Some(s), _, _) => (Some(self.decide_steer(t, session, s)), None),
             (None, Some(v), None) => {
-                Some(self.decide_route(t, session, v, (context, compiled.est_tokens), warm))
+                let (d, cold) =
+                    self.decide_route(t, session, v, (context, compiled.est_tokens), warm);
+                (Some(d), cold)
             }
-            _ => None,
+            _ => (None, None),
         }
     }
 
@@ -854,6 +896,11 @@ impl TurnRunner {
     /// read from the session record, whose target the turn's start already
     /// moved; the caller gives it only where it is the turn's own model and
     /// staying keeps that cache (`stay_keeps_cache`).
+    ///
+    /// On a conversation whose cache has gone cold ([`Self::cold`]) the turn is
+    /// routed fresh instead (issue 106, `routing::model::fresh`), and the
+    /// [`Cold`] comes back only where that changed the decision, so the row
+    /// says `cold` only when the cold cache is why the turn went where it did.
     fn decide_route(
         &self,
         t: &Turn<'_>,
@@ -861,10 +908,67 @@ impl TurnRunner {
         v: &Verdict,
         (context, prefix): (u64, u64),
         warm: Option<&str>,
-    ) -> Decision {
+    ) -> (Decision, Option<Cold>) {
         if t.route.brief {
-            return self.decide_brief(t, v);
+            return (self.decide_brief(t, v), None);
         }
+        let usual = self.decide_warm(t, session, v, (context, prefix), warm);
+        let Some(cold) = self.cold(t) else {
+            return (usual, None);
+        };
+        let ask = routing::Ask {
+            verdict: v,
+            base: &t.target.profile,
+            context_tokens: context,
+            hold: None,
+            images: t.route.images,
+        };
+        let own = Self::own_base(session, t);
+        let d = routing::model::fresh(&self.cfg.routing, &self.route_profiles(), &ask, own);
+        let changed = d.profile != usual.profile
+            || d.switch != usual.switch
+            || matches!(usual.hold, HoldNext::Set(_));
+        match changed {
+            true => (d, Some(cold)),
+            false => (usual, None),
+        }
+    }
+
+    /// Whether the session's prompt cache has gone cold (issue 106): a
+    /// conversation that has replied before, whose newest reply is older than
+    /// its model's cache lifetime (`JudgeService::warm_ttl`, the lifetime the
+    /// warm-cache rules read, from `[cache] ttl` and the profiles'). None for a
+    /// task's session (its `parent` is its parent's model, which the cold rule
+    /// leaves alone), and for a session's first message, which is routed as a
+    /// new conversation already.
+    fn cold(&self, t: &Turn<'_>) -> Option<Cold> {
+        if t.tc.task.is_some() {
+            return None;
+        }
+        let nodes = t.tc.store.transcript(t.tc.session_id).ok()?;
+        let (_, last) = nodes
+            .iter()
+            .rev()
+            .find(|(_, s)| s.is(crate::stub::Kind::AssistantMessage))?;
+        let reply = last.node();
+        let crate::node::Body::AssistantMessage { model, .. } = &reply.body else {
+            return None;
+        };
+        let ttl_ms = self.judge.warm_ttl(Some(model), false);
+        let idle_ms = theseus_protocol::now_unix_ms().saturating_sub(reply.created_at_ms);
+        (idle_ms > ttl_ms).then_some(Cold { idle_ms, ttl_ms })
+    }
+
+    /// The switch rule on a warm or first-message session: [`Self::decide_route`]'s
+    /// usual path.
+    fn decide_warm(
+        &self,
+        t: &Turn<'_>,
+        session: &SessionRecord,
+        v: &Verdict,
+        (context, prefix): (u64, u64),
+        warm: Option<&str>,
+    ) -> Decision {
         let profiles = self.route_profiles();
         let hold = session.routed.as_ref().and_then(|r| r.hold.clone());
         let ask = routing::Ask {
@@ -971,6 +1075,12 @@ impl TurnRunner {
         self.injection_read(t, verdict, reason);
         let base = t.target.profile.clone();
         let reason = decision.map_or(reason.unwrap_or(Reason::NoVerdict), |d| d.reason);
+        // A decision the cold cache changed says so (issue 106); the reason
+        // the rule would otherwise name stays in the open row's detail.
+        let said = match (decision, t.route.cold) {
+            (Some(_), Some(_)) => "cold",
+            _ => reason.as_str(),
+        };
         let source = steering
             .map(|_| "correction")
             .or(t.route.brief.then_some("task brief"));
@@ -991,7 +1101,7 @@ impl TurnRunner {
             judgment: verdict.map(|v| v.judgment.as_str()),
             from: &base,
             profile: &profile,
-            reason: reason.as_str(),
+            reason: said,
             switch: decision.is_some_and(|d| d.switch),
             est_tokens: timed.est_tokens,
             wait_ms: timed.waited.as_millis() as u64,
@@ -1021,7 +1131,7 @@ impl TurnRunner {
         let persona_shown = prior.and_then(|r| r.persona);
         t.route.result = Some(TurnRoute {
             mode: verdict.map(|v| v.mode.clone()).filter(|m| !m.is_empty()),
-            reason: reason.as_str().into(),
+            reason: said.into(),
             from: base,
             source: source.map(str::to_string),
             effort: answer.map(|a| a.level.clone()),
@@ -1048,7 +1158,10 @@ impl TurnRunner {
             let o = q.options.iter().find(|o| o.id == m.choice)?;
             o.means.clone()
         });
-        let detail = match reason {
+        let cold = d
+            .zip(t.route.cold)
+            .map(|(d, c)| c.words(&t.target.profile, d));
+        let detail = cold.or_else(|| match reason {
             // route.v14: an unsure answer that moved the session up says so.
             Reason::Unsure => d.filter(|d| d.switch).map(|d| {
                 format!(
@@ -1069,7 +1182,7 @@ impl TurnRunner {
                 }),
             }),
             _ => None,
-        };
+        });
         Some(fact::route::RouteOpen {
             pack: pack.name(),
             pick: m.map(|m| m.choice.clone()),
