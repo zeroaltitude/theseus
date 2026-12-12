@@ -119,3 +119,56 @@ fn the_deadline_is_the_gates_silence_and_the_margin() {
         Some(DEADLINE)
     );
 }
+
+/// Review round 1: a self build cut by the daemon's death is an earlier process's in-process call. The first heartbeat
+/// after the restart marks it unknown (`in_process_before_restart`), long before its three-hour deadline.
+#[tokio::test]
+async fn a_build_cut_by_a_restart_is_unknown_at_the_first_heartbeat_not_at_its_deadline() {
+    let r = rig(SelfMode::Act, None);
+    let sid = r.session("self");
+    let exec = r
+        .core
+        .store
+        .get_session::<SessionRecord>(&sid)
+        .unwrap()
+        .unwrap()
+        .execution_id
+        .unwrap();
+    let k = &r.core.kernel;
+    k.wake_input(&exec).unwrap();
+    let turn = k.admit(&exec).unwrap();
+    let p = theseus_kernel::Proposal {
+        tool: PROPOSE.into(),
+        args: propose(),
+        resource: None,
+        policy_context: json!({}),
+    };
+    let deadline = DEADLINE.as_millis() as u64;
+    let a = k
+        .plan_action(
+            &turn,
+            &p,
+            theseus_kernel::RetryClass::NonRepeatable,
+            Some(deadline),
+            0,
+        )
+        .unwrap();
+    k.authorize(&a.correlation_id, &p, None).unwrap();
+    let a = k.dispatch(&a.correlation_id, None).unwrap();
+    std::mem::forget(turn); // the daemon dies holding the turn, its build in flight
+    let Rig { core, f, _work, .. } = r;
+    drop(core);
+    let core = rig_on(f, SelfMode::Act, None, |_| {}).core;
+    core.heartbeat("test");
+    let now = theseus_protocol::now_unix_ms();
+    assert!(now < a.deadline_at_ms, "well before its deadline");
+    let marked = core.kernel.action(&a.correlation_id).unwrap().unwrap();
+    assert_eq!(marked.state, ActionState::OutcomeUnknown);
+    let rows = crate::test_support::rows(&core, "action.outcome_unknown");
+    assert!(
+        rows.iter()
+            .any(|r| r["correlation_id"] == a.correlation_id.as_str()
+                && r["producer"] == format!("reconciler:{}", theseus_kernel::EARLIER_PROCESS)),
+        "{rows:?}"
+    );
+}

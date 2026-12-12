@@ -447,11 +447,13 @@ impl Tool for ProposeChange {
         Retry::NonRepeatable
     }
 
-    /// What the call is really bounded by (issue 108): its gate stops after [`tree::GATE_SILENCE`] with no output,
-    /// and the rest of its phases get [`DEADLINE_MARGIN`]. It only stamps the action, so the heartbeat does not
-    /// mark a build that is still working `overdue_no_evidence` at the in-process default of 120 s; a harness call
-    /// is never cut short by it. A call that never returns is still marked unknown once this passes, and one cut
-    /// by the daemon's death is found at the restart, whatever its deadline.
+    /// When the heartbeat may call a self build overdue (issue 108): its gate is stopped after
+    /// [`tree::GATE_SILENCE`] with no output, and the rest of its phases get [`DEADLINE_MARGIN`]. It only stamps the
+    /// action, so a build that is still working is not marked `overdue_no_evidence` at the in-process default of
+    /// 120 s; a harness call is never cut short by it. It is a threshold, not a hard bound: a gate that keeps
+    /// printing may run longer, and is then marked unknown and settled by its late completion, as before. A call
+    /// that never returns is still marked unknown once this passes; one cut by the daemon's death is marked at the
+    /// first tick after the restart (`aws::hands::overdue::Evidence::in_process`), whatever its deadline.
     fn deadline(&self) -> Option<std::time::Duration> {
         Some(DEADLINE)
     }
