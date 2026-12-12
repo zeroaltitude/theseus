@@ -65,13 +65,35 @@ impl Watched {
     }
 }
 
-/// The owner's yes to every publish card waiting on `core`, as the CLI answers: what a test that is about something
-/// else does where the join now waits for him. How many it answered.
+/// The owner's Discord id in the join's rig (`tests::rig_on` names him in `[places] owner`).
+pub(crate) const OWNER: u64 = 4_100_000_000_000_000_301;
+
+/// The owner, pressing a card in his DM.
+pub(crate) fn owner_in_dm() -> crate::approval::Answerer {
+    crate::approval::Answerer {
+        label: format!("discord:{OWNER}"),
+        surface: crate::approval::Surface::Discord,
+        discord: Some(theseus_protocol::DiscordOrigin {
+            user_id: OWNER.to_string(),
+            channel_id: (OWNER + 1).to_string(),
+            guild_id: None,
+        }),
+        agent: None,
+    }
+}
+
+/// The owner's yes to every publish card waiting on `core`: what a test that is about something else does where
+/// the join now waits for him. A card that names nothing protected is answered as the CLI answers; one that names
+/// something is pressed in his DM, the only yes it takes (issue 111). How many it answered.
 pub(crate) fn owner_says_yes(core: &Core) -> usize {
     let waiting = cards(core);
     for c in &waiting {
-        core.confirm_action(&c.correlation_id, true, None, "cli")
-            .unwrap();
+        let protected = c.input["protected"].as_str().is_some_and(|t| !t.is_empty());
+        match protected {
+            true => core.confirm_action(&c.correlation_id, true, None, owner_in_dm()),
+            false => core.confirm_action(&c.correlation_id, true, None, "cli"),
+        }
+        .unwrap();
     }
     waiting.len()
 }
@@ -108,7 +130,7 @@ fn seams(r: &Rig) -> Seams {
 }
 
 /// The publish cards waiting on `core`.
-fn cards(core: &Core) -> Vec<theseus_protocol::ConfirmRequest> {
+pub(crate) fn cards(core: &Core) -> Vec<theseus_protocol::ConfirmRequest> {
     core.confirm_list()
         .unwrap()
         .into_iter()

@@ -38,14 +38,26 @@ pub(super) struct Merged {
 }
 
 impl Run<'_> {
-    /// The keel check and the join. False when it stopped.
+    /// The keel read, the owner's card and the join. False when it stopped.
+    ///
+    /// Nothing is held for what the change touches (issue 111): every protected thing is named on
+    /// the one card, and the owner's yes to it is the gate. When that card named any, main's gate on
+    /// the merge takes his press as the keel's acknowledgement for this head alone.
     pub(super) async fn join(&mut self, remote: &str) -> Result<bool> {
-        if !self.phase("keel") || !self.keel_clear(remote).await? {
+        if !self.phase("keel") {
             return Ok(false);
         }
-        if !self.phase(publish::PHASE) || !self.owner_yes(remote).await? || !self.phase("lock") {
+        let protected = self.protected(remote).await?;
+        if !self.phase(publish::PHASE)
+            || !self.owner_yes(remote, &protected).await?
+            || !self.phase("lock")
+        {
             return Ok(false);
         }
+        self.keel = match protected.is_empty() {
+            true => tree::KeelRange::Main,
+            false => tree::KeelRange::Pressed(self.b.head.clone()),
+        };
         let core = self.core.clone();
         let holder = format!(
             "theseusd self-join {} (pid {})",
@@ -108,16 +120,18 @@ impl Run<'_> {
         Ok(true)
     }
 
-    /// The change's keel classes: true when there are none; else the
-    /// owner's card and a held stop.
-    async fn keel_clear(&mut self, remote: &str) -> Result<bool> {
+    /// Every protected thing the change touches (`keel`): its paths' classes, the diff's spend keys,
+    /// store format and config defaults, its packages, and main's keel guard over the branch from where
+    /// it left main. Nothing is held for any of them (issue 111): they are the card's to name. A guard
+    /// that could not run is named too, in its own words.
+    async fn protected(&mut self, remote: &str) -> Result<Vec<keel::Hit>> {
         let (p, r, h, b) = (
             self.place.clone(),
             remote.to_string(),
             self.b.head.clone(),
             self.b.branch.clone(),
         );
-        let (hits, stat) = blocking(move || {
+        blocking(move || {
             git::fetch(&p, &r)?;
             let main = git::main_of(&p, &r)?;
             // Every reading here is of what the branch itself changed, from where it left
@@ -134,52 +148,29 @@ impl Run<'_> {
             let guard = keel::keel_guard(&p, &t.dir, &main, &from, &h);
             let _ = tree::close(&p, &t);
             hits.extend(guard?);
-            let stat = p.git_ok(&p.repo, &["diff", "--stat", &format!("{main}...{h}")])?;
-            Ok((hits, stat))
+            Ok(hits)
         })
-        .await?;
-        if hits.is_empty() {
-            return Ok(true);
-        }
-        let mut classes: Vec<&str> = hits.iter().map(|h| h.class.as_str()).collect();
-        classes.dedup();
-        // Each package a change of dependencies names is a line of the card: the owner reads
-        // all of them, however many, where the rest of the hits are the first twenty.
-        let (deps, others): (Vec<&keel::Hit>, Vec<&keel::Hit>) =
-            hits.iter().partition(|h| h.class == keel::DEPENDENCY);
-        let lines: String = others
-            .into_iter()
-            .take(20)
-            .chain(deps)
-            .map(|h| format!("- {}: {}\n", h.class, h.at))
-            .collect();
-        self.card(keel_card(
-            &self.b.branch,
-            &self.b.item,
-            &classes.join(", "),
-            &lines,
-            crate::scrub::safe::head(&stat, 1_500).0,
-        ));
-        let why = format!(
-            "it touches the keel ({}), so it waits on the owner's card",
-            classes.join(", ")
-        );
-        self.hold(
-            "keel",
-            &why,
-            json!({"classes": classes, "hits": hits.len()}),
-        );
-        Ok(false)
+        .await
     }
 
     /// The owner's yes to publishing this head (`publish`): true when he said yes to it. Else the join parks: the
     /// card is asked, once for the head, and the pass records it as parked. His no is held by its own row; after his
     /// retry lifts it, the head is asked again.
-    async fn owner_yes(&mut self, remote: &str) -> Result<bool> {
+    ///
+    /// A yes counts only for the card that named what the change touches now (issue 111's review): one asked before
+    /// the card named protected things, or that named other ones, is asked again, so a CLI answer to an older card is
+    /// never taken for the owner's press on this one.
+    async fn owner_yes(&mut self, remote: &str, protected: &[keel::Hit]) -> Result<bool> {
         let core = self.core.clone();
         let here = (self.b.branch.clone(), self.b.head.clone());
+        let said = keel::card_lines(protected);
         if let Some(asked) = core.publish_asked(&self.b.branch)? {
-            if asked.head == self.b.head {
+            let same = core.publish_protected(&asked.question)? == said;
+            if asked.head == self.b.head && !same {
+                tracing::info!(branch = %self.b.branch, question = %asked.question,
+                    "self-join: its card named other protected things; a new card asks");
+            }
+            if asked.head == self.b.head && same {
                 match core.publish_answer(&asked.question)? {
                     publish::Answer::Yes => return Ok(true),
                     publish::Answer::Waiting => {
@@ -195,6 +186,10 @@ impl Run<'_> {
         }
         let (p, r, h) = (self.place.clone(), remote.to_string(), self.b.head.clone());
         let title = self.b.why.lines().next().unwrap_or("").trim().to_string();
+        let installs = publish::Installs::of(
+            self.core.cfg.self_improve.install,
+            self.core.root_install_applies().await,
+        );
         let names = (self.b.branch.clone(), self.b.item.clone(), title);
         let scrubber = core.tools.scrubber.clone();
         let read = blocking(move || {
@@ -212,6 +207,7 @@ impl Run<'_> {
             publish::Leaving::read(&p, publish::Kind::Join, names, &r, &main, &h).map(Ok)
         })
         .await?;
+        let read = read.map(|l| l.with(said, installs));
         let l = match read {
             Ok(l) => l,
             Err(why) => {
@@ -605,47 +601,35 @@ impl Run<'_> {
     /// Main's gate on the merge, with the benches: its run when green, and the tests it passed
     /// only on a second look (none, nearly always).
     ///
-    /// A red suite whose failures are all outside what the merge brings is given one second look
-    /// (`rerun`, the build step's own code, in this tree and this view). The suite is the last
-    /// check but two of main's gate, so a suite that fails stops it before `deny` and the gate's
-    /// own-copy check; a second look that passes is therefore followed by main's whole gate once
-    /// more, and that run is final: green, or red as any red.
+    /// A red suite's failures (at most `rerun::MAX_RERUN`) are run again alone (`rerun`, the build
+    /// step's own code, in this tree; issue 112). The suite is the last check but two of main's gate,
+    /// so a suite that fails stops it before `deny` and the gate's own-copy check. When the merge
+    /// changes none of their inputs (`base_red::unreached_inputs`), those checks would read what main's
+    /// passed, and a pass alone is green over a recorded flake; when it changes one, main's whole gate
+    /// runs once more, and that run is final: green, or red as any red.
     async fn gated(&mut self, t: &Tree, base: &str) -> Option<(GateRun, Vec<String>, Vec<String>)> {
         let mut r = self.gate_ran(t).await?;
         let (mut reran, mut known) = (Vec::new(), Vec::new());
         let mut held = String::new();
-        if r.verdict == Verdict::Red {
-            if let Some(tests) = rerun::second_look(&self.place, t, &r, Some(base)).await {
+        if r.verdict == Verdict::Red && !rerun::too_many(&r) {
+            let (pc, tc) = (self.place.clone(), t.clone());
+            let gated = blocking(move || tree_state(&pc, &tc)).await.ok();
+            let second = rerun::second_look(&self.place, t, &r).await;
+            // The run alone ran the branch's own code in the merge's tree, and the signature amends from its index.
+            // A tree that is not exactly as main's gate judged it (its HEAD, nothing staged, changed or new) is red
+            // (issue 112's review): no rescue, and no second gate, whose own check would start from the moved tree.
+            let (pc, tc) = (self.place.clone(), t.clone());
+            let moved = blocking(move || moved_since(&pc, &tc, gated.as_ref()))
+                .await
+                .unwrap_or_else(|e| Some(format!("the merge's tree could not be read: {e:#}")));
+            if let Some(moved) = moved {
+                held = format!("{moved}: held, and nothing of it is signed");
+            } else if let Some(tests) = second {
                 reran = tests.iter().map(rerun::Failed::name).collect();
-                tracing::info!(branch = %self.b.branch, tests = %reran.join(", "),
-                    "self-join: they passed on a second look; main's whole gate once more");
                 keep_first_log(&r);
-                if !self.phase("gate") {
-                    return None;
-                }
-                r = self.gate_ran(t).await?;
+                r = self.passed_alone(t, base, r, &reran).await?;
             } else if let Some(split) = base_red::look(&self.place, t, &r, Some(base)).await {
-                // Main's red, told from the merge's (issue 80): the failed tests run on the main the merge was
-                // made on, in this view. The gate stopped at its suite, so what follows it (`deny`, the gate's
-                // own-copy check) was never run: a merge that changes their inputs is held, not let through.
-                for row in split.rows(&self.b.item, &self.b.branch, "join") {
-                    self.core.rec(None).record(&row);
-                }
-                held = split.said();
-                match (&split.unreached, split.green_over_known()) {
-                    (Some(path), true) => {
-                        held = format!(
-                            "{held}; held all the same: the merge changes {path}, an input of the checks after \
-                             the suite, which this gate never ran"
-                        );
-                    }
-                    (None, true) => {
-                        r.verdict = Verdict::Green;
-                        r.tail = format!("{held}\n{}", r.tail);
-                    }
-                    _ => {}
-                }
-                known = split.names();
+                (held, known) = self.base_reds(split, &mut r);
             }
         }
         if r.verdict == Verdict::Green {
@@ -672,12 +656,74 @@ impl Run<'_> {
         None
     }
 
+    /// A red suite whose failures all passed alone (issue 112): green over a recorded flake, unless the merge changes
+    /// an input of the checks after the suite (`base_red::unreached_inputs`), when main's whole gate runs once more
+    /// and is final. None when that gate did not run (its stop is recorded).
+    async fn passed_alone(
+        &mut self,
+        t: &Tree,
+        base: &str,
+        mut r: GateRun,
+        reran: &[String],
+    ) -> Option<GateRun> {
+        let (pc, tc, bc) = (self.place.clone(), t.clone(), base.to_string());
+        let inputs = blocking(move || {
+            let changed = crate::rsi::reach::changed_from(&pc, &tc, &bc)?;
+            Ok(base_red::unreached_inputs(&changed))
+        })
+        .await
+        .unwrap_or_else(|e| Some(format!("the merge's paths could not be read: {e:#}")));
+        let Some(path) = inputs else {
+            tracing::info!(branch = %self.b.branch, tests = %reran.join(", "),
+                "self-join: they passed alone; green over a recorded flake");
+            r.verdict = Verdict::Green;
+            r.tail = format!(
+                "gate: green over a recorded flake: the suite's only failures passed when run again alone: \
+                 {}\n{}",
+                reran.join(", "),
+                r.tail
+            );
+            return Some(r);
+        };
+        tracing::info!(branch = %self.b.branch, tests = %reran.join(", "), %path,
+            "self-join: they passed alone; main's whole gate once more");
+        if !self.phase("gate") {
+            return None;
+        }
+        self.gate_ran(t).await
+    }
+
+    /// Main's red, told from the merge's (issue 80): the failed tests run on the main the merge was made on, in this
+    /// view. The gate stopped at its suite, so what follows it (`deny`, the gate's own-copy check) was never run: a
+    /// merge that changes their inputs is held, not let through. What the hold says, and the base reds' names; `r`
+    /// is green when every failure is a base red.
+    fn base_reds(&mut self, split: base_red::Split, r: &mut GateRun) -> (String, Vec<String>) {
+        for row in split.rows(&self.b.item, &self.b.branch, "join") {
+            self.core.rec(None).record(&row);
+        }
+        let mut held = split.said();
+        match (&split.unreached, split.green_over_known()) {
+            (Some(path), true) => {
+                held = format!(
+                    "{held}; held all the same: the merge changes {path}, an input of the checks after the \
+                     suite, which this gate never ran"
+                );
+            }
+            (None, true) => {
+                r.verdict = Verdict::Green;
+                r.tail = format!("{held}\n{}", r.tail);
+            }
+            _ => {}
+        }
+        (held, split.names())
+    }
+
     /// One run of main's gate on the merge. None when it did not run: the stop is recorded.
     async fn gate_ran(&mut self, t: &Tree) -> Option<GateRun> {
         if !self.phase("gate") {
             return None;
         }
-        match tree::gate_with_benches(&self.place, t).await {
+        match tree::gate_merge(&self.place, t, &self.keel.clone()).await {
             Ok(tree::Gated::Ran(r)) => Some(r),
             Ok(tree::Gated::Stopped(why)) => {
                 let why = format!("stopped while main's gate on the merge waited: {why}");
@@ -724,7 +770,7 @@ fn gate_said(run: &GateRun, reran: &[String]) -> String {
     match reran.is_empty() {
         true => format!("{} (main's gate, blob {})", run.verdict.name(), run.blob),
         false => format!(
-            "{}, passed on a second look (main's gate, blob {}): {}",
+            "{}, green over a recorded flake: passed on a second look, alone (main's gate, blob {}): {}",
             run.verdict.name(),
             run.blob,
             reran.join(", ")
@@ -776,6 +822,29 @@ pub(super) fn red_said(r: &GateRun, reran: &[String]) -> String {
     why
 }
 
+/// The merge's tree as main's gate left it: its HEAD, and `git status` of everything but what is ignored.
+fn tree_state(p: &crate::rsi::tree::Place, t: &Tree) -> Result<(String, String)> {
+    let head = p.git_ok(&t.dir, &["rev-parse", "HEAD"])?;
+    let status = p.git_ok(&t.dir, &["status", "--porcelain", "--untracked-files=all"])?;
+    Ok((head, status))
+}
+
+/// What moved in the merge's tree since main's gate judged it (`gated`, [`tree_state`]): none when its HEAD and
+/// its status are as they were (nothing staged, changed or made since). A state that could not be read is a move.
+fn moved_since(
+    p: &crate::rsi::tree::Place,
+    t: &Tree,
+    gated: Option<&(String, String)>,
+) -> Result<Option<String>> {
+    let now = tree_state(p, t)?;
+    Ok(match gated {
+        Some(g) if *g == now => None,
+        Some((head, _)) if *head != now.0 => Some(format!("the merge's HEAD moved to {}", now.0)),
+        Some(_) => Some("the merge's tree changed while its tests ran again".to_string()),
+        None => Some("the merge's tree could not be read before its tests ran again".to_string()),
+    })
+}
+
 /// The first run's log, kept beside the gate's own, which the next run writes over: the failure
 /// that was let go is what shows the flaky test its reason.
 fn keep_first_log(r: &GateRun) {
@@ -783,29 +852,6 @@ fn keep_first_log(r: &GateRun) {
     if let Err(e) = std::fs::copy(&r.log, &kept) {
         tracing::warn!(error = %e, "self-join: the first gate log was not kept");
     }
-}
-
-/// The owner's card for a reviewed branch that touches the hard keel.
-pub(crate) fn keel_card(
-    branch: &str,
-    item: &str,
-    classes: &str,
-    lines: &str,
-    stat: &str,
-) -> String {
-    let cmd = theseus_protocol::rsi::retry_command(item);
-    let body = format!(
-        "{lines}The change:\n```\n{stat}\n```\nJoin it by hand when you agree, or drop it; Theseus never \
-         joins it on its own. If it was held by mistake, or has changed since, `{cmd}` has Theseus \
-         check it again from the first check: it joins only if nothing stops it, and is held here \
-         again, with a new card, if it still does."
-    );
-    crate::owner_note::note(
-        crate::owner_note::Kind::Decision,
-        &format!("Join or drop self branch {branch}"),
-        &format!("its review passed ({item}), but it touches the hard keel ({classes})"),
-        &body,
-    )
 }
 
 /// The owner's card for a merge the keel guard stopped.

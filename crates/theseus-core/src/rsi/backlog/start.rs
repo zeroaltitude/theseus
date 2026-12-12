@@ -588,11 +588,12 @@ pub(crate) fn night_text(night: &Night, item: impl Fn(&str) -> Item) -> String {
         body.push_str(&format!("- {} (item {})\n", e.line(), e.item));
     }
     for id in night.filed.iter().take(10) {
-        let held = night.waiting.contains(id);
+        // A keel mark holds nothing (issue 111): it says what the publish card will name.
+        let marked = night.waiting.contains(id);
         body.push_str(&format!(
             "- new{}: {}\n",
-            if held {
-                ", waits for your word (keel)"
+            if marked {
+                ", in a keel class (its publish card will name what it touches)"
             } else {
                 ""
             },
@@ -632,25 +633,11 @@ pub(crate) fn night_text(night: &Night, item: impl Fn(&str) -> Item) -> String {
     }
     body.push_str("Reorder or drop with `theseus self move <item> <rank>` / `theseus self drop <item>`; `theseus self backlog` lists it.");
     let counts = counts_of(night);
-    let waiting = night
-        .filed
-        .iter()
-        .filter(|id| night.waiting.contains(*id))
-        .count();
-    let (kind, title) = if waiting > 0 {
-        (
-            Kind::Action,
-            format!(
-                "Self-improvement backlog: {waiting} waiting for your word, {}",
-                counts.join(", ")
-            ),
-        )
-    } else {
-        (
-            Kind::Fyi,
-            format!("Self-improvement backlog: {}", counts.join(", ")),
-        )
-    };
+    // Nothing on the backlog waits for the owner's word (issue 111): his word is the publish card.
+    let (kind, title) = (
+        Kind::Fyi,
+        format!("Self-improvement backlog: {}", counts.join(", ")),
+    );
     note(
         kind,
         &title,

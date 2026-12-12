@@ -15,9 +15,10 @@
 //! - **A failure, or a read that could not see them all, files nothing.** A
 //!   call that ended in an error result, a timeout or a crash counts (see
 //!   `extend::usage`), and so does a read that stopped at its row cap.
-//! - **The keel.** An extension that asked for network is held for the
-//!   owner (`security`, `keel.rs`): its item is `waiting_human` and never
-//!   starts. The brief says no port widens what the extension had.
+//! - **The keel.** An extension that asked for network carries the keel mark
+//!   (`security`, `keel.rs`) and starts like any other item (issue 111): the
+//!   port is code, so it reaches main only on the owner's publish card, which
+//!   names what it touches. The brief says no port widens what the extension had.
 //! - **The brief is data.** The source's path, the tools' schemas and the
 //!   declared tests are quoted as JSON strings and values, with what done
 //!   is. It carries no instruction beyond the task's own.

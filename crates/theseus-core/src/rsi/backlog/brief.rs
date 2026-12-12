@@ -36,8 +36,9 @@ pub fn rules(tries: u32) -> String {
          you changed, and the gate fails on any warning: run it the same way first.\n\
          5. You have the whole tree: the code, its tests, and the gate's own scripts when the \
          problem is in them. Whatever you change is read by an independent review on another \
-         model, judged by main's gate, and checked by the keel, which holds a weakened test, a \
-         raised limit or a keel file for the owner's signed yes, as it holds anyone's. Theseus \
+         model and judged by main's gate. You may change anything, a keel file, a test, a limit or \
+         the guard included: the owner's one card before it is published names every protected \
+         thing it touches, and he says yes or no to it whole. Theseus \
          starts no build while main itself is failing; a failure your change did not cause is \
          evidence, and yours to fix when it is the problem in front of you: say which in your \
          why.\n\

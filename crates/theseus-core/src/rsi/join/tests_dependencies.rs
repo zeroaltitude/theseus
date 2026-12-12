@@ -36,6 +36,17 @@ fn main_gains(r: &Rig, file: &str, text: &str) {
     git(&r.f.place.repo, &["fetch", "-q", "origin"]);
 }
 
+/// The one publish card waiting, its whole words (issue 111: what a change touches is named there, never held).
+fn card(r: &super::tests::Rig) -> String {
+    let cards = super::tests_publish::cards(&r.core);
+    assert_eq!(cards.len(), 1, "{cards:?}");
+    cards[0]
+        .preview
+        .as_ref()
+        .map(|p| p.body.clone())
+        .unwrap_or_default()
+}
+
 fn main_lock() -> String {
     cargo_lock(&[
         ("theseus-core", "0.1.0", None, None),
@@ -46,10 +57,10 @@ fn main_lock() -> String {
 }
 
 /// **KEY: the card lists each package** with its names and versions in front of the
-/// owner, for a change that adds, removes and changes one; main is untouched and the
-/// head is never tried again.
+/// owner, for a change that adds, removes and changes one; main is untouched until his press
+/// (issue 111: the publish card is the one card, and nothing is held before it).
 #[tokio::test]
-async fn a_change_of_dependencies_stops_at_the_owners_card_with_names_and_versions() {
+async fn a_change_of_dependencies_is_on_the_owners_card_with_names_and_versions() {
     let r = rig(SelfMode::Act);
     main_gains(&r, "Cargo.lock", &main_lock());
     let changed = cargo_lock(&[
@@ -63,36 +74,33 @@ async fn a_change_of_dependencies_stops_at_the_owners_card_with_names_and_versio
     let (branch, _) = r.seed("try-a-library", &files, SONNET);
     let main = r.upstream_main();
     let seams = r.seams();
-    let pass = r.core.self_join_pass_yes(&seams).await.unwrap();
-    assert_eq!(pass.stopped, [(branch, "keel".to_string())], "{pass:?}");
-    let posts = r.posts();
-    assert_eq!(posts.len(), 1, "{posts:?}");
+    let pass = r.core.self_join_pass(&seams).await.unwrap();
+    assert_eq!(pass.parked.len(), 1, "{pass:?}");
+    assert_eq!(r.posts().len(), 0, "no keel card: {:?}", r.posts());
+    let said = card(&r);
+    assert!(said.contains("Packages the build pulls in:"), "{said}");
     for line in [
-        "- dependency: cargo: added fresh 2.1.0, from crates.io",
-        "- dependency: cargo: removed gone 0.2.0 (it came from crates.io)",
-        "- dependency: cargo: tokio 1.40.0 -> 1.41.0, from crates.io",
+        "- cargo: added fresh 2.1.0, from crates.io",
+        "- cargo: removed gone 0.2.0 (it came from crates.io)",
+        "- cargo: tokio 1.40.0 -> 1.41.0, from crates.io",
     ] {
-        assert!(posts[0].contains(line), "{line}\n{}", posts[0]);
+        assert!(said.contains(line), "{line}\n{said}");
     }
-    assert!(posts[0].contains("keel (dependency)"), "{}", posts[0]);
     assert!(
-        !posts[0].contains("same 1.0.0"),
+        !said.contains("same 1.0.0"),
         "a package that did not change is not listed"
     );
     assert!(
-        !posts[0].contains("theseus-core"),
-        "a workspace member is not a dependency"
+        !said.contains("added theseus-core") && !said.contains("theseus-core 0.1.0"),
+        "a workspace member is not a dependency: {said}"
     );
-    assert_eq!(r.upstream_main(), main, "nothing joined");
-    let again = r.core.self_join_pass_yes(&seams).await.unwrap();
-    assert!(
-        again.stopped.is_empty() && again.joined.is_empty(),
-        "{again:?}"
-    );
-    assert_eq!(r.posts().len(), 1, "never retried at that head");
+    assert_eq!(r.upstream_main(), main, "nothing joined before the press");
+    let joined = r.core.self_join_pass_yes(&seams).await.unwrap();
+    assert_eq!(joined.joined.len(), 1, "{joined:?}");
+    assert_eq!(joined.joined[0].0, branch);
 }
 
-/// An npm change is held the same way, and a source that may not be fetched is on the card.
+/// An npm change is named the same way, and a source that may not be fetched is on the card.
 #[tokio::test]
 async fn an_npm_change_and_a_source_that_may_not_be_fetched_are_on_the_card() {
     let r = rig(SelfMode::Act);
@@ -131,23 +139,19 @@ async fn an_npm_change_and_a_source_that_may_not_be_fetched_are_on_the_card() {
     files.push(("cockpit/package-lock.json", &npm));
     files.push(("Cargo.lock", &git_dep));
     r.seed("try-npm", &files, SONNET);
-    r.core.self_join_pass_yes(&r.seams()).await.unwrap();
-    let posts = r.posts();
-    assert_eq!(posts.len(), 1, "{posts:?}");
+    r.core.self_join_pass(&r.seams()).await.unwrap();
+    let said = card(&r);
     assert!(
-        posts[0].contains("- dependency: npm: left-pad 1.2.0 -> 1.3.0, from the npm registry"),
-        "{}",
-        posts[0]
+        said.contains("- npm: left-pad 1.2.0 -> 1.3.0, from the npm registry"),
+        "{said}"
     );
     assert!(
-        posts[0].contains("odd 1.0.0: it comes from `git+ssh://git@example.invalid/odd.git`"),
-        "{}",
-        posts[0]
+        said.contains("odd 1.0.0: it comes from `git+ssh://git@example.invalid/odd.git`"),
+        "{said}"
     );
     assert!(
-        posts[0].contains("x 1.0.0 comes from `git+https://example.invalid/x?rev=abc#abc`"),
-        "{}",
-        posts[0]
+        said.contains("x 1.0.0 comes from `git+https://example.invalid/x?rev=abc#abc`"),
+        "{said}"
     );
 }
 
@@ -172,19 +176,16 @@ async fn a_lock_file_that_only_moved_is_not_held() {
     assert_eq!(pass.joined[0].0, branch);
 }
 
-/// A lock file that cannot be read is held, never passed.
+/// A lock file that cannot be read is named on the card, never passed in silence.
 #[tokio::test]
-async fn a_lock_file_that_cannot_be_read_is_held() {
+async fn a_lock_file_that_cannot_be_read_is_on_the_card() {
     let r = rig(SelfMode::Act);
     let mut files = PROVED.to_vec();
     files.push(("Cargo.lock", "this is [not toml"));
     r.seed("break-the-lock", &files, SONNET);
-    r.core.self_join_pass_yes(&r.seams()).await.unwrap();
-    let posts = r.posts();
-    assert!(
-        posts.len() == 1 && posts[0].contains("Cargo.lock could not be read"),
-        "{posts:?}"
-    );
+    r.core.self_join_pass(&r.seams()).await.unwrap();
+    let said = card(&r);
+    assert!(said.contains("Cargo.lock could not be read"), "{said}");
 }
 
 /// **KEY (review round 1): the other launched builds of a branch's code get the same refusal as its

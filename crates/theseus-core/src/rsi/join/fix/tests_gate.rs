@@ -1033,11 +1033,11 @@ fn onto_main(r: &Rig, name: &str, files: &[(&str, &str)]) {
 
 // ---------------------------------------------------------------- round 3 (review R2-1, items)
 
-/// Issue 96, KEY: a fix that raises a cap is no refusal of the fixer's any more, and the keel still
-/// holds it: the fix is made and gated, and the join's keel check (main's guard over the whole
-/// branch) stops the branch at the owner's card instead of joining it.
+/// Issue 96, KEY: a fix that raises a cap is no refusal of the fixer's any more, and the owner still
+/// sees it: the fix is made and gated, and the join's keel read (main's guard over the whole branch)
+/// names the raised cap on the owner's one card; nothing joins before his press (issue 111).
 #[tokio::test]
-async fn a_fix_that_raises_a_cap_is_made_and_the_keel_still_holds_it() {
+async fn a_fix_that_raises_a_cap_is_made_and_named_on_the_owners_card() {
     let r = rig(|_| {});
     let guard = std::fs::read_to_string(
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/keel-guard.py"),
@@ -1069,11 +1069,17 @@ async fn a_fix_that_raises_a_cap_is_made_and_the_keel_still_holds_it() {
         lock_wait: std::time::Duration::from_secs(60),
         ..crate::rsi::join::Seams::default()
     };
-    let pass = r.core.self_join_pass_yes(&seams).await.unwrap();
-    assert!(pass.joined.is_empty(), "a raised cap joined: {pass:?}");
+    let pass = r.core.self_join_pass(&seams).await.unwrap();
     assert!(
-        pass.stopped.iter().any(|(_, phase)| phase.contains("keel")),
-        "{pass:?}"
+        pass.joined.is_empty(),
+        "a raised cap joined before a press: {pass:?}"
+    );
+    let cards = crate::rsi::join::tests_publish::cards(&r.core);
+    assert_eq!(cards.len(), 1, "{pass:?}");
+    let said = &cards[0].preview.as_ref().unwrap().body;
+    assert!(
+        said.contains("- a spend or loop cap raised: src/limits.rs:1"),
+        "{said}"
     );
 }
 

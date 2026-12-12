@@ -879,18 +879,53 @@ pub fn diffstat(p: &Place, tree: &Tree) -> Result<(u64, u64, u64)> {
     Ok((files, add, del))
 }
 
-/// Run main's gate on the tree (the door), at the background priority.
+/// What a gate's keel phase judges (issue 111).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum KeelRange {
+    /// A branch's own gate: its keel range is empty (`THESEUS_KEEL_BASE=HEAD`), so a keel finding
+    /// stops nothing there. What a self change touches is judged once, at the join: main's guard over
+    /// the whole branch, every finding on the owner's publish card, and main's gate on the merge.
+    Empty,
+    /// The gate as main's own script finds its range (a join's merge: `HEAD^1..HEAD`).
+    Main,
+    /// The join's gate on the merge of a head the owner pressed yes to in his DM, on a card that named
+    /// what it touches: `THESEUS_KEEL_PRESSED` names that head, and main's keel guard takes the press as
+    /// the acknowledgement of each finding whose file the merge holds as that head had it.
+    Pressed(String),
+}
+
+impl KeelRange {
+    /// The variables main's gate reads for it.
+    pub fn env(&self) -> Vec<(String, String)> {
+        match self {
+            KeelRange::Empty => vec![("THESEUS_KEEL_BASE".into(), "HEAD".into())],
+            KeelRange::Main => Vec::new(),
+            KeelRange::Pressed(head) => vec![(PRESSED_ENV.into(), head.clone())],
+        }
+    }
+}
+
+/// The variable that hands main's keel guard the head the owner pressed yes to (issue 111).
+pub const PRESSED_ENV: &str = "THESEUS_KEEL_PRESSED";
+
+/// Run main's gate on the tree (the door), at the background priority: a branch's own gate, whose
+/// keel range is empty ([`KeelRange::Empty`]).
 pub async fn gate(p: &Place, tree: &Tree) -> Result<Gated> {
-    gate_with(p, tree, false).await
+    gate_with(p, tree, false, &KeelRange::Empty).await
 }
 
 /// Main's gate on the tree with the benches too (`THESEUS_GATE_NO_BENCH`
 /// unset): the self-join's gate on the merge (theseus-pw1q.9).
 pub async fn gate_with_benches(p: &Place, tree: &Tree) -> Result<Gated> {
-    gate_with(p, tree, true).await
+    gate_with(p, tree, true, &KeelRange::Main).await
 }
 
-/// The tests `expr` names, alone, in the tree: what a red suite's failures get once more
+/// [`gate_with_benches`], judging the keel as `keel` says: the join's gate on a merge (issue 111).
+pub async fn gate_merge(p: &Place, tree: &Tree, keel: &KeelRange) -> Result<Gated> {
+    gate_with(p, tree, true, keel).await
+}
+
+/// The tests `expr` names, alone (one at a time), in the tree: what a red suite's failures get once more
 /// (`rerun`). The gate's own way of running them (the launcher in a daemon, nice 19, the tree's own build
 /// folder, which the gate's run left built), without its other phases. Its exit and its log,
 /// kept beside the gate's. The tree stays for as long as it runs (`tree_lease`).
@@ -921,6 +956,10 @@ pub(super) async fn rerun_tests_named(
         "run",
         "--workspace",
         "--no-fail-fast",
+        // Alone (issue 112): one test at a time, so a test that failed for the load of the others
+        // beside it is told from one that fails on its own.
+        "--test-threads",
+        "1",
         "-E",
         expr,
     ]
@@ -946,13 +985,22 @@ pub(super) async fn rerun_tests_named(
                 .map_err(|e| e.context("the tests did not run"))?
         }
         None => {
-            run_niced_command(p, tree, &command, &log, Bound::Silence(GATE_SILENCE), true).await?
+            run_niced_command(
+                p,
+                tree,
+                &command,
+                &log,
+                Bound::Silence(GATE_SILENCE),
+                true,
+                &[],
+            )
+            .await?
         }
     };
     Ok((status, log))
 }
 
-async fn gate_with(p: &Place, tree: &Tree, benches: bool) -> Result<Gated> {
+async fn gate_with(p: &Place, tree: &Tree, benches: bool, keel: &KeelRange) -> Result<Gated> {
     // The tree stays for as long as the gate runs in it (`tree_lease`).
     let _lease = super::tree_lease::Lease::take(&[&tree.dir, &tree.target])?;
     let (pc, t) = (p.clone(), tree.clone());
@@ -1002,17 +1050,11 @@ async fn gate_with(p: &Place, tree: &Tree, benches: bool) -> Result<Gated> {
         }));
     }
     let status = match p.launcher()? {
-        Some(l) => launched(l, p, tree, &script, &log, benches).await,
+        Some(l) => launched(l, p, tree, &script, &log, benches, keel).await,
         None => {
-            run_niced(
-                p,
-                tree,
-                &script,
-                &log,
-                Bound::Silence(GATE_SILENCE),
-                benches,
-            )
-            .await
+            let command = ["bash".into(), script.as_os_str().to_owned()];
+            let bound = Bound::Silence(GATE_SILENCE);
+            run_niced_command(p, tree, &command, &log, bound, benches, &keel.env()).await
         }
     };
     // A gate whose run ended while the daemon's stop asked its own runs to end
@@ -1056,6 +1098,7 @@ async fn launched(
     script: &Path,
     log: &Path,
     benches: bool,
+    keel: &KeelRange,
 ) -> Result<Option<i32>> {
     let mut argv: Vec<OsString> = vec!["nice".into(), "-n".into(), "19".into()];
     if on_path("ionice") {
@@ -1069,6 +1112,7 @@ async fn launched(
     if !benches {
         env.push(("THESEUS_GATE_NO_BENCH".into(), "1".into()));
     }
+    env.extend(keel.env());
     let job = Job {
         kind: if benches { "merge gate" } else { "gate" },
         tree,
@@ -1246,7 +1290,7 @@ pub(super) async fn run_niced(
     benches: bool,
 ) -> Result<Option<i32>> {
     let command = ["bash".into(), script.as_os_str().to_owned()];
-    run_niced_command(p, tree, &command, log, bound, benches).await
+    run_niced_command(p, tree, &command, log, bound, benches, &[]).await
 }
 
 /// `command` in the tree, as [`run_niced`] runs a script.
@@ -1257,6 +1301,7 @@ async fn run_niced_command(
     log: &Path,
     bound: Bound,
     benches: bool,
+    extra: &[(String, String)],
 ) -> Result<Option<i32>> {
     let limit = bound.limit();
     let out = std::fs::File::create(log)?;
@@ -1288,6 +1333,9 @@ async fn run_niced_command(
         .env("RUSTC_WRAPPER", "")
         .env("CARGO_BUILD_RUSTC_WRAPPER", "")
         .env("GIT_TERMINAL_PROMPT", "0");
+    for (k, v) in extra {
+        c.env(k, v);
+    }
     for (k, v) in &p.env {
         c.env(k, v);
     }

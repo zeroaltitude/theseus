@@ -17,7 +17,8 @@
 //! - **recorded only**: a signing or network program it ran, a connection off the machine, the
 //!   daemon's socket reached as a job (`peer_proc` reads it as an agent, never the owner), and a
 //!   keel file changed in the loop's own item tree, which its builder edits in the ordinary course
-//!   and which the keel guard and the owner's signed acknowledgement hold at the join (issue 100);
+//!   and which the owner's publish card names at the join and main's keel guard judges on the merge
+//!   (issue 100; issue 111);
 //! - **the weekly digest** counts the runs and lists what each reached (`digest/outcomes.rs`).
 //!
 //! A run is one of [`crate::rsi::launch::Launcher`]'s (a gate, tests, a planted revert, the count,

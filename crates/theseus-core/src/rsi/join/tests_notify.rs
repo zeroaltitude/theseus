@@ -218,10 +218,10 @@ async fn a_retry_resets_the_conflict_count() {
     );
 }
 
-/// The keel is unchanged: a ceiling's file posts the owner's card, the head
-/// waits (held, not a conflict), and the item is not sent back to build.
+/// A ceiling's file waits at the owner's one card (issue 111): the card names it, the head waits (parked, not
+/// held, not a conflict), and the item is not sent back to build.
 #[tokio::test]
-async fn a_self_join_in_a_keel_class_still_posts_the_owners_card() {
+async fn a_self_join_in_a_keel_class_waits_at_the_owners_one_card() {
     let r = rig(SelfMode::Act);
     item(&r, "tsk_sails", 0);
     let mut files = PROVED.to_vec();
@@ -229,12 +229,21 @@ async fn a_self_join_in_a_keel_class_still_posts_the_owners_card() {
     let (branch, _) = r.seed("tsk_sails", &files, SONNET);
     let main = r.upstream_main();
     let pass = r.core.self_join_pass(&r.seams()).await.unwrap();
-    assert_eq!(pass.stopped, [(branch, "keel".to_string())], "{pass:?}");
-    let posts = r.posts();
-    assert_eq!(posts.len(), 1, "{posts:?}");
-    assert!(posts[0].contains("keel ("), "{}", posts[0]);
+    assert_eq!(pass.stopped, [(branch, "publish".to_string())], "{pass:?}");
+    assert!(r.posts().is_empty(), "no keel card: {:?}", r.posts());
+    let cards = super::tests_publish::cards(&r.core);
+    assert_eq!(cards.len(), 1, "{cards:?}");
+    let said = &cards[0].preview.as_ref().unwrap().body;
+    assert!(said.contains("(keel): scripts/long-files.txt"), "{said}");
     assert_eq!(r.upstream_main(), main);
-    let stopped = &r.rows("self.join.stopped")[0];
-    assert_eq!(stopped["numbers"]["held"], true);
-    assert!(stopped["numbers"]["conflict"].is_null(), "{stopped}");
+    // Its one stop is the card's wait: no hold, no conflict.
+    assert_eq!(
+        r.rows("self.join.stopped").len(),
+        0,
+        "{:?}",
+        r.rows_all("self.join.stopped")
+    );
+    let waits = r.rows_all("self.join.stopped");
+    assert_eq!(waits.len(), 1, "{waits:?}");
+    assert_eq!(waits[0]["numbers"]["parked"], true, "{}", waits[0]);
 }

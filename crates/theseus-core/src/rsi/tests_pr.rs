@@ -7,8 +7,8 @@
 //!   `<!-- REPORT COMPLETE -->`, the branch kept in `[self] repo` and never
 //!   pushed (issue 53), the tree closed;
 //! - a halt between phases stops it, and the row says before which;
-//! - a keel finding stops it at the owner's card, and its later calls are
-//!   refused, never retried around.
+//! - a change that touches the keel is not held at its own gate (issue 111):
+//!   no mark, no card, no refusal; the join's card names it.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -108,6 +108,12 @@ fn rig_launching(
     cfg.self_improve.mode = mode;
     cfg.self_improve.repo = Some(f.place.repo.display().to_string());
     cfg.self_improve.remote = remote.map(str::to_string);
+    // The owner, by his Discord id, whose press in the DM answers a publish card that names protected things
+    // (issue 111, `join::tests_publish::owner_says_yes`).
+    cfg.places.owner = Some(vec![format!(
+        "discord:{}",
+        crate::rsi::join::tests_publish::OWNER
+    )]);
     edit(&mut cfg);
     let store = Store::open(&f.place.state.join("store")).unwrap();
     let model = Arc::new(Model::default());
@@ -445,13 +451,7 @@ async fn a_halt_between_phases_stops_it_and_the_row_says_where() {
     assert_eq!(upstream_refs(&r.f), "refs/heads/main");
 }
 
-/// A DM is bound here because the card is a post on the operator's lane and
-/// that lane is the owner's DM (theseus-1eemp): the card is guarded on
-/// `owner_dm_bound`, as `stage_self_digest` and `told_where_it_reports` are,
-/// so a rig with no DM has nowhere to put it. The headless half is the test
-/// below, which asserts the mark holds the branch without one. Before the
-/// guard this test bound nothing and still saw a card - the post was staged
-/// against a lane that would never resolve it.
+/// The owner's DM, bound: where a card would go if this gate posted one (issue 111: it posts none).
 fn bind_the_owners_dm(r: &Rig) {
     r.core
         .runner
@@ -464,75 +464,30 @@ fn bind_the_owners_dm(r: &Rig) {
         });
 }
 
+/// A change that touches the keel builds to green at its own gate (issue 111): its gate judges no keel
+/// range, so nothing marks the tree, no keel card is posted and no later call is refused. What it
+/// touches is the join's card's to name.
 #[tokio::test]
-async fn a_keel_finding_stops_at_the_owners_card_and_is_never_retried() {
+async fn a_keel_touching_change_is_not_held_at_its_own_gate() {
     let r = rig(SelfMode::Act, Some("origin"));
     bind_the_owners_dm(&r);
     let sid = r.session("self");
     r.open_and_edit(&sid, "keel.txt").await;
     let said = r.turn(&sid, WIRE, propose()).await;
-    assert!(said.contains("stopped at the keel"), "{said}");
+    assert!(!said.contains("stopped at the keel"), "{said}");
     let rows = r.rows();
     assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0]["gate"], "keel");
-    assert_eq!(rows[0]["stopped_at"], "push");
-    let cards = crate::tests_day_ceiling::posts(&r.core, "self_keel");
-    assert_eq!(cards.len(), 1, "the owner's card");
-    assert!(cards[0]["text"]
-        .as_str()
-        .unwrap()
-        .contains("stopped at the keel"));
-    assert_eq!(upstream_refs(&r.f), "refs/heads/main");
-    let said = r.turn(&sid, WIRE, propose()).await;
-    assert!(said.contains("waits for the owner"), "{said}");
-    assert_eq!(r.rows().len(), 1, "no attempt around it");
-}
-
-/// A headless daemon stages no keel card, and the branch is held anyway
-/// (theseus-1eemp). The card goes to the operator's lane, which is the owner's
-/// DM, so with none bound it has nowhere to be delivered - and it would not be
-/// refused either, because `Outbox::refuse_unbound` exempts `OPERATOR_TARGET`
-/// by name, so it would **pend** against a place that never resolves: neither
-/// delivered nor failed, and counted in nothing.
-///
-/// **What must NOT be read into this test:** the guard is on the card, not on
-/// the stop. The mark is written before it and unconditionally, so the second
-/// attempt below is refused here exactly as it is with a DM bound. Losing the
-/// card must not become losing the hold.
-#[tokio::test]
-async fn with_no_dm_bound_a_keel_finding_stages_no_card_and_still_holds_the_branch() {
-    let r = rig(SelfMode::Act, Some("origin"));
-    assert!(
-        !r.core.runner.place_rule.owner_dm_bound(),
-        "the headless shape this test is for"
-    );
-    let sid = r.session("self");
-    r.open_and_edit(&sid, "keel.txt").await;
-    let said = r.turn(&sid, WIRE, propose()).await;
-    assert!(said.contains("stopped at the keel"), "{said}");
-    assert!(
-        said.contains("no DM is bound"),
-        "the result says why there is no card: {said}"
-    );
+    assert_eq!(rows[0]["gate"], "green", "{:?}", rows[0]);
     assert_eq!(
         crate::tests_day_ceiling::posts(&r.core, "self_keel").len(),
         0,
-        "a card was staged against a lane with no DM behind it"
+        "no keel card"
     );
     assert!(
-        crate::outbox::OPERATOR_KINDS.contains(&"self_keel"),
-        "the vacuity guard: a kind nothing stages would pass the count above"
+        !r.f.place.trees().join("trim-the-sails.keel").exists(),
+        "no keel mark"
     );
-
-    // The hold is the mark, not the card: the keel still stops the retry.
-    let rows = r.rows();
-    assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0]["gate"], "keel");
-    assert_eq!(rows[0]["stopped_at"], "push");
     assert_eq!(upstream_refs(&r.f), "refs/heads/main", "nothing was pushed");
-    let said = r.turn(&sid, WIRE, propose()).await;
-    assert!(said.contains("waits for the owner"), "{said}");
-    assert_eq!(r.rows().len(), 1, "no attempt around it, card or no card");
 }
 
 /// A red build on the three surfaces the owner looks at (theseus-1eemp). The
@@ -1437,31 +1392,4 @@ async fn the_waits_stop_check_reads_the_executions_stop() {
         .check()
         .expect("a stop of the execution stops the wait");
     assert!(why.contains("the CLI"), "{why}");
-}
-
-#[tokio::test]
-async fn a_failed_keel_marker_write_still_refuses_another_attempt() {
-    let r = rig(SelfMode::Act, Some("origin"));
-    bind_the_owners_dm(&r);
-    let sid = r.session("self");
-    r.open_and_edit(&sid, "keel.txt").await;
-    let mark = r.f.place.trees().join("trim-the-sails.keel");
-    std::os::unix::fs::symlink(r.f.place.state.join("absent/hold"), &mark).unwrap();
-    assert!(!mark.exists());
-    let said = r.turn(&sid, WIRE, propose()).await;
-    assert!(said.contains("could not persist the keel hold"), "{said}");
-    let cards = crate::tests_day_ceiling::posts(&r.core, "self_keel");
-    assert_eq!(cards.len(), 1, "the owner must still be asked");
-    assert!(cards[0]["text"]
-        .as_str()
-        .unwrap()
-        .contains("daemon restarts"));
-    let n = r.rows().len();
-    let said = r.turn(&sid, WIRE, propose()).await;
-    assert!(said.contains("waits for the owner"), "{said}");
-    assert_eq!(
-        r.rows().len(),
-        n,
-        "the failed marker is not permission to retry"
-    );
 }

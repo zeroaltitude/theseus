@@ -16,9 +16,9 @@
 //! flags in the fix alone are gone, and so is the prompt guidance that went with them. What makes
 //! a fix trustworthy is unchanged and is not here: the builder's model reads the fix's commit alone
 //! and must accept it (`approver`), the gate runs again, the join's independent review reads the
-//! whole branch, and the join's keel check (`join::keel`, main's guard over the whole branch) holds
-//! a weakened test, a raised cap or a keel file for the owner's signed acknowledgement, as it holds
-//! a builder's.
+//! whole branch, and the join's keel check (`join::keel`, main's guard over the whole branch) names
+//! a weakened test, a raised cap or a keel file on the owner's one card, as it names a builder's
+//! (issue 111): his press in the DM is the acknowledgement.
 
 use std::path::Path;
 

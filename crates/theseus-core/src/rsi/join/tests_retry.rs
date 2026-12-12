@@ -1,7 +1,9 @@
 //! A change its join holds at the owner's card is checked again on his `self retry` (issue 20):
-//! the join runs every check on it from the first, a clean change joins, one the join still
-//! stops is held again with a new card, a head already on main is closed as joined by hand, and
-//! none of it is a try. Nothing but his word lifts the hold.
+//! the join runs every check on it from the first and asks his card again, a change he then says
+//! yes to joins, one he declines again is held again, a head already on main is closed as joined
+//! by hand, and none of it is a try. Nothing but his word lifts the hold. Since issue 111 nothing
+//! of what a change touches holds it before his card, so the hold these cases start from is his
+//! own no to it ([`held_by_his_no`]).
 
 use crate::rsi::join::tests_publish::PassYes as _;
 use theseus_protocol::rsi::{
@@ -42,6 +44,27 @@ fn guard_on_main(r: &Rig, marker: &std::path::Path) {
     git(&other, &["push", "-q", "origin", "HEAD:refs/heads/main"]);
     // The branches seeded next are cut from main with this guard on it.
     git(&r.f.place.repo, &["fetch", "-q", "origin"]);
+}
+
+/// The join's pass, and the owner's no, pressed in his DM, to each card it asked: the head is held. The cards he
+/// declined.
+async fn held_by_his_no(
+    r: &Rig,
+    seams: &super::Seams,
+) -> (super::Pass, Vec<theseus_protocol::ConfirmRequest>) {
+    let pass = r.core.self_join_pass(seams).await.unwrap();
+    let cards = super::tests_publish::cards(&r.core);
+    for c in &cards {
+        r.core
+            .confirm_action(
+                &c.correlation_id,
+                false,
+                None,
+                super::tests_publish::owner_in_dm(),
+            )
+            .unwrap();
+    }
+    (pass, cards)
 }
 
 fn eroding() -> Vec<(&'static str, &'static str)> {
@@ -144,13 +167,22 @@ async fn a_held_change_that_is_now_clean_joins_on_the_owners_retry() {
     let (branch, head) = r.seed(&id, &eroding(), SONNET);
     let main = r.upstream_main();
     let seams = r.seams();
-    let one = r.core.self_join_pass_yes(&seams).await.unwrap();
+    let (one, cards) = held_by_his_no(&r, &seams).await;
     assert_eq!(
         one.stopped,
-        [(branch.clone(), "keel".to_string())],
+        [(branch.clone(), "publish".to_string())],
         "{one:?}"
     );
-    assert_eq!(r.posts().len(), 1);
+    assert_eq!(cards.len(), 1);
+    assert!(
+        cards[0]
+            .preview
+            .as_ref()
+            .unwrap()
+            .body
+            .contains("a test removed: tests/fix.sh:1"),
+        "the guard's finding is on the card"
+    );
     let tries = attempts::tries(&task(&r, &id), 0);
     // Held for the owner, and the pipeline's line says how to check it again.
     let line = held(&r);
@@ -203,10 +235,10 @@ async fn a_held_change_that_is_now_clean_joins_on_the_owners_retry() {
     assert_eq!(r.rows("self.join.reopened").len(), 1);
 }
 
-/// KEY: the retry never joins what the join would not. A change that still touches the keel is
-/// held again, with a second card, and nothing reaches main, however often the owner asks.
+/// KEY: the retry never joins what the owner would not. A change he declines again is held again, after a new
+/// card, and nothing reaches main, however often he asks.
 #[tokio::test]
-async fn a_held_change_that_still_hits_the_keel_is_held_again_with_a_second_card() {
+async fn a_held_change_the_owner_declines_again_is_held_again_after_a_new_card() {
     let r = rig(SelfMode::Act);
     let id = item(&r);
     let mut files = PROVED.to_vec();
@@ -214,32 +246,38 @@ async fn a_held_change_that_still_hits_the_keel_is_held_again_with_a_second_card
     let (branch, _) = r.seed(&id, &files, SONNET);
     let main = r.upstream_main();
     let seams = r.seams();
-    let one = r.core.self_join_pass_yes(&seams).await.unwrap();
+    let (one, first) = held_by_his_no(&r, &seams).await;
     assert_eq!(
         one.stopped,
-        [(branch.clone(), "keel".to_string())],
+        [(branch.clone(), "publish".to_string())],
         "{one:?}"
     );
+    assert_eq!(first.len(), 1);
     let tries = attempts::tries(&task(&r, &id), 0);
-    for card in 2..=3 {
+    let mut asked = vec![first[0].correlation_id.clone()];
+    for _ in 2..=3 {
         retry(&r, &id, &owner(), None).unwrap();
-        let again = r.core.self_join_pass_yes(&seams).await.unwrap();
-        assert_eq!(
-            again.stopped,
-            [(branch.clone(), "keel".to_string())],
-            "{again:?}"
-        );
+        let (again, cards) = held_by_his_no(&r, &seams).await;
         assert!(again.joined.is_empty(), "{again:?}");
-        let posts = r.posts();
-        assert_eq!(posts.len(), card, "a card each time: {posts:?}");
+        assert_eq!(cards.len(), 1, "a card each time: {cards:?}");
+        assert!(!asked.contains(&cards[0].correlation_id), "a new card");
+        asked.push(cards[0].correlation_id.clone());
         assert!(
-            posts[card - 1].contains("scripts/long-files.txt")
-                && posts[card - 1].contains(&format!("theseus self retry {id}")),
-            "{}",
-            posts[card - 1]
+            cards[0]
+                .preview
+                .as_ref()
+                .unwrap()
+                .body
+                .contains("scripts/long-files.txt"),
+            "{cards:?}"
         );
         assert_eq!(r.upstream_main(), main, "nothing joined");
         assert_eq!(held(&r).len(), 1, "held again");
+        assert!(held(&r)[0]
+            .why
+            .as_deref()
+            .unwrap()
+            .contains(&format!("theseus self retry {id}")));
     }
     // Held again means it waits: a pass alone does nothing more.
     let idle = r.core.self_join_pass_yes(&seams).await.unwrap();
@@ -247,7 +285,10 @@ async fn a_held_change_that_still_hits_the_keel_is_held_again_with_a_second_card
         idle.stopped.is_empty() && idle.joined.is_empty(),
         "{idle:?}"
     );
-    assert_eq!(r.posts().len(), 3);
+    assert!(
+        super::tests_publish::cards(&r.core).is_empty(),
+        "no card asked"
+    );
     assert_eq!(attempts::tries(&task(&r, &id), 0), tries, "no try");
     assert_eq!(task(&r, &id).state, TaskState::InProgress);
 }
@@ -263,7 +304,7 @@ async fn a_held_change_already_on_main_is_closed_as_joined_by_hand() {
     guard_on_main(&r, &marker);
     let (branch, head) = r.seed(&id, &eroding(), SONNET);
     let seams = r.seams();
-    r.core.self_join_pass_yes(&seams).await.unwrap();
+    held_by_his_no(&r, &seams).await;
     assert_eq!(held(&r).len(), 1);
     let tries = attempts::tries(&task(&r, &id), 0);
     // The owner joins it by hand.
@@ -294,7 +335,12 @@ async fn a_held_change_already_on_main_is_closed_as_joined_by_hand() {
     assert!(held(&r).is_empty(), "it left Held for the owner");
     assert!(r.rows("self.joined").is_empty(), "Theseus joined nothing");
     assert_eq!(r.upstream_main(), head);
-    assert_eq!(r.posts().len(), 1, "no card for a change that is on main");
+    assert_eq!(r.posts().len(), 0, "no post");
+    assert_eq!(
+        super::tests_publish::cards(&r.core).len(),
+        0,
+        "no card for a change that is on main"
+    );
     // Its cause is not forbidden: nothing was dropped.
     let list = r
         .core
@@ -350,7 +396,7 @@ async fn a_branch_moved_after_its_review_is_not_what_a_retry_joins() {
     guard_on_main(&r, &marker);
     let (branch, head) = r.seed(&id, &eroding(), SONNET);
     let seams = r.seams();
-    r.core.self_join_pass_yes(&seams).await.unwrap();
+    held_by_his_no(&r, &seams).await;
     // The branch moves on after its review: a commit the review never saw.
     let repo = &r.f.place.repo;
     let wt = r.f.place.state.parent().unwrap().join("mover-wt");
@@ -397,7 +443,7 @@ async fn a_retry_by_anyone_but_the_owner_is_refused_as_today() {
     files.push(("scripts/long-files.txt", "crates/x.rs 9999\n"));
     r.seed(&id, &files, SONNET);
     let seams = r.seams();
-    r.core.self_join_pass_yes(&seams).await.unwrap();
+    held_by_his_no(&r, &seams).await;
     let before = task(&r, &id);
     let job = retry(&r, &id, &owner(), Some("ses_job")).unwrap_err();
     assert!(job.downcast_ref::<Refusal>().is_some(), "{job:#}");
@@ -438,7 +484,7 @@ async fn an_item_no_join_holds_is_refused_in_words_that_name_the_held_case() {
     let mut files = PROVED.to_vec();
     files.push(("scripts/long-files.txt", "crates/x.rs 9999\n"));
     r.seed(&id, &files, SONNET);
-    r.core.self_join_pass_yes(&r.seams()).await.unwrap();
+    held_by_his_no(&r, &r.seams()).await;
     retry(&r, &id, &owner(), None).unwrap();
     assert!(retry(&r, &id, &owner(), None).is_err());
     assert_eq!(r.rows("self.join.reopened").len(), 1);
@@ -455,7 +501,7 @@ async fn a_head_its_item_was_sent_back_from_is_not_reopened_during_the_rebuild()
     files.push(("scripts/long-files.txt", "crates/x.rs 9999\n"));
     r.seed(&id, &files, SONNET);
     let seams = r.seams();
-    r.core.self_join_pass_yes(&seams).await.unwrap();
+    held_by_his_no(&r, &seams).await;
     assert!(held(&r)[0]
         .why
         .as_deref()

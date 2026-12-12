@@ -83,7 +83,7 @@ fn a_base_reds_item_is_an_open_problem_with_no_prohibition() {
         "The problem: main's test `theseus-core sudo::tests::the_shell_given_the_password_is_a_file_root_owns`",
         "the evidence is on this task",
         "It is fixed when the test passes in the loop's gate for the right reason",
-        "you have the whole tree, and you decide",
+        "you have the whole tree, a keel file included, and you decide",
         "self.propose_change { item: \"tsk_x\"",
     ] {
         assert!(text.contains(want), "{want}: {text}");

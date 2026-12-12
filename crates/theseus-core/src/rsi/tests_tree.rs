@@ -14,8 +14,13 @@ use crate::scrub::Scrubber;
 /// main's gate: judges the tree it is given, never its own directory.
 const GATE: &str = r#"#!/bin/bash
 cd "${THESEUS_GATE_ROOT:-$(dirname "$0")/..}"
-echo "stand-in gate: root $PWD target $CARGO_TARGET_DIR nobench $THESEUS_GATE_NO_BENCH session ${THESEUS_SESSION:-none}"
-if [ -f keel.txt ]; then echo "gate: FAILED in keel"; exit 1; fi
+echo "stand-in gate: root $PWD target $CARGO_TARGET_DIR nobench $THESEUS_GATE_NO_BENCH session ${THESEUS_SESSION:-none} keel-base ${THESEUS_KEEL_BASE:-main} pressed ${THESEUS_KEEL_PRESSED:-none}"
+# The keel as main's guard judges it (issue 111): no range on a branch's own gate (THESEUS_KEEL_BASE=HEAD), and on a
+# merge the owner's press acknowledges the finding when the merge's second parent is the head he pressed for.
+if [ -f keel.txt ] && [ "${THESEUS_KEEL_BASE:-}" != HEAD ] &&
+  ! { [ -n "${THESEUS_KEEL_PRESSED:-}" ] && [ "$(git rev-parse -q --verify HEAD^2)" = "$THESEUS_KEEL_PRESSED" ]; }; then
+  echo "gate: FAILED in keel"; exit 1
+fi
 if [ -f broken.txt ]; then echo "gate: FAILED in suite"; exit 1; fi
 echo "gate: ok"
 "#;
@@ -226,22 +231,21 @@ async fn the_gate_is_mains_copy_even_when_the_tree_edits_its_own() {
     );
 }
 
-/// The keel's failure is its own verdict.
+/// The keel's failure is its own verdict, where main's gate judges a keel range: a gate on a merge
+/// with no press. A branch's own gate judges none (issue 111): the same tree is green there, and what
+/// it touches is named on the owner's card at the join.
 #[tokio::test]
 async fn a_keel_failure_is_the_keels_verdict() {
     let f = fixture();
     let t = tree::open(&f.place, "loosen", NOW).unwrap();
     std::fs::write(t.dir.join("keel.txt"), "a loosened test\n").unwrap();
     tree::commit(&f.place, &t, "self: loosen (loosen)", "body").unwrap();
-    assert_eq!(
-        tree::gate(&f.place, &t)
-            .await
-            .unwrap()
-            .ran()
-            .unwrap()
-            .verdict,
-        Verdict::Keel
-    );
+    let merge = tree::gate_merge(&f.place, &t, &tree::KeelRange::Main).await;
+    assert_eq!(merge.unwrap().ran().unwrap().verdict, Verdict::Keel);
+    let branch = tree::gate(&f.place, &t).await.unwrap().ran().unwrap();
+    assert_eq!(branch.verdict, Verdict::Green);
+    let log = std::fs::read_to_string(&branch.log).unwrap();
+    assert!(log.contains("keel-base HEAD pressed none"), "{log}");
 }
 
 /// The gate's own words that a tool it needs is missing (gate.sh's

@@ -18,8 +18,10 @@
 //! timeout`, `provider.error:overloaded:anthropic`, `health:disk`), and each
 //! item is a task under one parent, "Self-improvement backlog", with
 //! `origin.principal = "self"` and `by_model`. It is `proposed` (no session,
-//! so nothing runs it on its own), or `waiting_human` when its cause is in a
-//! keel class ([`keel`]). Its evidence entries name the rows. A cause that is
+//! so nothing runs it on its own), whatever it would change: a cause in a keel
+//! class ([`keel`]) carries the class as its mark and starts like any other
+//! (issue 111). The owner's one gate is the publish card at the join, which
+//! names every protected thing the change touches. Its evidence entries name the rows. A cause that is
 //! open already gets the night's new evidence and no new item; a cause the
 //! owner dropped is never filed again. At most `[self] backlog_max_open`
 //! items stay open: the lowest-ranked past it are dropped with a reason (and
@@ -54,6 +56,7 @@ pub(crate) mod attempts;
 pub(crate) mod base_red;
 pub(crate) mod brief;
 mod filed;
+pub(crate) mod flaky;
 mod folded;
 mod graduate;
 pub mod issues;
@@ -74,6 +77,8 @@ mod tests_base_red;
 mod tests_brief;
 #[cfg(test)]
 mod tests_invalid_input;
+#[cfg(test)]
+mod tests_judge_wrong_note;
 pub(crate) mod tool;
 mod word;
 
@@ -119,6 +124,8 @@ const DAY_MS: u64 = 86_400_000;
 /// An open item whose only evidence is one sighting, last seen longer ago
 /// than this, retires (never suppressed: the cause can be filed again).
 const RETIRE_AFTER_MS: u64 = 14 * DAY_MS;
+/// The evidence an item gets when its keel mark stops holding it (issue 111).
+pub(crate) const RELEASED: &str = "released:keel";
 
 /// What a night did.
 #[derive(Debug, Default, Clone, PartialEq)]
@@ -154,7 +161,8 @@ pub struct Night {
     pub ended: Vec<Ended>,
     /// Items that did not start, with why: their tree could not be opened.
     pub held: Vec<(String, String)>,
-    /// Open items waiting on the owner (keel marks), filed this night.
+    /// Items filed this night with a keel mark (issue 111: they start like any other; the mark is
+    /// what the publish card will name).
     pub waiting: Vec<String>,
     /// Observations the repository's own open issues gave this night
     /// (theseus-dl4pu). 0 with `issues_failed` set is a source that FAILED;
@@ -256,6 +264,9 @@ fn objective_of(c: &Candidate, item: &str) -> String {
     }
     if c.key.starts_with(base_red::KEY) {
         return base_red::objective_of(c, item);
+    }
+    if c.key.starts_with(flaky::KEY) {
+        return flaky::objective_of(c, item);
     }
     let seen = match c.key == read::FAILED_MANY {
         true => format!("in {} packs in one night", c.seen()),
@@ -379,11 +390,9 @@ impl Work {
                 because: Some(crate::scrub::safe::head(&c.title, BECAUSE_MAX).0.into()),
                 project: None,
             },
-            state: if keel.is_some() {
-                TaskState::WaitingHuman
-            } else {
-                TaskState::Proposed
-            },
+            // A keel mark holds nothing (issue 111): the item starts like any other, and the publish
+            // card names what its change touches.
+            state: TaskState::Proposed,
         }
         .build(self.now);
         t.evidence.push(TaskEvidence {
@@ -475,10 +484,7 @@ impl Work {
                 because: None,
                 project: None,
             },
-            state: match keel.is_some() {
-                true => TaskState::WaitingHuman,
-                false => TaskState::Proposed,
-            },
+            state: TaskState::Proposed,
         }
         .build(self.now);
         let identity = format!("filed:{by}");
@@ -587,6 +593,42 @@ impl Work {
                 false,
             );
             night.retired.push(id);
+        }
+    }
+
+    /// Put back in the order each item that waits only for its keel mark (issue 111): before it, a
+    /// cause in a keel class was filed `waiting_human` and never started. The mark stays on the item; an
+    /// item the owner set aside, or one a mint left for his word (`owner-card:`), still waits.
+    pub(super) fn release_keel_waits(&mut self, by: &str) {
+        let held: Vec<String> = (self.tasks.values())
+            .filter(|t| t.state == TaskState::WaitingHuman && !aside::is_set_aside(t))
+            .filter(|t| {
+                !t.evidence
+                    .iter()
+                    .any(|e| e.identity.starts_with("owner-card:"))
+            })
+            .filter(|t| self.st.items.get(&t.id).is_some_and(|m| m.keel.is_some()))
+            .map(|t| t.id.clone())
+            .collect();
+        for id in held {
+            let Some(t) = self.tasks.get_mut(&id) else {
+                continue;
+            };
+            t.state = TaskState::Proposed;
+            t.version += 1;
+            t.updated_at_ms = self.now;
+            t.evidence.push(TaskEvidence {
+                node: None,
+                identity: RELEASED.into(),
+                note: Some(
+                    "its keel mark no longer holds it: it starts like any other, and the publish card names \
+                     what its change touches"
+                        .into(),
+                ),
+                by: by.into(),
+                at_ms: self.now,
+            });
+            self.touch(&id);
         }
     }
 
@@ -879,6 +921,7 @@ impl Core {
             &mut night,
         );
         w.retire_stale("night", &mut night);
+        w.release_keel_waits("night");
         if let Some(joins) = super::join::rows_of(&self.store, &["self.joined"])? {
             w.clear_base_reds(&joins, "night", &mut night);
         }

@@ -239,7 +239,7 @@ fn the_fixer_is_given_an_open_problem_with_no_prohibition() {
         "It is done when",
         "accepts or rejects it, and the gate runs again",
         "independent review",
-        "the owner's signed yes",
+        "names every protected thing it touches",
         "`FIX: done`",
     ] {
         assert!(text.contains(want), "{want}: {text}");

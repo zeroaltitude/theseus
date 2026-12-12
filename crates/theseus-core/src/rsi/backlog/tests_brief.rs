@@ -29,7 +29,7 @@ fn the_rules_name_formatting_a_tests_file_and_where_to_run_tests() {
         "You have the whole tree",
         "the gate's own scripts",
         "independent review on another model",
-        "the owner's signed yes",
+        "names every protected thing it touches",
     ] {
         assert!(text.contains(want), "{want}: {text}");
     }

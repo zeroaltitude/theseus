@@ -52,7 +52,6 @@ fn self_families() -> Vec<(&'static str, String)> {
         "gate": "green", "numbers": {"gate_secs": 30, "tries": 1}, "cost_usd": 0.5});
     let installed = crate::rsi::join::install::notice(&joined, None, "4a1c9e0b77aa55");
     use crate::rsi::join::joining;
-    let keel = joining::keel_card("self/b", "tsk_1", "sealed", "- sealed: x\n", "1 file");
     let merge_keel = joining::merge_keel_card("self/b", "tsk_1", "/state/self/gates/b.log");
     let unsigned = joining::unsigned_card("self/b", "tsk_1");
     let conflict = joining::conflict_card("self/b", "tsk_1", "it conflicts with main in same.txt");
@@ -65,7 +64,6 @@ fn self_families() -> Vec<(&'static str, String)> {
             findings: vec!["a".into(), "b".into()],
             ..Default::default()
         });
-    let pr_keel = crate::rsi::pr::keel_text("self/b", "tsk_1", "/state/self/reports/b.md");
     let j = crate::rsi::revert::attribute::Joined {
         merge: "4a1c9e0b77aa55".into(),
         branch: "self/b".into(),
@@ -84,13 +82,11 @@ fn self_families() -> Vec<(&'static str, String)> {
         ("weekly self digest", week),
         ("self notice", self_notice),
         ("self-join installed", installed),
-        ("self-join keel card", keel),
         ("self-join merge keel card", merge_keel),
         ("self-join unsigned card", unsigned),
         ("self-join conflict card", conflict),
         ("self-join conflict dropped card", conflict_dropped),
         ("self-pipeline rejected twice", rejected_twice),
-        ("keel stop", pr_keel),
         ("revert held", revert_held),
         ("reverted", reverted),
         ("veto done", vetoed),
@@ -270,7 +266,7 @@ fn the_backlog_night_says_each_item_in_plain_words() {
     let lines: Vec<&str> = text.lines().collect();
     assert_eq!(
         lines[0],
-        "✋ Action · Self-improvement backlog: 1 waiting for your word, 2 new, 1 started, 1 dropped"
+        "ℹ️ FYI · Self-improvement backlog: 2 new, 1 started, 1 dropped"
     );
     assert_eq!(
         lines[1],
@@ -282,7 +278,8 @@ fn the_backlog_night_says_each_item_in_plain_words() {
         format!("- started work on: Calls from harness fail (tsk_ef56): seen 3 times since {day} (item tsk_ef56)")
     );
     assert!(
-        lines[4].starts_with("- new, waits for your word (keel): "),
+        lines[4]
+            .starts_with("- new, in a keel class (its publish card will name what it touches): "),
         "{text}"
     );
     assert!(lines

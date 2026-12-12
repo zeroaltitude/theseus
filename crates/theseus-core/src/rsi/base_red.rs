@@ -363,6 +363,15 @@ pub fn signatures(log: &str) -> BTreeMap<Failed, Option<String>> {
 /// read (it did not build, it was cut, it timed out).
 pub fn whole_failures(log: &str) -> Option<Vec<Failed>> {
     let run = rerun::last_run(log);
+    // Stricter than the run alone (issue 112): on the base, a timeout, a signal or a failed leak proves nothing about
+    // the words a test fails in, so a log with one is not read.
+    let unproven = |l: &str| {
+        let w = l.split_whitespace().next().unwrap_or_default();
+        rerun::failure_word(w) && w != "FAIL"
+    };
+    if run.lines().any(|l| unproven(l.trim())) {
+        return None;
+    }
     let counts = run
         .lines()
         .rev()
