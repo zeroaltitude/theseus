@@ -23,7 +23,7 @@ use std::time::Instant;
 
 use serde_json::json;
 use theseus_judge::builders::{FocusInput, InboundInput, Input, RecentTopic, FOCUS_TOPICS};
-use theseus_judge::{Ask, DecisionPoint, Mode, Outcome, Urgency};
+use theseus_judge::{Ask, DecisionPoint, Judge, JudgmentSink, Mode, Outcome, Urgency};
 
 use super::inbound::Inbound;
 use super::{spend, JudgeService, ScrubWith};
