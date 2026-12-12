@@ -1,7 +1,9 @@
 //! Packs are versioned data (design §2.3, §2.4; spec §3.7). A pack version
 //! is one TOML file in `packs/`, named `<id>.v<version>.toml` and embedded
 //! with `include_str!`. Any change (wording, criteria, thresholds, builder,
-//! model) is a new version, which runs in shadow beside the incumbent.
+//! model) is a new version. Since 2026-11-14 a new version goes live when it
+//! lands, unless the owner asks for a side-by-side run (`docs/development.md`,
+//! "Self-improvement"); the old one stays for its stored judgments.
 //!
 //! The loader's rules, each held by a test:
 //! - every Choice has a no-match option, and every option says what it means;
