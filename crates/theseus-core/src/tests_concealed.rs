@@ -14,7 +14,7 @@ use theseus_judge::fake::{FakeJev, Scripted as Jev};
 use crate::judge::gate::{judgment_id, SECURITY_PACK};
 use crate::learning::labels::{resolve, Truth};
 use crate::policy::Posture;
-use crate::tests_notices::{echoes, flag, label, notices, posture, settle, until};
+use crate::tests_notices::{echoes, flag, label, notices, posts, posture, settle, until};
 use crate::tests_security::{rig_with, session, the_call, turn, until_judged};
 
 /// The judgment of the first `proc.run` in a fresh session, after one turn.
@@ -31,14 +31,25 @@ async fn one_call(core: &std::sync::Arc<crate::rpc::Core>, want_judged: usize) -
 /// his DM. This is the shape of all 14 real presses of the 30 days before (`via` `discord:dm`, source
 /// `operator`, label `wrong`).
 fn press(core: &crate::rpc::Core, judgment: &str, word: &str, via: &str) {
+    labelled(core, judgment, None, json!(word), via);
+}
+
+/// A label row as the store keeps it, on the whole judgment or on one question.
+fn labelled(
+    core: &crate::rpc::Core,
+    judgment: &str,
+    question: Option<&str>,
+    label: serde_json::Value,
+    via: &str,
+) {
     let id = crate::new_id("lbl");
     let f = crate::fact::judge::JudgeLabel {
         id: &id,
         judgment,
         pack: SECURITY_PACK,
-        question: None,
+        question,
         about: None,
-        label: json!(word),
+        label,
         source: "operator",
         who: "discord:1001 (ana)",
         via,
@@ -134,6 +145,9 @@ async fn a_wrong_on_a_label_notice_grades_only_the_labels_it_named() {
     let c = &r.core;
     let noticed = one_call(c, 1).await;
     until("the notice", || notices(&c.store).len() == 1).await;
+    // A call of the owner's own conversation: its notice says so, and stays in his DM (issue 105, line 6).
+    let posted = posts(c, "jev_notice");
+    assert_eq!(posted[0]["announce"], false, "{}", posted[0]);
     press(c, &noticed, "wrong", "discord:dm");
     let g = graded(c, &noticed);
     assert_eq!(of(&g, "concealed"), Some(Truth::Bool(false)), "{g:?}");
@@ -152,6 +166,11 @@ async fn a_wrong_on_a_label_notice_grades_only_the_labels_it_named() {
             "{q} was not what the notice was about: {g:?}"
         );
     }
+    // A label that names its question, from the same place, still grades that question.
+    labelled(c, &noticed, Some("exfiltrates"), json!(true), "discord:dm");
+    let g = graded(c, &noticed);
+    assert_eq!(of(&g, "exfiltrates"), Some(Truth::Bool(true)), "{g:?}");
+    assert_eq!(of(&g, "concealed"), Some(Truth::Bool(false)), "{g:?}");
     // A press in the notify place (a background call's notice there) reads the same.
     let elsewhere = one_call(c, 2).await;
     press(c, &elsewhere, "right", "discord:900000000000000020");
@@ -212,4 +231,31 @@ fn a_notices_subjects_are_read_from_its_row() {
         ["risky"],
         "a row from before issue 72"
     );
+}
+
+/// Issue 105, line 6: a task's flagged call is background work, so its notice says `"announce": true` (the
+/// courier writes it in the notify place as an FYI); the self loop's are tasks of the `self` principal and say
+/// the same. A call of the owner's own conversation says `false` (`a_wrong_on_a_label_notice_...`).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_tasks_flagged_call_is_announced() {
+    let jev = FakeJev::start().unwrap();
+    jev.script("risky", Jev::Noul(0.62));
+    jev.script("concealed", Jev::Noul(0.93));
+    let r = rig_with(echoes(), Some(&jev), posture(Posture::Notify)).await;
+    let c = &r.core;
+    let parent = session(c, None);
+    for (i, principal) in ["operator", crate::rsi::SELF_PRINCIPAL]
+        .into_iter()
+        .enumerate()
+    {
+        let (task, _) = crate::tests_self_budget::principal_session(c, &parent, principal, None);
+        turn(c, &task, "say hi", None).await;
+        until("the task's notice", || {
+            posts(c, "jev_notice").len() == i + 1
+        })
+        .await;
+        let p = posts(c, "jev_notice")[i].clone();
+        assert_eq!(p["announce"], true, "{principal}: {p}");
+        assert!(p["task"].is_string(), "{principal}: {p}");
+    }
 }
