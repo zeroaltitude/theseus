@@ -1,5 +1,5 @@
 //! The gate pack's live notices (step 24's notices, theseus-0j2.13; design
-//! §2.8b with the gate's pack, `security.v5` since issue 77, in
+//! §2.8b with the gate's pack, `security.v6` since issue 105, in
 //! `security.v1`'s place, and §2.7's brake). The
 //! owner's decision of 2026-10-04: when the pack, live, answers `risky` in its
 //! act band for a call the gate let run without asking, the owner hears of it
@@ -147,6 +147,17 @@ pub fn flagged(call: &GateCall, judgments: &[Judgment]) -> Option<JudgeNoticed> 
     })
 }
 
+/// Whether a flagged call ran in the background (issue 105; the owner's rule of 2026-12-11, "the distinction
+/// should be 'async, timed, scheduled' vs conversational"): a task's call, or the self loop's (its execution's
+/// principal is `self`: its item builds, its fixes and its reviews). Its notice is an announcement, an FYI in
+/// the notify place (`"announce": true`); a call in the owner's own conversation keeps the DM
+/// (`"announce": false`). The label buttons work in both: the notify place is private.
+fn background(core: &crate::rpc::Core, call: &GateCall) -> bool {
+    call.task
+        || crate::task_graph::principal_of(&core.kernel, &call.execution_id)
+            == crate::rsi::SELF_PRINCIPAL
+}
+
 /// A pause of the notices, as its row and META mark keep it.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Paused {
@@ -227,8 +238,8 @@ impl Brake {
 }
 
 /// The design's brake on these notices (§2.7): the gate pack's rules as
-/// the ladder reads them (the gate pack's file, `security.v5`'s since issue
-/// 77 as v4's before it, names the two the `security` adoption table gave v3:
+/// the ladder reads them (the gate pack's file, `security.v6`'s since issue
+/// 105 as v5's and v4's before it, names the two the `security` adoption table gave v3:
 /// more than 30 notices in a day, or 3 judgments labeled `noise`), so the
 /// brake and the ladder's rollback check can never disagree. These were
 /// `security.v1`'s `[[rollback]]` until theseus-rwpbg.6 (theseus-w4f). The
@@ -578,7 +589,8 @@ impl JudgeService {
         let body = json!({"kind": "jev_notice", "judgment": n.judgment, "tool": n.tool,
             "summary": n.summary, "percent": n.percent, "reasons": n.reasons, "line": n.line(),
             "call": n.correlation_id, "task": notice.task, "labels": n.labels,
-            "for_labels": n.for_labels});
+            "for_labels": n.for_labels,
+            crate::outbox::ANNOUNCE_KEY: background(&core, call)});
         let written = (|| -> anyhow::Result<()> {
             let (a, mut frame) = core
                 .outbox

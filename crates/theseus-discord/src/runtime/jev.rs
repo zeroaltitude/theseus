@@ -1,7 +1,9 @@
 //! Jev's live notices (step 24's notices, theseus-0j2.13): the owner's DM
 //! gets the security pack's notice after an open call it was sure was risky
 //! (or, issue 72, after a call whose label it was sure of: its own words),
-//! with three buttons, `right`, `wrong` and `noise`. A press is
+//! with three buttons, `right`, `wrong` and `noise`; a background task's or
+//! the self loop's call (issue 105) gets it as an FYI in the notify place,
+//! with the same buttons. A press is
 //! `judge.label` on the whole judgment, as the presser, with the place it
 //! came from, so the core judges it as it judges the cockpit's label: the
 //! owner, from a private place. A counted press shows on the notice (the
@@ -69,15 +71,21 @@ pub(crate) fn parse(custom_id: &str) -> Option<(String, String)> {
         .then(|| (label.to_string(), judgment.to_string()))
 }
 
-/// The notice's words, from the core's `jev_notice` post.
+/// The notice's words, from the core's `jev_notice` post. A background call's notice (a task's or the self
+/// loop's, `"announce": true`, issue 105) is an FYI, which the courier writes in the notify place; one from the
+/// owner's own conversation is an Alert in his DM, as before.
 pub(crate) fn notice_text(body: &Value) -> String {
     let s = |k: &str| body[k].as_str().unwrap_or("");
     let task = match body["task"].as_str() {
         Some(t) => format!(" (task {t})"),
         None => String::new(),
     };
+    let kind = match theseus_core::outbox::announces(body) {
+        true => theseus_core::owner_note::Kind::Fyi,
+        false => theseus_core::owner_note::Kind::Alert,
+    };
     theseus_core::owner_note::note(
-        theseus_core::owner_note::Kind::Alert,
+        kind,
         &format!(
             "Theseus flagged a call that already ran{task}: `{}`",
             s("tool")

@@ -535,3 +535,107 @@ async fn async_notes_go_to_the_notify_thread_and_conversational_ones_stay_in_the
     assert_eq!(notes(&r, ANA_DM), kept.len());
     r.stop();
 }
+
+/// Issue 105: a flagged call's notice from a background task or the self loop says `"announce": true` (the
+/// core's `judge::notice`), so it goes to the notify thread as an FYI, with its label buttons, and a press
+/// there counts as the owner's, from a private place, and edits the notice. A notice for a call in his own
+/// conversation (`"announce": false`) stays in his DM as an Alert.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_background_calls_notice_goes_to_the_notify_thread_and_its_buttons_work_there() {
+    use theseus_core::ledger::LedgerRow;
+    use theseus_protocol::LedgerKind;
+    let r = rig(true).await;
+    let notice = |judgment: &str, announce: bool, summary: &str| {
+        json!({"kind": "jev_notice", "judgment": judgment, "tool": "proc.run", "summary": summary,
+               "percent": 65, "reasons": [], "line": "Jev: labels concealed 91% (risky 65%)",
+               "call": format!("act_{judgment}"), "task": if announce { json!("a1b2c3") } else { json!(null) },
+               "labels": ["concealed 91%"], "for_labels": true, "announce": announce})
+    };
+    // The record the core writes beside each post: the notice's row, which a press finds its judgment by.
+    for (judgment, announce) in [("jdg_bg0001", true), ("jdg_dm0001", false)] {
+        let (a, mut frame) = r
+            .core
+            .outbox
+            .stage_to_operator(
+                None,
+                notice(judgment, announce, &format!("summary-{judgment}")),
+            )
+            .unwrap();
+        let row = LedgerRow::new(
+            LedgerKind::ToolNotified,
+            None,
+            None,
+            json!({"id": format!("notice_{judgment}"), "by": "judge", "judgment": judgment,
+                   "pack": "security.v6", "for_labels": true, "labels": ["concealed 91%"],
+                   "post": a.correlation_id, "tool": "proc.run"}),
+        );
+        let mut rec =
+            theseus_store::NewRecord::json(theseus_store::kinds::LEDGER, None, &row).unwrap();
+        rec.key = Some(format!("notice_{judgment}"));
+        frame.push(rec.scoped("judge:security"));
+        r.core.store.append(&frame).unwrap();
+        r.core.outbox.posted(&a);
+    }
+    landed(&r, NOTIFY, "summary-jdg_bg0001").await;
+    landed(&r, ANA_DM, "summary-jdg_dm0001").await;
+    assert!(
+        !carries(&r, ANA_DM, "summary-jdg_bg0001"),
+        "a background call's notice is not in the DM"
+    );
+    assert!(
+        !carries(&r, NOTIFY, "summary-jdg_dm0001"),
+        "a conversation's notice stays in the DM"
+    );
+    let bg = r
+        .posted(NOTIFY)
+        .into_iter()
+        .find(|m| m.versions[0].contains("summary-jdg_bg0001"))
+        .unwrap();
+    let dm = r
+        .posted(ANA_DM)
+        .into_iter()
+        .find(|m| m.versions[0].contains("summary-jdg_dm0001"))
+        .unwrap();
+    use theseus_core::owner_note::{kind_of, Kind};
+    assert_eq!(
+        kind_of(&bg.versions[0]),
+        Some(Kind::Fyi),
+        "{}",
+        bg.versions[0]
+    );
+    assert_eq!(
+        kind_of(&dm.versions[0]),
+        Some(Kind::Alert),
+        "{}",
+        dm.versions[0]
+    );
+    let labels: Vec<&str> = bg.buttons.iter().map(|b| b.label.as_str()).collect();
+    assert_eq!(
+        labels,
+        ["Right: worth knowing", "Wrong: nothing in it", "Noise"]
+    );
+    // Ana's press in the notify thread counts, as hers, from that place, and the notice says so.
+    r.press(&bg.id, "Wrong: nothing in it", (ANA, "ana"));
+    r.until("the label", || !r.ledger("judge.label").is_empty())
+        .await;
+    let l = &r.ledger("judge.label")[0];
+    assert_eq!(
+        (
+            l["judgment"].as_str(),
+            l["label"].as_str(),
+            l["via"].as_str()
+        ),
+        (
+            Some("jdg_bg0001"),
+            Some("wrong"),
+            Some(format!("discord:{NOTIFY}").as_str())
+        )
+    );
+    r.until("the notice says it", || {
+        r.posted(NOTIFY)
+            .iter()
+            .any(|m| m.id == bg.id && m.content.contains("labeled **wrong**"))
+    })
+    .await;
+    r.stop();
+}
