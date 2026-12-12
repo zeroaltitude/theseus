@@ -1,4 +1,4 @@
-//! Issue 72's labels at the gate (the gate's pack, `security.v5` since issue 77), against the fake Jev with
+//! Issue 72's labels at the gate (the gate's pack, `security.v6` since issue 105), against the fake Jev with
 //! scripted scores. A label never changes a call's treatment: the call runs as its posture says. A label at
 //! its confirm line rides beside the call's score; one in its act band, on a call that ran without the
 //! owner's answer, is told as a notice of its own, and beside `risky`'s notice when that one is posted. The
@@ -323,9 +323,11 @@ async fn noise_on_label_notices_pauses_them_alone_and_a_restart_keeps_it() {
 
 /// The digest counts the calls Jev's labels flagged in its window, by label, at the act bar a notice is sent
 /// at: a call whose label only reached its confirm line is not counted, and a window after them counts none.
+/// `risky` is at its confirm line, so `concealed` counts as its notice would (issue 105's floor).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_digest_counts_the_calls_the_labels_flagged() {
     let jev = FakeJev::start().unwrap();
+    jev.script("risky", Jev::Noul(0.65));
     jev.script("secrets", Jev::Noul(0.95));
     jev.script("concealed", Jev::Noul(0.93));
     let r = rig_with(echoes(), Some(&jev), posture(Posture::Notify)).await;

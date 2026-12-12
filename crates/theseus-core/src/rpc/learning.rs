@@ -313,6 +313,7 @@ impl Core {
                         label: l.label.clone(),
                         source: "system".into(),
                         weight: learning::SYSTEM_WEIGHT,
+                        grades: None,
                     });
             }
             for l in scope.labels.values().flatten() {

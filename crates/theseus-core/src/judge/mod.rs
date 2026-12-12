@@ -22,9 +22,9 @@
 //! - **Priced, inside the shadow budget** (`spend`): an unpriced model is
 //!   never called, and a judgment that would pass the day's limit is skipped
 //!   and counted, never queued.
-//! - **At the gate** (step 24, `gate`): the gate's pack, `security.v5` since
-//!   issue 77 (v3's questions and issue 72's labels, `labels`, with new act
-//!   bars for some labels), asked of every call that acts once the gate has
+//! - **At the gate** (step 24, `gate`): the gate's pack, `security.v6` since
+//!   issue 105 (v3's questions and issue 72's labels, `labels`, with their own
+//!   act bars, `concealed` reworded), asked of every call that acts once the gate has
 //!   decided; the call never waits on it. It is live as notices (`notice`,
 //!   the owner's decision of 2026-10-04): after an open call it is sure was
 //!   risky, the owner hears of it, under the `security` pack's brake; and
@@ -106,7 +106,7 @@ use spend::{Class, Reserve, ShadowBudget};
 /// evening, theseus-qe3v, and `route.v4` since 2026-10-11, theseus-p8dy),
 /// `rerank.v1`, and
 /// the gate's security pack (`security.v3` then, `security.v4` from issue
-/// 72, `security.v5` since issue 77) as notices while its
+/// 72, `security.v5` from issue 77, `security.v6` since issue 105) as notices while its
 /// `[judge.packs."<pack>"] notices` is on
 /// ([`crate::config::JudgeConfig::mode_of`]); and `loop.v1`, live at a
 /// turn's stop while `[judge] stop_nudge` is on (`stop`, theseus-fh0u, the

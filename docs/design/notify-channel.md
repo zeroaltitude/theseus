@@ -59,7 +59,8 @@ Unchanged, in the DM:
 - runaway mode;
 - the disk below its floor;
 - DEFCON;
-- Jev's flagged call;
+- Jev's flagged call of his own conversation (since issue 105 a background task's or the self loop's goes to the
+  announcement place, below);
 - an install that did not take;
 - the narrow red;
 - the persona compile alerts;
@@ -68,3 +69,11 @@ Unchanged, in the DM:
 
 The borderline cases, with the reading applied, are listed on issue 100. The owner corrects any of them with one
 line: the kind's head, or the post's `announce` key.
+
+## Since issue 105: Jev's flagged call of background work
+
+A flagged-call notice (`jev_notice`, "Theseus flagged a call that already ran") of a task's call or the self loop's
+(its execution's principal is `self`) says `"announce": true` and has an FYI head: it goes to the announcement place
+when one is bound. One of a call in the owner's own conversation says `"announce": false` and stays an Alert in his
+DM. The right / wrong / noise buttons work in both: a press counts from the owner in a private place, and the
+announcement place is private. Most of the `concealed` notices the owner labelled wrong were background calls.

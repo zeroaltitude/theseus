@@ -8,7 +8,7 @@
 //! state, asks once, and hands the gate a [`UndoVerdict`] it can act on.
 //!
 //! **BLOCKING, UNLIKE EVERY OTHER PACK AT THE GATE.** The gate's security pack
-//! (`security.v5` since issue 77) is asked after the gate has decided and the
+//! (`security.v6` since issue 105) is asked after the gate has decided and the
 //! gate never waits for it
 //! (`judge/gate.rs`). This one decides, so the call waits — at most [`WAIT`],
 //! which is the pack's own `on_path_p95` rollback bar (300 ms) and not a

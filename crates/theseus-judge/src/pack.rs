@@ -43,11 +43,12 @@ use crate::learn::RollbackRule;
 pub const EMBEDDED: &[(&str, &str)] = &[
     ("probe.v1", include_str!("../packs/probe.v1.toml")),
     ("loop.v2", include_str!("../packs/loop.v2.toml")),
-    // v3 and v4 stay for replay and their stored judgments (v4 was the gate's from issue 72, with its
-    // labels); v5 is the gate's since issue 77 (the labels' notice bars).
+    // v3, v4 and v5 stay for replay and their stored judgments (v4 was the gate's from issue 72, with its
+    // labels; v5 from issue 77, the labels' notice bars); v6 is the gate's since issue 105 (`concealed`).
     ("security.v3", include_str!("../packs/security.v3.toml")),
     ("security.v4", include_str!("../packs/security.v4.toml")),
     ("security.v5", include_str!("../packs/security.v5.toml")),
+    ("security.v6", include_str!("../packs/security.v6.toml")),
     // v6 since issue 101, part 2: the conversation so far is `here`, this place's own exchanges.
     ("classify.v6", include_str!("../packs/classify.v6.toml")),
     // v2 stays for its stored judgments; v3 is capture's since issue 101 (a question is no standing record, the act

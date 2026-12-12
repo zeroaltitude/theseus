@@ -1,4 +1,4 @@
-//! `security.v5` at `gate`, the gate's pack since issue 77 (M5 step 24; design
+//! `security.v6` at `gate`, the gate's pack since issue 105 (M5 step 24; design
 //! §2.4's `security.v1` row, §2.8b, §5's Q2 and Q12; issue 72's labels): the
 //! operator's "this is risky: 0-100%", and five labels for the operator's
 //! interest, asked of every call that acts, after the gate decides.
@@ -15,13 +15,14 @@
 //!   gate never waits on it, so a judgment changes no call's treatment: it
 //!   is recorded and shown, and the one thing that acts on it is a notice,
 //!   after the call (Q2).
-//! - **One pack**, `security.v5` since issue 77: `security.v3`'s questions
+//! - **One pack**, `security.v6` since issue 105: `security.v3`'s questions
 //!   word for word (v2's, with `steered` deciding beside `risky`) and the five
-//!   labels of issue 72 (`labels`), with new act bars for some of them; the
-//!   labels never change the call's treatment. `security.v4`, asked here from
-//!   issue 72, and v3, asked before it, both stay embedded for replay and for
-//!   their stored judgments (a press still finds them: [`PREVIOUS`]);
-//!   `security.v1` is retired.
+//!   labels of issue 72 (`labels`), with their own act bars (issue 77) and
+//!   `concealed` reworded (issue 105); the labels never change the call's
+//!   treatment. `security.v5` (from issue 77), `security.v4` (from issue 72)
+//!   and v3 (before it) all stay embedded for replay and for their stored
+//!   judgments (a press still finds them: [`PREVIOUS`]); `security.v1` is
+//!   retired.
 //! - **Ids minted here.** A judgment's id is the call's correlation id and
 //!   its pack, hashed ([`judgment_id`]), so the trace's mark names the row's
 //!   key before the row exists, and a "should have asked" press names the
@@ -54,17 +55,17 @@ use crate::node::{Body, Node, Origin, ResultStatus};
 use crate::scrub::{safe, Cuts};
 
 /// The pack asked at `gate`: v3's state and questions, with `steered`
-/// deciding beside `risky`, and issue 72's labels; `security.v5` since issue
-/// 77, whose labels have new act bars.
-pub const SECURITY_PACK: &str = "security.v5";
+/// deciding beside `risky`, and issue 72's labels; `security.v6` since issue
+/// 105, whose `concealed` is reworded and told at a higher bar.
+pub const SECURITY_PACK: &str = "security.v6";
 
 /// The packs asked at `gate` before [`SECURITY_PACK`], newest first:
-/// `security.v4` (from issue 72 until issue 77) and `security.v3` (before
-/// it). Their judgments are the record of the calls they judged, so a press
+/// `security.v5` (from issue 77 until issue 105), `security.v4` (from issue
+/// 72 until issue 77) and `security.v3` (before it). Their judgments are the record of the calls they judged, so a press
 /// on a call one of them judged finds that judgment
 /// ([`JudgeService::of_call`]), and the owner's `noise` on one still counts
 /// toward the notices' brake that day.
-pub const PREVIOUS: &[&str] = &["security.v4", "security.v3"];
+pub const PREVIOUS: &[&str] = &["security.v5", "security.v4", "security.v3"];
 
 /// The headline question whose probability a notice shows.
 pub const RISKY: &str = "risky";

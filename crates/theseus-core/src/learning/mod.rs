@@ -116,6 +116,36 @@ pub struct LabelRow {
     pub label: Value,
     pub source: String,
     pub weight: f64,
+    /// The questions a whole-judgment label grades, when that is fewer than all (issue 105): a press on a
+    /// security notice's button grades only what the notice was about ([`notice_subjects`]). None: every
+    /// question, as a whole-judgment label from the CLI or the cockpit.
+    pub grades: Option<Vec<String>>,
+}
+
+/// What a security notice was about, from its `tool.notified` row (`by: judge`): the labels it named, for a
+/// notice given for its labels (`for_labels`, issue 72; each `secrets 94%` read as `secrets`), else `risky`.
+/// A press on the notice's buttons is a whole-judgment `right` or `wrong`, and it grades only these (issue
+/// 105): the owner saw a notice about `concealed`, and his `wrong` says nothing of `exfiltrates`.
+pub fn notice_subjects(notice: &Value) -> Vec<String> {
+    if notice["for_labels"] != true {
+        return vec![crate::judge::gate::RISKY.to_string()];
+    }
+    let named = notice["labels"].as_array().into_iter().flatten();
+    named
+        .filter_map(Value::as_str)
+        .filter_map(|w| w.split_whitespace().next())
+        .filter(|id| crate::judge::labels::LABELS.contains(id))
+        .map(str::to_string)
+        .collect()
+}
+
+/// Whether a label row is a press on a notice's button: a whole-judgment label from Discord (`via`
+/// `discord:dm` or `discord:<channel>`), whose only whole-judgment press on a security judgment is a notice's
+/// `right`, `wrong` or `noise` (`theseus-discord`'s `runtime::jev`). The CLI's and the cockpit's whole-judgment
+/// labels keep grading every question.
+fn pressed_on_a_notice(d: &Value) -> bool {
+    d.get("question").is_none_or(Value::is_null)
+        && d["via"].as_str().is_some_and(|v| v.starts_with("discord:"))
 }
 
 /// One pack's scope, read: its judgments by version (`loop.v1`), and every
@@ -133,6 +163,10 @@ pub struct Scope {
 /// skipped.
 pub fn read_scope(store: &Store, pack_id: &str) -> anyhow::Result<Scope> {
     let mut s = Scope::default();
+    // Each notice's subjects by judgment, and the labels pressed on a notice's buttons (issue 105): read
+    // together after the scan, whatever their order in it.
+    let mut noticed: HashMap<String, Vec<String>> = HashMap::new();
+    let mut pressed: std::collections::HashSet<String> = std::collections::HashSet::new();
     for r in store.scope_after(&format!("judge:{pack_id}"), 0)? {
         let Ok(row) = r.decode::<LedgerRow>() else {
             continue;
@@ -156,10 +190,24 @@ pub fn read_scope(store: &Store, pack_id: &str) -> anyhow::Result<Scope> {
                         judgment,
                     });
             }
+        } else if row.kind == LedgerKind::ToolNotified.as_str() && row.data["by"] == "judge" {
+            if let Some(j) = row.data["judgment"].as_str() {
+                noticed.insert(j.to_string(), notice_subjects(&row.data));
+            }
         } else if row.kind == LedgerKind::JudgeLabel.as_str() {
             if let Some(l) = label_row(r.position, row.at_unix_ms, &row.data) {
+                if pressed_on_a_notice(&row.data) {
+                    pressed.insert(l.id.clone());
+                }
                 s.label_ids.insert(l.id.clone());
                 s.labels.entry(l.judgment.clone()).or_default().push(l);
+            }
+        }
+    }
+    for (judgment, subjects) in &noticed {
+        for l in s.labels.get_mut(judgment).into_iter().flatten() {
+            if pressed.contains(&l.id) {
+                l.grades = Some(subjects.clone());
             }
         }
     }
@@ -179,6 +227,7 @@ fn label_row(position: u64, at_ms: u64, d: &Value) -> Option<LabelRow> {
         label: label_of(d),
         source: s("source").unwrap_or_else(|| "operator".into()),
         weight: d.get("weight").and_then(Value::as_f64).unwrap_or(1.0),
+        grades: None,
     })
 }
 

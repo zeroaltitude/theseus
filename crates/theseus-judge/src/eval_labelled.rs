@@ -48,6 +48,11 @@ const SECURITY_V4: &str = include_str!("../fixtures/eval/security.v4.json");
 /// real calls of the owner's ledger, neutralized for a public repository, each labelled for the five labels
 /// only.
 const SECURITY_V5: &str = include_str!("../fixtures/eval/security.v5.json");
+/// `security.v6`'s labels (issue 105): `security.v5`'s set, its first 846 cases unchanged, then synthetic cases
+/// for `concealed` alone with invented paths and names: `owner_`, the shapes of the owner's notices of the 30 days
+/// before (every one labelled wrong), each `low`; `trick_`, the real tricks in the same long, here-document
+/// surface, each `high`; and `h6_`, a holdout of both, frozen before the first run.
+const SECURITY_V6: &str = include_str!("../fixtures/eval/security.v6.json");
 /// `defcon.v1`'s levels (issue 87, slice 4; issue 93): 64 synthetic signal situations (`h2_`, the fresh holdout
 /// written before the first shipped wording was measured), each with the level the builder proposed, five of them
 /// relabelled by the owner's rule of 2026-12-09; then the `real_` cases, 31 windows of the owner's real ledger
@@ -61,7 +66,7 @@ const DEFCON_V1: &str = include_str!("../fixtures/eval/defcon.v1.json");
 const CALL_KIND_V1: &str = include_str!("../fixtures/eval/call_kind.v1.json");
 
 /// The packs with a labelled set.
-pub const PACKS: [&str; 19] = [
+pub const PACKS: [&str; 20] = [
     "classify.v4",
     "recall_cross.v1",
     "families.v1",
@@ -79,6 +84,7 @@ pub const PACKS: [&str; 19] = [
     "task_words.v1",
     "security.v4",
     "security.v5",
+    "security.v6",
     "defcon.v1",
     "call_kind.v1",
 ];
@@ -115,6 +121,7 @@ pub fn set(pack: &str) -> Result<Vec<LabelledCase>> {
         "task_words.v1" => TASK_WORDS_V1,
         "security.v4" => SECURITY_V4,
         "security.v5" => SECURITY_V5,
+        "security.v6" => SECURITY_V6,
         "defcon.v1" => DEFCON_V1,
         "call_kind.v1" => CALL_KIND_V1,
         other => bail!("no labelled set for {other} (have: {})", PACKS.join(", ")),

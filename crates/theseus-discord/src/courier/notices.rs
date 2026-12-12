@@ -312,7 +312,7 @@ mod tests {
         ("mcp_changed", Route::Informs, "a server's tools changed"),
         ("mcp_prompt_changed", Route::Informs, "a server's prompt changed; the use went ahead"),
         ("needs_you", Route::Dm, "asks"),
-        ("jev_notice", Route::Dm, "a flagged call with its label buttons"),
+        ("jev_notice", Route::Dm, "a flagged call with its label buttons; a background call's (a task's or the self loop's) says announce true"),
         ("jev_paused", Route::Informs, "the day's brake on warnings"),
         ("jev_labeled", Route::Dm, "edits the jev_notice in place"),
         ("spend_ceiling", Route::Dm, "a stop that can halt work; a background rule's, the AWS month warning's and Google upkeep's say announce true"),

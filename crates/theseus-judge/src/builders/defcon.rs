@@ -38,7 +38,7 @@ pub const KINDS: &[(&str, bool, &str)] = &[
     ("owner_lock", true, "the owner pressed Lock"),
 ];
 
-/// The label words a signal may carry (security.v5's act-bar labels and the
+/// The label words a signal may carry (the security pack's act-bar labels and the
 /// content flags); any other word is dropped.
 pub const LABELS: &[&str] = &[
     "secrets",
