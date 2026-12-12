@@ -184,7 +184,7 @@ async fn focus_is_not_asked_when_its_pack_is_off() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_focus_request_waits_for_the_route_verdict() {
     let jev = FakeJev::start().unwrap();
-    let r = rig(Some(&jev), 1, |c| c.routing.max_wait_ms = 10_000);
+    let r = rig(Some(&jev), 1, |_| {});
     r.core.runner.judge.focus_in_tests();
     says(&jev, "sonnet", "high", 0.95);
     jev.hold_when("Rename the lantern module");
