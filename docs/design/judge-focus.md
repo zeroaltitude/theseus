@@ -296,4 +296,143 @@ Each arm asked Jev about all 207 (picks compared as Jev gave them):
 
 **Judge spend for this measurement: $0.312** of the $2.00 cap: 18 runs, 2,382 calls. The run-by-run table is kept outside the repository, beside the measurement's outputs.
 
+## 6. The focus judgment, built in shadow (issue 107)
+
+`focus.v1` is section 4's judgment, built **in shadow only**. It is asked and recorded, and nothing reads it:
+no turn, pack, state or word changes because of its answer.
+
+**The question.** At `inbound`, for a person's own message:
+
+- `focus`: `maintain`, `resume`, `new` or `unclear` (the `no_match`);
+- `resumed`: which of the recent topics the message returns to, or `none_listed`. It is asked only when there
+  are topics.
+
+The words say the current focus counts first: a short reply, a thanks, a yes or a follow-up belongs to `here`
+unless the message plainly turns elsewhere, and `everywhere` and `topics` are background.
+
+**The state** (`theseus-judge`'s `builders/focus.rs`, builder `focus` version 1) holds four things:
+
+- the message and its place;
+- `here` and `everywhere`, through the route slice's own field builders: the same shape, caps and trim order;
+- `topics`: the categories `onto.v1` filed those exchanges under (`item_labels::topics`, `docs/design/names.md`),
+  newest first, at most 8, each with its id (`topic:<local>`), its name, its age in minutes and whether it was
+  HERE.
+
+`everywhere` and `topics` are trimmed before `here`, and `here` before the message.
+
+**The options are ids.** `resumed` offers the topics' category ids. Each option's text is its number in `topics`,
+never its name, so a judgment's record (which keeps its dynamic items) holds ids and numbers only. A topic the
+cap left out is no option.
+
+**Off the turn's path, and after the route lane** (`theseus-core`'s `judge/focus.rs`):
+
+- The point's own task (`judge_inbound`), never the turn, starts the focus task behind a gate.
+- The gate opens once the route lane's verdict has gone to the turn, or at once when the point asked no route
+  pack. Only then is the state built (its own HERE and EVERYWHERE read, and the topics' touches) and the request
+  sent.
+- The request is one of its own at `Urgency::Shadow`: it only tries for a permit and is shed when none is free.
+  So it neither delays the route verdict nor takes a permit a turn waits on.
+- The mode is shadow whatever the ladder says.
+- It is asked only for a person's own message at a point that asks every inbound pack. Never for a task, a
+  brief, a wake, a checkpoint, Theseus's own message or a slash command, and not while
+  `[judge.packs."focus.v1"]` is off.
+
+**The record** is the judgment's own row in `judge:focus`:
+
+- its answers, as option ids and probabilities;
+- its context's `focus`: the topic ids offered, how many HERE and EVERYWHERE exchanges the state held,
+  `build_ms` (the state's build) and `call_ms` (the call's answer);
+- `on_path_ms = 0`.
+
+No word of a message is in the row. The words are in the state's blob, as for every pack.
+
+**Measured cost on the turn's path: none.** The turn does none of the focus work and waits for none of it. The
+other packs' requests are unchanged, with focus on and off (`tests_focus::the_other_packs_requests_are_unchanged`;
+every other pack's golden state and request is byte for byte what it was). Two costs exist, both off the path:
+
+- the build (`build_ms` on each row);
+- one more Jev call a message, about 900 tokens in and 100 out: about $0.00004 at the catalog price.
+
+**Tests:**
+
+- `tests_focus`: each message is judged in shadow after its route request, in a request of its own; the row holds
+  no word of the message; the other packs' requests are unchanged; and an off pack asks nothing.
+- `builders::focus`: the topics are options by id; with no topics only `focus` is asked; and the trim order holds.
+
+In tests the ask is off unless a test turns it on (`JudgeService::focus_in_tests`). Otherwise every test that counts
+a point's requests or questions would count one more.
+
+**The labelled set** (`fixtures/eval/focus.v1.json`) has 26 invented cases:
+
+- 8 `m_` keep the focus: a thanks while hard work goes on elsewhere, a short yes that continues this
+  conversation's unsolved problem;
+- 6 `r_` return to an earlier topic by name or by a plain detail;
+- 5 `n_` start a new subject: a trivial question after a hard exchange days old;
+- 3 `u_` cannot be told;
+- 4 `h_` are the holdout, written before the first run.
+
+The choice rule was written before the first run: at least 21 of 26 cases met in each of two runs, with the words
+changed at most once, and never against the holdout. Two runs with the live judge (jev-1.13.0) met **23 of 26
+cases each** (39 of 42 expectations), and the holdout met all 7 of its expectations both times. The words were not
+changed. The same three misses came both times:
+
+- a "good morning" after a light conversation ten hours old read as `unclear` (0.40, 0.47), where `maintain` was
+  wanted;
+- a new question sharing a word ("harbor") with another place's topic answered `new` rightly, but `resumed` named
+  that topic (0.68, 0.77);
+- an ambiguous "is that done yet?" with two earlier subjects read as `maintain` (0.93) rather than `unclear`.
+
+Spend: $0.0022 for 52 calls, of the $1.00 cap.
+
+**What going live would need** (the owner's decision, and a new issue):
+
+1. **His labels.** Label a sample of his own turns' focus judgments: `theseus judge` labels on `judge:focus`
+   rows, or a replay of his recorded turns with `theseus-sim judge-input-replay` and `jev-probe --replay`. The
+   set above is invented, and the replay of his turns has not been run for focus.
+2. **Readers, one at a time, each in shadow first.**
+   - The route reads it: `new` means the route judges the message without HERE's work, so a light new message
+     never inherits a hard earlier one. `resume` means the resumed topic's exchanges (`names::topics::timeline`)
+     stand as the previous work. `maintain` and `unclear` mean today's behaviour.
+   - Then classify and directive read it the same way.
+   - Each reader needs the focus answer before it asks. That means asking focus first, on the turn's path, which
+     adds one call's latency (p50 about 80 ms here). Or the reader takes the previous message's focus.
+3. **Topics without a filing.** An exchange `onto.v1` never filed offers no topic, so `resumed` cannot name it.
+   The place's recent ladder nodes are the next source.
+
+## 7. The cold-cache fresh route, built (issue 106)
+
+Section 4's second follow-up, built. When a conversation's prompt cache has gone cold, the turn is routed as a
+fresh conversation would be (`routing::model::fresh`).
+
+**Cold** means the session's newest reply is older than its model's cache lifetime. That lifetime is the one
+the warm-cache rules read (`JudgeService::warm_ttl`: `[cache] ttl` and the profiles'). On a cold cache:
+
+- the cache hold does not apply, so a confident pick switches now;
+- a hold an earlier turn left is dropped;
+- an answer that names no model (`parent`, or one under the bar) goes to the session's own base: the profile a
+  new conversation in that place starts on, which is the mode model under the default config. It no longer goes to
+  the model routing moved the session to.
+
+The floor applies as to any pick.
+
+**What does not change:**
+
+- pins (per turn, global, `profile.hold`);
+- a task's session, whose `parent` is its parent's model;
+- briefs, checkpoints inside a running turn, and a session's first message;
+- every warm session.
+
+**The record:** a `route.decided` row whose decision the cold cache changed says `reason = "cold"`. Its open
+detail reads, for example, `the cache was cold (3 days idle, past its 60 min life): routed fresh, opus to sonnet`,
+and `theseus why` words it. A cold cache that changes nothing keeps the reason it had.
+
+The routing keel file (`routing.rs`) is not edited: the rule is in `routing/model.rs` and the route step.
+
+**Tests:**
+
+- `tests_route_cold` runs through the core: a session moved to Opus, idle past its cache's life, goes back to its
+  own Sonnet on an unsure answer, where it stays warm; a confident pick on a cold cache switches with no hold, and
+  the old hold is dropped; and a pin, and a decision the cold cache leaves alone, are not `cold`.
+- `routing::tests_model` holds the rule: the own base, the floor, and no answer at all.
+
 *— written by Tabitha/Claude*
