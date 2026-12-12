@@ -164,7 +164,10 @@ invented names) is in [Proof](development.md#proof-what-every-change-carries). T
   must say `ok`, or list only findings already acked ([§7](#7-the-keel-and-the-owners-signed-acknowledgement)).
 - **A red is a finding, never a reason to rerun until green.** Before calling a red "not mine", prove it: it fails
   alone on plain `origin/main` too (a paired control, the same hour), or it passes alone repeatedly and fails only
-  under load. Record the control's numbers in the report.
+  under load. Record the control's numbers in the report. (The self loop's own gates follow a rule of their own since
+  issue 112: a red suite's failures, ten at most, run again alone once; all passing is green over a flake that is
+  recorded and filed as an item to fix ([design/self-one-press.md](design/self-one-press.md)). That rule is the
+  loop's, not a session's: an agent still proves a red as above.)
 - **Size the proof to the change.** A docs-only, comment-only, move-only or tests-only change needs the precheck and
   the docs checks (the context ceiling, the status page), not a live check. A comment or help-text change in Rust
   still needs a lane gate.
@@ -209,7 +212,8 @@ The keel is what no agent, Theseus included, may erode alone. `scripts/keel-guar
   routing decision, the data rule's chokepoints and the rest of the list), the locked Discord task flow, and the
   owner-reach functions. The hard keel outside the guard needs his yes too: a one-way store format bump, the sealed
   holdout sets, security, policy, secret, permission and IAM changes, spend limits, a dependency change in the self
-  loop, and resuming after the kill switch.
+  loop, and resuming after the kill switch. (For the self loop's own changes these are named on its publish card, and
+  his press there is the yes; see the next rules.)
 - **The guard is the authority on what it holds.** The guarded files are `KEEL_FILES`, `KEEL_PREFIXES` and
   `LOCKED_FLOW_PREFIXES` in `scripts/keel-guard.py` (read the whole list, not its first screen), and the erosion
   rules apply to every file in the tree. Run `python3 scripts/keel-guard.py --base origin/main` early: it names every
@@ -221,7 +225,15 @@ The keel is what no agent, Theseus included, may erode alone. `scripts/keel-guar
 - **How he gives it.** He says yes in his private DM. The coordinator runs `scripts/keel-ack.sh` with his words
   quoted and the message's id. That writes one empty commit of `Keel:` trailers signed with his key, and his own
   device asks him to approve the signature. A prompt he did not expect is his alarm, so never run anything that
-  reaches his key except at his word. Never amend, rebase or squash that commit.
+  reaches his key except at his word. Never amend, rebase or squash that commit. This is how every agent's and
+  person's branch, and every land train, is acknowledged.
+- **The self loop's joins are acknowledged by his press** (issue 111). The self loop's one publish card names every
+  protected thing its head touches, each keel finding included, and only his own press in his DM answers it. The join
+  then runs main's gate on its merge with `THESEUS_KEEL_PRESSED` naming that head, and the guard counts the press as
+  the acknowledgement for that merge alone, for files exactly as the pressed head had them. Nothing in the self loop
+  is held before that press. A session cannot make one: the daemon sets the variable only on the gate it runs on the
+  merge it is about to push ([design/self-one-press.md](design/self-one-press.md)). It does not stand in for a signed
+  ack on any other branch.
 - **The ack comes last, and the gate after it.** The keel guard is the gate's first phase, so no gate goes green while
   a finding is open. Finish the change first: its commits, its targeted tests and the precheck's other checks, and its
   review. Then ask. The owner's empty ack commit goes on top, its tree holding the exact bytes he is acking, and the
@@ -280,7 +292,9 @@ The keel is what no agent, Theseus included, may erode alone. `scripts/keel-guar
 - **A judgment pack is never edited in place once shipped.** A change is a new version (`route.v15`, `directive.v3`).
   The old one is kept byte for byte, embedded while it may be replayed or under `packs/retired/` once retired, and
   its judgments stay under its own name. It goes live on landing,
-  with no shadow period. A side-by-side live run happens only when the owner asks for one. The mechanics are under
+  with no shadow period (as `security.v6` did, issue 105). A side-by-side or shadow run happens only when the owner
+  asks for one: `focus.v1` (issue 107) is asked and recorded in shadow, and nothing reads it until he promotes it
+  ([design/judge-focus.md](design/judge-focus.md)). The mechanics are under
   [Self-improvement](development.md#self-improvement). Retired versions are recorded in
   [`design/retired-judge-questions.md`](design/retired-judge-questions.md).
 - **The issue is the mandate.** A pack change the owner put in a release needs no further yes, unless it moves a keel

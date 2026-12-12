@@ -56,7 +56,9 @@ Theseus's own async notes (the self watch, digests, a self build's news, a resta
 change) can go to one channel of their own, `theseus-notify`, instead of your DM. Say `notify here` in a private
 channel the bindings file binds, `notify off` to give them back to the DM, or `notify where` to ask. The bindings
 file's `notify = true` does the same, and the word said in chat wins. A note born of your own turn, and anything
-that asks something of you or can stop work, stays in your DM. Each unique note goes out at most once an hour. The
+that asks something of you or can stop work, stays in your DM. Since issue 105, Jev's notice of a flagged call made by
+a background task or the self loop goes to the announcement place too; one in your own conversation stays in your DM.
+Each unique note goes out at most once an hour. The
 rule, and where each kind goes: [design/notify-channel.md](design/notify-channel.md).
 
 ## Historical activity threads

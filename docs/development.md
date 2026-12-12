@@ -358,8 +358,11 @@ exists, and that is never written.
   restriction to `test-removed` is now the key's, not only the brief's. Against Theseus itself, the self-improvement
   loop signs with the key `user.signingkey` names in `[self] repo` (`crates/theseus-core/src/rsi/tree.rs`); if that
   is the agents' key, a self branch can ack `test-removed` and nothing else, and independently of any key, a change
-  that touches a keel **path class** stops at the owner's card (`crates/theseus-core/src/rsi/join/keel.rs`). No rule
-  is exempt from the ack; every rule is the owner's to sign.
+  that touches a keel **path class** is named on the owner's publish card (`crates/theseus-core/src/rsi/join/keel.rs`).
+  No rule is exempt from the ack; every rule is the owner's to sign. Since issue 111 a self join's merge has one more
+  form of it: the owner's own press in his DM on the publish card that named the finding, which the join's gate reads
+  as `THESEUS_KEEL_PRESSED` (that merge only, files exactly as the pressed head had them;
+  [design/self-one-press.md](design/self-one-press.md)). Every other branch still needs the signed ack.
 - **Who writes a `Keel:` trailer.** A `test-removed` ack is the agents' own: the owner allowed "a test was removed
   or replaced" without him (2026-11-14). An agent writes it, signed with the agents' key, says why in its report, and
   review checks it. Every other ack is the owner's: written only after he has said yes to that specific erosion,
@@ -684,9 +687,10 @@ its count (issue 101: directive.v3 landed on a day directive.v2's own rule had r
     tree); a run that changes the config, the loop's clone, main's frozen gate or a keel file outside the loop's own
     item tree, or reaches the daemon's socket as the owner, is an FYI at once, in the announcement place
     (`theseus-notify`) when one is bound, else his DM, each message at most once an hour (issue 100); a keel file
-    edited in the item's own tree is recorded only, since the keel at the join holds it; the weekly digest counts
-    the runs and what they reached. What still holds is the review by another model, the gate, signed commits, the keel at the join with
-    the owner's signed acknowledgement, the budget, the kill switch and `[self] install`. Putting the mask back is
+    edited in the item's own tree is recorded only, since the publish card at the join names it; the weekly digest counts
+    the runs and what they reached. What still holds is the review by another model, the gate, signed commits, the
+    owner's one press on the publish card (which names every protected thing the change touches and is the keel's
+    acknowledgement for that head, issue 111), the budget, the kill switch and `[self] install`. Putting the mask back is
     one revert ([`design/self-open-world.md`](design/self-open-world.md)).
   - Its item is an open problem: what is wrong or wanted, the evidence, and how anyone would know it is done, with
     no list of what not to do. The builder and the fixer have the whole tree, its tests and the gate's own scripts
@@ -706,11 +710,17 @@ its count (issue 101: directive.v3 landed on a day directive.v2's own rule had r
      sandbox. Any other end of a run (on either run) stops it and neither proves nor rejects;
      the same stop on the same head three times in a row holds it for the owner, as a review that keeps failing is;
   2. a review on a different model from the builder's;
-  3. the keel check;
-  4. **the owner's yes.** The join is the one publication the owner is asked about. It asks one card for the head
-     it would publish: the item's title, the branch, the number of commits and files, each commit's subject, the
+  3. the keel check, which holds nothing: what it finds is named on the card (issue 111);
+  4. **the owner's yes.** The join is the one publication the owner is asked about, and since issue 111 the only
+     approval in front of a self change. It asks one card for the head it would publish. Its first line says what a
+     yes does (under `[self] install = "auto"`: it publishes to main AND installs, with no second card). Then every
+     protected thing the change touches, whole and in plain words: each keel class by path, each keel guard finding,
+     spend keys, config defaults, a store format bump and each package. Then the item's title, the branch, the number
+     of commits and files, each commit's subject, the
      size of the diff, and the `git log --patch` command that shows every commit message and every text change
-     against the remote's main (a binary file is named, not shown, and a merge commit's own changes are not). The
+     against the remote's main (a binary file is named, not shown, and a merge commit's own changes are not). A card
+     that names anything protected is answered only by the owner's own press in his DM, and that press is the keel's
+     acknowledgement for that head's merge ([design/self-one-press.md](design/self-one-press.md)). The
      join sends nothing until the owner says yes. A yes is for that commit only. A no holds the branch, and it is
      not asked about again. No answer waits, across nights and restarts. No time limit, setting, retry or restart
      answers the card. While it waits, the loop goes on building and reviewing, and no later branch joins before it;
@@ -731,7 +741,7 @@ its count (issue 101: directive.v3 landed on a day directive.v2's own rule had r
   from main's, the daemon fetches exactly the packages those files name, from the registries, each checked against its
   lock file's checksum, and the gate reads them from there. A dependency from any other source (a git URL, another
   registry, a path outside the tree, a `[patch]` or `[source]`) is refused, with the reason. A change of dependencies
-  stops at the owner's card (the keel list below).
+  is named on the owner's card (the keel list below).
 - **It installs the join** and tells the owner what changed, why, the numbers, the cost, and the one-command revert.
   A regression within a day of a self-join reverts it.
   - It installs only where it can write the directory the service runs from, which it reads from the unit
@@ -753,8 +763,10 @@ its count (issue 101: directive.v3 landed on a day directive.v2's own rule had r
   the card with its old and new version and where it comes from (`rsi/join/dependencies.rs`);
 - resume after the kill switch.
 
-A branch that touches any of these stops at a card to the owner, and is never retried at that head. The rest of the
-queue goes on.
+Since issue 111 nothing here is held before the join: a branch that touches any of these is built, reviewed and gated
+like any other, and its publish card names each one; the owner's press in his DM is his yes. A merge that main's keel
+guard still stops (a finding the card did not name, or a file the merge holds otherwise than the pressed head) is held
+with its card. The rest of the queue goes on.
 
 ### The brakes
 
@@ -768,8 +780,9 @@ queue goes on.
   the trees that hold them.
 - A cap on tries: an item has three (`rsi/backlog/attempts.rs`: a red gate, a rejecting review, or a build that died
   with no gate; a gate that never judged the code is none, and an aborted gate, exit 75, is run again twice at most, free, and
-  one that still aborts is a red of its item, one try and no part of the kill switch's count; a red suite whose only failures are tests outside what the change reaches has those run once more, and is green
-  when they pass). The try that reaches it fails the item with every reason
+  one that still aborts is a red of its item, one try and no part of the kill switch's count; a red suite's failures,
+  ten at most and those the change reaches included, run again alone, and all passing is green over a recorded flake
+  that the next night files as an item to fix (issue 112, `rsi/rerun.rs`)). The try that reaches it fails the item with every reason
   and one notice, and it waits for `theseus self retry`. A red inside twelve hours of another for the item is not posted
   again; the note lists it.
 - No build starts on a red main: the newest recorded whole gate of the commit main is at failed (the gate-times log). A

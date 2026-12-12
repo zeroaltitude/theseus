@@ -199,7 +199,8 @@ Each traces to the Part III item that taught it.
   `flock` or `theseus-quiet.sh`. Chain with `&&`, never `;`. Its first phases need no build: the door (when this
   tree's `gate.sh` is not origin/main's, main's copy judges the tree first) and the keel guard (a deleted or loosened
   test, budget, cap, ceiling or CI step fails unless a commit signed by a key in `scripts/keel-signers` carries the
-  `Keel:` ack: an agent acks a removed test itself; anything else is the owner's, signed by him). A land starts
+  `Keel:` ack: an agent acks a removed test itself; anything else is the owner's, signed by him; a self-loop join's
+  merge is acknowledged instead by his press on its publish card, issue 111). A land starts
   main's copy of the gate itself. `scripts/AGENTS.md` has the rest.
 - **Commits** are signed (`git commit -S`), one per green sub-step. The subject is `area: what changed (issue N)`,
   the area in lower case (`kernel`, `cli`, `docs`, …); the body says what changed and why. A trailer names the agent, as `Co-Authored-By: Tabitha/Claude <noreply@anthropic.com>` does, or the
