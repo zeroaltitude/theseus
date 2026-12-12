@@ -85,7 +85,9 @@ fn opposite(top: &Top) -> Truth {
 
 /// The label that counts for a judgment's answer to `question`, and what it
 /// says: of the labels on that question or on the whole judgment that say
-/// something of it, the heaviest, and the newest of equal weight.
+/// something of it, the heaviest, and the newest of equal weight. A
+/// whole-judgment label pressed on a notice speaks only of what the notice
+/// was about (`LabelRow::grades`, issue 105).
 pub fn resolve<'a>(
     labels: &'a [LabelRow],
     question: &str,
@@ -94,6 +96,11 @@ pub fn resolve<'a>(
     labels
         .iter()
         .filter(|l| l.question.as_deref().is_none_or(|q| q == question))
+        .filter(|l| {
+            l.grades
+                .as_ref()
+                .is_none_or(|g| g.iter().any(|q| q == question))
+        })
         .filter_map(|l| truth(&l.label, answer).map(|t| (l, t)))
         .max_by(|(a, _), (b, _)| {
             a.weight
@@ -257,6 +264,7 @@ mod tests {
             label,
             source: if weight < 1.0 { "system" } else { "operator" }.into(),
             weight,
+            grades: None,
         }
     }
 

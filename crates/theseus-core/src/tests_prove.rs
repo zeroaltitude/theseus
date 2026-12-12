@@ -776,6 +776,7 @@ fn cohort(input: &mut Input, arm: &str, n: u32, wins: u32, spend: u64) {
                     label: json!({"not": "complete"}),
                     source: "system".into(),
                     weight: 0.5,
+                    grades: None,
                 }],
             );
         }
@@ -947,6 +948,7 @@ fn label(id: &str, j: &str, value: bool, source: &str, weight: f64, position: u6
         label: json!(value),
         source: source.into(),
         weight,
+        grades: None,
     }
 }
 

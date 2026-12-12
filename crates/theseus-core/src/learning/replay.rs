@@ -1158,6 +1158,7 @@ mod tests {
             label,
             source: if weight < 1.0 { "system" } else { "operator" }.into(),
             weight,
+            grades: None,
         }
     }
 

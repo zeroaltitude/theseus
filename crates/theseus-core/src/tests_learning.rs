@@ -1293,6 +1293,7 @@ fn a_machine_label_never_grades_the_reports_holdout() {
         label: json!("routine_coding"),
         source: source.into(),
         weight,
+        grades: None,
     };
     let judgments = vec![
         seen("jdg_owner_in", end - day),
@@ -1475,6 +1476,7 @@ fn replay_item_labels_never_grade_the_holdout() {
             label: json!(true),
             source: REPLAY_SOURCE.into(),
             weight: 0.4,
+            grades: None,
         }],
     )]);
     let report = pack_report("rerank.v1", &[seen], &labels, Window::latest(end, 14));
