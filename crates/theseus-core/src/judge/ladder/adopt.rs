@@ -52,8 +52,8 @@ pub const ADOPTED: &[Adopted] = &[
         why: WHY,
     },
     Adopted {
-        pack: "security.v5",
-        why: WHY_SECURITY_V5,
+        pack: "security.v6",
+        why: WHY_SECURITY_V6,
     },
     Adopted {
         pack: "directive.v3",
@@ -74,15 +74,16 @@ pub const WHY_ROUTE_V14: &str = "decision of 2026-12-02 15:43: an unsure answer 
 /// new compiled version goes live on landing. route.v14's stored row keeps its
 /// own reason.
 pub const WHY_ROUTE_V15: &str = "decision of 2026-12-11 10:29 (issue 101): the judges read this conversation first (HERE) and other places as background (EVERYWHERE), as the context system does; a new compiled version goes live on landing (docs/development.md)";
-/// `security.v5`'s adoption row's reason (issue 77): the owner's decision of
-/// 2026-12-06 00:29, that the command labels be told at notice bars that catch
-/// more of what they mean at the precision they had, measured on his real calls
-/// and a held-out half, so the security pack's move up cites his yes as design
-/// §2.7 asks of a security pack; and the standing rule that a new compiled
-/// version goes live on landing (`docs/development.md`, "Self-improvement").
-/// v4's stored adoption keeps its own reason, the decision of 2026-12-05
-/// (issue 72), as v3's keeps the decision of 2026-10-04.
-pub const WHY_SECURITY_V5: &str = "decision of 2026-12-06 00:29 (issue 77): the command labels told at their notice bar catch more of what they mean, at the precision they had, measured on the owner's real calls and a held-out half; a new compiled version goes live on landing (docs/development.md)";
+/// `security.v6`'s adoption row's reason (issue 105): the owner's word of
+/// 2026-12-12 08:46, after labelling every `concealed` notice of the 30 days
+/// before wrong, that the prompt needs tuning and the confidence and risk need
+/// their threshold raised, so the security pack's move up cites his word as
+/// design §2.7 asks of a security pack; and the standing rule that a new
+/// compiled version goes live on landing (`docs/development.md`,
+/// "Self-improvement"). v5's stored adoption keeps its own reason, the decision
+/// of 2026-12-06 00:29 (issue 77), as v4's keeps 2026-12-05 (issue 72) and
+/// v3's 2026-10-04.
+pub const WHY_SECURITY_V6: &str = "decision of 2026-12-12 08:46 (issue 105): concealed reworded and told only at a higher bar, and only with risky at its confirm line, after every concealed notice of the 30 days before was labelled wrong; a new compiled version goes live on landing (docs/development.md)";
 
 /// `directive.v3`'s adoption row's reason (issue 101): the owner's decision of
 /// 2026-12-11 that a question is never a standing record and that a record is

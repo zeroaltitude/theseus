@@ -585,9 +585,9 @@ async fn the_nightly_run_uses_the_interleaved_split() {
         .all(|j| !theseus_judge::propose::interleaved_holdout(j)));
 }
 
-/// The gate's security pack's text (`security.v5` since issue 77; the learning loop rewrites only a
+/// The gate's security pack's text (`security.v6` since issue 105; the learning loop rewrites only a
 /// wired pack, so the candidate is the gate pack's).
-const SECURITY: &str = include_str!("../../theseus-judge/packs/security.v5.toml");
+const SECURITY: &str = include_str!("../../theseus-judge/packs/security.v6.toml");
 
 /// One judgment of the gate's security pack, of a `proc.run echo <name>`, answered risky at
 /// `p`, labeled `risky: truth`.

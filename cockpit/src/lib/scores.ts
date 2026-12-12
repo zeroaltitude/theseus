@@ -6,8 +6,8 @@ import type { JudgeScored, LedgerEntry } from '@protocol'
 
 type D = Record<string, any>
 
-/** The packs whose `risky` scores a call: v5 now (issue 77), v4 from issue 72, v3 before it, and v1 for the judgments stored before it was retired. */
-const SCORING = ['security.v1', 'security.v3', 'security.v4', 'security.v5']
+/** The packs whose `risky` scores a call: v6 now (issue 105), v5 from issue 77, v4 from issue 72, v3 before it, and v1 for the judgments stored before it was retired. */
+const SCORING = ['security.v1', 'security.v3', 'security.v4', 'security.v5', 'security.v6']
 
 /** Issue 72's labels, in the order every surface lists them (`theseus-core`'s `judge::labels::LABELS`). */
 export const LABELS = ['secrets', 'self', 'persistence', 'privilege', 'concealed']

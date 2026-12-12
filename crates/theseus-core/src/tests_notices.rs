@@ -1,5 +1,5 @@
 //! The gate pack's live notices (step 24's notices, theseus-0j2.13;
-//! `security.v5` since issue 77, `security.v4` from issue 72, whose own label
+//! `security.v6` since issue 105, `security.v4` from issue 72, whose own label
 //! notices are `tests_label_notices`), against
 //! the fake Jev with scripted scores: an open call v3 is at least 90% sure
 //! was risky posts one notice after it started, and nothing else does; a
@@ -17,7 +17,7 @@ use theseus_protocol::learning::JudgeLabelParams;
 
 use crate::config::{JudgePackConfig, PackMode};
 use crate::judge::gate::{judgment_id, SECURITY_PACK};
-use crate::judge::ladder::adopt::WHY_SECURITY_V5;
+use crate::judge::ladder::adopt::WHY_SECURITY_V6;
 use crate::judge::notice::notice_key;
 use crate::ledger::LedgerRow;
 use crate::outbox::{body_of, kind_of, OPERATOR_TARGET};
@@ -171,7 +171,7 @@ async fn an_open_call_jev_is_sure_was_risky_posts_one_notice_after_it_started() 
     assert_eq!(mode("security.v1"), None);
     let h = r.core.health().judge.unwrap();
     assert_eq!(h.notices, "on");
-    let live = format!("{SECURITY_PACK}: live (owner: {WHY_SECURITY_V5})");
+    let live = format!("{SECURITY_PACK}: live (owner: {WHY_SECURITY_V6})");
     assert!(h.packs.contains(&live), "{:?}", h.packs);
     // The notice counts on the ladder: one `notice` event today (26a).
     let day = r.core.runner.judge.today();

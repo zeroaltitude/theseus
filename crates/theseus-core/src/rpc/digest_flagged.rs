@@ -154,7 +154,7 @@ mod tests {
     fn the_walk_fetches_its_budget_and_no_more_whatever_the_history() {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::open(&dir.path().join("store")).unwrap();
-        // Two flagged security calls and one not, oldest: the gate pack's (`security.v5` since issue 77),
+        // Two flagged security calls and one not, oldest: the gate pack's (`security.v5` from issue 77),
         // and one of v4's, the version before it, since the walk counts every security version's
         // judgments in `judge:security`. Then 1,200 judgments of another pack.
         let mut frame = vec![
