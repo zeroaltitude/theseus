@@ -280,6 +280,7 @@ class Repo:
             "GIT_COMMITTER_EMAIL": "wren@example.invalid",
         }
         self.env.pop("THESEUS_KEEL_BASE", None)
+        self.env.pop("THESEUS_KEEL_PRESSED", None)
         if gnupg:
             self.env["GNUPGHOME"] = gnupg
         self.git("init", "-q", "-b", "main")
@@ -1186,6 +1187,78 @@ class AckLines(Case):
         self.assertIn("refused the ack `Keel: budget-raise", out)
         self.assertIn("not a trailer: git reads trailers from the message's last paragraph only", out)
         self.assertIn("; and `budget-raise` is not a rule", out)
+
+
+class Press(Case):
+    """The owner's press on the self loop's publish card (issue 111): THESEUS_KEEL_PRESSED acknowledges the findings of
+    the merge of the head it names, for each file the merge holds as that head had it, and nothing else."""
+
+    def merged(self):
+        """The lane raises a ceiling; main merges it: the join's merge. Returns the lane's head."""
+        self.repo.commit({"scripts/long-files.txt": sub(LONG, "big.rs 3000", "big.rs 3200")}, "raise")
+        lane = self.repo.git("rev-parse", "HEAD").strip()
+        self.repo.git("checkout", "-q", "main")
+        self.repo.git("merge", "-q", "--no-ff", "-m", "Merge lane", "lane")
+        return lane
+
+    def test_the_press_acknowledges_the_merge_of_its_own_head(self):
+        lane = self.merged()
+        self.repo.env["THESEUS_KEEL_PRESSED"] = lane
+        code, out = self.findings()
+        self.assertEqual(code, 0, out)
+        self.assertIn("acked by the owner's press on the publish card for " + lane[:10], out)
+        self.assertIn("scripts/long-files.txt:2: ceiling-raised", out)
+        self.assertIn("1 by the owner's press", out)
+
+    def test_no_press_is_no_ack(self):
+        self.merged()
+        code, out = self.findings()
+        self.assertEqual(code, 1, out)
+        self.assertNotIn("owner's press", out)
+
+    def test_a_press_for_another_head_counts_for_nothing(self):
+        self.repo.commit({"crates/demo/src/other.rs": "pub fn other() {}\n"}, "an older head")
+        older = self.repo.git("rev-parse", "HEAD").strip()
+        self.merged()
+        self.repo.env["THESEUS_KEEL_PRESSED"] = older
+        code, out = self.findings()
+        self.assertEqual(code, 1, out)
+        self.assertIn("the owner's press was not counted", out)
+        self.assertIn("a press counts for its own head alone", out)
+
+    def test_a_press_outside_a_merge_counts_for_nothing(self):
+        self.repo.commit({"scripts/long-files.txt": sub(LONG, "big.rs 3000", "big.rs 3200")}, "raise")
+        self.repo.env["THESEUS_KEEL_PRESSED"] = self.repo.git("rev-parse", "HEAD").strip()
+        code, out = self.findings()
+        self.assertEqual(code, 1, out)
+        self.assertIn("not a merge onto its base", out)
+
+    def test_a_file_the_merge_holds_otherwise_is_not_acknowledged(self):
+        self.repo.commit({"scripts/long-files.txt": sub(LONG, "big.rs 3000", "big.rs 3200")}, "raise")
+        lane = self.repo.git("rev-parse", "HEAD").strip()
+        self.repo.git("checkout", "-q", "main")
+        # Main moves the same file at its other end, so the merge holds neither side's file.
+        self.repo.commit({"scripts/long-files.txt": LONG + "crates/demo/src/more.rs 2700 a third\n"}, "main moves")
+        self.repo.git("merge", "-q", "--no-ff", "-m", "Merge lane", "lane")
+        self.repo.env["THESEUS_KEEL_PRESSED"] = lane
+        code, out = self.findings()
+        self.assertEqual(code, 1, out)
+        self.assertIn("scripts/long-files.txt:2: ceiling-raised", out)
+        self.assertNotIn("acked by the owner's press", out)
+
+    def test_a_press_that_names_no_commit_counts_for_nothing(self):
+        self.merged()
+        self.repo.env["THESEUS_KEEL_PRESSED"] = "0" * 40
+        code, out = self.findings()
+        self.assertEqual(code, 1, out)
+        self.assertIn("names no commit", out)
+
+    def test_a_signed_ack_still_counts_beside_no_press(self):
+        """The press is beside the signed ack, not instead of it: a range with neither stays red (the other cases);
+        this one only proves the press's line says nothing when there is no press to count."""
+        self.merged()
+        code, out = self.findings()
+        self.assertNotIn("was not counted", out)
 
 
 class Ranges(Case):
