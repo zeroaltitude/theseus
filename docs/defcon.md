@@ -146,15 +146,19 @@ A hard signal never decays.
 ## Where it is shown
 
 - **The footer, under every reply, at every level**: `DEFCON 4` at the normal level; `DEFCON 2 · 1 hard · 2 soft`
-  when worse (Discord, the CLI's status line, the terminal UI).
+  when worse (Discord, the CLI's status line, the terminal UI). The soft number counts the open soft signals of the
+  last 72 hours; a hard one counts whatever its age (issue 109). An older soft signal is still open: it is listed, as
+  old, and weighs in the level and the decay as before. The context block, health's line, `defcon.status`'s `soft` and
+  the cockpit's panel title count the same way.
 - **The context block**: a small part of the per-turn block beside the message, after the date and the place's
   facts, in the request's tail after the cached prefix, so a change of level never breaks the prompt cache. It is one of the tail's facts, so `[project] tail_facts` carries it with the date (on by default; off,
   neither is sent, and the footer still says DEFCON). At 4 it is
   one line (`DEFCON 4 (normal): no open risk signal.`); at 3 to 1 at most four lines, capped at 600 bytes: the level
   and its reading, the risks, the open counts, and "This is a notice: nothing is closed by it." It is frozen for the
   turn, so a change mid-turn shows from the next turn; the footer shows the level at settle.
-- **`theseus defcon`**: the level, who read it, its meaning and risks, the open signals with their rows and times,
-  and the history (see [cli.md](cli.md)).
+- **`theseus defcon`**: the level, who read it, its meaning and risks, the open signals with their rows and times
+  (a soft one older than 72 hours marked `soft (old)`, and the summary line counting those apart), and the history
+  (see [cli.md](cli.md)).
 - **Health**: a `defcon:` line, with the reason when the level could not be computed.
 - **The cockpit**: the Policy view's DEFCON panel lists the open signals, each hard one with its **Acknowledge**
   (confirmed first; the daemon's own owner-in-person check decides). When the level is not 4, a lamp and a DEFCON

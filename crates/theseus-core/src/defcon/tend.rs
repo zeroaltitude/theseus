@@ -143,13 +143,15 @@ impl DefconTender {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn publish(&self, s: &State) {
-        *self.snap.write().unwrap_or_else(PoisonError::into_inner) = s.snapshot();
+    /// The footer's item and block, at `now`: the soft count's age is read against it (issue 109), and the tick
+    /// publishes at least once a minute, so a soft signal leaves the count within a minute of turning old.
+    fn publish(&self, s: &State, now: u64) {
+        *self.snap.write().unwrap_or_else(PoisonError::into_inner) = s.snapshot(now);
     }
 
-    /// `defcon.status`'s state part.
+    /// `defcon.status`'s state part, now.
     pub fn status(&self) -> DefconStatus {
-        self.lock().status()
+        self.lock().status(theseus_protocol::now_unix_ms())
     }
 
     /// Whether the start has run (the footer's level is the cache's until then).
@@ -348,7 +350,7 @@ impl Core {
         let mut s = t.lock();
         *s = State::from_cache(cache.as_ref());
         s.problem = problem;
-        t.publish(&s);
+        t.publish(&s, theseus_protocol::now_unix_ms());
         s.problem.is_some()
     }
 
@@ -392,7 +394,7 @@ impl Core {
                 s.problem = Some(why);
             }
         }
-        t.publish(&s);
+        t.publish(&s, now);
         if s.problem.is_some() {
             // The fallback Guarded is the display's alone: no row, no cache, so a passing fault leaves nothing that
             // outlives it. The start is not done: the next tick tries it again.
@@ -495,7 +497,7 @@ impl Core {
                 tracing::warn!(why = %why, "defcon: the new signal rows were not read; the display serves Guarded");
                 let mut s = t.lock();
                 s.problem = Some(why);
-                t.publish(&s);
+                t.publish(&s, now);
                 return now + RETRY_MS;
             }
         };
@@ -552,7 +554,7 @@ impl Core {
             };
             need.map_or(u64::MAX, |n| now + n.saturating_sub(quiet).max(1_000))
         };
-        t.publish(&s);
+        t.publish(&s, now);
         if !moves.is_empty() {
             self.defcon_write(&s, moves, now);
         }
@@ -687,7 +689,7 @@ impl Core {
                 worse: Some((from, to)),
             });
         }
-        t.publish(&s);
+        t.publish(&s, now);
         self.defcon_write(&s, moves, now);
     }
 
@@ -913,7 +915,7 @@ impl Core {
             *s = before_ack;
             return Err(e);
         }
-        t.publish(&s);
+        t.publish(&s, now);
         drop(s);
         if any_open {
             // The owed reading runs at once, not at the next minute's slot.

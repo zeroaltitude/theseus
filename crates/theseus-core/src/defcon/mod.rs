@@ -48,6 +48,9 @@ pub const VERIFIED_KEY: &str = "defcon.verified";
 pub const WINDOW_MS: u64 = 30 * 24 * 3_600_000;
 /// At most one judge call in this long.
 pub const JUDGE_EVERY_MS: u64 = 60_000;
+/// How old an open soft signal may be and still count in the footer's number and `defcon.status`'s (issue 109). The
+/// display only: an older one stays open, is listed as old, and weighs in the level, the floor and the decay as before.
+pub const SHOWN_SOFT_MS: u64 = 72 * 3_600_000;
 /// What the display serves at best while the level cannot be computed: before the start has recovered the open
 /// hard signals after a lost or unreadable cache, and while a ledger read fails (design §4.6: "the display serves
 /// 2 and health says why"). Never 4.
@@ -273,16 +276,25 @@ impl State {
         (hard, open.len() - hard)
     }
 
+    /// The counts as shown at `now` (issue 109): every open hard signal, whatever its age, and the open soft ones
+    /// that are not [`old`]. The level, the floor and the decay read [`Self::counts`], never these.
+    pub fn shown_counts(&self, now: u64) -> (usize, usize) {
+        let open = self.open();
+        let hard = open.iter().filter(|s| s.hard).count();
+        let soft = open.iter().filter(|s| !s.hard && !old(s, now)).count();
+        (hard, soft)
+    }
+
     /// Time since the newest signal of any kind or the last step, whichever is later.
     pub fn quiet_ms(&self, now: u64) -> u64 {
         let newest = self.signals.iter().map(|s| s.at_ms).max().unwrap_or(0);
         now.saturating_sub(newest.max(self.last_step_ms))
     }
 
-    /// The footer's item and the context block's text.
-    pub fn snapshot(&self) -> Snapshot {
+    /// The footer's item and the context block's text, at `now` (the soft count's age, issue 109).
+    pub fn snapshot(&self, now: u64) -> Snapshot {
         let open = self.open();
-        let (hard, soft) = self.counts();
+        let (hard, soft) = self.shown_counts(now);
         let level = self.shown();
         let meaning = words::meaning(level, self.shown_reading(), self.concern.as_deref(), &open);
         let risks = words::risks(&open);
@@ -296,10 +308,10 @@ impl State {
         }
     }
 
-    /// `defcon.status`'s answer, without its history.
-    pub fn status(&self) -> DefconStatus {
+    /// `defcon.status`'s answer, without its history, at `now` (the soft count's age, issue 109).
+    pub fn status(&self, now: u64) -> DefconStatus {
         let open = self.open();
-        let (hard, soft) = self.counts();
+        let (hard, soft) = self.shown_counts(now);
         let level = self.shown();
         DefconStatus {
             level,
@@ -310,11 +322,22 @@ impl State {
             reading: self.shown_reading().words().into(),
             hard: hard as u32,
             soft: soft as u32,
-            open: open.iter().map(|s| view(s)).collect(),
+            open: open
+                .iter()
+                .map(|s| DefconSignalView {
+                    old: old(s, now),
+                    ..view(s)
+                })
+                .collect(),
             history: vec![],
             problem: self.problem.clone(),
         }
     }
+}
+
+/// Whether `s` is a soft signal too old for the shown count at `now` (issue 109). A hard signal is never old.
+pub fn old(s: &Signal, now: u64) -> bool {
+    !s.hard && now.saturating_sub(s.at_ms) > SHOWN_SOFT_MS
 }
 
 /// The judge's input for these open signals at `now`: kinds, minutes since, session and host aliases, closed-set
@@ -351,5 +374,6 @@ pub fn view(s: &Signal) -> DefconSignalView {
         row: s.row.clone(),
         session_id: s.session_id.clone(),
         what: words::what(s.kind).into(),
+        old: false,
     }
 }

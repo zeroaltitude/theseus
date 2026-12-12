@@ -40,7 +40,7 @@ pub struct DefconMark {
     /// Open hard signals (each held until the owner acknowledges it).
     #[serde(default)]
     pub hard: u32,
-    /// Open soft signals.
+    /// Open soft signals of the last 72 hours (issue 109: an older one is still open, and not counted here).
     #[serde(default)]
     pub soft: u32,
 }
@@ -83,6 +83,9 @@ pub struct DefconSignalView {
     pub session_id: Option<String>,
     /// What it means, in the classifier's fixed words.
     pub what: String,
+    /// A soft signal older than the shown count's 72 hours (issue 109): still open, and not counted in `soft`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub old: bool,
 }
 
 /// One step of the history: a worsening, a decay, an acknowledgement or a Lock.
@@ -117,6 +120,7 @@ pub struct DefconStatus {
     pub reading: String,
     #[serde(default)]
     pub hard: u32,
+    /// Open soft signals of the last 72 hours; `open` lists the older ones too, each marked `old` (issue 109).
     #[serde(default)]
     pub soft: u32,
     #[serde(default)]

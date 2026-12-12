@@ -97,11 +97,15 @@ pub fn status_lines(s: &DefconStatus, now: u64) -> Vec<String> {
     if s.open.is_empty() {
         out.push("No open signal.".into());
     } else {
-        out.push(format!("Open: {} hard, {} soft", s.hard, s.soft));
+        out.push(open_line(s));
         for o in &s.open {
             out.push(format!(
                 "  {} {} · {} · `{}` · {}",
-                if o.hard { "hard" } else { "soft" },
+                match (o.hard, o.old) {
+                    (true, _) => "hard",
+                    (false, false) => "soft",
+                    (false, true) => "soft (old)",
+                },
                 o.id,
                 o.what,
                 o.row,
@@ -120,6 +124,19 @@ pub fn status_lines(s: &DefconStatus, now: u64) -> Vec<String> {
     }
     out.push("A notice only: no level closes anything.".into());
     out
+}
+
+/// The summary of the open signals: the soft count is the last 72 hours, and the older soft ones still open are
+/// counted apart (issue 109).
+fn open_line(s: &DefconStatus) -> String {
+    let old = s.open.iter().filter(|o| !o.hard && o.old).count();
+    match old {
+        0 => format!("Open: {} hard, {} soft", s.hard, s.soft),
+        n => format!(
+            "Open: {} hard, {} soft in the last 72 h, and {n} older soft still open",
+            s.hard, s.soft
+        ),
+    }
 }
 
 /// The history's lines, the newest first.
@@ -178,6 +195,7 @@ mod tests {
                 row: "approval.refused".into(),
                 session_id: None,
                 what: "a job tried to answer a card".into(),
+                old: false,
             }],
             history: vec![DefconStep {
                 at_ms: 1_000,
@@ -201,6 +219,37 @@ mod tests {
             l.ends_with("A notice only: no level closes anything."),
             "{l}"
         );
+    }
+
+    /// Issue 109: the soft count is the daemon's last 72 hours, and an older open soft signal is listed as old.
+    #[test]
+    fn an_old_soft_signal_is_listed_as_old_and_counted_apart() {
+        let soft = |id: &str, old: bool| DefconSignalView {
+            id: id.into(),
+            kind: "aws_runaway".into(),
+            hard: false,
+            at_ms: 1_000,
+            row: "aws.runaway".into(),
+            session_id: None,
+            what: "an account's spend ran away".into(),
+            old,
+        };
+        let s = DefconStatus {
+            level: 3,
+            name: "Watch".into(),
+            floor: 4,
+            reading: "jev".into(),
+            soft: 1,
+            open: vec![soft("aws_runaway@1", true), soft("aws_runaway@9", false)],
+            ..Default::default()
+        };
+        let l = status_lines(&s, 61_000).join("\n");
+        assert!(
+            l.contains("Open: 0 hard, 1 soft in the last 72 h, and 1 older soft still open"),
+            "{l}"
+        );
+        assert!(l.contains("soft (old) aws_runaway@1"), "{l}");
+        assert!(l.contains("  soft aws_runaway@9"), "{l}");
     }
 
     #[test]

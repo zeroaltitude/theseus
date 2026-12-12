@@ -1337,6 +1337,9 @@ mod own_tree_edits {
 }
 
 mod cut_by_stop;
+// Declared test-only here as well: it moves the process clock (theseus-protocol's `only_test_code_moves_the_clock`).
+#[cfg(test)]
+mod deadline;
 mod formatted;
 mod infra;
 

@@ -23,4 +23,8 @@ row: string, session_id?: string,
 /**
  * What it means, in the classifier's fixed words.
  */
-what: string, };
+what: string, 
+/**
+ * A soft signal older than the shown count's 72 hours (issue 109): still open, and not counted in `soft`.
+ */
+old?: boolean, };
