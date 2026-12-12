@@ -1,6 +1,7 @@
 //! A failure that is not the change's fault (issue 20), through `self.propose_change`: an aborted
-//! check runs again and is no try; a red suite whose failures are tests the change cannot reach
-//! has those tests run once more; a change that breaks a test it reaches is red the first time.
+//! check runs again and is no try; a red suite's failures are run again alone, whatever the change
+//! reaches (issue 112), and a pass alone is green over a recorded flake; a test that fails again
+//! alone is red.
 //!
 //! The gate is a stand-in whose behaviour a test sets in a scratch directory (`mode`, and the
 //! suite's log), and which counts its runs; `cargo` is a stand-in too, first on the path, that
@@ -179,48 +180,55 @@ async fn a_failure_outside_what_the_change_reaches_is_run_once_more_and_clears()
     assert!(attempts::tries(&task_of(&r), 0).is_empty());
 }
 
-/// KEY: a test the change reaches that fails is red the first time, and is never run again.
+/// KEY (issue 112): a test the change reaches that fails is run again alone too, and a pass alone is
+/// green over a recorded flake, named in the row.
 #[tokio::test]
-async fn a_failure_inside_what_the_change_reaches_is_red_the_first_time() {
+async fn a_failure_inside_what_the_change_reaches_is_run_again_alone() {
+    for (binary, test, edited) in [
+        ("c", "tests::broken_by_a", "crates/a/src/lib.rs"),
+        ("a", "tests::mine", "crates/a/src/lib.rs"),
+        ("b", "job::tests::flaky", "docs/note.md"),
+    ] {
+        let (r, sid, s) = scenario(
+            "suite-red",
+            Some(red_suite(binary, test)),
+            Some((passed_again(binary, test), 0)),
+        );
+        r.open_and_edit(&sid, edited).await;
+        let said = r.turn(&sid, WIRE, propose()).await;
+        assert!(
+            said.contains("the gate is green"),
+            "{binary} {test}: {said}"
+        );
+        assert_eq!(
+            runs(&s, "cargo.args"),
+            1,
+            "{binary} {test}: run again alone"
+        );
+        let asked = std::fs::read_to_string(s.path.join("cargo.args")).unwrap();
+        assert!(asked.contains("--test-threads 1"), "{asked}");
+        assert_eq!(
+            r.rows()[0]["numbers"]["reran"],
+            json!([format!("{binary} {test}")])
+        );
+    }
+}
+
+/// A test the change reaches that fails again alone is red, and a try: it is never run on the base.
+#[tokio::test]
+async fn a_failure_inside_what_the_change_reaches_that_fails_alone_is_red() {
+    let failing = "    Starting 1 test across 1 binary\n        FAIL [ 0.1s] c tests::broken_by_a\n     Summary [ 0.1s] 1 test run: 0 passed, 1 failed, 0 skipped\n".to_string();
     let (r, sid, s) = scenario(
         "suite-red",
         Some(red_suite("c", "tests::broken_by_a")),
-        Some((passed_again("c", "tests::broken_by_a"), 0)),
+        Some((failing, 100)),
     );
     r.open_and_edit(&sid, "crates/a/src/lib.rs").await;
     let said = r.turn(&sid, WIRE, propose()).await;
     assert!(said.contains("the gate is red"), "{said}");
-    assert_eq!(runs(&s, "cargo.args"), 0, "nothing was run again");
+    assert_eq!(runs(&s, "cargo.args"), 1, "alone once; never on the base");
     assert!(r.rows()[0]["numbers"]["reran"].is_null());
     assert_eq!(attempts::tries(&task_of(&r), 0).len(), 1, "it is a try");
-}
-
-/// The package the change edits is inside, whatever the failing test is called.
-#[tokio::test]
-async fn a_failure_in_the_package_the_change_edits_is_red_the_first_time() {
-    let (r, sid, s) = scenario(
-        "suite-red",
-        Some(red_suite("a", "tests::mine")),
-        Some((passed_again("a", "tests::mine"), 0)),
-    );
-    r.open_and_edit(&sid, "crates/a/src/lib.rs").await;
-    let said = r.turn(&sid, WIRE, propose()).await;
-    assert!(said.contains("the gate is red"), "{said}");
-    assert_eq!(runs(&s, "cargo.args"), 0);
-}
-
-/// A change in no package (here a document) reaches everything: nothing is outside.
-#[tokio::test]
-async fn a_change_in_no_package_reaches_everything() {
-    let (r, sid, s) = scenario(
-        "suite-red",
-        Some(red_suite("b", "job::tests::flaky")),
-        Some((passed_again("b", "job::tests::flaky"), 0)),
-    );
-    r.open_and_edit(&sid, "docs/note.md").await;
-    let said = r.turn(&sid, WIRE, propose()).await;
-    assert!(said.contains("the gate is red"), "{said}");
-    assert_eq!(runs(&s, "cargo.args"), 0);
 }
 
 /// A test that fails again is red, after the one second run.

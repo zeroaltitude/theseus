@@ -42,6 +42,9 @@ const KINDS: &[&str] = &[
     "mcp.failed",
     "self.sealed.drift",
     "self.base.red",
+    // A gate's recorded flakes (issue 112, `flaky`).
+    "self.branch.built",
+    "self.joined",
 ];
 
 /// One piece of evidence for a cause.
@@ -149,6 +152,8 @@ pub fn group_with(obs: Vec<Obs>, dropped: &dyn Fn(&str) -> bool) -> Vec<Candidat
 
 /// The key every pack's failed judgments share, before the pack's name.
 const FAILED_PREFIX: &str = "judge.failed:";
+/// The key every pack's wrong labels share, before the pack's name.
+const WRONG_PREFIX: &str = "judge.wrong:";
 /// The key of a night's failed judgments from two or more packs.
 pub(super) const FAILED_MANY: &str = "judge.failed";
 
@@ -559,9 +564,14 @@ pub fn of_row(pos: u64, row: &LedgerRow) -> Option<Obs> {
         // person's or an audit's label files a wrong judgment.
         "judge.label" if d["source"].as_str() != Some("system") && is_wrong(&d["label"]) => {
             let p = word(&d["pack"]);
-            o.key = format!("judge.wrong:{p}");
+            o.key = format!("{WRONG_PREFIX}{p}");
             o.title = format!("Jev's {p} judgments are labeled wrong");
-            o.note = format!("judgment {} labeled wrong ({})", d["judgment"], d["source"]);
+            o.note = format!(
+                "judgment {} labeled wrong ({}){}",
+                d["judgment"],
+                d["source"],
+                wrong_label_why(row)
+            );
             (o.person, o.work) = (true, 3);
         }
         "judge.report" => return of_report(o, d),
@@ -697,6 +707,89 @@ fn of_drift(o: &mut Obs, d: &Value) {
     o.work = 3;
 }
 
+/// What a wrong label says beyond its judgment's id, for its observation's note: the
+/// question it was put on (a whole-judgment label names none), the label itself (`wrong`,
+/// `noise`, `{"not": ...}`: a press on a notice can be any of them) and the session the
+/// call ran in. Without these a fixer is told only that some judgment of a pack was
+/// labeled wrong, and cannot tell which question to look at or whether the owner said the
+/// answer was false or only that the notice was unwanted. A field the row lacks is left out.
+fn wrong_label_why(row: &LedgerRow) -> String {
+    let d = &row.data;
+    let mut parts = Vec::new();
+    if let Some(q) = d["question"].as_str().filter(|q| !q.is_empty()) {
+        parts.push(format!("question {}", line(q, 40)));
+    }
+    if !d["label"].is_null() {
+        parts.push(format!("label {}", line(&d["label"].to_string(), 60)));
+    }
+    if let Some(s) = row.session_id.as_deref().filter(|s| !s.is_empty()) {
+        parts.push(format!("session {}", line(s, 60)));
+    }
+    if parts.is_empty() {
+        String::new()
+    } else {
+        format!(": {}", parts.join("; "))
+    }
+}
+
+/// A wrong label's observation with what its judgment said ([`judged_why`]); any other, as it is.
+fn with_judged(store: &Store, mut o: Obs, row: &LedgerRow) -> Obs {
+    if o.key.starts_with(WRONG_PREFIX) {
+        o.note.push_str(&judged_why(store, &row.data["judgment"]));
+    }
+    o
+}
+
+/// What the judgment a wrong label names said, from its `judge.call` row, for the observation's
+/// note: the tool it judged, how that call ran (its posture, and `task` when a task's turn made
+/// it), each label it put in its act band, and `risky`, each with its percent. A press on a
+/// notice names only its judgment, so without this the item cannot tell which label the owner
+/// disputed or on what kind of call, and a self session, which may not read the ledger, cannot
+/// find out. The call's input and summary are not told. Empty when the row cannot be read.
+fn judged_why(store: &Store, judgment: &Value) -> String {
+    let Some(row) = judgment_row(store, judgment) else {
+        return String::new();
+    };
+    let (answers, c) = (&row.data["answers"], &row.data["context"]);
+    let mut how = vec![line(c["posture"].as_str().unwrap_or("?"), 20)];
+    if c["class"] == "task" {
+        how.push("task".into());
+    }
+    let mut said: Vec<String> = crate::judge::labels::in_act_band(answers)
+        .into_iter()
+        .filter_map(|id| percent_of(answers, id).map(|p| format!("{id} {p}%")))
+        .collect();
+    if said.is_empty() {
+        said.push("no label in its act band".into());
+    }
+    if let Some(p) = percent_of(answers, "risky") {
+        said.push(format!("risky {p}%"));
+    }
+    format!(
+        "; it judged {} ({}): {}",
+        line(c["tool"].as_str().unwrap_or("?"), 40),
+        how.join(", "),
+        said.join(", ")
+    )
+}
+
+/// The `judge.call` row of the judgment `id` names, if the store has it.
+fn judgment_row(store: &Store, id: &Value) -> Option<LedgerRow> {
+    let r = store.ledger_by_key(id.as_str()?).ok()??;
+    let row: LedgerRow = r.decode().ok()?;
+    (row.kind == theseus_protocol::LedgerKind::JudgeCall.as_str()).then_some(row)
+}
+
+/// An answer's probability of `true` as a whole percent, if the judgment answered `question`.
+fn percent_of(answers: &Value, question: &str) -> Option<u8> {
+    answers
+        .as_array()?
+        .iter()
+        .find(|a| a["question"] == question)?["band"]["value"]
+        .as_f64()
+        .map(theseus_protocol::judge::percent)
+}
+
 /// A label that says the judgment was wrong.
 fn is_wrong(label: &Value) -> bool {
     match label {
@@ -794,8 +887,14 @@ pub fn from_ledger(store: &Store, since_ms: u64, until_ms: u64) -> Result<Vec<Ob
                 continue;
             }
             twins.note(r.position, &row);
+            // A gate's row names the tests it passed only alone, any number of them (issue 112).
+            if super::flaky::KINDS.contains(&row.kind.as_str()) {
+                let base = obs(&row.kind, r.position, &row);
+                out.extend(super::flaky::of_row(&base, &row));
+                continue;
+            }
             if let Some(o) = of_row(r.position, &row) {
-                out.push(o);
+                out.push(with_judged(store, o, &row));
             }
         }
         match (got.more, got.first) {

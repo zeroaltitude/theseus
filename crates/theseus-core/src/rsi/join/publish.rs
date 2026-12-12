@@ -27,6 +27,11 @@ use crate::turn::OPERATOR;
 
 /// The question the owner's yes answers: a planned action of this name.
 pub const ACK: &str = "self.publish.ack";
+/// What an answer that is not the owner's press in his DM is refused with, on a card that names
+/// protected things (issue 111): that press is the keel's acknowledgement, and no other answer is.
+pub const NOT_THE_PRESS: &str =
+    "this change touches what is protected, and your yes to it is the keel's acknowledgement for this commit: \
+     only your own press on its card in your DM answers it yes";
 /// What an agent's process is refused with when it answers the card.
 pub const AGENT_REFUSAL: &str =
     "an agent's process is not the owner, and this sends a change of Theseus to the remote, so only the owner \
@@ -68,6 +73,53 @@ pub struct Leaving {
     pub size: String,
     /// The self repository.
     pub repo: std::path::PathBuf,
+    /// Every protected thing the change touches, in plain words (`keel::card_lines`); empty for none
+    /// (issue 111).
+    pub protected: String,
+    /// What a yes does after the publish.
+    pub installs: Installs,
+}
+
+/// What the owner's yes does after it publishes (issue 111): the card says it at its top.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Installs {
+    /// `[self] install = "auto"` (or the legacy standing word where the loop can install): the
+    /// change is installed and Theseus restarts on it, with no second card.
+    Yes,
+    /// A root-owned layout under `"ask"`: the install is a second card.
+    Asks,
+    /// Not installed by this yes.
+    #[default]
+    No,
+}
+
+impl Installs {
+    /// From the setting and whether the install needs the administrator's helper.
+    pub fn of(install: crate::config::self_improve::SelfInstall, root: bool) -> Self {
+        use crate::config::self_improve::SelfInstall;
+        match (install, root) {
+            (SelfInstall::Off, _) => Installs::No,
+            (SelfInstall::Auto, _) => Installs::Yes,
+            (SelfInstall::Ask | SelfInstall::Legacy, true) => Installs::Asks,
+            (SelfInstall::Legacy, false) => Installs::Yes,
+            (SelfInstall::Ask, false) => Installs::No,
+        }
+    }
+
+    /// The card's first words.
+    pub fn first(self) -> &'static str {
+        match self {
+            Installs::Yes => {
+                "Yes publishes this change to main AND installs it: Theseus builds it and restarts on \
+                 it, with no second card."
+            }
+            Installs::Asks => {
+                "Yes publishes this change to main. Installing it is a second card (the \
+                 administrator's helper asks)."
+            }
+            Installs::No => "Yes publishes this change to main. It is not installed by this yes.",
+        }
+    }
 }
 
 impl Leaving {
@@ -102,7 +154,23 @@ impl Leaving {
             files: names.lines().filter(|l| !l.trim().is_empty()).count(),
             size: size.trim().to_string(),
             repo: p.repo.clone(),
+            protected: String::new(),
+            installs: Installs::No,
         })
+    }
+
+    /// With what the change touches that is protected, and what a yes installs (issue 111).
+    #[must_use]
+    pub fn with(mut self, protected: String, installs: Installs) -> Self {
+        self.protected = protected;
+        self.installs = installs;
+        self
+    }
+
+    /// Whether the card names anything protected: then only the owner's own press in his DM answers
+    /// it yes, and that press is main's keel guard's acknowledgement for this head.
+    pub fn touches_protected(&self) -> bool {
+        !self.protected.trim().is_empty()
     }
 
     /// The command that prints the change: every commit message, whole, and each commit's text change, against the
@@ -117,10 +185,21 @@ impl Leaving {
         )
     }
 
-    /// The card's words.
+    /// The card's words, whole: what a yes does, every protected thing the change touches, then the
+    /// change. Never cut (issue 111): a surface that cannot hold it in the card's message sends it as
+    /// messages before the card (the preview's `post` kind).
     pub fn question(&self) -> String {
+        let touches = match self.touches_protected() {
+            true => format!(
+                "It touches what is protected. Your yes is also the keel's acknowledgement of each of \
+                 these, for this commit only, and only as a press in your DM:\n{}\n",
+                self.protected.trim_end()
+            ),
+            false => "It touches nothing protected.\n".to_string(),
+        };
         let first = format!(
-            "Merge this self change into main and publish it: {}?",
+            "{}\n{touches}\nMerge this self change into main and publish it: {}?",
+            self.installs.first(),
             self.title
         );
         let subjects: String = self
@@ -139,8 +218,13 @@ impl Leaving {
              {head8} against main {main8}), or run:\n\n{cmd}\n\n\
              It shows every commit message and every text change; a binary file is named, not shown, and a merge \
              commit's own changes are not.\n\n\
-             Yes: Theseus merges it into main, runs main's gate on the merge, signs it and pushes main. No: nothing \
-             is sent, the branch is held and you are not asked again. This answer is for this commit only.",
+             Yes: Theseus merges it into main, runs main's gate on the merge, signs it and pushes main{install}. \
+             No: nothing is sent, the branch is held and you are not asked again. This answer is for this commit \
+             only.",
+            install = match self.installs {
+                Installs::Yes => ", then installs it",
+                _ => "",
+            },
             item = self.item,
             branch = self.branch,
             head = self.head,
@@ -209,6 +293,16 @@ impl Core {
         })
     }
 
+    /// What the question `id`'s card named as protected (issue 111): empty for a card that named nothing, and for one
+    /// asked before cards named anything.
+    pub(crate) fn publish_protected(&self, id: &str) -> Result<String> {
+        let a = self.kernel.action(id)?;
+        Ok((a.as_ref().and_then(|a| a.proposal.as_ref()))
+            .and_then(|p| p.args["protected"].as_str())
+            .unwrap_or_default()
+            .to_string())
+    }
+
     /// Whether the owner declined the question `id`: its no wrote the held stop row with its id.
     fn publish_declined(&self, id: &str) -> Result<bool> {
         let rows =
@@ -223,9 +317,12 @@ impl Core {
     /// superseded first: an answer to it would be about content that no longer leaves. Returns the question's id.
     pub(crate) fn ask_publish(&self, l: &Leaving) -> Result<String> {
         if let Some(old) = self.publish_asked(&l.branch)? {
-            if old.head != l.head && self.publish_answer(&old.question)? == Answer::Waiting {
+            let changed =
+                old.head != l.head || self.publish_protected(&old.question)? != l.protected;
+            if changed && self.publish_answer(&old.question)? == Answer::Waiting {
                 if let Some(a) = self.kernel.action(&old.question)? {
-                    let note = "the branch moved after this was asked; a new card asks for its new content";
+                    let note = "the branch moved, or what it touches is named anew, after this was asked; a new card \
+                                asks for its content";
                     self.publish_settle(&a, false, Some(note), (SUPERSEDED, SUPERSEDED))?;
                 }
             }
@@ -241,6 +338,7 @@ impl Core {
             args: json!({
                 "question": question, "kind": l.kind, "branch": l.branch, "item": l.item, "title": l.title,
                 "head": l.head, "main": l.main, "remote": l.remote, "command": l.command(),
+                "protected": l.protected, "installs": l.installs == Installs::Yes,
             }),
             resource: Some(format!("self-publish:{}", short(&l.head))),
             policy_context: json!({}),
@@ -393,13 +491,21 @@ pub fn confirm_request(a: &Action, session: &SessionRecord, ttl_ms: u64) -> Conf
         .map(|p| p.args.clone())
         .unwrap_or_default();
     let text = |k: &str| args[k].as_str().unwrap_or_default().to_string();
+    // The card's whole words, never cut (issue 111): what a yes does, what it touches, the change.
+    let whole = text("question");
     let plain = PlainWords {
         who: "Theseus".into(),
         what: format!("publish {}", text("title")),
         why: String::new(),
         held: "it sends a change of Theseus to the remote, so only you may allow it".into(),
         risk: "network".into(),
-        yes: format!("merges it into main and pushes main to {}.", text("remote")),
+        yes: match args["installs"] == true {
+            true => format!(
+                "merges it into main, pushes main to {}, and installs it.",
+                text("remote")
+            ),
+            false => format!("merges it into main and pushes main to {}.", text("remote")),
+        },
         no: "sends nothing; the change is held and you are not asked again.".into(),
         detail: text("question"),
     };
@@ -421,7 +527,10 @@ pub fn confirm_request(a: &Action, session: &SessionRecord, ttl_ms: u64) -> Conf
         change: None,
         options: Vec::new(),
         may_answer: None,
-        preview: None,
+        preview: Some(theseus_protocol::ConfirmPreview {
+            kind: theseus_protocol::ConfirmPreview::POST.into(),
+            body: whole,
+        }),
         grant_offer: None,
         plain: Some(plain),
         needs_proof: false,

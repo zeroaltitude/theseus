@@ -24,10 +24,10 @@
 //!
 //! Every attempt ends with one `self.branch.built` row, red or green, and a
 //! halt between phases ends it there, its row naming the phase it stopped
-//! before. A keel-guard finding stops the branch at an owner card in the
-//! owner's DM and never retries around it: the item's later calls are
-//! refused until the owner clears its mark (`<tree>.keel`). It never merges:
-//! self-join does, after an independent review.
+//! before. Nothing here holds a branch for what it touches (issue 111): its
+//! gate judges no keel range, and the join names every protected thing on the
+//! owner's one card. It never merges: self-join does, after an independent
+//! review.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
@@ -75,8 +75,6 @@ pub struct Board {
     /// The branches whose fix runs now in this process: a fix row with no end is cut short only
     /// when its branch is not here (`fixing::resumed`).
     live_fixes: Mutex<std::collections::HashSet<String>>,
-    /// A disk failure cannot authorize another attempt while this daemon is alive.
-    failed_keel_holds: Mutex<std::collections::HashSet<String>>,
     /// A test's switch (`set_role_ceilings_off`); never set in a daemon.
     role_ceilings_off: std::sync::atomic::AtomicBool,
     /// A test's switch (`set_index_unread`): the fix rows read as a ledger index still being
@@ -175,13 +173,6 @@ impl Board {
         // A role kept while this read was out (`set_role`, `remember_role`) is newer than it: it stays, and is
         // the answer.
         Ok(*kept.entry(session.to_string()).or_insert(read))
-    }
-
-    pub(crate) fn failed_keel_hold(&self, item: &str) -> bool {
-        self.failed_keel_holds
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .contains(&tree::slug(item))
     }
 
     /// `branch`'s fix runs now in this process, until what this returns is dropped.
@@ -411,8 +402,8 @@ impl Tool for ProposeChange {
          the tree holds, runs main's gate on it, writes a frozen report, and keeps the branch on \
          this machine (nothing is pushed before the owner's yes at the join); a red gate keeps \
          the tree for another attempt. The \
-         gate's verdict is the result, never this call's words. A keel finding stops the item \
-         until the owner answers. Nothing here merges. Only a self session may call it; the \
+         gate's verdict is the result, never this call's words. What the change touches is \
+         named on the owner's one card at the join, never held here. Nothing here merges. Only a self session may call it; the \
          kill switch stops it between phases."
     }
 
@@ -548,12 +539,6 @@ pub async fn propose(
              session's is \"{principal}\"."
         ));
     }
-    if board.failed_keel_hold(&i.item) {
-        return Err(format!(
-            "Not run: {} waits for the owner; its keel hold could not be persisted.",
-            i.item
-        ));
-    }
     // An item whose tries ran out builds no more until the owner's retry (issue 6).
     if let Ok(Some(t)) = crate::task_graph::get(&core.store, &i.item) {
         if super::backlog::attempts::capped(&t) {
@@ -598,13 +583,6 @@ pub async fn propose(
             json!({"tree": t.dir, "branch": t.branch, "target": t.target, "phase": "open"}),
         ));
     };
-    if keel_mark(&place, &t).exists() {
-        return Err(format!(
-            "Not run: {} stopped at the keel and waits for the owner's answer; it is never \
-             retried around.",
-            i.item
-        ));
-    }
     // A branch that has its report is done: another attempt is a new branch; one whose fix a
     // restart cut short is put back to before the fix first (issue 36, round 2).
     let (t, cut) = fixing::prepared(&core, board, &place, t, i.item.trim()).await?;
@@ -728,7 +706,9 @@ async fn attempt(
         }
     }
     match run.verdict {
-        Verdict::Keel => return keel(core, place, tc, a),
+        // A branch's gate judges no keel range (`tree::KeelRange::Empty`, issue 111): a stop there is its
+        // door's (main's gate failed on a tree that changes `gate.sh`), red like any other.
+        Verdict::Keel => return Ok(said(a, "The tree stays open for another attempt.")),
         Verdict::Red if run.aborted() => {
             return Ok(said(
                 a,
@@ -843,8 +823,8 @@ fn gate_ran(
 
 /// The gate's verdict on the tree, read as a verdict (`rerun`): a check that aborted is run again,
 /// up to [`rerun::ABORT_RERUNS`] more times, and one that kept aborting says so in its own tail; a
-/// red suite whose only failures are tests the change cannot reach is run once more on those
-/// tests, and when they all pass it is green, with the tests named in the report and the row.
+/// red suite's failures (at most [`rerun::MAX_RERUN`]) are run again alone, and when they all pass it
+/// is green over a recorded flake, with the tests named in the report and the row (issue 112).
 async fn judged(
     a: &mut Attempt<'_>,
     place: &Place,
@@ -863,12 +843,18 @@ async fn judged(
             again + 1,
             run.tail
         );
-    } else if let Some(tests) = rerun::second_look(place, &a.tree, &run, None).await {
+    } else if rerun::too_many(&run) {
+        run.tail = format!(
+            "gate: more than {} tests failed: red, with no run alone and no base-red look\n{}",
+            rerun::MAX_RERUN,
+            run.tail
+        );
+    } else if let Some(tests) = rerun::second_look(place, &a.tree, &run).await {
         a.reran = tests.iter().map(rerun::Failed::name).collect();
         run.verdict = Verdict::Green;
         run.tail = format!(
-            "gate: the suite failed only on tests outside what this change reaches, and they \
-             passed when run again alone: {}\n{}",
+            "gate: green over a recorded flake: the suite's only failures passed when run again \
+             alone: {}\n{}",
             a.reran.join(", "),
             run.tail
         );
@@ -998,8 +984,7 @@ fn told_where_it_reports(
         match run.verdict {
             Verdict::Green =>
                 "It stays on this machine; the join asks the owner before anything is published.",
-            Verdict::Keel => "It waits for the owner's word; nothing retries around it.",
-            Verdict::Red => "The tree stays open for another attempt.",
+            Verdict::Keel | Verdict::Red => "The tree stays open for another attempt.",
         }
     );
     let kind = match run.verdict {
@@ -1099,85 +1084,6 @@ fn told_on_task(
     capped
 }
 
-/// The keel card's words (theseus-x8b9k).
-pub(crate) fn keel_text(branch: &str, item: &str, report: &str) -> String {
-    crate::owner_note::note(
-        crate::owner_note::Kind::Decision,
-        &format!("Ack or drop self branch {branch}"),
-        &format!("it stopped at the keel ({item}): main's keel guard found what needs your yes"),
-        &format!(
-            "It waits for you and is never retried around. Its report: {report}. Read it, then ack \
-             the finding with a signed Keel: trailer, or drop the branch."
-        ),
-    )
-}
-
-/// The keel stopped it: its mark, so nothing retries around it, and the
-/// owner's card.
-///
-/// **The mark is unconditional and the card is guarded** (theseus-1eemp). The
-/// mark is what stops the next attempt, so it is written whatever the daemon
-/// looks like; the card is a post on the operator's lane, and that lane is the
-/// owner's DM, so with no DM bound it has nowhere to be delivered. It would
-/// not be refused either: `Outbox::refuse_unbound` exempts `OPERATOR_TARGET`
-/// by name (`outbox.rs:1017`), so an unguarded card **pends** against a place
-/// that will never resolve - a post that is neither delivered nor failed, and
-/// so counted in nothing. The same guard the rest of the self loop already
-/// takes (`backlog::start::stage_self_digest`, `told_where_it_reports`, and
-/// `folded_add_ended` on the note) is the one taken here.
-fn keel(
-    core: &Core,
-    place: &Place,
-    tc: &TurnCtx<'_>,
-    a: &mut Attempt<'_>,
-) -> Result<(String, Value), String> {
-    a.stopped_at = Some(PUSH);
-    let mut notice = String::new();
-    if let Err(e) = std::fs::write(keel_mark(place, &a.tree), &a.tree.branch) {
-        core.tools
-            .self_pr
-            .failed_keel_holds
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(tree::slug(&a.i.item));
-        tracing::warn!(error = %e, "self-pr: could not persist the keel hold");
-        notice = format!(
-            " It could not persist the keel hold ({e}); it holds only until the daemon restarts."
-        );
-    }
-    if !core.runner.place_rule.owner_dm_bound() {
-        // Nothing retries around it either way: the mark above is written
-        // first and is what holds the branch.
-        return Ok(said(
-            a,
-            &format!(
-                "It stopped at the keel and waits for the owner's word; no DM is \
-             bound, so no card was posted.{notice}"
-            ),
-        ));
-    }
-    let mut text = keel_text(
-        &a.tree.branch,
-        &a.i.item,
-        a.report.as_deref().unwrap_or("none"),
-    );
-    text.push_str(&notice);
-    let card = (|| -> anyhow::Result<()> {
-        let body = json!({"kind": "self_keel", "text": text});
-        let (post, frame) = core.outbox.stage_to_operator(Some(tc.session_id), body)?;
-        core.store.append(&frame)?;
-        core.outbox.posted(&post);
-        Ok(())
-    })();
-    if let Err(e) = card {
-        tracing::warn!(error = %format!("{e:#}"), "self-pr: the keel card was not posted");
-    }
-    Ok(said(
-        a,
-        &format!("It stopped at the keel: the owner's card asks for an answer.{notice}"),
-    ))
-}
-
 /// The result the model reads: the gate's verdict and where to look.
 fn said(a: &Attempt<'_>, after: &str) -> (String, Value) {
     let g = a.gate.as_ref();
@@ -1260,10 +1166,6 @@ fn cost_usd(tc: &TurnCtx<'_>) -> f64 {
 
 fn report_path(p: &Place, branch: &str) -> PathBuf {
     p.reports().join(format!("{}.md", branch.replace('/', "-")))
-}
-
-fn keel_mark(p: &Place, t: &Tree) -> PathBuf {
-    p.trees().join(format!("{}.keel", t.slug))
 }
 
 /// The frozen report (seam S4): written once, read-only, scrubbed.

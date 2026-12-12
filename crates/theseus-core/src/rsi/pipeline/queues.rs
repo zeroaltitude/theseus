@@ -10,7 +10,7 @@
 //!   owner, or that started within the grace (its turn not begun yet);
 //! - **reviewing**: green branches not joined, held or reviewed at their
 //!   head; **joining**: those whose review passed;
-//! - **held**: out of the pipeline, the owner's: parked or keel-marked
+//! - **held**: out of the pipeline, the owner's: parked, set aside, or a mint that asks
 //!   items (`waiting_human`), and branches a join stopped and holds;
 //! - and the moves a tick makes: proposed items rejected twice (`parking`: dropped with a notice,
 //!   theseus-o1h3f.6),
@@ -468,7 +468,7 @@ fn branches(q: &mut Queues, seen: &Seen, by_id: &HashMap<&str, &TaskRecord>) {
 }
 
 /// Failed or done items whose trees are still on disk, but for those whose
-/// branch waits on a review, a join or the owner (or a keel mark).
+/// branch waits on a review, a join or the owner.
 fn closed(q: &mut Queues, tasks: &[TaskRecord], place: &Place) {
     let waiting: Vec<&str> = [&q.reviewing, &q.joining, &q.held, &q.joined]
         .into_iter()
@@ -481,14 +481,29 @@ fn closed(q: &mut Queues, tasks: &[TaskRecord], place: &Place) {
         .filter(|t| !waiting.contains(&t.id.as_str()))
         .filter(|t| {
             let slug = tree::slug(&t.id);
-            (tree::find(place, &t.id).is_some()
+            tree::find(place, &t.id).is_some()
                 || place.targets().join(&slug).exists()
-                || place.builders().join(&slug).exists())
-                && !place.trees().join(format!("{slug}.keel")).exists()
+                || place.builders().join(&slug).exists()
         })
         .map(entry)
         .collect();
     q.closed = closed;
+}
+
+/// Why an item waits for the owner (`waiting_human`), in the view's words: rejected twice, a mint that would need the
+/// network or a secret, or his own word (a set-aside). Nothing waits for a keel mark (issue 111).
+fn held_why(t: &TaskRecord) -> &'static str {
+    let last = (t.evidence.iter().rev())
+        .find(|v| v.identity.starts_with("parked:") || v.identity.starts_with("owner-card:"));
+    match last {
+        Some(v) if v.identity.starts_with("parked:") => {
+            "rejected twice: it waits for the owner's word"
+        }
+        Some(_) => {
+            "a minted tool that would need the network or a secret: it waits for the owner's word"
+        }
+        None => "it waits for the owner's word",
+    }
 }
 
 /// In-progress items that no queue holds: an item shows as in progress for as long as its
@@ -638,16 +653,7 @@ impl Core {
                 }
                 TaskState::WaitingHuman => {
                     let mut e = entry(t);
-                    e.why = Some(
-                        t.evidence
-                            .iter()
-                            .rev()
-                            .find(|v| v.identity.starts_with("parked:"))
-                            .map_or("held at the keel: it waits for the owner's word", |_| {
-                                "rejected twice: it waits for the owner's word"
-                            })
-                            .into(),
-                    );
+                    e.why = Some(held_why(t).into());
                     if self.set_aside(place, t, &mut e) {
                         // A build the owner set aside stops, as a dropped one does.
                         q.dropped.push(e.clone());

@@ -1,14 +1,17 @@
-//! The keel mark: an item whose likely fix touches a class the owner keeps
-//! for their own yes is filed with the class named, and never starts. It
-//! waits (`waiting_human`), and the rest of the queue goes on. The classes
-//! (the owner's decision of 2026-10-09): tests, budgets or ceilings loosened;
-//! sealed holdout sets; one-way store format bumps; security, policy,
-//! secret, permission and IAM changes; the spend limits; the kill switch.
+//! The keel mark: an item whose likely fix touches a protected class is filed
+//! with the class named. Since issue 111 (the owner, 2026-12-12: nothing the
+//! loop does is "not allowed" but its promotion to main and live) the mark
+//! holds nothing: the item starts like any other, and the class is a label the
+//! night's note and the item carry. The owner's one gate is the publish card at
+//! the join, which names every protected thing the change actually touches. The
+//! classes (the owner's decision of 2026-10-09): tests, budgets or ceilings
+//! loosened; sealed holdout sets; one-way store format bumps; security,
+//! policy, secret, permission and IAM changes; the spend limits; the kill switch.
 //!
 //! The mark is read from the cause's key, a table of prefixes and words, by
 //! code that guesses nothing about what a fix would be: a cause the table
-//! does not name is unmarked, and the keel guard (the gate's first phase)
-//! still fails any branch that loosens a test, budget or ceiling.
+//! does not name is unmarked, and the card names what the change touches
+//! whatever the mark said.
 
 /// The class that holds a cause for the owner, if any.
 pub fn class_of(key: &str) -> Option<&'static str> {

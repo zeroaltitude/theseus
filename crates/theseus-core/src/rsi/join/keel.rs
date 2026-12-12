@@ -1,7 +1,9 @@
-//! The join's keel check (theseus-pw1q.9): before a self branch joins, its
-//! change against main is classified, and anything in the hard keel stops at
-//! the owner's card and waits. The classes are one table, [`CLASSES`], each
-//! a set of path patterns; beside them three that read the diff itself:
+//! The join's keel check (theseus-pw1q.9; issue 111): before a self branch is offered to the owner,
+//! its change against main is classified, and every protected thing it touches is named, whole, on
+//! the one card he answers (`publish`). Nothing here holds a branch: the owner's yes to that card is
+//! the gate, and main's keel guard on the merge takes his DM press as its acknowledgement for that
+//! head and no other (`tree::KeelRange::Pressed`). The classes are one table, [`CLASSES`], each a set
+//! of path patterns; beside them those that read the diff itself:
 //!
 //! - `keel-guard`: main's `scripts/keel-guard.py` (when main has one) finds
 //!   an erosion in the range: a test removed or loosened, a budget, cap or
@@ -14,20 +16,13 @@
 //!   or changes the version or source of (`super::dependencies`, issue 20), listed
 //!   one to a line on the card.
 //!
-//! A `"self"` principal never answers the card: the card is a post to the
-//! owner's DM, and nothing in the join reads an answer to it. A branch held
-//! at the keel is never retried at that head.
-//!
 //! [`CLASSES`] holds every file main's keel guard holds in its `KEEL_FILES`
 //! and `KEEL_PREFIXES`, and `every_file_the_keel_guard_holds_is_in_a_class`
 //! reads the guard's own source to prove it. The two lists are not the same
-//! check and neither replaces the other: the guard judges a *line* and a
-//! branch may ack its finding with a `Keel:` trailer, while a class is a
-//! *path* and nothing a branch writes clears it. So a file the guard holds
-//! and no class named would reach main behind the branch's own ack, which is
-//! what theseus-ozplq found: the data rule's files were in `KEEL_FILES` and
-//! in no class. The test is the one source the two keep: a path added to the
-//! guard with no class to hold it fails the gate.
+//! check and neither replaces the other: the guard judges a *line*, a class a
+//! *path*, and both are named on the card. So a file the guard holds is always
+//! said to the owner by name, even where its change is no finding of the guard
+//! (theseus-ozplq found the data rule's files in `KEEL_FILES` and in no class).
 
 use std::path::Path;
 
@@ -88,6 +83,26 @@ pub const CLASSES: &[Class] = &[
             "crates/theseus-core/src/config_change/press.rs",
             "crates/theseus-core/src/rpc/press_card.rs",
         ],
+    },
+    Class {
+        name: "approvals",
+        why: "who answers a card and how: answers, proofs, grants and trust",
+        paths: &[
+            "crates/theseus-core/src/rpc/confirms.rs",
+            "crates/theseus-core/src/rpc/answer.rs",
+            "crates/theseus-core/src/rpc/chat_answer.rs",
+            "crates/theseus-core/src/rpc/grants.rs",
+            "crates/theseus-core/src/rpc/owner_proof.rs",
+            "crates/theseus-core/src/rpc/proof_gate.rs",
+            "crates/theseus-core/src/rpc/project_trust.rs",
+            "crates/theseus-core/src/owner_proof/**",
+            "crates/theseus-core/src/config_change/wall.rs",
+        ],
+    },
+    Class {
+        name: "packs",
+        why: "Jev's judge packs: the questions and bars that judge a call",
+        paths: &["crates/theseus-judge/packs/*.toml"],
     },
     Class {
         name: "aws-iam",
@@ -188,6 +203,8 @@ pub const STORE_FORMAT: &str = "store-format";
 pub const SPEND_KEY: &str = "spend-key";
 /// A package a lock file gained, lost or changed (`super::dependencies`).
 pub const DEPENDENCY: &str = "dependency";
+/// A config default or a line of the config's template, other than a spend key (issue 111).
+pub const DEFAULT: &str = "config-default";
 
 /// The config files a spend key lives in.
 const CONFIG_PATHS: &[&str] = &[
@@ -205,7 +222,15 @@ const SPEND_WORDS: &[&str] = &[
     "runaway",
 ];
 
-/// One reason the join waits for the owner.
+/// Whether a changed line of `file` may change a config default: any line of the config's code or its template
+/// that is not a spend key's (those are [`SPEND_KEY`]'s). Conservative on purpose (issue 111's review): a default's
+/// value can change on a line that names no default (`Posture::Approve` in a `default_*` body), so every changed line
+/// of the config counts. Read for the card alone, and said once a file: a change of this class is named, never held.
+fn is_default(file: &str, text: &str) -> bool {
+    !text.trim().is_empty() && CONFIG_PATHS.iter().any(|p| matches(p, file))
+}
+
+/// One protected thing a change touches: named on the owner's card.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Hit {
     pub class: String,
@@ -287,9 +312,16 @@ pub fn classify(paths: &[String], diff: &str) -> Vec<Hit> {
                 class: SPEND_KEY.into(),
                 at: at(),
             });
+        } else if is_default(&file, text) {
+            hits.push(Hit {
+                class: DEFAULT.into(),
+                at: format!("{file} (the config's code or template)"),
+            });
         }
     }
-    hits.dedup();
+    // Each once, in the order first seen: a file's every changed line names its config class once.
+    let mut seen = std::collections::HashSet::new();
+    hits.retain(|h| seen.insert((h.class.clone(), h.at.clone())));
     hits
 }
 
@@ -358,19 +390,13 @@ pub fn keel_guard(p: &Place, dir: &Path, main: &str, base: &str, head: &str) -> 
             }])
         }
     };
-    if o.status.success() {
-        return Ok(Vec::new());
-    }
     let out = String::from_utf8_lossy(&o.stdout);
-    let mut hits: Vec<Hit> = out
-        .lines()
-        .filter(|l| !l.trim().is_empty())
-        .take(20)
-        .map(|l| Hit {
-            class: KEEL_GUARD.into(),
-            at: l.trim().to_string(),
-        })
-        .collect();
+    // Every finding, acknowledged or not, never the first twenty: the card names each (issue 111). A finding a
+    // signed `Keel:` trailer acknowledged is still a protected thing the change touches.
+    let mut hits = guard_hits(&out);
+    if o.status.success() {
+        return Ok(hits);
+    }
     if hits.is_empty() {
         hits.push(Hit {
             class: KEEL_GUARD.into(),
@@ -382,6 +408,146 @@ pub fn keel_guard(p: &Place, dir: &Path, main: &str, base: &str, head: &str) -> 
         });
     }
     Ok(hits)
+}
+
+/// The findings main's guard printed (`--quiet`): each open one (`  <path>:<line>: <rule>: …`, under its heading)
+/// and each a signed trailer acknowledged (`keel: acked: …`), the latter marked so. Its headings, its words on how to
+/// ack and its refusals of an ack are not findings; a guard that printed none of these but failed is said by the
+/// caller in its own words.
+fn guard_hits(out: &str) -> Vec<Hit> {
+    let hit = |at: String| Hit {
+        class: KEEL_GUARD.into(),
+        at,
+    };
+    let mut hits = Vec::new();
+    for l in out.lines() {
+        let t = l.trim();
+        if let Some(f) = t.strip_prefix("keel: acked: ") {
+            hits.push(hit(format!("{f} [acknowledged by a signed Keel: trailer]")));
+        } else if is_finding(t) && finding_rule(t).is_some() {
+            hits.push(hit(t.to_string()));
+        }
+    }
+    hits
+}
+
+/// The rule of a finding line, `<path>:<line>: <rule>: <old> -> <new>`, when it names one of the guard's rules.
+fn finding_rule(t: &str) -> Option<&str> {
+    let (place, rest) = t.split_once(": ")?;
+    let (_, line) = place.rsplit_once(':')?;
+    line.parse::<u64>().ok()?;
+    let (rule, _) = rest.split_once(": ")?;
+    rule_words(rule).map(|_| rule)
+}
+
+/// A keel guard rule, in the owner's words.
+fn rule_words(rule: &str) -> Option<&'static str> {
+    Some(match rule {
+        "test-removed" => "a test removed",
+        "test-ignored" => "a test switched off",
+        "assert-removed" => "a test's assertion removed",
+        "assert-weakened" => "a test's assertion loosened",
+        "allow-added" => "a lint allowed",
+        "budget-raised" => "a bench budget raised",
+        "cap-raised" => "a spend or loop cap raised",
+        "ceiling-raised" => "a ceiling raised (file sizes, retries, timeouts)",
+        "ci-loosened" => "CI loosened",
+        "keel-file" => "the keel's own files changed",
+        "sealed-reach" => "code that names the sealed exam set",
+        "locked-flow" => "the locked Discord task flow changed",
+        "owner-reach" => "who may act as the owner, or from where, changed",
+        _ => return None,
+    })
+}
+
+/// One keel guard line in the owner's words: `<path>:<line>: <rule>: <old> -> <new>` as `- <rule in
+/// words>: <path>:<line> (<old> -> <new>)`; a line of no finding (the guard could not run) as it is.
+fn guard_line(at: &str) -> String {
+    let finding = at.split_once(": ").and_then(|(place, rest)| {
+        let (rule, change) = rest.split_once(": ")?;
+        Some((place, rule_words(rule)?, change))
+    });
+    match finding {
+        Some((place, words, change)) => format!("- {words}: {place} ({change})\n"),
+        None => format!("- {at}\n"),
+    }
+}
+
+/// Whether a line main's guard printed is a finding, as opposed to its heading or its words about
+/// how to ack one (`keel: …`, `Keel: <rule> …`).
+fn is_finding(at: &str) -> bool {
+    !(at.starts_with("keel:") || at.starts_with("Keel:"))
+}
+
+/// Every protected thing `hits` names, in plain words, whole: never cut (issue 111). Empty for none.
+/// Grouped by class, each class's paths in one list and each of main's keel guard findings on a line
+/// of its own.
+pub fn card_lines(hits: &[Hit]) -> String {
+    let mut out = String::new();
+    let mut classes: Vec<&str> = hits.iter().map(|h| h.class.as_str()).collect();
+    classes.sort_unstable();
+    classes.dedup();
+    for class in classes {
+        let at: Vec<&str> = (hits.iter())
+            .filter(|h| h.class == class)
+            .map(|h| h.at.as_str())
+            .collect();
+        match class {
+            KEEL_GUARD => {
+                let found: Vec<&&str> = at.iter().filter(|a| is_finding(a)).collect();
+                let said = match found.is_empty() {
+                    true => at.iter().collect::<Vec<_>>(),
+                    false => found,
+                };
+                out.push_str("Tests, budgets, caps and ceilings (main's keel guard):\n");
+                for a in said {
+                    out.push_str(&guard_line(a));
+                }
+            }
+            STORE_FORMAT => {
+                out.push_str("The store's format number (a one-way bump: an older build cannot read the store after it):\n");
+                for a in at {
+                    out.push_str(&format!("- {a}\n"));
+                }
+            }
+            DEFAULT => {
+                out.push_str("Config defaults (what every install runs with):\n");
+                for a in at {
+                    out.push_str(&format!("- {a}\n"));
+                }
+            }
+            SPEND_KEY => {
+                out.push_str("Spend limits and their defaults:\n");
+                for a in at {
+                    out.push_str(&format!("- {a}\n"));
+                }
+            }
+            DEPENDENCY => {
+                out.push_str("Packages the build pulls in:\n");
+                for a in at {
+                    out.push_str(&format!("- {a}\n"));
+                }
+            }
+            SEALED => {
+                out.push_str(&format!("The sealed exam set's code: {}\n", at.join(", ")));
+            }
+            name => {
+                let why = (CLASSES.iter())
+                    .find(|c| c.name == name)
+                    .map_or(name, |c| c.why);
+                out.push_str(&format!("{} ({name}): {}\n", capital(why), at.join(", ")));
+            }
+        }
+    }
+    out
+}
+
+fn capital(s: &str) -> String {
+    let mut c = s.chars();
+    match c.next() {
+        Some(f) => f.to_uppercase().chain(c).collect(),
+        None => String::new(),
+    }
 }
 
 #[cfg(test)]
@@ -683,6 +849,57 @@ mod tests {
         assert_eq!(
             classes(&["crates/theseus-store/src/store.rs"], diff),
             ["store-format"]
+        );
+    }
+
+    /// Every finding main's guard printed is named, an acknowledged one too, marked so; its headings, its words on
+    /// how to ack and a refused ack are not findings (issue 111's review).
+    #[test]
+    fn every_guard_finding_is_named_acknowledged_or_not() {
+        let out = "keel: acked: tests/a.rs:3: test-removed: fn a -> (gone)\n\
+                   keel: refused the ack `Keel: x` on 1234567890: not a rule\n\
+                   keel: 1 erosions of a test, a budget or a ceiling (a branch, abc):\n\
+                   \x20 scripts/long-files.txt:2: ceiling-raised: 3000 -> 3200\n\
+                   keel: each passes only with the owner's yes: …\n\
+                   \x20 Keel: ceiling-raised scripts/long-files.txt — <why>\n";
+        let hits = guard_hits(out);
+        let at: Vec<&str> = hits.iter().map(|h| h.at.as_str()).collect();
+        assert_eq!(
+            at,
+            [
+                "tests/a.rs:3: test-removed: fn a -> (gone) [acknowledged by a signed Keel: trailer]",
+                "scripts/long-files.txt:2: ceiling-raised: 3000 -> 3200",
+            ]
+        );
+        let said = card_lines(&hits);
+        assert!(
+            said.contains("- a test removed: tests/a.rs:3 (fn a -> (gone) [acknowledged"),
+            "{said}"
+        );
+        assert!(
+            said.contains(
+                "- a ceiling raised (file sizes, retries, timeouts): scripts/long-files.txt:2"
+            ),
+            "{said}"
+        );
+    }
+
+    /// A config default's value can change on a line that names no default: every changed line of the config's code
+    /// or template is disclosed, once a file, beside the spend keys (issue 111's review).
+    #[test]
+    fn a_change_to_a_config_default_is_named_once_a_file() {
+        let diff = "--- a/crates/theseus-core/src/config/mcp_server.rs\n+++ b/crates/theseus-core/src/config/mcp_server.rs\n-    Posture::Approve\n+    Posture::Notify\n";
+        let hits = classify(
+            &["crates/theseus-core/src/config/mcp_server.rs".into()],
+            diff,
+        );
+        assert_eq!(
+            hits,
+            [Hit {
+                class: DEFAULT.into(),
+                at: "crates/theseus-core/src/config/mcp_server.rs (the config's code or template)"
+                    .into(),
+            }]
         );
     }
 

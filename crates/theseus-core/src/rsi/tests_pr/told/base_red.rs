@@ -1,7 +1,7 @@
 //! A red that is main's, not the branch's (issue 80), through `self.propose_change`: a suite whose failures a test the
 //! change cannot reach also has on the unmodified base, in the same words, is green over a known base red; a branch that
 //! adds a failure of its own, or fails the same test in other words, is red as before, and a failure the change reaches
-//! is never run on the base.
+//! is run again alone (issue 112) but never run on the base.
 //!
 //! The harness is the second look's (`super::second_look`): a stand-in gate and a stand-in `cargo`, which answers a
 //! run in a base tree (a directory under `self/base`) from `base.log`, and any other run from `rerun.log`.
@@ -32,6 +32,16 @@ fn red(fails: &[(&str, &str, &str, &str)], base: &str, base_status: i32) -> (Rig
     std::fs::write(s.path.join("base.log"), base).unwrap();
     std::fs::write(s.path.join("base.status"), base_status.to_string()).unwrap();
     (r, sid, s)
+}
+
+/// The base run's arguments alone: the `cargo` lines of the runs made in a base tree.
+fn base_args(s: &Scratch) -> Vec<String> {
+    let read = |f: &str| std::fs::read_to_string(s.path.join(f)).unwrap_or_default();
+    let (args, dirs) = (read("cargo.args"), read("cargo.dirs"));
+    (args.lines().zip(dirs.lines()))
+        .filter(|(_, d)| d.contains("/self/base/"))
+        .map(|(a, _)| a.to_string())
+        .collect()
 }
 
 fn rows_of(r: &Rig, kind: &str) -> Vec<Value> {
@@ -99,7 +109,7 @@ async fn a_branch_that_adds_a_failure_is_red_as_before_and_the_base_red_is_named
     r.open_and_edit(&sid, "crates/a/src/lib.rs").await;
     let said = r.turn(&sid, WIRE, propose()).await;
     assert!(said.contains("the gate is red"), "{said}");
-    let asked = std::fs::read_to_string(s.path.join("cargo.args")).unwrap();
+    let asked = base_args(&s).join("\n");
     assert!(
         asked.contains("job::tests::flaky") && !asked.contains("broken_by_a"),
         "{asked}"
@@ -163,10 +173,7 @@ async fn a_failure_the_change_reaches_is_never_run_on_the_base() {
     r.open_and_edit(&sid, "crates/a/src/lib.rs").await;
     let said = r.turn(&sid, WIRE, propose()).await;
     assert!(said.contains("the gate is red"), "{said}");
-    assert_eq!(
-        runs(&s, "cargo.args"),
-        0,
-        "nothing ran, on the base or elsewhere"
-    );
+    assert_eq!(runs(&s, "cargo.args"), 1, "run again alone (issue 112)");
+    assert!(base_args(&s).is_empty(), "never on the base");
     assert!(rows_of(&r, "self.base.red").is_empty());
 }

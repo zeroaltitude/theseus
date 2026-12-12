@@ -25,7 +25,7 @@ pub struct Paths {
     pub tree: Option<PathBuf>,
     pub keel: Vec<String>,
     /// The tree is one of the loop's own item trees (`Watch::paths`): a keel file changed there
-    /// is recorded, not told, since the keel guard and the owner's signed acknowledgement hold it
+    /// is recorded, not told, since the owner's publish card names it and main's keel guard judges it
     /// at the join (issue 100). A phase tree, the base's tree, the clone or any other tree is not.
     pub item: bool,
 }

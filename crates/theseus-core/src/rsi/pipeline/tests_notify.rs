@@ -294,10 +294,10 @@ async fn starts_past_the_cap_are_counted_in_the_note() {
     assert!(r.core.folded_read().is_empty(), "all told");
 }
 
-/// A note that waits for the owner's word is never folded: the night's keel
-/// card posts at once as an action, and carries the waiting starts with it.
+/// A keel-marked filing is told in the night's note, with the waiting starts, and waits for nobody
+/// (issue 111): the note says the publish card will name what it touches, never that it waits.
 #[tokio::test]
-async fn a_note_that_waits_for_the_owner_posts_at_once_with_the_waiting_starts() {
+async fn a_keel_marked_filing_is_told_with_the_waiting_starts_and_waits_for_nobody() {
     let r = rig_with(1, 30.0);
     bind_dm(&r);
     let t = r.tick().await;
@@ -316,7 +316,9 @@ async fn a_note_that_waits_for_the_owner_posts_at_once_with_the_waiting_starts()
     r.core.backlog_night(t0 + 4 * 3_600_000).unwrap();
     let said = lines(&r);
     assert_eq!(said.len(), 1, "{said:?}");
-    assert!(said[0].contains("waiting for your word"), "{}", said[0]);
+    assert!(said[0].contains("in a keel class"), "{}", said[0]);
+    assert!(!said[0].contains("waiting for your word"), "{}", said[0]);
+    assert!(!said[0].contains("waits for your word"), "{}", said[0]);
     assert!(said[0].contains(&t.started[0]), "{}", said[0]);
 }
 
@@ -388,10 +390,10 @@ async fn an_item_two_reviews_rejected_is_dropped_with_both_findings() {
     assert_eq!(r.rows("self.pipeline.parked").len(), 1, "not dropped again");
 }
 
-/// The keel holds on the paths this row loosened: a cause in a keel class
-/// is still filed `waiting_human` and the pipeline never starts it.
+/// A cause in a keel class is filed `proposed`, keeps its mark, and the pipeline starts it like any
+/// other (issue 111): the owner's one gate is the publish card at the join.
 #[tokio::test]
-async fn a_keel_class_cause_still_waits_for_the_owner_and_never_starts() {
+async fn a_keel_class_cause_is_marked_and_starts_like_any_other() {
     let r = rig_with(3, 30.0);
     let t0 = theseus_protocol::now_unix_ms();
     for i in 0..2u64 {
@@ -407,12 +409,64 @@ async fn a_keel_class_cause_still_waits_for_the_owner_and_never_starts() {
     let night = r.core.backlog_night(t0 + 4 * 3_600_000).unwrap();
     assert_eq!(night.waiting.len(), 1, "{night:?}");
     let marked = night.waiting[0].clone();
-    assert_eq!(r.state(&marked), TaskState::WaitingHuman);
-    for _ in 0..3 {
-        let t = r.tick().await;
-        assert!(!t.started.contains(&marked), "{t:?}");
+    assert_eq!(r.state(&marked), TaskState::Proposed);
+    // In the order the pipeline starts from, as any item is, and never among those it holds.
+    let view = r.view();
+    assert!(
+        view.ready.iter().any(|e| e.item == marked),
+        "ready like any other: {:?}",
+        view.ready
+    );
+    assert!(
+        !view.held.iter().any(|e| e.item == marked),
+        "{:?}",
+        view.held
+    );
+    r.tick().await;
+    assert_ne!(r.state(&marked), TaskState::WaitingHuman);
+}
+
+/// An item an older build filed waiting for its keel mark is put back in the order by the next night,
+/// with evidence saying why, and the mark stays (issue 111).
+#[tokio::test]
+async fn an_item_held_only_by_its_keel_mark_is_released_by_the_next_night() {
+    let r = rig_with(3, 30.0);
+    let t0 = theseus_protocol::now_unix_ms();
+    for i in 0..2u64 {
+        let mut row = LedgerRow::named(
+            "approval.refused",
+            None,
+            None,
+            json!({"act": "self.resume", "who": "discord:1", "why": "not the owner"}),
+        );
+        row.at_unix_ms = t0 + (1 + i) * 3_600_000;
+        r.core.store.append_ledger(&row).unwrap();
     }
+    let night = r.core.backlog_night(t0 + 4 * 3_600_000).unwrap();
+    let marked = night.waiting[0].clone();
+    // As a build before issue 111 left it: waiting for the owner's word, for its mark alone.
+    let mut t = crate::task_graph::get(&r.core.store, &marked)
+        .unwrap()
+        .unwrap();
+    t.state = TaskState::WaitingHuman;
+    t.version += 1;
+    r.core
+        .store
+        .append(&[crate::task_graph::record(&t).unwrap()])
+        .unwrap();
     assert_eq!(r.state(&marked), TaskState::WaitingHuman);
+    r.core.backlog_night(t0 + 28 * 3_600_000).unwrap();
+    assert_ne!(r.state(&marked), TaskState::WaitingHuman);
+    let t = crate::task_graph::get(&r.core.store, &marked)
+        .unwrap()
+        .unwrap();
+    assert!(
+        t.evidence
+            .iter()
+            .any(|e| e.identity == crate::rsi::backlog::RELEASED),
+        "{:?}",
+        t.evidence
+    );
 }
 
 /// A head a join returned for a conflict with main joins nothing and holds nobody (the item is

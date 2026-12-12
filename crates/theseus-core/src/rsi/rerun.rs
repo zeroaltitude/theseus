@@ -15,42 +15,48 @@
 //! abort is about one working copy, something wrote in it while its gate ran, not about the
 //! machine). The re-runs inside the bound are free.
 //!
-//! **A red suite's failures, once more**, when and only when all of this holds:
+//! **A red suite's failures, alone** (issue 112; the owner, 2026-12-12: builds must stop failing for
+//! reasons that are not theirs), when and only when all of this holds:
 //!
 //! - the gate failed in its suite phase and nowhere else (a build, clippy or keel failure is the
 //!   code's, and the phases after a failed suite did not run, so the join's own gate on the merge
 //!   is what finally judges them);
-//! - the suite's log reads whole: one summary, every failed test named by a `FAIL` line, the count
-//!   of those lines the summary's, and no timeout, signal or leak line;
-//! - **every failed test is outside what the change reaches** (`reach`: the workspace's own
-//!   dependency graph, read from the manifests, and inside a package the change edits, the test's
-//!   own module and what it is named for, conservatively: when in doubt it is inside);
-//! - those tests, alone, pass when run again (`tree::rerun_tests`), all of them.
+//! - the suite's log reads whole: one summary, every failed or timed-out test named by its own
+//!   status line (`FAIL`, `TIMEOUT`, a signal, `LEAK-FAIL`), the count of those names the summary's
+//!   failed and timed out together, and no test that could not be executed. A `LEAK` line is a test
+//!   that passed, and the summary's `(N slow, N leaky)` is read, not refused: before issue 112 either
+//!   made a log unreadable, so most reds never had a second look;
+//! - at most [`MAX_RERUN`] tests failed: more is no flake, and the red stands;
+//! - those tests, run again ALONE (only they, one at a time, `--test-threads 1`, in the gate's own
+//!   build), all pass.
 //!
-//! Then the build goes on as green, and the row says which tests were run again, so a flaky test
-//! is shown and not hidden. Anything else is red as today, on the first time: a failed test the
-//! change can reach is never run again.
+//! Then the build goes on as green over a recorded flake: the row and the report name each test, so a
+//! flaky test is shown and not hidden, and the night files it as an item to fix. A test that fails
+//! again alone is red, and goes on to the base-red look (`base_red`), as before. Before issue 112 a
+//! test the change could reach was never run again; now it is, since "alone" is the question a flake
+//! answers whoever wrote the test, and the record names it either way.
 //!
 //! The log is the branch's own output, so it is read as untrusted: a test can print any line. A
-//! forged `FAIL` line can only add a name, and a surplus name fails the count against the real
-//! summary; a test the change reaches that really failed always has its own real line. Names are
-//! checked against a plain alphabet before they go into a filter. A change written to game this
-//! reading is still met by the join's gate on the merge, which runs the whole suite again.
+//! forged status line can only add a name, and a surplus name fails the count against the real
+//! summary; a test that really failed always has its own real line. Names are checked against a plain
+//! alphabet before they go into a filter. A change written to game this reading is still met by the
+//! join's gate on the merge, which runs the whole suite again.
 //!
-//! **The join's gate gets the same second look** (issue 20: a test of main's that fails by chance
-//! held a good change for the owner), by the same function, with one difference in what it reads:
-//! the join's tree is a merge, so the change is what the merge brings to the main it was made on
-//! (`base`), not a diff against a ref. Same tree, same view, same rules above, and a gate that
-//! passes this way is recorded as having passed on a second look. A keel stop, a build or clippy
-//! failure and an aborted check are not given one.
+//! **The join's gate gets the same look** (issue 20: a test of main's that fails by chance held a good
+//! change for the owner), by the same function. The join's tree is a merge, so a base red is read
+//! against the main it was made on (`base`). A keel stop, a build or clippy failure and an aborted
+//! check are not given one.
 
 use std::path::Path;
 
-use super::reach;
 use super::tree::{self, GateRun, Place, Tree, Verdict};
 
 /// How many more times an aborted check is run: three runs in all.
 pub const ABORT_RERUNS: u32 = 2;
+
+/// The most failed tests a red suite may have and still be run again alone (issue 112): more is no
+/// flake, and the gate is red.
+pub const MAX_RERUN: usize = 10;
 
 /// One failed test, as nextest names it: its binary id and its path.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -79,22 +85,37 @@ pub(super) fn plain(s: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | ':' | '-' | '.' | '/'))
 }
 
-/// The counts of a nextest summary line (`Summary [ 4.1s] 213 tests run: 212 passed (1 slow), 1
-/// failed, 0 skipped`): how many ran, passed and failed. None when the line says anything else
-/// (a timeout, a leak): this reads only the plainest.
+/// The counts of a nextest summary line (`Summary [ 4.1s] 213 tests run: 212 passed (3 slow, 1 leaky),
+/// 1 failed, 1 timed out, 0 skipped`): how many ran, passed, and failed or timed out together. A
+/// parenthesis (`(N slow, N leaky)`) qualifies the passed count and is read past. None when the line
+/// says anything else: this reads only the plain counts.
 pub(super) fn summary(line: &str) -> Option<(u64, u64, u64)> {
     let rest = line.trim().strip_prefix("Summary [")?;
     let (_, rest) = rest.split_once(']')?;
     let (ran, counts) = rest.trim().split_once(':')?;
     let ran: u64 = ran.split_whitespace().next()?.parse().ok()?;
+    // The parentheses' own commas are not the counts'.
+    let mut plain = String::new();
+    let mut depth = 0u32;
+    for c in counts.chars() {
+        match c {
+            '(' => depth += 1,
+            ')' => depth = depth.checked_sub(1)?,
+            c if depth == 0 => plain.push(c),
+            _ => {}
+        }
+    }
+    if depth != 0 {
+        return None;
+    }
     let (mut passed, mut failed) = (0, 0);
-    for part in counts.split(',') {
-        let part = part.split('(').next()?.trim();
+    for part in plain.split(',') {
+        let part = part.trim();
         let (n, what) = part.split_once(' ')?;
         let n: u64 = n.parse().ok()?;
         match what.trim() {
             "passed" => passed = n,
-            "failed" => failed = n,
+            "failed" | "timed out" => failed += n,
             "skipped" => {}
             _ => return None,
         }
@@ -116,10 +137,18 @@ pub(super) fn last_run(log: &str) -> &str {
     &log[at..]
 }
 
-/// Whether a line is a status nextest gives a test that this does not read as a plain failure.
+/// Whether a line is a status nextest gives a test that this does not read: a test that could not be
+/// executed at all. A timeout, a signal and a leak that failed are failures, named ([`failure_word`]);
+/// a plain `LEAK` is a test that passed.
 pub(super) fn odd(line: &str) -> bool {
     let word = line.split_whitespace().next().unwrap_or_default();
-    word == "TIMEOUT" || word == "EXECFAIL" || word.starts_with("SIG") || word.starts_with("LEAK")
+    word == "EXECFAIL"
+}
+
+/// Whether `word`, a status line's first, is a failed test's: `FAIL`, `TIMEOUT`, `LEAK-FAIL`, or a
+/// signal (`SIGSEGV`, `SIGABRT`, …).
+pub(crate) fn failure_word(word: &str) -> bool {
+    matches!(word, "FAIL" | "TIMEOUT" | "LEAK-FAIL") || word.starts_with("SIG")
 }
 
 /// The failed tests of a suite's log, when the log can be read whole: at least one, the count of
@@ -141,7 +170,8 @@ pub fn suite_failures(log: &str) -> Option<Vec<Failed>> {
         if odd(line) {
             return None;
         }
-        if !line.starts_with("FAIL [") {
+        let word = line.split_whitespace().next().unwrap_or_default();
+        if !(failure_word(word) && line[word.len()..].trim_start().starts_with('[')) {
             continue;
         }
         let mut words = line.split_whitespace().rev();
@@ -167,7 +197,11 @@ pub fn suite_failures(log: &str) -> Option<Vec<Failed>> {
 pub fn all_passed(log: &str, tests: &[Failed]) -> bool {
     let run = last_run(log);
     let counts = run.lines().rev().find_map(|l| summary(l.trim_start()));
-    !run.lines().any(|l| odd(l.trim()))
+    let bad = |l: &str| {
+        let w = l.split_whitespace().next().unwrap_or_default();
+        odd(l) || failure_word(w)
+    };
+    !run.lines().any(|l| bad(l.trim()))
         && counts == Some((tests.len() as u64, tests.len() as u64, 0))
 }
 
@@ -192,48 +226,25 @@ pub fn failed_in_suite(run: &GateRun) -> Option<Vec<Failed>> {
     suite_failures(&std::fs::read_to_string(&run.log).ok()?)
 }
 
-/// Whether every failed test is outside what the change reaches. Blocking: git and the disk. The
-/// change is read against `base` when one is given (the join's merge, made on that main), else
-/// against `origin/main` from the merge base (a build's own branch).
-fn all_outside(p: &Place, tree: &Tree, failed: &[Failed], base: Option<&str>) -> Option<bool> {
-    let changed = match base {
-        Some(base) => reach::changed_from(p, tree, base),
-        None => reach::changed(p, tree),
-    }
-    .ok()?;
-    let graph = reach::read(&tree.dir).ok()?;
-    Some(
-        failed
-            .iter()
-            .all(|f| reach::apart(&graph, &changed, &f.binary, &f.test, &tree.dir)),
-    )
+/// Whether a red gate failed more tests than are run again alone ([`MAX_RERUN`]): then it is red, and no rescue
+/// follows, neither a run alone nor the base-red look (issue 112: more than ten is no flake).
+pub fn too_many(run: &GateRun) -> bool {
+    failed_in_suite(run).is_some_and(|f| f.len() > MAX_RERUN)
 }
 
-/// The tests a red gate failed on that are run once more and all pass: those, for the row. None
-/// when the red stands: any other cause, a failed test the change can reach or that cannot be
-/// placed, a test that fails again, or a second run that could not be made. `base` is the commit
-/// a merge tree was made on, for the join's gate; a build passes none.
-pub async fn second_look(
-    p: &Place,
-    tree: &Tree,
-    run: &GateRun,
-    base: Option<&str>,
-) -> Option<Vec<Failed>> {
+/// The tests a red gate failed on, run again alone and all passed: those, for the row (a recorded
+/// flake). None when the red stands: any other cause, more than [`MAX_RERUN`] failures, a test that
+/// fails again alone, or a second run that could not be made. Whether the change reaches a test is not
+/// asked (issue 112): the base-red look that follows a red asks it.
+pub async fn second_look(p: &Place, tree: &Tree, run: &GateRun) -> Option<Vec<Failed>> {
     let failed = failed_in_suite(run)?;
-    let (pc, tc, fc, bc) = (
-        p.clone(),
-        tree.clone(),
-        failed.clone(),
-        base.map(str::to_string),
-    );
-    let outside = tokio::task::spawn_blocking(move || all_outside(&pc, &tc, &fc, bc.as_deref()))
-        .await
-        .ok()??;
-    if !outside {
+    if failed.len() > MAX_RERUN {
+        tracing::info!(branch = %tree.branch, tests = failed.len(),
+            "self: more failed than are run again alone; the red stands");
         return None;
     }
     tracing::info!(branch = %tree.branch, tests = failed.len(),
-        "self: the suite's failures are outside what the change reaches; running them once more");
+        "self: the suite's failures are run again alone");
     let (status, log) = tree::rerun_tests(p, tree, &filter(&failed)).await.ok()?;
     let text = read(&log)?;
     (status == Some(0) && all_passed(&text, &failed)).then_some(failed)

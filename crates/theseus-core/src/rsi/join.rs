@@ -120,6 +120,8 @@ mod tests_planted_real;
 #[cfg(test)]
 mod tests_proof_kind;
 #[cfg(test)]
+mod tests_protected;
+#[cfg(test)]
 pub(crate) mod tests_publish;
 #[cfg(test)]
 mod tests_reap;
@@ -399,7 +401,13 @@ fn seen(store: &crate::store::Store) -> Result<Option<Seen>> {
             // for the owner: never tried again. A conflict with main is held
             // the same (this head is never joined) but the item is built
             // again from the new main (theseus-o1h3f.6).
-            "self.join.stopped" if d["numbers"]["held"] == true => {
+            // A hold at the join's own keel check (its `classes`) held a head before the owner was ever
+            // asked; since issue 111 the keel holds nothing there, and the head is asked on its card
+            // like any other.
+            "self.join.stopped"
+                if d["numbers"]["held"] == true
+                    && !(d["phase"] == "keel" && d["numbers"].get("classes").is_some()) =>
+            {
                 out.keel.push((s(d, "branch"), s(d, "head")));
             }
             // The owner's retry lifts the hold as if it had never been made: the head is a
@@ -481,6 +489,9 @@ struct Run<'a> {
     earlier: Vec<unreviewable::Stop>,
     /// What a review that answered `fix` asked to repair (`fix::at_review`).
     asked: Vec<String>,
+    /// How main's gate on the merge judges the keel: the owner's press on a card that named
+    /// protected things, once he gave it for this head (issue 111).
+    keel: super::tree::KeelRange,
     pass: &'a mut Pass,
 }
 
@@ -608,6 +619,7 @@ impl Core {
                     .map(|(_, _, st)| st.clone())
                     .collect(),
                 asked: vec![],
+                keel: super::tree::KeelRange::Main,
                 pass: &mut pass,
             };
             let (verdict, asked) = match mine {

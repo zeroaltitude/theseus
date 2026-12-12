@@ -956,9 +956,6 @@ impl Core {
         w: &mut Write,
     ) -> Result<()> {
         self.end_item_sessions(&e.item, None).await?;
-        if reason != "dropped" && self.tools.self_pr.failed_keel_hold(&e.item) {
-            return Ok(());
-        }
         remove_trees(place, e, reason, w)?;
         // What its build made beside its tree (`orig-<slug>`) goes with it, aside (issue 89).
         self.set_aside_carried(place, e, reason, w)

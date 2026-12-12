@@ -11,6 +11,39 @@ use serde_json::Value;
 
 use super::{rpc, tail, Daemon};
 
+/// How long one `health` try reads for its answer while a test waits for the socket.
+pub const HEALTH_TRY_SECS: u64 = 5;
+
+/// Each thread of process `pid`: its name, its state and the kernel function it waits in, one a line, so a
+/// daemon that took a connection and answered nothing says where it is.
+pub fn threads_of(pid: u32) -> String {
+    let read = |p: std::path::PathBuf| std::fs::read_to_string(p).unwrap_or_default();
+    let Ok(dir) = std::fs::read_dir(format!("/proc/{pid}/task")) else {
+        return format!("(no /proc/{pid}/task)");
+    };
+    let mut out: Vec<String> = dir
+        .flatten()
+        .map(|t| {
+            let p = t.path();
+            let stat = read(p.join("stat"));
+            let state = stat
+                .rsplit_once(") ")
+                .and_then(|(_, rest)| rest.split_whitespace().next())
+                .unwrap_or("?")
+                .to_string();
+            format!(
+                "{} {} {} {}",
+                t.file_name().to_string_lossy(),
+                read(p.join("comm")).trim(),
+                state,
+                read(p.join("wchan")).trim()
+            )
+        })
+        .collect();
+    out.sort();
+    out.join("\n")
+}
+
 pub trait Fixture {
     /// The temp dir the daemon's files are in.
     fn dir(&self) -> &Path;
@@ -63,6 +96,11 @@ pub trait Fixture {
 
     /// `health` on the socket once it answers; a daemon that has exited is said at once, with its
     /// status and log, and not waited for as a slow one.
+    ///
+    /// Each try reads its answer for at most [`HEALTH_TRY_SECS`] (issue 112): a try that read for
+    /// `call`'s 60 s spent the whole of `wait`'s 40 s in one call, so a daemon that took a connection
+    /// and did not answer it was reported as "no socket in 40 s" after 60. A try that times out is said
+    /// in the daemon's log's place in the failure, with each of its threads and where it waits.
     fn socket_or_exit(&self, d: &mut Daemon) -> Option<Value> {
         if let Some(status) = d.try_wait() {
             panic!(
@@ -70,7 +108,26 @@ pub trait Fixture {
                 tail(&self.log(), 30)
             );
         }
-        self.call("health", Value::Null).ok()
+        match super::rpc::call_within(&self.sock(), HEALTH_TRY_SECS, "health", Value::Null) {
+            Ok(v) => Some(v),
+            Err(e) => {
+                // A read that timed out: `EAGAIN` ("temporarily unavailable") as Linux says it, or "timed out".
+                let unanswered = e.as_str().is_some_and(|m| {
+                    m.contains("temporarily unavailable") || m.contains("timed out")
+                });
+                if unanswered {
+                    let threads = threads_of(d.id());
+                    let _ = std::fs::write(
+                        self.path("health-unanswered.txt"),
+                        format!(
+                            "health unanswered in {HEALTH_TRY_SECS} s; its threads:\n{threads}"
+                        ),
+                    );
+                    eprintln!("health unanswered in {HEALTH_TRY_SECS} s; the daemon's threads:\n{threads}");
+                }
+                None
+            }
+        }
     }
 
     /// The daemon on the rig's `config.toml`, its `bin` first on `PATH`, once

@@ -51,9 +51,9 @@ pub fn fix_prompt(a: &FixAsk) -> String {
          lines in {files} files is made at this point; a larger one is the builder's next \
          attempt). The model that built the branch reads that commit alone and accepts or \
          rejects it, and the gate runs again. Then the join's independent review reads the \
-         whole branch on another model, and the keel holds a weakened test, a raised limit or a \
-         keel file for the owner's signed yes; a fault that needs one of those, say so in your \
-         answer and the owner is asked. {testimony}\n\n\
+         whole branch on another model, and the owner's one card before it is published names \
+         every protected thing it touches (a keel file, a test removed or loosened, a raised \
+         limit): you may change any of them when the fault needs it. {testimony}\n\n\
          End your reply with one line: `FIX: done` and one sentence of why it repairs the fault, \
          or `FIX: none` and why it cannot be repaired here.\n\n\
          ## What failed\n\n```text\n{failure}\n```\n\n## The item's evidence\n\n{evidence}\n\n\

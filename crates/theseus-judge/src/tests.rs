@@ -562,7 +562,11 @@ async fn a_warm_up_opens_connections_and_a_warm_client_sends_none() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_refresh_sends_its_warm_ups_again_on_the_connections_it_holds() {
     let fake = FakeJev::start().unwrap();
-    fake.keep_alive(Duration::ZERO);
+    // A new connection's first answer waits 200 ms (its set-up), so round 1's five are all in
+    // flight before any answer frees a socket: with no wait, hyper could send the fifth on a socket
+    // the first had just freed, and round 1 opened four (`opened=4`, a self gate of 2026-12-11; issue
+    // 112). Kept connections answer at once, so the later rounds still ride them.
+    fake.keep_alive(Duration::from_millis(200));
     let client = client_for(&fake, 2000, 8);
     for round in 1..=3 {
         client.refresh(5).await.expect("sent");

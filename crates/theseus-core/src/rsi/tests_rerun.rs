@@ -51,28 +51,71 @@ fn only_the_last_run_in_the_log_is_read() {
     );
 }
 
-/// A log that cannot be read whole is not read: a timeout, a signal, a count that does not match,
-/// no summary, a summary that says something else, no failure at all, a second summary.
+/// A timeout, a signal and a failed leak are failures, each named, counted with the summary's failed
+/// and timed out (issue 112); a plain leak is a test that passed, and the summary's `(N slow, N
+/// leaky)` is read.
+#[test]
+fn a_timeout_a_signal_and_a_leak_are_read() {
+    let timed = RED
+        .replace(
+            "PASS [   0.011s] a tests::ok",
+            "TIMEOUT [ 120.0s] a tests::ok",
+        )
+        .replace(
+            "2 passed (1 slow), 1 failed",
+            "1 passed (1 slow), 1 failed, 1 timed out",
+        );
+    assert_eq!(
+        suite_failures(&timed),
+        Some(vec![
+            failed("a", "tests::ok"),
+            failed("b", "job::tests::flaky")
+        ])
+    );
+    let signal = RED
+        .replace(
+            "PASS [   0.011s] a tests::ok",
+            "SIGABRT [ 1.0s] a tests::ok",
+        )
+        .replace("2 passed (1 slow), 1 failed", "1 passed (1 slow), 2 failed");
+    assert_eq!(
+        suite_failures(&signal),
+        Some(vec![
+            failed("a", "tests::ok"),
+            failed("b", "job::tests::flaky")
+        ])
+    );
+    let leak = RED
+        .replace("PASS [   0.011s] a tests::ok", "LEAK [ 1.0s] a tests::ok")
+        .replace("(1 slow)", "(1 slow, 1 leaky)");
+    assert_eq!(
+        suite_failures(&leak),
+        Some(vec![failed("b", "job::tests::flaky")])
+    );
+}
+
+/// A log that cannot be read whole is not read: a test that could not be executed, a count that does
+/// not match, no summary, a summary that says something else, no failure at all, a second summary.
 #[test]
 fn a_log_that_cannot_be_read_whole_is_not_read() {
     let cases = [
         (
-            "a timeout",
+            "a test that could not be executed",
+            RED.replace(
+                "PASS [   0.011s] a tests::ok",
+                "EXECFAIL [ 0.0s] a tests::ok",
+            ),
+        ),
+        (
+            "a timeout the summary does not count",
             RED.replace(
                 "PASS [   0.011s] a tests::ok",
                 "TIMEOUT [ 120.0s] a tests::ok",
             ),
         ),
         (
-            "a signal",
-            RED.replace(
-                "PASS [   0.011s] a tests::ok",
-                "SIGABRT [ 1.0s] a tests::ok",
-            ),
-        ),
-        (
-            "a leak",
-            RED.replace("PASS [   0.011s] a tests::ok", "LEAK [ 1.0s] a tests::ok"),
+            "a word the summary does not have",
+            RED.replace("1 skipped", "1 exploded"),
         ),
         (
             "a surplus name",
@@ -86,7 +129,7 @@ fn a_log_that_cannot_be_read_whole_is_not_read() {
             RED.replace("        FAIL [   0.021s] b job::tests::flaky\n", ""),
         ),
         (
-            "another kind of count",
+            "a timed-out count with no name",
             RED.replace("1 skipped", "1 timed out"),
         ),
         ("no summary", RED.replace("     Summary", "     Sum")),

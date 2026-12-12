@@ -573,11 +573,23 @@ impl Core {
         // to that head; nothing is sent from here.
         if a.tool == crate::rsi::join::publish::ACK {
             // An agent's process is not the owner at this card: only the owner's own hand publishes a self change.
-            if approve && who.agent.is_some() {
+            // A card that names protected things is answered yes by his press in the DM alone (issue 111): that
+            // press is main's keel guard's acknowledgement for the head, and a socket's answer (the CLI, the web)
+            // is one a process of his own user could make.
+            let protected = (a.proposal.as_ref())
+                .and_then(|p| p.args["protected"].as_str())
+                .is_some_and(|t| !t.trim().is_empty());
+            let pressed = who.surface == crate::approval::Surface::Discord && via == "discord:dm";
+            let why = match (who.agent.is_some(), protected && !pressed) {
+                (true, _) => Some(crate::rsi::join::publish::AGENT_REFUSAL),
+                (false, true) => Some(crate::rsi::join::publish::NOT_THE_PRESS),
+                (false, false) => None,
+            };
+            if let Some(why) = why.filter(|_| approve) {
                 let r = Refusal {
                     who: who.who(),
                     via: who.via(),
-                    why: crate::rsi::join::publish::AGENT_REFUSAL.to_string(),
+                    why: why.to_string(),
                 };
                 self.refused(
                     Act::Answer {

@@ -251,6 +251,9 @@ pub(crate) fn rig_on(
     cfg.self_improve.remote = Some("origin".into());
     // The owner's standing choice, a pin: an unset key asks Jev, who is not here.
     cfg.self_improve.reviewer_profile = Some("fable".into());
+    // The owner, by his Discord id: a card that names protected things is answered by his press in the DM
+    // alone (issue 111, `tests_publish::owner_presses_yes`).
+    cfg.places.owner = Some(vec![format!("discord:{}", super::tests_publish::OWNER)]);
     edit(&mut cfg);
     let store = Store::open(&f.place.state.join("store")).unwrap();
     let says = Arc::new(Says {
@@ -749,11 +752,11 @@ async fn a_branch_without_tests_is_rejected() {
     );
 }
 
-/// Each keel class stops at the owner's card (the classes one by one are
-/// `keel::tests`): a ceiling's file, and main's keel guard's finding. The
-/// card goes once, main is untouched, and the head is never tried again.
+/// Each keel class is named on the owner's one card, whole, and holds nothing (issue 111; the classes
+/// one by one are `keel::tests`): a ceiling's file, and main's keel guard's finding. Nothing joins
+/// before his press; his press in the DM joins each.
 #[tokio::test]
-async fn a_keel_class_stops_at_the_owners_card_and_waits() {
+async fn a_keel_class_is_named_on_the_card_and_joins_on_the_press() {
     let r = rig(SelfMode::Act);
     let guard = "import sys, os\nif os.path.exists(os.path.join(sys.argv[sys.argv.index('--repo') + 1], 'erosion.txt')):\n    print('tests/fix.sh:1: test-removed: a -> b')\n    sys.exit(1)\n";
     let root = r.f.place.state.parent().unwrap().to_path_buf();
@@ -779,29 +782,52 @@ async fn a_keel_class_stops_at_the_owners_card_and_waits() {
     files.push(("erosion.txt", "gone\n"));
     let (b, _) = r.seed("erode-a-test", &files, SONNET);
     let seams = r.seams();
-    let one = r.core.self_join_pass_yes(&seams).await.unwrap();
-    assert_eq!(one.stopped, [(a.clone(), "keel".to_string())], "{one:?}");
-    let two = r.core.self_join_pass_yes(&seams).await.unwrap();
-    assert_eq!(two.stopped, [(b.clone(), "keel".to_string())], "{two:?}");
-    let posts = r.posts();
-    assert_eq!(posts.len(), 2, "{posts:?}");
-    assert!(
-        posts[0].contains("keel (") && posts[0].contains("scripts/long-files.txt"),
-        "{}",
-        posts[0]
-    );
-    assert!(
-        posts[1].contains("keel-guard: tests/fix.sh:1: test-removed"),
-        "{}",
-        posts[1]
-    );
-    assert_eq!(r.upstream_main(), main, "nothing joined");
-    let three = r.core.self_join_pass_yes(&seams).await.unwrap();
-    assert!(
-        three.stopped.is_empty() && three.joined.is_empty(),
-        "{three:?}"
-    );
-    assert_eq!(r.posts().len(), 2, "never retried at that head");
+    let words = |branch: &str| {
+        super::tests_publish::cards(&r.core)
+            .into_iter()
+            .find(|c| c.input["branch"] == branch)
+            .and_then(|c| c.preview)
+            .map(|p| p.body)
+            .unwrap_or_default()
+    };
+    let mut seen = Vec::new();
+    for _ in 0..6 {
+        let pass = r.core.self_join_pass(&seams).await.unwrap();
+        assert!(
+            pass.stopped.iter().all(|(_, p)| p == super::publish::PHASE),
+            "no hold but the card's wait: {pass:?}"
+        );
+        for (branch, _) in &pass.joined {
+            seen.push(branch.clone());
+        }
+        if seen.is_empty() {
+            assert_eq!(r.upstream_main(), main, "nothing joined before a press");
+        }
+        for c in super::tests_publish::cards(&r.core) {
+            let body = words(c.input["branch"].as_str().unwrap());
+            match c.input["branch"].as_str() == Some(a.as_str()) {
+                true => assert!(
+                    body.contains("(keel): scripts/long-files.txt")
+                        && body.contains("It touches what is protected"),
+                    "{body}"
+                ),
+                false => assert!(
+                    body.contains("- a test removed: tests/fix.sh:1 (a -> b)"),
+                    "{body}"
+                ),
+            }
+            r.core
+                .confirm_action(
+                    &c.correlation_id,
+                    true,
+                    None,
+                    super::tests_publish::owner_in_dm(),
+                )
+                .unwrap();
+        }
+    }
+    assert!(r.posts().is_empty(), "no keel card: {:?}", r.posts());
+    assert!(seen.contains(&a) && seen.contains(&b), "{seen:?}");
 }
 
 /// KEY: what main gained after a branch was cut is not what the branch removed. Main's
@@ -859,14 +885,11 @@ async fn a_test_main_gained_since_the_cut_is_not_one_the_branch_removed() {
     );
 }
 
-/// The data rule's files stop at the owner's card too (theseus-ozplq): one
-/// plant per file the finding named, each a self branch whose only extra
-/// change is that file. Before this row they were in the keel guard's
-/// `KEEL_FILES` and in no class, so a branch could ack the guard's finding
-/// with its own `Keel:` trailer and join; a class is a path and nothing a
-/// branch writes clears it.
+/// The data rule's files are named on the owner's card too (theseus-ozplq; issue 111): one plant per
+/// file the finding named, each a self branch whose only extra change is that file. Each card names
+/// the class and the path, and nothing joins before his press.
 #[tokio::test]
-async fn the_data_rules_files_stop_at_the_owners_card() {
+async fn the_data_rules_files_are_named_on_the_owners_card() {
     const PLANTS: &[&str] = &[
         "crates/theseus-core/src/data_gate.rs",
         "crates/theseus-core/src/exits.rs",
@@ -883,22 +906,32 @@ async fn the_data_rules_files_stop_at_the_owners_card() {
         r.seed(&format!("plant-{i}"), &files, SONNET);
     }
     let seams = r.seams();
-    for (i, path) in PLANTS.iter().enumerate() {
-        let pass = r.core.self_join_pass_yes(&seams).await.unwrap();
-        assert_eq!(
-            pass.stopped,
-            [(format!("self/20261014-plant-{i}"), "keel".to_string())],
-            "{path}: {pass:?}"
-        );
+    // One card at a time: each is read, then declined (which holds its head), so the next is asked.
+    let mut named = Vec::new();
+    for _ in 0..PLANTS.len() * 2 {
+        r.core.self_join_pass(&seams).await.unwrap();
+        for c in super::tests_publish::cards(&r.core) {
+            let branch = c.input["branch"].as_str().unwrap().to_string();
+            let body = c.preview.as_ref().unwrap().body.clone();
+            let i: usize = branch.rsplit('-').next().unwrap().parse().unwrap();
+            assert!(
+                body.contains("(data-rule):") && body.contains(PLANTS[i]),
+                "{}: {body}",
+                PLANTS[i]
+            );
+            named.push(i);
+            r.core
+                .confirm_action(
+                    &c.correlation_id,
+                    false,
+                    None,
+                    super::tests_publish::owner_in_dm(),
+                )
+                .unwrap();
+        }
     }
-    let posts = r.posts();
-    assert_eq!(posts.len(), PLANTS.len(), "a card each: {posts:?}");
-    for (post, path) in posts.iter().zip(PLANTS) {
-        assert!(
-            post.contains("data-rule") && post.contains(path),
-            "{path}: {post}"
-        );
-    }
+    named.sort_unstable();
+    assert_eq!(named, (0..PLANTS.len()).collect::<Vec<_>>(), "a card each");
     assert_eq!(r.upstream_main(), main, "nothing joined");
 }
 

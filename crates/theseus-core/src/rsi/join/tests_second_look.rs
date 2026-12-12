@@ -1,6 +1,8 @@
-//! A failure that is not the change's fault, at the join (issue 20): a join whose gate on the
-//! merge fails only tests outside what the change brings runs those tests once more, in the same
-//! tree; they pass and it joins, with the row saying so, and anything else is held.
+//! A failure that is not the change's fault, at the join (issue 20; issue 112): a join whose gate on
+//! the merge fails in its suite runs those tests again alone, in the same tree, whatever the change
+//! reaches; they pass and it joins over a recorded flake, with the row saying so, and anything else
+//! is held. When the merge changes an input of the checks after the suite (a manifest, a lock,
+//! `deny.toml`, `.cargo`, `gate.sh`), main's whole gate runs once more first.
 //!
 //! The gate is a stand-in whose behaviour a test sets in a scratch directory (`mode`, and the
 //! suite's log), counting its runs; `cargo` is a stand-in too, first on the path, that records
@@ -47,6 +49,8 @@ pub(super) fn cargo_in(s: &Path) -> String {
         r#"#!/bin/bash
 echo "$@" >>"{s}/cargo.args"
 echo "$PWD" >>"{s}/cargo.dirs"
+# A run of the branch's code that writes in its tree (issue 112's review): the join must see it.
+if [ -f "{s}/dirty" ]; then echo planted >"$PWD/planted-by-a-test.txt"; fi
 case "$PWD" in
   */self/base/*)
     if [ -f "{s}/base.log" ]; then cat "{s}/base.log"; exit "$(cat "{s}/base.status")"; fi ;;
@@ -187,9 +191,9 @@ const EDITS_WORDS: &[(&str, &str)] = &[
 const TERM_TEST: &str = "term::tests::cat_echoes_and_ctrl_c_ends_it";
 
 /// KEY: the gate's only failure is a test of a package the merge does not touch. That test alone
-/// is run once more and passes, and the join goes on: main's whole gate runs once more (what
-/// follows the suite never ran), is green, and the join happens, with its row naming the test
-/// and saying it passed on a second look. No stop is recorded.
+/// is run once more and passes, and the join goes on over a recorded flake: the merge changes no
+/// input of what follows the suite, so main's gate is not run again (issue 112), and the join
+/// happens, with its row naming the test and saying it passed on a second look. No stop is recorded.
 #[tokio::test]
 async fn an_unrelated_test_that_fails_once_is_run_again_and_the_change_joins() {
     let (r, s) = scenario(
@@ -210,22 +214,61 @@ async fn an_unrelated_test_that_fails_once_is_run_again_and_the_change_joins() {
             && asked.contains("(binary_id(=b) & test(=job::tests::flaky))"),
         "{asked}"
     );
+    assert!(asked.contains("--test-threads 1"), "alone: {asked}");
     assert_eq!(s.runs("cargo.args"), 1, "one second look");
-    assert_eq!(s.runs("gate.runs"), 2, "the gate, and the gate once more");
+    assert_eq!(
+        s.runs("gate.runs"),
+        1,
+        "no input of the later checks changed"
+    );
     let j = &r.rows("self.joined")[0];
     assert_eq!(j["numbers"]["reran"], json!(["b job::tests::flaky"]), "{j}");
     let said = j["gate"].as_str().unwrap();
     assert!(
-        said.contains("passed on a second look") && said.contains("b job::tests::flaky"),
+        said.contains("passed on a second look")
+            && said.contains("recorded flake")
+            && said.contains("b job::tests::flaky"),
         "{said}"
     );
-    // The first run's log, which the second wrote over, is kept.
+    // The first run's log is kept beside the gate's own.
     let kept: Vec<_> = std::fs::read_dir(r.f.place.gates())
         .unwrap()
         .flatten()
         .filter(|e| e.file_name().to_string_lossy().ends_with(".first.log"))
         .collect();
     assert_eq!(kept.len(), 1, "{kept:?}");
+}
+
+/// KEY (issue 112's review): the run alone is the branch's own code, run in the merge's tree, and the signature
+/// amends from that tree's index. When it leaves the tree other than main's gate judged it (a file made, changed or
+/// staged), the join is held: red, with no rescue and no second gate, and nothing reaches main.
+#[tokio::test]
+async fn a_rerun_that_writes_in_the_tree_holds_the_join() {
+    let (r, s) = scenario(
+        "red-once",
+        red_suite("b", "job::tests::flaky"),
+        (passed_again("b", "job::tests::flaky"), 0),
+    );
+    std::fs::write(s.path.join("dirty"), "yes").unwrap();
+    let (branch, _) = r.seed("trim-the-sails", EDITS_A, SONNET);
+    let main = r.upstream_main();
+    let pass = r.core.self_join_pass_yes(&r.seams()).await.unwrap();
+    assert_eq!(pass.stopped, [(branch, "gate".to_string())], "{pass:?}");
+    assert!(pass.joined.is_empty(), "{pass:?}");
+    assert_eq!(r.upstream_main(), main, "nothing reached main");
+    assert_eq!(
+        s.runs("cargo.args"),
+        1,
+        "one run alone, and no base-red look"
+    );
+    assert_eq!(s.runs("gate.runs"), 1, "no second gate");
+    let why = r.rows("self.join.stopped")[0]["why"].clone();
+    assert!(
+        why.as_str()
+            .unwrap()
+            .contains("changed while its tests ran again"),
+        "{why}"
+    );
 }
 
 /// KEY: an unrelated test that fails again is red. The change is held for the owner, and the card
@@ -262,20 +305,44 @@ async fn an_unrelated_test_that_fails_twice_holds_the_change_and_is_named() {
     assert!(r.rows("self.joined").is_empty());
 }
 
-/// KEY: a test the change touches that fails is red at once: no second look, no second gate.
+/// KEY (issue 112): a test the change touches is run again alone too. Passing alone, it is a recorded
+/// flake and the change joins; failing alone, it is red (`a_test_the_change_touches_that_fails_alone_is_held`).
 #[tokio::test]
-async fn a_test_the_change_touches_that_fails_is_held_at_once() {
+async fn a_test_the_change_touches_is_run_again_alone_too() {
     let (r, s) = scenario(
         "red-always",
         red_suite("c", "tests::broken_by_a"),
         (passed_again("c", "tests::broken_by_a"), 0),
     );
     let (branch, _) = r.seed("trim-the-sails", EDITS_A, SONNET);
+    let pass = r.core.self_join_pass_yes(&r.seams()).await.unwrap();
+    assert_eq!(pass.joined.len(), 1, "{pass:?}");
+    assert_eq!(pass.joined[0].0, branch);
+    assert_eq!(s.runs("cargo.args"), 1, "run again alone");
+    assert_eq!(s.runs("gate.runs"), 1);
+    let j = &r.rows("self.joined")[0];
+    assert_eq!(
+        j["numbers"]["reran"],
+        json!(["c tests::broken_by_a"]),
+        "{j}"
+    );
+}
+
+/// A test the change touches that fails again alone is red: held, named, main untouched. It is never
+/// run on the base (the change reaches it), so one run more in all.
+#[tokio::test]
+async fn a_test_the_change_touches_that_fails_alone_is_held() {
+    let (r, s) = scenario(
+        "red-always",
+        red_suite("c", "tests::broken_by_a"),
+        (failed_again("c", "tests::broken_by_a"), 100),
+    );
+    let (branch, _) = r.seed("trim-the-sails", EDITS_A, SONNET);
     let main = r.upstream_main();
     let pass = r.core.self_join_pass_yes(&r.seams()).await.unwrap();
     assert_eq!(pass.stopped, [(branch, "gate".to_string())], "{pass:?}");
     assert_eq!(r.upstream_main(), main);
-    assert_eq!(s.runs("cargo.args"), 0, "nothing was run again");
+    assert_eq!(s.runs("cargo.args"), 1, "alone once; never on the base");
     assert_eq!(s.runs("gate.runs"), 1);
     let why = r.rows("self.join.stopped")[0]["why"].clone();
     assert!(
@@ -284,8 +351,29 @@ async fn a_test_the_change_touches_that_fails_is_held_at_once() {
     );
 }
 
-/// KEY: what follows the suite is judged. The tests pass on the second look, but the whole gate
-/// that follows is red in `deny`: the change is held, and the card says what had been let go.
+/// More than `rerun::MAX_RERUN` failures is no flake: red at once, nothing run again.
+#[tokio::test]
+async fn more_than_ten_failures_are_red_with_no_second_look() {
+    let fails: String = (1..=11)
+        .map(|n| format!("        FAIL [   0.020s] b job::tests::t{n}\n"))
+        .collect();
+    let suite = format!(
+        "    Starting 13 tests across 1 binary\n{fails}------------\n     Summary [   0.050s] 13 tests run: 2 passed, 11 failed, 0 skipped\n{fails}error: test run failed\n"
+    );
+    let (r, s) = scenario("red-always", suite, (String::new(), 0));
+    let (branch, _) = r.seed("trim-the-sails", EDITS_A, SONNET);
+    let pass = r.core.self_join_pass_yes(&r.seams()).await.unwrap();
+    assert_eq!(pass.stopped, [(branch, "gate".to_string())], "{pass:?}");
+    assert_eq!(
+        s.runs("cargo.args"),
+        0,
+        "no run alone, and no base-red look"
+    );
+}
+
+/// KEY: what follows the suite is judged when the merge changes its inputs. The tests pass alone,
+/// the change edits a manifest (`deny` reads it), so the whole gate runs once more and is red in
+/// `deny`: the change is held, and the card says what had been let go.
 #[tokio::test]
 async fn a_pass_on_the_second_look_does_not_skip_what_follows_the_suite() {
     let (r, s) = scenario(
@@ -293,7 +381,12 @@ async fn a_pass_on_the_second_look_does_not_skip_what_follows_the_suite() {
         red_suite("b", "job::tests::flaky"),
         (passed_again("b", "job::tests::flaky"), 0),
     );
-    let (branch, _) = r.seed("trim-the-sails", EDITS_A, SONNET);
+    let mut files = EDITS_A.to_vec();
+    files.push((
+        "crates/a/Cargo.toml",
+        "[package]\nname = \"a\"\nversion = \"1.0.1\"\n",
+    ));
+    let (branch, _) = r.seed("trim-the-sails", &files, SONNET);
     let main = r.upstream_main();
     let pass = r.core.self_join_pass_yes(&r.seams()).await.unwrap();
     assert_eq!(pass.stopped, [(branch, "gate".to_string())], "{pass:?}");
@@ -324,10 +417,10 @@ async fn a_red_in_another_phase_is_given_no_second_look() {
     assert_eq!(s.runs("gate.runs"), 1);
 }
 
-/// A change with a file in no package (here at the root) reaches everything: nothing is outside,
-/// so an unrelated test that fails is red at once.
+/// A change with a file in no package (here at the root) reaches everything, and its failures are
+/// run again alone all the same (issue 112): a pass alone joins over a recorded flake.
 #[tokio::test]
-async fn a_change_in_no_package_reaches_every_test() {
+async fn a_change_in_no_package_is_run_again_alone_too() {
     let (r, s) = scenario(
         "red-always",
         red_suite("b", "job::tests::flaky"),
@@ -335,8 +428,9 @@ async fn a_change_in_no_package_reaches_every_test() {
     );
     let (branch, _) = r.seed("trim-the-sails", PROVED, SONNET);
     let pass = r.core.self_join_pass_yes(&r.seams()).await.unwrap();
-    assert_eq!(pass.stopped, [(branch, "gate".to_string())], "{pass:?}");
-    assert_eq!(s.runs("cargo.args"), 0);
+    assert_eq!(pass.joined.len(), 1, "{pass:?}");
+    assert_eq!(pass.joined[0].0, branch);
+    assert_eq!(s.runs("cargo.args"), 1);
     assert_eq!(s.runs("gate.runs"), 1);
 }
 
@@ -372,8 +466,8 @@ fn a_hold_names_five_failed_tests_and_counts_them() {
 
 /// KEY, the case that was held on 2026-11-17: the change edits three files of the one package and
 /// the only failure is a terminal test of that same package, in a module the change does not edit.
-/// It is run once more alone, passes, main's whole gate runs once more, the join goes on and the
-/// row names the test.
+/// It is run once more alone, passes, the join goes on over a recorded flake (no input of the later
+/// checks changed, so the gate is not run again) and the row names the test.
 #[tokio::test]
 async fn an_unrelated_test_of_the_same_package_that_fails_once_is_run_again_and_the_change_joins() {
     let (r, s) = scenario(
@@ -394,7 +488,11 @@ async fn an_unrelated_test_of_the_same_package_that_fails_once_is_run_again_and_
         "{asked}"
     );
     assert_eq!(s.runs("cargo.args"), 1, "one second look");
-    assert_eq!(s.runs("gate.runs"), 2, "the gate, and the gate once more");
+    assert_eq!(
+        s.runs("gate.runs"),
+        1,
+        "no input of the later checks changed"
+    );
     let j = &r.rows("self.joined")[0];
     assert_eq!(
         j["numbers"]["reran"],
@@ -408,10 +506,11 @@ async fn an_unrelated_test_of_the_same_package_that_fails_once_is_run_again_and_
     );
 }
 
-/// KEY: a failed test in the module the change edits is held at once, with no second look and no
-/// second gate: whether the change edits a file of its subtree or the test's own file.
+/// KEY (issue 112): a failed test in the module the change edits is run again alone too, whether the
+/// change edits a file of its subtree or the test's own file: passing alone, it joins over a recorded
+/// flake.
 #[tokio::test]
-async fn a_failed_test_in_a_module_the_change_edits_is_held_at_once() {
+async fn a_failed_test_in_a_module_the_change_edits_is_run_again_alone() {
     for edited in ["crates/a/src/term/pty.rs", "crates/a/src/term/tests.rs"] {
         let (r, s) = scenario(
             "red-always",
@@ -423,23 +522,19 @@ async fn a_failed_test_in_a_module_the_change_edits_is_held_at_once() {
         let (branch, _) = r.seed("trim-the-sails", &files, SONNET);
         let main = r.upstream_main();
         let pass = r.core.self_join_pass_yes(&r.seams()).await.unwrap();
-        assert_eq!(
-            pass.stopped,
-            [(branch, "gate".to_string())],
-            "{edited}: {pass:?}"
-        );
-        assert_eq!(r.upstream_main(), main);
-        assert_eq!(s.runs("cargo.args"), 0, "{edited}: nothing was run again");
+        assert_eq!(pass.joined.len(), 1, "{edited}: {pass:?}");
+        assert_eq!(pass.joined[0].0, branch);
+        assert_ne!(r.upstream_main(), main);
+        assert_eq!(s.runs("cargo.args"), 1, "{edited}: run again alone");
         assert_eq!(s.runs("gate.runs"), 1, "{edited}");
-        let why = r.rows("self.join.stopped")[0]["why"].clone();
-        assert!(why.as_str().unwrap().contains(TERM_TEST), "{why}");
     }
 }
 
-/// KEY: a change to a manifest of the package, or to a file in no package, with any failure: held
-/// at once, whatever module the test is in.
+/// KEY: a change to a manifest of the package (an input of `deny`, after the suite): its failures are
+/// run again alone and pass, so main's whole gate runs once more, and a red there holds it. A script in
+/// no package is no such input: a pass alone joins.
 #[tokio::test]
-async fn a_cargo_file_or_a_script_in_the_change_gives_no_second_look() {
+async fn a_cargo_file_in_the_change_runs_the_whole_gate_again() {
     for edited in ["crates/a/Cargo.toml", "scripts/helper.sh"] {
         let (r, s) = scenario(
             "red-always",
@@ -455,14 +550,22 @@ async fn a_cargo_file_or_a_script_in_the_change_gives_no_second_look() {
         let (branch, _) = r.seed("trim-the-sails", &files, SONNET);
         let main = r.upstream_main();
         let pass = r.core.self_join_pass_yes(&r.seams()).await.unwrap();
-        assert_eq!(
-            pass.stopped,
-            [(branch, "gate".to_string())],
-            "{edited}: {pass:?}"
-        );
-        assert_eq!(r.upstream_main(), main);
-        assert_eq!(s.runs("cargo.args"), 0, "{edited}");
-        assert_eq!(s.runs("gate.runs"), 1, "{edited}");
+        assert_eq!(s.runs("cargo.args"), 1, "{edited}: run again alone");
+        match edited.ends_with("Cargo.toml") {
+            true => {
+                assert_eq!(
+                    pass.stopped,
+                    [(branch, "gate".to_string())],
+                    "{edited}: {pass:?}"
+                );
+                assert_eq!(r.upstream_main(), main);
+                assert_eq!(s.runs("gate.runs"), 2, "{edited}: the whole gate once more");
+            }
+            false => {
+                assert_eq!(pass.joined.len(), 1, "{edited}: {pass:?}");
+                assert_eq!(s.runs("gate.runs"), 1, "{edited}");
+            }
+        }
     }
 }
 
@@ -490,22 +593,19 @@ async fn an_unrelated_test_of_the_same_package_that_fails_twice_holds_the_change
     assert!(why.as_str().unwrap().contains(TERM_TEST), "{why}");
 }
 
-/// KEY: a test binary of its own, or of a program, is judged by package: its tests can use any
-/// module of the library from outside. With the package edited, a failure there is held at once
-/// (the failed test's id carries its binary, and only a unit test of the library is placed by
-/// module).
+/// KEY (issue 112): a test binary of an edited package is run again alone too; passing alone, it
+/// joins over a recorded flake.
 #[tokio::test]
-async fn a_failed_test_of_another_binary_of_an_edited_package_is_held_at_once() {
+async fn a_failed_test_of_another_binary_of_an_edited_package_is_run_again_alone() {
     let (r, s) = scenario(
         "red-always",
         red_suite("a::integration", TERM_TEST),
         (passed_again("a::integration", TERM_TEST), 0),
     );
     let (branch, _) = r.seed("trim-the-sails", EDITS_WORDS, SONNET);
-    let main = r.upstream_main();
     let pass = r.core.self_join_pass_yes(&r.seams()).await.unwrap();
-    assert_eq!(pass.stopped, [(branch, "gate".to_string())], "{pass:?}");
-    assert_eq!(r.upstream_main(), main);
-    assert_eq!(s.runs("cargo.args"), 0, "nothing was run again");
+    assert_eq!(pass.joined.len(), 1, "{pass:?}");
+    assert_eq!(pass.joined[0].0, branch);
+    assert_eq!(s.runs("cargo.args"), 1, "run again alone");
     assert_eq!(s.runs("gate.runs"), 1);
 }

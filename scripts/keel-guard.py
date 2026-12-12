@@ -18,6 +18,16 @@ Two classes (issue 15, the owner's "yes to all!" of 2026-11-14 12:15 MST): a key
 fingerprint, the list's older form, is an `owner gpg` key. An ssh signature is verified against the list's own ssh
 keys only, never the machine's allowed-signers file.
 
+The owner's press (issue 111): the self loop's join asks the owner one card before it publishes a change, and that
+card names every protected thing the change touches. When he answers it yes by his own press in his DM, the daemon runs
+main's gate on the join's merge with THESEUS_KEEL_PRESSED=<the head he pressed for>. A finding then passes as
+acknowledged by that press when the range is that merge (HEAD a merge whose first parent is the range's base and whose
+second parent IS the pressed head) and the finding's file is at the head exactly as the pressed head had it. A press
+for any other commit, outside a merge, or for a file the merge holds otherwise counts for nothing, and says why. Only
+the daemon sets the variable, after reading the owner's yes for that head from its own record (an answer that is not
+his press in the DM is refused there for such a card); a process that sets it on a gate it runs itself judges nothing
+that is published. Every finding the press acknowledges is printed, as a signed ack's is.
+
 (`--` or ` - ` may stand for the dash; a path may be a glob). A line whose rule is not one of the rules below, whose
 path holds a space, or that is no trailer (a `Keel:` line above the message's last paragraph, which git never reads)
 is refused, saying so. An unsigned commit's trailer counts for nothing, so a
@@ -2147,6 +2157,34 @@ def acks(repo, base, head_commit, keys):
     return found, refused
 
 
+# The variable the self loop's join sets on main's gate on its merge, naming the head the owner pressed yes to.
+PRESSED = "THESEUS_KEEL_PRESSED"
+
+
+def pressed_head(repo, base, head_commit):
+    """(sha, None) when THESEUS_KEEL_PRESSED names the second parent of HEAD, a merge whose first parent is the range's
+    base; (None, why) when it is set and counts for nothing; (None, None) when it is not set."""
+    name = os.environ.get(PRESSED, "").strip()
+    if not name:
+        return None, None
+    sha = rev(repo, name)
+    if sha is None:
+        return None, f"{PRESSED} names no commit: {name!r}"
+    parents = git(repo, "rev-list", "--parents", "-n", "1", head_commit).split()[1:]
+    if len(parents) != 2 or parents[0] != base:
+        return None, "the range is not a merge onto its base, and a press counts only for the merge of its own head"
+    if parents[1] != sha:
+        return None, (f"the merge's second parent is {parents[1][:10]}, not the pressed {sha[:10]}: a press counts for "
+                      "its own head alone")
+    return sha, None
+
+
+def press_acks(f, sha, tree):
+    """Whether the owner's press for `sha` acknowledges `f`: the file is at the head exactly as the pressed head had
+    it, so what he was shown is what is judged."""
+    return tree.blob(f"{sha}:{f.path}") == tree.new(f.path)
+
+
 def acked(f, ack_list, tree):
     for rule, paths, sha in ack_list:
         if rule != f.rule or not any(fnmatch.fnmatchcase(f.path, p) for p in paths):
@@ -2188,8 +2226,10 @@ def main(argv=None):
             findings = judge(tree, paths)
             keys = signers(tree)
             ack_list, refused = acks(repo, base, head_commit, keys)
-            open_ = [f for f in findings if not acked(f, ack_list, tree)]
+            press, press_refused = pressed_head(repo, base, head_commit)
             passed = [f for f in findings if acked(f, ack_list, tree)]
+            pressed = [f for f in findings if f not in passed and press and press_acks(f, press, tree)]
+            open_ = [f for f in findings if f not in passed and f not in pressed]
         finally:
             tree.close()
     except GuardError as e:
@@ -2203,12 +2243,16 @@ def main(argv=None):
             print(f"keel: {matched_summary(MATCHED)}")
     for f in passed:
         print(f"keel: acked: {f}")
+    for f in pressed:
+        print(f"keel: acked by the owner's press on the publish card for {press[:10]}: {f}")
+    if press_refused:
+        print(f"keel: the owner's press was not counted: {press_refused}")
     for sha, line, why in refused:
         print(f"keel: refused the ack `Keel: {shown(line)}` on {sha[:10]}: {shown(why)}")
     if not open_:
         if not args.quiet:
             print(f"keel: ok ({how}, {base[:10]}; {len(paths)} files changed, {len(passed)} findings acked, "
-                  f"{took:.1f} s)")
+                  f"{len(pressed)} by the owner's press, {took:.1f} s)")
         return 0
     print(f"keel: {len(open_)} erosions of a test, a budget or a ceiling ({how}, {base[:10]}):")
     for f in open_:

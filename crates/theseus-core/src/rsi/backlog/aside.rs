@@ -2,8 +2,7 @@
 //!
 //! The owner's ruling: dropping an item must not be the only stop short of the kill switch,
 //! because a drop also forbids its whole cause for good. A **set-aside** stops one item and
-//! forbids nothing: the pipeline starts nothing for it (it waits for the owner like an item at
-//! the keel), the night still files evidence against it, and the owner's `theseus self
+//! forbids nothing: the pipeline starts nothing for it (it waits for the owner), the night still files evidence against it, and the owner's `theseus self
 //! bring-back` (which is `self.retry`) puts it back in the order. Nothing is dropped from the
 //! record and no cause is remembered as dropped.
 //!
@@ -32,22 +31,15 @@ pub(crate) fn is_set_aside(t: &TaskRecord) -> bool {
 }
 
 impl Work {
-    /// Set `id` aside. False when it already is. An item that waits at the keel for the
-    /// owner's own yes, or that is closed, cannot be: a set-aside is reversible, and the
-    /// owner's `bring-back` would otherwise start what the keel holds.
+    /// Set `id` aside. False when it already is. An item that is closed cannot be. An item
+    /// with a keel mark can, as any other (issue 111: the mark holds nothing; the owner's yes is
+    /// the publish card).
     pub(super) fn set_aside_item(&mut self, id: &str, by: &str, why: Option<&str>) -> Result<bool> {
-        let keel = self.st.items.get(id).and_then(|m| m.keel.clone());
         let Some(t) = self.tasks.get_mut(id) else {
             return Err(BadItem(format!("{id} is not on the backlog")).into());
         };
         if is_set_aside(t) {
             return Ok(false);
-        }
-        if let Some(class) = keel {
-            return Err(BadItem(format!(
-                "{id} waits for the owner's own yes ({class}), so it is already not started"
-            ))
-            .into());
         }
         if !matches!(
             t.state,

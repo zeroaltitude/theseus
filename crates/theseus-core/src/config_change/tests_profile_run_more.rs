@@ -54,14 +54,24 @@ fn ran(r: &Rig, m: &str) -> bool {
     r.seen().iter().any(|(model, _)| model == m)
 }
 
-/// Wait, on the paused clock, for the owner's place to hold `n` subagent messages.
+/// Wait for the owner's place to hold `n` subagent messages, for up to 30 s of REAL time (issue 112).
+///
+/// The tests that call this run on a paused clock, which advances by itself whenever the runtime is
+/// idle, as it is while the agent's turn waits on the fake model's socket. The wait was 400 sleeps of
+/// 50 ms on that clock: 20 s that pass in microseconds while the agent's real work is still under way,
+/// so on a loaded machine it saw no post (`a_card_the_agent_raises_is_answered_by_the_owners_press_alone`,
+/// red in three self gates in a day). Each pause is now a real one, slept on the blocking pool, which
+/// holds the paused clock where it is (tokio inhibits its auto-advance while a blocking task runs).
 async fn wait_for_posts(r: &Rig, n: usize) -> Vec<serde_json::Value> {
-    for _ in 0..400 {
+    let t0 = std::time::Instant::now();
+    while t0.elapsed() < std::time::Duration::from_secs(30) {
         let got = subagent_posts(r);
         if got.len() >= n {
             return got;
         }
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        tokio::task::spawn_blocking(|| std::thread::sleep(std::time::Duration::from_millis(20)))
+            .await
+            .unwrap();
     }
     subagent_posts(r)
 }

@@ -64,8 +64,8 @@ pub fn objective_of(c: &Candidate, item: &str) -> String {
          It is fixed when the test passes in the loop's gate for the right reason: what it checks is true where the \
          loop runs it (on this machine, as the daemon's user, under the light mask every shell command of the \
          daemon's has), and what it guards is still guarded. The cause may be in the test, in the code it tests, \
-         in the gate's scripts or in how the loop runs it; you have the whole tree, and you decide. A cause that \
-         only the owner can change (the machine, a setting of his, a keel file), say so in your why. Then call \
+         in the gate's scripts or in how the loop runs it; you have the whole tree, a keel file included, and you decide. A cause \
+         that only the owner can change (the machine, a setting of his), say so in your why. Then call \
          self.propose_change {{ item: \"{item}\", issue: <the issue>, why: <one sentence> }}.",
         c.seen()
     )
