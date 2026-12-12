@@ -334,6 +334,7 @@ fn the_defcon_ack_card_shows_every_signal_whole() {
             row: "signing.refused".into(),
             session_id: None,
             what: String::new(),
+            old: false,
         })
         .collect();
     let text = theseus_core::defcon::ack_tool::card_text(2, &signals);

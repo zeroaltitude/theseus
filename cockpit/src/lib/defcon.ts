@@ -31,9 +31,10 @@ export function ackAsk(listed: readonly DefconSignalView[]): string {
   return `Acknowledge ${what}? It clears the DEFCON display once you have looked, and nothing else: it locks and unlocks nothing.`
 }
 
-/** A signal's line: hard or soft, what it means, the row it came from. Fixed words from the daemon only. */
+/** A signal's line: hard or soft (a soft one past the count's 72 hours as old, issue 109), what it means, the row it
+ * came from. Fixed words from the daemon only. */
 export function signalLine(s: DefconSignalView): string {
-  return `${s.hard ? 'hard' : 'soft'} · ${s.what} (${s.row})`
+  return `${s.hard ? 'hard' : s.old ? 'soft (old)' : 'soft'} · ${s.what} (${s.row})`
 }
 
 /** The panel's title: the level and its name, and how many are open. */

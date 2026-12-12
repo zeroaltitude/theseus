@@ -45,6 +45,9 @@ test('the words say what the press clears, and that it closes nothing', () => {
   assert.equal(defconTitle(status([a, sig('injection@15', false, 15)])), 'DEFCON 2 (Guarded) · 1 hard · 1 soft')
   assert.equal(defconTitle(status([], { level: 4, name: 'normal' })), 'DEFCON 4 (normal)')
   assert.equal(defconTitle(undefined), 'DEFCON')
+  // Issue 109: a soft signal past the count's 72 hours is still listed, as old.
+  assert.equal(signalLine(sig('aws_runaway@3', false, 3, { old: true, row: 'aws.runaway', what: 'spend ran away' })), 'soft (old) · spend ran away (aws.runaway)')
+  assert.equal(signalLine(sig('aws_runaway@4', false, 4, { row: 'aws.runaway', what: 'spend ran away' })), 'soft · spend ran away (aws.runaway)')
 })
 
 test('the Policy view lists the signals with the Acknowledge, and every warning leads to it', () => {

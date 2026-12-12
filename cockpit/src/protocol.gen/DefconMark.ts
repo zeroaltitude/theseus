@@ -13,6 +13,6 @@ level: number,
  */
 hard: number, 
 /**
- * Open soft signals.
+ * Open soft signals of the last 72 hours (issue 109: an older one is still open, and not counted here).
  */
 soft: number, };

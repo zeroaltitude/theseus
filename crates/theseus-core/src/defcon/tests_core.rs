@@ -552,3 +552,62 @@ async fn with_the_tail_facts_off_the_line_goes_and_the_footer_stays() {
     assert!(crate::turn::now_step::part(req, "DEFCON ").is_none());
     assert!(!serde_json::to_string(req).unwrap().contains("DEFCON"));
 }
+
+/// Issue 109: the footer's soft count is the last 72 hours, and nothing else moves. Soft signals arrive every 20 hours,
+/// so the 24-hour quiet that closes them never comes, and the first is past 72 hours while still open: the footer and
+/// `defcon.status` count the four recent ones, the list keeps all five with the first marked old, and the level and the
+/// decay are what they were (Watch held, then normal after 24 quiet hours, every soft signal closed).
+#[tokio::test]
+async fn the_soft_count_is_the_last_72_hours_and_the_level_and_decay_do_not_move() {
+    let dir = crate::scratch::tempdir();
+    let core = rig(dir.path());
+    let h = 3_600_000;
+    let t0 = now();
+    core.defcon_step(t0);
+    let soft_at = |at: u64| {
+        theseus_protocol::time::move_clock_to(at);
+        write(
+            &core,
+            theseus_protocol::LedgerKind::AwsRunaway,
+            None,
+            json!({"line": "hour"}),
+        );
+        core.defcon_step(at);
+    };
+    soft_at(t0);
+    core.defcon_apply(Some(verdict(3)), false, t0);
+    assert_eq!(level(&core), 3);
+    for at in [20, 40, 60, 75] {
+        soft_at(t0 + at * h);
+    }
+    let at = t0 + 75 * h + 60_000;
+    theseus_protocol::time::move_clock_to(at);
+    core.defcon_step(at);
+    let mark = core.runner.defcon.snapshot().mark;
+    assert_eq!((mark.level, mark.hard, mark.soft), (3, 0, 4), "{mark:?}");
+    assert_eq!(mark.words(), "DEFCON 3 · 4 soft");
+    let st = core.defcon_status();
+    assert_eq!((st.soft, st.open.len()), (4, 5), "{st:?}");
+    let old: Vec<bool> = st.open.iter().map(|o| o.old).collect();
+    assert_eq!(old, [true, false, false, false, false]);
+    assert_eq!(
+        core.runner.defcon.lock().counts(),
+        (0, 5),
+        "the decay and the level still read every open soft signal"
+    );
+    assert!(
+        rows(&core, "defcon.decayed").is_empty(),
+        "nothing decayed early"
+    );
+    let quiet = t0 + 75 * h + 25 * h;
+    theseus_protocol::time::move_clock_to(quiet);
+    core.defcon_step(quiet);
+    theseus_protocol::time::reset_clock();
+    assert_eq!(
+        level(&core),
+        4,
+        "24 quiet hours from the last signal close them, as before"
+    );
+    assert_eq!(core.runner.defcon.lock().counts(), (0, 0));
+    assert_eq!(rows(&core, "defcon.decayed").len(), 1);
+}

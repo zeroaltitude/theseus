@@ -25,7 +25,11 @@ risks: Array<string>,
 /**
  * Who read it: `jev`, `code` (no open signal), `the judge did not answer`, `decay`, `start`.
  */
-reading: string, hard: number, soft: number, open: Array<DefconSignalView>, 
+reading: string, hard: number, 
+/**
+ * Open soft signals of the last 72 hours; `open` lists the older ones too, each marked `old` (issue 109).
+ */
+soft: number, open: Array<DefconSignalView>, 
 /**
  * The newest steps first.
  */
