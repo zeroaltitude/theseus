@@ -129,9 +129,10 @@ impl Place {
                     Ok(()) => format!(
                         "🔔 The announcements come here now (bound by {by}): the morning note, \
                          the digests, the self-improvement notices, the AWS month warning, \
-                         the Google upkeep note and every FYI note. Anything that needs you — an approval, a \
-                         question, a card, a retraction, the day's ceiling — still goes to your \
-                         DM. `notify off` gives them back."
+                         the Google upkeep note and every async FYI note. A note born of your own \
+                         turn, and anything that needs you — an approval, a question, a card, a \
+                         retraction, the day's ceiling — still goes to your DM. `notify off` gives \
+                         them back."
                     ),
                     Err(e) => format!("⚠️ Could not write where the announcements go: {e:#}."),
                 }
