@@ -77,6 +77,7 @@ pub(crate) mod imports;
 pub(crate) mod mcp;
 pub(crate) mod open;
 pub(crate) mod page;
+pub(crate) mod raw;
 pub(crate) mod session;
 #[cfg(test)]
 mod tests;
@@ -155,7 +156,7 @@ impl HistoryTool {
     /// The tool, its pages `page` exchanges.
     pub fn new(page: usize) -> Self {
         Self {
-            description: format!("Earlier history, {page} exchanges a page. Bare: this place, before what you see; before pages back. With when (or from/to), label or words and no place: every place, newest first; place narrows to one. place \"*\": every place, newest first. label: a category id (person:..., topic:...; look.theseus ontology lists them) or name, alone or with when: what is filed under it; a thing (file:...); or personal, secret, confidential, injection. open reads a line whole, a ses_ session or a fld_ fold. place \"import\" (or \"import:<book>\") with words searches the imported conversations; label, source, include narrow it. exclude (any read) drops labels."),
+            description: format!("Earlier history, {page} exchanges a page. Bare: this place, before what you see; before pages back. With when (or from/to), label or words and no place: every place, newest first; place narrows to one. place \"*\": every place, newest first. label: a category id (person:..., topic:...; look.theseus ontology lists them) or name, alone or with when: what is filed under it; a thing (file:...); or personal, secret, confidential, injection. open reads a line whole, a ses_ session or a fld_ fold. place \"import\" (or \"import:<book>\") with words searches the imported conversations; label, source, include narrow it. exclude (any read) drops labels. raw: exact text in every stored message, call and result, word for word, every match (thinking: true adds reasoning); open its raw: handles."),
         }
     }
 }
@@ -181,7 +182,9 @@ impl Tool for HistoryTool {
                 "to": {"type": "string"},
                 "source": {"type": "string"},
                 "include": {"type": "string"},
-                "exclude": {"type": "string"}
+                "exclude": {"type": "string"},
+                "raw": {"type": "string"},
+                "thinking": {"type": "boolean"}
             },
             "additionalProperties": false
         })
@@ -204,7 +207,11 @@ impl Tool for HistoryTool {
             (Some(h), _) if fold::names_a_fold(&h.0) => {
                 format!("open fold {}", page::flat(&h.0))
             }
+            (Some(h), _) if raw::names_raw(&h.0) => {
+                format!("open exchange {} word for word", page::flat(&h.0))
+            }
             (Some(h), _) => format!("open exchange {}", page::flat(&h.0)),
+            (None, _) if a.raw.is_some() => "search history's stored text".into(),
             (None, Some(_)) => "read further back through history".into(),
             (None, None) => "read back through history".into(),
         };
@@ -474,6 +481,22 @@ fn words_of(a: &HistoryArgs) -> Vec<String> {
         .collect()
 }
 
+/// What a reader that may see calls is shown of them (`page::Calls`): the asked `words`, the daemon's scrubber (a
+/// record built from an older exchange's nodes is masked by it, as is a raw read), the tools that only read, and
+/// whether every place's calls are shown (the owner's terminal only).
+pub(crate) fn calls_of(core: &Core, words: Vec<String>, every_place: bool) -> page::Calls {
+    let reads = (core.tools.registry.all())
+        .filter(|t| t.class() == ToolClass::Read)
+        .map(|t| t.name().to_string())
+        .collect();
+    page::Calls {
+        words,
+        scrubber: core.tools.scrubber.clone(),
+        reads: Arc::new(reads),
+        every_place,
+    }
+}
+
 /// Where a turn is anchored: where its message arrived; else where its reply is delivered
 /// (`Outbox::speaks_at`); none when that route cannot be read.
 pub fn anchor(
@@ -621,7 +644,7 @@ pub(crate) async fn answer_with(
     let in_view = page::in_view(&core.store, session, here).map_err(|e| format!("{e:#}"))?;
     let scope = self_scope(&core.runner, session)?;
     let mut lens = lens_for(core, here, in_view, (Some(session), scope), a, pov.now_ms)?;
-    lens.calls = calls.then(|| page::Calls { words: words_of(a) });
+    lens.calls = calls.then(|| calls_of(core, words_of(a), false));
     let span = lens.span.clone();
     Ok(match read(core, lens, &allowance, used, a).await? {
         Read::OpensUsed { opens } => ToolOutput {
@@ -631,7 +654,7 @@ pub(crate) async fn answer_with(
             ),
             meta: json!({"open": null, "opens": opens, "of": OPENS_PER_TURN}),
         },
-        Read::Category(c) => c.out,
+        Read::Category(c) | Read::Raw(c) => c.out,
         Read::Opened {
             handle,
             opened,
@@ -786,6 +809,8 @@ pub(crate) enum Read {
     },
     /// A category's page ([`category`]): its words, and its next position.
     Category(category::Answered),
+    /// A raw search's page, or a raw open ([`raw`]): its words, and where the search or the open goes on.
+    Raw(category::Answered),
     Page {
         walked: page::Walked,
         looks: u32,
@@ -808,9 +833,14 @@ pub(crate) async fn read(
     // A filter that would read as nothing narrows nothing, so it is refused, never skipped: that would be a read
     // wider than the one asked for.
     imports::refuse_unused(a)?;
+    raw::answer::refuse(a)?;
     if let Some(h) = &a.open {
         if used.opens >= OPENS_PER_TURN {
             return Ok(Read::OpensUsed { opens: used.opens });
+        }
+        // A raw handle opens its exchange word for word (`raw::open`).
+        if raw::names_raw(&h.0) {
+            return raw::answer::open(core, &lens, &h.0, a, used.opens + 1).map(Read::Raw);
         }
         // A `ses_…` id opens that session, a page of it, `before` paging back (`session`); any other handle
         // one exchange.
@@ -824,6 +854,11 @@ pub(crate) async fn read(
         Allowance::Turn { board, turn } => board.position(turn, a.before.as_ref())?,
         Allowance::NoTurn => a.before.clone(),
     };
+    // The stored text itself, word for word (`raw`): every match, never the words index.
+    if let Some(needle) = a.raw.as_deref() {
+        return raw::answer::search(core, &lens, (a, needle), (allowance, before, used.looks))
+            .map(Read::Raw);
+    }
     // A category's id or name as the label: what is filed under it, not a timeline of touches (`category`).
     if let Ok(o) = core.runner.ontology.snapshot(&core.store) {
         if let Some(asked) = category::asked(core, &o, a) {

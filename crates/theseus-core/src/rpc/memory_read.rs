@@ -83,7 +83,7 @@ impl Core {
         surface: Surface,
     ) -> Result<HistoryReadResult, RpcFailure> {
         let principal = self.history_reader(surface)?;
-        let read = crate::history_tool::mcp::history(self, &p).await;
+        let read = crate::history_tool::mcp::history(self, &p, surface == Surface::Cli).await;
         let hits = read.as_ref().map_or(0, |r| match r.open {
             Some(_) => 1,
             None => r.lines.len() as u64,

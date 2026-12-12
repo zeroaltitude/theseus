@@ -31,4 +31,13 @@ when?: string, from?: string, to?: string,
 /**
  * The MCP client's name, for the `memory.read` row.
  */
-client?: string, };
+client?: string, 
+/**
+ * Text to find in the stored past itself, word for word, every match newest first (issue 110): the owner's
+ * terminal only. The page comes back as `open`, its `next` continuing the search.
+ */
+raw?: string, 
+/**
+ * With `raw` or a `raw:` handle's `open`: the readable reasoning too.
+ */
+thinking?: boolean, };

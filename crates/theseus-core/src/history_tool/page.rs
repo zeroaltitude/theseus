@@ -38,7 +38,7 @@ use crate::view::{Handle, PointOfView};
 pub const WORDS_CHARS: usize = 300;
 pub const REPLY_CHARS: usize = 200;
 /// Touches read a step, and the most one page reads before it stops as a limit of the tool.
-const STEP: usize = PAGE_EXCHANGES;
+pub(super) const STEP: usize = PAGE_EXCHANGES;
 pub const READ_MOST: usize = 20 * PAGE_EXCHANGES;
 /// Touches of one place read at a time when every place is walked ([`Merge`]).
 const CHUNK: usize = 8;
@@ -120,13 +120,13 @@ pub enum Walks {
 }
 
 /// The exchanges a walk reads, a batch at a time.
-enum Feed<'a> {
+pub(super) enum Feed<'a> {
     One(Ledger<'a>, TimelineRoot),
     Every(Merge<'a>),
 }
 
 impl<'a> Feed<'a> {
-    fn of(store: &'a Store, walks: &Walks) -> Self {
+    pub(super) fn of(store: &'a Store, walks: &Walks) -> Self {
         match walks {
             Walks::One(root) => Feed::One(Ledger(store), root.clone()),
             Walks::EveryPlace => Feed::Every(Merge {
@@ -139,7 +139,7 @@ impl<'a> Feed<'a> {
 
     /// At most `n` exchanges strictly older than `at`, newest first. A merge is asked only from where its last
     /// batch stopped, and keeps its own place between calls.
-    fn newest(&mut self, at: Option<&Cursor>, n: usize) -> Result<Vec<ExchangeRef>> {
+    pub(super) fn newest(&mut self, at: Option<&Cursor>, n: usize) -> Result<Vec<ExchangeRef>> {
         match self {
             Feed::One(tl, root) => tl.newest(root, at, n),
             Feed::Every(m) => m.newest(at, n),
@@ -152,7 +152,7 @@ impl<'a> Feed<'a> {
 /// the walk's start and refilled only when drained, so a page costs about its own reads and a chunk a place,
 /// never a page a place. A turn is one exchange in one place, so a cursor pages across places with no gap and
 /// no repeat; one touched under two places is given once.
-struct Merge<'a> {
+pub(super) struct Merge<'a> {
     store: &'a Store,
     /// Each place's next touches, once the first batch read them.
     lanes: Option<Vec<Lane>>,
@@ -256,10 +256,33 @@ pub struct Lens<'a> {
 }
 
 /// A page that shows its exchanges' own tool calls (`ladder::ran`, issue 103), for an exchange of a private place
-/// only: the asked words, each of which a call's digest may hold instead of the exchange's text.
-#[derive(Debug, Clone, Default)]
+/// only: the asked words, each of which a call's digest may hold instead of the exchange's text. An exchange with no
+/// written record shows one built from its nodes (`ladder::ran::of_exchange`, issue 110), masked by `scrubber` as a
+/// written one is, `reads` naming the tools that only read. `every_place`: the owner's own terminal, whose raw reads
+/// show the calls of every place's exchanges (`raw`); never set for a model's turn.
+#[derive(Clone, Default)]
 pub struct Calls {
     pub words: Vec<String>,
+    pub scrubber: std::sync::Arc<crate::scrub::Scrubber>,
+    pub reads: std::sync::Arc<HashSet<String>>,
+    pub every_place: bool,
+}
+
+impl std::fmt::Debug for Calls {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Calls")
+            .field("words", &self.words)
+            .field("every_place", &self.every_place)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Calls {
+    /// The record of exchange `ex`'s calls: the written one, else one built from its nodes.
+    pub fn of(&self, store: &Store, ex: &Exchange) -> Option<crate::ladder::ran::RanLine> {
+        let read = |t: &str| self.reads.contains(t);
+        crate::ladder::ran::of_exchange(store, ex, &self.scrubber, &read)
+    }
 }
 
 /// A line's calls, at most (characters).
@@ -300,7 +323,8 @@ impl Lens<'_> {
                 .map(str::to_string)
         };
         let every = asks_every(a);
-        let narrows = every || self.span.is_some() || some(&a.words).is_some();
+        let narrows =
+            every || self.span.is_some() || some(&a.words).is_some() || some(&a.raw).is_some();
         let label = |l: &str| Walks::One(TimelineRoot::Thing(label_root(l)));
         let place = some(&a.place).filter(|_| !every);
         Ok(match (place, some(&a.label)) {
@@ -320,7 +344,7 @@ impl Lens<'_> {
     }
 
     /// Where a span's walk starts: its end, before every exchange of that millisecond.
-    fn span_end(&self) -> Option<Cursor> {
+    pub(super) fn span_end(&self) -> Option<Cursor> {
         self.span.as_ref().and_then(|s| s.to_ms).map(|t| Cursor {
             at_ms: t,
             turn_id: String::new(),
@@ -328,7 +352,7 @@ impl Lens<'_> {
     }
 
     /// Whether `at_ms` is older than the span's start: newest first, nothing past it is in the span.
-    fn past_span(&self, at_ms: u64) -> bool {
+    pub(super) fn past_span(&self, at_ms: u64) -> bool {
         (self.span.as_ref())
             .and_then(|s| s.from_ms)
             .is_some_and(|f| at_ms < f)
@@ -504,15 +528,15 @@ impl Lens<'_> {
     /// the asked words name first. Cut at [`RAN_CHARS`], never inside a known value.
     fn ran_line(&self, ex: &Exchange) -> Option<String> {
         let calls = self.calls.as_ref().filter(|_| ex.private)?;
-        let r = crate::ladder::ran::ran(self.store, &ex.turn_id)
-            .ok()
-            .flatten()?;
+        let r = calls.of(self.store, ex)?;
         let line = crate::ladder::ran::line(&r, crate::ladder::ran::LINE_CALLS, &calls.words);
         Some(cut(&line, RAN_CHARS, &self.cuts))
     }
 
     /// Whether a words search admits exchange `turn` by its own calls: this page shows calls, the exchange is of a
-    /// private place, and its calls hold every asked word ([`crate::ladder::ran::matches`]).
+    /// private place, and its calls hold every asked word ([`crate::ladder::ran::matches`]). By the written record
+    /// only: a words search walks up to [`READ_MOST`] exchanges, and a record built from each one's nodes would cost a
+    /// read of its range apiece; the raw search (`raw`) is the exhaustive way into older calls (issue 110).
     fn ran_holds(&self, turn: &str) -> bool {
         let Some(calls) = self.calls.as_ref().filter(|c| !c.words.is_empty()) else {
             return false;

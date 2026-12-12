@@ -222,7 +222,9 @@ enum Cmd {
     /// an id, or a unique end of one (four characters at least). A handle a reply cited
     /// (`m:a1b2c3`, the footnote's command) shows that message whole instead. With --when, --from,
     /// --to, --label, --words or --place it searches instead: one line an exchange, newest first,
-    /// from every place unless --place names one, the lines the model's history tool reads.
+    /// from every place unless --place names one, the lines the model's history tool reads. With
+    /// --raw it finds exact text in the stored past itself, every match, as the model's raw search
+    /// does; --open raw:<turn> shows that exchange word for word.
     #[command(display_order = 4)]
     History {
         session: Option<String>,
@@ -259,6 +261,17 @@ enum Cmd {
         /// Search one place, by its key as a line names it.
         #[arg(long)]
         place: Option<String>,
+        /// Find this exact text in the stored past itself, word for word: every message, attachment,
+        /// reply, tool call and result, every match, newest first (no index, no summary).
+        #[arg(long)]
+        raw: Option<String>,
+        /// With --raw or --open raw:...: the readable reasoning too.
+        #[arg(long)]
+        thinking: bool,
+        /// Open what a search's line or match names: raw:<turn> word for word (raw:<turn>@2 its second page),
+        /// or an exchange's handle in spoken form.
+        #[arg(long, value_name = "HANDLE")]
+        open: Option<String>,
     },
     /// What a turn's model was shown, and why each piece was there: the model and profile it ran
     /// on and why routing put it there, each block of the compiled context with its tokens and

@@ -1,7 +1,11 @@
 //! `theseus history` with a search (issue 44): `--when`, `--from`, `--to`, `--label`, `--words` and `--place`
 //! read the history tool's one read (`history.read`), the lines the model and an MCP client read, with the
 //! vault's values substituted by the daemon. With no place named, a search reads every place; `--before` takes
-//! the cursor a page printed. With none of them, `theseus history` is a session's transcript, as before.
+//! the cursor a page printed. With none of them, `theseus history` is a session's transcript, as before. `--raw` is
+//! the raw search (issue 110): exact text in the stored nodes themselves, every match, newest first, the page the
+//! model's `context.history` raw search reads (every place's tool calls and results shown, at the owner's own
+//! terminal); `--open raw:<turn>` shows a matched exchange word for word, and `--thinking` adds the readable
+//! reasoning to either.
 
 use std::io;
 
@@ -22,12 +26,15 @@ struct Search {
     label: Option<String>,
     words: Option<String>,
     place: Option<String>,
+    raw: Option<String>,
+    open: Option<String>,
+    thinking: bool,
 }
 
 impl Search {
     /// Whether it names nothing: then `theseus history` reads a session's transcript.
     fn is_empty(&self) -> bool {
-        self.flags().is_empty()
+        self.flags().is_empty() && !self.thinking
     }
 
     fn flags(&self) -> Vec<(&'static str, &str)> {
@@ -38,6 +45,8 @@ impl Search {
             ("--label", &self.label),
             ("--words", &self.words),
             ("--place", &self.place),
+            ("--raw", &self.raw),
+            ("--open", &self.open),
         ];
         (named.into_iter())
             .filter_map(|(k, v)| Some((k, v.as_deref()?)))
@@ -52,7 +61,15 @@ impl Search {
             out.push_str(&quoted(s));
         }
         for (k, v) in self.flags() {
-            out.push_str(&format!(" {k} {}", quoted(v)));
+            // The raw search's text is never printed back: it may be a secret's value (the daemon never says it
+            // either), so the command names it, and the person gives it again.
+            match k {
+                "--raw" => out.push_str(" --raw <the same text>"),
+                _ => out.push_str(&format!(" {k} {}", quoted(v))),
+            }
+        }
+        if self.thinking {
+            out.push_str(" --thinking");
         }
         out
     }
@@ -100,11 +117,13 @@ async fn search(
         label: s.label.clone(),
         words: s.words.clone(),
         before: before.as_deref().map(cursor).transpose()?,
-        open: None,
+        open: s.open.clone(),
         when: s.when.clone(),
         from: s.from.clone(),
         to: s.to.clone(),
         client: None,
+        raw: s.raw.clone(),
+        thinking: s.thinking.then_some(true),
     };
     let v = conn.request(method::HISTORY_READ, p).await?;
     let again = s.again(session_id.as_deref());
@@ -132,6 +151,9 @@ pub(crate) async fn cmd(conn: &mut Conn, json: bool, cmd: crate::Cmd) -> Result<
         label,
         words,
         place,
+        raw,
+        thinking,
+        open,
     } = cmd
     else {
         unreachable!("main.rs hands history_search::cmd only `theseus history`")
@@ -143,6 +165,9 @@ pub(crate) async fn cmd(conn: &mut Conn, json: bool, cmd: crate::Cmd) -> Result<
         label,
         words,
         place,
+        raw,
+        open,
+        thinking,
     };
     if s.is_empty() {
         let before = position(before)?;
@@ -165,5 +190,26 @@ fn position(before: Option<String>) -> Result<Option<u64>> {
                  its search's flags (--when, --label, …)"
             ),
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Search;
+
+    /// The command a raw search's page prints to go on names its text, never says it (it may be a secret's value).
+    #[test]
+    fn a_raw_searchs_next_command_never_prints_its_text() {
+        let s = Search {
+            raw: Some("tidewater-vault-value-0042".into()),
+            place: Some("dm:1".into()),
+            thinking: true,
+            ..Search::default()
+        };
+        let again = s.again(None);
+        assert_eq!(
+            again,
+            "theseus history --place dm:1 --raw <the same text> --thinking"
+        );
     }
 }

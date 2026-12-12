@@ -100,12 +100,14 @@ fn cursor(c: Cursor) -> HistoryCursor {
 }
 
 /// `history.read`: a page of `p`'s timeline, or one opened exchange or session, with the vault's values
-/// substituted in every string of the reply and of an error.
+/// substituted in every string of the reply and of an error. `terminal`: the owner's own terminal asks, whose raw
+/// search and raw open (issue 110) show every place's tool calls and results; an MCP client may not ask for either.
 pub(crate) async fn history(
     core: &Arc<Core>,
     p: &HistoryReadParams,
+    terminal: bool,
 ) -> Result<HistoryReadResult, String> {
-    read_history(core, p)
+    read_history(core, p, terminal)
         .await
         .map(|r| substituted(core, r))
         .map_err(|e| said(core, &e))
@@ -188,10 +190,20 @@ pub(crate) fn substituted(core: &Core, r: HistoryReadResult) -> HistoryReadResul
     }
 }
 
+/// What an MCP client is told when it asks for a raw read.
+pub const RAW_TERMINAL: &str =
+    "raw and a raw: handle are the owner's own terminal's (theseus history --raw): an MCP client reads the \
+     history's pages, its words search and its opens";
+
 async fn read_history(
     core: &Arc<Core>,
     p: &HistoryReadParams,
+    terminal: bool,
 ) -> Result<HistoryReadResult, String> {
+    let raw = some(&p.raw).is_some() || some(&p.open).is_some_and(super::raw::names_raw);
+    if raw && !terminal {
+        return Err(RAW_TERMINAL.into());
+    }
     let a = HistoryArgs {
         place: p.place.clone(),
         label: p.label.clone(),
@@ -204,6 +216,8 @@ async fn read_history(
         when: p.when.clone(),
         from: p.from.clone(),
         to: p.to.clone(),
+        raw: p.raw.clone(),
+        thinking: p.thinking,
         // An MCP client's read is not narrowed: no default exclusion (the owner's D4).
         ..HistoryArgs::default()
     };
@@ -214,7 +228,7 @@ async fn read_history(
         None => None,
     };
     // Only a bare page needs an anchor: one that narrows (a span, words) reads every place.
-    let narrows = [&p.words, &p.when, &p.from, &p.to]
+    let narrows = [&p.words, &p.when, &p.from, &p.to, &p.raw]
         .into_iter()
         .any(|s| some(s).is_some());
     let needs_none = some(&p.open).is_some() || some(&p.label).is_some() || narrows;
@@ -235,7 +249,7 @@ async fn read_history(
     if let Some(sid) = session {
         self_scope(&core.runner, sid)?;
     }
-    let lens = lens_for(
+    let mut lens = lens_for(
         core,
         &here,
         None,
@@ -243,6 +257,10 @@ async fn read_history(
         &a,
         theseus_protocol::now_unix_ms(),
     )?;
+    // The owner's terminal sees every place's calls on a raw read; no other read here shows calls.
+    if raw {
+        lens.calls = Some(super::calls_of(core, Vec::new(), true));
+    }
     let in_span = lens.span.is_some();
     let used = count(core, &Allowance::NoTurn, &a);
     Ok(
@@ -254,6 +272,17 @@ async fn read_history(
                     outside: opened.outside,
                     next: opened.next.map(cursor),
                 }),
+                ..HistoryReadResult::default()
+            },
+            // A raw search's page and a raw open are words, as an open's are: the handle is what was read.
+            Read::Raw(c) => HistoryReadResult {
+                open: Some(HistoryOpened {
+                    handle: p.open.clone().unwrap_or_else(|| "raw".into()),
+                    text: c.out.text,
+                    outside: c.outside,
+                    next: c.next.map(cursor),
+                }),
+                end: (c.out.meta["end"].as_str().unwrap_or_default()).to_string(),
                 ..HistoryReadResult::default()
             },
             // A category's page is words, as an open's are: its label is the handle it read.
