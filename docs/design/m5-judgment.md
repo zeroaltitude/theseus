@@ -362,7 +362,10 @@ issue 77, 2026-12-06: `security.v5` stands in v4's place at the gate, live on la
 five labels, with new act bars for some labels (the bar a label's notice is sent at), measured on the owner's real
 calls and a held-out half. v4 and v3 stay embedded. `[judge.packs."security.v5"] notices` is the switch, and v4's or
 v3's line still counts while v5's says nothing, the newer first. See
-[command-labels.md](command-labels.md#version-5-issue-77).)_ In shadow, a call that already posts a notice shows the score, marked as
+[command-labels.md](command-labels.md#version-5-issue-77).)_ _(Since issue 105, 2026-12-12: `security.v6` stands in v5's
+place, live on landing: `concealed` reworded and told at 0.80, and only with `risky` at its confirm line; a press on a
+notice grades only what the notice was about; a background call's notice goes to the announcement place. v5, v4 and
+v3 stay embedded. See [command-labels.md](command-labels.md#version-6-issue-105).)_ In shadow, a call that already posts a notice shows the score, marked as
 uncalibrated: `🔔 notified (proc.run) · risk 12% (shadow)`, on Discord's tool line, in the web UI, and in the
 CLI. Once the owner promotes it, a call whose posture is `open` (no notice) and whose `risky` is act-true posts a
 notice after the fact: `🔔 notified (Jev: 84% risky)`, ledgered as `tool.notified` with `by: judge`. The call
