@@ -319,6 +319,8 @@ mod tests_coding_hint;
 #[cfg(test)]
 mod tests_commitments;
 #[cfg(test)]
+mod tests_concealed;
+#[cfg(test)]
 mod tests_config;
 #[cfg(test)]
 mod tests_content_freeze;
