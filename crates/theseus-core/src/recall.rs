@@ -39,6 +39,8 @@ pub mod when;
 
 #[cfg(test)]
 mod tests_time;
+#[cfg(test)]
+mod tests_when_instant;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
