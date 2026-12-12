@@ -417,16 +417,20 @@ fn a_door_whose_socket_is_not_the_daemons_own_is_not_bound() {
         out.contains("bound-real\n"),
         "the daemon's own socket: {out}"
     );
-    // After the mask was made, the daemon's socket is swapped for a link to another socket.
+    // After the mask was made, the daemon's socket is swapped for a link to another socket. A
+    // second name keeps the old socket's inode in use, so no socket bound below can be given its
+    // number again (ext4 reuses a freed one) and pass the check as the same file.
     drop(daemon);
+    let held = f.base.join("door-held.sock");
+    std::fs::hard_link(&real, &held).unwrap();
     std::fs::remove_file(&real).unwrap();
     std::os::unix::fs::symlink(&other, &real).unwrap();
     let (out, code) = run(Some(&m), &script, &f.base);
     assert_eq!(code, 0, "{out}");
     assert!(out.contains("none-real\n"), "swapped for a link: {out}");
-    // And for another socket at the same path. It is made beside and renamed over, while the link
-    // still holds the daemon's old inode number: a socket bound after the link was removed could be
-    // given that number again (ext4 does), and a number the same is the same file to the check.
+    // And for another socket at the same path, made beside and renamed over. The old inode is
+    // still held above, so the new socket's number differs, as a socket another process slips in
+    // would; a number the same is the same file to the check.
     let staged = f.base.join("doors-staged.sock");
     let _swapped = UnixListener::bind(&staged).unwrap();
     std::fs::rename(&staged, &real).unwrap();

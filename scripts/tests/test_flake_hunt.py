@@ -62,6 +62,9 @@ class FlakeHunt(unittest.TestCase):
     def hunt(self, *args, **env):
         e = dict(os.environ, PATH=f"{self.bin}:{os.environ['PATH']}", FAKE_LOG=self.log, FLAKE_HUNT_SETTLE="0")
         e.pop("NEXTEST_TEST_THREADS", None)
+        # A self build's gate runs with view grants set; the condition column
+        # must not take them from the environment the tests run in.
+        e.pop("THESEUS_VIEW_GRANTS", None)
         e.update(env)
         return subprocess.run(
             ["bash", os.path.join(self.tree, "scripts", "flake-hunt.sh"), *args],
