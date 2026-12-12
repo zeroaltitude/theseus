@@ -19,7 +19,7 @@
 //!   brief's, a wake's, a checkpoint's, Theseus's own or a slash command, and only while the pack is not off.
 
 use std::sync::{Arc, Weak};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use serde_json::json;
 use theseus_judge::builders::{FocusInput, InboundInput, Input, RecentTopic, FOCUS_TOPICS};
@@ -31,10 +31,6 @@ use crate::config::PackMode;
 
 /// The focus pack (issue 107), in shadow.
 pub const FOCUS_PACK: &str = "focus.v1";
-
-/// How long the focus task waits for the route lane before it goes on anyway: a route call is bounded by the
-/// judge's whole-call limit, so this is only a backstop for a gate that is never opened.
-const GATE_WAIT: Duration = Duration::from_secs(120);
 
 /// What the focus ask was built from, for its context: ids and numbers only.
 struct Made {
@@ -206,14 +202,18 @@ pub(super) fn open(gate: &mut Option<tokio::sync::oneshot::Sender<()>>) {
 }
 
 /// The focus ask of one message, in its own task: it waits for `gate` (the route lane answered, or the point asked
-/// no route pack), then builds its state and asks in a request of its own. The service is held only around the
+/// no route pack), then builds its state and asks in a request of its own; a gate dropped unopened asks nothing. The service is held only around the
 /// blocking half, never across the call.
 pub(super) async fn judge_focus(
     me: Weak<JudgeService>,
     msg: Inbound,
     gate: tokio::sync::oneshot::Receiver<()>,
 ) {
-    let _ = tokio::time::timeout(GATE_WAIT, gate).await;
+    // Only once the route lane has answered. A gate dropped unopened (the point sent nothing: its budget paused,
+    // its state not built) asks nothing either, so the focus ask can never go ahead of a route verdict.
+    if gate.await.is_err() {
+        return;
+    }
     let today = spend::local_day(theseus_protocol::now_unix_ms());
     let Some(svc) = me.upgrade() else { return };
     let id = theseus_judge::judge::new_id();

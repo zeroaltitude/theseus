@@ -177,3 +177,47 @@ async fn focus_is_not_asked_when_its_pack_is_off() {
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert!(requests(&jev).iter().all(|k| !asks(k, "focus.v1")));
 }
+
+/// The focus request waits for the route verdict, not merely for the route request to start (the first review's
+/// note 3): with every request about the message held, the route lane's request is seen and focus.v1's is not;
+/// once the route lane is released, focus.v1's request comes, after it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_focus_request_waits_for_the_route_verdict() {
+    let jev = FakeJev::start().unwrap();
+    let r = rig(Some(&jev), 1, |c| c.routing.max_wait_ms = 10_000);
+    r.core.runner.judge.focus_in_tests();
+    says(&jev, "sonnet", "high", 0.95);
+    jev.hold_when("Rename the lantern module");
+    let asked = turn(&r.core, None, "Rename the lantern module to beacon.", None);
+    let watch = async {
+        let t0 = Instant::now();
+        while !requests(&jev).iter().any(|k| asks(k, "route.v15")) {
+            assert!(t0.elapsed() < Duration::from_secs(20));
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        let held = requests(&jev);
+        assert!(
+            held.iter().all(|k| !asks(k, "focus.v1")),
+            "no focus request while the route verdict is held: {held:?}"
+        );
+        // Released: the route lane answers, then focus.v1 asks (and is held in its turn, its state holding the
+        // message): release until its row lands.
+        let t0 = Instant::now();
+        loop {
+            jev.release();
+            let rows = r.core.store.scope_after("judge:focus", 0).unwrap();
+            if !rows.is_empty() {
+                break;
+            }
+            assert!(t0.elapsed() < Duration::from_secs(20));
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    };
+    let (res, ()) = tokio::join!(asked, watch);
+    assert_eq!(res.profile, "sonnet");
+    let seen = requests(&jev);
+    let route = seen.iter().position(|k| asks(k, "route.v15")).unwrap();
+    let focus = seen.iter().position(|k| asks(k, "focus.v1")).unwrap();
+    assert!(route < focus, "{seen:?}");
+}

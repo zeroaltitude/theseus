@@ -935,3 +935,22 @@ fn a_cold_cache_keeps_the_floor_and_reads_no_answer_as_none() {
         ("opus", Reason::NoVerdict, false)
     );
 }
+
+/// At `cold_switch_tokens = 0` every warm switch holds (nothing is under the line); a cold cache still holds none
+/// (the first review's B2).
+#[test]
+fn a_cold_cache_holds_no_switch_even_at_a_zero_cold_line() {
+    let mut c = cfg();
+    c.cold_switch_tokens = 0;
+    let v = open("sonnet");
+    let warm = decide(&c, &five_options(), &ask(&v, "opus", 0));
+    assert_eq!(
+        (warm.profile.as_str(), warm.reason),
+        ("opus", Reason::CacheHold)
+    );
+    let got = model::fresh(&c, &five_options(), &ask(&v, "opus", 0), "sonnet");
+    assert_eq!(
+        (got.profile.as_str(), got.reason, got.switch, &got.hold),
+        ("sonnet", Reason::Verdict, true, &HoldNext::Clear)
+    );
+}

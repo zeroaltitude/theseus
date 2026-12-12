@@ -348,7 +348,19 @@ pub fn fresh(cfg: &RoutingConfig, profiles: &Profiles, a: &Ask<'_>, own: &str) -
         hold: None,
         ..a.clone()
     };
-    let d = decide(cfg, profiles, &cold);
+    // No hold, whatever `cold_switch_tokens` says (at 0 every switch holds): the pick the hold would defer goes now.
+    let d = match decide(cfg, profiles, &cold) {
+        Decision {
+            hold: HoldNext::Set(h),
+            ..
+        } => Decision {
+            profile: h.profile,
+            reason: Reason::Verdict,
+            switch: true,
+            hold: HoldNext::Clear,
+        },
+        d => d,
+    };
     if d.switch || d.profile != a.base || own == a.base || !names_no_model(a.verdict) {
         return d;
     }
