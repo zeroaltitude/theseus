@@ -213,12 +213,12 @@ pub(crate) fn tree_blobs(
 ) -> Result<BTreeMap<String, gix::ObjectId>, ToolFailure> {
     let id = repo
         .rev_parse_single(rev)
-        .map_err(|e| ToolFailure::new(format!("unknown revision {rev:?}: {e}")))?;
+        .map_err(|e| ToolFailure::refusal(format!("unknown revision {rev:?}: {e}")))?;
     let commit = id
         .object()
         .map_err(|e| ToolFailure::new(e.to_string()))?
         .peel_to_commit()
-        .map_err(|e| ToolFailure::new(format!("{rev} is not a commit: {e}")))?;
+        .map_err(|e| ToolFailure::refusal(format!("{rev} is not a commit: {e}")))?;
     let tree = commit.tree().map_err(|e| ToolFailure::new(e.to_string()))?;
     let tree = match prefix {
         None => tree,
@@ -725,7 +725,7 @@ impl Tool for Log {
             (Some(f), Some(pre)) => {
                 let f = f.trim_start_matches("./");
                 if !Path::new(f).starts_with(pre) {
-                    return Err(ToolFailure::new(format!(
+                    return Err(ToolFailure::refusal(format!(
                         "{f} is outside {}, the part of the repository at {} that git.log reads",
                         r.root.display(),
                         wd.display()
@@ -740,7 +740,7 @@ impl Tool for Log {
         let max = a.max.unwrap_or(20).min(500);
         let start = repo
             .rev_parse_single(rev.as_str())
-            .map_err(|e| ToolFailure::new(format!("unknown revision {rev:?}: {e}")))?
+            .map_err(|e| ToolFailure::refusal(format!("unknown revision {rev:?}: {e}")))?
             .detach();
         let walk = repo
             .rev_walk([start])

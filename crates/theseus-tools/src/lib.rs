@@ -53,6 +53,8 @@ mod tests_fs_stat;
 #[cfg(test)]
 mod tests_git_open;
 #[cfg(test)]
+mod tests_git_rev;
+#[cfg(test)]
 mod tests_git_show;
 #[cfg(test)]
 mod tests_git_status;
