@@ -46,6 +46,8 @@ mod tests_core;
 #[cfg(test)]
 mod tests_grant;
 #[cfg(test)]
+mod tests_owner_refusal;
+#[cfg(test)]
 mod tests_unseen;
 
 pub const REPLY: &str = "github.thread_reply";
@@ -174,18 +176,36 @@ pub fn refusal(
         return None;
     }
     let Some(acts) = acts else {
-        return Some(format!(
-            "{tool} is not offered: [github.acts] repos names no repository"
-        ));
+        return Some(format!("{tool}{NOT_OFFERED}"));
     };
     let repo = input.get("repo").and_then(Value::as_str).unwrap_or("");
     if !acts.listed(repo) {
         return Some(format!(
-            "{tool} acts only in the repositories [github.acts] repos names, and {repo:?} is not \
-             one: nothing was sent. Only the owner adds one, in his settings"
+            "{tool}{NOT_LISTED}, and {repo:?} is not one: nothing was sent. Only the owner adds \
+             one, in his settings"
         ));
     }
-    wall(tc).map(|why| format!("{tool} is the owner's own act: {why}; nothing was sent"))
+    wall(tc).map(|why| format!("{tool}{OWNERS}{why}; nothing was sent"))
+}
+
+/// What [`refusal`]'s words say after the act's name, one per reason: no repository is listed,
+/// this one is not, or the owner's wall. [`is_refusal`] reads the same consts, so a reword of the
+/// words cannot leave the check behind.
+const NOT_OFFERED: &str = " is not offered: [github.acts] repos names no repository";
+const NOT_LISTED: &str = " acts only in the repositories [github.acts] repos names";
+const OWNERS: &str = " is the owner's own act: ";
+
+/// Whether `why` is [`refusal`]'s: an act refused because it is the owner's own (his wall, or a
+/// repository he has not listed). The gate's record names it so (`policy::modes::refusal_reason`),
+/// and not as the place rule's: a task he did not start is refused in a private place.
+pub fn is_refusal(why: &str) -> bool {
+    NAMES.iter().any(|n| {
+        why.strip_prefix(n).is_some_and(|rest| {
+            [NOT_OFFERED, NOT_LISTED, OWNERS]
+                .iter()
+                .any(|l| rest.starts_with(l))
+        })
+    })
 }
 
 /// The owner's wall, in words the model reads.
