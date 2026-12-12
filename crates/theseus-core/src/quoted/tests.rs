@@ -266,6 +266,7 @@ const READERS: &[&str] = &[
     "copies.rs 1 the old results' rule; parts ask their parts (R5)",
     "copies/since.rs 3 old results only: a parts result is read by its parts (R5)",
     "fact/tool.rs 2 the end event and its narration, at write",
+    "history_tool/raw/shown.rs 1 a raw read of a result: rendered when it holds parts (`message_text`)",
     "flow/run.rs 1 a flow step's result, rendered when it holds parts",
     "judge/gate.rs 1 reads of files and pages, never kept by reference",
     "node.rs 2 the field itself, and a preview: the fixed line for parts (`words_or_line`)",

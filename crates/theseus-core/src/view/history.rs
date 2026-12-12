@@ -64,6 +64,14 @@ pub struct HistoryArgs {
         skip_serializing_if = "Option::is_none"
     )]
     pub exclude: Option<String>,
+    /// Text to find in the stored past itself, word for word (issue 110, `history_tool::raw`): every match, newest
+    /// first, never the words index and never a summary.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raw: Option<String>,
+    /// With `raw`, or a raw handle's `open`: the readable part of the model's reasoning too, where a tool call may be
+    /// shown (the owner's own turn in a private place, or his terminal). Off by default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thinking: Option<bool>,
 }
 
 /// A list of label names as one string of names: the tool's schema takes a string, and a list of strings is

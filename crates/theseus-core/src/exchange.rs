@@ -251,6 +251,21 @@ pub fn touched(store: &Store, root: Root<'_>, at_ms: u64, turn: &str) -> anyhow:
         .is_some())
 }
 
+/// The WAL position of `root`'s touch by exchange `turn` keyed at `at_ms`, if one is on record: written as the
+/// exchange began (in the frame of its start), so a live exchange's nodes are all at or after it but its message's
+/// (`history_tool::raw`, issue 110). A rebuilt exchange's touch was written by the rebuild, after them all.
+pub fn touch_position(
+    store: &Store,
+    root: Root<'_>,
+    at_ms: u64,
+    turn: &str,
+) -> anyhow::Result<Option<u64>> {
+    Ok(store
+        .inner()
+        .latest_by_key(kinds::META, &touch_key(&root.key(), at_ms, turn))?
+        .map(|r| r.position))
+}
+
 /// Touches refused because their root or turn holds the key's separator
 /// (and so could be read as another root's), since this process started.
 static REFUSED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);

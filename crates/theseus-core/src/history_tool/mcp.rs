@@ -100,12 +100,14 @@ fn cursor(c: Cursor) -> HistoryCursor {
 }
 
 /// `history.read`: a page of `p`'s timeline, or one opened exchange or session, with the vault's values
-/// substituted in every string of the reply and of an error.
+/// substituted in every string of the reply and of an error. `terminal`: the owner's own terminal asks, whose raw
+/// search and raw open (issue 110) show every place's tool calls and results; an MCP client may not ask for either.
 pub(crate) async fn history(
     core: &Arc<Core>,
     p: &HistoryReadParams,
+    terminal: bool,
 ) -> Result<HistoryReadResult, String> {
-    read_history(core, p)
+    read_history(core, p, terminal)
         .await
         .map(|r| substituted(core, r))
         .map_err(|e| said(core, &e))
@@ -188,10 +190,66 @@ pub(crate) fn substituted(core: &Core, r: HistoryReadResult) -> HistoryReadResul
     }
 }
 
+/// A raw search's page or a raw open as the reply holds it: words, as an open's are, the handle being what was read
+/// (`raw` for a search), and the search's end as a page's is said.
+fn raw_result(c: super::category::Answered, open: Option<&str>) -> HistoryReadResult {
+    HistoryReadResult {
+        open: Some(HistoryOpened {
+            handle: open.unwrap_or("raw").to_string(),
+            text: c.out.text,
+            outside: c.outside,
+            next: c.next.map(cursor),
+        }),
+        end: (c.out.meta["end"].as_str().unwrap_or_default()).to_string(),
+        ..HistoryReadResult::default()
+    }
+}
+
+/// A page as the reply holds it: typed lines, the place it read (none for every place), and how it ends; `in_span`: a
+/// span was asked, so the end of what it holds is its start.
+fn page_result(
+    walked: page::Walked,
+    resume: Option<Cursor>,
+    place: String,
+    in_span: bool,
+) -> HistoryReadResult {
+    // Every place's page names no one place.
+    let place = match walked.every {
+        true => String::new(),
+        false => place,
+    };
+    let pg = walked.page;
+    let (end, next) = match pg.end {
+        PageEnd::More | PageEnd::AllowanceUsed => ("more", pg.next),
+        PageEnd::ScanLimit => ("scan_limit", resume),
+        PageEnd::HistoryExhausted if in_span => ("span_start", None),
+        PageEnd::HistoryExhausted => ("history_exhausted", None),
+        PageEnd::SearchCut | PageEnd::SearchStale => ("search_cut", None),
+    };
+    let cuts = crate::scrub::Cuts::live();
+    HistoryReadResult {
+        place,
+        lines: pg.lines.into_iter().map(|l| line(l, &cuts)).collect(),
+        end: end.into(),
+        next: next.map(cursor),
+        open: None,
+    }
+}
+
+/// What an MCP client is told when it asks for a raw read.
+pub const RAW_TERMINAL: &str =
+    "raw and a raw: handle are the owner's own terminal's (theseus history --raw): an MCP client reads the \
+     history's pages, its words search and its opens";
+
 async fn read_history(
     core: &Arc<Core>,
     p: &HistoryReadParams,
+    terminal: bool,
 ) -> Result<HistoryReadResult, String> {
+    let raw = some(&p.raw).is_some() || some(&p.open).is_some_and(super::raw::names_raw);
+    if raw && !terminal {
+        return Err(RAW_TERMINAL.into());
+    }
     let a = HistoryArgs {
         place: p.place.clone(),
         label: p.label.clone(),
@@ -204,6 +262,8 @@ async fn read_history(
         when: p.when.clone(),
         from: p.from.clone(),
         to: p.to.clone(),
+        raw: p.raw.clone(),
+        thinking: p.thinking,
         // An MCP client's read is not narrowed: no default exclusion (the owner's D4).
         ..HistoryArgs::default()
     };
@@ -214,7 +274,7 @@ async fn read_history(
         None => None,
     };
     // Only a bare page needs an anchor: one that narrows (a span, words) reads every place.
-    let narrows = [&p.words, &p.when, &p.from, &p.to]
+    let narrows = [&p.words, &p.when, &p.from, &p.to, &p.raw]
         .into_iter()
         .any(|s| some(s).is_some());
     let needs_none = some(&p.open).is_some() || some(&p.label).is_some() || narrows;
@@ -235,7 +295,7 @@ async fn read_history(
     if let Some(sid) = session {
         self_scope(&core.runner, sid)?;
     }
-    let lens = lens_for(
+    let mut lens = lens_for(
         core,
         &here,
         None,
@@ -243,6 +303,10 @@ async fn read_history(
         &a,
         theseus_protocol::now_unix_ms(),
     )?;
+    // The owner's terminal sees every place's calls on a raw read; no other read here shows calls.
+    if raw {
+        lens.calls = Some(super::calls_of(core, Vec::new(), true));
+    }
     let in_span = lens.span.is_some();
     let used = count(core, &Allowance::NoTurn, &a);
     Ok(
@@ -256,6 +320,7 @@ async fn read_history(
                 }),
                 ..HistoryReadResult::default()
             },
+            Read::Raw(c) => raw_result(c, p.open.as_deref()),
             // A category's page is words, as an open's are: its label is the handle it read.
             Read::Category(c) => HistoryReadResult {
                 open: Some(HistoryOpened {
@@ -268,29 +333,7 @@ async fn read_history(
             },
             // A call with no turn counts no opens.
             Read::OpensUsed { .. } => return Err("no exchange can be opened now".into()),
-            Read::Page { walked, resume, .. } => {
-                // Every place's page names no one place.
-                let place = match walked.every {
-                    true => String::new(),
-                    false => place,
-                };
-                let pg = walked.page;
-                let (end, next) = match pg.end {
-                    PageEnd::More | PageEnd::AllowanceUsed => ("more", pg.next),
-                    PageEnd::ScanLimit => ("scan_limit", resume),
-                    PageEnd::HistoryExhausted if in_span => ("span_start", None),
-                    PageEnd::HistoryExhausted => ("history_exhausted", None),
-                    PageEnd::SearchCut | PageEnd::SearchStale => ("search_cut", None),
-                };
-                let cuts = crate::scrub::Cuts::live();
-                HistoryReadResult {
-                    place,
-                    lines: pg.lines.into_iter().map(|l| line(l, &cuts)).collect(),
-                    end: end.into(),
-                    next: next.map(cursor),
-                    open: None,
-                }
-            }
+            Read::Page { walked, resume, .. } => page_result(walked, resume, place, in_span),
         },
     )
 }

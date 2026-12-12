@@ -37,11 +37,12 @@ pub fn card(cfg: &crate::Config, tools: &ToolRuntime, place: PlaceView) -> Strin
                 .into(),
         );
     }
-    // Issue 103: "did I do X?" is answered from the record of tool calls, never conceded from a failed search.
+    // Issue 103: "did I do X?" is answered from the record of tool calls, never conceded from a failed search. Issue 110
+    // names the raw search beside it (about 6 tokens): an older exchange's exact command is found there.
     if place.class == crate::places::PlaceClass::Private && offers("look.theseus") {
         lines.push(
             "Asked whether you did something (pushed, ran, sent), read your tool calls before answering: \
-             look_theseus ledger, kind tool.notified, or context_history. Say what they show, found or not; \
+             look_theseus ledger, kind tool.notified, or context_history (raw: exact text). Say what they show, found or not; \
              never \"if you say it was me\"."
                 .into(),
         );

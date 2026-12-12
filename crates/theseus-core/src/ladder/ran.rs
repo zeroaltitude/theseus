@@ -63,6 +63,34 @@ pub fn ran(store: &Store, turn: &str) -> anyhow::Result<Option<RanLine>> {
     store.get_meta(&format!("{RAN_PREFIX}{turn}"))
 }
 
+/// Exchange `ex`'s record: the one written as its turn ended, else one built now from the exchange's own nodes
+/// (`history_tool::raw::own_nodes`), masked as a written one is: an exchange from before the record was written
+/// (build 239) shows its calls too (issue 110). Nothing is written. None when it made no call, its nodes cannot be
+/// read, or it is a rebuilt exchange with no message (no run of records to read).
+pub fn of_exchange(
+    store: &Store,
+    ex: &crate::exchange::Exchange,
+    scrubber: &Scrubber,
+    read: &dyn Fn(&str) -> bool,
+) -> Option<RanLine> {
+    if let Some(r) = ran(store, &ex.turn_id).ok().flatten() {
+        return Some(r);
+    }
+    // A rebuilt exchange with no message has no run to read: finding its nodes would read its whole session, once for
+    // every line of a page (its calls are found by a raw search, `history_tool::raw`).
+    if !crate::history_tool::raw::has_run(ex) {
+        return None;
+    }
+    let most = crate::history_tool::raw::RANGE_MOST;
+    let (nodes, _) = crate::history_tool::raw::own_nodes(store, ex, most).ok()?;
+    of_nodes(
+        (&ex.turn_id, &ex.session_id),
+        nodes.iter().map(|n| &**n),
+        scrubber,
+        read,
+    )
+}
+
 /// A record's record.
 pub fn ran_record(r: &RanLine) -> anyhow::Result<NewRecord> {
     NewRecord::json(kinds::META, Some(&format!("{RAN_PREFIX}{}", r.turn_id)), r)
@@ -251,6 +279,22 @@ fn hidden_value(how: Next, v: &str) -> String {
 /// `--user=ann:pw`); `--name=value` and `NAME=value` with a secret's name hide all of the value; `mysql
 /// -p<password>` hides what is attached; any other argument is masked word by word ([`mask`]).
 pub fn mask_argv(argv: &[String], scrubber: &Scrubber) -> String {
+    mask_argv_with(argv, scrubber, false).join(" ")
+}
+
+/// [`mask_argv`] as a raw read shows a call (`history_tool::raw`, issue 110): one shown argument for each argument of
+/// `argv`, every secret hidden as the digest hides it, and nothing else changed: no path shortened, every blank kept
+/// ([`mask_spaced`]).
+pub fn mask_argv_raw(argv: &[String], scrubber: &Scrubber) -> Vec<String> {
+    mask_argv_with(argv, scrubber, true)
+}
+
+/// [`mask_argv`]'s arguments, each shown as the digest shows it, or, `raw`, as [`mask_argv_raw`] does.
+fn mask_argv_with(argv: &[String], scrubber: &Scrubber, raw: bool) -> Vec<String> {
+    let plain = |a: &str| match raw {
+        true => mask_spaced(a),
+        false => mask(a),
+    };
     let prog = argv
         .first()
         .map(|a| a.rsplit('/').next().unwrap_or(a).to_string())
@@ -269,7 +313,7 @@ pub fn mask_argv(argv: &[String], scrubber: &Scrubber) -> String {
             continue;
         }
         if i == 0 {
-            out.push(mask(a));
+            out.push(plain(a));
             continue;
         }
         if let Some(flag) = a.strip_prefix("--") {
@@ -321,9 +365,9 @@ pub fn mask_argv(argv: &[String], scrubber: &Scrubber) -> String {
                 continue;
             }
         }
-        out.push(mask(a));
+        out.push(plain(a));
     }
-    out.join(" ")
+    out
 }
 
 /// The input's string and number values, in the order the keys most often name what a call acted on; each
@@ -376,7 +420,7 @@ const SECRET_NAMES: [&str; 9] = [
     "auth",
 ];
 
-fn secret_name(name: &str) -> bool {
+pub(crate) fn secret_name(name: &str) -> bool {
     let n = name.to_ascii_lowercase();
     SECRET_NAMES.iter().any(|s| n.contains(s))
         || n == "key"
@@ -389,9 +433,42 @@ fn secret_name(name: &str) -> bool {
 /// or an `Authorization:` header (its scheme word kept); a URL's credentials. The words are joined by single
 /// blanks.
 pub fn mask(text: &str) -> String {
+    masked_words(text.split_whitespace(), false).join(" ")
+}
+
+/// [`mask`], every blank between the words kept as it was (line breaks too), and no path shortened: a raw read shows a
+/// call's input as it was written, only its secrets masked (`history_tool::raw`, issue 110).
+pub fn mask_spaced(text: &str) -> String {
+    // The text as runs: a blank run, then a word, and so on; a word is masked as `mask` masks it.
+    let mut runs: Vec<(bool, &str)> = Vec::new();
+    let mut start = 0;
+    let mut blank = None;
+    for (i, c) in text.char_indices() {
+        let b = c.is_whitespace();
+        if blank.is_some_and(|was| was != b) {
+            runs.push((blank == Some(true), &text[start..i]));
+            start = i;
+        }
+        blank = Some(b);
+    }
+    if let Some(b) = blank {
+        runs.push((b, &text[start..]));
+    }
+    let words = runs.iter().filter(|(b, _)| !b).map(|(_, w)| *w);
+    let mut masked = masked_words(words, true).into_iter();
+    runs.iter()
+        .map(|(b, r)| match b {
+            true => (*r).to_string(),
+            false => masked.next().unwrap_or_default(),
+        })
+        .collect()
+}
+
+/// The words of [`mask`] and [`mask_spaced`], each masked, one for each word given; `raw` keeps a long path whole.
+fn masked_words<'a>(words: impl Iterator<Item = &'a str>, raw: bool) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let mut hide_next = false;
-    for w in text.split_whitespace() {
+    for w in words {
         let lower = w.to_ascii_lowercase();
         let bare = lower.trim_matches(|c| matches!(c, '"' | '\'' | ':'));
         // A scheme word keeps the value after it hidden: `Authorization: Bearer <value>`.
@@ -410,12 +487,12 @@ pub fn mask(text: &str) -> String {
             hide_next = secret_name(flag);
             continue;
         }
-        out.push(mask_word(w));
+        out.push(mask_word(w, raw));
     }
-    out.join(" ")
+    out
 }
 
-fn mask_word(w: &str) -> String {
+fn mask_word(w: &str, raw: bool) -> String {
     if let Some((name, value)) = w.split_once('=') {
         let name_bare = name.trim_start_matches('-');
         if !value.is_empty() && secret_name(name_bare) {
@@ -425,14 +502,17 @@ fn mask_word(w: &str) -> String {
     if let Some((scheme, rest)) = w.split_once("://") {
         if let Some((cred, host)) = rest.split_once('@').filter(|(c, _)| !c.contains('/')) {
             if !cred.is_empty() {
-                return format!("{scheme}://{SECRET}@{}", mask_word(host));
+                return format!("{scheme}://{SECRET}@{}", mask_word(host, raw));
             }
         }
     }
     if crate::rsi::mine::read::secret_shaped(w) {
         return SECRET.into();
     }
-    short_path(w)
+    match raw {
+        true => w.to_string(),
+        false => short_path(w),
+    }
 }
 
 /// A long absolute path as its last part (`…/name`): the digest names what was acted on, not where it lives.

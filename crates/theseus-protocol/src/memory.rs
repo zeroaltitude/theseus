@@ -636,6 +636,15 @@ pub struct HistoryReadParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub client: Option<String>,
+    /// Text to find in the stored past itself, word for word, every match newest first (issue 110): the owner's
+    /// terminal only. The page comes back as `open`, its `next` continuing the search.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub raw: Option<String>,
+    /// With `raw` or a `raw:` handle's `open`: the readable reasoning too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub thinking: Option<bool>,
 }
 
 /// Where a page of history ends, to be passed back as `before`.
