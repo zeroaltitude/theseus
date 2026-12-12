@@ -54,6 +54,12 @@ pub const INTERRUPTED: &str = "A restart cut this self step short, so it may hav
      the way: call self.propose_change again with the item to see where its tree stands.";
 /// How a frozen report ends.
 pub const COMPLETE: &str = "<!-- REPORT COMPLETE -->";
+/// The time a self build's call gets for its phases other than the gate: the commit, a fixer's turn and the
+/// second gate's start after a red, the report (issue 108; the ledger's 30 days to 2026-12-12: a median of about
+/// 21 minutes a call, at most about 99).
+pub const DEADLINE_MARGIN: std::time::Duration = std::time::Duration::from_secs(3600);
+/// `self.propose_change`'s deadline: [`tree::GATE_SILENCE`] and [`DEADLINE_MARGIN`].
+pub const DEADLINE: std::time::Duration = tree::GATE_SILENCE.saturating_add(DEADLINE_MARGIN);
 
 /// What the tool reaches the core through, attached once the core is built,
 /// and where the self trees live.
@@ -439,6 +445,15 @@ impl Tool for ProposeChange {
 
     fn retry(&self) -> Retry {
         Retry::NonRepeatable
+    }
+
+    /// What the call is really bounded by (issue 108): its gate stops after [`tree::GATE_SILENCE`] with no output,
+    /// and the rest of its phases get [`DEADLINE_MARGIN`]. It only stamps the action, so the heartbeat does not
+    /// mark a build that is still working `overdue_no_evidence` at the in-process default of 120 s; a harness call
+    /// is never cut short by it. A call that never returns is still marked unknown once this passes, and one cut
+    /// by the daemon's death is found at the restart, whatever its deadline.
+    fn deadline(&self) -> Option<std::time::Duration> {
+        Some(DEADLINE)
     }
 
     fn plan(&self, input: &Value, _ctx: &ToolCtx) -> Result<Plan, String> {

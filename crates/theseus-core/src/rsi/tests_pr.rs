@@ -1382,6 +1382,7 @@ mod own_tree_edits {
 }
 
 mod cut_by_stop;
+mod deadline;
 mod formatted;
 mod infra;
 
