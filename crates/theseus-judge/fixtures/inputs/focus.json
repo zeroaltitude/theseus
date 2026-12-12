@@ -1,0 +1,17 @@
+{
+  "message": "Back to the harbor tide table: did the Thursday row get fixed?",
+  "place_kind": "cli (private)",
+  "here": {
+    "lines": [
+      {"minutes_ago": 42, "who": "operator", "said": "Rename the lantern module to beacon.", "reply": "Renamed; the tests pass."},
+      {"minutes_ago": 6, "who": "operator", "said": "Thanks.", "reply": "You're welcome."}
+    ]
+  },
+  "everywhere": [
+    {"place": "local:/srv/harbor", "minutes_ago": 2880, "who": "operator", "said": "Draft the harbor tide table for the week.", "did": "drafted the tide table; Thursday's row was wrong"}
+  ],
+  "topics": [
+    {"id": "topic:lantern", "name": "Lantern module", "minutes_ago": 6, "here": true},
+    {"id": "topic:harbor-tides", "name": "Harbor tides", "minutes_ago": 2880, "here": false}
+  ]
+}

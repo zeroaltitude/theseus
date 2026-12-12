@@ -59,9 +59,15 @@ const DEFCON_V1: &str = include_str!("../fixtures/eval/defcon.v1.json");
 /// a remote branch deleted, a review dismissed or submitted, a pull request closed, a mail and a chat message sent, a
 /// release, a label), and `same` cases asked with a group.
 const CALL_KIND_V1: &str = include_str!("../fixtures/eval/call_kind.v1.json");
+/// `focus.v1`'s set (issue 107): invented messages, each with a place's conversation, other places' lines and a
+/// topic list: `m_` keeps this conversation's focus (a thanks while hard work goes on elsewhere, a short yes that
+/// continues this conversation's unsolved problem), `r_` returns to an earlier topic by name or by a plain detail,
+/// `n_` starts a new subject (a trivial question after a hard exchange days old), `u_` cannot be told, and `h_`, the
+/// holdout written before the first run. Made-up names only.
+const FOCUS_V1: &str = include_str!("../fixtures/eval/focus.v1.json");
 
 /// The packs with a labelled set.
-pub const PACKS: [&str; 19] = [
+pub const PACKS: [&str; 20] = [
     "classify.v4",
     "recall_cross.v1",
     "families.v1",
@@ -81,6 +87,7 @@ pub const PACKS: [&str; 19] = [
     "security.v5",
     "defcon.v1",
     "call_kind.v1",
+    "focus.v1",
 ];
 
 #[derive(Debug, Clone, Deserialize)]
@@ -117,6 +124,7 @@ pub fn set(pack: &str) -> Result<Vec<LabelledCase>> {
         "security.v5" => SECURITY_V5,
         "defcon.v1" => DEFCON_V1,
         "call_kind.v1" => CALL_KIND_V1,
+        "focus.v1" => FOCUS_V1,
         other => bail!("no labelled set for {other} (have: {})", PACKS.join(", ")),
     };
     serde_json::from_str(text).with_context(|| format!("fixtures/eval/{pack}.json"))

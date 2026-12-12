@@ -83,6 +83,7 @@ pub const EMBEDDED: &[(&str, &str)] = &[
     ("undo.v3", include_str!("../packs/undo.v3.toml")),
     ("allow_said.v1", include_str!("../packs/allow_said.v1.toml")),
     ("call_kind.v1", include_str!("../packs/call_kind.v1.toml")),
+    ("focus.v1", include_str!("../packs/focus.v1.toml")),
 ];
 
 /// The versions this build retired from [`EMBEDDED`] (issue 44): the shadows
@@ -624,6 +625,8 @@ pub enum Builder {
     AllowSaid,
     /// `call_kind.v1`'s: one program call, and the groups the owner allowed in its conversation (issue 98).
     CallKind,
+    /// `focus.v1`'s: a person's message, HERE, EVERYWHERE, and the recent topics (issue 107).
+    Focus,
 }
 
 /// What decides when the pack does not (§2.4's baseline column).
@@ -747,6 +750,9 @@ pub enum Source {
     /// The groups of calls the owner allowed in a conversation (`call_kind.v1`, issue 98), numbered: at most
     /// four.
     Groups,
+    /// The recent topics a message may return to (`focus.v1`'s `resumed`, issue 107), by their category ids: at
+    /// most eight.
+    RecentTopics,
 }
 
 /// One dynamic item: its key (an option id, or what a per-item Noul is

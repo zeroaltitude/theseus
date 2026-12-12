@@ -399,6 +399,8 @@ mod tests_floor_shapes;
 #[cfg(test)]
 mod tests_floor_stdio;
 #[cfg(test)]
+mod tests_focus;
+#[cfg(test)]
 mod tests_fork;
 #[cfg(test)]
 mod tests_fresh_recall;

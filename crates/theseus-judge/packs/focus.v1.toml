@@ -1,0 +1,48 @@
+# focus.v1 (FOCUS, issue 107): where a person's new message puts the conversation's focus. The owner, 2026-12-11:
+# "we need a judgment as to what the current focus of the conversation is ... maintaining focus ... switching to a
+# new historical topic". At `inbound`, for a person's own message, IN SHADOW: asked after the route lane has
+# answered, in a request of its own, recorded, and read by nothing (`docs/design/judge-focus.md`, section 6). Going
+# live is the owner's decision and a new issue.
+#
+# A pack of its own and not a question of the route pack: the route pack is versioned and adopted as one thing, and
+# its state and words must not move while this is measured.
+#
+# The state is the message, `here` (this place's own conversation, newest last), `everywhere` (other places'
+# newest, background) and `topics` (the recent topics those exchanges were filed under, each with an id). The
+# current focus counts first: the words say so, and the state trims `everywhere` and `topics` before `here`.
+id = "focus"
+version = 1
+jev_model = "jev-1.13.0"
+point = "inbound"
+state = "focus"
+state_cap_tokens = 3000
+sample = 1.0
+baseline = "none"
+action = "none"
+description = "FOCUS: whether a person's new message keeps this conversation's focus, returns to an earlier topic, starts a new one, or cannot be told."
+
+[questions.focus]
+type = "choice"
+decides = true
+instructions = "`here` is this conversation, its newest exchange last, and it counts first: a short reply, a thanks, a yes, or a follow-up question belongs to it unless the message plainly turns elsewhere. `everywhere` and `topics` are other and earlier conversations: background, and the message returns to one only when its own words name or plainly continue that subject. A message about something none of them holds is new. Where does the person's new message put the focus of the conversation?"
+act = 0.90
+confirm = 0.50
+no_match = "unclear"
+options = [
+  { id = "maintain", means = "The message continues this conversation's current subject: it answers, thanks, corrects, follows up on, or carries on the newest exchanges in `here`." },
+  { id = "resume", means = "The message returns to an earlier subject that is not this conversation's current one: an older exchange in `here`, a line in `everywhere`, or a topic in `topics`, and its own words name or plainly continue that subject." },
+  { id = "new", means = "The message starts a subject that neither `here`, `everywhere` nor `topics` holds." },
+  { id = "unclear", means = "The message gives too little to tell, such as a bare word with no conversation before it that it could belong to." },
+]
+
+[questions.resumed]
+type = "choice"
+instructions = "Each option is a topic's id, the one listed in `topics` under the same number. If the person's new message returns to an earlier subject, which of the listed topics is it?"
+act = 0.90
+confirm = 0.50
+options_from = "recent_topics"
+only_when = "recent_topics"
+no_match = "none_listed"
+options = [
+  { id = "none_listed", means = "The message does not return to any listed topic: it keeps this conversation's current subject, starts a new one, or returns to a subject the list does not hold." },
+]

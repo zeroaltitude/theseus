@@ -261,6 +261,7 @@ pub struct ThreadHead {
 }
 
 /// What the turn hands the point once its input node is written.
+#[derive(Clone)]
 pub struct Inbound {
     pub session_id: String,
     pub execution_id: String,
@@ -523,6 +524,7 @@ impl JudgeService {
             tx,
             (heard, said_rx),
             point == Point::Checkpoint,
+            point == Point::All,
         ));
         Some(Early {
             marks,
@@ -858,7 +860,7 @@ impl JudgeService {
     /// the message's mark, or of the turn's exchange for a message with no node (a checkpoint's), a task's
     /// turn at the task's own place (`Verified::of_turn`). `None` when the place cannot be read, or the read
     /// fails: the state then says HERE was not read, and borrows nothing.
-    fn glance_of(&self, msg: &Inbound) -> Option<crate::view::select::glance::Glance> {
+    pub(super) fn glance_of(&self, msg: &Inbound) -> Option<crate::view::select::glance::Glance> {
         use crate::view::select::glance::{glance, At};
         let store = &self.store;
         let marked = match msg.node_id.is_empty() {
@@ -1349,9 +1351,12 @@ async fn judge_inbound(
         Option<tokio::sync::oneshot::Receiver<(String, String)>>,
     ),
     charged: bool,
+    all: bool,
 ) {
     let today = spend::local_day(theseus_protocol::now_unix_ms());
     let Some(svc) = me.upgrade() else { return };
+    // focus.v1 in shadow (issue 107): asked once this point's route lane has answered (`gate`).
+    let mut gate = all.then(|| super::focus::start(&svc, &me, &msg)).flatten();
     let own = svc.onto_own();
     let total = svc.cfg.total_secs;
     let (route_urgency, rest_urgency) = urgencies(&packs, total);
@@ -1383,6 +1388,7 @@ async fn judge_inbound(
         rest_asks.into_iter().partition(|a| own && is_onto(&a.pack));
     let routed = async {
         if route_asks.is_empty() {
+            super::focus::open(&mut gate);
             return Vec::new();
         }
         let point = DecisionPoint {
@@ -1409,6 +1415,7 @@ async fn judge_inbound(
             });
             route_sent(&me);
         }
+        super::focus::open(&mut gate);
         judgments
     };
     let rest = hand_answers(lane(&built, rest_asks, rest_urgency), (&me, &turn, &brief));

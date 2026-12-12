@@ -116,6 +116,10 @@ pub fn unrebuildable(b: Builder) -> Option<&'static str> {
             "a call kind's state is the call and the groups the owner had allowed in its \
              conversation at that moment, which the record keeps only in the judgment's blob",
         ),
+        Builder::Focus => Some(
+            "a focus state is a message, its place's exchanges, other places' newest and the recent \
+             topics as they stood then, which the record keeps only in the judgment's blob",
+        ),
         Builder::Precedence => Some(
             "a precedence state is the pairs of testimony a reader held together at that moment, \
              with each source's text as it was then read, which the record keeps only in the \

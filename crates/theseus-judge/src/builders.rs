@@ -69,6 +69,9 @@ pub const TASK_WORDS_VERSION: u32 = 1;
 /// `call_kind.v1`'s builder (module `call_kind`, issue 98).
 pub const CALL_KIND_VERSION: u32 = 1;
 
+/// `focus.v1`'s builder (module `focus`, issue 107).
+pub const FOCUS_VERSION: u32 = 1;
+
 /// `same_thing.v1`'s and `two_things.v1`'s builders (module `sweep`, theseus-nzzz4).
 pub const SAME_THING_VERSION: u32 = 1;
 pub const TWO_THINGS_VERSION: u32 = 1;
@@ -485,6 +488,8 @@ pub enum Input {
     AllowSaid(AllowSaidInput),
     /// `call_kind.v1`'s (issue 98): one program call, and the groups the owner allowed in its conversation.
     CallKind(CallKindInput),
+    /// `focus.v1`'s (issue 107): a person's message, HERE, EVERYWHERE, and the recent topics.
+    Focus(FocusInput),
     /// `same_thing.v1`'s (theseus-nzzz4): two categories of one kind.
     SameThing(SameThingInput),
     /// `two_things.v1`'s (theseus-nzzz4): one category and a sample of its sessions.
@@ -546,6 +551,7 @@ impl Input {
             Input::Precedence(_) => Builder::Precedence,
             Input::AllowSaid(_) => Builder::AllowSaid,
             Input::CallKind(_) => Builder::CallKind,
+            Input::Focus(_) => Builder::Focus,
         }
     }
 
@@ -573,6 +579,7 @@ impl Input {
             Builder::TaskWords => Input::TaskWords(serde_json::from_str(json)?),
             Builder::AllowSaid => Input::AllowSaid(serde_json::from_str(json)?),
             Builder::CallKind => Input::CallKind(serde_json::from_str(json)?),
+            Builder::Focus => Input::Focus(serde_json::from_str(json)?),
             Builder::SameThing => Input::SameThing(serde_json::from_str(json)?),
             Builder::TwoThings => Input::TwoThings(serde_json::from_str(json)?),
             Builder::SameKind => Input::SameKind(serde_json::from_str(json)?),
@@ -634,6 +641,7 @@ pub fn prepare(pack: &Pack, input: &Input, scrub: &dyn Scrub) -> Result<Prepared
         Input::TaskWords(i) => task_words::task_words(i, cap, scrub),
         Input::AllowSaid(i) => allow_said::allow_said(i, cap, scrub),
         Input::CallKind(i) => call_kind::call_kind(i, cap, scrub),
+        Input::Focus(i) => focus::focus(i, cap, scrub),
         Input::SameThing(i) => sweep::same_thing(i, cap, scrub),
         Input::TwoThings(i) => sweep::two_things(i, cap, scrub),
         Input::SameKind(i) => sweep_names::same_kind(i, cap, scrub),
@@ -850,6 +858,7 @@ mod cross;
 pub mod defcon;
 pub mod delay;
 mod families;
+mod focus;
 mod heard;
 mod memory;
 mod people;
@@ -870,6 +879,7 @@ pub use content::{
 };
 pub use cross::{CrossInput, CrossNote, CROSS_NOTES};
 pub use families::{FamiliesInput, FamilyItem, FamilyTool, FAMILIES_MAX, FAMILY_TOOLS};
+pub use focus::{FocusInput, RecentTopic, FOCUS_TOPICS};
 pub use heard::{HeardInput, HeardOverlap, SAID};
 pub use memory::{AttributionInput, MemoryInput, NoteInput, NOTES};
 pub use people::{HeldPerson, PeopleInput, PeopleSeenInput, PersonCandidate, PEOPLE, SEEN};
@@ -1453,6 +1463,7 @@ pub(crate) mod tests {
             "delay.v1",
             "defcon.v1",
             "call_kind.v1",
+            "focus.v1",
         ] {
             let (p, prepared) = prepared(pack);
             golden(
