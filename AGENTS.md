@@ -193,9 +193,9 @@ Each traces to the Part III item that taught it.
   A lane pushes only its own branch. Reviewed branches land in a land train: plain signed merges, never a rebase,
   one main gate, one build (`docs/working-agreement.md` §8). Never remove a worktree or branch you did not create.
 - **Before the first push**, scrub the range (head ref first, base second) and read the output, not the exit code: a
-  published object stays published (`docs/working-agreement.md` §12). Run the precheck (§5) before any gate.
+  published object stays published (`docs/working-agreement.md` §12). Run the precheck (its §5) before any gate.
 - **The gate.** A lane commits signed after the precheck, then gates that ref on the worker machine with
-  `THESEUS_GATE_NO_BENCH=1 scripts/gate.sh` (§5). A land's gate on `main`: `scripts/gate.sh && …`, with benches. The gate takes the shared lock itself, so never wrap it in
+  `THESEUS_GATE_NO_BENCH=1 scripts/gate.sh`. A land's gate on `main`: `scripts/gate.sh && …`, with benches. The gate takes the shared lock itself, so never wrap it in
   `flock` or `theseus-quiet.sh`. Chain with `&&`, never `;`. Its first phases need no build: the door (when this
   tree's `gate.sh` is not origin/main's, main's copy judges the tree first) and the keel guard (a deleted or loosened
   test, budget, cap, ceiling or CI step fails unless a commit signed by a key in `scripts/keel-signers` carries the
