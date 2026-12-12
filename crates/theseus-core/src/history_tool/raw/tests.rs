@@ -117,7 +117,7 @@ fn put(
         end_ms: Some(at + 500),
         ask: Some(ask.id.clone()),
         reply: last,
-        messages: vec![ask.id.clone()],
+        messages: vec![ask.id],
         stop: Some("end_turn".into()),
         rebuilt: false,
     };
@@ -481,7 +481,7 @@ fn a_bounded_call_goes_on_by_its_cursor_and_finds_every_match_once() {
     };
     let first = find(&l, &a, "reef", false, None, hits);
     assert_eq!((first.hits.len(), first.end), (4, End::More));
-    let second = find(&l, &a, "reef", false, first.resume.clone(), hits);
+    let second = find(&l, &a, "reef", false, first.resume, hits);
     assert_eq!(second.hits[0].text, "reef survey 25");
 }
 
@@ -697,7 +697,7 @@ fn a_raw_handle_opens_the_exchange_word_for_word_and_pages() {
         &s,
     )
     .unwrap();
-    let next = p1.next.clone().expect("a second page");
+    let next = p1.next.expect("a second page");
     assert_eq!(next, "raw:turn_0002@2");
     let p2 = open(
         &lens(&st, Some(false)),
