@@ -194,8 +194,8 @@ Each traces to the Part III item that taught it.
   one main gate, one build (`docs/working-agreement.md` §8). Never remove a worktree or branch you did not create.
 - **Before the first push**, scrub the range (head ref first, base second) and read the output, not the exit code: a
   published object stays published (`docs/working-agreement.md` §12). Run the precheck (§5) before any gate.
-- **The gate before every commit.** A lane: `THESEUS_GATE_NO_BENCH=1 scripts/gate.sh && git commit …`, on the worker
-  machine. A land's gate on `main`: `scripts/gate.sh && …`, with its benches. The gate takes the shared lock itself, so never wrap it in
+- **The gate.** A lane commits signed after the precheck, then gates that ref on the worker machine with
+  `THESEUS_GATE_NO_BENCH=1 scripts/gate.sh` (§5). A land's gate on `main`: `scripts/gate.sh && …`, with benches. The gate takes the shared lock itself, so never wrap it in
   `flock` or `theseus-quiet.sh`. Chain with `&&`, never `;`. Its first phases need no build: the door (when this
   tree's `gate.sh` is not origin/main's, main's copy judges the tree first) and the keel guard (a deleted or loosened
   test, budget, cap, ceiling or CI step fails unless a commit signed by a key in `scripts/keel-signers` carries the
@@ -221,7 +221,7 @@ Each traces to the Part III item that taught it.
 Theseus is edited on one WSL2 workstation, beside the operator's own running daemon and other agents' work. Builds,
 clippy, targeted tests and lane gates run on a worker machine that holds no secret (`docs/working-agreement.md` §4).
 The scratch daemon's rules and ports, the disk, sccache, and shell traps are in "This machine" in
-`scripts/RELEASES.md`. Run tests only through `scripts/routine-test.sh` or the gate, never a bare `cargo test`.
+`scripts/RELEASES.md`. Run tests only through `scripts/routine-test.sh` or the gate.
 
 - **The operator's daemon** runs as a bare `theseusd` on `~/.theseus`, its default socket, and web port 7433. Never
   touch it: no signal, no connection to its socket or port, and never a copy of its bindings file (two daemons would

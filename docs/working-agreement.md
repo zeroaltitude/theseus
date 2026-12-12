@@ -11,7 +11,9 @@ the same change.
 
 **Words.** *The owner* is the person whose Theseus this is: he decides releases, signs keel acknowledgements and
 says when to install. *The coordinator* is the agent session working with him (it dispatches the others and is the
-only one that writes to GitHub). A *builder* writes code, a *reviewer* reads it, a *finisher* runs a land train.
+only one that writes to GitHub). **In a session the owner drives himself (a Claude Code or Codex session he
+opened), that session is the coordinator**: it keeps the issue up to date, and every go this page reserves for him
+is asked of him there. A *builder* writes code, a *reviewer* reads it, a *finisher* runs a land train.
 *The workstation* is the machine Theseus serves from. *The worker machine* is the ARM build box beside it. *The
 self loop* is Theseus building its own `self/*` branches (see [Self-improvement](development.md#self-improvement)).
 
@@ -151,6 +153,11 @@ invented names) is in [Proof](development.md#proof-what-every-change-carries). T
   script for it is private. Running those commands by hand is the same check.
 - **A lane's gate** is `THESEUS_GATE_NO_BENCH=1 scripts/gate.sh`, on the worker machine. It is green when everything
   passes except the host's known groups, which the land train reruns on x86.
+- **The order on a lane, with the gate on another machine.** The worker machine takes committed refs only, and the
+  signing key stays on the workstation, so a lane does not chain `gate.sh && git commit` across them. It runs the
+  precheck and the targeted tests, commits signed, sends the committed ref to the worker machine, and gates it
+  there. A red is fixed by a new commit, never by amending a pushed one. `scripts/gate.sh && git commit` is the form
+  for a machine that both gates and signs, as at a land.
 - **The keel guard on your own range**: `python3 scripts/keel-guard.py --base origin/main` (or the branch's base). It
   must say `ok`, or list only findings already acked ([§7](#7-the-keel-and-the-owners-signed-acknowledgement)).
 - **A red is a finding, never a reason to rerun until green.** Before calling a red "not mine", prove it: it fails
@@ -159,8 +166,9 @@ invented names) is in [Proof](development.md#proof-what-every-change-carries). T
 - **Size the proof to the change.** A docs-only, comment-only, move-only or tests-only change needs the precheck and
   the docs checks (the context ceiling, the status page), not a live check. A comment or help-text change in Rust
   still needs a lane gate.
-- **Goldens are regenerated, never hand-edited** (`THESEUS_GOLDEN=write`), and on a land train only once, on the
-  merged tree.
+- **Goldens are regenerated, never hand-edited**, with the crate's own switch: `THESEUS_GOLDEN=write` in most
+  crates, `UPDATE_GOLDEN=1` for the judge's request goldens. On a land train, goldens are regenerated only once, on
+  the merged tree.
 
 ## 6. Review, and done judged by impact
 
@@ -200,14 +208,21 @@ The keel is what no agent, Theseus included, may erode alone. `scripts/keel-guar
   owner-reach functions. The hard keel outside the guard needs his yes too: a one-way store format bump, the sealed
   holdout sets, security, policy, secret, permission and IAM changes, spend limits, a dependency change in the self
   loop, and resuming after the kill switch.
-- **First, avoid the finding.** Restore the test, cut the words, split the file. Ask only when the change he asked
-  for forces it.
+- **The guard is the authority on what it holds.** The guarded files are `KEEL_FILES`, `KEEL_PREFIXES` and
+  `LOCKED_FLOW_PREFIXES` in `scripts/keel-guard.py` (read the whole list, not its first screen), and the erosion
+  rules apply to every file in the tree. Run `python3 scripts/keel-guard.py --base origin/main` early: it names every
+  finding and the trailer each would need.
+- **First, avoid the finding.** Restore the test, cut the words, split the file, put new logic in a module the list
+  does not hold. Ask only when the change he asked for forces it.
 - **When a finding needs him, stop.** Write `OWNER NEEDED: keel ack` with the guard's exact finding lines, the paths,
   and why the change forces each one. Then end your run with that as your report ([§13](#13-asking-the-owner)).
 - **How he gives it.** He says yes in his private DM. The coordinator runs `scripts/keel-ack.sh` with his words
   quoted and the message's id. That writes one empty commit of `Keel:` trailers signed with his key, and his own
   device asks him to approve the signature. A prompt he did not expect is his alarm, so never run anything that
   reaches his key except at his word. Never amend, rebase or squash that commit.
+- **The ack comes last.** Commit the change itself first, gated and reviewed, with the keel finding still open. The
+  owner's empty ack commit goes on top, and its tree must hold the exact bytes he is acking. The guard counts an ack
+  only while the acked file is as it was at the ack, so any later edit to that file needs a fresh ack.
 - **A merge can void an ack.** The guard counts an ack only while the file's content equals what was acked. When two
   branches both edit a keel file, the merged tree needs a fresh ack: one empty ack commit on the land train.
 - **Never ack across a batch.** When a finding names a file the change never touched, prove where the erosion
@@ -219,7 +234,8 @@ The keel is what no agent, Theseus included, may erode alone. `scripts/keel-guar
 - **Ready, then stop.** A builder whose review is complete and whose lane gate is green writes its report, tells the
   coordinator the branch and commit, and stops. It never merges to `main`, pushes `main`, installs or restarts
   anything.
-- **A land train**: several ready branches as **one merge, one main gate, one build**.
+- **A land train**: several ready branches as **one merge, one main gate, one build**. The coordinator chooses the
+  branches and their order (a branch others build on goes first) and writes them in the finisher's brief.
   1. A new branch `land/train-<date>` from a fresh `origin/main`. Each ready branch merged in, signed, `--no-ff`, in a
      stated order. Never rebase, cherry-pick or squash a reviewed branch: what lands must be what was reviewed.
      Conflicts are resolved by what each side meant. `Cargo.lock`, the generated TypeScript and the shape marks are
@@ -230,8 +246,9 @@ The keel is what no agent, Theseus included, may erode alone. `scripts/keel-guar
      groups, and the timing benches.
   4. Fetch `origin/main` again. If it moved (the self loop), merge it in, signed, re-run the keel guard and re-gate
      what changed.
-  5. **The verdict comes from the full test set, on the exact tree that lands.** Fast-forward `main` to it and push
-     (never forced), then confirm `origin/main` is the gated commit.
+  5. **The verdict comes from the full test set, on the exact tree that lands**: the worker machine's gate, plus the
+     x86 rerun of exactly the groups it skipped, both on that tree, with both results recorded in the finisher's
+     report. Fast-forward `main` to it and push (never forced), then confirm `origin/main` is the gated commit.
   6. **One release build** of that commit (`scripts/build.sh --profile release`), kept ready and not installed.
 - **Sequence with the Theseus agent.** Theseus lands its own work on `main` too. Before pushing `main`, check that no
   self landing is under way (its gate running, or its merge not yet on `main`). If one is, wait, then merge and
@@ -256,13 +273,17 @@ The keel is what no agent, Theseus included, may erode alone. `scripts/keel-guar
 
 ## 10. Judgment packs and benchmarks
 
-- **A judgment pack is never edited in place once shipped.** A change is a new version (`route.v15`, `directive.v3`),
-  with the old one still embedded byte for byte and its judgments kept under its own name. It goes live on landing,
+- **A judgment pack is never edited in place once shipped.** A change is a new version (`route.v15`, `directive.v3`).
+  The old one is kept byte for byte, embedded while it may be replayed or under `packs/retired/` once retired, and
+  its judgments stay under its own name. It goes live on landing,
   with no shadow period. A side-by-side live run happens only when the owner asks for one. The mechanics are under
   [Self-improvement](development.md#self-improvement). Retired versions are recorded in
   [`design/retired-judge-questions.md`](design/retired-judge-questions.md).
+- **The issue is the mandate.** A pack change the owner put in a release needs no further yes, unless it moves a keel
+  file or a budget, or its measurement spends money beyond what the issue already allows.
 - **A labelled case set for a pack is measured before and after**, and the numbers go in the issue and the design
-  note.
+  note. The wiring of a new version (every place that names the old one) is in
+  [`crates/theseus-judge/AGENTS.md`](../crates/theseus-judge/AGENTS.md).
 - **Holdouts are frozen.** The sealed holdout sets are read only by the sealed scorer, never by an agent or a branch.
   Choose the rule before the data runs, ask held-out data once, and never tune on it.
 - **Every benchmark run spends money only under a cap set before it starts**, per run and per host, with the owner's
@@ -304,6 +325,8 @@ is published the moment it is pushed. Deleting a branch makes it unreachable, no
 - **Word an unfixed security hole neutrally** in an issue, and keep its exploit out of public text.
 - **Verbatim copies of private scripts don't go in the repository**, even harmless ones: they carry addresses and
   shapes. Describe the procedure instead.
+- **One id is published by design:** `scripts/keel-ack.sh` writes the id of the owner's chat message into the ack's
+  trailer, so his yes can be traced. No other message, channel or session id goes in public text.
 
 ## 13. Asking the owner
 
@@ -324,7 +347,8 @@ is published the moment it is pushed. Deleting a branch makes it unreachable, no
   merges) goes on a mid-tier model, and hard work (an unexplained red, a race, a design question, a conflicted
   integration) on the strongest. When unsure, start on the mid-tier model with "stop and report if this needs
   judgment".
-- **Reviewers**: a different model from the author's, by default another provider's ([§6](#6-review-and-done-judged-by-impact)).
+- **Reviewers**: a different model from the author's, by default another provider's ([§6](#6-review-and-done-judged-by-impact)):
+  a Codex session reviews a Claude author's branch, and a Claude session a Codex author's.
 - **A Codex-led session** uses Codex workers, at a tier chosen by the task's difficulty.
 - **The coordinator** keeps its own turns for rulings, ambiguous findings, the owner, and the final read before a
   land. It delegates long reading and long runs.
