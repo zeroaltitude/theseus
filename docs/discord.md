@@ -50,6 +50,15 @@ your own DM counts on its own** — it is your surface, and the core checks that
 | `/routine add\|list\|pause\|resume\|run` | Routines: work that runs on a schedule by itself |
 | `/watch add\|list` | Watches: wait on the world with no model, and be told when it is true |
 
+## The announcement place
+
+Theseus's own async notes (the self watch, digests, a self build's news, a restart, the disk running low, an MCP
+change) can go to one channel of their own, `theseus-notify`, instead of your DM. Say `notify here` in a private
+channel the bindings file binds, `notify off` to give them back to the DM, or `notify where` to ask. The bindings
+file's `notify = true` does the same, and the word said in chat wins. A note born of your own turn, and anything
+that asks something of you or can stop work, stays in your DM. Each unique note goes out at most once an hour. The
+rule, and where each kind goes: [design/notify-channel.md](design/notify-channel.md).
+
 ## Historical activity threads
 
 `/thread` and `/move` were removed on 2026-11-22. A message runs in this place's conversation, not in a routed

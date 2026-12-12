@@ -5,8 +5,12 @@ session on the owner's machine, a cloud coding session, or, since v1, Theseus it
 what proves it, how it reaches `main`, how it is installed and released, how it is measured, and what Theseus may
 change about itself without asking.
 
-Five other documents go deeper, and this page links to them rather than repeating them:
+Six other documents go deeper, and this page links to them rather than repeating them:
 
+- [`working-agreement.md`](working-agreement.md): the rules the agents work by, stated as rules: GitHub issues as the
+  sole record, releases, lanes, the two machines, review under the impact rule, the owner's keel acknowledgement,
+  land trains, installs on the owner's go, budgets, packs and benchmarks, signing and the public-repository rules.
+  Where this page and that one disagree, that one is newer;
 - the root [`AGENTS.md`](../AGENTS.md): the principles that bind code, the crate map, and the generated files;
 - [`scripts/AGENTS.md`](../scripts/AGENTS.md): the scripts, and the gate's phases in order;
 - [`scripts/RELEASES.md`](../scripts/RELEASES.md): the pinned toolchain, the build script and the release profiles,
@@ -53,11 +57,13 @@ Five other documents go deeper, and this page links to them rather than repeatin
 - **Many branches beside it.** Independent work runs in parallel. Each piece has its own branch, worktree and build
   directory, and reaches `main` only at a join.
 - **Every step is proven, reviewed and recorded.** Each step has a failing test first, a planted revert, a live check
-  on a scratch daemon, and a written review by a different session. A docs commit then records what was built, in the
-  spec's Part III and in [`status.md`](status.md).
-- **The owner decides the keel; everything else acts, then tells.** Some changes need the owner's signed yes:
-  deleting or loosening a test, budget or ceiling; a one-way store change; a security, policy or spend change.
-  Everything else is built, gated, joined and installed, and the owner is told afterwards what changed.
+  on a scratch daemon, and a written review by a different session on a different model. Its record is its GitHub
+  issue, with a design note under [`design/`](design/README.md) where it is more than a small fix.
+- **The owner decides the keel and the install; everything else acts, then tells.** Some changes need the owner's
+  signed yes: deleting or loosening a test, budget or ceiling; a one-way store change; a security, policy or spend
+  change. Everything else is built, gated and landed, and the owner is told afterwards what changed. An agent's land
+  is installed only on the owner's go ([working-agreement.md](working-agreement.md#8-land-trains-builds-and-installs));
+  Theseus's own loop installs its joins where `[self] install` lets it.
 
 ## Where work happens
 
@@ -70,10 +76,10 @@ from it. Nobody develops in it.
 
 A lane is local work beside the spine:
 
-- **Its own worktree**, on branch `lane/<name>`.
-- **Its own build directory, the worktree's own `target/`.** Never use the spine's `target/`: a shared target directory
-  poisons both trees' builds. Don't use `CARGO_TARGET_DIR` either, because the gate runs `target/debug/theseus-sim` by
-  a relative path. Delete the directory when the lane ends.
+- **Its own worktree**, on branch `fix/<slug>`, `feat/<slug>` or `docs/<slug>`, from a fresh `origin/main`.
+- **Its own build directory**: the worktree's own `target/`, or a `CARGO_TARGET_DIR` of its own with a `target`
+  symlink to it, because the gate runs `target/debug/theseus-sim` by a relative path. Never use the spine's `target/`:
+  a shared target directory poisons both trees' builds. Delete the directory when the lane ends.
 - **Its own crate or directory.** Shared files change only at the join:
   - `scripts/gate.sh` and `deny.toml`;
   - the cockpit's routes and `cockpit/src/protocol.ts`;
@@ -81,9 +87,10 @@ A lane is local work beside the spine:
   - any dispatch `match`.
 
   The one exception is the line that adds a lane's crate to the workspace's `members`.
-- **A niced gate without the timing benches**: `THESEUS_GATE_NO_BENCH=1 nice -n 19 scripts/gate.sh`, with
+- **A gate without the timing benches**, `THESEUS_GATE_NO_BENCH=1 scripts/gate.sh`, run on the worker machine
+  ([working-agreement.md](working-agreement.md#4-the-two-machines)); on a shared host, niced, with
   `CARGO_BUILD_JOBS=4` and `NEXTEST_TEST_THREADS=4`. A lane that touches the start path also runs the lifecycle bench
-  once before its join: alone, at normal priority, with the result quoted.
+  once before its land: alone, at normal priority, with the result quoted.
 
 **The main working tree stays on `main`.** Work on, test or review another commit in a worktree of your own; read
 one with `git show <commit>:<path>`. `scripts/main-tree-guard.sh install` (run by `scripts/setup.sh`) installs a hook
@@ -415,8 +422,14 @@ The rest of the hard keel is not a gate phase, but it holds the same way. Each o
 
 ## Review
 
-Every branch is reviewed before it joins, by a session other than the one that built it, and preferably on a
-different model. Theseus's own branches must be reviewed on a different model.
+Every branch that changes behaviour is reviewed before it joins, by a session other than the one that built it, on a
+different model. Move-only, docs-only, comment-only and tests-only branches need no reviewer: the gate is their proof.
+
+**The impact rule, and two rounds at most** (the owner, 2026-11-14). A finding is blocking only when it is wrong
+behaviour a person would meet, lost data, a safety hole (the sandbox, trust, approvals, the keel, a secret or a name in
+public), a broken build or a failing test, or a "Closes" plainly not met. Everything else is a note and causes no
+round. Round 2 is the same reviewer checking only the blocking fixes; the reviewer applies mechanical fixes itself
+([working-agreement.md](working-agreement.md#6-review-and-done-judged-by-impact)).
 
 A review:
 
@@ -436,8 +449,10 @@ A finding is fixed before the join, or recorded as an issue.
 
 ## Joins
 
-A join takes reviewed work onto `main`. Only one join runs at a time, under a join lock. Several reviewed branches
-may join together as a batch, landed with one gate.
+A join takes reviewed work onto `main`. Only one join runs at a time. The agents land reviewed branches together as a
+land train: one integration branch, one main gate, one build
+([working-agreement.md](working-agreement.md#8-land-trains-builds-and-installs)). Theseus's own loop joins too, so
+fetch `origin/main` again before the push and merge in whatever it landed.
 
 1. **Dry run.** `git merge-tree --write-tree origin/main <branch>` (git 2.38 or newer) shows the conflicts without
    touching a tree. Chain later merges onto the result with `git commit-tree` to dry-run a whole batch.
@@ -479,14 +494,16 @@ may join together as a batch, landed with one gate.
 6. **Push before you release.** Push `main` (never forced) and confirm `origin/main` is the gated commit. Only then
    release the lock. Releasing first lets the next join's merge reach `origin` ungated. If `main` moved before the
    push, redo the dry run, the merge and the gate.
-7. **Clean up.** Archive each joined branch's head (report commit included) to `refs/archive/<branch>`, then delete the
-   branch, remote and local, together with its worktree and build directory.
-8. **Record.** Install ([Installing](#installing)) and write the docs commit for the step.
+7. **Clean up.** Delete each joined branch, remote and local, together with its worktree and build directory, when
+   you created them ([Branch hygiene](#branch-hygiene)).
+8. **Record.** Tick the issue's lines and build the release. The install waits for the owner's go
+   ([Installing](#installing)).
 
 ## Installing
 
-The owner runs Theseus as a systemd user service. A joined build is installed promptly: the owner has given a standing
-yes for installs.
+The owner runs Theseus as a systemd user service. A landed build is installed only on the owner's go: one install per
+land train, run by the coordinating agent, agreed with the Theseus agent, and never while a turn runs. The standing yes
+for installs that this section once recorded is withdrawn.
 
 1. **Build** the joined commit, from a clean `main` equal to `origin/main`:
    - Run `scripts/build.sh --profile release`. It builds the cockpit first (`npm ci`, then `npm run build`, in
@@ -499,7 +516,9 @@ yes for installs.
      (`THESEUS_SIZE_ACCEPT_GROWTH=1`, with the reason recorded).
 2. **Back up** the store, the bindings, the unit, the config and the installed binaries. A newer build may move the
    store's format forward, and an older build refuses a newer store: a rollback is a restore.
-3. **Copy, then rename**, each installed binary (`build.sh --installed` prints them; `theseus-sim` stays in `target/`):
+3. **Copy, then rename**, each installed binary (`build.sh --installed` prints them; `theseus-sim` stays in `target/`).
+   Where the unit's `ExecStart` names a root-owned program directory (`/usr/local/lib/theseus/<commit>/`), the copy
+   goes through the root-install helper instead, as [setup.md](setup.md#a-root-owned-install) shows; elsewhere:
 
    ```bash
    for b in $(scripts/build.sh --installed); do
@@ -628,7 +647,7 @@ Since v1, Theseus improves itself in one loop, run by its own daemon. The model 
 does. The design is [`design/rsi-plan.md`](design/rsi-plan.md); the rules are summarised here.
 
 **A new version of a judgment pack goes live on landing**, unless the owner asks for a side-by-side run (the owner,
-2026-11-14 13:56 MST, Discord message 1571267707125506159: "ship it as a new version, but put it into action
+2026-11-14 13:56 MST: "ship it as a new version, but put it into action
 immediately; only very rarely do we want live a/b tests"). The new version is named in `judge::WIRED` as `Live` and in
 its root's constant (`capture::PACK` for `directive.v3`, `CLASSIFY_PACK`); the old one stays embedded, its judgments
 under its own text; there is no shadow period and no ladder wait. A family whose rule counts events by the day (labels,
@@ -766,11 +785,13 @@ queue goes on.
 
 The public repository shows `main` and the branches in flight, and nothing else.
 
-- A branch is deleted, remote and local, when it joins. Its head is kept first under `refs/archive/<branch>`, and its
-  worktree and build directory go with it.
-- A branch that will not join (superseded, abandoned, or rejected twice) is archived the same way and deleted, with a
-  note on its issue saying why.
-- Lanes are `lane/*`, cloud rows `cloud/*`, Theseus's own branches `self/*`.
+- A branch is deleted, remote and local, when it joins, and its worktree and build directory go with it.
+- A branch that will not join (superseded, abandoned, or rejected twice) is archived first, as a pushed tag
+  `archive/<branch>-<YYYYMMDD>`, then deleted, with a note on its issue saying why. Unmerged work the owner may still
+  want is put to him by name; a branch he said to keep stays.
+- Never delete a branch or worktree you did not create.
+- Lanes are `fix/*`, `feat/*` and `docs/*`, land trains `land/*`, cloud rows `cloud/*`, Theseus's own branches
+  `self/*`.
 - Nothing is ever force-pushed to `main`.
 
 ## Benchmarks
@@ -801,9 +822,12 @@ Benchmarks measure Theseus against the other agent harnesses, and against itself
 
 ## The docs that move with the code
 
-- **The spec** (`docs/spec/`) is the source of truth. Each step adds its Part III item: what it built, how it was
-  proven, where it diverged from the plan, and what it left open. The version line moves with each item.
-- **`status.md`** says what works today and what is next. Its "Updated" line moves with every step.
+- **The issue** is a step's record: its lines, the owner's decisions, and what landed. A design note under
+  `docs/design/<topic>.md`, indexed in its README, carries what the step built, measured and left open.
+- **The spec** (`docs/spec/`) is the source of truth for what Theseus is meant to be. A step that changes what it
+  specifies amends it. Part III, the as-built record, runs to v0.92.
+- **`status.md`** says what works today and what is next. Its first line names the workspace version and the newest
+  tag, and the gate holds it to them.
 - **The README stays stable**: what Theseus is and why. What changes goes in `status.md`.
 - **`AGENTS.md` files** carry what a step taught that the next agent needs. Put it in the nearest directory's file, in
   the same commit or in the step's docs commit. Every path and command an `AGENTS.md` names must exist.
@@ -819,13 +843,14 @@ Benchmarks measure Theseus against the other agent harnesses, and against itself
   join's fix is `join fix: … (<issue>)`.
 - **Body:** what changed and why, in plain words.
 - **A trailer names the agent** that wrote it, so the history says who built what.
-- **Keel trailers** only on the owner's quoted yes.
+- **Keel trailers** only on the owner's quoted yes, except the agents' own `test-removed` ([The keel](#the-keel)).
 - **Prose comes from a file** (`git commit -F`), never from a heredoc in a command line.
 
 ## Models and roles
 
-- **Coding** is done by a strong, fast coding model: Sonnet-class, even for hard problems.
-- **Design and review** use the strongest reasoning models (Opus- or Fable-class).
-- **A reviewer never runs on the same model as the author** of Theseus's own branches.
+- **Coding** is done by a strong coding model: routine work on a mid-tier model (Sonnet-class), hard work (an
+  unexplained red, a race, a design question, a conflicted merge) on the strongest (Opus-class).
+- **Design** uses the strongest reasoning models.
+- **A reviewer never runs on the same model as the author**, and by default runs on another provider's model.
 - **Model origin is a data rule.** Private, personal or confidential content goes only to models whose origin the
   owner allows. Theseus judges this by the content, counts by the model's origin (not its host), and fails closed.

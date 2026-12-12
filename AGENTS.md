@@ -4,6 +4,14 @@ The guide for any agent that works on this repository: Theseus itself, Claude Co
 map and the rules, and links out for the depth. Read it whole before your first change. Then read the `AGENTS.md` of
 every directory you touch (listed under "The map"): each says what is there, its invariants, its tests, and its traps.
 
+## How we work: `docs/working-agreement.md`
+
+**Read [`docs/working-agreement.md`](docs/working-agreement.md) before your first change.** It holds the process
+this file only sketches: GitHub issues as the sole record (both statuses kept in step), milestones, lanes (never
+remove what you did not create), the worker machine (it holds no secret), review under the impact rule, the keel and
+the owner's signed ack (never sign for him), land trains, installs only on his go, budgets never loosened, packs and
+benchmarks, signing, and the public-repository rules.
+
 ## What Theseus is, and where the truth lives
 
 Theseus is a durable agent runtime in Rust: `theseusd`, a daemon that owns the turn loop, the tools, and a write-ahead
@@ -50,10 +58,12 @@ One line each; a crate's key modules and its readers are in its own `AGENTS.md`.
 - `theseus-exam`: A tool beside the binaries: M6's memory exam, one scratch daemon per `[memory] arm`, and its report.
 - `theseus-sim`: A tool beside the binaries: the crash test, `kernel-sim`, the lifecycle bench and its history, fake Discord and model servers, and the Discord proof.
 
-The rest were merged ahead of their reader (Part III Items 16, 18, and 20). Each says so in its own manifest:
-`reserved_for` under `[package.metadata.theseus]` names the roadmap row that wires it in (Item 32):
+- `theseus-judge`: Jev, the typed judgments: the client, the bands, batching, the breaker, and the packs (`packs/`).
+- `theseus-memory`: recall's science as pure logic: filters, FSRS-6 retention, spreading activation.
+- `theseus-aws-guard`: the AWS guardrails, one list with two enforcers.
+- `theseus-google`, `theseus-lsp`, `theseus-voice`: the Google Workspace client, the LSP client, the voice engine.
 
-The reserved ones, with the row that wires each in, are listed in `docs/design/README.md`.
+No crate is reserved today; one merged ahead of its reader says so with `reserved_for` in its manifest.
 
 ### Directories
 
@@ -171,61 +181,49 @@ Each traces to the Part III item that taught it.
 
 ## The workflow
 
-- **The spine and the lanes.** Steps run one at a time on `main`: the spine. Independent work runs beside it in lanes:
-  - a worktree at `~/projects/theseus-wt/<lane>`, on branch `lane/<lane>`;
-  - with its own `CARGO_TARGET_DIR`, never the main tree's `target/` (a shared one poisons both), and a `target`
-    symlink to it, since the gate runs `target/debug/theseus-sim`;
-  - inside its own crate or directory. Shared files change only at the join: `scripts/gate.sh`, `deny.toml`,
+- **The main tree and the lanes.** The main working tree stays on `main` and nobody develops in it. Work runs in
+  lanes, each issue's work in its own:
+  - a worktree outside the main tree, on `fix/<slug>`, `feat/<slug>` or `docs/<slug>`, from a fresh `origin/main`;
+  - with its own build directory, never the main tree's `target/` (a shared one poisons both): its own `target/`, or
+    its own `CARGO_TARGET_DIR` with a `target` symlink, since the gate runs `target/debug/theseus-sim`;
+  - inside its own crate or directory. Shared files change only at a land: `scripts/gate.sh`, `deny.toml`,
     the cockpit's routes (`cockpit/src/main.tsx`) and `cockpit/src/protocol.ts`, the CLI's `main.rs`, and any
-    dispatch `match`. The one exception is
-    the line that adds the lane's crate to the workspace's `members`.
+    dispatch `match` (except the line adding a lane's crate to the workspace's `members`).
 
-  A lane pushes only its own branch. The reviewer merges it once reviewed, one lane at a time and never while a
-  spine step works on `main`: a plain merge, never a rebase (`docs/development.md`, "Joins"), `Cargo.lock`
-  regenerated, the whole gate, `main` fast-forwarded, and the branch and worktree deleted.
-- **Before the first push.** Run the private range scrubber named in the shift brief over the branch range and read its
-  output **before** publishing any ref: its first argument is the HEAD ref and its second is the base. Reversing those
-  arguments scans nothing and exits 3; that is not a pass. A later gate scrub can catch a leak but cannot make an
-  already-published object private: deleting a branch makes it unreachable, not unpublished.
-- **The gate before every commit.** A lane: `THESEUS_GATE_NO_BENCH=1 scripts/gate.sh && git commit …`. The chain's
-  gate on `main`: `scripts/gate.sh && …`, with its benches. The gate takes the shared lock itself, so never wrap it in
+  A lane pushes only its own branch. Reviewed branches land in a land train: plain signed merges, never a rebase,
+  one main gate, one build (`docs/working-agreement.md` §8). Never remove a worktree or branch you did not create.
+- **Before the first push**, scrub the range (head ref first, base second) and read the output, not the exit code: a
+  published object stays published (`docs/working-agreement.md` §12). Run the precheck (its §5) before any gate.
+- **The gate.** A lane commits signed after the precheck, then gates that ref on the worker machine with
+  `THESEUS_GATE_NO_BENCH=1 scripts/gate.sh`. A land's gate on `main`: `scripts/gate.sh && …`, with benches. The gate takes the shared lock itself, so never wrap it in
   `flock` or `theseus-quiet.sh`. Chain with `&&`, never `;`. Its first phases need no build: the door (when this
   tree's `gate.sh` is not origin/main's, main's copy judges the tree first) and the keel guard (a deleted or loosened
   test, budget, cap, ceiling or CI step fails unless a commit signed by a key in `scripts/keel-signers` carries the
-  `Keel:` ack: an agent writes and signs a removed test's itself; any other needs the owner's quoted yes and his
-  key). A join starts main's copy of the gate itself. `scripts/AGENTS.md` has the rest.
-- **Commits** are signed (`git commit -S`), one per green sub-step. The subject is `area: what changed`,
-  the area in lower case (`kernel`, `store`, `toolrun`, `cli`, `docs`, …), and the body says what changed and why, in
-  plain words. A trailer names the agent, as `Co-Authored-By: Tabitha/Claude <noreply@anthropic.com>` does, or the
+  `Keel:` ack: an agent acks a removed test itself; anything else is the owner's, signed by him). A land starts
+  main's copy of the gate itself. `scripts/AGENTS.md` has the rest.
+- **Commits** are signed (`git commit -S`), one per green sub-step. The subject is `area: what changed (issue N)`,
+  the area in lower case (`kernel`, `cli`, `docs`, …); the body says what changed and why. A trailer names the agent, as `Co-Authored-By: Tabitha/Claude <noreply@anthropic.com>` does, or the
   pilot's `Co-Authored-By: Theseus (Claude Opus 5.5) <noreply@anthropic.com>`.
-- **Every step is reviewed**: a written review, the gate rerun, and a live check of the install build. Then a docs
-  commit records it: the spec's Part III item, its version line (the first heading of `docs/spec/01-front.md`), and
-  `docs/status.md` (its "Updated" line, the recently landed step, the roadmap's row). Take every time you write from
-  `date`, never a guess.
-- **Installing** a reviewed build (`scripts/build.sh --profile release`): copy-then-rename each of `theseus`,
-  `theseusd`, `theseus-tui`, and `theseus-index` (`build.sh --installed`; `theseus-sim` stays in `target/`) into `~/.local/bin` (`cp target/release/$b
-  ~/.local/bin/.$b.new && mv -f ~/.local/bin/.$b.new ~/.local/bin/$b`). A running daemon survives the swap. The daemon
-  runs the `theseus-index` beside its own binary as its index tender, and only that one; a running tender keeps its old
-  image until it restarts. `scripts/setup.sh` does all of it, from a checkout to a running service (`docs/setup.md`).
-- **The README stays stable.** It says what Theseus is and why. What changes with each step goes in
-  `docs/status.md`.
-- **Reviews are appendices.** A review of the design is answered in an appendix of the spec (Appendices A, C to F),
-  and a review of the code is a design document (`docs/design/review-2.md`) whose accepted findings become steps.
-- **The config is the operator's.** It is a file, `/etc/theseus/theseus.toml` (theseusd's default when there is no
-  `~/.theseus/theseus.toml`), or a note in a vault, and it holds only what differs from the defaults,
-  so a new key or default reaches it with the build, and only a value of the operator's own needs an
-  edit. Its secrets are `op://` references, never values. Every key has a default, documented in the template
-  (`crates/theseus-core/config/theseus.example.toml`). The loader rejects unknown keys, and
-  `example_template_uncommented_still_parses` holds the template to it.
+- **Every branch that changes behaviour is reviewed** by another session on a different model, under the impact rule
+  (two rounds at most; `docs/working-agreement.md` §6). The step's record is its GitHub issue, plus a design note
+  under `docs/design/` and the nearest `AGENTS.md` where it taught something. Take every time from `date`.
+- **Installing** is the owner's call: only on his go, one install per land train, never by a builder
+  (`docs/development.md`, "Installing", has the steps; `scripts/setup.sh` goes from a checkout to a running service).
+  A running daemon survives the binary swap. It runs the `theseus-index` beside its own binary, and a running tender
+  keeps its old image until it restarts.
+- **The README stays stable.** It says what Theseus is and why. What changes goes in `docs/status.md`.
+- **The config is the operator's**: `/etc/theseus/theseus.toml` (unless `~/.theseus/theseus.toml` exists) or a vault
+  note, holding only what differs from the defaults; secrets are `op://` references. Every key has a default in the
+  template (`crates/theseus-core/config/theseus.example.toml`), and the loader rejects unknown keys.
 
 ## This machine
 
-Theseus is built on one WSL2 machine, beside the operator's own running daemon and other agents' work. The rest of this
-section, the scratch daemon's rules and ports, the disk, sccache, and shell traps, is in "This machine" in
-`scripts/RELEASES.md` (it was in `scripts/AGENTS.md` until 2026-11-10, which moved that file's release
-half out to get back under the context loader's 64 KiB ceiling).
+Theseus is edited on one WSL2 workstation, beside the operator's own running daemon and other agents' work. Builds,
+clippy, targeted tests and lane gates run on a worker machine that holds no secret (`docs/working-agreement.md` §4).
+The scratch daemon's rules and ports, the disk, sccache, and shell traps are in "This machine" in
+`scripts/RELEASES.md`. Run tests only through `scripts/routine-test.sh` or the gate.
 
-- **The operator's daemon** runs as a bare `theseusd` on `~/.theseus`, its default socket, and web port 7433. Never
+- **The operator's daemon** runs as the user service `theseusd.service` on `~/.theseus`, its default socket, port 7433. Never
   touch it: no signal, no connection to its socket or port, and never a copy of its bindings file (two daemons would
   answer on Discord). Kill only the pids you started, never by name with `pkill` or `killall`.
 - **Your own scratch daemon** has its own `--config`, `--socket`, and `--state-dir`, on a fresh state dir or a copy of

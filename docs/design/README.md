@@ -2,8 +2,14 @@
 
 Theseus's phase designs and the re-cut v1 roadmap, checked in on 2026-09-30 from the design lanes. They are the
 record of what was designed, before it was built. [The spec, The Ship of Theseus](../the-ship-of-theseus.md),
-stays the source of truth, and its Part III records what was built. Each document was scrubbed while the repository
-was public (it has been private since 2026-09-30); the line under its title names the kinds of detail replaced.
+stays the source of truth, and its Part III records what was built. The repository is public: each document is
+scrubbed of names, private paths and hosts, and the line under an older one's title names the kinds of detail replaced.
+
+**Superseded process.** The two roadmaps and the phase designs (`roadmap-v2.md`, `roadmap-v1.1.md`,
+`stage2-operator-surfaces.md`, `aws-toolset.md`, `m4-boundaries.md`, `m5-judgment.md`, `m6-memory.md`,
+`m7-surface.md`) and `review-2.md` are records of their time. Their designs stand where Part III says they were built.
+Their process (Beads issues, `lane/*` branches under one worktrees directory, joins one at a time, installs on a
+standing yes) is history, replaced by [`../working-agreement.md`](../working-agreement.md).
 
 - [roadmap-v2.md](roadmap-v2.md): the v1 roadmap re-cut into one spine on `main` and parallel lanes, with a timeline estimate and the conflicts found across the six designs. It orders every step below, from Stage 1's remainder (steps 4b to 8) to step 45.
 - [roadmap-v1.1.md](roadmap-v1.1.md): the week after v1. The `post-v1` backlog, Review 2's deferred items, the designs' open questions, and Part III's open gaps, cut into seven themes, 12 spine steps, and 12 lanes, with what each theme proves, and what waits past v1.1 and why.
