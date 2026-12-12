@@ -142,12 +142,14 @@ pub(crate) fn windows(text: &str, found: &[Range<usize>]) -> Vec<String> {
         text[..at]
             .char_indices()
             .rev()
+            // plain cut: the text was scrubbed of every known value before it was matched, so no value is left to cut
             .nth(AROUND.saturating_sub(1))
             .map_or(0, |(i, _)| i)
     };
     let on = |at: usize| {
         text[at..]
             .char_indices()
+            // plain cut: the text was scrubbed of every known value before it was matched, so no value is left to cut
             .nth(AROUND)
             .map_or(text.len(), |(i, _)| at + i)
     };
@@ -265,8 +267,8 @@ fn search_held(
         thinking: q.thinking && q.shows.calls_of(ex),
     };
     let place = page::place_said(&ex.place, q.cuts);
-    let matched = |n: &Node| -> Vec<(shown::Piece, String, Vec<Range<usize>>)> {
-        (shown::pieces(store, n, ex, see, q.cuts).pieces.into_iter())
+    let matched = |n: &Node| -> Vec<(shown::Text, String, Vec<Range<usize>>)> {
+        (shown::texts(store, n, ex, see, q.cuts).texts.into_iter())
             .filter_map(|p| {
                 let text = p.shown(q.scrubber);
                 let at = find_all(&text, &q.needle);
@@ -278,7 +280,7 @@ fn search_held(
         if !seen.insert(h.node.id.clone()) {
             continue;
         }
-        one.unreadable |= shown::pieces(store, &h.node, ex, see, q.cuts).unreadable;
+        one.unreadable |= shown::texts(store, &h.node, ex, see, q.cuts).unreadable;
         let mut found = matched(&h.node);
         if found.is_empty() {
             continue;

@@ -31,17 +31,17 @@ pub struct See {
 }
 
 /// One text of a node: what it is, as a match names it; the text as stored (a call's input as its lines, unmasked:
-/// what is matched first); a call's input, which is shown masked ([`Piece::shown`]); and whether it shows another
+/// what is matched first); a call's input, which is shown masked ([`Text::shown`]); and whether it shows another
 /// person's words.
 #[derive(Debug, Clone)]
-pub struct Piece {
+pub struct Text {
     pub kind: String,
     pub text: String,
     pub input: Option<Value>,
     pub outside: bool,
 }
 
-impl Piece {
+impl Text {
     /// The text as a raw read shows it: a call's input masked ([`call_text`]), any other text scrubbed of the
     /// vault's values.
     pub fn shown(&self, scrubber: &Scrubber) -> String {
@@ -54,8 +54,8 @@ impl Piece {
 
 /// A node's texts, and whether it holds reasoning stored unreadable.
 #[derive(Debug, Default)]
-pub struct Pieces {
-    pub pieces: Vec<Piece>,
+pub struct Texts {
+    pub texts: Vec<Text>,
     pub unreadable: bool,
 }
 
@@ -79,9 +79,9 @@ fn unreadable(b: &Value) -> bool {
 }
 
 /// The texts node `n` of exchange `ex` shows, `see` saying what of its tool traffic and reasoning may be.
-pub fn pieces(store: &Store, n: &Node, ex: &Exchange, see: See, cuts: &Cuts) -> Pieces {
-    let mut out = Pieces::default();
-    let piece = |kind: String, text: String, outside: bool| Piece {
+pub fn texts(store: &Store, n: &Node, ex: &Exchange, see: See, cuts: &Cuts) -> Texts {
+    let mut out = Texts::default();
+    let piece = |kind: String, text: String, outside: bool| Text {
         kind,
         text,
         input: None,
@@ -95,7 +95,7 @@ pub fn pieces(store: &Store, n: &Node, ex: &Exchange, see: See, cuts: &Cuts) -> 
             parts,
         } => {
             let who = super::super::page::who(ex.person.as_deref(), cuts);
-            out.pieces.push(piece(
+            out.texts.push(piece(
                 format!("{who}, message"),
                 message_text(store, text, parts),
                 another,
@@ -103,7 +103,7 @@ pub fn pieces(store: &Store, n: &Node, ex: &Exchange, see: See, cuts: &Cuts) -> 
             for a in attachments {
                 if let AttachmentContent::Text { text, .. } = &a.content {
                     let name = super::super::page::cut(&a.name, 80, cuts);
-                    out.pieces.push(piece(
+                    out.texts.push(piece(
                         format!("{who}, attachment {name}"),
                         text.clone(),
                         another,
@@ -112,14 +112,14 @@ pub fn pieces(store: &Store, n: &Node, ex: &Exchange, see: See, cuts: &Cuts) -> 
             }
         }
         Body::AssistantMessage { blocks, .. } => {
-            out.pieces.push(piece(
+            out.texts.push(piece(
                 "your reply".into(),
                 crate::provider::text_of(blocks),
                 another,
             ));
             out.unreadable = blocks.iter().any(unreadable);
             if see.thinking {
-                out.pieces.push(piece(
+                out.texts.push(piece(
                     "your thinking".into(),
                     crate::provider::thinking_of(blocks),
                     another,
@@ -129,7 +129,7 @@ pub fn pieces(store: &Store, n: &Node, ex: &Exchange, see: See, cuts: &Cuts) -> 
         Body::ToolCall { tool, input, .. } if see.calls => {
             let mut lines = Vec::new();
             lines_of(("", false), input, None, &mut lines);
-            out.pieces.push(Piece {
+            out.texts.push(Text {
                 kind: format!("call {tool}"),
                 text: lines.join("\n"),
                 input: Some(input.clone()),
@@ -146,7 +146,7 @@ pub fn pieces(store: &Store, n: &Node, ex: &Exchange, see: See, cuts: &Cuts) -> 
         } if see.calls => {
             let outcome = ran::outcome(&n.body).unwrap_or_default();
             let cut = if *truncated { ", stored cut" } else { "" };
-            out.pieces.push(piece(
+            out.texts.push(piece(
                 format!("result {tool}: {outcome}{cut}"),
                 message_text(store, content, parts),
                 another || external.is_some(),
@@ -154,7 +154,7 @@ pub fn pieces(store: &Store, n: &Node, ex: &Exchange, see: See, cuts: &Cuts) -> 
         }
         _ => {}
     }
-    out.pieces.retain(|p| !p.text.trim().is_empty());
+    out.texts.retain(|p| !p.text.trim().is_empty());
     out
 }
 

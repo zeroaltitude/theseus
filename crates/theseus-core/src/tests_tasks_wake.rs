@@ -378,7 +378,11 @@ const DM_PERSON: [&str; 5] = ["commands", "files", "history", "reminders", "web"
 // And 12167 until the memory page said "in a private place" and not "in a private place only they write in"
 // (issue 91, the wall's trusted channel, 2026-12-08): 6 fewer, in a DM and at the terminal alike. Measured on
 // the M1 Max; a fall, so no budget in `first_request.rs` is touched.
-const DM_PERSON_TOKENS: u64 = 12161;
+// And 12161 until the history tool took `raw` and `thinking` and said so, and the self card's issue-103 line named the
+// raw search (issue 110, 2026-12-12): 82 more tokens in a DM (the history family's description and schema, which a DM
+// loads and the terminal defers; the card's few words). Measured on the M1 Max; no budget in `first_request.rs` is
+// touched.
+const DM_PERSON_TOKENS: u64 = 12243;
 const CLI_PERSON: [&str; 2] = ["commands", "files"];
 // And 7800 until the self card's look-before-asking sentence named `context_history` (issue 44): one
 // token more at the terminal, where the tool itself is deferred.

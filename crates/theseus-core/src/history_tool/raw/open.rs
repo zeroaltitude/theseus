@@ -65,14 +65,14 @@ pub(crate) fn open(
     let (nodes, _) = own_nodes(lens.store, &ex, usize::MAX).map_err(|e| format!("{e:#}"))?;
     let (mut lines, mut outside, mut withheld, mut unreadable) = (Vec::new(), false, 0usize, false);
     for n in &nodes {
-        let p = shown::pieces(lens.store, n, &ex, see, &lens.cuts);
+        let p = shown::texts(lens.store, n, &ex, see, &lens.cuts);
         unreadable |= p.unreadable;
         let traffic = matches!(
             n.body,
             crate::node::Body::ToolCall { .. } | crate::node::Body::ToolResult { .. }
         );
         withheld += usize::from(traffic && !see.calls);
-        for piece in p.pieces {
+        for piece in p.texts {
             outside |= piece.outside;
             let at = page::when(n.created_at_ms);
             lines.push(format!("\u{2500}\u{2500} {at} \u{b7} {}", piece.kind));
