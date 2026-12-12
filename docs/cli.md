@@ -123,7 +123,10 @@ A wake is a turn scheduled for a time; a reminder is a wake that posts a note.
   has more prints the command that reads on (`--before`). `--label` with a category's id or name
   (`--label person:ada`, `--label topic:reefs`; `theseus ontology categories` lists them) prints what is filed
   under it, newest first: the sessions that hold it, imported ones too, and for a person the exchanges they
-  opened; an unknown id names the nearest.
+  opened; an unknown id names the nearest. `--raw TEXT` searches the stored past word for word, with no summary and
+  no ranking (issue 110): any case, every match newest first, over messages, replies, whole call inputs and results
+  (`--thinking` adds the readable reasoning), the same search as the model's `context.history` `raw`; each match's
+  `raw:<turn>` opens that exchange whole with `--open raw:<turn>`. The design: [design/history-raw.md](design/history-raw.md).
 - **`why`**: what a turn's model was shown and why each piece was there: the model and why routing chose it, each
   block of the compiled context, each recalled note, what was left out, the gate's posture per tool.
   `theseus why [TURN]`.
