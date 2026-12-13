@@ -1510,10 +1510,84 @@ async fn a_cancelled_unknown_hand_keeps_its_group_open_until_its_envelope() {
             .any(|g| g.group == rec.group)
     };
     assert!(open(&r.core), "the hand still runs: its group listens");
+    let budget = |core: &crate::Core| {
+        core.kernel
+            .execution(&rec.execution_id)
+            .unwrap()
+            .unwrap()
+            .budget
+    };
+    let before = budget(&r.core);
+    assert!(before.held_unknown_micros >= hand.reserved_micros);
     let spec = r.state.invoked().remove(0);
     r.state.push(signed(&spec, "succeeded", 0));
     r.core.poll_hands_after_serving();
     until("the late envelope closes the group", || !open(&r.core)).await;
+    // Its money: the hold released and its real cost booked, once (review round 1).
+    let c = super::group::completion(&r.core.store, &corr).expect("the envelope's completion");
+    let cost = c.cost_micros.expect("a cost");
+    let after = budget(&r.core);
+    assert_eq!(after.held_unknown_micros, 0, "{after:?}");
+    assert_eq!(after.spent_micros, before.spent_micros + cost);
+    r.core.kernel.accept_completion(&c).unwrap();
+    let again = budget(&r.core);
+    assert_eq!(
+        (again.held_unknown_micros, again.spent_micros),
+        (after.held_unknown_micros, after.spent_micros),
+        "a duplicate books nothing more"
+    );
+}
+
+/// A hand the owner settled or forgave while it was unknown waits on nothing: a group cancel after it never
+/// makes it hold the group open, and the group closes once its other hand's late envelope comes (issue 112,
+/// review round 1).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_hand_the_owner_settled_holds_no_cancelled_group_open() {
+    for usd in [Some(0.25), None] {
+        let r = rig(calls(json!({"argv": ["true"], "count": 2})));
+        turn(&r.core, "run two").await;
+        let rec = record(&r.core, &group_of(&r.core));
+        let aws = r.core.tools.aws.clone().unwrap();
+        let ctx = super::group::Ctx {
+            kernel: &r.core.kernel,
+            store: &r.core.store,
+            aws: &aws,
+        };
+        super::overdue::pass(&ctx, &rec, u64::MAX).await.unwrap();
+        let (settled, other) = (
+            rec.hands[0].correlation_id.clone(),
+            rec.hands[1].correlation_id.clone(),
+        );
+        r.core
+            .action_settle(
+                &theseus_protocol::money::ActionSettleParams {
+                    correlation_id: settled.clone(),
+                    usd,
+                },
+                &crate::approval::Answerer::from("the CLI"),
+            )
+            .unwrap();
+        super::cancel::stop_group(&ctx, &rec.group).await.unwrap();
+        let open = |core: &crate::Core| {
+            super::poller::open_groups(core)
+                .unwrap()
+                .iter()
+                .any(|g| g.group == rec.group)
+        };
+        assert!(open(&r.core), "{usd:?}: the other hand still runs");
+        let spec = r
+            .state
+            .invoked()
+            .into_iter()
+            .find(|s| s.correlation_id == other)
+            .unwrap();
+        r.state.push(signed(&spec, "succeeded", 0));
+        r.core.poll_hands_after_serving();
+        until("the other hand's envelope closes the group", || {
+            !open(&r.core)
+        })
+        .await;
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

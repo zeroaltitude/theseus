@@ -161,6 +161,7 @@ pub fn open_groups(core: &Core) -> Result<Vec<GroupRecord>> {
                 && a.state == ActionState::Cancelled
                 && a.dispatched_at_ms.is_some()
                 && !known_outcome(&core.store, a)
+                && !settled_by_owner(a)
                 && matches!(
                     a.cancel,
                     Some(CancelState::Unsupported | CancelState::OutcomeUncertain)
@@ -185,6 +186,15 @@ const LATE_GRACE_MS: u64 = 5 * 60 * 1000;
 fn known_outcome(store: &crate::store::Store, a: &theseus_kernel::Action) -> bool {
     a.completions_seen > 0
         && group::completion(store, &a.correlation_id).is_none_or(|c| c.outcome != Outcome::Unknown)
+}
+
+/// Whether the owner settled or forgave `a` while its outcome was unknown
+/// (`action.settle`): it waits on nothing, whatever a later cancel made of
+/// its state, so it holds no group open (issue 112, review round 1).
+fn settled_by_owner(a: &theseus_kernel::Action) -> bool {
+    a.detail
+        .as_ref()
+        .is_some_and(|d| d.get("settled_by_owner").is_some())
 }
 
 fn unknown_pause(unknown_only: bool, round: &mut u32) -> Duration {

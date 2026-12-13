@@ -122,9 +122,18 @@ impl Kernel {
                     a.cancel,
                     Some(CancelState::Unsupported | CancelState::OutcomeUncertain)
                 );
+                // The first completion with a known outcome: an earlier unknown
+                // mark (`mark_unknown`, counted in `completions_seen`) is not one,
+                // and a duplicate after the first is (issue 112).
+                let known_before = self
+                    .store()
+                    .latest_by_key(kinds::COMPLETION, &a.correlation_id)?
+                    .map(|r| r.decode::<Completion>())
+                    .transpose()?
+                    .is_some_and(|p| p.outcome != Outcome::Unknown);
                 if held
                     && a.reservation_id.is_some()
-                    && a.completions_seen == 1
+                    && !known_before
                     && c.outcome != Outcome::Unknown
                 {
                     if let Some(mut e) = self.execution(&a.execution_id)? {
