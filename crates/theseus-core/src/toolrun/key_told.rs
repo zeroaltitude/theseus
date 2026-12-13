@@ -67,47 +67,6 @@ pub(crate) fn words(session: &str, key: &str) -> String {
     )
 }
 
-/// Why a call given a key is refused on this turn, or none (issue 116, line 2): the turn's model is
-/// of China origin (`catalog::ModelOrigin::Cn`), and a call given a key file would put the key's
-/// value into that model's context. Refused, never asked: the owner's standing rule keeps
-/// confidential content off such a model, and no answer of his is wanted for it. Kept narrow: only a
-/// key file the call is given; a broker grant puts its value in a program's environment, not in the
-/// context, and an origin the catalog does not know is not refused here.
-pub(crate) fn cn_refusal(
-    rt: &ToolRuntime,
-    tc: &TurnCtx<'_>,
-    plan: &theseus_tools::Plan,
-) -> Option<String> {
-    rt.policy.key_of(plan)?;
-    let core = rt.jobs.core()?;
-    let t = tc.target?;
-    (origin_of(&core.cfg, &core.catalog, t) == crate::catalog::ModelOrigin::Cn)
-        .then(|| cn_words(&t.model))
-}
-
-/// The origin of the model a turn runs on, as it resolved: its provider's host and word and the
-/// model's catalog row, so a turn whose provider or model was chosen over its profile's is judged
-/// by what it runs on, not by the profile's name.
-pub(crate) fn origin_of(
-    cfg: &crate::Config,
-    catalog: &crate::catalog::Catalog,
-    t: &crate::turn::Target,
-) -> crate::catalog::ModelOrigin {
-    let Some(prov) = cfg.all_providers().get(&t.provider).cloned() else {
-        return crate::catalog::ModelOrigin::Unknown;
-    };
-    crate::catalog::origin_of(&prov.api_base, prov.origin, catalog.get(&t.model))
-}
-
-/// The refusal's words for the turn's `model`.
-pub(crate) fn cn_words(model: &str) -> String {
-    format!(
-        "this turn's model (`{model}`) is of China origin, and the call would put a \
-         key's value (the 1Password service-account token) into its context. A key is never shown \
-         to such a model; nothing was read."
-    )
-}
-
 impl ToolRuntime {
     /// Tell the owner of a task's call that uses a key ([`keys_of`]), once per task and key. A
     /// conversation's own call is told by its notice, where it ran. A note that cannot be written
@@ -134,5 +93,3 @@ impl ToolRuntime {
 
 #[cfg(test)]
 mod tests;
-#[cfg(test)]
-mod tests_cn;

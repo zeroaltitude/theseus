@@ -29,10 +29,9 @@ say so.
    and quoting no value, once per piece of work and key (`toolrun/key_told.rs`). The memory of what was told is the
    process's: after a restart a running piece of work tells its key once more. The daemon's own plumbing (a model call
    with its provider's key) is no tool call and is never told.
-3. **A China-origin model never gets a key's value.** On a turn whose model is of China origin, a call given a key file
-   is refused, never asked: it would put the key's value into that model's context (the owner's standing rule on
-   confidential content). Narrow on purpose: a broker grant puts its value in a program's environment, not the
-   context, and an origin the catalog does not know is not refused here.
+3. **Every model alike.** A key's use is told and never asked on every model, whatever its origin. An earlier line of
+   this issue refused a key's value to a model of China origin; the owner removed it on 2026-12-13 (no behaviour is to
+   differ by a model's origin), and it was taken out before the build.
 4. **The token is substituted on the way out.** The exits and the scrubber knew only the `[secrets]` entries' values,
    and the token is none of them, so a turn that read it and quoted it sent it as written. The daemon now holds the
    token on the secrets board as a runtime secret (`OpReader::hold_token_on`, `1password-service-account-token`), and
