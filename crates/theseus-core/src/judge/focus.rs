@@ -27,7 +27,7 @@
 //!   a route pack that reads no marks) the ask stays in shadow after the route lane, as above.
 
 use std::sync::{Arc, Weak};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use serde_json::json;
 use theseus_judge::builders::{FocusInput, InboundInput, Input, RecentTopic, FOCUS_TOPICS};
@@ -43,7 +43,7 @@ pub const FOCUS_PACK: &str = "focus.v1";
 /// The longest the focus answer may hold a turn's route lane (issue 115): about the 95th percentile of the route
 /// lane's own answer time (703 ms over the 620 newest route decisions of 2026-12-12; p50 142, p90 482). Past it the
 /// route is asked without marks, as before, and the focus answer is still recorded, said to be late.
-pub const FOCUS_WAIT: std::time::Duration = std::time::Duration::from_millis(700);
+pub const FOCUS_WAIT: Duration = Duration::from_millis(700);
 
 /// Whether `pack` reads the focus marks (issue 115): route.v16 and later.
 pub fn route_reads(pack: &theseus_judge::Pack) -> bool {
@@ -403,7 +403,7 @@ pub(super) async fn judge_focus(
     let t0 = Instant::now();
     // Read by the route, it is asked as the route lane is (a permit waited for, not shed); else in shadow.
     let urgency = match first {
-        true => Urgency::live(std::time::Duration::from_secs(total)),
+        true => Urgency::live(Duration::from_secs(total)),
         false => Urgency::Shadow,
     };
     let mut judgments = built
