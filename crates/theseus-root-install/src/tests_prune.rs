@@ -100,6 +100,20 @@ fn every_running_build_is_kept_a_job_wrappers_too() {
 }
 
 #[test]
+fn another_running_build_never_moves_the_services_rollback_out_of_the_kept() {
+    // The service runs the second oldest, whose rollback is the oldest; a program started from the newest build
+    // (the first review's case) adds the newest and its rollback to what is kept, and takes nothing away.
+    let rig = Rig::new();
+    let old = rig.builds(MAX_BUILDS);
+    rig.runs(100, &old[1]);
+    rig.runs(200, &old[MAX_BUILDS - 1]);
+    rig.install();
+    assert!(rig.has(&old[1]) && rig.has(&old[0]), "the service's build and its rollback");
+    assert!(rig.has(&old[MAX_BUILDS - 1]) && rig.has(&old[MAX_BUILDS - 2]));
+    assert!(!rig.has(&old[2]), "the oldest of the rest goes");
+}
+
+#[test]
 fn with_no_build_running_the_two_newest_stand_in_for_the_service_and_its_rollback() {
     let rig = Rig::new();
     let old = rig.builds(MAX_BUILDS);

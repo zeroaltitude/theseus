@@ -2,8 +2,8 @@
 //! program directory stays under [`MAX_BUILDS`], instead of refusing and leaving the clearing to the administrator.
 //!
 //! - **What it keeps, always**: the build being installed; every build a running process executes (read from
-//!   `/proc/<pid>/exe`, so the service's build and a job wrapper's are both seen); and the rollback, the newest build
-//!   installed before the newest running one. With no running build found, the two newest builds stand in for them.
+//!   `/proc/<pid>/exe`, so the service's build and a job wrapper's are both seen); and each running build's rollback,
+//!   the newest build installed before it. With no running build found, the two newest builds stand in for them.
 //! - **What it may remove**: only a directory it could have made. An eight-hex name, opened with `O_NOFOLLOW` (a link
 //!   is never followed), a directory owned by the trusted uid with mode 0755, holding exactly the four programs, each
 //!   a regular file owned by the trusted uid. Anything else is left exactly as it is.
@@ -118,22 +118,21 @@ pub(crate) fn make_room(cfg: &Config, lib: RawFd, c8: &str) -> Result<Removed, R
     Ok(removed)
 }
 
-/// The builds never removed: `c8`, every running one, and the rollback (the newest installed before the newest running
-/// build); with none running, the two newest. `builds` is oldest first.
+/// The builds never removed: `c8`, every running one, and each running build's rollback (the newest installed before
+/// it); with none running, the two newest. Every running build keeps its own rollback, so a program started from
+/// another build can only add to what is kept, never move the service's rollback out of it. `builds` is oldest first.
 fn kept(builds: &[(String, i128)], running: &[String], c8: &str) -> Vec<String> {
     let mut keep: Vec<String> = vec![c8.to_string()];
-    keep.extend(
-        running
-            .iter()
-            .filter(|r| builds.iter().any(|(n, _)| n == *r))
-            .cloned(),
-    );
-    match builds.iter().rposition(|(n, _)| running.contains(n)) {
-        Some(newest_running) if newest_running > 0 => {
-            keep.push(builds[newest_running - 1].0.clone());
+    for (at, (name, _)) in builds.iter().enumerate() {
+        if running.contains(name) {
+            keep.push(name.clone());
+            if at > 0 {
+                keep.push(builds[at - 1].0.clone());
+            }
         }
-        Some(_) => {}
-        None => keep.extend(builds.iter().rev().take(2).map(|(n, _)| n.clone())),
+    }
+    if !builds.iter().any(|(n, _)| running.contains(n)) {
+        keep.extend(builds.iter().rev().take(2).map(|(n, _)| n.clone()));
     }
     keep.sort();
     keep.dedup();

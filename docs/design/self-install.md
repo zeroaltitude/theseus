@@ -66,7 +66,7 @@ owner can now do, and the limits on each:
    administrator's own checklist says so). The helper sets no setuid bit and no other mode.
 2. Fill the disk under `/usr/local/lib/theseus`. The count of build directories there is held at 20 (`MAX_BUILDS`).
    At the limit the helper removes its own oldest builds first (issue 114): never a build a running process executes
-   (read from `/proc/<pid>/exe`), never the rollback (the newest installed before the newest running one; with none
+   (read from `/proc/<pid>/exe`), never a running build's rollback (the newest installed before it; with none
    running, the two newest), never the one being installed, and only a directory it could have made (an eight-hex
    name, opened with no link followed, root's, 0755, holding exactly the four programs, each a root-owned regular
    file). Oldest is by the directory's change time, which only root can move. The room is made only after the new
