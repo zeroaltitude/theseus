@@ -843,10 +843,12 @@ fn propose() -> Value {
 /// with its task.
 mod own_tree {
     use super::*;
+    use crate::rsi::own_state;
     use theseus_protocol::tasks::{TaskOrigin, TaskRecord, TaskState};
 
     mod builder_folder;
     mod git_pin;
+    mod own_state_refused;
     mod proc_in_tree;
     mod registries;
 
@@ -948,8 +950,9 @@ mod own_tree {
         );
     }
 
-    /// The floor is what a self session still asks about, by name and
-    /// through a link. Planted reverts: each `asked` below. The rest of the
+    /// The floor is what is still closed to a self session, by name and
+    /// through a link: refused, never carded, since issue 116 (it asked the
+    /// owner until then). Planted reverts: each refusal below. The rest of the
     /// state dir, and another task's tree, no longer ask: the approve list
     /// that held them is retired (theseus-c4i8m), and a self session fails
     /// open past the posture, so those runs are a notice. That half is
@@ -977,13 +980,12 @@ mod own_tree {
             } else {
                 target
             };
-            r.turn(&sid, "fs_read", json!({"path": path})).await;
-            assert!(asked(&r, &sid), "{what} waits for the owner");
-            let reason = &r.core.pending_confirms(&sid).unwrap()[0].reason;
-            assert!(reason.contains("fs.read — approve"), "{what}: {reason}");
+            let said = r.turn(&sid, "fs_read", json!({"path": path})).await;
+            assert!(!asked(&r, &sid), "{what} made a card (issue 116)");
+            assert!(said.contains(own_state::LEAD), "{what}: {said}");
             assert!(
-                r.core.pending_confirms(&sid).unwrap()[0].floor,
-                "{what}: the floor is what holds it"
+                said.contains("`self.evidence`") && !said.contains("the store\n"),
+                "{what}: names the tool to use, and shows nothing: {said}"
             );
         }
         // A write to the state dir's other files, and one in another task's
@@ -1005,8 +1007,9 @@ mod own_tree {
 
     /// Self-improvement fails open (theseus-cudar): a self session's read the
     /// posture holds (the rest of the state dir: a report, a gate) runs with
-    /// a notice and no card, where the floor (the store) still asks and a
-    /// session of another principal asks for the same read. The arm that
+    /// a notice and no card, where the floor (the store) is refused (issue
+    /// 116; it asked until then) and a session of another principal asks for
+    /// the same read. The arm that
     /// read a key on the approve list is gone with the list (theseus-c4i8m).
     /// Planted reverts: each `asked` below.
     #[tokio::test]
@@ -1044,8 +1047,11 @@ mod own_tree {
         );
         for (what, path) in [("the store", state.join("store/db"))] {
             let (sid, _) = task(&r, &format!("tides-{}", what.replace(' ', "-")));
-            r.turn(&sid, "fs_read", json!({"path": path})).await;
-            assert!(asked(&r, &sid), "{what} waits for the owner");
+            let said = r.turn(&sid, "fs_read", json!({"path": path})).await;
+            assert!(
+                !asked(&r, &sid) && said.contains(own_state::LEAD),
+                "{what} is refused, not carded (issue 116): {said}"
+            );
         }
         let op = r.session("operator");
         r.turn(
@@ -1087,10 +1093,15 @@ mod own_tree {
         );
         r.turn(&sid, "git_log", json!({"path": mine.dir})).await;
         assert!(!asked(&r, &sid), "git.log in its own tree");
-        // Judged where it lands: the store asks, as the floor does.
-        r.turn(&sid, "fs_read", json!({"path": mine.dir.join("link")}))
+        // Judged where it lands: the store is the floor's, which a self
+        // session is refused and never carded for (issue 116).
+        let said = r
+            .turn(&sid, "fs_read", json!({"path": mine.dir.join("link")}))
             .await;
-        assert!(asked(&r, &sid), "a link to the store");
+        assert!(
+            !asked(&r, &sid) && said.contains(own_state::LEAD),
+            "a link to the store: {said}"
+        );
         // A session of any other principal gets nothing new.
         let op = r.session("operator");
         r.turn(&op, "fs_grep", json!({"pattern": "needle", "path": root}))

@@ -723,6 +723,13 @@ impl ToolPolicy {
             .map(|(a, p)| format!("argument `{a}` is {}", keys::floor_words(p)))
     }
 
+    /// What of the call is on Theseus's own state as the floor holds it, in
+    /// the floor's words, or none: what a self session is refused instead of
+    /// carded (issue 116, `rsi::own_state`). A key Theseus was given is not.
+    pub(crate) fn state_of(&self, plan: &Plan) -> Option<String> {
+        self.floor(&self.view(plan))
+    }
+
     /// The key a call is given, in the words its notice says, or none: a path
     /// of `keys` (or a copy kept beside one) the call is given, or an MCP
     /// call's argument that is one whole (issue 116).
