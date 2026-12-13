@@ -139,6 +139,9 @@ async fn the_owner_reads_a_person_by_name_and_by_id() {
     );
     let (_, by_id, _) = look(&r, json!({"what": ["person"], "id": id})).await;
     assert_eq!(by_id, by_name, "one record, asked two ways");
+    // The proposals list's key for a name (issue 117) reads as the name.
+    let (_, by_key, _) = look(&r, json!({"what": ["person"], "id": "name:ada quill"})).await;
+    assert_eq!(by_key, by_name, "the list's key is the name");
     assert!(r.asked().is_empty(), "no card: {:?}", r.asked());
 }
 
@@ -338,6 +341,9 @@ async fn jevs_evidence_is_quoted_as_text_from_outside() {
         "{text}"
     );
     assert!(outside);
+    // The proposals list keys that row `name:wren halloway` (issue 117): passed as an id, it reads the same.
+    let (_, by_key, _) = look(&r, json!({"what": ["person"], "id": "name:wren halloway"})).await;
+    assert_eq!(by_key, text, "the list's key is the name");
 }
 
 /// `standing`, as the CLI look reads it: the owner's records and open asks, each text one quoted line.

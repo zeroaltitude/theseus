@@ -180,6 +180,11 @@ fn resolve(core: &Core, o: &Ontology, ask: &PersonAsk, cuts: &Cuts) -> Resolved 
 
 fn by_id(core: &Core, o: &Ontology, raw: &str, cuts: &Cuts) -> Resolved {
     let raw = raw.trim();
+    // The proposals list's key for a person no one holds yet, `name:<folded name>`, is a name: no kind is
+    // called `name` (issue 117).
+    if let Some(name) = raw.strip_prefix("name:") {
+        return by_name(core, o, name, cuts);
+    }
     let Ok(id) = CategoryId::parse(raw) else {
         return Resolved::Say(
             format!(
