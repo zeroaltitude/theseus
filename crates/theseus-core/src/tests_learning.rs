@@ -274,6 +274,75 @@ async fn a_label_is_the_operators_from_a_private_place() {
     assert!(c.judge_label(&ghost, "cli").is_err());
 }
 
+/// A judgment of a retired version is labelled on its question as any other (issue 120): the build no longer runs
+/// `route.v14`, so the label reads the rubric the judgment points at (its name and digest), from the retired text the
+/// build carries before the rubrics are seeded and from its stored record after; a digest of another text is refused.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_judgment_of_a_retired_rubric_is_labelled_on_its_question() {
+    let r = rig(texts(0), |_| {});
+    let c = &r.core;
+    assert!(
+        theseus_judge::pack::by_name("route.v14").is_none(),
+        "route.v14 is retired"
+    );
+    let (_, text) = theseus_judge::pack::RETIRED_TEXTS
+        .iter()
+        .find(|(n, _)| *n == "route.v14")
+        .unwrap();
+    let v14 = theseus_judge::Pack::parse(text).unwrap();
+    let options = ["haiku", "sonnet", "opus", "fable", "parent"];
+    let mut j = judgment(
+        "jdg_retired",
+        "route.v14",
+        vec![choice("model", "sonnet", 0.7, &options)],
+        json!({"session": "ses_x"}),
+        900,
+    );
+    j.version = 14;
+    j.pack_sha256 = v14.sha256.clone();
+    let mut other = j.clone();
+    other.id = "jdg_other_text".into();
+    other.pack_sha256 = "0".repeat(64);
+    c.store
+        .append(&[call_row(&j, 1_000), call_row(&other, 1_001)])
+        .unwrap();
+    let p = |id: &str| JudgeLabelParams {
+        judgment: id.into(),
+        question: Some("model".into()),
+        label: json!("opus"),
+        note: None,
+        discord: None,
+    };
+    let out = c.judge_label(&p("jdg_retired"), "cli").unwrap();
+    assert_eq!(out.pack, "route.v14");
+    // A label its question cannot take is refused as for any version.
+    let mut bad = p("jdg_retired");
+    bad.label = json!("gpt");
+    assert!(c.judge_label(&bad, "cli").is_err());
+    let e = c.judge_label(&p("jdg_other_text"), "cli").unwrap_err();
+    assert!(
+        format!("{e:#}").contains("no rubric for route.v14"),
+        "{e:#}"
+    );
+    // Seeded: read from the stored record.
+    crate::judge::rubrics::seed(&c.store, &[]).unwrap();
+    assert!(
+        crate::judge::rubrics::find(&c.store, "route.v14", &v14.sha256)
+            .unwrap()
+            .is_some()
+    );
+    c.judge_label(&p("jdg_retired"), "cli").unwrap();
+    let labels = rows(c, "judge:route", LedgerKind::JudgeLabel);
+    assert_eq!(
+        labels.len(),
+        2,
+        "the two labels, and nothing for the refused ones"
+    );
+    assert!(labels
+        .iter()
+        .all(|(_, r)| r.data["question"] == "model" && r.data["label"] == "opus"));
+}
+
 /// Send one request on a connection the core serves as `client`.
 async fn request(core: &Arc<Core>, client: Client, method: &str, params: Value) -> Value {
     let (a, b) = duplex(1 << 20);

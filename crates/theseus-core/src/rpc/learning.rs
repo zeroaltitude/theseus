@@ -42,11 +42,18 @@ impl Core {
         let who = who.into();
         let row = self.judgment_row(&p.judgment)?;
         let pack_name = row.data["pack"].as_str().unwrap_or_default().to_string();
+        // A version this build runs, else the rubric the judgment was judged with, from its stored record or the
+        // retired text this build carries under the judgment's digest (issue 120: a judgment of a retired version is
+        // labelled as any other).
+        let sha = row.data["pack_sha256"].as_str().unwrap_or_default();
         let pack = self
             .runner
             .judge
             .pack(&pack_name)
-            .with_context(|| format!("this build has no pack {pack_name}"))?;
+            .or_else(|| crate::judge::rubrics::pack_of(&self.store, &pack_name, sha))
+            .with_context(|| {
+                format!("no rubric for {pack_name}: this build does not run it, and no stored record has its text")
+            })?;
         let question = p
             .question
             .as_deref()
