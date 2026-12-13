@@ -40,12 +40,12 @@ pub struct Adopted {
 /// (`route.v1` to `route.v8`) were adopted the same way; their rows are in the
 /// store, and the build no longer embeds them (`route.v5` to `route.v8` were
 /// retired in issue 44, `route.v10` and `route.v11` in issue 46, `route.v12` by route.v13,
-/// `route.v13` by route.v14, `route.v14` by route.v15, `route.v15` by route.v16). A stored adoption of a retired version is checked by its own
+/// `route.v13` by route.v14, `route.v14` by route.v15, `route.v15` by route.v16, `route.v16` by route.v17). A stored adoption of a retired version is checked by its own
 /// file's rules (`rules::rules_of`).
 pub const ADOPTED: &[Adopted] = &[
     Adopted {
-        pack: "route.v16",
-        why: WHY_ROUTE_V16,
+        pack: "route.v17",
+        why: WHY_ROUTE_V17,
     },
     Adopted {
         pack: "rerank.v1",
@@ -77,8 +77,12 @@ pub const WHY_ROUTE_V15: &str = "decision of 2026-12-11 10:29 (issue 101): the j
 /// `route.v16`'s adoption row's reason (issue 115): the owner's word of 2026-12-12 21:57 that the route judgment
 /// knows what is in focus given the last thing said and judges that work, and that it goes live on landing only if
 /// it passes the selection rule written before measuring, which it did (`docs/design/judge-focus.md`, section 8).
-/// route.v15's stored row keeps its own reason.
+/// route.v15's stored row keeps its own reason, and route.v16's stored row keeps this one.
 pub const WHY_ROUTE_V16: &str = "decision of 2026-12-12 21:57 (issue 115): the route judges the work in focus, read from the focus judgment's marks; live on landing because it passed the selection rule written before measuring (docs/design/judge-focus.md)";
+/// `route.v17`'s adoption row's reason (issue 119): the owner's word of 2026-12-13 (12:53, and his yes at 13:27 to
+/// removing both rules) that no behaviour differs by a model's country of origin; and the standing rule that a new
+/// compiled version goes live on landing. route.v16's stored row keeps its own reason.
+pub const WHY_ROUTE_V17: &str = "decision of 2026-12-13 13:27 (issue 119): a model's country of origin plays no part in routing, so checkpoints and stalled tasks route by the same rules for every model; a new compiled version goes live on landing (docs/development.md)";
 /// `security.v6`'s adoption row's reason (issue 105): the owner's word of
 /// 2026-12-12 08:46, after labelling every `concealed` notice of the 30 days
 /// before wrong, that the prompt needs tuning and the confidence and risk need

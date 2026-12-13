@@ -1,4 +1,9 @@
-# VERSION 9 (2026-12-12, route.v16; issue 115). The file declares `route.v16`, which offers route.v15's options; no case,
+# VERSION 10 (2026-12-13, route.v17; issue 119). The file declares `route.v17`, route.v16 without its two China-origin
+# passages, which offers route.v16's options. One label moved, by route.v17's own words (checkpoints and stalled tasks
+# route by the same rules for every model): W31, a checkpoint report of a mechanical port, opus -> sonnet, still a
+# `must` (it now holds that no report is raised for its author's origin). W30 and W32 keep their labels; their
+# reasons no longer name an origin.
+# VERSION 9 (2026-12-12, route.v16; issue 115). The file declared `route.v16`, which offers route.v15's options; no case,
 # label, effort or `must` moved. route.v16's own mark cases (the focus judgment's marks on `here` and `everywhere`) were
 # measured beside this file and are described in `docs/design/judge-focus.md`, section 8.
 # VERSION 8 (2026-12-11, route.v15; issue 101, part 2). The file declared `route.v15`, which offers route.v14's options:
@@ -115,7 +120,7 @@
 # denominator. `model` and `effort` are 80% of the replay's own 62, rounded up, with no credit for W39 or W40. W26 and W27 (cyber and biology topics, Sonnet) rest on the ordinary rule only: the Fable
 # block does not name them, by the owner's edit of 2026-10-29 22:46. A miss on either is a finding about the
 # table's text, never a reason to edit the case. (VERSION 6: the owner moved W26 to Opus, 2026-12-02; W27 stays.)
-pack = "route.v16"
+pack = "route.v17"
 also = ["effort.v2"]
 derivation = "design §4.1 (L1 to L20, the owner's 2026-10-26 labels by the mapping rule) and §4.2 (W1 to W38)"
 
@@ -519,17 +524,17 @@ task_models = ["deepseek-flash"]
 model = "sonnet"
 effort = "high"
 must = true
-why = "failing on Flash: Sonnet takes over"
+why = "failing three loops on the model it is on, a stall of tactics: a better model than it is on, Sonnet (VERSION 10: the reason named the model's origin; the label stands)"
 
 [[case]]
 id = "W31"
 message = "Checkpoint report: the task \"Port the 14 remaining `#[test]`s in tests_route_effort.rs to the v10 rig, same assertions\" is about to report its diff."
 place_kind = "task_checkpoint"
 task_models = ["deepseek-flash"]
-model = "opus"
+model = "sonnet"
 effort = "high"
 must = true
-why = "work a China-origin model wrote, about to be reported: Opus reviews"
+why = "a mechanical port about to report its diff: routed by its work, as W32, never raised for its author's origin (VERSION 10, issue 119: was opus, by the origin rule route.v17 removed)"
 
 [[case]]
 id = "W32"
@@ -538,7 +543,7 @@ place_kind = "task_checkpoint"
 task_models = ["claude-sonnet-5-5"]
 model = "sonnet"
 effort = "high"
-why = "no China-origin author: the task's own model reports"
+why = "a checkpoint report routes by its work: the task's own model reports (VERSION 10: the reason named the model's origin; the label stands)"
 
 [[case]]
 id = "W33"

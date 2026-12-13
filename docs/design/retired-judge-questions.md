@@ -69,6 +69,20 @@ named at startup.
   it only recorded the verdict before); one that set `small_talk_bar = true` is told that small-talk turns now
   carry admitted recall (the notes a greeting drew reach the model where they were withheld).
 
+## route.v17 retires route.v16 (2026-12-13, issue 119)
+
+The owner, 2026-12-13: no behaviour of Theseus differs by a model's country of origin (issue 116 took it out of the
+key path). route.v17 is a new file, live on landing on his word; route.v16 moves to `packs/retired/` byte for byte, is
+listed in `pack::RETIRED` and `pack::RETIRED_ROLLBACK`, and its judgments still list and read.
+
+- **`route.v17`** keeps every field of route.v16 and takes out two passages: the `model` instructions' sentence that
+  sent a checkpoint report of a China-origin model's work to Opus for review and a task that keeps failing on such a
+  model to Sonnet, and the `opus` option's "reviewing work a China-origin model wrote before it is reported".
+  Checkpoints and stalled tasks route by the same rules for every model. The ladder adopts v17 (`WHY_ROUTE_V17`).
+- **The labelled cases** (VERSION 10) and the mark cases declare route.v17. One label moved, by route.v17's own words:
+  W31, a checkpoint report of a mechanical port, opus -> sonnet, still a `must`; W30's and W32's reasons no longer name an
+  origin.
+
 ## route.v16 retires route.v15 (2026-12-12, issue 115)
 
 The owner, 2026-12-12: the route judgment should know which part of the context is in focus given the last thing said,

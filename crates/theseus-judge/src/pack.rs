@@ -59,9 +59,9 @@ pub const EMBEDDED: &[(&str, &str)] = &[
     ("directive.v3", include_str!("../packs/directive.v3.toml")),
     ("categorize.v1", include_str!("../packs/categorize.v1.toml")),
     ("rerank.v1", include_str!("../packs/rerank.v1.toml")),
-    // v16 since issue 115: the work in focus (the focus judgment's marks on `here` and `everywhere`), as route.v15
-    // read the work of THIS conversation first (issue 101, part 2).
-    ("route.v16", include_str!("../packs/route.v16.toml")),
+    // v17 since issue 119: route.v16 (the work in focus, read from the focus judgment's marks, issue 115) with no
+    // rule that differs by a model's country of origin.
+    ("route.v17", include_str!("../packs/route.v17.toml")),
     ("effort.v2", include_str!("../packs/effort.v2.toml")),
     ("work.v1", include_str!("../packs/work.v1.toml")),
     ("citation.v1", include_str!("../packs/citation.v1.toml")),
@@ -126,6 +126,9 @@ pub const RETIRED: &[&str] = &[
     // subject left a few messages ago could still raise the model. route.v16's text, reading the focus judgment's
     // marks, replaces it (issue 115).
     "route.v15",
+    // Its checkpoint report of a China-origin model's work went to Opus for review, and a task failing on such a model
+    // to Sonnet: route.v17's text, with neither, replaces it (issue 119; the owner: no behaviour by a model's origin).
+    "route.v16",
     "effort.v1",
     "content.v1",
     "content.v2",
@@ -315,6 +318,18 @@ rule = "pins_per_day"      # the operator overriding Jev's model often is the cl
 count = 5
 "#,
     ),
+    (
+        "route.v16",
+        r#"[[rollback]]
+rule = "labels_per_day"
+label = "wrong model"
+count = 3
+
+[[rollback]]
+rule = "pins_per_day"      # the operator overriding Jev's model often is the clearest signal it chose wrong
+count = 5
+"#,
+    ),
     ("effort.v1", r#""#),
     ("content.v1", r#""#),
     ("content.v2", r#""#),
@@ -486,6 +501,7 @@ pub fn retired(name: &str) -> Option<Arc<Pack>> {
         ("route.v13", include_str!("../packs/retired/route.v13.toml")),
         ("route.v14", include_str!("../packs/retired/route.v14.toml")),
         ("route.v15", include_str!("../packs/retired/route.v15.toml")),
+        ("route.v16", include_str!("../packs/retired/route.v16.toml")),
         ("effort.v1", include_str!("../packs/retired/effort.v1.toml")),
         (
             "content.v1",

@@ -289,7 +289,7 @@ fn persona_seal_and_personal_are_the_earlier_packs_word_for_word() {
 #[test]
 fn the_cases_hold_the_designs_counts_and_ids() {
     let s = set();
-    assert_eq!(s.pack, "route.v16");
+    assert_eq!(s.pack, "route.v17");
     // 71 replay cases: L1 to L20, W1 to W38 (W39 and W40 are daemon tests), the
     // three switch-cost cases W41 to W43, W44, the second half of the pair
     // the owner made of W33 on 2026-11-03 ("If a stall is due to bad planning,
@@ -313,7 +313,8 @@ fn the_cases_hold_the_designs_counts_and_ids() {
     // Then VERSION 6 (route.v13, the owner's 2026-12-02 "I'll take your recommendation"): W8 and W26 sonnet ->
     // opus, W11 and W14 deepseek_flash -> sonnet (route.v13 offers no Flash), and W45 to W53 added (haiku 4,
     // fable 2, opus 2, sonnet 1). Then VERSION 8 (issue 101, part 2): the focus cases F1 to F8 (haiku 4, opus 3,
-    // sonnet 1), each with its `here` and `everywhere`.
+    // sonnet 1), each with its `here` and `everywhere`. Then VERSION 10 (issue 119): W31 opus -> sonnet, its
+    // origin rule gone.
     let counts: BTreeMap<String, u32> = model_counts(&s);
     let n = |m: &str| counts.get(m).copied().unwrap_or(0);
     assert_eq!(
@@ -324,7 +325,7 @@ fn the_cases_hold_the_designs_counts_and_ids() {
             n("fable"),
             n("deepseek_flash")
         ),
-        (24, 30, 19, 6, 0)
+        (24, 31, 18, 6, 0)
     );
     // The `must` cases: fourteen in the design, W40 being a daemon test.
     let must: Vec<&str> = s

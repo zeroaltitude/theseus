@@ -109,7 +109,7 @@ const INBOUND_ALONE: [&str; 23] = [
     "security.v6: off (the config's ceiling; on the ladder: live (owner: decision of 2026-12-12 08:46 (issue 105): concealed reworded and told only at a higher bar, and only with risky at its confirm line, after every concealed notice of the 30 days before was labelled wrong; a new compiled version goes live on landing (docs/development.md)))",
     "classify.v6: live",
     "split.v1: shadow",
-    "route.v16: off (the config's ceiling; on the ladder: live (owner: decision of 2026-12-12 21:57 (issue 115): the route judges the work in focus, read from the focus judgment's marks; live on landing because it passed the selection rule written before measuring (docs/design/judge-focus.md)))",
+    "route.v17: off (the config's ceiling; on the ladder: live (owner: decision of 2026-12-13 13:27 (issue 119): a model's country of origin plays no part in routing, so checkpoints and stalled tasks route by the same rules for every model; a new compiled version goes live on landing (docs/development.md)))",
     "directive.v3: live (owner: decision of 2026-12-11 (issue 101): a question is never a standing record, and a record is kept only at 0.75 and up, asked below; a new compiled version goes live on landing (docs/development.md))",
     "onto.v2: off",
     "same_thing.v1: live",
