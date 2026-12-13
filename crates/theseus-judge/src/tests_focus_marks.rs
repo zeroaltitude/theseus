@@ -92,7 +92,13 @@ fn a_mark_follows_its_line_when_older_lines_are_not_shown() {
         everywhere: vec![false],
     }));
     let v = route_state(&i, 3000, &NoScrub).state.value();
-    let here = v["here"].as_array().unwrap();
+    // The list says how many older ones it left out in an item of its own; the exchanges are the items with words.
+    let here: Vec<&serde_json::Value> = v["here"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|x| x.get("said").is_some())
+        .collect();
     assert_eq!(here.len(), 6);
     assert_eq!(here[0]["said"], "note 2");
     assert_eq!(here[0]["focus"], BACKGROUND);
