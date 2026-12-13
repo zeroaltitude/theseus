@@ -326,6 +326,7 @@ impl OpReader {
             token_file: None,
             absent: None,
             reads: super::VaultReads::new(std::sync::Arc::new(super::pace::SystemClock)),
+            timeout: OP_TIMEOUT,
         }
     }
 }
