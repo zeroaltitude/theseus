@@ -160,7 +160,7 @@ pub fn open_groups(core: &Core) -> Result<Vec<GroupRecord>> {
             now <= until
                 && a.state == ActionState::Cancelled
                 && a.dispatched_at_ms.is_some()
-                && a.completions_seen == 0
+                && !known_outcome(&core.store, a)
                 && matches!(
                     a.cancel,
                     Some(CancelState::Unsupported | CancelState::OutcomeUncertain)
@@ -176,6 +176,16 @@ pub fn open_groups(core: &Core) -> Result<Vec<GroupRecord>> {
 /// How long past its TTL the poller listens for a cancelled hand's late
 /// envelope.
 const LATE_GRACE_MS: u64 = 5 * 60 * 1000;
+
+/// Whether a completion with a known outcome came for `a`. The reconciler's
+/// unknown mark (a hand made unknown at its launch, its task's stop or its
+/// deadline) is counted in `completions_seen` too, but it is not the hand's
+/// envelope: a hand cancelled while unknown still runs, and its group listens
+/// on (issue 112). A completion that cannot be read counts as known.
+fn known_outcome(store: &crate::store::Store, a: &theseus_kernel::Action) -> bool {
+    a.completions_seen > 0
+        && group::completion(store, &a.correlation_id).is_none_or(|c| c.outcome != Outcome::Unknown)
+}
 
 fn unknown_pause(unknown_only: bool, round: &mut u32) -> Duration {
     if !unknown_only {

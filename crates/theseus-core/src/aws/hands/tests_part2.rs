@@ -1480,6 +1480,42 @@ async fn cancellation_wakes_an_unknown_only_poller() {
     );
 }
 
+/// A hand whose outcome was unknown when its cancel could not stop it (a Lambda hand: it runs until its
+/// TTL) keeps its group open for its late envelope: the unknown mark is not that envelope (issue 112). Once
+/// the envelope comes, the group is no longer held open by it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_cancelled_unknown_hand_keeps_its_group_open_until_its_envelope() {
+    let r = rig(calls(json!({"argv": ["true"]})));
+    turn(&r.core, "run one").await;
+    let rec = record(&r.core, &group_of(&r.core));
+    let aws = r.core.tools.aws.clone().unwrap();
+    let ctx = super::group::Ctx {
+        kernel: &r.core.kernel,
+        store: &r.core.store,
+        aws: &aws,
+    };
+    super::overdue::pass(&ctx, &rec, u64::MAX).await.unwrap();
+    let corr = rec.hands[0].correlation_id.clone();
+    assert_eq!(state_of(&r.core, &corr), ActionState::OutcomeUnknown);
+    super::cancel::stop_group(&ctx, &rec.group).await.unwrap();
+    let hand = r.core.kernel.action(&corr).unwrap().unwrap();
+    assert_eq!(
+        (hand.state, hand.cancel),
+        (ActionState::Cancelled, Some(CancelState::Unsupported))
+    );
+    let open = |core: &crate::Core| {
+        super::poller::open_groups(core)
+            .unwrap()
+            .iter()
+            .any(|g| g.group == rec.group)
+    };
+    assert!(open(&r.core), "the hand still runs: its group listens");
+    let spec = r.state.invoked().remove(0);
+    r.state.push(signed(&spec, "succeeded", 0));
+    r.core.poll_hands_after_serving();
+    until("the late envelope closes the group", || !open(&r.core)).await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn late_envelope_batches_reset_the_unknown_backoff() {
     let r = rig(calls(
