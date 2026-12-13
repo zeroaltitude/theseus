@@ -389,29 +389,37 @@ fn old_of(
     Ok((rec, state, old))
 }
 
-pub fn run(o: Opts) -> Result<()> {
-    if o.out.exists() {
-        bail!("{} exists: refusing to overwrite", o.out.display());
+/// The new output directory, made 0700 (it is refused if it exists), and its five files: `old.jsonl`, `new.jsonl`,
+/// `meta.jsonl`, `focus.jsonl` and `topics.jsonl`, in that order.
+fn out_files(dir: &Path) -> Result<[Out; 5]> {
+    if dir.exists() {
+        bail!("{} exists: refusing to overwrite", dir.display());
     }
-    std::fs::create_dir_all(&o.out)?;
+    std::fs::create_dir_all(dir)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&o.out, std::fs::Permissions::from_mode(0o700))?;
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
     }
+    let file = |n: &str| -> Result<Out> {
+        Ok(std::io::BufWriter::new(std::fs::File::create(dir.join(n))?))
+    };
+    Ok([
+        file("old.jsonl")?,
+        file("new.jsonl")?,
+        file("meta.jsonl")?,
+        file("focus.jsonl")?,
+        file("topics.jsonl")?,
+    ])
+}
+
+pub fn run(o: Opts) -> Result<()> {
+    let [mut old_f, mut new_f, mut meta_f, mut focus_f, mut topics_f] = out_files(&o.out)?;
     let scrub = scrubber(&o.config, &o.op_token_file)?;
     let store = Store::open(&o.store).with_context(|| format!("opening {}", o.store.display()))?;
     let rows = judge_rows(&store)?;
     let newest = rows.iter().map(|(at, _)| *at).max().unwrap_or(0);
     let since = newest.saturating_sub(o.days * DAY_MS);
-    let file = |n: &str| -> Result<std::io::BufWriter<std::fs::File>> {
-        Ok(std::io::BufWriter::new(std::fs::File::create(
-            o.out.join(n),
-        )?))
-    };
-    let (mut old_f, mut new_f, mut meta_f) =
-        (file("old.jsonl")?, file("new.jsonl")?, file("meta.jsonl")?);
-    let (mut focus_f, mut topics_f) = (file("focus.jsonl")?, file("topics.jsonl")?);
     // The ontology as the store holds it now: the topics' names and the exchanges' filings (issue 115).
     let onto = theseus_core::ontology::Board::default().snapshot(&store)?;
     let mut counts: BTreeMap<&str, u64> = BTreeMap::new();
