@@ -33,6 +33,10 @@ names which pack each root asks and how live it is.
   the spend. The sealed holdout sets are the sealed scorer's alone.
 - **The router never names a GPT model.** No route pack option and no `routing::model::OPTIONS` row may, and a
   standing test holds that.
+- **Every version is also a record in the store** (issue 118, `docs/design/judge-rubrics.md`): theseus-core's
+  `judge::rubrics` seeds a `rubric.version` row for each embedded, retired and learned version after serving, so a
+  retired file's text is carried in `pack::RETIRED_TEXTS` (recorded and read, never run). A version added or retired
+  here needs nothing more: the next start records it.
 - **No organisation's or person's name in a pack**: the pack tests (`tests_pack.rs`) sweep `packs/` for them.
 
 The process around a pack change is `docs/working-agreement.md` §10.

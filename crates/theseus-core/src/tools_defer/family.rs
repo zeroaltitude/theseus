@@ -146,6 +146,11 @@ pub const FAMILIES: &[(&str, &str)] = &[
         "look",
         "look at Theseus itself (models, provider keys, health, build) and at the vault's names, with no shell: the vault's program has no session by design",
     ),
+    // Issue 118: its own family, since the looks' is held to a token bound.
+    (
+        "classifications",
+        "Jev's classifications by the moment in the loop each judges, their stored rubrics, and a search of their past judgments",
+    ),
     (
         "profile",
         "ask another model profile a question, hand it work to DO with tools, or put this conversation on one, with no shell: Theseus's own command line in a shell is not the way",
@@ -212,6 +217,8 @@ pub fn of_wire(wire: &str) -> String {
         // An MCP server started again (issue 70): its own family, since the settings' is held to a
         // token bound and this tool is the owner's one line, not a setting.
         "mcp_restart" => "mcp-restart",
+        // Jev's classifications (issue 118): a look by its wall, a family of its own by its size.
+        "look_classifications" => "classifications",
         "ontology_proposals_offer" => "sign-in",
         "task_wait" | "task_fan_out" => HELPERS,
         // A request with a key from the vault loads with the vault's tools (issue 65).
@@ -465,6 +472,7 @@ mod tests {
             ("look_theseus", "look"),
             ("look_vault", "look"),
             ("look_work", "look"),
+            ("look_classifications", "classifications"),
             ("profile_ask", "profile"),
             ("profile_hold", "profile"),
             ("profile_run", "profile"),

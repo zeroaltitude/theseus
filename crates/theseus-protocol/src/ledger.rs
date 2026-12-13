@@ -215,6 +215,9 @@ ledger_kinds! {
     RoutineChanged = "routine.changed",
     RouteCorrected = "route.corrected",
     RouteReplayJudged = "route.replay.judged",
+    // A rubric's stored version, and which version a build wires (issue 118; theseus-core's `judge::rubrics`).
+    RubricLive = "rubric.live",
+    RubricVersion = "rubric.version",
     LspFailed = "lsp.failed",
     LspReady = "lsp.ready",
     LspStarted = "lsp.started",

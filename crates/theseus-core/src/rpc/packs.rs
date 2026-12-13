@@ -126,7 +126,8 @@ impl Core {
     /// Until it has read, every point answers from the wired lines and the
     /// roots. The adoptions it finds missing are written between turns, as
     /// the memory pass writes (`memory_pass::turns`), so none lands inside
-    /// a turn begun at once. Nothing with the judge off.
+    /// a turn begun at once; so are the rubrics' records the store lacks
+    /// (`judge::rubrics`, issue 118). Nothing with the judge off.
     pub fn warm_ladder(self: &std::sync::Arc<Self>) {
         if !self.runner.judge.config().enabled {
             return;
@@ -134,16 +135,26 @@ impl Core {
         let judge = self.runner.judge.clone();
         let turns = self.runner.pass.turns().clone();
         let state = crate::judge::lineage::state_of(&self.store);
+        let store = self.store.clone();
         tokio::spawn(async move {
             let j = judge.clone();
-            let missing = tokio::task::spawn_blocking(move || {
+            let s = store.clone();
+            let (missing, rubrics) = tokio::task::spawn_blocking(move || {
                 j.read_ladder();
                 j.write_pack_files(&state);
-                j.ladder().adoption_missing()
+                // The rubrics' records (issue 118): written below, between turns, when any is missing.
+                let learned = j.lineage().all(&s);
+                let rubrics = crate::judge::rubrics::missing(&s, &learned)
+                    .map(|r| !r.is_empty())
+                    .unwrap_or_else(|e| {
+                        tracing::warn!(error = %format!("{e:#}"), "judge: the rubrics' records cannot be read; none written");
+                        false
+                    });
+                (j.ladder().adoption_missing(), rubrics)
             })
             .await
-            .unwrap_or(false);
-            if !missing {
+            .unwrap_or((false, false));
+            if !missing && !rubrics {
                 return;
             }
             // The read ladder answers an adopted pack at its wired line
@@ -153,7 +164,19 @@ impl Core {
             tokio::time::sleep(crate::memory_pass::QUIET).await;
             let timing = crate::memory_pass::Timing::default();
             let _between = turns.between(tokio::time::Instant::now(), &timing).await;
-            let _ = tokio::task::spawn_blocking(move || judge.ladder().adopt()).await;
+            let _ = tokio::task::spawn_blocking(move || {
+                if missing {
+                    judge.ladder().adopt();
+                }
+                if rubrics {
+                    let learned = judge.lineage().all(&store);
+                    match crate::judge::rubrics::seed(&store, &learned) {
+                        Ok(n) => tracing::info!(records = n, "judge: the rubrics' records written"),
+                        Err(e) => tracing::warn!(error = %format!("{e:#}"), "judge: the rubrics' records were not written"),
+                    }
+                }
+            })
+            .await;
         });
     }
 

@@ -17,6 +17,9 @@ no longer makes `continue.v1`'s call of its own.
   (`theseus_judge::builders::Input`). Readers scan every family the build ever had, embedded or retired
   (`pack::readable_ids`), so the learning report, `judge.list`, the learned versions and the ladder's mode rows
   still read `role` and `continue`, the two families with no embedded version left. `judge.get` reads any row.
+- **Recorded and labellable (issue 118, `judge-rubrics.md`)**: their texts ride in the binary again, as data only
+  (`pack::RETIRED_TEXTS`): the store keeps a record of every version, and a judgment of a retired version is labelled
+  from the record its name and digest point at. Nothing runs one.
 - **Not replayable**: a replay finds its incumbent by the stored judgment's pack name, and a retired version is
   not in the binary, so replaying its judgments is refused ("this build has no pack …"). `--pack-file` gives the
   replay's candidate, not its incumbent.

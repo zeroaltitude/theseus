@@ -25,6 +25,9 @@ _(2026-12-05: the floor reads no command line any more (the owner: "removals of 
   joins that with `[secrets]`: which setting reads which item, resolved or not. An item is its id, its title, its category
   and its vault's name, and nothing else; the list is capped (50, at most 100), takes a vault and a part of a title, and
   says its cap and how many it left out.
+- **`look.classifications`** (`look/classifications.rs`, issue 118): Jev's classifications by lifecycle stage, their
+  stored rubric versions, and a search of their past judgments, the input sent to Jev included behind this wall and under
+  history's erasure: `judge-rubrics.md`, section 4.
 
 ## The wall, and what it lets through
 

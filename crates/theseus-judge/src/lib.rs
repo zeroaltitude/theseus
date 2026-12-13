@@ -105,6 +105,8 @@ mod tests_route_v14;
 #[cfg(test)]
 mod tests_route_v5;
 #[cfg(test)]
+mod tests_rubric_texts;
+#[cfg(test)]
 mod tests_security_v4;
 #[cfg(test)]
 mod tests_security_v5;

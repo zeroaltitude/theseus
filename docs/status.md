@@ -778,6 +778,15 @@ pass did not re-estimate v1.1's date. v1 was cut on October 18, after the last f
 
 ## Recently landed
 
+- **2026-12: Jev's classifications as one thing, and their rubrics as stored data** (issue 118, with issue 120's
+  third line; `docs/design/judge-rubrics.md`). Every version of every classification's rubric, shipped, retired or
+  learned, is a record in the store (`rubric.version`, `rb_<classification>_<n>`, ids only going up), seeded after
+  serving; which version each build wires is recorded the same way (`rubric.live`). A judgment points at its record by
+  the name and digest it always carried, so a judgment of a retired version (`route.v14`) can now be labelled. The
+  owner's own turn in a private place has `look.classifications` (a deferred family of its own): each lifecycle
+  stage's classifications with their questions, categories, bars and mode, one rubric whole, and a search of past
+  judgments by time, channel, session, turn, call, classification or rubric, question and answer, band, label and the
+  input's words. Not yet: creating, updating and removing a classification from the tool. No store format change.
 - **2026-11: a card run whose model call fails retries the next night, not the next week** (theseus-kinfs;
   the release note theseus-4vsrz owed for it). `[card] every_days` (7 by default) is a floor measured from the
   *last run*, and until now a run that ended because its model call failed still stamped that floor — so a card

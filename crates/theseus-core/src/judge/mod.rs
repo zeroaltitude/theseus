@@ -57,6 +57,7 @@ pub mod onto;
 pub mod people;
 pub mod rerank;
 pub(crate) mod route_facts;
+pub mod rubrics;
 pub mod sink;
 pub mod small_talk;
 pub mod spend;

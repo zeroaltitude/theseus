@@ -21,6 +21,9 @@
 //!   runs, every conversation's tasks, what waits on the owner, projects,
 //!   routines and what is coming, this conversation's first; and this
 //!   conversation's last messages, never another's.
+//! - **`look.classifications`** (`look/classifications.rs`, issue 118): Jev's
+//!   classifications by lifecycle stage, their stored rubrics, and a search of
+//!   their past judgments (`docs/design/judge-rubrics.md`).
 //!
 //! **The wall** is `config.show`'s: the owner's own turn, in a private place
 //! (`config_change::wall`; another participant's turn there, a job, a task, the
@@ -45,6 +48,7 @@ use crate::secrets::OpReader;
 use crate::toolrun::TurnCtx;
 use crate::Core;
 
+pub(crate) mod classifications;
 pub(crate) mod machine;
 mod theseus;
 mod vault;
@@ -64,12 +68,13 @@ pub(crate) use work::clip1;
 pub const THESEUS: &str = "look.theseus";
 pub const VAULT: &str = "look.vault";
 pub const WORK: &str = "look.work";
+pub const CLASSIFICATIONS: &str = "look.classifications";
 /// The family the tools' names give them, and the deferred family's name.
 pub const FAMILY: &str = "look";
 /// The tools' names, as the config's `[policy.tools]` checks them.
-pub const NAMES: [&str; 3] = [THESEUS, VAULT, WORK];
+pub const NAMES: [&str; 4] = [THESEUS, VAULT, WORK, CLASSIFICATIONS];
 
-/// Whether `name` is a look: the three above, and the two that look at the machine (`machine.rs`), which keep their wall.
+/// Whether `name` is a look: the four above, and the two that look at the machine (`machine.rs`), which keep their wall.
 pub fn is_look(name: &str) -> bool {
     NAMES.contains(&name) || machine::is(name)
 }
@@ -87,6 +92,7 @@ pub fn register(cfg: &crate::Config, r: &mut Registry) {
         r.register(Arc::new(LookTheseus));
         r.register(Arc::new(LookVault));
         r.register(Arc::new(LookWork));
+        r.register(Arc::new(LookClassifications));
         // What runs on this machine, and what the machine is: the looks' wall (`machine.rs`).
         r.register(Arc::new(machine::ProcList));
         r.register(Arc::new(machine::HostInfo));
@@ -98,6 +104,7 @@ fn about(tool: &str) -> &'static str {
     match tool {
         VAULT => "read the names in Theseus's vault",
         WORK => "read what work Theseus has going: its tasks, questions, projects, routines and reminders",
+        CLASSIFICATIONS => "read Jev's classifications, their rubrics and their past judgments",
         machine::PROC_LIST => "list the processes on this machine",
         machine::HOST_INFO => "read this machine's facts: its time, host, load, memory and disks",
         _ => "look at what Theseus runs as",
@@ -287,6 +294,53 @@ impl Tool for LookWork {
     }
 }
 
+/// `look.classifications`.
+pub struct LookClassifications;
+
+impl Tool for LookClassifications {
+    fn name(&self) -> &str {
+        CLASSIFICATIONS
+    }
+
+    fn description(&self) -> &str {
+        "Jev's classifications, by the moment in the loop each judges (after_user_message, before_tool_call, \
+         after_tool_call, after_model_answer, after_exchange, at_recall, background, watch): each one's questions, \
+         categories, bars, mode and stored rubric versions (`stages`); one rubric whole (`show`); past judgments by \
+         time, channel, session, turn, call, classification or rubric, question and answer, band, the owner's label, \
+         or words of the input sent to Jev (`search`). Changes nothing. Owner only, private place."
+    }
+
+    fn input_schema(&self) -> Value {
+        classifications::schema()
+    }
+
+    fn class(&self) -> ToolClass {
+        ToolClass::Read
+    }
+
+    fn backend(&self) -> Backend {
+        Backend::Async
+    }
+
+    fn retry(&self) -> Retry {
+        Retry::SafeToRepeat
+    }
+
+    fn plan(&self, input: &Value, _ctx: &ToolCtx) -> Result<Plan, String> {
+        let ask = classifications::ask_of(input)?;
+        Ok(Plan {
+            summary: format!("look at Jev's classifications: {}", ask.summary()),
+            ..Default::default()
+        })
+    }
+
+    fn run_async(&self, _input: &Value, _ctx: &ToolCtx) -> theseus_tools::AsyncRun {
+        Box::pin(std::future::ready(Err(ToolFailure::new(
+            "look.classifications runs through the runtime, which reads the store",
+        ))))
+    }
+}
+
 /// `look.theseus`'s `person` part, in its own task: the record is read through the turn's lens on the blocking
 /// pool (the store, as a history page), and what it quotes of other people marks the result as text from outside.
 /// The wall has passed (`Board::run`), so this is the owner's own private read, which alone may show a person's
@@ -318,6 +372,30 @@ fn person_run(core: Arc<Core>, tc: &TurnCtx<'_>, ask: theseus::PersonAsk) -> Asy
             url: "look.theseus:person".to_string(),
         });
         Ok((out, external, None))
+    })
+}
+
+/// `look.classifications`, in its own task: the store is read on the blocking pool. The input sent to Jev is
+/// conversation content, some of it from outside, so a result that may show it is marked as text from outside.
+fn classifications_run(core: Arc<Core>, tc: &TurnCtx<'_>, input: &Value) -> AsyncMediaRun {
+    let ask = match classifications::ask_of(input) {
+        Ok(a) => a,
+        Err(e) => return Box::pin(std::future::ready(Err(ToolFailure::new(e)))),
+    };
+    let session = tc.session_id.to_string();
+    Box::pin(async move {
+        let inputs = ask.show_input || ask.text.is_some();
+        let said =
+            tokio::task::spawn_blocking(move || classifications::words(&core, &ask, &session))
+                .await
+                .map_err(|e| {
+                    ToolFailure::new(format!("the classifications could not be read: {e}"))
+                })?
+                .map_err(ToolFailure::new)?;
+        let external = inputs.then(|| theseus_tools::External {
+            url: "look.classifications:input".to_string(),
+        });
+        Ok((output(said, CLASSIFICATIONS), external, None))
     })
 }
 
@@ -469,6 +547,7 @@ impl Board {
                         .map_err(ToolFailure::new)
                 })
             }
+            CLASSIFICATIONS => classifications_run(core, tc, input),
             machine::PROC_LIST => machine::run_list(&core, tc, input),
             machine::HOST_INFO => machine::run_host(input),
             _ => {
@@ -490,3 +569,5 @@ impl Board {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_classifications;

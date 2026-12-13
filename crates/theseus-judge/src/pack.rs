@@ -468,83 +468,89 @@ pub fn same_text(name: &str, a: &str, b: &str) -> bool {
             .any(|(n, x, y)| *n == name && ((a == *x && b == *y) || (a == *y && b == *x)))
 }
 
+/// Every retired version's text, by name (issue 118): carried so the store can hold a record of every rubric
+/// version (`theseus-core`'s `judge::rubrics`), and so a judgment of a retired version can still be labelled.
+/// The daemon never RUNS one: a replay finds its incumbent among [`embedded`], and [`retired`], which parses
+/// them for the builders, is for tests. A test holds this list to [`RETIRED`], name for name.
+pub const RETIRED_TEXTS: &[(&str, &str)] = &[
+    (
+        "classify.v2",
+        include_str!("../packs/retired/classify.v2.toml"),
+    ),
+    (
+        "classify.v3",
+        include_str!("../packs/retired/classify.v3.toml"),
+    ),
+    (
+        "classify.v4",
+        include_str!("../packs/retired/classify.v4.toml"),
+    ),
+    (
+        "classify.v5",
+        include_str!("../packs/retired/classify.v5.toml"),
+    ),
+    ("route.v5", include_str!("../packs/retired/route.v5.toml")),
+    ("route.v6", include_str!("../packs/retired/route.v6.toml")),
+    ("route.v7", include_str!("../packs/retired/route.v7.toml")),
+    ("route.v8", include_str!("../packs/retired/route.v8.toml")),
+    ("route.v10", include_str!("../packs/retired/route.v10.toml")),
+    ("route.v11", include_str!("../packs/retired/route.v11.toml")),
+    ("route.v12", include_str!("../packs/retired/route.v12.toml")),
+    ("route.v13", include_str!("../packs/retired/route.v13.toml")),
+    ("route.v14", include_str!("../packs/retired/route.v14.toml")),
+    ("route.v15", include_str!("../packs/retired/route.v15.toml")),
+    ("route.v16", include_str!("../packs/retired/route.v16.toml")),
+    ("effort.v1", include_str!("../packs/retired/effort.v1.toml")),
+    (
+        "content.v1",
+        include_str!("../packs/retired/content.v1.toml"),
+    ),
+    (
+        "content.v2",
+        include_str!("../packs/retired/content.v2.toml"),
+    ),
+    (
+        "content.v3",
+        include_str!("../packs/retired/content.v3.toml"),
+    ),
+    (
+        "security.v1",
+        include_str!("../packs/retired/security.v1.toml"),
+    ),
+    (
+        "directive.v1",
+        include_str!("../packs/retired/directive.v1.toml"),
+    ),
+    ("role.v1", include_str!("../packs/retired/role.v1.toml")),
+    (
+        "continue.v1",
+        include_str!("../packs/retired/continue.v1.toml"),
+    ),
+    (
+        "recall_cross.v1",
+        include_str!("../packs/retired/recall_cross.v1.toml"),
+    ),
+    ("memory.v1", include_str!("../packs/retired/memory.v1.toml")),
+    (
+        "attribution.v1",
+        include_str!("../packs/retired/attribution.v1.toml"),
+    ),
+    ("onto.v1", include_str!("../packs/retired/onto.v1.toml")),
+    ("loop.v1", include_str!("../packs/retired/loop.v1.toml")),
+    ("undo.v1", include_str!("../packs/retired/undo.v1.toml")),
+    ("undo.v2", include_str!("../packs/retired/undo.v2.toml")),
+];
+
 /// A retired version, parsed from its file under `packs/retired/`: for
 /// tests, which still read the builders through them, and other crates'
-/// tests (the `retired-packs` feature, which only dev-dependencies enable, so
-/// no build of the daemon or the simulator carries the files).
+/// tests (the `retired-packs` feature, which only dev-dependencies enable).
+/// The daemon carries the texts ([`RETIRED_TEXTS`]) to record them, and parses
+/// one only to read a stored judgment's questions ([`retired_text`]).
 #[cfg(any(test, feature = "retired-packs"))]
 pub fn retired(name: &str) -> Option<Arc<Pack>> {
-    const FILES: &[(&str, &str)] = &[
-        (
-            "classify.v2",
-            include_str!("../packs/retired/classify.v2.toml"),
-        ),
-        (
-            "classify.v3",
-            include_str!("../packs/retired/classify.v3.toml"),
-        ),
-        (
-            "classify.v4",
-            include_str!("../packs/retired/classify.v4.toml"),
-        ),
-        (
-            "classify.v5",
-            include_str!("../packs/retired/classify.v5.toml"),
-        ),
-        ("route.v5", include_str!("../packs/retired/route.v5.toml")),
-        ("route.v6", include_str!("../packs/retired/route.v6.toml")),
-        ("route.v7", include_str!("../packs/retired/route.v7.toml")),
-        ("route.v8", include_str!("../packs/retired/route.v8.toml")),
-        ("route.v10", include_str!("../packs/retired/route.v10.toml")),
-        ("route.v11", include_str!("../packs/retired/route.v11.toml")),
-        ("route.v12", include_str!("../packs/retired/route.v12.toml")),
-        ("route.v13", include_str!("../packs/retired/route.v13.toml")),
-        ("route.v14", include_str!("../packs/retired/route.v14.toml")),
-        ("route.v15", include_str!("../packs/retired/route.v15.toml")),
-        ("route.v16", include_str!("../packs/retired/route.v16.toml")),
-        ("effort.v1", include_str!("../packs/retired/effort.v1.toml")),
-        (
-            "content.v1",
-            include_str!("../packs/retired/content.v1.toml"),
-        ),
-        (
-            "content.v2",
-            include_str!("../packs/retired/content.v2.toml"),
-        ),
-        (
-            "content.v3",
-            include_str!("../packs/retired/content.v3.toml"),
-        ),
-        (
-            "security.v1",
-            include_str!("../packs/retired/security.v1.toml"),
-        ),
-        (
-            "directive.v1",
-            include_str!("../packs/retired/directive.v1.toml"),
-        ),
-        ("role.v1", include_str!("../packs/retired/role.v1.toml")),
-        (
-            "continue.v1",
-            include_str!("../packs/retired/continue.v1.toml"),
-        ),
-        (
-            "recall_cross.v1",
-            include_str!("../packs/retired/recall_cross.v1.toml"),
-        ),
-        ("memory.v1", include_str!("../packs/retired/memory.v1.toml")),
-        (
-            "attribution.v1",
-            include_str!("../packs/retired/attribution.v1.toml"),
-        ),
-        ("onto.v1", include_str!("../packs/retired/onto.v1.toml")),
-        ("loop.v1", include_str!("../packs/retired/loop.v1.toml")),
-        ("undo.v1", include_str!("../packs/retired/undo.v1.toml")),
-        ("undo.v2", include_str!("../packs/retired/undo.v2.toml")),
-    ];
     static PARSED: OnceLock<Vec<Arc<Pack>>> = OnceLock::new();
     let parsed = PARSED.get_or_init(|| {
-        FILES
+        RETIRED_TEXTS
             .iter()
             .map(|(n, text)| {
                 let p = Pack::parse(text).unwrap_or_else(|e| panic!("packs/retired/{n}.toml: {e}"));
@@ -553,6 +559,15 @@ pub fn retired(name: &str) -> Option<Arc<Pack>> {
             .collect()
     });
     parsed.iter().find(|p| p.name() == name).cloned()
+}
+
+/// A retired version's text, and the version parsed, when its text is the one `sha256` names (or the one pair
+/// [`SAME_TEXT`] records): how a judgment of a retired version is read (labelled, listed) by a build that no
+/// longer runs it (issue 120). `None` for a name this build did not retire, or a digest of another text.
+pub fn retired_text(name: &str, sha256: &str) -> Option<(&'static str, Pack)> {
+    let (_, text) = RETIRED_TEXTS.iter().find(|(n, _)| *n == name)?;
+    let pack = Pack::parse(text).ok()?;
+    same_text(name, &pack.sha256, sha256).then_some((*text, pack))
 }
 
 /// Where a pack runs (§2.4). `probe` is the test pack's: the core never
@@ -586,6 +601,39 @@ pub enum Point {
     /// (`defcon.v1`, issue 87).
     Defcon,
 }
+
+impl Point {
+    /// The lifecycle stage this point is, in the owner's words (issue 118): the moment in the loop a classification
+    /// is bound to. `docs/design/judge-rubrics.md`, section 1.
+    pub fn stage(self) -> &'static str {
+        match self {
+            Point::Inbound => "after_user_message",
+            Point::Gate => "before_tool_call",
+            Point::Item => "after_tool_call",
+            Point::LoopEnd => "after_model_answer",
+            Point::ExchangeEnd => "after_exchange",
+            Point::Recall => "at_recall",
+            Point::Voice | Point::Delay | Point::Defcon => "watch",
+            Point::Compile
+            | Point::Probe
+            | Point::MemoryPass
+            | Point::Consolidation
+            | Point::Replay => "background",
+        }
+    }
+}
+
+/// Every stage, in the loop's order.
+pub const STAGES: [&str; 8] = [
+    "after_user_message",
+    "before_tool_call",
+    "after_tool_call",
+    "after_model_answer",
+    "after_exchange",
+    "at_recall",
+    "background",
+    "watch",
+];
 
 /// The state builder a pack names (a closed set, in code).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
