@@ -741,7 +741,11 @@ impl Tool for Log {
         let start = repo
             .rev_parse_single(rev.as_str())
             .map_err(|e| ToolFailure::refusal(format!("unknown revision {rev:?}: {e}")))?
-            .detach();
+            .object()
+            .map_err(|e| ToolFailure::new(e.to_string()))?
+            .peel_to_commit()
+            .map_err(|e| ToolFailure::refusal(format!("{rev} is not a commit: {e}")))?
+            .id;
         let walk = repo
             .rev_walk([start])
             .all()
