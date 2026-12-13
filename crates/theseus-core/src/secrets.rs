@@ -168,6 +168,17 @@ pub struct Fetched {
     pub refused_each: Vec<Option<Refused>>,
 }
 
+/// The name the 1Password service-account token is held under on the secrets board (issue 116):
+/// what a `request.redacted` row and health name it by.
+pub const OP_TOKEN_HANDLE: &str = "1password-service-account-token";
+
+/// [`OpReader::hold_token_on`], for a token at hand: an empty one is not held.
+pub(crate) fn hold_token(board: &SecretBoard, token: &Secret) {
+    if !token.expose().trim().is_empty() {
+        board.hold(OP_TOKEN_HANDLE, token.clone());
+    }
+}
+
 /// Reads secrets by shelling out to the `op` CLI under the service-account
 /// token. 1Password publishes no first-party Rust SDK; the community FFI
 /// wrappers are the later candidate for removing this dependency.
@@ -351,6 +362,17 @@ impl OpReader {
     pub(crate) fn counting_into(mut self, reads: Arc<VaultReads>) -> Self {
         self.reads = reads;
         self
+    }
+
+    /// Put the service-account token on `board` under [`OP_TOKEN_HANDLE`], as a runtime secret is
+    /// held (issue 116): the exits substitute it on every copy that leaves the machine and the
+    /// scrubber masks it in what a look shows, as they do every value the vault gave. Until then
+    /// they knew only the `[secrets]` entries' values, and the token, which is no entry, went out as
+    /// written. A reader with no vault holds nothing.
+    pub fn hold_token_on(&self, board: &SecretBoard) {
+        if self.absent.is_none() {
+            hold_token(board, &self.token);
+        }
     }
 
     /// The token file this reader was pointed at (`--op-token-file` or
@@ -1323,6 +1345,8 @@ fn warn_if_short(name: &str, value: &Secret) {
 
 #[cfg(test)]
 mod tests_pace;
+#[cfg(test)]
+mod tests_token;
 
 #[cfg(test)]
 mod tests {
