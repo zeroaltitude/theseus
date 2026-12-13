@@ -2009,6 +2009,14 @@ impl ToolRuntime {
         ),
     ) -> Result<CallOutcome> {
         let dur = t0.elapsed().as_millis() as u64;
+        // A task tool's `Err` is the tool's own answer to the model (a held claim, a stale
+        // version, a closed task), as an in-process tool's refusal is: the completion's detail
+        // says so, and the nightly read files no cause for it.
+        let task_tool = crate::task_graph::tools::NAMES.contains(&tool.name());
+        let refusal = match &done {
+            Err(why) if task_tool => Some(why.clone()),
+            _ => None,
+        };
         let (status, text, meta) = match done {
             Ok((text, meta)) => (ResultStatus::Ok, text, meta),
             Err(why) => (ResultStatus::Error, why, Value::Null),
@@ -2046,7 +2054,12 @@ impl ToolRuntime {
             producer: format!("harness:{}", tool.name()),
             signature: None,
             cost_micros: None,
-            detail: Some(json!({"duration_ms": dur, "meta": meta})),
+            detail: Some(match refusal {
+                Some(why) => {
+                    json!({"duration_ms": dur, "error": why, "meta": {"refusal": true}})
+                }
+                None => json!({"duration_ms": dur, "meta": meta}),
+            }),
         };
         let mut records = vec![node.record()?];
         records.append(&mut edit.records);
