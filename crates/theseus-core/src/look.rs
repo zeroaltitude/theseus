@@ -384,7 +384,9 @@ impl Board {
             Box::pin(std::future::ready(Err(ToolFailure::new(why))))
         };
         if let Some(why) = refusal(tc, name) {
-            return fail(why);
+            // The wall's "no" is the look's own answer, and no fault of ours: its ledger row is marked
+            // `refused`, so the nightly read files no cause for a task that asked for what it may not read.
+            return Box::pin(std::future::ready(Err(ToolFailure::refusal(why))));
         }
         let Some(core) = self.core() else {
             return fail(format!("{name} is not ready: the core is not built"));
