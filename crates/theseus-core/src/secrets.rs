@@ -44,7 +44,9 @@ use pace::{Pace, Refused, VaultReads};
 
 pub const TOKEN_ENV: &str = "OP_SERVICE_ACCOUNT_TOKEN";
 
-/// The longest one `op` process may take before its references count as failed.
+/// The longest one `op` process may take. An `op read` that outlasts it has
+/// failed its reference; an `op inject` that does has failed none: each of
+/// its references is then read on its own (`Fetch for OpReader`).
 pub const OP_TIMEOUT: Duration = Duration::from_secs(10);
 /// A secret value. Debug and Display never print it.
 #[derive(Clone)]
@@ -532,10 +534,13 @@ impl Fetch for OpReader {
     /// `op read` per reference, concurrently, so each bad one is named with
     /// its own error and the good ones still resolve; this costs about a
     /// second more, and only when something is already wrong. A stall of the
-    /// whole batch is not a verdict on its entries: a slow vault answered the
-    /// reads one by one that the injection of twenty did not. Not when the
-    /// vault itself refused (a rate limit, the token): no entry is bad, and
-    /// reading each would only ask it again.
+    /// whole batch is not a verdict on its entries: on 2026-12-10 an
+    /// injection of twenty gave no answer in 10 s, and a second injection of
+    /// the same twenty, 4 s later, answered in 3.3 s with none failed. That
+    /// the reads answer where an injection stalls is expected, not measured.
+    /// No reference is read on its own when the vault itself refused (a rate
+    /// limit, the token): no entry is bad, and reading each would only ask it
+    /// again.
     fn fetch<'a>(&'a self, refs: &'a [String]) -> BoxFuture<'a, Fetched> {
         Box::pin(async move {
             if let [one] = refs {
