@@ -334,9 +334,11 @@ fn changes_of(
     parent: Option<gix::ObjectId>,
 ) -> Result<(Vec<Change>, NotShown), ToolFailure> {
     let pre = r.prefix.as_deref();
-    let here = tree_blobs(&r.repo, &commit.id().to_string(), pre)?;
+    // Ids the tool found itself, not the call's words: one that does not read is no refusal.
+    let plain = |f: ToolFailure| ToolFailure::new(f.message);
+    let here = tree_blobs(&r.repo, &commit.id().to_string(), pre).map_err(plain)?;
     let before = match parent {
-        Some(p) => tree_blobs(&r.repo, &p.to_string(), pre)?,
+        Some(p) => tree_blobs(&r.repo, &p.to_string(), pre).map_err(plain)?,
         None => Default::default(),
     };
     let mut paths: Vec<&String> = here.keys().chain(before.keys()).collect();
