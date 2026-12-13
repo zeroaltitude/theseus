@@ -46,10 +46,12 @@ impl Core {
         // retired text this build carries under the judgment's digest (issue 120: a judgment of a retired version is
         // labelled as any other).
         let sha = row.data["pack_sha256"].as_str().unwrap_or_default();
-        let pack = self
-            .runner
-            .judge
-            .pack(&pack_name)
+        let runs = self.runner.judge.pack(&pack_name);
+        // A label of a version this build does not run grades history only: it is recorded, and moves no ladder or
+        // notice brake (review r1: the ladder counts a day's labels by classification, so three labels of a retired
+        // version could roll the live one back).
+        let historical = runs.is_none();
+        let pack = runs
             .or_else(|| crate::judge::rubrics::pack_of(&self.store, &pack_name, sha))
             .with_context(|| {
                 format!("no rubric for {pack_name}: this build does not run it, and no stored record has its text")
@@ -100,6 +102,18 @@ impl Core {
         self.store
             .append(&[rec.scoped(&super::judge::scope_of(&pack_name))])?;
         self.rec(row.session_id.as_deref()).announce(&f);
+        if historical {
+            return Ok(JudgeLabelResult {
+                id,
+                judgment: p.judgment.clone(),
+                pack: pack_name,
+                question: question.map(str::to_string),
+                about,
+                label,
+                source: "operator".into(),
+                weight: 1.0,
+            });
+        }
         // The ladder read first, as an RPC reads it (theseus-289c): the
         // notices' brake and the ladder's rules ask what acts, which an
         // unread ladder answers in shadow.

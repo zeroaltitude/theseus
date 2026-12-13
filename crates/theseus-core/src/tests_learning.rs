@@ -343,6 +343,55 @@ async fn a_judgment_of_a_retired_rubric_is_labelled_on_its_question() {
         .all(|(_, r)| r.data["question"] == "model" && r.data["label"] == "opus"));
 }
 
+/// A label of a retired version grades history only (review r1 of issue 120's fix): three `noise` labels on judgments
+/// of the retired `security.v1` are recorded, and the live security pack's ladder does not roll it back, though its rule
+/// counts three `noise` labels a day by classification.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn labels_of_a_retired_version_move_no_ladder() {
+    let r = rig(texts(0), |_| {});
+    let c = &r.core;
+    let live = crate::judge::gate::SECURITY_PACK;
+    let (_, text) = theseus_judge::pack::RETIRED_TEXTS
+        .iter()
+        .find(|(n, _)| *n == "security.v1")
+        .unwrap();
+    let v1 = theseus_judge::Pack::parse(text).unwrap();
+    for i in 0..3 {
+        let mut j = judgment(
+            &format!("jdg_old_{i}"),
+            "security.v1",
+            vec![],
+            json!({"session": "ses_x"}),
+            900,
+        );
+        j.pack_sha256 = v1.sha256.clone();
+        c.store.append(&[call_row(&j, 1_000 + i)]).unwrap();
+        let p = JudgeLabelParams {
+            judgment: j.id.clone(),
+            question: None,
+            label: json!("noise"),
+            note: None,
+            discord: None,
+        };
+        assert_eq!(c.judge_label(&p, "cli").unwrap().pack, "security.v1");
+    }
+    assert_eq!(
+        rows(c, "judge:security", LedgerKind::JudgeLabel).len(),
+        3,
+        "each recorded"
+    );
+    let l = c.runner.judge.ladder();
+    assert!(
+        l.rows_of(live).iter().all(|row| row.mode != "rolled_back"),
+        "{:?}",
+        l.rows_of(live)
+    );
+    assert_ne!(
+        l.standing(live).rung,
+        crate::judge::ladder::Rung::RolledBack
+    );
+}
+
 /// Send one request on a connection the core serves as `client`.
 async fn request(core: &Arc<Core>, client: Client, method: &str, params: Value) -> Value {
     let (a, b) = duplex(1 << 20);
