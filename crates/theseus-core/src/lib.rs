@@ -759,6 +759,8 @@ mod tests_task_budget;
 #[cfg(test)]
 mod tests_task_checkpoint;
 #[cfg(test)]
+mod tests_task_claim_refusal;
+#[cfg(test)]
 mod tests_task_claims;
 #[cfg(test)]
 mod tests_task_close;
