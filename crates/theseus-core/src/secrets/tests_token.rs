@@ -19,7 +19,7 @@ const TOKEN: &str = "ops_invented-service-token-4c1d9e7a";
 fn the_service_token_is_substituted_in_what_leaves() {
     let board = SecretBoard::new([], Instant::now());
     hold_token(&board, &Secret::new(TOKEN.into()));
-    let exits = Exits::new(board.clone(), true);
+    let exits = Exits::new(board, true);
     let req = ProviderRequest::simple("claude-sonnet-5-5", 64, &format!("the file says {TOKEN}"));
     let (sent, found) = exits.request(&req);
     let sent = serde_json::to_string(&sent.expect("a substituted copy").messages).unwrap();
