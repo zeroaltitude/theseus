@@ -73,15 +73,17 @@ fn a_handles_sigil_folds_away_and_software_names_are_excluded() {
     assert!(identity_names("Names: many, of the tide").is_empty());
 }
 
-/// Issue 117: a single character (git's signature status letter, an initial alone) and the login names of the
-/// account the daemon runs as are never people; two letters a word still are. The account here is invented.
+/// Issue 117: a single ASCII character (git's signature status letter, an initial alone) and the login names of
+/// the account the daemon runs as are never people; two letters a word, and one character of another script,
+/// still go to judgment. The account here is invented.
 #[test]
 fn a_single_character_and_the_running_accounts_login_are_never_people() {
     let not = NotPeople::of(&crate::config::Config::example(), &[]);
     for name in ["G", "n", "J.", " q ", "@K"] {
         assert!(not.excludes(&cand(name)), "{name}");
     }
-    for name in ["Bo Tarn", "Wren Halloway"] {
+    // Two letters a word, and one character of another script, which can be a whole name: to judgment.
+    for name in ["Bo Tarn", "Wren Halloway", "J. Halloway", "\u{9dd7}"] {
         assert!(!not.excludes(&cand(name)), "{name}");
     }
     let env = |k: &str| match k {

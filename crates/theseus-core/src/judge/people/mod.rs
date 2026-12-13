@@ -207,7 +207,10 @@ impl NotPeople {
         }
         n.names
             .extend(cfg.people.not_people.iter().map(|k| fold(k)));
-        n = n.with_accounts(accounts_from(|k| std::env::var(k).ok()));
+        // The account the daemon runs as; a unit test names its own (`with_accounts`), never the runner's.
+        if cfg!(not(test)) {
+            n = n.with_accounts(accounts_from(|k| std::env::var(k).ok()));
+        }
         n.names.extend(HOUSE.iter().map(|h| h.to_string()));
         let models = cfg.profiles.values().map(|p| &p.model);
         n.names.extend(
@@ -319,7 +322,8 @@ impl NotPeople {
     /// an agent's "Gull" in "Gull bot", "openclaw-control-ui"; or a "bot"
     /// word alone: "bot-this-assistant"), or any of its handles.
     pub fn excludes(&self, c: &PersonCandidate) -> bool {
-        self.excludes_name(&c.name)
+        one_ascii_character(&c.name)
+            || self.excludes_name(&c.name)
             || c.handles
                 .iter()
                 .filter_map(|h| theseus_ontology::handle(h).ok())
@@ -331,12 +335,19 @@ impl NotPeople {
         let folded = fold(name);
         let words: Vec<&str> = name_words(&folded).collect();
         let software = words.iter().any(|w| SOFTWARE.contains(w));
-        // A single character (git's signature status letter, an initial alone) names no one (issue 117).
-        folded.chars().filter(|c| c.is_alphanumeric()).count() < 2
-            || self.names.contains(&folded)
+        self.names.contains(&folded)
             || words.contains(&"bot")
             || (software && words.iter().any(|w| self.names.contains(*w)))
     }
+}
+
+/// A name of at most one ASCII letter or digit (git's signature status
+/// letter, an initial alone): no one, before any judgment (issue 117). A
+/// name in another script can be one character and a person's whole name,
+/// so it goes to judgment; a held person is never excluded by this.
+fn one_ascii_character(name: &str) -> bool {
+    let f = fold(name);
+    f.is_ascii() && f.chars().filter(char::is_ascii_alphanumeric).count() < 2
 }
 
 /// The running account's login names, read through `var` (`USER`, then
