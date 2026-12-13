@@ -468,33 +468,14 @@ pub fn run(o: Opts) -> Result<()> {
             .or_default() += 1;
         theseus_core::judge::inbound::focus(&mut new, read.as_ref(), seen_at);
         *counts.entry("scrubbed_values").or_default() += u64::from(scrub_new(&mut new, &scrub));
-        // A person's message (issue 115): its focus input as of the message, and each exchange's topics, for
-        // `jev-probe --replay --pack focus.v1` and then `judge-focus-marks`.
+        // A person's message (issue 115): its focus input as of the message, and each exchange's topics.
         let task = theseus_core::task_graph::place::of_task_session(&store, session).is_some();
         if let (Some(g), false, false) = (read.as_ref(), node.is_empty(), task) {
-            let t = theseus_core::judge::focus::topics_of(&store, &onto, g, seen_at);
-            let mut topics = t.recent;
-            for x in &mut topics {
-                let (out, k) = scrub.scrub(&x.name);
-                x.name = out;
-                *counts.entry("scrubbed_values").or_default() += u64::from(k);
-            }
-            let fi = FocusInput {
-                message: new.message.clone(),
-                place_kind: new.place_kind.clone(),
-                here: new.here.as_deref().cloned(),
-                everywhere: new.everywhere.clone(),
-                topics,
-            };
-            *counts.entry("focus_inputs").or_default() += 1;
-            if t.here.iter().chain(&t.everywhere).any(|x| !x.is_empty()) {
-                *counts.entry("focus_with_a_filed_exchange").or_default() += 1;
-            }
-            writeln!(focus_f, "{}", json!({"id": id, "input": fi}))?;
-            writeln!(
-                topics_f,
-                "{}",
-                json!({"id": id, "here": t.here, "everywhere": t.everywhere})
+            write_focus(
+                (&store, &onto, &scrub),
+                (id, g, seen_at, &new),
+                (&mut focus_f, &mut topics_f),
+                &mut counts,
             )?;
         }
         let row = Row {
@@ -523,6 +504,51 @@ pub fn run(o: Opts) -> Result<()> {
         f.flush()?;
     }
     println!("{}", serde_json::to_string(&counts)?);
+    Ok(())
+}
+
+/// A person's message's focus input as of the message (issue 115), through the daemon's own topic reader, scrubbed,
+/// for `jev-probe --replay --pack focus.v1`; and each HERE and EVERYWHERE exchange's topic ids, for
+/// `judge-focus-marks`.
+fn write_focus(
+    (store, onto, scrub): (
+        &Store,
+        &theseus_ontology::Ontology,
+        &theseus_core::scrub::Scrubber,
+    ),
+    (id, g, seen_at, new): (
+        &str,
+        &theseus_core::view::select::glance::Glance,
+        u64,
+        &InboundInput,
+    ),
+    (focus_f, topics_f): (&mut Out, &mut Out),
+    counts: &mut BTreeMap<&'static str, u64>,
+) -> Result<()> {
+    let t = theseus_core::judge::focus::topics_of(store, onto, g, seen_at);
+    let mut topics = t.recent;
+    for x in &mut topics {
+        let (out, k) = scrub.scrub(&x.name);
+        x.name = out;
+        *counts.entry("scrubbed_values").or_default() += u64::from(k);
+    }
+    let fi = FocusInput {
+        message: new.message.clone(),
+        place_kind: new.place_kind.clone(),
+        here: new.here.as_deref().cloned(),
+        everywhere: new.everywhere.clone(),
+        topics,
+    };
+    *counts.entry("focus_inputs").or_default() += 1;
+    if t.here.iter().chain(&t.everywhere).any(|x| !x.is_empty()) {
+        *counts.entry("focus_with_a_filed_exchange").or_default() += 1;
+    }
+    writeln!(focus_f, "{}", json!({"id": id, "input": fi}))?;
+    writeln!(
+        topics_f,
+        "{}",
+        json!({"id": id, "here": t.here, "everywhere": t.everywhere})
+    )?;
     Ok(())
 }
 
