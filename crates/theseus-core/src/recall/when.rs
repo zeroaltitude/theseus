@@ -101,7 +101,10 @@ fn after_day(text: &str) -> bool {
 }
 
 /// The minute `YYYY-MM-DD HH:MM` (or with `T`) names, as of `now_ms` in the zone `offset` gives: none for any
-/// other text, a day or a time that does not exist, or a minute not begun yet.
+/// other text, a day or a time that does not exist, or a minute not begun yet. The full instant form every
+/// timestamp the tools print takes (`2026-12-11T10:50:00-07:00`, `…:00Z`, `…:00.5+0100`) reads too: seconds
+/// make it that second, and a stated zone replaces the daemon's (a signed offset only after seconds: without
+/// them `09:00-10:00` is as likely a range of clock times, which stays refused, never guessed).
 fn minute(text: &str, now_ms: u64, offset: &dyn Fn(u64) -> i64) -> Option<When> {
     let said = text.trim();
     let (day, clock) = said.split_once([' ', 'T'])?;
@@ -116,23 +119,68 @@ fn minute(text: &str, now_ms: u64, offset: &dyn Fn(u64) -> i64) -> Option<When> 
         num(ymd.next()?, 2..=2)?,
         num(ymd.next()?, 2..=2)?,
     );
-    let (h, min) = clock.trim().split_once(':')?;
-    let (h, min) = (num(h, 1..=2)?, num(min, 2..=2)?);
-    let (m, d) = (u32::try_from(m).ok()?, u32::try_from(d).ok()?);
-    let days = days_from_civil(y, m, d);
-    if civil_from_days(days) != (y, m, d) || h > 23 || min > 59 {
+    let utc = clock.trim().ends_with(['Z', 'z']);
+    let (clock, zone) = split_zone(clock.trim(), &num)?;
+    let mut parts = clock.splitn(3, ':');
+    let (h, min) = (num(parts.next()?, 1..=2)?, num(parts.next()?, 2..=2)?);
+    let sec = match parts.next() {
+        None => None,
+        Some(s) => {
+            let (whole, frac) = s.split_once('.').unwrap_or((s, "0"));
+            if !(1..=9).contains(&frac.len()) || !frac.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
+            Some(num(whole, 2..=2)?)
+        }
+    };
+    if sec.is_none() && zone.is_some() && !utc {
         return None;
     }
-    // The local minute's instant: less the offset there, read again at the guess (as `midnight_ms`).
-    let local = days * 86_400 + h * 3_600 + min * 60;
-    let mut t = local - offset(local.max(0) as u64 * 1000);
-    t = local - offset(t.max(0) as u64 * 1000);
+    let (m, d) = (u32::try_from(m).ok()?, u32::try_from(d).ok()?);
+    let days = days_from_civil(y, m, d);
+    if civil_from_days(days) != (y, m, d) || h > 23 || min > 59 || sec.is_some_and(|s| s > 59) {
+        return None;
+    }
+    let local = days * 86_400 + h * 3_600 + min * 60 + sec.unwrap_or(0);
+    let t = match zone {
+        Some(z) => local - z,
+        None => {
+            // The local instant: less the offset there, read again at the guess (as `midnight_ms`).
+            let t = local - offset(local.max(0) as u64 * 1000);
+            local - offset(t.max(0) as u64 * 1000)
+        }
+    };
     let from_ms = u64::try_from(t).ok()? * 1000;
     (from_ms <= now_ms).then(|| When {
         said: said.to_string(),
         from_ms: Some(from_ms),
-        to_ms: Some(from_ms + 60_000),
+        to_ms: Some(from_ms + if sec.is_some() { 1_000 } else { 60_000 }),
     })
+}
+
+/// A clock time cut from its zone: `Z`, or `+HH:MM`, `-HH:MM`, `+HHMM`, `+HH` (seconds east of UTC). No zone is
+/// `None` in the second place; a zone that is none (`+7`, `-ab`, an hour past 23) is no reading at all.
+fn split_zone<'a>(
+    clock: &'a str,
+    num: &dyn Fn(&str, std::ops::RangeInclusive<usize>) -> Option<i64>,
+) -> Option<(&'a str, Option<i64>)> {
+    if let Some(body) = clock.strip_suffix(['Z', 'z']) {
+        return Some((body, Some(0)));
+    }
+    let Some(i) = clock.rfind(['+', '-']) else {
+        return Some((clock, None));
+    };
+    let (body, z) = clock.split_at(i);
+    let sign = if z.starts_with('-') { -1 } else { 1 };
+    let z = &z[1..];
+    let (hh, mm) = match z.split_once(':') {
+        Some(p) => p,
+        // Four ASCII digits only: a cut at 2 inside a wider character would panic, and that is no zone.
+        None if z.len() == 4 && z.is_ascii() => z.split_at(2),
+        None => (z, "00"),
+    };
+    let (hh, mm) = (num(hh, 2..=2)?, num(mm, 2..=2)?);
+    (hh <= 23 && mm <= 59).then_some((body, Some(sign * (hh * 3_600 + mm * 60))))
 }
 
 /// The span `text` names as of `now_ms`, in the time zone whose offset east

@@ -119,7 +119,7 @@ pub(crate) fn span_of(a: &HistoryArgs, now_ms: u64) -> Result<Option<When>, Stri
         crate::recall::when::read_local(s, now_ms).ok_or_else(|| {
             format!(
                 "\"{}\" does not read as a time: name a day, a date or a span (\"yesterday\", \"2026-11-20\", \
-                 \"last week\", \"from 3 to 5 November\")",
+                 \"last week\", \"from 3 to 5 November\"); for no time limit, leave when, from and to out",
                 page::flat(s)
             )
         })
@@ -442,6 +442,9 @@ impl Board {
         };
         let pov = pov_of(&core, tc.session_id, tc.turn_id, tc.dir, tc.class);
         let calls = calls_for(tc);
+        // A time that does not read is the call's own mistake: that error, and only it, is answered as a
+        // refusal, so its row is `refused` and no cause is filed. The call still runs, and uses its look.
+        let unread = span_of(&a, pov.now_ms).err();
         // The one place check of a category's read (`category::refused_in`): none refused today (D2).
         if a.label.is_some() {
             if let Some(why) = category::refused_in(tc.class) {
@@ -460,7 +463,13 @@ impl Board {
                     let external = marker(&o);
                     (o, external, None)
                 })
-                .map_err(ToolFailure::new)
+                .map_err(|e| {
+                    if unread.as_ref() == Some(&e) {
+                        ToolFailure::refusal(e)
+                    } else {
+                        ToolFailure::new(e)
+                    }
+                })
         })
     }
 }
