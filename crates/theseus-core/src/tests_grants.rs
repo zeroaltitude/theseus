@@ -329,10 +329,9 @@ async fn decision_15_takes_the_stricter_of_the_call_and_the_secret_before_the_la
             }
         }
         if (secret, call) == (Approve, Notify) {
-            assert!(
-                reason.contains("[broker.secrets.github_token] posture = approve, read as notify"),
-                "{case}"
-            );
+            // The secret's approve is read as notify, so it asks nothing: the call runs at its own
+            // notify, and its notice names the key it got (`granted` above).
+            assert!(reason.starts_with("proc.run — notify"), "{case}");
         }
     }
 }

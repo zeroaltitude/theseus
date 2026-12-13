@@ -18,7 +18,8 @@ use theseus_tools::Plan;
 use crate::toolrun::ToolRuntime;
 
 /// The refusal's lead, which a test and the nightly read can find.
-pub(crate) const LEAD: &str = "Not run: a self session does not look into Theseus's own state";
+/// The gate puts "Not run: " before it, as before every refusal.
+pub(crate) const LEAD: &str = "a self session does not look into Theseus's own state";
 
 /// Why a self session's call is refused, or none: the floor holds a path it is given as Theseus's
 /// own state ([`crate::policy::ToolPolicy::state_of`]), and the session is the self loop's.

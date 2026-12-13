@@ -102,7 +102,7 @@ pub(crate) fn origin_of(
 /// The refusal's words for the turn's `model`.
 pub(crate) fn cn_words(model: &str) -> String {
     format!(
-        "Not run: this turn's model (`{model}`) is of China origin, and the call would put a \
+        "this turn's model (`{model}`) is of China origin, and the call would put a \
          key's value (the 1Password service-account token) into its context. A key is never shown \
          to such a model; nothing was read."
     )
