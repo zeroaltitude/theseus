@@ -50,7 +50,9 @@ async fn a_self_sessions_look_into_the_state_is_refused_and_asks_no_one() {
     {
         let sid = task_record(&r, &format!("looks{i}"));
         let said = r.turn(&sid, tool, input).await;
-        let refused = said.starts_with(&format!("Not run: {}", own_state::LEAD))
+        // The result as the model read it, a JSON string: the refusal's words once, after the gate's.
+        let refused = said.contains(&format!("Not run: {}", own_state::LEAD))
+            && !said.contains("Not run: Not run")
             && said.contains("`self.evidence`")
             && !said.contains("in the store\n");
         if asked(&r, &sid) || !refused {
