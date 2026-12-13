@@ -156,6 +156,7 @@ pub fn what_of(req: &ConfirmRequest, g: &Gloss) -> String {
                 short(text(input, "cause").unwrap_or("a cause"), 60)
             ),
             Some("reports") => "read an earlier run's report".into(),
+            Some("action") => "look up how one action went, by its id".into(),
             _ => "read an earlier run's gate files".into(),
         },
         ("self.open_work", ..) => "list what is open on Theseus's own development".into(),

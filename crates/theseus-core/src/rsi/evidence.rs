@@ -8,6 +8,9 @@
 //!   with a `name`, one of them.
 //! - **`gates`**: the gate scripts and logs of the runs, names; with a
 //!   `name`, one of them.
+//! - **`action`**: one action by its id (issue 116, `action.rs`): its tool,
+//!   its times and how it ended, with no conversation text. A self session
+//!   is refused a look into the store itself (`rsi::own_state`).
 //!
 //! Nothing here writes, runs or reaches past `<state>/self/{reports,gates}`:
 //! a name is a plain file name there. Only a self session may call it.
@@ -22,6 +25,8 @@ use theseus_tools::{Backend, Plan, Retry, Tool, ToolClass, ToolCtx};
 
 use super::backlog;
 use super::tree;
+
+mod action;
 use crate::store::Store;
 
 pub const EVIDENCE: &str = "self.evidence";
@@ -51,15 +56,17 @@ impl Tool for Evidence {
          key such as `turn.failed:kernel`, within `since_hours` back to `until_hours` back \
          (default 24 to 0). kind \"reports\": the reports earlier runs of `item` left, newest \
          first; with `name`, one of them. kind \"gates\": the gate scripts and logs of the runs; \
-         with `name`, one of them. Use this instead of searching the state dir or its store, \
-         which always asks. Only a self session may call it."
+         with `name`, one of them. kind \"action\": one action by its `action` id (its tool, \
+         when it ran, how it ended). Use this instead of searching the state dir or its store, \
+         which a self session is refused. Only a self session may call it."
     }
 
     fn input_schema(&self) -> Value {
         json!({
             "type": "object",
             "properties": {
-                "kind": {"type": "string", "enum": ["cause", "reports", "gates"]},
+                "kind": {"type": "string", "enum": ["cause", "reports", "gates", "action"]},
+                "action": {"type": "string", "description": "An action's id, e.g. from a cause row."},
                 "cause": {"type": "string", "description": "A cause key, e.g. turn.failed:kernel."},
                 "since_hours": {"type": "number", "description": "How far back to start, in hours (default 24)."},
                 "until_hours": {"type": "number", "description": "How far back to stop, in hours (default 0, now)."},
@@ -103,6 +110,7 @@ struct Input {
     item: Option<String>,
     name: Option<String>,
     limit: Option<usize>,
+    action: Option<String>,
 }
 
 fn input_of(v: &Value) -> Result<Input, String> {
@@ -114,8 +122,13 @@ fn input_of(v: &Value) -> Result<Input, String> {
         "reports" if i.item.as_deref().is_none_or(|c| c.trim().is_empty()) => {
             Err("kind reports needs an `item`".into())
         }
-        "cause" | "reports" | "gates" => Ok(i),
-        other => Err(format!("kind {other} is not cause, reports or gates")),
+        "action" if i.action.as_deref().is_none_or(|c| c.trim().is_empty()) => {
+            Err("kind action needs an `action` id".into())
+        }
+        "cause" | "reports" | "gates" | "action" => Ok(i),
+        other => Err(format!(
+            "kind {other} is not cause, reports, gates or action"
+        )),
     }
 }
 
@@ -210,6 +223,7 @@ pub fn run(
             }
             out
         }
+        "action" => action::look(store, i.action.as_deref().unwrap_or_default())?,
         "reports" => {
             let slug = tree::slug(i.item.as_deref().unwrap_or_default());
             match i.name.as_deref() {
