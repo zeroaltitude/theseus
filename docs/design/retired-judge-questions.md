@@ -69,6 +69,20 @@ named at startup.
   it only recorded the verdict before); one that set `small_talk_bar = true` is told that small-talk turns now
   carry admitted recall (the notes a greeting drew reach the model where they were withheld).
 
+## route.v16 retires route.v15 (2026-12-12, issue 115)
+
+The owner, 2026-12-12: the route judgment should know which part of the context is in focus given the last thing said,
+and judge that work. route.v16 is a new file, live on landing because it passed the selection rule written before it
+was measured (`judge-focus.md`, section 8); route.v15 moves to `packs/retired/` byte for byte, is listed in
+`pack::RETIRED` and `pack::RETIRED_ROLLBACK`, and its judgments still list and read.
+
+- **`route.v16`** keeps every field of route.v15 and adds one passage to the `model` question's instructions: with
+  the state's `focus`, judge the work in focus; a `background` exchange is never this message's work; an `in focus`
+  one is wherever it was said; a short message returning to an in-focus exchange elsewhere inherits it; `focus = new`
+  means judge the message on its own words. Without `focus` it reads as route.v15. The ladder adopts v16
+  (`WHY_ROUTE_V16`).
+- **The labelled cases** (VERSION 9) declare route.v16; its own mark cases are `packs/route.v16.marks.cases.toml`.
+
 ## route.v14 retires route.v13 (2026-12-02, the owner's decisions of 15:43)
 
 The owner, deciding the four questions route.v13's landing left: an Opus effort cap is shelved ("a stronger model

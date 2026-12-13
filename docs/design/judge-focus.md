@@ -1,4 +1,4 @@
-# The judges' inbound state follows the context system: HERE first, EVERYWHERE as background
+# The judges' inbound state follows the context system: HERE first, EVERYWHERE as background, the focus marked
 
 **Issue 101, part 2** (folded into the capture-bar branch by the owner's word). What was found, what this branch
 does, how it was measured, and the next step the owner described: a `focus` judgment. Only the first three are
@@ -434,5 +434,83 @@ The routing keel file (`routing.rs`) is not edited: the rule is in `routing/mode
   own Sonnet on an unsure answer, where it stays warm; a confident pick on a cold cache switches with no hold, and
   the old hold is dropped; and a pin, and a decision the cold cache leaves alone, are not `cold`.
 - `routing::tests_model` holds the rule: the own base, the floor, and no answer at all.
+
+## 8. The route reads the focus: route.v16 (issue 115)
+
+The owner, 2026-12-12: the context holds historical and local material together; the route judgment should get
+metadata saying which part is in focus given the last thing said, and judge from that, with no ceiling on model or
+effort. Section 6's `focus.v1` is now read by the route.
+
+**The marks** (`theseus_judge::builders::focus_marks`, pure, so the daemon and the replay run the same rule). Each
+earlier exchange the route state shows, in `here` and in `everywhere`, is marked `in focus` or `background`, from the
+focus answer and the topics the view files each exchange under (`judge::focus::topics_of`):
+
+- `new`: none is in focus, so a light new message never inherits a hard subject left behind;
+- `maintain`: the current subject's exchanges are in focus. The current subject is the topics HERE's newest exchange
+  was filed under; a HERE exchange is in focus when it shares one, or when either side has no topic (an unfiled
+  exchange of this conversation stays its work, as before); another place's line only when it plainly shares one;
+- `resume` of a listed topic: that topic's exchanges are in focus, wherever they were said, and nothing else is;
+- anything else gives no marks and the route state is exactly what it was: an answer under its confirm bar,
+  `unclear`, a `resume` naming no listed topic (or one no shown exchange holds), a `maintain` with no HERE exchange,
+  nothing earlier at all to mark, or an answer later than its bound.
+
+The route slice (version 4) adds `focus` to each shown exchange and one sentence of what the focus judgment found
+(`focus`). The marks ride the route slice alone: classify, directive, onto and split read the state they read before,
+byte for byte (`tests_focus_marks`).
+
+**The words.** route.v16 is route.v15 with one passage added after the `everywhere` sentence: with `focus`, judge the
+work in focus; a `background` exchange is never this message's work however hard it was; an `in focus` exchange is,
+wherever it was said, so a hard subject returned to counts and one left behind does not; a short message whose
+in-focus exchange is elsewhere inherits that work; `focus = new` means judge the message on its own words. Options,
+bars, `no_match`, the persona question and the rollback rules are route.v15's. route.v15 is retired.
+
+**On the turn's path, bounded.** When the acting route pack reads the marks (`judge::focus::route_reads`) and the turn
+asks it the model (no pin), the focus ask goes first, at the turn's urgency, and the route lane waits for its answer
+at most `FOCUS_WAIT` = 700 ms: about the 95th percentile of the route lane's own answer time (703 ms over the 620
+newest route decisions; p50 142, p90 482). Past the bound the route is asked without marks and the focus answer is
+still recorded. The focus call measured on the replay inputs below: p50 72 ms, p90 83, p95 91, max 116 (150 calls in
+sequence from the workstation, state build included). Every focus row read by the route says how long the turn
+waited for it (`on_path_ms`, at most the bound) and whether it was late (`focus.late`); every route row says what it
+read (`context.focus`: `read`, `sure`, `marked`, `waited_ms`, `late`). A pinned turn, or a route pack that reads no
+marks, keeps section 6's shadow order (focus after the route lane).
+
+**The selection rule, written before any measurement** (kept outside the repository with its frozen hashes): live on
+landing only if (1) on the 79 old cases route.v16 keeps `must` 13 of 13, the focus cases 8 of 8 and the model within 1
+of route.v15's lower run, in each of two runs; (2) on ten dev mark cases (`packs/route.v16.marks.cases.toml`, M ids)
+it meets all but one in each of two runs and beats route.v15 without marks by at least 2 in each; (3) on the five
+holdout cases (H ids, frozen before the first run, asked once) all but one in each of two repetitions; (4) on the
+owner's recorded messages, on the turns that get no marks, it differs from route.v15 by no more than route.v15's own
+noise plus 3. The words could change at most once, on the dev cases only. Otherwise it would land in shadow.
+
+**The measurement** (live Jev, jev-1.13.0; judge spend $0.19 of the $2.00 cap):
+
+| line | route.v15 | route.v16 | holds |
+|---|---|---|---|
+| 1. old cases, model / must / F | 71 and 72 of 79 / 13 / 8 | 74 and 73 of 79 / 13 / 8 | yes |
+| 2. dev mark cases (v15 without marks) | 6 and 6 of 10 | 9 and 9 of 10 | yes |
+| 3. holdout | | 4 and 4 of 5 | yes |
+| 4. the owner's messages without marks: picks that differ | noise 1 | 0 and 1 (bound 4) | yes |
+
+- The words were changed once, on the dev cases: the first text met 8 and 7 of 10; the added sentence (a short
+  message returning to an in-focus exchange elsewhere inherits it) took both runs to 9. Line 1 was measured again
+  with the final words. No label was changed.
+- The misses: M9 and M3 (once each), and the holdout's H4. H4 and M3 have the same shape, a short return to a review
+  begun in another place, which route.v16 still sends to Sonnet half the time.
+- **The owner's messages**: the 151 person messages of the 31 days to 2026-12-12 in a store copy, each read as of its
+  own moment (section 3's tool, which now also writes each message's focus input and each exchange's topics,
+  `theseus-sim judge-input-replay`, then `judge-focus-marks`). focus.v1 was sure of `maintain` 64 times, `new` 40,
+  `resume` once; 46 answers were unsure or unclear. 72 messages got marks (64 maintain, 8 new); a sure `new` with
+  nothing earlier to mark gave none (32). On the 72 marked turns 3 picks changed in each run, all down (route.v15's
+  noise there: 1); two changes held in both runs, Opus to Sonnet on a continuation. The four turns whose pick changed
+  are listed (ids and the two picks only) for the owner to label in the issue's report, outside the repository.
+- 90 of the 138 messages before 2026-12-11 had at least one exchange `onto.v1` had filed; the 13 after it had none, so
+  a `resume` there cannot name its topic and gives no marks (section 6's "Topics without a filing").
+
+**Tests**: `tests_focus` (each message is judged for focus before its route request, which reads it; the route
+request waits for the focus answer; the other packs' requests are unchanged; an off pack asks nothing),
+`tests_focus_route` (a sure `new` marks the earlier exchange background in the route state, and the first message has
+nothing to mark; an unsure answer leaves the state unmarked; a late answer holds the route its bound and no longer,
+and is still recorded, said to be late), the judge crate's `tests_focus_marks` and `focus_marks`'s own tests (each
+rule above, the alignment of marks with the lines shown, and the mark cases built as the daemon builds them).
 
 *— written by Tabitha/Claude*
