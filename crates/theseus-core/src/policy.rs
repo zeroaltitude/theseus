@@ -771,6 +771,10 @@ impl ToolPolicy {
         self.keys
             .iter()
             .filter(|k| !k.is_dir())
+            // The floor names the key once, for the key; a second entry for the same path is
+            // another reason it is on the floor (a token file named as the bindings file), and
+            // that one is kept.
+            .filter(|k| self.floor_paths.iter().filter(|f| f == k).count() <= 1)
             .filter(|k| {
                 let others: Vec<PathBuf> = self
                     .floor_paths

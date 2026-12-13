@@ -161,6 +161,7 @@ fn a_key_moves_nothing_else_off_the_floor() {
     std::fs::create_dir_all(state.join("store/blobs")).unwrap();
     for key in [
         state.join("bindings"),
+        bindings.clone(),
         state.join("store"),
         state.join("store/vault-token"),
     ] {
@@ -189,7 +190,7 @@ fn a_key_moves_nothing_else_off_the_floor() {
         let d = p.decide(&T("mcp:files/read"), &mcp(&key));
         assert_eq!(
             d.floor,
-            key.starts_with(state.join("store")),
+            key.starts_with(state.join("store")) || key == bindings,
             "{key:?}: {}",
             d.reason
         );

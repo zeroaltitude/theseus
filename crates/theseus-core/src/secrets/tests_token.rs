@@ -44,7 +44,9 @@ fn a_token_file_holding_another_token_is_substituted_too() {
     let d = tempfile::tempdir().unwrap();
     let file = d.path().join("op-token");
     std::fs::write(&file, "ops_the-files-own-token-8b2f0c\n").unwrap();
-    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
+    // World-readable: the reader would refuse it as its token, and a call can still read it
+    // (review r2), so it is held all the same.
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
     let board = SecretBoard::new([], Instant::now());
     let env = Secret::new(TOKEN.into());
     hold_token(&board, &env);

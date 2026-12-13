@@ -184,14 +184,24 @@ pub(crate) fn hold_token(board: &SecretBoard, token: &Secret) {
     }
 }
 
-/// The token file's value, held when it is readable as the token file must be (no group or other
-/// access) and is not `in_use`. A file that cannot be read so is not held: the reader refuses it
-/// too, and a call reading it gets what the file system gives.
+/// The longest token file whose value is held: a token is short, and a file past this is no token.
+const TOKEN_FILE_MAX: u64 = 64 * 1024;
+
+/// The token file's value, held when it is not `in_use`, whatever the file's mode: holding a value
+/// hands it to no one, and a call that may read the file must not send its value out as written
+/// (review r2 of issue 116: a world-readable file the reader would refuse is still readable by a
+/// call). A file that cannot be read, an empty one, or one longer than a token is not held.
 pub(crate) fn hold_token_file(board: &SecretBoard, path: &std::path::Path, in_use: &Secret) {
-    if let Ok(v) = read_private(path) {
-        if v != in_use.expose().trim() {
-            board.hold(OP_TOKEN_FILE_HANDLE, Secret::new(v));
-        }
+    let small = std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() <= TOKEN_FILE_MAX);
+    let Some(v) = small
+        .then(|| std::fs::read_to_string(path).ok())
+        .flatten()
+        .map(|t| t.trim().to_string())
+    else {
+        return;
+    };
+    if !v.is_empty() && v != in_use.expose().trim() {
+        board.hold(OP_TOKEN_FILE_HANDLE, Secret::new(v));
     }
 }
 
