@@ -147,13 +147,9 @@ fn cut(s: &str) -> String {
 /// The keel class that holds a person's item for the owner, if any, read
 /// from the **words** rather than from the key (which holds none of them).
 ///
-/// A mined item whose cause names a keel class is filed `waiting_human` and
-/// never starts, so the owner's own yes comes before a fix touches one of
-/// those classes. Filing a finding is not that yes -- it says what is wrong,
-/// not that a change to the sealed sets or the spend limits may land -- so a
-/// person's item is read by the same table and waits the same way. This is
-/// the narrower of the two readings; the wider one would let a filing start
-/// work the miner's own item could not.
+/// Since issue 111 the mark holds nothing back: a marked item is filed `proposed` and starts like any other, and the
+/// mark stays on it as a label, so the publish card of its change names the class it touches and the owner's one
+/// press there is his yes. A person's item is read by the same table and marked the same way as a mined one.
 pub fn keel_class(title: &str, finding: &str) -> Option<&'static str> {
     let words = format!("{title} {finding}").to_lowercase();
     super::keel::class_of(&words)

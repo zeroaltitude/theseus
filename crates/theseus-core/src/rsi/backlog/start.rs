@@ -239,7 +239,8 @@ impl Core {
     /// off, the mode not `act`, or `rsi::gate` not allowing. A motif is minted
     /// at most once: one whose pending record exists is not started again.
     /// A skeleton that would need the network or a secret is not minted: its
-    /// item waits for the owner's word (`waiting_human`, as a keel class does).
+    /// item waits for the owner's word (`waiting_human`, an `owner-card:` item, which the release of keel-marked
+    /// items since issue 111 leaves waiting).
     pub(super) fn backlog_mint_start(&self, w: &mut Work, night: &mut Night) -> Result<()> {
         let mint = &self.cfg.self_improve.mint;
         if !mint.mine
