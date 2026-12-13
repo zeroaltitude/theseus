@@ -29,13 +29,18 @@ fn reads(path: &str) -> Vec<Scripted> {
 
 /// One turn on `profile` in a new session; the session's id.
 async fn turn_on(core: &Arc<Core>, profile: &str) -> String {
+    turn_as(core, profile, None).await
+}
+
+/// One turn on `profile` with its provider and model chosen over the profile's.
+async fn turn_as(core: &Arc<Core>, profile: &str, over: Option<(&str, &str)>) -> String {
     let rec = SessionRecord::new(SessionKind::Conversation, None);
     core.store.put_session(&rec.session_id, &rec).unwrap();
     let sid = rec.session_id.clone();
     let (live, _) = core.live_profile();
     let target = core
         .runner
-        .resolve_target(&live, Some(profile), None, None)
+        .resolve_target(&live, Some(profile), over.map(|o| o.0), over.map(|o| o.1))
         .unwrap();
     core.runner
         .run(TurnRequest {
@@ -71,8 +76,9 @@ async fn a_key_is_never_read_into_a_china_origin_models_context() {
     cfg.policy.enforcement = Posture::Open;
     cfg.op_token_file = Some(token.clone());
     let store = Store::open(&dir.path().join("store")).unwrap();
-    let sonnet = Arc::new(FakeProvider::scripted(reads(&path)));
-    let glm = Arc::new(FakeProvider::scripted(reads(&path)));
+    let twice = || [reads(&path), reads(&path)].concat();
+    let sonnet = Arc::new(FakeProvider::scripted(twice()));
+    let glm = Arc::new(FakeProvider::scripted(twice()));
     let mut parts = crate::rpc::Parts::for_tests(cfg, sonnet.clone(), store);
     parts.providers.insert("zai".into(), glm.clone());
     let core = Core::build(parts).unwrap();
@@ -98,4 +104,13 @@ async fn a_key_is_never_read_into_a_china_origin_models_context() {
     let rs = crate::tests_task_graph::results(&core, &sid, "fs.read");
     assert_eq!(rs[0].0, ResultStatus::Ok, "{rs:?}");
     assert!(core.pending_confirms(&sid).unwrap().is_empty());
+    // Judged by what the turn runs on, not its profile's name (review r1, B2): the `sonnet`
+    // profile moved onto the China-origin model is refused, and the `glm` profile moved onto
+    // Anthropic's model runs.
+    let sid = turn_as(&core, "sonnet", Some(("zai", "glm-5.3-flash"))).await;
+    let rs = crate::tests_task_graph::results(&core, &sid, "fs.read");
+    assert!(rs[0].1.contains("is of China origin"), "{rs:?}");
+    let sid = turn_as(&core, "glm", Some(("anthropic", "claude-sonnet-5-5"))).await;
+    let rs = crate::tests_task_graph::results(&core, &sid, "fs.read");
+    assert_eq!(rs[0].0, ResultStatus::Ok, "{rs:?}");
 }

@@ -172,10 +172,24 @@ pub struct Fetched {
 /// what a `request.redacted` row and health name it by.
 pub const OP_TOKEN_HANDLE: &str = "1password-service-account-token";
 
+/// The name the token file's own value is held under when it is not the token in use.
+pub const OP_TOKEN_FILE_HANDLE: &str = "1password-service-account-token-file";
+
 /// [`OpReader::hold_token_on`], for a token at hand: an empty one is not held.
 pub(crate) fn hold_token(board: &SecretBoard, token: &Secret) {
     if !token.expose().trim().is_empty() {
         board.hold(OP_TOKEN_HANDLE, token.clone());
+    }
+}
+
+/// The token file's value, held when it is readable as the token file must be (no group or other
+/// access) and is not `in_use`. A file that cannot be read so is not held: the reader refuses it
+/// too, and a call reading it gets what the file system gives.
+pub(crate) fn hold_token_file(board: &SecretBoard, path: &std::path::Path, in_use: &Secret) {
+    if let Ok(v) = read_private(path) {
+        if v != in_use.expose().trim() {
+            board.hold(OP_TOKEN_FILE_HANDLE, Secret::new(v));
+        }
     }
 }
 
@@ -369,9 +383,16 @@ impl OpReader {
     /// scrubber masks it in what a look shows, as they do every value the vault gave. Until then
     /// they knew only the `[secrets]` entries' values, and the token, which is no entry, went out as
     /// written. A reader with no vault holds nothing.
+    ///
+    /// The token file's own value is held too when it is not the token in use (the environment's
+    /// token won, and the file holds another): a call may read the file, and its value must not
+    /// leave as written either.
     pub fn hold_token_on(&self, board: &SecretBoard) {
         if self.absent.is_none() {
             hold_token(board, &self.token);
+        }
+        if let Some(path) = &self.token_file {
+            hold_token_file(board, path, &self.token);
         }
     }
 

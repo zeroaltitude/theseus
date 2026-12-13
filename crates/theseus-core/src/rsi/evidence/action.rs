@@ -44,41 +44,59 @@ pub(super) fn look(store: &Store, raw: &str) -> Result<String, String> {
     let a: Action = rec
         .decode()
         .map_err(|e| format!("action `{id}` could not be read: {e:#}"))?;
-    let failure = a
-        .settled_at_ms
-        .and_then(|at| failure_class(store, id, at).ok().flatten());
+    let class = match a.settled_at_ms {
+        Some(at) if a.state == theseus_kernel::ActionState::Failed => failure_class(store, id, at)
+            .map_err(|e| format!("the ledger could not be read just now: {e:#}"))?,
+        _ => Class::None,
+    };
+    let failure = match class {
+        Class::Found(c) => Some(c),
+        Class::None => None,
+        Class::NotReadable => {
+            Some("its class is not readable yet: the ledger's index is still being built".into())
+        }
+    };
     Ok(lines(&a, failure.as_deref()))
 }
 
-/// The class its `action.failed` row names (`timeout`, `exit`, `refused`, …),
-/// read from the rows of its settling's minutes.
-fn failure_class(store: &Store, id: &str, settled: u64) -> Result<Option<String>> {
-    let page = Page {
-        kind: kinds::LEDGER,
-        tags: vec![ledger_kind("action.failed")],
-        after: None,
-        before: None,
-        since_ms: Some(settled.saturating_sub(ROW_WINDOW_MS)),
-        until_ms: Some(settled.saturating_add(ROW_WINDOW_MS)),
-        limit: 256,
-    };
-    let Some(got) = store.ledger_page(&page)? else {
-        return Ok(None);
-    };
-    Ok(got
-        .records
-        .iter()
-        .filter_map(|r| r.decode::<LedgerRow>().ok())
-        .find(|row| row.data["correlation_id"].as_str() == Some(id))
-        .map(|row| {
-            row.data["failure"]
-                .as_str()
-                .unwrap_or("failed")
-                .chars()
-                .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
-                .take(40)
-                .collect()
-        }))
+/// What the action's `action.failed` row says of it: its class (`timeout`, `exit`, `refused`, …),
+/// read from the rows of its settling's minutes, page by page until it is found or the window
+/// ends; or that the ledger's index is still being built, so the class could not be read.
+enum Class {
+    Found(String),
+    None,
+    NotReadable,
+}
+
+fn failure_class(store: &Store, id: &str, settled: u64) -> Result<Class> {
+    let mut before = None;
+    loop {
+        let page = Page {
+            kind: kinds::LEDGER,
+            tags: vec![ledger_kind("action.failed")],
+            after: None,
+            before,
+            since_ms: Some(settled.saturating_sub(ROW_WINDOW_MS)),
+            until_ms: Some(settled.saturating_add(ROW_WINDOW_MS)),
+            limit: 256,
+        };
+        let Some(got) = store.ledger_page(&page)? else {
+            return Ok(Class::NotReadable);
+        };
+        let found = got
+            .records
+            .iter()
+            .filter_map(|r| r.decode::<LedgerRow>().ok())
+            .find(|row| row.data["correlation_id"].as_str() == Some(id));
+        if let Some(row) = found {
+            let class = row.data["failure"].as_str().unwrap_or("failed");
+            return Ok(Class::Found(plain(class)));
+        }
+        match (got.more, got.first) {
+            (true, Some(first)) => before = Some(first),
+            _ => return Ok(Class::None),
+        }
+    }
 }
 
 /// How it ended, in words with no conversation text in them.

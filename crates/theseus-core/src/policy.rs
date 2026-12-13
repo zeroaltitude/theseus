@@ -708,11 +708,21 @@ impl ToolPolicy {
     /// that is such a path whole, in a floor path or in a copy kept beside one
     /// (`store-cold-*`, `bindings.toml.bak-*`). Never a command's text.
     fn floor(&self, v: &View) -> Option<String> {
+        // The floor's own entries without the keys Theseus was given (issue 116): a key is told,
+        // and nothing else the floor holds is moved off it by a key's name or place, so a path
+        // on the floor by any other entry (the state dir's files, a copy beside one, a prompt
+        // file, the CLI's sign-in) is held whatever a key is called or where it sits.
+        let keys = self.usable_keys();
+        let state: Vec<PathBuf> = self
+            .floor_paths
+            .iter()
+            .filter(|f| !keys.contains(f))
+            .cloned()
+            .collect();
         let on = |p: &Path| {
-            !self.is_key(p)
-                && (self.floor_paths.iter().any(|f| paths::within(p, f))
-                    || crate::toolrun::in_a_copy(p, &self.floor_paths)
-                    || self.prompt.holds(p))
+            state.iter().any(|f| paths::within(p, f))
+                || crate::toolrun::in_a_copy(p, &state)
+                || self.prompt.holds(p)
         };
         if let Some(p) = v.resources.iter().find(|p| on(p)) {
             return Some(format!("{} is {}", p.display(), keys::floor_words(p)));
@@ -743,11 +753,37 @@ impl ToolPolicy {
         found.then(|| keys::LABEL.to_string())
     }
 
-    /// Whether `p` is a key Theseus was given, or a copy kept beside one.
+    /// Whether `p` is a key Theseus was given, or a copy kept beside one: the key file itself, never
+    /// what is under it.
     fn is_key(&self, p: &Path) -> bool {
-        !self.keys.is_empty()
-            && (self.keys.iter().any(|k| paths::within(p, k))
-                || crate::toolrun::in_a_copy(p, &self.keys))
+        if self.keys.is_empty() {
+            return false;
+        }
+        let keys = self.usable_keys();
+        keys.iter().any(|k| p == k) || crate::toolrun::in_a_copy(p, &keys)
+    }
+
+    /// The keys that are keys (review r1 of issue 116): a file, not a directory, that nothing else
+    /// on the floor holds (it is in no other floor path, no copy of one, and no prompt file). A key
+    /// named as the store, inside it, or as a copy of a floor file stays the floor's, so no key's
+    /// name or place moves anything else off the floor.
+    fn usable_keys(&self) -> Vec<PathBuf> {
+        self.keys
+            .iter()
+            .filter(|k| !k.is_dir())
+            .filter(|k| {
+                let others: Vec<PathBuf> = self
+                    .floor_paths
+                    .iter()
+                    .filter(|f| f != k)
+                    .cloned()
+                    .collect();
+                !(others.iter().any(|f| paths::within(k, f))
+                    || crate::toolrun::in_a_copy(k, &others)
+                    || self.prompt.holds(k))
+            })
+            .cloned()
+            .collect()
     }
 
     /// A URL whose host is a private address (DD5), unless

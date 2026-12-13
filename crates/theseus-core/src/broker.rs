@@ -224,8 +224,11 @@ pub struct JobAws<'a> {
 
 /// What the gate and the ledger call an AWS job session's grant.
 pub fn aws_session_label(account: &str) -> String {
-    format!("an AWS job session ({account})")
+    format!("{AWS_SESSION_LEAD}{account})")
 }
+
+/// How every AWS job session's label begins ([`aws_session_label`]).
+const AWS_SESSION_LEAD: &str = "an AWS job session (";
 
 impl fmt::Debug for Broker {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -314,11 +317,14 @@ impl Broker {
 
     /// A secret's posture, and the setting that chose it.
     ///
-    /// A granted secret is a key the owner made available, so it tells and never asks
-    /// (issue 116): a `posture = "approve"` line is read as notify, and its setting says so.
+    /// A granted secret is a key the owner made available, so it tells and never asks (issue 116):
+    /// its posture is notify whatever its line says, and a line that says otherwise is named as read
+    /// so. An AWS job session is not a key the owner made available but a credential minted per job,
+    /// and keeps its own line.
     pub fn posture_of(&self, secret: &str) -> (Posture, String) {
+        let minted = secret.starts_with(AWS_SESSION_LEAD);
         match self.postures.get(secret) {
-            Some(p) if *p > Posture::Notify => (
+            Some(p) if *p != Posture::Notify && !minted => (
                 Posture::Notify,
                 format!(
                     "[broker.secrets.{secret}] posture = {}, read as notify: a key tells and never asks",

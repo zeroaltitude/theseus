@@ -961,3 +961,29 @@ fn the_aws_and_provider_keys_are_harness_only_unless_the_broker_names_one() {
     ));
     assert_eq!(handed.exposed, ["deepgram_api_key"]);
 }
+
+/// A granted key is told whatever its line says (issue 116, review r1 B5):
+/// an `open` line is read as notify, so its use is never silent, as an
+/// `approve` line is read as notify, so it never asks. An AWS job session is
+/// a credential minted per job, not a key the owner made available, and
+/// keeps its own line (review r1 B4).
+#[test]
+fn a_granted_key_is_notify_and_an_aws_session_keeps_its_line() {
+    let b = bin(&["gh"]);
+    let session = crate::broker::aws_session_label("111122223333");
+    let br = broker(
+        b.path(),
+        ready(&[]),
+        &[
+            ("github_token", Posture::Open),
+            ("npm_token", Posture::Approve),
+            (session.as_str(), Posture::Approve),
+        ],
+    );
+    for key in ["github_token", "npm_token"] {
+        let (p, setting) = br.posture_of(key);
+        assert_eq!(p, Posture::Notify, "{key}: {setting}");
+        assert!(setting.contains("read as notify"), "{key}: {setting}");
+    }
+    assert_eq!(br.posture_of(&session).0, Posture::Approve);
+}

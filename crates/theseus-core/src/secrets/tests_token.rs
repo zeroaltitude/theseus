@@ -7,7 +7,9 @@
 
 use std::time::Instant;
 
-use super::{hold_token, Secret, SecretBoard, OP_TOKEN_HANDLE};
+use super::{
+    hold_token, hold_token_file, Secret, SecretBoard, OP_TOKEN_FILE_HANDLE, OP_TOKEN_HANDLE,
+};
 use crate::exits::Exits;
 use crate::provider::ProviderRequest;
 
@@ -31,4 +33,28 @@ fn the_service_token_is_substituted_in_what_leaves() {
     let none = SecretBoard::new([], Instant::now());
     hold_token(&none, &Secret::new(String::new()));
     assert!(none.ready_names().is_empty());
+}
+
+/// The environment's token wins over the file's, and the file may hold another: a call may read
+/// the file, so its value is held as well and substituted on the way out (review r1, B3). The same
+/// value in both is held once.
+#[test]
+fn a_token_file_holding_another_token_is_substituted_too() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = tempfile::tempdir().unwrap();
+    let file = d.path().join("op-token");
+    std::fs::write(&file, "ops_the-files-own-token-8b2f0c\n").unwrap();
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let board = SecretBoard::new([], Instant::now());
+    let env = Secret::new(TOKEN.into());
+    hold_token(&board, &env);
+    hold_token_file(&board, &file, &env);
+    assert_eq!(board.ready_names(), [OP_TOKEN_HANDLE, OP_TOKEN_FILE_HANDLE]);
+    let (text, _) = Exits::new(board, true).text("ops_the-files-own-token-8b2f0c");
+    assert!(!text.contains("ops_the-files-own-token-8b2f0c"), "{text}");
+    let same = SecretBoard::new([], Instant::now());
+    let file_value = Secret::new("ops_the-files-own-token-8b2f0c".into());
+    hold_token(&same, &file_value);
+    hold_token_file(&same, &file, &file_value);
+    assert_eq!(same.ready_names(), [OP_TOKEN_HANDLE]);
 }

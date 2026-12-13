@@ -146,3 +146,52 @@ fn the_cli_sign_in_keeps_the_floor_in_its_own_words() {
         crate::policy::FLOOR_STATE
     );
 }
+
+/// No key moves anything else off the floor (review r1, B1): a key named so
+/// that the bindings file reads as its copy, a key named as a directory, and
+/// a key inside the store leave the bindings file, what is under the
+/// directory and the store on the floor. An MCP argument naming the key
+/// whole is the key; one naming the state is the floor.
+#[test]
+fn a_key_moves_nothing_else_off_the_floor() {
+    let d = tempfile::tempdir().unwrap();
+    let root = d.path().canonicalize().unwrap();
+    let state = root.join("state");
+    let bindings = state.join("bindings.toml");
+    std::fs::create_dir_all(state.join("store/blobs")).unwrap();
+    for key in [
+        state.join("bindings"),
+        state.join("store"),
+        state.join("store/vault-token"),
+    ] {
+        let p = ToolPolicy {
+            roots: vec![root.clone()],
+            enforcement: Posture::Open,
+            tools: Default::default(),
+            mcp: Default::default(),
+            aws: Default::default(),
+            confirmer: "operator".into(),
+            floor_paths: vec![state.join("store"), bindings.clone(), key.clone()],
+            keys: vec![key.clone()],
+            prompt: Default::default(),
+            private_addresses: Default::default(),
+        };
+        for held in [bindings.clone(), state.join("store/blobs/b1")] {
+            let d = p.decide(&T("fs.read"), &read(held.clone()));
+            assert!(d.floor, "key {key:?}: {held:?}: {}", d.reason);
+        }
+        let mcp = |s: &Path| Plan {
+            summary: "mcp:files/read".into(),
+            lines: vec![s.display().to_string()],
+            ..Default::default()
+        };
+        assert!(p.decide(&T("mcp:files/read"), &mcp(&bindings)).floor);
+        let d = p.decide(&T("mcp:files/read"), &mcp(&key));
+        assert_eq!(
+            d.floor,
+            key.starts_with(state.join("store")),
+            "{key:?}: {}",
+            d.reason
+        );
+    }
+}

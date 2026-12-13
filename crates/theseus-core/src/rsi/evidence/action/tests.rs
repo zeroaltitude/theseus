@@ -87,3 +87,30 @@ fn an_action_is_looked_up_by_id_with_no_conversation_text() {
     );
     assert!(super::look(&store, "../store/x").is_err());
 }
+
+/// The failure's row is found past the first page of the window's rows (review r1, B6): 300 other
+/// failures settled after it do not hide its class.
+#[test]
+fn a_failures_class_is_found_past_the_first_page() {
+    let d = tempfile::tempdir().unwrap();
+    let store = Store::open(&d.path().join("store")).unwrap();
+    put(&store, &action("act_ev_early", ActionState::Failed, None));
+    let row = |id: &str, failure: &str| {
+        LedgerRow::named(
+            "action.failed",
+            None,
+            None,
+            json!({"correlation_id": id, "failure": failure}),
+        )
+    };
+    store
+        .append_ledger(&row("act_ev_early", "never_started"))
+        .unwrap();
+    for i in 0..300 {
+        store
+            .append_ledger(&row(&format!("act_ev_other{i}"), "timeout"))
+            .unwrap();
+    }
+    let said = super::look(&store, "act_ev_early").unwrap();
+    assert!(said.contains("- ended: failed (never_started)"), "{said}");
+}

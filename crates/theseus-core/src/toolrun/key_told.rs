@@ -80,15 +80,29 @@ pub(crate) fn cn_refusal(
 ) -> Option<String> {
     rt.policy.key_of(plan)?;
     let core = rt.jobs.core()?;
-    let profile = &tc.target?.profile;
-    (core.cfg.profile_origin(profile, &core.catalog) == crate::catalog::ModelOrigin::Cn)
-        .then(|| cn_words(profile))
+    let t = tc.target?;
+    (origin_of(&core.cfg, &core.catalog, t) == crate::catalog::ModelOrigin::Cn)
+        .then(|| cn_words(&t.model))
 }
 
-/// The refusal's words for the turn's `profile`.
-pub(crate) fn cn_words(profile: &str) -> String {
+/// The origin of the model a turn runs on, as it resolved: its provider's host and word and the
+/// model's catalog row, so a turn whose provider or model was chosen over its profile's is judged
+/// by what it runs on, not by the profile's name.
+pub(crate) fn origin_of(
+    cfg: &crate::Config,
+    catalog: &crate::catalog::Catalog,
+    t: &crate::turn::Target,
+) -> crate::catalog::ModelOrigin {
+    let Some(prov) = cfg.all_providers().get(&t.provider).cloned() else {
+        return crate::catalog::ModelOrigin::Unknown;
+    };
+    crate::catalog::origin_of(&prov.api_base, prov.origin, catalog.get(&t.model))
+}
+
+/// The refusal's words for the turn's `model`.
+pub(crate) fn cn_words(model: &str) -> String {
     format!(
-        "Not run: this turn's model (`{profile}`) is of China origin, and the call would put a \
+        "Not run: this turn's model (`{model}`) is of China origin, and the call would put a \
          key's value (the 1Password service-account token) into its context. A key is never shown \
          to such a model; nothing was read."
     )
