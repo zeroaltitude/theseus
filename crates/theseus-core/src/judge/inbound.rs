@@ -1369,6 +1369,32 @@ fn route_sent(me: &Weak<JudgeService>) {
     let _ = me;
 }
 
+/// The shadow ask's gate, and the receiver of the ask the route reads ([`focus_asks`]).
+type FocusAsks = (
+    Option<tokio::sync::oneshot::Sender<()>>,
+    Option<tokio::sync::oneshot::Receiver<Option<super::focus::Read>>>,
+);
+
+/// The point's focus.v1 ask (issue 107): in shadow, asked once this point's route lane has answered (the gate
+/// returned first); read by a route pack that reads the marks (issue 115), asked FIRST, its read coming back on the
+/// receiver returned second, which the route lane waits for at most `FOCUS_WAIT`. Neither for a point that does not
+/// ask every inbound pack.
+fn focus_asks(
+    svc: &JudgeService,
+    me: &Weak<JudgeService>,
+    msg: &Inbound,
+    packs: &[(Arc<Pack>, String, PackMode)],
+    all: bool,
+) -> FocusAsks {
+    match all && msg.chosen.is_none() && route_reads(packs) {
+        true => (None, super::focus::start_first(svc, me, msg)),
+        false => (
+            all.then(|| super::focus::start(svc, me, msg)).flatten(),
+            None,
+        ),
+    }
+}
+
 /// One inbound decision point, in its own task: `route.v1`'s ask in a
 /// request of its own, and the other packs' asks batched into one, the two
 /// at once (theseus-ddbi). The verdict goes to the turn as its request
@@ -1389,16 +1415,7 @@ async fn judge_inbound(
 ) {
     let today = spend::local_day(theseus_protocol::now_unix_ms());
     let Some(svc) = me.upgrade() else { return };
-    // focus.v1 (issue 107): in shadow, asked once this point's route lane has answered (`gate`); read by a route
-    // pack that reads the marks (issue 115), asked FIRST, and the route lane waits for it at most `FOCUS_WAIT`.
-    let reads = all && msg.chosen.is_none() && route_reads(&packs);
-    let (mut gate, first) = match reads {
-        true => (None, super::focus::start_first(&svc, &me, &msg)),
-        false => (
-            all.then(|| super::focus::start(&svc, &me, &msg)).flatten(),
-            None,
-        ),
-    };
+    let (mut gate, first) = focus_asks(&svc, &me, &msg, &packs, all);
     let own = svc.onto_own();
     let total = svc.cfg.total_secs;
     let (route_urgency, rest_urgency) = urgencies(&packs, total);

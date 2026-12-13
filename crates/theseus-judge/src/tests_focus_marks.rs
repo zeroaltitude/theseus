@@ -118,7 +118,7 @@ fn the_mark_cases_build_marked_states_as_the_daemon_does() {
             "{}",
             c.id
         );
-        let json = route_state(&i, 3000, &NoScrub).state.json;
+        let json = route_state(&i, 3000, &NoScrub).state.json.clone();
         assert!(json.contains("\"focus\":"), "{}", c.id);
     }
 }
