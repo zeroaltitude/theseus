@@ -108,7 +108,10 @@ fn another_running_build_never_moves_the_services_rollback_out_of_the_kept() {
     rig.runs(100, &old[1]);
     rig.runs(200, &old[MAX_BUILDS - 1]);
     rig.install();
-    assert!(rig.has(&old[1]) && rig.has(&old[0]), "the service's build and its rollback");
+    assert!(
+        rig.has(&old[1]) && rig.has(&old[0]),
+        "the service's build and its rollback"
+    );
     assert!(rig.has(&old[MAX_BUILDS - 1]) && rig.has(&old[MAX_BUILDS - 2]));
     assert!(!rig.has(&old[2]), "the oldest of the rest goes");
 }
