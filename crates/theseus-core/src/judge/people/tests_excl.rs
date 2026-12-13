@@ -73,6 +73,32 @@ fn a_handles_sigil_folds_away_and_software_names_are_excluded() {
     assert!(identity_names("Names: many, of the tide").is_empty());
 }
 
+/// Issue 117: a single character (git's signature status letter, an initial alone) and the login names of the
+/// account the daemon runs as are never people; two letters a word still are. The account here is invented.
+#[test]
+fn a_single_character_and_the_running_accounts_login_are_never_people() {
+    let not = NotPeople::of(&crate::config::Config::example(), &[]);
+    for name in ["G", "n", "J.", " q ", "@K"] {
+        assert!(not.excludes(&cand(name)), "{name}");
+    }
+    for name in ["Bo Tarn", "Wren Halloway"] {
+        assert!(!not.excludes(&cand(name)), "{name}");
+    }
+    let env = |k: &str| match k {
+        "USER" => Some("skerryhand".to_string()),
+        "LOGNAME" => Some(" skerryhand ".to_string()),
+        _ => None,
+    };
+    let accounts = super::accounts_from(env);
+    assert_eq!(accounts, ["skerryhand"]);
+    let not = NotPeople::default().with_accounts(accounts);
+    for name in ["skerryhand", "Skerryhand", "@skerryhand"] {
+        assert!(not.excludes(&cand(name)), "{name}");
+    }
+    assert!(!not.excludes(&cand("Skerry Hand")));
+    assert!(super::accounts_from(|_| None).is_empty());
+}
+
 /// Session `i`'s episode: 0, a channel where the owner, an agent and two
 /// authors that are no people speak (agent `gull`); 1, the agent
 /// `harbour`'s identity file, which names it Tern.

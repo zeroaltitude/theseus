@@ -12,8 +12,9 @@
 //!    held person those handles hold, by its name and each of its words),
 //!    the configured personas, the agents (a session's `agent:<name>`, and
 //!    every agent the store knows, `house.rs`), the house's own names, the
-//!    assistant, `[people] not_people`, and for that session a name already
-//!    proposed, rejected, or held. The owner's person stays among `match`'s
+//!    assistant, `[people] not_people`, the login names of the account the
+//!    daemon runs as, a name of a single character (issue 117), and for that
+//!    session a name already proposed, rejected, or held. The owner's person stays among `match`'s
 //!    options, so Jev can say a name the store cannot know is his; a match
 //!    to it is never a proposal (`rpc/proposals.rs`).
 //! 3. **Judge** (`run.rs`): one `people.v1` call a candidate: is it a real
@@ -206,6 +207,7 @@ impl NotPeople {
         }
         n.names
             .extend(cfg.people.not_people.iter().map(|k| fold(k)));
+        n = n.with_accounts(accounts_from(|k| std::env::var(k).ok()));
         n.names.extend(HOUSE.iter().map(|h| h.to_string()));
         let models = cfg.profiles.values().map(|p| &p.model);
         n.names.extend(
@@ -245,6 +247,16 @@ impl NotPeople {
                 .into_iter()
                 .filter_map(|h| theseus_ontology::handle(&h).ok()),
         );
+        self
+    }
+
+    /// The login names of the operating-system account the daemon runs as
+    /// ([`accounts_from`]): the owner's own account, which a session's text (a
+    /// path, a prompt, a tool's output) names as if it were a person (issue
+    /// 117). Never a name written in the repository.
+    pub fn with_accounts(mut self, accounts: impl IntoIterator<Item = String>) -> NotPeople {
+        self.names.extend(accounts.into_iter().map(|a| fold(&a)));
+        self.names.remove("");
         self
     }
 
@@ -319,10 +331,25 @@ impl NotPeople {
         let folded = fold(name);
         let words: Vec<&str> = name_words(&folded).collect();
         let software = words.iter().any(|w| SOFTWARE.contains(w));
-        self.names.contains(&folded)
+        // A single character (git's signature status letter, an initial alone) names no one (issue 117).
+        folded.chars().filter(|c| c.is_alphanumeric()).count() < 2
+            || self.names.contains(&folded)
             || words.contains(&"bot")
             || (software && words.iter().any(|w| self.names.contains(*w)))
     }
+}
+
+/// The running account's login names, read through `var` (`USER`, then
+/// `LOGNAME`; the environment's in the daemon), each once and none empty.
+pub fn accounts_from(var: impl Fn(&str) -> Option<String>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for v in ["USER", "LOGNAME"].into_iter().filter_map(var) {
+        let v = v.trim().to_string();
+        if !v.is_empty() && !out.contains(&v) {
+            out.push(v);
+        }
+    }
+    out
 }
 
 /// The held people a candidate may be, nearest first, at most
