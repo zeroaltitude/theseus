@@ -564,8 +564,6 @@ async fn daemon(cli: Cli, lookup: Lookup, origin: Instant, sd: systemd::Systemd)
     // Health counts the daemon's own vault reads, and the retries keep the
     // day's ceiling over them (issue 44).
     secrets.count_from(op.reads());
-    // The token is the exits' and the scrubber's to know too (issue 116).
-    op.hold_token_on(&secrets);
     tokio::spawn(theseus_core::secrets::resolve_into(
         secrets.clone(),
         cfg.secrets.clone(),
@@ -582,6 +580,9 @@ async fn daemon(cli: Cli, lookup: Lookup, origin: Instant, sd: systemd::Systemd)
         .await?;
         return Ok(Exit::Done);
     }
+    // The token is the exits' and the scrubber's to know too (issue 116); after `check`, whose count
+    // is of the config's secrets.
+    op.hold_token_on(&secrets);
 
     private_dir(&state_dir)?;
     // A panic aborts the release build (`panic = "abort"`): its hook first

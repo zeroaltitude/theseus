@@ -33,7 +33,9 @@ pub(crate) const GENERAL: &str = "it touches Theseus's own state, which always a
 /// it is, Theseus's own state or a key (issue 116).
 pub(super) fn words(reason: &str) -> String {
     match clause(reason) {
-        Some(c) if c.starts_with("argument `") && c.ends_with(crate::policy::FLOOR_STATE) => {
+        // An argument the floor holds as the state: today's sentence, and an older card's, which
+        // said "or the 1Password token" after it.
+        Some(c) if c.starts_with("argument `") && c.contains(crate::policy::FLOOR_STATE) => {
             format!(
                 "it names Theseus's own state or its settings file, which always asks. {LOOKS}: \
                  `config.show` reads a setting and `look.theseus` shows Theseus itself"

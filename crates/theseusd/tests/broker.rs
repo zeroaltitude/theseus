@@ -360,27 +360,23 @@ fn a_program_run_by_its_own_argv_gets_its_secret_and_nothing_else_does() {
         "{out}"
     );
 
-    // A secret whose posture is approve: the call waits, and gets it once
-    // the operator approves.
+    // A secret whose posture is approve: a granted key tells and never asks
+    // (issue 116), so the call runs unasked, gets it, and its notice names the
+    // key and says the line was read as notify.
     r.asks("approve", &["ghx"]);
-    let waiting = r.turn("approve");
-    let corr = waiting["awaiting_confirm"]
-        .as_str()
-        .unwrap_or_else(|| panic!("the call waits: {waiting}\n{}", r.log()))
-        .to_string();
-    let confirms = r.call("confirm.list", Value::Null).unwrap();
-    let reason = confirms["confirms"][0]["reason"].as_str().unwrap_or("");
+    let ran = r.turn("approve");
     assert!(
-        reason.contains("ghx gets GHX_TOKEN: [broker.secrets.approve_token] posture = approve"),
-        "{confirms}"
+        ran["awaiting_confirm"].is_null(),
+        "a key never asks: {ran}\n{}",
+        r.log()
     );
-    r.call(
-        "action.confirm",
-        json!({"correlation_id": corr, "approve": true}),
-    )
-    .unwrap();
-    let out = r.wait("the approved call's result", || {
-        Some(r.results(&waiting["session_id"])).filter(|o| o.contains("GHX_TOKEN set"))
+    let notified = r.ledger("tool.notified");
+    assert!(
+        notified.iter().any(|n| n.to_string().contains("GHX_TOKEN")),
+        "{notified:?}"
+    );
+    let out = r.wait("the call's result", || {
+        Some(r.results(&ran["session_id"])).filter(|o| o.contains("GHX_TOKEN set"))
     });
     assert!(out.contains("values in env: 1"), "{out}");
 
