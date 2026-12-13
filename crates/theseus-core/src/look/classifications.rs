@@ -372,7 +372,7 @@ fn answered(d: &Value, question: &str, answer: Option<&str>, band: Option<&str>)
 /// The owner's labels, by judgment id, newest first: `question=value`; and whether every label row was read (review
 /// r1: a search that read only the newest labels would show an older labelled judgment as unlabelled, silently). Read
 /// page by page to the oldest, at most [`LABELS_MOST`] rows; past that the search says so.
-fn labels(core: &Core) -> (HashMap<String, Vec<String>>, bool) {
+fn labels(core: &Core) -> (HashMap<String, Vec<String>>, Option<String>) {
     use theseus_store::pages::ledger_kind;
     let mut out: HashMap<String, Vec<String>> = HashMap::new();
     let (mut read, mut before) = (0usize, None);
@@ -386,8 +386,23 @@ fn labels(core: &Core) -> (HashMap<String, Vec<String>>, bool) {
             until_ms: None,
             limit: LABEL_PAGE,
         };
-        let Ok(Some(p)) = core.store.ledger_page(&page) else {
-            return (out, false);
+        let p = match core.store.ledger_page(&page) {
+            Ok(Some(p)) => p,
+            Ok(None) => {
+                return (
+                    out,
+                    Some(
+                        "the store's index is still being built, so labels were not all read"
+                            .into(),
+                    ),
+                )
+            }
+            Err(e) => {
+                return (
+                    out,
+                    Some(format!("the labels could not all be read ({e:#})")),
+                )
+            }
         };
         for r in p.records.iter().rev() {
             read += 1;
@@ -409,8 +424,13 @@ fn labels(core: &Core) -> (HashMap<String, Vec<String>>, bool) {
         }
         match (p.more, p.first) {
             (true, Some(first)) if read < LABELS_MOST => before = Some(first),
-            (true, _) => return (out, false),
-            _ => return (out, true),
+            (true, _) => {
+                return (
+                    out,
+                    Some(format!("only the newest {read} label rows were read")),
+                );
+            }
+            _ => return (out, None),
         }
     }
 }
@@ -462,8 +482,8 @@ struct Filter<'a> {
     scope: Option<String>,
     version: Option<&'a str>,
     labelled: HashMap<String, Vec<String>>,
-    /// Every label row was read.
-    labels_whole: bool,
+    /// Why not every label row was read, if not.
+    labels_short: Option<String>,
 }
 
 /// A record id's classification (`rb_route_14` is route's).
@@ -498,7 +518,7 @@ impl<'a> Filter<'a> {
             .as_ref()
             .map(|r| r.classification.clone())
             .or_else(|| ask.classification.as_deref().map(|c| id_of(c).to_string()));
-        let (labelled, labels_whole) = labels(core);
+        let (labelled, labels_short) = labels(core);
         Ok(Self {
             since: at(&ask.from)?,
             until: at(&ask.to)?,
@@ -506,7 +526,7 @@ impl<'a> Filter<'a> {
             version: ask.classification.as_deref().filter(|c| c.contains(".v")),
             rubric,
             labelled,
-            labels_whole,
+            labels_short,
             ask,
         })
     }
@@ -611,7 +631,7 @@ struct Walk {
 }
 
 impl Walk {
-    fn said(&self, labels_whole: bool) -> String {
+    fn said(&self, labels_short: Option<&str>) -> String {
         let mut said = format!(
             "{} judgments shown (newest first), of {} read{}.\n",
             self.shown.len(),
@@ -621,10 +641,10 @@ impl Walk {
                 .unwrap_or_default()
         );
         said.push_str(&self.shown.concat());
-        if !labels_whole {
+        if let Some(why) = labels_short {
             said.push_str(&format!(
-                "Labels: only the newest {LABELS_MOST} label rows were read, so a judgment labelled before them shows \
-                 as unlabelled here and a `label` search may miss it.\n"
+                "Labels: {why}, so a judgment labelled earlier may show as unlabelled here and a `label` search may \
+                 miss it.\n"
             ));
         }
         match (self.more, self.last) {
@@ -709,5 +729,5 @@ fn search(core: &Core, ask: &Ask, asker: &str) -> anyhow::Result<String> {
     if !w.more {
         w.last = w.pending.or(w.last);
     }
-    Ok(w.said(f.labels_whole))
+    Ok(w.said(f.labels_short.as_deref()))
 }

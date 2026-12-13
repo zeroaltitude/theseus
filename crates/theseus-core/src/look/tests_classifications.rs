@@ -329,7 +329,7 @@ async fn an_older_label_is_found_past_many_newer_ones() {
     );
     let said = words(c, &ask(json!({"do": "search"})), "ses_me").unwrap();
     assert!(
-        said.contains("labelled model=sonnet") && !said.contains("only the newest"),
+        said.contains("labelled model=sonnet") && !said.contains("Labels:"),
         "{said}"
     );
 }
