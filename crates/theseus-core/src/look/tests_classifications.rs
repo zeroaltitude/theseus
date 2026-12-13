@@ -303,6 +303,37 @@ async fn a_search_follows_erasure_and_says_how_far_it_read() {
     );
 }
 
+/// An older label is found past many newer ones (review r1): the labels are read page by page to the oldest, so a
+/// judgment labelled before a thousand and more newer labels still shows its label and is found by `label`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_older_label_is_found_past_many_newer_ones() {
+    let r = rig_on(texts(0), None, |_| {});
+    let c = &r.core;
+    three(c);
+    let newer: Vec<_> = (0..1_200)
+        .map(|i| {
+            row_at(
+                LedgerKind::JudgeLabel,
+                Some("ses_other"),
+                json!({"id": format!("lbl_n{i}"), "judgment": format!("jdg_gone_{i}"), "label": "noise"}),
+                10_000 + i,
+                &format!("lbl_n{i}"),
+                "security.v6",
+            )
+        })
+        .collect();
+    c.store.append(&newer).unwrap();
+    assert_eq!(
+        ids(c, json!({"do": "search", "label": "sonnet"})),
+        ["jdg_a"]
+    );
+    let said = words(c, &ask(json!({"do": "search"})), "ses_me").unwrap();
+    assert!(
+        said.contains("labelled model=sonnet") && !said.contains("only the newest"),
+        "{said}"
+    );
+}
+
 /// A daemon's core with deferral on, with or without the look, and with the machine looks a daemon has.
 fn deferred(with: bool) -> (std::sync::Arc<crate::Core>, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();

@@ -32,8 +32,9 @@ pub const SHOW_MOST: usize = 50;
 pub const SHOW_DEFAULT: usize = 20;
 /// Characters of one judgment's input shown.
 pub const INPUT_CHARS: usize = 1_500;
-/// Labels read to answer `label` and to show each judgment's.
-const LABELS_MOST: usize = 5_000;
+/// Label rows read at most, to answer `label` and to show each judgment's; and a page of them.
+const LABELS_MOST: usize = 100_000;
+const LABEL_PAGE: usize = 1_000;
 /// Judgments asked of the index a page.
 const PAGE: usize = 200;
 
@@ -368,38 +369,50 @@ fn answered(d: &Value, question: &str, answer: Option<&str>, band: Option<&str>)
     })
 }
 
-/// The owner's labels, by judgment id, newest first: `question=value`.
-fn labels(core: &Core) -> HashMap<String, Vec<String>> {
+/// The owner's labels, by judgment id, newest first: `question=value`; and whether every label row was read (review
+/// r1: a search that read only the newest labels would show an older labelled judgment as unlabelled, silently). Read
+/// page by page to the oldest, at most [`LABELS_MOST`] rows; past that the search says so.
+fn labels(core: &Core) -> (HashMap<String, Vec<String>>, bool) {
     use theseus_store::pages::ledger_kind;
     let mut out: HashMap<String, Vec<String>> = HashMap::new();
-    let page = theseus_store::Page {
-        kind: theseus_store::kinds::LEDGER,
-        tags: vec![ledger_kind(LedgerKind::JudgeLabel.as_str())],
-        after: None,
-        before: None,
-        since_ms: None,
-        until_ms: None,
-        limit: LABELS_MOST,
-    };
-    if let Ok(Some(p)) = core.store.ledger_page(&page) {
+    let (mut read, mut before) = (0usize, None);
+    loop {
+        let page = theseus_store::Page {
+            kind: theseus_store::kinds::LEDGER,
+            tags: vec![ledger_kind(LedgerKind::JudgeLabel.as_str())],
+            after: None,
+            before,
+            since_ms: None,
+            until_ms: None,
+            limit: LABEL_PAGE,
+        };
+        let Ok(Some(p)) = core.store.ledger_page(&page) else {
+            return (out, false);
+        };
         for r in p.records.iter().rev() {
-            if let Ok(row) = r.decode::<LedgerRow>() {
-                let d = &row.data;
-                if let Some(j) = d["judgment"].as_str() {
-                    let q = d["question"].as_str().unwrap_or("");
-                    let v = d["label"]
-                        .as_str()
-                        .map_or_else(|| d["label"].to_string(), str::to_string);
-                    out.entry(j.to_string()).or_default().push(if q.is_empty() {
-                        v
-                    } else {
-                        format!("{q}={v}")
-                    });
-                }
+            read += 1;
+            let Ok(row) = r.decode::<LedgerRow>() else {
+                continue;
+            };
+            let d = &row.data;
+            if let Some(j) = d["judgment"].as_str() {
+                let q = d["question"].as_str().unwrap_or("");
+                let v = d["label"]
+                    .as_str()
+                    .map_or_else(|| d["label"].to_string(), str::to_string);
+                out.entry(j.to_string()).or_default().push(if q.is_empty() {
+                    v
+                } else {
+                    format!("{q}={v}")
+                });
             }
         }
+        match (p.more, p.first) {
+            (true, Some(first)) if read < LABELS_MOST => before = Some(first),
+            (true, _) => return (out, false),
+            _ => return (out, true),
+        }
     }
-    out
 }
 
 /// The input a judgment was asked on, when it may be shown: `Err` says why not.
@@ -449,6 +462,8 @@ struct Filter<'a> {
     scope: Option<String>,
     version: Option<&'a str>,
     labelled: HashMap<String, Vec<String>>,
+    /// Every label row was read.
+    labels_whole: bool,
 }
 
 /// A record id's classification (`rb_route_14` is route's).
@@ -483,13 +498,15 @@ impl<'a> Filter<'a> {
             .as_ref()
             .map(|r| r.classification.clone())
             .or_else(|| ask.classification.as_deref().map(|c| id_of(c).to_string()));
+        let (labelled, labels_whole) = labels(core);
         Ok(Self {
             since: at(&ask.from)?,
             until: at(&ask.to)?,
             scope: class.as_deref().map(crate::rpc::judge::scope_of),
             version: ask.classification.as_deref().filter(|c| c.contains(".v")),
             rubric,
-            labelled: labels(core),
+            labelled,
+            labels_whole,
             ask,
         })
     }
@@ -594,7 +611,7 @@ struct Walk {
 }
 
 impl Walk {
-    fn said(&self) -> String {
+    fn said(&self, labels_whole: bool) -> String {
         let mut said = format!(
             "{} judgments shown (newest first), of {} read{}.\n",
             self.shown.len(),
@@ -604,6 +621,12 @@ impl Walk {
                 .unwrap_or_default()
         );
         said.push_str(&self.shown.concat());
+        if !labels_whole {
+            said.push_str(&format!(
+                "Labels: only the newest {LABELS_MOST} label rows were read, so a judgment labelled before them shows \
+                 as unlabelled here and a `label` search may miss it.\n"
+            ));
+        }
         match (self.more, self.last) {
             (true, Some(p)) => {
                 said.push_str(&format!("More remain: search again with before={p}.\n"))
@@ -686,5 +709,5 @@ fn search(core: &Core, ask: &Ask, asker: &str) -> anyhow::Result<String> {
     if !w.more {
         w.last = w.pending.or(w.last);
     }
-    Ok(w.said())
+    Ok(w.said(f.labels_whole))
 }
