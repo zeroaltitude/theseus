@@ -13,9 +13,11 @@
 //!   applied here, and is said so in the report);
 //! - `judge::inbound::focus` over the rebuilt input, the same function the daemon runs.
 //!
-//! It writes three files into `--out` (a directory it creates 0700): `old.jsonl` and `new.jsonl`, one
+//! It writes five files into `--out` (a directory it creates 0700): `old.jsonl` and `new.jsonl`, one
 //! `{"id", "input"}` line per judgment for `jev-probe --replay`, and `meta.jsonl`, the recorded answer and what
-//! differs, in numbers. The two input files hold the owner's words: they are working files, never a report or a
+//! differs, in numbers. For a person's own message (issue 115), also `focus.jsonl` (its `focus.v1` input as of the
+//! message, through the daemon's own topic reader, `judge::focus::topics_of`) and `topics.jsonl` (each HERE and
+//! EVERYWHERE exchange's topic ids), which `judge-focus-marks` reads. The two input files hold the owner's words: they are working files, never a report or a
 //! fixture, and are deleted after the measurement. What it PRINTS is counts only.
 //!
 //! The store is opened as a store is (its recovery may write), so it must be a copy, never the daemon's own.
@@ -30,7 +32,7 @@ use theseus_core::store::Store;
 use theseus_core::view::select::glance::{glance, At};
 use theseus_core::view::timeline::Cursor;
 use theseus_judge::builders::{
-    route_state, InboundInput, Objective, PersonaInput, PreviousTurn, PricePeriod,
+    route_state, FocusInput, InboundInput, Objective, PersonaInput, PreviousTurn, PricePeriod,
     RestrictedModels, RouteFacts, SwitchCost, EVERYWHERE_LINES, HERE_EXCHANGES,
 };
 use theseus_judge::state::NoScrub;
@@ -409,6 +411,9 @@ pub fn run(o: Opts) -> Result<()> {
     };
     let (mut old_f, mut new_f, mut meta_f) =
         (file("old.jsonl")?, file("new.jsonl")?, file("meta.jsonl")?);
+    let (mut focus_f, mut topics_f) = (file("focus.jsonl")?, file("topics.jsonl")?);
+    // The ontology as the store holds it now: the topics' names and the exchanges' filings (issue 115).
+    let onto = theseus_core::ontology::Board::default().snapshot(&store)?;
     let mut counts: BTreeMap<&str, u64> = BTreeMap::new();
     for (at, r) in rows.into_iter().filter(|(at, _)| *at >= since) {
         let d = &r["data"];
@@ -463,6 +468,35 @@ pub fn run(o: Opts) -> Result<()> {
             .or_default() += 1;
         theseus_core::judge::inbound::focus(&mut new, read.as_ref(), seen_at);
         *counts.entry("scrubbed_values").or_default() += u64::from(scrub_new(&mut new, &scrub));
+        // A person's message (issue 115): its focus input as of the message, and each exchange's topics, for
+        // `jev-probe --replay --pack focus.v1` and then `judge-focus-marks`.
+        let task = theseus_core::task_graph::place::of_task_session(&store, session).is_some();
+        if let (Some(g), false, false) = (read.as_ref(), node.is_empty(), task) {
+            let t = theseus_core::judge::focus::topics_of(&store, &onto, g, seen_at);
+            let mut topics = t.recent;
+            for x in &mut topics {
+                let (out, k) = scrub.scrub(&x.name);
+                x.name = out;
+                *counts.entry("scrubbed_values").or_default() += u64::from(k);
+            }
+            let fi = FocusInput {
+                message: new.message.clone(),
+                place_kind: new.place_kind.clone(),
+                here: new.here.as_deref().cloned(),
+                everywhere: new.everywhere.clone(),
+                topics,
+            };
+            *counts.entry("focus_inputs").or_default() += 1;
+            if t.here.iter().chain(&t.everywhere).any(|x| !x.is_empty()) {
+                *counts.entry("focus_with_a_filed_exchange").or_default() += 1;
+            }
+            writeln!(focus_f, "{}", json!({"id": id, "input": fi}))?;
+            writeln!(
+                topics_f,
+                "{}",
+                json!({"id": id, "here": t.here, "everywhere": t.everywhere})
+            )?;
+        }
         let row = Row {
             id,
             at,
@@ -479,7 +513,13 @@ pub fn run(o: Opts) -> Result<()> {
             read.as_ref(),
         )?;
     }
-    for f in [&mut old_f, &mut new_f, &mut meta_f] {
+    for f in [
+        &mut old_f,
+        &mut new_f,
+        &mut meta_f,
+        &mut focus_f,
+        &mut topics_f,
+    ] {
         f.flush()?;
     }
     println!("{}", serde_json::to_string(&counts)?);

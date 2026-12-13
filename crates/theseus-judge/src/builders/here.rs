@@ -94,8 +94,27 @@ pub struct ElsewhereLine {
     pub did: Option<String>,
 }
 
-/// `here`'s field: a list of the place's exchanges, or a sentence saying why there are none.
-pub(super) fn here(b: &mut StateBuilder, c: &Clipper, cap: u64, i: &InboundInput) {
+/// Each shown line's focus mark (issue 115), when the route slice carries marks: `marks` is aligned with all of the
+/// input's lines, and `shown_from` is the first line shown.
+fn mark(v: &mut Value, marks: Option<&[bool]>, at: usize) {
+    if let Some(m) = marks.and_then(|m| m.get(at)) {
+        v["focus"] = json!(if *m {
+            super::IN_FOCUS
+        } else {
+            super::BACKGROUND
+        });
+    }
+}
+
+/// `here`'s field: a list of the place's exchanges, or a sentence saying why there are none. `marks` (the route
+/// slice's, issue 115) marks each shown exchange in focus or background.
+pub(super) fn here(
+    b: &mut StateBuilder,
+    c: &Clipper,
+    cap: u64,
+    i: &InboundInput,
+    marks: Option<&[bool]>,
+) {
     let Some(h) = &i.here else {
         return;
     };
@@ -103,10 +122,12 @@ pub(super) fn here(b: &mut StateBuilder, c: &Clipper, cap: u64, i: &InboundInput
         b.scalar("here", if h.unread { HERE_UNREAD } else { HERE_NONE });
         return;
     }
-    let lines = &h.lines[h.lines.len().saturating_sub(HERE_EXCHANGES)..];
+    let from = h.lines.len().saturating_sub(HERE_EXCHANGES);
+    let lines = &h.lines[from..];
     let items: Vec<Value> = lines
         .iter()
-        .map(|l| {
+        .enumerate()
+        .map(|(n, l)| {
             let mut v = json!({
                 "minutes_ago": l.minutes_ago,
                 "who": c.clip(&l.who, 40),
@@ -115,6 +136,7 @@ pub(super) fn here(b: &mut StateBuilder, c: &Clipper, cap: u64, i: &InboundInput
             if let Some(r) = &l.reply {
                 v["reply"] = json!(c.clip(r, HERE_SIDE_CHARS));
             }
+            mark(&mut v, marks, from + n);
             v
         })
         .collect();
@@ -128,15 +150,24 @@ pub(super) fn here(b: &mut StateBuilder, c: &Clipper, cap: u64, i: &InboundInput
     .cut_if("here", c.cut());
 }
 
-/// `everywhere`'s field: the other places' newest lines, oldest first; nothing when there are none.
-pub(super) fn everywhere(b: &mut StateBuilder, c: &Clipper, cap: u64, i: &InboundInput) {
+/// `everywhere`'s field: the other places' newest lines, oldest first; nothing when there are none. `marks` as
+/// [`here`]'s.
+pub(super) fn everywhere(
+    b: &mut StateBuilder,
+    c: &Clipper,
+    cap: u64,
+    i: &InboundInput,
+    marks: Option<&[bool]>,
+) {
     if i.everywhere.is_empty() {
         return;
     }
-    let lines = &i.everywhere[i.everywhere.len().saturating_sub(EVERYWHERE_LINES)..];
+    let from = i.everywhere.len().saturating_sub(EVERYWHERE_LINES);
+    let lines = &i.everywhere[from..];
     let items: Vec<Value> = lines
         .iter()
-        .map(|l| {
+        .enumerate()
+        .map(|(n, l)| {
             let mut v = json!({
                 "place": c.clip(&l.place, 80),
                 "minutes_ago": l.minutes_ago,
@@ -146,6 +177,7 @@ pub(super) fn everywhere(b: &mut StateBuilder, c: &Clipper, cap: u64, i: &Inboun
             if let Some(d) = &l.did {
                 v["did"] = json!(c.clip(d, DID_CHARS));
             }
+            mark(&mut v, marks, from + n);
             v
         })
         .collect();

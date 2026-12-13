@@ -35,8 +35,10 @@ pub const INBOUND_VERSION: u32 = 2;
 /// The three slices of the inbound input the route family reads, each its own state
 /// (module `slices`, theseus-h66v4.6). Version 2 of the route and effort slices (route.v13,
 /// effort.v2) adds `objective`, and the route slice `previous_turn`. Version 3 of the route slice (issue 101,
-/// part 2) adds `here` and `everywhere`, as `INBOUND_VERSION` 2 does.
-pub const ROUTE_SLICE_VERSION: u32 = 3;
+/// part 2) adds `here` and `everywhere`, as `INBOUND_VERSION` 2 does. Version 4 (issue 115) marks each of their
+/// exchanges `in focus` or `background`, and says what the focus judgment found (`focus`), when the input has focus
+/// marks; without them its state is version 3's, byte for byte.
+pub const ROUTE_SLICE_VERSION: u32 = 4;
 pub const EFFORT_SLICE_VERSION: u32 = 2;
 pub const WORK_SLICE_VERSION: u32 = 1;
 /// `undo.v1`'s builder (module `undo`, theseus-p5kln).
@@ -297,6 +299,11 @@ mod job;
 pub use job::{job, job_input, JobInput, JobKind};
 mod persona;
 pub use persona::{PersonaInput, ThreadNow, TurnInput, PERSONAS as PERSONA_OPTIONS};
+mod focus_marks;
+pub use focus_marks::{
+    focus_marks, FocusAnswer, FocusMarks, BACKGROUND, IN_FOCUS, SAID_MAINTAIN, SAID_NEW,
+    SAID_RESUME,
+};
 mod here;
 pub use here::{
     ElsewhereLine, HereInput, HereLine, EVERYWHERE_LINES, HERE_EXCHANGES, HERE_NONE, HERE_UNREAD,
@@ -327,6 +334,11 @@ pub struct InboundInput {
     /// with its place; left out when there are none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub everywhere: Vec<ElsewhereLine>,
+    /// The focus marks (issue 115): which of `here`'s and `everywhere`'s exchanges are in focus, from the focus
+    /// judgment's answer. Read by the route slice alone (version 4); absent when the focus answer was unsure,
+    /// late or missing, so the route state is then byte for byte what it was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub focus: Option<Box<FocusMarks>>,
     #[serde(default)]
     pub live_tasks: Vec<TaskInput>,
     /// The live threads, most recent first; left out of the state, and the
@@ -1062,7 +1074,7 @@ pub fn inbound(i: &InboundInput, cap: u64, scrub: &dyn Scrub) -> Prepared {
         b.scalar("minutes_since_last_message", m);
     }
     // HERE only: EVERYWHERE rides the route slice alone (module `here`).
-    here::here(&mut b, &c, cap, i);
+    here::here(&mut b, &c, cap, i, None);
     let task_items: Vec<Value> = tasks
         .iter()
         .map(|t| {
@@ -1809,6 +1821,7 @@ pub(crate) mod tests {
                             did: Some(big.clone()),
                         })
                         .collect(),
+                    focus: None,
                     live_tasks: (0..2_000)
                         .map(|i| TaskInput {
                             id: format!("t{i}"),

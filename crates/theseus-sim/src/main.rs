@@ -42,6 +42,7 @@ mod fake_mcp;
 mod fake_model;
 mod history;
 mod jobs;
+mod judge_focus_marks;
 mod judge_input_replay;
 mod kernel_sim;
 mod lifecycle;
@@ -206,6 +207,20 @@ enum Cmd {
         /// The 1Password service-account token file for those secrets.
         #[arg(long)]
         op_token_file: PathBuf,
+    },
+    /// A replay's route inputs marked by the daemon's focus rule (issue 115): `judge-input-replay`'s `new.jsonl`
+    /// and `topics.jsonl`, with `jev-probe --replay --pack focus.v1`'s answers, into one `--replay` input file.
+    /// Prints counts only; the file holds the owner's words (a working file, deleted after use).
+    JudgeFocusMarks {
+        /// The directory `judge-input-replay` wrote.
+        #[arg(long)]
+        replay: PathBuf,
+        /// The focus.v1 probe's output for the same ids.
+        #[arg(long)]
+        focus: PathBuf,
+        /// The marked input file to write.
+        #[arg(long)]
+        out: PathBuf,
     },
     /// A store of the owner's shape, of invented text, for the memory spike's
     /// bench (theseus-xxac7): about 1.6 chunks a node.
@@ -563,6 +578,9 @@ fn main() -> Result<()> {
             config,
             op_token_file,
         }),
+        Cmd::JudgeFocusMarks { replay, focus, out } => {
+            judge_focus_marks::main(judge_focus_marks::Opts { replay, focus, out })
+        }
         Cmd::SynthStore {
             dir,
             sessions,

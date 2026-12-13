@@ -71,9 +71,18 @@ pub(crate) async fn replay(
         }
         let v: Value = serde_json::from_str(&line).with_context(|| format!("line {}", n + 1))?;
         let id = v["id"].as_str().unwrap_or_default().to_string();
-        let input: InboundInput = serde_json::from_value(v["input"].clone())
-            .with_context(|| format!("line {}: the input", n + 1))?;
-        let prepared = prepare(&pack, &Input::Inbound(input), &NoScrub)?;
+        // focus.v1's own input (issue 115), else the inbound input every route-family pack reads.
+        let input = match pack.builder {
+            crate::pack::Builder::Focus => Input::Focus(
+                serde_json::from_value(v["input"].clone())
+                    .with_context(|| format!("line {}: the focus input", n + 1))?,
+            ),
+            _ => Input::Inbound(
+                serde_json::from_value::<InboundInput>(v["input"].clone())
+                    .with_context(|| format!("line {}: the input", n + 1))?,
+            ),
+        };
+        let prepared = prepare(&pack, &input, &NoScrub)?;
         let ask = Ask::new(
             pack.clone(),
             &prepared,
@@ -117,6 +126,11 @@ pub(crate) async fn replay(
                 }),
                 _ => json!({"id": id, "error": "not a choice"}),
             },
+            // A pack with no `model` question (focus.v1, issue 115): every choice it answered.
+            (Outcome::Answered, None) => json!({
+                "id": id, "answers": choices(&j), "cost_micros": j.cost_micros,
+                "tokens": j.state.tokens, "truncated": j.state.truncated,
+            }),
             _ => {
                 failed += 1;
                 json!({"id": id, "error": "no answer"})
@@ -129,4 +143,25 @@ pub(crate) async fn replay(
         json!({"summary": {"asked": asked, "failed": failed, "spent_micros": spent, "pack": pack.name()}})
     );
     Ok(())
+}
+
+/// Every choice a judgment answered, by question: the choice, its confidence and band, and every option's
+/// probability (ids and numbers only).
+fn choices(j: &crate::judge::Judgment) -> Value {
+    let mut out = serde_json::Map::new();
+    for a in &j.answers {
+        if let crate::client::Answer::Choice {
+            choice,
+            confidence,
+            probabilities,
+            ..
+        } = &a.answer
+        {
+            out.insert(
+                a.question.clone(),
+                json!({"choice": choice, "confidence": confidence, "band": a.band.band, "probabilities": probabilities}),
+            );
+        }
+    }
+    Value::Object(out)
 }

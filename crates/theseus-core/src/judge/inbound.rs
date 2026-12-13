@@ -72,7 +72,7 @@ pub fn reads_as_classify(pack: &str) -> bool {
 pub const OFFER_QUESTION: &str = "offer_task";
 /// ROUTE (25e), at `inbound`, in a request of its own beside the batch:
 /// live.
-/// The acting route pack: `route.v15` (issue 101, part 2, the owner's 2026-12-11 10:29: the work of this
+/// The acting route pack: `route.v16` (issue 101, part 2, the owner's 2026-12-11 10:29: the work of this
 /// conversation, `here`, first, and other places, `everywhere`, as background), with route.v14's options, bars
 /// and rules. route.v14 (the owner, 2026-12-02 15:43), where Jev chooses
 /// the model directly (`effort.v2`, `work.v1` and `split.v1` are asked beside it), live
@@ -83,7 +83,7 @@ pub const OFFER_QUESTION: &str = "offer_task";
 /// effort, and a `parent` that says an unsure answer leans up to Sonnet
 /// (`routing::model::unsure_up`). `route.v14` and earlier are retired (`pack::RETIRED`),
 /// their judgments still read, and the ladder never runs them again.
-pub const ROUTE_PACK: &str = "route.v15";
+pub const ROUTE_PACK: &str = "route.v16";
 /// DIRECTIVE (theseus-slvl.5), at `inbound`, batched with `classify.v1` and
 /// `role.v1` (no request of its own), live: asked only for the owner's own
 /// message in a place only the owner writes in (`Inbound.capture`).
@@ -115,6 +115,13 @@ pub(super) fn in_route_lane(pack: &str, family: bool) -> bool {
 }
 
 /// Whether a point's asks are the route family's: the effort pack is among them.
+/// Whether the point's route pack reads the focus marks (issue 115, `focus::route_reads`).
+fn route_reads(packs: &[(Arc<Pack>, String, PackMode)]) -> bool {
+    packs
+        .iter()
+        .any(|(p, _, _)| p.name() == ROUTE_PACK && super::focus::route_reads(p))
+}
+
 fn family_of(packs: &[(Arc<Pack>, String, PackMode)]) -> bool {
     packs.iter().any(|(p, _, _)| p.name() == EFFORT_PACK)
 }
@@ -678,8 +685,10 @@ impl JudgeService {
         packs: Vec<(Arc<Pack>, String, PackMode)>,
         msg: &Inbound,
         today: &str,
+        met: &super::focus::Met,
     ) -> Option<Ready> {
-        let mut input = self.inbound_input(msg)?;
+        let mut input = self.inbound_input(msg, met.read.as_ref())?;
+        let marked = input.focus.is_some();
         let built = self
             .built()
             .map_err(|e| tracing::warn!(error = %format!("{e:#}"), "judge: the Jev client was not built"))
@@ -753,6 +762,14 @@ impl JudgeService {
                         .collect::<Vec<_>>());
                 }
                 context["pinned"] = json!(msg.chosen.is_some());
+                // What the route read of the focus answer (issue 115): ids and numbers only.
+                if super::focus::route_reads(&pack) {
+                    context["focus"] = json!({
+                        "read": met.read.as_ref().map(|r| r.focus.as_str()),
+                        "sure": met.read.as_ref().is_some_and(|r| r.sure),
+                        "marked": marked, "waited_ms": met.waited_ms, "late": met.late,
+                    });
+                }
                 if let Some(c) = &msg.chosen {
                     context["chosen"] = json!(c);
                 }
@@ -798,8 +815,13 @@ impl JudgeService {
         })
     }
 
-    /// The `inbound` input from the session's nodes and its live tasks.
-    fn inbound_input(&self, msg: &Inbound) -> Option<InboundInput> {
+    /// The `inbound` input from the session's nodes and its live tasks, with the focus marks of `read` (issue 115)
+    /// when it gives any.
+    fn inbound_input(
+        &self,
+        msg: &Inbound,
+        read: Option<&super::focus::Read>,
+    ) -> Option<InboundInput> {
         let nodes: Vec<Node> = self
             .store
             .session_nodes(&msg.session_id)
@@ -816,7 +838,18 @@ impl JudgeService {
             .iter()
             .find(|n| n.id == msg.node_id)
             .map_or_else(theseus_protocol::now_unix_ms, |n| n.created_at_ms);
-        focus(&mut input, self.glance_of(msg).as_ref(), said_at);
+        let glance = self.glance_of(msg);
+        focus(&mut input, glance.as_ref(), said_at);
+        // The focus marks (issue 115): from the read and the topics of the very exchanges the state shows.
+        if let (Some(r), Some(g), Some(core)) = (read, glance.as_ref(), self.core()) {
+            input.focus = core
+                .runner
+                .ontology
+                .snapshot(&self.store)
+                .ok()
+                .and_then(|o| r.marks(&self.store, &o, g, said_at))
+                .map(Box::new);
+        }
         // The route facts: the clock is the daemon's, the models are the
         // session's own record (theseus-9f72b).
         let before = nodes
@@ -1002,6 +1035,7 @@ pub fn input(nodes: &[Node], msg: &Inbound, live_tasks: Vec<TaskInput>) -> Inbou
         // reads only the transcript (onto's history and replay) builds the state it always did.
         here: None,
         everywhere: Vec::new(),
+        focus: None,
         live_tasks,
         // No turn offers live threads any more (XD3); the field stays, so an
         // old state still reads.
@@ -1355,8 +1389,16 @@ async fn judge_inbound(
 ) {
     let today = spend::local_day(theseus_protocol::now_unix_ms());
     let Some(svc) = me.upgrade() else { return };
-    // focus.v1 in shadow (issue 107): asked once this point's route lane has answered (`gate`).
-    let mut gate = all.then(|| super::focus::start(&svc, &me, &msg)).flatten();
+    // focus.v1 (issue 107): in shadow, asked once this point's route lane has answered (`gate`); read by a route
+    // pack that reads the marks (issue 115), asked FIRST, and the route lane waits for it at most `FOCUS_WAIT`.
+    let reads = all && msg.chosen.is_none() && route_reads(&packs);
+    let (mut gate, first) = match reads {
+        true => (None, super::focus::start_first(&svc, &me, &msg)),
+        false => (
+            all.then(|| super::focus::start(&svc, &me, &msg)).flatten(),
+            None,
+        ),
+    };
     let own = svc.onto_own();
     let total = svc.cfg.total_secs;
     let (route_urgency, rest_urgency) = urgencies(&packs, total);
@@ -1364,7 +1406,10 @@ async fn judge_inbound(
     let (turn, brief) = (msg.turn_id.clone(), msg.text.clone());
     let to_task = charged.then(|| (msg.kernel.clone(), msg.execution_id.clone()));
     let day = today.clone();
-    let ready = tokio::task::spawn_blocking(move || svc.prepare_inbound(packs, &msg, &day))
+    drop(svc);
+    let met = super::focus::meet(first).await;
+    let Some(svc) = me.upgrade() else { return };
+    let ready = tokio::task::spawn_blocking(move || svc.prepare_inbound(packs, &msg, &day, &met))
         .await
         .ok()
         .flatten();

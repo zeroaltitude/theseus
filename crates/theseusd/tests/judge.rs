@@ -72,7 +72,7 @@ impl Rig {
             for p in [
                 "classify.v6",
                 "split.v1",
-                "route.v15",
+                "route.v16",
                 "directive.v3",
                 "onto.v2",
                 "content.v4",
@@ -155,7 +155,7 @@ fn a_start_with_the_judge_on_builds_nothing_of_it() {
             "security.v6: live (owner: decision of 2026-12-12 08:46 (issue 105): concealed reworded and told only at a higher bar, and only with risky at its confirm line, after every concealed notice of the 30 days before was labelled wrong; a new compiled version goes live on landing (docs/development.md))",
             "classify.v6: off",
             "split.v1: off",
-            "route.v15: off (the config's ceiling; on the ladder: live (owner: decision of 2026-12-11 10:29 (issue 101): the judges read this conversation first (HERE) and other places as background (EVERYWHERE), as the context system does; a new compiled version goes live on landing (docs/development.md)))",
+            "route.v16: off (the config's ceiling; on the ladder: live (owner: decision of 2026-12-12 21:57 (issue 115): the route judges the work in focus, read from the focus judgment's marks; live on landing because it passed the selection rule written before measuring (docs/design/judge-focus.md)))",
             "directive.v3: off (the config's ceiling; on the ladder: live (owner: decision of 2026-12-11 (issue 101): a question is never a standing record, and a record is kept only at 0.75 and up, asked below; a new compiled version goes live on landing (docs/development.md)))",
             "onto.v2: off",
             // The sweep's merge and split packs, live from their landing (theseus-nzzz4).

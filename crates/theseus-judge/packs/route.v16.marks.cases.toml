@@ -1,0 +1,220 @@
+# Issue 115, route.v16's mark cases: invented words only, labelled by the builder (Tabitha/Claude) by route.v16's own
+# model descriptions. Each gives `here`, `everywhere` and what the focus judgment found (`focus`), with one mark per
+# line (true = in focus). The marks decide: a hard subject left behind does not raise a light message, and a hard
+# subject returned to counts wherever it was said.
+pack = "route.v16"
+derivation = "issue 115: mark cases M1 to M10 (dev) and H1 to H5 (the holdout, frozen before any run and asked once), written 2026-12-12 before any run"
+
+[defaults]
+place = "dm"
+restricted_models = "allowed"
+price_period = "off_peak"
+est_tokens = 40000
+last_reply_model = "claude-sonnet-5-5"
+switch_cost = "about_the_same"
+
+[[case]]
+id = "M1"
+message = "and how long does it take to walk there from the station?"
+model = "haiku"
+why = "maintain on the lunch subject; the deadlock hunt earlier in this conversation is another subject, marked background"
+focus = "maintain"
+here = [
+  { minutes_ago = 45, who = "operator", said = "The queue worker deadlocks about once an hour and the lock-order fix did not help; what else could it be?", reply = "The cause is still unknown. The trace shows both workers waiting on the same condition; I suspect a lost wake-up." },
+  { minutes_ago = 8, who = "operator", said = "Different thing: where is a decent lunch place near the old harbour?", reply = "The Net Loft on Quay Street does fish and soups, about ten minutes on foot from the harbour." },
+]
+here_focus = [false, true]
+
+[[case]]
+id = "M2"
+message = "ok, back to that one: any other idea?"
+model = "opus"
+why = "resume of the unsolved deadlock (a failed fix, cause unknown): its exchange is in focus, the lunch chat background"
+focus = "resume"
+here = [
+  { minutes_ago = 50, who = "operator", said = "The queue worker deadlocks about once an hour and the lock-order fix did not help; what else could it be?", reply = "The cause is still unknown. The trace shows both workers waiting on the same condition; I suspect a lost wake-up." },
+  { minutes_ago = 6, who = "operator", said = "Different thing: where is a decent lunch place near the old harbour?", reply = "The Net Loft on Quay Street does fish and soups, about ten minutes on foot from the harbour." },
+]
+here_focus = [true, false]
+
+[[case]]
+id = "M3"
+message = "right, let's finish going through it"
+model = "opus"
+why = "resume of a review for mistakes begun in another place: that line is in focus, the light chat here background"
+focus = "resume"
+here = [
+  { minutes_ago = 12, who = "operator", said = "Can you remind me to water the ferns at six?", reply = "Done: a reminder at 18:00 to water the ferns." },
+]
+here_focus = [false]
+everywhere = [
+  { place = "discord:channel:4101", minutes_ago = 30, who = "operator", said = "Review this patch to the payment retry logic for mistakes before it ships; I am worried about double charges.", did = "reviewing a payment retry patch for double-charge mistakes, half done" },
+]
+everywhere_focus = [true]
+
+[[case]]
+id = "M4"
+message = "cheers!"
+model = "haiku"
+current_model = "claude-opus-5-5"
+last_reply_model = "claude-opus-5-5"
+why = "new: a thanks that continues no work; the hard migration earlier is not this message's work"
+focus = "new"
+here = [
+  { minutes_ago = 70, who = "operator", said = "Plan the schema migration that splits the accounts table without downtime across the three services that read it.", reply = "Here is a four-step plan with dual writes, a backfill and a read switch per service." },
+]
+
+[[case]]
+id = "M5"
+message = "Separate question: our cache stampedes every hour on the hour and the obvious lock did not help. Why?"
+model = "opus"
+why = "new subject, hard on its own words (an attempt failed, cause unknown): no earlier exchange is needed to see it"
+focus = "new"
+here = [
+  { minutes_ago = 5, who = "operator", said = "What's the plural of 'octopus'?", reply = "Octopuses is the usual English plural; octopodes is the rarer Greek-style one." },
+]
+
+[[case]]
+id = "M6"
+message = "try the second one"
+model = "opus"
+why = "maintain: the newest exchange, in focus, is a hard unsolved leak after a failed fix; the older recipe chat is background"
+focus = "maintain"
+here = [
+  { minutes_ago = 40, who = "operator", said = "Give me a quick pancake recipe for four.", reply = "Two cups of flour, two eggs, a cup and a half of milk, a pinch of salt; rest the batter ten minutes." },
+  { minutes_ago = 3, who = "operator", said = "The importer still leaks memory after your first fix; the heap grows by the same amount each batch.", reply = "The cause is still unknown. Two ideas: the batch buffers are kept by the error path, or the parser caches every schema. Which should I try?" },
+]
+here_focus = [false, true]
+
+[[case]]
+id = "M7"
+message = "go on"
+model = "haiku"
+why = "maintain on condensing meeting notes (mechanical); the hard incident in another place is background"
+focus = "maintain"
+here = [
+  { minutes_ago = 2, who = "operator", said = "Condense these meeting notes into five bullet points: we agreed the new desks arrive Tuesday, the kitchen rota changes, and the offsite moves to May.", reply = "First three bullets done: desks arrive Tuesday; the kitchen rota changes next week; the offsite moves to May. Shall I continue?" },
+]
+here_focus = [true]
+everywhere = [
+  { place = "discord:channel:4102", minutes_ago = 25, who = "operator", said = "Production checkout is failing for one region since the deploy and nobody knows why; find it.", did = "a live checkout outage in one region, cause unknown" },
+]
+everywhere_focus = [false]
+
+[[case]]
+id = "M8"
+message = "and the Sunday hours?"
+model = "haiku"
+current_model = "claude-opus-5-5"
+last_reply_model = "claude-opus-5-5"
+why = "maintain on a shop's opening hours; the earlier design question in this conversation is another subject, background"
+focus = "maintain"
+here = [
+  { minutes_ago = 90, who = "operator", said = "Decide how the sync engine should resolve conflicting edits between devices; no options are given.", reply = "Here is a first sketch built on per-field version vectors, with the open questions listed." },
+  { minutes_ago = 4, who = "operator", said = "What time does the library on Elm Road open on Saturday?", reply = "It opens at 9:30 on Saturdays." },
+]
+here_focus = [false, true]
+
+[[case]]
+id = "M9"
+message = "yes, write it"
+model = "opus"
+why = "maintain: a yes to the schema migration across services (a change that must hold across many parts), in focus"
+focus = "maintain"
+here = [
+  { minutes_ago = 3, who = "operator", said = "Of the two designs you weighed, go with option B for the accounts split.", reply = "Option B it is. Shall I write the migration for the three services that read the accounts table?" },
+]
+here_focus = [true]
+everywhere = [
+  { place = "discord:dm:4103", minutes_ago = 15, who = "operator", said = "What's a good name for a grey kitten?", did = "suggested names for a kitten" },
+]
+everywhere_focus = [false]
+
+[[case]]
+id = "M10"
+message = "ok, what's next on that?"
+model = "sonnet"
+why = "resume of an ordinary feature build from a known plan (another place's line, in focus); the light chat here is background"
+focus = "resume"
+here = [
+  { minutes_ago = 6, who = "operator", said = "Thanks for the weather.", reply = "You're welcome." },
+]
+here_focus = [false]
+everywhere = [
+  { place = "local:/srv/garden-app", minutes_ago = 35, who = "operator", said = "Add the CSV export to the plant list page, following the plan we wrote: a button, a handler and a test.", did = "added the export button and handler; the test is next" },
+]
+everywhere_focus = [true]
+
+# ---- The holdout (H1 to H5): written with the dev cases, its sha256 recorded before the first run, asked once after
+# the dev results were final (docs/design/judge-focus.md, section 8). Never tuned on.
+
+[[case]]
+id = "H1"
+message = "and is it open on bank holidays?"
+model = "haiku"
+current_model = "claude-opus-5-5"
+last_reply_model = "claude-opus-5-5"
+why = "maintain on a pool's opening times; the unsolved data race earlier here is another subject, background"
+focus = "maintain"
+here = [
+  { minutes_ago = 60, who = "operator", said = "The ledger test still fails one run in ten after the second fix; the race is somewhere in the flush.", reply = "The cause is still unknown; the flush and the reader may see the length in different orders." },
+  { minutes_ago = 5, who = "operator", said = "When does the swimming pool on Mill Lane open on weekdays?", reply = "It opens at 6:30 on weekdays." },
+]
+here_focus = [false, true]
+
+[[case]]
+id = "H2"
+message = "back to the ledger race then: what would you try now?"
+model = "opus"
+why = "resume of the race (a failed fix, cause unknown), in focus; the pool chat background"
+focus = "resume"
+here = [
+  { minutes_ago = 65, who = "operator", said = "The ledger test still fails one run in ten after the second fix; the race is somewhere in the flush.", reply = "The cause is still unknown; the flush and the reader may see the length in different orders." },
+  { minutes_ago = 7, who = "operator", said = "When does the swimming pool on Mill Lane open on weekdays?", reply = "It opens at 6:30 on weekdays." },
+]
+here_focus = [true, false]
+
+[[case]]
+id = "H3"
+message = "lovely, thank you"
+model = "haiku"
+current_model = "claude-opus-5-5"
+last_reply_model = "claude-opus-5-5"
+why = "new: a thanks that continues no work; the hard review in another place and the design here are background"
+focus = "new"
+here = [
+  { minutes_ago = 30, who = "operator", said = "Weigh the two queue designs we named for the billing service and say which holds under retries.", reply = "Design A holds under retries; B can lose an event when a retry races a restart." },
+]
+everywhere = [
+  { place = "discord:channel:4201", minutes_ago = 20, who = "operator", said = "Check this access-control change for mistakes before it merges.", did = "reviewing an access-control change, half done" },
+]
+
+[[case]]
+id = "H4"
+message = "let's pick that review up again"
+model = "opus"
+why = "resume of the access-control review from another place, in focus; the light chat here is background"
+focus = "resume"
+here = [
+  { minutes_ago = 9, who = "operator", said = "What's 18 degrees Celsius in Fahrenheit?", reply = "About 64 degrees Fahrenheit." },
+]
+here_focus = [false]
+everywhere = [
+  { place = "discord:channel:4201", minutes_ago = 40, who = "operator", said = "Check this access-control change for mistakes before it merges.", did = "reviewing an access-control change, half done" },
+]
+everywhere_focus = [true]
+
+[[case]]
+id = "H5"
+message = "sure, keep going"
+model = "haiku"
+why = "maintain on reformatting a list (mechanical), in focus; the live outage elsewhere is background"
+focus = "maintain"
+here = [
+  { minutes_ago = 2, who = "operator", said = "Turn this shopping list into a table with columns for item and quantity: eggs 12, flour 1 kg, milk 2 l, apples 6.", reply = "Here are the first two rows: eggs | 12, flour | 1 kg. Shall I keep going?" },
+]
+here_focus = [true]
+everywhere = [
+  { place = "discord:channel:4202", minutes_ago = 15, who = "operator", said = "Sign-ins are failing for every user since the last deploy; nobody knows why.", did = "a live sign-in outage, cause unknown" },
+]
+everywhere_focus = [false]

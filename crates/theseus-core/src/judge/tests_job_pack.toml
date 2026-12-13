@@ -1,7 +1,7 @@
 # A route pack that asks the `model` question, for the tests of the background
 # sites (theseus-ej6bj). A test installs this one in the acting route pack's place
-# (`JudgeService::job_pack_with`), so it carries the acting pack's version, route.v15.
-# It is route.v15's `model` question with short blocks, and nothing else.
+# (`JudgeService::job_pack_with`), so it carries the acting pack's version, route.v16.
+# It is route.v16's `model` question with short blocks, and nothing else.
 id = "route"
 version = 15
 jev_model = "jev-1.13.0"

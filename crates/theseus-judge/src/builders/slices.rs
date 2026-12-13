@@ -11,7 +11,9 @@
 //!   Since route.v13 (version 2 of the slice), also what the session is working on (`objective`) and
 //!   how its previous turn ran (`previous_turn`), so a short reply is judged by the work it continues.
 //!   Since version 3 (issue 101, part 2), the place's own newest exchanges (`here`) and other places'
-//!   (`everywhere`, background only), as the inbound state carries them (module `here`).
+//!   (`everywhere`, background only), as the inbound state carries them (module `here`). Since version 4 (issue
+//!   115), each of those exchanges marked `in focus` or `background` and the focus judgment's finding (`focus`),
+//!   when the input carries focus marks (module `focus_marks`).
 //! - **effort** (`effort.v1`, `effort.v2`): the message, the previous human message and the last reply,
 //!   and, when the session's previous turn is known, how it ran (`previous_turn`: its effort and whether
 //!   it failed: the owner's "tell the small model", 2026-11-14 13:54); since effort.v2 (version 2 of the
@@ -56,7 +58,7 @@ fn recent(b: &mut StateBuilder, cap: u64, i: &InboundInput) {
     );
 }
 
-/// The route pack's state (`route.v10` to `route.v15`).
+/// The route pack's state (`route.v10` to `route.v16`).
 pub fn route(i: &InboundInput, cap: u64, scrub: &dyn Scrub) -> Prepared {
     let c = Clipper::new(scrub);
     let clip = |s: &str, n: usize| clip_with(scrub, s, n);
@@ -67,8 +69,14 @@ pub fn route(i: &InboundInput, cap: u64, scrub: &dyn Scrub) -> Prepared {
         .scalar("place_kind", c.clip(&i.place_kind, 40))
         .cut_if("place_kind", c.cut());
     recent(&mut b, cap, i);
-    here::here(&mut b, &c, cap, i);
-    here::everywhere(&mut b, &c, cap, i);
+    // The focus marks (issue 115): what the focus judgment found, and each exchange in focus or background.
+    let marks = i.focus.as_deref();
+    if let Some(m) = marks {
+        b.scalar("focus", c.clip(&m.said, 200))
+            .cut_if("focus", c.cut());
+    }
+    here::here(&mut b, &c, cap, i, marks.map(|m| m.here.as_slice()));
+    here::everywhere(&mut b, &c, cap, i, marks.map(|m| m.everywhere.as_slice()));
     if i.in_thread {
         b.scalar("in_thread", true);
     }

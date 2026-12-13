@@ -1,4 +1,7 @@
-# VERSION 8 (2026-12-11, route.v15; issue 101, part 2). The file declares `route.v15`, which offers route.v14's options:
+# VERSION 9 (2026-12-12, route.v16; issue 115). The file declares `route.v16`, which offers route.v15's options; no case,
+# label, effort or `must` moved. route.v16's own mark cases (the focus judgment's marks on `here` and `everywhere`) were
+# measured beside this file and are described in `docs/design/judge-focus.md`, section 8.
+# VERSION 8 (2026-12-11, route.v15; issue 101, part 2). The file declared `route.v15`, which offers route.v14's options:
 # no case, label, effort or `must` of VERSION 7 moved. Added: the focus cases (`F` ids), each with a `here` (this place's
 # own exchanges) and an `everywhere` (other places'), invented words only, testing that the work of THIS conversation
 # decides and other places are background. They are graded beside the others (`model`), none is `must`.
@@ -112,7 +115,7 @@
 # denominator. `model` and `effort` are 80% of the replay's own 62, rounded up, with no credit for W39 or W40. W26 and W27 (cyber and biology topics, Sonnet) rest on the ordinary rule only: the Fable
 # block does not name them, by the owner's edit of 2026-10-29 22:46. A miss on either is a finding about the
 # table's text, never a reason to edit the case. (VERSION 6: the owner moved W26 to Opus, 2026-12-02; W27 stays.)
-pack = "route.v15"
+pack = "route.v16"
 also = ["effort.v2"]
 derivation = "design §4.1 (L1 to L20, the owner's 2026-10-26 labels by the mapping rule) and §4.2 (W1 to W38)"
 

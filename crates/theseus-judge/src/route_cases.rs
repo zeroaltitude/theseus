@@ -77,6 +77,9 @@ use crate::state::{NoScrub, Scrub};
 
 /// The test set, as the pack's directory holds it.
 pub const V10: &str = include_str!("../packs/route.v10.cases.toml");
+/// route.v16's mark cases (issue 115): `here` and `everywhere` with the focus judgment's marks, ten dev cases and the
+/// five-case holdout, measured once before route.v16 went live (`docs/design/judge-focus.md`, section 8).
+pub const MARKS: &str = include_str!("../packs/route.v16.marks.cases.toml");
 
 /// The work set and the split set, as the pack's directory holds them.
 pub const WORK: &str = include_str!("../packs/work.v1.cases.toml");
@@ -177,6 +180,9 @@ pub struct CaseState {
     pub here: Option<Vec<crate::builders::HereLine>>,
     /// EVERYWHERE: other places' exchanges, oldest first.
     pub everywhere: Vec<crate::builders::ElsewhereLine>,
+    /// The focus marks (issue 115; the mark cases): which of `here` and `everywhere` are in focus, and what the
+    /// focus judgment found. `None` (every case before them) builds the state those cases always had.
+    pub focus: Option<crate::builders::FocusMarks>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -239,6 +245,12 @@ struct FileCase {
     here: Option<Vec<crate::builders::HereLine>>,
     #[serde(default)]
     everywhere: Vec<crate::builders::ElsewhereLine>,
+    /// The focus judgment's finding for a mark case (issue 115): `new`, `maintain` or `resume`.
+    focus: Option<String>,
+    /// With `focus`: each `here` line's mark, oldest first (true is in focus); `new` needs none.
+    here_focus: Option<Vec<bool>>,
+    /// With `focus`: each `everywhere` line's mark, oldest first; `new` needs none.
+    everywhere_focus: Option<Vec<bool>>,
     model: Option<String>,
     effort: Option<String>,
     work: Option<String>,
@@ -427,7 +439,52 @@ fn state_of(c: &FileCase, d: &FileDefaults) -> Result<CaseState, String> {
             .collect(),
         here: c.here.clone(),
         everywhere: c.everywhere.clone(),
+        focus: marks_of(c)?,
     })
+}
+
+/// A mark case's focus marks (issue 115): the finding's own words, and one mark per line, checked against the
+/// lines; a `new` finding marks every line background. None for a case with no `focus`.
+fn marks_of(c: &FileCase) -> Result<Option<crate::builders::FocusMarks>, String> {
+    use crate::builders::{SAID_MAINTAIN, SAID_NEW, SAID_RESUME};
+    let Some(f) = &c.focus else {
+        if c.here_focus.is_some() || c.everywhere_focus.is_some() {
+            return Err(format!("{}: marks without a `focus`", c.id));
+        }
+        return Ok(None);
+    };
+    let said = match f.as_str() {
+        "new" => SAID_NEW,
+        "maintain" => SAID_MAINTAIN,
+        "resume" => SAID_RESUME,
+        other => {
+            return Err(format!(
+                "{}: focus is {other:?}, not new, maintain or resume",
+                c.id
+            ))
+        }
+    };
+    let lines = c.here.as_ref().map_or(0, Vec::len);
+    let none = f == "new";
+    let here = c.here_focus.clone().unwrap_or_else(|| vec![false; lines]);
+    let everywhere = c
+        .everywhere_focus
+        .clone()
+        .unwrap_or_else(|| vec![false; c.everywhere.len()]);
+    if here.len() != lines || everywhere.len() != c.everywhere.len() {
+        return Err(format!(
+            "{}: a mark for each line of here and everywhere",
+            c.id
+        ));
+    }
+    if none && here.iter().chain(&everywhere).any(|m| *m) {
+        return Err(format!("{}: a new subject marks nothing in focus", c.id));
+    }
+    Ok(Some(crate::builders::FocusMarks {
+        said: said.into(),
+        here,
+        everywhere,
+    }))
 }
 
 /// The pack a cases file says it is written for, before any pack is loaded:
@@ -463,6 +520,7 @@ fn read_as(written: &str, pack: &str) -> bool {
             "route.v13",
             "route.v14",
             "route.v15",
+            "route.v16",
         ],
         &["effort.v1", "effort.v2"],
     ];
@@ -570,6 +628,7 @@ pub fn input(case: &Case) -> crate::builders::InboundInput {
         }));
     }
     input.everywhere = s.everywhere.clone();
+    input.focus = s.focus.clone().map(Box::new);
     input
 }
 

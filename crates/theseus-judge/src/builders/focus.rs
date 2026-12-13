@@ -69,11 +69,11 @@ pub fn focus(i: &FocusInput, cap: u64, scrub: &dyn Scrub) -> Prepared {
         ..InboundInput::default()
     };
     if i.here.is_some() {
-        here::here(&mut b, &c, cap, &blocks);
+        here::here(&mut b, &c, cap, &blocks, None);
     } else {
         b.scalar("here", HERE_NONE);
     }
-    here::everywhere(&mut b, &c, cap, &blocks);
+    here::everywhere(&mut b, &c, cap, &blocks, None);
     if !topics.is_empty() {
         let items: Vec<Value> = topics
             .iter()
