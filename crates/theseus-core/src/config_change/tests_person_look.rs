@@ -341,9 +341,14 @@ async fn jevs_evidence_is_quoted_as_text_from_outside() {
         "{text}"
     );
     assert!(outside);
-    // The proposals list keys that row `name:wren halloway` (issue 117): passed as an id, it reads the same.
+    // The proposals list keys that row `name:wren halloway` (issue 117): passed as an id, it reads as that name.
     let (_, by_key, _) = look(&r, json!({"what": ["person"], "id": "name:wren halloway"})).await;
-    assert_eq!(by_key, text, "the list's key is the name");
+    let (_, folded, _) = look(&r, json!({"what": ["person"], "name": "wren halloway"})).await;
+    assert_eq!(by_key, folded, "the list's key is the name");
+    assert!(
+        by_key.contains("\"Wren: I own the mooring survey\""),
+        "{by_key}"
+    );
 }
 
 /// `standing`, as the CLI look reads it: the owner's records and open asks, each text one quoted line.
