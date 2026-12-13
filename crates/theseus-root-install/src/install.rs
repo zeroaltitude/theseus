@@ -7,10 +7,20 @@ use std::os::fd::{AsRawFd, OwnedFd, RawFd};
 use crate::stage::{
     copy_program, ctx, is_dir, is_file, open_stage, open_trusted, require_programs,
 };
-use crate::{refuse, stamp, sys, Config, Outcome, Refusal, MAX_BUILDS, PROGRAMS};
+use crate::{prune, refuse, stamp, sys, Config, Outcome, Refusal, PROGRAMS};
 
-/// Install `commit`: one directory, `<lib dir>/<first eight digits>`, or a refusal that changed nothing.
+/// Install `commit`: one directory, `<lib dir>/<first eight digits>`, or a refusal that changed nothing but the old
+/// builds it removed to make room ([`prune::make_room`]).
+#[cfg(test)]
 pub(crate) fn install(cfg: &Config, commit: &str) -> Result<Outcome, Refusal> {
+    install_pruning(cfg, commit).map(|(o, _)| o)
+}
+
+/// [`install`], and the old builds removed to make room for it, oldest first.
+pub(crate) fn install_pruning(
+    cfg: &Config,
+    commit: &str,
+) -> Result<(Outcome, prune::Removed), Refusal> {
     if cfg.real && sys::euid() != 0 {
         return refuse("it must run as root, through its sudoers rule");
     }
@@ -25,29 +35,19 @@ pub(crate) fn install(cfg: &Config, commit: &str) -> Result<Outcome, Refusal> {
         "looking for the build's directory",
     )?
     .is_some();
-    if !exists {
-        let builds = ctx(sys::list(lib.as_raw_fd()), "listing the program directory")?
-            .iter()
-            .filter(|n| {
-                n.len() == 8
-                    && n.bytes()
-                        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-            })
-            .count();
-        if builds >= MAX_BUILDS {
-            return refuse(format!(
-                "{} already holds {builds} builds (at most {MAX_BUILDS}): the administrator removes old ones",
-                cfg.lib_dir.display()
-            ));
-        }
-    }
     sweep_stale(lib.as_raw_fd());
     let temp = format!(".install-{c8}-{}", std::process::id());
     ctx(
         sys::mkdirat(lib.as_raw_fd(), &temp, 0o700),
         "making the temporary directory",
     )?;
-    let outcome = publish(cfg, commit, (&stage, stage_uid), &lib, &temp, &target);
+    let outcome = publish(
+        cfg,
+        commit,
+        (&stage, stage_uid),
+        &lib,
+        (&temp, &target, !exists),
+    );
     // Whatever happened, the temporary directory is this run's own, and is gone (a rename took it, or it is removed).
     remove_temp(lib.as_raw_fd(), &temp);
     outcome
@@ -58,9 +58,8 @@ fn publish(
     commit: &str,
     (stage, stage_uid): (&OwnedFd, u32),
     lib: &OwnedFd,
-    temp: &str,
-    target: &std::path::Path,
-) -> Result<Outcome, Refusal> {
+    (temp, target, room): (&str, &std::path::Path, bool),
+) -> Result<(Outcome, prune::Removed), Refusal> {
     let c8 = &commit[..8];
     let tmp = ctx(
         sys::openat(
@@ -90,17 +89,23 @@ fn publish(
         "setting the directory's mode",
     )?;
     ctx(sys::fsync(tmp.as_raw_fd()), "syncing the directory")?;
+    // Room for one more, made only now that the copy is checked, by removing the helper's own oldest builds (issue
+    // 114): a refusal when none is safe to remove. A build already there needs no room.
+    let removed = match room {
+        true => prune::make_room(cfg, lib.as_raw_fd(), c8)?,
+        false => Vec::new(),
+    };
     match sys::rename_noreplace(lib.as_raw_fd(), temp, c8) {
         Ok(()) => {
             ctx(sys::fsync(lib.as_raw_fd()), "syncing the program directory")?;
-            Ok(Outcome::Installed(target.to_path_buf()))
+            Ok((Outcome::Installed(target.to_path_buf()), removed))
         }
         Err(e)
             if e.raw_os_error() == Some(libc::EEXIST)
                 || e.raw_os_error() == Some(libc::ENOTEMPTY) =>
         {
             same_as_copy(cfg, lib.as_raw_fd(), c8, tmp.as_raw_fd())?;
-            Ok(Outcome::Already(target.to_path_buf()))
+            Ok((Outcome::Already(target.to_path_buf()), removed))
         }
         Err(e) => refuse(format!("renaming it into place: {e}")),
     }

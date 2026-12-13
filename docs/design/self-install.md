@@ -64,8 +64,14 @@ owner can now do, and the limits on each:
 1. Put root-owned, mode 0755 executables in `/usr/local/lib/theseus/<commit8>/`. They are inert unless something runs
    them: **nothing on the machine may run a program from that directory as root or as another user** (the
    administrator's own checklist says so). The helper sets no setuid bit and no other mode.
-2. Fill the disk under `/usr/local/lib/theseus`. The helper refuses a build over a count of 20 directories there
-   (`MAX_BUILDS`); the administrator prunes old ones by hand.
+2. Fill the disk under `/usr/local/lib/theseus`. The count of build directories there is held at 20 (`MAX_BUILDS`).
+   At the limit the helper removes its own oldest builds first (issue 114): never a build a running process executes
+   (read from `/proc/<pid>/exe`), never the rollback (the newest installed before the newest running one; with none
+   running, the two newest), never the one being installed, and only a directory it could have made (an eight-hex
+   name, opened with no link followed, root's, 0755, holding exactly the four programs, each a root-owned regular
+   file). Oldest is by the directory's change time, which only root can move. The room is made only after the new
+   copy is checked, so a refused copy removes nothing. It refuses only when nothing is safe to remove, and its words
+   offer no way around it. The process list only ever makes it keep more.
 3. Choose the directory's name by its commit: only the first eight hex digits of a commit it names. An existing
    directory is never overwritten, so it cannot replace a build the unit already names.
 

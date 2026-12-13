@@ -8,10 +8,10 @@ use std::path::{Path, PathBuf};
 
 use crate::{parse_args, run, Config, Outcome, Refusal, MAX_BUILDS, PROGRAMS};
 
-const COMMIT: &str = "0123456789abcdef0123456789abcdef01234567";
+pub(crate) const COMMIT: &str = "0123456789abcdef0123456789abcdef01234567";
 const OTHER: &str = "fedcba9876543210fedcba9876543210fedcba98";
 
-fn mode(p: &Path, m: u32) {
+pub(crate) fn mode(p: &Path, m: u32) {
     std::fs::set_permissions(p, std::fs::Permissions::from_mode(m)).unwrap();
 }
 
@@ -25,14 +25,14 @@ fn program(name: &str, commit: &str) -> Vec<u8> {
     b
 }
 
-struct Rig {
+pub(crate) struct Rig {
     _dir: tempfile::TempDir,
-    cfg: Config,
+    pub(crate) cfg: Config,
 }
 
 impl Rig {
     /// An anchor, a staging directory with the four programs of `COMMIT`, and an empty program directory.
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().canonicalize().unwrap();
         mode(&root, 0o755);
@@ -43,9 +43,12 @@ impl Rig {
             mode(d, 0o755);
         }
         mode(&stage_parent.join("stage"), 0o700);
+        // An empty process list of the test's own: no build runs until a test says one does.
+        std::fs::create_dir(root.join("proc")).unwrap();
         let cfg = Config {
             stage: stage_parent.join("stage"),
             lib_dir: lib,
+            proc_dir: root.join("proc"),
             anchor: root,
             trusted_uid: std::fs::metadata(dir.path()).unwrap().uid(),
             real: false,
@@ -61,7 +64,7 @@ impl Rig {
         }
     }
 
-    fn run(&self, commit: &str) -> (i32, Vec<String>) {
+    pub(crate) fn run(&self, commit: &str) -> (i32, Vec<String>) {
         let mut lines = Vec::new();
         let code = run(&self.cfg, &[commit.into()], &mut |l| {
             lines.push(l.to_string())
@@ -69,14 +72,14 @@ impl Rig {
         (code, lines)
     }
 
-    fn refused(&self, commit: &str) -> String {
+    pub(crate) fn refused(&self, commit: &str) -> String {
         let (code, lines) = self.run(commit);
         assert_eq!(code, 1, "{lines:?}");
         assert_eq!(lines.len(), 1, "one line for a refusal: {lines:?}");
         lines.into_iter().next().unwrap()
     }
 
-    fn lib_entries(&self) -> Vec<String> {
+    pub(crate) fn lib_entries(&self) -> Vec<String> {
         let mut v: Vec<String> = std::fs::read_dir(&self.cfg.lib_dir)
             .unwrap()
             .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
@@ -85,7 +88,7 @@ impl Rig {
         v
     }
 
-    fn install(&self) -> Outcome {
+    pub(crate) fn install(&self) -> Outcome {
         crate::install::install(&self.cfg, COMMIT).unwrap()
     }
 }
@@ -355,6 +358,7 @@ fn the_real_configuration_is_the_one_with_the_real_paths_and_the_checks_on() {
     );
     assert_eq!(c.lib_dir, PathBuf::from("/usr/local/lib/theseus"));
     assert_eq!(c.anchor, PathBuf::from("/"));
+    assert_eq!(c.proc_dir, PathBuf::from("/proc"));
     assert_eq!((c.trusted_uid, c.real), (0, true));
 }
 

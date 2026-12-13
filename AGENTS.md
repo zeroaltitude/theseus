@@ -182,8 +182,8 @@ Each traces to the Part III item that taught it.
 ## The workflow
 
 - **The main tree and the lanes.** The main working tree stays on `main` and nobody develops in it. Work runs in
-  lanes, each issue's work in its own:
-  - a worktree outside the main tree, on `fix/<slug>`, `feat/<slug>` or `docs/<slug>`, from a fresh `origin/main`;
+  lanes, a batch of issues bundled in one by default:
+  - a worktree outside the main tree, on `bundle/<build>` (or `fix/`, `feat/`, `docs/<slug>`), from a fresh `origin/main`;
   - with its own build directory, never the main tree's `target/` (a shared one poisons both): its own `target/`, or
     its own `CARGO_TARGET_DIR` with a `target` symlink, since the gate runs `target/debug/theseus-sim`;
   - inside its own crate or directory. Shared files change only at a land: `scripts/gate.sh`, `deny.toml`,

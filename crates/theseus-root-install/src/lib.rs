@@ -11,11 +11,14 @@
 //! - **One directory is written**, by a temporary directory beside it and a rename that never replaces.
 
 mod install;
+mod prune;
 mod stage;
 pub mod stamp;
 mod sys;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_prune;
 
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -23,8 +26,9 @@ use std::path::PathBuf;
 /// The programs an install holds, and the only names the staging directory may hold: what `scripts/build.sh
 /// --installed` lists (a test in `theseus-core` holds the lists together).
 pub const PROGRAMS: [&str; 4] = ["theseusd", "theseus", "theseus-tui", "theseus-index"];
-/// The most build directories `/usr/local/lib/theseus` may hold before the helper refuses another: the owner's account
-/// can ask it, so the disk it can fill is bounded here, and the administrator prunes old ones.
+/// The most build directories `/usr/local/lib/theseus` may hold: the owner's account can ask the helper, so the disk it
+/// can fill is bounded here. At the limit the helper removes its own oldest builds first, never the running one, its
+/// rollback or the one being installed (issue 114), and refuses only when none of the rest is safe to remove.
 pub const MAX_BUILDS: usize = 20;
 /// The largest a program may be, in bytes.
 pub const MAX_PROGRAM: u64 = 1 << 30;
@@ -40,6 +44,8 @@ pub struct Config {
     pub anchor: PathBuf,
     /// The uid that must own every directory on a walk and every result.
     pub trusted_uid: u32,
+    /// The process list, read to find the builds that run (`<pid>/exe`), which are never removed (issue 114).
+    pub proc_dir: PathBuf,
     /// The real program: it must run as root, hands its results to root, and requires the staging directory to belong
     /// to someone else.
     pub real: bool,
@@ -53,6 +59,7 @@ impl Config {
             lib_dir: "/usr/local/lib/theseus".into(),
             anchor: "/".into(),
             trusted_uid: 0,
+            proc_dir: "/proc".into(),
             real: true,
         }
     }
@@ -111,12 +118,19 @@ pub fn run(cfg: &Config, args: &[OsString], log: &mut dyn FnMut(&str)) -> i32 {
             return 1;
         }
     };
-    match install::install(cfg, &asked) {
-        Ok(Outcome::Installed(dir)) => {
-            log(&format!("installed {asked} in {}", dir.display()));
+    match install::install_pruning(cfg, &asked) {
+        Ok((Outcome::Installed(dir), removed)) => {
+            let room = match removed.is_empty() {
+                true => String::new(),
+                false => format!(
+                    ", after removing the oldest builds to make room: {}",
+                    removed.join(", ")
+                ),
+            };
+            log(&format!("installed {asked} in {}{room}", dir.display()));
             0
         }
-        Ok(Outcome::Already(dir)) => {
+        Ok((Outcome::Already(dir), _)) => {
             log(&format!(
                 "already installed: {asked} is in {} with the same content, nothing changed",
                 dir.display()

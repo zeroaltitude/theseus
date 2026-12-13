@@ -29,6 +29,14 @@ use crate::rsi::join::{blocking, git, remote_of, rows_of};
 use crate::turn::OPERATOR;
 use theseus_protocol::LedgerKind;
 
+/// How a failed install begins when the helper itself refused (issue 114).
+pub(crate) const HELPER_REFUSED: &str = "the helper refused: ";
+
+/// What a helper's refusal is told instead of a way around it (issue 114): the helper is the one way in.
+pub(crate) const HELPER_REFUSAL_WORDS: &str =
+    "The helper is the one way a build goes in, so no other way is offered: what it said is for the administrator \
+     to put right, and the next joined change installs as usual.";
+
 /// What an install is for: the commit, why, where it was built, and who said yes.
 #[derive(Debug, Clone)]
 pub(crate) struct Go {
@@ -260,7 +268,11 @@ impl Core {
                 json!({"new_program": program_of(&go.merge)}),
             ),
             Err(why) => {
-                let step = self.root_hand_step(&go.merge, &go.old_program);
+                // A refusal by the helper is its own to give (issue 114): no way around it is offered.
+                let refused = why.starts_with(HELPER_REFUSED);
+                let step = (!refused)
+                    .then(|| self.root_hand_step(&go.merge, &go.old_program))
+                    .flatten();
                 self.root_row(
                     "failed",
                     &go.merge,
@@ -272,7 +284,10 @@ impl Core {
                     "The change Theseus joined ({what}, {c8}) is not what the service runs: the install did not take, and \
                      {why}. Nothing it runs has changed: the service runs the build it ran before. {by_hand}",
                     what = go.what,
-                    by_hand = hand_words(step.as_deref()),
+                    by_hand = match refused {
+                        true => HELPER_REFUSAL_WORDS.to_string(),
+                        false => hand_words(step.as_deref()),
+                    },
                 ));
             }
         }
@@ -378,7 +393,7 @@ impl Core {
         if let Err(e) = blocking(move || helper.unstage()).await {
             tracing::warn!(error = %format!("{e:#}"), "self-install: the staging directory was not emptied");
         }
-        let said = said.map_err(|e| format!("the helper refused: {e:#}"))?;
+        let said = said.map_err(|e| format!("{HELPER_REFUSED}{e:#}"))?;
         self.root_row(
             "helper",
             &go.merge,

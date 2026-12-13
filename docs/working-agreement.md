@@ -85,12 +85,19 @@ self loop* is Theseus building its own `self/*` branches (see [Self-improvement]
 - **The main working tree is the install tree. Nobody develops in it.** It stays on `main`, clean, equal to
   `origin/main`. Never check out another branch there (a hook puts it back), and never build a release there while
   something else edits it.
+- **Coding work is bundled by default** (the owner, 2026-12-12): one batch of issues is one branch, written by one
+  agent at a time, with one signed commit or more per issue, so a stuck item can be reverted out without holding the
+  rest. While writing, run each item's targeted tests and clippy. Before landing, run the whole suite of every crate
+  whose behaviour changed, then **one full gate, one review pass (commit by commit), one build and one install** for
+  the batch. Commit after each item, so a worker cut off loses little and a fresh one continues on the same branch.
+  The keel findings are listed once, when the branch is final, for one signature. A live breakage is the exception:
+  it goes alone. A bundle's branch is `bundle/<build>`; it lands as a train of one (§8).
 - **A lane is a worktree of your own, outside the main tree**, on a branch of your own, with its own build directory:
   the worktree's own `target/`, or a `CARGO_TARGET_DIR` of its own with a `target` symlink to it (the gate runs
   `target/debug/theseus-sim` by a relative path). A shared target directory poisons both trees.
 - **Branch names** follow the issue's label: `fix/<slug>` for a bug, `feat/<slug>` for a feature or enhancement
   (a new pack version included, unless it fixes a wrong judgment), `docs/<slug>` for docs,
-  `land/train-<date>` for a land train's integration branch. Theseus's own branches are `self/<date>-<slug>`, and
+  `bundle/<build>` for a bundle, `land/train-<date>` for a land train's integration branch. Theseus's own branches are `self/<date>-<slug>`, and
   cloud sessions use `cloud/<date>-<slug>`. Name the issue in each commit subject, `(issue N)`.
 - **Branch from a fresh `origin/main`.** Fetch first: the self loop lands on `main` by itself, several times a day.
 - **Check the namespace before you start.** Another session may already hold the work. Look for an open branch, a
@@ -250,6 +257,9 @@ The keel is what no agent, Theseus included, may erode alone. `scripts/keel-guar
 - **Ready, then stop.** A builder whose review is complete and whose lane gate is green writes its report, tells the
   coordinator the branch and commit, and stops. It never merges to `main`, pushes `main`, installs or restarts
   anything.
+- **A bundle lands as a train of one**: its branch is already the one merge, so the steps below run on it directly
+  (keel, precheck and scrub; the full gate on the worker machine and the x86 part; `origin/main` merged in again if it
+  moved; fast-forward; one release build).
 - **A land train**: several ready branches as **one merge, one main gate, one build**. The coordinator chooses the
   branches and their order (a branch others build on goes first) and writes them in the finisher's brief.
   1. A new branch `land/train-<date>` from a fresh `origin/main`. Each ready branch merged in, signed, `--no-ff`, in a
@@ -387,6 +397,8 @@ history. Correct it where you meet it.
   the owner's go, one per train, sequenced with the Theseus agent.
 - **Lanes named `lane/<name>` under a shared worktrees directory, joined one at a time under join locks timed to the
   clock**: branches are `fix/`, `feat/` or `docs/` in worktrees of their own, and land in trains.
+- **A branch per issue, merged by a land train** (retired 2026-12-12): coding work is bundled by default, one branch
+  for a batch of issues ([§3](#3-branches-lanes-and-worktrees)). A train still joins branches that exist apart.
 - **The full suite or every build on the workstation**: heavy work goes to the worker machine.
 - **"Every step adds a Part III item and moves the status page's Updated line"**: Part III runs to the spec's v0.92.
   Since the move to issues, a step's record is its issue and its design note under `docs/design/`. The spec is
@@ -399,7 +411,8 @@ history. Correct it where you meet it.
 1. Read the root `AGENTS.md`, this page, and the `AGENTS.md` of each directory you will touch.
 2. Find the issue. Read its body and every comment: the owner's decisions are there. Check the namespace
    ([§3](#3-branches-lanes-and-worktrees)), then set both statuses to In progress and read them back.
-3. `git fetch`. Make a worktree on `fix/<slug>` (or `feat/`, `docs/`) from `origin/main`, with its own build directory.
+3. `git fetch`. Make a worktree on the batch's `bundle/<build>` (or, alone, `fix/<slug>`, `feat/`, `docs/`) from
+   `origin/main`, with its own build directory.
 4. Write the failing test, make the fix, plant the revert. Run the precheck and the keel guard, and commit signed with
    `(issue N)`.
 5. Send the committed ref to the worker machine and run the targeted tests there through `scripts/routine-test.sh`.

@@ -678,10 +678,11 @@ async fn a_helper_that_fails_leaves_everything_as_it_was() {
         t.r.core.root_pending().is_none(),
         "no marker: nothing started"
     );
-    assert!(t
-        .notices()
-        .join("\n")
-        .contains("Nothing it runs has changed"));
+    let told = t.notices().join("\n");
+    assert!(told.contains("Nothing it runs has changed"));
+    // The helper's refusal is its own to give: no way around it is offered (issue 114).
+    assert!(!told.contains("To install it by hand"), "{told}");
+    assert!(told.contains("the one way a build goes in"), "{told}");
 }
 
 /// A restart that cannot be started puts the unit back, and ends the install.
