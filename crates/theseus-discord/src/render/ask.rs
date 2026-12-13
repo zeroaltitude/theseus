@@ -153,6 +153,7 @@ fn risk_mark(risk: &str) -> &'static str {
         "network" => "🌐",
         "spends" => "💲",
         "touches secrets" => "🔑",
+        "touches Theseus's own state" => "🔒",
         _ => "▫️",
     }
 }

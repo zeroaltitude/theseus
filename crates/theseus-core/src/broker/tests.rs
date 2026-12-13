@@ -190,7 +190,8 @@ async fn an_unresolved_secret_is_waited_for_then_withheld() {
 
 /// A secret's posture holds the call to it: the gate gets the strictest
 /// posture and its setting, and a spawn at a looser posture than the
-/// secret's withholds it.
+/// secret's withholds it. A secret's `approve` is read as notify (issue 116:
+/// a granted key tells and never asks), so the call given it runs at notify.
 #[tokio::test]
 async fn a_secrets_posture_is_the_least_a_call_given_it_runs_at() {
     let b = bin(&["gh"]);
@@ -211,8 +212,9 @@ async fn a_secrets_posture_is_the_least_a_call_given_it_runs_at() {
     assert_eq!(
         br.need(&grants),
         Some((
-            Posture::Approve,
-            "[broker.secrets.github_token] posture = approve".into()
+            Posture::Notify,
+            "[broker.secrets.github_token] posture = approve, read as notify: a key tells and never asks"
+                .into()
         ))
     );
     let j = br
@@ -221,21 +223,21 @@ async fn a_secrets_posture_is_the_least_a_call_given_it_runs_at() {
             &[],
             b.path(),
             Some(&path),
-            Posture::Notify,
+            Posture::Open,
         )
         .await;
     assert!(j.env.is_empty());
     assert!(j
         .note()
         .unwrap()
-        .contains("github_token's posture is approve, and this call ran at notify"));
+        .contains("github_token's posture is notify, and this call ran at open"));
     let j = br
         .for_job(
             &argv(&["gh", "api"]),
             &[],
             b.path(),
             Some(&path),
-            Posture::Approve,
+            Posture::Notify,
         )
         .await;
     assert_eq!(j.env.len(), 1);

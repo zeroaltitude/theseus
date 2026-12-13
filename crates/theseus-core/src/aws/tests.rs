@@ -823,6 +823,7 @@ fn policy_aws_gives_each_call_its_posture() {
         aws: aws.iter().map(|(k, p)| (k.to_string(), *p)).collect(),
         confirmer: "operator".into(),
         floor_paths: vec![],
+        keys: vec![],
         prompt: Default::default(),
         private_addresses: Default::default(),
     };

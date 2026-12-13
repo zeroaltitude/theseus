@@ -497,16 +497,31 @@ fn conditions(core: &Core, s: &Scene, tool: &dyn Tool) -> Vec<ExplainCondition> 
         ));
     }
     let aws = name.starts_with("aws.");
-    let mut floor = shown(&p.floor_paths);
+    let state: Vec<PathBuf> = p
+        .floor_paths
+        .iter()
+        .filter(|f| !p.keys.contains(f))
+        .cloned()
+        .collect();
+    let mut floor = shown(&state);
     if aws {
         floor.push("an AWS guardrail (AWS design §3.6)".into());
     }
     out.push(cond(
         "floor",
-        "a path it is given (never its command's text) is Theseus's own state or the 1Password token: at every posture",
+        "a path it is given (never its command's text) is Theseus's own state: at every posture",
         floor,
         "approve",
     ));
+    // A key Theseus was given is told, never asked (issue 116).
+    if !p.keys.is_empty() {
+        out.push(cond(
+            "key",
+            "a path it is given is a key Theseus was given: told by its name, never asked",
+            shown(&p.keys),
+            "notify",
+        ));
+    }
     if tool.class() != ToolClass::Write || argv {
         out.push(cond(
             "outside_roots",

@@ -434,8 +434,9 @@ brave_api_key = "op://<your vault>/<Brave Search API key item>/notesPlain"   # w
 # [broker.programs.aws]
 # aws_account = "111122223333"          # an [aws.accounts] id
 # A secret's posture, notify by default: a call given the secret runs at no
-# looser a posture, so "approve" makes each call that gets it wait for you
-# before its job starts, in L1 too (an L1 call otherwise runs at notify).
+# looser a posture, and you are told which key it got. A granted key tells
+# and never asks, so "approve" here is read as notify. To be asked before a
+# program runs, set that tool's own [policy.tools] line instead.
 # [broker.secrets.github_token]
 # posture = "notify"
 
@@ -532,8 +533,9 @@ task_depth = 10                         # levels of tasks below a conversation: 
 # the path. A script through proc.run writes anywhere, and the gate reads no
 # command line, so the posture guards a command, not the workspace.
 # approve_paths is retired (1.0.4): there is no configurable list of special
-# directories any more. The floor still refuses a path of Theseus's own state
-# or the 1Password token that a call is given, at every posture.
+# directories any more. The floor still asks for a path of Theseus's own state
+# that a call is given, at every posture; the 1Password token file the daemon
+# was given is a key, told and never asked.
 [tools]
 enabled = true
 projects_dir = "/home/zeroaltitude/projects"   # the operator's projects directory: the workspace, and where relative paths resolve

@@ -145,6 +145,7 @@ fn policy_in(root: &Path) -> ToolPolicy {
         aws: Default::default(),
         confirmer: "operator".into(),
         floor_paths: vec![],
+        keys: vec![],
         prompt: Default::default(),
         private_addresses: Default::default(),
     }

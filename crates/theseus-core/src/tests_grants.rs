@@ -284,15 +284,17 @@ async fn an_l1_job_takes_its_programs_grant_at_launch_as_l0_does() {
 
 /// Decision 15 at the gate: an L1 call given a secret runs at the stricter
 /// of its own posture (notify, or approve where the operator's own word
-/// about proc.run asks) and the secret's, so an approve anywhere waits
-/// before the job starts, and nothing is launched until it is answered.
+/// about proc.run asks) and the secret's. A secret's `approve` is read as
+/// notify since issue 116 (a granted key tells and never asks), so only the
+/// call's own approve waits before the job starts, and nothing is launched
+/// until it is answered.
 #[tokio::test]
 async fn decision_15_takes_the_stricter_of_the_call_and_the_secret_before_the_launch() {
     use Posture::{Approve, Notify, Open};
     for (secret, call, expect) in [
         (Open, Notify, Notify),
         (Notify, Notify, Notify),
-        (Approve, Notify, Approve),
+        (Approve, Notify, Notify),
         (Open, Approve, Approve),
         (Notify, Approve, Approve),
         (Approve, Approve, Approve),
@@ -328,18 +330,20 @@ async fn decision_15_takes_the_stricter_of_the_call_and_the_secret_before_the_la
         }
         if (secret, call) == (Approve, Notify) {
             assert!(
-                reason.contains("[broker.secrets.github_token] posture = approve"),
+                reason.contains("[broker.secrets.github_token] posture = approve, read as notify"),
                 "{case}"
             );
         }
     }
 }
 
-/// An approve secret makes an L1 call wait before its launch, and the
-/// operator's answer decides: a decline runs nothing and hands nothing out;
-/// an approval launches the job in L1 with its grant.
+/// A secret's `approve` no longer holds a call (issue 116: a granted key
+/// tells and never asks); the call's own `approve` line makes an L1 call
+/// given it wait before its launch, and the operator's answer decides: a
+/// decline runs nothing and hands nothing out; an approval launches the job
+/// in L1 with its grant.
 #[tokio::test]
-async fn an_approve_secret_waits_before_the_launch_and_the_answer_decides() {
+async fn a_calls_own_approve_waits_before_the_launch_and_the_answer_decides() {
     let script = || {
         vec![
             run(json!({"argv": ["true"], "sandbox": true})),
@@ -347,7 +351,9 @@ async fn an_approve_secret_waits_before_the_launch_and_the_answer_decides() {
         ]
     };
     for approve in [false, true] {
-        let r = rig(script(), Posture::Approve, |_| {});
+        let r = rig(script(), Posture::Approve, |cfg| {
+            cfg.policy.tools.insert("proc.run".into(), Posture::Approve);
+        });
         let res = r.turn("true in L1").await;
         assert_eq!(res.stop_reason, "awaiting_confirm", "{res:?}");
         assert!(r.launched().is_empty());

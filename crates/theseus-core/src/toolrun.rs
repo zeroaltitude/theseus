@@ -60,6 +60,7 @@ mod job_path;
 pub mod jobcap;
 pub mod jobs_tools;
 mod kept;
+mod key_told;
 mod late;
 pub mod login_env;
 mod mcp_floor;
@@ -603,6 +604,7 @@ impl ToolRuntime {
                 aws: BTreeMap::new(),
                 confirmer: "operator".into(),
                 floor_paths: vec![],
+                keys: vec![],
                 prompt: Default::default(),
                 private_addresses: Default::default(),
             },
@@ -1173,6 +1175,7 @@ impl ToolRuntime {
         }
         // What runs unasked and is told instead (issue 57).
         self.tell_owner(tc, tool.as_ref(), &g);
+        self.tell_key(tc, tool.as_ref(), &g);
         let (posture, class) = (g.decision.posture, g.class);
         // `execute` holds for the act key itself, on every one of its call
         // sites rather than on this one.
@@ -2325,6 +2328,7 @@ pub fn build_runtime(
             aws: cfg.policy.aws.clone(),
             confirmer: crate::turn::OPERATOR.into(),
             floor_paths: floor_paths.clone(),
+            keys: crate::policy::keys::given(cfg),
             prompt: prompt_floor::PromptFloor::of(cfg, &state),
             private_addresses: cfg.policy.private_addresses,
         },

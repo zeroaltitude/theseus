@@ -313,8 +313,18 @@ impl Broker {
     }
 
     /// A secret's posture, and the setting that chose it.
+    ///
+    /// A granted secret is a key the owner made available, so it tells and never asks
+    /// (issue 116): a `posture = "approve"` line is read as notify, and its setting says so.
     pub fn posture_of(&self, secret: &str) -> (Posture, String) {
         match self.postures.get(secret) {
+            Some(p) if *p > Posture::Notify => (
+                Posture::Notify,
+                format!(
+                    "[broker.secrets.{secret}] posture = {}, read as notify: a key tells and never asks",
+                    p.as_str()
+                ),
+            ),
             Some(p) => (
                 *p,
                 format!("[broker.secrets.{secret}] posture = {}", p.as_str()),

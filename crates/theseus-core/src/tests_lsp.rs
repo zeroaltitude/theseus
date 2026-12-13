@@ -545,13 +545,14 @@ async fn a_shared_place_is_offered_no_lsp_tool() {
 /// the floor waits, and one outside the roots does not; applied, it writes
 /// exactly the plan's edit, and refuses a file changed since. The held file
 /// was on the approve list until the owner retired it (2026-11-03,
-/// theseus-c4i8m); the floor holds it now, and the token file is a floor
-/// path a test can point at one file.
+/// theseus-c4i8m); the floor holds it now, and the config file is a floor
+/// path a test can point at one file (the token file was, until issue 116
+/// made it a key, which is told and not asked).
 #[tokio::test]
 async fn a_rename_is_gated_on_every_file_it_writes() {
     let dir = tempfile::tempdir().unwrap();
     let (core, work, _) = core_in(dir.path(), |cfg, work| {
-        cfg.op_token_file = Some(work.join("b.fake"));
+        cfg.config_file = Some(work.join("b.fake"));
     });
     let rt = &core.tools;
     let plan_tool = rt.registry.get("lsp.rename.plan").unwrap().clone();

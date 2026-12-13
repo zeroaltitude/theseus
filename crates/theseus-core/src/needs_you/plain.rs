@@ -185,8 +185,11 @@ pub fn what_of(req: &ConfirmRequest, g: &Gloss) -> String {
     }
 }
 
+/// The badge of a floor hold that is no secret's path: Theseus's own state (issue 116).
+pub const STATE_BADGE: &str = "touches Theseus's own state";
+
 /// The risk badge: what the call can do, from the tool and what it is given.
-/// A floor hold touches secrets. A command's text is never read for the badge
+/// A secret's path touches secrets; any other floor hold, Theseus's own state. A command's text is never read for the badge
 /// (the owner, 2026-12-05: no security decision reads a command line): a
 /// program's or a terminal's call is read for its working directory alone, and
 /// is otherwise badged by what it does.
@@ -209,8 +212,12 @@ pub fn risk_of(req: &ConfirmRequest) -> &'static str {
             .unwrap_or_default(),
         false => req.input.to_string(),
     };
-    if req.floor || secret(&given) {
+    // A key or a secret's path says so; any other floor hold is Theseus's own state (issue 116:
+    // the words say which it is).
+    if secret(&given) {
         "touches secrets"
+    } else if req.floor {
+        STATE_BADGE
     } else if t == theseus_kernel::BUDGET_TOOL {
         "spends"
     } else if t.starts_with("http.") || t.starts_with("web.") || t.starts_with("mcp:") {

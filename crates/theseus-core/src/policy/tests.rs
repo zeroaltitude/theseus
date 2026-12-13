@@ -106,6 +106,7 @@ fn policy(root: &Path, enforcement: Posture) -> ToolPolicy {
         aws: BTreeMap::new(),
         confirmer: "operator".into(),
         floor_paths: vec![root.join("state")],
+        keys: vec![],
         prompt: Default::default(),
         private_addresses: Default::default(),
     }

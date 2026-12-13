@@ -23,16 +23,28 @@ fn clause(reason: &str) -> Option<&str> {
     reason[at + "(floor: ".len()..].trim_end().strip_suffix(')')
 }
 
+/// The general words for a floor hold: Theseus's own state. A key Theseus was given is told and never
+/// asks (issue 116), so no card about the floor says "a secret" any more.
+pub(crate) const GENERAL: &str = "it touches Theseus's own state, which always asks";
+
 /// The words for a floor hold: an argument that names Theseus's state, and
-/// what to use to look; the general words for any other clause.
+/// what to use to look; the 1Password CLI's own sign-in, which is no key
+/// Theseus was given; the general words for any other clause. Each says which
+/// it is, Theseus's own state or a key (issue 116).
 pub(super) fn words(reason: &str) -> String {
-    let general = "it touches Theseus's own state or a secret, which always asks".to_string();
     match clause(reason) {
-        Some(c) if c.starts_with("argument `") => format!(
-            "it names Theseus's own state or its settings file, which always asks. {LOOKS}: \
-             `config.show` reads a setting and `look.theseus` shows Theseus itself"
-        ),
-        _ => general,
+        Some(c) if c.starts_with("argument `") && c.ends_with(crate::policy::FLOOR_STATE) => {
+            format!(
+                "it names Theseus's own state or its settings file, which always asks. {LOOKS}: \
+                 `config.show` reads a setting and `look.theseus` shows Theseus itself"
+            )
+        }
+        Some(c) if c.ends_with("not a key Theseus was given") => {
+            "it touches the 1Password CLI's own sign-in, which is not a key Theseus was given, \
+             so it always asks"
+                .to_string()
+        }
+        _ => GENERAL.to_string(),
     }
 }
 
@@ -40,7 +52,7 @@ pub(super) fn words(reason: &str) -> String {
 mod tests {
     use super::*;
 
-    const ARG: &str = "mcp:files/read {\"path\":\"/etc/x\"}: mcp:files/read — approve (floor: argument `/etc/x` is Theseus's own state or the 1Password token)";
+    const ARG: &str = "mcp:files/read {\"path\":\"/etc/x\"}: mcp:files/read — approve (floor: argument `/etc/x` is Theseus's own state)";
 
     /// An argument the floor holds says it is the state and where the look
     /// is, and repeats no path.
@@ -96,6 +108,7 @@ mod tests {
             aws: Default::default(),
             confirmer: "operator".into(),
             floor_paths: vec![state.join("store")],
+            keys: vec![],
             prompt: Default::default(),
             private_addresses: Default::default(),
         };
@@ -115,12 +128,20 @@ mod tests {
     /// floor's, keeps the general words.
     #[test]
     fn any_other_reason_keeps_the_general_words() {
-        let general = "it touches Theseus's own state or a secret, which always asks";
+        let general = "it touches Theseus's own state, which always asks";
         assert_eq!(
             words("x: aws.stack.apply — approve (floor: the budget: replaces a thing)"),
             general
         );
-        assert_eq!(words("x: fs.grep — approve (floor: /s/store is Theseus's own state or the 1Password token)"), general);
+        assert_eq!(
+            words("x: fs.grep — approve (floor: /s/store is Theseus's own state)"),
+            general
+        );
+        assert!(
+            words("x: fs.read — approve (floor: /h/.config/op/c is the 1Password CLI's own sign-in, not a key Theseus was given)")
+                .contains("not a key Theseus was given"),
+            "the sign-in says it is no key"
+        );
         assert_eq!(words("anything else"), general);
         assert_eq!(
             words("x (floor: `other` is Theseus's own binary or the 1Password CLI)"),

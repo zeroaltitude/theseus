@@ -1615,7 +1615,7 @@ impl Config {
         if !gone.is_empty() {
             warnings.push(format!(
                 "{} retired in 1.0.4 (the approve lists are gone): read and ignored, remove {}. \
-                 The floor still refuses a path of Theseus's own state or the 1Password token, \
+                 The floor still asks for a path of Theseus's own state, \
                  and a command runs at its tool's posture",
                 gone.join(", "),
                 match gone.len() {

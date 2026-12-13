@@ -664,6 +664,7 @@ fn open_policy() -> ToolPolicy {
         aws: BTreeMap::new(),
         confirmer: "operator".into(),
         floor_paths: vec![],
+        keys: vec![],
         prompt: Default::default(),
         private_addresses: Default::default(),
     }
@@ -947,15 +948,16 @@ async fn no_key_a_refused_key_and_a_rate_limit_are_results_the_model_reads() {
         "web.search has no key: brave_api_key is not a configured secret. Its key is the Brave \
          Search API key, the [secrets] entry brave_api_key; the operator adds it there."
     );
-    // A key held stricter than the call ran at is not handed to it.
+    // A key held stricter than the call ran at is not handed to it. (A key's
+    // `approve` is read as notify since issue 116, so the call runs open.)
     let strict: BrokerConfig =
         toml::from_str("[secrets.brave_api_key]\nposture = \"approve\"\n").unwrap();
-    let (_, c) = keyed(&strict, board("tv-good"), Posture::Notify);
+    let (_, c) = keyed(&strict, board("tv-good"), Posture::Open);
     let why = msg(search(&w, &c, q.clone()).await);
     assert!(
         why.starts_with(
-            "web.search has no key: brave_api_key's posture is approve, and this call ran at \
-             notify."
+            "web.search has no key: brave_api_key's posture is notify, and this call ran at \
+             open."
         ),
         "{why}"
     );

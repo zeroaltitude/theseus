@@ -578,8 +578,12 @@ async fn outside_the_roots_runs_and_a_held_call_waits_with_a_clear_reason() {
     assert_eq!(ledgered(&r, "tool.invalid_input").len(), 1);
 }
 
+/// The token file the daemon was given is a key Theseus was given (issue 116;
+/// the owner, 2026-12-13: "notify only"): read under open, it runs unasked
+/// and is told, the notice naming the key and never its value. Until issue
+/// 116 it was the floor's, and asked.
 #[tokio::test]
-async fn the_token_file_the_daemon_was_given_is_on_the_floor() {
+async fn the_token_file_the_daemon_was_given_is_told_and_never_asked() {
     let elsewhere = tempfile::tempdir().unwrap();
     let token = elsewhere.path().canonicalize().unwrap().join("op-token");
     std::fs::write(&token, "a decoy, not a token\n").unwrap();
@@ -589,47 +593,44 @@ async fn the_token_file_the_daemon_was_given_is_on_the_floor() {
                 "",
                 &[("t1", "fs_read", json!({"path": token.to_string_lossy()}))],
             ),
-            Scripted::text("Waiting on you."),
+            Scripted::text("Read it."),
         ]
     };
-    // Named by `--op-token-file` or THESEUS_OP_TOKEN_FILE, it is the floor.
+    // Named by `--op-token-file` or THESEUS_OP_TOKEN_FILE, it is a key.
     let given = token.clone();
     let r = rig_with(script(), move |cfg| {
         cfg.policy.enforcement = Posture::Open;
         cfg.op_token_file = Some(given);
     });
-    let res = turn(&r.core, None, "read the token").await;
-    let corr = res
-        .awaiting_confirm
-        .clone()
-        .expect("the floor waits, even under open");
-    let pending = r.core.pending_confirms(&res.session_id).unwrap();
-    assert!(pending[0].floor, "{}", pending[0].reason);
+    let (res, notices) = watched_turn(&r, "read the token").await;
+    assert!(res.awaiting_confirm.is_none(), "a key never asks: {res:?}");
     assert!(
-        pending[0].reason.ends_with(&format!(
-            "fs.read — approve (floor: {} is Theseus's own state or the 1Password token)",
-            token.display()
-        )),
-        "{}",
-        pending[0].reason
+        r.core.pending_confirms(&res.session_id).unwrap().is_empty(),
+        "no card"
     );
-    r.core.confirm_action(&corr, false, None, "test").unwrap();
-    let cont = r
-        .core
-        .continue_execution(res.execution_id.as_deref().unwrap())
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(cont.output, "Waiting on you.");
-    assert_eq!(
-        results(&r.core, &res.session_id)[0].0,
-        ResultStatus::Declined
+    assert!(
+        notices.iter().any(|n| n["rule"]
+            .as_str()
+            .is_some_and(|r| r.contains("used a key: the 1Password service-account token"))),
+        "{notices:?}"
     );
+    assert!(
+        !notices.iter().any(|n| n.to_string().contains("a decoy")),
+        "{notices:?}"
+    );
+    let rs = results(&r.core, &res.session_id);
+    assert_eq!(rs[0].0, ResultStatus::Ok, "{rs:?}");
+    assert_eq!(res.output, "Read it.");
     // The same file, not named as the token file, is only outside the roots:
-    // a label, so under open it is a notice and runs unasked (theseus-m9fdg).
+    // a label, so under open it is a notice and runs unasked (theseus-m9fdg),
+    // and names no key.
     let r = rig_with(script(), |cfg| cfg.policy.enforcement = Posture::Open);
-    let res = turn(&r.core, None, "read the token").await;
+    let (res, notices) = watched_turn(&r, "read the token").await;
     assert!(res.awaiting_confirm.is_none(), "{res:?}");
+    assert!(
+        !notices.iter().any(|n| n.to_string().contains("used a key")),
+        "{notices:?}"
+    );
     let rs = results(&r.core, &res.session_id);
     assert_eq!(rs[0].0, ResultStatus::Ok, "{rs:?}");
 }
@@ -2320,7 +2321,7 @@ async fn under_open_a_floor_path_still_waits_and_is_never_refused() {
         pending[0].reason.contains("fs.read — approve (floor: ")
             && pending[0]
                 .reason
-                .ends_with("is Theseus's own state or the 1Password token)"),
+                .ends_with("is the 1Password CLI's own sign-in, not a key Theseus was given)"),
         "{}",
         pending[0].reason
     );

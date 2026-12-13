@@ -15,11 +15,13 @@
 //! Evaluated after the toollet has validated its input and named its
 //! resources (`Plan`), before anything runs. The first match wins:
 //!
-//! 1. the floor (Theseus's own state and the 1Password CLI's credentials and
-//!    token, as a path the call is GIVEN: a file tool's path, a command's
-//!    working directory, an MCP call's argument; and an AWS guardrail: AWS
-//!    design §3.6) waits for approval at every posture, and is marked as the
-//!    floor. It reads no command line: a program or a path a command's text
+//! 1. the floor (Theseus's own state and the 1Password CLI's sign-in, as a
+//!    path the call is GIVEN: a file tool's path, a command's working
+//!    directory, an MCP call's argument; and an AWS guardrail: AWS design
+//!    §3.6) waits for approval at every posture, and is marked as the floor.
+//!    A key Theseus was given (the 1Password token file the daemon was
+//!    pointed at) is not the floor's: it is told, never asked (issue 116,
+//!    `keys`). It reads no command line: a program or a path a command's text
 //!    names is the posture's to decide, as the rest of the command is (the
 //!    owner, 2026-12-05). A shell can spell anything, and a floor that read
 //!    the spellings held the common one and missed the next;
@@ -51,6 +53,7 @@ use serde::{Deserialize, Serialize};
 use theseus_tools::{paths, Access, Plan, Tool};
 
 pub mod grants;
+pub mod keys;
 pub mod modes;
 
 /// What the gate does with a call: `[policy].enforcement` (the posture every
@@ -249,8 +252,14 @@ pub struct ToolPolicy {
     pub confirmer: String,
     /// Paths that always wait for approval when a call is given one (a typed
     /// path, never a command's text): Theseus's store, spool, and bindings
-    /// file, and the 1Password CLI's credentials and token (canonical).
+    /// file, and the 1Password CLI's credentials and token (canonical). A
+    /// path of `keys` among them is told instead (issue 116).
     pub floor_paths: Vec<PathBuf>,
+    /// The keys Theseus was given, as files (canonical): the 1Password token
+    /// file the daemon was pointed at. A call given one runs at no looser a
+    /// posture than notify and is told by the key's name, never asked for
+    /// it (issue 116; `keys.rs`).
+    pub keys: Vec<PathBuf>,
     /// The files that go into every prompt, which also always wait for
     /// approval: their souls follow the book as it changes (issue 23).
     pub prompt: crate::toolrun::prompt_floor::PromptFloor,
@@ -263,8 +272,10 @@ pub struct ToolPolicy {
 /// An MCP tool's canonical name is `mcp:<server>/<tool>`.
 pub const MCP_PREFIX: &str = "mcp:";
 
-/// What the floor's paths hold, in the operator's words.
-const FLOOR_STATE: &str = "Theseus's own state or the 1Password token";
+/// What the floor's paths hold, in the operator's words: Theseus's own state,
+/// or the 1Password CLI's sign-in (`keys::floor_words`). A key Theseus was
+/// given is not on it (issue 116).
+pub(crate) const FLOOR_STATE: &str = "Theseus's own state";
 
 /// The longest string read as a path: Linux's `PATH_MAX`. A longer one names
 /// no file.
@@ -480,8 +491,21 @@ impl ToolPolicy {
             },
             _ => now,
         };
+        // A key Theseus was given is told, never asked (issue 116): an `open`
+        // line is raised to notify, so its use is never silent, and nothing
+        // about the key asks.
+        let key = self.key_used(&v);
+        let now = match (&key, now.posture) {
+            (Some(_), Posture::Open) => PostureNow {
+                posture: Posture::Notify,
+                setting: keys::SETTING.into(),
+                ..now
+            },
+            _ => now,
+        };
         let labels = outside.clone();
         let why = std::iter::once(now.why())
+            .chain(key)
             .chain(told)
             .chain(outside)
             .collect::<Vec<_>>()
@@ -685,17 +709,38 @@ impl ToolPolicy {
     /// (`store-cold-*`, `bindings.toml.bak-*`). Never a command's text.
     fn floor(&self, v: &View) -> Option<String> {
         let on = |p: &Path| {
-            self.floor_paths.iter().any(|f| paths::within(p, f))
-                || crate::toolrun::in_a_copy(p, &self.floor_paths)
-                || self.prompt.holds(p)
+            !self.is_key(p)
+                && (self.floor_paths.iter().any(|f| paths::within(p, f))
+                    || crate::toolrun::in_a_copy(p, &self.floor_paths)
+                    || self.prompt.holds(p))
         };
         if let Some(p) = v.resources.iter().find(|p| on(p)) {
-            return Some(format!("{} is {FLOOR_STATE}", p.display()));
+            return Some(format!("{} is {}", p.display(), keys::floor_words(p)));
         }
         v.handed
             .iter()
             .find(|(_, p)| on(p))
-            .map(|(a, _)| format!("argument `{a}` is {FLOOR_STATE}"))
+            .map(|(a, p)| format!("argument `{a}` is {}", keys::floor_words(p)))
+    }
+
+    /// The key a call is given, in the words its notice says, or none: a path
+    /// of `keys` (or a copy kept beside one) the call is given, or an MCP
+    /// call's argument that is one whole (issue 116).
+    pub(crate) fn key_of(&self, plan: &Plan) -> Option<String> {
+        self.key_used(&self.view(plan))
+    }
+
+    fn key_used(&self, v: &View) -> Option<String> {
+        let found = v.resources.iter().any(|p| self.is_key(p))
+            || v.handed.iter().any(|(_, p)| self.is_key(p));
+        found.then(|| keys::LABEL.to_string())
+    }
+
+    /// Whether `p` is a key Theseus was given, or a copy kept beside one.
+    fn is_key(&self, p: &Path) -> bool {
+        !self.keys.is_empty()
+            && (self.keys.iter().any(|k| paths::within(p, k))
+                || crate::toolrun::in_a_copy(p, &self.keys))
     }
 
     /// A URL whose host is a private address (DD5), unless

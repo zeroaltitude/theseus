@@ -99,8 +99,9 @@ fn a_path_is_named_for_what_it_holds() {
 }
 
 /// The badge is the worst the call can do: a read is read-only, an edit
-/// writes, a command runs a program, a fetch is the network, and the floor
-/// touches secrets.
+/// writes, a command runs a program, a fetch is the network, a secret's path
+/// touches secrets, and any other floor hold touches Theseus's own state
+/// (issue 116: the words say which it is).
 #[test]
 fn the_risk_badge_follows_the_call() {
     let mk = |tool: &str, input| ConfirmRequest {
@@ -124,7 +125,7 @@ fn the_risk_badge_follows_the_call() {
     }
     let mut floor = mk("fs.read", json!({"path": "a"}));
     floor.floor = true;
-    assert_eq!(risk_of(&floor), "touches secrets");
+    assert_eq!(risk_of(&floor), "touches Theseus's own state");
 }
 
 /// A command's text never sets the badge (the owner, 2026-12-05): a program
@@ -183,7 +184,7 @@ fn a_commands_text_never_sets_the_badge_and_what_a_call_is_given_does() {
     }
     let mut held = mk("proc.run", json!({"argv": ["ls"], "cwd": "/s/store"}));
     held.floor = true;
-    assert_eq!(risk_of(&held), "touches secrets");
+    assert_eq!(risk_of(&held), "touches Theseus's own state");
 }
 
 /// The model's reason is the last line it wrote before the call, one line.

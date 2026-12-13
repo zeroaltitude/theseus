@@ -777,12 +777,13 @@ async fn the_creation_card_shows_the_grant() {
 /// grant's posture-only check removed, the row's tests passed). It was the
 /// owner's approve list that held the path until he retired it on 2026-11-03
 /// (theseus-c4i8m); the floor is what a grant must not loosen now, and the
-/// token file is a floor path a test can point at one file.
+/// config file is a floor path a test can point at one file (the token file
+/// was, until issue 116 made it a key).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_grant_never_loosens_the_floor() {
     let r = rig_cfg(digest, 900, |c| {
         let work = c.tools.projects_dir.clone().unwrap();
-        c.op_token_file = Some(std::path::Path::new(&work).join("note.txt"));
+        c.config_file = Some(std::path::Path::new(&work).join("note.txt"));
     })
     .await;
     let made = make(&r.core, json!({"grant": ["fs.write", "fs.edit"]}))
