@@ -206,7 +206,8 @@ Driver added four:
 
 The **policy gate**
 labels what a call reaches outside `[tools].roots`, always asks before a call given a path of
-Theseus's own state or the 1Password token (the floor), reads no command line, and runs each tool
+Theseus's own state (the floor), tells and never asks for a key the owner made available (the 1Password token
+file, a broker grant; issue 116), reads no command line, and runs each tool
 at its posture (`open`, `notify`, or `approve`); an approval is bound to the exact arguments and
 expires after 15 minutes. `proc.run` runs in the detached job wrapper: if it takes
 longer than `[tools].proc_sync_secs`, the turn continues without it and the result comes back
