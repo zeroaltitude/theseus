@@ -44,7 +44,9 @@ use pace::{Pace, Refused, VaultReads};
 
 pub const TOKEN_ENV: &str = "OP_SERVICE_ACCOUNT_TOKEN";
 
-/// The longest one `op` process may take before its references count as failed.
+/// The longest one `op` process may take. An `op read` that outlasts it has
+/// failed its reference; an `op inject` that does has failed none: each of
+/// its references is then read on its own (`Fetch for OpReader`).
 pub const OP_TIMEOUT: Duration = Duration::from_secs(10);
 /// A secret value. Debug and Display never print it.
 #[derive(Clone)]
@@ -210,6 +212,9 @@ pub struct OpReader {
     /// The count each `op` it starts is added to (issue 44): the process's,
     /// or a test's.
     reads: Arc<VaultReads>,
+    /// The longest one `op` of `run_read` or `inject` may take: `OP_TIMEOUT`,
+    /// or a test's shorter one.
+    timeout: Duration,
 }
 
 /// Where a `[secrets]` entry's value comes from (theseus-n88g.1): the vault,
@@ -317,8 +322,8 @@ fn read_private(path: &std::path::Path) -> Result<String> {
 
 /// Why an `op inject` gave no values.
 enum InjectFailed {
-    /// It did not finish within `OP_TIMEOUT`: reading each reference would
-    /// wait on the same vault, so every reference fails with this.
+    /// It did not finish within the reader's timeout: the batch said nothing
+    /// about any one reference, so each is read on its own.
     TimedOut,
     /// It exited with an error, which names an item but not a config entry.
     Error(String),
@@ -349,6 +354,7 @@ impl OpReader {
             token_file,
             absent: None,
             reads: VaultReads::process(),
+            timeout: OP_TIMEOUT,
         })
     }
 
@@ -362,6 +368,7 @@ impl OpReader {
             token_file: None,
             absent: Some(why),
             reads: VaultReads::process(),
+            timeout: OP_TIMEOUT,
         }
     }
 
@@ -394,6 +401,13 @@ impl OpReader {
         if let Some(path) = &self.token_file {
             hold_token_file(board, path, &self.token);
         }
+    }
+
+    /// This reader, giving each `op` `timeout` (a test's own, short one).
+    #[cfg(test)]
+    pub(crate) fn with_timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = timeout;
+        self
     }
 
     /// The token file this reader was pointed at (`--op-token-file` or
@@ -482,12 +496,9 @@ impl OpReader {
         let child = self
             .start(&mut cmd, 1)
             .map_err(|e| format!("spawning op: {e}"))?;
-        let out = match tokio::time::timeout(OP_TIMEOUT, child.wait_with_output()).await {
+        let out = match tokio::time::timeout(self.timeout, child.wait_with_output()).await {
             Err(_) => {
-                return Err(format!(
-                    "op read did not answer within {} s",
-                    OP_TIMEOUT.as_secs()
-                ))
+                return Err(self.timed_out("op read"));
             }
             Ok(Err(e)) => return Err(format!("running op read: {e}")),
             Ok(Ok(o)) => o,
@@ -503,6 +514,11 @@ impl OpReader {
             return Err("op returned an empty value".into());
         }
         Ok(text)
+    }
+
+    /// The words for an `op` of `what` that outlasted this reader's timeout.
+    fn timed_out(&self, what: &str) -> String {
+        format!("{what} did not answer within {} s", self.timeout.as_secs())
     }
 
     /// Every reference through one `op inject`: one process and one vault
@@ -537,7 +553,7 @@ impl OpReader {
             }
             child.wait_with_output().await
         };
-        let out = match tokio::time::timeout(OP_TIMEOUT, run).await {
+        let out = match tokio::time::timeout(self.timeout, run).await {
             Err(_) => return Err(InjectFailed::TimedOut),
             Ok(Err(e)) => return Err(InjectFailed::Error(format!("running op inject: {e}"))),
             Ok(Ok(o)) => o,
@@ -557,10 +573,15 @@ impl OpReader {
 impl Fetch for OpReader {
     /// One reference: one `op read` (issue 44: a retry of a single failing
     /// entry was an `op inject` and then an `op read`). More: one `op inject`
-    /// for every reference. If it fails, one `op read` per reference,
-    /// concurrently, so each bad one is named with its own error and the good
-    /// ones still resolve; this costs about a second more, and only when
-    /// something is already wrong. Not when the vault itself refused (a rate
+    /// for every reference. If it fails, or does not answer in time, one
+    /// `op read` per reference, concurrently, so each bad one is named with
+    /// its own error and the good ones still resolve; this costs about a
+    /// second more, and only when something is already wrong. A stall of the
+    /// whole batch is not a verdict on its entries: on 2026-12-10 an
+    /// injection of twenty gave no answer in 10 s, and a second injection of
+    /// the same twenty, 4 s later, answered in 3.3 s with none failed. That
+    /// the reads answer where an injection stalls is expected, not measured.
+    /// No reference is read on its own when the vault itself refused (a rate
     /// limit, the token): no entry is bad, and reading each would only ask it
     /// again.
     fn fetch<'a>(&'a self, refs: &'a [String]) -> BoxFuture<'a, Fetched> {
@@ -581,54 +602,49 @@ impl Fetch for OpReader {
                     refused: None,
                     refused_each: Vec::new(),
                 },
-                Err(InjectFailed::TimedOut) => Fetched {
-                    values: refs
-                        .iter()
-                        .map(|_| {
-                            Err(format!(
-                                "op inject did not answer within {} s",
-                                OP_TIMEOUT.as_secs()
-                            ))
-                        })
-                        .collect(),
-                    method: "inject".into(),
-                    refused: None,
-                    refused_each: Vec::new(),
-                },
-                Err(InjectFailed::Error(why)) => match Refused::of(&why) {
-                    Some(r) => {
-                        tracing::warn!(
-                            refusal = r.word(),
-                            "op inject was refused by the vault; no entry is read one by one"
-                        );
-                        Fetched {
-                            values: refs.iter().map(|_| Err(r.said())).collect(),
-                            method: "inject".into(),
-                            refused: Some(r),
-                            refused_each: vec![Some(r); refs.len()],
-                        }
-                    }
-                    None => {
-                        tracing::info!(error = %why, "op inject failed; reading each reference to name what failed");
-                        let reads = refs.iter().map(|r| self.read_raw(r));
-                        let (values, refused_each): (Vec<_>, Vec<_>) =
-                            futures_util::future::join_all(reads)
-                                .await
-                                .into_iter()
-                                .map(said_if_refused)
-                                .unzip();
-                        // The longest of the refusals is the round's (round 3).
-                        let refused = refused_each.iter().copied().fold(None, Refused::longer);
-                        Fetched {
-                            values,
-                            method: "inject, then read".into(),
-                            refused,
-                            refused_each,
-                        }
-                    }
-                },
+                Err(failed) => {
+                    let why = match failed {
+                        InjectFailed::TimedOut => self.timed_out("op inject"),
+                        InjectFailed::Error(why) => why,
+                    };
+                    self.after_failed_inject(refs, why).await
+                }
             }
         })
+    }
+}
+
+impl OpReader {
+    /// What a failed `op inject` (`why`) leaves to do: nothing when the vault
+    /// refused, else each reference read on its own.
+    async fn after_failed_inject(&self, refs: &[String], why: String) -> Fetched {
+        if let Some(r) = Refused::of(&why) {
+            tracing::warn!(
+                refusal = r.word(),
+                "op inject was refused by the vault; no entry is read one by one"
+            );
+            return Fetched {
+                values: refs.iter().map(|_| Err(r.said())).collect(),
+                method: "inject".into(),
+                refused: Some(r),
+                refused_each: vec![Some(r); refs.len()],
+            };
+        }
+        tracing::info!(error = %why, "op inject failed; reading each reference to name what failed");
+        let reads = refs.iter().map(|r| self.read_raw(r));
+        let (values, refused_each): (Vec<_>, Vec<_>) = futures_util::future::join_all(reads)
+            .await
+            .into_iter()
+            .map(said_if_refused)
+            .unzip();
+        // The longest of the refusals is the round's (round 3).
+        let refused = refused_each.iter().copied().fold(None, Refused::longer);
+        Fetched {
+            values,
+            method: "inject, then read".into(),
+            refused,
+            refused_each,
+        }
     }
 }
 
@@ -1370,6 +1386,9 @@ mod tests_pace;
 mod tests_token;
 
 #[cfg(test)]
+mod tests_stall;
+
+#[cfg(test)]
 mod tests {
     use super::fake::FakeVault;
     use super::*;
@@ -1570,6 +1589,7 @@ esac
             token_file: None,
             absent: None,
             reads: VaultReads::new(Arc::new(pace::SystemClock)),
+            timeout: OP_TIMEOUT,
         }
     }
 
@@ -1779,6 +1799,7 @@ esac
             token_file: None,
             absent: None,
             reads: VaultReads::new(Arc::new(pace::SystemClock)),
+            timeout: OP_TIMEOUT,
         };
         let refs: Vec<String> = (0..2000)
             .map(|i| format!("op://Harbor/item-{i:04}/notesPlain"))
