@@ -187,9 +187,12 @@ impl ToolRuntime {
         let github = || crate::github_acts::refusal(self.github.as_ref(), tc, tool.name(), input);
         // So is DEFCON's acknowledgement (issue 102).
         let defcon = || crate::defcon::ack_tool::refusal(tc, tool.name());
+        // A key's value is never read into a China-origin model's context (issue 116).
+        let cn = || super::key_told::cn_refusal(self, tc, plan);
         if let Some(why) = crate::sudo::refusal(tc, tool.name())
             .or_else(github)
             .or_else(defcon)
+            .or_else(cn)
         {
             return Decided::Stopped {
                 why,

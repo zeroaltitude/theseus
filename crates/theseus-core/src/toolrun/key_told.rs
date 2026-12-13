@@ -67,6 +67,33 @@ pub(crate) fn words(session: &str, key: &str) -> String {
     )
 }
 
+/// Why a call given a key is refused on this turn, or none (issue 116, line 2): the turn's model is
+/// of China origin (`catalog::ModelOrigin::Cn`), and a call given a key file would put the key's
+/// value into that model's context. Refused, never asked: the owner's standing rule keeps
+/// confidential content off such a model, and no answer of his is wanted for it. Kept narrow: only a
+/// key file the call is given; a broker grant puts its value in a program's environment, not in the
+/// context, and an origin the catalog does not know is not refused here.
+pub(crate) fn cn_refusal(
+    rt: &ToolRuntime,
+    tc: &TurnCtx<'_>,
+    plan: &theseus_tools::Plan,
+) -> Option<String> {
+    rt.policy.key_of(plan)?;
+    let core = rt.jobs.core()?;
+    let profile = &tc.target?.profile;
+    (core.cfg.profile_origin(profile, &core.catalog) == crate::catalog::ModelOrigin::Cn)
+        .then(|| cn_words(profile))
+}
+
+/// The refusal's words for the turn's `profile`.
+pub(crate) fn cn_words(profile: &str) -> String {
+    format!(
+        "Not run: this turn's model (`{profile}`) is of China origin, and the call would put a \
+         key's value (the 1Password service-account token) into its context. A key is never shown \
+         to such a model; nothing was read."
+    )
+}
+
 impl ToolRuntime {
     /// Tell the owner of a task's call that uses a key ([`keys_of`]), once per task and key. A
     /// conversation's own call is told by its notice, where it ran. A note that cannot be written
@@ -93,3 +120,5 @@ impl ToolRuntime {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_cn;
