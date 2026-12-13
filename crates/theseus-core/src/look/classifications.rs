@@ -605,6 +605,8 @@ impl<'a> Filter<'a> {
         if self.ask.show_input {
             match input {
                 Some(Ok(t)) => {
+                    // The input was scrubbed of every known value as it was read (`input_of`): none is left whole.
+                    // plain cut: scrubbed just above, so no known value is left to cut through
                     let cut: String = t.chars().take(INPUT_CHARS).collect();
                     let tail = if cut.len() < t.len() { " [cut]" } else { "" };
                     line.push_str(&format!("  input: {cut}{tail}\n"));

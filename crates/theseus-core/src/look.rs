@@ -104,7 +104,7 @@ fn about(tool: &str) -> &'static str {
     match tool {
         VAULT => "read the names in Theseus's vault",
         WORK => "read what work Theseus has going: its tasks, questions, projects, routines and reminders",
-        CLASSIFICATIONS => "read Jev's classifications, their rubrics and their past judgments",
+        CLASSIFICATIONS => "read Jev's classifications",
         machine::PROC_LIST => "list the processes on this machine",
         machine::HOST_INFO => "read this machine's facts: its time, host, load, memory and disks",
         _ => "look at what Theseus runs as",
