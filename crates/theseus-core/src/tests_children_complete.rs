@@ -86,6 +86,12 @@ const BARE: &[(&str, &str)] = &[
          process, which returns before the serve path; its test spawns are test-only",
     ),
     (
+        "theseusd/src/init.rs",
+        "production, `theseusd init` (issue 121): `op read`, `stty` and the `install` it offers, each waited for; \
+         `main.rs`'s `Cmd::Init` arm exits before `daemon()` spawns `reap_children`, so no sweep runs in that \
+         process",
+    ),
+    (
         "theseusd/src/install/host.rs",
         "production, `System::run` (the account tools of `theseusd install --separate`): \
          `main.rs`'s `Cmd::Install` arm returns before `daemon()` spawns \

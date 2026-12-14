@@ -33,6 +33,9 @@ On a terminal, bare `theseus` (no argument) opens a conversation in this directo
 - **`chat`**: an inline conversation in this directory, new or SESSION's; runs `theseus-tui chat`.
   `theseus chat -c` continues this directory's last conversation, `-r` picks one.
 - **`tui`**: the terminal UI: every session in one sidebar, what needs you answered inline. Runs `theseus-tui`.
+- **`init`**: a guided first setup on Discord: the bot's token as a reference, your name, a one-time code you send
+  the bot in a direct message to bind you as the owner, then a config and a bindings file, checked. Runs `theseusd
+  init` (`docs/setup.md`).
   `theseus tui`.
 - **`watch`**: follow a session live (text, tool calls, confirmations, context decisions) whoever started the turn.
   `theseus watch SESSION`, `watch --all`, `watch --interactive`.

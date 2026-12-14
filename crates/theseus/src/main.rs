@@ -463,13 +463,10 @@ enum Cmd {
         #[arg(long)]
         no_herdr: bool,
     },
-    /// The terminal UI: every session in one sidebar with its task trees, the queue of what
-    /// needs you, answered inline, and a session's history with its input line. It runs
     /// A guided first setup (issue 121): your bot's token as a reference, your name, a one-time code you
     /// send the bot in a direct message to bind you as the owner, then a config and a bindings file,
     /// checked. It runs `theseusd init`, found beside this binary or else on PATH (`theseus init --help`).
-    #[command(disable_help_flag = true)]
-    #[command(display_order = 1)]
+    #[command(disable_help_flag = true, hide = true)]
     Init {
         /// Passed to theseusd init: --dir, --token, --model-key, --name, --force, --yes, --install, --help.
         #[arg(
@@ -479,6 +476,8 @@ enum Cmd {
         )]
         args: Vec<String>,
     },
+    /// The terminal UI: every session in one sidebar with its task trees, the queue of what
+    /// needs you, answered inline, and a session's history with its input line. It runs
     /// `theseus-tui`, found beside this binary or else on PATH, with --socket and ARGS passed
     /// through (`theseus tui --help` is its help).
     #[command(disable_help_flag = true)]

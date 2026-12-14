@@ -162,6 +162,7 @@ pub const VERBS: &[Entry] = &[
     e("herdr", &[], Act),
     e("tui", &[], Act),
     e("chat", &[], Act),
+    e("init", &[], Act),
     e("open", &[], Act),
 ];
 

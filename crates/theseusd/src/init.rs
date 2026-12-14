@@ -70,6 +70,10 @@ pub struct InitArgs {
 pub trait Ask {
     /// One line of answer, or `None` where nobody can answer.
     fn line(&mut self, question: &str) -> Result<Option<String>>;
+    /// One line that may be a secret: not echoed where a terminal can hide it (review r1).
+    fn secret(&mut self, question: &str) -> Result<Option<String>> {
+        self.line(question)
+    }
     fn say(&mut self, words: &str);
 }
 
@@ -88,6 +92,27 @@ impl Ask for Terminal {
         let mut s = String::new();
         std::io::stdin().lock().read_line(&mut s)?;
         Ok(Some(s.trim().to_string()))
+    }
+
+    fn secret(&mut self, question: &str) -> Result<Option<String>> {
+        if !self.asks {
+            return Ok(None);
+        }
+        // The terminal's echo off while the line is read, and back on whatever happened.
+        let stty = |arg: &str| {
+            std::process::Command::new("stty")
+                .arg(arg)
+                .stdin(std::process::Stdio::inherit())
+                .status()
+                .is_ok_and(|s| s.success())
+        };
+        let hidden = stty("-echo");
+        let answer = self.line(question);
+        if hidden {
+            stty("echo");
+            eprintln!();
+        }
+        answer
     }
 
     fn say(&mut self, words: &str) {
@@ -181,7 +206,7 @@ fn value_of(reference: &str) -> Result<String> {
 fn token_reference(args: &InitArgs, dir: &Path, ask: &mut dyn Ask) -> Result<String> {
     let given = match &args.token {
         Some(t) => t.trim().to_string(),
-        None => match ask.line(
+        None => match ask.secret(
             "Your Discord bot's token (from the Developer Portal's Bot page). Paste it, and it is kept in a file only \
              you can read; or give env:NAME, file:PATH or op://<vault>/<item>/<field>:",
         )? {
@@ -386,13 +411,15 @@ pub fn main(args: &InitArgs) -> ! {
     }
 }
 
-/// Offer the service, and install it on a yes.
+/// Offer the service, and install it on a yes. `theseusd install --user --apply` names a 1Password token file when
+/// the config has an op:// secret; with none, the unit needs no token (review r1), and an `env:` secret's variable is
+/// the service's own to set (a drop-in). Returns false when an install was asked for and did not happen.
 fn offer_service(
     args: &InitArgs,
     ask: &mut dyn Ask,
     config: &Path,
     default_dir: bool,
-) -> Result<()> {
+) -> Result<bool> {
     let start = match default_dir {
         true => "theseusd".to_string(),
         false => format!("theseusd --config {}", config.display()),
@@ -401,22 +428,52 @@ fn offer_service(
         || ask
             .line("Install Theseus as your user service now (`theseusd install --user --apply`)? [y/N]")?
             .is_some_and(|a| a.eq_ignore_ascii_case("y") || a.eq_ignore_ascii_case("yes"));
-    if install {
-        let me = std::env::current_exe()?;
-        let mut cmd = std::process::Command::new(me);
-        if !default_dir {
-            cmd.arg("--config").arg(config);
-        }
-        let status = cmd.args(["install", "--user", "--apply"]).status()?;
-        ask.say(&format!(
-            "The service install ended: {status}. Start it with `systemctl --user enable --now theseusd`."
-        ));
-    } else {
+    if !install {
         ask.say(&format!(
             "Not installed. To run it: `{start}`, or install the service with `{start} install --user --apply`."
         ));
+        return Ok(true);
     }
-    Ok(())
+    let text = std::fs::read_to_string(config).unwrap_or_default();
+    let vault = text.contains("\"op://");
+    let token_file = std::env::var("THESEUS_OP_TOKEN_FILE")
+        .ok()
+        .filter(|t| !t.is_empty());
+    let me = std::env::current_exe()?;
+    let mut cmd = std::process::Command::new(me);
+    if !default_dir {
+        cmd.arg("--config").arg(config);
+    }
+    cmd.args(["install", "--user", "--apply"]);
+    match (vault, token_file) {
+        (true, Some(t)) => {
+            cmd.arg("--op-token-file").arg(t);
+        }
+        (true, None) => {
+            ask.say(&format!(
+                "Not installed: the config names a 1Password secret, and the service needs the service account's \
+                 token file. Run `{start} install --user --apply --op-token-file <file>`."
+            ));
+            return Ok(false);
+        }
+        // No vault: the unit names no token file. An env: secret's variable comes from a drop-in.
+        (false, _) => {
+            cmd.arg("--token-from-drop-in");
+        }
+    }
+    let status = cmd.status()?;
+    if !status.success() {
+        ask.say(&format!(
+            "The service was NOT installed ({status}); its own lines above say why. Run `{start} install --user \
+             --apply` again once that is fixed."
+        ));
+        return Ok(false);
+    }
+    ask.say(
+        "Installed. An env: secret's variable is the service's to set: `systemctl --user edit theseusd`, then \
+         `Environment=NAME=…` under [Service]. Start it with `systemctl --user enable --now theseusd`.",
+    );
+    Ok(true)
 }
 
 /// The whole setup. Returns the exit status: 0 written and checked, 2 stopped before writing.
@@ -495,7 +552,9 @@ pub fn run(args: &InitArgs, ask: &mut dyn Ask) -> Result<i32> {
     for l in &c.missing {
         ask.say(&format!("  missing: {l}"));
     }
-    offer_service(args, ask, &config, default_dir)?;
+    if !offer_service(args, ask, &config, default_dir)? {
+        return Ok(3);
+    }
     Ok(0)
 }
 
