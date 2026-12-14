@@ -44,14 +44,15 @@ async fn a_draft_is_a_new_version_stored_beside_the_old_that_stands_nowhere() {
     let jev = FakeJev::start().unwrap();
     let r = rig_on(texts(0), Some(&jev), |_| {});
     let c = &r.core;
+    // A draft is numbered in the learned versions' range, never a shipped version's.
     let wrong = say(
         c,
-        json!({"do": "update", "classification": "split", "toml": text_as("split.v1", None, 3)}),
+        json!({"do": "update", "classification": "split", "toml": text_as("split.v1", None, 2)}),
     );
-    assert!(wrong.contains("split's next version is 2"), "{wrong}");
+    assert!(wrong.contains("split's next version is 101"), "{wrong}");
     let other = say(
         c,
-        json!({"do": "update", "classification": "classify", "toml": text_as("split.v1", None, 2)}),
+        json!({"do": "update", "classification": "classify", "toml": text_as("split.v1", None, 101)}),
     );
     assert!(other.contains("the text's id is \"split\""), "{other}");
     let broken = say(
@@ -62,33 +63,35 @@ async fn a_draft_is_a_new_version_stored_beside_the_old_that_stands_nowhere() {
         broken.contains("does not load, so nothing was written"),
         "{broken}"
     );
-    let route = pack::EMBEDDED
-        .iter()
-        .find(|(n, _)| *n == crate::judge::inbound::ROUTE_PACK)
-        .map(|(n, _)| *n)
-        .unwrap();
-    let (_, v) = route.rsplit_once(".v").unwrap();
-    let route_next: u32 = v.parse::<u32>().unwrap() + 5;
+    // A classification whose point asks only the version code names takes no draft: it would never be asked.
+    let route = crate::judge::inbound::ROUTE_PACK;
     let left = say(
         c,
-        json!({"do": "update", "classification": "route", "toml": text_as(route, None, route_next)}),
+        json!({"do": "update", "classification": "route", "toml": text_as(route, None, 101)}),
     );
-    assert!(
-        left.contains("wired in code alone") || left.contains("next version"),
-        "{left}"
+    assert!(left.contains("wired in code alone"), "{left}");
+    let people = say(
+        c,
+        json!({"do": "update", "classification": "people", "toml": text_as("people.v2", None, 101)}),
     );
+    assert!(people.contains("wired in code alone"), "{people}");
 
-    let text = text_as("split.v1", None, 2).replace("Would the work", "Would all the work");
+    let text = text_as("split.v1", None, 101).replace("Would the work", "Would all the work");
     let drafted = say(
         c,
         json!({"do": "update", "classification": "split", "toml": text}),
     );
     assert!(
-        drafted.starts_with("Drafted split.v2 (rb_split_1), from split.v1."),
+        drafted.starts_with("Drafted split.v101 (rb_split_1), from split.v1."),
         "{drafted}"
     );
     // Stored twice in one frame: as a learned version is, and as its rubric's record.
-    let l = c.runner.judge.lineage().get(&c.store, "split.v2").unwrap();
+    let l = c
+        .runner
+        .judge
+        .lineage()
+        .get(&c.store, "split.v101")
+        .unwrap();
     assert_eq!(
         (l.root.as_str(), l.parent.as_str()),
         ("split.v1", "split.v1")
@@ -102,7 +105,7 @@ async fn a_draft_is_a_new_version_stored_beside_the_old_that_stands_nowhere() {
         c.runner.judge.placed_read("split.v1", "ses_any"),
         "split.v1"
     );
-    assert!(rows(c, "split.v2").is_empty());
+    assert!(rows(c, "split.v101").is_empty());
     // Asked again, nothing more is written; and the seed finds it recorded.
     let again = say(
         c,
@@ -119,7 +122,7 @@ async fn a_draft_is_a_new_version_stored_beside_the_old_that_stands_nowhere() {
         .map(|m| String::from_utf8_lossy(&m.payload).to_string())
         .collect();
     assert!(
-        !names.iter().any(|n| n.contains("\"split.v2\"")),
+        !names.iter().any(|n| n.contains("\"split.v101\"")),
         "{names:?}"
     );
 }
@@ -129,24 +132,24 @@ async fn making_a_version_act_or_loosening_one_that_acts_is_the_owners_card() {
     let jev = FakeJev::start().unwrap();
     let r = rig_on(texts(0), Some(&jev), |_| {});
     let c = &r.core;
-    // split.v1 is wired in shadow: a draft runs in its place with no card.
+    // split.v1 is wired in shadow: a draft runs in its place with no card, and comes off it with none.
     say(
         c,
-        json!({"do": "update", "classification": "split", "toml": text_as("split.v1", None, 2)}),
+        json!({"do": "update", "classification": "split", "toml": text_as("split.v1", None, 101)}),
     );
     let shadow = say(
         c,
-        json!({"do": "place", "version": "split.v2", "move_to": "shadow", "why": "try it"}),
+        json!({"do": "place", "version": "split.v101", "move_to": "shadow", "why": "try it"}),
     );
     assert!(
-        shadow.contains("split.v2 is in shadow: written"),
+        shadow.contains("split.v101 is in shadow: written"),
         "{shadow}"
     );
     assert_eq!(
         c.runner.judge.placed_read("split.v1", "ses_any"),
-        "split.v2"
+        "split.v101"
     );
-    let row = rows(c, "split.v2").pop().unwrap();
+    let row = rows(c, "split.v101").pop().unwrap();
     assert_eq!(
         (row.who.as_str(), row.via.as_str()),
         ("owner", "look.classifications")
@@ -155,14 +158,14 @@ async fn making_a_version_act_or_loosening_one_that_acts_is_the_owners_card() {
     // Making it act is his press: a card, nothing written.
     let live = say(
         c,
-        json!({"do": "place", "version": "split.v2", "move_to": "live"}),
+        json!({"do": "place", "version": "split.v101", "move_to": "live"}),
     );
     assert!(
         live.contains("is the owner's press: a card is in his DM"),
         "{live}"
     );
     assert_eq!(
-        rows(c, "split.v2").len(),
+        rows(c, "split.v101").len(),
         1,
         "nothing written before the press"
     );
@@ -171,56 +174,75 @@ async fn making_a_version_act_or_loosening_one_that_acts_is_the_owners_card() {
     assert!(
         listed[0]
             .reason
-            .starts_with("Move split.v2 to live (it is in shadow now)?"),
+            .starts_with("Move split.v101 from shadow to live?"),
         "{}",
         listed[0].reason
     );
     // His press writes it.
     let q = listed[0].correlation_id.clone();
     c.confirm_action(&q, true, None, "cli").unwrap();
-    let written = rows(c, "split.v2").pop().unwrap();
+    let written = rows(c, "split.v101").pop().unwrap();
     assert_eq!(written.mode, "live");
     assert_eq!(written.question.as_deref(), Some(q.as_str()));
-    // A version that acts, switched off or put in shadow, is his press too; and a draft put in shadow in the place
-    // of one that acts.
+    // A version that acts now, moved anywhere, is his press.
     let off = say(
         c,
-        json!({"do": "place", "version": "split.v2", "move_to": "off"}),
+        json!({"do": "place", "version": "split.v101", "move_to": "off"}),
     );
     assert!(off.contains("owner's press"), "{off}");
+    // Any move of a version the build has is his press: code names it, and what reads it may act whatever its mode.
+    let built = say(
+        c,
+        json!({"do": "place", "version": "split.v1", "move_to": "off"}),
+    );
+    assert!(built.contains("owner's press"), "{built}");
     let classify = crate::judge::inbound::CLASSIFY_PACK;
-    let (_, v) = classify.rsplit_once(".v").unwrap();
-    let next = v.parse::<u32>().unwrap() + 1;
-    let d = say(
-        c,
-        json!({"do": "update", "classification": "classify", "toml": text_as(classify, None, next)}),
-    );
-    assert!(d.starts_with(&format!("Drafted classify.v{next}")), "{d}");
-    let displaced = say(
-        c,
-        json!({"do": "place", "version": format!("classify.v{next}"), "move_to": "shadow"}),
-    );
-    assert!(displaced.contains("owner's press"), "{displaced}");
     let loosened = say(
         c,
         json!({"do": "place", "version": classify, "move_to": "shadow"}),
     );
     assert!(loosened.contains("owner's press"), "{loosened}");
-    // Switching off one that does not act takes none: split.v1 stands nowhere now.
-    let quiet = say(
+    // A draft put in shadow in the place of a version that acts (classify is live) is his press, and so is taking it
+    // off again once placed: the place would go back to the live root.
+    let d = say(
         c,
-        json!({"do": "place", "version": "split.v1", "move_to": "off"}),
+        json!({"do": "update", "classification": "classify", "toml": text_as(classify, None, 101)}),
     );
-    assert!(quiet.contains("split.v1 is off: written"), "{quiet}");
+    assert!(d.starts_with("Drafted classify.v101"), "{d}");
+    assert!(c.move_needs_press("classify.v101", crate::judge::ladder::Rung::Shadow));
+    assert!(
+        !c.move_needs_press("classify.v101", crate::judge::ladder::Rung::Off),
+        "it stands nowhere yet"
+    );
+    let displaced = say(
+        c,
+        json!({"do": "place", "version": "classify.v101", "move_to": "shadow"}),
+    );
+    assert!(displaced.contains("owner's press"), "{displaced}");
+    let cards = c.confirm_list().unwrap();
+    let card = cards
+        .iter()
+        .find(|q| {
+            q.reason
+                .starts_with("Move classify.v101 from off to shadow?")
+        })
+        .unwrap();
+    c.confirm_action(&card.correlation_id, true, None, "cli")
+        .unwrap();
+    assert_eq!(
+        c.runner.judge.placed_read(classify, "ses_any"),
+        "classify.v101"
+    );
+    assert!(c.move_needs_press("classify.v101", crate::judge::ladder::Rung::Off));
     // A canary takes a share; a move goes to one of four places.
     assert!(say(
         c,
-        json!({"do": "place", "version": "split.v2", "move_to": "canary"})
+        json!({"do": "place", "version": "split.v101", "move_to": "canary"})
     )
     .contains("share"));
     assert!(say(
         c,
-        json!({"do": "place", "version": "split.v2", "move_to": "rolled_back"})
+        json!({"do": "place", "version": "split.v101", "move_to": "rolled_back"})
     )
     .starts_with("REFUSED"));
 }

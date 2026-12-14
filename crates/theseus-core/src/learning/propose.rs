@@ -1139,8 +1139,21 @@ impl Core {
         )
     }
 
-    /// The version's row and file; kept in the lineage at once.
+    /// The version's row and file; kept in the lineage at once. Under the rubric records' one writer, and refused
+    /// when its name was taken meanwhile by a version drafted from the classifications tool (issue 118, review r1):
+    /// one name never holds two texts.
     fn write_version(&self, l: &Learned) -> anyhow::Result<()> {
+        let _one = crate::judge::rubrics::WRITER
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(have) = self.runner.judge.lineage().get(&self.store, &l.name()) {
+            if have.text != l.text {
+                anyhow::bail!(
+                    "{} was taken by a version drafted meanwhile; this proposal is not written",
+                    l.name()
+                );
+            }
+        }
         let f = fact::judge_runs::PackVersioned { learned: l };
         let mut rec = fact::row(&f, None, None)?;
         rec.key = Some(lineage::key(&l.name()));

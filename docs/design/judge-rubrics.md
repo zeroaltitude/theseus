@@ -84,19 +84,24 @@ The same tool writes. Each write runs on the owner's own turn in a private place
 outside text), on the blocking pool, in one frame, under the records' one writer (`rubrics::WRITER`).
 
 - **`update`** takes the new version's whole TOML (`show` gives the one in place) and the classification it is for.
-  The text must load under this build's loader, keep its classification's id, carry the classification's next version
-  number (above every embedded, retired, learned and stored one), be asked at the same point on the same state, and
-  keep the same `action`: what acts on an answer is code's. For a classification the build has, it is a **drafted
+  The text must load under this build's loader, keep its classification's id, carry the next version number, be asked
+  at the same point on the same state, and keep the same `action`: what acts on an answer is code's. A draft is
+  numbered in the learned versions' range (101 up, one past the highest learned or drafted), never a shipped version's,
+  and the learning loop's write checks the name is still free under the same writer, so one name never holds two
+  texts. For a classification the build has, it is a **drafted
   version**: a `pack.version` row exactly as the learning loop writes a learned one (its parent the version in place,
   its root the build's; the proposal names the owner's turn), and its `rubric.version` record (source `drafted`), in
   one frame. It stands nowhere until a move places it, and the versions before it stay stored and replayable. The route
-  pack, rerank, undo, DEFCON's and call_kind's versions are wired in code alone (`lineage::LEFT_ALONE`), so a draft of
-  one is refused, saying so. A repeated call with the same text writes nothing.
+  pack, rerank, undo, DEFCON's and call_kind's versions are wired in code alone (`lineage::LEFT_ALONE`), and so is
+  every classification whose point asks the version code names rather than the one standing in its root's place
+  (people, content, focus and the rest): a draft is written only for those whose point reads the placed version
+  (classify, directive, split, onto, security, categorize, loop), so a placed draft is the one asked. The others are
+  refused, saying so. A repeated call with the same text writes nothing.
 - **`create`** takes a stage and a new classification's whole TOML: a new id (lower-case letters, digits and `_`),
   `version = 1`, `action = "none"`, and the point and state of a stage a point can ask it at
   (`judge::created::ASKED_AT`). Today that is `after_user_message`: the inbound batch asks it in shadow on its shared
-  state, beside the packs it already asks, at the text's own sample (the config's `[judge.packs."<name>"]` can lower it
-  to off), and records each answer as every judgment is recorded, searchable here. Nothing reads its answers, so it can
+  state, beside the packs it already asks, at the text's own sample (a settings table cannot name it, since the
+  loader knows only the build's packs: `remove` stops it, and `[judge] enabled = false` stops every judgment), and records each answer as every judgment is recorded, searchable here. Nothing reads its answers, so it can
   never be placed in a canary or live: acting on them takes code written for it. A `rubric.created` row records the
   creation (one new ledger kind, which older builds decode and ignore), its versions are `rubric.version` records
   (source `created`), and a `rubric.live` row says it is asked in shadow. A new version of it (`update`) is asked from
@@ -107,11 +112,13 @@ outside text), on the blocking pool, in one frame, under the records' one writer
 - **`place`** moves a version on the ladder (`shadow`, `canary` with a share, `live`, `off`). **The owner's press** is a
   card on the ladder's session (`rpc/packs.rs`, `Core::tool_move`), shown on his DM board and posted to his DM as every
   open question is (`[notify]`), answered by `action.confirm` under the place rule, so no tool and no agent answers it.
-  It is asked for making a version act (a canary or live), and for turning off or loosening one that acts: the version
-  standing for its classification moved below where it acts, or a draft put in shadow in the place of one that acts
-  (a learned version in shadow stands in its root's place). His press writes the `pack.mode` row (the bar is read as
+  It errs toward the card: it is asked for making a version act (a canary or live); for any move of a version the
+  build has (code names it, and what reads it, such as the check behind an allowed call or the focus the route reads,
+  may act whatever its own mode says); for any move of a learned or drafted version that acts now in some session
+  (a canary or live); and for a move that changes which version stands in its root's place (a draft put in shadow, or
+  a placed one taken off) when the root or another of its versions acts (review r1). His press writes the `pack.mode` row (the bar is read as
   his promotion reads it, and a forced move says so on the card); a decline or no answer writes a declined row and moves
-  nothing. A draft, a shadow run in the place of a version that does not act, and switching off one that does not act
-  take no card and are written at once, the row naming the owner's turn and the tool.
+  nothing. Only a draft that stands nowhere, or one that stands in the place of versions none of which acts, moves with
+  no card: written at once, the row naming the owner's turn and the tool.
 
 *written by Tabitha/Claude*

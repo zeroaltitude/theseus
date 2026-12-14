@@ -672,6 +672,15 @@ fn where_words(mode: &str, share: Option<f64>) -> String {
     }
 }
 
+/// A rung as a card names it: `off`, `shadow`, `live`, `a canary at 0.2`.
+fn rung_words(mode: &str, share: Option<f64>) -> String {
+    match (mode, share) {
+        ("canary", Some(s)) => format!("a canary at {s:?}"),
+        ("canary", None) => "a canary".into(),
+        (m, _) => crate::fact::ladder::mode_words(m, None),
+    }
+}
+
 /// What a move from the classifications tool asks (issue 118): a version, where it goes, and the owner's one line.
 pub(crate) struct ToolMove<'a> {
     pub pack: &'a str,
@@ -690,26 +699,53 @@ pub(crate) enum Moved {
 }
 
 impl Core {
-    /// Whether moving `pack` to `to` takes the owner's press (issue 118): making a version live or a canary, and
-    /// turning off or loosening one that acts: the version that stands for its classification moved below where
-    /// it acts, or a learned version put in shadow in the place of one that acts. A draft, a shadow run in the
-    /// place of a version that does not act, and switching off one that does not act take none.
+    /// Whether moving `pack` to `to` takes the owner's press (issue 118, review r1): making a version act, and
+    /// turning off or loosening one that acts. It errs toward the card:
+    /// - a move to a canary or live, always;
+    /// - any move of a version the build has: code names it, and what reads it (a check behind an allowed call, the
+    ///   focus the route reads) may act whatever its own mode says;
+    /// - a learned or drafted version that acts now in any session (a canary or live), always;
+    /// - otherwise, a move that changes which version stands in its root's place (placing it in shadow, or taking a
+    ///   placed one off) when the root, or another of its versions, acts: the place moves from or back to a version
+    ///   that acts.
+    ///
+    /// So only a draft that stands nowhere, or stands in the place of versions none of which acts, moves without one.
     pub(crate) fn move_needs_press(&self, pack: &str, to: Rung) -> bool {
-        if matches!(to, Rung::Canary | Rung::Live) {
+        if matches!(to, Rung::Canary | Rung::Live) || theseus_judge::pack::by_name(pack).is_some() {
             return true;
         }
         let j = &self.runner.judge;
-        let root = j.root_of(pack);
-        let standing = j.placed_read(&root, "");
-        let acts = |name: &str| {
-            self.pack_list()
-                .packs
-                .iter()
-                .find(|p| p.pack == name)
-                .is_some_and(|p| matches!(p.acts.as_str(), "live" | "canary"))
+        let l = j.ladder();
+        let rung_of = |name: &str| match l.rows_of(name).iter().all(|r| r.declined) {
+            true => Rung::Off,
+            false => l.standing(name).rung,
         };
-        let learned = theseus_judge::pack::by_name(pack).is_none();
-        (standing == pack && acts(pack)) || (learned && to == Rung::Shadow && acts(&standing))
+        let now = rung_of(pack);
+        if matches!(now, Rung::Canary | Rung::Live) {
+            return true;
+        }
+        let placed = crate::judge::lineage::is_placed(now, now != Rung::Off);
+        let moves_the_place = match to {
+            Rung::Shadow => !placed,
+            _ => placed,
+        };
+        if !moves_the_place {
+            return false;
+        }
+        let root = j.root_of(pack);
+        let listed = self.pack_list().packs;
+        // A root the ladder does not list is taken to act: no card is skipped on a guess.
+        let root_acts = listed
+            .iter()
+            .find(|p| p.pack == root)
+            .is_none_or(|p| matches!(p.acts.as_str(), "live" | "canary"));
+        let other_acts = j
+            .lineage()
+            .names_of_root(&self.store, &root)
+            .iter()
+            .filter(|n| n.as_str() != pack)
+            .any(|n| matches!(rung_of(n), Rung::Canary | Rung::Live));
+        root_acts || other_acts
     }
 
     /// A move from the classifications tool (issue 118): written at once when it takes no press, else asked on
@@ -778,10 +814,11 @@ impl Core {
         let mode = where_words(&row.mode, row.share);
         if self.move_needs_press(m.pack, m.to) {
             let question = format!(
-                "Move {} to {mode} (it is {} now)?{} Making a version act, and turning off or loosening one that \
-                 acts, takes your press.{}",
+                "Move {} from {} to {}?{} Making a version act, and turning off or loosening one that acts, \
+                 takes your press.{}",
                 row.pack,
-                where_words(from.as_str(), s.share),
+                rung_words(from.as_str(), s.share),
+                rung_words(&row.mode, row.share),
                 forced_words(&row),
                 if why.is_empty() { String::new() } else { format!(" The reason given: {why}") },
             );

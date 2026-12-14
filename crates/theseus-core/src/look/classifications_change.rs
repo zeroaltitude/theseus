@@ -37,6 +37,40 @@ use crate::Core;
 /// The longest name a created classification may have.
 const ID_MOST: usize = 32;
 
+/// The classifications a draft may be written for: those whose point asks the version standing in its root's place
+/// (`JudgeService::placed`), so a placed draft is the one asked (review r1). Every other point asks the version code
+/// names, and a draft of it would be placed and never asked.
+fn draftable() -> [&'static str; 7] {
+    [
+        crate::judge::inbound::CLASSIFY_PACK,
+        crate::judge::inbound::DIRECTIVE_PACK,
+        crate::judge::inbound::SPLIT_PACK,
+        crate::judge::onto::ONTO_PACK,
+        crate::judge::gate::SECURITY_PACK,
+        crate::judge::categorize::PACK,
+        crate::judge::LOOP_PACK,
+    ]
+}
+
+/// A created classification's next version: one past the highest stored.
+fn next_created(stored: &rubrics::Stored) -> u32 {
+    stored.rubrics.iter().map(|r| r.version).max().unwrap_or(0) + 1
+}
+
+/// A drafted version's number: in the learned versions' range, one past the highest learned or drafted (review r1:
+/// the learning loop takes numbers from the same range, and a write of either checks the name is free under the
+/// records' writer, so the two never hold one name for two texts). A shipped version's numbers stay below it.
+fn next_drafted(core: &Core, classification: &str, stored: &rubrics::Stored) -> u32 {
+    let mut taken = vec![newest_version(core, classification, stored)];
+    taken.extend(stored.rubrics.iter().map(|r| r.version));
+    theseus_judge::propose::next_version(&taken)
+}
+
+/// Whether a version of this name is held already (a learned one written meanwhile).
+fn held(core: &Core, name: &str) -> bool {
+    core.runner.judge.lineage().get(&core.store, name).is_some()
+}
+
 /// A classification's id from a name or an id (`route.v14` is route's).
 fn id_of(name: &str) -> &str {
     name.rsplit_once(".v").map_or(name, |(id, _)| id)
@@ -170,17 +204,18 @@ pub fn update(core: &Core, ask: &Ask, turn: &str) -> Result<String> {
             p.name()
         ));
     }
-    let next = newest_version(core, class, &stored) + 1;
+    let created_here = is_created(core, class)?;
+    let next = match created_here {
+        true => next_created(&stored),
+        false => next_drafted(core, class, &stored),
+    };
     if p.version != next {
-        bail!(
-            "{class}'s next version is {next}: write `version = {next}` (its newest is {})",
-            next - 1
-        );
+        bail!("{class}'s next version is {next}: write `version = {next}`");
     }
-    if p.action != Action::None && is_created(core, class)? {
+    if p.action != Action::None && created_here {
         bail!("a created classification's `action` stays \"none\": nothing acts on its answers until code is written to");
     }
-    if is_created(core, class)? {
+    if created_here {
         let asked_at = created::ASKED_AT
             .iter()
             .find(|(_, point, builder)| *point == p.point && *builder == p.builder);
@@ -204,11 +239,17 @@ pub fn update(core: &Core, ask: &Ask, turn: &str) -> Result<String> {
         bail!("no classification {class} that this build asks: `stages` lists them, and `create` makes a new one");
     };
     let root_name = root.name();
-    if lineage::LEFT_ALONE.contains(&root_name.as_str()) {
+    if lineage::LEFT_ALONE.contains(&root_name.as_str())
+        || !draftable().contains(&root_name.as_str())
+    {
         bail!(
             "{class}'s versions are wired in code alone ({root_name} is named where it is asked, and no other version \
-             stands in its place), so a new one is a code change, not a draft"
+             stands in its place), so a new one is a code change, not a draft. Drafts are written for: {}",
+            draftable().iter().map(|n| id_of(n)).collect::<Vec<_>>().join(", ")
         );
+    }
+    if held(core, &p.name()) {
+        bail!("{} is taken already: write the next version", p.name());
     }
     if p.point != root.point || p.builder != root.builder {
         bail!(
