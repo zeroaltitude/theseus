@@ -525,10 +525,21 @@ fn proposals_words(r: &theseus_protocol::OntologyProposalsResult, ask: &Ask) -> 
         r.hidden
     );
     for g in &r.people {
+        // What was judged (a person: the kind is code's, never the model's), new or matched, and the real-person
+        // score beside Jev's confidence (issue 117).
         let mut line = format!(
-            "- {}{} · {} session{} · {:.2}",
+            "- {} · {}, {} · {} session{} · {:.2}",
             clean(&g.name),
-            if g.new { " (new)" } else { "" },
+            if g.kind.is_empty() {
+                "person"
+            } else {
+                g.kind.as_str()
+            },
+            if g.new {
+                "new"
+            } else {
+                "matched to a held person"
+            },
             g.sessions,
             if g.sessions == 1 { "" } else { "s" },
             g.confidence_min
@@ -538,6 +549,12 @@ fn proposals_words(r: &theseus_protocol::OntologyProposalsResult, ask: &Ask) -> 
         }
         if !g.bands.is_empty() {
             let _ = write!(line, " · {}", g.bands.join("/"));
+        }
+        if let (Some(lo), Some(hi)) = (g.real_min, g.real_max) {
+            let _ = write!(line, " · real {lo:.2}");
+            if (hi - lo).abs() > 0.005 {
+                let _ = write!(line, "–{hi:.2}");
+            }
         }
         if !g.first_names.is_empty() {
             let names: Vec<String> = g.first_names.iter().map(|n| clean(n)).collect();

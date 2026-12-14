@@ -227,7 +227,14 @@ fn finish(o: &Ontology, key: String, r: Row) -> OntologyPersonProposals {
         .filter_map(|p| p.person.as_ref().map(|w| w.name.trim().to_string()))
         .collect();
     let conf = all.iter().map(|p| p.confidence);
+    let real: Vec<f64> = all
+        .iter()
+        .filter_map(|p| p.person.as_ref().and_then(|w| w.real))
+        .collect();
     OntologyPersonProposals {
+        kind: theseus_protocol::person_kind(),
+        real_min: real.iter().copied().reduce(f64::min),
+        real_max: real.iter().copied().reduce(f64::max),
         new: r.held.is_none(),
         as_person: r
             .held

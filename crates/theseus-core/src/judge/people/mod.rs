@@ -85,7 +85,13 @@ mod tests_sweep;
 mod tests_sync;
 
 /// The pack.
-pub const PACK: &str = "people.v1";
+pub const PACK: &str = "people.v2";
+
+/// Whether `pack` is a version of the people pack (issue 117): a proposal people.v1 made before people.v2 replaced it
+/// is still a person's proposal, read and answered as one.
+pub fn is_people(pack: &str) -> bool {
+    pack.rsplit_once(".v").is_some_and(|(id, _)| id == "people")
+}
 /// Its judgments, their labels, and the extractions' rows.
 pub const SCOPE: &str = "judge:people";
 /// The lines an extraction reads at most: the newest.
@@ -442,6 +448,9 @@ pub struct Decided {
     /// The role line, unless Jev found it judged the person or carried
     /// what is theirs alone (pay, money, health, leave, HR).
     pub role_line: Option<String>,
+    /// `real`'s probability: the real-person score the review list shows (issue 117); none for the gate's
+    /// proposal, which asks no such question.
+    pub real: Option<f64>,
 }
 
 /// A judgment's candidate, as its context holds it.
@@ -467,7 +476,7 @@ fn noul(j: &Judgment, q: &str) -> Option<f64> {
 /// health, leave, HR), or did not answer either of, is dropped, the name
 /// kept: an accept makes it the person's description.
 pub fn decide(j: &Judgment, act: f64, confirm: f64) -> Option<Decided> {
-    if j.pack != PACK || j.outcome != Outcome::Answered {
+    if !is_people(&j.pack) || j.outcome != Outcome::Answered {
         return None;
     }
     let candidate = candidate_of(j)?;
@@ -503,5 +512,6 @@ pub fn decide(j: &Judgment, act: f64, confirm: f64) -> Option<Decided> {
         band: if least >= act { "act" } else { "confirm" },
         role_line,
         candidate,
+        real: Some(real),
     })
 }

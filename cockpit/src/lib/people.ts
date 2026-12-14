@@ -71,15 +71,21 @@ export function selectAll(ps: readonly OntologyProposal[], kind: string | null, 
   return ps.filter((p) => bulkable(p) && (kind === null || proposalKind(p) === kind) && p.confidence >= min).map((p) => p.judgment)
 }
 
-/** A proposed person's row in words: its sessions and proposals, their confidence range and bands. */
+/** A score's range in words: `0.62` or `0.62–0.95`. */
+const rangeOf = (lo: number, hi: number): string => (lo === hi ? hi.toFixed(2) : `${lo.toFixed(2)}–${hi.toFixed(2)}`)
+
+/** A proposed person's row in words: what was judged (a person, set by code), new or matched, its sessions and
+ *  proposals, their confidence range and bands, and the real-person score (issue 117). */
 export function rowMeta(g: OntologyPersonProposals): string {
   const n = g.judgments.length
-  const range = g.confidence_min === g.confidence_max ? g.confidence_max.toFixed(2) : `${g.confidence_min.toFixed(2)}–${g.confidence_max.toFixed(2)}`
+  const real = g.real_min !== undefined && g.real_max !== undefined ? `real ${rangeOf(g.real_min, g.real_max)}` : null
   return [
-    g.new ? 'new' : g.key,
+    g.kind || 'person',
+    g.new ? 'new' : `matched ${g.key}`,
     `${g.sessions} session${g.sessions === 1 ? '' : 's'}`,
     `${n} proposal${n === 1 ? '' : 's'}`,
-    `${range} ${g.bands.join('/')}`,
+    `${rangeOf(g.confidence_min, g.confidence_max)} ${g.bands.join('/')}`,
+    ...(real ? [real] : []),
   ].join(' · ')
 }
 

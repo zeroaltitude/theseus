@@ -10,4 +10,9 @@ export type ProposedPerson = { name: string, handles?: Array<string>,
  * What the person does or owns; absent when the text said nothing, or
  * Jev found the line judged the person rather than stating a role.
  */
-role_line?: string, new: boolean, };
+role_line?: string, new: boolean, 
+/**
+ * The real-person score: `real`'s probability that the name is a person (issue 117); absent for a gate's
+ * proposal, which asks no such question.
+ */
+real?: number, };

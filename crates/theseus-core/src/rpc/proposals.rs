@@ -164,6 +164,7 @@ impl Proposed {
                         confidence: p,
                         band,
                         role_line: None,
+                        real: None,
                     }),
                     asked: Some(asked),
                     judgment: judgment.clone(),
@@ -243,6 +244,7 @@ impl Proposed {
             handles: d.candidate.handles.clone(),
             role_line: d.role_line.clone(),
             new: d.whom == Whom::New,
+            real: d.real,
         })
     }
 }
@@ -265,8 +267,8 @@ impl Core {
                 "judge.label" => {
                     if row.data["source"] == "operator" {
                         // A held person rejected for a session (theseus-u5n8).
-                        let person =
-                            row.data["pack"] == seen::SEEN_PACK || row.data["pack"] == people::PACK;
+                        let person = row.data["pack"] == seen::SEEN_PACK
+                            || row.data["pack"].as_str().is_some_and(people::is_people);
                         if let (true, "rejected", Some(sid), Some(who)) = (
                             person,
                             row.data["label"].as_str().unwrap_or(""),
@@ -432,7 +434,7 @@ impl Core {
                 .find(|s| s.choice == p),
         }
         .ok_or_else(|| {
-            anyhow!("{id} is not a categorize.v1, people.v1 or people_seen.v1 judgment that proposes a topic or a person")
+            anyhow!("{id} is not a categorize.v1, people or people_seen.v1 judgment that proposes a topic or a person")
         })?;
         if self.proposals_scan()?.1.contains(id) {
             bail!("{id} is answered already: its label is in the ledger (`theseus ledger -k judge.label`)");

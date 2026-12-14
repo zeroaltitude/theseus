@@ -16,6 +16,16 @@ export type OntologyPersonProposals = {
  */
 key: string, 
 /**
+ * What was judged: always `person`, set by code from the pack that proposed it, never chosen by a model
+ * (issue 117).
+ */
+kind?: string, 
+/**
+ * The real-person score (`people.*`'s `real`, the probability the name is a person), least and greatest over
+ * its proposals; absent where none was asked it (a gate's `people_seen` proposal alone) (issue 117).
+ */
+real_min?: number, real_max?: number, 
+/**
  * The held person's name, or the name most of its proposals give.
  */
 name: string, 

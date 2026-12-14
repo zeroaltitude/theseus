@@ -1471,7 +1471,7 @@ resident_mb = 128                         # the index's memory at rest, the mode
 # ---------------------------------------------------------------- people
 # People proposed from text (theseus-wy7y): a cheap profile reads a session's
 # human-facing text and returns candidate people through a tool schema; Jev
-# (people.v1) judges each; code decides. Proposals only: the owner accepts them
+# (people.v2) judges each; code decides. Proposals only: the owner accepts them
 # (`theseus ontology proposals`, `theseus ontology accept --kind person`).
 # Never proposed: the owner (his handles, his DM person and each word of its
 # name), the personas, the agents (a session's, every imported episode's agent,
@@ -1491,11 +1491,11 @@ resident_mb = 128                         # the index's memory at rest, the mode
 #                                         # the owner's other names: ["Sable Thorn", "S. Thorn"]
 # act = 0.9                               # the least probability that proposes in the act band
 # confirm = 0.6                           # ... in the confirm band; under it, dropped
-# live = true                             # people.v1 at a private conversation's exchange end
+# live = true                             # people.v2 at a private conversation's exchange end
 # gate = 0.6                              # live: Jev's "a person not held is involved" at or above
 #                                         # this runs the extractor; under it, no model call
 # sweep_usd_per_day = 2.0                 # the nightly sweep at [judge] learning_hour: an extraction
-#                                         # and people.v1 per private session with human text that
+#                                         # and people.v2 per private session with human text that
 #                                         # day that no extraction read (the gate shut), under this
 #                                         # many dollars a local day; 0 turns it off; off with live
 

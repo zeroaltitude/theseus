@@ -269,6 +269,19 @@ pub struct OntologyProposalsResult {
 pub struct OntologyPersonProposals {
     /// `person:<id>` for a held person, `name:<folded name>` for a new one.
     pub key: String,
+    /// What was judged: always `person`, set by code from the pack that proposed it, never chosen by a model
+    /// (issue 117).
+    #[serde(default = "person_kind")]
+    #[cfg_attr(test, ts(as = "Option<String>", optional))]
+    pub kind: String,
+    /// The real-person score (`people.*`'s `real`, the probability the name is a person), least and greatest over
+    /// its proposals; absent where none was asked it (a gate's `people_seen` proposal alone) (issue 117).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub real_min: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub real_max: Option<f64>,
     /// The held person's name, or the name most of its proposals give.
     pub name: String,
     /// No person holds it yet: the first accept declares it.
@@ -309,6 +322,11 @@ pub struct OntologyPersonProposals {
     pub ambiguous: Vec<String>,
     /// The newest proposal's time.
     pub at_ms: u64,
+}
+
+/// What a person's proposals row judged (issue 117): the one kind, by code.
+pub fn person_kind() -> String {
+    "person".into()
 }
 
 /// One proposal: a `categorize.v1` judgment's `topic` answer.
@@ -362,6 +380,11 @@ pub struct ProposedPerson {
     #[cfg_attr(test, ts(optional))]
     pub role_line: Option<String>,
     pub new: bool,
+    /// The real-person score: `real`'s probability that the name is a person (issue 117); absent for a gate's
+    /// proposal, which asks no such question.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub real: Option<f64>,
 }
 
 /// `ontology.proposal.accept`: the operator's yes to a proposal. The

@@ -84,22 +84,36 @@ pub fn ontology_memberships_lines(ms: &[OntologyMembership]) -> Vec<String> {
         .collect()
 }
 
-/// A person's row (theseus-fvyx): its name, held or new, its sessions and
-/// proposals, their confidence range and bands, the first names inside it or
-/// the people an ambiguous one may be; then its role line and a few titles.
+/// A score's range in words: `0.62` or `0.62-0.95`.
+fn range(min: f64, max: f64) -> String {
+    match min == max {
+        true => format!("{max:.2}"),
+        false => format!("{min:.2}-{max:.2}"),
+    }
+}
+
+/// A person's row (theseus-fvyx): its name, what was judged (a person, set by code) and whether it is new or
+/// matched to a held person, its sessions and proposals, their confidence range and bands, the real-person score
+/// (issue 117), the first names inside it or the people an ambiguous one may be; then its role line and a few titles.
 pub fn person_row_lines(g: &OntologyPersonProposals) -> Vec<String> {
     let n = g.judgments.len();
-    let range = match g.confidence_min == g.confidence_max {
-        true => format!("{:.2}", g.confidence_max),
-        false => format!("{:.2}-{:.2}", g.confidence_min, g.confidence_max),
+    let range_words = range(g.confidence_min, g.confidence_max);
+    let real = match (g.real_min, g.real_max) {
+        (Some(lo), Some(hi)) => format!("  real {}", range(lo, hi)),
+        _ => String::new(),
+    };
+    let kind = if g.kind.is_empty() {
+        "person"
+    } else {
+        g.kind.as_str()
     };
     let mut head = format!(
-        "{} ({})  {} {}, {} {}  {range} {}",
+        "{} ({kind}, {})  {} {}, {} {}  {range_words} {}{real}",
         g.name,
         if g.new {
             "new".to_string()
         } else {
-            g.key.clone()
+            format!("matched {}", g.key)
         },
         g.sessions,
         if g.sessions == 1 {
@@ -301,6 +315,9 @@ mod tests {
             first_names: first.iter().map(|f| f.to_string()).collect(),
             ambiguous: ambiguous.iter().map(|a| a.to_string()).collect(),
             at_ms: 1,
+            kind: "person".into(),
+            real_min: Some(0.91),
+            real_max: Some(0.91),
         };
         let r = OntologyProposalsResult {
             people: vec![
@@ -314,8 +331,8 @@ mod tests {
         assert_eq!(lines[0], "People: 2 people, 6 proposals.");
         assert_eq!(
             lines[1],
-            "Marlo Quill (new)  2 sessions, 3 proposals  0.62-0.95 act/confirm  with \"Marlo\" as \
-             Marlo Quill?"
+            "Marlo Quill (person, new)  2 sessions, 3 proposals  0.62-0.95 act/confirm  real 0.91  with \"Marlo\" \
+             as Marlo Quill?"
         );
         assert_eq!(lines[2], "    Keeps the tide tables.; in \"Moorings\"");
         assert!(

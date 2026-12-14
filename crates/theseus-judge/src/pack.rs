@@ -68,7 +68,8 @@ pub const EMBEDDED: &[(&str, &str)] = &[
     ("compare.v1", include_str!("../packs/compare.v1.toml")),
     ("heard.v1", include_str!("../packs/heard.v1.toml")),
     ("task_words.v1", include_str!("../packs/task_words.v1.toml")),
-    ("people.v1", include_str!("../packs/people.v1.toml")),
+    // v2 since issue 117: `real` also says a place, a role word and a tool's printed code are not people.
+    ("people.v2", include_str!("../packs/people.v2.toml")),
     (
         "people_seen.v1",
         include_str!("../packs/people_seen.v1.toml"),
@@ -151,6 +152,9 @@ pub const RETIRED: &[&str] = &[
     // It judged every post to another party's service beyond recall, a comment the owner's own account takes back
     // included; undo.v3 tells the two apart (issue 97).
     "undo.v2",
+    // Its `real` question named software and companies only, and a town, a role word, a git status letter and a code
+    // guard's name were proposed as people: people.v2's words name them (issue 117).
+    "people.v1",
 ];
 
 /// Each retired version's rollback rules, as its file declares them (the
@@ -539,6 +543,7 @@ pub const RETIRED_TEXTS: &[(&str, &str)] = &[
     ("loop.v1", include_str!("../packs/retired/loop.v1.toml")),
     ("undo.v1", include_str!("../packs/retired/undo.v1.toml")),
     ("undo.v2", include_str!("../packs/retired/undo.v2.toml")),
+    ("people.v1", include_str!("../packs/retired/people.v1.toml")),
 ];
 
 /// A retired version, parsed from its file under `packs/retired/`: for

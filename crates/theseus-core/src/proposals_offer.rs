@@ -51,6 +51,10 @@ pub fn card_text(g: &OntologyPersonProposals) -> String {
     if !g.bands.is_empty() {
         let _ = write!(out, " · {}", g.bands.join("/"));
     }
+    // The real-person score (issue 117): how sure Jev is the name is a person at all.
+    if let Some(r) = g.real_min {
+        let _ = write!(out, " · real {r:.2}");
+    }
     if !g.first_names.is_empty() {
         let names: Vec<String> = g
             .first_names

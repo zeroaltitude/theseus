@@ -121,7 +121,7 @@ const INBOUND_ALONE: [&str; 23] = [
     "families.v1: live",
     "compare.v1: shadow",
     "heard.v1: live",
-    "people.v1: off",
+    "people.v2: off",
     "people_seen.v1: off",
     "content.v4: off",
     "delay.v1: live",

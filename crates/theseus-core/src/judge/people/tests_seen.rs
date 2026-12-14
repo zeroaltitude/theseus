@@ -182,7 +182,7 @@ async fn over_the_gate_exactly_one_extraction_runs() {
         (!x.is_empty()).then_some(x)
     })
     .await;
-    let calls = until("people.v1's judgment", || {
+    let calls = until("people.v2's judgment", || {
         let j = rows(&r.core.store, super::SCOPE, "judge.call");
         (!j.is_empty()).then_some(j)
     })

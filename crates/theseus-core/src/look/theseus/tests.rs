@@ -100,6 +100,8 @@ fn a_listing_is_words_with_the_counts_and_never_a_handle_or_a_title() {
                 role_line: Some("INVENTED-ROLE-LINE keeps the lighthouse".into()),
                 titles: vec!["INVENTED-TITLE about the tide table".into()],
                 first_names: vec!["Ada".into()],
+                real_min: Some(0.88),
+                real_max: Some(0.97),
                 ..Default::default()
             },
             OntologyPersonProposals {
@@ -134,8 +136,8 @@ fn a_listing_is_words_with_the_counts_and_never_a_handle_or_a_title() {
     for part in [
         " at 0.60 or more",
         "People: 2 shown, 7 more. Topics: 1 shown, 2 more. 4 hidden",
-        "- Ada Quill (new) · 3 sessions · 0.61–0.85 · confirm/escalate · first names inside: Ada · key name:ada quill",
-        "- Tern (new) · 1 session · 0.72 · confirm · AMBIGUOUS, a first name of: Tern Ashby, Tern Mallow (never taken in bulk) · key name:tern",
+        "- Ada Quill · person, new · 3 sessions · 0.61–0.85 · confirm/escalate · real 0.88–0.97 · first names inside: Ada · key name:ada quill",
+        "- Tern · person, new · 1 session · 0.72 · confirm · AMBIGUOUS, a first name of: Tern Ashby, Tern Mallow (never taken in bulk) · key name:tern",
         "- topic: Harbor · 0.90 · act",
     ] {
         assert!(said.contains(part), "{part} in {said}");

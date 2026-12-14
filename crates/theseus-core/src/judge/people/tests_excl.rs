@@ -407,7 +407,7 @@ async fn backfill(r: &Rig, jev: &FakeJev, owner: &str) {
         .seen()
         .iter()
         .filter_map(|s| {
-            s.body["questions"]["people.v1/match"]["criteria"]
+            s.body["questions"]["people.v2/match"]["criteria"]
                 .as_object()
                 .map(|c| c.keys().cloned().collect())
         })

@@ -72,6 +72,20 @@ named at startup.
   it only recorded the verdict before); one that set `small_talk_bar = true` is told that small-talk turns now
   carry admitted recall (the notes a greeting drew reach the model where they were withheld).
 
+## people.v2 retires people.v1 (2026-12-13, issue 117)
+
+The owner's review of proposed people (2026-12-13) found things proposed that are not people: a git signature's
+status letter, a town, his own operating-system account and the name of a code guard. Code already drops a one-character
+ASCII name and the daemon's own account names before any judgment (bundle 243). people.v2 rewords the rest: its `real`
+question (and `when_false`) now says a place, a role word standing for someone unnamed, and a code or word a tool printed
+are not people. Nothing else changed. people.v1 moves to `packs/retired/` byte for byte, is listed in `pack::RETIRED`,
+and its proposals are still read and answered as people's (`people::is_people`).
+
+- **Measured before landing**, on 22 invented cases with the rule written first (8 people, 14 not: towns, a street, a
+  country, role words, a git status letter, an error code, a log level, a guard's name, a bot, a team), two runs each:
+  people.v2 kept all 8 people (least `real` 0.61 and 0.60) and called none of the 14 a person; people.v1 kept 8 and
+  called one a person in one run. The non-people's mean `real` fell from 0.31 to 0.09 (greatest 0.62 to 0.26).
+
 ## route.v17 retires route.v16 (2026-12-13, issue 119)
 
 The owner, 2026-12-13: no behaviour of Theseus differs by a model's country of origin (issue 116 took it out of the

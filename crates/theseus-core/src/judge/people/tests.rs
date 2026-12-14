@@ -208,7 +208,7 @@ pub(crate) fn people_on(c: &mut crate::config::Config) {
         sample: None,
         notices: None,
     };
-    c.judge.packs.insert("people.v1".into(), on(PackMode::Live));
+    c.judge.packs.insert("people.v2".into(), on(PackMode::Live));
     c.judge
         .packs
         .insert("people_seen.v1".into(), on(PackMode::Live));
