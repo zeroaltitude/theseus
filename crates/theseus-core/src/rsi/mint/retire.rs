@@ -258,7 +258,7 @@ impl Core {
 
     /// The pending record of the mint whose report names `name`: how the motif
     /// is found again from the tool.
-    fn mint_pending_for(&self, name: &str) -> Option<super::run::Pending> {
+    pub(crate) fn mint_pending_for(&self, name: &str) -> Option<super::run::Pending> {
         let dirs = std::fs::read_dir(self.tools.flows.root()).ok()?;
         dirs.flatten().find_map(|e| {
             let placeholder = e.file_name().to_string_lossy().into_owned();

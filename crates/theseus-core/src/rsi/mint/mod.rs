@@ -28,6 +28,7 @@ use crate::rsi::mine::Motif;
 
 pub mod brief;
 pub mod deploy;
+pub mod hint;
 pub mod kind;
 pub mod retire;
 pub mod rows;
@@ -38,6 +39,8 @@ pub mod validate;
 
 #[cfg(test)]
 pub(crate) mod tests;
+#[cfg(test)]
+mod tests_hint;
 #[cfg(test)]
 mod tests_owned;
 #[cfg(test)]

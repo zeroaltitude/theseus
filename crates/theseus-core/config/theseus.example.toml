@@ -1631,7 +1631,7 @@ resident_mb = 128                         # the index's memory at rest, the mode
 # usd = 2.0                               # read by the mint step: dollars one motif may spend, on the self budget
 # replay_turns = 5                        # read by the mint step: check-half turns replayed with a model
 # retire_after_days = 30                  # read by the retire step: days unused before a minted tool retires
-# hint = false                            # read by the deploy step: a one-line hint in a result that matches a minted tool's motif
+# hint = true                             # a self-made tool's one line where its steps are done by hand (issue 123)
 # kinds = ["flow"]                        # read by the mint step: the kinds it may mint (flow, mcp, rust)
 # [self.sealed]                           # sealed holdout sets: exams kept out of Theseus's reach (the owner's)
 # dir = "/srv/theseus-sealed"             # unset: no sealed set. Where the sets live, out of Theseus's reach:

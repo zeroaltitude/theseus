@@ -64,6 +64,7 @@ mod key_told;
 mod late;
 pub mod login_env;
 mod mcp_floor;
+pub(crate) mod mint_hint;
 mod not_started;
 pub(crate) mod note;
 mod operands;
@@ -332,6 +333,8 @@ pub struct ToolRuntime {
     pub github: Option<Arc<crate::github_acts::Acts>>,
     /// The groups of similar calls the owner allowed, their cards' offers, and the steering lines (issue 98).
     pub call_groups: Arc<crate::call_groups::Board>,
+    /// The self-made tools' hint (issue 123): trails, and lines waiting for their results.
+    pub mint_hints: mint_hint::Hints,
     /// Tools left out of the registry, each with why (theseus-4o4c).
     pub not_offered: Vec<String>,
     /// `file.read`'s reader (theseus-c9l6): Deepgram's key and settings, and
@@ -629,6 +632,7 @@ impl ToolRuntime {
             tightened: Default::default(),
             modes: Default::default(),
             call_groups: Default::default(),
+            mint_hints: Default::default(),
             holds: Default::default(),
             build_hold: Default::default(),
             cpu: crate::cpu::CpuPool::for_host(),
@@ -957,6 +961,23 @@ impl ToolRuntime {
         r: ResultNode<'_>,
     ) -> Node {
         let mut r = self.fit_noted(r);
+        // A self-made tool's line, after any of the call's own (issue 123); the meta names it with the typed acts'
+        // line, so `content::item_text` never reads it as the program's output.
+        if let Some(line) = self.mint_hints.take(r.tool_use_id) {
+            let key = crate::call_groups::hint::META;
+            let own = match r.meta.get(key).and_then(Value::as_str) {
+                Some(typed) => format!("{typed}\n{line}"),
+                None => line.clone(),
+            };
+            if !r.meta.is_object() {
+                r.meta = serde_json::json!({});
+            }
+            r.meta[key] = Value::String(own);
+            r.hint = Some(match r.hint.take() {
+                Some(h) => format!("{h}\n{line}"),
+                None => line,
+            });
+        }
         // The owner's "Approve and clear" ran this call: the hold counts from here (issue 54).
         if r.correlation_id.is_some_and(|c| self.holds.take_cleared(c)) {
             crate::config_change::hold::mark_cleared(&mut r.meta);
@@ -1771,6 +1792,8 @@ impl ToolRuntime {
         // Taken before the dispatch below moves the tool, not after: the
         // act key asks what the call WAS, and the call is over by then.
         let acted = (tool.name().to_string(), tool.class());
+        // The self-made tool's hint reads the call before it runs (issue 123).
+        self.mint_hint_call(tc, &call.id, tool.name(), &call.input);
         let outcome = self
             .dispatch_to_backend(
                 tc,
@@ -2367,6 +2390,7 @@ pub fn build_runtime(
         tightened: Default::default(),
         modes: Default::default(),
         call_groups: Default::default(),
+        mint_hints: Default::default(),
         holds: Default::default(),
         build_hold: Default::default(),
         cpu,

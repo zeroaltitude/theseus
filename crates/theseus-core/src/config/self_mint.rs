@@ -39,8 +39,9 @@ pub struct SelfMintConfig {
     pub replay_turns: u32,
     /// Read by the retire step: a minted tool unused this many days retires.
     pub retire_after_days: u32,
-    /// Read by the deploy step: a one-line hint in a result that matches a
-    /// minted tool's motif (off until a bench arm shows it earns its place).
+    /// A self-made tool's one line where its steps are done by hand
+    /// (`rsi::mint::hint`, issue 123). On by default since the owner asked
+    /// for it (2026-12-13): it costs nothing until a minted tool is live.
     pub hint: bool,
     /// Read by the mint step: the kinds it may mint (`flow`, `mcp`, `rust`).
     pub kinds: Vec<String>,
@@ -60,7 +61,7 @@ impl Default for SelfMintConfig {
             usd: 2.0,
             replay_turns: 5,
             retire_after_days: 30,
-            hint: false,
+            hint: true,
             kinds: vec!["flow".into()],
         }
     }
@@ -187,7 +188,9 @@ mod tests {
     fn nothing_acts_by_default() {
         let c = load("").unwrap();
         assert_eq!(c, SelfMintConfig::default());
-        assert!(!c.mine && !c.hint && c.bench_dirs.is_empty());
+        assert!(!c.mine && c.bench_dirs.is_empty());
+        // The hint is on (issue 123), and acts only on a live minted tool, which `mine = false` never makes.
+        assert!(c.hint);
     }
 
     #[test]
