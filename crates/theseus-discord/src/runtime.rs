@@ -548,7 +548,7 @@ async fn event_loop(
                 continue;
             }
         };
-        shared.voice.gateway(&event);
+        shared.gateway_seen(&event);
         match event {
             Event::Ready(r) => {
                 board.update(|s| {

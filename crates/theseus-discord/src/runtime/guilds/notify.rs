@@ -139,7 +139,14 @@ impl Place {
                             channel or thread that should carry them instead."
                         .into();
                 };
-                match self.shared.say_notify(Some(channel)) {
+                // In the channel made for them: the word said from chat is cleared, and the
+                // made channel, the default, takes them (issue 122), validated at each start.
+                let made = self.shared.task_posts.notify.is_it(channel);
+                let wrote = match made {
+                    true => self.shared.core.store.delete_meta(KEY),
+                    false => self.shared.say_notify(Some(channel)),
+                };
+                match wrote {
                     Ok(()) => format!(
                         "🔔 The announcements come here now (bound by {by}): the morning note, \
                          the digests, the self-improvement notices, the AWS month warning, \

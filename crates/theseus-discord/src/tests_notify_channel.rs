@@ -331,3 +331,105 @@ async fn an_announcement_the_channel_refuses_goes_to_the_dm() {
     assert!(!carries(&r, notify, "digest: rescued"));
     r.stop();
 }
+
+/// The standing channel as a CHANNEL_UPDATE carries it, with `extra` let in.
+fn channel_update(r: &Rig, id: u64, extra: &[u64]) {
+    let mut over = vec![
+        json!({"id": DEFAULT_GUILD.to_string(), "type": 0, "allow": "0", "deny": "1024"}),
+        json!({"id": ANA.to_string(), "type": 1, "allow": OWNER_BITS.to_string(), "deny": "0"}),
+        json!({"id": BOT_ID.to_string(), "type": 1, "allow": BOT_BITS.to_string(), "deny": "0"}),
+    ];
+    for u in extra {
+        over.push(json!({"id": u.to_string(), "type": 1, "allow": "1024", "deny": "0"}));
+    }
+    let d = json!({"id": id.to_string(), "type": 0, "guild_id": DEFAULT_GUILD.to_string(),
+                   "name": NAME, "position": 0, "permission_overwrites": over});
+    assert!(r.fake.gateway().unwrap().dispatch("CHANNEL_UPDATE", d));
+}
+
+/// Opened to someone else while it stands (review r1): it stands down at once,
+/// said once, and the announcements go to the DM; hidden again, it is found and
+/// takes them back.
+#[tokio::test]
+async fn a_channel_opened_while_it_stands_takes_no_more_announcements() {
+    let r = rig().await;
+    let notify = up(&r).await;
+    channel_update(&r, notify, &[BEN]);
+    until(&r, "the owner's line", || {
+        dm_lines(&r, "can be viewed by others") == 1
+    })
+    .await;
+    let shared = crate::runtime::task_home::daemon_for_tests(&r.core).unwrap();
+    assert!(!shared.task_posts.notify.is_it(notify), "stood down");
+    stage(
+        &r,
+        json!({"kind": "digest", "text": "digest: while open", "id": "d7"}),
+    );
+    landed(&r, ANA_DM, "digest: while open").await;
+    assert!(!carries(&r, notify, "digest: while open"));
+    channel_update(&r, notify, &[]);
+    until(&r, "it stands again", || {
+        shared.task_posts.notify.is_it(notify)
+    })
+    .await;
+    stage(
+        &r,
+        json!({"kind": "digest", "text": "digest: hidden again", "id": "d8"}),
+    );
+    landed(&r, notify, "digest: hidden again").await;
+    assert_eq!(made(&r).len(), 1);
+    r.stop();
+}
+
+/// `notify here` said in the made channel names no place (review r1): the word
+/// said from chat is cleared, so the made channel stays the default, checked at
+/// each start, and a server move cannot leave it behind as a chosen place.
+#[tokio::test]
+async fn notify_here_in_the_made_channel_clears_the_word() {
+    let r = rig().await;
+    let notify = up(&r).await;
+    r.say((ANA, "ana"), Some(REEL), "notify here");
+    until(&r, "the word is kept", || {
+        r.shared_notify_said() == Some(REEL)
+    })
+    .await;
+    r.say((ANA, "ana"), Some(notify), "notify here");
+    landed(&r, notify, "The announcements come here now").await;
+    let word: Option<String> = r.core.store.get_meta("discord.notify_place").unwrap();
+    assert_eq!(word, None, "cleared, not named");
+    stage(
+        &r,
+        json!({"kind": "digest", "text": "digest: back here", "id": "d9"}),
+    );
+    landed(&r, notify, "digest: back here").await;
+    assert!(!carries(&r, REEL, "digest: back here"));
+    r.stop();
+}
+
+/// The bindings file stops trusting the guild while it runs (a server move
+/// begins): the made channel stands down at once, its route to the DM place
+/// goes, and the announcements keep the DM; nothing said there is heard.
+#[tokio::test]
+async fn a_live_change_of_the_trusted_guild_stands_the_channel_down() {
+    let r = rig().await;
+    let notify = up(&r).await;
+    std::fs::write(r.dir.path().join("bindings.toml"), bindings(false, "")).unwrap();
+    let shared = crate::runtime::task_home::daemon_for_tests(&r.core).unwrap();
+    until(&r, "it stands down", || {
+        !shared.task_posts.notify.is_it(notify)
+    })
+    .await;
+    stage(
+        &r,
+        json!({"kind": "digest", "text": "digest: after the change", "id": "d10"}),
+    );
+    landed(&r, ANA_DM, "digest: after the change").await;
+    assert!(!carries(&r, notify, "digest: after the change"));
+    r.say((ANA, "ana"), Some(notify), "anyone there?");
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    assert!(
+        !carries(&r, notify, "carries your announcements"),
+        "not heard"
+    );
+    r.stop();
+}

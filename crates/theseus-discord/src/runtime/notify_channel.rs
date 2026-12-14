@@ -22,7 +22,15 @@
 //! - **A found channel others can view** (its own overwrites let in someone who
 //!   is not an owner or the bot, or do not hide it from `@everyone`), or one the
 //!   bindings file binds as a shared place, is said once (a quiet line to the
-//!   owner and health) and is not used: nothing is posted there.
+//!   owner and health) and is not used: nothing is posted there. The gateway's
+//!   CHANNEL_UPDATE is read the same way while it stands, so a channel opened
+//!   to others stops taking announcements at once; one deleted is made again.
+//! - **It stands down** (`drop_notify_channel`) when it is opened, deleted or
+//!   refused, and when the trusted guild changes (a server move): its route to the
+//!   DM place goes and its lane retires, so nothing reaches or leaves the old one.
+//! - **`notify here` said in it** clears the word said from chat instead of
+//!   naming it, so the made channel stays the default, validated at each start,
+//!   and never a chosen place that outlives a move.
 //! - **Presses and messages there** are the owner's DM place's, as the task
 //!   home's are: a card's press is judged there, `notify here|off|where` work,
 //!   and anything else starts nothing and is answered with one quiet line.
@@ -154,32 +162,81 @@ impl Shared {
     }
 
     /// At the start and when the bindings file changes: the guild and name
-    /// wanted now. A change of either (a server move) drops the channel that
-    /// stood, so the old guild's is never used; the recorded one's lane comes
-    /// back first, so a choice made in it from chat still binds; then it is
-    /// looked for.
+    /// wanted now. A change of either (a server move) stands the channel that
+    /// stood down, so the old guild's is never used; then it is looked for.
     pub(super) fn want_notify_channel(self: &Arc<Self>) {
         let n = &self.task_posts.notify;
         let cfg = &self.core.cfg.discord.notify_channel;
         let guild = self.place_bits.trusted_guild().map(|g| g.to_string());
         let want = guild.filter(|_| !cfg.is_empty()).map(|g| (g, cfg.clone()));
-        {
+        let changed = {
             let mut w = n.wanted.lock().unwrap();
-            if *w != want {
-                w.clone_from(&want);
-                *n.channel.lock().unwrap() = None;
-                for f in [&n.gone, &n.said, &n.open_said] {
-                    f.store(false, Ordering::SeqCst);
-                }
-            }
-        }
-        let recorded: Option<Record> = self.core.store.get_meta(RECORD_KEY).ok().flatten();
-        if let (Some(r), Some((g, w))) = (recorded, want) {
-            if r.guild == g && r.wanted == w && !self.binds(&target_of(r.channel)) {
-                self.notify_lane(r.channel, &g, &r.name);
+            let changed = *w != want;
+            *w = want;
+            changed
+        };
+        if changed {
+            self.drop_notify_channel();
+            for f in [&n.gone, &n.said, &n.open_said] {
+                f.store(false, Ordering::SeqCst);
             }
         }
         ready(self);
+    }
+
+    /// The channel stands down: no state, no route to the DM place, and its
+    /// lane retires (a channel the bindings file binds keeps its own).
+    fn drop_notify_channel(&self) {
+        let Some(c) = self.task_posts.notify.channel.lock().unwrap().take() else {
+            return;
+        };
+        if self.place_bits.has(&format!("channel:{c}")) {
+            return;
+        }
+        {
+            let mut r = self.routes.lock().unwrap();
+            r.by_channel.remove(&c);
+            r.users.remove(&c);
+        }
+        let target = target_of(c);
+        if let Some(lane) = self.lane(&target) {
+            self.retired.lock().unwrap().insert(target);
+            let _ = lane.send(super::LaneMsg::Wake);
+        }
+    }
+
+    /// Every gateway event: voice's first, as ever; then a CHANNEL_UPDATE of
+    /// the standing channel that opens it to others stands it down and says
+    /// so, one that hides the recorded channel again looks for it, and its
+    /// CHANNEL_DELETE stands it down and makes another.
+    pub(super) fn gateway_seen(self: &Arc<Self>, event: &twilight_gateway::Event) {
+        use twilight_gateway::Event;
+        self.voice.gateway(event);
+        let (id, json) = match event {
+            Event::ChannelUpdate(c) => (c.id.get(), serde_json::to_value(&c.0).ok()),
+            Event::ChannelDelete(c) => (c.id.get(), None),
+            _ => return,
+        };
+        let n = &self.task_posts.notify;
+        let Some((guild, _)) = n.wanted.lock().unwrap().clone() else {
+            return;
+        };
+        let deleted = matches!(event, Event::ChannelDelete(_));
+        if n.is_it(id) {
+            let open = json.is_none_or(|c| !self.private_by(&c, &guild, id));
+            if deleted || open {
+                self.drop_notify_channel();
+                if !deleted {
+                    self.say_notify_open(id);
+                }
+                ready(self);
+            }
+            return;
+        }
+        let recorded: Option<Record> = self.core.store.get_meta(RECORD_KEY).ok().flatten();
+        if !deleted && n.channel().is_none() && recorded.is_some_and(|r| r.channel == id) {
+            ready(self);
+        }
     }
 
     /// Find or make the channel, when it is wanted and nothing else is chosen.
@@ -203,7 +260,7 @@ impl Shared {
                     self.route_notify_channel(&dm);
                 }
             }
-            Ok(None) => *n.channel.lock().unwrap() = None,
+            Ok(None) => self.drop_notify_channel(),
             Err(Why::Refused(e)) => {
                 self.board.error("notify channel", None, &e);
                 self.notify_channel_off(format!(
@@ -238,7 +295,7 @@ impl Shared {
     fn notify_channel_off(&self, line: String) {
         let n = &self.task_posts.notify;
         n.gone.store(true, Ordering::SeqCst);
-        *n.channel.lock().unwrap() = None;
+        self.drop_notify_channel();
         if !n.said.swap(true, Ordering::SeqCst) {
             self.quiet_to_owner(line);
         }
@@ -291,6 +348,11 @@ impl Shared {
         if self.bot_id() == 0 {
             return Err(Why::Other(anyhow::anyhow!("the bot is not known yet")));
         }
+        Ok(self.private_by(c, guild, id))
+    }
+
+    /// The same judgment, the bot known.
+    fn private_by(&self, c: &Value, guild: &str, id: u64) -> bool {
         let owners: Vec<u64> = self
             .core
             .runner
@@ -300,7 +362,7 @@ impl Shared {
             .filter_map(|o| o.strip_prefix("discord:")?.parse().ok())
             .collect();
         let shared_place = self.binds(&target_of(id)) && !self.is_private(&target_of(id));
-        Ok(!shared_place && !viewable_by_others(c, guild, &owners, self.bot_id()))
+        !shared_place && !viewable_by_others(c, guild, &owners, self.bot_id())
     }
 
     /// The channel: recorded, or a configured id, or one of that name, or
@@ -371,6 +433,8 @@ impl Shared {
     /// file binds already is its own place and keeps it.
     fn notify_lane(self: &Arc<Self>, channel: u64, guild: &str, name: &str) {
         let target = target_of(channel);
+        // Stood down and found again: a lane still retiring is kept.
+        self.retired.lock().unwrap().remove(&target);
         if self.lane(&target).is_some() {
             return;
         }
