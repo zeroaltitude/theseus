@@ -41,6 +41,7 @@ fn run(category: Option<CategoryBoost>, cands: Vec<Candidate>) -> Pack {
         session_id: "ses_here",
         in_context: &none,
         labeled: &none,
+        injected: &BTreeSet::new(),
         links: &[],
     };
     let p = Params {

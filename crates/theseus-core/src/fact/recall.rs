@@ -299,6 +299,7 @@ fn reason_words(reason: &str) -> &'static str {
         "place" => "for its place",
         "in_context" => "already in context",
         "untrusted" => "as external text",
+        "injection" => "as flagged trying to steer the assistant",
         "labeled_wrong" => "as labeled wrong",
         "recursion" => "as a harness line",
         "superseded" => "as corrected by a newer note",

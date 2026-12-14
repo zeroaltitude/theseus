@@ -2408,7 +2408,9 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   the episode names (`TurnRunner::place_of` reads the id), so a shared place never recalls it. Each message is a
   node of origin `import` (`Body::Imported`: source, unit, sha256, integrity; `created_at_ms` the message's own
   time), the summary a `Body::ImportedSummary` citing its messages' ids; outside integrity is external to the index,
-  so recall keeps it out (`untrusted`) unless `[memory] include_external`, and its header names it outside text.
+  so recall keeps it out (`untrusted`) unless `[memory] include_external` (on by default since issue 126), and its header
+  names it outside text. A node an injection label is on is never recalled (`injection`, `recall::injected_in`: the
+  item's own record, else its session's label; a record the store cannot read counts as labelled), whatever the settings.
   `import.episodes` (`import/write.rs`) takes one batch of a file's lines in one frame (cut past 4,000 records or
   8 MiB), with the tags' counts (META `import.tag.<tag>`) and an `import.batch` row, on the blocking pool, one import
   or erase at a time; an episode imported before is skipped, the same id with another hash appended to when its stored

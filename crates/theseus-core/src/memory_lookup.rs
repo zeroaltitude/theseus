@@ -246,6 +246,7 @@ async fn asked(
         place: session.map_or(Place::Private, |s| core.runner.place_of(s)),
         in_context: in_context.clone(),
         labeled: labeled.clone(),
+        store: Some(&core.store),
         budget_tokens: Some(BUDGET_MAX * 4),
         max_items: None,
         science: memory.science_for(MemoryArm::Baseline),

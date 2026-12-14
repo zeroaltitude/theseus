@@ -153,6 +153,7 @@ impl TurnRunner {
             place,
             in_context,
             labeled,
+            store: Some(t.tc.store),
             budget_tokens,
             max_items,
             science: self.memory.science_for(arm),

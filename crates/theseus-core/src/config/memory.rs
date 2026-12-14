@@ -156,8 +156,11 @@ pub struct MemoryConfig {
     #[serde(default)]
     pub recall_subject_bar: f64,
     /// Whether external text (a fetched page, a listed program's output) may
-    /// be recalled.
-    #[serde(default)]
+    /// be recalled: on by default since issue 126 (the owner: outside content
+    /// belongs in memory, within its size limits). It stays marked outside
+    /// text, within the pack's item and total budgets; text an injection
+    /// label is on is never recalled, whatever this says.
+    #[serde(default = "default_include_external")]
     pub include_external: bool,
     /// `small_talk_bar` withheld a greeting's recalled notes on a `low`
     /// verdict (theseus-fpm2). It was never set and is retired (issue 44):
@@ -195,6 +198,10 @@ pub struct MemoryConfig {
 fn default_budget() -> u64 {
     3_000
 }
+fn default_include_external() -> bool {
+    true
+}
+
 fn default_recall_floor() -> f64 {
     0.0
 }
@@ -275,7 +282,7 @@ impl Default for MemoryConfig {
             rerank_wait_ms: default_rerank_wait_ms(),
             recall_floor: default_recall_floor(),
             recall_subject_bar: 0.0,
-            include_external: false,
+            include_external: default_include_external(),
             small_talk_bar: None,
             assembled_budget_tokens: default_assembled_budget(),
             synth_profile: None,

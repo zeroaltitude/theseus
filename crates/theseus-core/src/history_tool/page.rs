@@ -41,6 +41,9 @@ pub const REPLY_CHARS: usize = 200;
 pub(super) const STEP: usize = PAGE_EXCHANGES;
 pub const READ_MOST: usize = 20 * PAGE_EXCHANGES;
 /// Touches of one place read at a time when every place is walked ([`Merge`]).
+/// What a line says in place of a message an injection label is on (issue 126).
+pub const INJECTED_WORDS: &str =
+    "[left out: this message was flagged as trying to steer the assistant]";
 const CHUNK: usize = 8;
 /// The compilation's drops that are not the conversation's own nodes.
 const RECALL_TIER: &str = "recall";
@@ -489,6 +492,10 @@ impl Lens<'_> {
             (None, None) => false,
         };
         let words = ask.as_ref().map(|(pos, n)| {
+            // A message an injection label is on is never shown again (issue 126): it is left out by name.
+            if crate::recall::node_injected(self.store, &n.id, &n.session_id) {
+                return (INJECTED_WORDS.to_string(), None);
+            }
             let field = (spoken_field(n), spoken(n));
             self.cut_quoted(
                 Some((n.id.as_str(), *pos)),

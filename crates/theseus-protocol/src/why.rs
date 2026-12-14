@@ -720,6 +720,7 @@ fn drop_words(reason: &str) -> &'static str {
         "place" => "left out by the place rule",
         "in_context" => "left out, already in context",
         "untrusted" => "left out as external text",
+        "injection" => "left out, flagged as trying to steer the assistant",
         "labeled_wrong" => "left out, labeled wrong",
         "recursion" => "left out as a harness line",
         "superseded" => "left out, corrected by a newer note",

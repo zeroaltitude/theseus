@@ -230,6 +230,7 @@ mod tests {
             session_id: "ses_here",
             in_context: &in_context,
             labeled: &BTreeSet::new(),
+            injected: &BTreeSet::new(),
             links: &[],
         };
         let mut second = cand("n1", Place::Private, 0.85);

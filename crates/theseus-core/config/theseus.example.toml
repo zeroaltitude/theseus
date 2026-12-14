@@ -1250,7 +1250,7 @@ resident_mb = 128                         # the index's memory at rest, the mode
 # rerank_wait_ms = 200                    # how long a recall in front of the model waits for Jev's rerank (rerank.v1 live), 1 to 600; past it, recall's own order stands
 # recall_floor = 0.0                      # the relevance floor: a candidate whose fused score is under this share (0 to 1) of the best its answering sources allow is not admitted, and a pack of none brings no Recall node; 0 admits all
 # recall_subject_bar = 0.0                # the share (0 to 1) of that best a candidate about another subject of the question's kind must reach (a host, path or crate the question did not name); 0: no bar
-# include_external = false                # whether fetched text may be recalled
+# include_external = true                 # outside text (pages, fetched files, listed output) may be recalled, marked so; an injection-labelled item never is
 # assembled_budget_tokens = 4000          # the recall section a task's first compile carries (live)
 # The nightly dream ([ontology] dream_guidance) writes a category's first
 # guidance. The nightly synthesis writer these keys once served is retired

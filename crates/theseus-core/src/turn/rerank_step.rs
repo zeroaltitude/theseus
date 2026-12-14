@@ -59,6 +59,8 @@ impl Parts {
             place: self.place.clone(),
             in_context: self.in_context.clone(),
             labeled: self.labeled.clone(),
+            // A refill's candidates hold no injected node: the recall took them out (issue 126).
+            store: None,
             budget_tokens: self.budget_tokens,
             max_items: self.max_items,
             science: self.science.clone(),

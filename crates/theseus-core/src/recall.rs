@@ -684,6 +684,10 @@ pub struct Scene<'a> {
     pub in_context: BTreeSet<String>,
     /// The nodes the operator labeled wrong or stale.
     pub labeled: BTreeSet<String>,
+    /// Where the candidates' sessions' content labels are read: a node an
+    /// injection label is on is never recalled (issue 126). None only in a
+    /// test that has no store.
+    pub store: Option<&'a crate::store::Store>,
     /// The pack's tokens when not `[memory] recall_budget_tokens`: an
     /// assembled prefix's recall section (30c), `assembled_budget_tokens`.
     pub budget_tokens: Option<u64>,
@@ -816,13 +820,20 @@ impl Memory {
         } else {
             Vec::new()
         };
+        // Text an injection label is on, in the candidates' sessions: never recalled (issue 126).
+        let injected = scene
+            .store
+            .map(|s| injected_in(s, &candidates))
+            .unwrap_or_default();
         let asker = Asker {
             session_id: scene.session_id.unwrap_or_default(),
             in_context: &scene.in_context,
             labeled: &scene.labeled,
+            injected: &injected,
             links: &links,
         };
         let mut params = begun.params(self.cfg.params(), (m.budget_tokens, scene.max_items));
+        outside_only_in_private(&mut params, &scene.place);
         params.persona = scene.persona.as_ref().and_then(|p| p.boost(&candidates));
         params.category = scene.category.as_ref().and_then(|c| c.boost(&candidates));
         (params.floor, m.relevance) = relevance::of(&self.cfg, &r_weights, &m.sources, &candidates);
@@ -832,6 +843,11 @@ impl Memory {
         neighbour::apply(&mut m.admitted, &neighbour::marks(&candidates));
         m.timings.pack_ms = ms(t0.elapsed());
         m.timings.total_ms = ms(begun.started.elapsed());
+        // What a rerank repacks never holds them either.
+        let candidates = candidates
+            .into_iter()
+            .filter(|c| !injected.contains(&c.node_id))
+            .collect();
         (m, candidates, links, kept)
     }
 
@@ -847,18 +863,31 @@ impl Memory {
         mut ranks: Ranks,
         order: Vec<String>,
     ) {
+        // The candidates hold no injected node (`manifest_ranked` took them out); the recall's drops of them stay.
+        let injected = BTreeSet::new();
         let asker = Asker {
             session_id: scene.session_id.unwrap_or_default(),
             in_context: &scene.in_context,
             labeled: &scene.labeled,
+            injected: &injected,
             links,
         };
-        let params = self.params_of(m, scene.max_items);
+        let mut params = self.params_of(m, scene.max_items);
+        outside_only_in_private(&mut params, &scene.place);
         let marks = neighbour::marks(&candidates);
         let pack =
             theseus_memory::rerank::repack(&*scene.science, &asker, candidates, &params, order);
+        let held: Vec<_> = (m.dropped.iter())
+            .filter(|d| d.reason == "injection")
+            .cloned()
+            .collect();
+        let count = m.drops.remove("injection");
         m.drops.clear();
         fill(m, pack, &mut ranks, true);
+        m.dropped.extend(held);
+        if let Some(n) = count {
+            m.drops.insert("injection".into(), n);
+        }
         neighbour::apply(&mut m.admitted, &marks);
     }
 
@@ -885,6 +914,85 @@ impl Memory {
 
 /// An index hit as recall's candidate: `index_rank` its rank from 1, `place`
 /// its session's.
+/// Outside text is recalled only where the asking place is private (issue 126): a shared place, or one whose place
+/// cannot be read, receives only what it could before outside text was recalled by default.
+fn outside_only_in_private(params: &mut theseus_memory::Params, asking: &Place) {
+    if *asking != Place::Private {
+        params.include_external = false;
+    }
+}
+
+/// A session's content labels as the store holds them, or `Err` when its record cannot be read (issue 126's review:
+/// a read error must not read as "no labels"). A session with no record, or none of its own, has none.
+fn session_flags(
+    store: &crate::store::Store,
+    session: &str,
+) -> Result<crate::content::ContentFlags, ()> {
+    match store.get_session::<crate::session::SessionRecord>(session) {
+        Ok(Some(rec)) => Ok(rec.data.map(|b| *b).unwrap_or_default()),
+        Ok(None) => Ok(crate::content::ContentFlags::default()),
+        Err(e) => {
+            tracing::warn!(session, error = %format!("{e:#}"),
+                "recall: a session's labels cannot be read; its nodes are left out as if labelled");
+            Err(())
+        }
+    }
+}
+
+/// Whether an injection label is on `node` of `session` (issue 126), read as the item's own record says it
+/// (`item_labels`: raised on that item, and not removed in its session since it entered), and, for a label from
+/// before those records, as its session's labels name it. A record or a session the store cannot read counts as
+/// labelled: no recall rather than an unread label. `flags` is the session's labels, read once by the caller.
+fn injected(
+    store: &crate::store::Store,
+    node: &str,
+    session: &str,
+    flags: &Result<crate::content::ContentFlags, ()>,
+) -> bool {
+    use crate::content::Flag;
+    let Ok(f) = flags else { return true };
+    if f.labels
+        .iter()
+        .any(|l| l.flag == Flag::Injection && l.node.as_deref() == Some(node))
+    {
+        return true;
+    }
+    match crate::item_labels::read(store, node) {
+        Ok(Some(item)) => item.stands(
+            Flag::Injection,
+            crate::item_labels::Reading { session, flags: f },
+        ),
+        Ok(None) => false,
+        Err(e) => {
+            tracing::warn!(node, error = %format!("{e:#}"),
+                "recall: an item's labels cannot be read; it is left out as if labelled");
+            true
+        }
+    }
+}
+
+/// Whether an injection label is on `node` of `session`: [`injected`], its session's labels read here. For a
+/// surface that shows one node at a time (the history tool's lines).
+pub fn node_injected(store: &crate::store::Store, node: &str, session: &str) -> bool {
+    injected(store, node, session, &session_flags(store, session))
+}
+
+/// The nodes of `candidates` an injection label is on (issue 126; [`injected`]). One META read per candidate and
+/// one session record per session.
+pub fn injected_in(store: &crate::store::Store, candidates: &[Candidate]) -> BTreeSet<String> {
+    let mut flags: BTreeMap<String, Result<crate::content::ContentFlags, ()>> = BTreeMap::new();
+    let mut out = BTreeSet::new();
+    for c in candidates {
+        let f = flags
+            .entry(c.session_id.clone())
+            .or_insert_with(|| session_flags(store, &c.session_id));
+        if injected(store, &c.node_id, &c.session_id, f) {
+            out.insert(c.node_id.clone());
+        }
+    }
+    out
+}
+
 fn candidate(h: theseus_protocol::index::IndexHit, index_rank: usize, place: Place) -> Candidate {
     Candidate {
         node_id: h.node_id,
@@ -1199,5 +1307,55 @@ impl TurnRunner {
     /// guild calendar names an event for its title only then (theseus-4zc4d).
     pub fn speaks_privately(&self, session_id: &str) -> bool {
         self.place_of(session_id) == Place::Private
+    }
+}
+
+/// Issue 126: outside text is recalled by default, and only where the asking place is private.
+#[cfg(test)]
+mod tests_outside {
+    use super::*;
+
+    #[test]
+    fn a_shared_or_unread_place_recalls_no_outside_text() {
+        for (asking, keeps) in [
+            (Place::Private, true),
+            (Place::Shared("discord:channel:1".into()), false),
+            (Place::Shared("discord:dm:2".into()), false),
+            (Place::Unknown, false),
+        ] {
+            let mut p = theseus_memory::Params {
+                include_external: true,
+                ..Default::default()
+            };
+            outside_only_in_private(&mut p, &asking);
+            assert_eq!(p.include_external, keeps, "{asking:?}");
+        }
+    }
+    /// Review r1 of issue 126: an injection label on an item stands until the owner removes it in its session, and
+    /// a node of a session whose record cannot be read counts as labelled.
+    #[test]
+    fn an_injected_node_is_known_by_its_record_and_an_unread_session_fails_closed() {
+        use crate::content::{deterministic, ContentFlags, Flag, ItemKind};
+        let dir = tempfile::tempdir().unwrap();
+        let store = crate::store::Store::open(&dir.path().join("store")).unwrap();
+        let mut item =
+            crate::item_labels::ItemLabels::new("msg_a", ItemKind::ToolResult, "test", 1);
+        item.raised.push(deterministic::label(
+            Flag::Injection,
+            "msg_a",
+            ItemKind::ToolResult,
+            "a test".into(),
+            1,
+        ));
+        store
+            .put_meta(&crate::item_labels::key("msg_a"), &item)
+            .unwrap();
+        assert!(node_injected(&store, "msg_a", "ses_x"));
+        assert!(!node_injected(&store, "msg_b", "ses_x"));
+        let unread: Result<ContentFlags, ()> = Err(());
+        assert!(
+            injected(&store, "msg_b", "ses_x", &unread),
+            "an unread session fails closed"
+        );
     }
 }

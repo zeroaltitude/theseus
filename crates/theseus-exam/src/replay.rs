@@ -486,6 +486,7 @@ pub fn pack(turn: &Turn, rec: &Record, index: &mut dyn Index, sources: &[&str]) 
         session_id: &turn.session_id,
         in_context: &in_context,
         labeled: &labeled,
+        injected: &BTreeSet::new(),
         // The recording keeps no memory-pass edges (31a): no newer-node rule here.
         links: &[],
     };

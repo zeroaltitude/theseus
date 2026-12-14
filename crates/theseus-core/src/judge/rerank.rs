@@ -93,12 +93,17 @@ pub struct Recalled {
     pub now_ms: u64,
 }
 
+/// The injected nodes a rerank reads: none, since the recall took every one out of the candidates it hands on
+/// (`recall::manifest_ranked`, issue 126).
+static NONE_INJECTED: BTreeSet<String> = BTreeSet::new();
+
 impl Recalled {
     fn asker(&self) -> Asker<'_> {
         Asker {
             session_id: &self.session_id,
             in_context: &self.in_context,
             labeled: &self.labeled,
+            injected: &NONE_INJECTED,
             links: &self.links,
         }
     }

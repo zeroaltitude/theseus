@@ -960,6 +960,7 @@ pub(crate) async fn found(
         place: Place::Private,
         in_context: Default::default(),
         labeled: memory.labeled(&core.store).map_err(|e| format!("{e:#}"))?,
+        store: Some(&core.store),
         budget_tokens: None,
         max_items: None,
         science: memory.science_for(MemoryArm::Baseline),

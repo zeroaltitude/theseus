@@ -23,7 +23,8 @@ by: theseus-core (`recall.rs`, the turn's recall step, `memory.search`, and the 
   in this order, with its reason: `place` (the place rule: a turn in a shared place draws only on that place's own
   sessions, a private place's on any session (theseus-1is6), a session whose place cannot be read only in a
   private place, and an open request (`Place::Open`, theseus-a1wvq.7) only an open session's nodes from before its
-  taint, `may_draw_at`), `in_context`, `untrusted` (external text, unless `include_external`), `labeled_wrong` (the operator
+  taint, `may_draw_at`), `injection` (first, whatever the settings: a node an injection label is on, `Asker::injected`, issue 126), `in_context`,
+  `untrusted` (external text, unless `include_external`), `labeled_wrong` (the operator
   labeled it wrong or stale; 30b), `recursion` (a harness line or a recall), `arm` (a synthesis: no arm admits
   one), `threshold`;
   then the science's rank,

@@ -37,6 +37,9 @@ pub enum Place {
 /// labels add `labeled_wrong`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Reason {
+    /// Text an injection label is on: flagged as trying to steer the
+    /// assistant (issue 126). Never recalled, whatever the settings.
+    Injection,
     /// Already in the turn's context, or another chunk of a node admitted.
     InContext,
     /// External text, and the config admits none.
@@ -63,7 +66,8 @@ pub enum Reason {
 }
 
 impl Reason {
-    pub const ALL: [Reason; 10] = [
+    pub const ALL: [Reason; 11] = [
+        Reason::Injection,
         Reason::InContext,
         Reason::Untrusted,
         Reason::LabeledWrong,
@@ -78,6 +82,7 @@ impl Reason {
 
     pub fn as_str(self) -> &'static str {
         match self {
+            Reason::Injection => "injection",
             Reason::InContext => "in_context",
             Reason::Untrusted => "untrusted",
             Reason::LabeledWrong => "labeled_wrong",
@@ -139,6 +144,8 @@ pub struct Asker<'a> {
     pub in_context: &'a BTreeSet<String>,
     /// The nodes the operator labeled wrong or stale.
     pub labeled: &'a BTreeSet<String>,
+    /// The nodes an injection label is on (issue 126): never recalled.
+    pub injected: &'a BTreeSet<String>,
     /// The memory pass's edges among the candidates (31a).
     pub links: &'a [Link],
 }
@@ -334,6 +341,10 @@ fn filter(
     p: &Params,
     science: &dyn MemoryScience,
 ) -> Option<Reason> {
+    // First, and whatever the settings: text flagged as trying to steer the assistant (issue 126).
+    if asker.injected.contains(&c.node_id) {
+        return Some(Reason::Injection);
+    }
     if asker.in_context.contains(&c.node_id) {
         return Some(Reason::InContext);
     }
@@ -529,10 +540,12 @@ mod tests {
     fn run_with(in_context: &[&str], cands: Vec<Candidate>, p: &Params, links: &[Link]) -> Pack {
         let in_context = in_context.iter().map(|s| s.to_string()).collect();
         let labeled = BTreeSet::from(["wrong".to_string()]);
+        let injected = BTreeSet::from(["steer".to_string()]);
         let asker = Asker {
             session_id: "ses_here",
             in_context: &in_context,
             labeled: &labeled,
+            injected: &injected,
             links,
         };
         recall(
@@ -598,6 +611,7 @@ mod tests {
             cand("wrong", "ses_b", Place::Private, 0.95),
             cand("stale", "ses_b", Place::Private, 0.9),
             cand("twin", "ses_b", Place::Private, 0.9),
+            cand("steer", "ses_b", Place::Private, 0.97),
         ];
         let p = Params {
             budget_tokens: 300,
@@ -625,6 +639,7 @@ mod tests {
             ("wrong", Reason::LabeledWrong),
             ("stale", Reason::Superseded),
             ("twin", Reason::Duplicate),
+            ("steer", Reason::Injection),
         ] {
             assert_eq!(reason_of(&pack, node), Some(reason), "{node}");
         }
@@ -633,7 +648,7 @@ mod tests {
             .dropped
             .iter()
             .any(|d| d.candidate.key() == "ok#1" && d.reason == Reason::InContext));
-        assert_eq!(pack.admitted.len() + pack.dropped.len(), 12);
+        assert_eq!(pack.admitted.len() + pack.dropped.len(), 13);
         let subject = subject_pack();
         // Every reason this step builds is met above.
         for r in Reason::ALL {
@@ -674,6 +689,40 @@ mod tests {
             ..Params::default()
         };
         assert_eq!(run(&[], vec![c], &p).admitted.len(), 1);
+    }
+
+    /// Text an injection label is on is never recalled, whatever the settings
+    /// (issue 126): with outside text admitted, a page beside it still comes,
+    /// and a reply of the assistant's that the label names does not.
+    #[test]
+    fn an_injected_node_is_never_recalled() {
+        let mut steer = cand("steer", "ses_b", Place::Private, 0.9);
+        steer.external = true;
+        let mut page = cand("page", "ses_b", Place::Private, 0.8);
+        page.external = true;
+        let p = Params {
+            include_external: true,
+            ..Params::default()
+        };
+        let pack = run(&[], vec![steer.clone(), page], &p);
+        let kept: Vec<_> = pack
+            .admitted
+            .iter()
+            .map(|a| a.candidate.node_id.as_str())
+            .collect();
+        assert_eq!(kept, ["page"]);
+        assert_eq!(
+            pack.dropped
+                .iter()
+                .map(|d| (d.candidate.node_id.as_str(), d.reason))
+                .collect::<Vec<_>>(),
+            [("steer", Reason::Injection)]
+        );
+        // Not outside text at all, and outside text off: the label still decides first.
+        steer.external = false;
+        let pack = run(&[], vec![steer], &Params::default());
+        assert!(pack.admitted.is_empty());
+        assert_eq!(pack.dropped[0].reason, Reason::Injection);
     }
 
     /// The pack stops at its items and its tokens, in the science's order,

@@ -85,6 +85,7 @@ impl Core {
             place,
             in_context,
             labeled: memory.labeled(&self.store)?,
+            store: Some(&self.store),
             budget_tokens: None,
             max_items: None,
             science: memory.science_for(arm),
