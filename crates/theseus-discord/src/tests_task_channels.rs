@@ -112,6 +112,7 @@ async fn rig(
             // the task home's (`tests_task_home.rs`) the report's place.
             c.discord.forum = false;
             c.discord.task_home = String::new();
+            c.discord.notify_channel = String::new();
             more(c);
         },
     )
@@ -408,6 +409,7 @@ async fn a_shared_channels_working_task_with_a_plan_gets_no_channel() {
             tweak(c);
             c.tools.defer.always_loaded.push("tasks".into());
             c.discord.task_home = String::new();
+            c.discord.notify_channel = String::new();
         },
     )
     .await;
@@ -716,6 +718,7 @@ async fn ended_with_a_guest_and_a_role() -> (Rig, u64, String) {
             c.tools.defer.always_loaded.push("tasks".into());
             c.discord.forum = false;
             c.discord.task_home = String::new();
+            c.discord.notify_channel = String::new();
         },
     )
     .await;

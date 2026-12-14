@@ -1120,6 +1120,7 @@ const UNTIL_FAMILY: &[&str] = &[
     "tests_default_forum.rs",
     "tests_dm_flow_golden.rs",
     "tests_forum_archive.rs",
+    "tests_notify_channel.rs",
     "tests_task_channels.rs",
     "tests_task_home.rs",
     "tests_task_owed.rs",
