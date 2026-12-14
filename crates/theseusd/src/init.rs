@@ -161,8 +161,19 @@ pub fn config_text(a: &Answers, written: &str) -> String {
         a.user,
         one_line(&a.name)
     ));
+    s.push_str(SERVER_CHANNELS);
     s
 }
+
+/// The three channels Theseus makes by itself in a server the bindings trust (issue 122), named beside each
+/// other, commented: the defaults stand until one is changed.
+const SERVER_CHANNELS: &str = "\n\
+# A server of yours, bound in the bindings file with `private = true`, gets three channels only you and the bot\n\
+# can view, found or made by Theseus there: each a name or a channel's id, and \"\" turns one off.\n\
+# [discord]\n\
+# forum_channel = \"theseus\"           # the task forum: a post for every task\n\
+# task_home = \"theseus-tasks\"         # the task home: the live board and every report\n\
+# notify_channel = \"theseus-notify\"   # the announcements: the morning note, the digests, notes that ask nothing\n";
 
 /// The bindings: the owner's direct messages with the bot.
 pub fn bindings_text(a: &Answers, written: &str) -> String {

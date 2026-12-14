@@ -50,10 +50,10 @@ use crate::bindings::Bindings;
 const RECORD_KEY: &str = "discord.task_home";
 
 /// A channel that could not be reached is looked for again after this long.
-const AGAIN: Duration = Duration::from_secs(60);
+pub(super) const AGAIN: Duration = Duration::from_secs(60);
 
 /// A channel's type: text.
-const TEXT: u64 = 0;
+pub(super) const TEXT: u64 = 0;
 
 /// The home's state, in `TaskPosts`.
 pub(crate) struct TaskHome {
@@ -144,7 +144,7 @@ impl TaskHome {
 }
 
 /// What the search found out.
-enum Why {
+pub(super) enum Why {
     /// Discord answered 403: the bot may not.
     Refused(String),
     /// The configured id is no text channel of the guild.
@@ -196,12 +196,12 @@ fn open_to_everyone(c: &Value, guild: &str) -> bool {
 }
 
 /// A Discord id: 15 to 21 digits.
-fn is_id(s: &str) -> bool {
+pub(super) fn is_id(s: &str) -> bool {
     (15..=21).contains(&s.len()) && s.bytes().all(|c| c.is_ascii_digit())
 }
 
 /// A channel of this JSON is a text channel (type 0) of `guild`.
-fn text_in(c: &Value, guild: &str) -> Option<u64> {
+pub(super) fn text_in(c: &Value, guild: &str) -> Option<u64> {
     (c["type"].as_u64() == Some(TEXT) && c["guild_id"].as_str().is_none_or(|g| g == guild))
         .then(|| c["id"].as_str()?.parse().ok())?
 }
@@ -242,6 +242,7 @@ impl Shared {
         }
         self.register_task_homes();
         ready(self);
+        self.want_notify_channel();
     }
 
     /// The recorded home's lane and bound place, before the start refuses the
@@ -418,7 +419,7 @@ impl Shared {
         }
     }
 
-    async fn get_channel_json(&self, id: u64) -> Result<Option<Value>, Why> {
+    pub(super) async fn get_channel_json(&self, id: u64) -> Result<Option<Value>, Why> {
         let req = Request::builder(&HttpRoute::GetChannel { channel_id: id }).build()?;
         match self.http.request::<Value>(req).await {
             Ok(r) => Ok(Some(r.model().await?)),
@@ -512,8 +513,18 @@ impl Shared {
         Ok((id, name))
     }
 
-    /// A text channel nobody but the owners and the bot can view.
     async fn make_task_home(&self, guild: &str, name: &str) -> Result<Value, Why> {
+        let topic = "Your tasks: the live board, each report, and a line for each task's post.";
+        self.make_private_text(guild, name, topic).await
+    }
+
+    /// A text channel nobody but the owners and the bot can view.
+    pub(super) async fn make_private_text(
+        &self,
+        guild: &str,
+        name: &str,
+        topic: &str,
+    ) -> Result<Value, Why> {
         if self.bot_id() == 0 {
             return Err(Why::Other(anyhow::anyhow!("the bot is not known yet")));
         }
@@ -532,7 +543,7 @@ impl Shared {
         let body = json!({
             "name": name,
             "type": TEXT,
-            "topic": "Your tasks: the live board, each report, and a line for each task's post.",
+            "topic": topic,
             "permission_overwrites": overwrites,
         });
         let req = Request::builder(&HttpRoute::CreateChannel {
@@ -641,7 +652,7 @@ impl Shared {
     }
 
     /// The owner's DM place, which draws the board a voice place's tasks are on.
-    fn dm_place(&self) -> Option<mpsc::UnboundedSender<PlaceMsg>> {
+    pub(super) fn dm_place(&self) -> Option<mpsc::UnboundedSender<PlaceMsg>> {
         let user: u64 = self
             .owner_dm_place()?
             .strip_prefix("discord:dm:")?

@@ -62,7 +62,8 @@ voice = false                      # true for a voice channel: /join from a priv
                                    # card, a retraction, the day's ceiling) still goes to his DM. One
                                    # channel at most, never a forum or a voice channel; bind it on a
                                    # channel this file also calls private. Off unless you say so, and
-                                   # `notify here` in a place says it from chat instead
+                                   # `notify here` in a place says it from chat instead. With neither,
+                                   # [discord] notify_channel makes `theseus-notify` in a trusted server
 # kind = "forum"                   # a forum channel (default "text"): each task of this guild's places
                                    # is a post whose first message is the task's live card, tagged
                                    # needs you / running / done / failed. Takes no message and runs

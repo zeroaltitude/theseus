@@ -202,6 +202,7 @@ pub(super) fn ready(shared: &Arc<Shared>) {
     let s = shared.clone();
     tokio::spawn(async move { s.ensure_forum().await });
     super::task_home::ready(shared);
+    super::notify_channel::ready(shared);
 }
 
 impl Shared {

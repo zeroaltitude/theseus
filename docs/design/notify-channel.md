@@ -13,6 +13,32 @@ sometimes things come in that are relevant to the conversation, so as much as po
   both async and urgent goes to the DM.
 - With no announcement place bound, everything goes to the DM, as it always did.
 
+## Which place gets them (issue 122)
+
+One place gets the announcements, chosen in this order (`Shared::announcement_place`,
+`crates/theseus-discord/src/runtime/notify_channel.rs`):
+
+1. The place the owner chose with `notify here`, while this daemon binds it. A place said from chat that the daemon
+   does not bind now (a server move left it behind, or its thread ended) is passed over and never written to.
+2. `notify off`: the DM.
+3. The bindings file's `notify = true` channel.
+4. The channel made for them: `[discord] notify_channel` (`theseus-notify` by default; a name or an id; `""` is
+   off), found or made in the one trusted guild at the start, at each gateway READY and when the bindings file
+   changes, as the task home is. It is looked for only while 1 to 3 choose nothing, so a bound or chosen place never
+   gets a twin. Its record (META `discord.notify_channel`) holds the guild and the name it was resolved from: after a
+   server move the old guild's record is never used, and the new guild's channel is found or made.
+5. The DM.
+
+The made channel is private (`@everyone` denied View Channel, each owner and the bot let in). Its presses and messages
+are the owner's DM place's, as the task home's are: a card's press there is judged as a private place's, `notify
+here|off|where` work there, and anything else said there starts nothing and gets one quiet line. A refusal (403) or
+an id that is no text channel turns it off for the run with one quiet line to the owner. A channel of that name found
+whose own overwrites let in anyone but the owners and the bot (or do not hide it from `@everyone`), or that the
+bindings file binds as a shared place, is said once (a quiet line and health) and nothing is posted there.
+
+Delivery: an announcement whose write to the chosen place Discord refuses for good goes to the DM once, as an FYI's
+always did; one that meets an absent or busy Discord waits aside while the DM's posts go on.
+
 ## How a post says where it goes
 
 The Discord binding decides on the operator lane (`crates/theseus-discord/src/courier/notices.rs`, `Lane::informed`),

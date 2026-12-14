@@ -257,6 +257,8 @@ pub(crate) struct TaskPosts {
     pub(super) default: DefaultForum,
     /// The task home (theseus-xlxp4), its own slot beside the forum's.
     pub(super) home: super::task_home::TaskHome,
+    /// The announcement channel (issue 122), found or made as the home is.
+    pub(crate) notify: super::notify_channel::NotifyChannel,
     /// The forums a reopen was refused in for want of a permission, said once.
     forbidden: Mutex<HashSet<u64>>,
     /// Where a task whose post was its place works now, by task.

@@ -55,6 +55,8 @@ mod tests_gateway;
 #[cfg(test)]
 mod tests_live;
 #[cfg(test)]
+mod tests_notify_channel;
+#[cfg(test)]
 mod tests_outbox;
 #[cfg(test)]
 mod tests_owner_note;

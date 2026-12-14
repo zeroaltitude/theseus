@@ -127,6 +127,7 @@ impl Default for DiscordConfig {
             forum: true,
             forum_channel: default_forum_channel(),
             task_home: default_task_home(),
+            notify_channel: default_notify_channel(),
             thread: Vec::new(),
             calendar: Default::default(),
         }
@@ -152,6 +153,24 @@ pub fn validate_task_home(v: &str) -> anyhow::Result<()> {
         anyhow::anyhow!(
             "discord.task_home {v:?} is not empty (off), a Discord id (15-21 digits) nor a name \
              (1-100 characters, no `#`)"
+        )
+    })
+}
+
+/// The announcement channel's name (issue 122).
+pub fn default_notify_channel() -> String {
+    "theseus-notify".into()
+}
+
+/// `[discord] notify_channel`: empty (off), a Discord id, or a name, as `task_home` is.
+pub fn validate_notify_channel(v: &str) -> anyhow::Result<()> {
+    if v.is_empty() {
+        return Ok(());
+    }
+    validate_forum_channel(v).map_err(|_| {
+        anyhow::anyhow!(
+            "discord.notify_channel {v:?} is not empty (off), a Discord id (15-21 digits) nor a \
+             name (1-100 characters, no `#`)"
         )
     })
 }
@@ -234,6 +253,37 @@ mod tests {
         }
         assert!(validate_task_home("#tasks").is_err());
         assert!(validate_task_home(&"x".repeat(101)).is_err());
+    }
+
+    /// The announcement channel is on by default, in the template as in the
+    /// code (issue 122), and an empty name turns it off; a name or an id is
+    /// valid, a `#` is not.
+    #[test]
+    fn the_notify_channel_is_on_by_default_and_empty_is_off() {
+        assert_eq!(DiscordConfig::default().notify_channel, "theseus-notify");
+        assert_eq!(
+            crate::Config::example().discord.notify_channel,
+            "theseus-notify"
+        );
+        for ok in ["", "theseus-notify", "900000000000000012"] {
+            assert!(validate_notify_channel(ok).is_ok(), "{ok:?}");
+        }
+        assert!(validate_notify_channel("#notify").is_err());
+        assert!(validate_notify_channel(&"x".repeat(101)).is_err());
+        // The template's own line is what a load reads.
+        let off = crate::Config::EXAMPLE_TOML.replace(
+            "notify_channel = \"theseus-notify\"",
+            "notify_channel = \"\"",
+        );
+        assert_eq!(
+            crate::Config::parse(&off).unwrap().0.discord.notify_channel,
+            ""
+        );
+        let bad = crate::Config::EXAMPLE_TOML.replace(
+            "notify_channel = \"theseus-notify\"",
+            "notify_channel = \"#notify\"",
+        );
+        assert!(crate::Config::parse(&bad).is_err());
     }
 
     /// Nothing is silent and no window holds a ping by default: the

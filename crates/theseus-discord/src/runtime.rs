@@ -91,6 +91,7 @@ mod inbound;
 mod jev;
 mod live;
 mod live_board;
+pub(crate) mod notify_channel;
 mod orders;
 mod place_in;
 pub(crate) mod presence;

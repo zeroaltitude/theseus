@@ -1835,12 +1835,17 @@ impl Lane {
     /// which is why a daemon that binds none writes exactly what it wrote
     /// before. The post still travels the operator's own lane — one writer,
     /// in order — and only the channel it writes to moves. An FYI note goes
-    /// there too, by [`Lane::informed`].
-    fn announced(&self, body: &Value, dm: (u64, String)) -> (u64, String) {
+    /// there too, by [`Lane::informed`]. As an FYI's, a refused write there
+    /// goes to `dm` once, and an outage there waits aside (issue 122).
+    fn announced(&mut self, body: &Value, dm: (u64, String)) -> (u64, String) {
         if !theseus_core::outbox::announces(body) {
             return dm;
         }
-        self.notices_place(dm)
+        let to = self.notices_place(dm.clone());
+        if to.0 != dm.0 {
+            self.notices.dm = Some(dm);
+        }
+        to
     }
 
     /// Where a Jev notice goes: the owner's DM, the one approvals go to,

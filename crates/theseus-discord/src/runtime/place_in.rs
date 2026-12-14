@@ -35,6 +35,10 @@ impl Place {
             PlaceMsg::Inbound(i) if self.shared.task_threads.is_thread(i.channel.get()) => {
                 self.task_message(i);
             }
+            // The announcement channel: `notify …` is said there; nothing else starts anything.
+            PlaceMsg::Inbound(i) if self.shared.task_posts.notify.is_it(i.channel.get()) => {
+                self.in_notify_channel(&i).await;
+            }
             // An index card in the default forum, and the task home, start nothing.
             PlaceMsg::Inbound(i)
                 if self.shared.task_posts.index_of(i.channel.get()).is_some()

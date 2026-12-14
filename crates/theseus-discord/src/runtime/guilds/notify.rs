@@ -19,7 +19,10 @@
 //! lets drive it (`Routes::resolve`, before `control` is ever reached). It
 //! never names a place the file does not bind, and it moves announcements
 //! alone: nothing that waits on the owner can land anywhere but his DM,
-//! whatever is bound here.
+//! whatever is bound here. A place said here that the daemon no longer binds
+//! (a server move left it behind) is passed over, never written to, and the
+//! next choice takes the announcements (`Shared::announcement_place`, issue
+//! 122): the file's `notify = true`, then the channel made for them.
 
 use theseus_protocol::PlaceClass;
 
@@ -99,6 +102,21 @@ impl Place {
     /// place. A read and at most one META write; no turn, no frame of any
     /// session's, no model call.
     pub(in crate::runtime) fn notify_place(&self, said: Said, by: &str) -> String {
+        let here = self.target.strip_prefix("discord:channel:").and_then(|c| {
+            let id: u64 = c.parse().ok()?;
+            Some(id)
+        });
+        self.notify_place_at(said, by, here)
+    }
+
+    /// The same, said in the channel `here` this place hears: its own, or the
+    /// announcement channel the owner's DM place hears (issue 122).
+    pub(in crate::runtime) fn notify_place_at(
+        &self,
+        said: Said,
+        by: &str,
+        here: Option<u64>,
+    ) -> String {
         let core = &self.shared.core;
         let class = core
             .runner
@@ -107,10 +125,6 @@ impl Place {
         if class != PlaceClass::Private {
             return PRIVATE.into();
         }
-        let here = self.target.strip_prefix("discord:channel:").and_then(|c| {
-            let id: u64 = c.parse().ok()?;
-            Some(id)
-        });
         match said {
             Said::Where => self.notify_where(),
             Said::Off => match self.shared.say_notify(None) {
@@ -140,25 +154,40 @@ impl Place {
         }
     }
 
-    /// Where the announcements go, in one line: the owner's own word, else the
-    /// bindings file's, else his DM.
+    /// Where the announcements go, in one line (`Shared::announcement_place`):
+    /// the owner's own word while this daemon binds its place, else the
+    /// bindings file's, else the channel made for them, else his DM. A place
+    /// said from chat that is not bound now is named as passed over.
     fn notify_where(&self) -> String {
-        if let Some(c) = self.shared.notify_said() {
-            return format!("The announcements go to <#{c}>, which you bound here. `notify off` gives them back to your DM.");
-        }
-        if self.shared.notify_dm() {
+        let s = &self.shared;
+        let mut passed = String::new();
+        if let Some(c) = s.notify_said() {
+            if s.binds(&format!("discord:channel:{c}")) {
+                return format!("The announcements go to <#{c}>, which you bound here. `notify off` gives them back to your DM.");
+            }
+            passed = format!(
+                "<#{c}>, which you bound with `notify here`, is no place this daemon binds now, \
+                 so it is passed over. "
+            );
+        } else if s.notify_dm() {
             return "The announcements go to your DM. `notify here` moves them to a channel."
                 .into();
         }
-        match self.shared.place_bits.notify_place() {
-            Some((c, label)) => format!(
+        let rest = match (s.place_bits.notify_place(), s.task_posts.notify.channel()) {
+            (Some((c, label)), _) => format!(
                 "The announcements go to <#{c}> ({label}), which the bindings file marks \
                  `notify = true`. `notify here` moves them to the place you say it in."
             ),
-            None => "The announcements go to your DM. `notify here`, said in a channel or thread \
-                     of yours, moves them there."
+            (None, Some(c)) => format!(
+                "The announcements go to <#{c}>, the channel made for them \
+                 (`[discord] notify_channel`). `notify here` moves them to the place you say it \
+                 in; `notify off` keeps them in your DM."
+            ),
+            (None, None) => "The announcements go to your DM. `notify here`, said in a channel \
+                             or thread of yours, moves them there."
                 .into(),
-        }
+        };
+        format!("{passed}{rest}")
     }
 }
 

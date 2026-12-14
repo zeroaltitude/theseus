@@ -61,6 +61,14 @@ a background task or the self loop goes to the announcement place too; one in yo
 Each unique note goes out at most once an hour. The
 rule, and where each kind goes: [design/notify-channel.md](design/notify-channel.md).
 
+You do not have to make that channel (issue 122). In a server the bindings file trusts (`private = true`), Theseus finds
+or makes `#theseus-notify` by itself, as it makes the task forum and the task home, visible to you and the bot alone,
+and the announcements go there while nothing else is chosen. `[discord] notify_channel` names it (a name or a
+channel's id; `""` turns it off). A channel marked `notify = true`, or one you chose with `notify here`, still wins;
+`notify off` keeps them in your DM. A message typed in the made channel starts nothing; `notify here|off|where` work
+there. If the bot may not make channels, or a channel of that name can be viewed by others, you are told once and the
+announcements stay in your DM.
+
 ## Historical activity threads
 
 `/thread` and `/move` were removed on 2026-11-22. A message runs in this place's conversation, not in a routed

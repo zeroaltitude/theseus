@@ -1,0 +1,333 @@
+//! The announcement channel made by itself (issue 122), end to end: the forum's
+//! rig (a trusted guild, ana its one owner, `#lab` and `#reel` private, `#ops`
+//! shared) with `[discord] notify_channel` on, as the config has it by default.
+
+use serde_json::{json, Value};
+use theseus_sim::fake_discord::{BOT_ID, DEFAULT_GUILD};
+
+use crate::runtime::default_forum::{BOT_BITS, OWNER_BITS};
+use crate::tests_default_forum::{bindings, dm_lines, guild, rig_in, REEL};
+use crate::tests_gateway::{Rig, ANA, ANA_DM, BEN, LAB};
+use crate::tests_task_threads::until;
+
+const NAME: &str = "theseus-notify";
+
+/// The forum's rig with the announcement channel on, `binds` the file, `g` the
+/// guild, and `setup` the stand-in's before the start.
+async fn rig_with(
+    g: theseus_sim::fake_discord::Guild,
+    binds: &str,
+    setup: impl FnOnce(&theseus_sim::fake_discord::FakeDiscord),
+) -> Rig {
+    rig_in(
+        g,
+        vec![],
+        |_| vec![],
+        binds,
+        setup,
+        |c| {
+            c.discord.notify_channel = NAME.into();
+        },
+    )
+    .await
+}
+
+async fn rig() -> Rig {
+    rig_with(guild(false), &bindings(true, ""), |_| {}).await
+}
+
+/// The channel's id, from its META record.
+fn record(r: &Rig) -> Option<u64> {
+    let v: Option<Value> = r
+        .core
+        .store
+        .get_meta("discord.notify_channel")
+        .ok()
+        .flatten();
+    v?["channel"].as_u64()
+}
+
+/// The channels named `theseus-notify` the bot made.
+fn made(r: &Rig) -> Vec<theseus_sim::fake_discord::FakeChannel> {
+    r.fake
+        .made_channels()
+        .into_iter()
+        .filter(|c| c.kind == 0 && c.name == NAME)
+        .collect()
+}
+
+/// The channel stands: recorded, and the binding's state holds it.
+async fn up(r: &Rig) -> u64 {
+    until(r, "the announcement channel stands", || {
+        record(r).is_some_and(|c| {
+            crate::runtime::task_home::daemon_for_tests(&r.core)
+                .is_some_and(|s| s.task_posts.notify.is_it(c))
+        })
+    })
+    .await;
+    record(r).unwrap()
+}
+
+/// One operator post, as the core stages it.
+fn stage(r: &Rig, body: Value) {
+    let (a, frame) = r.core.outbox.stage_to_operator(None, body).unwrap();
+    r.core.store.append(&frame).unwrap();
+    r.core.outbox.posted(&a);
+}
+
+fn carries(r: &Rig, channel: u64, text: &str) -> bool {
+    r.posted(channel)
+        .iter()
+        .any(|m| m.versions[0].contains(text))
+}
+
+async fn landed(r: &Rig, channel: u64, text: &str) {
+    until(r, &format!("{text:?} in {channel}"), || {
+        carries(r, channel, text)
+    })
+    .await;
+}
+
+/// The digest and a needs-you ask, staged: the one announces, the other asks.
+fn stage_pair(r: &Rig, digest: &str, ask: &str) {
+    stage(r, json!({"kind": "digest", "text": digest, "id": digest}));
+    stage(
+        r,
+        json!({"kind": "needs_you", "text": ask, "prompt": ask, "question": "q1"}),
+    );
+}
+
+/// Made once, private (`@everyone` denied, the owner and the bot let in), and
+/// the announcements go there while the ask stays in the DM. A start on the
+/// same store finds it by its record; a record of another guild (a server
+/// move) is never used.
+#[tokio::test]
+async fn the_channel_is_made_once_private_and_takes_the_announcements() {
+    let r = rig().await;
+    let notify = up(&r).await;
+    assert_eq!(made(&r).len(), 1, "{:#?}", made(&r));
+    let c = &made(&r)[0];
+    assert_eq!(c.id, notify);
+    let of = |id: u64| c.overwrites.iter().find(|o| o.id == id).unwrap();
+    assert_eq!(c.overwrites.len(), 3, "everyone, the owner, the bot");
+    assert_eq!((of(DEFAULT_GUILD).kind, of(DEFAULT_GUILD).deny), (0, 1024));
+    assert_eq!(of(ANA).allow, OWNER_BITS);
+    assert_eq!(of(BOT_ID).allow, BOT_BITS);
+    stage_pair(&r, "digest: the pier held", "needs-you: which buoy?");
+    landed(&r, notify, "digest: the pier held").await;
+    landed(&r, ANA_DM, "which buoy?").await;
+    assert!(!carries(&r, ANA_DM, "digest: the pier held"));
+    assert!(!carries(&r, notify, "which buoy?"));
+    // A start on the same store finds it by its record, and makes none.
+    let guild_id = DEFAULT_GUILD.to_string();
+    let again = crate::runtime::shared_for_tests(&r.core);
+    again.set_bot_id_for_tests(BOT_ID);
+    assert_eq!(
+        again.look_for_notify_channel(&guild_id, NAME).await,
+        Some(notify)
+    );
+    // The old guild's record is not this guild's: found again by name here.
+    r.core
+        .store
+        .put_meta(
+            "discord.notify_channel",
+            &json!({"guild": "100000000000000009", "channel": 7, "wanted": NAME}),
+        )
+        .unwrap();
+    let third = crate::runtime::shared_for_tests(&r.core);
+    third.set_bot_id_for_tests(BOT_ID);
+    assert_eq!(
+        third.look_for_notify_channel(&guild_id, NAME).await,
+        Some(notify)
+    );
+    assert_eq!(made(&r).len(), 1, "no second channel");
+    r.stop();
+}
+
+/// A channel the bindings mark `notify = true` wins: none is made, and the
+/// announcements go there. `notify here` said in another private place wins
+/// over the made channel.
+#[tokio::test]
+async fn the_files_channel_or_notify_here_wins_over_the_made_one() {
+    let file = rig_with(guild(false), &bindings(true, "notify = true\n"), |_| {}).await;
+    stage(
+        &file,
+        json!({"kind": "digest", "text": "digest: to the file's", "id": "d1"}),
+    );
+    landed(&file, LAB, "digest: to the file's").await;
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert!(made(&file).is_empty(), "none made: {:#?}", made(&file));
+    assert_eq!(record(&file), None);
+    file.stop();
+
+    let r = rig().await;
+    let notify = up(&r).await;
+    r.say((ANA, "ana"), Some(REEL), "notify here");
+    until(&r, "the word is kept", || {
+        r.shared_notify_said() == Some(REEL)
+    })
+    .await;
+    stage(
+        &r,
+        json!({"kind": "digest", "text": "digest: to reel", "id": "d2"}),
+    );
+    landed(&r, REEL, "digest: to reel").await;
+    assert!(!carries(&r, notify, "digest: to reel"));
+    r.stop();
+}
+
+/// A server move left `notify here`'s place behind: a channel this daemon does
+/// not bind now. It is passed over, never written to, and the made channel
+/// takes the announcements; `notify where` says so.
+#[tokio::test]
+async fn a_notify_here_left_behind_by_a_server_move_is_passed_over() {
+    const OLD: u64 = 900_000_000_000_000_031;
+    let r = rig_with(
+        guild(false).private_channel(OLD, "old-notify", &[ANA]),
+        &bindings(true, ""),
+        |_| {},
+    )
+    .await;
+    r.core
+        .store
+        .put_meta("discord.notify_place", &OLD.to_string())
+        .unwrap();
+    let notify = up(&r).await;
+    stage(
+        &r,
+        json!({"kind": "digest", "text": "digest: after the move", "id": "d3"}),
+    );
+    landed(&r, notify, "digest: after the move").await;
+    assert!(r.posted(OLD).is_empty(), "nothing in the place left behind");
+    r.say((ANA, "ana"), None, "notify where");
+    landed(&r, ANA_DM, "passed over").await;
+    let said = r
+        .posted(ANA_DM)
+        .into_iter()
+        .find(|m| m.content.contains("passed over"))
+        .unwrap();
+    assert!(
+        said.content.contains(&format!("<#{notify}>")),
+        "{}",
+        said.content
+    );
+    r.stop();
+}
+
+/// A bot that may not make channels: one quiet line to the owner, no record,
+/// and the announcements keep the DM.
+#[tokio::test]
+async fn a_refused_channel_is_one_line_and_the_dm_keeps_the_announcements() {
+    let r = rig_with(guild(false), &bindings(true, ""), |f| {
+        f.refuse_channels(true)
+    })
+    .await;
+    until(&r, "the owner's line", || {
+        dm_lines(&r, "announcement channel") == 1
+    })
+    .await;
+    stage(
+        &r,
+        json!({"kind": "digest", "text": "digest: kept in the DM", "id": "d4"}),
+    );
+    landed(&r, ANA_DM, "digest: kept in the DM").await;
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert_eq!(dm_lines(&r, "announcement channel"), 1, "said once");
+    assert_eq!(record(&r), None);
+    assert!(made(&r).is_empty());
+    r.stop();
+}
+
+/// A channel of that name that others can view (here: ben is let in) is said
+/// once, in health and to the owner, and nothing is posted there; one only the
+/// owner and the bot can view is found and used, and none is made.
+#[tokio::test]
+async fn a_found_channel_others_can_view_is_said_and_not_used() {
+    const OPEN: u64 = 900_000_000_000_000_032;
+    let r = rig_with(
+        guild(false).private_channel(OPEN, NAME, &[ANA, BEN]),
+        &bindings(true, ""),
+        |_| {},
+    )
+    .await;
+    until(&r, "the owner's line", || {
+        dm_lines(&r, "can be viewed by others") == 1
+    })
+    .await;
+    let health = r.ledger("discord.error");
+    assert!(
+        health.iter().any(|d| d["op"] == "notify channel"
+            && d["error"]
+                .as_str()
+                .is_some_and(|e| e.contains(&OPEN.to_string()))),
+        "{health:#?}"
+    );
+    stage(
+        &r,
+        json!({"kind": "digest", "text": "digest: not in the open", "id": "d5"}),
+    );
+    landed(&r, ANA_DM, "digest: not in the open").await;
+    assert!(
+        r.posted(OPEN).is_empty(),
+        "nothing posted where others can view"
+    );
+    assert!(made(&r).is_empty(), "no second channel of the name");
+    assert_eq!(record(&r), None);
+    r.stop();
+
+    const MINE: u64 = 900_000_000_000_000_033;
+    let r = rig_with(
+        guild(false).private_channel(MINE, NAME, &[ANA]),
+        &bindings(true, ""),
+        |_| {},
+    )
+    .await;
+    assert_eq!(up(&r).await, MINE, "found by its name");
+    assert!(made(&r).is_empty());
+    r.stop();
+}
+
+/// The channel is heard as the owner's DM place: a message there starts
+/// nothing and is answered with one quiet line; `notify where` said there
+/// names it; ben, who is not an owner, is not heard.
+#[tokio::test]
+async fn a_message_in_the_channel_starts_nothing_and_notify_works_there() {
+    let r = rig().await;
+    let notify = up(&r).await;
+    r.say((ANA, "ana"), Some(notify), "what's new?");
+    landed(&r, notify, "carries your announcements").await;
+    r.say((ANA, "ana"), Some(notify), "notify where");
+    landed(&r, notify, "the channel made for them").await;
+    r.say((BEN, "ben"), Some(notify), "notify off");
+    tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+    assert_eq!(r.shared_notify_said(), None);
+    assert!(
+        !carries(&r, notify, "go to your DM again"),
+        "ben is not heard"
+    );
+    r.stop();
+}
+
+/// The channel refuses a write for good (it was deleted, or the bot lost its
+/// rights there): the announcement goes to the owner's DM once instead of
+/// being lost.
+#[tokio::test]
+async fn an_announcement_the_channel_refuses_goes_to_the_dm() {
+    let r = rig().await;
+    let notify = up(&r).await;
+    r.fake.fail_creates_in(notify, Some(403));
+    stage(
+        &r,
+        json!({"kind": "digest", "text": "digest: rescued", "id": "d6"}),
+    );
+    landed(&r, ANA_DM, "digest: rescued").await;
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    let n = r
+        .posted(ANA_DM)
+        .iter()
+        .filter(|m| m.versions[0].contains("digest: rescued"))
+        .count();
+    assert_eq!(n, 1, "once");
+    assert!(!carries(&r, notify, "digest: rescued"));
+    r.stop();
+}

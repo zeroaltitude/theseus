@@ -53,11 +53,13 @@ pub(crate) fn bindings(trusted: bool, lab_extra: &str) -> String {
     )
 }
 
-/// The rig's config: ana is the one owner. The task home is off: the
-/// forum's tests are the DM's as they were, and `tests_task_home.rs` turns it on.
+/// The rig's config: ana is the one owner. The task home and the announcement
+/// channel are off: the forum's tests are the DM's as they were, and
+/// `tests_task_home.rs` and `tests_notify_channel.rs` turn them on.
 pub(crate) fn tune(c: &mut Config) {
     tweak(c);
     c.discord.task_home = String::new();
+    c.discord.notify_channel = String::new();
     c.places.owner = Some(vec![format!("discord:{ANA}")]);
 }
 

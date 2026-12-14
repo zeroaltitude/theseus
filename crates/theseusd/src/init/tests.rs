@@ -57,6 +57,34 @@ fn the_files_load_name_secrets_by_reference_and_fill_the_owner_from_one_answer()
     assert_eq!(b.dm.len(), 1);
     assert_eq!(b.dm[0].user, ANA.to_string());
     assert_eq!(b.dm[0].name.as_deref(), Some("Ana Quill"));
+    // The three channels made in a trusted server are named side by side, commented (issue 122): the file loads
+    // with the defaults, and loads the same with the block taken in.
+    for key in [
+        "forum_channel = \"theseus\"",
+        "task_home = \"theseus-tasks\"",
+        "notify_channel = \"theseus-notify\"",
+    ] {
+        assert!(config.contains(&format!("# {key}")), "{key}: {config}");
+    }
+    let taken_in = config
+        .replace("# [discord]", "[discord]")
+        .replace("# forum_channel", "forum_channel")
+        .replace("# task_home", "task_home")
+        .replace("# notify_channel", "notify_channel");
+    let (on, _) = theseus_core::Config::parse(&taken_in).unwrap();
+    assert_eq!(
+        (
+            on.discord.forum_channel,
+            on.discord.task_home,
+            on.discord.notify_channel
+        ),
+        (
+            cfg.discord.forum_channel.clone(),
+            cfg.discord.task_home.clone(),
+            cfg.discord.notify_channel.clone()
+        )
+    );
+    assert_eq!(cfg.discord.notify_channel, "theseus-notify");
     // At the daemon's own place, nothing about where it lives is written: the defaults say it.
     let home = config_text(&answers(dir.path(), true), "x");
     assert!(!home.contains("[server]"), "{home}");

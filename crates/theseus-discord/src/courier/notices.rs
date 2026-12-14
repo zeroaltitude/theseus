@@ -79,17 +79,13 @@ impl State {
 }
 
 impl Lane {
-    /// The notices place, when one is bound, else `dm`: the owner's own word
-    /// first (`notify here`), then the bindings file's `notify = true`. A
-    /// `notify off` keeps `dm`, as does a daemon that binds none.
+    /// The notices place, when one is chosen, else `dm`: the owner's own word
+    /// first (`notify here`, while this daemon binds that place), then the
+    /// bindings file's `notify = true`, then the channel found or made for
+    /// them (issue 122, `Shared::announcement_place`). A `notify off` keeps
+    /// `dm`, as does a daemon that has none.
     pub(super) fn notices_place(&self, dm: (u64, String)) -> (u64, String) {
-        if let Some(c) = self.shared.notify_said() {
-            return (c, format!("discord:channel:{c}"));
-        }
-        if self.shared.notify_dm() {
-            return dm;
-        }
-        self.shared.place_bits.notify_place().unwrap_or(dm)
+        self.shared.announcement_place().unwrap_or(dm)
     }
 
     /// Whether the notices place, when one is bound instead of the place `here`, is private by the

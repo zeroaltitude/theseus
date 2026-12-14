@@ -438,6 +438,11 @@ pub struct DiscordConfig {
     /// task to its post (theseus-xlxp4). A name or a Discord id; empty is off.
     #[serde(default = "discord::default_task_home")]
     pub task_home: String,
+    /// The announcement channel (issue 122): one private text channel in the
+    /// trusted guild, found or made as the task home is, where the
+    /// announcements go when no place is bound for them. A name or an id; empty is off.
+    #[serde(default = "discord::default_notify_channel")]
+    pub notify_channel: String,
     /// `[[discord.thread]]`: a channel the bindings file names, run as a
     /// thread's place (theseus-sjzm); none by default.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1834,6 +1839,7 @@ impl Config {
         self.discord.calendar.validate()?;
         discord::validate_forum_channel(&self.discord.forum_channel)?;
         discord::validate_task_home(&self.discord.task_home)?;
+        discord::validate_notify_channel(&self.discord.notify_channel)?;
         discord::validate_bot_turns_max(self.discord.bot_turns_max)?;
         self.route_bench.validate()?;
         self.notify.validate()?;

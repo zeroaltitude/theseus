@@ -126,6 +126,11 @@ impl PlaceBits {
     pub(crate) fn get(&self, key: &str) -> Bits {
         self.0.lock().unwrap().get(key).cloned().unwrap_or_default()
     }
+
+    /// Whether the file binds the place `key` (`channel:<id>`, `dm:<user>`).
+    pub(crate) fn has(&self, key: &str) -> bool {
+        self.0.lock().unwrap().contains_key(key)
+    }
 }
 
 /// The places the file binds, as the place rule takes them: a channel is
