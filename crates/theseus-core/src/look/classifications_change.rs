@@ -216,24 +216,7 @@ pub fn update(core: &Core, ask: &Ask, turn: &str) -> Result<String> {
         bail!("a created classification's `action` stays \"none\": nothing acts on its answers until code is written to");
     }
     if created_here {
-        let asked_at = created::ASKED_AT
-            .iter()
-            .find(|(_, point, builder)| *point == p.point && *builder == p.builder);
-        let Some((stage, _, _)) = asked_at else {
-            bail!("{class} is asked after_user_message: its version keeps `point = \"inbound\"` and `state = \"inbound\"`");
-        };
-        let r = record_of(&stored, &p, &text, created::CREATED);
-        let records = vec![
-            rubrics::record(LedgerKind::RubricVersion, &r.id, class, r.data())?,
-            live_record(&stored, class, Some(&r))?,
-        ];
-        core.store.append(&records)?;
-        core.runner.judge.created().read(&core.store);
-        return Ok(format!(
-            "Wrote {} ({}), {class}'s version asked {stage} from the next message on, in shadow. The versions before it \
-             stay stored, with their judgments.",
-            r.name, r.id
-        ));
+        return update_created(core, class, &p, &text, &stored);
     }
     let Some(root) = root_of(class) else {
         bail!("no classification {class} that this build asks: `stages` lists them, and `create` makes a new one");
@@ -288,6 +271,34 @@ pub fn update(core: &Core, ask: &Ask, turn: &str) -> Result<String> {
     Ok(format!(
         "Drafted {} ({}), from {parent}. It stands nowhere: nothing asks it until it is placed. `place` it in shadow \
          to run it in {parent}'s place; where {parent} acts, that is the owner's press, and so is making it act.",
+        r.name, r.id
+    ))
+}
+
+/// `update` of a classification created here: its next version, asked from the next message on.
+fn update_created(
+    core: &Core,
+    class: &str,
+    p: &Pack,
+    text: &str,
+    stored: &rubrics::Stored,
+) -> Result<String> {
+    let asked_at = created::ASKED_AT
+        .iter()
+        .find(|(_, point, builder)| *point == p.point && *builder == p.builder);
+    let Some((stage, _, _)) = asked_at else {
+        bail!("{class} is asked after_user_message: its version keeps `point = \"inbound\"` and `state = \"inbound\"`");
+    };
+    let r = record_of(stored, p, text, created::CREATED);
+    let records = vec![
+        rubrics::record(LedgerKind::RubricVersion, &r.id, class, r.data())?,
+        live_record(stored, class, Some(&r))?,
+    ];
+    core.store.append(&records)?;
+    core.runner.judge.created().read(&core.store);
+    Ok(format!(
+        "Wrote {} ({}), {class}'s version asked {stage} from the next message on, in shadow. The versions before it \
+         stay stored, with their judgments.",
         r.name, r.id
     ))
 }

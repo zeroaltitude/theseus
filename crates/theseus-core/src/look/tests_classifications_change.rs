@@ -202,6 +202,25 @@ async fn making_a_version_act_or_loosening_one_that_acts_is_the_owners_card() {
         json!({"do": "place", "version": classify, "move_to": "shadow"}),
     );
     assert!(loosened.contains("owner's press"), "{loosened}");
+    // A canary takes a share; a move goes to one of four places.
+    assert!(say(
+        c,
+        json!({"do": "place", "version": "split.v101", "move_to": "canary"})
+    )
+    .contains("share"));
+    assert!(say(
+        c,
+        json!({"do": "place", "version": "split.v101", "move_to": "rolled_back"})
+    )
+    .starts_with("REFUSED"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_draft_in_or_out_of_the_place_of_a_version_that_acts_is_the_owners_card() {
+    let jev = FakeJev::start().unwrap();
+    let r = rig_on(texts(0), Some(&jev), |_| {});
+    let c = &r.core;
+    let classify = crate::judge::inbound::CLASSIFY_PACK;
     // A draft put in shadow in the place of a version that acts (classify is live) is his press, and so is taking it
     // off again once placed: the place would go back to the live root.
     let d = say(
@@ -234,17 +253,6 @@ async fn making_a_version_act_or_loosening_one_that_acts_is_the_owners_card() {
         "classify.v101"
     );
     assert!(c.move_needs_press("classify.v101", crate::judge::ladder::Rung::Off));
-    // A canary takes a share; a move goes to one of four places.
-    assert!(say(
-        c,
-        json!({"do": "place", "version": "split.v101", "move_to": "canary"})
-    )
-    .contains("share"));
-    assert!(say(
-        c,
-        json!({"do": "place", "version": "split.v101", "move_to": "rolled_back"})
-    )
-    .starts_with("REFUSED"));
 }
 
 /// A created classification's text: split.v1's words under a new id and question.
