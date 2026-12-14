@@ -28,7 +28,7 @@ fn each_pack_grades_the_questions_it_decides() {
     let q = |p: &str| graded_questions(&by_name(p).or_else(|| crate::pack::retired(p)).unwrap());
     assert_eq!(q("route.v10"), ["model"]);
     assert_eq!(q("route.v12"), ["model"]);
-    assert_eq!(q("route.v17"), ["model"]);
+    assert_eq!(q("route.v19"), ["model"]);
     assert_eq!(q("effort.v1"), ["effort"]);
     assert_eq!(q("effort.v2"), ["effort"]);
     assert_eq!(q("work.v1"), ["work"]);
@@ -42,7 +42,7 @@ fn each_pack_grades_the_questions_it_decides() {
 #[test]
 fn the_model_file_grades_the_effort_too_and_no_other_pack_may_read_it() {
     let effort = parse(V10, "effort.v2");
-    let model = parse(V10, "route.v17");
+    let model = parse(V10, "route.v19");
     // 71 cases, and the eight focus cases of VERSION 8 (issue 101, part 2).
     assert_eq!(effort.cases.len(), 79);
     assert_eq!(
@@ -56,7 +56,7 @@ fn the_model_file_grades_the_effort_too_and_no_other_pack_may_read_it() {
     let work = by_name("work.v1").unwrap();
     assert!(CaseSet::parse(V10, &work)
         .unwrap_err()
-        .contains("written for route.v17"));
+        .contains("written for route.v19"));
     // The effort bar over 79 needs 64: the ratio, not a number kept (71 needed 57).
     assert_eq!(bar_need(effort.cases.len() as u32), 64);
 }

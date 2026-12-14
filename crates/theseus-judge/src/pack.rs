@@ -59,9 +59,10 @@ pub const EMBEDDED: &[(&str, &str)] = &[
     ("directive.v3", include_str!("../packs/directive.v3.toml")),
     ("categorize.v1", include_str!("../packs/categorize.v1.toml")),
     ("rerank.v1", include_str!("../packs/rerank.v1.toml")),
-    // v17 since issue 119: route.v16 (the work in focus, read from the focus judgment's marks, issue 115) with no
-    // rule that differs by a model's country of origin.
-    ("route.v17", include_str!("../packs/route.v17.toml")),
+    // v19 since issue 120: route.v17 (issue 119: no rule by a model's country of origin) with the stall rule reading
+    // the daemon's `next_model_up` and a design follow-up that asks for a judgement routed to Opus. It missed line 1
+    // of the rule written before measuring by one case and is live on the owner's call (2026-12-13).
+    ("route.v19", include_str!("../packs/route.v19.toml")),
     ("effort.v2", include_str!("../packs/effort.v2.toml")),
     ("work.v1", include_str!("../packs/work.v1.toml")),
     ("citation.v1", include_str!("../packs/citation.v1.toml")),
@@ -130,6 +131,11 @@ pub const RETIRED: &[&str] = &[
     // Its checkpoint report of a China-origin model's work went to Opus for review, and a task failing on such a model
     // to Sonnet: route.v17's text, with neither, replaces it (issue 119; the owner: no behaviour by a model's origin).
     "route.v16",
+    // A task's own failing loops read as Opus's "attempt that failed" (case W30 went to Opus; the owner's pick is
+    // Sonnet), and every follow-up in a design discussion read as conversation: route.v19's text, stepping a stall to
+    // the daemon's `next_model_up` and sending a design follow-up that asks for a judgement to Opus, replaces it
+    // (issue 120; live on the owner's call, though it missed line 1 of its rule by one case).
+    "route.v17",
     "effort.v1",
     "content.v1",
     "content.v2",
@@ -334,6 +340,18 @@ rule = "pins_per_day"      # the operator overriding Jev's model often is the cl
 count = 5
 "#,
     ),
+    (
+        "route.v17",
+        r#"[[rollback]]
+rule = "labels_per_day"
+label = "wrong model"
+count = 3
+
+[[rollback]]
+rule = "pins_per_day"      # the operator overriding Jev's model often is the clearest signal it chose wrong
+count = 5
+"#,
+    ),
     ("effort.v1", r#""#),
     ("content.v1", r#""#),
     ("content.v2", r#""#),
@@ -506,6 +524,7 @@ pub const RETIRED_TEXTS: &[(&str, &str)] = &[
     ("route.v14", include_str!("../packs/retired/route.v14.toml")),
     ("route.v15", include_str!("../packs/retired/route.v15.toml")),
     ("route.v16", include_str!("../packs/retired/route.v16.toml")),
+    ("route.v17", include_str!("../packs/retired/route.v17.toml")),
     ("effort.v1", include_str!("../packs/retired/effort.v1.toml")),
     (
         "content.v1",

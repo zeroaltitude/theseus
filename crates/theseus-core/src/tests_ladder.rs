@@ -620,7 +620,7 @@ async fn each_adopted_rule_fires_on_its_events_and_not_on_a_near_miss() {
     type Event = fn(String) -> CanaryEvent;
     let cases: [(&str, usize, Event, &str); 4] = [
         (
-            "route.v17",
+            "route.v19",
             5,
             |day| CanaryEvent::Pinned { day },
             "pins_per_day",
@@ -883,10 +883,10 @@ async fn a_canary_judgment_records_its_arm() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_three_live_packs_are_adopted_once_after_serving() {
     let dir = tempfile::tempdir().unwrap();
-    let live = ["route.v17", "rerank.v1", SECURITY_PACK];
+    let live = ["route.v19", "rerank.v1", SECURITY_PACK];
     let why = |p: &str| {
         match p {
-        "route.v17" => "decision of 2026-12-13 13:27 (issue 119): a model's country of origin plays no part in routing, so checkpoints and stalled tasks route by the same rules for every model; a new compiled version goes live on landing (docs/development.md)",
+        "route.v19" => "decision of 2026-12-13 18:47 (issue 120): live on the owner's call against the rule written before measuring, which it missed on line 1 by one case (73 of 79 against route.v19's 74 in the same run; lines 2 to 4 held); a stall steps to the daemon's next_model_up, and a design follow-up that asks for a judgement goes to Opus",
         SECURITY_PACK => WHY_SECURITY_V6,
         _ => "decision of 2026-10-04",
     }

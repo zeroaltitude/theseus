@@ -86,6 +86,20 @@ and its proposals are still read and answered as people's (`people::is_people`).
   people.v2 kept all 8 people (least `real` 0.61 and 0.60) and called none of the 14 a person; people.v1 kept 8 and
   called one a person in one run. The non-people's mean `real` fell from 0.31 to 0.09 (greatest 0.62 to 0.26).
 
+## route.v19 retires route.v17 (2026-12-13, issue 120)
+
+route.v19 is live on the owner's call of 2026-12-13, against the rule written before it was measured: it missed line 1
+of that rule by one case (73 of the 79 labelled cases against route.v17's 74 in the same run) and held lines 2 to 4
+(`judge-focus.md`, section 9). route.v17 moves to `packs/retired/` byte for byte, is listed in `pack::RETIRED` and
+`pack::RETIRED_ROLLBACK` and carried in the retired texts, and its judgments still list, read and label.
+
+- **`route.v19`** is route.v17 with three passages changed: the stall rule steps to the state's `next_model_up` (worked
+  out by the daemon), a design follow-up that asks for a judgement is Opus's, and Opus's "attempt already failed" no
+  longer names a task's own failing loops. Every other word, option, bar and rollback rule is route.v17's. The ladder
+  adopts v19 (`WHY_ROUTE_V19`, whose reason says it went live by the owner's call and not by its rule).
+- **The labelled cases** (VERSION 11) and the mark cases declare route.v19. No case or label moved.
+- route.v18 was bundle 244's candidate; it failed its rule and never shipped, so no file or row of it exists.
+
 ## route.v17 retires route.v16 (2026-12-13, issue 119)
 
 The owner, 2026-12-13: no behaviour of Theseus differs by a model's country of origin (issue 116 took it out of the

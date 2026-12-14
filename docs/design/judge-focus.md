@@ -513,4 +513,40 @@ nothing to mark; an unsure answer leaves the state unmarked; a late answer holds
 and is still recorded, said to be late), the judge crate's `tests_focus_marks` and `focus_marks`'s own tests (each
 rule above, the alignment of marks with the lines shown, and the mark cases built as the daemon builds them).
 
+## 9. route.v19: the step up as a fact, and the design follow-up (issue 120)
+
+The owner's review of route.v16's and route.v17's picks found two misses: case W30 (a mechanical port stalled three
+loops on a cheaper model) went to Opus where his pick is Sonnet, and short follow-ups inside a discussion of how a
+whole system should work went to Sonnet where he labelled some Opus. route.v18 (bundle 244) failed its rule and never
+shipped; its name is not reused.
+
+**route.v19** is route.v17 with three passages changed:
+
+- The stall rule reads `next_model_up`, a fact the daemon works out from the newest of `task_models` (a light model
+  steps up to Sonnet, Sonnet to Opus, Opus to Fable; `judge::route_facts`, `builders::route_facts`), as it already gives
+  `cheaper_model`. A task's own failing loops are such a stall, not Opus's "attempt that failed". The fact is written
+  into the state only for a route version that reads it (`reads_next_model_up`: route.v19 on).
+- A short follow-up inside an `in focus` discussion of how a system or one of its mechanisms should work is Opus's when
+  it asks for a judgement that matters; one asking for an explanation, a clarification or a status is judged as any
+  other message.
+- Opus's "attempt already failed" names that a checkpoint saying a task's own loops keep failing is a stall, which the
+  instructions route.
+
+**Measured against a rule written and hashed before any run** (one allowed wording change, used once, on the invented
+cases only; no label moved):
+
+| line | route.v17 (a / b) | route.v19 (a / b) | holds |
+|---|---|---|---|
+| 1. 79 labelled cases: model met, must, F | 72, 74; 12 of 13; 8 of 8 | 73, 73; 13 of 13; 8 of 8 | **no** (run b: 73 against 74) |
+| 2. mark cases (15) | 12, 13 | 13, 13 | yes |
+| 3. the owner's eleven labelled turns | Sonnet 6 and 5 of 6 kept; Opus 0 of 4 | Sonnet 5 of 6 kept; Opus 2 and 3 of 4 | yes |
+| 4. raises over route.v17 on 56 other marked turns (bound 0 + 3) | | 0 and 0 | yes |
+
+**Live on the owner's call, against the rule.** It missed line 1 by one case in one run (it lost two cheap cases, W3
+and L7, and gained W30; route.v17's own two runs differ by two). The owner decided on 2026-12-13 to put it live
+knowing that. The ladder's adoption row says so in its reason (`ladder::adopt::WHY_ROUTE_V19`), so the store records
+that this version went live by his decision and not by its rule. route.v17 is retired byte for byte
+(`packs/retired/route.v17.toml`, `pack::RETIRED`, `RETIRED_ROLLBACK` and the retired texts); its judgments still list,
+read and label. The labelled cases (VERSION 11) and the mark cases declare route.v19, and no case or label moved.
+
 *— written by Tabitha/Claude*

@@ -72,7 +72,9 @@ pub fn reads_as_classify(pack: &str) -> bool {
 pub const OFFER_QUESTION: &str = "offer_task";
 /// ROUTE (25e), at `inbound`, in a request of its own beside the batch:
 /// live.
-/// The acting route pack: `route.v17` (issue 119: route.v16 with no rule by a model's country of origin; route.v16,
+/// The acting route pack: `route.v19` (issue 120: the stall rule reads the daemon's `next_model_up`, and a design
+/// follow-up that asks for a judgement is Opus's; live on the owner's call of 2026-12-13, though it missed line 1 of the
+/// rule written before measuring by one case; route.v17, issue 119: route.v16 with no rule by a model's country of origin; route.v16,
 /// issue 115: the work in focus; route.v15, issue 101, part 2, the owner's 2026-12-11 10:29: the work of this
 /// conversation, `here`, first, and other places, `everywhere`, as background), with route.v14's options, bars
 /// and rules. route.v14 (the owner, 2026-12-02 15:43), where Jev chooses
@@ -84,7 +86,7 @@ pub const OFFER_QUESTION: &str = "offer_task";
 /// effort, and a `parent` that says an unsure answer leans up to Sonnet
 /// (`routing::model::unsure_up`). `route.v14` and earlier are retired (`pack::RETIRED`),
 /// their judgments still read, and the ladder never runs them again.
-pub const ROUTE_PACK: &str = "route.v17";
+pub const ROUTE_PACK: &str = "route.v19";
 /// DIRECTIVE (theseus-slvl.5), at `inbound`, batched with `classify.v1` and
 /// `role.v1` (no request of its own), live: asked only for the owner's own
 /// message in a place only the owner writes in (`Inbound.capture`).

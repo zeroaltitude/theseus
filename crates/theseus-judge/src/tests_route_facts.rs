@@ -299,10 +299,9 @@ fn the_step_up_is_code_from_the_tasks_own_model_and_only_a_reader_sees_it() {
     none.task_models.clear();
     none.step_up();
     assert_eq!(none.next_model_up, None);
-    // The live route version does not read it; route.v19 and later would.
-    let live = crate::pack::by_name("route.v17").unwrap();
-    assert!(!reads_next_model_up(&live));
-    let mut later = (*live).clone();
-    later.version = 19;
-    assert!(reads_next_model_up(&later));
+    // The live route version (route.v19, issue 120) reads it; route.v17, retired, never did.
+    let live = crate::pack::by_name("route.v19").unwrap();
+    assert!(reads_next_model_up(&live));
+    let old = crate::pack::retired("route.v17").unwrap();
+    assert!(!reads_next_model_up(&old));
 }
