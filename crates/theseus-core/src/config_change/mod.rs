@@ -225,7 +225,7 @@ impl Tool for Propose {
     fn description(&self) -> &str {
         "Change a Theseus setting (a budget, a cap, a switch, a server), on the owner's word: the only way to change one. \
          The settings file is never opened, and the shell is not the way. Name each setting by \
-         its path (`self.budget.usd`, `import.notes.enabled`, or a whole table such as `mcp.servers.<name>`) with \
+         its path (`self.budget.usd`, `lsp.enabled`, or a whole table such as `mcp.servers.<name>`) with \
          its new value, or `remove: true`, and give a one-line reason in the owner's words. Never write TOML or text \
          for the file. The result says each setting's value before, set or default, so no look is needed first \
          (`config.show` reads other settings). Theseus checks that the settings still load, then shows the owner one \

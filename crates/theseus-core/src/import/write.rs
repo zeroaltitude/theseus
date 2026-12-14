@@ -157,9 +157,9 @@ pub fn import_batch_unless(
     )
 }
 
-/// [`import_batch_unless`] with the owner's `[import.notes]` switches: the
+/// [`import_batch_unless`] with the owner's say on agent notes (issue 127): the
 /// one call the daemon makes (`rpc/import.rs`). Every other call site gets
-/// [`notes::Gate::off`], so a caller that names no config writes no agent
+/// [`notes::Gate::off`], so a caller without his say writes no agent
 /// note (`b4-theseus-holds-its-own-notes`). A session's title is cut where
 /// `cuts` says.
 pub fn import_batch_gated(
@@ -328,9 +328,9 @@ fn take(
     (gate, cuts): (&notes::Gate, &Cuts),
 ) -> Result<Took> {
     // The agent-notes gate is asked FIRST, before any read: a note the
-    // switch or the durable-versus-run-state rule holds back costs one pure
-    // reading and no store work, and the refusal carries that reading, which
-    // is what makes the off state a dry run (`import/notes.rs`).
+    // missing say or the durable-versus-run-state rule holds back costs one
+    // pure reading and no store work, and the refusal carries that reading,
+    // which is what makes a batch without the say a preview (`import/notes.rs`).
     if let Some(why) = notes::refused(&e, gate) {
         return Ok(Took::Refused(why));
     }

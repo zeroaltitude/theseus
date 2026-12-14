@@ -6,13 +6,10 @@ use serde_json::{json, Value};
 use super::*;
 use crate::config_change::edit;
 
-const A: &str =
-    "narrative = false\n\n[kernel]\nconfirm_ttl_secs = 100\n\n[import.notes]\nenabled = true\n";
-const B: &str =
-    "narrative = false\n\n[kernel]\nconfirm_ttl_secs = 100\n\n[import.notes]\nenabled = false\n";
+const A: &str = "narrative = false\n\n[kernel]\nconfirm_ttl_secs = 100\n\n[lsp]\nenabled = true\n";
+const B: &str = "narrative = false\n\n[kernel]\nconfirm_ttl_secs = 100\n\n[lsp]\nenabled = false\n";
 /// B, then `narrative` turned on by a later change.
-const C: &str =
-    "narrative = true\n\n[kernel]\nconfirm_ttl_secs = 100\n\n[import.notes]\nenabled = false\n";
+const C: &str = "narrative = true\n\n[kernel]\nconfirm_ttl_secs = 100\n\n[lsp]\nenabled = false\n";
 
 fn p(s: &str) -> Vec<String> {
     edit::parse_path(s).unwrap()
@@ -43,12 +40,12 @@ fn entry(number: u32, before: Option<&str>, after: Option<&str>, paths: &[&str])
 fn it_puts_back_the_settings_of_one_change_and_keeps_the_rest() {
     let list = [
         entry(2, Some(B), Some(C), &["narrative"]),
-        entry(1, Some(A), Some(B), &["import.notes.enabled"]),
+        entry(1, Some(A), Some(B), &["lsp.enabled"]),
     ];
     let planned = plan(&list, Some(1), C).unwrap();
     assert_eq!(
         planned.changes,
-        [Change::Set(p("import.notes.enabled"), json!(true))]
+        [Change::Set(p("lsp.enabled"), json!(true))]
     );
     assert!(planned.undoes.since.is_empty());
     let candidate = edit::apply(C, &planned.changes).unwrap();
@@ -88,7 +85,7 @@ fn a_setting_the_change_added_is_removed() {
 fn a_setting_changed_again_since_is_said_with_both_values() {
     let tables = |narrative: &str, ttl: u32, notes: &str| {
         format!(
-            "narrative = {narrative}\n\n[kernel]\nconfirm_ttl_secs = {ttl}\n\n[import.notes]\nenabled = {notes}\n"
+            "narrative = {narrative}\n\n[kernel]\nconfirm_ttl_secs = {ttl}\n\n[lsp]\nenabled = {notes}\n"
         )
     };
     let (before, after, now) = (
@@ -97,11 +94,7 @@ fn a_setting_changed_again_since_is_said_with_both_values() {
         // The owner put `narrative` back by hand, and moved the ttl again.
         tables("false", 70, "false"),
     );
-    let paths = [
-        "narrative",
-        "kernel.confirm_ttl_secs",
-        "import.notes.enabled",
-    ];
+    let paths = ["narrative", "kernel.confirm_ttl_secs", "lsp.enabled"];
     let list = [entry(1, Some(&before), Some(&after), &paths)];
     let planned = plan(&list, None, &now).unwrap();
     assert_eq!(planned.undoes.already, [p("narrative")]);
@@ -109,7 +102,7 @@ fn a_setting_changed_again_since_is_said_with_both_values() {
         planned.changes,
         [
             Change::Set(p("kernel.confirm_ttl_secs"), json!(100)),
-            Change::Set(p("import.notes.enabled"), json!(true)),
+            Change::Set(p("lsp.enabled"), json!(true)),
         ]
     );
     assert_eq!(planned.undoes.since.len(), 1, "{:?}", planned.undoes.since);
@@ -138,7 +131,7 @@ fn a_setting_changed_again_since_is_said_with_both_values() {
         "{said}"
     );
     assert!(
-        !said.contains("import.notes.enabled"),
+        !said.contains("lsp.enabled"),
         "unchanged-since settings are not flagged: {said}"
     );
 }
@@ -147,7 +140,7 @@ fn a_setting_changed_again_since_is_said_with_both_values() {
 /// setting was changed again, and says that instead of staying quiet.
 #[test]
 fn when_the_after_is_not_kept_it_is_said_not_assumed() {
-    let list = [entry(1, Some(A), None, &["import.notes.enabled"])];
+    let list = [entry(1, Some(A), None, &["lsp.enabled"])];
     let planned = plan(&list, None, B).unwrap();
     assert_eq!(planned.undoes.since[0].made, None);
     let said = preface(&planned.undoes, 2_000);
@@ -158,7 +151,7 @@ fn when_the_after_is_not_kept_it_is_said_not_assumed() {
 fn it_refuses_in_words_what_it_cannot_do() {
     let list = [
         entry(2, Some(B), Some(C), &["narrative"]),
-        entry(1, Some(A), Some(B), &["import.notes.enabled"]),
+        entry(1, Some(A), Some(B), &["lsp.enabled"]),
     ];
     // No such change.
     let e = plan(&list, Some(9), C).err().unwrap();
@@ -182,7 +175,7 @@ fn it_refuses_in_words_what_it_cannot_do() {
         "{e}"
     );
     // Already undone: the way back is to undo the undo.
-    let mut done = entry(1, Some(A), Some(B), &["import.notes.enabled"]);
+    let mut done = entry(1, Some(A), Some(B), &["lsp.enabled"]);
     done.undone_by = Some(2);
     let e = plan(&[done], Some(1), C).err().unwrap();
     assert!(
@@ -193,17 +186,17 @@ fn it_refuses_in_words_what_it_cannot_do() {
 
 #[test]
 fn what_the_question_carries_names_the_change_and_the_settings_changed_again() {
-    let list = [entry(1, Some(A), None, &["import.notes.enabled"])];
+    let list = [entry(1, Some(A), None, &["lsp.enabled"])];
     let planned = plan(&list, None, B).unwrap();
     let a: Value = planned.undoes.args();
     assert_eq!(a["number"], json!(1));
     assert_eq!(a["question"], json!("q1"));
-    assert_eq!(a["since"], json!(["import.notes.enabled"]));
+    assert_eq!(a["since"], json!(["lsp.enabled"]));
     let row = undone_row(
         "ses_1",
         "q9",
         &a,
-        &json!({"paths": ["import.notes.enabled"]}),
+        &json!({"paths": ["lsp.enabled"]}),
         &json!({}),
         "cli",
         "cli",
@@ -212,5 +205,5 @@ fn what_the_question_carries_names_the_change_and_the_settings_changed_again() {
     assert_eq!(row.data["undone"], json!(1));
     assert_eq!(row.data["undone_question"], json!("q1"));
     assert_eq!(row.data["question"], json!("q9"));
-    assert_eq!(row.data["changed_since"], json!(["import.notes.enabled"]));
+    assert_eq!(row.data["changed_since"], json!(["lsp.enabled"]));
 }

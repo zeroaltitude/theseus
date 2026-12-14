@@ -189,10 +189,13 @@ impl ToolRuntime {
         let defcon = || crate::defcon::ack_tool::refusal(tc, tool.name());
         // And judging recorded history (issue 125).
         let backfill = || crate::learning::backfill_tool::refusal(tc, tool.name());
+        // And importing agent notes (issue 127).
+        let notes = || crate::import::notes_tool::refusal(tc, tool.name());
         if let Some(why) = crate::sudo::refusal(tc, tool.name())
             .or_else(github)
             .or_else(defcon)
             .or_else(backfill)
+            .or_else(notes)
         {
             return Decided::Stopped {
                 why,
@@ -205,6 +208,7 @@ impl ToolRuntime {
                 let d = crate::sudo::asks(tool.name(), d, &plan.summary);
                 let d = crate::defcon::ack_tool::asks(tool.name(), d, &plan.summary);
                 let d = crate::learning::backfill_tool::asks(tool.name(), d, &plan.summary);
+                let d = crate::import::notes_tool::asks(tool.name(), d, &plan.summary);
                 Decided::Runs(d, class)
             }
             stopped => stopped,

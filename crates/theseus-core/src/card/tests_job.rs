@@ -68,6 +68,7 @@ async fn import(c: &Arc<Core>, eps: &[Value]) {
         lines: lines(eps),
         batch: None,
         batches: None,
+        notes: None,
     };
     let got = call(c, method::IMPORT_EPISODES, serde_json::to_value(p).unwrap())
         .await

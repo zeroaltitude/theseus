@@ -18,20 +18,12 @@
 //!   the client, so it must stay well under that or it could never fire: the
 //!   range refuses anything over `MAX_SYNC_DEADLINE_MINS`.
 //!
-//! `[import.notes]` (`b4-theseus-holds-its-own-notes`): the agent-notes
-//! import's two switches, both **off by default**, read by
-//! `crate::import::notes::Gate` at `import.episodes`.
-//!
-//! - `enabled`: whether an `agent-notes` episode is written at all. Off, each
-//!   one is refused and the refusal names what the durable-versus-run-state
-//!   rule read it as, so the off state IS the dry run: the import runs, every
-//!   note comes back classified, and nothing is written. It is what the bulk
-//!   pass waits on, until the owner has seen the rule
-//!   (`docs/design/agent-notes-rule.md`).
-//! - `keep_run_state`: whether a note the rule reads as run state is written
-//!   once the path is on. Off, it is refused and named; the durable ones go
-//!   in. Both default off because this import widens what Theseus holds to
-//!   our own operating notes.
+//! `[import.notes]`, retired (issue 127): the agent-notes import is something the owner does, each time, not a
+//! setting. `theseus import notes DIR` previews a notes directory and `--write` writes it from his own terminal; the
+//! `import_notes` tool does the same on his press of Approve (`crate::import::notes_tool`). Its two keys,
+//! `enabled` and `keep_run_state`, are in `retired_keys::RETIRED`, so a settings file that still names one loads
+//! with its warning. The table itself still parses (empty once they are taken out), so an unknown key in it still
+//! fails the load.
 
 use anyhow::{bail, Result};
 use serde::{Deserialize, Serialize};
@@ -81,20 +73,10 @@ impl Default for OpenclawSyncConfig {
     }
 }
 
-/// `[import.notes]`: the agent-notes import's switches
-/// (`b4-theseus-holds-its-own-notes`). Both off by default.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+/// `[import.notes]`, retired (issue 127): empty, so a key that is not a retired one still fails the load.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct NotesImportConfig {
-    /// Whether an `agent-notes` episode is written at all. Off, every one is
-    /// refused with its reading: the dry run the owner is shown.
-    #[serde(default)]
-    pub enabled: bool,
-    /// Whether a note the rule reads as run state is written, once the path
-    /// is on.
-    #[serde(default)]
-    pub keep_run_state: bool,
-}
+pub struct NotesImportConfig {}
 
 impl NotesImportConfig {
     pub fn is_default(&self) -> bool {
@@ -221,27 +203,15 @@ mod tests {
         assert!(ImportConfig::default().is_default());
     }
 
-    /// `[import.notes]`'s two switches read from a config note, and both
-    /// default OFF (`b4-theseus-holds-its-own-notes`): the import widens
-    /// what Theseus holds to our own operating notes, and the bulk pass
-    /// waits on the owner's sight of the rule.
+    /// `[import.notes]` is retired (issue 127): its table is empty, and an unknown key in it still fails.
     #[test]
-    fn both_agent_notes_switches_default_off() {
-        let d = NotesImportConfig::default();
-        assert!(!d.enabled, "the path is off");
-        assert!(!d.keep_run_state, "and run state is out even when it is on");
-        assert!(d.is_default());
+    fn the_notes_table_is_empty_and_still_strict() {
+        assert!(NotesImportConfig::default().is_default());
         assert!(ImportConfig::default().notes.is_default());
-        // A config that names no table gets them off, and one that names the
-        // table takes exactly what it says.
         let plain: ImportConfig = toml::from_str("[openclaw]\nagents = []\n").unwrap();
         assert_eq!(plain.notes, NotesImportConfig::default());
-        let on: ImportConfig =
-            toml::from_str("[notes]\nenabled = true\nkeep_run_state = true\n").unwrap();
-        assert!(on.notes.enabled && on.notes.keep_run_state);
-        on.validate().unwrap();
-        // Under `deny_unknown_fields`, a misspelt switch is refused rather
-        // than read as off, which would look exactly like the default.
+        let empty: ImportConfig = toml::from_str("[notes]\n").unwrap();
+        empty.validate().unwrap();
         assert!(toml::from_str::<ImportConfig>("[notes]\nenable = true\n").is_err());
     }
 }

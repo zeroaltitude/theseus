@@ -107,6 +107,13 @@ impl ToolRuntime {
                 asked.0,
                 asked.1,
             ),
+            // Importing agent notes: every note, its reading, and whether it is written (issue 127).
+            crate::import::notes_tool::TOOL => crate::import::notes_tool::preview(
+                self.config_change.core().as_deref(),
+                input,
+                asked.0,
+                asked.1,
+            ),
             _ => theseus_tools::change::preview(tool, input, ctx),
         }?;
         p.body = self.scrubber.scrub(&p.body).0;

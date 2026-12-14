@@ -97,22 +97,26 @@ not being presented honestly.
 
 The rule's code is the authority, in the daemon, at the import. Nothing a client sends can go round it.
 
-- `[import.notes] enabled` is **off by default**. While it is off, an `agent-notes` episode is refused and the
-  refusal names what the rule read it as, with its reason. That makes the off state the dry run: run the import
-  with the switch off and every note comes back classified, with nothing written. **That is what the owner is to
-  be shown before the bulk pass, and the switch is what it waits on.**
-- `[import.notes] keep_run_state` is **off by default** as well. With the path on, a note the rule reads as run
-  state is still refused, and named. The owner turns it on only if he wants the run-state half too.
+Nothing is written without the owner's say, given in person, each time (issue 127; it was the standing
+`[import.notes]` switch, now retired):
 
-Both default off because this import widens what Theseus holds to our own operating notes, including lane and
-infrastructure procedure, and the standing rule for anything that widens what Theseus may hold is that it lands
-switched off.
+- **The preview.** `theseus import notes DIR` exports the directory and imports it with no say: every
+  `agent-notes` episode is refused, and the refusal names what the rule read it as, with its reason. Every note
+  comes back classified, and nothing is written.
+- **The write.** `theseus import notes DIR --write` writes the notes the rule reads as durable;
+  `--keep-run-state` adds the run-state ones. The daemon takes that say only from the owner in person (his own
+  terminal or the web UI); from an agent's or a job's process the whole batch is refused, the refusal recorded,
+  and nothing written.
+- **The tool.** `import_notes` does the same in his own private conversation: a card, frozen under the call's id,
+  lists every note with what the rule reads it as and whether the write takes it; his press of Approve (in person,
+  never a yes in words) writes exactly the card's notes, once, and a note that changed since the card is skipped
+  and said.
 
 ## The other four sources
 
 They are the same mechanism with none of the doubt: a handful of hand-named files, each of which is a rules or
-procedure document, so the rule reads them as durable and the dry run shows that it does. They are in the same
-switch because they arrive through the same path, and there is no reason to give four files a second door.
+procedure document, so the rule reads them as durable and the dry run shows that it does. They are under the same
+say because they arrive through the same path, and there is no reason to give four files a second door.
 
 The Beads rows and the GitHub issues are not notes and this rule does not judge them: a row is durable until it
 is retired, and the read path for them says so in its own words.

@@ -265,7 +265,7 @@ mod tests {
     #[test]
     fn the_card_shows_each_setting_before_and_after_in_words() {
         let s = [setting(
-            "import.notes.enabled",
+            "lsp.enabled",
             Some(json!(true)),
             Some(json!(false)),
         )];
@@ -273,20 +273,20 @@ mod tests {
             settings: &s,
             outside_text: false,
             steered: false,
-            reason: "you said to turn the notes import off",
+            reason: "you said to turn the language servers off",
             wait_secs: 120,
             sources: &[],
             used: None,
         });
         assert!(q.starts_with("Change 1 setting?\n"), "{q}");
         assert!(
-            q.contains("- import.notes.enabled: on → off (after a restart)"),
+            q.contains("- lsp.enabled: on → off (after a restart)"),
             "{q}"
         );
         assert!(q.contains("waits up to 120 s"), "{q}");
         assert!(
             q.contains(
-                "Theseus's reason, in its own words: \"you said to turn the notes import off\""
+                "Theseus's reason, in its own words: \"you said to turn the language servers off\""
             ),
             "{q}"
         );

@@ -180,6 +180,8 @@ pub fn what_of(req: &ConfirmRequest, g: &Gloss) -> String {
         (crate::defcon::ack_tool::TOOL, ..) => crate::defcon::ack_tool::plain(input),
         // Judging recorded history: what goes to the judge is the preview, whole (issue 125).
         (crate::learning::backfill_tool::TOOL, ..) => crate::learning::backfill_tool::plain(input),
+        // Importing agent notes: every note and its reading is the preview, whole (issue 127).
+        (crate::import::notes_tool::TOOL, ..) => crate::import::notes_tool::plain(input),
         ("http.fetch", ..) => match text(input, "url") {
             Some(u) => format!("fetch `{}`", short(u, 100)),
             None => "fetch a web page".into(),

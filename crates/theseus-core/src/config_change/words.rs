@@ -165,6 +165,9 @@ pub fn by_press_only(q: &theseus_protocol::ConfirmRequest) -> Option<&'static st
     } else if q.tool == crate::learning::backfill_tool::TOOL {
         // Judging recorded history (issue 125).
         Some(crate::learning::backfill_tool::BY_PRESS)
+    } else if q.tool == crate::import::notes_tool::TOOL {
+        // Importing agent notes (issue 127).
+        Some(crate::import::notes_tool::BY_PRESS)
     } else if q.floor {
         Some(FLOOR_BY_PRESS)
     } else {

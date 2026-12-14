@@ -71,8 +71,7 @@ pub(super) fn held_against_words(r: &Rig, q: &ConfirmRequest) {
 async fn a_change_is_not_answered_by_words() {
     let r = rig();
     let sid = r.session();
-    r.turn(&sid, change("import.notes.enabled", json!(false)))
-        .await;
+    r.turn(&sid, change("lsp.enabled", json!(false))).await;
     let q = r.asked().remove(0);
     held_against_words(&r, &q);
     assert_eq!(r.file_text(), super::tests::FILE, "nothing was written");
@@ -87,8 +86,7 @@ async fn a_change_is_not_answered_by_words() {
 async fn a_no_from_words_is_allowed_and_changes_nothing() {
     let r = rig();
     let sid = r.session();
-    r.turn(&sid, change("import.notes.enabled", json!(false)))
-        .await;
+    r.turn(&sid, change("lsp.enabled", json!(false))).await;
     let q = r.asked().remove(0);
     r.core
         .answer_plain_act(&q, "no", None, owner_in_dm())
@@ -112,7 +110,7 @@ async fn a_restart_is_not_answered_by_words() {
 async fn an_undo_is_not_answered_by_words() {
     let r = rig();
     let after = super::tests_undo::after_1();
-    r.seed(super::tests::FILE, &after, &["import.notes.enabled"]);
+    r.seed(super::tests::FILE, &after, &["lsp.enabled"]);
     let sid = r.session();
     r.turn_with("config_undo", &sid, super::tests_undo::undo(None))
         .await;
@@ -128,8 +126,7 @@ async fn an_undo_is_not_answered_by_words() {
 async fn the_needs_you_post_carries_the_whole_words() {
     let r = rig();
     let sid = r.session();
-    r.turn(&sid, change("import.notes.enabled", json!(false)))
-        .await;
+    r.turn(&sid, change("lsp.enabled", json!(false))).await;
     let q = r.asked().remove(0);
     let action = r.core.kernel.action(&q.correlation_id).unwrap().unwrap();
     let body = crate::needs_you::card_body(&action, &q, "Theseus", None);

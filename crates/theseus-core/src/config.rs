@@ -1955,6 +1955,7 @@ impl Config {
                 .chain(crate::sudo::NAMES)
                 .chain(crate::defcon::ack_tool::NAMES)
                 .chain(crate::learning::backfill_tool::NAMES)
+                .chain(crate::import::notes_tool::NAMES)
         };
         for name in self.policy.tools.keys() {
             let known = match name.strip_prefix(crate::policy::MCP_PREFIX) {

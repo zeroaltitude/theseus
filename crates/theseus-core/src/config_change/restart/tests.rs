@@ -13,7 +13,7 @@ fn pending(dir: &Path, text_before: &str, text_after: &str) -> (PathBuf, Pending
         previous_sha256: sha256(text_before),
         digest_before: sha256(text_before),
         digest_after: sha256(text_after),
-        paths: vec!["import.notes.enabled".into()],
+        paths: vec!["lsp.enabled".into()],
         session_id: "ses_1".into(),
         place: None,
         approved_by: "cli".into(),

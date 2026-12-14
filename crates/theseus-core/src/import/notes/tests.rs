@@ -185,7 +185,6 @@ fn the_words_a_refusal_prints_are_the_readings_own() {
 
 // ------------------------------------------------------- the gate, pure ---
 
-use crate::config::import::NotesImportConfig;
 use crate::import::episode;
 use serde_json::{json, Value};
 
@@ -212,10 +211,11 @@ fn episode_of(name: &str, text: &str, source: &str) -> episode::Episode {
 }
 
 fn gate(enabled: bool, keep_run_state: bool) -> Gate {
-    Gate::of(&NotesImportConfig {
-        enabled,
-        keep_run_state,
-    })
+    if enabled {
+        Gate::open(keep_run_state)
+    } else {
+        Gate::off()
+    }
 }
 
 #[test]
@@ -225,7 +225,7 @@ fn a_gate_that_names_no_config_writes_no_note() {
     assert_eq!(Gate::off(), gate(false, false));
     let e = episode_of("refs/building.md", RULES, episode::NOTES_SOURCE);
     let why = refused(&e, &Gate::off()).expect("refused");
-    assert!(why.contains("[import.notes] enabled is off"), "{why}");
+    assert!(why.contains("a preview: no agent note is written"), "{why}");
 }
 
 #[test]
@@ -248,7 +248,7 @@ fn with_the_path_on_the_rule_decides_and_only_keep_run_state_admits_a_log() {
     let log = episode_of("notes/after.md", LOG, episode::NOTES_SOURCE);
     assert_eq!(refused(&rules, &gate(true, false)), None);
     let why = refused(&log, &gate(true, false)).expect("refused");
-    assert!(why.contains("keep_run_state is off"), "{why}");
+    assert!(why.contains("run-state notes were not asked for"), "{why}");
     assert!(why.contains(RULE_DOC), "{why}");
     // Both on is the one state a run log enters in.
     assert_eq!(refused(&log, &gate(true, true)), None);

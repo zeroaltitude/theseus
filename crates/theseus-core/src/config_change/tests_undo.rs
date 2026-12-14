@@ -44,12 +44,12 @@ yes_fact = false
 [secrets]
 anthropic_api_key = "op://v/i/f"
 
-# The notes import.
-[import.notes]
+# The language servers.
+[lsp]
 enabled = true   # turn it off to stop the import
 "#;
 
-/// FILE after change 1 (the notes import off) and after change 2 (the standing yes fact on).
+/// FILE after change 1 (the language servers off) and after change 2 (the standing yes fact on).
 pub(super) fn after_1() -> String {
     FILE.replace("enabled = true", "enabled = false")
 }
@@ -229,7 +229,7 @@ impl Rig {
 
     /// Changes 1 (notes off) and 2 (the standing yes fact on), the file after both.
     fn two_changes(&self) {
-        self.seed(FILE, &after_1(), &["import.notes.enabled"]);
+        self.seed(FILE, &after_1(), &["lsp.enabled"]);
         self.seed(&after_1(), &after_2(), &["standing.yes_fact"]);
     }
 
@@ -266,7 +266,7 @@ async fn history_lists_the_changes_with_who_approved_each() {
         "{text}"
     );
     assert!(text.contains("- standing.yes_fact: off → on"), "{text}");
-    assert!(text.contains("- import.notes.enabled: on → off"), "{text}");
+    assert!(text.contains("- lsp.enabled: on → off"), "{text}");
     assert!(
         text.find("#2").unwrap() < text.find("#1").unwrap(),
         "{text}"
@@ -333,7 +333,7 @@ async fn an_undo_goes_through_the_card_and_a_yes_puts_back_exactly_its_settings(
         "{card}"
     );
     assert!(
-        !card.contains("import.notes"),
+        !card.contains("lsp.enabled"),
         "only that change's settings: {card}"
     );
     assert!(
@@ -376,7 +376,7 @@ async fn an_older_change_is_undone_and_later_changes_to_other_settings_stay() {
     let card = r.card();
     assert!(card.starts_with("Undo change #1?\n"), "{card}");
     assert!(
-        card.contains("- import.notes.enabled: off → on (after a restart)"),
+        card.contains("- lsp.enabled: off → on (after a restart)"),
         "{card}"
     );
     assert!(!card.contains("yes_fact"), "{card}");

@@ -183,7 +183,7 @@ pub const FAMILIES: &[(&str, &str)] = &[
     // Issue 125: runs the owner starts in his own words, each on his own press.
     (
         "owner-runs",
-        "the owner's own runs, each on his press of a card that says what it does: judge his recorded history with a classification",
+        "the owner's own runs, each on his press of a card that says what it does: judge his recorded history with a classification, import a notes directory into memory",
     ),
 ];
 
@@ -214,6 +214,8 @@ pub fn of_wire(wire: &str) -> String {
         "defcon_ack" => "defcon",
         // Judging recorded history, the owner's press each run (issue 125): deferred everywhere.
         "judge_backfill" => "owner-runs",
+        // Importing agent notes, the owner's press each time (issue 127): deferred everywhere.
+        "import_notes" => "owner-runs",
         "owner_ask" => "ask",
         // The files that are Theseus's own prompt text (issue 23) are a family
         // of their own: the settings' family is held to a token bound.
@@ -458,6 +460,7 @@ mod tests {
             ("proc_sudo", "sudo"),
             ("defcon_ack", "defcon"),
             ("judge_backfill", "owner-runs"),
+            ("import_notes", "owner-runs"),
             ("lsp_definition", "code"),
             ("channel_post", "channels"),
             ("github_thread_reply", "github"),

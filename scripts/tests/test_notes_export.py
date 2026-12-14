@@ -112,6 +112,32 @@ class NotesExport(unittest.TestCase):
             # The positive count beside the zero: exactly the one note is left.
             self.assertEqual([e["place"]["name"] for e in lines], ["refs/building.md"])
 
+    def test_a_link_is_never_followed(self):
+        # Issue 127's review: a note that is a link reads nothing of where it points.
+        with tempfile.TemporaryDirectory() as d, tempfile.TemporaryDirectory() as outside:
+            write(d, "refs/building.md", RULES)
+            write(outside, "held.md", "kept outside the walk\n")
+            os.symlink(os.path.join(outside, "held.md"), os.path.join(d, "refs", "linked.md"))
+            lines, rc = run(d)
+            self.assertEqual(rc, 0)
+            self.assertEqual([e["place"]["name"] for e in lines], ["refs/building.md"])
+            self.assertNotIn("outside the walk", json.dumps(lines))
+
+    def test_a_root_named_through_a_link_is_refused(self):
+        # Issue 127's review, round 3: the root is pinned, and must be where it was named.
+        with tempfile.TemporaryDirectory() as d:
+            real = os.path.join(d, "real")
+            write(real, "refs/building.md", RULES)
+            os.symlink(real, os.path.join(d, "named"))
+            lines, rc = run(os.path.join(d, "named"))
+            self.assertEqual((lines, rc), ([], 2))
+            via_parent = os.path.join(d, "parent")
+            os.symlink(d, via_parent)
+            lines, rc = run(os.path.join(via_parent, "real"))
+            self.assertEqual((lines, rc), ([], 2))
+            lines, rc = run(real)
+            self.assertEqual([e["place"]["name"] for e in lines], ["refs/building.md"])
+
     def test_a_directory_with_no_note_exits_three_and_writes_nothing(self):
         with tempfile.TemporaryDirectory() as d:
             lines, rc = run(d)

@@ -143,8 +143,7 @@ async fn it_answers_for_every_conversations_tasks_this_ones_first() {
 async fn it_lists_every_question_that_waits_and_where_this_places_first() {
     let r = rig();
     let (here, other) = (conversation(&r).await, conversation(&r).await);
-    r.turn(&other, change("import.notes.enabled", json!(false)))
-        .await;
+    r.turn(&other, change("lsp.enabled", json!(false))).await;
     r.turn(&here, change("narrative", json!(true))).await;
     assert_eq!(r.asked().len(), 2, "{:?}", r.asked());
     let text = said(&r, &here, json!({"what": ["needs_you"]})).await;
@@ -240,8 +239,7 @@ async fn nothing_is_listed_that_the_command_lines_views_would_not_list() {
     let (here, other) = (conversation(&r).await, conversation(&r).await);
     task(&r, &other, "Chart the outer reef", None);
     task(&r, &here, "Sort the charts", None);
-    r.turn(&other, change("import.notes.enabled", json!(false)))
-        .await;
+    r.turn(&other, change("lsp.enabled", json!(false))).await;
     let text = said(
         &r,
         &here,

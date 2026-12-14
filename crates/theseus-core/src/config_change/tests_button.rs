@@ -124,8 +124,7 @@ async fn a_budget_line_and_the_aws_policy_take_the_press() {
 async fn an_ordinary_change_is_not_marked() {
     let r = rig();
     let sid = r.session();
-    r.turn(&sid, change("import.notes.enabled", json!(false)))
-        .await;
+    r.turn(&sid, change("lsp.enabled", json!(false))).await;
     let q = r.asked().remove(0);
     assert!(q.input.get("press").is_none(), "{}", q.input);
     assert!(!q.reason.contains("your own press"), "{}", q.reason);
@@ -143,8 +142,7 @@ async fn the_owners_own_edit_of_his_file_is_untouched() {
     std::fs::write(&r.file, &own).unwrap();
     crate::Config::parse(&own).expect("his own edit loads, with no card and no press");
     let sid = r.session();
-    r.turn(&sid, change("import.notes.enabled", json!(false)))
-        .await;
+    r.turn(&sid, change("lsp.enabled", json!(false))).await;
     let q = r.asked().remove(0);
     assert!(q.input.get("press").is_none(), "{}", q.input);
     r.core

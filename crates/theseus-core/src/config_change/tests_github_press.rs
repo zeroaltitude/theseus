@@ -159,8 +159,7 @@ async fn the_owners_own_edit_of_the_list_is_untouched() {
     std::fs::write(&r.file, &own).unwrap();
     crate::Config::parse(&own).expect("his own edit loads, with no card and no press");
     let sid = r.session();
-    r.turn(&sid, change("import.notes.enabled", json!(false)))
-        .await;
+    r.turn(&sid, change("lsp.enabled", json!(false))).await;
     let q = r.asked().remove(0);
     assert!(q.input.get("press").is_none(), "{}", q.input);
     r.core

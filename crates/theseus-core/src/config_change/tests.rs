@@ -39,8 +39,8 @@ narrative = false
 [secrets]
 anthropic_api_key = "op://v/i/f"
 
-# The notes import.
-[import.notes]
+# The language servers.
+[lsp]
 enabled = true   # turn it off to stop the import
 "#;
 
@@ -788,7 +788,7 @@ impl Rig {
 async fn a_proposal_puts_one_card_built_from_the_two_configs() {
     let r = rig();
     let sid = r.session();
-    let mut call = change("import.notes.enabled", json!(false));
+    let mut call = change("lsp.enabled", json!(false));
     call["reason"] = json!("before it was 999, after it is 1000\nand more");
     r.turn(&sid, call).await;
     let (status, text) = r.result(&sid);
@@ -800,12 +800,12 @@ async fn a_proposal_puts_one_card_built_from_the_two_configs() {
     assert_worded(
         &r.core,
         q,
-        "change `import.notes.enabled` from on to off; Theseus then restarts",
+        "change `lsp.enabled` from on to off; Theseus then restarts",
     );
     assert!(q.reason.starts_with("Change 1 setting?\n"), "{}", q.reason);
     assert!(
         q.reason
-            .contains("- import.notes.enabled: on → off (after a restart)"),
+            .contains("- lsp.enabled: on → off (after a restart)"),
         "the values come from the parsed files: {}",
         q.reason
     );
@@ -841,7 +841,7 @@ async fn a_proposal_puts_one_card_built_from_the_two_configs() {
 async fn the_model_has_no_field_for_a_before_or_for_text_to_write() {
     let r = rig();
     let sid = r.session();
-    let mut call = change("import.notes.enabled", json!(false));
+    let mut call = change("lsp.enabled", json!(false));
     call["changes"][0]["before"] = json!("true");
     r.turn(&sid, call).await;
     let (status, text) = r.result(&sid);
@@ -860,7 +860,7 @@ async fn the_model_has_no_field_for_a_before_or_for_text_to_write() {
 async fn a_candidate_that_does_not_load_makes_no_card() {
     let r = rig();
     let sid = r.session();
-    r.turn(&sid, change("import.notes.nope", json!(true))).await;
+    r.turn(&sid, change("lsp.nope", json!(true))).await;
     let (status, text) = r.result(&sid);
     assert_eq!(status, ResultStatus::Error, "{text}");
     assert!(
@@ -869,8 +869,7 @@ async fn a_candidate_that_does_not_load_makes_no_card() {
     );
     assert!(r.asked().is_empty());
     let sid = r.session();
-    r.turn(&sid, change("import.notes.enabled", json!(true)))
-        .await;
+    r.turn(&sid, change("lsp.enabled", json!(true))).await;
     let (status, text) = r.result(&sid);
     assert_eq!(status, ResultStatus::Error, "{text}");
     assert!(text.contains("change nothing"), "{text}");
@@ -885,8 +884,7 @@ async fn a_candidate_that_does_not_load_makes_no_card() {
 async fn a_yes_writes_the_candidate_and_keeps_the_previous_copy() {
     let r = rig();
     let sid = r.session();
-    r.turn(&sid, change("import.notes.enabled", json!(false)))
-        .await;
+    r.turn(&sid, change("lsp.enabled", json!(false))).await;
     let q = r.asked().remove(0);
     let done = r
         .core
@@ -903,7 +901,7 @@ async fn a_yes_writes_the_candidate_and_keeps_the_previous_copy() {
     assert_eq!(prev.len(), 1);
     assert_eq!(std::fs::read_to_string(&prev[0].1).unwrap(), FILE);
     let row = &r.rows("config.changed")[0];
-    assert_eq!(row["paths"], json!(["import.notes.enabled"]));
+    assert_eq!(row["paths"], json!(["lsp.enabled"]));
     assert_eq!(
         (row["approved_by"].as_str(), row["source"].as_str()),
         (Some("cli"), Some("owner"))
@@ -934,8 +932,7 @@ async fn a_yes_writes_the_candidate_and_keeps_the_previous_copy() {
 async fn a_file_changed_under_the_card_is_refused_and_nothing_is_written() {
     let r = rig();
     let sid = r.session();
-    r.turn(&sid, change("import.notes.enabled", json!(false)))
-        .await;
+    r.turn(&sid, change("lsp.enabled", json!(false))).await;
     let q = r.asked().remove(0);
     let edited = FILE.replace("narrative = false", "narrative = true");
     std::fs::write(&r.file, &edited).unwrap();
@@ -963,8 +960,7 @@ async fn a_file_changed_under_the_card_is_refused_and_nothing_is_written() {
 async fn a_decline_and_an_expiry_write_nothing_and_are_recorded() {
     let r = rig();
     let sid = r.session();
-    r.turn(&sid, change("import.notes.enabled", json!(false)))
-        .await;
+    r.turn(&sid, change("lsp.enabled", json!(false))).await;
     let q = r.asked().remove(0);
     let done = r
         .core
@@ -979,8 +975,7 @@ async fn a_decline_and_an_expiry_write_nothing_and_are_recorded() {
     );
     // A second, which nobody answers.
     let sid = r.session();
-    r.turn(&sid, change("import.notes.enabled", json!(false)))
-        .await;
+    r.turn(&sid, change("lsp.enabled", json!(false))).await;
     let q = r.asked().remove(0);
     let ttl = r.core.kernel.config().confirm_ttl_ms;
     assert_eq!(r.core.expire_questions(q.requested_at_ms + ttl + 1), 1);
@@ -1003,8 +998,7 @@ async fn a_decline_and_an_expiry_write_nothing_and_are_recorded() {
 async fn a_yes_from_a_shared_place_is_refused() {
     let r = rig();
     let sid = r.session();
-    r.turn(&sid, change("import.notes.enabled", json!(false)))
-        .await;
+    r.turn(&sid, change("lsp.enabled", json!(false))).await;
     let q = r.asked().remove(0);
     let from = |channel: Option<u64>| crate::approval::Answerer {
         label: format!("discord:{OWNER}"),
@@ -1046,8 +1040,7 @@ async fn a_task_and_a_shared_place_cannot_propose() {
     });
     r.core.store.put_session(&rec.session_id, &rec).unwrap();
     let task = rec.session_id;
-    r.turn(&task, change("import.notes.enabled", json!(false)))
-        .await;
+    r.turn(&task, change("lsp.enabled", json!(false))).await;
     let (status, text) = r.result(&task);
     assert_eq!(status, ResultStatus::Error, "{text}");
     assert!(text.contains("not for a task"), "{text}");
@@ -1096,8 +1089,7 @@ async fn a_sensitive_change_is_asked_with_the_second_proof_marked() {
 async fn a_yes_that_needs_a_restart_keeps_a_marker_and_asks_for_one() {
     let r = rig();
     let sid = r.session();
-    r.turn(&sid, change("import.notes.enabled", json!(false)))
-        .await;
+    r.turn(&sid, change("lsp.enabled", json!(false))).await;
     let q = r.asked().remove(0);
     r.core
         .confirm_action(&q.correlation_id, true, None, "cli")
@@ -1105,7 +1097,7 @@ async fn a_yes_that_needs_a_restart_keeps_a_marker_and_asks_for_one() {
     let marker = super::restart::marker_path(&r.state);
     let p = super::restart::load(&marker).expect("the marker is kept before the restart");
     assert_eq!(p.stage, super::restart::Stage::Restarting);
-    assert_eq!(p.paths, ["import.notes.enabled"]);
+    assert_eq!(p.paths, ["lsp.enabled"]);
     assert_eq!(std::fs::read_to_string(&p.previous).unwrap(), FILE);
     assert_eq!(p.digest_after, crate::config_copy::sha256(&r.file_text()));
     assert_eq!(
@@ -1119,7 +1111,7 @@ async fn a_yes_that_needs_a_restart_keeps_a_marker_and_asks_for_one() {
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     };
     assert_eq!(asked.reference, format!("change:{}", marker.display()));
-    assert_eq!(asked.tables, ["import.notes.enabled"]);
+    assert_eq!(asked.tables, ["lsp.enabled"]);
 }
 
 /// Back and healthy: the marker is put away as confirmed, with how long it took.
@@ -1127,8 +1119,7 @@ async fn a_yes_that_needs_a_restart_keeps_a_marker_and_asks_for_one() {
 async fn a_start_that_serves_confirms_the_change() {
     let r = rig();
     let sid = r.session();
-    r.turn(&sid, change("import.notes.enabled", json!(false)))
-        .await;
+    r.turn(&sid, change("lsp.enabled", json!(false))).await;
     let q = r.asked().remove(0);
     r.core
         .confirm_action(&q.correlation_id, true, None, "cli")
@@ -1156,8 +1147,7 @@ async fn a_start_that_serves_confirms_the_change() {
 async fn an_unhealthy_start_goes_back_once_and_stays_on_the_old_settings() {
     let r = rig();
     let sid = r.session();
-    r.turn(&sid, change("import.notes.enabled", json!(false)))
-        .await;
+    r.turn(&sid, change("lsp.enabled", json!(false))).await;
     let q = r.asked().remove(0);
     r.core
         .confirm_action(&q.correlation_id, true, None, "cli")
@@ -1196,7 +1186,7 @@ async fn an_unhealthy_start_goes_back_once_and_stays_on_the_old_settings() {
     ));
     r.core.tell_rolled_back(&p);
     let row = &r.rows("config.rolled_back")[0];
-    assert_eq!(row["paths"], json!(["import.notes.enabled"]));
+    assert_eq!(row["paths"], json!(["lsp.enabled"]));
     assert!(
         row["why"].as_str().unwrap().contains("not healthy"),
         "{row}"
@@ -1402,8 +1392,7 @@ async fn the_owners_word_restarts_with_one_card_and_says_it_is_back() {
 async fn a_second_change_waits_for_the_first_to_be_applied() {
     let r = rig();
     let (s1, s2) = (r.session(), r.session());
-    r.turn(&s1, change("import.notes.enabled", json!(false)))
-        .await;
+    r.turn(&s1, change("lsp.enabled", json!(false))).await;
     r.turn(&s2, change("standing.yes_fact", json!(true))).await;
     let asks = r.asked();
     assert_eq!(asks.len(), 2);
@@ -1415,7 +1404,7 @@ async fn a_second_change_waits_for_the_first_to_be_applied() {
             .clone()
     };
     r.core
-        .confirm_action(&card("import.notes.enabled"), true, None, "cli")
+        .confirm_action(&card("lsp.enabled"), true, None, "cli")
         .unwrap();
     let after_first = r.file_text();
     let done = r
@@ -1435,7 +1424,7 @@ async fn a_second_change_waits_for_the_first_to_be_applied() {
     let p = super::restart::load(&super::restart::marker_path(&r.state)).unwrap();
     assert_eq!(
         p.paths,
-        ["import.notes.enabled"],
+        ["lsp.enabled"],
         "the first change's marker is intact"
     );
 }
@@ -1447,8 +1436,7 @@ async fn a_second_change_waits_for_the_first_to_be_applied() {
 async fn an_agents_yes_is_refused_and_the_owners_counts() {
     let r = rig();
     let sid = r.session();
-    r.turn(&sid, change("import.notes.enabled", json!(false)))
-        .await;
+    r.turn(&sid, change("lsp.enabled", json!(false))).await;
     let q = r.asked().remove(0);
     let agent = crate::approval::Answerer {
         label: "agent:claude".into(),
@@ -1481,7 +1469,7 @@ async fn a_proposals_card_reason_stops_before_a_known_value() {
         .secrets
         .hold("cut_test", crate::secrets::Secret::new(V.into()));
     let sid = r.session();
-    let mut call = change("import.notes.enabled", json!(false));
+    let mut call = change("lsp.enabled", json!(false));
     call["reason"] = json!(format!("{}{V} and more", "x".repeat(190)));
     r.turn(&sid, call).await;
     let q = r.asked().remove(0);

@@ -17,8 +17,7 @@ const NONE_WAITING: &str = "No other settings question is waiting for the owner.
 async fn the_reply_says_the_whole_settings_loaded_and_that_this_is_the_only_question() {
     let r = rig();
     let sid = r.session();
-    r.turn(&sid, change("import.notes.enabled", json!(false)))
-        .await;
+    r.turn(&sid, change("lsp.enabled", json!(false))).await;
     let (status, text) = r.result(&sid);
     assert_eq!(status, ResultStatus::Ok, "{text}");
     assert!(text.contains(CHECKED), "{text}");
@@ -37,8 +36,7 @@ async fn the_reply_says_the_whole_settings_loaded_and_that_this_is_the_only_ques
 async fn an_open_question_is_named_and_an_answered_or_lapsed_one_is_not() {
     let r = rig();
     let first = r.session();
-    r.turn(&first, change("import.notes.enabled", json!(false)))
-        .await;
+    r.turn(&first, change("lsp.enabled", json!(false))).await;
     let second = r.session();
     r.turn(&second, change("narrative", json!(true))).await;
     let (status, text) = r.result(&second);
@@ -46,7 +44,7 @@ async fn an_open_question_is_named_and_an_answered_or_lapsed_one_is_not() {
     assert!(text.contains(CHECKED), "{text}");
     assert!(
         text.contains(
-            "Other settings questions waiting for the owner:\n- change `import.notes.enabled` \
+            "Other settings questions waiting for the owner:\n- change `lsp.enabled` \
              from on to off; Theseus then restarts\n"
         ),
         "{text}"
@@ -67,7 +65,7 @@ async fn an_open_question_is_named_and_an_answered_or_lapsed_one_is_not() {
     let (status, text) = r.result(&third);
     assert_eq!(status, ResultStatus::Ok, "{text}");
     assert!(text.contains(NONE_WAITING), "{text}");
-    assert!(!text.contains("import.notes.enabled"), "{text}");
+    assert!(!text.contains("lsp.enabled"), "{text}");
 }
 
 /// A question past its life that the sweep has not yet settled is not
@@ -76,8 +74,7 @@ async fn an_open_question_is_named_and_an_answered_or_lapsed_one_is_not() {
 async fn a_question_past_its_life_is_not_counted_before_the_sweep_settles_it() {
     let r = rig_short_life();
     let first = r.session();
-    r.turn(&first, change("import.notes.enabled", json!(false)))
-        .await;
+    r.turn(&first, change("lsp.enabled", json!(false))).await;
     tokio::time::sleep(std::time::Duration::from_millis(1_200)).await;
     let second = r.session();
     r.turn(&second, change("narrative", json!(true))).await;

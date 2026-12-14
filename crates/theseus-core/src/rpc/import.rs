@@ -205,10 +205,28 @@ impl Core {
         let p: ImportEpisodesParams = parse(params)?;
         let what = format!("a batch of {} lines of {}", p.lines.len(), p.file);
         let by = self.import_judged(conn, method::IMPORT_EPISODES, &what)?;
-        // `[import.notes]`, read here and carried into the write: the agent
-        // notes' switch is the daemon's, so no client can go round it
-        // (`b4-theseus-holds-its-own-notes`).
-        let gate = notes::Gate::of(&self.runner.cfg.import.notes);
+        // The agent notes are written only on the owner's say, given in person (issue 127: it was the standing
+        // `[import.notes]` switch): `theseus import notes --write` from his own terminal or the web UI. With no say,
+        // every note is refused with what the rule reads it as, which is the preview.
+        let gate = match p.notes {
+            None => notes::Gate::off(),
+            Some(say) => {
+                let who = conn.answerer(None, None);
+                self.notes_press(&who, &what)
+                    .map_err(|e| match e.downcast::<Refusal>() {
+                        Ok(r) => RpcFailure {
+                            code: error_code::REFUSED,
+                            message: format!(
+                                "{what} from {} does not count: {}. Nothing was written.",
+                                r.who, r.why
+                            ),
+                            data: serde_json::json!({"who": r.who, "via": r.via, "why": r.why}),
+                        },
+                        Err(e) => RpcFailure::invalid(e),
+                    })?;
+                notes::Gate::open(say.keep_run_state)
+            }
+        };
         let core = self.clone();
         let b = blocking(move || {
             let stopping = || core.outbox.stopping();
@@ -535,4 +553,38 @@ pub(super) async fn blocking<T: Send + 'static>(
         .await
         .map_err(|e| RpcFailure::new(error_code::INTERNAL, e.to_string()))?
         .map_err(|e| RpcFailure::new(error_code::INTERNAL, format!("{e:#}")))
+}
+
+impl Core {
+    /// The owner's own say to write agent notes (issue 127): his own terminal, the web UI or a DM with him
+    /// (`places::owner_in_person_of`); an agent's or a job's process, and a channel, are refused and the refusal
+    /// recorded. It replaced `[import.notes] enabled`, a standing switch.
+    pub(crate) fn notes_press(
+        &self,
+        who: &crate::approval::Answerer,
+        what: &str,
+    ) -> anyhow::Result<()> {
+        let verdict = crate::places::owner_in_person_of(
+            who,
+            &self.runner.place_rule,
+            &self.cfg,
+            "writing agent notes into memory is your own say, each time",
+            "agent notes are written",
+        );
+        let Err(why) = verdict else { return Ok(()) };
+        let r = crate::approval::Refusal {
+            who: who.who(),
+            via: who.via(),
+            why,
+        };
+        self.refused(
+            Act::Import {
+                method: method::IMPORT_EPISODES,
+                what,
+            },
+            who,
+            &r,
+        )?;
+        Err(r.into())
+    }
 }

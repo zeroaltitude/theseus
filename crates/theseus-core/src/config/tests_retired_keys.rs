@@ -92,7 +92,10 @@ const EVERY: &str = "[model]\n\
                      item_usd = 0.5\n\
                      drift_every_days = 3\n\
                      [judge]\n\
-                     backfill_consent = true\n";
+                     backfill_consent = true\n\
+                     [import.notes]\n\
+                     enabled = true\n\
+                     keep_run_state = true\n";
 
 fn parse(text: &str) -> anyhow::Result<(Config, Vec<String>)> {
     Config::parse(&format!("{BASE}{text}"))

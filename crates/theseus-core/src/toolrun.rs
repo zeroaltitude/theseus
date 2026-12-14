@@ -70,6 +70,8 @@ pub(crate) mod note;
 mod operands;
 pub(crate) mod order;
 mod own_command;
+mod owner_runs;
+pub(crate) use owner_runs::floor_paths;
 mod parallel;
 mod parts;
 mod peek;
@@ -1968,6 +1970,10 @@ impl ToolRuntime {
             crate::learning::backfill_tool::TOOL => {
                 self.judge_backfill_tool(tc, correlation_id, call, ran_at)
             }
+            // Importing agent notes, on the owner's own press each time (issue 127).
+            crate::import::notes_tool::TOOL => {
+                self.import_notes_tool(tc, correlation_id, call, ran_at)
+            }
             // A running task's budget, on the owner's words or his yes (issue 90).
             crate::task_graph::tools::UPDATE
                 if crate::task_graph::budget::is_budget(&call.input) =>
@@ -1999,24 +2005,6 @@ impl ToolRuntime {
         ran_at: Posture,
     ) -> Result<(String, Value), String> {
         crate::defcon::ack_tool::run(
-            self.config_change.core(),
-            tc,
-            self.profile.take_yes(correlation_id),
-            &call.input,
-            (correlation_id, &call.id),
-            ran_at == Posture::Approve,
-        )
-    }
-
-    /// `judge.backfill`'s run (issue 125): on the owner's kept press, the card's events judged.
-    fn judge_backfill_tool(
-        &self,
-        tc: &TurnCtx<'_>,
-        correlation_id: &str,
-        call: &ToolUse,
-        ran_at: Posture,
-    ) -> Result<(String, Value), String> {
-        crate::learning::backfill_tool::run(
             self.config_change.core(),
             tc,
             self.profile.take_yes(correlation_id),
@@ -2291,6 +2279,8 @@ pub fn build_runtime(
         crate::defcon::ack_tool::register(cfg, &mut r);
         // Judging recorded history, a tool with his press each run (issue 125).
         crate::learning::backfill_tool::register(cfg, &mut r);
+        // Importing agent notes, a tool with his press each time (issue 127).
+        crate::import::notes_tool::register(cfg, &mut r);
         r.register(Arc::new(crate::glide::ChannelPost));
         // The files people gave the session (theseus-c9l6).
         r.register(Arc::new(crate::file_read::FileRead));

@@ -557,16 +557,16 @@ async fn a_card_names_the_settings_that_do_not_read_the_secret() {
     let mut also = provider();
     also.as_array_mut()
         .unwrap()
-        .push(json!({"path": "import.notes.enabled", "value": false}));
+        .push(json!({"path": "lsp.enabled", "value": false}));
     r.turn_with("vault_use", &sid, call(also)).await;
     let (status, text) = r.result(&sid);
     assert_eq!(status, ResultStatus::Ok, "{text}");
     let asks = r.asked();
     assert_eq!(asks.len(), 1, "{asks:?}");
     assert!(
-        asks[0].reason.contains(
-            "It also changes settings that do not read the secret: `import.notes.enabled`."
-        ),
+        asks[0]
+            .reason
+            .contains("It also changes settings that do not read the secret: `lsp.enabled`."),
         "{}",
         asks[0].reason
     );
@@ -742,8 +742,8 @@ api_key_secret = "anthropic_api_key"
 [mcp.servers.wharf]
 url = "https://wharf.example.test/mcp"
 
-# The notes import.
-[import.notes]
+# The language servers.
+[lsp]
 enabled = true   # turn it off to stop the import
 "#;
 

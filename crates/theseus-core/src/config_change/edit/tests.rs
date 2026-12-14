@@ -4,8 +4,8 @@ use serde_json::json;
 const FILE: &str = r#"# Theseus, on this machine.
 narrative = false
 
-# The notes import.
-[import.notes]
+# The language servers.
+[lsp]
 enabled = true   # turn it off to stop the import
 every_mins = 30
 
@@ -19,7 +19,7 @@ fn set(path: &str, v: Json) -> Change {
 
 #[test]
 fn a_value_is_replaced_in_place_and_the_comments_stay() {
-    let out = apply(FILE, &[set("import.notes.enabled", json!(false))]).unwrap();
+    let out = apply(FILE, &[set("lsp.enabled", json!(false))]).unwrap();
     assert!(
         out.contains("enabled = false   # turn it off to stop the import"),
         "{out}"
@@ -28,13 +28,13 @@ fn a_value_is_replaced_in_place_and_the_comments_stay() {
         out.starts_with("# Theseus, on this machine.\nnarrative = false\n"),
         "{out}"
     );
-    assert!(out.contains("# The notes import.\n[import.notes]"), "{out}");
+    assert!(out.contains("# The language servers.\n[lsp]"), "{out}");
     assert_eq!(out.matches("every_mins = 30").count(), 1);
 }
 
 #[test]
 fn a_new_key_goes_after_the_last_entry_of_its_table() {
-    let out = apply(FILE, &[set("import.notes.limit", json!(7))]).unwrap();
+    let out = apply(FILE, &[set("lsp.limit", json!(7))]).unwrap();
     assert!(
         out.contains("every_mins = 30\nlimit = 7\n\n[self.budget]"),
         "{out}"
@@ -58,9 +58,7 @@ fn a_new_table_is_added_at_the_end() {
 fn a_key_is_removed_with_its_line_and_the_rest_stays() {
     let out = apply(
         FILE,
-        &[Change::Remove(
-            parse_path("import.notes.every_mins").unwrap(),
-        )],
+        &[Change::Remove(parse_path("lsp.every_mins").unwrap())],
     )
     .unwrap();
     assert!(!out.contains("every_mins"), "{out}");
@@ -91,11 +89,7 @@ fn a_change_the_layout_cannot_take_is_refused_in_words_and_nothing_is_made() {
 
 #[test]
 fn removing_what_is_not_there_is_refused() {
-    let e = apply(
-        FILE,
-        &[Change::Remove(parse_path("import.notes.nope").unwrap())],
-    )
-    .unwrap_err();
+    let e = apply(FILE, &[Change::Remove(parse_path("lsp.nope").unwrap())]).unwrap_err();
     assert!(e.contains("nothing to remove"), "{e}");
 }
 

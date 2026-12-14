@@ -41,6 +41,8 @@ pub(crate) mod append;
 pub mod catalog;
 pub mod episode;
 pub mod notes;
+pub mod notes_dir;
+pub mod notes_tool;
 pub mod people;
 pub mod sync;
 pub mod sync_run;
@@ -59,6 +61,8 @@ mod tests_cut;
 mod tests_harness;
 #[cfg(test)]
 mod tests_notes;
+#[cfg(test)]
+mod tests_notes_tool;
 #[cfg(test)]
 mod tests_once;
 #[cfg(test)]

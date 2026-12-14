@@ -1,30 +1,65 @@
-//! The agent-notes switch, through the whole core
-//! (`b4-theseus-holds-its-own-notes`): with `[import.notes]` off every note
-//! is refused and its refusal carries the durable-versus-run-state rule's
-//! reading, which is what makes the off state the dry run; with the path on
-//! a durable note is written and a run-state one still refused; with both
-//! switches on the run-state one goes in too. The notes are invented and
-//! hold no person's name and no real path.
+//! The agent-notes import's say, through the whole core (issue 127; it was the `[import.notes]` switch): with no say
+//! every note is refused and its refusal carries the durable-versus-run-state rule's reading, which is what makes it
+//! the preview; with the owner's say a durable note is written and a run-state one still refused unless he asked for
+//! those too; and the say from an agent's process is refused, with nothing written. The notes are invented and hold
+//! no person's name and no real path.
 //!
-//! The rule itself is tested pure in `notes/tests.rs`; this file tests the
-//! GATE — that the config reaches the write, that no client goes round it,
-//! and that a refusal is not a store write.
+//! The rule itself is tested pure in `notes/tests.rs`; this file tests the GATE: that the say reaches the write, that
+//! no client goes round it, and that a refusal is not a store write.
 
 use serde_json::{json, Value};
 
-use super::tests::{import, lines};
+use theseus_protocol::import::{
+    ImportEpisodesParams, ImportEpisodesResult, ImportLine, NotesWrite,
+};
+use theseus_protocol::{error_code, method};
+
+use super::tests::{call_as, import, lines};
 use super::{episode, notes, session_id_of};
+use crate::approval::{Client, Surface};
 use crate::config::MemoryMode;
+use crate::peer_proc::{Behind, JOB};
 use crate::session::SessionRecord;
 use crate::tests_recall::{rig_with, Rig};
 
-/// A core whose `[import.notes]` switches are these two, and nothing else
-/// changed from the import tests' own rig.
-fn rig_with_notes(enabled: bool, keep_run_state: bool) -> Rig {
-    rig_with(MemoryMode::Live, |c| {
-        c.import.notes.enabled = enabled;
-        c.import.notes.keep_run_state = keep_run_state;
+/// The import tests' own rig: nothing about notes is a setting any more.
+fn rig_of_notes() -> Rig {
+    rig_with(MemoryMode::Live, |_| {})
+}
+
+/// The owner's terminal.
+fn owners() -> Client {
+    Client::new("cli", Surface::Cli)
+}
+
+/// One batch sent by `who`, with `say` (`theseus import notes --write` sends it): its result, or its error.
+async fn import_say(
+    core: &std::sync::Arc<crate::Core>,
+    lines: Vec<ImportLine>,
+    say: Option<NotesWrite>,
+    who: Client,
+) -> Result<ImportEpisodesResult, (i64, String)> {
+    let p = serde_json::to_value(ImportEpisodesParams {
+        file: "notes.jsonl".into(),
+        lines,
+        notes: say,
+        ..Default::default()
     })
+    .unwrap();
+    call_as(core, who, method::IMPORT_EPISODES, p)
+        .await
+        .map(|v| serde_json::from_value(v).unwrap())
+}
+
+/// The owner's say from his own terminal.
+async fn written(
+    core: &std::sync::Arc<crate::Core>,
+    lines: Vec<ImportLine>,
+    keep_run_state: bool,
+) -> ImportEpisodesResult {
+    import_say(core, lines, Some(NotesWrite { keep_run_state }), owners())
+        .await
+        .unwrap()
 }
 
 const TAG: &str = "agent-notes-2026-11";
@@ -79,12 +114,11 @@ fn stored(core: &std::sync::Arc<crate::Core>, e: &Value) -> bool {
         .is_some()
 }
 
-/// The default. Both notes are refused, nothing is written, and each
-/// refusal names the rule, its document and what it read the note as: the
-/// off state is the dry run the owner is shown.
+/// No say. Both notes are refused, nothing is written, and each refusal names the rule, its document and what it
+/// read the note as: the preview the owner is shown.
 #[tokio::test]
-async fn with_the_switch_off_every_note_is_refused_with_its_reading_and_nothing_is_written() {
-    let r = rig_with_notes(false, false);
+async fn with_no_say_every_note_is_refused_with_its_reading_and_nothing_is_written() {
+    let r = rig_of_notes();
     let c = &r.core;
     let eps = both();
     let before = c.store.stats().unwrap().frames_appended;
@@ -97,7 +131,10 @@ async fn with_the_switch_off_every_note_is_refused_with_its_reading_and_nothing_
         "a refusal writes no frame"
     );
     for x in &got.rejected {
-        assert!(x.why.contains("[import.notes] enabled is off"), "{x:?}");
+        assert!(
+            x.why.contains("a preview: no agent note is written"),
+            "{x:?}"
+        );
         assert!(x.why.contains(notes::RULE_DOC), "it names the rule: {x:?}");
     }
     // The dry run's point: the reading, note by note, with nothing written.
@@ -118,42 +155,39 @@ async fn with_the_switch_off_every_note_is_refused_with_its_reading_and_nothing_
     }
 }
 
-/// The path on, run state still out: the durable note is written and the
-/// run log is refused and named.
+/// The owner's say, run state not asked for: the durable note is written and the run log is refused and named.
 #[tokio::test]
-async fn with_the_path_on_the_durable_note_is_written_and_the_run_log_is_refused() {
-    let r = rig_with_notes(true, false);
+async fn with_the_owners_say_the_durable_note_is_written_and_the_run_log_is_refused() {
+    let r = rig_of_notes();
     let c = &r.core;
     let eps = both();
-    let got = import(c, lines(&eps)).await;
+    let got = written(c, lines(&eps), false).await;
     assert_eq!((got.read, got.imported, got.nodes), (2, 1, 1), "{got:?}");
     assert_eq!(got.rejected.len(), 1, "{:?}", got.rejected);
     let why = &got.rejected[0].why;
-    assert!(why.contains("keep_run_state is off"), "{why}");
+    assert!(why.contains("run-state notes were not asked for"), "{why}");
     assert!(why.contains("run state"), "{why}");
     assert!(stored(c, &eps[0]), "the rules note went in");
     assert!(!stored(c, &eps[1]), "the run log did not");
 }
 
-/// Both on: the run-state half goes in as well, which is the only state in
-/// which it does.
+/// The say with run state asked for: the run-state half goes in as well, which is the only say under which it does.
 #[tokio::test]
-async fn with_both_switches_on_the_run_log_goes_in_too() {
-    let r = rig_with_notes(true, true);
+async fn with_run_state_asked_for_the_run_log_goes_in_too() {
+    let r = rig_of_notes();
     let c = &r.core;
     let eps = both();
-    let got = import(c, lines(&eps)).await;
+    let got = written(c, lines(&eps), true).await;
     assert_eq!((got.read, got.imported, got.nodes), (2, 2, 2), "{got:?}");
     assert!(got.rejected.is_empty(), "{:?}", got.rejected);
     assert!(stored(c, &eps[0]) && stored(c, &eps[1]));
 }
 
-/// The switch is the NOTES source's alone: it holds up no other import. The
-/// positive count is asserted beside the zero, so an empty batch cannot
-/// pass this.
+/// The gate is the NOTES source's alone: it holds up no other import. The positive count is asserted beside the
+/// zero, so an empty batch cannot pass this.
 #[tokio::test]
-async fn the_switch_holds_back_no_other_source() {
-    let r = rig_with_notes(false, false);
+async fn no_say_holds_back_no_other_source() {
+    let r = rig_of_notes();
     let c = &r.core;
     let mut other = note("refs/building.md", RULES, 7);
     other["source"] = json!(episode::SYNC_SOURCE);
@@ -202,7 +236,7 @@ fn exporter(script: &str, args: &[&str]) -> Option<String> {
 }
 
 /// What `scripts/notes-export.py` writes is what the daemon takes: the lines
-/// parse, the switch classifies them, and with the path on the rules note
+/// parse, the gate classifies them, and with the owner's say the rules note
 /// goes in. This is the cross-language contract — the exporter's canonical
 /// JSON and the format's hash check — and nothing else holds it.
 #[tokio::test]
@@ -235,11 +269,10 @@ async fn the_notes_exporters_lines_are_what_the_daemon_takes() {
         })
         .collect();
     assert_eq!(lines.len(), 2, "two notes: {out}");
-    // With the path on, the rules note is written and the log is refused by
-    // the rule: so the exporter's episodes are valid AND the rule reaches
-    // them.
-    let r = rig_with_notes(true, false);
-    let got = import(&r.core, lines).await;
+    // With the owner's say, the rules note is written and the log is refused by the rule: so the exporter's
+    // episodes are valid AND the rule reaches them.
+    let r = rig_of_notes();
+    let got = written(&r.core, lines, false).await;
     assert_eq!((got.read, got.imported), (2, 1), "{got:?}");
     assert_eq!(got.rejected.len(), 1, "{:?}", got.rejected);
     assert!(
@@ -250,10 +283,10 @@ async fn the_notes_exporters_lines_are_what_the_daemon_takes() {
 }
 
 /// What `scripts/rows-export.py` writes is what the daemon takes, and a row
-/// is NOT gated by `[import.notes]`: with both switches off a Beads row goes
+/// is NOT gated by the notes' say: with no say a Beads row goes
 /// in, because a row is durable until it is retired (the owner, 2026-11-12).
 #[tokio::test]
-async fn the_rows_exporters_lines_are_taken_whatever_the_notes_switch_says() {
+async fn the_rows_exporters_lines_are_taken_with_no_notes_say() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("rows.json");
     std::fs::write(
@@ -280,8 +313,93 @@ async fn the_rows_exporters_lines_are_taken_whatever_the_notes_switch_says() {
         })
         .collect();
     assert_eq!(lines.len(), 1, "the retired row is left out: {out}");
-    let r = rig_with_notes(false, false);
+    let r = rig_of_notes();
     let got = import(&r.core, lines).await;
     assert_eq!((got.read, got.imported, got.nodes), (1, 1, 1), "{got:?}");
     assert!(got.rejected.is_empty(), "{:?}", got.rejected);
+}
+
+/// The say counts only from the owner in person (issue 127): from an agent's process, or a Theseus job's, the batch
+/// is refused whole, the refusal is recorded, and nothing is written; the same batch from his terminal writes.
+#[tokio::test]
+async fn the_say_from_an_agents_process_writes_nothing() {
+    let r = rig_of_notes();
+    let c = &r.core;
+    let eps = both();
+    for who in [Behind::Agent("claude".into()), Behind::Agent(JOB.into())] {
+        let client = owners().behind(who.clone());
+        let say = Some(NotesWrite {
+            keep_run_state: true,
+        });
+        let (code, msg) = import_say(c, lines(&eps), say, client).await.unwrap_err();
+        assert_eq!(code, error_code::REFUSED, "{who:?}: {msg}");
+        assert!(
+            msg.contains("an agent's process") && msg.contains("Nothing was written"),
+            "{msg}"
+        );
+        for e in &eps {
+            assert!(!stored(c, e), "{who:?} wrote nothing for {}", e["place"]);
+        }
+    }
+    // The refusals are on the record, one row each, naming the import.
+    let refused: Vec<_> = crate::tests_judge::kinds(&c.store, "approval.refused")
+        .into_iter()
+        .filter(|row| row.data["act"] == method::IMPORT_EPISODES)
+        .collect();
+    assert_eq!(refused.len(), 2, "each refusal recorded: {refused:?}");
+    // And from his own terminal the same say writes.
+    let got = written(c, lines(&eps), true).await;
+    assert_eq!(got.imported, 2, "{got:?}");
+}
+
+/// The daemon's own walk (`notes_dir`, the import_notes tool's) writes the very episodes `scripts/notes-export.py`
+/// writes (the terminal's `theseus import notes`): the same ids, the same hashes, the same fields, and the same
+/// notes left out. So the card and the terminal's preview read one directory the same way.
+#[test]
+fn the_daemons_walk_writes_the_exporters_episodes() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("refs/deep")).unwrap();
+    std::fs::create_dir_all(dir.path().join(".hidden")).unwrap();
+    std::fs::write(dir.path().join("refs/building.md"), RULES).unwrap();
+    std::fs::write(
+        dir.path().join("refs/deep/more.txt"),
+        "Some text, ünïcode.\n",
+    )
+    .unwrap();
+    std::fs::write(dir.path().join("day-notes.md"), LOG).unwrap();
+    std::fs::write(dir.path().join(".hidden/x.md"), "x\n").unwrap();
+    std::fs::write(dir.path().join("api_key.md"), "x\n").unwrap();
+    std::fs::write(dir.path().join("empty.md"), "\n").unwrap();
+    std::fs::write(dir.path().join("run.sh"), "echo\n").unwrap();
+    // A link reads nothing on either side.
+    std::os::unix::fs::symlink(
+        dir.path().join("day-notes.md"),
+        dir.path().join("linked.md"),
+    )
+    .unwrap();
+    let Some(out) = exporter(
+        "notes-export.py",
+        &["--root", dir.path().to_str().unwrap(), "--tag", TAG],
+    ) else {
+        return;
+    };
+    let mut theirs: Vec<Value> = out
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    theirs.sort_by(|a, b| {
+        a["place"]["name"]
+            .as_str()
+            .cmp(&b["place"]["name"].as_str())
+    });
+    let w = super::notes_dir::walk(dir.path()).unwrap();
+    let ours: Vec<Value> = w
+        .notes
+        .iter()
+        .map(|n| super::notes_dir::episode(n, TAG))
+        .collect();
+    assert_eq!(ours.len(), 3, "{ours:?}");
+    assert_eq!(ours, theirs);
+    assert_eq!((w.empty, w.secret_name), (1, 1));
 }

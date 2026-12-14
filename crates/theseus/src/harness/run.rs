@@ -395,6 +395,7 @@ async fn send(
         lines: batch.lines,
         batch: Some(n.batch),
         batches: Some(n.batches),
+        notes: None,
     };
     let v = conn
         .request(method::IMPORT_EPISODES, serde_json::to_value(p)?)

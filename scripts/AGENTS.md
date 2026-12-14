@@ -187,8 +187,9 @@ including in a commit message, because it is stale by the next departure.
 - `notes-export.py`, `tests/test_notes_export.py` (`b4-theseus-holds-its-own-notes`): an agent's own operating notes as
   episodes of source `agent-notes`, one note a file, read only, standard library only. Its id holds the note's text, so
   an edited note is a new episode and the one it replaces stays as history. It classifies nothing: the
-  durable-versus-run-state rule has one implementation, the daemon's, and `[import.notes]` is off by default, so
-  importing with the switch off IS the dry run. The rule is `docs/design/agent-notes-rule.md`.
+  durable-versus-run-state rule has one implementation, the daemon's. `theseus import notes DIR` runs it (built in) and
+  imports with no say, which IS the preview; `--write` is the owner's say from his own terminal (issue 127). The rule
+  is `docs/design/agent-notes-rule.md`.
 - `rows-export.py` (`b4-theseus-holds-its-own-notes`): the Beads rows (`bd list --json`) and the GitHub issues
   (`gh issue list --json …`) as episodes of source `beads` and `github-issues`. It runs nothing and reaches no network:
   the caller hands it the JSON, so it can create, change or close nothing. `--include-retired` is off by default.

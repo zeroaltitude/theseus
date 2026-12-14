@@ -9,9 +9,9 @@ use theseus_protocol::LedgerKind;
 use super::*;
 use crate::config_change::write;
 
-const A: &str = "narrative = false\n\n[import.notes]\nenabled = true\n";
-const B: &str = "narrative = false\n\n[import.notes]\nenabled = false\n";
-const C: &str = "narrative = true\n\n[import.notes]\nenabled = false\n";
+const A: &str = "narrative = false\n\n[lsp]\nenabled = true\n";
+const B: &str = "narrative = false\n\n[lsp]\nenabled = false\n";
+const C: &str = "narrative = true\n\n[lsp]\nenabled = false\n";
 
 fn changed(n: u32, before: &str, after: &str, paths: &[&str], at: u64) -> LedgerRow {
     let mut r = LedgerRow::new(
@@ -38,7 +38,7 @@ fn kept() -> (tempfile::TempDir, std::path::PathBuf, Vec<LedgerRow>) {
     let file = dir.path().join("theseus.toml");
     std::fs::write(&file, C).unwrap();
     let rows = vec![
-        changed(1, A, B, &["import.notes.enabled"], 1_000),
+        changed(1, A, B, &["lsp.enabled"], 1_000),
         changed(2, B, C, &["narrative"], 2_000),
     ];
     (dir, file, rows)
@@ -73,7 +73,7 @@ fn history_lists_the_changes_newest_first_with_before_and_after() {
         "{said}"
     );
     assert!(said.contains("- narrative: off → on"), "{said}");
-    assert!(said.contains("- import.notes.enabled: on → off"), "{said}");
+    assert!(said.contains("- lsp.enabled: on → off"), "{said}");
     assert!(
         said.find("#2").unwrap() < said.find("#1").unwrap(),
         "{said}"
@@ -165,7 +165,7 @@ fn rollbacks_and_undos_are_said_and_the_vaults_rows_are_not_changes() {
         LedgerKind::ConfigRolledBack,
         Some("ses_1"),
         None,
-        json!({"question": "q1", "paths": ["import.notes.enabled"], "why": "it was not healthy"}),
+        json!({"question": "q1", "paths": ["lsp.enabled"], "why": "it was not healthy"}),
     ));
     let mut undo = changed(3, C, A, &["narrative"], 3_000);
     undo.data["question"] = json!("q3");

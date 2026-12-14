@@ -25,13 +25,12 @@
 //! 3. **Anything else** is run state, and the reading says which run mark
 //!    fired, or that the note states no rule.
 //!
-//! Who enforces it: [`Gate`], read from `[import.notes]` by
-//! `write::import_batch_gated` at `import.episodes`, in the daemon. Nothing
-//! a client sends goes round it, and the gateless call sites get
-//! [`Gate::off`], so a caller that says nothing writes no note.
+//! Who enforces it: [`Gate`], at `import.episodes` (`write::import_batch_gated`), in the daemon. It is open only on
+//! the owner's say, given in person (issue 127: it was the standing `[import.notes]` switch): `theseus import notes
+//! --write` from his own terminal, or his press of Approve on the `import_notes` tool's card. Nothing a client sends
+//! goes round it, and the gateless call sites get [`Gate::off`], so a caller that says nothing writes no note.
 
 use crate::card::evidence::one_task;
-use crate::config::import::NotesImportConfig;
 
 use super::episode::{Episode, NOTES_SOURCE};
 
@@ -259,8 +258,7 @@ pub fn read(name: &str, text: &str) -> Reading {
 /// where the rule is written down.
 pub const RULE_DOC: &str = "docs/design/agent-notes-rule.md";
 
-/// `[import.notes]`, as the import reads it: whether a note is written at
-/// all, and whether a run-state one is.
+/// The owner's say, as the import reads it: whether a note is written at all, and whether a run-state one is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Gate {
     enabled: bool,
@@ -268,18 +266,18 @@ pub struct Gate {
 }
 
 impl Gate {
-    /// Both switches off: every `agent-notes` episode is refused with its
-    /// reading, which is the dry run. It is what a caller that names no
-    /// config gets, so the safe state is the one nobody has to remember.
+    /// No say: every `agent-notes` episode is refused with its reading, which is the preview. It is what every
+    /// caller without the owner's say gets, so the safe state is the one nobody has to remember.
     pub fn off() -> Self {
         Self::default()
     }
 
-    /// The owner's own switches.
-    pub fn of(cfg: &NotesImportConfig) -> Self {
+    /// The owner's say, given in person (issue 127): durable notes written, and run-state ones with
+    /// `keep_run_state`.
+    pub fn open(keep_run_state: bool) -> Self {
         Self {
-            enabled: cfg.enabled,
-            keep_run_state: cfg.keep_run_state,
+            enabled: true,
+            keep_run_state,
         }
     }
 }
@@ -311,16 +309,16 @@ pub fn refused(e: &Episode, gate: &Gate) -> Option<String> {
     let r = read(&name, &text);
     if !gate.enabled {
         return Some(format!(
-            "[import.notes] enabled is off, so no agent note is written: the import waits on the \
-             owner's sight of the durable-versus-run-state rule ({RULE_DOC}). This note reads as \
-             {}, and nothing was written.",
+            "a preview: no agent note is written without the owner's say (`theseus import notes --write` \
+             from his own terminal, or his press on the import_notes card). The durable-versus-run-state rule \
+             ({RULE_DOC}) reads this note as {}, and nothing was written.",
             r.line()
         ));
     }
     if r.verdict == Verdict::RunState && !gate.keep_run_state {
         return Some(format!(
-            "the durable-versus-run-state rule ({RULE_DOC}) reads this note as {}, and \
-             [import.notes] keep_run_state is off.",
+            "the durable-versus-run-state rule ({RULE_DOC}) reads this note as {}, and run-state \
+             notes were not asked for (--keep-run-state).",
             r.line()
         ));
     }

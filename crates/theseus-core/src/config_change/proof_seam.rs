@@ -179,7 +179,7 @@ mod tests {
         let sensitive_only = between("", "[sandbox]\negress = [\"a.example:443\"]\n");
         assert_eq!(Needs::of(&sensitive_only), Needs::Proof);
         assert_eq!(
-            Needs::of(&between("", "[import.notes]\nenabled = false\n")),
+            Needs::of(&between("", "[lsp]\nenabled = false\n")),
             Needs::Card
         );
     }

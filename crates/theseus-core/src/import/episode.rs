@@ -58,7 +58,7 @@ pub const VESTIGE_SOURCE: &str = "vestige";
 /// [`DIGESTED_SOURCES`] and never reaches `append`.
 ///
 /// Every episode of this source goes through `notes::refused` before it is
-/// written: `[import.notes]` is off by default and the rule decides the rest
+/// written: nothing is, without the owner's say (issue 127), and the rule decides the rest
 /// (`docs/design/agent-notes-rule.md`).
 pub const NOTES_SOURCE: &str = "agent-notes";
 
@@ -73,7 +73,7 @@ pub const NOTES_SOURCE: &str = "agent-notes";
 /// the one it replaces stays as history. **Nothing here writes to GitHub**:
 /// the read path takes JSON a person's own `gh` produced.
 ///
-/// It is NOT gated by `[import.notes]`: a row or an issue is durable until it
+/// It is NOT gated by the agent notes' say: a row or an issue is durable until it
 /// is retired, so the durable-versus-run-state rule does not judge it (the
 /// owner, 2026-11-12: the Beads rows and the GitHub issues are a yes).
 pub const ISSUES_SOURCE: &str = "github-issues";

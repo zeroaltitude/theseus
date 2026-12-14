@@ -595,7 +595,7 @@ mod tests {
 
     #[test]
     fn ordinary_settings_are_ordinary() {
-        for s in ["import.notes.enabled", "tui.theme", "memory.enabled"] {
+        for s in ["lsp.enabled", "tui.theme", "memory.enabled"] {
             assert_eq!(reason(&p(s)), None, "{s} must be ordinary");
         }
     }
@@ -653,7 +653,7 @@ mod tests {
 
     #[test]
     fn nothing_is_live_so_every_change_needs_a_restart() {
-        assert!(needs_restart(&p("import.notes.enabled")));
+        assert!(needs_restart(&p("lsp.enabled")));
         assert!(needs_restart(&p("self.budget.usd")));
     }
 }

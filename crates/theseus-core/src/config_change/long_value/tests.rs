@@ -185,12 +185,11 @@ async fn a_document_is_still_refused() {
 async fn a_short_value_keeps_its_card_exactly() {
     let r = rig();
     let sid = r.session();
-    r.turn(&sid, change("import.notes.enabled", json!(false)))
-        .await;
+    r.turn(&sid, change("lsp.enabled", json!(false))).await;
     let q = r.asked().remove(0);
     assert!(
         q.reason
-            .contains("- import.notes.enabled: on → off (after a restart)"),
+            .contains("- lsp.enabled: on → off (after a restart)"),
         "{}",
         q.reason
     );

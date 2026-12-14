@@ -21,9 +21,9 @@ fn read(text: &str, paths: &[&str]) -> String {
 /// the built-in one when it does not.
 #[test]
 fn a_setting_says_its_value_its_source_its_weight_and_its_restart() {
-    let said = read(FILE, &["import.notes.enabled"]);
+    let said = read(FILE, &["lsp.enabled"]);
     assert!(
-        said.contains("- import.notes.enabled: on · set in the settings file · an ordinary change"),
+        said.contains("- lsp.enabled: on · set in the settings file · an ordinary change"),
         "{said}"
     );
     assert!(said.contains("takes effect after a restart"), "{said}");
@@ -156,11 +156,10 @@ async fn a_proposals_result_says_each_value_before_set_or_default() {
         "{text}"
     );
     let sid = r.session();
-    r.turn(&sid, change("import.notes.enabled", json!(false)))
-        .await;
+    r.turn(&sid, change("lsp.enabled", json!(false))).await;
     let (_, text) = r.result(&sid);
     assert!(
-        text.contains("- import.notes.enabled: on · set in the settings file"),
+        text.contains("- lsp.enabled: on · set in the settings file"),
         "{text}"
     );
 }

@@ -55,6 +55,8 @@ const CALLERS: &[(&str, &[&str])] = &[
     ("defcon/ack_tool.rs", &["defcon.ack"]),
     // Judging recorded history, the owner's press each run (issue 125).
     ("learning/backfill_tool.rs", &["judge.backfill"]),
+    // Importing agent notes, the owner's press each time (issue 127).
+    ("import/notes_tool.rs", &["import.notes"]),
     // `context.history` is never refused by the wall: it asks only whether a page may show the turn's own calls
     // (issue 103), driven by `tests_bot_turns::a_message_that_joins_the_owners_turn_withholds_his_calls`.
     ("history_tool.rs", &[]),
@@ -97,6 +99,11 @@ const OWN_RIGS: &[(&str, &str)] = &[
     (
         "judge.backfill",
         "learning::tests_backfill_tool::only_the_owners_own_private_turn_may_call_it",
+    ),
+    // Refused at the gate, before any card, as `judge.backfill` is (issue 127).
+    (
+        "import.notes",
+        "import::tests_notes_tool::only_the_owners_own_private_turn_may_call_it",
     ),
 ];
 

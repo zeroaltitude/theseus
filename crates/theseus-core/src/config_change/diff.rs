@@ -151,11 +151,7 @@ mod tests {
     /// leaves a default table out of what it serializes, the file does not.
     #[test]
     fn a_value_turned_to_its_default_is_still_seen() {
-        let d = between(
-            "[import.notes]\nenabled = true\n",
-            "[import.notes]\nenabled = false\n",
-        )
-        .unwrap();
+        let d = between("[lsp]\nenabled = true\n", "[lsp]\nenabled = false\n").unwrap();
         assert_eq!(d.len(), 1, "{d:?}");
         assert_eq!(
             (&d[0].before, &d[0].after),

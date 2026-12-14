@@ -317,7 +317,7 @@ async fn the_confirm_list_reads_the_sessions_that_ask_in_the_order_it_always_did
     ];
     // Three of the five ask, in a different order from their keys; two never do.
     for (i, call) in [
-        (3, change("import.notes.enabled", json!(false))),
+        (3, change("lsp.enabled", json!(false))),
         (0, change("narrative", json!(true))),
         (2, change("kernel.daily_spend_ceiling_usd", json!(300))),
     ] {

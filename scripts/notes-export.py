@@ -13,7 +13,7 @@ than only in the workspace it was written in.
 
 ONE NOTE IS ONE EPISODE, with one message holding the whole file, verbatim:
 
-  source       always `agent-notes`, which the daemon gates (see "The switch" below).
+  source       always `agent-notes`, which the daemon gates (see "The say" below).
   episode_id   `ep_` + sha256 of the source, the note's path and its TEXT, NUL-joined.
                The text is in the id on purpose: an EDITED note is a NEW episode, and
                the one it replaces stays in the store as history. The record only grows,
@@ -31,12 +31,12 @@ ONE NOTE IS ONE EPISODE, with one message holding the whole file, verbatim:
                and integrity from --author/--integrity, its unit the relative path and
                its sha256 the text's.
 
-THE SWITCH. `[import.notes]` in the daemon's config is OFF by default, and while it is
-off every episode of this source is REFUSED and the refusal names what the
-durable-versus-run-state rule read the note as, with its reason. So the way to see what
-the rule would do to a notes directory is to export it and import it with the switch
-off: the import runs, every note comes back classified, and nothing is written. The rule
-is docs/design/agent-notes-rule.md. Do not classify notes here: the rule has one
+THE SAY. The daemon writes an episode of this source only on the owner's say, given in
+person each time (issue 127; it was the `[import.notes]` switch, retired). Without it every
+episode of this source is REFUSED and the refusal names what the durable-versus-run-state
+rule read the note as, with its reason. `theseus import notes DIR` runs this script and
+imports with no say, which is the preview; `--write` is the say. The rule is
+docs/design/agent-notes-rule.md. Do not classify notes here: the rule has one
 implementation and it is the daemon's, so this script and the daemon can never disagree.
 
 WHAT IT LEAVES OUT, and counts: a dotfile or a dotted directory, a file whose extension
@@ -51,6 +51,7 @@ import datetime
 import hashlib
 import json
 import os
+import stat
 import sys
 
 SOURCE = "agent-notes"
@@ -129,13 +130,36 @@ def episode_of(rel, text, mtime_ms, args):
     return out
 
 
-def walk(root, exts):
-    """Every candidate file under root, relative path and absolute, sorted.
+def open_root(root):
+    """The root, opened once and pinned: its handle, or None with why. The walk runs from this handle, so a parent
+    directory swapped for a link after this cannot move it; and the handle must be where the root was named (its real
+    path, through /proc), so one swapped before it was opened is refused (issue 127's review, round 3)."""
+    try:
+        fd = os.open(root, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0))
+    except OSError as e:
+        return None, "%s could not be opened as a directory without following a link (%s)" % (root, e.strerror)
+    proc = "/proc/self/fd/%d" % fd
+    if os.path.exists(proc):
+        named = os.path.normpath(os.path.abspath(root))
+        real = os.readlink(proc)
+        if real != named:
+            os.close(fd)
+            return None, "%s is not where it was named (it is %s): name the directory by its real path" % (named, real)
+    return fd, None
+
+
+def walk(rootfd, exts):
+    """Every candidate file under the open root `rootfd`: its relative path, its name, and its directory's open handle, sorted within
+    each directory. The handle is open only until the next item is asked for, so read the note before then.
+
+    The walk follows no link (issue 127's review): `os.fwalk` opens each directory through its parent's handle and
+    checks it is the directory it listed, and a note is opened through its directory's handle (`read_note`), so a
+    directory swapped for a link mid-walk reads nothing of where it points.
 
     A dotted directory is not descended into and a dotted file is not taken: an
     agent's workspace keeps its own machinery in those, and none of it is a note.
     """
-    for here, dirs, files in os.walk(root):
+    for here, dirs, files, dirfd in os.fwalk(".", dir_fd=rootfd, follow_symlinks=False):
         dirs[:] = sorted(d for d in dirs if not d.startswith("."))
         for f in sorted(files):
             if f.startswith("."):
@@ -144,30 +168,45 @@ def walk(root, exts):
             if ext not in exts:
                 continue
             full = os.path.join(here, f)
-            yield os.path.relpath(full, root).replace(os.sep, "/"), full
+            yield os.path.normpath(full).replace(os.sep, "/"), f, dirfd
 
 
-def read_note(full, max_bytes, counts):
-    """A note's text and mtime, or None with the reason counted."""
+def read_note(name, dirfd, max_bytes, counts):
+    """A note's text and mtime, or None with the reason counted.
+
+    A link is never followed (issue 127's review): the note is opened through its directory's handle without
+    following one, and it must be a regular file once open, so a note that is a link reads nothing of where it
+    points.
+    """
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     try:
-        size = os.path.getsize(full)
+        fd = os.open(name, flags, dir_fd=dirfd)
     except OSError:
         counts["unreadable"] += 1
         return None
-    if size > max_bytes:
-        counts["too_big"] += 1
-        return None
     try:
-        with open(full, "rb") as fh:
-            raw = fh.read()
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            counts["unreadable"] += 1
+            return None
+        if st.st_size > max_bytes:
+            counts["too_big"] += 1
+            return None
+        with os.fdopen(fd, "rb", closefd=False) as fh:
+            raw = fh.read(max_bytes + 1)
         text = raw.decode("utf-8")
     except (OSError, UnicodeDecodeError):
         counts["unreadable"] += 1
         return None
+    finally:
+        os.close(fd)
+    if len(raw) > max_bytes:
+        counts["too_big"] += 1
+        return None
     if not text.strip():
         counts["empty"] += 1
         return None
-    return text, int(os.path.getmtime(full) * 1000)
+    return text, st.st_mtime_ns // 1_000_000
 
 
 def main(argv=None):
@@ -200,14 +239,18 @@ def main(argv=None):
     if not os.path.isdir(args.root):
         print("notes-export: %s is no directory" % args.root, file=sys.stderr)
         return 2
+    rootfd, why = open_root(args.root)
+    if rootfd is None:
+        print("notes-export: " + why, file=sys.stderr)
+        return 2
 
     counts = {"written": 0, "too_big": 0, "empty": 0, "unreadable": 0, "secret_name": 0}
     out = sys.stdout
-    for rel, full in walk(args.root, exts):
+    for rel, name, dirfd in walk(rootfd, exts):
         if looks_like_a_secret(os.path.basename(rel)):
             counts["secret_name"] += 1
             continue
-        got = read_note(full, args.max_bytes, counts)
+        got = read_note(name, dirfd, args.max_bytes, counts)
         if got is None:
             continue
         text, mtime_ms = got
@@ -217,6 +260,7 @@ def main(argv=None):
         if args.limit and counts["written"] >= args.limit:
             break
     out.flush()
+    os.close(rootfd)
     print(
         "notes-export: %d notes written; left out: %d over --max-bytes, %d empty, "
         "%d unreadable, %d named as a secret store"

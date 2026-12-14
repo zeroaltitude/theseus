@@ -54,6 +54,7 @@ async fn numbering_a_batch_writes_no_frame_and_the_row_carries_the_numbers() {
                         lines: chunk.to_vec(),
                         batch: numbered.then_some(n),
                         batches: numbered.then_some(4),
+                        notes: None,
                     },
                 )
                 .await;

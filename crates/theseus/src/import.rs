@@ -27,7 +27,7 @@ use theseus_client::Conn;
 use theseus_protocol::import::{
     ImportEpisodesParams, ImportEpisodesResult, ImportEraseParams, ImportEraseResult, ImportLine,
     ImportListResult, ImportPeopleParams, ImportPeopleResult, ImportRejected, ImportTopicsParams,
-    ImportTopicsResult,
+    ImportTopicsResult, NotesWrite,
 };
 use theseus_protocol::method;
 use tokio::io::{AsyncBufReadExt, BufReader};
@@ -104,6 +104,22 @@ pub enum ImportCmd {
     },
     /// Import a Vestige dump (a file, or the `vestige*.json` files of a directory) as notes, once.
     Vestige { path: PathBuf },
+    /// Import an agent's notes directory into memory (issue 127): each note read by the durable-versus-run-state
+    /// rule (docs/design/agent-notes-rule.md). Without --write it is a preview: every note is listed with what the
+    /// rule reads it as, and nothing is written. --write writes the durable ones (and the run-state ones with
+    /// --keep-run-state), and counts only from your own terminal: an agent's process is refused. TAG defaults to
+    /// notes-<today>; `import erase --tag` takes it back.
+    Notes {
+        dir: PathBuf,
+        /// Write the notes the rule reads as durable. Without it nothing is written.
+        #[arg(long)]
+        write: bool,
+        /// With --write, the notes the rule reads as run state too.
+        #[arg(long, requires = "write")]
+        keep_run_state: bool,
+        #[arg(long)]
+        tag: Option<String>,
+    },
     /// Erase every session and node of a tag: each tombstoned, and the index told to forget it.
     Erase {
         #[arg(long)]
@@ -152,6 +168,7 @@ pub async fn run(conn: &mut Conn, json: bool, cmd: ImportCmd) -> Result<()> {
         ImportCmd::Openclaw { files } => openclaw(conn, json, files).await,
         ImportCmd::Sync(a) => crate::import_sync::run(conn, json, a).await,
         ImportCmd::Vestige { path } => crate::thread_import::vestige(conn, json, &path).await,
+        cmd @ ImportCmd::Notes { .. } => notes_cmd(conn, json, cmd).await,
         ImportCmd::ClaudeCode { dir, tag } => {
             harness::run::run(conn, json, harness::Source::ClaudeCode, dir, tag).await
         }
@@ -248,7 +265,7 @@ pub async fn run(conn: &mut Conn, json: bool, cmd: ImportCmd) -> Result<()> {
 /// `import openclaw`: each file's counts, and its rejected lines.
 async fn openclaw(conn: &mut Conn, json: bool, files: Vec<PathBuf>) -> Result<()> {
     for f in files {
-        let r = file(conn, &f).await?;
+        let r = file(conn, &f, None).await?;
         let v = serde_json::to_value(&r)?;
         let name = f.display().to_string();
         output(json, v, |r: ImportEpisodesResult| {
@@ -260,13 +277,28 @@ async fn openclaw(conn: &mut Conn, json: bool, files: Vec<PathBuf>) -> Result<()
 }
 
 /// One file, streamed a batch at a time: the batches' counts summed.
-async fn file(conn: &mut Conn, path: &PathBuf) -> Result<ImportEpisodesResult> {
+async fn file(
+    conn: &mut Conn,
+    path: &PathBuf,
+    notes: Option<NotesWrite>,
+) -> Result<ImportEpisodesResult> {
     let name = path.display().to_string();
     let f = tokio::fs::File::open(path)
         .await
         .with_context(|| format!("opening {name}"))?;
     let f_len = f.metadata().await.map_or(0, |m| m.len());
-    let mut reader = BufReader::new(f);
+    stream(conn, &name, (BufReader::new(f), f_len), notes).await
+}
+
+/// One file's lines, read from `reader` (`f_len` bytes, for the batches' estimate) and sent a batch at a time as
+/// `name`: the batches' counts summed.
+async fn stream(
+    conn: &mut Conn,
+    name: &str,
+    (mut reader, f_len): (impl tokio::io::AsyncBufRead + Unpin, u64),
+    notes: Option<NotesWrite>,
+) -> Result<ImportEpisodesResult> {
+    let name = name.to_string();
     let mut total = ImportEpisodesResult::default();
     let mut batch: Vec<ImportLine> = Vec::new();
     let estimate = f_len.div_ceil(BATCH_BYTES as u64).max(1) as u32;
@@ -289,7 +321,14 @@ async fn file(conn: &mut Conn, path: &PathBuf) -> Result<ImportEpisodesResult> {
                 if batch.len() >= BATCH_LINES || bytes >= BATCH_BYTES {
                     sent += 1;
                     let n = Numbered::of(sent, estimate, false);
-                    send(conn, &name, std::mem::take(&mut batch), &mut total, n).await?;
+                    send(
+                        conn,
+                        &name,
+                        std::mem::take(&mut batch),
+                        &mut total,
+                        (n, notes),
+                    )
+                    .await?;
                     bytes = 0;
                     tokio::time::sleep(PAUSE).await;
                 }
@@ -309,7 +348,7 @@ async fn file(conn: &mut Conn, path: &PathBuf) -> Result<ImportEpisodesResult> {
     if !batch.is_empty() {
         sent += 1;
         let n = Numbered::of(sent, estimate, true);
-        send(conn, &name, batch, &mut total, n).await?;
+        send(conn, &name, batch, &mut total, (n, notes)).await?;
     }
     Ok(total)
 }
@@ -319,13 +358,14 @@ async fn send(
     file: &str,
     lines: Vec<ImportLine>,
     total: &mut ImportEpisodesResult,
-    n: Numbered,
+    (n, notes): (Numbered, Option<NotesWrite>),
 ) -> Result<()> {
     let p = ImportEpisodesParams {
         file: file.to_string(),
         lines,
         batch: Some(n.batch),
         batches: Some(n.batches),
+        notes,
     };
     let v = conn
         .request(method::IMPORT_EPISODES, serde_json::to_value(p)?)
@@ -340,6 +380,87 @@ async fn send(
     total.ms += r.ms;
     total.rejected.extend(r.rejected);
     Ok(())
+}
+
+/// The UTC day of `ms`, `2026-12-14` (the civil-from-days algorithm).
+fn utc_day(ms: u64) -> String {
+    let z = (ms / 86_400_000) as i64 + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!("{y:04}-{m:02}-{d:02}")
+}
+
+/// The notes exporter, built in (Python, standard library only, reads only).
+pub const NOTES_SCRIPT: &str = include_str!("../../../scripts/notes-export.py");
+
+/// `import notes`'s arguments, to [`notes`].
+async fn notes_cmd(conn: &mut Conn, json: bool, cmd: ImportCmd) -> Result<()> {
+    let ImportCmd::Notes {
+        dir,
+        write,
+        keep_run_state,
+        tag,
+    } = cmd
+    else {
+        bail!("not `import notes`");
+    };
+    let say = write.then_some(NotesWrite { keep_run_state });
+    notes(conn, json, &dir, say, tag).await
+}
+
+/// `import notes`: the exporter's episodes of `dir`, sent as one file; the preview, or the write on the owner's say.
+async fn notes(
+    conn: &mut Conn,
+    json: bool,
+    dir: &std::path::Path,
+    write: Option<NotesWrite>,
+    tag: Option<String>,
+) -> Result<()> {
+    if !dir.is_dir() {
+        bail!("{} is no directory", dir.display());
+    }
+    // The exporter follows no link, so a directory named through one is resolved here, by its owner's own act.
+    let dir = &dir
+        .canonicalize()
+        .with_context(|| format!("resolving {}", dir.display()))?;
+    let tag = tag.unwrap_or_else(|| format!("notes-{}", utc_day(theseus_protocol::now_unix_ms())));
+    let out = tokio::process::Command::new("python3")
+        .arg("-I")
+        .arg("-c")
+        .arg(NOTES_SCRIPT)
+        .arg("--root")
+        .arg(dir)
+        .arg("--tag")
+        .arg(&tag)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .await
+        .context("python3 did not start: the notes exporter needs it")?;
+    let said = String::from_utf8_lossy(&out.stderr);
+    // 3 is "no note": a directory with none to send.
+    if !out.status.success() && out.status.code() != Some(3) {
+        bail!("the notes exporter failed: {}", said.trim());
+    }
+    eprint!("{said}");
+    // The exporter's lines are sent from memory: no copy of the notes is written anywhere.
+    let name = dir.display().to_string();
+    let len = out.stdout.len() as u64;
+    let r = stream(conn, &name, (BufReader::new(&out.stdout[..]), len), write).await;
+    let r = r?;
+    let v = serde_json::to_value(&r)?;
+    output(json, v, |r: ImportEpisodesResult| {
+        print!("{}", lines(&name, &r));
+        if write.is_none() {
+            println!("A preview: nothing was written. `theseus import notes {name} --write` writes the durable ones.");
+        }
+        Ok(())
+    })
 }
 
 fn people_count(n: u64) -> String {
@@ -560,7 +681,7 @@ mod tests {
                 }
                 batches
             });
-            file(&mut conn, &path).await.unwrap();
+            file(&mut conn, &path, None).await.unwrap();
             drop(conn);
             let batches = daemon.await.unwrap();
             assert_eq!(batches.len(), count.div_ceil(BATCH_LINES));

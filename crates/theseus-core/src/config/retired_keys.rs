@@ -75,6 +75,9 @@ const SEALED: &str =
 const BACKFILL: &str = "judging recorded history is the owner's own press each run (issue 125): the \
                         judge_backfill tool's card, or `theseus judge backfill` from his own terminal, so \
                         there is no standing consent to set";
+const NOTES: &str = "importing agent notes is the owner's own act each time (issue 127): `theseus import \
+                     notes DIR` previews a directory and `--write` writes it from his own terminal, or the \
+                     import_notes tool's card on his press, so there is no standing switch to set";
 const DIGEST: &str =
     "the place digest is gone (2026-11-22): no turn waits on Jev's scope answer, and \
                       no request carries a digest of the other threads";
@@ -160,6 +163,9 @@ pub const RETIRED: &[Retired] = &[
     r("self.sealed", "drift_every_days", SEALED),
     // The standing consent to a backfill (issue 125): each run is the owner's press now.
     r("judge", "backfill_consent", BACKFILL),
+    // The agent-notes import's switches (issue 127): each import is the owner's own act now.
+    r("import.notes", "enabled", NOTES),
+    r("import.notes", "keep_run_state", NOTES),
 ];
 
 const fn r(section: &'static str, key: &'static str, why: &'static str) -> Retired {

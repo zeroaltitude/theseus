@@ -105,14 +105,14 @@ fn windows(r: &Rig) -> Vec<String> {
 #[tokio::test]
 async fn an_ordinary_change_needs_the_card_alone() {
     let r = rig();
-    let q = ask(&r, "import.notes.enabled", json!(false)).await;
+    let q = ask(&r, "lsp.enabled", json!(false)).await;
     let c = card(&r, cli(), &q).await;
     assert_ne!(c["needs_proof"], true, "{c}");
     answer(&r, cli(), &q, true, None).await.unwrap();
     assert!(r.file_text().contains("enabled = false"));
     let p = super::restart::load(&super::restart::marker_path(&r.state))
         .expect("the change asks for its restart");
-    assert_eq!(p.paths, ["import.notes.enabled"]);
+    assert_eq!(p.paths, ["lsp.enabled"]);
     assert!(outcomes(&r).is_empty(), "the proof was not consulted");
 }
 
@@ -356,7 +356,7 @@ async fn an_agents_and_a_jobs_process_approve_neither_a_proposal_nor_an_undo() {
     r.seed(FILE, &with_ceiling(), &[CEILING]);
     let after = r.file_text();
     // Three cards waiting: an ordinary proposal, a sensitive one, an undo.
-    let ordinary = ask(&r, "import.notes.enabled", json!(false)).await;
+    let ordinary = ask(&r, "lsp.enabled", json!(false)).await;
     let sensitive = ask(&r, CEILING, json!(400)).await;
     let sid = r.session();
     r.turn_with(
@@ -408,7 +408,7 @@ async fn the_restart_card_counts_what_is_waiting_on_a_question() {
     let quiet = r.asked().remove(0).reason;
     assert!(!quiet.contains("waiting on a question"), "{quiet}");
     // A setting's card now waits on the owner too, beside the first restart card: two.
-    let _ = ask(&r, "import.notes.enabled", json!(false)).await;
+    let _ = ask(&r, "lsp.enabled", json!(false)).await;
     let sid = r.session();
     r.turn_with("daemon_restart", &sid, json!({"reason": "it feels stuck"}))
         .await;
