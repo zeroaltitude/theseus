@@ -193,8 +193,28 @@ pub const CLASSES: &[Class] = &[
     },
 ];
 
-/// The class of the sealed dir's code: `sealed::KEEL_PATHS`.
+/// The class of what main's keel guard holds for the sealed holdout sets:
+/// [`SEALED_PATHS`].
 pub const SEALED: &str = "sealed";
+
+/// What main's keel guard holds for the sealed holdout sets (`scripts/keel-guard.py`'s `KEEL_FILES` and
+/// `KEEL_PREFIXES`; a path ending in `/` is a directory). The sets and their code are gone (issue 124), and the
+/// guard keeps the list as it was: a file born again at one of these paths, the floor's own file and the
+/// self config among them, is the owner's, so a self branch that touches one stops at his card.
+const SEALED_PATHS: &[&str] = &[
+    "crates/theseus-core/src/rsi/sealed.rs",
+    "crates/theseus-core/src/rsi/sealed/check.rs",
+    "crates/theseus-core/src/rsi/sealed/filter.rs",
+    "crates/theseus-core/src/rsi/sealed/daemon.rs",
+    "crates/theseus-core/src/rsi/sealed/runner.rs",
+    "crates/theseus-core/src/rsi/sealed/relay.rs",
+    "crates/theseus-core/src/rsi/sealed/hold.rs",
+    "crates/theseus-core/src/toolrun/guarded.rs",
+    "crates/theseus-core/src/config/self_improve.rs",
+    "crates/theseus-core/src/rsi/sealed/tests.rs",
+    "crates/theseus-core/src/rsi/sealed/tests_reach.rs",
+    "crates/theseus-exam/exam/",
+];
 /// A finding of main's keel guard.
 pub const KEEL_GUARD: &str = "keel-guard";
 /// A `MANIFEST_FORMAT` change.
@@ -274,7 +294,7 @@ pub fn classify(paths: &[String], diff: &str) -> Vec<Hit> {
                 });
             }
         }
-        if crate::rsi::sealed::KEEL_PATHS
+        if SEALED_PATHS
             .iter()
             .any(|k| path == k || (k.ends_with('/') && path.starts_with(k)))
         {
@@ -732,8 +752,8 @@ mod tests {
     /// body, which a comment inside the tuple supplies, and so read only the
     /// paths above that comment; here that hid four of the guard's files,
     /// `routing.rs` and `turn/data_step.rs` among them, and this test passed
-    /// while the gap it is here to catch was open. That copy has since been
-    /// fixed (see `rsi/sealed/tests.rs`), and the two now agree.
+    /// while the gap it is here to catch was open. That copy was fixed, and
+    /// went with the sealed sets (issue 124).
     fn guard_tuple(src: &str, name: &str) -> Vec<String> {
         let after = src
             .split_once(&format!("\n{name} = ("))

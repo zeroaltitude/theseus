@@ -336,8 +336,7 @@ pub(crate) enum Held {
 
 /// Whether `g` is the change `t` holds now: the item is in progress, and the green row is of its
 /// current build (written at or after its last `session:`, as the building queue reads it). A
-/// head an item was sent back from (the sealed hold returns the item to its builder, and the
-/// conflict path does) is the change of a build that is over: the item's new build is what a
+/// head an item was sent back from (the conflict path returns the item to its builder) is the change of a build that is over: the item's new build is what a
 /// join waits for, and that old head is never measured again.
 fn is_its_change(t: &TaskRecord, g: &Green) -> bool {
     t.state == TaskState::InProgress && started(t).is_none_or(|(_, at)| g.at_ms >= at)
@@ -347,8 +346,7 @@ fn is_its_change(t: &TaskRecord, g: &Green) -> bool {
 /// the queues read them: the item's newest green branch, if it is the item's change now
 /// ([`is_its_change`]), has not joined, was not sent back for a conflict with main, and its head
 /// has a held stop that no retry has lifted. A failed or dropped item's old branch is not its
-/// change, an older branch of an item that has built again is not either, and neither is the head
-/// of a sealed hold while its item is rebuilt.
+/// change, and an older branch of an item that has built again is not either.
 pub(crate) fn join_held(store: &crate::store::Store, t: &TaskRecord) -> Result<Held> {
     if t.state != TaskState::InProgress {
         return Ok(Held::No);

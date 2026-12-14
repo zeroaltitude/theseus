@@ -83,7 +83,14 @@ const EVERY: &str = "[model]\n\
                      provider = \"anthropic\"\n\
                      model = \"claude-haiku-5-5\"\n\
                      effort_fixed = true\n\
-                     keep_warm_hours = 2\n";
+                     keep_warm_hours = 2\n\
+                     [self]\n\
+                     sealed_dir = \"/srv/sealed\"\n\
+                     [self.sealed]\n\
+                     dir = \"/srv/sealed\"\n\
+                     every_branch = true\n\
+                     item_usd = 0.5\n\
+                     drift_every_days = 3\n";
 
 fn parse(text: &str) -> anyhow::Result<(Config, Vec<String>)> {
     Config::parse(&format!("{BASE}{text}"))

@@ -8,9 +8,7 @@
 //! **The rules**, each held by a test: every line carries its numbers and its
 //! undo; nothing says "in progress" (only what landed is listed: a join, a
 //! deploy, a retire); the totals are the ledger's (counted from rows, never
-//! kept); no names and no item text from a sealed set (a sealed check
-//! contributes only the score line `sealed 38/40 → 39/40`, and the post goes
-//! through the scrubber); a bench-born tool is labelled so; with nothing to
+//! kept); no names (the post goes through the scrubber); a bench-born tool is labelled so; with nothing to
 //! say there is no post. It is posted only with `[self] mode = "act"`, never
 //! while the switch is halted, and once a local day from `[initiative]
 //! morning_hour` on.
@@ -35,7 +33,6 @@ const DAY_MS: u64 = 86_400_000;
 const KINDS: &[&str] = &[
     "self.joined",
     "self.review.verdict",
-    "self.sealed.checked",
     "self.installed",
     "self.mint.deployed",
     "self.mint.retired",
@@ -123,14 +120,6 @@ fn fixed(r: &LedgerRow, rows: &[LedgerRow]) -> String {
             other => line.push_str(&format!(", planted revert {other}")),
         }
         proofs.push(line);
-    }
-    if let Some(c) = of("self.sealed.checked").filter(|c| s(&c.data, "outcome") != "skipped") {
-        let n = |k: &str| c.data[k].as_u64().unwrap_or(0);
-        proofs.push(crate::rsi::log::sealed_line(
-            n("before"),
-            n("after"),
-            n("total"),
-        ));
     }
     let mut landed = format!("joined {}", short(merge));
     if let Some(i) = rows

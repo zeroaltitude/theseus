@@ -148,7 +148,7 @@ async fn the_pane_at_a_wide_width_has_the_state_the_budget_and_the_rows() {
     let screen = pane(&rig);
     insta_lines(&screen[..14], &[
         " Self-improvement",
-        " mode act; the kill switch is released by the owner at 2026-09-21 07:33; no sealed dir set",
+        " mode act; the kill switch is released by the owner at 2026-09-21 07:33",
         " Budget 2026-09-21: $1.92 of $30.00 spent or reserved today; a branch's line is $10.00.",
         "   self/fern-lamp: $1.92 of $10.00",
         "",
@@ -191,7 +191,7 @@ async fn a_narrow_screen_folds_to_the_state_and_the_newest_five() {
         &[
             " Self-improvement",
             " mode act; the kill switch is released by the owner at 2026-09-21",
-            " 07:33; no sealed dir set",
+            " 07:33",
             "",
             "▸09-21 08:23 self.joined          self/fern-lamp joined main · $0.42…",
             " 09-21 08:13 self.review.verdict  review of self/fern-lamp: pass",

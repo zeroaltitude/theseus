@@ -165,7 +165,6 @@ const BARE: &[(&str, &str)] = &[
         "test-only: runs bash, and on a box with a user manager systemd-run, to read what systemd was given",
     ),
     ("theseus-core/src/rsi/join/tests_planted_real.rs", "test-only"),
-    ("theseus-core/src/rsi/join/tests_sealed.rs", "test-only"),
     (
         "theseus-core/src/rsi/mint/validate/tests_dry.rs",
         "test-only",
@@ -177,7 +176,6 @@ const BARE: &[(&str, &str)] = &[
         "theseus-core/src/rsi/revert/tests/fetch_retry.rs",
         "test-only",
     ),
-    ("theseus-core/src/rsi/sealed/tests_runner.rs", "test-only"),
     ("theseus-core/src/rsi/tests_fetch_bound.rs", "test-only"),
     ("theseus-core/src/rsi/tests_identity.rs", "test-only"),
     ("theseus-core/src/rsi/tests_pr.rs", "test-only"),

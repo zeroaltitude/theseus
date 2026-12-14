@@ -1,7 +1,8 @@
 //! `theseus self exams` (theseus-pw1q.11): the self-exams' counts by family
-//! and half, today's candidates with their reviews, and what was dropped for
-//! want of a sealed store. A sealed item is a number or an id; there is no
-//! text of one to print.
+//! and half, today's candidates with their reviews, and what of the sealed
+//! half was dropped unreviewed (the sealed sets it was meant for are gone,
+//! issue 124). A sealed-half item is a number or an id; there is no text of
+//! one to print.
 
 use anyhow::Result;
 use theseus_client::{render, Conn};
@@ -59,7 +60,7 @@ pub fn lines(r: &SelfExamsResult) -> Vec<String> {
     }
     if r.sealed_dropped > 0 {
         out.push(format!(
-            "{} sealed items were held and dropped today: no sealed store is wired yet.",
+            "{} items of the sealed half were dropped unreviewed today: the sealed sets are gone.",
             r.sealed_dropped
         ));
     }
@@ -108,7 +109,7 @@ mod tests {
         assert!(text.contains("aaaa") && text.contains("sealed"), "{text}");
         assert!(text.contains("Where should it run?"), "{text}");
         assert!(
-            text.contains("3 sealed items were held and dropped"),
+            text.contains("3 items of the sealed half were dropped unreviewed"),
             "{text}"
         );
     }

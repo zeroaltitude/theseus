@@ -1,10 +1,11 @@
 //! The nightly pass (theseus-pw1q.11): [`run`] turns candidates into counted
-//! items, pure of the core but for the reviewer, the sealed sink and the
-//! shelf it is handed; [`Core::self_exams_nightly`] is the daemon's side.
+//! items, pure of the core but for the reviewer and the shelf it is
+//! handed; [`Core::self_exams_nightly`] is the daemon's side.
 //!
 //! The order, per candidate: scrub into an item; skip one already decided;
-//! the cap; split; a sealed item with no sink is held and dropped with a
-//! count (it costs no review); the gate again; the review; then, for a fair
+//! the cap; split; an item of the sealed half is dropped with a count, as it
+//! always was (it costs no review; the sealed sets it was meant for are gone,
+//! issue 124); the gate again; the review; then, for a fair
 //! item, its write and its `self.exam.counted` row, or, for an unfair one, its
 //! `self.exam.rejected` row. A reviewer that fails leaves the item unwritten
 //! and uncounted. A sealed item's text appears in no row and no log.
@@ -16,8 +17,8 @@ use theseus_protocol::LedgerKind;
 
 use super::review::CoreReviewer;
 use super::{
-    half, Family, Half, Item, ItemId, Raw, Reviewer, Scrub, SealedSink, Shelf, SplitKey, Verdict,
-    Writer, KEY_META, LAST_META,
+    half, Family, Half, Item, ItemId, Raw, Reviewer, Scrub, Shelf, SplitKey, Verdict, Writer,
+    KEY_META, LAST_META,
 };
 use crate::fact::rsi_exams::{ExamCounted, ExamPass, ExamRejected};
 use crate::rpc::Core;
@@ -28,7 +29,7 @@ use crate::rsi::{gate, Gate};
 pub enum Fate {
     Counted,
     Rejected(String),
-    /// A sealed item held for want of a sealed store.
+    /// An item of the sealed half: dropped unreviewed, with a count.
     Dropped,
     /// The reviewer did not answer, or the write failed.
     Unreviewed(String),
@@ -49,7 +50,6 @@ pub struct Outcome {
 /// What a pass was given.
 pub struct Deps<'a> {
     pub reviewer: &'a dyn Reviewer,
-    pub sink: Option<&'a dyn SealedSink>,
     pub shelf: &'a Shelf,
     pub key: &'a SplitKey,
     pub scrub: &'a Scrub<'a>,
@@ -57,7 +57,7 @@ pub struct Deps<'a> {
     pub seen: &'a HashSet<ItemId>,
     /// Reviews left under the day's cap.
     pub room: u32,
-    /// The sealed set the night's items go to.
+    /// The night's set, as its pass row names it.
     pub set: &'a str,
     /// The kill switch and the mode, asked before each review.
     pub allowed: &'a (dyn Fn() -> bool + Sync),
@@ -115,7 +115,7 @@ pub async fn run(d: &Deps<'_>, raws: Vec<Raw>) -> PassReport {
             reviewer,
             task: (!sealed).then(|| item.task.clone()),
         };
-        if sealed && d.sink.is_none() {
+        if sealed {
             let o = out(Fate::Dropped, None);
             (d.record)(&o);
             rep.outcomes.push(o);
@@ -136,7 +136,7 @@ pub async fn run(d: &Deps<'_>, raws: Vec<Raw>) -> PassReport {
                 let why = reason(&v, sealed);
                 out(Fate::Rejected(why), Some(v.reviewer))
             }
-            Ok(v) => match keep(d, &item, side) {
+            Ok(v) => match d.shelf.put(&Writer::Pass, &item) {
                 Ok(()) => out(Fate::Counted, Some(v.reviewer)),
                 Err(e) => out(Fate::Unreviewed(format!("{e:#}")), Some(v.reviewer)),
             },
@@ -161,18 +161,6 @@ fn reason(v: &Verdict, sealed: bool) -> String {
     }
 }
 
-/// Write a fair item to its half.
-fn keep(d: &Deps<'_>, item: &Item, side: Half) -> anyhow::Result<()> {
-    match side {
-        Half::Open => d.shelf.put(&Writer::Pass, item),
-        Half::Sealed => {
-            let sink = d.sink.ok_or_else(|| anyhow::anyhow!("no sealed store"))?;
-            sink.put(d.set, item.family.as_str(), &item.bytes()?)
-                .map(drop)
-        }
-    }
-}
-
 const DAY_MS: u64 = 86_400_000;
 /// How far back a pass reads when it has never run, or ran long ago.
 const LOOKBACK_MS: u64 = 7 * DAY_MS;
@@ -190,13 +178,6 @@ impl Core {
         let k = SplitKey::fresh();
         self.store.put_meta(KEY_META, &json!({"key": k.hex()}))?;
         Ok(k)
-    }
-
-    /// Where sealed items go: the sealed store when `[self.sealed] dir` is
-    /// set (theseus-pw1q.5), else none, and a sealed item is held in memory
-    /// for the pass and dropped with a count.
-    fn sealed_sink(&self) -> Option<&dyn SealedSink> {
-        self.sealed().map(|s| &**s as &dyn SealedSink)
     }
 
     /// The held people's names, when the ontology is built (memory only).
@@ -301,7 +282,6 @@ impl Core {
         };
         let deps = Deps {
             reviewer,
-            sink: self.sealed_sink(),
             shelf: &shelf,
             key: &key,
             scrub: &scrub,
@@ -355,20 +335,4 @@ impl Core {
 
 fn reviewer_name(o: &Outcome) -> &str {
     o.reviewer.as_deref().unwrap_or("")
-}
-
-/// The sealed store as the pass's sink (seam S5, a join fix with
-/// theseus-pw1q.5): the item's task and check in the store's own format,
-/// kept under the store's own id; the pass writes its counted row.
-impl SealedSink for crate::rsi::sealed::Sealed {
-    fn put(&self, set: &str, family: &str, bytes: &[u8]) -> anyhow::Result<ItemId> {
-        let item: Item = serde_json::from_slice(bytes)?;
-        let file = json!({
-            "v": crate::rsi::sealed::ITEM_VERSION,
-            "task": item.task,
-            "check": item.check,
-        });
-        let id = crate::rsi::sealed::Sealed::put(self, set, family, &serde_json::to_vec(&file)?)?;
-        Ok(ItemId(id.as_str().to_string()))
-    }
 }

@@ -401,7 +401,6 @@ exists, and that is never written.
 The rest of the hard keel is not a gate phase, but it holds the same way. Each of these needs the owner's yes:
 
 - a one-way store format bump;
-- the sealed holdout sets;
 - security, policy, secret, permission and IAM changes;
 - spend limits;
 - resuming self-improvement after its kill switch.
@@ -668,8 +667,9 @@ its count (issue 101: directive.v3 landed on a day directive.v2's own rule had r
   - A cause the owner dropped is never filed again.
   - A tool's own refusal (an edit whose text is not in the file) is no cause, but a tool whose refusals are many
     and far above its usual share is: one item, with the numbers, while none of its cause is open or newly filed.
-- **It writes its own exam items.** Corrections, wrong labels, failed tasks and slow turns become candidate items, half
-  of them sealed.
+- **It writes its own exam items.** Corrections, wrong labels, failed tasks and slow turns become candidate items. A
+  keyed split keeps half of them; the other half was meant for the sealed holdout sets, which are gone (issue 124), and
+  is dropped unreviewed.
 - **It mines its own habits.** Tool-call sequences that recur across sessions and days become tools. Each one is the
   lightest kind that works, in this order:
   1. a flow over existing tools;
@@ -724,12 +724,10 @@ its count (issue 101: directive.v3 landed on a day directive.v2's own rule had r
      join sends nothing until the owner says yes. A yes is for that commit only. A no holds the branch, and it is
      not asked about again. No answer waits, across nights and restarts. No time limit, setting, retry or restart
      answers the card. While it waits, the loop goes on building and reviewing, and no later branch joins before it;
-  5. a check against the sealed holdout sets, when the change touches behaviour (prompts, tool descriptions,
-     routing, ranking, context assembly, the turn loop's stop rules);
-  6. the join lock;
-  7. a plain, signed `--no-ff` merge;
-  8. `main`'s gate with the benches;
-  9. the push, never forced.
+  5. the join lock;
+  6. a plain, signed `--no-ff` merge;
+  7. `main`'s gate with the benches;
+  8. the push, never forced.
 
   Before step 1, a branch that no longer merges into `main`'s tip (it moved while the change waited) is not reviewed: it goes
   back to its builder with `main` merged into a working copy of it, to resolve what clashes, and is checked again. That is no
@@ -755,7 +753,6 @@ its count (issue 101: directive.v3 landed on a day directive.v2's own rule had r
 ### What it never does without the owner's yes (the hard keel)
 
 - delete or loosen a test, budget or ceiling;
-- read a sealed holdout set: it gets a score, never an item;
 - bump the store format;
 - change security, policy, secrets, permissions or IAM;
 - raise a spend limit;

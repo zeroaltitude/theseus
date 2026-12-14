@@ -195,7 +195,7 @@ invented names) is in [Proof](development.md#proof-what-every-change-carries). T
 
   Everything else is a NOTE. A note never causes another round.
 - **Two rounds at most.** Round 2 is the same reviewer checking only the blocking fixes. After that the coordinator
-  decides. The safety pieces (the keel guard and its signers, the sandbox, trust and approvals, sealed lists) may
+  decides. The safety pieces (the keel guard and its signers, the sandbox, trust and approvals) may
   have a fresh reviewer for round 2 and a third round.
 - **Mechanical fixes don't go back to the builder.** A stale comment, a wrong word, a rename or a list entry that
   follows from the change: the reviewer applies it as one signed commit, or the coordinator fixes it at landing.
@@ -215,10 +215,9 @@ The keel is what no agent, Theseus included, may erode alone. `scripts/keel-guar
 - **What needs his acknowledgement**: every guard finding except `test-removed`, which is the agents' own (a test
   removed or replaced: an ordinary signed commit with the trailer, declared in the report, checked by review).
   So: a test ignored, an assertion removed or weakened, an `allow` added, a budget, cap or ceiling raised, CI loosened,
-  any edit to a keel file (`KEEL_FILES` in the guard: the guard itself, the sealed scorer, the scrub driver, the
+  any edit to a keel file (`KEEL_FILES` in the guard: the guard itself, the scrub driver, the
   routing decision, the data rule's chokepoints and the rest of the list), the locked Discord task flow, and the
-  owner-reach functions. The hard keel outside the guard needs his yes too: a one-way store format bump, the sealed
-  holdout sets, security, policy, secret, permission and IAM changes, spend limits, a dependency change in the self
+  owner-reach functions. The hard keel outside the guard needs his yes too: a one-way store format bump, security, policy, secret, permission and IAM changes, spend limits, a dependency change in the self
   loop, and resuming after the kill switch. (For the self loop's own changes these are named on its publish card, and
   his press there is the yes; see the next rules.)
 - **The guard is the authority on what it holds.** The guarded files are `KEEL_FILES`, `KEEL_PREFIXES` and
@@ -312,10 +311,9 @@ The keel is what no agent, Theseus included, may erode alone. `scripts/keel-guar
 - **A labelled case set for a pack is measured before and after**, and the numbers go in the issue and the design
   note. The wiring of a new version (every place that names the old one) is in
   [`crates/theseus-judge/AGENTS.md`](../crates/theseus-judge/AGENTS.md).
-- **Holdouts are frozen.** The sealed holdout sets are read only by the sealed scorer, never by an agent or a branch.
-  Choose the rule before the data runs, ask held-out data once, and never tune on it. The sealed hold
-  (`rsi/sealed/hold.rs`) scores Theseus's own self branches at their join; an agent's branch is measured on the
-  labelled cases instead.
+- **Holdouts are frozen.** Choose the rule before the data runs, ask held-out data once, and never tune on it. A branch
+  is measured on the labelled cases. (The sealed holdout sets that once scored Theseus's own self branches at their
+  join are gone: issue 124.)
 - **Every benchmark run spends money only under a cap set before it starts**, per run and per host, with the owner's
   yes for the spend. Hosts stop themselves at a deadline.
 - **Every run ends in a report** under [`benchmarks/`](benchmarks/README.md) (`<date>-<suite>[-<slug>].md`, its data and

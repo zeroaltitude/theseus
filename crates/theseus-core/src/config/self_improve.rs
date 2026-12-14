@@ -12,10 +12,9 @@
 //!   self-improvement. `branch_usd` ($10) is a self-branch's line, `day_usd`
 //!   ($30) the local day's, across every self loop together. Part of the
 //!   hard keel: raising either is the owner's.
-//! - `[self.sealed]` (theseus-pw1q.5, `config/self_sealed.rs`): the sealed
-//!   holdout sets, out of Theseus's reach (`crate::rsi::sealed`): `dir` (unset:
-//!   none; absolute and apart from every place a job can reach, refused at load
-//!   by the key's name), `every_branch`, `item_usd` and `drift_every_days`.
+//! - `[self.sealed]` (`config/self_sealed.rs`): retired with the sealed
+//!   holdout sets (issue 124). Every key it had loads as retired and is
+//!   ignored (`config/retired_keys.rs`); the section still parses, empty.
 //! - `backlog_starts` (unset: the pipeline's free build slots) and
 //!   `backlog_max_open` (20): the nightly backlog (`crate::rsi::backlog`,
 //!   theseus-pw1q.7) starts at most this many top unmarked items a night
@@ -79,7 +78,8 @@ pub struct SelfImproveConfig {
     pub repo: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub remote: Option<String>,
-    #[serde(default)]
+    /// Retired (issue 124): empty, never written back.
+    #[serde(default, skip_serializing_if = "SelfSealedConfig::is_default")]
     pub sealed: SelfSealedConfig,
     /// Items the nightly backlog starts a night (0 files and ranks only).
     /// Unset: the pipeline's free build slots ([`Self::night_starts`]).
@@ -305,80 +305,6 @@ impl SelfImproveConfig {
     }
 }
 
-impl SelfImproveConfig {
-    /// `[self.sealed]` against the config it sits in: `dir` absolute, and
-    /// apart from every place Theseus or a job may reach (theseus-pw1q.5),
-    /// and an item's line above zero.
-    pub fn validate(&self, cfg: &crate::Config) -> anyhow::Result<()> {
-        if !(self.sealed.item_usd.is_finite() && self.sealed.item_usd > 0.0) {
-            anyhow::bail!(
-                "[self.sealed] item_usd must be above 0, not {}",
-                self.sealed.item_usd
-            );
-        }
-        let Some(raw) = self.sealed.dir.as_deref() else {
-            return Ok(());
-        };
-        if raw.trim().is_empty() {
-            anyhow::bail!("[self.sealed] dir is empty: leave it out for no sealed set");
-        }
-        let expanded = crate::config::expand(raw);
-        if !expanded.is_absolute() {
-            anyhow::bail!("[self.sealed] dir must be an absolute path, not {raw:?}");
-        }
-        let canon = |p: &std::path::Path| theseus_tools::paths::canonical_best_effort(p);
-        let sealed = canon(&expanded);
-        let mut near: Vec<(String, std::path::PathBuf)> = Vec::new();
-        let t = &cfg.tools;
-        for (i, r) in t.projects_dir.iter().chain(t.roots.iter()).enumerate() {
-            let what = if i == 0 && t.projects_dir.is_some() {
-                "[tools] projects_dir"
-            } else {
-                "a [tools] root"
-            };
-            near.push((what.into(), canon(&crate::config::expand(r))));
-        }
-        if let Some(c) = &t.cwd {
-            near.push(("[tools] cwd".into(), canon(&crate::config::expand(c))));
-        }
-        near.push(("the state dir".into(), canon(&cfg.state_dir())));
-        for r in &cfg.sandbox.ro_paths {
-            near.push((
-                "a [sandbox] ro_paths entry".into(),
-                canon(&crate::config::expand(r)),
-            ));
-        }
-        let start = t
-            .cwd
-            .as_deref()
-            .map(crate::config::expand)
-            .or_else(|| std::env::current_dir().ok());
-        if let Some(repo) = start.as_deref().and_then(repo_of) {
-            near.push(("the repository".into(), canon(&repo)));
-        }
-        for (what, p) in near {
-            if theseus_tools::paths::within(&sealed, &p) {
-                anyhow::bail!(
-                    "[self.sealed] dir is inside {what}: the sealed set must sit outside it"
-                );
-            }
-            if theseus_tools::paths::within(&p, &sealed) {
-                anyhow::bail!("[self.sealed] dir holds {what}: the sealed set must sit outside it");
-            }
-        }
-        Ok(())
-    }
-}
-
-/// The git work tree that holds `start`, if any: the nearest ancestor with a
-/// `.git`.
-fn repo_of(start: &std::path::Path) -> Option<std::path::PathBuf> {
-    start
-        .ancestors()
-        .find(|a| a.join(".git").exists())
-        .map(std::path::Path::to_path_buf)
-}
-
 /// One of `allowed`, or an error naming the key and its values.
 fn one_of<'de, D: Deserializer<'de>, T: Copy>(
     d: D,
@@ -490,127 +416,32 @@ mod tests {
         assert!(Config::from_toml("[self.budget]\nweek_usd = 1.0\n").is_err());
     }
 
-    /// `[self.sealed] dir` is unset by default, the template carries the key
-    /// commented, and a path inside a workspace root, the state dir or the
-    /// repository (or holding one) is refused at load, by the key's name.
+    /// `[self.sealed]` is retired (issue 124): a config that still sets any of
+    /// its keys, or the older `[self] sealed_dir`, loads, says each is
+    /// retired, and ignores it; the template names none of them.
     #[test]
-    fn a_sealed_dir_must_sit_outside_every_place_a_job_can_reach() {
-        let d = tempfile::tempdir().unwrap();
-        let base = d.path().canonicalize().unwrap();
-        let (work, state, repo) = (base.join("work"), base.join("state"), base.join("repo"));
-        std::fs::create_dir_all(repo.join(".git")).unwrap();
-        std::fs::create_dir_all(&work).unwrap();
-        let load = |sealed: &str, ro: &[String]| {
-            let mut cfg = Config::example();
-            cfg.server.state_dir = state.to_string_lossy().into_owned();
-            cfg.tools.projects_dir = Some(work.to_string_lossy().into_owned());
-            cfg.tools.roots = vec![];
-            cfg.tools.cwd = Some(repo.join("src").to_string_lossy().into_owned());
-            cfg.sandbox.ro_paths = ro.to_vec();
-            cfg.self_improve.sealed.dir = Some(sealed.to_string());
-            match cfg.validate() {
-                Ok(()) => "ok".to_string(),
-                Err(e) => format!("{e:#}"),
-            }
-        };
-        assert!(Config::from_toml("")
-            .unwrap()
-            .self_improve
-            .sealed
-            .dir
-            .is_none());
-        assert!(Config::EXAMPLE_TOML.contains("# dir = \"/srv/theseus-sealed\""));
-        let outside = base.join("sealed");
-        assert_eq!(load(outside.to_str().unwrap(), &[]), "ok");
-        for (path, what) in [
-            (work.join("exams"), "inside [tools] projects_dir"),
-            (work.clone(), "inside [tools] projects_dir"),
-            (state.join("sealed"), "inside the state dir"),
-            (repo.join("tests").join("sealed"), "inside the repository"),
-            (repo.clone(), "holds [tools] cwd"),
-        ] {
-            let e = load(path.to_str().unwrap(), &[]);
-            assert!(
-                e.contains("[self.sealed] dir ") && e.contains(what),
-                "{path:?}: {e}"
-            );
-        }
-        // Holding a place is as bad as sitting in one.
-        let e = load(base.to_str().unwrap(), &[]);
-        assert!(e.contains("[self.sealed] dir holds"), "{e}");
-        // A link into a root resolves first.
-        std::os::unix::fs::symlink(&work, base.join("via")).unwrap();
-        let e = load(base.join("via").join("deep").to_str().unwrap(), &[]);
-        assert!(e.contains("[self.sealed] dir is inside"), "{e}");
-        // A read-only mount of the sealed dir is a bind into it.
-        let ro = [outside.join("core").to_string_lossy().into_owned()];
-        let e = load(outside.to_str().unwrap(), &ro);
-        assert!(
-            e.contains("[self.sealed] dir holds a [sandbox] ro_paths entry"),
-            "{e}"
-        );
-        // Relative, empty.
-        let e = load("sealed/here", &[]);
-        assert!(e.contains("must be an absolute path"), "{e}");
-        let e = load(" ", &[]);
-        assert!(e.contains("[self.sealed] dir is empty"), "{e}");
-    }
-
-    /// `[self.sealed]` (theseus-pw1q.21.5): no set, no scoring of every branch,
-    /// a quarter-dollar item and a weekly drift check by default, all in the
-    /// template; `[self] sealed_dir` is refused, naming its new place; an
-    /// item's line must be above zero.
-    #[test]
-    fn the_sealed_table_has_its_defaults_and_the_old_key_is_renamed() {
-        let none = Config::from_toml("").unwrap().self_improve.sealed;
-        assert_eq!(none, SelfSealedConfig::default());
-        assert_eq!(
-            (
-                none.dir,
-                none.every_branch,
-                none.item_usd,
-                none.drift_every_days
-            ),
-            (None, false, 0.25, 7)
-        );
-        let t = Config::EXAMPLE_TOML;
-        for k in [
-            "# [self.sealed]",
-            "# every_branch = false",
-            "# item_usd = 0.25",
-            "# drift_every_days = 7",
-        ] {
-            assert!(t.contains(k), "the template names {k}");
-        }
+    fn the_sealed_keys_load_as_retired() {
         let c = Config::from_toml(
-            "[self.sealed]\nevery_branch = true\nitem_usd = 0.5\ndrift_every_days = 3\n",
+            "[self]\nsealed_dir = \"/srv/sealed\"\n[self.sealed]\ndir = \"/srv/sealed\"\n\
+             every_branch = true\nitem_usd = 0.5\ndrift_every_days = 3\n",
         )
-        .unwrap()
-        .self_improve
-        .sealed;
-        assert_eq!(
-            (c.every_branch, c.item_usd, c.drift_every_days),
-            (true, 0.5, 3)
-        );
-        assert!(Config::from_toml("[self.sealed]\nweekly = true\n").is_err());
-        let e = format!(
-            "{:#}",
-            Config::parse("[self]\nsealed_dir = \"/srv/sealed\"\n").unwrap_err()
-        );
-        assert!(
-            e.contains("`[self] sealed_dir` was renamed to `[self.sealed] dir`"),
-            "{e}"
-        );
-        for bad in ["0", "-1.0"] {
-            let e = format!(
-                "{:#}",
-                Config::parse(&format!(
-                    "[secrets]\nanthropic_api_key = \"op://v/i/f\"\n[self.sealed]\nitem_usd = {bad}\n"
-                ))
-                .unwrap_err()
-            );
-            assert!(e.contains("[self.sealed] item_usd must be above 0"), "{e}");
+        .unwrap();
+        let names: Vec<&str> = c.ignored_keys.iter().map(|i| i.name.as_str()).collect();
+        for k in [
+            "self.sealed_dir",
+            "self.sealed.dir",
+            "self.sealed.every_branch",
+            "self.sealed.item_usd",
+            "self.sealed.drift_every_days",
+        ] {
+            assert!(names.contains(&k), "{k} is named retired: {names:?}");
         }
+        assert_eq!(c.self_improve.sealed, SelfSealedConfig::default());
+        assert!(Config::from_toml("[self.sealed]\nweekly = true\n").is_err());
+        assert!(
+            !Config::EXAMPLE_TOML.contains("sealed"),
+            "the template names no sealed key"
+        );
     }
 
     /// The backlog's two keys default to one start and twenty open items,

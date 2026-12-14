@@ -321,9 +321,6 @@ ledger_kinds! {
     SelfMintValidated = "self.mint.validated",
     SelfMintDeployed = "self.mint.deployed",
     SelfMintRetired = "self.mint.retired",
-    SelfSealedScored = "self.sealed.scored",
-    SelfSealedChecked = "self.sealed.checked",
-    SelfSealedDrift = "self.sealed.drift",
     SelfExamRejected = "self.exam.rejected",
     SelfInstalled = "self.installed",
     SelfRootInstall = "self.root_install",
@@ -691,6 +688,10 @@ mod tests {
             "context.view_fallback",
             "recall.withheld",
             "glide.read",
+            // The sealed holdout sets' rows (issue 124: the sets are gone).
+            "self.sealed.scored",
+            "self.sealed.checked",
+            "self.sealed.drift",
         ] {
             let old = format!(
                 r#"{{"position":41,"at_unix_ms":1790000000041,"kind":"{kind}","session_id":"ses_00000000000000000000000000000041","turn_id":null,"data":{{"strategy":"transcript","by":"the CLI"}}}}"#

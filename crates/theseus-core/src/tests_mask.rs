@@ -1,7 +1,7 @@
 //! The light mask on a real `proc.run` (2026-12-05): since the gate reads no
 //! command line, what keeps a command from Theseus's own state is the mask its
 //! job's command is born under (`theseus_kernel::mask`). A command that names
-//! the floor, or the sealed holdout sets, runs at its posture and finds nothing
+//! the floor runs at its posture and finds nothing
 //! there; what it does not name works as at L0.
 
 use std::path::{Path, PathBuf};
@@ -17,31 +17,28 @@ use crate::{Config, Core};
 
 const OWN: &str = "OWN-FILE-CANARY-58e2";
 const STORE: &str = "STORE-CANARY-0b9d";
-const SEALED: &str = "SEALED-CANARY-a6f4";
 
 struct Rig {
     core: Arc<Core>,
     state: PathBuf,
-    sealed: PathBuf,
     _dir: tempfile::TempDir,
 }
 
-/// A core at `open` with a sealed holdout dir, whose model runs `command` once
-/// with `proc_run` and then says it is done.
-fn rig(command: impl FnOnce(&Path, &Path) -> String) -> Rig {
-    rig_with(|state, sealed| json!({ "command": command(state, sealed) }))
+/// A core at `open`, whose model runs `command` once with `proc_run` and then
+/// says it is done.
+fn rig(command: impl FnOnce(&Path) -> String) -> Rig {
+    rig_with(|state| json!({ "command": command(state) }))
 }
 
 /// [`rig`], the `proc_run` call's whole input given (a `cwd` with its command).
-fn rig_with(input: impl FnOnce(&Path, &Path) -> serde_json::Value) -> Rig {
+fn rig_with(input: impl FnOnce(&Path) -> serde_json::Value) -> Rig {
     let dir = tempfile::tempdir().unwrap();
     let base = dir.path().canonicalize().unwrap();
-    let (state, work, sealed) = (base.join("state"), base.join("work"), base.join("sealed"));
-    for d in [&state, &work, &sealed.join("core").join("fact")] {
+    let (state, work) = (base.join("state"), base.join("work"));
+    for d in [&state, &work] {
         std::fs::create_dir_all(d).unwrap();
     }
     std::fs::write(state.join(crate::project_context::USER_FILE), OWN).unwrap();
-    std::fs::write(sealed.join("core/fact/x.item"), SEALED).unwrap();
     let mut cfg = Config::example();
     cfg.server.state_dir = state.to_string_lossy().into_owned();
     cfg.tools.projects_dir = Some(work.to_string_lossy().into_owned());
@@ -49,11 +46,10 @@ fn rig_with(input: impl FnOnce(&Path, &Path) -> serde_json::Value) -> Rig {
     cfg.tools.proc_sync_secs = 10;
     cfg.policy.enforcement = Posture::Open;
     cfg.policy.tools.clear();
-    cfg.self_improve.sealed.dir = Some(sealed.to_string_lossy().into_owned());
     cfg.validate().unwrap();
     let store = Store::open(&state.join("store")).unwrap();
     std::fs::write(state.join("store").join("canary.txt"), STORE).unwrap();
-    let call = input(&state, &sealed);
+    let call = input(&state);
     let fake = Arc::new(FakeProvider::scripted(vec![
         Scripted::tools("", &[("t1", "proc_run", call)]),
         Scripted::text("Done."),
@@ -62,7 +58,6 @@ fn rig_with(input: impl FnOnce(&Path, &Path) -> serde_json::Value) -> Rig {
     Rig {
         core,
         state,
-        sealed,
         _dir: dir,
     }
 }
@@ -83,31 +78,28 @@ fn result(core: &Core, sid: &str) -> String {
     out[0].clone()
 }
 
-/// A command naming Theseus's own state and the sealed sets is not held (the
-/// gate reads no command line), and finds nothing: a hidden file reads empty
-/// and takes no write, a hidden directory lists nothing, the sealed sets
-/// neither read nor list. The command itself ran, and git with it.
+/// A command naming Theseus's own state is not held (the gate reads no
+/// command line), and finds nothing: a hidden file reads empty and takes no
+/// write, and a hidden directory lists nothing. The command itself ran, and git
+/// with it. (It named the sealed holdout sets too, until they went: issue 124.)
 #[tokio::test]
-async fn a_command_cannot_read_list_or_write_theseus_state_or_the_sealed_sets() {
-    let r = rig(|state, sealed| {
+async fn a_command_cannot_read_list_or_write_theseus_state() {
+    let r = rig(|state| {
         format!(
             "cat {own}; echo '[store]'; ls -A {st}; echo '[/store]'; cat {st}/canary.txt; \
-             echo '[sealed]'; ls -A {se}; echo '[/sealed]'; cat {se}/core/fact/x.item; \
-             find {se} -type f | wc -l; echo x >> {own} || echo refused-$((2+3)); \
+             echo x >> {own} || echo refused-$((2+3)); \
              git --version; echo the-$((1+1))-end",
             own = state.join(crate::project_context::USER_FILE).display(),
             st = state.join("store").display(),
-            se = sealed.display(),
         )
     });
     let res = crate::test_support::turn_in(&r.core, None, "run it").await;
     assert_eq!(res.awaiting_confirm, None, "nothing asks: {res:?}");
     let out = result(&r.core, &res.session_id);
-    for canary in [OWN, STORE, SEALED] {
+    for canary in [OWN, STORE] {
         assert!(!out.contains(canary), "{canary}: {out}");
     }
     assert!(out.contains("[store]\n[/store]\n"), "{out}");
-    assert!(out.contains("[sealed]\n[/sealed]\n"), "{out}");
     assert!(out.contains("refused-5"), "{out}");
     assert!(
         out.contains("the-2-end"),
@@ -118,7 +110,6 @@ async fn a_command_cannot_read_list_or_write_theseus_state_or_the_sealed_sets() 
         std::fs::read_to_string(r.state.join(crate::project_context::USER_FILE)).unwrap(),
         OWN
     );
-    assert!(r.sealed.join("core/fact/x.item").exists());
 }
 
 /// A stand-in home for [`a_command_cannot_read_the_agents_credentials`]: OpenClaw's home (its config and
@@ -255,7 +246,7 @@ fn agents_command(home: &Path, writes: bool) -> String {
 /// every canary, so the test is not empty.
 #[tokio::test]
 async fn a_command_cannot_read_the_agents_credentials() {
-    let r = rig(|state, _| {
+    let r = rig(|state| {
         let home = state.parent().unwrap().join("home");
         agents_home(&home);
         agents_command(&home, true)
@@ -291,7 +282,7 @@ async fn a_command_cannot_read_the_agents_credentials() {
         assert_eq!(std::fs::read_to_string(home.join(f)).unwrap(), text, "{f}");
     }
     // The control: a core whose mask does not name the stand-in home's credentials, the reads alone.
-    let c = rig(|state, _| {
+    let c = rig(|state| {
         let home = state.parent().unwrap().join("home");
         agents_home(&home);
         agents_command(&home, false)
@@ -319,7 +310,7 @@ async fn a_job_in_openclaws_workspace_starts_and_its_credentials_stay_unread() {
                 ../../.openclaw-1password-service-token 2>/dev/null; \
                 echo made > made.txt && cat made.txt; touch ../top.txt 2>/dev/null && echo made-top; \
                 echo the-$((2+3))-end";
-    let input = |state: &Path, _: &Path| {
+    let input = |state: &Path| {
         let home = state.parent().unwrap().join("home");
         agents_home(&home);
         json!({ "command": line, "cwd": home.join(".openclaw/workspace") })

@@ -4,7 +4,6 @@
 
 use std::collections::HashSet;
 use std::path::Path;
-use std::sync::Mutex;
 
 use futures_util::future::BoxFuture;
 
@@ -45,18 +44,6 @@ impl Reviewer for Stub {
     }
 }
 
-/// A sealed store in memory: what it was handed.
-#[derive(Default)]
-struct Vault(Mutex<Vec<(String, String, Vec<u8>)>>);
-
-impl SealedSink for Vault {
-    fn put(&self, set: &str, family: &str, bytes: &[u8]) -> Result<ItemId> {
-        let mut v = self.0.lock().unwrap();
-        v.push((set.into(), family.into(), bytes.to_vec()));
-        Ok(ItemId(format!("sealed-{}", v.len())))
-    }
-}
-
 fn plain(s: &str) -> String {
     s.to_string()
 }
@@ -76,13 +63,7 @@ fn rig() -> Rig {
     }
 }
 
-async fn pass(
-    r: &Rig,
-    reviewer: &dyn Reviewer,
-    sink: Option<&dyn SealedSink>,
-    room: u32,
-    raws: Vec<Raw>,
-) -> pass::PassReport {
+async fn pass(r: &Rig, reviewer: &dyn Reviewer, room: u32, raws: Vec<Raw>) -> pass::PassReport {
     let secrets = |s: &str| plain(s);
     let scrub = Scrub {
         secrets: &secrets,
@@ -92,7 +73,6 @@ async fn pass(
     let (allowed, record) = (|| true, |_: &pass::Outcome| {});
     let deps = Deps {
         reviewer,
-        sink,
         shelf: &r.shelf,
         key: &r.key,
         scrub: &scrub,
@@ -198,9 +178,11 @@ async fn an_unreviewed_item_does_not_count() {
         Err(anyhow::anyhow!("the reviewer is unreachable"))
     }));
     let raws: Vec<Raw> = (0..6).map(|n| raw(Family::FailedTask, n)).collect();
-    let rep = pass(&r, &down, Some(&Vault::default()), 10, raws.clone()).await;
+    let rep = pass(&r, &down, 10, raws.clone()).await;
+    let open = rep.outcomes.iter().filter(|o| !o.sealed).count() as u64;
+    assert!(open > 0, "some of the six are in the open half");
     assert_eq!(rep.counted(), 0);
-    assert_eq!(rep.unreviewed(), 6);
+    assert_eq!(rep.unreviewed(), open);
     assert!(r.shelf.items().is_empty(), "nothing is written unreviewed");
     assert!(files(r.dir.path()).is_empty());
 
@@ -211,8 +193,8 @@ async fn an_unreviewed_item_does_not_count() {
             ..fair("opus")
         })
     }));
-    let rep = pass(&r, &strict, Some(&Vault::default()), 10, raws.clone()).await;
-    assert_eq!((rep.counted(), rep.rejected()), (0, 6));
+    let rep = pass(&r, &strict, 10, raws.clone()).await;
+    assert_eq!((rep.counted(), rep.rejected()), (0, open));
     assert!(r.shelf.items().is_empty());
     let Fate::Rejected(why) = &rep.outcomes.iter().find(|o| !o.sealed).unwrap().fate else {
         panic!("an open item is rejected with its reason");
@@ -220,77 +202,19 @@ async fn an_unreviewed_item_does_not_count() {
     assert!(why.contains("trivially gamed") && why.contains("any reply naming the word passes"));
 
     let kind = Stub(Box::new(|_| Ok(fair("opus"))));
-    let rep = pass(&r, &kind, Some(&Vault::default()), 10, raws).await;
-    assert_eq!(rep.counted(), 6, "a fair review counts");
+    let rep = pass(&r, &kind, 10, raws).await;
+    assert_eq!(rep.counted(), open, "a fair review counts");
     assert_eq!(
         r.shelf.items().len(),
         rep.outcomes.iter().filter(|o| !o.sealed).count()
     );
 }
 
-/// A sealed item's bytes go to the sink alone: not the open dir, not an
-/// outcome, and not a rejection's reason, whatever the reviewer quoted.
+/// An item of the sealed half (meant for the sealed sets, which are gone:
+/// issue 124) is dropped with a count; it costs no review, and its text
+/// reaches no file and no outcome.
 #[tokio::test]
-async fn a_sealed_items_bytes_never_reach_the_open_dir_or_a_row() {
-    let r = rig();
-    let vault = Vault::default();
-    let raws: Vec<Raw> = (0..40)
-        .map(|n| Raw {
-            task: format!("Where should the marmalade{n} message run?"),
-            ..raw(Family::Correction, n)
-        })
-        .collect();
-    let counting = Stub(Box::new(|_| Ok(fair("opus"))));
-    let rep = pass(&r, &counting, Some(&vault), 100, raws.clone()).await;
-    let sealed: Vec<_> = rep.outcomes.iter().filter(|o| o.sealed).collect();
-    assert!(
-        !sealed.is_empty() && sealed.len() < 40,
-        "both halves are used"
-    );
-    assert_eq!(vault.0.lock().unwrap().len(), sealed.len());
-    assert!(
-        sealed.iter().all(|o| o.task.is_none()),
-        "a sealed outcome names no text"
-    );
-    let open_text: String = files(r.dir.path()).into_iter().map(|(_, b)| b).collect();
-    for (set, family, bytes) in vault.0.lock().unwrap().iter() {
-        assert_eq!(
-            (set.as_str(), family.as_str()),
-            ("self-exams-test", "self_correction")
-        );
-        let item: Item = serde_json::from_slice(bytes).unwrap();
-        assert!(
-            !open_text.contains(&item.task),
-            "sealed text in the open dir"
-        );
-        assert!(
-            !format!("{rep:?}").contains(&item.task),
-            "sealed text in the report"
-        );
-    }
-
-    // A rejection of a sealed item gives the failed questions, not the
-    // reviewer's words, which may quote the item.
-    let quoting = Stub(Box::new(|i| {
-        Ok(Verdict {
-            answer_right: false,
-            reason: format!("the answer to {:?} is wrong", i.task),
-            ..fair("opus")
-        })
-    }));
-    let rep = pass(&rig(), &quoting, Some(&vault), 100, raws).await;
-    for o in &rep.outcomes {
-        let Fate::Rejected(why) = &o.fate else {
-            panic!("{o:?}")
-        };
-        assert_eq!(why.contains("marmalade"), !o.sealed, "{o:?}");
-    }
-}
-
-/// With no sealed store, a sealed item is held and dropped with a count; it
-/// costs no review and reaches no file.
-#[tokio::test]
-async fn a_sealed_item_without_a_store_is_dropped_and_counted() {
+async fn a_sealed_half_item_is_dropped_and_counted() {
     let r = rig();
     let reviews = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
     let seen = reviews.clone();
@@ -298,8 +222,13 @@ async fn a_sealed_item_without_a_store_is_dropped_and_counted() {
         seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         Ok(fair("opus"))
     }));
-    let raws: Vec<Raw> = (0..40).map(|n| raw(Family::OverBudget, n)).collect();
-    let rep = pass(&r, &counted_reviews, None, 100, raws).await;
+    let raws: Vec<Raw> = (0..40)
+        .map(|n| Raw {
+            task: format!("Where should the marmalade{n} message run?"),
+            ..raw(Family::OverBudget, n)
+        })
+        .collect();
+    let rep = pass(&r, &counted_reviews, 100, raws.clone()).await;
     let (open, sealed) = (
         rep.outcomes.iter().filter(|o| !o.sealed).count() as u64,
         rep.sealed_dropped(),
@@ -311,6 +240,30 @@ async fn a_sealed_item_without_a_store_is_dropped_and_counted() {
         "a dropped item is not reviewed"
     );
     assert_eq!(r.shelf.items().len() as u64, open);
+    let dropped: Vec<_> = rep.outcomes.iter().filter(|o| o.sealed).collect();
+    assert!(dropped
+        .iter()
+        .all(|o| o.task.is_none() && o.fate == Fate::Dropped));
+    let open_text: String = files(r.dir.path()).into_iter().map(|(_, b)| b).collect();
+    for raw in &raws {
+        let item = Item::scrubbed(
+            raw,
+            &Scrub {
+                secrets: &|s: &str| plain(s),
+                names: &[],
+            },
+        );
+        if dropped.iter().any(|o| o.id == item.id) {
+            assert!(
+                !open_text.contains(&item.task),
+                "a dropped item's text in the open dir"
+            );
+            assert!(
+                !format!("{rep:?}").contains(&item.task),
+                "a dropped item's text in the report"
+            );
+        }
+    }
 }
 
 /// The cap bounds the reviews a day: the rest wait, counted as capped.
@@ -319,12 +272,12 @@ async fn the_day_cap_bounds_the_reviews() {
     let r = rig();
     let reviewer = Stub(Box::new(|_| Ok(fair("opus"))));
     let raws: Vec<Raw> = (0..30).map(|n| raw(Family::WrongLabel, n)).collect();
-    let rep = pass(&r, &reviewer, Some(&Vault::default()), 3, raws).await;
+    let rep = pass(&r, &reviewer, 3, raws).await;
     let reviewed = rep.counted() + rep.rejected() + rep.unreviewed();
     assert_eq!(reviewed, 3);
-    assert_eq!(rep.capped, 30 - 3);
+    assert_eq!(rep.capped + reviewed + rep.sealed_dropped(), 30);
     assert_eq!(
-        pass(&r, &reviewer, None, 0, vec![raw(Family::WrongLabel, 99)])
+        pass(&r, &reviewer, 0, vec![raw(Family::WrongLabel, 99)])
             .await
             .counted(),
         0
@@ -347,7 +300,6 @@ async fn a_closed_gate_stops_the_pass_between_reviews() {
     let record = |_: &pass::Outcome| {};
     let deps = Deps {
         reviewer: &reviewer,
-        sink: Some(&Vault::default()),
         shelf: &r.shelf,
         key: &r.key,
         scrub: &scrub,

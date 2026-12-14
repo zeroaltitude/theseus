@@ -22,7 +22,6 @@ pub const RENAMED: &[(&str, &str)] = &[
     ("model.cache_ttl", "cache.ttl"),
     ("watches", "watch_for"),
     ("routing.data.private_topics", "privacy.sensitive_names"),
-    ("self.sealed_dir", "self.sealed.dir"),
     ("content.enabled", "content_based_security.session_flags"),
     ("content.injection", "content_based_security.injection"),
     ("content.wait_ms", "content_based_security.wait_ms"),
@@ -177,10 +176,6 @@ mod tests {
         (
             "[routing.data]\nprivate_topics = [\"Acme\"]\n",
             "`[routing.data] private_topics` was renamed to `[privacy] sensitive_names`",
-        ),
-        (
-            "[self]\nsealed_dir = \"/srv/theseus-sealed\"\n",
-            "`[self] sealed_dir` was renamed to `[self.sealed] dir`",
         ),
         (
             "[content]\nenabled = false\n",

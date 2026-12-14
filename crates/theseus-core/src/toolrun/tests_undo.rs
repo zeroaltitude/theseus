@@ -3,8 +3,8 @@
 //! the order runs and no card is made; one it calls `irreversible_final` has
 //! the decision the order RETURNED raised to `approve`, in `auto` mode, where
 //! `Layer::Mode` would have lowered a raise made inside the ladder; a
-//! `reversible` call runs exactly as it did before; and a call the sealed
-//! holdout refuses is never sent to Jev at all.
+//! `reversible` call runs exactly as it did before; and a call the place
+//! refuses outright is never sent to Jev at all.
 //!
 //! The negative ("no `undo.v1` request") is asserted beside the positive
 //! ("exactly one"), read off `FakeJev::seen`, so neither can pass against a
@@ -53,8 +53,13 @@ struct Rig {
     /// The file the scripted call overwrites.
     target: PathBuf,
     jev: FakeJev,
+    /// Its sessions speak in a shared place (a DM of someone not the owner).
+    shared: bool,
     _dir: tempfile::TempDir,
 }
+
+/// Someone who is not the owner: a DM of theirs is a shared place.
+const SOMEONE: u64 = 222_222_222_222_222_222;
 
 /// A Jev that answers `verdict` at `confidence`, and names `move_aside` as
 /// the shape.
@@ -83,10 +88,10 @@ fn says(verdict: &str, confidence: f64) -> FakeJev {
 /// scripted `fs.write` overwrites exists before the core is built, because
 /// the probe reads the real tree.
 ///
-/// `sealed` puts the target inside `[self.sealed] dir`, which refuses the
-/// call outright: that is the egress test's arrangement.
-fn rig(verdict: &str, confidence: f64, sealed: bool, tweak: impl FnOnce(&mut Config)) -> Rig {
-    rig_scripted(verdict, confidence, sealed, tweak, script)
+/// `shared` puts its sessions in a shared place, which refuses the `fs.write`
+/// outright: that is the egress test's arrangement.
+fn rig(verdict: &str, confidence: f64, shared: bool, tweak: impl FnOnce(&mut Config)) -> Rig {
+    rig_scripted(verdict, confidence, shared, tweak, script)
 }
 
 /// The rig with a script of its own: the override's round trip needs two
@@ -94,18 +99,18 @@ fn rig(verdict: &str, confidence: f64, sealed: bool, tweak: impl FnOnce(&mut Con
 fn rig_scripted(
     verdict: &str,
     confidence: f64,
-    sealed: bool,
+    shared: bool,
     tweak: impl FnOnce(&mut Config),
     script: impl FnOnce(&Path) -> Vec<Scripted>,
 ) -> Rig {
-    rig_launched(verdict, confidence, sealed, tweak, script, None)
+    rig_launched(verdict, confidence, shared, tweak, script, None)
 }
 
 /// [`rig_scripted`] with a job launcher of the test's own (one that keeps what each job was given).
 fn rig_launched(
     verdict: &str,
     confidence: f64,
-    sealed: bool,
+    shared: bool,
     tweak: impl FnOnce(&mut Config),
     script: impl FnOnce(&Path) -> Vec<Scripted>,
     launcher: Option<Arc<dyn crate::toolrun::JobLauncher>>,
@@ -114,14 +119,11 @@ fn rig_launched(
     let jev = says(verdict, confidence);
     let dir = crate::scratch::tempdir();
     let base = dir.path().canonicalize().unwrap();
-    let (state, work, holdout) = (base.join("state"), base.join("work"), base.join("sealed"));
-    for d in [&state, &work, &holdout] {
+    let (state, work) = (base.join("state"), base.join("work"));
+    for d in [&state, &work] {
         std::fs::create_dir_all(d).unwrap();
     }
-    let target = match sealed {
-        true => holdout.join("holdout.txt"),
-        false => work.join("notes.txt"),
-    };
+    let target = work.join("notes.txt");
     std::fs::write(&target, WAS).unwrap();
 
     let mut cfg = Config::example();
@@ -129,8 +131,6 @@ fn rig_launched(
     cfg.tools.projects_dir = Some(work.to_string_lossy().into_owned());
     cfg.tools.roots = vec![];
     cfg.policy.enforcement = Posture::Open;
-    // The sealed set sits outside every root, which the loader requires.
-    cfg.self_improve.sealed.dir = Some(holdout.to_string_lossy().into_owned());
     cfg.judge.enabled = true;
     cfg.judge.api_base = jev.base();
     cfg.judge.connect_secs = 1;
@@ -163,6 +163,7 @@ fn rig_launched(
         core,
         target,
         jev,
+        shared,
         _dir: dir,
     }
 }
@@ -186,6 +187,10 @@ impl Rig {
     fn session(&self) -> String {
         let r = SessionRecord::new(SessionKind::Conversation, None);
         self.core.store.put_session(&r.session_id, &r).unwrap();
+        if self.shared {
+            let place = format!("dm:{SOMEONE}");
+            self.core.outbox.bind_place(&place, &r.session_id).unwrap();
+        }
         r.session_id
     }
 
@@ -542,23 +547,26 @@ async fn a_raise_names_where_the_call_goes_on_the_card() {
 }
 
 /// 0d sits AFTER the outright refusals (`p5kln-p0-judge-egress`): a call the
-/// sealed holdout refuses has its content, its paths and the bytes it was
-/// about to write refused before anything reaches a model. The positive
-/// count is in the tests above; without one an empty set would pass this.
+/// place refuses (a shared place's, since the sealed holdout's went in issue
+/// 124) has its content, its paths and the bytes it was about to write
+/// refused before anything reaches a model. The positive count is in the
+/// tests above; without one an empty set would pass this.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_call_the_sealed_holdout_refuses_is_never_sent_to_jev() {
+async fn a_call_the_place_refuses_is_never_sent_to_jev() {
     let r = rig(RESHAPEABLE, 0.96, true, |_| {});
     let sid = r.session();
+    assert_eq!(
+        r.core.runner.class_of(&sid),
+        crate::places::PlaceClass::Shared
+    );
     r.turn(&sid).await;
 
     let results = r.results(&sid);
     assert_eq!(results.len(), 1, "{results:?}");
     assert!(results[0].1.starts_with("Not run: "), "{:?}", results[0]);
     assert!(
-        results[0]
-            .1
-            .contains("the sealed holdout set is out of reach"),
-        "the sealed holdout refused it, not some other rule: {:?}",
+        results[0].1.contains("is not offered in a shared place"),
+        "the place refused it, not some other rule: {:?}",
         results[0].1
     );
     assert!(
@@ -1279,8 +1287,8 @@ fn repo_rig(
     let jev = says(verdict, confidence);
     let dir = crate::scratch::tempdir();
     let base = dir.path().canonicalize().unwrap();
-    let (state, work, holdout) = (base.join("state"), base.join("work"), base.join("sealed"));
-    for d in [&state, &work, &holdout] {
+    let (state, work) = (base.join("state"), base.join("work"));
+    for d in [&state, &work] {
         std::fs::create_dir_all(d).unwrap();
     }
     // A hermetic repository: none of the operator's git configuration, and
@@ -1315,7 +1323,6 @@ fn repo_rig(
     cfg.tools.projects_dir = Some(work.to_string_lossy().into_owned());
     cfg.tools.roots = vec![];
     cfg.policy.enforcement = Posture::Open;
-    cfg.self_improve.sealed.dir = Some(holdout.to_string_lossy().into_owned());
     cfg.judge.enabled = true;
     cfg.judge.api_base = jev.base();
     cfg.judge.connect_secs = 1;
@@ -1340,6 +1347,7 @@ fn repo_rig(
         core,
         target,
         jev,
+        shared: false,
         _dir: dir,
     }
 }

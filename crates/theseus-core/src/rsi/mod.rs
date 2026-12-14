@@ -77,7 +77,6 @@ pub mod reach;
 pub mod rerun;
 pub mod revert;
 pub(crate) mod roles;
-pub mod sealed;
 pub mod stray;
 mod switch;
 #[cfg(test)]
@@ -294,7 +293,6 @@ pub fn state(ctx: &Ctx<'_>) -> SelfState {
         gate: g.name().into(),
         day_spent_usd: None,
         day_line_usd: None,
-        sealed: None,
     }
 }
 

@@ -1,7 +1,7 @@
 //! The paths the gate guards and no L1 view shows: the workspace's roots and
-//! the floor (Theseus's own state, the vault's token, and the sealed holdout
-//! sets). Moved out of `toolrun.rs` to make room for the sealed dir's line
-//! (theseus-pw1q.5). While `[self]` builds (theseus-pw1q.8), the self trees
+//! the floor (Theseus's own state, the vault's token). Moved out of
+//! `toolrun.rs` (theseus-pw1q.5, for the sealed holdout sets' line, which went
+//! with the sets in issue 124). While `[self]` builds (theseus-pw1q.8), the self trees
 //! join the roots, so a self session's file tools edit its tree
 //! (`crate::rsi::pr::trees_root`).
 //!
@@ -285,11 +285,6 @@ fn base_paths(cfg: &crate::Config) -> (Vec<PathBuf>, Vec<PathBuf>) {
         .chain(&cfg.config_file)
     {
         floor_paths.push(canon_path(f.clone()));
-    }
-    // The sealed holdout sets (theseus-pw1q.5): no L1 view shows them
-    // either, whatever binds them.
-    if let Some(s) = crate::rsi::sealed::guard_of(cfg) {
-        floor_paths.extend(s.paths().iter().cloned());
     }
     // The owner's second proof (issue 22): the authenticator's secret, in a
     // file of its own in the state dir, and the file it is written beside

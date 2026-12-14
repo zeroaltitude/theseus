@@ -107,7 +107,6 @@ pub mod rsi_pipeline;
 pub mod rsi_pr;
 pub mod rsi_revert;
 pub mod rsi_run;
-pub mod rsi_sealed;
 pub mod sandbox;
 pub mod signing;
 pub mod situation;
@@ -587,10 +586,6 @@ facts![
     rsi_budget::BudgetReserved<'static>,
     rsi_budget::BudgetSettled<'static>,
     rsi_budget::BudgetStopped<'static>,
-    rsi_sealed::SelfExamCounted<'static>,
-    rsi_sealed::SelfSealedScored<'static>,
-    rsi_sealed::SelfSealedChecked<'static>,
-    rsi_sealed::SelfSealedDrift<'static>,
     rsi_backlog::BacklogFiled,
     rsi_backlog::BacklogRanked,
     rsi_backlog::BacklogStarted,

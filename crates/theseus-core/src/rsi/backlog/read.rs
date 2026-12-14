@@ -40,7 +40,6 @@ const KINDS: &[&str] = &[
     "approval.refused",
     "secrets.failed",
     "mcp.failed",
-    "self.sealed.drift",
     "self.base.red",
     // A gate's recorded flakes (issue 112, `flaky`).
     "self.branch.built",
@@ -591,7 +590,6 @@ pub fn of_row(pos: u64, row: &LedgerRow) -> Option<Obs> {
             o.title = format!("Approvals refused for {a}");
             o.note = format!("{a} refused for {}", word(&d["who"]));
         }
-        "self.sealed.drift" => of_drift(&mut o, d),
         "self.base.red" => return super::base_red::of_row(o, row),
         "secrets.failed" | "mcp.failed" => {
             o.key = kind.into();
@@ -604,8 +602,6 @@ pub fn of_row(pos: u64, row: &LedgerRow) -> Option<Obs> {
     Some(o)
 }
 
-/// The installed main fell below the sealed baseline in a family
-/// (theseus-pw1q.21.7); the row holds counts and a family's name, never text.
 /// The titles are the owner's plain words, not the ledger's labels (the
 /// owner, 2026-10-22: "Harness tool calls failing", not "Calls from harness
 /// fail"; theseus-jsdj5). `plain_title` reads an item filed under the old
@@ -694,19 +690,6 @@ pub(crate) fn plain_title(title: &str) -> String {
         return errors_from(p, c);
     }
     title.to_string()
-}
-
-fn of_drift(o: &mut Obs, d: &Value) {
-    let fam = d["family"]
-        .as_str()
-        .map_or_else(|| "_total".into(), |f| word(&Value::from(f)));
-    o.key = format!("sealed.drift:{fam}");
-    o.title = format!("The sealed score drifted down in {fam}");
-    o.note = format!(
-        "{} of {} items, from {}",
-        d["after"], d["items"], d["before"]
-    );
-    o.work = 3;
 }
 
 /// What a wrong label says beyond its judgment's id, for its observation's note: the

@@ -566,7 +566,6 @@ mod tests {
             "server.state_dir",
             "mcp_server.port",
             "self.mode",
-            "self.sealed",
             "self.budget.usd",
             "kernel.daily_spend_ceiling_usd",
             "kernel.spend_limit_usd",

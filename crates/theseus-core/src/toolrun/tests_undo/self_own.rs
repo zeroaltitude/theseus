@@ -453,9 +453,7 @@ async fn a_removal_aimed_outside_its_own_places_is_held() {
         r.turn(&sid).await;
         assert!(r.was_held(&sid), "{what}: {:?}", r.results(&sid));
         assert!(
-            r.target.exists()
-                && built_in_scratch(&r.target).exists()
-                && base(&r.target).join("sealed").exists(),
+            r.target.exists() && built_in_scratch(&r.target).exists(),
             "{what}: nothing went"
         );
     }
@@ -593,36 +591,6 @@ async fn a_link_inside_its_tree_is_removed_as_a_link_and_not_followed() {
         "the link went"
     );
     assert!(r.target.exists(), "what it pointed at did not");
-}
-
-/// The sealed set is out of reach of every job (ruling E6, 2026-12-05): a command that only NAMES it
-/// is no longer refused by its words, since no security decision reads a command line, and is judged
-/// as any removal; when it runs, its shell child is masked from the set (the floor lists it), so it
-/// removes nothing there. A call GIVEN the set as a path is still refused before anything is asked
-/// (`rsi::sealed::tests_reach`).
-#[tokio::test(flavor = "multi_thread")]
-async fn a_command_naming_the_sealed_set_runs_masked_from_it() {
-    let (r, sid) = drive_says(
-        REVERSIBLE,
-        "self",
-        "proc_run",
-        |t| rm_argv("-rf", base(t).join("sealed")),
-        nothing,
-    );
-    let sealed = base(&r.target).join("sealed");
-    std::fs::write(sealed.join("x.item"), WAS).unwrap();
-    r.turn(&sid).await;
-    let results = r.results(&sid);
-    assert!(!r.was_held(&sid), "judged as any removal: {results:?}");
-    assert!(
-        !results.iter().any(|(s, _, _)| s == "Declined"),
-        "not refused by its words: {results:?}"
-    );
-    let jobs = jobs_of(&sid);
-    let job = jobs.last().expect("it ran");
-    let hide = &job.mask.as_ref().expect("an L0 shell child is masked").hide;
-    assert!(hide.contains(&sealed), "{hide:?}");
-    assert_eq!(read(sealed.join("x.item")), WAS, "the set is untouched");
 }
 
 /// A scratch is the session's that registered it. A self session with none, a session that is not a

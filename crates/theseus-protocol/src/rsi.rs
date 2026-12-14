@@ -138,34 +138,6 @@ pub const SELF_ROWS: &[SelfRowKind] = &[
         doc: "The owner's veto: a join reverted by the owner's word.",
     },
     SelfRowKind {
-        name: "self.sealed.scored",
-        fields: &[
-            "set", "branch", "head", "items", "passed", "failed", "errors", "rate", "cost_usd",
-            "families", "failures",
-        ],
-        doc: "A sealed set scored against a candidate's build (theseus-pw1q.21.5): counts, rates \
-              per family, the model relay's metered cost, and an opaque id per failure; never an \
-              item, a reply or a task's text.",
-    },
-    SelfRowKind {
-        name: "self.sealed.checked",
-        fields: &[
-            "branch", "head", "outcome", "before", "after", "total", "cached", "holds", "reported",
-            "broken",
-        ],
-        doc: "A self branch's sealed check before its merge (theseus-pw1q.21.7): passed, held, or \
-              skipped with its reason; the sealed score as `sealed 38/40 → 39/40`, the losses, and \
-              the opaque ids of the items that newly fail; never an item.",
-    },
-    SelfRowKind {
-        name: "self.sealed.drift",
-        fields: &["set", "family", "before", "after", "items", "baseline"],
-        doc:
-            "The weekly drift check (theseus-pw1q.21.7): the installed main scored worse than the \
-              first score after switch-on, in a family or a set's total. One row each; the backlog \
-              files one `sealed.drift:<family>` cause. Nothing is reverted.",
-    },
-    SelfRowKind {
         name: "self.exam.counted",
         fields: &["item", "family", "sealed", "reviewer"],
         doc: "An exam item counted after its independent review; a sealed one names no text.",
@@ -441,11 +413,6 @@ pub struct SelfState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub day_line_usd: Option<f64>,
-    /// The sealed holdout sets (theseus-pw1q.5): present when `[self.sealed]
-    /// dir` is set, as counts only.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
-    pub sealed: Option<SealedState>,
 }
 
 /// `self.halt`'s params. Anyone who may speak to the daemon may halt.
@@ -604,17 +571,6 @@ pub struct SelfBranchSpend {
     /// It stopped at its line.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub stopped: bool,
-}
-
-// sealed-holdouts (theseus-pw1q.5): health's view of the sealed sets.
-
-/// `[self.sealed] dir` is set: how many items each sealed set holds. Counts
-/// only: an item's text, its id and its family never ride the wire.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-pub struct SealedState {
-    /// Items per set, by the set's name.
-    pub sets: std::collections::BTreeMap<String, u64>,
 }
 
 // ---- the backlog (self-backlog, theseus-pw1q.7) ----

@@ -18,10 +18,10 @@
 //!   record made once, never chosen by the writer) puts it in the open half
 //!   or the sealed half, so the split is stable and the writer cannot steer an
 //!   item. The open half is written to `<state>/self/exams/open/<family>/`
-//!   (`shelf.rs`). The sealed half goes through a [`SealedSink`], the
-//!   sealed store when `[self.sealed] dir` is set; with none, a sealed item
-//!   is held in memory for the pass and dropped with a count, never written
-//!   where Theseus can read.
+//!   (`shelf.rs`). The sealed half was meant for the sealed holdout sets,
+//!   which were never written and are gone (issue 124): an item of it is
+//!   dropped unreviewed with a count, as it always was, never written where
+//!   Theseus can read.
 //! - **The review** (`review.rs`): an item counts only after a reviewer on
 //!   another model says it is fair ([`Verdict`]): it tests the behaviour and
 //!   not the wording, its expected answer is right, and it is not trivially
@@ -292,14 +292,6 @@ pub fn half(key: &SplitKey, family: Family, id: &ItemId) -> Half {
     } else {
         Half::Sealed
     }
-}
-
-/// Where sealed items go: `rsi::sealed::put`'s shape, which the sealed
-/// store implements (`pass.rs`). With no sealed store a sealed item is
-/// dropped with a count.
-pub trait SealedSink: Send + Sync {
-    /// Keep `bytes` in `set` under `family`; the id it was kept as.
-    fn put(&self, set: &str, family: &str, bytes: &[u8]) -> Result<ItemId>;
 }
 
 /// The reviewer's three questions, and its words.

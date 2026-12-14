@@ -402,65 +402,6 @@ fn acting_with(edit: impl FnOnce(&mut crate::Config)) -> Arc<Core> {
     c
 }
 
-/// With a sealed store, the sealed half is reviewed and kept there under
-/// the store's own id, never in the open dir (a join fix with
-/// theseus-pw1q.5); a regex check, which the store's scorer cannot read, is
-/// refused at its put and the item is left uncounted.
-#[tokio::test]
-async fn a_sealed_store_keeps_the_sealed_half() {
-    let sealed = tempfile::tempdir().unwrap();
-    let dir = sealed.path().canonicalize().unwrap().display().to_string();
-    let c = acting_with(|cfg| cfg.self_improve.sealed.dir = Some(dir));
-    let now = theseus_protocol::now_unix_ms();
-    seed(&c, now);
-    let now = theseus_protocol::now_unix_ms();
-    let raws = c.exam_raws(now - DAY, now, now).unwrap();
-    let plain = |s: &str| s.to_string();
-    let scrub = Scrub {
-        secrets: &plain,
-        names: &[],
-    };
-    let regex = |f: Family| {
-        raws.iter()
-            .find(|r| r.family == f)
-            .is_some_and(|r| r.check.contains(" /"))
-    };
-    // A key that seals at least one item the store can take, and opens one.
-    let key = (0..=255u8)
-        .map(|b| SplitKey([b; 32]))
-        .find(|k| {
-            let side = |r: &Raw| half(k, r.family, &Item::scrubbed(r, &scrub).id);
-            raws.iter()
-                .any(|r| side(r) == Half::Sealed && !regex(r.family))
-                && raws.iter().any(|r| side(r) == Half::Open)
-        })
-        .expect("some key seals a plain item");
-    c.store
-        .put_meta(KEY_META, &json!({"key": key.hex()}))
-        .unwrap();
-    let reviewer = Kind(Mutex::new(Vec::new()));
-    let rep = c.self_exams_pass(now, &reviewer).await.unwrap().unwrap();
-    assert_eq!(rep.candidates, 4, "{rep:?}");
-    assert_eq!(
-        reviewer.0.lock().unwrap().len(),
-        4,
-        "both halves are reviewed"
-    );
-    assert_eq!(rep.sealed_dropped(), 0);
-    let kept = rep
-        .outcomes
-        .iter()
-        .filter(|o| o.sealed && !regex(o.family))
-        .count();
-    assert!(kept > 0);
-    let held: u64 = c.sealed().unwrap().counts().values().sum();
-    assert_eq!(held as usize, kept, "{rep:?}");
-    let open = rep.outcomes.iter().filter(|o| !o.sealed).count();
-    assert_eq!(count(&c, "self.exam.counted"), open + kept);
-    let shelved = crate::rsi::exams::Shelf::new(&c.cfg.state_dir()).items();
-    assert_eq!(shelved.len(), open, "no sealed item in the open dir");
-}
-
 /// A review is a self step: it holds on the self budget's day line and is
 /// settled there, and a line that is spent stops it before the reviewer is
 /// asked (a join fix with theseus-pw1q.3).

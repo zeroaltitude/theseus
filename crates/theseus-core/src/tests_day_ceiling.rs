@@ -595,8 +595,9 @@ fn every_fact_row_that_carries_dollars_is_counted_by_the_day_or_says_why_not() {
     /// The ledger kinds the walk finds today: one per `impl Fact` whose row
     /// names `"cost_usd"`. Raise it with a new priced row; a walk that finds
     /// fewer has read less than it did. (19 until the cut removed compaction's
-    /// `context.compacted` row, issue 44.)
-    const FOUND: usize = 18;
+    /// `context.compacted` row, issue 44; 18 until the sealed holdout sets'
+    /// `self.sealed.scored` went with them, issue 124.)
+    const FOUND: usize = 17;
     const NOT_SPEND_KINDS: &[(&str, &str)] = &[
         ("provider.call", "its call is an action row, counted as action.succeeded"),
         ("provider.cut", "its call is an action row, counted as action.failed"),
@@ -611,7 +612,6 @@ fn every_fact_row_that_carries_dollars_is_counted_by_the_day_or_says_why_not() {
         ("self.joined", "a self session's model calls are its own action rows (undecided)"),
         ("self.branch.built", "a self session's model calls are its own action rows (undecided)"),
         ("self.exam.counted", "a self session's model calls are its own action rows (undecided)"),
-        ("self.sealed.scored", "metered by the model relay, not a day-ceiling row (undecided)"),
     ];
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/fact");
     let mut found = Vec::new();

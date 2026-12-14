@@ -30,7 +30,8 @@ pub enum Rule {
     D3,
     /// Minting a tool.
     D4,
-    /// Sealing an item.
+    /// Sealing an item: the sealed sets are gone (issue 124), the row stays in
+    /// the spending table (`EXEMPT`).
     D5,
     /// Initiative, per day.
     D6,
@@ -223,6 +224,10 @@ pub const EXEMPT: &[(Rule, &str)] = &[
         Rule::D17,
         "the thread importer it bounded is gone (2026-11-21): nothing spends under it, so nothing stops",
     ),
+    (
+        Rule::D5,
+        "the sealed holdout sets it bounded are gone (issue 124): nothing spends under it, so nothing stops",
+    ),
 ];
 
 impl Rule {
@@ -232,7 +237,7 @@ impl Rule {
     /// 100, the owner: "async, timed, scheduled" vs conversational). A session's hard stop (A4), an
     /// operator's own replay (D11), an audit he may have started (D12), the card job, which also runs
     /// for his own `card.propose` (D16; review 2's B3: its notice cannot tell the two apart yet), and
-    /// the AWS month (F1), which stops AWS work for everything, stay Alerts in his DM. D13 and D17
+    /// the AWS month (F1), which stops AWS work for everything, stay Alerts in his DM. D5, D13 and D17
     /// notify from nowhere.
     pub fn background(self) -> bool {
         matches!(
@@ -538,10 +543,9 @@ mod tests {
     /// What it does not prove: that the call is reached. Removing the *call* to
     /// a function that holds the `notify_rule` call, and keeping the function,
     /// leaves this test green (the compiler says only `dead_code`); a planted
-    /// revert like that was caught by the behaviour test alone. Three rules
+    /// revert like that was caught by the behaviour test alone. Two rules
     /// have a behaviour test that reads the staged post and asserts its text:
-    /// F1 (`aws::month_warn::tests`), D5 (`rsi::sealed::tests_relay`, the
-    /// item's line tells the owner once) and A4 (`tests_money`); D14 and D15
+    /// F1 (`aws::month_warn::tests`) and A4 (`tests_money`); D14 and D15
     /// are read by `tests_routines::a_skipped_run_names_d14_for_a_routine_and_d15_for_a_review`.
     /// The other rules rest on this census alone.
     #[test]

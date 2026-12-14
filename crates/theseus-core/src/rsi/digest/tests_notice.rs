@@ -1,8 +1,9 @@
 //! The morning notice's text (theseus-pw1q.21.8), from planted ledger rows
 //! of a night: a fix, a flow made, a tool retired, a card for the owner. The
 //! golden is the notice; the rules are asserted beside it: no "in progress",
-//! each line with its numbers and its undo, the totals the ledger's, no
-//! sealed id or item text, bench-born labelled, nothing to say, no post.
+//! each line with its numbers and its undo, the totals the ledger's, an old
+//! sealed check's row read by nothing, bench-born labelled, nothing to say, no
+//! post.
 
 use std::collections::BTreeSet;
 
@@ -39,6 +40,7 @@ fn night() -> Vec<LedgerRow> {
             json!({"branch": "self/2026-10-18-lsp-timeout", "head": "h1", "reviewer": "fable (claude-fable-5-2)",
                    "verdict": "accept", "planted_revert": "failed"}),
         ),
+        // A row an older build wrote: the sealed sets are gone (issue 124), and nothing shows it.
         row(
             "self.sealed.checked",
             t1,
@@ -108,7 +110,7 @@ fn the_notice_of_a_night_golden() {
          \n\
          Fixed\n\
          • self/2026-10-18-lsp-timeout: an LSP call past its 20 s budget now fails fast with a reason.\n  \
-         Gate green in L1 · review (fable) ✔, planted revert failed the new tests · sealed 38/40 → 39/40 · joined 4a1c, installed {}\n  \
+         Gate green in L1 · review (fable) ✔, planted revert failed the new tests · joined 4a1c, installed {}\n  \
          undo: theseus self revert 4a1c9e0b77\n\
          \n\
          Made\n\
@@ -155,9 +157,9 @@ fn every_line_carries_its_undo_and_nothing_is_in_progress() {
     assert!(text.contains("theseus self backlog show 7"));
     // The footer is the ledger's.
     assert!(text.ends_with("Filed 3 · updated 2 · dropped 0 — \"halt self\" stops everything"));
-    // Nothing of a sealed set but its score line: no id reaches the text.
+    // Nothing of an older build's sealed check reaches the text (issue 124).
     assert!(!text.contains("opaque-item-ab12"), "{text}");
-    assert!(text.contains("sealed 38/40 → 39/40"));
+    assert!(!text.contains("sealed"), "{text}");
 }
 
 /// A Rust mint's join is told as made, not fixed; a bench-born tool says so;

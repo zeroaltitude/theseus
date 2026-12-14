@@ -65,8 +65,8 @@ struct Rig {
 }
 
 impl Rig {
-    /// A repo with a store and a sealed set inside it (a view that hid
-    /// nothing would show both), a tree and a build tree beside it, and the
+    /// A repo with a store inside it (a view that hid nothing would show
+    /// it), a tree and a build tree beside it, and the
     /// daemon's own sandbox over the floor those make.
     fn new() -> Self {
         Self::on(None)
@@ -106,7 +106,6 @@ impl Rig {
         let repo = p("repo");
         for (path, body) in [
             ("repo/state/store/data", "STORE-SECRET"),
-            ("repo/sealed/item", "SEALED-SECRET"),
             ("repo/control", "control"),
         ] {
             std::fs::create_dir_all(p(path).parent().unwrap()).unwrap();
@@ -138,7 +137,6 @@ impl Rig {
         }
         .to_string_lossy()
         .into_owned();
-        cfg.self_improve.sealed.dir = Some(p("repo/sealed").to_string_lossy().into_owned());
         if building {
             cfg.self_improve.mode = theseus_protocol::rsi::SelfMode::Act;
             cfg.self_improve.repo = Some(repo.to_string_lossy().into_owned());
@@ -484,7 +482,7 @@ fn a_builders_core_test_build_completes_in_its_folder_and_is_reused() {
         .unwrap();
     assert!(cloned.success(), "cloning {src}");
     let f = r.folder();
-    // The build twice, then a run of tests from it (no network, no store, no sealed set).
+    // The build twice, then a run of tests from it (no network, no store).
     let run = std::env::var("THESEUS_SELF_BUILD_RUN")
         .unwrap_or_else(|_| "cargo test -p theseus-core --lib rsi::capacity".into());
     let mut compiled = Vec::new();

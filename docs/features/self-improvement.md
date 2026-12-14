@@ -15,8 +15,7 @@ a yes.
 - **Loop 1, the nightly dream** (`crates/theseus-core/src/rsi/`): fix mining reads the ledger for faults (`mine/`);
   pattern mining finds repeated work worth a tool; each candidate becomes a row in Theseus's own backlog
   (`backlog.rs`) with a budget ($10 a branch, $30 a day; `budget.rs`).
-- **Build, review, join, announce** (`rsi/pipeline.rs`, `join/`): the build runs in the sandbox, where it cannot see
-  the held-out exams that score it (`sealed.rs`); a green branch is reviewed by a different model than the one that
+- **Build, review, join, announce** (`rsi/pipeline.rs`, `join/`): the build runs in the sandbox; a green branch is reviewed by a different model than the one that
   wrote it; the join is signed and announced once.
 - **Revert** (`rsi/revert/`): a regression found after a self-made join is bisected and reverted on its own, and
   the morning's notice says so.

@@ -370,11 +370,6 @@ async fn the_settings_just_outside_the_closed_lists_keep_mains_code() {
             remove("self_fix.turn_minutes"),
         ),
         (
-            "[self.sealed]\nevery_branch = true\n",
-            change("self.sealed.every_branch", json!(false)),
-        ),
-        ("", change("self.sealed.dir", json!("/tmp/sealed"))),
-        (
             "",
             change("import.openclaw.state_dir", json!("/tmp/openclaw")),
         ),

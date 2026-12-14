@@ -670,7 +670,6 @@ export type * from './SandboxHealth';
 export type * from './SandboxLaunch';
 export type * from './SandboxUsage';
 export type * from './Seal';
-export type * from './SealedState';
 export type * from './SecretFailed';
 export type * from './SecretSource';
 export type * from './SecretText';

@@ -363,9 +363,6 @@ pub struct ToolRuntime {
     /// `[places] public_paths`, expanded and canonical: all a shared place's
     /// file tools reach (the place rule, theseus-nbsh).
     pub public_roots: Vec<PathBuf>,
-    /// The sealed holdout sets' path, which the gate refuses every call that
-    /// is given it as a path (theseus-pw1q.5; a command's text is not read).
-    pub sealed: crate::rsi::sealed::Guard,
     /// The jobs turns wait on (Tier 7.1): the drain leaves each one's
     /// completion to its turn, and wakes it.
     pub job_waits: Arc<JobWaits>,
@@ -653,7 +650,6 @@ impl ToolRuntime {
             sandbox: Arc::new(Sandbox::new(&Default::default(), &[], &[])),
             stops: Default::default(),
             public_roots: Vec::new(),
-            sealed: Default::default(),
             job_waits: Arc::default(),
             reads: Arc::default(),
             outputs: crate::outputs::Outputs::off(),
@@ -2421,7 +2417,6 @@ pub fn build_runtime(
         sandbox,
         stops: Default::default(),
         public_roots: crate::places::public_roots(cfg),
-        sealed: crate::rsi::sealed::guard_of(cfg).unwrap_or_default(),
         job_waits: Arc::new(waits::JobWaits::steered(terms.steers.clone())),
         admission: crate::turn::admission::Admission::new(
             cfg.kernel.admission_ceiling,

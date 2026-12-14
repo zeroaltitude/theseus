@@ -1314,58 +1314,11 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   `origin.principal == rsi::SELF_PRINCIPAL` reserves each model call in `turn/self_budget_step.rs` (its branch is the
   root task's id; a failure of class `self_budget` ends the turn with the budget's words); other sessions pay one
   `Option` test. Mode off: every call refuses, reads and writes nothing. Tests: `rsi/tests_budget.rs`, `tests_self_budget.rs`.
-  **Sealed holdout sets** (theseus-pw1q.5; the hard keel: Theseus gets a score, never an item): `[self.sealed] dir`
-  (unset: none; checked at load to sit outside every root, `cwd`, the state dir, the repository and `[sandbox]
-  ro_paths`, neither inside nor holding one: `config/self_improve.rs`). `rsi/sealed.rs`: `Sealed::put(set, family, bytes) ->
-  ItemId` (a keyed hash; write-only, no call returns an item) and `score(set, &dyn Runner) -> Scores` (per-family
-  counts and rates, cost, an opaque keyed id per failure), reached by `Core::sealed_put` (which writes the
-  `self.exam.counted` row, `sealed: true`, with the id alone). The item is `{"v":1,"task","check",
-  "canary"?}` with the exam's check language, the part that reads a reply (`sealed/check.rs`); every output passes
-  `sealed/filter.rs` and an error is a fixed sentence. Out of reach: `ToolRuntime::refusal` asks `sealed::Guard`
-  first, for every tool in every place (a path the plan resolves into it, an argument that reaches it from the
-  call's directory, or its path written anywhere in the call's input: `judge`), and the path is a floor path, so
-  no L1 view (a job's, an MCP server's, a proposed extension's) shows it. An L0 job can still build the path from
-  pieces: L1 is the boundary, as for the socket. Health's `self` line gives counts per set (`SelfState.sealed`).
-  The paths the keel guard should hold are `sealed::KEEL_PATHS`. Tests: `rsi/sealed/tests.rs`, `tests_reach.rs`.
-  **The scorer's Runner and the model relay** (theseus-pw1q.21.5; no store format change: one ledger kind; `rsi/sealed/runner.rs`,
-  `relay.rs`, `config/self_sealed.rs`): `[self.sealed]` holds `dir` (it was `[self] sealed_dir`, now refused with the rename
-  message), `every_branch`, `item_usd` (0.25) and `drift_every_days` (7). `Core::sealed_score_branch(set, Candidate { branch,
-  bins, profile }, head)` asks `rsi::gate` first (off or halted: nothing is read, run or written), then runs `Sealed::score`
-  over a `ScratchRunner` on the blocking pool and writes one `self.sealed.scored` row (counts, rates per family, the relay's
-  metered cost, opaque failure ids). `ScratchRunner::new` copies the candidate's `theseusd` and `theseus` read-only into
-  `<state>/self/runner/<branch>/bin/` with their SHA-256 digests, writes a generated config beside them (memory, judge,
-  channels, web, index and MCP server off; no AWS, no hands, no extension; `model.api_base` the relay; a placeholder key), and
-  runs each item as one L1 job, `theseus --spawn theseusd ask --json`, over `runner_view`: the system and that directory
-  read-only, no workspace, no production state or sealed dir, and the relay's name as the whole egress list. The daemon's
-  state lives in the job's tmpfs and goes with its pid namespace; the directory is removed when the runner drops. The job's
-  environment is bare (`DAEMON_ENV` only; `SCRATCH_UNSET` is the list theseus-exam's `start` strips too). `Relay` is served in
-  process on the job's egress listener (`theseus_kernel::job_egress::register`), speaks `/v1/messages`, injects the
-  production key, serves only the profile's model, is refused while `rsi::gate` says off or halted, reserves each call
-  (worst case from `max_tokens` and an input estimate) on the item's line and on `[self.budget]` before forwarding, settles to
-  the provider's usage (a stream that never ended at its worst case), and logs usage lines only (`UsageLine`; never a body).
-  An item's cost is the relay's meter, a call refused at a line makes the item `RunFailed`. The live run in L1 needs a
-  non-root daemon with a job cgroup; the tests run the item through a stand-in `Launch`. Tests: `tests_relay.rs`,
-  `tests_runner.rs`, the config's `the_sealed_table_has_its_defaults_and_the_old_key_is_renamed`.
-  **The sealed hold** (theseus-pw1q.21.7; no store format change: two ledger kinds and META keys; `rsi/sealed/hold.rs`,
-  `rsi/join/sealing.rs`, `fact/rsi_sealed.rs`): the self-join's `sealed` phase. On each try's merge, after main's gate has
-  built it in the merge's tree and before the signature, a branch whose diff touches a behaviour path
-  (`hold::BEHAVIOUR`, patterns with `*`: prompt and system-text assembly, tool descriptions and schemas, routing and the
-  profiles' defaults, Jev's pack code, recall/rerank/memory ranking, context assembly and the compiler, the turn loop's
-  stop rules; a test file is none; a test holds that each pattern matches a file) or any branch with `[self.sealed]
-  every_branch` is scored on every sealed set (`Seams.sealed`, a `Scorer`: `Scratch` runs `Core::sealed_score`, the scratch
-  runner over each set, on the merge's `target/debug`) beside main's score (`Core::sealed_main`: the installed binaries,
-  one META record for each (main commit, `Sealed::digest`), the first ever kept also as the drift baseline). `hold::judge`
-  holds when a family of 5 or more items loses more than 1 item or a set's total falls at all; smaller families and
-  one-item losses are reported. A hold is `self.join.stopped {phase: "sealed"}` (`numbers.held`: that head is not tried
-  again) with the numbers and the opaque ids of the items that newly fail, plus the item back to `proposed` with the same
-  evidence (`Run::reopened`, shared with a review's reject); a check that could not run is a stop tried again. Every pass
-  writes one `self.sealed.checked` row (`passed`, `held`, or `skipped` with its reason when there is no `dir` or no item),
-  its text checked by `Sealed::allows` first, and its `what` is `rsi::log::sealed_line`'s `sealed 38/40 → 39/40`, which
-  `theseus self log` and the cockpit's self rows show as written. **The weekly drift check** (`Core::sealed_drift`, from the
-  join tender every `[self.sealed] drift_every_days`): the installed main against the baseline; a family (or a set's
-  total) that fell is one `self.sealed.drift` row, which the backlog night files as one `sealed.drift:<family>` cause
-  (`backlog/read.rs`); nothing is reverted, and a changed set is a new baseline. Tests: `rsi/sealed/tests_hold.rs`,
-  `rsi/join/tests_sealed.rs`.
+  **The sealed holdout sets are gone** (issue 124): no set was ever written, so they scored nothing. `rsi/sealed*`,
+  the join's `sealed` phase, the weekly drift check and their ledger kinds (`self.sealed.scored`, `.checked`,
+  `.drift`: old rows still read and nothing shows them) went with them; `[self.sealed]`'s keys and `[self] sealed_dir`
+  load as retired. The self-exams keep their keyed split, and the half meant for the sets is dropped unreviewed, as
+  before. Main's keel guard still holds the old paths (`rsi/join/keel.rs`'s `SEALED_PATHS`).
 - **The self backlog** (theseus-pw1q.7; `rsi/backlog.rs` and `rsi/backlog/`): the nightly read (`backlog_night`; its
   tender, `backlog_after_serving`, runs an hour after consolidation, only with `[self] mode = "act"`) asks `rsi::gate`
   first and between its phases, reads the last day's ledger by kind (failed calls and turns, provider errors, invalid
@@ -1405,7 +1358,7 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   joins the workspace roots while `[self]` builds: `toolrun/guarded.rs`; the state dir's approve-list hold does not reach it for
   the self session that owns it, theseus-pw1q.21.9: `rsi/own_tree.rs` names the one tree of the session's task, `toolrun/order.rs` passes it to
   `ToolPolicy::decide_in` for the `fs.*` tools that write, and for the read-only `fs.*` and `git.*` tools of any self session
-  it passes the trees root instead (`own_tree::open_to`, theseus-qh2tt: reading every tree, writing only its own), and every other path, the floor and the sealed sets ask as before; the edit hook's server start is the same case, theseus-kq4z4: a self session's `fs.write|edit|patch` in its own tree starts no language server, so `lsp::edits::gate` judges no start as `proc.run` and the result's `meta.lsp.not_started` says `self tree`, since rust-analyzer runs a tree's build scripts and proc macros outside L1; a server already up still answers, and an `lsp.*` call's own start is judged as before), the next commits, gates, writes the frozen
+  it passes the trees root instead (`own_tree::open_to`, theseus-qh2tt: reading every tree, writing only its own), and every other path and the floor ask as before; the edit hook's server start is the same case, theseus-kq4z4: a self session's `fs.write|edit|patch` in its own tree starts no language server, so `lsp::edits::gate` judges no start as `proc.run` and the result's `meta.lsp.not_started` says `self tree`, since rust-analyzer runs a tree's build scripts and proc macros outside L1; a server already up still answers, and an `lsp.*` call's own start is judged as before), the next commits, gates, writes the frozen
   report (`<state>/self/reports/<branch, / as ->.md`, 0444, ending `<!-- REPORT COMPLETE -->`), runs `tree::cleared` on a
   green branch when `[self] remote` is set (a hit stops it at `push`) and closes the tree; nothing pushes the branch. Each attempt is one `self.branch.built` row; a keel finding posts
   a `self_keel` card to the owner's DM and marks the item (`<trees>/<slug>.keel`) so it is never retried around.
@@ -1421,13 +1374,13 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   tree the only read-write binds (`L1.rw`, set nowhere else, so no model input reaches it), the repo, `~/.cargo`,
   `~/.npm` and `~/.cache/theseus` overlays whose writes vanish, `~/.rustup`, the pinned node (`NODE_PIN`, one directory of `~/.nvm`, on `PATH` first: the gate's cockpit phase, which makes `cockpit/node_modules` by `npm ci --offline` from the `~/.npm` overlay; theseus-selom) and main's gate copy read-only, no network
   (cargo runs `--offline`, so a branch that adds a crate the cache lacks fails its gate with the supply-chain reason,
-  `sandbox::supply_chain`), 8,192 processes (`BUILD_PIDS`; the job default of 512 stays), and the floor and the sealed
-  sets hidden as in every view. A `Place` carries its `Jail`: a daemon's always (`Board::place`), a unit test's none
+  `sandbox::supply_chain`), 8,192 processes (`BUILD_PIDS`; the job default of 512 stays), and the floor hidden as in
+  every view. A `Place` carries its `Jail`: a daemon's always (`Board::place`), a unit test's none
   (its stand-in gate runs at L0 in this crate's tests only; `Place::jail` is an error anywhere else). Main's own scripts
   (`may-build.sh`, the keel guard, `scrub.sh`) still run at L0: they are main's, not the branch's. The install builds in
   L1, then its L0 half (`install::script`) only copies the binaries and restarts the daemon. `self.propose_change`
-  refuses only when L1 cannot run on this host (`Board::l1_unavailable`: health's refusal, else `Sandbox::self_test`),
-  sealed set or not. Tests: `rsi/tests_jail.rs`, `tests_pr.rs`, `tests_sandbox.rs`'s `no_model_input_reaches_rw`, and
+  refuses only when L1 cannot run on this host (`Board::l1_unavailable`: health's refusal, else `Sandbox::self_test`).
+  Tests: `rsi/tests_jail.rs`, `tests_pr.rs`, `tests_sandbox.rs`'s `no_model_input_reaches_rw`, and
   theseusd's `tests/self_build.rs` (real L1; an ordinary user runs them) and `tests/jail_stop.rs` (`harness = false`: a libtest binary cannot be the init `Jail::run_blocking` starts as `/proc/self/exe`; it proves a stopped job names its phase).
   **Graduation** (theseus-pw1q.13; `extend/usage.rs`, `rsi/backlog/graduate.rs`, `fact/rsi_graduate.rs`): `Core::extension_usage`
   counts an extension's calls, failures (an error result, a timeout, a crash, an unknown outcome) and p50/p95 from the
@@ -1443,9 +1396,8 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   holdout window), failed tasks (`task.ended`) and over-budget turns (`budget.reached`) into items of its own
   versioned format (`self-exam-v1`; theseus-exam's check language), scrubbed (the daemon's scrubber, handle shapes,
   held people's names). A keyed hash (META `self.exams.key`) splits each family into an open half (written to
-  `<state>/self/exams/open/<family>/<id>.json`, `Shelf`) and a sealed half (a `SealedSink`: the sealed store when
-  `[self.sealed] dir` is set, which refuses a regex check; with none, sealed items are dropped with a count,
-  unreviewed and unwritten). An item counts only after a reviewer on another model (`CoreReviewer`, profile `fable`,
+  `<state>/self/exams/open/<family>/<id>.json`, `Shelf`) and a sealed half (meant for the sealed holdout sets, which are
+  gone, issue 124: its items are dropped with a count, unreviewed and unwritten, as before). An item counts only after a reviewer on another model (`CoreReviewer`, profile `fable`,
   held on the self budget's day line) calls it fair; then `self.exam.counted`, else
   `self.exam.rejected` with the reason (a sealed item's reason names the failed questions only). `[self]
   exams_day_max` (10) caps reviews a local day. The proposer rule: `Writer::SelfBranch` is refused by every

@@ -280,33 +280,47 @@ async fn red_tests_stop_the_flow_before_any_merge() {
 }
 
 /// A step the place refuses stops the flow with the refusal as its result:
-/// here the sealed holdout dir, which no call may reach. The step after it
-/// never runs.
+/// here a read the place's ceiling does not offer (it was the sealed holdout
+/// dir until the sets went, issue 124). The step after it never runs.
 #[tokio::test]
 async fn a_step_refused_by_policy_stops_the_flow() {
     let r = rig_scripted(
         |c| {
             c.policy.tools.remove("proc.run");
             c.tools.defer.enabled = false;
-            // Beside the work tree: a relative path reaches it.
-            let sealed = std::path::Path::new(&c.server.state_dir).join("sealed");
-            std::fs::create_dir_all(&sealed).unwrap();
-            c.self_improve.sealed.dir = Some(sealed.to_string_lossy().into_owned());
         },
         calls_named("flow__peek", json!({})),
     );
+    // A private place whose ceiling offers the flow and programs, not a file read.
+    let place = "channel:4242424242";
+    r.core
+        .runner
+        .place_rule
+        .bind(vec![crate::places::BoundPlace {
+            target: format!("discord:{place}"),
+            name: "a ceilinged place".into(),
+            private: true,
+            guild: None,
+            ceiling: Some(theseus_protocol::PlaceCeiling {
+                tools: Some(vec!["flow:peek".into(), "proc.run".into()]),
+                ..Default::default()
+            }),
+            persona: None,
+        }]);
     let _ = Repo::init(&r.root);
     let mut spec = spec_for(&r);
     spec["name"] = json!("peek");
     spec["inputs"] = json!({});
+    // Offered in a channel too: that is where the ceiling is.
+    spec["scope"]["places"] = json!(["cli", "channel"]);
     spec["steps"] = json!([
         {"id": "first", "tool": "proc.run", "args": {"argv": ["true"]}},
-        {"id": "read", "tool": "fs.read", "args": {"path": "../sealed/item.json"}},
+        {"id": "read", "tool": "fs.read", "args": {"path": "README.md"}},
         {"id": "never", "tool": "proc.run", "args": {"argv": ["true"]}}
     ]);
     spec["exits"] = json!({});
     load(&r, &spec);
-    let sid = session(&r.core, None);
+    let sid = session(&r.core, Some(place));
     turn(&r.core, &sid, "peek").await;
     let (status, text, _) = result(&r, &sid, "L1");
     assert_eq!(status, ResultStatus::Error, "{text}");

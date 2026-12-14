@@ -292,27 +292,6 @@ async fn a_session_that_is_not_self_cannot_call_it() {
     assert!(r.rows().is_empty(), "no row");
 }
 
-/// A self build runs its code under the self build's mask, which covers a sealed set with the
-/// rest of the floor (issue 96), so a set being there does not stop it: the branch builds, and the
-/// gate judges it.
-#[tokio::test]
-async fn a_sealed_set_does_not_stop_a_self_build() {
-    let sealed = tempfile::tempdir().unwrap();
-    let dir = sealed.path().canonicalize().unwrap().display().to_string();
-    let r = rig_with(SelfMode::Act, Some("origin"), |cfg| {
-        cfg.self_improve.sealed.dir = Some(dir);
-    });
-    let sid = r.session("self");
-    let tree = r.open_and_edit(&sid, "sails.txt").await;
-    assert!(
-        tree.starts_with(r.f.place.trees()),
-        "a tree is open: {tree:?}"
-    );
-    let said = r.turn(&sid, WIRE, propose()).await;
-    assert!(said.contains("the gate is green"), "{said}");
-    assert_eq!(r.rows().len(), 1, "one attempt, one row");
-}
-
 /// Halted, nothing begins, and no probe of L1 is run: the halt's words are the answer (issue 96:
 /// no probe of L1 is asked before a build any more, halted or not).
 #[tokio::test]
@@ -1132,29 +1111,20 @@ mod own_tree {
         assert!(path.exists(), "and it ran");
     }
 
-    /// A command in the tree runs with a notice now, and the sealed sets stay
-    /// refused. Until 1.0.4 the approve list's hold on the state dir reached
-    /// a run's working directory, so `fails_open` refused a command there and
-    /// it asked ("its code runs in L1 or nowhere"); the owner retired the
-    /// list (2026-11-03, theseus-c4i8m), so nothing but the floor reaches a
-    /// run's cwd and a self session's command fails open like its reads. The
-    /// sealed sets are the floor and are unmoved, which is the arm below.
+    /// A command in the tree runs with a notice now. Until 1.0.4 the approve
+    /// list's hold on the state dir reached a run's working directory, so
+    /// `fails_open` refused a command there and it asked ("its code runs in L1
+    /// or nowhere"); the owner retired the list (2026-11-03, theseus-c4i8m), so
+    /// nothing but the floor reaches a run's cwd and a self session's command
+    /// fails open like its reads. (It also read the sealed sets, refused, until
+    /// they went: issue 124.)
     #[tokio::test]
-    async fn a_command_runs_with_a_notice_and_the_sealed_sets_stay_refused() {
-        let sealed = tempfile::tempdir().unwrap();
-        let dir = sealed.path().canonicalize().unwrap();
-        std::fs::write(dir.join("set.json"), "sealed\n").unwrap();
-        let r = held(|cfg| cfg.self_improve.sealed.dir = Some(dir.display().to_string()));
+    async fn a_command_in_the_tree_runs_with_a_notice() {
+        let r = held(|_| {});
         let (sid, tree) = task(&r, "sails");
         let input = json!({"argv": ["ls"], "cwd": tree});
         r.turn(&sid, "proc_run", input).await;
         assert!(!asked(&r, &sid), "proc.run in the tree asked");
-        let (sid, _) = task(&r, "sails2");
-        let said = r
-            .turn(&sid, "fs_read", json!({"path": dir.join("set.json")}))
-            .await;
-        assert!(said.contains("Not run"), "{said}");
-        assert!(!said.contains("sealed\\n"), "{said}");
     }
 }
 

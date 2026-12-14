@@ -399,7 +399,6 @@ mod tests {
             "[self]\nremote = \"elsewhere\"\n",
             "[self]\nreviewer_profile = \"opus\"\n",
             "[self]\nrevert_window_hours = 0\n",
-            "[self.sealed]\nevery_branch = true\n",
             "[self_issues]\nenabled = true\n",
             "[self_fix]\nlines = 5000\n",
             "[self_fix]\nfiles = 500\n",

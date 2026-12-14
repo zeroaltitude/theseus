@@ -72,8 +72,8 @@ model that would cost more than staying.
 instead of waiting for approval. The owner's reason, 2026-11-03: the environment Theseus is given is safe by
 definition, so a configurable list of special directories buys nothing the floor does not already refuse. **The
 floor is unchanged** and is now the whole of what a path can make a call wait for: Theseus's own binary, store,
-spool and bindings file; the 1Password CLI, its credentials and the token file the daemon was given; the sealed
-holdout sets. Both retired keys still load, are warned of once and are ignored, so a config that names them
+spool and bindings file; the 1Password CLI, its credentials and the token file the daemon was given. (The sealed
+holdout sets were on it until they went in issue 124.) Both retired keys still load, are warned of once and are ignored, so a config that names them
 starts. _(2026-12-05: the floor reads no command line any more, so it holds those paths only when a call is given
 one, and `notify_argv` and `allow_argv` are retired outright: a config that names either fails to load, saying
 why. The same day the floor gained the index beside each store, the key file of Theseus's own MCP server, and every

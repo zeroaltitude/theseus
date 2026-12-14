@@ -54,14 +54,6 @@
 //!    be made, its tree is closed and the next build cuts a fresh branch from
 //!    the new main), and drops it at the third conflict. The
 //!    lock is released with its `done:` line. One `self.joined` row.
-//!    **The sealed check** ([`sealing`], theseus-pw1q.21.7) runs on each try's
-//!    merge between main's gate and the signature, when the branch's diff
-//!    touches a behaviour path (`sealed::hold::BEHAVIOUR`) or `[self.sealed]
-//!    every_branch` is set: the merge's build, which main's gate just made,
-//!    is scored on every sealed set beside main's cached score, and a family
-//!    or total that falls holds the head (`self.join.stopped`, phase
-//!    `sealed`, with the numbers) and returns the item to the backlog. With
-//!    no sealed set the phase is skipped, saying so in its row.
 //! 4. **The install** ([`install`]), only with `[self] install = true`: the
 //!    build and the restart go to a transient `systemd-run --user` unit, and
 //!    the new daemon writes `self.installed` and the notice
@@ -90,7 +82,6 @@ pub mod review;
 mod reviewing;
 pub mod root_install;
 pub mod scratch;
-mod sealing;
 mod stats;
 mod stats_tree;
 mod stopped_planted;
@@ -131,8 +122,6 @@ mod tests_retry;
 mod tests_safe_cut;
 #[cfg(test)]
 mod tests_scratch;
-#[cfg(test)]
-mod tests_sealed;
 #[cfg(test)]
 mod tests_second_look;
 #[cfg(test)]
@@ -179,10 +168,6 @@ pub struct Seams {
     pub reviewer: Arc<dyn Reviewer>,
     pub tests: Arc<dyn Tests>,
     pub installer: Arc<dyn install::Installer>,
-    /// Scores a build on the sealed sets (theseus-pw1q.21.7).
-    pub sealed: Arc<dyn super::sealed::hold::Scorer>,
-    /// The commit of the daemon's own build, which the sealed check scores as main's (`crate::build`).
-    pub installed: Arc<dyn Fn() -> Option<String> + Send + Sync>,
     /// Fixes what a review asked to repair, and has the builder's model approve it (issue 36).
     pub fixer: Arc<dyn fix::Fixer>,
     pub lock_wait: Duration,
@@ -204,8 +189,6 @@ impl Default for Seams {
             reviewer: Arc::new(review::CheckTurn),
             tests: Arc::new(planted::Cargo),
             installer: Arc::new(install::Systemd),
-            sealed: Arc::new(super::sealed::hold::Scratch),
-            installed: Arc::new(|| crate::build().commit),
             fixer: Arc::new(fix::turns::Turns),
             lock_wait: Duration::from_secs(2 * 3600),
             lock_every: Duration::from_secs(30),

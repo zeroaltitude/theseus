@@ -13,8 +13,7 @@
 //!   runs no index tender (it asks the index nothing); the others run one.
 //! - **The start.** `theseusd --config … --state-dir … --socket …`, with
 //!   `THESEUS_CONFIG`, `THESEUS_STATE_DIR`, `THESEUS_SOCKET` and
-//!   `THESEUS_SESSION` taken out of its environment (`SCRATCH_UNSET`, the list
-//!   the sealed scorer's runner shares), its stderr in `<dir>/theseusd.log`.
+//!   `THESEUS_SESSION` taken out of its environment (`SCRATCH_UNSET`), its stderr in `<dir>/theseusd.log`.
 //! - **The stop.** `shutdown` over the socket, then a kill after
 //!   [`STOP_WAIT`]; then any process left whose command line names the
 //!   daemon's directory (its tender, which a clean stop sends SIGTERM) gets
@@ -29,7 +28,15 @@ use std::time::{Duration, Instant};
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
 
-use theseus_core::rsi::sealed::runner::SCRATCH_UNSET;
+/// The variables a scratch daemon is never handed from the environment it is started in: the ones that name a
+/// config, a state dir, a socket, or the session of a job. (The sealed scorer's runner shared this list; it went
+/// with the sealed sets, issue 124.)
+const SCRATCH_UNSET: [&str; 4] = [
+    "THESEUS_CONFIG",
+    "THESEUS_STATE_DIR",
+    "THESEUS_SOCKET",
+    "THESEUS_SESSION",
+];
 
 use crate::client::Client;
 
