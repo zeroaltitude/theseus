@@ -78,7 +78,7 @@
 //! | site | budget | why it stays |
 //! |---|---|---|
 //! | `tests_inbound.rs:435` | 5 s | verdicts; `FakeMode::Slow(10 s)` at `:419` must reach class `timeout`, so the budget has to be short of it |
-//! | `tests_offer.rs:223` | 5 s | verdict; `LATE_BATCH` is 2.5 s (`:265`) and is the test |
+//! | `tests_offer.rs:223` | 5 s | verdict; the batch was `LATE_BATCH` (2.5 s) and is now held until the reply is read (issue 112), so nothing times it |
 //! | `tests_stop_nudge.rs:60` | 3 s | verdicts, but the turn waits only `judge::stop::WAIT` (1 s), so the budget does not bind |
 //! | `tests_stop_nudge.rs:423` | 6 s | same: `Slow(3 s)` past the 1 s wait; a latent product-wait class, reported and not decided |
 //! | `google/tests_label.rs:562` | 10 s | verdict; below the in-body 20 s guard at `:585` |

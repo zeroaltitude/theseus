@@ -214,17 +214,24 @@ fn posts_of(r: &Rig, place: &str, kind: &str) -> Vec<Value> {
 /// slow (Jev's batch answers after the reply, its route question before it);
 /// when the batch lands, the core posts the offer to the same place for the
 /// binding to add by an edit.
+///
+/// The batch is held until the reply has been read, then released (issue 112),
+/// never late by a fixed time: a 2.5 s batch lost the race to a reply that a
+/// loaded gate slowed past 2.5 s (the self loop's gate of 2026-12-13 08:3x), and
+/// then the chip rode the reply. Held, the batch cannot land first on any host.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_batch_that_lands_after_the_reply_posts_the_offer_late() {
     let jev = FakeJev::start().unwrap();
     offer(&jev, 0.95);
-    jev.set_latency(SLOW_BATCH, LATE_BATCH);
+    jev.set_latency(SLOW_BATCH, std::time::Duration::ZERO);
+    jev.hold_batches();
     let r = rig_with(&jev, crate::tests_judge::texts(1), false, |c| {
         c.judge.total_secs = 5;
     });
     let body = reply(&r, "dm:42", LATER).await;
     assert!(body.get("offer").is_none(), "{body}");
     assert!(posts_of(&r, "dm:42", "offer").is_empty(), "nothing yet");
+    jev.release();
     let turn = body["turn_id"].as_str().unwrap().to_string();
     for _ in 0..400 {
         if !posts_of(&r, "dm:42", "offer").is_empty() {
@@ -259,8 +266,3 @@ async fn a_turn_that_made_a_task_gets_no_late_offer() {
 }
 
 const SLOW_BATCH: std::time::Duration = std::time::Duration::from_millis(850);
-/// The late-offer test's batch: past the reply even on a loaded machine (a
-/// gate's reply took 1,053 ms beside an 850 ms batch, which then rode it),
-/// under that test's 5 s judge budget (set at its rig, equal to the build default;
-/// `tests_judge::judge_config` sets 10 s).
-const LATE_BATCH: std::time::Duration = std::time::Duration::from_millis(2_500);

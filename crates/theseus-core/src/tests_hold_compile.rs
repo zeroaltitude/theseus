@@ -273,18 +273,31 @@ async fn a_steered_turn_in_a_shared_place_waits_for_the_privacy_verdict() {
 
 /// And **only** in a shared place: where the owner alone reads — the CLI, the
 /// web UI, the owner's DM — a steered turn keeps its no-wait, and the latency
-/// that buys is not given up. The same steer and the same judge delay as the
-/// test above, the place the only difference: here the turn reads no verdict,
-/// so nothing warns and the compile's overage fails the turn as before.
+/// that buys is not given up. The same steer as the test above, the place the
+/// only difference: here the turn reads no verdict, so nothing warns and the
+/// compile's overage fails the turn as before.
+///
+/// The judge holds its answer until the turn has ended (`FakeMode::Held`,
+/// released after), never for a fixed time (issue 112): with `Slow(1.5 s)` a
+/// compile slowed past 1.5 s by a loaded host found the verdict already there,
+/// and the turn's no-wait look (`try_recv`) rightly took it, so the test
+/// failed under every gate's load (8 of 8 on the M1 Max with ten busy loops,
+/// 0 of 3 unloaded). Held, the verdict cannot come before the turn ends, on
+/// any host. A turn that waited would sit out `WAIT_MS`: the outer bound says
+/// so in seconds, not in two minutes.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_steered_turn_in_a_private_place_waits_for_no_verdict() {
     let (r, jev, sid) = rigged_waiting(false, WAIT_MS, |c| c.judge.total_secs = 30);
-    jev.set_mode(theseus_judge::fake::FakeMode::Slow(
-        std::time::Duration::from_millis(SLOW_MS),
-    ));
+    jev.set_mode(theseus_judge::fake::FakeMode::Held);
     r.core.runner.judge.corrections.set_pending(&sid, steer());
-    let err = run(&r.core, &sid, &reach(50_000))
-        .await
+    let ran = tokio::time::timeout(
+        std::time::Duration::from_secs(60),
+        run(&r.core, &sid, &reach(50_000)),
+    )
+    .await;
+    jev.release();
+    let err = ran
+        .expect("the steered turn waited for the held verdict")
         .expect_err("past the window alone");
     let te = err.downcast_ref::<TurnError>().unwrap();
     assert_eq!(te.class, crate::turn::WINDOW_CLASS);
