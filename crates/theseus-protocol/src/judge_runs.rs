@@ -21,9 +21,10 @@
 //!   holds it.
 //! - **`judge.backfill`** rebuilds a pack's judged points from the recorded
 //!   history since a date and judges them in shadow (`purpose: backfill`),
-//!   one judgment per event (a second run writes nothing). It runs only
-//!   under the owner's recorded consent, `[judge] backfill_consent = true`;
-//!   a `judge.backfill` row records the run and the config's digest.
+//!   one judgment per event (a second run writes nothing). Each run is the
+//!   owner's own press (issue 125): from his own terminal or the web UI, or
+//!   his Approve on the `judge_backfill` tool's card; a `judge.backfill` row
+//!   records the run and how it was pressed.
 
 use serde::{Deserialize, Serialize};
 
@@ -55,7 +56,7 @@ pub struct JudgeReplayParams {
     pub judgments: Vec<String>,
     /// `--onto`: replay `onto.v1` (or `candidate`) over the sessions the
     /// import labelled, scored against the import's labels. Sends the
-    /// owner's history to Jev, so it needs `[judge] backfill_consent`.
+    /// owner's history to Jev, so it is the owner's own press each run (issue 125).
     #[serde(default)]
     pub onto: bool,
     /// With `onto`: at most this many sessions, newest first (50).
@@ -415,7 +416,9 @@ pub struct JudgeBackfillResult {
     pub since_ms: u64,
     #[cfg_attr(test, ts(type = "number"))]
     pub until_ms: u64,
-    /// The sha256 of the config the run read its consent from.
+    /// How the run was pressed (issue 125): `terminal` (his own terminal or the web UI), or `press:<call>`, the
+    /// tool call whose card he approved. A run before issue 125 holds the sha256 of the config it read its
+    /// standing consent from.
     pub consent: String,
     /// Events in the window; those judged before (by the live point or an
     /// earlier backfill, skipped), those judged now, and those left out.

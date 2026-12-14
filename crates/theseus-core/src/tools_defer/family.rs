@@ -180,6 +180,11 @@ pub const FAMILIES: &[(&str, &str)] = &[
         "defcon",
         "acknowledge DEFCON's open hard signals for the owner: a card lists every one, and his own press of Approve acknowledges them",
     ),
+    // Issue 125: runs the owner starts in his own words, each on his own press.
+    (
+        "owner-runs",
+        "the owner's own runs, each on his press of a card that says what it does: judge his recorded history with a classification",
+    ),
 ];
 
 /// What `mcp:<server>` holds.
@@ -207,6 +212,8 @@ pub fn of_wire(wire: &str) -> String {
         "proc_sudo" => "sudo",
         // DEFCON's acknowledgement, the owner's press (issue 102): deferred everywhere.
         "defcon_ack" => "defcon",
+        // Judging recorded history, the owner's press each run (issue 125): deferred everywhere.
+        "judge_backfill" => "owner-runs",
         "owner_ask" => "ask",
         // The files that are Theseus's own prompt text (issue 23) are a family
         // of their own: the settings' family is held to a token bound.
@@ -450,6 +457,7 @@ mod tests {
             ("term_open", "terminals"),
             ("proc_sudo", "sudo"),
             ("defcon_ack", "defcon"),
+            ("judge_backfill", "owner-runs"),
             ("lsp_definition", "code"),
             ("channel_post", "channels"),
             ("github_thread_reply", "github"),

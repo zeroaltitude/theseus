@@ -72,6 +72,9 @@ const STEER: &str =
 const SEALED: &str =
     "the sealed holdout sets are gone (issue 124): no set was ever written, so they \
                       scored nothing, and no self branch is scored on one";
+const BACKFILL: &str = "judging recorded history is the owner's own press each run (issue 125): the \
+                        judge_backfill tool's card, or `theseus judge backfill` from his own terminal, so \
+                        there is no standing consent to set";
 const DIGEST: &str =
     "the place digest is gone (2026-11-22): no turn waits on Jev's scope answer, and \
                       no request carries a digest of the other threads";
@@ -155,6 +158,8 @@ pub const RETIRED: &[Retired] = &[
     r("self.sealed", "every_branch", SEALED),
     r("self.sealed", "item_usd", SEALED),
     r("self.sealed", "drift_every_days", SEALED),
+    // The standing consent to a backfill (issue 125): each run is the owner's press now.
+    r("judge", "backfill_consent", BACKFILL),
 ];
 
 const fn r(section: &'static str, key: &'static str, why: &'static str) -> Retired {

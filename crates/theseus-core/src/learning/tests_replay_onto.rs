@@ -116,7 +116,6 @@ fn seeded(core: &Core) {
 }
 
 fn consenting(c: &mut crate::Config) {
-    c.judge.backfill_consent = true;
     c.judge.replay_limit_usd = 5.0;
 }
 
@@ -279,14 +278,22 @@ async fn the_limit_keeps_the_newest_labelled_sessions() {
     assert_eq!(cases.len(), 2);
 }
 
-/// The replay sends the owner's history to Jev, so without
-/// `backfill_consent` nothing is sent.
+/// The replay sends the owner's history to Jev, so it is his own press each
+/// run (issue 125): from an agent's process nothing is sent.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn the_onto_replay_is_refused_without_backfill_consent() {
+async fn the_onto_replay_is_refused_from_an_agents_process() {
     let jev = FakeJev::start().unwrap();
     let r = onto_rig(&jev, |c| c.judge.replay_limit_usd = 5.0);
-    let err = r.core.judge_replay(params(), "cli").await.unwrap_err();
-    assert!(format!("{err:#}").contains("backfill_consent"), "{err:#}");
+    let agents = crate::approval::Answerer {
+        agent: Some("an agent's shell (pid 4242)".into()),
+        ..crate::approval::Answerer::from("cli")
+    };
+    let err = r.core.judge_replay(params(), agents).await.unwrap_err();
+    assert!(
+        format!("{err:#}").contains("an agent's process")
+            && format!("{err:#}").contains("Nothing was sent"),
+        "{err:#}"
+    );
     assert!(jev.seen().is_empty(), "a call was made");
 }
 
@@ -296,7 +303,6 @@ async fn the_onto_replay_is_refused_without_backfill_consent() {
 async fn the_onto_replay_is_refused_over_replay_limit_usd() {
     let jev = FakeJev::start().unwrap();
     let r = onto_rig(&jev, |c| {
-        c.judge.backfill_consent = true;
         c.judge.replay_limit_usd = 0.000_001;
     });
     let err = r.core.judge_replay(params(), "cli").await.unwrap_err();

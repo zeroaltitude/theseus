@@ -162,6 +162,9 @@ pub fn by_press_only(q: &theseus_protocol::ConfirmRequest) -> Option<&'static st
     } else if q.tool == crate::defcon::ack_tool::TOOL {
         // DEFCON's acknowledgement (issue 102).
         Some(crate::defcon::ack_tool::BY_PRESS)
+    } else if q.tool == crate::learning::backfill_tool::TOOL {
+        // Judging recorded history (issue 125).
+        Some(crate::learning::backfill_tool::BY_PRESS)
     } else if q.floor {
         Some(FLOOR_BY_PRESS)
     } else {

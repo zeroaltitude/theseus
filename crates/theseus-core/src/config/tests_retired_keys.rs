@@ -90,7 +90,9 @@ const EVERY: &str = "[model]\n\
                      dir = \"/srv/sealed\"\n\
                      every_branch = true\n\
                      item_usd = 0.5\n\
-                     drift_every_days = 3\n";
+                     drift_every_days = 3\n\
+                     [judge]\n\
+                     backfill_consent = true\n";
 
 fn parse(text: &str) -> anyhow::Result<(Config, Vec<String>)> {
     Config::parse(&format!("{BASE}{text}"))

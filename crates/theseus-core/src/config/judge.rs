@@ -92,12 +92,6 @@ pub struct JudgeConfig {
     /// dollars: the run stops before a request would pass it (§2.6).
     #[serde(default = "audit_limit")]
     pub audit_limit_usd: f64,
-    /// The owner's consent that a backfill sends his recorded history to
-    /// Jev (§2.9; §4). Off by default; it lives in his config note, which
-    /// agents can't write (§2.7). Without it `theseus judge backfill` is
-    /// refused, naming this line.
-    #[serde(default)]
-    pub backfill_consent: bool,
     /// The holdout's days (25c's time split): the report's, and the
     /// learning loop's once a pack has 200 labeled judgments in it (25f).
     #[serde(default = "holdout_days")]
@@ -293,7 +287,6 @@ impl Default for JudgeConfig {
             learning_hour: learning_hour(),
             replay_limit_usd: replay_limit(),
             audit_limit_usd: audit_limit(),
-            backfill_consent: false,
             stop_nudge: true,
             reversibility: true,
             holdout_days: holdout_days(),

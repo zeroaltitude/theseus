@@ -1377,8 +1377,9 @@ enum JudgeCmd {
     /// alone: refused inside a Theseus job, and from a shared place.
     Audit(judge_runs::AuditArgs),
     /// Rebuild a pack's judged points from the recorded history since a local day, and judge
-    /// them in shadow, once each. It sends your history to Jev, so it runs only under your
-    /// consent (`[judge] backfill_consent = true`). The operator's alone.
+    /// them in shadow, once each. It sends your history to Jev, so each run is your own press:
+    /// from your own terminal or the web UI, never an agent's process (or ask for it in your
+    /// own words: the judge_backfill tool makes a card for your press). The operator's alone.
     Backfill(judge_runs::BackfillArgs),
     /// Run the learning loop for one pack now: your labels on its train split rewrite its
     /// wording as a new version, a replay checks it, and the numbers place it (or hold it).

@@ -1,8 +1,9 @@
 //! The backfill (M5 25d; design §3, "25d"), on scripted histories against
 //! the fake Jev: its states equal the live builder's, byte for byte; each
 //! event judged once, keyed by its event, its holdout time the event's; and
-//! the run refused without the owner's consent, for a pack whose input
-//! can't be rebuilt, and from a shared place.
+//! the run refused from an agent's process (it is the owner's own press each
+//! run, issue 125), for a pack whose input can't be rebuilt, and from a
+//! shared place.
 
 use serde_json::{json, Value};
 use theseus_judge::fake::FakeJev;
@@ -33,7 +34,6 @@ async fn backfills_states_equal_the_live_builders_byte_for_byte() {
     let _clock = crate::test_support::pin_mid_period();
     let jev = FakeJev::start().unwrap();
     let r = rig_with(texts(3), Some(&jev), |c| {
-        c.judge.backfill_consent = true;
         c.judge
             .packs
             .insert("categorize.v1".into(), crate::tests_judge::off());
@@ -84,14 +84,14 @@ async fn backfills_states_equal_the_live_builders_byte_for_byte() {
     assert!(rows(c, "judge:loop", LedgerKind::JudgeBackfill).is_empty());
 }
 
-/// Under consent, a backfill judges each event once, in shadow, keyed by
+/// From the owner's terminal, a backfill judges each event once, in shadow, keyed by
 /// its event, with the live point's context and the event's time, which
 /// the report's split reads; a second run writes nothing.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_backfill_judges_each_event_once_under_consent() {
+async fn a_backfill_judges_each_event_once_from_the_owners_terminal() {
     let _clock = crate::test_support::pin_mid_period();
     let jev = FakeJev::start().unwrap();
-    let r = rig(texts(3), &jev, |c| c.judge.backfill_consent = true);
+    let r = rig(texts(3), &jev, |_| {});
     let c = &r.core;
     let a = turn(c, None, "Draft the release notes for the herons.").await;
     turn(c, None, "Count the wrens.").await;
@@ -107,8 +107,8 @@ async fn a_backfill_judges_each_event_once_under_consent() {
     );
     assert!(out.left_out.is_empty(), "{:?}", out.left_out);
     assert_eq!(
-        out.consent,
-        crate::config_copy::sha256(&serde_json::to_string(&*c.cfg).unwrap())
+        out.consent, "terminal",
+        "pressed from the owner's own terminal"
     );
     assert_eq!(jev.seen().len(), 2);
     let calls = rows(c, "judge:loop", LedgerKind::JudgeCall);
@@ -157,11 +157,12 @@ async fn a_backfill_judges_each_event_once_under_consent() {
     assert_eq!(jev.seen().len(), 2);
 }
 
-/// Without the owner's consent a backfill is refused, naming the line;
-/// a pack whose input the store can't rebuild is refused with the reason;
-/// and every run is the owner's, from a private place.
+/// A backfill from an agent's process is refused (each run is the owner's
+/// own press, issue 125: there is no standing consent); a pack whose input
+/// the store can't rebuild is refused with the reason; and every run is the
+/// owner's, from a private place.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_backfill_needs_consent_and_a_rebuildable_pack() {
+async fn a_backfill_is_the_owners_press_and_needs_a_rebuildable_pack() {
     let _clock = crate::test_support::pin_mid_period();
     let jev = FakeJev::start().unwrap();
     let r = rig(texts(1), &jev, |_| {});
@@ -172,17 +173,22 @@ async fn a_backfill_needs_consent_and_a_rebuildable_pack() {
         pack: pack.into(),
         since: since.clone(),
     };
-    let e = c
-        .judge_backfill(p("loop.v2"), "cli")
-        .await
-        .unwrap_err()
-        .to_string();
+    let agents = Answerer {
+        agent: Some("an agent's shell (pid 4242)".into()),
+        ..Answerer::from("cli")
+    };
+    let e = c.judge_backfill(p("loop.v2"), agents).await.unwrap_err();
     assert!(
-        e.contains("`backfill_consent = true` under [judge] in your config note"),
+        e.downcast_ref::<crate::approval::Refusal>().is_some(),
+        "{e:#}"
+    );
+    let e = format!("{e:#}");
+    assert!(
+        e.contains("an agent's process") && e.contains("Nothing was sent"),
         "{e}"
     );
     assert!(jev.seen().is_empty());
-    let r2 = rig(texts(0), &jev, |c| c.judge.backfill_consent = true);
+    let r2 = rig(texts(0), &jev, |_| {});
     let e = r2
         .core
         .judge_backfill(p("rerank.v1"), "cli")

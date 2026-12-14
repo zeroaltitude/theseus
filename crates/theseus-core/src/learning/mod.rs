@@ -23,6 +23,7 @@
 
 pub mod audit;
 pub mod backfill;
+pub mod backfill_tool;
 pub mod items;
 pub mod labels;
 pub(crate) mod onto_undo;
@@ -36,6 +37,8 @@ pub mod report;
 pub mod rerank;
 pub mod system;
 pub mod tender;
+#[cfg(test)]
+mod tests_backfill_tool;
 #[cfg(test)]
 mod tests_replay_cases;
 #[cfg(test)]

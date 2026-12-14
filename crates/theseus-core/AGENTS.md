@@ -2133,8 +2133,11 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
     nodes through `loop_end::input`; `unrebuildable` says why for the rest); thresholds-only re-bands, no call. Its
     calls and run are scoped `judge.replay:<pack id>`, which the report never reads; `[judge] replay_limit_usd`.
     `learning/audit.rs`: a profile's answers as audit labels (weight 0.5), capped by `audit_limit_usd`.
-    `learning/backfill.rs`: under `backfill_consent` only; one judgment per event (keyed by it), `event_at_ms`, which
-    `read_scope` takes as the judgment's time. Tests: `tests_replay.rs`, `tests_audit.rs`, `tests_backfill.rs`.
+    `learning/backfill.rs`: the owner's own press each run (issue 125; `Core::history_press`: his terminal or the web
+    UI, never an agent's process; `judge.replay --onto` the same), or the `judge_backfill` tool's card
+    (`learning/backfill_tool.rs`: what goes to Jev, how much and the estimate, frozen; his press runs exactly its
+    events once); one judgment per event (keyed by it), `event_at_ms`, which `read_scope` takes as the judgment's
+    time. Tests: `tests_replay.rs`, `tests_audit.rs`, `tests_backfill.rs`, `learning/tests_backfill_tool.rs`.
   - **The prove** (L3, roadmap row 50, theseus-0j2.18): `learning/prove.rs` builds `theseus_judge::prove`'s records,
     one per `task.ended`, from rows the ledger holds (`build` is pure; `Core::prove_input` reads pages by kind and
     session), every outcome from the labels as `labels::resolve` settles them, never a rule derived again;

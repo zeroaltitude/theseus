@@ -2,11 +2,15 @@
 //! recorded history since a date, and judged in shadow, so the first holdout
 //! exists on day one.
 //!
-//! - **Consent.** A backfill sends the owner's history to Jev, so it runs
-//!   only under his recorded consent, `[judge] backfill_consent = true`, a
-//!   line of his config note, which agents can't write (§2.7). Without it
-//!   the run is refused, naming the line. Each run's `judge.backfill` row
-//!   records the consent it ran under: the running config's sha256.
+//! - **The owner's press, each run** (issue 125; it was a standing setting,
+//!   `[judge] backfill_consent`, now retired). A backfill sends the owner's
+//!   history to Jev, so every run is his own act: `theseus judge backfill`
+//!   from his own terminal or the web UI ([`Core::history_press`]: an
+//!   agent's or a job's process, and a channel, are refused), or his press
+//!   of Approve on the card `judge_backfill` makes in his own conversation
+//!   (`backfill_tool.rs`), which runs exactly what the card listed, once.
+//!   Each run's `judge.backfill` row records how it was pressed (`consent`:
+//!   `terminal` or the call's id) and who pressed it.
 //! - **The events** are the points the live pack would have judged: for
 //!   `loop.v1`, each turn the baseline ended with no tool calls (its
 //!   `turn.ended` row), in the pack's shadow sample. Each input is rebuilt
@@ -55,6 +59,22 @@ pub fn event_id(pack: &str, session: &str, turn: &str) -> String {
     format!("jdg_{hex}")
 }
 
+/// Whether `pack` can be backfilled: its input can be rebuilt from the record, and it is not a content pack
+/// (a content state is one item's, and no event of the record is its point).
+pub fn backfillable(pack: &Pack) -> anyhow::Result<()> {
+    if let Some(why) = unrebuildable(pack.builder) {
+        bail!("{} can't be backfilled: {why}", pack.name());
+    }
+    if pack.builder == theseus_judge::pack::Builder::Content {
+        bail!(
+            "{} can't be backfilled: a content state is one item's, kept in the judgment's \
+             blob, and no event of the record is its point",
+            pack.name()
+        );
+    }
+    Ok(())
+}
+
 /// The local midnight that begins `date` (`2026-10-01`).
 pub fn day_start(date: &str) -> anyhow::Result<u64> {
     let bad = || anyhow::anyhow!("--since is a local day such as 2026-10-01, not {date:?}");
@@ -79,9 +99,81 @@ pub fn day_start(date: &str) -> anyhow::Result<u64> {
     Ok((utc as i64 - offset).max(0) as u64)
 }
 
+/// How a run over recorded history was pressed (issue 125): `consent` is what its row records, `terminal` for the
+/// owner's own terminal or web UI, else the call whose card he pressed; with the card's event keys and its end,
+/// the run judges exactly those and no event after it.
+pub(crate) struct Pressed<'a> {
+    pub consent: String,
+    pub who: &'a str,
+    pub via: &'a str,
+    pub only: Option<&'a BTreeSet<String>>,
+    pub until_ms: Option<u64>,
+}
+
+/// What a backfill would send ([`Core::backfill_plan`]): the events' keys, and the numbers a card says.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Planned {
+    /// The keys of the events that would be judged, in the run's order.
+    pub keys: Vec<String>,
+    /// Every event since the day, up to `until_ms`.
+    pub events: u32,
+    /// Of those, already judged by this version.
+    pub already: u32,
+    /// Of those, whose state cannot be rebuilt.
+    pub left_out: u32,
+    /// The sessions the judged events are in.
+    pub sessions: u32,
+    /// The states' bytes, as Jev would read them.
+    pub bytes: u64,
+    pub estimate_micros: u64,
+    pub limit_micros: u64,
+    pub until_ms: u64,
+}
+
+impl<'a> Pressed<'a> {
+    pub(crate) fn terminal(who: &'a str, via: &'a str) -> Self {
+        Self {
+            consent: "terminal".into(),
+            who,
+            via,
+            only: None,
+            until_ms: None,
+        }
+    }
+}
+
 impl Core {
+    /// The owner's own press for a run that sends his recorded history to Jev (issue 125): his own terminal, the
+    /// web UI or a DM with him (`places::owner_in_person_of`); an agent's or a job's process, and a channel, are
+    /// refused and the refusal is recorded as `judge_act`'s are. It replaced `[judge] backfill_consent`, a
+    /// standing setting: the run is something done, each time, by him.
+    pub(crate) fn history_press(
+        &self,
+        who: &crate::approval::Answerer,
+        method: &'static str,
+        what: &str,
+    ) -> anyhow::Result<()> {
+        let verdict = crate::places::owner_in_person_of(
+            who,
+            &self.runner.place_rule,
+            &self.cfg,
+            "a run that sends your recorded history to Jev is your own press, each time",
+            "a run over your recorded history is started",
+        );
+        let Err(why) = verdict else {
+            return Ok(());
+        };
+        let r = crate::approval::Refusal {
+            who: who.who(),
+            via: who.via(),
+            why: format!("{why}. Nothing was sent"),
+        };
+        self.refused(crate::rpc::Act::JudgeRun { method, what }, who, &r)?;
+        Err(r.into())
+    }
+
     /// `judge.backfill`: the owner's run, from a private place
-    /// (`judge_act(Act::JudgeRun)`), under his recorded consent, on a thread
+    /// (`judge_act(Act::JudgeRun)`), on his own press (`history_press`), on a thread
     /// of its own at low priority.
     pub async fn judge_backfill(
         self: &Arc<Self>,
@@ -102,28 +194,13 @@ impl Core {
                 what: &what,
             },
         )?;
-        if !self.cfg.judge.backfill_consent {
-            bail!(
-                "a backfill sends your recorded history to Jev, so it runs only under your \
-                 consent: `backfill_consent = true` under [judge] in your config note, which \
-                 agents can't write. Nothing was sent."
-            );
-        }
-        if let Some(why) = unrebuildable(pack.builder) {
-            bail!("{} can't be backfilled: {why}", pack.name());
-        }
-        if pack.builder == theseus_judge::pack::Builder::Content {
-            bail!(
-                "{} can't be backfilled: a content state is one item's, kept in the judgment's \
-                 blob, and no event of the record is its point",
-                pack.name()
-            );
-        }
+        self.history_press(&who, theseus_protocol::method::JUDGE_BACKFILL, &what)?;
+        backfillable(&pack)?;
         let core = Arc::downgrade(self);
         let rt = tokio::runtime::Handle::current();
         let (who_s, via) = (who.who(), who.via());
         let rx = super::tender::on_low_thread(move || match core.upgrade() {
-            Some(c) => c.backfill_run(&rt, &pack, since, &who_s, &via),
+            Some(c) => c.backfill_run(&rt, &pack, since, &Pressed::terminal(&who_s, &via)),
             None => Err(anyhow::anyhow!(
                 "the daemon stopped before the backfill ran"
             )),
@@ -160,18 +237,109 @@ impl Core {
         theseus_judge::prepare(pack, &input, &self.runner.judge.scrub()).map_err(|x| x.to_string())
     }
 
-    fn backfill_run(
+    /// What a backfill of `pack` since `since_ms` up to `until_ms` would send, sending and keeping nothing: the
+    /// card's numbers (issue 125). The events are the run's own ([`Self::backfill_events`], less those that
+    /// version judged); `bytes` are their states as prepared (scrubbed, as Jev would read them); the estimate is
+    /// the run's own check against `[judge] replay_limit_usd`.
+    pub(crate) fn backfill_plan(
+        &self,
+        pack: &Arc<Pack>,
+        since_ms: u64,
+        until_ms: u64,
+    ) -> anyhow::Result<Planned> {
+        let events: Vec<TurnEnd> = self
+            .backfill_events(pack, since_ms)?
+            .into_iter()
+            .filter(|e| e.at_ms <= until_ms)
+            .collect();
+        let mut scope = read_scope(&self.store, &pack.id)?;
+        let live: BTreeSet<String> = scope
+            .judgments
+            .remove(&pack.name())
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|s| s.context("purpose") != Some("backfill"))
+            .filter_map(|s| s.context("turn").map(str::to_string))
+            .collect();
+        let mut plan = Planned {
+            events: events.len() as u32,
+            until_ms,
+            limit_micros: usd_to_micros(self.cfg.judge.replay_limit_usd),
+            ..Default::default()
+        };
+        let mut nodes: HashMap<String, Vec<Node>> = HashMap::new();
+        let mut sessions = BTreeSet::new();
+        let mut asks: Vec<Ask> = Vec::new();
+        for e in &events {
+            let key = event_id(&pack.name(), &e.session_id, &e.turn_id);
+            if live.contains(&e.turn_id) || self.store.ledger_by_key(&key)?.is_some() {
+                plan.already += 1;
+                continue;
+            }
+            let ns = nodes.entry(e.session_id.clone()).or_insert_with(|| {
+                self.store
+                    .session_nodes(&e.session_id)
+                    .map(|v| v.into_iter().map(|(_, n)| n).collect())
+                    .unwrap_or_default()
+            });
+            let Ok(prepared) = self.backfill_state(pack, e, ns) else {
+                plan.left_out += 1;
+                continue;
+            };
+            plan.bytes += prepared.state.json.len() as u64;
+            sessions.insert(e.session_id.clone());
+            let context =
+                json!({"session": e.session_id, "turn": e.turn_id, "purpose": "backfill"});
+            let mut ask = Ask::new(pack.clone(), &prepared, Mode::Shadow, context);
+            ask.id = Some(key.clone());
+            asks.push(ask);
+            plan.keys.push(key);
+        }
+        plan.sessions = sessions.len() as u32;
+        if !asks.is_empty() {
+            let rt = tokio::runtime::Handle::try_current()
+                .context("no runtime to price the backfill on")?;
+            let built = self.runner.judge.jev()?;
+            let caller = Caller::new(&rt, built, plan.limit_micros).with_ceiling(&self.runner);
+            plan.estimate_micros = caller.estimate(asks.iter())?;
+        }
+        Ok(plan)
+    }
+
+    /// The events a pressed run judges: the run's own since `since_ms`, none after the press's end (now, from a
+    /// terminal), and only the card's keys when the press was a card's. With the end it ran to.
+    fn pressed_events(
+        &self,
+        pack: &Arc<Pack>,
+        since_ms: u64,
+        pressed: &Pressed<'_>,
+    ) -> anyhow::Result<(u64, Vec<TurnEnd>)> {
+        let until_ms = pressed
+            .until_ms
+            .unwrap_or_else(theseus_protocol::now_unix_ms);
+        let events = self
+            .backfill_events(pack, since_ms)?
+            .into_iter()
+            .filter(|e| e.at_ms <= until_ms)
+            .filter(|e| {
+                pressed
+                    .only
+                    .is_none_or(|k| k.contains(&event_id(&pack.name(), &e.session_id, &e.turn_id)))
+            })
+            .collect();
+        Ok((until_ms, events))
+    }
+
+    pub(crate) fn backfill_run(
         &self,
         rt: &tokio::runtime::Handle,
         pack: &Arc<Pack>,
         since_ms: u64,
-        who: &str,
-        via: &str,
+        pressed: &Pressed<'_>,
     ) -> anyhow::Result<JudgeBackfillResult> {
         let _rt = rt.enter();
         let id = crate::new_id("bkf");
-        let until_ms = theseus_protocol::now_unix_ms();
-        let events = self.backfill_events(pack, since_ms)?;
+        let (until_ms, events) = self.pressed_events(pack, since_ms, pressed)?;
         // What that version judged: live ones by their turn, backfilled ones
         // by their key.
         let mut scope = read_scope(&self.store, &pack.id)?;
@@ -188,7 +356,7 @@ impl Core {
             pack: pack.name(),
             since_ms,
             until_ms,
-            consent: crate::config_copy::sha256(&serde_json::to_string(&*self.cfg)?),
+            consent: pressed.consent.clone(),
             events: events.len() as u32,
             limit_usd: self.cfg.judge.replay_limit_usd,
             ..Default::default()
@@ -262,7 +430,7 @@ impl Core {
         }
         r.cost_usd = micros_to_usd(caller.spent);
         if !caller.called.is_empty() {
-            self.write_backfill(pack, &r, &caller.called, who, via)?;
+            self.write_backfill(pack, &r, &caller.called, pressed.who, pressed.via)?;
         }
         Ok(r)
     }

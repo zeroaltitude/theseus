@@ -437,6 +437,8 @@ impl Core {
         self.judge_budget_card(&who, &a, approve)?;
         // DEFCON's acknowledgement is the owner's own press (issue 102).
         self.judge_defcon_card(&who, &a, approve)?;
+        // So is a run that sends recorded history to Jev (issue 125).
+        self.judge_history_card(&who, &a, approve)?;
         // An answer to a question whose self build ended is late: recorded, and nothing else.
         if let Some(r) = crate::rsi::pipeline::parked::late(&a, &who) {
             self.refused(
@@ -637,8 +639,9 @@ impl Core {
         // confirm is bound below: an error, a panic unwinding through the frame, or an early
         // return all let go of it.
         // DEFCON's acknowledgement keeps its yes the same way (issue 102): the row names who pressed.
-        let keeps_yes =
-            a.tool == crate::profile_tool::HOLD || a.tool == crate::defcon::ack_tool::TOOL;
+        let keeps_yes = a.tool == crate::profile_tool::HOLD
+            || a.tool == crate::defcon::ack_tool::TOOL
+            || a.tool == crate::learning::backfill_tool::TOOL;
         let held_yes = (approve && keeps_yes).then(|| {
             self.tools.profile.keep_yes_until_bound(
                 correlation_id,
@@ -1062,7 +1065,7 @@ impl Core {
     /// An act that does not count: ledgered with who, where, and why, and
     /// narrated. A refused answer leaves the action and its execution
     /// waiting; a refused undo leaves the tool asking.
-    pub(super) fn refused(&self, act: Act<'_>, who: &Answerer, r: &Refusal) -> Result<()> {
+    pub(crate) fn refused(&self, act: Act<'_>, who: &Answerer, r: &Refusal) -> Result<()> {
         let fact = fact::answer::ActRefused {
             act,
             refusal: r,

@@ -178,6 +178,8 @@ pub fn what_of(req: &ConfirmRequest, g: &Gloss) -> String {
             .unwrap_or_else(|| short(&summarize(tool, input).replace('`', "'"), 120)),
         // DEFCON's acknowledgement: what it covers is the preview, whole (issue 102).
         (crate::defcon::ack_tool::TOOL, ..) => crate::defcon::ack_tool::plain(input),
+        // Judging recorded history: what goes to the judge is the preview, whole (issue 125).
+        (crate::learning::backfill_tool::TOOL, ..) => crate::learning::backfill_tool::plain(input),
         ("http.fetch", ..) => match text(input, "url") {
             Some(u) => format!("fetch `{}`", short(u, 100)),
             None => "fetch a web page".into(),

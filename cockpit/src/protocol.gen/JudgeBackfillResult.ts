@@ -10,7 +10,9 @@ export type JudgeBackfillResult = {
  */
 id: string, pack: string, since_ms: number, until_ms: number, 
 /**
- * The sha256 of the config the run read its consent from.
+ * How the run was pressed (issue 125): `terminal` (his own terminal or the web UI), or `press:<call>`, the
+ * tool call whose card he approved. A run before issue 125 holds the sha256 of the config it read its
+ * standing consent from.
  */
 consent: string, 
 /**

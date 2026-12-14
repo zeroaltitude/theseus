@@ -33,7 +33,7 @@ judgments?: Array<string>,
 /**
  * `--onto`: replay `onto.v1` (or `candidate`) over the sessions the
  * import labelled, scored against the import's labels. Sends the
- * owner's history to Jev, so it needs `[judge] backfill_consent`.
+ * owner's history to Jev, so it is the owner's own press each run (issue 125).
  */
 onto: boolean, 
 /**

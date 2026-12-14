@@ -53,6 +53,8 @@ const CALLERS: &[(&str, &[&str])] = &[
     ("config_change/vault_use/request.rs", &["http.request"]),
     // DEFCON's acknowledgement, the owner's press (issue 102).
     ("defcon/ack_tool.rs", &["defcon.ack"]),
+    // Judging recorded history, the owner's press each run (issue 125).
+    ("learning/backfill_tool.rs", &["judge.backfill"]),
     // `context.history` is never refused by the wall: it asks only whether a page may show the turn's own calls
     // (issue 103), driven by `tests_bot_turns::a_message_that_joins_the_owners_turn_withholds_his_calls`.
     ("history_tool.rs", &[]),
@@ -90,6 +92,11 @@ const OWN_RIGS: &[(&str, &str)] = &[
     (
         "defcon.ack",
         "defcon::tests_ack_tool::only_the_owners_own_private_turn_may_call_it",
+    ),
+    // Refused at the gate, before any card, as `defcon.ack` is (issue 125).
+    (
+        "judge.backfill",
+        "learning::tests_backfill_tool::only_the_owners_own_private_turn_may_call_it",
     ),
 ];
 

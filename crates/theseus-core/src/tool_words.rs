@@ -100,6 +100,13 @@ impl ToolRuntime {
                 asked.0,
                 asked.1,
             ),
+            // Judging recorded history: what goes to the judge, how much, and the cost (issue 125).
+            crate::learning::backfill_tool::TOOL => crate::learning::backfill_tool::preview(
+                self.config_change.core().as_deref(),
+                input,
+                asked.0,
+                asked.1,
+            ),
             _ => theseus_tools::change::preview(tool, input, ctx),
         }?;
         p.body = self.scrubber.scrub(&p.body).0;

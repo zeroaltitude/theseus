@@ -22,7 +22,8 @@
 //!   `judge.replay` row in the same frame, spend priced and reserved against
 //!   `[judge] replay_limit_usd` (refused with the numbers before any call),
 //!   never the shadow day budget. It sends the owner's history to Jev, so it
-//!   runs only under `[judge] backfill_consent`, as a backfill does.
+//!   runs only on his own press, as a backfill does (`Core::history_press`,
+//!   issue 125: his terminal or the web UI, never an agent's process).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -89,6 +90,11 @@ impl Core {
                 what: "replay of the onto pack over the import's labels",
             },
         )?;
+        self.history_press(
+            &who,
+            theseus_protocol::method::JUDGE_REPLAY,
+            "replay of the onto pack over the import's labels",
+        )?;
         let core = Arc::downgrade(self);
         let rt = tokio::runtime::Handle::current();
         let (who_s, via) = (who.who(), who.via());
@@ -108,13 +114,6 @@ impl Core {
         via: &str,
     ) -> anyhow::Result<JudgeReplayResult> {
         let _rt = rt.enter();
-        if !self.cfg.judge.backfill_consent {
-            bail!(
-                "the labelled replay sends your recorded history to Jev, so it runs only under \
-                 your consent: `backfill_consent = true` under [judge] in your config note, which \
-                 agents can't write. Nothing was sent."
-            );
-        }
         let mut named = p.clone();
         if named.candidate.is_none() && named.pack_text.is_none() {
             named.candidate = Some(crate::judge::onto::ONTO_PACK.into());
