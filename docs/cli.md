@@ -8,7 +8,7 @@ the words mean.
 
 ## Getting help
 
-- `theseus help` is the everyday screen: ask chat tui history watch status tasks answer stop agenda digest remind routine wake project thread places profile health, then the global options and a quick start. `theseus help all` lists every command, hidden ones included, one line each; `theseus help COMMAND` is a command's page. Every other command still parses and runs, and has its `--help`.
+- `theseus help` is the everyday screen: ask chat tui history watch status tasks answer stop agenda digest remind routine wake project thread places profile health init, then the global options and a quick start. `theseus help all` lists every command, hidden ones included, one line each; `theseus help COMMAND` is a command's page. Every other command still parses and runs, and has its `--help`.
 - The pattern: everyday actions are top-level verbs (`ask`, `chat`, `answer`, `stop`, `cancel`, `remind`); everything else is a noun group with its verbs under it (`wake pause`, `model replay`, `persona voice`, `memory index`).
 - `theseus <command> --help` gives that command's full help; `theseus <command> <subcommand> --help` goes one level down.
 - Global options, before or after the command: `--socket PATH` (or `THESEUS_SOCKET`), `--spawn [BINARY]`, `--json`,
@@ -33,10 +33,10 @@ On a terminal, bare `theseus` (no argument) opens a conversation in this directo
 - **`chat`**: an inline conversation in this directory, new or SESSION's; runs `theseus-tui chat`.
   `theseus chat -c` continues this directory's last conversation, `-r` picks one.
 - **`tui`**: the terminal UI: every session in one sidebar, what needs you answered inline. Runs `theseus-tui`.
+  `theseus tui`.
 - **`init`**: a guided first setup on Discord: the bot's token as a reference, your name, a one-time code you send
   the bot in a direct message to bind you as the owner, then a config and a bindings file, checked. Runs `theseusd
-  init` (`docs/setup.md`).
-  `theseus tui`.
+  init` (`docs/setup.md`). On the everyday screen, last.
 - **`watch`**: follow a session live (text, tool calls, confirmations, context decisions) whoever started the turn.
   `theseus watch SESSION`, `watch --all`, `watch --interactive`.
 

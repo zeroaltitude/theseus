@@ -112,6 +112,7 @@ use theseus_client::Conn;
 
 const AFTER_HELP: &str = "\
 Quick start:
+  theseus init                               first setup: your bot's token, your name, a code you DM the bot
   export OP_SERVICE_ACCOUNT_TOKEN=...        1Password, the recommended home of the config's secrets
   theseusd &                                 start the server (or run it in the foreground)
   theseus health                             is it up, which profile is live, token totals
@@ -466,7 +467,9 @@ enum Cmd {
     /// A guided first setup (issue 121): your bot's token as a reference, your name, a one-time code you
     /// send the bot in a direct message to bind you as the owner, then a config and a bindings file,
     /// checked. It runs `theseusd init`, found beside this binary or else on PATH (`theseus init --help`).
-    #[command(disable_help_flag = true, hide = true)]
+    // On the everyday screen (issue 121, the owner: a new user should find it there), last.
+    #[command(disable_help_flag = true)]
+    #[command(display_order = 20)]
     Init {
         /// Passed to theseusd init: --dir, --token, --model-key, --name, --force, --yes, --install, --help.
         #[arg(
