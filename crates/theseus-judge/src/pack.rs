@@ -415,6 +415,8 @@ label = "held wrongly"
 count = 3
 "#,
     ),
+    // No rollback rules (issue 117 retired it): it never acted.
+    ("people.v1", r#""#),
 ];
 
 /// A retired version's own rollback rules; `None` for a name this build did
