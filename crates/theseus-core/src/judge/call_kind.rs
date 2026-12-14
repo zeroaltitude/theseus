@@ -143,7 +143,7 @@ impl JudgeService {
         input: CallKindInput,
     ) -> Option<Said> {
         // The version standing in call_kind.v1's place (issue 118).
-        let name = self.placed(PACK, session);
+        let name = self.placed_draft(PACK, session);
         if self.mode_for(&name, session).mode == PackMode::Off {
             return None;
         }

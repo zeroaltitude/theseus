@@ -140,7 +140,7 @@ impl JudgeService {
         left: Micros,
     ) -> Asked {
         // The version standing in the root's place (issue 118).
-        let Some(pack) = self.pack(&self.placed(pack, "")) else {
+        let Some(pack) = self.pack(&self.placed_draft(pack, "")) else {
             return Asked::Off;
         };
         if self.mode_for(&pack.name(), "").mode == PackMode::Off {

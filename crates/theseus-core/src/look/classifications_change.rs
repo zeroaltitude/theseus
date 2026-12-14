@@ -283,7 +283,7 @@ pub fn update(core: &Core, ask: &Ask, turn: &str) -> Result<String> {
         text: text.clone(),
         parent: parent.clone(),
         root: root_name.clone(),
-        proposal: format!("drafted on the owner's turn {turn}"),
+        proposal: format!("{} {turn}", lineage::DRAFTED_ON),
         at_ms: theseus_protocol::now_unix_ms(),
     };
     let r = record_of(&stored, &p, &text, rubrics::DRAFTED);

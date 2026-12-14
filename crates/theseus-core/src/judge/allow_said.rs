@@ -37,7 +37,7 @@ impl JudgeService {
         input: AllowSaidInput,
     ) -> Option<Judgment> {
         // The version standing in allow_said.v1's place (issue 118).
-        let name = self.placed(PACK, session);
+        let name = self.placed_draft(PACK, session);
         if self.mode_for(&name, session).mode == PackMode::Off {
             return None;
         }

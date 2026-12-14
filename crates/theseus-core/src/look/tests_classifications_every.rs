@@ -251,9 +251,10 @@ async fn a_created_classification_is_asked_beside_the_builds_own_at_its_point() 
     assert_eq!(d["context"]["stage"], "watch", "{d}");
 }
 
-/// A version in a root's place is read as the root only once the ladder made it act (bundle 246, review r1): a split
-/// draft in shadow gives the turn no split answer (so no fan-out cue), one the owner's press put live does, and the
-/// root's own answer is read as always. An older shipped version is never the root.
+/// A version in a root's place is read as the root only when it was drafted on the owner's turn and his press made it
+/// act (bundle 246, review r1): a split draft in shadow gives the turn no split answer (so no fan-out cue), one put
+/// live does, a learned version the nightly loop moved live does not, and the root's own answer is read as always.
+/// An older shipped version is never the root.
 #[test]
 fn a_version_in_shadow_in_a_roots_place_is_never_read_as_the_root() {
     use crate::judge::inbound::{verdict_of, SPLIT_PACK};
@@ -265,6 +266,9 @@ fn a_version_in_shadow_in_a_roots_place_is_never_read_as_the_root() {
         j.id = "jdg_split".into();
         j.pack = pack.into();
         j.mode = mode;
+        if pack != SPLIT_PACK {
+            j.context = json!({"drafted": true});
+        }
         j
     };
     let read = |s| {
@@ -285,6 +289,42 @@ fn a_version_in_shadow_in_a_roots_place_is_never_read_as_the_root() {
         &split("split.v101", Mode::Shadow),
         SPLIT_PACK
     ));
+    // A version the nightly learning loop wrote and moved live is read by nothing, as before.
+    let mut learned = split("split.v102", Mode::Live);
+    learned.context = json!({});
+    assert_eq!(read(learned), None);
     assert!(!crate::judge::of_root("security.v5", "security.v6"));
     assert!(crate::judge::of_root("security.v101", "security.v6"));
+}
+
+/// A version the nightly learning loop wrote and moved live itself is never asked at a point that asked only its root
+/// before bundle 246 (heard's, here): there only a version drafted on the owner's turn stands, by his press. The
+/// points that asked placed versions before still take the loop's (`placed`).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_version_the_learning_loop_moved_is_never_asked_where_only_drafts_stand() {
+    let jev = FakeJev::start().unwrap();
+    let r = rig_on(texts(0), Some(&jev), |_| {});
+    let c = &r.core;
+    let text = text_as("heard.v1", None, 101);
+    let l = crate::judge::lineage::Learned {
+        pack: std::sync::Arc::new(pack::Pack::parse(&text).unwrap()),
+        text,
+        parent: "heard.v1".into(),
+        root: "heard.v1".into(),
+        proposal: "prp_night".into(),
+        at_ms: 1,
+    };
+    let f = crate::fact::judge_runs::PackVersioned { learned: &l };
+    let mut rec = crate::fact::row(&f, None, None).unwrap();
+    rec.key = Some(crate::judge::lineage::key(&l.name()));
+    c.store
+        .append(&[rec.scoped(&crate::judge::lineage::scope("heard.v1"))])
+        .unwrap();
+    c.runner.judge.lineage().add(l);
+    c.promote_learned("heard.v101", "live", None, "prp_night", "replay", "n")
+        .unwrap();
+    let j = &c.runner.judge;
+    assert_eq!(j.placed_read("heard.v1", "ses_x"), "heard.v101");
+    assert!(!j.drafted("heard.v101"));
+    assert_eq!(j.placed_draft("heard.v1", "ses_x"), "heard.v1");
 }

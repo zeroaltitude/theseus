@@ -121,7 +121,7 @@ impl JudgeService {
     /// where Jev said `new` and no mined name fit. Only a judgment that acts
     /// (live or canary, answered by the pinned model) does either.
     pub(super) fn onto_landed(&self, j: &Judgment, turn: &str, said: &str) {
-        if !(crate::judge::of_root(&j.pack, ONTO_PACK)
+        if !(crate::judge::reads_as(j, ONTO_PACK)
             && j.actionable()
             && j.mode != theseus_judge::Mode::Shadow)
         {

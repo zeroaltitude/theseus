@@ -133,10 +133,13 @@ impl JudgeService {
             && !msg.own
             && !msg.node_id.is_empty()
             && self
-                .pack(&self.placed(FOCUS_PACK, &msg.session_id))
+                .pack(&self.placed_draft(FOCUS_PACK, &msg.session_id))
                 .is_some()
             && self
-                .mode_for(&self.placed(FOCUS_PACK, &msg.session_id), &msg.session_id)
+                .mode_for(
+                    &self.placed_draft(FOCUS_PACK, &msg.session_id),
+                    &msg.session_id,
+                )
                 .mode
                 != PackMode::Off
     }
@@ -146,7 +149,7 @@ impl JudgeService {
     /// shadow is asked in shadow once the route has answered, and the route reads no marks of it (bundle 246,
     /// review r1).
     pub(super) fn focus_feeds_route(&self, msg: &Inbound) -> bool {
-        let name = self.placed(FOCUS_PACK, &msg.session_id);
+        let name = self.placed_draft(FOCUS_PACK, &msg.session_id);
         name == FOCUS_PACK || self.mode_for(&name, &msg.session_id).mode >= PackMode::Canary
     }
 
@@ -272,7 +275,7 @@ impl JudgeService {
         super::Beside,
     )> {
         // The version standing in focus.v1's place (issue 118).
-        let pack = self.pack(&self.placed(FOCUS_PACK, &msg.session_id))?;
+        let pack = self.pack(&self.placed_draft(FOCUS_PACK, &msg.session_id))?;
         let t0 = Instant::now();
         let (input, topics) = self.focus_input(msg);
         let (here, everywhere) = (
@@ -313,7 +316,8 @@ impl JudgeService {
             false => Mode::Shadow,
         };
         if first {
-            context["read_by"] = json!(self.placed(super::inbound::ROUTE_PACK, &msg.session_id));
+            context["read_by"] =
+                json!(self.placed_draft(super::inbound::ROUTE_PACK, &msg.session_id));
         }
         let mut ask = Ask::new(pack, &state, mode, context);
         ask.id = Some(id);

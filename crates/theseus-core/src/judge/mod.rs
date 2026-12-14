@@ -161,17 +161,22 @@ pub fn of_root(name: &str, root: &str) -> bool {
             .is_ok_and(theseus_judge::propose::is_learned)
 }
 
-/// Whether code reads `j`'s answers as `root`'s: a judgment of the root itself, as always, or of a learned or
-/// drafted version in its place ([`of_root`]) that the ladder made act (a canary or live). A version placed in
-/// shadow is asked and recorded, never read: placing it is the owner's press, and shadow means it acts on nothing
-/// (bundle 246, review r1).
+/// Whether code reads `j`'s answers as `root`'s: a judgment of the root itself, as always, or of a version DRAFTED
+/// from the classifications tool in its place ([`of_root`], `context.drafted`) that the owner's press made act (a
+/// canary or live). A drafted version placed in shadow is asked and recorded, never read (bundle 246, review r1). A
+/// version the nightly learning loop wrote and moved is read by nothing, as before bundle 246: the loop moves its own
+/// versions without the owner, so they never act through this.
 pub fn reads_as(j: &theseus_judge::Judgment, root: &str) -> bool {
-    j.pack == root || (of_root(&j.pack, root) && j.mode != theseus_judge::Mode::Shadow)
+    j.pack == root
+        || (of_root(&j.pack, root)
+            && j.mode != theseus_judge::Mode::Shadow
+            && j.context["drafted"] == true)
 }
 
 /// The roots a point asks in their place (issue 118, bundle 246): for each, the point asks the version standing in
-/// its place (`JudgeService::placed`, a learned or drafted version the ladder put there, else the root itself), and
-/// code reads that version's answers as the root's ([`of_root`]). So a version drafted from the classifications tool
+/// its place, else the root itself (`JudgeService::placed` at the seven points that asked placed versions before,
+/// `placed_draft`, a version drafted on the owner's turn, at the rest), and code reads a drafted one's answers as
+/// the root's once it acts ([`reads_as`]). So a version drafted from the classifications tool
 /// can stand in any of these places, the owner's press deciding when it acts. The build's other classifications
 /// (`citation.v1`, `precedence.v1`, the probe, and older shipped versions) are asked at no point.
 pub const ASKED_IN_PLACE: [&str; 28] = [
@@ -587,10 +592,25 @@ impl JudgeService {
     pub fn ask_mode(&self, pack: &str, context: &mut serde_json::Value) -> Mode {
         let session = context["session"].as_str().unwrap_or_default().to_string();
         let given = self.mode_for(pack, &session);
+        let drafted = self.drafted(pack);
         if let Some(o) = context.as_object_mut() {
             o.insert("pack_arm".into(), json!(given.arm.as_str()));
+            if drafted {
+                o.insert("drafted".into(), json!(true));
+            }
         }
         given.judge_mode()
+    }
+
+    /// Whether `pack` is a version drafted from the classifications tool on the owner's own turn (issue 118), which
+    /// stands anywhere only by his press. Its judgments say so (`context.drafted`), and code reads them as its root's
+    /// once they act ([`reads_as`]); a version the learning loop wrote is read by nothing, as ever.
+    pub fn drafted(&self, pack: &str) -> bool {
+        theseus_judge::pack::by_name(pack).is_none()
+            && self
+                .lineage
+                .get(&self.store, pack)
+                .is_some_and(|l| l.proposal.starts_with(lineage::DRAFTED_ON))
     }
 
     /// Today, the ladder's local day (`2026-10-04`).
@@ -670,8 +690,9 @@ impl JudgeService {
             // With content judging off, or the pack itself off, nothing
             // makes an awaited call, so a share kept back would sit idle
             // against every other call (theseus-prejoin-k, review K's K-5).
-            reserved: (self.content_is_off() || !self.pack_on(&self.placed(content::PACK, "")))
-                .then_some(0),
+            reserved: (self.content_is_off()
+                || !self.pack_on(&self.placed_draft(content::PACK, "")))
+            .then_some(0),
         }
     }
 

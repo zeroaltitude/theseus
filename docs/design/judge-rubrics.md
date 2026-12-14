@@ -123,19 +123,25 @@ outside text), on the blocking pool, in one frame, under the records' one writer
 Bundle 245 left two limits: a draft only for the seven classifications whose point asked the version standing in its
 root's place, and a create only `after_user_message`. Both are gone.
 
-- **Every point asks the placed version.** Each point the build asks a classification at now asks
-  `JudgeService::placed(root)`, the learned or drafted version the ladder put in the root's place, else the root, in
-  that version's own mode, and code reads its answers as the root's (`judge::of_root`: the root, or a version of its
-  classification numbered in the learned range). The roots are `judge::ASKED_IN_PLACE`, 28 of them: the inbound
+- **Every point asks the placed version.** Each point the build asks a classification at now asks the version standing
+  in the root's place, in that version's own mode. The seven points that did so before (classify, directive, split,
+  onto, security, categorize, loop) keep `JudgeService::placed` exactly as it was, learned versions included. Every
+  other point, the route lane's route, effort and work among them, takes only a version DRAFTED from the tool on the
+  owner's turn (`placed_draft`; `lineage::DRAFTED_ON`), which stands there only by his press. A version the nightly
+  learning loop wrote and moved itself is never asked at those points, as it never was (review r1). Code reads a
+  placed version's answers as the root's only when it is such a draft and acts (`judge::reads_as`: the root as
+  always, or a drafted version in canary or live, marked `context.drafted` at its ask); the loop's own versions are
+  read by nothing, as before. The roots are `judge::ASKED_IN_PLACE`, 28 of them: the inbound
   batch's (classify, the route pack, effort, work, directive, split, onto), focus, families, the gate's (security,
   allow_said, call_kind, task_words, undo), content, loop, the exchange end's (categorize, people, people_seen),
   rerank, the ontology sweep's four, compare, heard, delay and DEFCON. The route lane rides the version standing in
   the route pack's place, its mode included. Two classifications the build carries are asked at no point
   (`citation.v1`, `precedence.v1`), so a draft of either is refused: it would stand nowhere.
-- **The owner's press is unchanged and covers it all.** Putting a draft in the place of a version that acts, taking
-  it out, and making one act stay his card (section 5). So a draft of the route pack, undo, call_kind or DEFCON
-  changes nothing until he presses it; the learning loop still leaves those five alone (`lineage::LEFT_ALONE` is the
-  nightly writer's rule, not the tool's).
+- **The owner's press covers it all.** Every move that changes which version stands in a root's place is his card
+  (review r1: a root's listed mode does not say whether its answers act; split, effort, work, focus and categorize
+  act from a root listed in shadow), and so is making any version act (section 5). A draft that stands nowhere moves
+  without one. So a draft of the route pack, undo, call_kind or DEFCON changes nothing until he presses it; the
+  learning loop still leaves those five alone (`lineage::LEFT_ALONE` is the nightly writer's rule, not the tool's).
 - **A draft keeps what code reads.** Every question of the root, its kind, and every category (an option or a level)
   must stay; wording, descriptions, bars and new categories are the draft's own. Code reads answers by those ids, so
   a draft that dropped one would be placed and silently read as nothing.

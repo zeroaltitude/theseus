@@ -287,7 +287,7 @@ impl TurnRunner {
             session: t.tc.session_id.to_string(),
             turn: t.tc.turn_id.to_string(),
             judgment: own.map(|v| v.judgment.clone()),
-            pack: self.judge.placed(ROUTE_PACK, t.tc.session_id),
+            pack: self.judge.placed_draft(ROUTE_PACK, t.tc.session_id),
             mode: own.map(|v| v.mode.clone()).filter(|m| !m.is_empty()),
             from: t.target.profile.clone(),
             profile: decision.map_or_else(|| t.target.profile.clone(), |d| d.profile.clone()),

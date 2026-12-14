@@ -41,7 +41,7 @@ impl JudgeService {
     /// A conversation's exchange end: whether `people.v1` proposes is
     /// decided in a task of its own. Returns at once.
     pub fn people_at_exchange_end(&self, end: &ExchangeEnd, task: bool) {
-        if task || !self.pack_on(&self.placed(PACK, &end.session_id)) {
+        if task || !self.pack_on(&self.placed_draft(PACK, &end.session_id)) {
             return;
         }
         let Some(core) = self.core() else { return };

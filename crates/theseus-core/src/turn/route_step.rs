@@ -324,7 +324,7 @@ impl TurnRunner {
     pub(super) fn route_mode(&self, target: &Target, session: &str) -> PackMode {
         let m = self.cfg.routing.pack_mode(
             self.judge
-                .mode_for(&self.judge.placed(ROUTE_PACK, session), session)
+                .mode_for(&self.judge.placed_draft(ROUTE_PACK, session), session)
                 .mode,
         );
         match target.chosen {

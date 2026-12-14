@@ -73,7 +73,7 @@ impl JudgeService {
     ) -> Result<Compared, String> {
         *charged = 0;
         // The version standing in compare.v1's place (issue 118).
-        let name = self.placed(COMPARE_PACK, session);
+        let name = self.placed_draft(COMPARE_PACK, session);
         let given = self.mode_for(&name, session);
         if given.mode == PackMode::Off {
             return Err("the judge or compare.v1 is off".into());

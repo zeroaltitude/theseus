@@ -178,7 +178,7 @@ impl JudgeService {
     /// `shadow`; one that reaches no model is reranked in shadow, as 32c's;
     /// `off` reranks none.
     pub fn rerank_mode(&self, session: &str) -> PackMode {
-        self.mode_for(&self.placed(RERANK_PACK, session), session)
+        self.mode_for(&self.placed_draft(RERANK_PACK, session), session)
             .mode
     }
 
@@ -220,7 +220,7 @@ impl JudgeService {
     /// only they may reach Jev).
     fn rerank_eligible(&self, r: &Recalled) -> Option<(Arc<Pack>, Vec<Candidate>)> {
         // The version standing in rerank.v1's place (issue 118).
-        let pack = self.pack(&self.placed(RERANK_PACK, &r.session_id))?;
+        let pack = self.pack(&self.placed_draft(RERANK_PACK, &r.session_id))?;
         if !sampled(&r.recall_id, self.cfg.sample_of(RERANK_PACK, pack.sample)) {
             return None;
         }

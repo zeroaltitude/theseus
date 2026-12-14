@@ -450,7 +450,14 @@ impl JudgeService {
         PACKS
             .iter()
             .chain(beside)
-            .map(|root| (self.placed(root, &msg.session_id), *root))
+            // The route lane's three asked only their roots before bundle 246, so they take only a version drafted on
+            // the owner's turn; the others take any placed version, as before.
+            .map(|root| match *root {
+                ROUTE_PACK | EFFORT_PACK | WORK_PACK => {
+                    (self.placed_draft(root, &msg.session_id), *root)
+                }
+                _ => (self.placed(root, &msg.session_id), *root),
+            })
             .map(|(p, root)| (mode_of(&p, root), p, root))
             .filter(|(m, _, _)| *m != PackMode::Off)
             .filter(|(_, _, root)| *root != DIRECTIVE_PACK || msg.capture)
@@ -518,7 +525,7 @@ impl JudgeService {
         // A family root rides it; a version in a family root's place rides its own ladder (bundle 246, review r1).
         let ridden = match lane {
             true if FAMILY.contains(&pack) => {
-                self.placed(ROUTE_PACK, context["session"].as_str().unwrap_or_default())
+                self.placed_draft(ROUTE_PACK, context["session"].as_str().unwrap_or_default())
             }
             _ => pack.to_string(),
         };

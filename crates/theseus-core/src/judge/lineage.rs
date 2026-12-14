@@ -39,6 +39,10 @@ pub fn scope(pack: &str) -> String {
     format!("judge.learn:{}", ladder::id_of(pack))
 }
 
+/// How a version drafted from the classifications tool names its proposal (issue 118): `drafted on the owner's turn
+/// <turn>`. The judge reads it to tell a draft, placed only by the owner's press, from a learned version.
+pub const DRAFTED_ON: &str = "drafted on the owner's turn";
+
 /// A version's row key.
 pub fn key(name: &str) -> String {
     format!("pv_{name}")
@@ -248,7 +252,7 @@ impl super::JudgeService {
     /// The acting route pack when it asks `model` (route.v10, theseus-h66v4,
     /// where Jev chooses the model): the pack a background job is asked on.
     pub(crate) fn route_pack(&self) -> Option<Arc<Pack>> {
-        self.pack(&self.placed(super::inbound::ROUTE_PACK, ""))
+        self.pack(&self.placed_draft(super::inbound::ROUTE_PACK, ""))
             .filter(|p| super::route_facts::asks_model(p))
     }
 
@@ -286,6 +290,34 @@ impl super::JudgeService {
             return root.to_string();
         }
         for name in self.lineage.names_of_root(&self.store, root) {
+            let has_row = !self.ladder().rows_of(&name).iter().all(|r| r.declined);
+            let s = self.ladder().standing(&name);
+            if !is_placed(s.rung, has_row) {
+                continue;
+            }
+            if s.rung == Rung::Canary
+                && theseus_judge::learn::arm(session, &name, s.share.unwrap_or(0.0))
+                    == theseus_judge::learn::Arm::Control
+            {
+                continue;
+            }
+            return name;
+        }
+        root.to_string()
+    }
+
+    /// [`JudgeService::placed`] for the points that, before bundle 246, asked only the version code names: the
+    /// version standing in `root`'s place when it was DRAFTED on the owner's turn (issue 118), and his press put it
+    /// there; else the root. A version the nightly learning loop wrote and moved is never asked at these points, as
+    /// it never was: the loop moves its own versions without the owner (bundle 246, review r1).
+    pub fn placed_draft(&self, root: &str, session: &str) -> String {
+        if !self.cfg.enabled || !self.ladder_read() {
+            return root.to_string();
+        }
+        for name in self.lineage.names_of_root(&self.store, root) {
+            if !self.drafted(&name) {
+                continue;
+            }
             let has_row = !self.ladder().rows_of(&name).iter().all(|r| r.declined);
             let s = self.ladder().standing(&name);
             if !is_placed(s.rung, has_row) {
