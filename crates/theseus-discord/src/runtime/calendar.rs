@@ -11,9 +11,12 @@
 //!   one `days` later (`plan::week`); it moves at midnight, and a pass is made
 //!   then, so the new day comes in once and the window does not roll between.
 //!   A cap (`max_events`, `google_events`) is a time for the day: the start of
-//!   the cap's last event, counting the day's earlier ones (`plan::cut_of`). It
-//!   only narrows within a day, so an event that is over frees no slot for a
-//!   later one until midnight. Edits and cancellations still follow.
+//!   the cap's last event, counting the day's earlier ones (`plan::cut_of`).
+//!   An event that is over keeps its place until midnight, so no later one
+//!   comes in as the day goes; one cancelled, or moved, before its time frees
+//!   its place at the next pass (`plan::agenda_cut`; Google's read holds the
+//!   day's past events itself, and one that is not whole only narrows the
+//!   cap). Edits and cancellations still follow.
 //! - **The mirror.** A pass reads `work.agenda`'s window once, takes the
 //!   soonest `max_events` of its reminders, routine runs and milestones, and
 //!   brings the guild's events to them: a new item is an event
@@ -74,7 +77,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use theseus_core::config::calendar::{CalendarConfig, GUILD_EVENT_LIMIT};
 use theseus_core::config::DiscordConfig;
-use theseus_core::google::mirror::MirrorRead;
+use theseus_core::google::mirror::{MirrorRead, Mirrored};
 use theseus_core::push::WorkScope;
 use theseus_core::Core;
 use theseus_protocol::work::horizon::AgendaParams;
@@ -184,11 +187,20 @@ struct Saved {
 
 /// The day the window was drawn for, by its local midnight, and its caps as
 /// times (`plan::cut_of`): an item starting later waits for a later day.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 struct Day {
     from_ms: u64,
     agenda_cut: Option<u64>,
     google_cut: Option<u64>,
+    /// The agenda's items within the cap, by key and start
+    /// (`plan::agenda_cut`): one that leaves the agenda once its time has
+    /// come is over and keeps its place.
+    #[serde(default)]
+    held: Vec<(String, u64)>,
+    /// Google's events from before midnight that stood at a pass today: each
+    /// keeps its slot for the day, after it ends too.
+    #[serde(default)]
+    overnight: Vec<String>,
 }
 
 /// The running calendar; ended, with its watch, when dropped.
@@ -484,7 +496,7 @@ impl Cx {
         let saved = Saved {
             guild: self.guild_id.clone(),
             entries: self.entries.clone(),
-            day: self.day,
+            day: self.day.clone(),
         };
         if let Err(e) = self.core.store.put_meta(META_KEY, &saved) {
             tracing::warn!(error = %format!("{e:#}"), "discord: the calendar's events are not saved");
@@ -522,38 +534,58 @@ impl Cx {
             0 => None,
             _ => google_of(&core, from, to).await,
         };
-        self.draw(from, &agenda.lines, google.as_ref());
+        self.draw(from, now, &agenda.lines, google.as_ref());
         let _ = self.apply(&agenda.lines, google.as_ref(), now).await;
         self.earliest()
     }
 
-    /// The day's caps: drawn again at a new day, else only ever narrowed, so
-    /// an event that is over, or gone, frees no slot for a later one before
-    /// midnight. Saved when they change.
+    /// The day's caps, drawn afresh at a new day. Within a day an event that
+    /// is over keeps its place, so no later one comes in before midnight,
+    /// while one cancelled or moved before its time frees it. Saved when they
+    /// change.
     fn draw(
         &mut self,
         from: u64,
+        now: u64,
         lines: &[theseus_protocol::work::horizon::AgendaLine],
         google: Option<&MirrorRead>,
     ) {
         let mut day = if self.day.from_ms == from {
-            self.day
+            self.day.clone()
         } else {
             Day {
                 from_ms: from,
                 ..Day::default()
             }
         };
-        let agenda = plan::cut_of(plan::starts_of(lines), self.max);
-        day.agenda_cut = plan::narrower(day.agenda_cut, agenda);
+        let (cut, held) = plan::agenda_cut(plan::starts_of(lines), &day.held, now, self.max);
+        (day.agenda_cut, day.held) = (cut, held);
         if let Some(g) = google {
-            let starts = g
+            // Google's read holds the day's events that are over (the window
+            // starts at midnight), so the cap is drawn from it whole; a read
+            // that missed a calendar only narrows it. An event from before
+            // midnight that stands here (overnight) takes its slot for the
+            // day, and keeps it when it ends.
+            let stands = |k: &str| {
+                day.overnight.iter().any(|o| o == k) || self.entries.iter().any(|e| e.key == k)
+            };
+            let counted: Vec<&Mirrored> = g
                 .events
                 .iter()
-                .filter(|e| e.start_ms >= from)
-                .map(|e| e.start_ms)
+                .filter(|e| e.start_ms >= from || stands(&e.key))
                 .collect();
-            day.google_cut = plan::narrower(day.google_cut, plan::cut_of(starts, self.google_max));
+            day.overnight = counted
+                .iter()
+                .filter(|e| e.start_ms < from)
+                .map(|e| e.key.clone())
+                .collect();
+            let starts = counted.iter().map(|e| e.start_ms).collect();
+            let cut = plan::cut_of(starts, self.google_max);
+            day.google_cut = if g.whole {
+                cut
+            } else {
+                plan::narrower(day.google_cut, cut)
+            };
         }
         if day != self.day {
             self.day = day;

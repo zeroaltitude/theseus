@@ -649,3 +649,59 @@ async fn a_changed_link_is_an_edit_and_a_restart_does_not_write_it_again() {
     again.pass().await;
     assert_eq!(writes(&r), before, "{:?}", r.fake.event_requests());
 }
+
+#[tokio::test]
+async fn an_overnight_event_keeps_its_slot_for_the_day_after_it_ends() {
+    let r = rig(false).await;
+    let (trust, told) = quiet();
+    let mut c = r.core.cfg.discord.calendar.clone();
+    c.google_events = 1;
+    let open = |trust: Arc<AtomicBool>, told: Arc<Mutex<Vec<String>>>| {
+        Cx::open(
+            &r.core,
+            &c,
+            Default::default(),
+            0,
+            Arc::new(move |w: String| told.lock().unwrap().push(w)),
+            Arc::new(move || trust.load(Ordering::SeqCst)),
+        )
+        .unwrap()
+    };
+    let mut cx = open(trust.clone(), told.clone());
+    let day = day_of(&r, r.at(60 * HOUR));
+    let next = day_of(&r, day + 36 * HOUR);
+    let after = day_of(&r, next + 36 * HOUR);
+    // 23:00 to 01:00 across the midnight; 09:00 the next day; 09:00 the day after.
+    let mut late = event("late", next - HOUR, Face::Busy);
+    late.end_ms = next + HOUR;
+    r.read(
+        vec![
+            late,
+            event("nine", next + 9 * HOUR, Face::Busy),
+            event("later", after + 9 * HOUR, Face::Busy),
+        ],
+        true,
+    );
+
+    // 22:30: the cap of one is the late event.
+    cx.pass_at(next - 90 * 60_000).await;
+    assert_eq!((made(&r, "late"), made(&r, "nine")), (1, 0));
+    // After midnight it still stands, and holds the day's one slot.
+    cx.pass_at(next + 60_000).await;
+    assert_eq!(made(&r, "nine"), 0);
+    // It ends at 01:00 and is settled; its slot stays taken for the day.
+    cx.pass_at(next + 2 * HOUR).await;
+    cx.pass_at(next + 3 * HOUR).await;
+    assert_eq!(
+        made(&r, "nine"),
+        0,
+        "an overnight event that ended frees no slot"
+    );
+    // A restart keeps the day as it was drawn.
+    let mut again = open(trust, told);
+    again.pass_at(next + 4 * HOUR).await;
+    assert_eq!(made(&r, "nine"), 0, "nor after a restart");
+    // The next midnight draws the day afresh.
+    again.pass_at(after + 60_000).await;
+    assert_eq!(made(&r, "later"), 1);
+}

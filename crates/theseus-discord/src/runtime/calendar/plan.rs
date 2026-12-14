@@ -228,9 +228,9 @@ pub(super) fn week(now_ms: u64, zone: &jiff::tz::TimeZone, days: u32) -> (u64, u
 
 /// The day's cap as a time: the start of the `max`th soonest of `starts` (one
 /// to a key, the day's earlier ones counted too), or none while fewer stand.
-/// Kept for the day at the earliest it has been ([`narrower`]), an event that
-/// is over, or gone, frees no slot for a later one: the window fills again at
-/// midnight, not as the day goes.
+/// Since the day's events that are over are counted ([`agenda_cut`], and
+/// Google's read from midnight), none frees a slot for a later one: the window
+/// fills again at midnight, not as the day goes.
 pub(super) fn cut_of(mut starts: Vec<u64>, max: usize) -> Option<u64> {
     if max == 0 || starts.len() < max {
         return None;
@@ -239,7 +239,8 @@ pub(super) fn cut_of(mut starts: Vec<u64>, max: usize) -> Option<u64> {
     Some(starts[max - 1])
 }
 
-/// The earlier of two cuts, none being no cut.
+/// The earlier of two cuts, none being no cut: a Google read that missed a
+/// calendar only narrows the day's cut.
 pub(super) fn narrower(a: Option<u64>, b: Option<u64>) -> Option<u64> {
     match (a, b) {
         (Some(x), Some(y)) => Some(x.min(y)),
@@ -247,19 +248,40 @@ pub(super) fn narrower(a: Option<u64>, b: Option<u64>) -> Option<u64> {
     }
 }
 
-/// The starts the agenda's lines count against the cap: one to a key, of the
-/// kinds the calendar shows.
-pub(super) fn starts_of(lines: &[AgendaLine]) -> Vec<u64> {
-    let mut seen: Vec<String> = Vec::new();
-    let mut out = Vec::new();
+/// The items the agenda's lines count against the cap, by key and start: one
+/// to a key, of the kinds the calendar shows.
+pub(super) fn starts_of(lines: &[AgendaLine]) -> Vec<(String, u64)> {
+    let mut out: Vec<(String, u64)> = Vec::new();
     for l in lines.iter().filter(|l| Kind::of(l).is_some()) {
         let k = key_of(l);
-        if !seen.contains(&k) {
-            seen.push(k);
-            out.push(l.at_ms);
+        if !out.iter().any(|(s, _)| *s == k) {
+            out.push((k, l.at_ms));
         }
     }
     out
+}
+
+/// The agenda's cap for the day as a time, and the items it holds, from the
+/// agenda's items now and those the last pass `held`. A reminder leaves the
+/// agenda when it fires: one held that is gone once its time has come is
+/// over and keeps its place, so no later item comes in before midnight; one
+/// gone before its time was cancelled, or moved, and frees it.
+pub(super) fn agenda_cut(
+    now_items: Vec<(String, u64)>,
+    held: &[(String, u64)],
+    now: u64,
+    max: usize,
+) -> (Option<u64>, Vec<(String, u64)>) {
+    let mut counted = now_items;
+    for (k, at) in held {
+        if *at <= now && !counted.iter().any(|(c, _)| c == k) {
+            counted.push((k.clone(), *at));
+        }
+    }
+    let cut = cut_of(counted.iter().map(|(_, at)| *at).collect(), max);
+    counted.retain(|(_, at)| cut.is_none_or(|c| *at <= c));
+    counted.sort_by_key(|(_, at)| *at);
+    (cut, counted)
 }
 
 /// The events the next lines call for: the soonest `max` of them that start
@@ -905,7 +927,56 @@ mod tests {
             check_in,
             line("b", AgendaWhat::Run, 3, "x"),
         ];
-        assert_eq!(starts_of(&lines), [1, 3]);
+        assert_eq!(
+            starts_of(&lines),
+            [("a#0".to_string(), 1), ("b#0".to_string(), 3)]
+        );
+    }
+
+    #[test]
+    fn a_moved_item_is_edited_not_deleted() {
+        // A cap of one: a 09:00 reminder stands, then moves to 10:00 before
+        // it fires. The day's cut follows it, and its event is edited.
+        let at9 = [line("w1", AgendaWhat::Due, 9 * HOUR, "x")];
+        let (cut, held) = agenda_cut(starts_of(&at9), &[], 8 * HOUR, 1);
+        let before = items(&at9, 8 * HOUR, 0, (1, cut), private);
+        assert_eq!(before.len(), 1);
+        let at10 = [line("w1", AgendaWhat::Due, 10 * HOUR, "x")];
+        let now = 8 * HOUR + MINUTE;
+        let (cut, _) = agenda_cut(starts_of(&at10), &held, now, 1);
+        assert_eq!(cut, Some(10 * HOUR));
+        let after = items(&at10, now, 0, (1, cut), private);
+        let saved = [entry(&before[0], "1")];
+        assert_eq!(
+            diff(&saved, &after, now, 1),
+            [Op::Edit(saved[0].clone(), after[0].clone())]
+        );
+    }
+
+    #[test]
+    fn an_item_over_keeps_its_place_and_one_cancelled_frees_it() {
+        let it = |k: &str, at: u64| (k.to_string(), at);
+        // Five items, a cap of three, drawn at 0: the cap is the third's start.
+        let five: Vec<_> = (1..=5).map(|n| it(&format!("w{n}"), n * HOUR)).collect();
+        let (cut, held) = agenda_cut(five.clone(), &[], 0, 3);
+        assert_eq!(cut, Some(3 * HOUR));
+        assert_eq!(held, five[..3]);
+        // w1 fired and left the agenda at its time: it keeps its place.
+        let (cut, held) = agenda_cut(five[1..].to_vec(), &held, HOUR + MINUTE, 3);
+        assert_eq!(cut, Some(3 * HOUR), "w4 does not come in");
+        assert_eq!(held, five[..3]);
+        // w2 is cancelled before its time: it frees its place, and w4 comes in.
+        let left = vec![five[2].clone(), five[3].clone(), five[4].clone()];
+        let (cut, held) = agenda_cut(left, &held, HOUR + 2 * MINUTE, 3);
+        assert_eq!(cut, Some(4 * HOUR));
+        assert_eq!(held, [five[0].clone(), five[2].clone(), five[3].clone()]);
+        // A moved item counts at its new time.
+        let moved = vec![it("w3", 6 * HOUR), five[3].clone(), five[4].clone()];
+        let (cut, _) = agenda_cut(moved, &held, HOUR + 3 * MINUTE, 3);
+        assert_eq!(cut, Some(5 * HOUR));
+        // Fewer than the cap: no cut, and all are held.
+        let (cut, held) = agenda_cut(five[..2].to_vec(), &[], 0, 3);
+        assert_eq!((cut, held.len()), (None, 2));
     }
 
     #[test]
