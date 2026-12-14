@@ -165,6 +165,7 @@ pub fn input_of_state(v: &Value) -> Option<InboundInput> {
             }))
         }),
         objective: s("objective").map(|t| Box::new(Objective(t))),
+        next_model_up: None,
     };
     let personas = o
         .get("personas")

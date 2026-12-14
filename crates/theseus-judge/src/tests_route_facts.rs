@@ -27,6 +27,7 @@ fn facts() -> RouteFacts {
         cheaper_model: None,
         previous_turn: None,
         objective: None,
+        next_model_up: None,
     }
 }
 
@@ -78,6 +79,7 @@ fn the_last_reply_and_the_task_models_are_left_out_when_there_are_none() {
         cheaper_model: None,
         previous_turn: None,
         objective: None,
+        next_model_up: None,
     });
     let (v, _, _) = state_of(i);
     assert_eq!(v["price_period"], "peak");
@@ -128,6 +130,7 @@ fn the_state_stays_under_its_cap_with_every_fact_at_its_worst() {
         cheaper_model: Some("c".repeat(5_000).into()),
         previous_turn: None,
         objective: None,
+        next_model_up: None,
     });
     let p = crate::pack::retired("route.v8").unwrap();
     assert_eq!(p.state_cap_tokens, 3000);
@@ -265,4 +268,41 @@ fn a_huge_job_stays_under_the_cap() {
     let b = job(&ji, 3000, &NoScrub);
     assert!(b.state.tokens <= 3000, "{} tokens", b.state.tokens);
     assert!(b.state.fields.iter().any(|f| f == "price_period"));
+}
+
+/// The step up (issue 120): the model one class above the task's own model, worked out by code from the newest of
+/// `task_models`, and in the state only when the facts carry it, which the daemon and the probe set only for a route
+/// version that reads it (route.v19 on): every older version's state is byte for byte the one before.
+#[test]
+fn the_step_up_is_code_from_the_tasks_own_model_and_only_a_reader_sees_it() {
+    use crate::builders::{next_model_up, reads_next_model_up, StepUp};
+    assert_eq!(next_model_up("deepseek-flash"), Some(StepUp::Sonnet));
+    assert_eq!(next_model_up("claude-haiku-5-5"), Some(StepUp::Sonnet));
+    assert_eq!(next_model_up("claude-sonnet-5-5"), Some(StepUp::Opus));
+    assert_eq!(next_model_up("claude-opus-5-5"), Some(StepUp::Fable));
+    assert_eq!(next_model_up("claude-fable-5-2"), None);
+    assert_eq!(next_model_up("gpt-6-astra"), None);
+    let mut f = facts();
+    f.step_up();
+    // The newest of task_models ran the loops: deepseek-flash, so sonnet.
+    assert_eq!(f.next_model_up, Some(StepUp::Sonnet));
+    let mut i = input();
+    i.route = Some(f.clone());
+    let (v, _, _) = state_of(i);
+    assert_eq!(v["next_model_up"], "sonnet");
+    let mut plain = input();
+    plain.route = Some(facts());
+    let (v, _, _) = state_of(plain);
+    assert!(v.get("next_model_up").is_none(), "{v}");
+    // Outside a task there is no model to step from.
+    let mut none = facts();
+    none.task_models.clear();
+    none.step_up();
+    assert_eq!(none.next_model_up, None);
+    // The live route version does not read it; route.v19 and later would.
+    let live = crate::pack::by_name("route.v17").unwrap();
+    assert!(!reads_next_model_up(&live));
+    let mut later = (*live).clone();
+    later.version = 19;
+    assert!(reads_next_model_up(&later));
 }

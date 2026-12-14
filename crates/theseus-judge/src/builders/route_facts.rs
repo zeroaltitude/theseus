@@ -22,6 +22,11 @@
 //!   every message: `cheaper_model` names every model cheaper than staying
 //!   (theseus-g0phw), cheapest first, and lets the instructions ask whether this
 //!   message is work that model should do.
+//! - **next_model_up** (issue 120, route.v19 on): the model one class above the one the task ran its loops on
+//!   (the newest of `task_models`), worked out here and not by Jev, which misreads such a lookup: a light model
+//!   (haiku, deepseek_flash) steps up to sonnet, sonnet to opus, opus to fable; fable and a model of no class here
+//!   step up to none. Written only for a pack that reads it ([`reads_next_model_up`]), so every older version's
+//!   state is byte for byte the one before.
 
 use serde::{Deserialize, Serialize};
 
@@ -180,6 +185,61 @@ pub struct RouteFacts {
     /// clippy's `large_enum_variant` limit; the next field has to box `Input::Inbound` or shrink another.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub objective: Option<Box<Objective>>,
+    /// The model one class above the one the task ran its loops on (issue 120): set by
+    /// [`RouteFacts::step_up`] for a pack that reads it, and left out otherwise. One byte, so `Input::Inbound`
+    /// does not grow.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_model_up: Option<StepUp>,
+}
+
+/// The `model` question's option one class above a task's own model (issue 120).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StepUp {
+    Sonnet,
+    Opus,
+    Fable,
+}
+
+impl StepUp {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            StepUp::Sonnet => "sonnet",
+            StepUp::Opus => "opus",
+            StepUp::Fable => "fable",
+        }
+    }
+}
+
+/// The option one class above `model` (a model id, `deepseek-flash`, `claude-sonnet-5-5`): a light model steps
+/// up to sonnet, sonnet to opus, opus to fable. None for fable, the top, and for a model of no class here (a GPT,
+/// GLM or Gemini model: the router never names one, so it has no class to step from).
+pub fn next_model_up(model: &str) -> Option<StepUp> {
+    let m = model.to_ascii_lowercase();
+    if m.contains("fable") {
+        None
+    } else if m.contains("opus") {
+        Some(StepUp::Fable)
+    } else if m.contains("sonnet") {
+        Some(StepUp::Opus)
+    } else if m.contains("haiku") || m.contains("flash") {
+        Some(StepUp::Sonnet)
+    } else {
+        None
+    }
+}
+
+/// Whether `pack` reads `next_model_up` (issue 120): the route pack from route.v19 on.
+pub fn reads_next_model_up(pack: &crate::pack::Pack) -> bool {
+    pack.id == "route" && pack.version >= 19
+}
+
+impl RouteFacts {
+    /// These facts with `next_model_up` set from the task's own model, the newest of `task_models` (none outside
+    /// a task).
+    pub fn step_up(&mut self) {
+        self.next_model_up = self.task_models.last().and_then(|m| next_model_up(m));
+    }
 }
 
 /// What the session is working on, as the facts carry it ([`RouteFacts::objective`]): one line of text,
@@ -299,5 +359,8 @@ pub(super) fn state(b: &mut StateBuilder, c: &Clipper, i: &InboundInput) {
             .collect();
         b.scalar("task_models", json!(models))
             .cut_if("task_models", c.cut());
+    }
+    if let Some(up) = f.next_model_up {
+        b.scalar("next_model_up", up.as_str());
     }
 }

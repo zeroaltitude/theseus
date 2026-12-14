@@ -615,6 +615,7 @@ pub fn input(case: &Case) -> crate::builders::InboundInput {
                 .map(Box::from),
             previous_turn: None,
             objective: None,
+            next_model_up: None,
         },
     );
     input.live_tasks = s.live_tasks.clone();

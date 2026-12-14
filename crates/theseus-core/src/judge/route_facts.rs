@@ -147,6 +147,7 @@ pub(crate) fn facts_with(
         cheaper_model: switch.cheaper_model,
         previous_turn: None,
         objective: task.then(|| brief_line(before)).flatten(),
+        next_model_up: None,
     }
 }
 
@@ -229,6 +230,8 @@ pub(crate) fn asks_model(pack: &Pack) -> bool {
 pub(crate) struct Carried {
     pub(crate) plain: Input,
     facts: Input,
+    /// The facts with the step up from the task's own model (issue 120), for a route version that reads it.
+    stepped: Input,
     pub(crate) shared: Input,
 }
 
@@ -243,6 +246,14 @@ impl Carried {
             onto: None,
             ..input.clone()
         });
+        let mut stepped_input = InboundInput {
+            onto: None,
+            ..input.clone()
+        };
+        if let Some(f) = stepped_input.route.as_mut() {
+            f.step_up();
+        }
+        let stepped = Input::Inbound(stepped_input);
         let shared = Input::Inbound(InboundInput {
             route: None,
             ..input
@@ -250,6 +261,7 @@ impl Carried {
         Self {
             plain,
             facts,
+            stepped,
             shared,
         }
     }
@@ -262,7 +274,9 @@ impl Carried {
 
     /// What the route pack reads: the facts when it asks `model`.
     pub(crate) fn for_route(&self, pack: &Pack) -> &Input {
-        if asks_model(pack) {
+        if theseus_judge::builders::reads_next_model_up(pack) {
+            &self.stepped
+        } else if asks_model(pack) {
             &self.facts
         } else {
             &self.plain

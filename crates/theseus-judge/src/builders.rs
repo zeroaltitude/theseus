@@ -274,8 +274,8 @@ pub struct ThreadInput {
 mod route_facts;
 mod slices;
 pub use route_facts::{
-    route_input, Objective, PreviousTurn, PricePeriod, RestrictedModels, RouteFacts, SwitchCost,
-    ROUTE_STATE_KEYS, TASK_MODELS,
+    next_model_up, reads_next_model_up, route_input, Objective, PreviousTurn, PricePeriod,
+    RestrictedModels, RouteFacts, StepUp, SwitchCost, ROUTE_STATE_KEYS, TASK_MODELS,
 };
 pub use slices::{route as route_state, EFFORT_STATE_KEYS, WORK_STATE_KEYS};
 mod onto;

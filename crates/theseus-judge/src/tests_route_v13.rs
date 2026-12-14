@@ -173,6 +173,7 @@ fn facts() -> crate::builders::RouteFacts {
         cheaper_model: None,
         previous_turn: None,
         objective: None,
+        next_model_up: None,
     }
 }
 

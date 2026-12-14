@@ -77,10 +77,22 @@ pub(crate) async fn replay(
                 serde_json::from_value(v["input"].clone())
                     .with_context(|| format!("line {}: the focus input", n + 1))?,
             ),
-            _ => Input::Inbound(
-                serde_json::from_value::<InboundInput>(v["input"].clone())
-                    .with_context(|| format!("line {}: the input", n + 1))?,
-            ),
+            // A people pack's own input (issue 117's measurement): one candidate and the held people.
+            crate::pack::Builder::People | crate::pack::Builder::PeopleSeen => {
+                Input::parse(pack.builder, &v["input"].to_string())
+                    .with_context(|| format!("line {}: the people input", n + 1))?
+            }
+            _ => {
+                let mut i = serde_json::from_value::<InboundInput>(v["input"].clone())
+                    .with_context(|| format!("line {}: the input", n + 1))?;
+                // A route version that reads the step up is shown it as the daemon shows it (issue 120).
+                if crate::builders::reads_next_model_up(&pack) {
+                    if let Some(f) = i.route.as_mut() {
+                        f.step_up();
+                    }
+                }
+                Input::Inbound(i)
+            }
         };
         let prepared = prepare(&pack, &input, &NoScrub)?;
         let ask = Ask::new(
@@ -146,21 +158,29 @@ pub(crate) async fn replay(
 }
 
 /// Every choice a judgment answered, by question: the choice, its confidence and band, and every option's
-/// probability (ids and numbers only).
+/// probability; and every Noul's probability and band (a people pack's, issue 117) (ids and numbers only).
 fn choices(j: &crate::judge::Judgment) -> Value {
     let mut out = serde_json::Map::new();
     for a in &j.answers {
-        if let crate::client::Answer::Choice {
-            choice,
-            confidence,
-            probabilities,
-            ..
-        } = &a.answer
-        {
-            out.insert(
-                a.question.clone(),
-                json!({"choice": choice, "confidence": confidence, "band": a.band.band, "probabilities": probabilities}),
-            );
+        match &a.answer {
+            crate::client::Answer::Choice {
+                choice,
+                confidence,
+                probabilities,
+                ..
+            } => {
+                out.insert(
+                    a.question.clone(),
+                    json!({"choice": choice, "confidence": confidence, "band": a.band.band, "probabilities": probabilities}),
+                );
+            }
+            crate::client::Answer::Noul { noul } => {
+                out.insert(
+                    a.question.clone(),
+                    json!({"noul": noul, "band": a.band.band}),
+                );
+            }
+            _ => {}
         }
     }
     Value::Object(out)
