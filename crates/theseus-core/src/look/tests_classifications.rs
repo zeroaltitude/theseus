@@ -42,7 +42,7 @@ fn a_call_is_checked_whole() {
 async fn the_stages_list_each_classification_at_its_moment_with_its_record() {
     let r = rig_on(texts(0), None, |_| {});
     let c = &r.core;
-    let before = words(c, &ask(json!({})), "ses_me").unwrap();
+    let before = words(c, &ask(json!({})), "ses_me", "trn_me").unwrap();
     assert!(before.contains("## after_user_message"), "{before}");
     assert!(before.contains("## before_tool_call"));
     assert!(before.contains(&format!(
@@ -57,7 +57,13 @@ async fn the_stages_list_each_classification_at_its_moment_with_its_record() {
     );
     assert!(before.contains("Search keys for past judgments"));
     crate::judge::rubrics::seed(&c.store, &[]).unwrap();
-    let after = words(c, &ask(json!({"stage": "after_model_answer"})), "ses_me").unwrap();
+    let after = words(
+        c,
+        &ask(json!({"stage": "after_model_answer"})),
+        "ses_me",
+        "trn_me",
+    )
+    .unwrap();
     assert!(
         after.contains("## after_model_answer") && !after.contains("## after_user_message"),
         "{after}"
@@ -67,7 +73,13 @@ async fn the_stages_list_each_classification_at_its_moment_with_its_record() {
         "{after}"
     );
     // One classification, wherever it is.
-    let route = words(c, &ask(json!({"classification": "route"})), "ses_me").unwrap();
+    let route = words(
+        c,
+        &ask(json!({"classification": "route"})),
+        "ses_me",
+        "trn_me",
+    )
+    .unwrap();
     assert!(
         route.contains("(rb_route_") && !route.contains("security."),
         "{route}"
@@ -82,6 +94,7 @@ async fn a_rubric_is_shown_whole_by_its_id_or_its_name() {
         c,
         &ask(json!({"do": "show", "classification": "route.v14"})),
         "ses_me",
+        "trn_me",
     )
     .unwrap();
     assert!(none.starts_with("No stored rubric route.v14"), "{none}");
@@ -94,6 +107,7 @@ async fn a_rubric_is_shown_whole_by_its_id_or_its_name() {
         c,
         &ask(json!({"do": "show", "classification": "route.v14"})),
         "ses_me",
+        "trn_me",
     )
     .unwrap();
     assert!(
@@ -102,7 +116,13 @@ async fn a_rubric_is_shown_whole_by_its_id_or_its_name() {
     );
     assert!(by_name.ends_with(text));
     let id = by_name.split(' ').next().unwrap().to_string();
-    let by_id = words(c, &ask(json!({"do": "show", "rubric": id})), "ses_me").unwrap();
+    let by_id = words(
+        c,
+        &ask(json!({"do": "show", "rubric": id})),
+        "ses_me",
+        "trn_me",
+    )
+    .unwrap();
     assert_eq!(by_id, by_name);
 }
 
@@ -202,7 +222,7 @@ fn three(c: &crate::Core) -> theseus_judge::Judgment {
 
 /// The judgments a search shows, by id, in order.
 fn ids(c: &crate::Core, v: Value) -> Vec<String> {
-    let said = words(c, &ask(v), "ses_me").unwrap();
+    let said = words(c, &ask(v), "ses_me", "trn_me").unwrap();
     said.lines()
         .filter_map(|l| {
             l.strip_prefix("- ")
@@ -272,6 +292,7 @@ async fn a_search_follows_erasure_and_says_how_far_it_read() {
         c,
         &ask(json!({"do": "search", "show_input": true})),
         "ses_me",
+        "trn_me",
     )
     .unwrap();
     assert!(
@@ -286,7 +307,13 @@ async fn a_search_follows_erasure_and_says_how_far_it_read() {
         "{shown}"
     );
     // Bounded: one shown, more remain, and `before` goes on from there.
-    let one = words(c, &ask(json!({"do": "search", "limit": 1})), "ses_me").unwrap();
+    let one = words(
+        c,
+        &ask(json!({"do": "search", "limit": 1})),
+        "ses_me",
+        "trn_me",
+    )
+    .unwrap();
     assert!(one.starts_with("1 judgments shown"), "{one}");
     let before: u64 = one
         .split("before=")
@@ -327,7 +354,7 @@ async fn an_older_label_is_found_past_many_newer_ones() {
         ids(c, json!({"do": "search", "label": "sonnet"})),
         ["jdg_a"]
     );
-    let said = words(c, &ask(json!({"do": "search"})), "ses_me").unwrap();
+    let said = words(c, &ask(json!({"do": "search"})), "ses_me", "trn_me").unwrap();
     assert!(
         said.contains("labelled model=sonnet") && !said.contains("Labels:"),
         "{said}"

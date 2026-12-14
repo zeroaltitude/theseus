@@ -1,4 +1,4 @@
-# Rubrics as stored data, and the classifications look (issues 118 and 120)
+# Rubrics as stored data, and the classifications tool (issues 118 and 120)
 
 Jev's classifications are bound to a moment in the loop, not to a kind of content. Until this step their rubrics (the
 pack files) were text compiled into the binary, a retired one was out of the daemon altogether, and nothing let Theseus
@@ -60,7 +60,7 @@ digest is the judgment's. A judgment whose rubric text is nowhere is refused, sa
 
 One tool, in the `look` family: deferred (no first request carries it), registered only in a daemon started from a
 config, and behind the looks' wall (the owner's own turn, in a private place; asked first when the turn has read text
-from outside). It changes nothing. Its `do`:
+from outside). Its reading `do`s, which change nothing (the writes are section 5):
 
 - **`stages`** (the default): for each stage, the classifications there: each one's version in place and its record id,
   its mode and what it does (the ladder's `acts`, the pack's `action`), its questions with their kinds, categories
@@ -78,10 +78,40 @@ from outside). It changes nothing. Its `do`:
 - **Bounded, and says so:** a search reads at most 5,000 judgments per call and shows at most 50; the page says how far
   back it read and whether more remains, with a cursor (`before`) to go on.
 
-## 5. What is left (118's other lines)
+## 5. Update, create, remove, and the owner's press (bundle 245)
 
-Create, update and remove, and the owner's press for each, are not in this step: a new rubric version written at run
-time already exists as the learning loop's learned versions and the ladder's moves, and a created classification needs
-a point that asks it. They are the next bundle's, built on these records.
+The same tool writes. Each write runs on the owner's own turn in a private place (the look's wall; asked first after
+outside text), on the blocking pool, in one frame, under the records' one writer (`rubrics::WRITER`).
+
+- **`update`** takes the new version's whole TOML (`show` gives the one in place) and the classification it is for.
+  The text must load under this build's loader, keep its classification's id, carry the classification's next version
+  number (above every embedded, retired, learned and stored one), be asked at the same point on the same state, and
+  keep the same `action`: what acts on an answer is code's. For a classification the build has, it is a **drafted
+  version**: a `pack.version` row exactly as the learning loop writes a learned one (its parent the version in place,
+  its root the build's; the proposal names the owner's turn), and its `rubric.version` record (source `drafted`), in
+  one frame. It stands nowhere until a move places it, and the versions before it stay stored and replayable. The route
+  pack, rerank, undo, DEFCON's and call_kind's versions are wired in code alone (`lineage::LEFT_ALONE`), so a draft of
+  one is refused, saying so. A repeated call with the same text writes nothing.
+- **`create`** takes a stage and a new classification's whole TOML: a new id (lower-case letters, digits and `_`),
+  `version = 1`, `action = "none"`, and the point and state of a stage a point can ask it at
+  (`judge::created::ASKED_AT`). Today that is `after_user_message`: the inbound batch asks it in shadow on its shared
+  state, beside the packs it already asks, at the text's own sample (the config's `[judge.packs."<name>"]` can lower it
+  to off), and records each answer as every judgment is recorded, searchable here. Nothing reads its answers, so it can
+  never be placed in a canary or live: acting on them takes code written for it. A `rubric.created` row records the
+  creation (one new ledger kind, which older builds decode and ignore), its versions are `rubric.version` records
+  (source `created`), and a `rubric.live` row says it is asked in shadow. A new version of it (`update`) is asked from
+  the next message on. The other stages' points ask only the packs code names, so a create there is refused, saying
+  where one can be made.
+- **`remove`** retires a created classification (a `rubric.live` row, `retired`): asked no more, every version and
+  past judgment kept. A classification the build has is switched off on the ladder instead, since code still names it.
+- **`place`** moves a version on the ladder (`shadow`, `canary` with a share, `live`, `off`). **The owner's press** is a
+  card on the ladder's session (`rpc/packs.rs`, `Core::tool_move`), shown on his DM board and posted to his DM as every
+  open question is (`[notify]`), answered by `action.confirm` under the place rule, so no tool and no agent answers it.
+  It is asked for making a version act (a canary or live), and for turning off or loosening one that acts: the version
+  standing for its classification moved below where it acts, or a draft put in shadow in the place of one that acts
+  (a learned version in shadow stands in its root's place). His press writes the `pack.mode` row (the bar is read as
+  his promotion reads it, and a forced move says so on the card); a decline or no answer writes a declined row and moves
+  nothing. A draft, a shadow run in the place of a version that does not act, and switching off one that does not act
+  take no card and are written at once, the row naming the owner's turn and the tool.
 
 *written by Tabitha/Claude*

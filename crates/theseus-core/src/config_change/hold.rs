@@ -225,7 +225,7 @@ pub(crate) fn call_words(name: &str) -> &'static str {
         n if n == crate::look::NAMES[0] => "a look at what Theseus runs as",
         n if n == crate::look::NAMES[1] => "a look at the vault's names",
         n if n == crate::look::NAMES[2] => "a look at the work board",
-        n if n == crate::look::NAMES[3] => "a look at Jev's classifications",
+        n if n == crate::look::NAMES[3] => "a look at, or a change to, Jev's classifications",
         n if n == crate::look::machine::PROC_LIST => "a look at the processes on this machine",
         n if n == crate::look::machine::HOST_INFO => "a look at this machine's facts",
         n if n == crate::profile_tool::NAMES[0] => "a question to another profile",

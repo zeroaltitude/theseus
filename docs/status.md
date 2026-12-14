@@ -786,7 +786,10 @@ pass did not re-estimate v1.1's date. v1 was cut on October 18, after the last f
   owner's own turn in a private place has `look.classifications` (a deferred family of its own): each lifecycle
   stage's classifications with their questions, categories, bars and mode, one rubric whole, and a search of past
   judgments by time, channel, session, turn, call, classification or rubric, question and answer, band, label and the
-  input's words. Not yet: creating, updating and removing a classification from the tool. No store format change.
+  input's words. The same tool writes (bundle 245): a new version drafted from its whole text (stored beside the old,
+  standing nowhere until placed), a new classification asked in shadow after each owner message and acted on by
+  nothing, a removal that retires without erasing, and a move on the ladder; making a version act, or turning off or
+  loosening one that acts, is a card in the owner's DM. No store format change.
 - **2026-11: a card run whose model call fails retries the next night, not the next week** (theseus-kinfs;
   the release note theseus-4vsrz owed for it). `[card] every_days` (7 by default) is a floor measured from the
   *last run*, and until now a run that ended because its model call failed still stamped that floor — so a card

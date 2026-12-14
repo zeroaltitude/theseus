@@ -1,0 +1,340 @@
+//! The classifications tool's writes (issue 118, lines Update, Create, Remove and the owner's press): a drafted
+//! version is stored and stands nowhere; a move that makes a version act, or turns off or loosens one that acts, is
+//! the owner's card and writes nothing until he presses it; a created classification is asked in shadow beside the
+//! inbound batch and recorded, and `remove` retires it without touching its past.
+
+use std::time::{Duration, Instant};
+
+use serde_json::{json, Value};
+use theseus_judge::fake::{FakeJev, Scripted as Jev};
+use theseus_judge::pack;
+
+use super::classifications::{ask_of, words};
+use crate::judge::{created, rubrics};
+use crate::tests_judge::{rig_on, texts};
+use crate::Core;
+
+fn say(c: &Core, v: Value) -> String {
+    words(c, &ask_of(&v).unwrap(), "ses_me", "trn_me").unwrap_or_else(|e| format!("REFUSED {e}"))
+}
+
+/// An embedded version's text as another version (and, given one, another classification).
+fn text_as(name: &str, id: Option<&str>, version: u32) -> String {
+    let (_, t) = pack::EMBEDDED.iter().find(|(n, _)| *n == name).unwrap();
+    let from = name.rsplit_once(".v").unwrap();
+    let mut t = t.replace(
+        &format!("\nversion = {}\n", from.1),
+        &format!("\nversion = {version}\n"),
+    );
+    if let Some(id) = id {
+        t = t.replace(
+            &format!("\nid = \"{}\"\n", from.0),
+            &format!("\nid = \"{id}\"\n"),
+        );
+    }
+    t
+}
+
+fn rows(c: &Core, pack: &str) -> Vec<theseus_protocol::packs::PackModeRow> {
+    c.runner.judge.ladder().rows_of(pack)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_draft_is_a_new_version_stored_beside_the_old_that_stands_nowhere() {
+    let jev = FakeJev::start().unwrap();
+    let r = rig_on(texts(0), Some(&jev), |_| {});
+    let c = &r.core;
+    let wrong = say(
+        c,
+        json!({"do": "update", "classification": "split", "toml": text_as("split.v1", None, 3)}),
+    );
+    assert!(wrong.contains("split's next version is 2"), "{wrong}");
+    let other = say(
+        c,
+        json!({"do": "update", "classification": "classify", "toml": text_as("split.v1", None, 2)}),
+    );
+    assert!(other.contains("the text's id is \"split\""), "{other}");
+    let broken = say(
+        c,
+        json!({"do": "update", "classification": "split", "toml": "id = \"split\""}),
+    );
+    assert!(
+        broken.contains("does not load, so nothing was written"),
+        "{broken}"
+    );
+    let route = pack::EMBEDDED
+        .iter()
+        .find(|(n, _)| *n == crate::judge::inbound::ROUTE_PACK)
+        .map(|(n, _)| *n)
+        .unwrap();
+    let (_, v) = route.rsplit_once(".v").unwrap();
+    let route_next: u32 = v.parse::<u32>().unwrap() + 5;
+    let left = say(
+        c,
+        json!({"do": "update", "classification": "route", "toml": text_as(route, None, route_next)}),
+    );
+    assert!(
+        left.contains("wired in code alone") || left.contains("next version"),
+        "{left}"
+    );
+
+    let text = text_as("split.v1", None, 2).replace("Would the work", "Would all the work");
+    let drafted = say(
+        c,
+        json!({"do": "update", "classification": "split", "toml": text}),
+    );
+    assert!(
+        drafted.starts_with("Drafted split.v2 (rb_split_1), from split.v1."),
+        "{drafted}"
+    );
+    // Stored twice in one frame: as a learned version is, and as its rubric's record.
+    let l = c.runner.judge.lineage().get(&c.store, "split.v2").unwrap();
+    assert_eq!(
+        (l.root.as_str(), l.parent.as_str()),
+        ("split.v1", "split.v1")
+    );
+    assert!(l.proposal.contains("trn_me"), "{}", l.proposal);
+    let stored = rubrics::read(&c.store, "split").unwrap();
+    assert_eq!(stored.rubrics.len(), 1);
+    assert_eq!(stored.rubrics[0].source, rubrics::DRAFTED);
+    // It stands nowhere: the place is the build's until a move.
+    assert_eq!(
+        c.runner.judge.placed_read("split.v1", "ses_any"),
+        "split.v1"
+    );
+    assert!(rows(c, "split.v2").is_empty());
+    // Asked again, nothing more is written; and the seed finds it recorded.
+    let again = say(
+        c,
+        json!({"do": "update", "classification": "split", "toml": text}),
+    );
+    assert!(
+        again.contains("already stored with this text, as rb_split_1"),
+        "{again}"
+    );
+    let learned = c.runner.judge.lineage().all(&c.store);
+    let missing = rubrics::missing(&c.store, &learned).unwrap();
+    let names: Vec<String> = missing
+        .iter()
+        .map(|m| String::from_utf8_lossy(&m.payload).to_string())
+        .collect();
+    assert!(
+        !names.iter().any(|n| n.contains("\"split.v2\"")),
+        "{names:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn making_a_version_act_or_loosening_one_that_acts_is_the_owners_card() {
+    let jev = FakeJev::start().unwrap();
+    let r = rig_on(texts(0), Some(&jev), |_| {});
+    let c = &r.core;
+    // split.v1 is wired in shadow: a draft runs in its place with no card.
+    say(
+        c,
+        json!({"do": "update", "classification": "split", "toml": text_as("split.v1", None, 2)}),
+    );
+    let shadow = say(
+        c,
+        json!({"do": "place", "version": "split.v2", "move_to": "shadow", "why": "try it"}),
+    );
+    assert!(
+        shadow.contains("split.v2 is in shadow: written"),
+        "{shadow}"
+    );
+    assert_eq!(
+        c.runner.judge.placed_read("split.v1", "ses_any"),
+        "split.v2"
+    );
+    let row = rows(c, "split.v2").pop().unwrap();
+    assert_eq!(
+        (row.who.as_str(), row.via.as_str()),
+        ("owner", "look.classifications")
+    );
+    assert!(c.confirm_list().unwrap().is_empty());
+    // Making it act is his press: a card, nothing written.
+    let live = say(
+        c,
+        json!({"do": "place", "version": "split.v2", "move_to": "live"}),
+    );
+    assert!(
+        live.contains("is the owner's press: a card is in his DM"),
+        "{live}"
+    );
+    assert_eq!(
+        rows(c, "split.v2").len(),
+        1,
+        "nothing written before the press"
+    );
+    let listed = c.confirm_list().unwrap();
+    assert_eq!(listed.len(), 1);
+    assert!(
+        listed[0]
+            .reason
+            .starts_with("Move split.v2 to live (it is in shadow now)?"),
+        "{}",
+        listed[0].reason
+    );
+    // His press writes it.
+    let q = listed[0].correlation_id.clone();
+    c.confirm_action(&q, true, None, "cli").unwrap();
+    let written = rows(c, "split.v2").pop().unwrap();
+    assert_eq!(written.mode, "live");
+    assert_eq!(written.question.as_deref(), Some(q.as_str()));
+    // A version that acts, switched off or put in shadow, is his press too; and a draft put in shadow in the place
+    // of one that acts.
+    let off = say(
+        c,
+        json!({"do": "place", "version": "split.v2", "move_to": "off"}),
+    );
+    assert!(off.contains("owner's press"), "{off}");
+    let classify = crate::judge::inbound::CLASSIFY_PACK;
+    let (_, v) = classify.rsplit_once(".v").unwrap();
+    let next = v.parse::<u32>().unwrap() + 1;
+    let d = say(
+        c,
+        json!({"do": "update", "classification": "classify", "toml": text_as(classify, None, next)}),
+    );
+    assert!(d.starts_with(&format!("Drafted classify.v{next}")), "{d}");
+    let displaced = say(
+        c,
+        json!({"do": "place", "version": format!("classify.v{next}"), "move_to": "shadow"}),
+    );
+    assert!(displaced.contains("owner's press"), "{displaced}");
+    let loosened = say(
+        c,
+        json!({"do": "place", "version": classify, "move_to": "shadow"}),
+    );
+    assert!(loosened.contains("owner's press"), "{loosened}");
+    // Switching off one that does not act takes none: split.v1 stands nowhere now.
+    let quiet = say(
+        c,
+        json!({"do": "place", "version": "split.v1", "move_to": "off"}),
+    );
+    assert!(quiet.contains("split.v1 is off: written"), "{quiet}");
+    // A canary takes a share; a move goes to one of four places.
+    assert!(say(
+        c,
+        json!({"do": "place", "version": "split.v2", "move_to": "canary"})
+    )
+    .contains("share"));
+    assert!(say(
+        c,
+        json!({"do": "place", "version": "split.v2", "move_to": "rolled_back"})
+    )
+    .starts_with("REFUSED"));
+}
+
+/// A created classification's text: split.v1's words under a new id and question.
+fn tone(version: u32) -> String {
+    text_as("split.v1", Some("tone"), version).replace("[questions.split]", "[questions.tone]")
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_created_classification_is_asked_in_shadow_and_removed_without_its_past() {
+    let jev = FakeJev::start().unwrap();
+    crate::tests_route_open::says(&jev, "sonnet", "high", 0.95);
+    jev.script(
+        "tone",
+        Jev::Choice {
+            option: "splits_by_area".into(),
+            confidence: 0.91,
+        },
+    );
+    let o = crate::tests_route_open::open(&jev, 2, |_| {});
+    let c = &o.r.core;
+    // Only where a point can ask it, never under the build's own name, and never acting.
+    let gate = say(
+        c,
+        json!({"do": "create", "stage": "before_tool_call", "toml": tone(1)}),
+    );
+    assert!(
+        gate.contains("no point asks a created classification before_tool_call"),
+        "{gate}"
+    );
+    let own = say(
+        c,
+        json!({"do": "create", "stage": "after_user_message", "toml": text_as("split.v1", None, 1)}),
+    );
+    assert!(own.contains("the build's own classification"), "{own}");
+    let acts = say(
+        c,
+        json!({"do": "create", "stage": "after_user_message", "toml": tone(1).replace("action = \"none\"", "action = \"notice\"")}),
+    );
+    assert!(acts.contains("REFUSED"), "{acts}");
+    let made = say(
+        c,
+        json!({"do": "create", "stage": "after_user_message", "toml": tone(1)}),
+    );
+    assert!(
+        made.starts_with("Created tone.v1 (rb_tone_1) after_user_message"),
+        "{made}"
+    );
+    assert_eq!(created::read(&c.store).unwrap().len(), 1);
+    let stages = say(c, json!({"stage": "after_user_message"}));
+    assert!(
+        stages.contains("- tone.v1 (rb_tone_1; created here; 1 stored versions): shadow"),
+        "{stages}"
+    );
+    // It cannot be made to act.
+    let live = say(
+        c,
+        json!({"do": "place", "version": "tone.v1", "move_to": "live"}),
+    );
+    assert!(live.contains("created here"), "{live}");
+
+    // A message of the owner's asks it, in shadow, and its answer is recorded.
+    let res = crate::tests_route::turn(
+        c,
+        None,
+        "Look over the harbour charts and tell me what changed.",
+        None,
+    )
+    .await;
+    let t0 = Instant::now();
+    let tone_rows = loop {
+        let got: Vec<_> = crate::tests_judge::kinds(&c.store, "judge.call")
+            .into_iter()
+            .filter(|j| j.data["pack"] == "tone.v1")
+            .collect();
+        if !got.is_empty() {
+            break got;
+        }
+        assert!(t0.elapsed() < Duration::from_secs(20), "tone.v1 was asked");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    };
+    assert_eq!(tone_rows[0].data["mode"], "shadow");
+    assert_eq!(tone_rows[0].turn_id.as_deref(), Some(res.turn_id.as_str()));
+    let found = say(c, json!({"do": "search", "classification": "tone"}));
+    assert!(
+        found.contains("tone.v1 (rb_tone_1) after_user_message"),
+        "{found}"
+    );
+
+    // A new version is asked from the next message on; removal retires it and keeps the past.
+    let v2 = say(
+        c,
+        json!({"do": "update", "classification": "tone", "toml": tone(2)}),
+    );
+    assert!(v2.starts_with("Wrote tone.v2 (rb_tone_2)"), "{v2}");
+    assert!(c.runner.judge.created().is_created("tone.v2"));
+    assert!(!c.runner.judge.created().is_created("tone.v1"));
+    let gone = say(c, json!({"do": "remove", "classification": "tone"}));
+    assert!(gone.starts_with("Retired tone"), "{gone}");
+    assert!(c
+        .runner
+        .judge
+        .created()
+        .at(theseus_judge::pack::Point::Inbound)
+        .is_empty());
+    let after = say(c, json!({"stage": "after_user_message"}));
+    assert!(after.contains("retired: asked no more"), "{after}");
+    assert_eq!(
+        rubrics::read(&c.store, "tone").unwrap().rubrics.len(),
+        2,
+        "every version kept"
+    );
+    let still = say(c, json!({"do": "search", "classification": "tone"}));
+    assert!(still.contains("tone.v1 (rb_tone_1)"), "{still}");
+    assert!(say(c, json!({"do": "remove", "classification": "tone"})).contains("retired already"));
+}

@@ -27,7 +27,9 @@ _(2026-12-05: the floor reads no command line any more (the owner: "removals of 
   says its cap and how many it left out.
 - **`look.classifications`** (`look/classifications.rs`, issue 118): Jev's classifications by lifecycle stage, their
   stored rubric versions, and a search of their past judgments, the input sent to Jev included behind this wall and under
-  history's erasure: `judge-rubrics.md`, section 4.
+  history's erasure: `judge-rubrics.md`, section 4. The one look that also writes (issue 118, section 5 there): a
+  drafted version, a classification created to be asked in shadow, a removal, and a move on the ladder; making a
+  version act, or turning off or loosening one that acts, is a card the owner presses in his DM, which no tool answers.
 
 ## The wall, and what it lets through
 

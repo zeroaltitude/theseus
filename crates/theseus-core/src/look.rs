@@ -49,6 +49,7 @@ use crate::toolrun::TurnCtx;
 use crate::Core;
 
 pub(crate) mod classifications;
+pub(crate) mod classifications_change;
 pub(crate) mod machine;
 mod theseus;
 mod vault;
@@ -104,7 +105,7 @@ fn about(tool: &str) -> &'static str {
     match tool {
         VAULT => "read the names in Theseus's vault",
         WORK => "read what work Theseus has going: its tasks, questions, projects, routines and reminders",
-        CLASSIFICATIONS => "read Jev's classifications",
+        CLASSIFICATIONS => "read or change Jev's classifications",
         machine::PROC_LIST => "list the processes on this machine",
         machine::HOST_INFO => "read this machine's facts: its time, host, load, memory and disks",
         _ => "look at what Theseus runs as",
@@ -307,7 +308,10 @@ impl Tool for LookClassifications {
          after_tool_call, after_model_answer, after_exchange, at_recall, background, watch): each one's questions, \
          categories, bars, mode and stored rubric versions (`stages`); one rubric whole (`show`); past judgments by \
          time, channel, session, turn, call, classification or rubric, question and answer, band, the owner's label, \
-         or words of the input sent to Jev (`search`). Changes nothing. Owner only, private place."
+         or words of the input sent to Jev (`search`). Writes: a new version, its whole TOML (`update`); a new \
+         classification, asked in shadow after_user_message and acted on by nothing (`create`); `remove`; a move \
+         (`place`): making a version act, or turning off or loosening one that acts, is a card the owner presses in \
+         his DM. Owner only, private place."
     }
 
     fn input_schema(&self) -> Value {
@@ -382,16 +386,15 @@ fn classifications_run(core: Arc<Core>, tc: &TurnCtx<'_>, input: &Value) -> Asyn
         Ok(a) => a,
         Err(e) => return Box::pin(std::future::ready(Err(ToolFailure::new(e)))),
     };
-    let session = tc.session_id.to_string();
+    let (session, turn) = (tc.session_id.to_string(), tc.turn_id.to_string());
     Box::pin(async move {
-        let inputs = ask.show_input || ask.text.is_some();
-        let said =
-            tokio::task::spawn_blocking(move || classifications::words(&core, &ask, &session))
-                .await
-                .map_err(|e| {
-                    ToolFailure::new(format!("the classifications could not be read: {e}"))
-                })?
-                .map_err(ToolFailure::new)?;
+        let inputs = !ask.writes() && (ask.show_input || ask.text.is_some());
+        let said = tokio::task::spawn_blocking(move || {
+            classifications::words(&core, &ask, &session, &turn)
+        })
+        .await
+        .map_err(|e| ToolFailure::new(format!("the classifications could not be read: {e}")))?
+        .map_err(ToolFailure::new)?;
         let external = inputs.then(|| theseus_tools::External {
             url: "look.classifications:input".to_string(),
         });
@@ -571,3 +574,5 @@ impl Board {
 mod tests;
 #[cfg(test)]
 mod tests_classifications;
+#[cfg(test)]
+mod tests_classifications_change;

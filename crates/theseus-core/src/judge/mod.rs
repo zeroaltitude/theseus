@@ -38,6 +38,7 @@ pub mod call_kind;
 pub mod categorize;
 pub mod compare;
 pub mod content;
+pub mod created;
 pub mod defcon;
 pub mod delay;
 pub mod families;
@@ -291,6 +292,8 @@ pub struct JudgeService {
     ladder: ladder::Ladder,
     /// Learned versions (25f), read with the ladder, then kept.
     lineage: lineage::Lineage,
+    /// Classifications created at run time (issue 118), read with the ladder, then kept.
+    created: created::Asked,
     /// The daemon's running turns: the sink writes between them
     /// (theseus-0j2.8; `sink::run`).
     between: OnceLock<Arc<crate::memory_pass::turns::Turns>>,
@@ -398,6 +401,7 @@ impl JudgeService {
             cfg,
             ladder,
             lineage: lineage::Lineage::default(),
+            created: created::Asked::default(),
             store,
             secrets,
             scrubber,
@@ -487,6 +491,12 @@ impl JudgeService {
     pub fn read_ladder(&self) {
         self.ladder.read();
         self.lineage.read(&self.store);
+        self.created.read(&self.store);
+    }
+
+    /// The classifications created at run time (issue 118): what each point asks of them.
+    pub fn created(&self) -> &created::Asked {
+        &self.created
     }
 
     /// Whether the warm read has happened: until it has, every point

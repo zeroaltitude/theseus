@@ -37,6 +37,8 @@ pub static WRITER: Mutex<()> = Mutex::new(());
 pub const SHIPPED: &str = "shipped";
 pub const RETIRED: &str = "retired";
 pub const LEARNED: &str = "learned";
+/// A version written from the classifications tool, for a classification the build has (issue 118, line Update).
+pub const DRAFTED: &str = "drafted";
 
 /// A classification's scope.
 pub fn scope(classification: &str) -> String {
@@ -69,7 +71,7 @@ pub struct Rubric {
 }
 
 impl Rubric {
-    fn data(&self) -> Value {
+    pub(crate) fn data(&self) -> Value {
         json!({
             "id": self.id, "classification": self.classification, "n": self.n, "name": self.name,
             "version": self.version, "sha256": self.sha256, "source": self.source, "stage": self.stage,
@@ -172,10 +174,15 @@ pub fn read(store: &Store, classification: &str) -> Result<Stored> {
     Ok(out)
 }
 
-/// Every classification's stored records, by classification.
+/// Every classification's stored records, by classification: the build's, and those created at run time.
 pub fn read_all(store: &Store) -> Result<BTreeMap<String, Stored>> {
-    classifications()
-        .into_iter()
+    let mut ids = classifications();
+    ids.extend(
+        super::created::read(store)?
+            .into_iter()
+            .map(|c| c.classification),
+    );
+    ids.into_iter()
         .map(|c| Ok((c.clone(), read(store, &c)?)))
         .collect()
 }
@@ -323,7 +330,12 @@ pub fn missing(store: &Store, learned: &[Learned]) -> Result<Vec<NewRecord>> {
     Ok(out)
 }
 
-fn record(kind: LedgerKind, key: &str, classification: &str, data: Value) -> Result<NewRecord> {
+pub(crate) fn record(
+    kind: LedgerKind,
+    key: &str,
+    classification: &str,
+    data: Value,
+) -> Result<NewRecord> {
     Ok(NewRecord::json(
         kinds::LEDGER,
         Some(key),

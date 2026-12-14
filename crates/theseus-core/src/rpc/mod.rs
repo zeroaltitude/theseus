@@ -97,7 +97,7 @@ pub(crate) mod ontology;
 pub(crate) mod ontology_kinds;
 pub(crate) mod ontology_machine;
 pub(crate) mod ordered;
-mod packs;
+pub(crate) mod packs;
 mod packs_ahead;
 mod pages;
 mod peek;

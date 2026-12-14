@@ -218,6 +218,8 @@ ledger_kinds! {
     // A rubric's stored version, and which version a build wires (issue 118; theseus-core's `judge::rubrics`).
     RubricLive = "rubric.live",
     RubricVersion = "rubric.version",
+    // A classification created at run time, asked in shadow at its stage (issue 118; `judge::created`).
+    RubricCreated = "rubric.created",
     LspFailed = "lsp.failed",
     LspReady = "lsp.ready",
     LspStarted = "lsp.started",

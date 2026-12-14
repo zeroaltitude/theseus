@@ -527,21 +527,25 @@ impl Core {
     /// session, in one short turn that parks it again. Returns the
     /// question's id.
     fn ask_promotion(&self, row: &PackModeRow) -> Result<String> {
+        let mode = crate::fact::ladder::mode_words(&row.mode, row.share);
+        let question = format!(
+            "Promote {} to {mode}?{} A security pack moves up only with your approval.",
+            row.pack,
+            forced_words(row)
+        );
+        self.ask_card(row, question)
+    }
+
+    /// A ladder move's card on the ladder's session, asking `question`: its question planned in one short turn
+    /// that parks the session again. Answered as every question is (`action.confirm`, judged by the place rule),
+    /// and an approval writes `row` (`answer_promotion`). Returns the question's id.
+    fn ask_card(&self, row: &PackModeRow, question: String) -> Result<String> {
         let rec = self.ladder_session()?;
         let exec = rec
             .execution_id
             .clone()
             .context("the ladder's session has no execution")?;
         let mode = crate::fact::ladder::mode_words(&row.mode, row.share);
-        let question = format!(
-            "Promote {} to {mode}?{} A security pack moves up only with your approval.",
-            row.pack,
-            match (&row.forced, &row.numbers) {
-                (true, Some(n)) => format!(" It is short of the bar ({n}): it would be forced."),
-                (true, None) => " It is short of the bar: it would be forced.".into(),
-                _ => String::new(),
-            }
-        );
         let proposal = theseus_protocol::Proposal {
             tool: PROMOTE.into(),
             args: json!({"row": row, "question": question, "pack": row.pack, "to": mode}),
@@ -646,6 +650,157 @@ impl Core {
             execution_id: a.execution_id.clone(),
             resumes: false,
         })
+    }
+}
+
+/// A forced move's words on its card: short of the bar, with the numbers when there are any.
+fn forced_words(row: &PackModeRow) -> String {
+    match (&row.forced, &row.numbers) {
+        (true, Some(n)) => format!(" It is short of the bar ({n}): it would be forced."),
+        (true, None) => " It is short of the bar: it would be forced.".into(),
+        _ => String::new(),
+    }
+}
+
+/// Where a version stands, in a sentence's words: `in shadow`, `live`, `a canary at 0.2`, `off`.
+fn where_words(mode: &str, share: Option<f64>) -> String {
+    match (mode, share) {
+        ("shadow", _) => "in shadow".into(),
+        ("canary", Some(s)) => format!("a canary at {s:?}"),
+        ("canary", None) => "a canary".into(),
+        (m, _) => crate::fact::ladder::mode_words(m, None),
+    }
+}
+
+/// What a move from the classifications tool asks (issue 118): a version, where it goes, and the owner's one line.
+pub(crate) struct ToolMove<'a> {
+    pub pack: &'a str,
+    pub to: Rung,
+    pub share: Option<f64>,
+    pub why: &'a str,
+    /// The owner's own turn that asked it, for the row's `by`.
+    pub turn: &'a str,
+}
+
+/// What a move from the classifications tool did: written, or put on the owner's card.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Moved {
+    Written(String),
+    Card { question: String, said: String },
+}
+
+impl Core {
+    /// Whether moving `pack` to `to` takes the owner's press (issue 118): making a version live or a canary, and
+    /// turning off or loosening one that acts: the version that stands for its classification moved below where
+    /// it acts, or a learned version put in shadow in the place of one that acts. A draft, a shadow run in the
+    /// place of a version that does not act, and switching off one that does not act take none.
+    pub(crate) fn move_needs_press(&self, pack: &str, to: Rung) -> bool {
+        if matches!(to, Rung::Canary | Rung::Live) {
+            return true;
+        }
+        let j = &self.runner.judge;
+        let root = j.root_of(pack);
+        let standing = j.placed_read(&root, "");
+        let acts = |name: &str| {
+            self.pack_list()
+                .packs
+                .iter()
+                .find(|p| p.pack == name)
+                .is_some_and(|p| matches!(p.acts.as_str(), "live" | "canary"))
+        };
+        let learned = theseus_judge::pack::by_name(pack).is_none();
+        (standing == pack && acts(pack)) || (learned && to == Rung::Shadow && acts(&standing))
+    }
+
+    /// A move from the classifications tool (issue 118): written at once when it takes no press, else asked on
+    /// the owner's card and written only by his press. The row is the owner's (the tool runs on his own turn,
+    /// in a private place); a move to a canary or live reads the bar as his promotion does, and a forced one says
+    /// so on the card.
+    pub(crate) fn tool_move(&self, m: &ToolMove<'_>) -> Result<Moved> {
+        let j = &self.runner.judge;
+        if j.pack(m.pack).is_none() {
+            bail!(
+                "this build has no version {} (`stages` and `pack.list` name them)",
+                m.pack
+            );
+        }
+        let share = match (m.to, m.share) {
+            (Rung::Canary, Some(s)) if s > 0.0 && s <= 1.0 => Some(s),
+            (Rung::Canary, _) => bail!("a canary takes a share above 0 and at most 1 (share 0.2)"),
+            (_, Some(_)) => bail!("only a canary takes a share"),
+            (_, None) => None,
+        };
+        let l = j.ladder();
+        let s = l.standing(m.pack);
+        // A learned version with no row of its own stands nowhere: off (as `promote_learned` reads it).
+        let learned = theseus_judge::pack::by_name(m.pack).is_none();
+        let from = match learned && l.rows_of(m.pack).iter().all(|r| r.declined) {
+            true => Rung::Off,
+            false => s.rung,
+        };
+        let mut row = match m.to {
+            Rung::Canary | Rung::Live => {
+                let who = Answerer {
+                    label: "owner".into(),
+                    surface: crate::approval::Surface::Cli,
+                    discord: None,
+                    agent: None,
+                };
+                self.promotion_row(
+                    &Ask {
+                        pack: m.pack.to_string(),
+                        to: m.to,
+                        share,
+                    },
+                    None,
+                    "owner",
+                    &who,
+                )?
+            }
+            _ => PackModeRow {
+                pack: m.pack.to_string(),
+                mode: m.to.as_str().into(),
+                from: from.as_str().into(),
+                share: None,
+                who: "owner".into(),
+                why: "the owner".into(),
+                ..PackModeRow::default()
+            },
+        };
+        let why = m.why.trim();
+        if !why.is_empty() {
+            row.why = format!("{}: {why}", row.why);
+            row.words = Some(why.to_string());
+        }
+        row.from = from.as_str().into();
+        row.by = format!("the owner's turn {}", m.turn);
+        row.via = "look.classifications".into();
+        let mode = where_words(&row.mode, row.share);
+        if self.move_needs_press(m.pack, m.to) {
+            let question = format!(
+                "Move {} to {mode} (it is {} now)?{} Making a version act, and turning off or loosening one that \
+                 acts, takes your press.{}",
+                row.pack,
+                where_words(from.as_str(), s.share),
+                forced_words(&row),
+                if why.is_empty() { String::new() } else { format!(" The reason given: {why}") },
+            );
+            let q = self.ask_card(&row, question)?;
+            return Ok(Moved::Card {
+                said: format!(
+                    "{} to {mode} is the owner's press: a card is in his DM (question {q}). Nothing changes until he \
+                     presses it there; no tool answers it.",
+                    row.pack
+                ),
+                question: q,
+            });
+        }
+        let row = l.write(row)?;
+        Ok(Moved::Written(format!(
+            "{} is {mode}: written (it was {}), with no card, since nothing that acts moved.",
+            row.pack,
+            where_words(&row.from, None)
+        )))
     }
 }
 

@@ -456,7 +456,25 @@ impl JudgeService {
             .filter_map(|(m, p, root)| Some((self.pack(&p)?, m, root)))
             .filter(|(p, _, root)| sampled(&msg.turn_id, self.cfg.sample_of(root, p.sample)))
             .map(|(p, m, _)| (p, m))
+            // The classifications created at run time (issue 118): asked in shadow beside the batch, on its
+            // shared state, and recorded; nothing reads their answers. A task's brief or checkpoint asks none.
+            .chain(self.created_inbound(msg, route_only))
             .map(|(p, m)| (p, theseus_judge::judge::new_id(), m))
+            .collect()
+    }
+
+    /// The created classifications asked at `inbound` for this message (issue 118): each in shadow, under the
+    /// config's ceiling for its name and its own sample. None for a task's route-only ask, or with the judge off.
+    fn created_inbound(&self, msg: &Inbound, route_only: bool) -> Vec<(Arc<Pack>, PackMode)> {
+        if route_only || !self.cfg.enabled {
+            return Vec::new();
+        }
+        self.created()
+            .at(theseus_judge::pack::Point::Inbound)
+            .into_iter()
+            .filter(|p| self.cfg.mode_of(&p.name(), PackMode::Shadow) != PackMode::Off)
+            .filter(|p| sampled(&msg.turn_id, self.cfg.sample_of(&p.name(), p.sample)))
+            .map(|p| (p, PackMode::Shadow))
             .collect()
     }
 
@@ -479,6 +497,22 @@ impl JudgeService {
             (true, _) => Mode::Shadow,
             (false, _) => laddered,
         }
+    }
+
+    /// [`Self::lane_mode`], save for a classification created at run time (issue 118): asked in shadow whatever
+    /// any row says.
+    fn inbound_mode(
+        &self,
+        pack: &str,
+        family: bool,
+        mode: PackMode,
+        context: &mut serde_json::Value,
+    ) -> Mode {
+        if self.created().is_created(pack) {
+            context["pack_arm"] = json!("all");
+            return Mode::Shadow;
+        }
+        self.lane_mode(pack, family, mode, context)
     }
 
     fn inbound_early_of(&self, msg: Inbound, point: Point) -> Option<Early> {
@@ -775,7 +809,7 @@ impl JudgeService {
                     context["chosen"] = json!(c);
                 }
             }
-            let jmode = self.lane_mode(&pack.name(), family, mode, &mut context);
+            let jmode = self.inbound_mode(&pack.name(), family, mode, &mut context);
             let pinned = pack.name() == ROUTE_PACK && msg.chosen.is_some();
             let mut ask = Ask::new(pack, &state, jmode, context);
             unasked_when_pinned(&mut ask, pinned);

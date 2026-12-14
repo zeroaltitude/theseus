@@ -242,6 +242,7 @@ impl super::JudgeService {
         }
         theseus_judge::pack::by_name(name)
             .or_else(|| self.lineage.get(&self.store, name).map(|l| l.pack))
+            .or_else(|| self.created.get(name))
     }
 
     /// The acting route pack when it asks `model` (route.v10, theseus-h66v4,
