@@ -25,6 +25,7 @@ pub mod bindings;
 mod courier;
 mod diskwords;
 mod files;
+pub mod pair;
 mod policy;
 pub mod render;
 pub mod rpc_client;

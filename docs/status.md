@@ -778,6 +778,17 @@ pass did not re-estimate v1.1's date. v1 was cut on October 18, after the last f
 
 ## Recently landed
 
+- **2026-12: `theseus init`, a guided first setup** (issue 121; `docs/setup.md`). It asks for the bot's token as a
+  reference (`env:`, `file:` or `op://`; a pasted token goes to a mode-600 file), your name once and your model key,
+  then binds you as the owner by a one-time code you send the bot in a direct message: only whoever holds the code
+  from the terminal is bound. It writes a config of only what differs from the defaults and a bindings file of your
+  DM, never replacing a file without saying so, checks both as a start loads them, says what is missing and how to
+  fix it, and offers the user service.
+- **2026-12: people proposals say what was judged, and people.v2** (issue 117). The review list (the look, the CLI,
+  the DM card and the cockpit) shows each row as a person (set by code), new or matched, with the real-person score.
+  people.v2's `real` question also says a place, a role word and a tool's printed code are not people (measured on
+  invented cases: every person kept, every non-person dropped).
+
 - **2026-12: Jev's classifications as one thing, and their rubrics as stored data** (issue 118, with issue 120's
   third line; `docs/design/judge-rubrics.md`). Every version of every classification's rubric, shipped, retired or
   learned, is a record in the store (`rubric.version`, `rb_<classification>_<n>`, ids only going up), seeded after

@@ -465,6 +465,20 @@ enum Cmd {
     },
     /// The terminal UI: every session in one sidebar with its task trees, the queue of what
     /// needs you, answered inline, and a session's history with its input line. It runs
+    /// A guided first setup (issue 121): your bot's token as a reference, your name, a one-time code you
+    /// send the bot in a direct message to bind you as the owner, then a config and a bindings file,
+    /// checked. It runs `theseusd init`, found beside this binary or else on PATH (`theseus init --help`).
+    #[command(disable_help_flag = true)]
+    #[command(display_order = 1)]
+    Init {
+        /// Passed to theseusd init: --dir, --token, --model-key, --name, --force, --yes, --install, --help.
+        #[arg(
+            trailing_var_arg = true,
+            allow_hyphen_values = true,
+            value_name = "ARGS"
+        )]
+        args: Vec<String>,
+    },
     /// `theseus-tui`, found beside this binary or else on PATH, with --socket and ARGS passed
     /// through (`theseus tui --help` is its help).
     #[command(disable_help_flag = true)]
@@ -1483,6 +1497,12 @@ fn main() {
         .enable_all()
         .build()
         .expect("the CLI's runtime starts");
+    // `theseus init` connects nothing: it becomes `theseusd init` (issue 121), before any daemon exists.
+    if let Cmd::Init { args } = &cli.cmd {
+        let e = cmd::init(args).unwrap_err();
+        eprintln!("theseus: {e:#}");
+        std::process::exit(2);
+    }
     // `theseus tui` and `theseus chat` connect nothing: they become `theseus-tui` (10f).
     let result = match chat_cmd::exec_tui(&cli.cmd, &cli.socket, cli.spawn.is_some()) {
         Some(r) => r,
@@ -1679,6 +1699,7 @@ async fn run(cli: Cli) -> Result<()> {
         | Cmd::Status(_)
         | Cmd::Postmortem(_)
         | Cmd::Tui { .. }
+        | Cmd::Init { .. }
         | Cmd::Chat { .. } => unreachable!("above"),
         cmd @ (Cmd::Card { .. } | Cmd::Owner { .. } | Cmd::Vault { .. } | Cmd::OwnFile { .. }) => {
             long_cmd(c, json, cmd).await

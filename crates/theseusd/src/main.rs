@@ -36,6 +36,7 @@ use theseus_core::{Config, Core};
 use tokio::net::UnixListener;
 
 mod change_back;
+mod init;
 mod install;
 mod logq;
 mod mcp;
@@ -132,6 +133,9 @@ enum Cmd {
     },
     /// Print an annotated bindings file (the Discord guild, channel, and who may drive it) and exit.
     ExampleBindings,
+    /// A guided first setup (issue 121): the bot's token as a reference, your name, a one-time code you send the bot
+    /// in a direct message to bind you as the owner, then a config and a bindings file, checked. `theseus init` runs it.
+    Init(init::InitArgs),
     /// Rebuild the store from a local WAL directory (or another store's directory) and exit.
     /// The source is only read; a store already in place is moved aside with --force, never deleted.
     Restore {
@@ -188,6 +192,16 @@ const STAMP_PREFIX_LEN: usize = 20;
 /// The commit [`BUILD_STAMP`] names, which is `THESEUS_COMMIT` (empty outside a checkout).
 fn build_commit() -> &'static str {
     &BUILD_STAMP[STAMP_PREFIX_LEN..BUILD_STAMP.len() - 1]
+}
+
+/// `example-config`: the template, or for a new install the template with the sandbox as this host can run it.
+fn example_config(for_this_host: bool) -> Result<()> {
+    if !for_this_host {
+        return out(Config::EXAMPLE_TOML);
+    }
+    let (template, said) = theseus_core::sandbox::new_install::this_host();
+    eprintln!("{said}");
+    out(&template)
 }
 
 fn main() -> Result<()> {
@@ -255,16 +269,12 @@ fn run() -> Result<()> {
         None => logs.with_writer(std::io::stderr).init(),
     }
 
-    if let Some(Cmd::ExampleConfig { for_this_host }) = cli.cmd {
-        if !for_this_host {
-            return out(Config::EXAMPLE_TOML);
-        }
-        let (template, said) = theseus_core::sandbox::new_install::this_host();
-        eprintln!("{said}");
-        return out(&template);
-    }
-    if let Some(Cmd::ExampleBindings) = cli.cmd {
-        return out(theseus_discord::EXAMPLE_BINDINGS);
+    // The commands that print or set up and end: no config is read (`init` writes one), no store, no daemon.
+    match &cli.cmd {
+        Some(Cmd::ExampleConfig { for_this_host }) => return example_config(*for_this_host),
+        Some(Cmd::ExampleBindings) => return out(theseus_discord::EXAMPLE_BINDINGS),
+        Some(Cmd::Init(args)) => init::main(args),
+        _ => {}
     }
     if let Some(Cmd::JobWrapper { args }) = cli.cmd {
         // No config, no `op`, no runtime: the wrapper runs a command,

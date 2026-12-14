@@ -77,6 +77,27 @@ command again. It checks the config, installs and starts the service, and shows 
 
 Every run after that changes only what is out of date. A run with nothing to do says so at each step and exits 0.
 
+## Or: `theseus init`, a guided first setup on Discord
+
+`theseus init` (issue 121; it runs `theseusd init`) asks for your Discord bot's token, your name and your Anthropic
+key, then pairs you with the bot instead of having you copy ids with developer mode:
+
+1. The token and the key are references the config names, never values in it: `env:NAME`, `file:PATH`, or an
+   `op://` reference (1Password is optional). A token you paste is written to `~/.theseus/secrets/discord-bot-token`,
+   mode 600, and named by `file:`.
+2. The bot connects and the terminal shows a one-time code. Send the bot that code in a direct message from your own
+   account (invite it to a server of yours first if you share none; the terminal gives the link). Only whoever sends
+   that code is bound as the owner; five wrong codes end the pairing.
+3. It writes `~/.theseus/theseus.toml` (only what differs from the defaults: the two secrets' references and
+   `[places] owner`) and `~/.theseus/bindings.toml` (your DM), your name and Discord id filled into both from one
+   answer. An existing file is never replaced without saying so: the setup stops and names it, unless you say yes or
+   pass `--force`, and the old file is kept as `<file>.bak-<time>` first.
+4. It loads what it wrote as a start does, reads every `env:` and `file:` secret, and says what is missing and how to
+   fix it; then it offers the user service (`theseusd install --user --apply`).
+
+`--yes` asks nothing (every answer from `--token`, `--model-key` and `--name`), and `--dir` writes somewhere else
+(the config then names its own state directory, and the daemon is started with `--config`).
+
 ## Where the config lives
 
 `theseusd` finds its config in this order (theseus-5aqz):

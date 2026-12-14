@@ -1,7 +1,9 @@
 # theseusd
 
 The daemon binary: the kernel behind the protocol, on a Unix socket (the default) or `--stdio`. Also its
-subcommands: `job-wrapper`, `check`, `config`, `example-config`, `example-bindings`, `restore`, and `install`.
+subcommands: `job-wrapper`, `check`, `config`, `example-config`, `example-bindings`, `init`, `restore`, and
+`install`. `init` (`src/init.rs`, issue 121; `theseus init` execs it) is the guided first setup: secrets as references,
+the owner bound by a one-time code sent to the bot in a DM (`theseus_discord::pair`), files never replaced unsaid.
 `example-config` prints the template, byte for byte, and `config --sparse` prints the loaded config cut to what
 differs from the defaults, which loads to the same config (`theseus_core::config::sparse_note`, theseus-vwar).
 

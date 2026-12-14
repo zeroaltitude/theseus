@@ -1908,6 +1908,31 @@ pub async fn shutdown(conn: &mut Conn, json: bool) -> Result<()> {
     Ok(())
 }
 
+/// `theseus init` (issue 121): become `theseusd init`, found beside this binary, then on PATH, with every argument.
+/// The setup needs the Discord gateway, which the daemon's binary carries and this thin client does not. Returns
+/// only when the exec fails, saying where it looked.
+pub fn init(args: &[String]) -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::process::CommandExt;
+
+    const DAEMON: &str = "theseusd";
+    let here = std::env::current_exe().map(|exe| exe.with_file_name(DAEMON));
+    let beside = here.as_ref().ok().filter(|p| {
+        std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+    });
+    let program = beside.cloned().unwrap_or_else(|| DAEMON.into());
+    let err = std::process::Command::new(&program)
+        .arg("init")
+        .args(args)
+        .exec();
+    if beside.is_none() && err.kind() == io::ErrorKind::NotFound {
+        anyhow::bail!(
+            "{DAEMON} is not installed: not beside this binary, and not on PATH. Install Theseus first              (scripts/setup.sh from a checkout), then run `theseus init` again"
+        );
+    }
+    Err(err).with_context(|| format!("running {} init", program.display()))
+}
+
 /// `theseus tui` (theseus-7yx, step 10f): become `theseus-tui`, the way git
 /// runs its subcommands. It is looked for beside this binary, then on PATH,
 /// and runs with this command's `--socket` and every further argument. This
