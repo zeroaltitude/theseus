@@ -705,11 +705,11 @@ impl Core {
     /// - any move of a version the build has: code names it, and what reads it (a check behind an allowed call, the
     ///   focus the route reads) may act whatever its own mode says;
     /// - a learned or drafted version that acts now in any session (a canary or live), always;
-    /// - otherwise, a move that changes which version stands in its root's place (placing it in shadow, or taking a
-    ///   placed one off) when the root, or another of its versions, acts: the place moves from or back to a version
-    ///   that acts.
+    /// - otherwise, any move that changes which version stands in its root's place (placing it in shadow, or taking
+    ///   a placed one off), since bundle 246 whatever the root's listed mode (review r1: a root listed in shadow may
+    ///   act through another's reading of it).
     ///
-    /// So only a draft that stands nowhere, or stands in the place of versions none of which acts, moves without one.
+    /// So only a draft that stands nowhere moves without one.
     pub(crate) fn move_needs_press(&self, pack: &str, to: Rung) -> bool {
         if matches!(to, Rung::Canary | Rung::Live) || theseus_judge::pack::by_name(pack).is_some() {
             return true;
@@ -729,23 +729,11 @@ impl Core {
             Rung::Shadow => !placed,
             _ => placed,
         };
-        if !moves_the_place {
-            return false;
-        }
-        let root = j.root_of(pack);
-        let listed = self.pack_list().packs;
-        // A root the ladder does not list is taken to act: no card is skipped on a guess.
-        let root_acts = listed
-            .iter()
-            .find(|p| p.pack == root)
-            .is_none_or(|p| matches!(p.acts.as_str(), "live" | "canary"));
-        let other_acts = j
-            .lineage()
-            .names_of_root(&self.store, &root)
-            .iter()
-            .filter(|n| n.as_str() != pack)
-            .any(|n| matches!(rung_of(n), Rung::Canary | Rung::Live));
-        root_acts || other_acts
+        // Since bundle 246 (review r1) every move that changes which version stands in a root's place is the
+        // owner's card. A root's listed mode does not say whether its answers act: the route lane's effort, work and
+        // split, the focus the route reads, and the proposals categorize makes all act from a root listed in shadow,
+        // and putting a draft in its place takes the root out. So no card is skipped on that reading.
+        moves_the_place
     }
 
     /// A move from the classifications tool (issue 118): written at once when it takes no press, else asked on

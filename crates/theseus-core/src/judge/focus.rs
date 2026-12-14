@@ -141,6 +141,15 @@ impl JudgeService {
                 != PackMode::Off
     }
 
+    /// Whether the version standing in focus.v1's place feeds the route its marks: the root, which acts as the
+    /// route acts (issue 115), or a learned or drafted version the ladder put in a canary or live. One placed in
+    /// shadow is asked in shadow once the route has answered, and the route reads no marks of it (bundle 246,
+    /// review r1).
+    pub(super) fn focus_feeds_route(&self, msg: &Inbound) -> bool {
+        let name = self.placed(FOCUS_PACK, &msg.session_id);
+        name == FOCUS_PACK || self.mode_for(&name, &msg.session_id).mode >= PackMode::Canary
+    }
+
     /// The focus input for `msg`: the message, HERE and EVERYWHERE as the batch reads them, and the recent topics
     /// of those exchanges, newest first.
     fn focus_input(&self, msg: &Inbound) -> (FocusInput, Vec<String>) {

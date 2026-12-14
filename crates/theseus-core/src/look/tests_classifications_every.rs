@@ -189,6 +189,11 @@ async fn every_stage_takes_a_created_classification_on_a_state_its_point_builds(
             "{point:?} {builder:?}: {made}"
         );
     }
+    let nowhere = say(
+        c,
+        json!({"do": "create", "stage": "at_bedtime", "toml": text_as("heard.v1", Some("late"), 1)}),
+    );
+    assert!(nowhere.contains("\"at_bedtime\" is no stage"), "{nowhere}");
     let wrong = say(
         c,
         json!({"do": "create", "stage": "watch", "toml": text_as("security.v6", Some("other"), 1)}),
@@ -244,4 +249,42 @@ async fn a_created_classification_is_asked_beside_the_builds_own_at_its_point() 
     assert_eq!(d["mode"], "shadow", "{d}");
     assert_eq!(d["context"]["purpose"], "created", "{d}");
     assert_eq!(d["context"]["stage"], "watch", "{d}");
+}
+
+/// A version in a root's place is read as the root only once the ladder made it act (bundle 246, review r1): a split
+/// draft in shadow gives the turn no split answer (so no fan-out cue), one the owner's press put live does, and the
+/// root's own answer is read as always. An older shipped version is never the root.
+#[test]
+fn a_version_in_shadow_in_a_roots_place_is_never_read_as_the_root() {
+    use crate::judge::inbound::{verdict_of, SPLIT_PACK};
+    use crate::tests_route_data::{choice, judgment};
+    use theseus_judge::Mode;
+    let route = judgment(vec![choice("model", "sonnet", 0.95)], false);
+    let split = |pack: &str, mode: Mode| {
+        let mut j = judgment(vec![choice("split", "splits_by_area", 0.95)], false);
+        j.id = "jdg_split".into();
+        j.pack = pack.into();
+        j.mode = mode;
+        j
+    };
+    let read = |s| {
+        verdict_of(&[route.clone(), s], "trn_1")
+            .and_then(|v| v.split)
+            .map(|p| p.choice)
+    };
+    assert_eq!(
+        read(split(SPLIT_PACK, Mode::Shadow)),
+        Some("splits_by_area".into())
+    );
+    assert_eq!(read(split("split.v101", Mode::Shadow)), None);
+    assert_eq!(
+        read(split("split.v101", Mode::Live)),
+        Some("splits_by_area".into())
+    );
+    assert!(!crate::judge::reads_as(
+        &split("split.v101", Mode::Shadow),
+        SPLIT_PACK
+    ));
+    assert!(!crate::judge::of_root("security.v5", "security.v6"));
+    assert!(crate::judge::of_root("security.v101", "security.v6"));
 }

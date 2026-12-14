@@ -66,7 +66,13 @@ pub const CLASSIFY_BEFORE: &str = "classify.v5";
 /// message judged just before the upgrade. Never a learned version's, as
 /// before.
 pub fn reads_as_classify(pack: &str) -> bool {
-    of_root(pack, CLASSIFY_PACK) || pack == CLASSIFY_BEFORE
+    pack == CLASSIFY_PACK || pack == CLASSIFY_BEFORE
+}
+
+/// [`reads_as_classify`] for a judgment: also a learned or drafted version in classify's place that the ladder made
+/// act (`judge::reads_as`; bundle 246).
+pub fn classify_reads(j: &theseus_judge::Judgment) -> bool {
+    super::reads_as(j, CLASSIFY_PACK) || j.pack == CLASSIFY_BEFORE
 }
 /// The question of `classify.v3` that finds work to offer as a task.
 pub const OFFER_QUESTION: &str = "offer_task";
@@ -425,9 +431,14 @@ impl JudgeService {
         let family = self.route_pack().is_some() && msg.chosen.is_none();
         // The route lane asks in the mode its turn gave it (`msg.route`, read from the version standing in the
         // route pack's place); every other pack in its own placed version's.
+        // A learned or drafted version in a family root's place rides the route no higher than its own rung, so
+        // one placed in shadow is asked in shadow (bundle 246, review r1).
         let mode_of = |p: &str, root: &str| match root {
             ROUTE_PACK => msg.route,
-            r if family && FAMILY.contains(&r) => msg.route,
+            r if family && FAMILY.contains(&r) && p == r => msg.route,
+            r if family && FAMILY.contains(&r) => {
+                msg.route.min(self.mode_for(p, &msg.session_id).mode)
+            }
             _ => self.mode_for(p, &msg.session_id).mode,
         };
         // Each root, or the learned or drafted version standing in its place (25f; the route lane's too since
@@ -504,10 +515,12 @@ impl JudgeService {
     ) -> Mode {
         let lane = in_route_lane(pack, family);
         // The lane rides the version standing in the route pack's place (issue 118).
+        // A family root rides it; a version in a family root's place rides its own ladder (bundle 246, review r1).
         let ridden = match lane {
-            true if of_root(pack, ROUTE_PACK) => pack.to_string(),
-            true => self.placed(ROUTE_PACK, context["session"].as_str().unwrap_or_default()),
-            false => pack.to_string(),
+            true if FAMILY.contains(&pack) => {
+                self.placed(ROUTE_PACK, context["session"].as_str().unwrap_or_default())
+            }
+            _ => pack.to_string(),
         };
         let laddered = self.ask_mode(&ridden, context);
         match (lane, mode) {
@@ -1301,7 +1314,7 @@ pub fn verdict_of(
     let named = |name: &str| {
         judgments
             .iter()
-            .find(|j| of_root(&j.pack, name))
+            .find(|j| super::reads_as(j, name))
             .filter(|j| j.actionable())
     };
     let mut v = judgments
@@ -1361,7 +1374,7 @@ pub fn names_hit(names: &DataNames, text: &str) -> bool {
 /// Whether `classify.v3` found the message to be work for later, at the act
 /// bar, in a judgment that acts (a shadow one offers nothing).
 pub fn offer_answer(j: &theseus_judge::Judgment) -> bool {
-    reads_as_classify(&j.pack)
+    classify_reads(j)
         && j.actionable()
         && j.mode != theseus_judge::Mode::Shadow
         && j.answer(OFFER_QUESTION).is_some_and(|a| a.band.acts_true())
@@ -1443,7 +1456,7 @@ fn focus_asks(
     packs: &[(Arc<Pack>, String, PackMode)],
     all: bool,
 ) -> FocusAsks {
-    match all && msg.chosen.is_none() && route_reads(packs) {
+    match all && msg.chosen.is_none() && route_reads(packs) && svc.focus_feeds_route(msg) {
         true => (None, super::focus::start_first(svc, me, msg)),
         false => (
             all.then(|| super::focus::start(svc, me, msg)).flatten(),

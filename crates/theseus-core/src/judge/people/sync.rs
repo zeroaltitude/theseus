@@ -131,7 +131,11 @@ impl Core {
             out.done = todo;
             return Ok(out);
         }
-        if !self.runner.judge.pack_on(PACK) {
+        if !self
+            .runner
+            .judge
+            .pack_on(&self.runner.judge.placed(PACK, ""))
+        {
             out.stopped = Some(format!("{PACK} is off"));
             return Ok(out);
         }

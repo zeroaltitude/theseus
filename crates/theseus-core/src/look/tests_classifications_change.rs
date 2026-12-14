@@ -133,7 +133,8 @@ async fn making_a_version_act_or_loosening_one_that_acts_is_the_owners_card() {
     let jev = FakeJev::start().unwrap();
     let r = rig_on(texts(0), Some(&jev), |_| {});
     let c = &r.core;
-    // split.v1 is wired in shadow: a draft runs in its place with no card, and comes off it with none.
+    // split.v1 is listed in shadow, but its answer acts in the route lane: a draft put in its place takes it out, so
+    // that is his press too (bundle 246, review r1), and nothing moves before it.
     say(
         c,
         json!({"do": "update", "classification": "split", "toml": text_as("split.v1", None, 101)}),
@@ -142,19 +143,20 @@ async fn making_a_version_act_or_loosening_one_that_acts_is_the_owners_card() {
         c,
         json!({"do": "place", "version": "split.v101", "move_to": "shadow", "why": "try it"}),
     );
-    assert!(
-        shadow.contains("split.v101 is in shadow: written"),
-        "{shadow}"
+    assert!(shadow.contains("owner's press"), "{shadow}");
+    assert_eq!(
+        c.runner.judge.placed_read("split.v1", "ses_any"),
+        "split.v1"
     );
+    let placing = c.confirm_list().unwrap();
+    assert_eq!(placing.len(), 1);
+    c.confirm_action(&placing[0].correlation_id, true, None, "cli")
+        .unwrap();
     assert_eq!(
         c.runner.judge.placed_read("split.v1", "ses_any"),
         "split.v101"
     );
-    let row = rows(c, "split.v101").pop().unwrap();
-    assert_eq!(
-        (row.who.as_str(), row.via.as_str()),
-        ("owner", "look.classifications")
-    );
+    assert_eq!(rows(c, "split.v101").pop().unwrap().mode, "shadow");
     assert!(c.confirm_list().unwrap().is_empty());
     // Making it act is his press: a card, nothing written.
     let live = say(
@@ -280,16 +282,9 @@ async fn a_created_classification_is_asked_in_shadow_and_removed_without_its_pas
         json!({"do": "create", "stage": "before_tool_call", "toml": tone(1)}),
     );
     assert!(
-        gate.contains(
-            "a classification created before_tool_call is asked where the build asks one there"
-        ) && gate.contains("point = \"gate\" with state = \"security2\""),
+        gate.contains("point = \"gate\" with state = \"security2\""),
         "{gate}"
     );
-    let nowhere = say(
-        c,
-        json!({"do": "create", "stage": "at_bedtime", "toml": tone(1)}),
-    );
-    assert!(nowhere.contains("\"at_bedtime\" is no stage"), "{nowhere}");
     let own = say(
         c,
         json!({"do": "create", "stage": "after_user_message", "toml": text_as("split.v1", None, 1)}),

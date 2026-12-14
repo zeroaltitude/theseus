@@ -82,7 +82,7 @@ impl Proposed {
     /// unanswered judgment, or another pack's.
     fn of(row: &LedgerRow) -> Option<Proposed> {
         let judgment: Judgment = serde_json::from_value(row.data.clone()).ok()?;
-        if !crate::judge::of_root(&judgment.pack, PACK) || judgment.outcome != Outcome::Answered {
+        if !crate::judge::reads_as(&judgment, PACK) || judgment.outcome != Outcome::Answered {
             return None;
         }
         let a = judgment.answers.iter().find(|a| a.question == "topic")?;

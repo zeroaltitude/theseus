@@ -93,7 +93,7 @@ impl JudgeService {
     pub(crate) fn addressed_task(&self, session: &str, node: &str) -> Option<String> {
         let landed = self
             .queue
-            .find(|j| super::inbound::reads_as_classify(&j.pack) && j.context["node"] == node);
+            .find(|j| super::inbound::classify_reads(j) && j.context["node"] == node);
         match landed {
             Some(j) => crate::task_graph::joined::addressed_of(&j),
             None => crate::task_graph::joined::judged_task(&self.store, session, node),

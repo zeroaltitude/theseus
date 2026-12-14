@@ -51,7 +51,7 @@ pub enum Verdict {
 
 /// The `says_run` Noul, when Jev answered it.
 pub fn noul(j: &Judgment) -> Option<f64> {
-    if !crate::judge::of_root(&j.pack, PACK) || j.outcome != Outcome::Answered {
+    if !crate::judge::reads_as(j, PACK) || j.outcome != Outcome::Answered {
         return None;
     }
     j.answers

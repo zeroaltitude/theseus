@@ -390,9 +390,7 @@ pub fn judged_task(store: &Store, session: &str, node: &str) -> Option<String> {
         let Ok(j) = serde_json::from_value::<theseus_judge::Judgment>(row.data) else {
             continue;
         };
-        if !crate::judge::inbound::reads_as_classify(&j.pack)
-            || j.context["node"].as_str() != Some(node)
-        {
+        if !crate::judge::inbound::classify_reads(&j) || j.context["node"].as_str() != Some(node) {
             continue;
         }
         return addressed_of(&j);

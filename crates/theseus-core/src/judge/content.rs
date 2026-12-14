@@ -557,6 +557,21 @@ impl JudgeService {
         out
     }
 
+    /// The scene `session`'s items are read in: its place and directory, when the core has told the judge how to
+    /// read them.
+    fn scene_of(&self, session: &str) -> crate::content_scene::Scene {
+        self.content
+            .scene
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+            .map(|f| f(session))
+            .unwrap_or(crate::content_scene::Scene {
+                place: None,
+                dir: None,
+            })
+    }
+
     /// The blocking half: every item's state (a piece each, a long item cut at
     /// line boundaries), their blobs staged, and one reservation for the batch,
     /// its frame left beside the call.
@@ -580,17 +595,7 @@ impl JudgeService {
             .map_err(|_| Unasked::Nothing)?;
         let batch_id = format!("cbt_{}", uuid::Uuid::now_v7().simple());
         let around = self.content.around.get().cloned().unwrap_or_default();
-        let scene = self
-            .content
-            .scene
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .as_ref()
-            .map(|f| f(session))
-            .unwrap_or(crate::content_scene::Scene {
-                place: None,
-                dir: None,
-            });
+        let scene = self.scene_of(session);
         // The paths the calls behind the batch's tool results named, which the
         // `source` line does not carry: one read of the transcript, and only when
         // the operator lists a tree as open source.
@@ -645,7 +650,7 @@ impl JudgeService {
                     "batch_items": items.len(), "baseline": "none", "blob": blob,
                     "on_path_ms": 0, "dynamic": state.dynamic.recorded(&pack),
                 });
-                let mode = self.ask_mode(PACK, &mut context);
+                let mode = self.ask_mode(&pack.name(), &mut context);
                 asks.push(((i, n, of), Ask::new(pack.clone(), &state, mode, context)));
             }
         }

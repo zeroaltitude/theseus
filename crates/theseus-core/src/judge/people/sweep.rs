@@ -155,7 +155,11 @@ impl Core {
             tracing::warn!(error = %format!("{e:#}"), "the merge of equal name keys failed");
         }
         let mut out = Swept::default();
-        match self.runner.judge.pack_on(PACK) {
+        match self
+            .runner
+            .judge
+            .pack_on(&self.runner.judge.placed(PACK, ""))
+        {
             true => self.sweep_sessions(from_ms, now, cap, &mut out).await?,
             false => out.stopped = Some(format!("{PACK} is off")),
         }

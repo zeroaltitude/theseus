@@ -439,7 +439,7 @@ pub fn acts_now(store: &crate::store::Store, session: &str) -> bool {
         else {
             return false;
         };
-        if crate::judge::of_root(&m.pack, PACK) {
+        if m.pack == PACK {
             m.position = r.position;
             m.at_unix_ms = row.at_unix_ms;
             rows.push(m);

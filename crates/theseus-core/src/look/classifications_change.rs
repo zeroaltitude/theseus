@@ -47,8 +47,9 @@ fn draftable() -> &'static [&'static str] {
     &crate::judge::ASKED_IN_PLACE
 }
 
-/// Where `new` drops what code reads of `root`: a question's id or kind, or a category of one (an option of a choice,
-/// a level of a scale). Wording, descriptions, bars and added categories are the version's own.
+/// Where `new` drops what code reads of `root`: a question's id or kind, a category of one (an option of a choice, a
+/// level of a scale), or where its options or per-item Nouls come from and when it is asked (`options_from`, `per`,
+/// `only_when`). Wording, descriptions, bars and added categories are the version's own.
 fn drops_what_code_reads(root: &Pack, new: &Pack) -> Option<String> {
     for q in &root.questions {
         let Some(n) = new.questions.iter().find(|n| n.id == q.id) else {
@@ -56,6 +57,14 @@ fn drops_what_code_reads(root: &Pack, new: &Pack) -> Option<String> {
         };
         if std::mem::discriminant(&n.kind) != std::mem::discriminant(&q.kind) {
             return Some(format!("question {:?} changes its kind", q.id));
+        }
+        // Where its options or per-item Nouls come from, and when it is asked, are code's too (review r1): a
+        // people gate without its `per` answers about no one, and a focus without its topics chooses none.
+        if n.options_from != q.options_from || n.per != q.per || n.only_when != q.only_when {
+            return Some(format!(
+                "question {:?} changes where its options or items come from, or when it is asked",
+                q.id
+            ));
         }
         for o in &q.options {
             if !n.options.iter().any(|m| m.id == o.id) {

@@ -132,7 +132,7 @@ pub fn unlisted(j: &Judgment) -> Option<f64> {
 
 /// Each listed person's Noul: `(question id, person's local id, noul)`.
 pub fn seen(j: &Judgment) -> Vec<(String, String, f64)> {
-    if !crate::judge::of_root(&j.pack, SEEN_PACK) || j.outcome != Outcome::Answered {
+    if !crate::judge::reads_as(j, SEEN_PACK) || j.outcome != Outcome::Answered {
         return Vec::new();
     }
     j.answers

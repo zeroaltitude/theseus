@@ -161,6 +161,14 @@ pub fn of_root(name: &str, root: &str) -> bool {
             .is_ok_and(theseus_judge::propose::is_learned)
 }
 
+/// Whether code reads `j`'s answers as `root`'s: a judgment of the root itself, as always, or of a learned or
+/// drafted version in its place ([`of_root`]) that the ladder made act (a canary or live). A version placed in
+/// shadow is asked and recorded, never read: placing it is the owner's press, and shadow means it acts on nothing
+/// (bundle 246, review r1).
+pub fn reads_as(j: &theseus_judge::Judgment, root: &str) -> bool {
+    j.pack == root || (of_root(&j.pack, root) && j.mode != theseus_judge::Mode::Shadow)
+}
+
 /// The roots a point asks in their place (issue 118, bundle 246): for each, the point asks the version standing in
 /// its place (`JudgeService::placed`, a learned or drafted version the ladder put there, else the root itself), and
 /// code reads that version's answers as the root's ([`of_root`]). So a version drafted from the classifications tool
@@ -662,7 +670,8 @@ impl JudgeService {
             // With content judging off, or the pack itself off, nothing
             // makes an awaited call, so a share kept back would sit idle
             // against every other call (theseus-prejoin-k, review K's K-5).
-            reserved: (self.content_is_off() || !self.pack_on(content::PACK)).then_some(0),
+            reserved: (self.content_is_off() || !self.pack_on(&self.placed(content::PACK, "")))
+                .then_some(0),
         }
     }
 

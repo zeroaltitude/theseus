@@ -150,7 +150,7 @@ impl JudgeService {
     /// The pack at `gate` is on: false with the judge off, so the call's
     /// path reads nothing more.
     pub fn gate_on(&self) -> bool {
-        self.pack_on(SECURITY_PACK)
+        self.pack_on(&self.placed(SECURITY_PACK, ""))
     }
 
     /// The gate's pack is live as notices in `session`, as the ladder gives it
@@ -409,7 +409,7 @@ async fn judge_gate(
     let Some(sink) = sink else { return };
     let scored = judgments
         .iter()
-        .filter(|j| super::of_root(&j.pack, SECURITY_PACK) && j.outcome == Outcome::Answered)
+        .filter(|j| super::reads_as(j, SECURITY_PACK) && j.outcome == Outcome::Answered)
         .find_map(|j| Some((j, j.answer(RISKY)?.band.value)));
     if let Some((j, risky)) = scored {
         let labels = super::labels::words(&super::labels::raised(j));
