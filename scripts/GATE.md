@@ -124,6 +124,16 @@ there, the timing budgets get an overage allowance.
   allowance carried. A run of them is either a regression the busy machine hid, or a machine that stays busy: read
   them before raising the allowance.
 
+### The herdr phase (issue 112)
+
+`theseus herdr a_change_reaches_herdr_within_ten_ms_at_the_99th_percentile` is real time: 200 changes from the daemon's
+frame to herdr's ear, the p99 within 10 ms, scaled by the test's own `Busy` reading before and after the run. In the
+suite it went red only when load started during its run, so it is `#[ignore]`d there and the locked part runs it after
+the turn bench, on the machine the lifecycle bench settled: `phase herdr`. The limit and the measure are the test's; the
+busy allowance is not passed to it. A miss reruns once after another settle, and a second miss fails the gate. A lane's
+gate (`THESEUS_GATE_NO_BENCH=1`) skips it with the other timing benches, and its verdict says so. By hand:
+`cargo nextest run --workspace --run-ignored only -E 'package(theseus) & binary(herdr) & test(=a_change_reaches_herdr_within_ten_ms_at_the_99th_percentile)'`.
+
 ### How long it takes
 
 On a warm target, a few minutes: the suite is about 90 s and the bench about 7 s of it, plus any wait for a quiet

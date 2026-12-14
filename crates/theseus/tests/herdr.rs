@@ -1608,7 +1608,14 @@ fn nth_report_after(herdr: &FakeHerdr, n: usize, sent: Instant) -> Option<Durati
 /// multiplied by how slowly the machine gave a thread its turn before the
 /// changes and after them (`Busy`, at most 10 times), which is 1 on a quiet
 /// machine, so there it is 10 ms exactly (theseus-20).
+///
+/// Real time, so not in the suite: load that starts during the run is what
+/// reddened it there, and the before-and-after measure cannot see it.
+/// `scripts/gate.sh`'s herdr phase runs it in the quiet bench phase, beside
+/// the lifecycle and turn benches, with this limit and this measure, and
+/// fails the gate on a second miss (issue 112).
 #[test]
+#[ignore = "real time: scripts/gate.sh's herdr bench phase"]
 fn a_change_reaches_herdr_within_ten_ms_at_the_99th_percentile() {
     let dir = tempfile::tempdir().unwrap();
     let herdr = FakeHerdr::start(dir.path());

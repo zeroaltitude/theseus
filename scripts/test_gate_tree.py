@@ -941,6 +941,7 @@ class GateTree(unittest.TestCase):
         v = self.verdict(out)
         self.assertIn("lifecycle", v, v)
         self.assertIn("jobs", v, v)
+        self.assertIn("herdr", v, v)
         self.assertIn("the turn bench's burst and its record", v, v)
         # And the table says it too, for a reader who sees only the tail.
         self.assertIn("gate: what this run did NOT do: ", out)
@@ -1354,7 +1355,7 @@ class SkipRegistry(unittest.TestCase):
                          "the locked part must write its stand-downs into the record it hands back")
         self.assertRegex(funcs["locked_checks"], r"skipped\)\s*\n\s*skip \"\$name\"",
                          "the gate above must read them back into its own list")
-        for site in ("lifecycle_bench", "jobs_bench", "turn_step", "size_step", "suite_filters"):
+        for site in ("lifecycle_bench", "jobs_bench", "turn_step", "herdr_bench", "size_step", "suite_filters"):
             self.assertTrue(self.registers(funcs[site]) or "ran_or_skipped" in funcs[site],
                             f"{site} runs under the lock and must register its stand-down")
 
@@ -1375,6 +1376,7 @@ class SkipRegistry(unittest.TestCase):
             "deny_check": 1,          # no advisory database: bans, licences and sources only
             "disk_floor": 1,          # THESEUS_GATE_MIN_FREE_GB=0
             "gate_tests": 1,          # this tree's gate.sh and tests are main's
+            "herdr_bench": 1,         # THESEUS_GATE_NO_BENCH=1
             "jobs_bench": 1,          # THESEUS_GATE_NO_BENCH=1
             "keel_tests": 1,          # the guard and its suite are the base's
             "lifecycle_bench": 1,     # THESEUS_GATE_NO_BENCH=1

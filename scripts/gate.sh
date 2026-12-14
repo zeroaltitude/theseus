@@ -983,6 +983,42 @@ turn_step() {
   }
 }
 
+# The herdr adapter's real-time promise (issue 112): `theseus herdr a_change_reaches_herdr_within_ten_ms_at_the_99th_
+# percentile`, 200 changes from the daemon's frame to herdr's ear, the p99 within 10 ms, scaled by how slowly the
+# machine gave a thread its turn before the changes and after them (the test's own `Busy`, unchanged). In the suite it
+# went red only when load started during its run (p99 21.5, 56.5 and 84.5 ms in about 25 days of self gates), which
+# its before-and-after measure cannot see, so it is `#[ignore]`d there and run here instead, on the machine the
+# lifecycle bench settles, as the owner chose (2026-12-13). Its limit and its measure are the test's, untouched: the
+# busy allowance is NOT passed to it. A miss reruns once after another settle, as the other benches' do; a second miss
+# fails the gate. A run that did not run exactly that one test is a failure, not a pass (nextest exits 0 for a
+# filter that matches nothing). Skipped with the other timing benches in a lane's gate.
+herdr_bench_run() {
+  local log="$gate_tmp/herdr.log"
+  routine_test --workspace --no-fail-fast --run-ignored only \
+    -E 'package(theseus) & binary(herdr) & test(=a_change_reaches_herdr_within_ten_ms_at_the_99th_percentile)' \
+    2>&1 | tee "$log" || return 1
+  if ! grep -qE 'Summary .* 1 test run: 1 passed' "$log"; then
+    echo "herdr: no summary of exactly one test run and passed: a failure"
+    return 1
+  fi
+}
+herdr_bench() {
+  if [ -n "${THESEUS_GATE_NO_BENCH:-}" ]; then
+    echo "herdr: skipped (THESEUS_GATE_NO_BENCH: a lane's gate; the join's gate runs it)"
+    skip
+    return 0
+  fi
+  resolve_target_dir
+  sync
+  settle
+  herdr_bench_run || {
+    echo "herdr: the p99 missed its 10 ms; running it once more"
+    sync
+    settle
+    herdr_bench_run
+  }
+}
+
 # The size check (theseus-2m7jg), scripts/size-step.sh: it judges a release binary only when scripts/build.sh built it
 # from this tree (the stamp it wrote), else says "skipped: no release build of <commit>" and costs nothing. It fails on
 # growth of more than 1 MB over the last recorded size of that profile, and prints §9's 60 MB miss without failing on
@@ -1479,7 +1515,7 @@ compiled_under_lock() {
 
 # What a failed locked part never ran: a phase that fails ends the gate, so the ones after it have no verdict,
 # which the table alone does not say. `machine_order` is machine_checks's order, and the two are kept together.
-machine_order=("reader rule" "protocol types" lifecycle jobs turn size suite)
+machine_order=("reader rule" "protocol types" lifecycle jobs turn herdr size suite)
 not_reached() {
   local name seen="" left=()
   for name in "${machine_order[@]}"; do
@@ -1512,6 +1548,7 @@ machine_checks() {
   phase lifecycle lifecycle_bench
   phase jobs jobs_bench
   phase turn turn_step
+  phase herdr herdr_bench
   phase size size_step
   tree_check "before the suite"
   phase suite suite
