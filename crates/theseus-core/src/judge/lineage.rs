@@ -248,7 +248,7 @@ impl super::JudgeService {
     /// The acting route pack when it asks `model` (route.v10, theseus-h66v4,
     /// where Jev chooses the model): the pack a background job is asked on.
     pub(crate) fn route_pack(&self) -> Option<Arc<Pack>> {
-        self.pack(super::inbound::ROUTE_PACK)
+        self.pack(&self.placed(super::inbound::ROUTE_PACK, ""))
             .filter(|p| super::route_facts::asks_model(p))
     }
 

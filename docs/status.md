@@ -798,9 +798,11 @@ pass did not re-estimate v1.1's date. v1 was cut on October 18, after the last f
   stage's classifications with their questions, categories, bars and mode, one rubric whole, and a search of past
   judgments by time, channel, session, turn, call, classification or rubric, question and answer, band, label and the
   input's words. The same tool writes (bundle 245): a new version drafted from its whole text (stored beside the old,
-  standing nowhere until placed), a new classification asked in shadow after each owner message and acted on by
-  nothing, a removal that retires without erasing, and a move on the ladder; making a version act, or turning off or
-  loosening one that acts, is a card in the owner's DM. No store format change.
+  standing nowhere until placed), a new classification asked in shadow and acted on by nothing, a removal that retires
+  without erasing, and a move on the ladder; making a version act, or turning off or loosening one that acts, is a card
+  in the owner's DM. Since bundle 246 every classification a point asks takes a draft (each point asks the version
+  placed in its root's place, the route pack's included), and a classification can be created at every lifecycle stage,
+  asked in shadow beside the build's own there. No store format change.
 - **2026-11: a card run whose model call fails retries the next night, not the next week** (theseus-kinfs;
   the release note theseus-4vsrz owed for it). `[card] every_days` (7 by default) is a floor measured from the
   *last run*, and until now a run that ended because its model call failed still stamped that floor — so a card

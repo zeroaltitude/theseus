@@ -17,8 +17,11 @@
 //!
 //! **What the tool refuses**, with the reason: a version whose text does not load under this build's rules, a version
 //! number that is not the classification's next, a version asked at another point or on another state than its
-//! classification's, a new action (acting is code's), and a version of a classification whose versions are wired in
-//! code alone (the route pack, rerank, undo, DEFCON's and call_kind's: `lineage::LEFT_ALONE`).
+//! classification's, a new action (acting is code's), a question or category code reads taken away or renamed (code
+//! reads them by id; wording, descriptions, bars and new categories are free), and a version of a classification no
+//! point asks (`citation.v1`, `precedence.v1`: a draft of one would stand nowhere). Since bundle 246 every point the
+//! build has asks the version standing in its root's place ([`crate::judge::ASKED_IN_PLACE`]), so every
+//! classification a point asks takes a draft, the route pack, people, focus and the rest included.
 
 use std::sync::PoisonError;
 
@@ -38,18 +41,34 @@ use crate::Core;
 const ID_MOST: usize = 32;
 
 /// The classifications a draft may be written for: those whose point asks the version standing in its root's place
-/// (`JudgeService::placed`), so a placed draft is the one asked (review r1). Every other point asks the version code
-/// names, and a draft of it would be placed and never asked.
-fn draftable() -> [&'static str; 7] {
-    [
-        crate::judge::inbound::CLASSIFY_PACK,
-        crate::judge::inbound::DIRECTIVE_PACK,
-        crate::judge::inbound::SPLIT_PACK,
-        crate::judge::onto::ONTO_PACK,
-        crate::judge::gate::SECURITY_PACK,
-        crate::judge::categorize::PACK,
-        crate::judge::LOOP_PACK,
-    ]
+/// (`JudgeService::placed`), so a placed draft is the one asked (review r1 of bundle 245). Since bundle 246 that is
+/// every root a point asks ([`crate::judge::ASKED_IN_PLACE`]).
+fn draftable() -> &'static [&'static str] {
+    &crate::judge::ASKED_IN_PLACE
+}
+
+/// Where `new` drops what code reads of `root`: a question's id or kind, or a category of one (an option of a choice,
+/// a level of a scale). Wording, descriptions, bars and added categories are the version's own.
+fn drops_what_code_reads(root: &Pack, new: &Pack) -> Option<String> {
+    for q in &root.questions {
+        let Some(n) = new.questions.iter().find(|n| n.id == q.id) else {
+            return Some(format!("question {:?} is gone", q.id));
+        };
+        if std::mem::discriminant(&n.kind) != std::mem::discriminant(&q.kind) {
+            return Some(format!("question {:?} changes its kind", q.id));
+        }
+        for o in &q.options {
+            if !n.options.iter().any(|m| m.id == o.id) {
+                return Some(format!("question {:?} loses its category {:?}", q.id, o.id));
+            }
+        }
+        for l in &q.levels {
+            if !n.levels.contains(l) {
+                return Some(format!("question {:?} loses its level {l:?}", q.id));
+            }
+        }
+    }
+    None
 }
 
 /// A created classification's next version: one past the highest stored.
@@ -222,12 +241,10 @@ pub fn update(core: &Core, ask: &Ask, turn: &str) -> Result<String> {
         bail!("no classification {class} that this build asks: `stages` lists them, and `create` makes a new one");
     };
     let root_name = root.name();
-    if lineage::LEFT_ALONE.contains(&root_name.as_str())
-        || !draftable().contains(&root_name.as_str())
-    {
+    if !draftable().contains(&root_name.as_str()) {
         bail!(
-            "{class}'s versions are wired in code alone ({root_name} is named where it is asked, and no other version \
-             stands in its place), so a new one is a code change, not a draft. Drafts are written for: {}",
+            "no point asks {class} ({root_name} is in the build, and nothing asks it), so a draft of it would stand \
+             nowhere. Drafts are written for every classification a point asks: {}",
             draftable().iter().map(|n| id_of(n)).collect::<Vec<_>>().join(", ")
         );
     }
@@ -243,6 +260,12 @@ pub fn update(core: &Core, ask: &Ask, turn: &str) -> Result<String> {
     }
     if p.action != root.action {
         bail!("a new version keeps {root_name}'s `action`: what acts on an answer is code's to change");
+    }
+    if let Some(what) = drops_what_code_reads(&root, &p) {
+        bail!(
+            "{what}: code reads {root_name}'s questions and categories by id, so a version keeps every one (its words, \
+             descriptions and bars are free, and a new category may be added)"
+        );
     }
     let j = &core.runner.judge;
     let parent = j.placed_read(&root_name, "");
@@ -283,12 +306,17 @@ fn update_created(
     text: &str,
     stored: &rubrics::Stored,
 ) -> Result<String> {
-    let asked_at = created::ASKED_AT
-        .iter()
-        .find(|(_, point, builder)| *point == p.point && *builder == p.builder);
-    let Some((stage, _, _)) = asked_at else {
-        bail!("{class} is asked after_user_message: its version keeps `point = \"inbound\"` and `state = \"inbound\"`");
-    };
+    let first = stored.rubrics.iter().find(|r| r.source == created::CREATED);
+    let kept = first
+        .and_then(rubrics::Rubric::pack)
+        .map(|f| (f.point, f.builder));
+    if kept.is_some_and(|k| k != (p.point, p.builder)) {
+        bail!("{class} keeps the point and state it was created at: a new version names them as its first did");
+    }
+    if !created::can_ask(p.point, p.builder) {
+        bail!("no point asks a created classification on that point and state");
+    }
+    let stage = p.point.stage();
     let r = record_of(stored, p, text, created::CREATED);
     let records = vec![
         rubrics::record(LedgerKind::RubricVersion, &r.id, class, r.data())?,
@@ -317,14 +345,12 @@ pub fn create(core: &Core, ask: &Ask) -> Result<String> {
     let Some(stage) = ask.stage.as_deref() else {
         bail!("create names the `stage` it is asked at");
     };
-    let Some((_, point, builder)) = created::ASKED_AT.iter().find(|(s, _, _)| *s == stage) else {
-        let at: Vec<&str> = created::ASKED_AT.iter().map(|(s, _, _)| *s).collect();
+    if !created::stages().contains(&stage) {
         bail!(
-            "no point asks a created classification {stage} yet: one can be created {}. The other stages' points ask \
-             only the packs code names",
-            at.join(", ")
+            "{stage:?} is no stage: a classification can be created at {}",
+            created::stages().join(", ")
         );
-    };
+    }
     let (text, p) = parsed(ask)?;
     if !good_id(&p.id) {
         bail!("{:?} is not a name a classification can take: lower-case letters, digits and _, from a letter, at most {ID_MOST}", p.id);
@@ -354,8 +380,12 @@ pub fn create(core: &Core, ask: &Ask) -> Result<String> {
     if p.version != 1 {
         bail!("a new classification begins at `version = 1`");
     }
-    if p.point != *point || p.builder != *builder {
-        bail!("a classification asked {stage} keeps `point = \"inbound\"` and `state = \"inbound\"`, the batch's shared state");
+    if p.point.stage() != stage || !created::can_ask(p.point, p.builder) {
+        bail!(
+            "a classification created {stage} is asked where the build asks one there, on the state that point builds: \
+             name one of {}",
+            created::offered(stage).join("; ")
+        );
     }
     if p.action != Action::None {
         bail!("a created classification's `action` is \"none\": it is asked and recorded, and nothing acts on its answers until code is written to");
@@ -370,9 +400,9 @@ pub fn create(core: &Core, ask: &Ask) -> Result<String> {
     core.store.append(&records)?;
     core.runner.judge.created().read(&core.store);
     Ok(format!(
-        "Created {} ({}) {stage}: from the next message in a conversation, it is asked in shadow with the packs that \
-         point asks, at the sample its text sets, and each answer is recorded and searchable here. Nothing acts on its \
-         answers until code is written to. `remove` retires it.",
+        "Created {} ({}) {stage}: from the next time that point asks, it is asked in shadow beside the classification \
+         the build asks there, on the same state, at the sample its text sets, and each answer is recorded and \
+         searchable here. Nothing acts on its answers until code is written to. `remove` retires it.",
         r.name, r.id
     ))
 }
@@ -460,11 +490,6 @@ fn place_with(
             "{class} was created here: it is asked in shadow, and nothing reads its answers, so it cannot act until code \
              is written to. `remove` retires it"
         );
-    }
-    let learned = pack::by_name(version).is_none();
-    let root = core.runner.judge.root_of(version);
-    if learned && lineage::LEFT_ALONE.contains(&root.as_str()) {
-        bail!("no version stands in {root}'s place: it is wired in code alone");
     }
     match core.tool_move(&ToolMove {
         pack: version,

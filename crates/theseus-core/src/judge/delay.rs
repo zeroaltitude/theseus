@@ -84,10 +84,12 @@ impl JudgeService {
     /// or the judge off, the day's limit, a timed-out or failed call).
     /// Dropping the future leaves the call to finish and be recorded.
     pub async fn judge_delay(&self, session: &str, input: DelayInput) -> Option<DelayVerdict> {
-        if self.mode_for(PACK, session).mode == PackMode::Off {
+        // The version standing in delay.v1's place (issue 118).
+        let name = self.placed(PACK, session);
+        if self.mode_for(&name, session).mode == PackMode::Off {
             return None;
         }
-        let pack = self.pack(PACK)?;
+        let pack = self.pack(&name)?;
         let rt = tokio::runtime::Handle::try_current().ok()?;
         let (tx, rx) = oneshot::channel();
         rt.spawn(judge_one(
@@ -111,7 +113,9 @@ impl JudgeService {
     ) -> Option<(Prepared, super::Beside)> {
         let scrub = ScrubWith(self.scrubber.clone());
         let kind = input.kind.clone();
-        let state = theseus_judge::prepare(&pack, &Input::Delay(input), &scrub).ok()?;
+        let input = Input::Delay(input);
+        let state = theseus_judge::prepare(&pack, &input, &scrub).ok()?;
+        self.created_beside(&pack, &input, session, &theseus_judge::judge::new_id());
         let blob = self.stage_blob(state.state.json.as_bytes());
         let built = self
             .built()

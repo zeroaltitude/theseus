@@ -178,7 +178,8 @@ impl JudgeService {
     /// `shadow`; one that reaches no model is reranked in shadow, as 32c's;
     /// `off` reranks none.
     pub fn rerank_mode(&self, session: &str) -> PackMode {
-        self.mode_for(RERANK_PACK, session).mode
+        self.mode_for(&self.placed(RERANK_PACK, session), session)
+            .mode
     }
 
     /// A turn's recall ran: `rerank.v1` judges its top 20 in shadow, in a
@@ -218,7 +219,8 @@ impl JudgeService {
     /// sample and any passed the filters (the owner's labels among them:
     /// only they may reach Jev).
     fn rerank_eligible(&self, r: &Recalled) -> Option<(Arc<Pack>, Vec<Candidate>)> {
-        let pack = theseus_judge::pack::by_name(RERANK_PACK)?;
+        // The version standing in rerank.v1's place (issue 118).
+        let pack = self.pack(&self.placed(RERANK_PACK, &r.session_id))?;
         if !sampled(&r.recall_id, self.cfg.sample_of(RERANK_PACK, pack.sample)) {
             return None;
         }
@@ -354,8 +356,9 @@ impl JudgeService {
                 .collect(),
         };
         let scrub = ScrubWith(self.scrubber.clone());
-        let state =
-            theseus_judge::prepare(&pack, &Input::Rerank(input), &scrub).map_err(|_| "state")?;
+        let input = Input::Rerank(input);
+        let state = theseus_judge::prepare(&pack, &input, &scrub).map_err(|_| "state")?;
+        self.created_beside(&pack, &input, &r.session_id, &r.recall_id);
         let blob = self.stage_blob(state.state.json.as_bytes());
         let built = self
             .built()

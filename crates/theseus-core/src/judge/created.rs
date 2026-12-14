@@ -7,17 +7,25 @@
 //! - **Asked and recorded, nothing more.** A created classification is asked in shadow at its stage, its newest
 //!   version, beside the packs that point already asks, and its judgments are recorded as every judgment is. No code
 //!   reads its answers: acting on them takes code written for it, so it cannot be placed in a canary or live.
-//! - **Where it can be asked** is [`ASKED_AT`]: a stage whose point can ask one more pack on the state it already
-//!   builds. Today that is `after_user_message` (the inbound batch, on its shared state); the other stages have no
-//!   point that asks a pack it does not name, and a create there is refused, saying so.
+//! - **Where it can be asked** is [`ASKED_AT`]: every point the build asks a classification at, on the state that point
+//!   already builds (issue 118, bundle 246: every lifecycle stage). The inbound batch asks one beside its packs
+//!   ([`super::JudgeService::created_inbound`]); every other point hands the input it built for its own classification
+//!   to [`super::JudgeService::created_beside`], which asks each created classification of the same point and state in
+//!   shadow, in a task of its own, and records it. The point's own call never waits on them.
 //! - **Read with the ladder** (`JudgeService::read_ladder`), after serving, then kept, and read again as the tool
 //!   writes. A point never reads the store (theseus-289c): until the warm read none is asked.
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use anyhow::Result;
 use serde_json::json;
+use theseus_judge::builders::Input;
 use theseus_judge::pack::{Builder, Pack, Point};
+use theseus_judge::price::Micros;
+use theseus_judge::Mode;
+use theseus_judge::{DecisionPoint, Judge, Outcome, Urgency};
+
+use crate::config::PackMode;
 use theseus_protocol::LedgerKind;
 use theseus_store::{kinds, NewRecord};
 
@@ -30,9 +38,72 @@ pub const SCOPE: &str = "rubric.created";
 /// The source of a created classification's versions.
 pub const CREATED: &str = "created";
 
-/// The stages a created classification can be asked at: the point that asks it and the state it is asked on.
-pub const ASKED_AT: &[(&str, Point, Builder)] =
-    &[("after_user_message", Point::Inbound, Builder::Inbound)];
+/// Where a created classification can be asked: each point the build asks a classification at, and the state (the
+/// builder) that point builds, so a created one sees what the build's own classification there sees. Its stage is
+/// `Point::stage`. A text naming any other point or state is refused, saying which it can name.
+pub const ASKED_AT: &[(Point, Builder)] = &[
+    // after_user_message: the inbound batch's shared input, in each of its slices; the focus and the families asks.
+    (Point::Inbound, Builder::Inbound),
+    (Point::Inbound, Builder::Route),
+    (Point::Inbound, Builder::Effort),
+    (Point::Inbound, Builder::Work),
+    (Point::Inbound, Builder::Focus),
+    (Point::Inbound, Builder::Families),
+    // before_tool_call: the gate's security read, the said-allow, the call kind, the task words, the undo.
+    (Point::Gate, Builder::Security2),
+    (Point::Gate, Builder::AllowSaid),
+    (Point::Gate, Builder::CallKind),
+    (Point::Gate, Builder::TaskWords),
+    (Point::Gate, Builder::Undo),
+    // after_tool_call: an item that entered a session.
+    (Point::Item, Builder::Content),
+    // after_model_answer: a turn's stop.
+    (Point::LoopEnd, Builder::Loop),
+    // after_exchange: the categories, the people, the people seen.
+    (Point::ExchangeEnd, Builder::Categorize),
+    (Point::ExchangeEnd, Builder::People),
+    (Point::ExchangeEnd, Builder::PeopleSeen),
+    // at_recall: recall's notes.
+    (Point::Recall, Builder::Rerank),
+    // background: the ontology's consolidation questions, and a replay's comparison.
+    (Point::Consolidation, Builder::SameThing),
+    (Point::Consolidation, Builder::TwoThings),
+    (Point::Consolidation, Builder::SameKind),
+    (Point::Consolidation, Builder::NameIt),
+    (Point::Replay, Builder::Compare),
+    // watch: a voice call's transcript, a delayed piece of work, DEFCON.
+    (Point::Voice, Builder::Heard),
+    (Point::Delay, Builder::Delay),
+    (Point::Defcon, Builder::Defcon),
+];
+
+/// Whether a created classification may be asked at `point` on `builder`'s state.
+pub fn can_ask(point: Point, builder: Builder) -> bool {
+    ASKED_AT.iter().any(|(p, b)| *p == point && *b == builder)
+}
+
+/// The stages a created classification can be asked at, in the loop's order.
+pub fn stages() -> Vec<&'static str> {
+    theseus_judge::pack::STAGES
+        .into_iter()
+        .filter(|s| ASKED_AT.iter().any(|(p, _)| p.stage() == *s))
+        .collect()
+}
+
+/// What a stage offers, as `create` says it: each point and state a created classification there may name.
+pub fn offered(stage: &str) -> Vec<String> {
+    ASKED_AT
+        .iter()
+        .filter(|(p, _)| p.stage() == stage)
+        .map(|(p, b)| {
+            format!(
+                "point = {} with state = {}",
+                serde_json::json!(p),
+                serde_json::json!(b)
+            )
+        })
+        .collect()
+}
 
 /// A creation's row key.
 pub fn key(classification: &str) -> String {
@@ -153,5 +224,112 @@ impl Asked {
     /// Whether `name` is a created classification's version asked now.
     pub fn is_created(&self, name: &str) -> bool {
         self.get(name).is_some()
+    }
+}
+
+impl super::JudgeService {
+    /// The created classifications asked beside `asked` (issue 118): each whose point and state are `asked`'s, on the
+    /// same `input`, in shadow, under the config's ceiling for its name and its own sample (keyed by `key`), and
+    /// recorded. Spawned, so the point's own call never waits on them, and nothing reads their answers. Nothing with
+    /// the judge off, before the warm read, or outside a runtime.
+    pub(crate) fn created_beside(&self, asked: &Pack, input: &Input, session: &str, key: &str) {
+        if !self.cfg.enabled {
+            return;
+        }
+        let packs: Vec<Arc<Pack>> = self
+            .created()
+            .at(asked.point)
+            .into_iter()
+            .filter(|p| p.builder == asked.builder)
+            .filter(|p| self.cfg.mode_of(&p.name(), PackMode::Shadow) != PackMode::Off)
+            .filter(|p| super::sampled(key, self.cfg.sample_of(&p.name(), p.sample)))
+            .collect();
+        if packs.is_empty() {
+            return;
+        }
+        let Ok(rt) = tokio::runtime::Handle::try_current() else {
+            return;
+        };
+        let me = self.me.clone();
+        let input = input.clone();
+        let session = session.to_string();
+        rt.spawn(async move {
+            for pack in packs {
+                ask_created(me.clone(), pack, input.clone(), session.clone()).await;
+            }
+        });
+    }
+
+    /// The blocking half of one created classification's ask: the state, its blob, the ask in shadow and the
+    /// reservation on the shadow budget. `None`: nothing to send (the state does not build, the client is not built,
+    /// the budget is spent).
+    fn prepare_created(
+        &self,
+        pack: Arc<Pack>,
+        input: &Input,
+        session: &str,
+        today: &str,
+    ) -> Option<(Arc<super::Built>, theseus_judge::judge::Ask, Micros)> {
+        let state = theseus_judge::prepare(&pack, input, &self.scrub()).ok()?;
+        let blob = theseus_store::blocking(|| self.store.blobs().put(state.state.json.as_bytes()))
+            .map_err(|e| tracing::warn!(error = %e, "judge: a created classification's state blob was not written"))
+            .ok()?;
+        let built = self.built().ok()?;
+        let mut context = json!({
+            "session": session, "purpose": "created", "baseline": "none", "decision": "none",
+            "blob": blob, "on_path_ms": 0, "point": pack.point, "stage": pack.point.stage(),
+        });
+        let _ = self.ask_mode(&pack.name(), &mut context);
+        let mut ask = theseus_judge::judge::Ask::new(pack, &state, Mode::Shadow, context);
+        ask.id = Some(theseus_judge::judge::new_id());
+        let need = built
+            .judge
+            .inner()
+            .reserve_micros(std::slice::from_ref(&ask))
+            .unwrap_or(0);
+        if !self.reserve(today, need, super::spend::Class::of(Mode::Shadow)) {
+            return None;
+        }
+        Some((built, ask, need))
+    }
+}
+
+/// One created classification asked and recorded, in its own task; the service held only around the blocking half.
+async fn ask_created(
+    me: Weak<super::JudgeService>,
+    pack: Arc<Pack>,
+    input: Input,
+    session: String,
+) {
+    let today = super::spend::local_day(theseus_protocol::now_unix_ms());
+    let Some(svc) = me.upgrade() else { return };
+    let day = today.clone();
+    let prepared =
+        tokio::task::spawn_blocking(move || svc.prepare_created(pack, &input, &session, &day))
+            .await
+            .ok()
+            .flatten();
+    let Some((built, ask, need)) = prepared else {
+        return;
+    };
+    let judgments = built
+        .judge
+        .judge(DecisionPoint {
+            asks: vec![ask],
+            urgency: Urgency::Shadow,
+        })
+        .await;
+    let Some(svc) = me.upgrade() else { return };
+    if judgments.is_empty() {
+        svc.budget.settle(&today, need, 0, false, false);
+    }
+    for j in &judgments {
+        let (called, failed, unknown) = match &j.outcome {
+            Outcome::Answered => (true, false, false),
+            Outcome::Failed { usage_unknown, .. } => (true, true, *usage_unknown),
+            Outcome::Skipped { .. } => (false, false, false),
+        };
+        let spent = j.cost_micros.unwrap_or(if unknown { need } else { 0 });
+        svc.budget.settle(&today, need, spent, called, failed);
     }
 }

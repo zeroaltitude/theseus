@@ -139,7 +139,8 @@ impl JudgeService {
         mut context: Value,
         left: Micros,
     ) -> Asked {
-        let Some(pack) = theseus_judge::pack::by_name(pack) else {
+        // The version standing in the root's place (issue 118).
+        let Some(pack) = self.pack(&self.placed(pack, "")) else {
             return Asked::Off;
         };
         if self.mode_for(&pack.name(), "").mode == PackMode::Off {
@@ -157,6 +158,7 @@ impl JudgeService {
         let Ok(state) = theseus_judge::prepare(&pack, &input, &scrub) else {
             return Asked::Off;
         };
+        self.created_beside(&pack, &input, "", &theseus_judge::judge::new_id());
         let blob = match theseus_store::blocking(|| {
             self.store.blobs().put(state.state.json.as_bytes())
         }) {

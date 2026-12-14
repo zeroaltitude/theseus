@@ -79,14 +79,16 @@ const KEY_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
 impl JudgeService {
     /// Ask `defcon.v1` about the open signals. `None`: the judge did not answer (see the module).
     pub async fn judge_defcon(&self, input: DefconInput) -> Option<DefconVerdict> {
-        if self.mode_for(PACK, SESSION).mode == PackMode::Off {
+        // The version standing in defcon.v1's place (issue 118).
+        let name = self.placed(PACK, SESSION);
+        if self.mode_for(&name, SESSION).mode == PackMode::Off {
             return None;
         }
         // The key is resolved after the daemon serves, and the first reading after a start can come before it
         // (issue 93: at a start with no saved level, 183 ms before it, so the call was skipped for want of a key and
         // the display read "the judge did not answer"). Wait for it, as a turn waits for its secrets.
         let _ = self.secrets.wait(&self.cfg.key_secret, KEY_WAIT).await;
-        let pack = self.pack(PACK)?;
+        let pack = self.pack(&name)?;
         let rt = tokio::runtime::Handle::try_current().ok()?;
         let (tx, rx) = oneshot::channel();
         rt.spawn(judge_one(self.me.clone(), pack, input, tx));
@@ -100,7 +102,9 @@ impl JudgeService {
         today: &str,
     ) -> Option<(Prepared, super::Beside)> {
         let scrub = ScrubWith(self.scrubber.clone());
-        let state = theseus_judge::prepare(&pack, &Input::Defcon(input), &scrub).ok()?;
+        let input = Input::Defcon(input);
+        let state = theseus_judge::prepare(&pack, &input, &scrub).ok()?;
+        self.created_beside(&pack, &input, SESSION, &theseus_judge::judge::new_id());
         let blob = self.stage_blob(state.state.json.as_bytes());
         let built = self
             .built()

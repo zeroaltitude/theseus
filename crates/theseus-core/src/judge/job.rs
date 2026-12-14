@@ -28,6 +28,7 @@ use theseus_judge::{
 };
 use tokio::sync::oneshot;
 
+#[cfg(test)]
 use super::inbound::ROUTE_PACK;
 use super::{spend, JudgeService, ScrubWith};
 use crate::catalog::price_period_at;
@@ -125,9 +126,9 @@ impl JudgeService {
             "session": "", "turn": id, "purpose": "job", "baseline": "live",
             "place_kind": "job", "blob": blob, "on_path_ms": 0, "class": "job",
         });
-        // The acting route pack's mode, by its name, as the turn's ask takes it
-        // (the pack that asks `model` is the acting one once its row flips it).
-        let mode = self.ask_mode(ROUTE_PACK, &mut context);
+        // The mode of the version standing in the route pack's place (the root, or one placed there, issue
+        // 118), by its name, as the turn's ask takes it.
+        let mode = self.ask_mode(&pack.name(), &mut context);
         let mut ask = Ask::new(pack, &state, mode, context);
         ask.id = Some(id);
         let need = built

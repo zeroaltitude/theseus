@@ -82,7 +82,7 @@ impl Proposed {
     /// unanswered judgment, or another pack's.
     fn of(row: &LedgerRow) -> Option<Proposed> {
         let judgment: Judgment = serde_json::from_value(row.data.clone()).ok()?;
-        if judgment.pack != PACK || judgment.outcome != Outcome::Answered {
+        if !crate::judge::of_root(&judgment.pack, PACK) || judgment.outcome != Outcome::Answered {
             return None;
         }
         let a = judgment.answers.iter().find(|a| a.question == "topic")?;
@@ -267,8 +267,10 @@ impl Core {
                 "judge.label" => {
                     if row.data["source"] == "operator" {
                         // A held person rejected for a session (theseus-u5n8).
-                        let person = row.data["pack"] == seen::SEEN_PACK
-                            || row.data["pack"].as_str().is_some_and(people::is_people);
+                        let person = crate::judge::of_root(
+                            row.data["pack"].as_str().unwrap_or_default(),
+                            seen::SEEN_PACK,
+                        ) || row.data["pack"].as_str().is_some_and(people::is_people);
                         if let (true, "rejected", Some(sid), Some(who)) = (
                             person,
                             row.data["label"].as_str().unwrap_or(""),
@@ -279,12 +281,17 @@ impl Core {
                         }
                         if let Some(j) = row.data["judgment"].as_str() {
                             // A gate's label answers one person of its judgment.
-                            labelled.insert(match row.data["pack"] == seen::SEEN_PACK {
-                                true => {
-                                    format!("{j}/{}", row.data["answer"].as_str().unwrap_or(""))
-                                }
-                                false => j.to_string(),
-                            });
+                            labelled.insert(
+                                match crate::judge::of_root(
+                                    row.data["pack"].as_str().unwrap_or_default(),
+                                    seen::SEEN_PACK,
+                                ) {
+                                    true => {
+                                        format!("{j}/{}", row.data["answer"].as_str().unwrap_or(""))
+                                    }
+                                    false => j.to_string(),
+                                },
+                            );
                         }
                     }
                 }

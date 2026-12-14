@@ -146,6 +146,57 @@ pub const WIRED: &[(&str, PackMode)] = &[
     (call_kind::PACK, PackMode::Live),
 ];
 
+/// Whether `name` is `root` itself or a version learned or drafted in `root`'s classification (numbered in the
+/// learned range), which a point asks in `root`'s place while it is placed there (issue 118): code reads such a
+/// version's answers as it reads the root's. An older shipped version (security.v5 beside security.v6) is not the root.
+pub fn of_root(name: &str, root: &str) -> bool {
+    if name == root {
+        return true;
+    }
+    let (Some((id, v)), Some((rid, _))) = (name.rsplit_once(".v"), root.rsplit_once(".v")) else {
+        return false;
+    };
+    id == rid
+        && v.parse::<u32>()
+            .is_ok_and(theseus_judge::propose::is_learned)
+}
+
+/// The roots a point asks in their place (issue 118, bundle 246): for each, the point asks the version standing in
+/// its place (`JudgeService::placed`, a learned or drafted version the ladder put there, else the root itself), and
+/// code reads that version's answers as the root's ([`of_root`]). So a version drafted from the classifications tool
+/// can stand in any of these places, the owner's press deciding when it acts. The build's other classifications
+/// (`citation.v1`, `precedence.v1`, the probe, and older shipped versions) are asked at no point.
+pub const ASKED_IN_PLACE: [&str; 28] = [
+    inbound::CLASSIFY_PACK,
+    inbound::ROUTE_PACK,
+    inbound::EFFORT_PACK,
+    inbound::WORK_PACK,
+    inbound::DIRECTIVE_PACK,
+    inbound::SPLIT_PACK,
+    onto::ONTO_PACK,
+    focus::FOCUS_PACK,
+    families::FAMILIES_PACK,
+    gate::SECURITY_PACK,
+    allow_said::PACK,
+    call_kind::PACK,
+    task_words::PACK,
+    crate::config::UNDO_PACK,
+    content::PACK,
+    LOOP_PACK,
+    categorize::PACK,
+    people::PACK,
+    people::seen::SEEN_PACK,
+    rerank::RERANK_PACK,
+    onto::judged::SAME_PACK,
+    onto::judged::SPLIT_PACK,
+    onto::judged::KIND_PACK,
+    onto::judged::NAME_PACK,
+    compare::COMPARE_PACK,
+    heard::PACK,
+    delay::PACK,
+    defcon::PACK,
+];
+
 /// The mode `WIRED` gives `pack` (shadow for one it does not list).
 pub fn wired_mode(pack: &str) -> PackMode {
     WIRED
@@ -733,7 +784,7 @@ impl JudgeService {
         if last.as_ref().is_some_and(|d| d.point == stop::POINT) {
             return;
         }
-        let marked = last.filter(|d| d.pack == LOOP_PACK).map(|d| d.id);
+        let marked = last.filter(|d| of_root(&d.pack, LOOP_PACK)).map(|d| d.id);
         self.at_loop_end(
             LoopEnd {
                 session_id: res.session_id.clone(),
@@ -820,9 +871,14 @@ impl JudgeService {
             .into_iter()
             .map(|(_, n)| n)
             .collect();
-        let input = loop_end::input(&nodes, end, theseus_protocol::now_unix_ms());
+        let input = Input::Loop(loop_end::input(
+            &nodes,
+            end,
+            theseus_protocol::now_unix_ms(),
+        ));
         let scrub = ScrubWith(self.scrubber.clone());
-        let state = theseus_judge::prepare(pack, &Input::Loop(input), &scrub).ok()?;
+        let state = theseus_judge::prepare(pack, &input, &scrub).ok()?;
+        self.created_beside(pack, &input, &end.session_id, &end.turn_id);
         let blob = self
             .store
             .blobs()

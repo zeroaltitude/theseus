@@ -343,10 +343,12 @@ impl JudgeService {
         kept: Vec<(PersonCandidate, Vec<String>)>,
         o: &Ontology,
     ) -> (Vec<String>, Micros, bool) {
-        if kept.is_empty() || self.mode_for(PACK, sid).mode == PackMode::Off {
+        // The version standing in people's place (issue 118).
+        let name = self.placed(PACK, sid);
+        if kept.is_empty() || self.mode_for(&name, sid).mode == PackMode::Off {
             return (Vec::new(), 0, false);
         }
-        let Some(pack) = theseus_judge::pack::by_name(PACK) else {
+        let Some(pack) = self.pack(&name) else {
             return (Vec::new(), 0, false);
         };
         let today = spend::local_day(theseus_protocol::now_unix_ms());
@@ -365,9 +367,11 @@ impl JudgeService {
                 held: nearest(o, &candidate),
                 candidate: candidate.clone(),
             };
-            let Ok(state) = theseus_judge::prepare(&pack, &Input::People(input), &scrub) else {
+            let input = Input::People(input);
+            let Ok(state) = theseus_judge::prepare(&pack, &input, &scrub) else {
                 continue;
             };
+            self.created_beside(&pack, &input, sid, &theseus_judge::judge::new_id());
             let blob = match theseus_store::blocking(|| {
                 self.store.blobs().put(state.state.json.as_bytes())
             }) {

@@ -43,7 +43,7 @@ use theseus_judge::{Ask, DecisionPoint, Judge, Mode, Outcome, Pack, Urgency};
 use theseus_kernel::Kernel;
 
 use super::onto::ONTO_PACK;
-use super::{sampled, spend, Built, JudgeService, ScrubWith};
+use super::{of_root, sampled, spend, Built, JudgeService, ScrubWith};
 use crate::config::PackMode;
 use crate::node::{Body, Node, Origin};
 use crate::places::PlaceClass;
@@ -66,7 +66,7 @@ pub const CLASSIFY_BEFORE: &str = "classify.v5";
 /// message judged just before the upgrade. Never a learned version's, as
 /// before.
 pub fn reads_as_classify(pack: &str) -> bool {
-    pack == CLASSIFY_PACK || pack == CLASSIFY_BEFORE
+    of_root(pack, CLASSIFY_PACK) || pack == CLASSIFY_BEFORE
 }
 /// The question of `classify.v3` that finds work to offer as a task.
 pub const OFFER_QUESTION: &str = "offer_task";
@@ -114,7 +114,7 @@ pub const FAMILY: [&str; 3] = [EFFORT_PACK, WORK_PACK, SPLIT_PACK];
 /// Whether `pack` is asked in the route lane, whose answers the turn waits for: the route pack, and
 /// the family beside it when `family` (the route pack asks `model` and the turn is not pinned).
 pub(super) fn in_route_lane(pack: &str, family: bool) -> bool {
-    pack == ROUTE_PACK || (family && FAMILY.contains(&pack))
+    of_root(pack, ROUTE_PACK) || (family && FAMILY.iter().any(|f| of_root(pack, f)))
 }
 
 /// Whether a point's asks are the route family's: the effort pack is among them.
@@ -122,11 +122,13 @@ pub(super) fn in_route_lane(pack: &str, family: bool) -> bool {
 fn route_reads(packs: &[(Arc<Pack>, String, PackMode)]) -> bool {
     packs
         .iter()
-        .any(|(p, _, _)| p.name() == ROUTE_PACK && super::focus::route_reads(p))
+        .any(|(p, _, _)| of_root(&p.name(), ROUTE_PACK) && super::focus::route_reads(p))
 }
 
 fn family_of(packs: &[(Arc<Pack>, String, PackMode)]) -> bool {
-    packs.iter().any(|(p, _, _)| p.name() == EFFORT_PACK)
+    packs
+        .iter()
+        .any(|(p, _, _)| of_root(&p.name(), EFFORT_PACK))
 }
 
 /// The packs asked at `inbound`, in the order they are asked.
@@ -421,13 +423,15 @@ impl JudgeService {
         // The route family is asked with the route pack once it asks `model`; a pinned turn is the
         // operator's choice of model and effort, so Jev is asked neither (and nothing else of the family).
         let family = self.route_pack().is_some() && msg.chosen.is_none();
-        let mode_of = |p: &str| match p {
+        // The route lane asks in the mode its turn gave it (`msg.route`, read from the version standing in the
+        // route pack's place); every other pack in its own placed version's.
+        let mode_of = |p: &str, root: &str| match root {
             ROUTE_PACK => msg.route,
-            p if family && FAMILY.contains(&p) => msg.route,
+            r if family && FAMILY.contains(&r) => msg.route,
             _ => self.mode_for(p, &msg.session_id).mode,
         };
-        // Each root, or the learned version standing in its place (25f);
-        // route.v1 is left alone.
+        // Each root, or the learned or drafted version standing in its place (25f; the route lane's too since
+        // issue 118).
         let beside: &[&str] = match family {
             true => &[EFFORT_PACK, WORK_PACK],
             false => &[],
@@ -435,11 +439,8 @@ impl JudgeService {
         PACKS
             .iter()
             .chain(beside)
-            .map(|root| match *root {
-                ROUTE_PACK | EFFORT_PACK | WORK_PACK => ((*root).to_string(), *root),
-                _ => (self.placed(root, &msg.session_id), *root),
-            })
-            .map(|(p, root)| (mode_of(&p), p, root))
+            .map(|root| (self.placed(root, &msg.session_id), *root))
+            .map(|(p, root)| (mode_of(&p, root), p, root))
             .filter(|(m, _, _)| *m != PackMode::Off)
             .filter(|(_, _, root)| *root != DIRECTIVE_PACK || msg.capture)
             .filter(|(_, _, root)| *root != ONTO_PACK || (!route_only && self.onto_wanted(msg)))
@@ -471,9 +472,18 @@ impl JudgeService {
         if route_only || !self.cfg.enabled {
             return Vec::new();
         }
+        use theseus_judge::pack::Builder;
         self.created()
             .at(theseus_judge::pack::Point::Inbound)
             .into_iter()
+            // The batch's shared input, in any of its slices; one created on the focus's or the families' state is
+            // asked beside that ask instead (`created_beside`).
+            .filter(|p| {
+                matches!(
+                    p.builder,
+                    Builder::Inbound | Builder::Route | Builder::Effort | Builder::Work
+                )
+            })
             .filter(|p| self.cfg.mode_of(&p.name(), PackMode::Shadow) != PackMode::Off)
             .filter(|p| sampled(&msg.turn_id, self.cfg.sample_of(&p.name(), p.sample)))
             .map(|p| (p, PackMode::Shadow))
@@ -493,7 +503,13 @@ impl JudgeService {
         context: &mut serde_json::Value,
     ) -> Mode {
         let lane = in_route_lane(pack, family);
-        let laddered = self.ask_mode(if lane { ROUTE_PACK } else { pack }, context);
+        // The lane rides the version standing in the route pack's place (issue 118).
+        let ridden = match lane {
+            true if of_root(pack, ROUTE_PACK) => pack.to_string(),
+            true => self.placed(ROUTE_PACK, context["session"].as_str().unwrap_or_default()),
+            false => pack.to_string(),
+        };
+        let laddered = self.ask_mode(&ridden, context);
         match (lane, mode) {
             (true, PackMode::Live | PackMode::Canary) => laddered,
             (true, _) => Mode::Shadow,
@@ -535,7 +551,7 @@ impl JudgeService {
                 json!({"pack": pack.name(), "point": "inbound", "mode": mode.as_str(), "judgment": id})
             })
             .collect();
-        let (tx, rx) = match packs.iter().any(|(p, _, _)| p.name() == ROUTE_PACK) {
+        let (tx, rx) = match packs.iter().any(|(p, _, _)| of_root(&p.name(), ROUTE_PACK)) {
             true => {
                 let (tx, rx) = tokio::sync::oneshot::channel();
                 (Some(tx), Some(rx))
@@ -675,7 +691,7 @@ impl JudgeService {
     /// Keeps the route pack's `model` probabilities of `judgments` for their `route.decided` row.
     pub(crate) fn keep_odds(&self, judgments: &[theseus_judge::Judgment]) {
         let mut kept = self.odds.lock().unwrap_or_else(|e| e.into_inner());
-        for j in judgments.iter().filter(|j| j.pack == ROUTE_PACK) {
+        for j in judgments.iter().filter(|j| of_root(&j.pack, ROUTE_PACK)) {
             let Some(odds) = model_odds(j) else { continue };
             kept.push_back((j.id.clone(), odds));
             while kept.len() > ODDS_KEPT {
@@ -754,13 +770,13 @@ impl JudgeService {
             if is_onto(&pack) && !onto {
                 continue;
             }
-            let carries = match (is_onto(&pack), pack.name() == ROUTE_PACK) {
+            let carries = match (is_onto(&pack), of_root(&pack.name(), ROUTE_PACK)) {
                 (true, _) => shared,
                 (false, true) => carried.for_route(&pack),
                 // The effort and the task type read their own slices of the input, which carry
                 // no onto fields; the task type no facts, and the effort the previous turn's alone.
-                (false, false) if pack.name() == EFFORT_PACK => carried.for_effort(),
-                (false, false) if pack.name() == WORK_PACK => plain,
+                (false, false) if of_root(&pack.name(), EFFORT_PACK) => carried.for_effort(),
+                (false, false) if of_root(&pack.name(), WORK_PACK) => plain,
                 (false, false) => {
                     if own {
                         plain
@@ -774,8 +790,8 @@ impl JudgeService {
             // writes before their rows (theseus-otny).
             let blob = self.stage_blob(state.state.json.as_bytes());
             let baseline = match pack.name().as_str() {
-                CLASSIFY_PACK => "conversation",
-                ROUTE_PACK => "session_profile",
+                n if of_root(n, CLASSIFY_PACK) => "conversation",
+                n if of_root(n, ROUTE_PACK) => "session_profile",
                 _ if is_onto(&pack) => "no_membership",
                 _ => "current_role",
             };
@@ -787,7 +803,7 @@ impl JudgeService {
             if is_onto(&pack) {
                 context["onto"] = onto_context.clone();
             }
-            if pack.name() == ROUTE_PACK {
+            if of_root(&pack.name(), ROUTE_PACK) {
                 if msg.persona.personas.len() >= 2 {
                     // The ids the `persona` question offered, so a label of
                     // its answer names what was on offer (theseus-c1uz).
@@ -812,7 +828,7 @@ impl JudgeService {
                 }
             }
             let jmode = self.inbound_mode(&pack.name(), family, mode, &mut context);
-            let pinned = pack.name() == ROUTE_PACK && msg.chosen.is_some();
+            let pinned = of_root(&pack.name(), ROUTE_PACK) && msg.chosen.is_some();
             let mut ask = Ask::new(pack, &state, jmode, context);
             unasked_when_pinned(&mut ask, pinned);
             ask.id = Some(id);
@@ -1285,12 +1301,16 @@ pub fn verdict_of(
     let named = |name: &str| {
         judgments
             .iter()
-            .find(|j| j.pack == name)
+            .find(|j| of_root(&j.pack, name))
             .filter(|j| j.actionable())
     };
     let mut v = judgments
         .iter()
-        .find(|j| j.pack != EFFORT_PACK && j.pack != WORK_PACK && j.pack != SPLIT_PACK)
+        .find(|j| {
+            ![EFFORT_PACK, WORK_PACK, SPLIT_PACK]
+                .iter()
+                .any(|f| of_root(&j.pack, f))
+        })
         .and_then(|j| verdict(j, turn))?;
     let sure = |band| band != theseus_judge::band::Band::Escalate;
     let choice = |j: &theseus_judge::Judgment, q: &str| {

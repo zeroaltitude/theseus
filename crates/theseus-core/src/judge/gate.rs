@@ -283,6 +283,7 @@ impl JudgeService {
             .map_err(|e| tracing::warn!(error = %format!("{e:#}"), "judge: the Jev client was not built"))
             .ok()?;
         let mut out = Vec::new();
+        let mut beside = true;
         for (pack, id, given) in asks {
             let i = Input::Security2(SecurityInput {
                 recent_reads: recent_reads(&nodes, &call.tool_use_id, &cuts),
@@ -291,6 +292,10 @@ impl JudgeService {
             let Ok(state) = theseus_judge::prepare(&pack, &i, &scrub) else {
                 continue;
             };
+            // The created classifications at this point, once a call (issue 118).
+            if std::mem::take(&mut beside) {
+                self.created_beside(&pack, &i, &call.session_id, &call.correlation_id);
+            }
             let Ok(blob) = self.store.blobs().put(state.state.json.as_bytes()) else {
                 tracing::warn!("judge: the state's blob was not written; not judged");
                 continue;
@@ -404,7 +409,7 @@ async fn judge_gate(
     let Some(sink) = sink else { return };
     let scored = judgments
         .iter()
-        .filter(|j| j.pack == SECURITY_PACK && j.outcome == Outcome::Answered)
+        .filter(|j| super::of_root(&j.pack, SECURITY_PACK) && j.outcome == Outcome::Answered)
         .find_map(|j| Some((j, j.answer(RISKY)?.band.value)));
     if let Some((j, risky)) = scored {
         let labels = super::labels::words(&super::labels::raised(j));

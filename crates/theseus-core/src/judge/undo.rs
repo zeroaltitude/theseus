@@ -387,7 +387,14 @@ impl JudgeService {
         let input: UndoInput = state::input_of(call, &mut probe);
         let floor = floor::forces_hold(call, &input);
         let scrub = ScrubWith(self.scrubber.clone());
-        let state = theseus_judge::prepare(&pack, &Input::Undo(input), &scrub).ok()?;
+        let input = Input::Undo(input);
+        let state = theseus_judge::prepare(&pack, &input, &scrub).ok()?;
+        self.created_beside(
+            &pack,
+            &input,
+            &call.session_id,
+            &theseus_judge::judge::new_id(),
+        );
         let unseen = floor::unseen(call, &state.state);
         let blob = self.stage_blob(state.state.json.as_bytes());
         let built = self

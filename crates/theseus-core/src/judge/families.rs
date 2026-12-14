@@ -68,21 +68,21 @@ impl JudgeService {
         trace: &mut Trace,
         f: Families,
     ) -> Option<oneshot::Receiver<Relevant>> {
-        if f.families.is_empty()
-            || self.mode_for(FAMILIES_PACK, &f.session_id).mode == PackMode::Off
-        {
+        // The version standing in families.v1's place (issue 118).
+        let name = self.placed(FAMILIES_PACK, &f.session_id);
+        if f.families.is_empty() || self.mode_for(&name, &f.session_id).mode == PackMode::Off {
             return None;
         }
         if self.jev_unreachable() {
             return None;
         }
-        let pack = theseus_judge::pack::by_name(FAMILIES_PACK)?;
+        let pack = self.pack(&name)?;
         let rt = tokio::runtime::Handle::try_current().ok()?;
         let id = theseus_judge::judge::new_id();
         trace.mark(
             "judge",
             "mark",
-            json!({"pack": FAMILIES_PACK, "point": "inbound", "mode": "live", "judgment": id}),
+            json!({"pack": name, "point": "inbound", "mode": "live", "judgment": id}),
         );
         let (tx, rx) = oneshot::channel();
         rt.spawn(judge_families(self.me.clone(), pack, f, id, tx));
@@ -102,7 +102,9 @@ impl JudgeService {
             families: f.families.clone(),
         };
         let scrub = ScrubWith(self.scrubber.clone());
-        let state = theseus_judge::prepare(&pack, &Input::Families(input), &scrub).ok()?;
+        let input = Input::Families(input);
+        let state = theseus_judge::prepare(&pack, &input, &scrub).ok()?;
+        self.created_beside(&pack, &input, &f.session_id, &f.turn_id);
         let blob = self.stage_blob(state.state.json.as_bytes());
         let built = self
             .built()

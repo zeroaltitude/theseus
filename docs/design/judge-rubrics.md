@@ -92,11 +92,9 @@ outside text), on the blocking pool, in one frame, under the records' one writer
   version**: a `pack.version` row exactly as the learning loop writes a learned one (its parent the version in place,
   its root the build's; the proposal names the owner's turn), and its `rubric.version` record (source `drafted`), in
   one frame. It stands nowhere until a move places it, and the versions before it stay stored and replayable. The route
-  pack, rerank, undo, DEFCON's and call_kind's versions are wired in code alone (`lineage::LEFT_ALONE`), and so is
-  every classification whose point asks the version code names rather than the one standing in its root's place
-  (people, content, focus and the rest): a draft is written only for those whose point reads the placed version
-  (classify, directive, split, onto, security, categorize, loop), so a placed draft is the one asked. The others are
-  refused, saying so. A repeated call with the same text writes nothing.
+  draft keeps every question, its kind and every category code reads (wording, descriptions, bars and an added category
+  are its own). Since bundle 246 (section 6) every classification a point asks takes a draft. A repeated call with the
+  same text writes nothing.
 - **`create`** takes a stage and a new classification's whole TOML: a new id (lower-case letters, digits and `_`),
   `version = 1`, `action = "none"`, and the point and state of a stage a point can ask it at
   (`judge::created::ASKED_AT`). Today that is `after_user_message`: the inbound batch asks it in shadow on its shared
@@ -105,8 +103,7 @@ outside text), on the blocking pool, in one frame, under the records' one writer
   never be placed in a canary or live: acting on them takes code written for it. A `rubric.created` row records the
   creation (one new ledger kind, which older builds decode and ignore), its versions are `rubric.version` records
   (source `created`), and a `rubric.live` row says it is asked in shadow. A new version of it (`update`) is asked from
-  the next message on. The other stages' points ask only the packs code names, so a create there is refused, saying
-  where one can be made.
+  the next message on. Since bundle 246 it can be made at every stage (section 6).
 - **`remove`** retires a created classification (a `rubric.live` row, `retired`): asked no more, every version and
   past judgment kept. A classification the build has is switched off on the ladder instead, since code still names it.
 - **`place`** moves a version on the ladder (`shadow`, `canary` with a share, `live`, `off`). **The owner's press** is a
@@ -120,5 +117,34 @@ outside text), on the blocking pool, in one frame, under the records' one writer
   his promotion reads it, and a forced move says so on the card); a decline or no answer writes a declined row and moves
   nothing. Only a draft that stands nowhere, or one that stands in the place of versions none of which acts, moves with
   no card: written at once, the row naming the owner's turn and the tool.
+
+## 6. Every classification, every stage (bundle 246)
+
+Bundle 245 left two limits: a draft only for the seven classifications whose point asked the version standing in its
+root's place, and a create only `after_user_message`. Both are gone.
+
+- **Every point asks the placed version.** Each point the build asks a classification at now asks
+  `JudgeService::placed(root)`, the learned or drafted version the ladder put in the root's place, else the root, in
+  that version's own mode, and code reads its answers as the root's (`judge::of_root`: the root, or a version of its
+  classification numbered in the learned range). The roots are `judge::ASKED_IN_PLACE`, 28 of them: the inbound
+  batch's (classify, the route pack, effort, work, directive, split, onto), focus, families, the gate's (security,
+  allow_said, call_kind, task_words, undo), content, loop, the exchange end's (categorize, people, people_seen),
+  rerank, the ontology sweep's four, compare, heard, delay and DEFCON. The route lane rides the version standing in
+  the route pack's place, its mode included. Two classifications the build carries are asked at no point
+  (`citation.v1`, `precedence.v1`), so a draft of either is refused: it would stand nowhere.
+- **The owner's press is unchanged and covers it all.** Putting a draft in the place of a version that acts, taking
+  it out, and making one act stay his card (section 5). So a draft of the route pack, undo, call_kind or DEFCON
+  changes nothing until he presses it; the learning loop still leaves those five alone (`lineage::LEFT_ALONE` is the
+  nightly writer's rule, not the tool's).
+- **A draft keeps what code reads.** Every question of the root, its kind, and every category (an option or a level)
+  must stay; wording, descriptions, bars and new categories are the draft's own. Code reads answers by those ids, so
+  a draft that dropped one would be placed and silently read as nothing.
+- **Create at every stage.** `judge::created::ASKED_AT` lists each point and state the build asks a classification at
+  (29 pairs over all eight stages). A created classification names one of them; its stage is the point's. At the
+  inbound batch it is asked in the batch on the slice of the shared input its state names; at every other point the
+  point hands the input it built for its own classification to `created_beside`, which asks each created
+  classification of that point and state in shadow, in a task of its own, on the shadow budget, and records it
+  (`context.purpose = "created"`, with its `stage`). The point's own call never waits on it, and nothing reads its
+  answers. A create on a state no point at its stage builds is refused, naming the ones that are.
 
 *written by Tabitha/Claude*

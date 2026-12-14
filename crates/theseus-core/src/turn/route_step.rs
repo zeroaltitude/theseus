@@ -322,10 +322,11 @@ impl TurnRunner {
     /// `route.v1`'s mode for a turn: `[routing]` over the judge's ladder, and
     /// shadow for a turn whose profile the owner chose.
     pub(super) fn route_mode(&self, target: &Target, session: &str) -> PackMode {
-        let m = self
-            .cfg
-            .routing
-            .pack_mode(self.judge.mode_for(ROUTE_PACK, session).mode);
+        let m = self.cfg.routing.pack_mode(
+            self.judge
+                .mode_for(&self.judge.placed(ROUTE_PACK, session), session)
+                .mode,
+        );
         match target.chosen {
             Some(_) => m.min(PackMode::Shadow),
             None => m,

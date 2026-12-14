@@ -367,7 +367,9 @@ impl JudgeService {
         }
         let candidates = input.candidates.len();
         let scrub = ScrubWith(self.scrubber.clone());
-        let state = theseus_judge::prepare(&pack, &Input::Categorize(input), &scrub).ok()?;
+        let input = Input::Categorize(input);
+        let state = theseus_judge::prepare(&pack, &input, &scrub).ok()?;
+        self.created_beside(&pack, &input, sid, &end.turn_id);
         let blob = self
             .store
             .blobs()

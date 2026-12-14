@@ -63,18 +63,19 @@ async fn a_draft_is_a_new_version_stored_beside_the_old_that_stands_nowhere() {
         broken.contains("does not load, so nothing was written"),
         "{broken}"
     );
-    // A classification whose point asks only the version code names takes no draft: it would never be asked.
-    let route = crate::judge::inbound::ROUTE_PACK;
-    let left = say(
+    // A classification no point asks takes no draft: it would stand nowhere (since bundle 246 every classification a
+    // point asks takes one, `tests_classifications_every`).
+    let unasked = say(
         c,
-        json!({"do": "update", "classification": "route", "toml": text_as(route, None, 101)}),
+        json!({"do": "update", "classification": "citation", "toml": text_as("citation.v1", None, 101)}),
     );
-    assert!(left.contains("wired in code alone"), "{left}");
+    assert!(unasked.contains("no point asks citation"), "{unasked}");
+    // And people, refused before bundle 246 (its point asked only the version code names), now takes one.
     let people = say(
         c,
         json!({"do": "update", "classification": "people", "toml": text_as("people.v2", None, 101)}),
     );
-    assert!(people.contains("wired in code alone"), "{people}");
+    assert!(people.starts_with("Drafted people.v101"), "{people}");
 
     let text = text_as("split.v1", None, 101).replace("Would the work", "Would all the work");
     let drafted = say(
@@ -273,15 +274,22 @@ async fn a_created_classification_is_asked_in_shadow_and_removed_without_its_pas
     );
     let o = crate::tests_route_open::open(&jev, 2, |_| {});
     let c = &o.r.core;
-    // Only where a point can ask it, never under the build's own name, and never acting.
+    // Only on a point and state the build asks one at, never under the build's own name, and never acting.
     let gate = say(
         c,
         json!({"do": "create", "stage": "before_tool_call", "toml": tone(1)}),
     );
     assert!(
-        gate.contains("no point asks a created classification before_tool_call"),
+        gate.contains(
+            "a classification created before_tool_call is asked where the build asks one there"
+        ) && gate.contains("point = \"gate\" with state = \"security2\""),
         "{gate}"
     );
+    let nowhere = say(
+        c,
+        json!({"do": "create", "stage": "at_bedtime", "toml": tone(1)}),
+    );
+    assert!(nowhere.contains("\"at_bedtime\" is no stage"), "{nowhere}");
     let own = say(
         c,
         json!({"do": "create", "stage": "after_user_message", "toml": text_as("split.v1", None, 1)}),

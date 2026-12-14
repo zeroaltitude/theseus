@@ -110,10 +110,11 @@ impl TurnRunner {
             );
             (Choice::Profile(live.to_string()), How::Live(why))
         };
-        let mode = self
-            .cfg
-            .routing
-            .pack_mode(self.judge.mode_for(ROUTE_PACK, "").mode);
+        let mode = self.cfg.routing.pack_mode(
+            self.judge
+                .mode_for(&self.judge.placed(ROUTE_PACK, ""), "")
+                .mode,
+        );
         let wait = Duration::from_millis(self.cfg.routing.max_wait_ms);
         let answer = self.judge.job_ask(site.job, mode, wait).await;
         let (option, confidence) = match answer {

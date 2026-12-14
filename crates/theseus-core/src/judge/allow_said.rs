@@ -36,10 +36,12 @@ impl JudgeService {
         session: &str,
         input: AllowSaidInput,
     ) -> Option<Judgment> {
-        if self.mode_for(PACK, session).mode == PackMode::Off {
+        // The version standing in allow_said.v1's place (issue 118).
+        let name = self.placed(PACK, session);
+        if self.mode_for(&name, session).mode == PackMode::Off {
             return None;
         }
-        let pack = theseus_judge::pack::by_name(PACK)?;
+        let pack = self.pack(&name)?;
         let today = spend::local_day(theseus_protocol::now_unix_ms());
         let built = match self.built() {
             Ok(b) => b,
@@ -49,12 +51,10 @@ impl JudgeService {
                 return None;
             }
         };
-        let state = theseus_judge::prepare(
-            &pack,
-            &Input::AllowSaid(input),
-            &ScrubWith(self.scrubber.clone()),
-        )
-        .ok()?;
+        let input = Input::AllowSaid(input);
+        let state =
+            theseus_judge::prepare(&pack, &input, &ScrubWith(self.scrubber.clone())).ok()?;
+        self.created_beside(&pack, &input, session, &theseus_judge::judge::new_id());
         let blob = theseus_store::blocking(|| self.store.blobs().put(state.state.json.as_bytes()))
             .map_err(|e| tracing::warn!(error = %e, "judge: the allow check's state blob was not written"))
             .ok()?;

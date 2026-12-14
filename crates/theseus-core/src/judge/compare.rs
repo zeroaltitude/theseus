@@ -72,11 +72,13 @@ impl JudgeService {
         charged: &mut u64,
     ) -> Result<Compared, String> {
         *charged = 0;
-        let given = self.mode_for(COMPARE_PACK, session);
+        // The version standing in compare.v1's place (issue 118).
+        let name = self.placed(COMPARE_PACK, session);
+        let given = self.mode_for(&name, session);
         if given.mode == PackMode::Off {
             return Err("the judge or compare.v1 is off".into());
         }
-        let Some(pack) = theseus_judge::pack::by_name(COMPARE_PACK) else {
+        let Some(pack) = self.pack(&name) else {
             return Err("this build has no compare.v1".into());
         };
         let today = spend::local_day(theseus_protocol::now_unix_ms());
@@ -147,8 +149,10 @@ impl JudgeService {
         left: Option<u64>,
     ) -> Result<Prepared, String> {
         let scrub = ScrubWith(self.scrubber.clone());
-        let state = theseus_judge::prepare(&pack, &Input::Compare(input), &scrub)
-            .map_err(|e| e.to_string())?;
+        let input = Input::Compare(input);
+        let state = theseus_judge::prepare(&pack, &input, &scrub).map_err(|e| e.to_string())?;
+        let session = context["session"].as_str().unwrap_or_default().to_string();
+        self.created_beside(&pack, &input, &session, &theseus_judge::judge::new_id());
         let blob = self
             .store
             .blobs()

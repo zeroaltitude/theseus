@@ -307,7 +307,7 @@ impl ToolRuntime {
                 let goes = self
                     .judge
                     .get()
-                    .and_then(|j| j.pack(undo::PACK_NAME))
+                    .and_then(|j| j.pack(&j.placed(undo::PACK_NAME, tc.session_id)))
                     .and_then(|p| v.sends_means(&p));
                 let d = raised(decision, tool.name(), &plan.summary, goes.as_deref());
                 seen(Layer::Reversibility, &d);
@@ -453,7 +453,7 @@ impl ToolRuntime {
         let means = self
             .judge
             .get()
-            .and_then(|j| j.pack(undo::PACK_NAME))
+            .and_then(|j| j.pack(&j.placed(undo::PACK_NAME, tc.session_id)))
             .and_then(|p| v.shape_means(&p));
         let why = match v.unseen {
             true => unseen_words(&plan.summary),

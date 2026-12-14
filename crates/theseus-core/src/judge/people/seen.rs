@@ -132,7 +132,7 @@ pub fn unlisted(j: &Judgment) -> Option<f64> {
 
 /// Each listed person's Noul: `(question id, person's local id, noul)`.
 pub fn seen(j: &Judgment) -> Vec<(String, String, f64)> {
-    if j.pack != SEEN_PACK || j.outcome != Outcome::Answered {
+    if !crate::judge::of_root(&j.pack, SEEN_PACK) || j.outcome != Outcome::Answered {
         return Vec::new();
     }
     j.answers
@@ -166,10 +166,12 @@ impl JudgeService {
         lines: &[Line],
         listed: Vec<(HeldPerson, String)>,
     ) -> Option<Judgment> {
-        if self.mode_for(SEEN_PACK, sid).mode == PackMode::Off {
+        // The version standing in people_seen.v1's place (issue 118).
+        let name = self.placed(SEEN_PACK, sid);
+        if self.mode_for(&name, sid).mode == PackMode::Off {
             return None;
         }
-        let pack = theseus_judge::pack::by_name(SEEN_PACK)?;
+        let pack = self.pack(&name)?;
         let today = spend::local_day(theseus_protocol::now_unix_ms());
         let built = match self.built() {
             Ok(b) => b,
@@ -186,12 +188,10 @@ impl JudgeService {
                 .collect(),
             held: listed.iter().map(|(h, _)| h.clone()).collect(),
         };
-        let state = theseus_judge::prepare(
-            &pack,
-            &Input::PeopleSeen(input),
-            &ScrubWith(self.scrubber.clone()),
-        )
-        .ok()?;
+        let input = Input::PeopleSeen(input);
+        let state =
+            theseus_judge::prepare(&pack, &input, &ScrubWith(self.scrubber.clone())).ok()?;
+        self.created_beside(&pack, &input, sid, &theseus_judge::judge::new_id());
         let blob = theseus_store::blocking(|| self.store.blobs().put(state.state.json.as_bytes()))
             .map_err(|e| tracing::warn!(error = %e, "judge: the gate's state blob was not written"))
             .ok()?;

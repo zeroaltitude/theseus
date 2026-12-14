@@ -106,9 +106,14 @@ impl JudgeService {
             .into_iter()
             .map(|(_, n)| n)
             .collect();
-        let input = super::loop_end::input(&nodes, end, theseus_protocol::now_unix_ms());
+        let input = Input::Loop(super::loop_end::input(
+            &nodes,
+            end,
+            theseus_protocol::now_unix_ms(),
+        ));
         let scrub = ScrubWith(self.scrubber.clone());
-        let state = theseus_judge::prepare(&pack, &Input::Loop(input), &scrub).ok()?;
+        let state = theseus_judge::prepare(&pack, &input, &scrub).ok()?;
+        self.created_beside(&pack, &input, &end.session_id, &end.turn_id);
         let blob = self.stage_blob(state.state.json.as_bytes());
         let built = self
             .built()

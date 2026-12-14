@@ -476,7 +476,9 @@ impl JudgeService {
             return;
         }
         self.raise_names(session, &items);
-        if !self.mode_for(PACK, session).on() || self.pack(PACK).is_none() {
+        // The version standing in content.v4's place (issue 118).
+        let name = self.placed(PACK, session);
+        if !self.mode_for(&name, session).on() || self.pack(&name).is_none() {
             return;
         }
         let Ok(rt) = tokio::runtime::Handle::try_current() else {
@@ -632,8 +634,10 @@ impl JudgeService {
                     ..ContentInput::default()
                 };
                 around.apply(&mut input, item.kind, &scene, &paths);
-                let state = theseus_judge::prepare(&pack, &Input::Content(input), &scrub)
-                    .map_err(|_| Unasked::Nothing)?;
+                let input = Input::Content(input);
+                let state =
+                    theseus_judge::prepare(&pack, &input, &scrub).map_err(|_| Unasked::Nothing)?;
+                self.created_beside(&pack, &input, session, &item.node);
                 let blob = self.stage_blob(state.state.json.as_bytes());
                 let mut context = json!({
                     "session": session, "purpose": "content", "node": item.node,
@@ -1220,7 +1224,7 @@ async fn ask_once(
 ) -> Option<Vec<Landing>> {
     let today = spend::local_day(theseus_protocol::now_unix_ms());
     let svc = me.upgrade()?;
-    let pack = svc.pack(PACK)?;
+    let pack = svc.pack(&svc.placed(PACK, session))?;
     let total = Duration::from_secs(svc.cfg.total_secs);
     let urgency = urgency_of(&items, total);
     let (day, queued, sid) = (today.clone(), items.clone(), session.to_string());

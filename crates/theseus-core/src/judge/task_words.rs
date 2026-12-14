@@ -34,19 +34,19 @@ impl JudgeService {
         task: (&str, u64),
         input: TaskWordsInput,
     ) -> Option<(Judgment, bool)> {
-        if self.mode_for(PACK, session).mode == PackMode::Off {
+        // The version standing in task_words.v1's place (issue 118).
+        let name = self.placed(PACK, session);
+        if self.mode_for(&name, session).mode == PackMode::Off {
             return None;
         }
-        let pack = theseus_judge::pack::by_name(PACK)?;
+        let pack = self.pack(&name)?;
         let today = spend::local_day(theseus_protocol::now_unix_ms());
         let built = self.built().ok()?;
         let short = input.clipped();
-        let state = theseus_judge::prepare(
-            &pack,
-            &Input::TaskWords(input),
-            &ScrubWith(self.scrubber.clone()),
-        )
-        .ok()?;
+        let input = Input::TaskWords(input);
+        let state =
+            theseus_judge::prepare(&pack, &input, &ScrubWith(self.scrubber.clone())).ok()?;
+        self.created_beside(&pack, &input, session, node);
         let clipped = short || !state.state.truncated.is_empty() || !state.state.dropped.is_empty();
         let blob = theseus_store::blocking(|| self.store.blobs().put(state.state.json.as_bytes()))
             .map_err(

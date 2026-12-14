@@ -132,8 +132,13 @@ impl JudgeService {
         !msg.task
             && !msg.own
             && !msg.node_id.is_empty()
-            && self.pack(FOCUS_PACK).is_some()
-            && self.mode_for(FOCUS_PACK, &msg.session_id).mode != PackMode::Off
+            && self
+                .pack(&self.placed(FOCUS_PACK, &msg.session_id))
+                .is_some()
+            && self
+                .mode_for(&self.placed(FOCUS_PACK, &msg.session_id), &msg.session_id)
+                .mode
+                != PackMode::Off
     }
 
     /// The focus input for `msg`: the message, HERE and EVERYWHERE as the batch reads them, and the recent topics
@@ -257,7 +262,8 @@ impl JudgeService {
         theseus_judge::price::Micros,
         super::Beside,
     )> {
-        let pack = self.pack(FOCUS_PACK)?;
+        // The version standing in focus.v1's place (issue 118).
+        let pack = self.pack(&self.placed(FOCUS_PACK, &msg.session_id))?;
         let t0 = Instant::now();
         let (input, topics) = self.focus_input(msg);
         let (here, everywhere) = (
@@ -265,7 +271,11 @@ impl JudgeService {
             input.everywhere.len(),
         );
         let scrub = ScrubWith(self.scrubber.clone());
-        let state = theseus_judge::prepare(&pack, &Input::Focus(input), &scrub).ok()?;
+        let input = Input::Focus(input);
+        let state = theseus_judge::prepare(&pack, &input, &scrub).ok()?;
+        if first {
+            self.created_beside(&pack, &input, &msg.session_id, &msg.turn_id);
+        }
         let made = Made {
             topics,
             here,
@@ -288,13 +298,13 @@ impl JudgeService {
         });
         // Shadow, whatever the ladder says, unless the route reads it (issue 115): then it acts as the route acts,
         // live when the turn's route is live or in a canary, and the row names its reader.
-        let _ = self.ask_mode(FOCUS_PACK, &mut context);
+        let _ = self.ask_mode(&pack.name(), &mut context);
         let mode = match first && msg.route >= PackMode::Canary {
             true => Mode::Live,
             false => Mode::Shadow,
         };
         if first {
-            context["read_by"] = json!(super::inbound::ROUTE_PACK);
+            context["read_by"] = json!(self.placed(super::inbound::ROUTE_PACK, &msg.session_id));
         }
         let mut ask = Ask::new(pack, &state, mode, context);
         ask.id = Some(id);

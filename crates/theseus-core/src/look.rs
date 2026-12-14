@@ -576,3 +576,5 @@ mod tests;
 mod tests_classifications;
 #[cfg(test)]
 mod tests_classifications_change;
+#[cfg(test)]
+mod tests_classifications_every;
