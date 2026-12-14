@@ -67,10 +67,23 @@ impl FakeDiscord {
             .collect()
     }
 
+    /// Every body a write to the scheduled-events routes carried (a create's
+    /// and an edit's, refused ones too), in order: what a test reads to say
+    /// a word was never sent, not even in a write later undone.
+    pub fn event_bodies(&self) -> Vec<Value> {
+        self.state.lock().unwrap().event_bodies.clone()
+    }
+
     /// A guild holds this many active or scheduled events at most; a create
     /// past it is refused with code 30038.
     pub fn set_event_limit(&self, limit: usize) {
         self.state.lock().unwrap().event_limit = Some(limit);
+    }
+
+    /// The next `n` writes to the scheduled-events routes answer 429 with a
+    /// `retry_after` of 50 ms, as Discord's rate limit does.
+    pub fn rate_limit_events(&self, n: usize) {
+        self.state.lock().unwrap().events_limited = n;
     }
 
     /// The bot lacks Manage Events: every scheduled-events route answers 403.
@@ -88,6 +101,9 @@ impl FakeDiscord {
         body: &Value,
     ) -> std::io::Result<()> {
         let (guild, id) = parts;
+        if matches!(method, "POST" | "PATCH") {
+            self.state.lock().unwrap().event_bodies.push(body.clone());
+        }
         let (known, refuse) = {
             let st = self.state.lock().unwrap();
             let g = st.guild.as_ref().map_or(DEFAULT_GUILD, |g| g.id);
@@ -100,6 +116,18 @@ impl FakeDiscord {
         if refuse {
             self.record(seen(method, route, "refused"));
             return reply(stream, 403, &bad(50013, "Missing Permissions"));
+        }
+        let limited = method != "GET" && {
+            let mut st = self.state.lock().unwrap();
+            let on = st.events_limited > 0;
+            st.events_limited = st.events_limited.saturating_sub(1);
+            on
+        };
+        if limited {
+            self.record(seen(method, route, "rate_limited"));
+            let body = json!({"message": "You are being rate limited.", "retry_after": 0.05,
+                "global": false});
+            return reply(stream, 429, &body);
         }
         match (method, id) {
             ("GET", None) => {

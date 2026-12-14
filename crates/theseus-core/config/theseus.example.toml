@@ -1011,12 +1011,17 @@ notify_channel = "theseus-notify"
 # runs and milestones as scheduled events, each settled as it passes. Off by default. It goes
 # only in a guild the bindings file trusts (`private = true`); an event is named for its
 # title only when the item speaks in a private place, else `Theseus · reminder`, and never
-# holds a dollar figure.
+# holds a dollar figure. The Google calendars the daemon reads ([google]) are mirrored too: a
+# personal event by its title and place, a work event (its calendar, organizer or an attendee on
+# a [google] sensitive_domains domain, or its text naming a [privacy] sensitive_names name, or
+# anything that cannot be told) as "Busy" and its time alone. Declined events are left out.
 [discord.calendar]
 enabled = false
 # guild = "123456789012345678"          # the trusted guild's id; required when enabled
 days = 7                                # how many days ahead
 max_events = 10                         # at most this many events stand at once (1 to 50)
+google_events = 40                      # at most this many Google events (0 to 80; 0 mirrors none;
+                                        # with max_events at most 90, the guild keeps 10)
 
 # ---------------------------------------------------------------- voice
 # Voice in a Discord voice channel. Bind the voice channel in the bindings

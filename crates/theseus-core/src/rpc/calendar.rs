@@ -68,6 +68,29 @@ impl Core {
         })
     }
 
+    /// The Discord calendar's read of Google (issue 129): the configured
+    /// calendars over `from_ms..to_ms` (at most 62 days of it) as
+    /// `google::mirror` lets each event show, work events Busy. None with no
+    /// `[google]` or no calendar service. Its `google.called` rows go to the
+    /// ledger as a window's do (a method, a status, a calendar's label); the
+    /// events go to the caller alone, never to a row, a log line or a session.
+    pub async fn calendar_mirror(
+        self: &Arc<Self>,
+        from_ms: u64,
+        to_ms: u64,
+    ) -> Option<crate::google::mirror::MirrorRead> {
+        let g = self
+            .tools
+            .google
+            .clone()
+            .filter(|g| g.services().contains(&Service::Calendar))?;
+        let span = crate::google::calendar_cache::MAX_SPAN_MS;
+        let to_ms = to_ms.min(from_ms.saturating_add(span));
+        let (read, rows, changed) = g.calendar_mirror(from_ms, to_ms).await;
+        self.calendar_told(rows, changed);
+        Some(read)
+    }
+
     /// With no `[google]` (or no calendar service), every configured calendar
     /// is `off` and nothing was read.
     fn calendars_off(&self) -> CalendarWindowResult {

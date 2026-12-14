@@ -6,6 +6,10 @@ use std::time::Duration;
 
 use serde_json::Value;
 
+/// The longest rate-limit wait a request sits out; past it, the pass ends
+/// and the next one tries again.
+const RETRY_MAX: Duration = Duration::from_secs(30);
+
 /// A refused or failed request.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Fail {
@@ -57,6 +61,9 @@ pub(super) struct Rest {
     http: reqwest::Client,
     base: String,
     token: String,
+    /// Asked before every create or edit, a retry's too: the guild is still
+    /// one the bindings file trusts.
+    trusted: Option<super::Trusted>,
 }
 
 impl Rest {
@@ -79,9 +86,19 @@ impl Rest {
                 .ok()?,
             base,
             token,
+            trusted: None,
         })
     }
 
+    /// This, asking `trusted` before every create or edit it sends.
+    pub(super) fn guarded(mut self, trusted: super::Trusted) -> Self {
+        self.trusted = Some(trusted);
+        self
+    }
+
+    /// One request, sent again after Discord's `retry_after` when it rate
+    /// limits it (twice at most, and only for a wait of [`RETRY_MAX`] or
+    /// less): a pass that makes a week of events keeps to Discord's pace.
     async fn call(
         &self,
         method: reqwest::Method,
@@ -89,13 +106,44 @@ impl Rest {
         id: Option<&str>,
         body: Option<&Value>,
     ) -> Result<Value, Fail> {
+        let mut tries = 0;
+        loop {
+            let writes = matches!(method, reqwest::Method::POST | reqwest::Method::PATCH);
+            if writes && self.trusted.as_ref().is_some_and(|t| !t()) {
+                return Err(Fail {
+                    status: 0,
+                    code: 0,
+                    why: "the guild is no longer trusted".into(),
+                });
+            }
+            match self.once(method.clone(), guild, id, body).await {
+                Err((f, Some(wait))) if f.status == 429 && tries < 2 && wait <= RETRY_MAX => {
+                    tries += 1;
+                    tokio::time::sleep(wait).await;
+                }
+                Err((f, _)) => return Err(f),
+                Ok(v) => return Ok(v),
+            }
+        }
+    }
+
+    async fn once(
+        &self,
+        method: reqwest::Method,
+        guild: u64,
+        id: Option<&str>,
+        body: Option<&Value>,
+    ) -> Result<Value, (Fail, Option<Duration>)> {
         let tail = id.map(|i| format!("/{i}")).unwrap_or_default();
         let url = format!("{}/guilds/{guild}/scheduled-events{tail}", self.base);
         let mut auth = reqwest::header::HeaderValue::from_str(&format!("Bot {}", self.token))
-            .map_err(|_| Fail {
-                status: 0,
-                code: 0,
-                why: "the token is not a header".into(),
+            .map_err(|_| {
+                let f = Fail {
+                    status: 0,
+                    code: 0,
+                    why: "the token is not a header".into(),
+                };
+                (f, None)
             })?;
         auth.set_sensitive(true);
         let mut req = self
@@ -105,10 +153,13 @@ impl Rest {
         if let Some(b) = body {
             req = req.json(b);
         }
-        let r = req.send().await.map_err(|e| Fail {
-            status: 0,
-            code: 0,
-            why: e.without_url().to_string(),
+        let r = req.send().await.map_err(|e| {
+            let f = Fail {
+                status: 0,
+                code: 0,
+                why: e.without_url().to_string(),
+            };
+            (f, None)
         })?;
         let status = r.status().as_u16();
         let text = r.text().await.unwrap_or_default();
@@ -116,14 +167,19 @@ impl Rest {
         if (200..300).contains(&status) {
             return Ok(json);
         }
-        Err(Fail {
+        let wait = json["retry_after"]
+            .as_f64()
+            .filter(|w| w.is_finite() && *w >= 0.0)
+            .map(|w| Duration::from_secs_f64(w.max(0.05)));
+        let f = Fail {
             status,
             code: json["code"].as_i64().unwrap_or(0),
             why: json["message"]
                 .as_str()
                 .unwrap_or("no reason given")
                 .to_string(),
-        })
+        };
+        Err((f, wait))
     }
 
     /// The guild's scheduled events.

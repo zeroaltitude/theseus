@@ -7,6 +7,10 @@
 //! no events, so the calendar lives in a guild the bindings file trusts
 //! (`private = true` on its `[[guild]]`): the binding checks that at each pass
 //! and, where it is not so, writes nothing and says why in health.
+//!
+//! The Google calendars the daemon reads are mirrored there too (issue 129),
+//! up to `google_events` of them: a personal event by its title and place, a
+//! work event as "Busy" and its time alone (`google::mirror`).
 
 use serde::{Deserialize, Serialize};
 
@@ -18,6 +22,12 @@ pub const GUILD_EVENT_LIMIT: u32 = 100;
 pub const MAX_EVENTS: u32 = 50;
 /// The longest window, in days.
 pub const MAX_DAYS: u32 = 30;
+/// The most `google_events` may be set to.
+pub const MAX_GOOGLE_EVENTS: u32 = 80;
+/// What the calendar leaves of the guild's limit for the guild's own events:
+/// `max_events` and `google_events` together stay at or under the limit less
+/// this.
+pub const GUILD_KEEPS: u32 = 10;
 
 /// `[discord.calendar]`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -35,6 +45,11 @@ pub struct CalendarConfig {
     /// At most this many events stand at once; the rest wait their turn.
     #[serde(default = "default_max_events")]
     pub max_events: u32,
+    /// At most this many of the Google calendars' events stand at once, the
+    /// soonest of the same `days` (issue 129): a personal event by its title
+    /// and place, a work event as "Busy". 0 mirrors none.
+    #[serde(default = "default_google_events")]
+    pub google_events: u32,
 }
 
 fn default_days() -> u32 {
@@ -42,6 +57,10 @@ fn default_days() -> u32 {
 }
 fn default_max_events() -> u32 {
     10
+}
+/// A week of a full working calendar: about eight a day.
+fn default_google_events() -> u32 {
+    40
 }
 
 impl Default for CalendarConfig {
@@ -51,6 +70,7 @@ impl Default for CalendarConfig {
             guild: String::new(),
             days: default_days(),
             max_events: default_max_events(),
+            google_events: default_google_events(),
         }
     }
 }
@@ -85,6 +105,22 @@ impl CalendarConfig {
                 self.max_events
             );
         }
+        if self.google_events > MAX_GOOGLE_EVENTS {
+            anyhow::bail!(
+                "discord.calendar: google_events is 0 to {MAX_GOOGLE_EVENTS}, not {}",
+                self.google_events
+            );
+        }
+        let room = GUILD_EVENT_LIMIT - GUILD_KEEPS;
+        if self.max_events + self.google_events > room {
+            anyhow::bail!(
+                "discord.calendar: max_events and google_events together are at most {room}, so \
+                 the guild keeps {GUILD_KEEPS} of Discord's {GUILD_EVENT_LIMIT} for its own events; \
+                 they are {} and {}",
+                self.max_events,
+                self.google_events
+            );
+        }
         Ok(())
     }
 }
@@ -97,7 +133,7 @@ mod tests {
     fn it_is_off_and_asks_nothing_by_default() {
         let c = CalendarConfig::default();
         assert!(!c.enabled && c.guild.is_empty());
-        assert_eq!((c.days, c.max_events), (7, 10));
+        assert_eq!((c.days, c.max_events, c.google_events), (7, 10, 40));
         c.validate().expect("off needs nothing");
     }
 
@@ -129,6 +165,21 @@ mod tests {
                 ..ok.clone()
             };
             assert!(c.validate().is_err(), "{days} days, {max} events");
+        }
+        // Google's own cap, and the two together leave the guild its room.
+        for (max, google, fine) in [
+            (50, 40, true),
+            (10, 0, true),
+            (10, 80, true),
+            (10, 81, false),
+            (50, 41, false),
+        ] {
+            let c = CalendarConfig {
+                max_events: max,
+                google_events: google,
+                ..ok.clone()
+            };
+            assert_eq!(c.validate().is_ok(), fine, "{max} and {google}");
         }
     }
 }

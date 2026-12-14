@@ -21,6 +21,8 @@ const FAST: Pace = Pace {
     grace: Duration::from_millis(150),
     every: Duration::from_secs(3600),
     lead_ms: 0,
+    // No Google here (`calendar_google.rs` has it): no extra passes.
+    google: Duration::from_secs(3600),
 };
 
 /// Ana's guild, which the bindings file trusts or not, with `#lab` bound.
@@ -184,8 +186,15 @@ async fn a_restart_finds_its_events_by_the_store_and_by_their_marker() {
     // A restart: a fresh context over the same store and guild.
     let c = &r.core.cfg.discord.calendar;
     let again = || {
-        crate::runtime::calendar::Cx::open(&r.core, c, Default::default(), 0, Arc::new(|_| {}))
-            .unwrap()
+        crate::runtime::calendar::Cx::open(
+            &r.core,
+            c,
+            Default::default(),
+            0,
+            Arc::new(|_| {}),
+            Arc::new(|| true),
+        )
+        .unwrap()
     };
     let mut cx = again();
     cx.pass().await;

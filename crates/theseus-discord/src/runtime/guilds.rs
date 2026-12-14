@@ -41,6 +41,9 @@ pub(crate) struct PlaceBits(
     /// `[[channel]]` the file marks `notify = true`, none when it marks none,
     /// and then every announcement keeps the owner's DM.
     std::sync::Mutex<Option<(u64, String)>>,
+    /// Every guild the file trusts whole, by id (the guild calendar asks
+    /// before each pass, issue 129).
+    std::sync::Mutex<std::collections::BTreeSet<String>>,
 );
 
 /// The permissions the invite asks for: `326686067792` is the six it asked
@@ -63,7 +66,13 @@ impl PlaceBits {
             std::sync::Mutex::new(Self::of(b)),
             std::sync::Mutex::new(Self::trusted_of(b)),
             std::sync::Mutex::new(Self::notify_of(b)),
+            std::sync::Mutex::new(b.trusted()),
         )
+    }
+
+    /// Whether the file read last trusts the guild `id` whole.
+    pub(crate) fn trusts(&self, id: &str) -> bool {
+        self.3.lock().unwrap().contains(id)
     }
 
     /// The announcement place the file binds (theseus-nuqut): the one
@@ -101,6 +110,7 @@ impl PlaceBits {
         *self.0.lock().unwrap() = Self::of(b);
         *self.1.lock().unwrap() = Self::trusted_of(b);
         *self.2.lock().unwrap() = Self::notify_of(b);
+        *self.3.lock().unwrap() = b.trusted();
     }
 
     fn of(b: &Bindings) -> HashMap<String, Bits> {

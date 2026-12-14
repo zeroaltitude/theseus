@@ -32,6 +32,10 @@
 //!   (`config::google_calendars::sensitive_by_domain`).
 //! - **A change** found by a refresh is returned as the calendar's label; the
 //!   caller tells the connections (`calendar.changed`, no content).
+//! - **The Discord calendar** (issue 129) reads the same windows through
+//!   [`Google::calendar_mirror`]. Each event's verdict, personal or work, is
+//!   judged on Google's JSON as it is projected (`mirror::Judge`) and kept
+//!   beside it in memory; that read hands out only `mirror::Mirrored`.
 
 use std::collections::hash_map::DefaultHasher;
 use std::collections::HashMap;
@@ -42,10 +46,12 @@ use std::sync::Arc;
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 use theseus_google::methods::resolve;
+use theseus_judge::names::Names;
 use theseus_protocol::calendar::{CalendarEvent, CalendarStatus, CalendarWindow};
 use tokio::time::{Duration, Instant};
 
 use super::calendar::{call_link, instant, organized_by, rfc3339, text};
+use super::mirror::{self, Judge, MirrorRead, Verdict};
 use super::{Google, Meta, Phase};
 use crate::config::google_calendars::{color_ok, PALETTE};
 use crate::config::{primary_spec, CalendarSpec, GoogleConfig};
@@ -70,6 +76,10 @@ struct Stored {
     /// Changes when the event does (Google's `updated`), compared in memory only.
     stamp: u64,
     event: CalendarEvent,
+    /// The Discord calendar's key for it, and whether it may show its words
+    /// there (`mirror`, issue 129), judged on Google's JSON when it was read.
+    mirror_key: String,
+    verdict: Verdict,
 }
 
 struct Win {
@@ -83,6 +93,10 @@ struct Win {
     used_aged: u64,
     token: Option<String>,
     items: Vec<Stored>,
+    /// Every event of the window was read: not cut at [`MAX_EVENTS`], no
+    /// delta cut, no page left unread. The Discord calendar trusts no
+    /// verdict, and deletes nothing, from a window that is not.
+    complete: bool,
 }
 
 struct Slot {
@@ -109,6 +123,9 @@ struct Listing {
     at: Instant,
     aged: u64,
     names: HashMap<String, String>,
+    /// Read from Google (else made from a failed read, and read again once
+    /// older than [`TTL`]).
+    ok: bool,
 }
 
 /// The cache: one slot per calendar read, each read one at a time.
@@ -116,6 +133,13 @@ pub struct Cache {
     /// The config names no calendar: the account's list says which.
     every: bool,
     domains: Option<Vec<String>>,
+    /// `[privacy] sensitive_names`, handed over at build (`google::build`).
+    /// Unset, every event is work to the Discord calendar (`mirror`).
+    sensitive_names: std::sync::OnceLock<Names>,
+    /// The account's `calendarList` was read the last time it was asked for;
+    /// while not, no calendar's sensitivity is known for sure, and the
+    /// Discord calendar shows Busy and deletes nothing.
+    list_ok: AtomicBool,
     /// The calendars read now, in order, beside their slots.
     specs: std::sync::RwLock<Vec<CalendarSpec>>,
     slots: std::sync::RwLock<Vec<Arc<tokio::sync::Mutex<Slot>>>>,
@@ -161,6 +185,8 @@ impl Cache {
         Self {
             every,
             domains: cfg.sensitive_domains.clone(),
+            sensitive_names: std::sync::OnceLock::new(),
+            list_ok: AtomicBool::new(false),
             slots: std::sync::RwLock::new(specs.iter().cloned().map(slot_of).collect()),
             specs: std::sync::RwLock::new(specs),
             listing: tokio::sync::Mutex::new(None),
@@ -169,6 +195,12 @@ impl Cache {
             tending: AtomicBool::new(false),
             aged_ms: AtomicU64::new(0),
         }
+    }
+
+    /// The sensitive names the Discord calendar's verdicts are judged by;
+    /// the first given stands.
+    pub(crate) fn set_names(&self, names: Names) {
+        let _ = self.sensitive_names.set(names);
     }
 
     /// The calendars read now.
@@ -326,7 +358,9 @@ impl Google {
                 s.summary = summaries.0.get(&s.spec.id).cloned();
             }
             let label = label_of(&s);
-            let (events, changed) = self.serve(&mut s, from, to, &mut out.rows).await;
+            let (events, changed) = self
+                .serve(&mut s, from, to, &mut out.rows, |i| i.event.clone())
+                .await;
             if changed {
                 out.changed.push(label.clone());
             }
@@ -341,6 +375,67 @@ impl Google {
             });
         }
         out
+    }
+
+    /// The Discord calendar's read (issue 129): every calendar over
+    /// `from..to`, from the cache as `calendar_window` serves it, each event
+    /// as `mirror::mirrored` lets it show (declined ones left out, one to a
+    /// key), with the rows to write and the labels a refresh found changed.
+    /// `whole` is false when a calendar could not be read.
+    pub async fn calendar_mirror(
+        &self,
+        from: u64,
+        to: u64,
+    ) -> (MirrorRead, Vec<Value>, Vec<String>) {
+        let (names, mut rows, mut changed) = self.calendar_summaries().await;
+        let mut out = MirrorRead {
+            events: Vec::new(),
+            whole: true,
+        };
+        for slot in self.calendars.slots() {
+            let mut s = slot.lock().await;
+            if s.summary.is_none() {
+                s.summary = names.get(&s.spec.id).cloned();
+            }
+            let sensitive = s.spec.sensitive;
+            let (events, refreshed) = self
+                .serve(&mut s, from, to, &mut rows, |i| {
+                    mirror::mirrored(&i.mirror_key, &i.event, i.verdict, sensitive)
+                })
+                .await;
+            if refreshed {
+                changed.push(label_of(&s));
+            }
+            // Fail closed: a calendar whose read failed (its kept events may be
+            // stale), whose window was cut, or whose sensitivity is not known
+            // (the account's list never read) shows Busy only, and deletes none.
+            let complete = s
+                .windows
+                .iter()
+                .find(|w| w.from <= from && to <= w.to)
+                .is_some_and(|w| w.complete);
+            let read = matches!(s.status, CalendarStatus::Ok | CalendarStatus::BusyOnly);
+            let known = self.calendars.list_ok.load(Ordering::SeqCst);
+            let trusted = read && complete && known;
+            out.whole &= trusted;
+            out.events.extend(events.into_iter().flatten().map(|mut e| {
+                if !trusted {
+                    e.face = mirror::Face::Busy;
+                }
+                e
+            }));
+        }
+        out.events = mirror::merged(out.events);
+        (out, rows, changed)
+    }
+
+    /// How a calendar read now is judged for the Discord calendar.
+    fn judge(&self) -> Judge<'_> {
+        Judge {
+            account: self.account(),
+            domains: self.calendars.domains.as_deref(),
+            names: self.calendars.sensitive_names.get(),
+        }
     }
 
     /// Every configured calendar with its name, for the morning note: the
@@ -426,7 +521,7 @@ impl Google {
         let mut l = self.calendars.listing.lock().await;
         let stale = match &*l {
             None => true,
-            Some(x) => self.calendars.every && !self.calendars.listing_fresh(x),
+            Some(x) => (self.calendars.every || !x.ok) && !self.calendars.listing_fresh(x),
         };
         if !stale {
             return (
@@ -436,7 +531,12 @@ impl Google {
             );
         }
         let again = l.is_some();
-        let entries = match self.calendar_list(&mut rows).await {
+        let listed = self.calendar_list(&mut rows).await;
+        let ok = listed.is_some();
+        // The last read decides: a list that fails after one that did not may
+        // miss a calendar newly shared, or one whose owner changed.
+        self.calendars.list_ok.store(ok, Ordering::SeqCst);
+        let entries = match listed {
             Some(e) => e,
             None if again => {
                 return (
@@ -467,6 +567,7 @@ impl Google {
             at: Instant::now(),
             aged: self.calendars.aged_ms.load(Ordering::Relaxed),
             names: names.clone(),
+            ok,
         });
         (names, rows, if again { added } else { Vec::new() })
     }
@@ -501,14 +602,16 @@ impl Google {
         Some(out)
     }
 
-    /// The events of `slot` over `from..to`, and whether a refresh found a change.
-    async fn serve(
+    /// The events of `slot` over `from..to`, each as `view` makes it, and
+    /// whether a refresh found a change.
+    async fn serve<T>(
         &self,
         s: &mut Slot,
         from: u64,
         to: u64,
         rows: &mut Vec<Value>,
-    ) -> (Vec<CalendarEvent>, bool) {
+        view: impl Fn(&Stored) -> T,
+    ) -> (Vec<T>, bool) {
         let mut changed = false;
         let at = s.windows.iter().position(|w| w.from <= from && to <= w.to);
         match at {
@@ -525,7 +628,7 @@ impl Google {
             .items
             .iter()
             .filter(|i| overlaps(&i.event, from, to))
-            .map(|i| i.event.clone())
+            .map(view)
             .collect();
         (events, changed)
     }
@@ -555,11 +658,10 @@ impl Google {
                 Ok(page) => {
                     s.status = CalendarStatus::Ok;
                     s.detail.clear();
-                    let account = self.account().to_string();
                     let id = s.spec.id.clone();
+                    let judge = self.judge();
                     let w = &mut s.windows[i];
-                    let mut changed =
-                        merge(&mut w.items, &page.items, &account, &id, (w.from, w.to));
+                    let mut changed = merge(&mut w.items, &page.items, &judge, &id, (w.from, w.to));
                     w.token = page.next_sync.or(w.token.take());
                     // A cut delta lost changes, and a cut window is cut as `fetch` cuts it: no
                     // token, so the next refresh reads it whole.
@@ -570,6 +672,7 @@ impl Google {
                     }
                     if cut || page.truncated {
                         w.token = None;
+                        w.complete = false;
                     }
                     w.at = Instant::now();
                     w.aged = self.calendars.aged_ms.load(Ordering::Relaxed);
@@ -596,9 +699,9 @@ impl Google {
 
     /// A whole window from Google: events, else (403) busy blocks.
     async fn fetch(&self, s: &mut Slot, wf: u64, wt: u64, rows: &mut Vec<Value>) -> Option<Win> {
-        let account = self.account().to_string();
         let id = s.spec.id.clone();
-        let win = |items: Vec<Stored>, token| Win {
+        let win = |items: Vec<Stored>, token, complete| Win {
+            complete,
             from: wf,
             to: wt,
             at: Instant::now(),
@@ -613,16 +716,16 @@ impl Google {
                 s.status = CalendarStatus::Ok;
                 s.detail.clear();
                 let mut items = Vec::new();
-                merge(&mut items, &page.items, &account, &id, (wf, wt));
+                merge(&mut items, &page.items, &self.judge(), &id, (wf, wt));
                 let token = page.next_sync.filter(|_| !page.truncated);
-                Some(win(items, token))
+                Some(win(items, token, !page.truncated))
             }
             Err(Fail::Status(CalendarStatus::Forbidden)) => {
                 match self.busy(s, wf, wt, rows).await {
                     Ok(items) => {
                         s.status = CalendarStatus::BusyOnly;
                         s.detail = busy_detail(&label_of(s));
-                        Some(win(items, None))
+                        Some(win(items, None, true))
                     }
                     Err(f) => {
                         self.failed(s, f);
@@ -775,6 +878,9 @@ impl Google {
                     busy: true,
                     ..Default::default()
                 },
+                // A block has no words to judge: Busy, always.
+                mirror_key: mirror::busy_key(&s.spec.id, start_ms, end_ms),
+                verdict: Verdict::Work,
             })
             .collect())
     }
@@ -987,9 +1093,10 @@ fn key(calendar: &str, event: &str, start_ms: u64) -> String {
         .collect()
 }
 
-/// One Google event as the page shows it, or None for a cancelled one or one
-/// with no time.
-fn project(e: &Value, account: &str, calendar: &str) -> Option<Stored> {
+/// One Google event as the page shows it, with the Discord calendar's verdict
+/// on it, or None for a cancelled one or one with no time.
+fn project(e: &Value, judge: &Judge<'_>, calendar: &str) -> Option<Stored> {
+    let account = judge.account;
     if e["status"] == "cancelled" {
         return None;
     }
@@ -1029,6 +1136,8 @@ fn project(e: &Value, account: &str, calendar: &str) -> Option<Stored> {
             html_link: text(e, &["htmlLink"]).unwrap_or_default().to_string(),
             busy: false,
         },
+        mirror_key: mirror::key_of(id),
+        verdict: judge.verdict(e),
     })
 }
 
@@ -1045,7 +1154,7 @@ fn overlaps(e: &CalendarEvent, from: u64, to: u64) -> bool {
 fn merge(
     kept: &mut Vec<Stored>,
     items: &[Value],
-    account: &str,
+    judge: &Judge<'_>,
     calendar: &str,
     bounds: (u64, u64),
 ) -> bool {
@@ -1056,10 +1165,12 @@ fn merge(
         };
         let at = kept.iter().position(|k| k.id == id);
         let projected =
-            project(raw, account, calendar).filter(|p| overlaps(&p.event, bounds.0, bounds.1));
+            project(raw, judge, calendar).filter(|p| overlaps(&p.event, bounds.0, bounds.1));
         match (projected, at) {
             (Some(new), Some(i)) => {
-                changed |= kept[i].stamp != new.stamp || kept[i].event != new.event;
+                changed |= kept[i].stamp != new.stamp
+                    || kept[i].event != new.event
+                    || kept[i].verdict != new.verdict;
                 kept[i] = new;
             }
             (Some(new), None) => {

@@ -43,6 +43,7 @@ pub mod drive;
 pub mod external;
 pub mod mail;
 pub mod mime;
+pub mod mirror;
 pub mod offer;
 pub mod private;
 pub mod send_cap;
@@ -58,6 +59,8 @@ mod tests_auth;
 mod tests_calendar;
 #[cfg(test)]
 pub(crate) mod tests_calendar_cache;
+#[cfg(test)]
+mod tests_calendar_mirror;
 #[cfg(test)]
 mod tests_call_asks;
 #[cfg(test)]
@@ -639,6 +642,9 @@ pub fn secret_names(cfg: &GoogleConfig) -> Vec<String> {
 /// runtime builds (`toolrun::build_runtime`). None with no `[google]`.
 pub fn build(cfg: &crate::Config, board: &Arc<SecretBoard>, tools_on: bool) -> Option<Arc<Google>> {
     let g = Google::from_config(&cfg.google, board.clone()).filter(|_| tools_on)?;
+    // The Discord calendar judges each event by these (issue 129); until
+    // they are set, every event is Busy to it.
+    g.calendars.set_names(cfg.privacy.names());
     let name = &cfg.google.credentials.refresh_token;
     let _ = g
         .refresh_ref

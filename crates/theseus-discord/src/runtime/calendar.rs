@@ -29,9 +29,22 @@
 //!   is a handful of writes.
 //! - **Private stays private.** The guild must be one the bindings file trusts
 //!   (`private = true`); where it is not, nothing is written and health says
-//!   why. An event is named for its title only when the item speaks in a
-//!   private place, else `Theseus · reminder`, and a title with a figure of
-//!   money is never shown (`plan::name_of`).
+//!   why, and a pass that finds the bindings file read live no longer trusts
+//!   it takes down the events it made and writes nothing more. An event is
+//!   named for its title only when the item speaks in a private place, else
+//!   `Theseus · reminder`, and a title with a figure of money is never shown
+//!   (`plan::name_of`).
+//! - **Google's events** (issue 129). A pass also reads the Google calendars
+//!   the daemon reads, over the same `days`, through `Core::calendar_mirror`,
+//!   and mirrors the soonest `google_events` of them, one way: a personal
+//!   event by its title and place, a work event as "Busy" at "Calendar" and
+//!   nothing else (core's `google::mirror` judges it, fail closed, and hands
+//!   over only a `Face`). An edit follows at the next pass (one at least every
+//!   15 minutes while Google is mirrored), a cancelled or declined event's goes,
+//!   and when a calendar could not be read none of Google's is deleted. A
+//!   Google event stands while it runs and is settled at its end. The
+//!   store keeps each event's key, its times and a digest of what it shows,
+//!   never its words; no event's words reach a row, a log line or health.
 //! - **The guild's limit** is 100 active and scheduled events (Discord's
 //!   published figure, and its error 30038 when passed). `max_events` stays at
 //!   50 or less, the guild's own events are counted at each listing, and a
@@ -51,6 +64,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use theseus_core::config::calendar::{CalendarConfig, GUILD_EVENT_LIMIT};
 use theseus_core::config::DiscordConfig;
+use theseus_core::google::mirror::MirrorRead;
 use theseus_core::push::WorkScope;
 use theseus_core::Core;
 use theseus_protocol::work::horizon::AgendaParams;
@@ -83,6 +97,9 @@ pub(crate) struct Pace {
     /// An item starting sooner than this from now is left alone: Discord
     /// refuses a start in the past, and a pass is not instant.
     pub(crate) lead_ms: u64,
+    /// While Google's events are mirrored, a pass at least this often, so
+    /// an edit or a cancellation there follows.
+    pub(crate) google: Duration,
 }
 
 impl Pace {
@@ -91,7 +108,35 @@ impl Pace {
         grace: Duration::from_secs(60),
         every: Duration::from_secs(6 * 3600),
         lead_ms: 30_000,
+        google: Duration::from_secs(900),
     };
+}
+
+/// A test's Google, by the state dir of the core it runs: what
+/// `Core::calendar_mirror` would answer (the guard itself is core's, and
+/// tested there).
+#[cfg(test)]
+pub(crate) static GOOGLE: std::sync::Mutex<
+    Vec<(String, Option<theseus_core::google::mirror::MirrorRead>)>,
+> = std::sync::Mutex::new(Vec::new());
+
+/// Google's events over `from..to` as the mirror may show them; None when
+/// Google, or its calendar, is off.
+async fn google_of(
+    core: &Arc<Core>,
+    from: u64,
+    to: u64,
+) -> Option<theseus_core::google::mirror::MirrorRead> {
+    #[cfg(test)]
+    if let Some((_, r)) = GOOGLE
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|(d, _)| *d == core.cfg.server.state_dir)
+    {
+        return r.clone();
+    }
+    core.calendar_mirror(from, to).await
 }
 
 /// A test's pace, by the state dir of the core it runs (one entry per test's
@@ -153,11 +198,39 @@ pub(super) fn ready(
         return tell(format!("the guild {:?} is not a Discord id", c.guild));
     };
     if !bindings.trusted().contains(&c.guild) {
-        return tell(format!(
+        tell(format!(
             "off: guild {} is not one the bindings file trusts (`private = true` on its [[guild]]); \
              the calendar's events are read by everyone in the guild, so nothing is written",
             c.guild
         ));
+        // Events made while it was trusted are taken down: one pass that
+        // writes nothing, only deletes ours.
+        let saved: Option<Saved> = shared.core.store.get_meta(META_KEY).ok().flatten();
+        let made = saved.is_some_and(|s| s.guild == c.guild && !s.entries.is_empty());
+        let never: Trusted = Arc::new(|| false);
+        let cx = made
+            .then(|| Cx::open(&shared.core, c, HashMap::new(), 0, Arc::clone(&tell), never))
+            .flatten();
+        if let Some(mut cx) = cx {
+            let core = Arc::clone(&shared.core);
+            let again = pace_of(&core).debounce;
+            // Until every event made is gone: a listing or a delete that fails
+            // is tried again.
+            let task = tokio::spawn(async move {
+                loop {
+                    let _ = cx.pass().await;
+                    if cx.entries.is_empty() {
+                        break;
+                    }
+                    tokio::select! {
+                        () = tokio::time::sleep(again) => {}
+                        () = cx.core.outbox.stopped() => break,
+                    }
+                }
+            });
+            *slot = Some(Handle { task, core });
+        }
+        return;
     }
     let names = bindings
         .channel
@@ -171,7 +244,20 @@ pub(super) fn ready(
         })
         .collect();
     let pace = pace_of(&shared.core);
-    let Some(cx) = Cx::open(&shared.core, c, names, pace.lead_ms, Arc::clone(&tell)) else {
+    // The bindings file read live: a guild it stops trusting gets no more.
+    let trusted: Trusted = {
+        let shared = Arc::clone(shared);
+        let guild = c.guild.clone();
+        Arc::new(move || shared.place_bits.trusts(&guild))
+    };
+    let Some(cx) = Cx::open(
+        &shared.core,
+        c,
+        names,
+        pace.lead_ms,
+        Arc::clone(&tell),
+        trusted,
+    ) else {
         return tell("off: the bot's token is not ready".into());
     };
     let core = Arc::clone(&shared.core);
@@ -180,6 +266,8 @@ pub(super) fn ready(
 }
 
 type Tell = Arc<dyn Fn(String) + Send + Sync>;
+/// Whether the bindings file trusts the calendar's guild now.
+pub(crate) type Trusted = Arc<dyn Fn() -> bool + Send + Sync>;
 
 /// What a pass works with.
 pub(crate) struct Cx {
@@ -189,6 +277,9 @@ pub(crate) struct Cx {
     guild_id: String,
     days: u64,
     max: usize,
+    /// At most this many of Google's events; 0 mirrors none.
+    google_max: usize,
+    trusted: Trusted,
     /// The events made, by key; Discord's listing corrects them.
     entries: Vec<Entry>,
     /// Events in the guild that are not ours, as the last listing counted.
@@ -223,6 +314,7 @@ async fn run(mut cx: Cx, pace: Pace) {
     let start = Instant::now();
     let mut change_at: Option<Instant> = Some(start);
     let mut every_at = start + pace.every;
+    let mut google_at = (cx.google_max > 0).then(|| start + pace.google);
     let mut settle_at: Option<Instant> = None;
     let mut last_pass: Option<Instant> = None;
     loop {
@@ -230,7 +322,7 @@ async fn run(mut cx: Cx, pace: Pace) {
             Some(l) => s.max(l + pace.debounce),
             None => s,
         });
-        let due = [change_at, settle, Some(every_at)]
+        let due = [change_at, settle, Some(every_at), google_at]
             .into_iter()
             .flatten()
             .min()
@@ -246,6 +338,9 @@ async fn run(mut cx: Cx, pace: Pace) {
                 if due >= every_at {
                     cx.listed = false;
                     every_at = Instant::now() + pace.every;
+                }
+                if google_at.is_some_and(|g| due >= g) {
+                    google_at = Some(Instant::now() + pace.google);
                 }
                 change_at = None;
                 let earliest = cx.pass().await;
@@ -304,6 +399,7 @@ impl Cx {
         names: HashMap<String, String>,
         lead_ms: u64,
         tell: Tell,
+        trusted: Trusted,
     ) -> Option<Self> {
         let saved: Saved = core
             .store
@@ -318,11 +414,13 @@ impl Cx {
         };
         Some(Self {
             core: Arc::clone(core),
-            rest: Rest::of(core)?,
+            rest: Rest::of(core)?.guarded(Arc::clone(&trusted)),
             guild: c.guild.parse().ok()?,
             guild_id: c.guild.clone(),
             days: u64::from(c.days),
             max: c.max_events as usize,
+            google_max: c.google_events as usize,
+            trusted,
             entries,
             foreign: 0,
             listed: false,
@@ -357,26 +455,63 @@ impl Cx {
             return self.earliest();
         }
         let now = core.kernel.now_ms();
+        let to = now + self.days * 86_400_000;
         let agenda = core.push.work_agenda(
             &AgendaParams {
                 from_ms: now,
-                to_ms: now + self.days * 86_400_000,
+                to_ms: to,
                 roots: None,
             },
             &WorkScope::default(),
             &core.kernel.config().zone,
         );
-        let _ = self.apply(&agenda.lines, now).await;
+        if !(self.trusted)() {
+            let _ = self.take_down().await;
+            return self.earliest();
+        }
+        let google = match self.google_max {
+            0 => None,
+            _ => google_of(&core, now, to).await,
+        };
+        let _ = self.apply(&agenda.lines, google.as_ref(), now).await;
         self.earliest()
     }
 
+    /// The guild is no longer one the bindings file trusts: the events made
+    /// there are deleted (their words go with them), and nothing more is
+    /// written until it is trusted again.
+    async fn take_down(&mut self) -> Result<(), Abort> {
+        self.say(
+            "untrusted",
+            format!(
+                "off: guild {} is no longer one the bindings file trusts (`private = true` on its \
+                 [[guild]]); the calendar takes down the events it made there and writes nothing more",
+                self.guild
+            ),
+        );
+        if !self.listed {
+            self.reconcile().await?;
+        }
+        for e in self.entries.clone() {
+            match self.rest.delete(self.guild, &e.event_id).await {
+                Ok(()) => {}
+                Err(f) if f.gone() => {}
+                Err(f) => return self.refused("delete", &f),
+            }
+            self.forget(&e.key);
+        }
+        Ok(())
+    }
+
+    /// When the next event standing is to be settled.
     fn earliest(&self) -> Option<u64> {
-        self.entries.iter().map(|e| e.at_ms).min()
+        self.entries.iter().map(plan::settles_at).min()
     }
 
     async fn apply(
         &mut self,
         lines: &[theseus_protocol::work::horizon::AgendaLine],
+        google: Option<&MirrorRead>,
         now: u64,
     ) -> Result<(), Abort> {
         if !self.listed {
@@ -385,7 +520,7 @@ impl Cx {
         let core = Arc::clone(&self.core);
         let names = self.names.clone();
         let lines = crate::render::leaving::copy(&core.exits, &lines.to_vec()).unwrap_or_default();
-        let want = plan::items(&lines, now, self.lead_ms, self.max, |l| {
+        let mut want = plan::items(&lines, now, self.lead_ms, self.max, |l| {
             let Some(sid) = l.session_id.as_deref() else {
                 return Shown::default();
             };
@@ -402,6 +537,30 @@ impl Cx {
                 .map(|name| core.exits.text(name).0.into_owned());
             Shown { title: true, place }
         });
+        if let Some(g) = google {
+            let mask = |t: &str| core.exits.text(t).0.into_owned();
+            let standing = |k: &str| self.entries.iter().any(|e| e.key == k);
+            want.extend(plan::google_items(
+                &g.events,
+                now,
+                self.lead_ms,
+                self.google_max,
+                standing,
+                mask,
+            ));
+        }
+        // A calendar that could not be read whole may hold the events missing
+        // here: none of Google's goes, and each one standing shows Busy (it
+        // may have turned to work) until every calendar reads whole again.
+        if google.is_some_and(|g| !g.whole) {
+            let missing: Vec<Item> = self
+                .entries
+                .iter()
+                .filter(|e| plan::is_google(&e.key) && !want.iter().any(|i| i.key == e.key))
+                .map(plan::busy_item)
+                .collect();
+            want.extend(missing);
+        }
         let mut ops = plan::diff(&self.entries, &want, now, usize::MAX);
         // The guild's room: its limit, less what stands and is not ours, less
         // what stands of ours, plus what this pass removes.
@@ -467,11 +626,12 @@ impl Cx {
                     .as_str()
                     .and_then(unstamp)
                     .unwrap_or(at_ms),
-                name: ev["name"].as_str().unwrap_or_default().to_string(),
-                location: ev["entity_metadata"]["location"]
-                    .as_str()
-                    .unwrap_or_default()
-                    .to_string(),
+                face: plan::face_of(
+                    ev["name"].as_str().unwrap_or_default(),
+                    ev["entity_metadata"]["location"]
+                        .as_str()
+                        .unwrap_or_default(),
+                ),
                 status,
             });
         }
@@ -532,8 +692,13 @@ impl Cx {
         Err(Abort)
     }
 
-    /// One write, and the store told of it.
+    /// One write, and the store told of it. A create or an edit asks the
+    /// bindings file again first: a pass that waited out a rate limit may
+    /// have outlived the guild's trust.
     async fn write(&mut self, op: Op) -> Result<(), Abort> {
+        if matches!(op, Op::Create(_) | Op::Edit(..)) && !(self.trusted)() {
+            return Err(Abort);
+        }
         match op {
             Op::Settle(e) => self.settle(e).await,
             Op::Delete(e) => {
@@ -546,13 +711,17 @@ impl Cx {
                 Ok(())
             }
             Op::Edit(e, i) => {
-                let body = json!({
+                let mut body = json!({
                     "name": i.name,
                     "description": plan::description(i.kind, &i.key),
-                    "scheduled_start_time": stamp(i.at_ms),
                     "scheduled_end_time": stamp(i.end_ms),
                     "entity_metadata": {"location": i.location},
                 });
+                // An unchanged start is not sent: an event under way has a start
+                // in the past, which Discord refuses.
+                if e.at_ms != i.at_ms {
+                    body["scheduled_start_time"] = json!(stamp(i.at_ms));
+                }
                 match self.rest.edit(self.guild, &e.event_id, &body).await {
                     Ok(_) => {
                         self.remember(Entry {
@@ -650,8 +819,7 @@ fn entry_of(i: &Item, id: &str) -> Entry {
         event_id: id.to_string(),
         at_ms: i.at_ms,
         end_ms: i.end_ms,
-        name: i.name.clone(),
-        location: i.location.clone(),
+        face: i.face(),
         status: 1,
     }
 }

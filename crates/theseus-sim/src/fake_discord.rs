@@ -628,6 +628,10 @@ struct State {
     next_event: u64,
     event_limit: Option<usize>,
     refuse_events: bool,
+    /// Every body a scheduled-events write carried, in order.
+    event_bodies: Vec<Value>,
+    /// The next this-many scheduled-events writes are rate limited (429).
+    events_limited: usize,
     /// The application's emojis (`emojis.rs`).
     emojis: emojis::Emojis,
     /// Each forum's available tags (theseus-i3do6).
