@@ -3,7 +3,7 @@
 //! shared) with `[discord] notify_channel` on, as the config has it by default.
 
 use serde_json::{json, Value};
-use theseus_sim::fake_discord::{BOT_ID, DEFAULT_GUILD};
+use theseus_sim::fake_discord::{Overwrite, BOT_ID, DEFAULT_GUILD};
 
 use crate::runtime::default_forum::{BOT_BITS, OWNER_BITS};
 use crate::tests_default_forum::{bindings, dm_lines, guild, rig_in, REEL};
@@ -354,6 +354,14 @@ fn channel_update(r: &Rig, id: u64, extra: &[u64]) {
 async fn a_channel_opened_while_it_stands_takes_no_more_announcements() {
     let r = rig().await;
     let notify = up(&r).await;
+    // Ben is let in, as a person would in Discord's own client: the REST view and the event agree.
+    let ben = |allow: u64| Overwrite {
+        id: BEN,
+        kind: 1,
+        allow,
+        deny: 0,
+    };
+    assert!(r.fake.put_overwrite(notify, ben(1024)));
     channel_update(&r, notify, &[BEN]);
     until(&r, "the owner's line", || {
         dm_lines(&r, "can be viewed by others") == 1
@@ -367,6 +375,7 @@ async fn a_channel_opened_while_it_stands_takes_no_more_announcements() {
     );
     landed(&r, ANA_DM, "digest: while open").await;
     assert!(!carries(&r, notify, "digest: while open"));
+    assert!(r.fake.put_overwrite(notify, ben(0)));
     channel_update(&r, notify, &[]);
     until(&r, "it stands again", || {
         shared.task_posts.notify.is_it(notify)
