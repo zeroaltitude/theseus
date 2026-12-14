@@ -29,9 +29,14 @@ impl Fact for BacklogFiled {
     const KIND: Option<LedgerKind> = Some(LedgerKind::SelfBacklogFiled);
 
     fn row(&self) -> Value {
-        let what = match self.again {
-            true => format!("backlog item {} seen again: {}", self.item, self.title),
-            false => format!("filed on the self backlog: {}", self.title),
+        let what = match (
+            self.again,
+            self.source == crate::rsi::backlog::issues::SOURCE,
+        ) {
+            (true, _) => format!("backlog item {} seen again: {}", self.item, self.title),
+            // The owner's issue (issue 128): `theseus self log` says it was taken, and which.
+            (false, true) => format!("taken from the owner's issues: {}", self.title),
+            (false, false) => format!("filed on the self backlog: {}", self.title),
         };
         json!({"item": self.item, "title": self.title, "evidence": &self.evidence,
                "source": self.source, "cause": self.cause, "keel": self.keel,

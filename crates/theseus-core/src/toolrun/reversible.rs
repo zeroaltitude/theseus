@@ -191,11 +191,14 @@ impl ToolRuntime {
         let backfill = || crate::learning::backfill_tool::refusal(tc, tool.name());
         // And importing agent notes (issue 127).
         let notes = || crate::import::notes_tool::refusal(tc, tool.name());
+        // And the self-improvement label, which is the owner's alone to put on an issue (issue 128).
+        let label = || crate::rsi::backlog::issues::label_refusal(tool.name(), input);
         if let Some(why) = crate::sudo::refusal(tc, tool.name())
             .or_else(github)
             .or_else(defcon)
             .or_else(backfill)
             .or_else(notes)
+            .or_else(label)
         {
             return Decided::Stopped {
                 why,

@@ -270,6 +270,10 @@ fn objective_of(c: &Candidate, item: &str) -> String {
     if c.key.starts_with(flaky::KEY) {
         return flaky::objective_of(c, item);
     }
+    // The owner's issue (issue 128): his title and body are the work.
+    if c.key.starts_with(issues::KEY_PREFIX) {
+        return issues::objective_of(c, item, DONE);
+    }
     let seen = match c.key == read::FAILED_MANY {
         true => format!("in {} packs in one night", c.seen()),
         false => format!("{} times", c.seen()),

@@ -132,15 +132,17 @@ fn a_digest_cut_to_one_post_holds_a_value_whole_or_not_at_all() {
 #[test]
 fn an_issues_first_line_in_its_observation_holds_a_value_whole_or_not_at_all() {
     let _board = knowing();
-    // The observation's note keeps 240 characters of the body's first line.
+    // The observation's note keeps NOTE_BODY_CHARS characters of the body.
     let listing = serde_json::json!([{
         "number": 7,
         "title": "Tide tables lose a footnote",
         "state": "open",
-        "body": straddling(240 - 10, 'b'),
+        "user": {"login": "harbourmaster"},
+        "labels": ["self-improvement"],
+        "body": straddling(issues::NOTE_BODY_CHARS - 10, 'b'),
     }]);
     let found = issues::parse(listing.to_string().as_bytes()).unwrap();
-    let obs = issues::obs(&found, "harbourworks/lanterns", "", 5, 0);
+    let obs = issues::obs(&found, ("harbourworks/lanterns", "harbourmaster"), "", 5, 0);
     assert!(obs[0].note.ends_with('…'), "{}", obs[0].note);
     whole_or_absent("the issue's note", &obs[0].note, V);
 }

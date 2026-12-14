@@ -11,7 +11,7 @@
 //!   file` names, through the same parse the night uses, and builds no new
 //!   outside call and needs no token. The file's own age is said plainly, so
 //!   a stale list is never passed off as today's.
-//! - **Registered whenever `[self_issues] enabled` is true**, whatever
+//! - **Registered whenever `[self_issues] enabled` is true and `file` names a listing**, whatever
 //!   `[self] mode` is: the question is about reading, not acting. It is no
 //!   [`crate::places::public_tool`], so a shared place is never offered it.
 //! - **Its own description is the instruction not to use another tracker.**
@@ -33,9 +33,10 @@ pub const OPEN_WORK: &str = "self.open_work";
 /// A title, cut at this many characters on the line it is listed on.
 const TITLE_CHARS: usize = 120;
 
-/// Register `self.open_work`, only while `[self_issues] enabled` is true.
+/// Register `self.open_work`, only while `[self_issues] enabled` is true and its `file` names a listing (the
+/// night's live read needs none, so the source is on by default with no file: issue 128).
 pub fn register(cfg: &crate::Config, r: &mut theseus_tools::Registry) {
-    if cfg.self_issues.enabled {
+    if cfg.self_issues.enabled && !cfg.self_issues.file.trim().is_empty() {
         r.register(Arc::new(OpenWork {
             cfg: cfg.self_issues.clone(),
         }));

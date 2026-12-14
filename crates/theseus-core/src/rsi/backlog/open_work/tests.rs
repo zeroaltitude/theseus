@@ -90,6 +90,8 @@ fn a_missing_file_is_said_and_never_an_empty_list() {
     );
 }
 
+/// Offered whenever the source is on and its `file` names a listing, whatever the loop's mode: the source is on by
+/// default with no file (issue 128), and that moves no catalog.
 #[test]
 fn it_is_offered_whenever_the_source_is_on_whatever_the_loop_mode_is() {
     let mut cfg = crate::Config::example();
@@ -98,9 +100,16 @@ fn it_is_offered_whenever_the_source_is_on_whatever_the_loop_mode_is() {
         super::register(c, &mut r);
         r.all().map(|t| t.name().to_string()).collect::<Vec<_>>()
     };
-    assert!(names(&cfg).is_empty(), "off by default: no catalog moves");
-    cfg.self_issues.enabled = true;
+    assert!(cfg.self_issues.enabled, "on by default (issue 128)");
+    assert!(
+        names(&cfg).is_empty(),
+        "no file by default: no catalog moves"
+    );
+    cfg.self_issues.file = "~/.theseus/github-issues.json".into();
     assert_eq!(names(&cfg), vec![OPEN_WORK]);
+    cfg.self_issues.enabled = false;
+    assert!(names(&cfg).is_empty(), "off: never offered");
+    cfg.self_issues.enabled = true;
     cfg.self_improve.mode = theseus_protocol::rsi::SelfMode::Act;
     assert!(names(&cfg).contains(&OPEN_WORK.to_string()));
 }
@@ -152,6 +161,7 @@ fn the_chat_s_registry_holds_it_with_the_source_on_and_a_shared_place_never_does
     let registry = |on: bool| {
         let mut cfg = crate::Config::example();
         cfg.self_issues.enabled = on;
+        cfg.self_issues.file = "~/.theseus/github-issues.json".into();
         let board = SecretBoard::new(cfg.secrets.keys().cloned(), std::time::Instant::now());
         build_runtime(&cfg, None, Arc::default(), Arc::new(InlineLauncher), board).unwrap()
     };

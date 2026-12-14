@@ -6,7 +6,7 @@ _Issue 9. Notes for the core crate that would have gone in its AGENTS.md, which 
 
 - **`self.open_work`** (`rsi/backlog/open_work.rs`). A read-only chat tool that lists the repository's open issues with their
   numbers, titles and links, and says how old the file it reads is. It reads only `[self_issues] file` through the night's own
-  parse (no outside call, no token), is registered whenever `[self_issues] enabled` is true whatever `[self] mode` is, and is
+  parse (no outside call, no token), is registered whenever `[self_issues] enabled` is true and `file` names a listing, whatever `[self] mode` is, and is
   no shared place's tool. Its own description says Theseus's development is tracked in the repository's issues and that no
   other tracker applies. The `self` family's one-line summary names it, so the families judgment and `tools.find` can load it.
 - **Fusion by coverage** (`theseus-index`, `tender.rs`, `vectors/status.rs`). While vectors are still being made, the vector
