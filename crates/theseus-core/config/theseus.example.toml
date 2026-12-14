@@ -1018,7 +1018,7 @@ notify_channel = "theseus-notify"
 [discord.calendar]
 enabled = false
 # guild = "123456789012345678"          # the trusted guild's id; required when enabled
-days = 7                                # how many days ahead
+days = 7                                # whole local days shown: today and the next six
 max_events = 10                         # at most this many events stand at once (1 to 50)
 google_events = 40                      # at most this many Google events (0 to 80; 0 mirrors none;
                                         # with max_events at most 90, the guild keeps 10)

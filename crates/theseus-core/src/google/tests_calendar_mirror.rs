@@ -71,7 +71,8 @@ async fn personal_shows_its_words_and_work_only_busy() {
         face_of(&read, "p1"),
         Some(Face::Open {
             title: "Dinner".into(),
-            place: Some("Room 4".into())
+            place: Some("Room 4".into()),
+            link: Some("https://calendar.example.test/e/p1".into()),
         })
     );
     for id in ["p2", "p3", "p4", "p6", "w1", "both"] {
@@ -93,6 +94,10 @@ async fn personal_shows_its_words_and_work_only_busy() {
         "Planning", "Coffee", "offsite", "Standup", "Lunch", "Catch-up", "Party",
     ] {
         assert!(!shown.contains(word), "{word}: {shown}");
+    }
+    // Nor a link: Google's names the entry and its calendar.
+    for id in ["p2", "p3", "p4", "p6", "w1", "both"] {
+        assert!(!shown.contains(&format!("/e/{id}")), "{id}: {shown}");
     }
     r.core.store.flush_waiting();
     let rows = serde_json::to_string(&ledgered(&r.core, "google.called")).unwrap();

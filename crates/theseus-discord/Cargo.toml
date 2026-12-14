@@ -22,6 +22,8 @@ tracing.workspace = true
 reqwest.workspace = true
 sha2 = "0.10"
 hex = "0.4"
+# The guild calendar's window by whole local days (issue 129), daylight saving the zone's to say: the kernel's own.
+jiff = "0.2"
 # The gateway trusts the machine's root certificates and webpki's bundle, both (tokio-websockets loads the two
 # into one store). Shipped builds had `rustls-native-roots` only because theseus-voice's songbird asked for it;
 # it is named here since voice left the workspace (theseus-o8nk), so the shipped TLS roots did not change.

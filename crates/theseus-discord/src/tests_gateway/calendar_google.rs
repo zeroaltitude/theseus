@@ -70,10 +70,14 @@ fn event(id: &str, start_ms: u64, face: Face) -> Mirrored {
     }
 }
 
+/// A personal event's link to its Google Calendar entry.
+const LINK: &str = "https://calendar.example.test/event?eid=ZGlubmVy";
+
 fn dinner() -> Face {
     Face::Open {
         title: DINNER.into(),
         place: Some(CAFE.into()),
+        link: Some(LINK.into()),
     }
 }
 
@@ -161,9 +165,13 @@ async fn a_personal_event_shows_its_title_and_place_and_a_work_event_only_busy()
         evs[1].description,
         format!("From Google Calendar.\n\ntheseus-calendar:{}", key_of("w1"))
     );
+    // The personal event links to its entry; the work one has no link.
     assert_eq!(
-        evs[0].description.lines().next(),
-        Some("From Google Calendar.")
+        evs[0].description,
+        format!(
+            "From Google Calendar.\n{LINK}\n\ntheseus-calendar:{}",
+            key_of("p1")
+        )
     );
     // A work event's body held its time and nothing else.
     let busy: Vec<serde_json::Value> = r
@@ -195,6 +203,7 @@ async fn a_personal_event_shows_its_title_and_place_and_a_work_event_only_busy()
     // The personal event's words are in Discord, and nowhere of ours.
     let ours = r.everything_written();
     assert!(!ours.contains("Dinner") && !ours.contains("Rosa"), "{ours}");
+    assert!(!ours.contains("eid="), "{ours}");
 
     // An edit in Google follows at the next pass, with no work-board change.
     let later = r.at(3 * HOUR);
@@ -236,6 +245,11 @@ async fn an_event_that_turns_to_work_is_edited_to_busy_in_every_field_then_goes(
         )
     );
     assert!(!e.description.contains("Dinner"), "{}", e.description);
+    assert!(
+        !e.description.contains("eid="),
+        "no link on Busy: {}",
+        e.description
+    );
     let last = r.fake.event_bodies().pop().unwrap();
     assert_eq!(
         (&last["name"], &last["entity_metadata"]["location"]),
@@ -498,4 +512,140 @@ async fn a_restart_into_a_guild_no_longer_trusted_takes_the_events_down() {
         .until("the events taken down", || again.evs().is_empty())
         .await;
     assert_eq!(again.fake.event_bodies().len(), sent, "nothing was written");
+}
+
+/// The local midnight that begins `ms`'s day in the daemon's zone.
+fn day_of(r: &Rig, ms: u64) -> u64 {
+    let z = jiff::Timestamp::from_millisecond(ms as i64)
+        .unwrap()
+        .to_zoned(r.core.kernel.config().zone.clone())
+        .start_of_day()
+        .unwrap();
+    z.timestamp().as_millisecond() as u64
+}
+
+/// The writes that reached the scheduled-events routes (listings left out).
+fn writes(r: &Rig) -> usize {
+    r.fake
+        .event_requests()
+        .iter()
+        .filter(|s| s.method != "GET")
+        .count()
+}
+
+fn made(r: &Rig, id: &str) -> usize {
+    let mark = format!("theseus-calendar:{}", key_of(id));
+    r.evs()
+        .iter()
+        .filter(|e| e.description.ends_with(&mark))
+        .count()
+}
+
+#[tokio::test]
+async fn one_week_by_whole_days_its_cap_kept_for_the_day_and_the_next_day_added_once() {
+    let r = rig(false).await;
+    let (trust, told) = quiet();
+    let mut c = r.core.cfg.discord.calendar.clone();
+    c.google_events = 3;
+    let mut cx = Cx::open(
+        &r.core,
+        &c,
+        Default::default(),
+        0,
+        Arc::new(move |w: String| told.lock().unwrap().push(w)),
+        Arc::new(move || trust.load(Ordering::SeqCst)),
+    )
+    .unwrap();
+    // A day two days on, so every time below is ahead of Discord's clock.
+    let day = day_of(&r, r.at(60 * HOUR));
+    let next = day_of(&r, day + 36 * HOUR);
+    let mut events: Vec<Mirrored> = (1..=5)
+        .map(|n| event(&format!("d{n}"), day + (8 + n) * HOUR, Face::Busy))
+        .collect();
+    events.push(event("n1", next + 9 * HOUR, dinner()));
+    r.read(events, true);
+
+    // 08:00: the day's soonest three, nothing of the next day (the cap).
+    cx.pass_at(day + 8 * HOUR).await;
+    let firsts: Vec<usize> = ["d1", "d2", "d3", "d4", "d5", "n1"]
+        .iter()
+        .map(|id| made(&r, id))
+        .collect();
+    assert_eq!(firsts, [1, 1, 1, 0, 0, 0]);
+    let morning = writes(&r);
+    assert_eq!(morning, 3);
+
+    // 10:30: d1 is over and settled, d2 runs; d4 takes no slot.
+    cx.pass_at(day + 10 * HOUR + 30 * 60_000).await;
+    assert_eq!((made(&r, "d4"), made(&r, "d5")), (0, 0));
+    let settled = writes(&r);
+    assert!(settled > morning, "d1 settled");
+    // A steady day writes nothing.
+    cx.pass_at(day + 10 * HOUR + 45 * 60_000).await;
+    assert_eq!(writes(&r), settled, "nothing changed between");
+    // 20:00: d2 and d3 are over too; d4 and d5 never came in.
+    cx.pass_at(day + 20 * HOUR).await;
+    let evening = writes(&r);
+    assert_eq!((made(&r, "d4"), made(&r, "d5")), (0, 0));
+
+    // Just after midnight the window moves: the new day comes in, once.
+    cx.pass_at(next + 60_000).await;
+    assert_eq!(made(&r, "n1"), 1);
+    let after_midnight = writes(&r);
+    assert_eq!(after_midnight, evening + 1, "one create");
+    cx.pass_at(next + 2 * 60_000).await;
+    cx.pass_at(next + HOUR).await;
+    assert_eq!(made(&r, "n1"), 1);
+    assert_eq!(writes(&r), after_midnight, "no write after midnight's");
+    // The yesterday's events left are never made: their time has passed.
+    assert_eq!((made(&r, "d4"), made(&r, "d5")), (0, 0));
+}
+
+#[tokio::test]
+async fn the_week_ends_at_the_seventh_local_midnight() {
+    let r = rig(false).await;
+    let (trust, told) = quiet();
+    let mut cx = r.cx(trust, told);
+    let day = day_of(&r, r.at(60 * HOUR));
+    let last = day_of(&r, day + 6 * 24 * HOUR + 12 * HOUR);
+    let end = day_of(&r, last + 36 * HOUR);
+    r.read(
+        vec![
+            event("last", last + 22 * HOUR, Face::Busy),
+            event("past-end", end + HOUR, Face::Busy),
+        ],
+        true,
+    );
+    cx.pass_at(day + HOUR).await;
+    assert_eq!((made(&r, "last"), made(&r, "past-end")), (1, 0));
+    // The next day, the window holds it.
+    cx.pass_at(day_of(&r, day + 36 * HOUR) + HOUR).await;
+    assert_eq!(made(&r, "past-end"), 1);
+}
+
+#[tokio::test]
+async fn a_changed_link_is_an_edit_and_a_restart_does_not_write_it_again() {
+    let r = rig(false).await;
+    let (trust, told) = quiet();
+    let mut cx = r.cx(trust.clone(), told.clone());
+    let at = r.at(2 * HOUR);
+    r.read(vec![event("p1", at, dinner())], true);
+    cx.pass().await;
+    let other = "https://calendar.example.test/event?eid=b3RoZXI";
+    let moved = Face::Open {
+        title: DINNER.into(),
+        place: Some(CAFE.into()),
+        link: Some(other.into()),
+    };
+    r.read(vec![event("p1", at, moved)], true);
+    cx.pass().await;
+    let e = &r.evs()[0];
+    assert_eq!(e.history, ["create", "edit"]);
+    assert_eq!(e.description.lines().nth(1), Some(other));
+    // A new run lists the guild and finds the link there: no write.
+    let before = writes(&r);
+    let mut again = r.cx(trust, told);
+    again.pass().await;
+    again.pass().await;
+    assert_eq!(writes(&r), before, "{:?}", r.fake.event_requests());
 }

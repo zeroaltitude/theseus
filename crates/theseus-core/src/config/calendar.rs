@@ -39,7 +39,9 @@ pub struct CalendarConfig {
     /// The guild's id, one the bindings file trusts (`private = true`).
     #[serde(default)]
     pub guild: String,
-    /// How many days ahead the mirror looks.
+    /// How many whole local days the mirror shows, today first: the window
+    /// runs from today's local midnight to the one `days` later, and moves
+    /// at midnight.
     #[serde(default = "default_days")]
     pub days: u32,
     /// At most this many events stand at once; the rest wait their turn.

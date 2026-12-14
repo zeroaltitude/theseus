@@ -82,6 +82,10 @@ pub(super) struct Item {
     pub end_ms: u64,
     pub name: String,
     pub location: String,
+    /// Where the event points, in its description: a personal Google event's
+    /// Calendar entry (issue 129). One field, for whatever an item links to; a
+    /// work event never has one.
+    pub link: Option<String>,
 }
 
 /// An event the calendar made, as the store remembers it: found again by
@@ -102,13 +106,18 @@ pub(super) struct Entry {
     pub status: u8,
 }
 
-/// A digest of what an event shows, its name and its place: a pass compares
-/// it, and no one can read the words back from it.
-pub(super) fn face_of(name: &str, location: &str) -> String {
+/// A digest of what an event shows, its name, its place and its link: a pass
+/// compares it, and no one can read the words back from it. An event with no
+/// link has the digest it had before links were shown, so it is not edited.
+pub(super) fn face_of(name: &str, location: &str, link: Option<&str>) -> String {
     let mut h = Sha256::new();
     h.update(name.as_bytes());
     h.update([0]);
     h.update(location.as_bytes());
+    if let Some(l) = link {
+        h.update([0]);
+        h.update(l.as_bytes());
+    }
     h.finalize()[..12]
         .iter()
         .map(|b| format!("{b:02x}"))
@@ -117,7 +126,7 @@ pub(super) fn face_of(name: &str, location: &str) -> String {
 
 impl Item {
     pub(super) fn face(&self) -> String {
-        face_of(&self.name, &self.location)
+        face_of(&self.name, &self.location, self.link.as_deref())
     }
 }
 
@@ -159,14 +168,28 @@ fn clip(s: &str, max: usize) -> String {
     out
 }
 
-/// An event's description: what it is, and the marker that finds it. A
-/// Google event's says only where it came from, whatever it shows.
-pub(super) fn description(kind: Kind, key: &str) -> String {
+/// An event's description: what it is, its link on the next line when it has
+/// one and there is room for it whole, and the marker that finds it. A Google
+/// event's says only where it came from, and a Busy one has no link.
+pub(super) fn description(kind: Kind, key: &str, link: Option<&str>) -> String {
     let what = match kind {
         Kind::Google => "From Google Calendar.".to_string(),
         k => format!("A Theseus {}.", k.noun()),
     };
+    if let Some(l) = link {
+        let full = format!("{what}\n{l}\n\n{MARK}{key}");
+        if full.chars().count() <= DESC_MAX {
+            return full;
+        }
+    }
     clip(&format!("{what}\n\n{MARK}{key}"), DESC_MAX)
+}
+
+/// The link a description carries ([`description`]): its second line, when
+/// that is an address.
+pub(super) fn link_of(description: &str) -> Option<&str> {
+    let second = description.lines().nth(1)?;
+    second.starts_with("https://").then_some(second)
 }
 
 /// The key a description carries.
@@ -176,19 +199,83 @@ pub(super) fn marker_of(description: &str) -> Option<&str> {
     (!key.is_empty()).then_some(key)
 }
 
+/// The window the calendar shows at `now_ms`: today and the next `days - 1`
+/// local days in `zone`, whole, as `(today's start, tomorrow's start, the
+/// window's end)`. It moves at local midnight and not between, and daylight
+/// saving is the zone's to say (a day may be 23 or 25 hours).
+pub(super) fn week(now_ms: u64, zone: &jiff::tz::TimeZone, days: u32) -> (u64, u64, u64) {
+    let ms = |z: &jiff::Zoned| u64::try_from(z.timestamp().as_millisecond()).unwrap_or(0);
+    let start = |d: jiff::civil::Date| d.to_zoned(zone.clone()).and_then(|z| z.start_of_day()).ok();
+    let today = jiff::Timestamp::from_millisecond(i64::try_from(now_ms).unwrap_or(i64::MAX))
+        .unwrap_or(jiff::Timestamp::UNIX_EPOCH)
+        .to_zoned(zone.clone())
+        .date();
+    let after = |n: u32| {
+        today
+            .checked_add(jiff::Span::new().days(i64::from(n)))
+            .ok()
+            .and_then(start)
+    };
+    match (start(today), after(1), after(days.max(1))) {
+        (Some(a), Some(b), Some(c)) => (ms(&a), ms(&b), ms(&c)),
+        _ => {
+            let day = 24 * HOUR;
+            let a = now_ms - now_ms % day;
+            (a, a + day, a + u64::from(days.max(1)) * day)
+        }
+    }
+}
+
+/// The day's cap as a time: the start of the `max`th soonest of `starts` (one
+/// to a key, the day's earlier ones counted too), or none while fewer stand.
+/// Kept for the day at the earliest it has been ([`narrower`]), an event that
+/// is over, or gone, frees no slot for a later one: the window fills again at
+/// midnight, not as the day goes.
+pub(super) fn cut_of(mut starts: Vec<u64>, max: usize) -> Option<u64> {
+    if max == 0 || starts.len() < max {
+        return None;
+    }
+    starts.sort_unstable();
+    Some(starts[max - 1])
+}
+
+/// The earlier of two cuts, none being no cut.
+pub(super) fn narrower(a: Option<u64>, b: Option<u64>) -> Option<u64> {
+    match (a, b) {
+        (Some(x), Some(y)) => Some(x.min(y)),
+        (x, y) => x.or(y),
+    }
+}
+
+/// The starts the agenda's lines count against the cap: one to a key, of the
+/// kinds the calendar shows.
+pub(super) fn starts_of(lines: &[AgendaLine]) -> Vec<u64> {
+    let mut seen: Vec<String> = Vec::new();
+    let mut out = Vec::new();
+    for l in lines.iter().filter(|l| Kind::of(l).is_some()) {
+        let k = key_of(l);
+        if !seen.contains(&k) {
+            seen.push(k);
+            out.push(l.at_ms);
+        }
+    }
+    out
+}
+
 /// The events the next lines call for: the soonest `max` of them that start
-/// at least `lead_ms` from `now`, one to a key.
+/// at least `lead_ms` from `now` and no later than the day's `cut`, one to a
+/// key.
 pub(super) fn items(
     lines: &[AgendaLine],
     now: u64,
     lead_ms: u64,
-    max: usize,
+    (max, cut): (usize, Option<u64>),
     shown: impl Fn(&AgendaLine) -> Shown,
 ) -> Vec<Item> {
     let mut out: Vec<Item> = Vec::new();
     for l in lines {
         let Some(kind) = Kind::of(l) else { continue };
-        if l.at_ms < now.saturating_add(lead_ms) {
+        if l.at_ms < now.saturating_add(lead_ms) || cut.is_some_and(|c| l.at_ms > c) {
             continue;
         }
         let key = key_of(l);
@@ -203,6 +290,7 @@ pub(super) fn items(
             at_ms: l.at_ms,
             key,
             kind,
+            link: None,
         });
         if out.len() == max {
             break;
@@ -212,17 +300,19 @@ pub(super) fn items(
 }
 
 /// The events the Google calendars call for: the soonest `max` of them that
-/// start at least `lead_ms` from `now`, or that already stand (`standing`)
-/// and have not ended, one to a key: a running event's own event is still
-/// edited to Busy, or deleted, when Google says so. A Busy event is named
-/// [`BUSY`] at [`NO_PLACE`] and `mask` never sees it; an open one is named by
-/// the first line of its title and placed at its place, each through `mask`
-/// (the vault's values hidden) and cut to Discord's length.
+/// start at least `lead_ms` from `now` and no later than the day's `cut`, or
+/// that already stand (`standing`) and have not ended, one to a key: a running
+/// event's own event is still edited to Busy, or deleted, when Google says so.
+/// A Busy event is named [`BUSY`] at [`NO_PLACE`], has no link, and `mask`
+/// never sees it; an open one is named by the first line of its title and
+/// placed at its place, each through `mask` (the vault's values hidden) and
+/// cut to Discord's length, and links to its entry when the mask leaves the
+/// link whole.
 pub(super) fn google_items(
     events: &[Mirrored],
     now: u64,
     lead_ms: u64,
-    max: usize,
+    (max, cut): (usize, Option<u64>),
     standing: impl Fn(&str) -> bool,
     mask: impl Fn(&str) -> String,
 ) -> Vec<Item> {
@@ -231,14 +321,15 @@ pub(super) fn google_items(
         if out.len() >= max {
             break;
         }
-        let ahead = e.start_ms >= now.saturating_add(lead_ms);
+        let ahead =
+            e.start_ms >= now.saturating_add(lead_ms) && cut.is_none_or(|c| e.start_ms <= c);
         let running = standing(&e.key) && e.end_ms.max(e.start_ms + MINUTE) > now;
         if !(ahead || running) || out.iter().any(|i| i.key == e.key) {
             continue;
         }
-        let (name, location) = match &e.face {
-            Face::Busy => (BUSY.to_string(), NO_PLACE.to_string()),
-            Face::Open { title, place } => {
+        let (name, location, link) = match &e.face {
+            Face::Busy => (BUSY.to_string(), NO_PLACE.to_string(), None),
+            Face::Open { title, place, link } => {
                 let t = mask(title.split('\n').next().unwrap_or("").trim());
                 let p = place.as_deref().map(|p| mask(p.trim())).unwrap_or_default();
                 let t = if t.is_empty() {
@@ -247,7 +338,13 @@ pub(super) fn google_items(
                     t.as_str()
                 };
                 let p = if p.is_empty() { NO_PLACE } else { p.as_str() };
-                (clip(t, NAME_MAX), clip(p, NAME_MAX))
+                // A link the mask changed is broken, and may have held a
+                // vault's value: none is shown.
+                let link = link
+                    .as_deref()
+                    .filter(|l| mask(l) == *l)
+                    .map(str::to_string);
+                (clip(t, NAME_MAX), clip(p, NAME_MAX), link)
             }
         };
         out.push(Item {
@@ -258,6 +355,7 @@ pub(super) fn google_items(
             end_ms: e.end_ms.max(e.start_ms + MINUTE),
             name,
             location,
+            link,
         });
     }
     out
@@ -273,6 +371,7 @@ pub(super) fn busy_item(e: &Entry) -> Item {
         end_ms: e.end_ms,
         name: BUSY.to_string(),
         location: NO_PLACE.to_string(),
+        link: None,
     }
 }
 
@@ -395,7 +494,7 @@ mod tests {
             line("w4", AgendaWhat::Starts, 4_000_000, "a deferred task"),
             line("w5", AgendaWhat::Expires, 5_000_000, "a watch"),
         ];
-        let got = items(&lines, 0, 0, 10, private);
+        let got = items(&lines, 0, 0, (10, None), private);
         let kinds: Vec<(Kind, &str)> = got.iter().map(|i| (i.kind, i.name.as_str())).collect();
         assert_eq!(
             kinds,
@@ -415,12 +514,12 @@ mod tests {
         let lines: Vec<AgendaLine> = (0..11)
             .map(|n| line(&format!("w{n}"), AgendaWhat::Due, 1_000_000 + n * 1000, "x"))
             .collect();
-        let got = items(&lines, 0, 0, 10, private);
+        let got = items(&lines, 0, 0, (10, None), private);
         assert_eq!(got.len(), 10);
         assert!(got.iter().all(|i| i.key != "w10#0"));
         // Past the lead, a start too close to now is left alone.
         let near = [line("w1", AgendaWhat::Due, 20_000, "x")];
-        assert!(items(&near, 0, 30_000, 10, private).is_empty());
+        assert!(items(&near, 0, 30_000, (10, None), private).is_empty());
     }
 
     #[test]
@@ -449,12 +548,17 @@ mod tests {
         let n = shown(&long);
         assert_eq!(n.chars().count(), NAME_MAX);
         assert!(n.ends_with('…'));
-        assert!(description(Kind::Run, &"k".repeat(2000)).chars().count() <= DESC_MAX);
+        assert!(
+            description(Kind::Run, &"k".repeat(2000), None)
+                .chars()
+                .count()
+                <= DESC_MAX
+        );
     }
 
     #[test]
     fn a_description_carries_the_key_back() {
-        let d = description(Kind::Reminder, "wake_ab12#0");
+        let d = description(Kind::Reminder, "wake_ab12#0", None);
         assert_eq!(marker_of(&d), Some("wake_ab12#0"));
         assert_eq!(marker_of("a person's own event"), None);
         assert_eq!(marker_of("theseus-calendar:"), None);
@@ -469,6 +573,7 @@ mod tests {
             end_ms: at + 1,
             name: id.into(),
             location: "Theseus".into(),
+            link: None,
         };
         let (a, b, c, d, e) = (
             it("a", 100),
@@ -516,6 +621,7 @@ mod tests {
         Face::Open {
             title: title.into(),
             place: place.map(str::to_string),
+            link: None,
         }
     }
 
@@ -536,7 +642,7 @@ mod tests {
             &events,
             0,
             0,
-            10,
+            (10, None),
             |_| false,
             |t| {
                 seen.borrow_mut().push(t.to_string());
@@ -559,7 +665,7 @@ mod tests {
         assert_eq!(*seen.borrow(), ["Dinner", "Cafe", ""]);
         assert_eq!(got[0].end_ms - got[0].at_ms, 30 * MINUTE);
         // Its description says where it came from and carries the key back.
-        let d = description(Kind::Google, &got[0].key);
+        let d = description(Kind::Google, &got[0].key, got[0].link.as_deref());
         assert_eq!(d, "From Google Calendar.\n\ntheseus-calendar:gcal-a");
         assert_eq!(marker_of(&d), Some("gcal-a"));
     }
@@ -570,25 +676,33 @@ mod tests {
             .map(|n| mirrored(&format!("gcal-{n}"), 1_000_000 + n * 1000, Face::Busy))
             .collect();
         assert_eq!(
-            google_items(&many, 0, 0, 3, |_| false, str::to_string).len(),
+            google_items(&many, 0, 0, (3, None), |_| false, str::to_string).len(),
             3
         );
-        assert!(google_items(&many, 0, 0, 0, |_| false, str::to_string).is_empty());
+        assert!(google_items(&many, 0, 0, (0, None), |_| false, str::to_string).is_empty());
         assert_eq!(
-            google_items(&many, 1_000_000, 1500, 10, |_| false, str::to_string).len(),
+            google_items(
+                &many,
+                1_000_000,
+                1500,
+                (10, None),
+                |_| false,
+                str::to_string
+            )
+            .len(),
             3,
             "a start too close to now is left alone"
         );
         let mut instant = mirrored("gcal-z", 5_000, Face::Busy);
         instant.end_ms = 5_000;
-        let got = google_items(&[instant], 0, 0, 10, |_| false, str::to_string);
+        let got = google_items(&[instant], 0, 0, (10, None), |_| false, str::to_string);
         assert_eq!(got[0].end_ms, 5_000 + MINUTE);
         let long = "é".repeat(150);
         let got = google_items(
             &[mirrored("gcal-l", 9_000, open(&long, Some(&long)))],
             0,
             0,
-            10,
+            (10, None),
             |_| false,
             str::to_string,
         );
@@ -602,7 +716,7 @@ mod tests {
             &[mirrored("gcal-m", 10_000, Face::Busy)],
             0,
             0,
-            10,
+            (10, None),
             |_| false,
             str::to_string,
         );
@@ -613,7 +727,7 @@ mod tests {
             &[mirrored("gcal-m", 10_000, Face::Busy)],
             10_001,
             0,
-            10,
+            (10, None),
             standing,
             str::to_string,
         );
@@ -624,7 +738,7 @@ mod tests {
             &[mirrored("gcal-m", 10_000, Face::Busy)],
             10_001,
             0,
-            10,
+            (10, None),
             |_| false,
             str::to_string
         )
@@ -660,7 +774,7 @@ mod tests {
                 &[mirrored("gcal-r", 10_000, face)],
                 10_001,
                 0,
-                10,
+                (10, None),
                 |_| true,
                 str::to_string,
             )
@@ -683,16 +797,16 @@ mod tests {
 
     #[test]
     fn the_store_keeps_a_digest_of_what_shows_never_the_words() {
-        let f = face_of("Dinner with Ana", "Cafe Rosa");
+        let f = face_of("Dinner with Ana", "Cafe Rosa", None);
         assert!(!f.contains("Dinner") && !f.contains("Cafe"));
-        assert_ne!(f, face_of("Dinner with Ana", "Home"));
-        assert_ne!(face_of("ab", "c"), face_of("a", "bc"));
+        assert_ne!(f, face_of("Dinner with Ana", "Home", None));
+        assert_ne!(face_of("ab", "c", None), face_of("a", "bc", None));
         // An event that turns to work is edited to Busy.
         let before = google_items(
             &[mirrored("gcal-w", 9_000, open("Dinner", None))],
             0,
             0,
-            10,
+            (10, None),
             |_| false,
             str::to_string,
         );
@@ -700,7 +814,7 @@ mod tests {
             &[mirrored("gcal-w", 9_000, Face::Busy)],
             0,
             0,
-            10,
+            (10, None),
             |_| false,
             str::to_string,
         );
@@ -726,6 +840,7 @@ mod tests {
             end_ms: 900,
             name: "n".into(),
             location: "Theseus".into(),
+            link: None,
         };
         let new = Item {
             at_ms: 5_000,
@@ -734,5 +849,175 @@ mod tests {
         };
         let ops = diff(&[entry(&old, "1")], std::slice::from_ref(&new), 1_000, 10);
         assert_eq!(ops, [Op::Settle(entry(&old, "1")), Op::Create(new)]);
+    }
+
+    /// Mountain time with daylight saving, from its POSIX rule (no tz database).
+    fn mountain() -> jiff::tz::TimeZone {
+        jiff::tz::TimeZone::posix("MST7MDT,M3.2.0,M11.1.0").unwrap()
+    }
+
+    #[test]
+    fn the_window_is_today_and_six_more_whole_local_days_across_daylight_saving() {
+        // Noon on Saturday 2027-03-13, MST; daylight saving starts that night.
+        let (from, next, end) = week(1_804_964_400_000, &mountain(), 7);
+        assert_eq!(from, 1_804_921_200_000, "00:00 MST, 07:00Z");
+        assert_eq!(next, 1_805_007_600_000, "Sunday 00:00 MST");
+        assert_eq!(
+            end, 1_805_522_400_000,
+            "the next Saturday 00:00 MDT, 06:00Z"
+        );
+        assert_eq!(end - from, 7 * 24 * HOUR - HOUR, "a week one hour short");
+        // And where it ends: noon on 2027-11-06, MDT, a week one hour long.
+        let (from, next, end) = week(1_825_524_000_000, &mountain(), 7);
+        assert_eq!(
+            (from, next, end),
+            (1_825_480_800_000, 1_825_567_200_000, 1_826_089_200_000)
+        );
+        // The window moves at local midnight, and not between.
+        let late = week(1_805_007_599_000, &mountain(), 7);
+        let early = week(1_804_921_200_000, &mountain(), 7);
+        assert_eq!(late, early, "a second before midnight is the same day");
+        let after = week(1_805_007_601_000, &mountain(), 7);
+        assert_eq!(after.0, 1_805_007_600_000);
+        assert_eq!(after.1, 1_805_090_400_000, "Monday 00:00 MDT");
+        // One day is today alone.
+        let (a, b, c) = week(1_804_964_400_000, &mountain(), 1);
+        assert_eq!((a, b), (c - (b - a), c));
+    }
+
+    #[test]
+    fn the_cap_is_a_time_for_the_day_and_only_narrows() {
+        assert_eq!(cut_of(vec![50, 10, 30, 40], 3), Some(40));
+        assert_eq!(cut_of(vec![10, 30], 3), None, "fewer than the cap: none");
+        assert_eq!(cut_of(vec![10], 0), None);
+        assert_eq!(narrower(Some(40), None), Some(40));
+        assert_eq!(narrower(None, Some(40)), Some(40));
+        assert_eq!(narrower(Some(40), Some(30)), Some(30));
+        assert_eq!(narrower(None, None), None);
+        // A doubled key counts once; a check-in is not counted.
+        let mut check_in = line("c", AgendaWhat::Due, 5, "x");
+        check_in.purpose = Some("check".into());
+        let lines = [
+            line("a", AgendaWhat::Due, 1, "x"),
+            line("a", AgendaWhat::Due, 1, "x"),
+            check_in,
+            line("b", AgendaWhat::Run, 3, "x"),
+        ];
+        assert_eq!(starts_of(&lines), [1, 3]);
+    }
+
+    #[test]
+    fn an_event_that_is_over_frees_no_slot_for_a_later_one() {
+        // Five events today, a cap of three: drawn in the morning, the cap is
+        // the third's start.
+        let events: Vec<Mirrored> = (1..=5)
+            .map(|n| mirrored(&format!("gcal-{n}"), n * HOUR, Face::Busy))
+            .collect();
+        let cut = cut_of(events.iter().map(|e| e.start_ms).collect(), 3);
+        assert_eq!(cut, Some(3 * HOUR));
+        let keys = |got: Vec<Item>| got.into_iter().map(|i| i.key).collect::<Vec<_>>();
+        let morning = google_items(&events, 0, 0, (3, cut), |_| false, str::to_string);
+        assert_eq!(keys(morning), ["gcal-1", "gcal-2", "gcal-3"]);
+        // In the afternoon the first two are over: the fourth does not come in.
+        let afternoon = google_items(
+            &events,
+            2 * HOUR + 40 * MINUTE,
+            0,
+            (3, cut),
+            |_| false,
+            str::to_string,
+        );
+        assert_eq!(keys(afternoon), ["gcal-3"]);
+        // A rolling cap would have taken it.
+        let rolling = google_items(
+            &events,
+            2 * HOUR + 40 * MINUTE,
+            0,
+            (3, None),
+            |_| false,
+            str::to_string,
+        );
+        assert_eq!(keys(rolling), ["gcal-3", "gcal-4", "gcal-5"]);
+        // The agenda's lines alike.
+        let lines: Vec<AgendaLine> = (1..=5)
+            .map(|n| line(&format!("w{n}"), AgendaWhat::Due, n * HOUR, "x"))
+            .collect();
+        let got = items(&lines, 2 * HOUR + 1, 0, (3, Some(3 * HOUR)), private);
+        assert_eq!(keys(got), ["w3#0"]);
+    }
+
+    fn linked(link: &str) -> Face {
+        Face::Open {
+            title: "Dinner".into(),
+            place: Some("Cafe".into()),
+            link: Some(link.into()),
+        }
+    }
+
+    #[test]
+    fn a_personal_event_links_to_its_entry_and_a_busy_one_never() {
+        const LINK: &str = "https://calendar.example.test/event?eid=abc";
+        let got = google_items(
+            &[
+                mirrored("gcal-p", 1_000, linked(LINK)),
+                mirrored("gcal-w", 2_000, Face::Busy),
+            ],
+            0,
+            0,
+            (10, None),
+            |_| false,
+            str::to_string,
+        );
+        assert_eq!(got[0].link.as_deref(), Some(LINK));
+        assert_eq!(got[1].link, None);
+        let d = description(Kind::Google, &got[0].key, got[0].link.as_deref());
+        assert_eq!(
+            d,
+            format!("From Google Calendar.\n{LINK}\n\ntheseus-calendar:gcal-p")
+        );
+        assert_eq!((link_of(&d), marker_of(&d)), (Some(LINK), Some("gcal-p")));
+        let busy = description(Kind::Google, &got[1].key, got[1].link.as_deref());
+        assert_eq!(busy, "From Google Calendar.\n\ntheseus-calendar:gcal-w");
+        assert_eq!(link_of(&busy), None);
+        assert_eq!(link_of(&description(Kind::Reminder, "w#0", None)), None);
+        // A link the mask touched is not shown.
+        let masked = google_items(
+            &[mirrored("gcal-p", 1_000, linked(LINK))],
+            0,
+            0,
+            (10, None),
+            |_| false,
+            |t| t.replace("abc", "[hidden]"),
+        );
+        assert_eq!(masked[0].link, None);
+        // A link too long for Discord's description is left out whole.
+        let long = format!("https://x.example.test/{}", "e".repeat(DESC_MAX));
+        let d = description(Kind::Google, "gcal-p", Some(&long));
+        assert_eq!(d, "From Google Calendar.\n\ntheseus-calendar:gcal-p");
+    }
+
+    #[test]
+    fn a_changed_link_is_an_edit_and_no_link_keeps_the_digest_it_had() {
+        // The digest of an event with no link is the one #250 saved, so the
+        // agenda's events and Busy ones are not written again.
+        assert_eq!(face_of("Dinner", "Cafe", None), "ab87bc53c76c47cf944d9824");
+        let at = |face| {
+            google_items(
+                &[mirrored("gcal-l", 9_000, face)],
+                0,
+                0,
+                (10, None),
+                |_| false,
+                str::to_string,
+            )
+        };
+        let before = at(linked("https://calendar.example.test/e/1"));
+        let saved = [entry(&before[0], "4")];
+        assert_eq!(diff(&saved, &before, 0, 10), [], "the same link: nothing");
+        let after = at(linked("https://calendar.example.test/e/2"));
+        assert_eq!(
+            diff(&saved, &after, 0, 10),
+            [Op::Edit(saved[0].clone(), after[0].clone())]
+        );
     }
 }

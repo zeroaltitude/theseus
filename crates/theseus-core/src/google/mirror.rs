@@ -17,7 +17,9 @@
 //!   and a free/busy block, which has no words, is always "Busy".
 //! - **An allow-list.** What leaves this module for Discord is a [`Mirrored`]:
 //!   an opaque key, the times, and a [`Face`]. [`Face::Busy`] carries nothing
-//!   at all; only [`Face::Open`] carries a title and a place. The key is a hash
+//!   at all; only [`Face::Open`] carries a title, a place and a link to the
+//!   event's Google Calendar entry. A work event has no link: Google's link
+//!   names the entry and the calendar it is on. The key is a hash
 //!   of Google's event id, so the same event in two calendars is one event, and
 //!   the one that is work wins ([`merged`]).
 //! - **Declined events are left out**, and so are cancelled ones (the cache
@@ -41,11 +43,29 @@ pub const KEY_PREFIX: &str = "gcal-";
 pub enum Face {
     /// Work, or not known to be personal: the time alone.
     Busy,
-    /// Personal: its title, and its place when it has one.
+    /// Personal: its title, its place when it has one, and its Google
+    /// Calendar entry's address when Google gave one ([`link_of`]).
     Open {
         title: String,
         place: Option<String>,
+        link: Option<String>,
     },
+}
+
+/// The longest link the mirror passes on; a longer one is left out.
+pub const LINK_MAX: usize = 300;
+
+/// An event's link as the mirror may show it: Google's `htmlLink`, when it is
+/// an `https://` address of no more than [`LINK_MAX`] characters with no space
+/// or control character in it; else none.
+pub fn link_of(html_link: &str) -> Option<String> {
+    let ok = html_link.starts_with("https://")
+        && html_link.len() > "https://".len()
+        && html_link.chars().count() <= LINK_MAX
+        && !html_link
+            .chars()
+            .any(|c| c.is_whitespace() || c.is_control());
+    ok.then(|| html_link.to_string())
 }
 
 /// One Google event as the Discord calendar receives it.
@@ -324,6 +344,7 @@ pub(crate) fn mirrored(
         (true, Some(title)) => Face::Open {
             title: title.clone(),
             place: event.location.clone(),
+            link: link_of(&event.html_link),
         },
         _ => Face::Busy,
     };
@@ -543,7 +564,8 @@ mod tests {
             open.face,
             Face::Open {
                 title: "Dinner".into(),
-                place: Some("Cafe".into())
+                place: Some("Cafe".into()),
+                link: Some("https://cal.example.test/e".into()),
             }
         );
         for (v, cal) in [
@@ -553,7 +575,11 @@ mod tests {
         ] {
             let m = mirrored("gcal-1", &e, v, cal).unwrap();
             assert_eq!(m.face, Face::Busy);
-            assert!(!format!("{m:?}").contains("Dinner") && !format!("{m:?}").contains("Cafe"));
+            let shown = format!("{m:?}");
+            assert!(
+                !shown.contains("Dinner") && !shown.contains("Cafe") && !shown.contains("cal."),
+                "{shown}"
+            );
         }
         let block = CalendarEvent {
             busy: true,
@@ -574,6 +600,31 @@ mod tests {
             mirrored("gcal-3", &declined, Verdict::Personal, false),
             None
         );
+    }
+
+    #[test]
+    fn a_link_is_an_https_address_of_sane_length_or_none() {
+        let ok = "https://www.google.com/calendar/event?eid=YWJj";
+        assert_eq!(link_of(ok).as_deref(), Some(ok));
+        for bad in [
+            "",
+            "https://",
+            "http://www.google.com/calendar/event?eid=YWJj",
+            "javascript:alert(1)",
+            "https://a.example.test/e x",
+            "https://a.example.test/e\nfrom",
+        ] {
+            assert_eq!(link_of(bad), None, "{bad:?}");
+        }
+        let long = format!("https://a.example.test/{}", "e".repeat(LINK_MAX));
+        assert_eq!(link_of(&long), None);
+        // A personal event without a link shows none.
+        let e = CalendarEvent {
+            html_link: String::new(),
+            ..event("Dinner")
+        };
+        let m = mirrored("gcal-1", &e, Verdict::Personal, false).unwrap();
+        assert!(matches!(m.face, Face::Open { link: None, .. }));
     }
 
     #[test]
@@ -608,6 +659,7 @@ mod tests {
         let open = Face::Open {
             title: "Lunch".into(),
             place: None,
+            link: None,
         };
         let got = merged(vec![
             m("gcal-b", 20, open.clone()),

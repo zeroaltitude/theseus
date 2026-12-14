@@ -6,7 +6,15 @@
 //! **Off by default** (`[discord.calendar] enabled`): off, nothing here runs
 //! and not a request is made. On, nothing happens before Ready.
 //!
-//! - **The mirror.** A pass reads `work.agenda`'s next `days` once, takes the
+//! - **One week, by whole local days.** The window is today and the next
+//!   `days - 1` days in the daemon's zone, from today's local midnight to the
+//!   one `days` later (`plan::week`); it moves at midnight, and a pass is made
+//!   then, so the new day comes in once and the window does not roll between.
+//!   A cap (`max_events`, `google_events`) is a time for the day: the start of
+//!   the cap's last event, counting the day's earlier ones (`plan::cut_of`). It
+//!   only narrows within a day, so an event that is over frees no slot for a
+//!   later one until midnight. Edits and cancellations still follow.
+//! - **The mirror.** A pass reads `work.agenda`'s window once, takes the
 //!   soonest `max_events` of its reminders, routine runs and milestones, and
 //!   brings the guild's events to them: a new item is an event
 //!   (`entity_type` 3, an external one, since an event needs a place and
@@ -24,9 +32,10 @@
 //!   deleted.
 //! - **The pace.** A change to the board's wakes, routines or projects waits
 //!   10 minutes (from the first change, so a burst is one pass); an event's
-//!   settling waits a minute after its time; and a pass at least every six
-//!   hours rolls the window. A pass writes only what differs, so a steady day
-//!   is a handful of writes.
+//!   settling waits a minute after its time; a pass at local midnight moves
+//!   the window; and one at least every six hours lists the guild again. A
+//!   pass writes only what differs, so a steady day writes nothing but the
+//!   settling of events that are over.
 //! - **Private stays private.** The guild must be one the bindings file trusts
 //!   (`private = true`); where it is not, nothing is written and health says
 //!   why, and a pass that finds the bindings file read live no longer trusts
@@ -35,11 +44,12 @@
 //!   `Theseus · reminder`, and a title with a figure of money is never shown
 //!   (`plan::name_of`).
 //! - **Google's events** (issue 129). A pass also reads the Google calendars
-//!   the daemon reads, over the same `days`, through `Core::calendar_mirror`,
+//!   the daemon reads, over the same window, through `Core::calendar_mirror`,
 //!   and mirrors the soonest `google_events` of them, one way: a personal
-//!   event by its title and place, a work event as "Busy" at "Calendar" and
-//!   nothing else (core's `google::mirror` judges it, fail closed, and hands
-//!   over only a `Face`). An edit follows at the next pass (one at least every
+//!   event by its title and place, with its Google Calendar entry's link in
+//!   its description when Google gave one, a work event as "Busy" at
+//!   "Calendar" with no link and nothing else (core's `google::mirror` judges
+//!   it, fail closed, and hands over only a `Face`). An edit follows at the next pass (one at least every
 //!   15 minutes while Google is mirrored), a cancelled or declined event's goes,
 //!   and when a calendar could not be read none of Google's is deleted. A
 //!   Google event stands while it runs and is settled at its end. The
@@ -134,7 +144,11 @@ async fn google_of(
         .iter()
         .find(|(d, _)| *d == core.cfg.server.state_dir)
     {
-        return r.clone();
+        // As Google's read is: the events that meet the window.
+        return r.clone().map(|mut r| {
+            r.events.retain(|e| e.start_ms < to && e.end_ms > from);
+            r
+        });
     }
     core.calendar_mirror(from, to).await
 }
@@ -158,11 +172,23 @@ fn pace_of(core: &Core) -> Pace {
     Pace::LIVE
 }
 
-/// What the store remembers: the guild, and the events made there.
+/// What the store remembers: the guild, the events made there, and the day
+/// the window was drawn for.
 #[derive(Default, Serialize, Deserialize)]
 struct Saved {
     guild: String,
     entries: Vec<Entry>,
+    #[serde(default)]
+    day: Day,
+}
+
+/// The day the window was drawn for, by its local midnight, and its caps as
+/// times (`plan::cut_of`): an item starting later waits for a later day.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+struct Day {
+    from_ms: u64,
+    agenda_cut: Option<u64>,
+    google_cut: Option<u64>,
 }
 
 /// The running calendar; ended, with its watch, when dropped.
@@ -275,7 +301,9 @@ pub(crate) struct Cx {
     rest: Rest,
     guild: u64,
     guild_id: String,
-    days: u64,
+    days: u32,
+    /// The day the window is drawn for, and its caps.
+    day: Day,
     max: usize,
     /// At most this many of Google's events; 0 mirrors none.
     google_max: usize,
@@ -315,6 +343,7 @@ async fn run(mut cx: Cx, pace: Pace) {
     let mut change_at: Option<Instant> = Some(start);
     let mut every_at = start + pace.every;
     let mut google_at = (cx.google_max > 0).then(|| start + pace.google);
+    let mut midnight_at = cx.midnight_at();
     let mut settle_at: Option<Instant> = None;
     let mut last_pass: Option<Instant> = None;
     loop {
@@ -322,11 +351,17 @@ async fn run(mut cx: Cx, pace: Pace) {
             Some(l) => s.max(l + pace.debounce),
             None => s,
         });
-        let due = [change_at, settle, Some(every_at), google_at]
-            .into_iter()
-            .flatten()
-            .min()
-            .unwrap_or(every_at);
+        let due = [
+            change_at,
+            settle,
+            Some(every_at),
+            google_at,
+            Some(midnight_at),
+        ]
+        .into_iter()
+        .flatten()
+        .min()
+        .unwrap_or(every_at);
         tokio::select! {
             m = feed.recv(), if watched => {
                 let Some(m) = m else { watched = false; continue };
@@ -344,6 +379,7 @@ async fn run(mut cx: Cx, pace: Pace) {
                 }
                 change_at = None;
                 let earliest = cx.pass().await;
+                midnight_at = cx.midnight_at();
                 last_pass = Some(Instant::now());
                 let now_ms = cx.core.kernel.now_ms();
                 settle_at = earliest.map(|at| {
@@ -412,12 +448,18 @@ impl Cx {
         } else {
             Vec::new()
         };
+        let day = if saved.guild == c.guild {
+            saved.day
+        } else {
+            Day::default()
+        };
         Some(Self {
             core: Arc::clone(core),
             rest: Rest::of(core)?.guarded(Arc::clone(&trusted)),
             guild: c.guild.parse().ok()?,
             guild_id: c.guild.clone(),
-            days: u64::from(c.days),
+            days: c.days,
+            day,
             max: c.max_events as usize,
             google_max: c.google_events as usize,
             trusted,
@@ -442,6 +484,7 @@ impl Cx {
         let saved = Saved {
             guild: self.guild_id.clone(),
             entries: self.entries.clone(),
+            day: self.day,
         };
         if let Err(e) = self.core.store.put_meta(META_KEY, &saved) {
             tracing::warn!(error = %format!("{e:#}"), "discord: the calendar's events are not saved");
@@ -450,20 +493,26 @@ impl Cx {
 
     /// One pass. The time of the earliest event still standing, when there is one.
     pub(crate) async fn pass(&mut self) -> Option<u64> {
+        let now = self.core.kernel.now_ms();
+        self.pass_at(now).await
+    }
+
+    /// A pass as at `now` (a test's clock may be a day ahead of the kernel's).
+    pub(crate) async fn pass_at(&mut self, now: u64) -> Option<u64> {
         let core = Arc::clone(&self.core);
         if core.push.ensure(&core).await.is_err() {
             return self.earliest();
         }
-        let now = core.kernel.now_ms();
-        let to = now + self.days * 86_400_000;
+        let zone = &core.kernel.config().zone;
+        let (from, _, to) = plan::week(now, zone, self.days);
         let agenda = core.push.work_agenda(
             &AgendaParams {
-                from_ms: now,
+                from_ms: from,
                 to_ms: to,
                 roots: None,
             },
             &WorkScope::default(),
-            &core.kernel.config().zone,
+            zone,
         );
         if !(self.trusted)() {
             let _ = self.take_down().await;
@@ -471,10 +520,52 @@ impl Cx {
         }
         let google = match self.google_max {
             0 => None,
-            _ => google_of(&core, now, to).await,
+            _ => google_of(&core, from, to).await,
         };
+        self.draw(from, &agenda.lines, google.as_ref());
         let _ = self.apply(&agenda.lines, google.as_ref(), now).await;
         self.earliest()
+    }
+
+    /// The day's caps: drawn again at a new day, else only ever narrowed, so
+    /// an event that is over, or gone, frees no slot for a later one before
+    /// midnight. Saved when they change.
+    fn draw(
+        &mut self,
+        from: u64,
+        lines: &[theseus_protocol::work::horizon::AgendaLine],
+        google: Option<&MirrorRead>,
+    ) {
+        let mut day = if self.day.from_ms == from {
+            self.day
+        } else {
+            Day {
+                from_ms: from,
+                ..Day::default()
+            }
+        };
+        let agenda = plan::cut_of(plan::starts_of(lines), self.max);
+        day.agenda_cut = plan::narrower(day.agenda_cut, agenda);
+        if let Some(g) = google {
+            let starts = g
+                .events
+                .iter()
+                .filter(|e| e.start_ms >= from)
+                .map(|e| e.start_ms)
+                .collect();
+            day.google_cut = plan::narrower(day.google_cut, plan::cut_of(starts, self.google_max));
+        }
+        if day != self.day {
+            self.day = day;
+            self.save();
+        }
+    }
+
+    /// When the next local day begins, as an instant, a second after it.
+    fn midnight_at(&self) -> Instant {
+        let now = self.core.kernel.now_ms();
+        let (_, next, _) = plan::week(now, &self.core.kernel.config().zone, 1);
+        Instant::now() + Duration::from_millis(next.saturating_sub(now) + 1000)
     }
 
     /// The guild is no longer one the bindings file trusts: the events made
@@ -520,7 +611,8 @@ impl Cx {
         let core = Arc::clone(&self.core);
         let names = self.names.clone();
         let lines = crate::render::leaving::copy(&core.exits, &lines.to_vec()).unwrap_or_default();
-        let mut want = plan::items(&lines, now, self.lead_ms, self.max, |l| {
+        let cap = (self.max, self.day.agenda_cut);
+        let mut want = plan::items(&lines, now, self.lead_ms, cap, |l| {
             let Some(sid) = l.session_id.as_deref() else {
                 return Shown::default();
             };
@@ -544,7 +636,7 @@ impl Cx {
                 &g.events,
                 now,
                 self.lead_ms,
-                self.google_max,
+                (self.google_max, self.day.google_cut),
                 standing,
                 mask,
             ));
@@ -631,6 +723,7 @@ impl Cx {
                     ev["entity_metadata"]["location"]
                         .as_str()
                         .unwrap_or_default(),
+                    plan::link_of(ev["description"].as_str().unwrap_or_default()),
                 ),
                 status,
             });
@@ -713,7 +806,7 @@ impl Cx {
             Op::Edit(e, i) => {
                 let mut body = json!({
                     "name": i.name,
-                    "description": plan::description(i.kind, &i.key),
+                    "description": plan::description(i.kind, &i.key, i.link.as_deref()),
                     "scheduled_end_time": stamp(i.end_ms),
                     "entity_metadata": {"location": i.location},
                 });
@@ -741,7 +834,7 @@ impl Cx {
             Op::Create(i) => {
                 let body = json!({
                     "name": i.name,
-                    "description": plan::description(i.kind, &i.key),
+                    "description": plan::description(i.kind, &i.key, i.link.as_deref()),
                     "scheduled_start_time": stamp(i.at_ms),
                     "scheduled_end_time": stamp(i.end_ms),
                     "entity_type": 3,
