@@ -1150,14 +1150,15 @@ const UNTIL_FAMILY: &[&str] = &[
 /// inside a `[[channel]]`, which is the channel's own class and trusts no
 /// guild.
 ///
-/// So the family splits in two by the `bindings` builder its rig uses, seven
+/// So the family splits in two by the `bindings` builder its rig uses, eight
 /// reachable and four not:
 ///
-/// - **Reachable (7)**: `tests_default_forum.rs` and `tests_task_channels.rs`,
+/// - **Reachable (8)**: `tests_default_forum.rs` and `tests_task_channels.rs`,
 ///   whose own builders write `private = true` beside `guild_id`; and
 ///   `tests_dm_flow_golden.rs`, `tests_forum_archive.rs`,
-///   `tests_task_home.rs`, `tests_task_owed.rs` and `tests_walk1b.rs`, which
-///   borrow the first of those and call it with `trusted = true`.
+///   `tests_notify_channel.rs`, `tests_task_home.rs`, `tests_task_owed.rs` and
+///   `tests_walk1b.rs`, which borrow the first of those and call it with
+///   `trusted = true`.
 /// - **Unreachable (4)**, `MECHANISM_UNREACHABLE` below: `tests_task_threads.rs`
 ///   (this module's own `bindings`, whose only `private` is inside
 ///   `[[channel]]`), `tests_task_react.rs` (its child, which takes it through
@@ -1256,7 +1257,7 @@ fn the_unreachable_four_are_the_family_files_that_borrow_this_modules_rig() {
         .collect();
     // Both halves counted, so an empty family cannot satisfy the bar.
     assert_eq!(MECHANISM_UNREACHABLE.len(), 4, "{MECHANISM_UNREACHABLE:?}");
-    assert_eq!(reachable.len(), 7, "{reachable:?}");
+    assert_eq!(reachable.len(), 8, "{reachable:?}");
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let read = |f: &str| std::fs::read_to_string(src.join(f)).expect("a family file");
     let mut borrowed = 0;
@@ -1299,7 +1300,7 @@ fn the_unreachable_four_are_the_family_files_that_borrow_this_modules_rig() {
         );
     }
     assert_eq!(
-        borrowed, 7,
+        borrowed, 8,
         "the scan classed {borrowed} files by their import"
     );
 }
