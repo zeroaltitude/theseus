@@ -339,10 +339,12 @@ pub(super) fn google_items(
                 };
                 let p = if p.is_empty() { NO_PLACE } else { p.as_str() };
                 // A link the mask changed is broken, and may have held a
-                // vault's value: none is shown.
+                // vault's value: none is shown. Nor is one the description
+                // has no room for: the listed event would never match.
                 let link = link
                     .as_deref()
                     .filter(|l| mask(l) == *l)
+                    .filter(|l| link_of(&description(Kind::Google, &e.key, Some(l))) == Some(*l))
                     .map(str::to_string);
                 (clip(t, NAME_MAX), clip(p, NAME_MAX), link)
             }
@@ -994,6 +996,16 @@ mod tests {
         let long = format!("https://x.example.test/{}", "e".repeat(DESC_MAX));
         let d = description(Kind::Google, "gcal-p", Some(&long));
         assert_eq!(d, "From Google Calendar.\n\ntheseus-calendar:gcal-p");
+        // And the item does not carry it, so its digest matches the listed event.
+        let got = google_items(
+            &[mirrored("gcal-p", 1_000, linked(&long))],
+            0,
+            0,
+            (10, None),
+            |_| false,
+            str::to_string,
+        );
+        assert_eq!(got[0].link, None);
     }
 
     #[test]
