@@ -886,7 +886,7 @@ async fn the_three_live_packs_are_adopted_once_after_serving() {
     let live = ["route.v19", "rerank.v1", SECURITY_PACK];
     let why = |p: &str| {
         match p {
-        "route.v19" => "decision of 2026-12-13 18:47 (issue 120): live on the owner's call against the rule written before measuring, which it missed on line 1 by one case (73 of 79 against route.v19's 74 in the same run; lines 2 to 4 held); a stall steps to the daemon's next_model_up, and a design follow-up that asks for a judgement goes to Opus",
+        "route.v19" => "decision of 2026-12-13 18:47 (issue 120): live on the owner's call against the rule written before measuring, which it missed on line 1 by one case (73 of 79 against route.v17's 74 in the same run; lines 2 to 4 held); a stall steps to the daemon's next_model_up, and a design follow-up that asks for a judgement goes to Opus",
         SECURITY_PACK => WHY_SECURITY_V6,
         _ => "decision of 2026-10-04",
     }
