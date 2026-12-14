@@ -106,12 +106,18 @@ impl Ask for Terminal {
                 .status()
                 .is_ok_and(|s| s.success())
         };
-        let hidden = stty("-echo");
-        let answer = self.line(question);
-        if hidden {
-            stty("echo");
-            eprintln!();
+        // Never read a secret with the echo on (review r2): where it cannot be turned off, nothing is asked, and the
+        // setup says to name the token by reference instead.
+        if !stty("-echo") {
+            eprintln!(
+                "The terminal's echo could not be turned off, so the token is not asked for here: give it as \
+                 --token env:NAME, file:PATH or op://<vault>/<item>/<field>."
+            );
+            return Ok(None);
         }
+        let answer = self.line(question);
+        stty("echo");
+        eprintln!();
         answer
     }
 
