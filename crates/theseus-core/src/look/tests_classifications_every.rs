@@ -189,11 +189,11 @@ async fn every_stage_takes_a_created_classification_on_a_state_its_point_builds(
             "{point:?} {builder:?}: {made}"
         );
     }
-    let nowhere = say(
-        c,
-        json!({"do": "create", "stage": "at_bedtime", "toml": text_as("heard.v1", Some("late"), 1)}),
-    );
-    assert!(nowhere.contains("\"at_bedtime\" is no stage"), "{nowhere}");
+    // A stage the loop does not have is refused as the call is read.
+    let nowhere = ask_of(&json!({"do": "create", "stage": "at_bedtime", "toml": text_as("heard.v1", Some("late"), 1)}))
+        .err()
+        .unwrap_or_default();
+    assert!(nowhere.contains("no stage \"at_bedtime\""), "{nowhere}");
     let wrong = say(
         c,
         json!({"do": "create", "stage": "watch", "toml": text_as("security.v6", Some("other"), 1)}),
