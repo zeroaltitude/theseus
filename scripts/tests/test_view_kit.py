@@ -54,8 +54,14 @@ fx = json.load(open(os.path.join(here, 'fx.json')))
 a = sys.argv
 state = a[a.index('--state-dir') + 1]
 d = os.path.dirname(state)
-json.dump(dict(os.environ), open(os.path.join(d, 'env.json'), 'w'))
-open(os.path.join(d, 'fake.pid'), 'w').write(str(os.getpid()))
+def put(name, text):  # whole or not at all: a reader never sees half a file
+    tmp = os.path.join(d, name + '.part')
+    with open(tmp, 'w') as f:
+        f.write(text)
+    os.replace(tmp, os.path.join(d, name))
+time.sleep(fx.get('daemon_delay', 0))  # a daemon slow to come up
+put('env.json', json.dumps(dict(os.environ)))
+put('fake.pid', str(os.getpid()))  # last: the stand-in CLI's `health` answers once this is here, as a daemon serves
 sys.stderr.write(fx.get('daemon_stderr', '') + '\\n')
 sys.stderr.flush()
 if fx.get('daemon') == 'exit':
@@ -83,7 +89,10 @@ def fail(code=1):
     sys.stderr.write(fx.get('cli_stderr', 'error') + '\\n')
     sys.exit(code)
 if cmd == 'health':
-    sys.exit(1 if fx.get('health') == 'never' else 0)
+    # As the real CLI: no answer until the daemon is up. Answering at once let the kit go on before the stand-in daemon
+    # had written env.json, a race seen on the ARM host (issue 130).
+    up = os.path.exists(os.path.join(os.path.dirname(sock), 'fake.pid'))
+    sys.exit(0 if up and fx.get('health') != 'never' else 1)
 if cmd == 'tty':  # whether this process has a controlling terminal, and what came on its input
     try:
         os.close(os.open('/dev/tty', os.O_RDWR))
@@ -363,6 +372,16 @@ class FakeDaemon(unittest.TestCase):
                                  {"XDG_STATE_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME",
                                   "XDG_RUNTIME_DIR"})
             self.assertTrue(env["HOME"].startswith(str((self.tmp / "o" / "daemon").resolve())))
+
+    def test_a_daemon_slow_to_come_up_is_waited_for(self):
+        """The stand-in CLI answers `health` only once its daemon is up, as the real one does, so what the kit reads
+        after the start never races the daemon's own start: a daemon a second late is still found up (issue 130)."""
+        f = fixture(True)
+        f["daemon_delay"] = 1.0
+        self.fx(f)
+        with scratch.Scratch(self.bins, self.tmp / "o", store=self.store, env=self.env) as d:
+            self.assertTrue((d.dir / "env.json").is_file())
+            self.assertTrue((d.dir / "fake.pid").is_file())
 
     def test_a_failure_before_the_spawn_removes_the_copy(self):
         with unittest.mock.patch.object(scratch.drive, "toml_dumps", side_effect=OSError(MARKERS[0])), \
