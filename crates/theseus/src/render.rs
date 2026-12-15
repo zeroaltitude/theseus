@@ -1993,6 +1993,10 @@ fn binding_line(b: &theseus_protocol::BindingStatus) -> String {
     ) + &places::places_by_guild(b)
         .map(|g| format!(" · {g}"))
         .unwrap_or_default()
+        + &b.calendar
+            .as_deref()
+            .map(|c| format!(" · calendar: {c}"))
+            .unwrap_or_default()
 }
 
 /// The push (theseus-in3), as `theseus health` says it: `push: 2 watchers ·

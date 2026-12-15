@@ -632,6 +632,11 @@ struct State {
     event_bodies: Vec<Value>,
     /// The next this-many scheduled-events writes are rate limited (429).
     events_limited: usize,
+    /// Writes refused for what they ask (`events.rs`): by the name a write
+    /// gives, the field and code Discord's `errors` names.
+    event_refusals: Vec<(String, String, String)>,
+    /// An edit to an event under way is refused (issue 129's hypothesis).
+    refuse_under_way: bool,
     /// The application's emojis (`emojis.rs`).
     emojis: emojis::Emojis,
     /// Each forum's available tags (theseus-i3do6).

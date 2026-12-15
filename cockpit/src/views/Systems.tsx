@@ -168,6 +168,7 @@ export default function Systems() {
           <Field label="in · out · edits" mono>{b.messages_in} · {b.messages_out} · {b.edits}</Field>
           <Field label="interactions · ignored · errors" mono>{b.interactions} · {b.ignored} · <span className={b.errors ? 'text-fault' : ''}>{b.errors}</span></Field>
           {b.last_error && <Field label="last error">{b.last_error}</Field>}
+          {b.calendar && <Field label="calendar"><span className="text-wait">{b.calendar}</span></Field>}
           {b.outbox && <Field label="outbox" mono>{b.outbox.pending} pending · {b.outbox.sent} sent · {b.outbox.failed} refused{b.outbox.oldest_pending_ms ? ` · oldest ${ago(b.outbox.oldest_pending_ms, now)}` : ''}</Field>}
           {b.outbox?.last_error && <Field label="outbox last error"><span className="text-wait">{b.outbox.last_error_ms ? `${ago(b.outbox.last_error_ms, now)}: ` : ''}{b.outbox.last_error}</span></Field>}
           {b.places.length > 0 && (

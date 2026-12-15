@@ -621,6 +621,12 @@ pub struct BindingStatus {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub voice: Option<voice::VoiceStatus>,
+    /// The guild calendar's trouble while it lasts (issue 129): why its last
+    /// pass stopped, or the items Discord refused, by operation, key and the
+    /// field it named. None once a pass writes all it meant to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub calendar: Option<String>,
 }
 
 /// A place Theseus lives in: a text channel or a DM, and the session behind it.

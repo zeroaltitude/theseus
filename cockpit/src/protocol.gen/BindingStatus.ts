@@ -50,4 +50,10 @@ outbox?: OutboxStatus,
 /**
  * Its voice (rows 77 and 78), when `[voice]` is on: in `voice.rs`.
  */
-voice?: VoiceStatus, };
+voice?: VoiceStatus, 
+/**
+ * The guild calendar's trouble while it lasts (issue 129): why its last
+ * pass stopped, or the items Discord refused, by operation, key and the
+ * field it named. None once a pass writes all it meant to.
+ */
+calendar?: string, };

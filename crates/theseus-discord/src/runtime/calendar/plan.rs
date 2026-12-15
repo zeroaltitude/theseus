@@ -158,12 +158,28 @@ pub(super) fn name_of(kind: Kind, title: &str, shown: bool) -> String {
     }
 }
 
-/// `s` in at most `max` characters, an ellipsis where it was cut.
+/// A text's length as Discord may count it: in UTF-16 units, so a character
+/// outside the basic plane (most emoji) counts two. Never less than its
+/// characters, so a text within it is within either count (issue 129).
+pub(super) fn len16(s: &str) -> usize {
+    s.encode_utf16().count()
+}
+
+/// `s` in at most `max` UTF-16 units ([`len16`]), an ellipsis where it was
+/// cut.
 fn clip(s: &str, max: usize) -> String {
-    if s.chars().count() <= max {
+    if len16(s) <= max {
         return s.to_string();
     }
-    let mut out: String = s.chars().take(max - 1).collect();
+    let mut out = String::new();
+    let mut n = 0;
+    for c in s.chars() {
+        if n + c.len_utf16() > max - 1 {
+            break;
+        }
+        n += c.len_utf16();
+        out.push(c);
+    }
     out.push('…');
     out
 }
@@ -178,7 +194,7 @@ pub(super) fn description(kind: Kind, key: &str, link: Option<&str>) -> String {
     };
     if let Some(l) = link {
         let full = format!("{what}\n{l}\n\n{MARK}{key}");
-        if full.chars().count() <= DESC_MAX {
+        if len16(&full) <= DESC_MAX {
             return full;
         }
     }
@@ -190,6 +206,33 @@ pub(super) fn description(kind: Kind, key: &str, link: Option<&str>) -> String {
 pub(super) fn link_of(description: &str) -> Option<&str> {
     let second = description.lines().nth(1)?;
     second.starts_with("https://").then_some(second)
+}
+
+/// Whether `key` is one the calendar makes: an agenda item's (a work id,
+/// `wak_` and hex, `#` and its occurrence) or a Google event's (`gcal-` and 24
+/// hex, `mirror::key_of`). A marker read back from the guild that is neither
+/// is not ours (anyone who may manage events may write one), and is never
+/// adopted, so no address or link in it reaches a log or health.
+pub(super) fn sound_key(key: &str) -> bool {
+    let low = |s: &str| {
+        !s.is_empty()
+            && s.bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+    };
+    if let Some(hex) = key.strip_prefix(KEY_PREFIX) {
+        return hex.len() == 24 && hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
+    }
+    let Some((id, n)) = key.split_once('#') else {
+        return false;
+    };
+    let shaped = id
+        .split_once('_')
+        .is_some_and(|(p, t)| low(p) && low(t) && p.bytes().all(|b| b.is_ascii_lowercase()));
+    shaped
+        && id.len() <= 80
+        && !n.is_empty()
+        && n.len() <= 10
+        && n.bytes().all(|b| b.is_ascii_digit())
 }
 
 /// The key a description carries.
@@ -286,21 +329,26 @@ pub(super) fn agenda_cut(
 
 /// The events the next lines call for: the soonest `max` of them that start
 /// at least `lead_ms` from `now` and no later than the day's `cut`, one to a
-/// key.
+/// key. One whose event already stands (`standing`) is still called for
+/// inside the lead, until its time: only a new one is left alone so close to
+/// it, and a standing one left out would be deleted a moment before it
+/// begins.
 pub(super) fn items(
     lines: &[AgendaLine],
     now: u64,
     lead_ms: u64,
     (max, cut): (usize, Option<u64>),
+    standing: impl Fn(&str) -> bool,
     shown: impl Fn(&AgendaLine) -> Shown,
 ) -> Vec<Item> {
     let mut out: Vec<Item> = Vec::new();
     for l in lines {
         let Some(kind) = Kind::of(l) else { continue };
-        if l.at_ms < now.saturating_add(lead_ms) || cut.is_some_and(|c| l.at_ms > c) {
+        let key = key_of(l);
+        let soon = l.at_ms < now.saturating_add(lead_ms);
+        if (soon && !(l.at_ms > now && standing(&key))) || cut.is_some_and(|c| l.at_ms > c) {
             continue;
         }
-        let key = key_of(l);
         if out.iter().any(|i| i.key == key) {
             continue;
         }
@@ -422,20 +470,40 @@ pub(super) fn settles_at(e: &Entry) -> u64 {
     }
 }
 
+/// The digest of a Busy event ([`busy_item`]'s face).
+pub(super) fn busy_face() -> String {
+    face_of(BUSY, NO_PLACE, None)
+}
+
 /// What brings `saved` to `want` at `now`, settling first, then deleting, then
 /// editing, then making at most `room` events (the guild's room, after its own
 /// events and the ones kept). A saved event whose time has passed is settled
 /// whatever the agenda says now: a snoozed reminder is a new event. A Google
-/// event under way stands until its end, and is still edited (to Busy, a new
-/// end) or deleted (cancelled, declined, moved into the past) as Google says.
+/// event under way stands until its end, and is edited only to show less:
+/// Discord began it at its start by itself (it does so for an external event)
+/// and an edit to one under way is likely refused (issue 129, the likely
+/// cause of its 400; see the module's notes). Turned to work, it is edited to
+/// Busy (and deleted when that edit is refused: `Cx::write`); given a new
+/// end, it is edited without its start, so it does not end early; cancelled,
+/// declined or moved, it is deleted (one moved ahead is made again at the next
+/// pass); a new title, place or link alone is left as it shows until its end.
+/// Nothing is made whose start has passed: Discord refuses it.
 pub(super) fn diff(saved: &[Entry], want: &[Item], now: u64, room: usize) -> Vec<Op> {
     let mut ops = Vec::new();
     let (past, kept): (Vec<&Entry>, Vec<&Entry>) = saved.iter().partition(|e| settles_at(e) <= now);
     ops.extend(past.into_iter().cloned().map(Op::Settle));
     let mut edits = Vec::new();
+    let busy = busy_face();
     for e in &kept {
         match want.iter().find(|i| i.key == e.key) {
             None => ops.push(Op::Delete((*e).clone())),
+            Some(i) if e.at_ms <= now => {
+                if i.at_ms != e.at_ms {
+                    ops.push(Op::Delete((*e).clone()));
+                } else if (i.face() == busy && e.face != busy) || i.end_ms != e.end_ms {
+                    edits.push(Op::Edit((*e).clone(), i.clone()));
+                }
+            }
             // Discord refuses a start in the past: a Google event moved there goes.
             Some(i) if is_google(&e.key) && i.at_ms != e.at_ms && i.at_ms <= now => {
                 ops.push(Op::Delete((*e).clone()));
@@ -452,7 +520,7 @@ pub(super) fn diff(saved: &[Entry], want: &[Item], now: u64, room: usize) -> Vec
     ops.extend(edits);
     let made = want
         .iter()
-        .filter(|i| !kept.iter().any(|e| e.key == i.key))
+        .filter(|i| i.at_ms > now && !kept.iter().any(|e| e.key == i.key))
         .take(room);
     ops.extend(made.cloned().map(Op::Create));
     ops
@@ -518,7 +586,7 @@ mod tests {
             line("w4", AgendaWhat::Starts, 4_000_000, "a deferred task"),
             line("w5", AgendaWhat::Expires, 5_000_000, "a watch"),
         ];
-        let got = items(&lines, 0, 0, (10, None), private);
+        let got = items(&lines, 0, 0, (10, None), |_| false, private);
         let kinds: Vec<(Kind, &str)> = got.iter().map(|i| (i.kind, i.name.as_str())).collect();
         assert_eq!(
             kinds,
@@ -538,12 +606,12 @@ mod tests {
         let lines: Vec<AgendaLine> = (0..11)
             .map(|n| line(&format!("w{n}"), AgendaWhat::Due, 1_000_000 + n * 1000, "x"))
             .collect();
-        let got = items(&lines, 0, 0, (10, None), private);
+        let got = items(&lines, 0, 0, (10, None), |_| false, private);
         assert_eq!(got.len(), 10);
         assert!(got.iter().all(|i| i.key != "w10#0"));
         // Past the lead, a start too close to now is left alone.
         let near = [line("w1", AgendaWhat::Due, 20_000, "x")];
-        assert!(items(&near, 0, 30_000, (10, None), private).is_empty());
+        assert!(items(&near, 0, 30_000, (10, None), |_| false, private).is_empty());
     }
 
     #[test]
@@ -813,6 +881,109 @@ mod tests {
     }
 
     #[test]
+    fn an_event_under_way_is_edited_only_to_busy_and_deleted_when_moved() {
+        // Under way at 10_001: Discord began it at 10_000 by itself.
+        let at = |face, start| {
+            google_items(
+                &[mirrored("gcal-r", start, face)],
+                10_001,
+                0,
+                (10, None),
+                |_| true,
+                str::to_string,
+            )
+        };
+        let before = at(open("Dinner", Some("Cafe")), 10_000);
+        let saved = [entry(&before[0], "8")];
+        // Renamed, given a new place or link: left as it shows.
+        let renamed = at(open("Supper", Some("Home")), 10_000);
+        assert_eq!(diff(&saved, &renamed, 10_001, 10), []);
+        // A new end is followed (its start is not sent), so it does not end
+        // early and is not made again at the old end with a start passed.
+        let mut longer = before[0].clone();
+        longer.end_ms += HOUR;
+        assert_eq!(
+            diff(&saved, std::slice::from_ref(&longer), 10_001, 10),
+            [Op::Edit(saved[0].clone(), longer.clone())]
+        );
+        // Were that edit refused, at the old end it is settled and never made
+        // again with its start passed.
+        let old_end = saved[0].end_ms;
+        assert_eq!(
+            diff(&saved, &[longer], old_end, 10),
+            [Op::Settle(saved[0].clone())]
+        );
+        // Moved, even ahead: deleted, so its start is not edited; a pass
+        // makes it again while it is ahead.
+        let mut later = before[0].clone();
+        later.at_ms = 50_000;
+        assert_eq!(
+            diff(&saved, &[later], 10_001, 10),
+            [Op::Delete(saved[0].clone())]
+        );
+        // Busy already, and Google now says personal: left Busy until it ends.
+        let busy = at(Face::Busy, 10_000);
+        let saved_busy = [entry(&busy[0], "9")];
+        assert_eq!(diff(&saved_busy, &before, 10_001, 10), []);
+        // Not under way yet: an edit, as before.
+        assert_eq!(
+            diff(&saved, &at(Face::Busy, 10_000), 9_999, 10),
+            [Op::Edit(
+                saved[0].clone(),
+                at(Face::Busy, 10_000)[0].clone()
+            )]
+        );
+    }
+
+    #[test]
+    fn only_a_key_the_calendar_makes_is_adopted_from_the_guild() {
+        assert!(sound_key(&theseus_core::google::mirror::key_of("abc")));
+        assert!(sound_key("wak_0193a1b2c3d4e5f60718293a4b5c6d7e#0"));
+        assert!(sound_key("exe_0193a1b2c3d4e5f6#12"));
+        for bad in [
+            "gcal-a",
+            "gcal-0123456789abcdef0123456",
+            "ana@example.test#0",
+            "https://example.test/x#0",
+            "wak_ab#",
+            "wak_ab#x",
+            "Ana_Smith#0",
+            "wak#0",
+            "",
+        ] {
+            assert!(!sound_key(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_standing_item_inside_the_lead_is_kept_until_its_time() {
+        let lines = [line("w1", AgendaWhat::Due, 20_000, "x")];
+        let standing = |k: &str| k == "w1#0";
+        // New, it is left alone so close to its time.
+        assert!(items(&lines, 0, 30_000, (10, None), |_| false, private).is_empty());
+        // Standing, it is still called for, so its event is not deleted.
+        let kept = items(&lines, 0, 30_000, (10, None), standing, private);
+        assert_eq!(kept.len(), 1);
+        assert_eq!(diff(&[entry(&kept[0], "1")], &kept, 0, 10), []);
+        // At its time it is settled, as any.
+        assert!(items(&lines, 20_000, 30_000, (10, None), standing, private).is_empty());
+    }
+
+    #[test]
+    fn a_length_is_counted_in_utf16_units() {
+        // An emoji is two units: 60 of them are 120, cut to 99 and an ellipsis.
+        let wide = "🎉".repeat(60);
+        let n = name_of(Kind::Reminder, &wide, true);
+        assert!(len16(&n) <= NAME_MAX, "{}", len16(&n));
+        assert_eq!(n.chars().count(), 50, "49 emoji and the ellipsis");
+        // Plain text is as before.
+        assert_eq!(name_of(Kind::Reminder, "stretch", true), "stretch");
+        assert_eq!(len16(&clip(&"a".repeat(150), NAME_MAX)), NAME_MAX);
+        let d = description(Kind::Run, &"🎉".repeat(600), None);
+        assert!(len16(&d) <= DESC_MAX, "{}", len16(&d));
+    }
+
+    #[test]
     fn a_google_key_is_told_from_an_agenda_key() {
         assert!(is_google("gcal-0123abcd"));
         assert!(!is_google("gcal-wake#0"));
@@ -939,13 +1110,13 @@ mod tests {
         // it fires. The day's cut follows it, and its event is edited.
         let at9 = [line("w1", AgendaWhat::Due, 9 * HOUR, "x")];
         let (cut, held) = agenda_cut(starts_of(&at9), &[], 8 * HOUR, 1);
-        let before = items(&at9, 8 * HOUR, 0, (1, cut), private);
+        let before = items(&at9, 8 * HOUR, 0, (1, cut), |_| false, private);
         assert_eq!(before.len(), 1);
         let at10 = [line("w1", AgendaWhat::Due, 10 * HOUR, "x")];
         let now = 8 * HOUR + MINUTE;
         let (cut, _) = agenda_cut(starts_of(&at10), &held, now, 1);
         assert_eq!(cut, Some(10 * HOUR));
-        let after = items(&at10, now, 0, (1, cut), private);
+        let after = items(&at10, now, 0, (1, cut), |_| false, private);
         let saved = [entry(&before[0], "1")];
         assert_eq!(
             diff(&saved, &after, now, 1),
@@ -1015,7 +1186,14 @@ mod tests {
         let lines: Vec<AgendaLine> = (1..=5)
             .map(|n| line(&format!("w{n}"), AgendaWhat::Due, n * HOUR, "x"))
             .collect();
-        let got = items(&lines, 2 * HOUR + 1, 0, (3, Some(3 * HOUR)), private);
+        let got = items(
+            &lines,
+            2 * HOUR + 1,
+            0,
+            (3, Some(3 * HOUR)),
+            |_| false,
+            private,
+        );
         assert_eq!(keys(got), ["w3#0"]);
     }
 

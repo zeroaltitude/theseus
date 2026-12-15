@@ -62,6 +62,25 @@
 //!   published figure, and its error 30038 when passed). `max_events` stays at
 //!   50 or less, the guild's own events are counted at each listing, and a
 //!   refusal is told once in health and the writes go on without it.
+//! - **A refused write** (issue 129). Discord refusing one write for what it
+//!   asked (a 400 and the like, `rest::Fail::item`) skips that item: the
+//!   pass goes on with the rest, and the next pass, at its usual pace, tries
+//!   it again. Each new refusal is told once with its operation, the item's
+//!   key (a work id and occurrence, or `gcal-` and a digest of Google's id:
+//!   never an address) and the fields Discord's `errors` named, never a
+//!   title, description, link or place. A refused edit that would have made
+//!   an event Busy deletes it instead (fail closed). A 401 or 403, a full
+//!   guild, a rate limit past its wait or no answer still end the pass, as
+//!   they say something of every write. Health's `calendar` says what is
+//!   wrong while it is, and is cleared by a pass that writes all it meant to.
+//! - **An event under way is not edited.** Discord begins an external event
+//!   at its start, and ends it at its end, by itself. The live 400 of
+//!   2026-12-14 (an `edit`, 50035, before Discord's fields were kept) is most
+//!   likely an edit to a Google event under way: a hypothesis from the code
+//!   and Discord's rules, not seen in Discord's answer. So one under way is
+//!   left as it shows until its end, deleted when moved, and edited only to
+//!   show less (turned to work: Busy, and deleted if that edit is refused,
+//!   which also tells the field Discord names) (`plan::diff`).
 //!
 //! Tests: `tests_gateway/calendar.rs` through the stand-in's scheduled-event
 //! routes; `plan.rs`'s own for the rules.
@@ -232,6 +251,10 @@ pub(super) fn ready(
         let shared = Arc::clone(shared);
         Arc::new(move |why: String| shared.board.error("calendar", None, why))
     };
+    let health: Health = {
+        let shared = Arc::clone(shared);
+        Arc::new(move |now: Option<String>| shared.board.update(|s| s.calendar = now))
+    };
     let Ok(_) = c.guild.parse::<u64>() else {
         return tell(format!("the guild {:?} is not a Discord id", c.guild));
     };
@@ -248,7 +271,8 @@ pub(super) fn ready(
         let never: Trusted = Arc::new(|| false);
         let cx = made
             .then(|| Cx::open(&shared.core, c, HashMap::new(), 0, Arc::clone(&tell), never))
-            .flatten();
+            .flatten()
+            .map(|cx| cx.with_health(health));
         if let Some(mut cx) = cx {
             let core = Arc::clone(&shared.core);
             let again = pace_of(&core).debounce;
@@ -298,12 +322,15 @@ pub(super) fn ready(
     ) else {
         return tell("off: the bot's token is not ready".into());
     };
+    let cx = cx.with_health(health);
     let core = Arc::clone(&shared.core);
     let task = tokio::spawn(run(cx, pace));
     *slot = Some(Handle { task, core });
 }
 
 type Tell = Arc<dyn Fn(String) + Send + Sync>;
+/// Sets health's `calendar`: what is wrong, or None.
+pub(crate) type Health = Arc<dyn Fn(Option<String>) + Send + Sync>;
 /// Whether the bindings file trusts the calendar's guild now.
 pub(crate) type Trusted = Arc<dyn Fn() -> bool + Send + Sync>;
 
@@ -325,8 +352,23 @@ pub(crate) struct Cx {
     /// Events in the guild that are not ours, as the last listing counted.
     foreign: usize,
     listed: bool,
+    /// The kinds of trouble told since the last pass that went through
+    /// whole: each is told once while it lasts, and again if it comes back.
     told: HashSet<&'static str>,
     tell: Tell,
+    /// The writes Discord refused at the last pass, by operation and key,
+    /// with what was told of each: a refusal told is not told again at every
+    /// pass, a different one is.
+    refused: HashMap<String, String>,
+    /// This pass's refusals of one item each (by operation and key, what was
+    /// told, and what health says of it), and why it stopped, if it did.
+    skipped: Vec<(String, String, String)>,
+    stopped: Option<String>,
+    /// This pass ended early (`refused`).
+    aborted: bool,
+    /// Health's `calendar`, and what it last said.
+    health: Option<Health>,
+    shown: Option<String>,
     /// Channel id → `#name`, for the trusted guild's bound channels.
     names: HashMap<String, String>,
     lead_ms: u64,
@@ -480,15 +522,85 @@ impl Cx {
             listed: false,
             told: HashSet::new(),
             tell,
+            refused: HashMap::new(),
+            skipped: Vec::new(),
+            stopped: None,
+            aborted: false,
+            health: None,
+            shown: None,
             names,
             lead_ms,
         })
     }
 
-    /// Tell health once per kind of trouble.
+    /// This, telling health's `calendar` what is wrong while it is.
+    pub(crate) fn with_health(mut self, health: Health) -> Self {
+        self.health = Some(health);
+        self
+    }
+
+    /// Tell health once per kind of trouble while it lasts.
     fn say(&mut self, kind: &'static str, why: String) {
         if self.told.insert(kind) {
             (self.tell)(why);
+        }
+    }
+
+    /// Discord refused this one write for what it asked: the item is
+    /// skipped, and the pass goes on. Told when it is new, or not what was
+    /// told of the item at the last pass; never faster than the passes.
+    fn skip(&mut self, what: &str, key: &str, f: &Fail, then: &str) {
+        let told = format!("{what} of {key}: {f}");
+        let at = format!("{what} {key}");
+        if self.refused.get(&at) != Some(&told) {
+            (self.tell)(format!(
+                "{told}; that item is skipped{then}, the rest of the pass went on, and the next \
+                 pass tries it again"
+            ));
+        }
+        let named = match f.named() {
+            n if n.is_empty() => format!("{} ({})", f.status, f.code),
+            n => n,
+        };
+        let note = format!("{what} {key}: {named}");
+        self.skipped.push((at, told, note));
+    }
+
+    /// Health's `calendar` after a pass: what is wrong, or nothing once a
+    /// pass went through whole (which also ends each trouble told, so it is
+    /// told again if it comes back). Small: why the pass stopped, and the
+    /// first three items refused.
+    fn after_pass(&mut self) {
+        let notes: Vec<String> = self.skipped.iter().map(|(_, _, n)| n.clone()).collect();
+        // A pass that stopped early did not visit every write: what it did
+        // not reach keeps what was told of it.
+        if !self.aborted {
+            self.refused.clear();
+        }
+        self.refused
+            .extend(self.skipped.drain(..).map(|(k, told, _)| (k, told)));
+        let items = (!notes.is_empty()).then(|| {
+            let mut s = format!(
+                "refused by Discord: {}",
+                notes[..notes.len().min(3)].join("; ")
+            );
+            if notes.len() > 3 {
+                s.push_str(&format!("; and {} more", notes.len() - 3));
+            }
+            s
+        });
+        let now = match (self.stopped.take(), items) {
+            (Some(stop), Some(items)) => Some(format!("{stop}; {items}")),
+            (a, b) => a.or(b),
+        };
+        if now.is_none() {
+            self.told.clear();
+        }
+        if now != self.shown {
+            if let Some(h) = &self.health {
+                h(now.clone());
+            }
+            self.shown = now;
         }
     }
 
@@ -515,6 +627,9 @@ impl Cx {
         if core.push.ensure(&core).await.is_err() {
             return self.earliest();
         }
+        self.skipped.clear();
+        self.stopped = None;
+        self.aborted = false;
         let zone = &core.kernel.config().zone;
         let (from, _, to) = plan::week(now, zone, self.days);
         let agenda = core.push.work_agenda(
@@ -528,6 +643,10 @@ impl Cx {
         );
         if !(self.trusted)() {
             let _ = self.take_down().await;
+            self.stopped.get_or_insert_with(|| {
+                "off: the guild is no longer trusted; its events are taken down".into()
+            });
+            self.after_pass();
             return self.earliest();
         }
         let google = match self.google_max {
@@ -536,6 +655,7 @@ impl Cx {
         };
         self.draw(from, now, &agenda.lines, google.as_ref());
         let _ = self.apply(&agenda.lines, google.as_ref(), now).await;
+        self.after_pass();
         self.earliest()
     }
 
@@ -619,6 +739,10 @@ impl Cx {
             match self.rest.delete(self.guild, &e.event_id).await {
                 Ok(()) => {}
                 Err(f) if f.gone() => {}
+                Err(f) if f.item() => {
+                    self.skip("delete", &e.key, &f, "");
+                    continue;
+                }
                 Err(f) => return self.refused("delete", &f),
             }
             self.forget(&e.key);
@@ -644,7 +768,8 @@ impl Cx {
         let names = self.names.clone();
         let lines = crate::render::leaving::copy(&core.exits, &lines.to_vec()).unwrap_or_default();
         let cap = (self.max, self.day.agenda_cut);
-        let mut want = plan::items(&lines, now, self.lead_ms, cap, |l| {
+        let stands = |k: &str| self.entries.iter().any(|e| e.key == k);
+        let mut want = plan::items(&lines, now, self.lead_ms, cap, stands, |l| {
             let Some(sid) = l.session_id.as_deref() else {
                 return Shown::default();
             };
@@ -705,19 +830,28 @@ impl Cx {
             made <= room
         });
         if held_back {
-            self.say(
-                "full",
-                format!(
-                    "the guild holds {} events and Discord allows {GUILD_EVENT_LIMIT}: the calendar \
-                     waits for room",
-                    self.foreign + self.entries.len()
-                ),
-            );
+            self.full_guild(format!(
+                "the guild holds {} events and Discord allows {GUILD_EVENT_LIMIT}: the calendar \
+                 waits for room",
+                self.foreign + self.entries.len()
+            ));
         }
+        // One write Discord refuses for what it asked skips its item alone
+        // (`write`); only a refusal of every write ends the pass.
         for op in ops {
             self.write(op).await?;
         }
         Ok(())
+    }
+
+    /// The guild has no room for another event: told once while it lasts,
+    /// and said in health.
+    fn full_guild(&mut self, why: String) {
+        self.aborted = true;
+        self.say("full", why);
+        if self.stopped.is_none() {
+            self.stopped = Some("waiting for room: the guild is full".into());
+        }
     }
 
     /// The first pass of a run (and one in six hours): the guild's events
@@ -736,7 +870,10 @@ impl Cx {
             if !(1..=2).contains(&status) {
                 continue;
             }
-            let marked = plan::marker_of(ev["description"].as_str().unwrap_or(""));
+            // Only a key the calendar makes is ours: anyone who may manage
+            // events may write a marker, and a key reaches logs and health.
+            let marked = plan::marker_of(ev["description"].as_str().unwrap_or(""))
+                .filter(|k| plan::sound_key(k));
             let at = ev["scheduled_start_time"].as_str().and_then(unstamp);
             let (Some(key), Some(at_ms)) = (marked, at) else {
                 foreign += 1;
@@ -762,7 +899,7 @@ impl Cx {
         }
         // One event to a key: the one the store names, else the first listed.
         let mut ours: Vec<Entry> = Vec::new();
-        let mut doubled: Vec<String> = Vec::new();
+        let mut doubled: Vec<(String, String)> = Vec::new();
         for e in &found {
             let named = |x: &Entry| {
                 self.entries
@@ -778,26 +915,35 @@ impl Cx {
             if keeper == Some(e.event_id.as_str()) {
                 ours.push(e.clone());
             } else {
-                doubled.push(e.event_id.clone());
+                doubled.push((e.key.clone(), e.event_id.clone()));
             }
         }
         self.foreign = foreign;
-        for id in doubled {
-            if let Err(f) = self.rest.delete(self.guild, &id).await {
-                if !f.gone() {
-                    self.refused("delete", &f)?;
+        // A doubled event whose delete is refused stays in the guild: the next
+        // pass lists it again and tries once more, and health says it.
+        let mut again = false;
+        for (key, id) in doubled {
+            match self.rest.delete(self.guild, &id).await {
+                Ok(()) => {}
+                Err(f) if f.gone() => {}
+                Err(f) if f.item() => {
+                    self.skip("delete of a doubled event", &key, &f, "");
+                    again = true;
                 }
+                Err(f) => self.refused("delete", &f)?,
             }
         }
         self.entries = ours;
-        self.listed = true;
+        self.listed = !again;
         self.save();
         Ok(())
     }
 
-    /// A refusal: the bot may not manage events, Discord is not answering, or
-    /// something else. Told once in health, except what passes.
+    /// A refusal that ends the pass: the bot may not manage events, Discord
+    /// is not answering, or something else said of every write. Told once
+    /// while it lasts, except what passes, and said in health.
     fn refused(&mut self, what: &str, f: &Fail) -> Result<(), Abort> {
+        self.aborted = true;
         if f.forbidden() {
             self.say(
                 "forbidden",
@@ -807,13 +953,27 @@ impl Cx {
                     self.guild
                 ),
             );
+            self.stopped =
+                Some("stopped: Discord refused it (403); the bot needs Manage Events".into());
             return Err(Abort);
         }
         if f.transient() {
             tracing::debug!(%f, what, "discord: the calendar will try again");
+            self.stopped = Some(format!(
+                "stopped: Discord did not answer the {what} ({}); the next pass tries again",
+                if f.status == 0 {
+                    "no answer".to_string()
+                } else {
+                    f.status.to_string()
+                }
+            ));
             return Err(Abort);
         }
         self.say("refused", format!("{what}: {f}"));
+        self.stopped = Some(format!(
+            "stopped: the {what} was refused ({} {})",
+            f.status, f.code
+        ));
         Err(Abort)
     }
 
@@ -830,6 +990,10 @@ impl Cx {
                 match self.rest.delete(self.guild, &e.event_id).await {
                     Ok(()) => {}
                     Err(f) if f.gone() => {}
+                    Err(f) if f.item() => {
+                        self.skip("delete", &e.key, &f, "");
+                        return Ok(());
+                    }
                     Err(f) => return self.refused("delete", &f),
                 }
                 self.forget(&e.key);
@@ -860,6 +1024,32 @@ impl Cx {
                         self.forget(&e.key);
                         Ok(())
                     }
+                    Err(f) if f.item() => {
+                        // An event that was to show Busy must not go on
+                        // showing more: it is deleted instead (fail closed).
+                        let busy = plan::busy_face();
+                        if i.face() != busy || e.face == busy {
+                            self.skip("edit", &e.key, &f, "");
+                            return Ok(());
+                        }
+                        self.skip(
+                            "edit",
+                            &e.key,
+                            &f,
+                            ", and its event is to be deleted instead, as it was to show Busy",
+                        );
+                        match self.rest.delete(self.guild, &e.event_id).await {
+                            Ok(()) => {}
+                            Err(g) if g.gone() => {}
+                            Err(g) if g.item() => {
+                                self.skip("delete", &e.key, &g, "");
+                                return Ok(());
+                            }
+                            Err(g) => return self.refused("delete", &g),
+                        }
+                        self.forget(&e.key);
+                        Ok(())
+                    }
                     Err(f) => self.refused("edit", &f),
                 }
             }
@@ -880,10 +1070,14 @@ impl Cx {
                         Ok(())
                     }
                     Err(f) if f.full() => {
-                        self.say(
-                            "full",
-                            format!("Discord refused a new event ({f}): the guild is full; the calendar waits for room"),
-                        );
+                        // No later create can be made: the pass ends here.
+                        self.full_guild(format!(
+                            "Discord refused a new event ({f}): the guild is full; the calendar waits for room"
+                        ));
+                        Err(Abort)
+                    }
+                    Err(f) if f.item() => {
+                        self.skip("create", &i.key, &f, "");
                         Ok(())
                     }
                     Err(f) => self.refused("create", &f),
@@ -894,7 +1088,9 @@ impl Cx {
 
     /// An event whose time has passed: active, then completed. Discord moves
     /// a status forward only, so a scheduled event is started first; an event
-    /// it will not finish is let go (it is Discord's to end).
+    /// it will not move (it began or ended it itself, or it is gone) is let go,
+    /// as it is Discord's to end. A refusal of every write (a 401 or 403, a
+    /// rate limit, no answer) ends the pass, and the event is kept.
     async fn settle(&mut self, e: Entry) -> Result<(), Abort> {
         if e.status == 1 {
             match self
@@ -903,7 +1099,7 @@ impl Cx {
                 .await
             {
                 Ok(_) => self.set_status(&e.key, 2),
-                Err(f) if f.forbidden() || f.transient() => return self.refused("settle", &f),
+                Err(f) if !(f.item() || f.gone()) => return self.refused("settle", &f),
                 Err(_) => {}
             }
         }
@@ -913,7 +1109,7 @@ impl Cx {
             .await
         {
             Ok(_) => {}
-            Err(f) if f.forbidden() || f.transient() => return self.refused("settle", &f),
+            Err(f) if !(f.item() || f.gone()) => return self.refused("settle", &f),
             Err(_) => {}
         }
         self.forget(&e.key);
