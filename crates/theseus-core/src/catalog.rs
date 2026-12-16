@@ -75,6 +75,7 @@ use theseus_protocol::Usage;
 
 use crate::config::Effort;
 
+pub mod cerebras;
 mod gpt;
 mod mythos;
 mod peak;
@@ -82,7 +83,7 @@ pub use peak::price_period_at;
 mod switch;
 pub use switch::{costs_more_to_switch, switch_cost, switch_cost_among, Switch};
 
-pub const BUILTIN_VERSION: &str = "2026-12-02.1";
+pub const BUILTIN_VERSION: &str = "2026-12-16.1";
 
 /// How a model takes (or refuses) the `thinking` request parameter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -1007,11 +1008,13 @@ fn deepseek_rows(e: &mut BTreeMap<String, CatalogEntry>) {
     );
 }
 
-/// The rows of the models other providers serve: DeepSeek's, Kimi's and OpenAI's GPT-6.2 (`gpt`'s own file).
+/// The rows of the models other providers serve: DeepSeek's, Kimi's, OpenAI's GPT-6.2 (`gpt`'s own file) and
+/// Cerebras's gpt-oss-120b (`cerebras`'s).
 fn vendor_rows(e: &mut BTreeMap<String, CatalogEntry>) {
     deepseek_rows(e);
     kimi_rows(e);
     gpt::rows(e);
+    cerebras::rows(e);
 }
 
 /// Each option model's own default effort (theseus-9f72b, design §1.4 step 5):
@@ -1424,7 +1427,10 @@ mod tests {
     #[test]
     fn builtin_rows_are_sane_and_priced() {
         let c = Catalog::builtin();
-        for (id, e) in &c.entries {
+        // Cerebras's row is a quick-reply model with a 131K window, a 40K cap and no published hit price: its own
+        // test holds it to each figure it publishes (`catalog::cerebras::tests`), and every other row to these.
+        let held = |(_, e): &(&String, &CatalogEntry)| e.provider != cerebras::PROVIDER;
+        for (id, e) in c.entries.iter().filter(held) {
             assert!(e.context_window >= 200_000, "{id}");
             assert!(e.max_output_tokens >= 64_000, "{id}");
             assert!(e.output_per_mtok >= e.input_per_mtok, "{id}");
@@ -1545,7 +1551,10 @@ mod tests {
             .filter(|(_, e)| !e.vision)
             .map(|(id, _)| id.as_str())
             .collect();
-        assert_eq!(blind, vec!["deepseek-v4-pro", "glm-5.2", "glm-5.3"]);
+        assert_eq!(
+            blind,
+            vec!["deepseek-v4-pro", "glm-5.2", "glm-5.3", "gpt-oss-120b"]
+        );
         assert!(c.get("glm-5.3-flash").unwrap().vision);
         // 1920×1080 fits Sonnet 5.5's 2,576 px: 69 × 39 tiles of 28 px.
         assert_eq!(image_tokens("claude-sonnet-5-5", 1920, 1080), 2_691);
@@ -1884,7 +1893,7 @@ mod tests {
         assert_eq!(h.bytes_per_token, TokenRates::CLAUDE);
         assert_eq!(TokenRates::of("claude-haiku-5-5"), TokenRates::CLAUDE);
         assert_eq!(image_tokens("claude-haiku-5-5", 1920, 1080), 2_691);
-        assert_eq!(c.version, "2026-12-02.1");
+        assert_eq!(c.version, "2026-12-16.1");
         // Sonnet 5.5's cache read is $0.10, the page's 0.05x of input.
         assert_eq!(
             c.get("claude-sonnet-5-5").unwrap().cache_read_per_mtok,
@@ -2050,7 +2059,7 @@ mod tests {
         let c = Catalog::builtin();
         for (id, e) in &c.entries {
             let want = match e.provider.as_str() {
-                "anthropic" | "openai" => ModelOrigin::Us,
+                "anthropic" | "openai" | "cerebras" => ModelOrigin::Us,
                 "zai" | "deepseek" | "moonshot" => ModelOrigin::Cn,
                 other => panic!("{id}: provider {other} has no origin rule"),
             };
