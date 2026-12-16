@@ -549,4 +549,11 @@ that this version went live by his decision and not by its rule. route.v17 is re
 (`packs/retired/route.v17.toml`, `pack::RETIRED`, `RETIRED_ROLLBACK` and the retired texts); its judgments still list,
 read and label. The labelled cases (VERSION 11) and the mark cases declare route.v19, and no case or label moved.
 
+## 10. route.v20: a quick-reply option on Cerebras (issue 131)
+
+**route.v20** is route.v19 with one option added, `gpt_oss` (gpt-oss-120b on Cerebras), for a quick reply in
+conversation that needs nothing but the model's own knowledge. Every other word is route.v19's, the marks and the
+step up included. It went live on landing, unmeasured: its comparison with the other options is issue 11's. The
+protocol, the model's row, the routing floor's new context fit and what is open are in `chat-completions.md`.
+
 *— written by Tabitha/Claude*

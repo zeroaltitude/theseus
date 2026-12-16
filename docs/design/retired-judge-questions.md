@@ -86,6 +86,19 @@ and its proposals are still read and answered as people's (`people::is_people`).
   people.v2 kept all 8 people (least `real` 0.61 and 0.60) and called none of the 14 a person; people.v1 kept 8 and
   called one a person in one run. The non-people's mean `real` fell from 0.31 to 0.09 (greatest 0.62 to 0.26).
 
+## route.v20 retires route.v19 (2026-12-16, issue 131)
+
+route.v20 is live on landing, the standing rule for a new compiled version, on the owner's word of 2026-12-16: include
+Cerebras, selectable by Jev on quick responses (`chat-completions.md`). route.v19 moves to `packs/retired/` byte for
+byte, is listed in `pack::RETIRED` and `pack::RETIRED_ROLLBACK` and carried in the retired texts, and its judgments
+still list, read and label.
+
+- **`route.v20`** is route.v19 with one option added, `gpt_oss` (Cerebras's gpt-oss-120b), for a quick reply that
+  needs nothing but the model's own knowledge. Every other word, option, bar and rollback rule is route.v19's. The
+  ladder adopts v20 (`WHY_ROUTE_V20`, whose reason says it was not measured before landing).
+- **The labelled cases** (VERSION 12) and the mark cases declare route.v20. No case or label moved, and none is
+  labelled `gpt_oss`: its comparison is issue 11's.
+
 ## route.v19 retires route.v17 (2026-12-13, issue 120)
 
 route.v19 is live on the owner's call of 2026-12-13, against the rule written before it was measured: it missed line 1
