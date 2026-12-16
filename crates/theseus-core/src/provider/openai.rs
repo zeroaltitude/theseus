@@ -18,6 +18,11 @@
 //! body, the events, the usage, the rate limits — is in [`wire`], which is
 //! pure and tested on its own.
 //!
+//! **Chat Completions, the third protocol (issue 131).** The same client speaks `POST /chat/completions` when the
+//! provider's `kind` is `openai_chat` ([`OpenAi::chat`]): the key, the connection, the timeouts and the errors are
+//! this file's, and the body, the path, the stream and the rate-limit headers are [`chat`]'s. Cerebras serves its
+//! models on that protocol alone.
+//!
 //! Not here, and named in theseus-bq73s's report rather than guessed at: a
 //! token counter (`/v1/responses` has no count endpoint, so
 //! [`Provider::count_tokens`] keeps the trait's refusal and `theseus census
@@ -37,6 +42,7 @@ use super::{
 };
 use crate::secrets::{Secret, SecretBoard};
 
+pub mod chat;
 mod wire;
 
 #[cfg(test)]
@@ -44,6 +50,15 @@ mod tests;
 
 /// The path the Responses API answers on, under the provider's `api_base`.
 const PATH: &str = "/responses";
+
+/// Which of OpenAI's two protocols a provider speaks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Protocol {
+    /// `POST /responses` ([`wire`]).
+    Responses,
+    /// `POST /chat/completions` ([`chat`]).
+    Chat,
+}
 
 #[derive(Clone)]
 pub struct OpenAi {
@@ -57,6 +72,7 @@ pub struct OpenAi {
     secrets: Arc<SecretBoard>,
     key_secret: String,
     timeouts: Timeouts,
+    protocol: Protocol,
 }
 
 impl OpenAi {
@@ -67,6 +83,18 @@ impl OpenAi {
         timeouts: Timeouts,
     ) -> Result<Self> {
         Self::with_pool_idle(api_base, secrets, key_secret, timeouts, POOL_IDLE)
+    }
+
+    /// The client on Chat Completions (`kind = "openai_chat"`, issue 131).
+    pub fn chat(
+        api_base: &str,
+        secrets: Arc<SecretBoard>,
+        key_secret: &str,
+        timeouts: Timeouts,
+    ) -> Result<Self> {
+        let mut c = Self::new(api_base, secrets, key_secret, timeouts)?;
+        c.protocol = Protocol::Chat;
+        Ok(c)
     }
 
     /// [`OpenAi::new`] with the pool's idle time named (a test's seam).
@@ -90,6 +118,7 @@ impl OpenAi {
             secrets,
             key_secret: key_secret.to_string(),
             timeouts,
+            protocol: Protocol::Responses,
         })
     }
 
@@ -118,7 +147,11 @@ impl OpenAi {
     }
 
     fn url(&self) -> String {
-        format!("{}{PATH}", self.api_base)
+        let path = match self.protocol {
+            Protocol::Responses => PATH,
+            Protocol::Chat => chat::PATH,
+        };
+        format!("{}{path}", self.api_base)
     }
 
     /// Open a connection unless one is warm: a `HEAD` of the responses path
@@ -157,7 +190,10 @@ impl OpenAi {
         started: Instant,
         budget: Duration,
     ) -> Result<reqwest::Response> {
-        let body = serde_json::to_vec(&wire::body(req, true))?;
+        let body = serde_json::to_vec(&match self.protocol {
+            Protocol::Responses => wire::body(req, true),
+            Protocol::Chat => chat::body(req),
+        })?;
         let post = self
             .http
             .post(self.url())
@@ -221,13 +257,21 @@ impl OpenAi {
         let mut out = ModelResponse {
             model: req.model.clone(),
             request_id,
-            rate_limit: wire::rate_limit(&headers),
+            rate_limit: match self.protocol {
+                Protocol::Responses => wire::rate_limit(&headers),
+                Protocol::Chat => chat::rate_limit(&headers),
+            },
             timing: CallTiming {
                 first_byte_ms: Some(first_byte_ms),
                 ..Default::default()
             },
             ..Default::default()
         };
+        if self.protocol == Protocol::Chat {
+            return self
+                .chat_events(resp, out, started, deadline, on_delta)
+                .await;
+        }
         let done = self
             .events(resp, &mut out, started, deadline, on_delta)
             .await?;
@@ -248,6 +292,47 @@ impl OpenAi {
         }
     }
 
+    /// The stream's next chunk, within the idle budget and the call's deadline: `None` when the stream ended. The
+    /// error phases are the Anthropic arm's, whichever protocol reads the chunks.
+    async fn next_chunk<S, T>(
+        &self,
+        stream: &mut S,
+        started: Instant,
+        deadline: Instant,
+    ) -> Result<Option<T>>
+    where
+        S: futures_util::Stream<Item = reqwest::Result<T>> + Unpin,
+    {
+        let elapsed = |s: Instant| s.elapsed().as_millis() as u64;
+        let idle = Duration::from_secs(self.timeouts.stream_idle_secs);
+        let now = Instant::now();
+        if now >= deadline {
+            return Err(ProviderError::Timeout {
+                phase: TimeoutPhase::Total,
+                elapsed_ms: elapsed(started),
+            }
+            .into());
+        }
+        let budget = idle.min(deadline - now);
+        match tokio::time::timeout(budget, stream.next()).await {
+            Ok(Some(Ok(c))) => Ok(Some(c)),
+            Ok(Some(Err(e))) => Err(super::stream_read_error(&e).into()),
+            Ok(None) => Ok(None),
+            Err(_) => {
+                let phase = if Instant::now() >= deadline {
+                    TimeoutPhase::Total
+                } else {
+                    TimeoutPhase::StreamIdle
+                };
+                Err(ProviderError::Timeout {
+                    phase,
+                    elapsed_ms: elapsed(started),
+                }
+                .into())
+            }
+        }
+    }
+
     /// The event loop: chunks to lines to events, the blocks appended in the
     /// order the far end finished them. `Ok(Some(response))` is a complete
     /// response; `Ok(None)` a stream that stopped without one.
@@ -262,37 +347,8 @@ impl OpenAi {
         let elapsed = |s: Instant| s.elapsed().as_millis() as u64;
         let mut lines = SseLines::default();
         let mut stream = resp.bytes_stream();
-        let idle = Duration::from_secs(self.timeouts.stream_idle_secs);
         let mut invalid = std::collections::BTreeMap::new();
-        loop {
-            let now = Instant::now();
-            if now >= deadline {
-                return Err(ProviderError::Timeout {
-                    phase: TimeoutPhase::Total,
-                    elapsed_ms: elapsed(started),
-                }
-                .into());
-            }
-            let budget = idle.min(deadline - now);
-            let chunk = match tokio::time::timeout(budget, stream.next()).await {
-                Ok(Some(Ok(c))) => c,
-                Ok(Some(Err(e))) => {
-                    return Err(super::stream_read_error(&e).into());
-                }
-                Ok(None) => break,
-                Err(_) => {
-                    let phase = if Instant::now() >= deadline {
-                        TimeoutPhase::Total
-                    } else {
-                        TimeoutPhase::StreamIdle
-                    };
-                    return Err(ProviderError::Timeout {
-                        phase,
-                        elapsed_ms: elapsed(started),
-                    }
-                    .into());
-                }
-            };
+        while let Some(chunk) = self.next_chunk(&mut stream, started, deadline).await? {
             lines.push(&chunk);
             while let Some(line) = lines.next_line() {
                 let Some(ev) = data_of(&line) else { continue };
@@ -326,6 +382,59 @@ impl OpenAi {
         out.invalid_tool_inputs = invalid;
         Ok(None)
     }
+
+    /// Chat Completions' event loop (issue 131): every chunk's fragments joined by [`chat::Stream`], the blocks made
+    /// once the stream has ended. A stream that never said why it ended is truncated, as on the other arms.
+    async fn chat_events(
+        &self,
+        resp: reqwest::Response,
+        mut out: ModelResponse,
+        started: Instant,
+        deadline: Instant,
+        on_delta: DeltaSink<'_>,
+    ) -> Result<ModelResponse> {
+        let elapsed = |s: Instant| s.elapsed().as_millis() as u64;
+        let mut lines = SseLines::default();
+        let mut stream = resp.bytes_stream();
+        let mut acc = chat::Stream::default();
+        while let Some(chunk) = self.next_chunk(&mut stream, started, deadline).await? {
+            lines.push(&chunk);
+            while let Some(line) = lines.next_line() {
+                let Some(ev) = data_of(&line) else { continue };
+                match acc.step(&ev, on_delta) {
+                    chat::Step::Nothing => {}
+                    chat::Step::Output => {
+                        if out.timing.first_token_ms.is_none() {
+                            out.timing.first_token_ms = Some(elapsed(started));
+                        }
+                    }
+                    chat::Step::Failed(message) => {
+                        return Err(ProviderError::Stream {
+                            kind: "response_failed".into(),
+                            message,
+                        }
+                        .into())
+                    }
+                }
+            }
+        }
+        let end = acc.settle(&mut out);
+        out.text = super::text_of(&out.content);
+        out.timing.total_ms = elapsed(started);
+        match end {
+            chat::End::Whole => Ok(out),
+            chat::End::Truncated => Err(ProviderError::Truncated {
+                elapsed_ms: out.timing.total_ms,
+            }
+            .into()),
+            chat::End::NoUsage => Err(ProviderError::Stream {
+                kind: "no_usage".into(),
+                message: "the stream ended without its usage chunk, so the call's cost is unknown"
+                    .into(),
+            }
+            .into()),
+        }
+    }
 }
 
 /// The JSON of one `data:` line, or `None` for any other line (the `event:`
@@ -342,7 +451,10 @@ fn data_of(line: &str) -> Option<serde_json::Value> {
 
 impl Provider for OpenAi {
     fn name(&self) -> &str {
-        "openai"
+        match self.protocol {
+            Protocol::Responses => "openai",
+            Protocol::Chat => "openai_chat",
+        }
     }
     fn stream_message<'a>(
         &'a self,

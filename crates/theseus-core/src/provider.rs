@@ -818,7 +818,11 @@ fn api_error_message(body: &str) -> String {
     serde_json::from_str::<Value>(body)
         .ok()
         .and_then(|v| {
-            let e = v.get("error")?;
+            // Anthropic and OpenAI nest the error; Cerebras puts its `message` and `type` at the top (issue 131).
+            let e = match v.get("error") {
+                Some(e) => e,
+                None => v.get("message").and_then(Value::as_str).map(|_| &v)?,
+            };
             let t = e.get("type").and_then(Value::as_str).unwrap_or("error");
             let m = e.get("message").and_then(Value::as_str).unwrap_or("");
             Some(format!("{t}: {m}"))

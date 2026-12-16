@@ -1224,8 +1224,9 @@ pub struct ProviderConfig {
 
 /// A provider's wire protocol. The Anthropic Messages API is the default and
 /// what every first-party and compatible endpoint speaks; OpenAI's Responses
-/// API is the second arm (theseus-bq73s), in process, translated inside the
-/// provider so the compiler renders one request shape for both.
+/// API is the second arm (theseus-bq73s), and its Chat Completions the third
+/// (issue 131), both in process, translated inside the provider so the
+/// compiler renders one request shape for all three.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ProviderKind {
@@ -1237,6 +1238,11 @@ pub enum ProviderKind {
     /// `open_ai_responses`, and the operator writes the vendor's own name.
     #[serde(rename = "openai_responses")]
     OpenAiResponses,
+    /// `POST /v1/chat/completions`, streaming (issue 131): the protocol
+    /// Cerebras and most open-weight hosts speak alone. Named as the vendor
+    /// names it, as the Responses arm is.
+    #[serde(rename = "openai_chat")]
+    OpenAiChat,
 }
 
 /// A named way of running turns: which provider, which model, how long an

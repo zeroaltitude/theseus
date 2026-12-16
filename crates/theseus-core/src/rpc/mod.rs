@@ -536,6 +536,14 @@ impl Core {
                         timeouts,
                     )?)
                 }
+                crate::config::ProviderKind::OpenAiChat => {
+                    Arc::new(crate::provider::openai::OpenAi::chat(
+                        &pc.api_base,
+                        secrets.clone(),
+                        &pc.api_key_secret,
+                        timeouts,
+                    )?)
+                }
             };
             providers.insert(name.clone(), p);
         }
