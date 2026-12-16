@@ -166,13 +166,18 @@ fn a_prompt_over_272k_pays_the_long_tier() {
 
 /// The router does not choose either GPT model by itself: no option of the router's runs one (and so no pick can
 /// reach a profile on OpenAI, nor does the switch-cost estimate, which weighs the same table, name one). A profile
-/// pins it, and the owner hands work to it.
+/// pins it, and the owner hands work to it. The one `gpt-` model an option runs is gpt-oss-120b, OpenAI's
+/// open-weight model, which Cerebras serves and OpenAI does not: the owner put it in Jev's hands for quick replies
+/// on 2026-12-16 (issue 131), and the provider check below holds that no option reaches OpenAI.
 #[test]
 fn the_router_cannot_choose_a_gpt_model() {
     let c = Catalog::builtin();
     for (option, model) in OPTIONS {
         assert!(![SOL, ASTRA].contains(&model), "{option} runs {model}");
-        assert!(!model.starts_with("gpt-"), "{option} runs {model}");
+        assert!(
+            !model.starts_with("gpt-") || model == crate::catalog::cerebras::GPT_OSS,
+            "{option} runs {model}"
+        );
         assert!(!["sol", "astra"].contains(&option), "option {option}");
         let row = c
             .get(model)
@@ -185,7 +190,8 @@ fn the_router_cannot_choose_a_gpt_model() {
 }
 
 /// No route pack offers a GPT model either: every option of every embedded pack is a model the table runs or
-/// `parent`, and none is a GPT model's id or a profile named for one.
+/// `parent`, and none is a GPT model's id or a profile named for one. `gpt_oss`, Cerebras's open-weight model (issue
+/// 131), is the one option named `gpt`, and the test above holds that it runs no model OpenAI serves.
 #[test]
 fn no_embedded_pack_offers_a_gpt_model() {
     let packs = theseus_judge::pack::embedded().as_ref().unwrap();
@@ -200,7 +206,8 @@ fn no_embedded_pack_offers_a_gpt_model() {
             for o in &q.options {
                 let id = o.id.as_str();
                 assert!(
-                    ![SOL, ASTRA, "sol", "astra"].contains(&id) && !id.starts_with("gpt"),
+                    ![SOL, ASTRA, "sol", "astra"].contains(&id)
+                        && (!id.starts_with("gpt") || id == "gpt_oss"),
                     "{}: {} offers {id}",
                     p.name(),
                     q.id

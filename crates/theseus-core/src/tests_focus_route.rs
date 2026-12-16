@@ -23,7 +23,7 @@ fn route_states(jev: &FakeJev) -> Vec<String> {
                 .as_object()
                 .map(|m| m.keys().cloned().collect())
                 .unwrap_or_default();
-            asks(&keys, "route.v19")
+            asks(&keys, "route.v20")
         })
         .map(|s| s.body["state"].to_string())
         .collect()

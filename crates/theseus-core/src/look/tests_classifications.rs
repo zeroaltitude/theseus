@@ -51,7 +51,7 @@ async fn the_stages_list_each_classification_at_its_moment_with_its_record() {
     )));
     assert!(
         before.contains(
-            "model: choice [haiku, sonnet, opus, fable, parent]; act 0.90, confirm 0.40; decides"
+            "model: choice [haiku, sonnet, opus, fable, gpt_oss, parent]; act 0.90, confirm 0.40; decides"
         ),
         "{before}"
     );

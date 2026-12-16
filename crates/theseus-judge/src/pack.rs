@@ -59,10 +59,10 @@ pub const EMBEDDED: &[(&str, &str)] = &[
     ("directive.v3", include_str!("../packs/directive.v3.toml")),
     ("categorize.v1", include_str!("../packs/categorize.v1.toml")),
     ("rerank.v1", include_str!("../packs/rerank.v1.toml")),
-    // v19 since issue 120: route.v17 (issue 119: no rule by a model's country of origin) with the stall rule reading
-    // the daemon's `next_model_up` and a design follow-up that asks for a judgement routed to Opus. It missed line 1
-    // of the rule written before measuring by one case and is live on the owner's call (2026-12-13).
-    ("route.v19", include_str!("../packs/route.v19.toml")),
+    // v20 since issue 131: route.v19 (issue 120: the stall rule reads the daemon's `next_model_up`, a design
+    // follow-up that asks for a judgement goes to Opus) with `gpt_oss`, Cerebras's gpt-oss-120b, offered for quick
+    // replies only. Live on landing, unmeasured: its comparison is issue 11's.
+    ("route.v20", include_str!("../packs/route.v20.toml")),
     ("effort.v2", include_str!("../packs/effort.v2.toml")),
     ("work.v1", include_str!("../packs/work.v1.toml")),
     ("citation.v1", include_str!("../packs/citation.v1.toml")),
@@ -136,6 +136,9 @@ pub const RETIRED: &[&str] = &[
     // the daemon's `next_model_up` and sending a design follow-up that asks for a judgement to Opus, replaces it
     // (issue 120; live on the owner's call, though it missed line 1 of its rule by one case).
     "route.v17",
+    // route.v20's text, with `gpt_oss` (Cerebras's gpt-oss-120b) offered for quick replies, replaces it (issue 131;
+    // the owner, 2026-12-16 13:50).
+    "route.v19",
     "effort.v1",
     "content.v1",
     "content.v2",
@@ -352,6 +355,18 @@ rule = "pins_per_day"      # the operator overriding Jev's model often is the cl
 count = 5
 "#,
     ),
+    (
+        "route.v19",
+        r#"[[rollback]]
+rule = "labels_per_day"
+label = "wrong model"
+count = 3
+
+[[rollback]]
+rule = "pins_per_day"      # the operator overriding Jev's model often is the clearest signal it chose wrong
+count = 5
+"#,
+    ),
     ("effort.v1", r#""#),
     ("content.v1", r#""#),
     ("content.v2", r#""#),
@@ -525,6 +540,7 @@ pub const RETIRED_TEXTS: &[(&str, &str)] = &[
     ("route.v15", include_str!("../packs/retired/route.v15.toml")),
     ("route.v16", include_str!("../packs/retired/route.v16.toml")),
     ("route.v17", include_str!("../packs/retired/route.v17.toml")),
+    ("route.v19", include_str!("../packs/retired/route.v19.toml")),
     ("effort.v1", include_str!("../packs/retired/effort.v1.toml")),
     (
         "content.v1",

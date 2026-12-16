@@ -412,13 +412,13 @@ fn the_models_options_and_the_daemons_table_are_one_list() {
     // The acting pack: rows of the table in its order (route.v14 offers no Flash, which stays the
     // operator's pin), then the one option that is not a model; `model::offered` is those rows, the
     // candidates the switch's price weighs.
-    let acting = theseus_judge::pack::by_name("route.v19").expect("route.v19");
+    let acting = theseus_judge::pack::by_name("route.v20").expect("route.v20");
     assert_eq!(model::unknown_options(&acting), Vec::<String>::new());
     let mut want: Vec<String> = model::offered(&acting)
         .iter()
         .map(|(o, _)| o.to_string())
         .collect();
-    assert_eq!(want, ["haiku", "sonnet", "opus", "fable"]);
+    assert_eq!(want, ["haiku", "sonnet", "opus", "fable", "gpt_oss"]);
     assert!(want.iter().all(|o| named.contains(o)));
     want.push(model::PARENT.to_string());
     assert_eq!(offered(&acting), want, "rows of the table, then `parent`");
@@ -642,7 +642,7 @@ fn the_guard_holds_only_the_cheap_tiers_false_economy() {
         model::warm_guard(moved.clone(), "haiku", "sonnet", &ps, Some(&on_haiku)),
         moved
     );
-    assert_eq!(model::CHEAP_TIER, ["haiku", "deepseek_flash"]);
+    assert_eq!(model::CHEAP_TIER, ["haiku", "deepseek_flash", "gpt_oss"]);
 }
 
 /// `offered` is the rows of the table a pack's `model` question names, in the table's order: route.v13's
@@ -657,6 +657,7 @@ fn a_packs_offered_options_are_rows_of_the_table() {
             ("sonnet", "claude-sonnet-5-5"),
             ("opus", "claude-opus-5-5"),
             ("fable", "claude-fable-5-2"),
+            ("gpt_oss", "gpt-oss-120b"),
         ]
     );
     let work = theseus_judge::pack::by_name("work.v1").unwrap();

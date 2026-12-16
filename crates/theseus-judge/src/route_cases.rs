@@ -79,7 +79,7 @@ use crate::state::{NoScrub, Scrub};
 pub const V10: &str = include_str!("../packs/route.v10.cases.toml");
 /// route.v16's mark cases (issue 115): `here` and `everywhere` with the focus judgment's marks, ten dev cases and the
 /// five-case holdout, measured once before route.v16 went live (`docs/design/judge-focus.md`, section 8); the file
-/// declared route.v17 since issue 119, and route.v19 since issue 120.
+/// declared route.v17 since issue 119, route.v19 since issue 120, and route.v20 since issue 131.
 pub const MARKS: &str = include_str!("../packs/route.v16.marks.cases.toml");
 
 /// The work set and the split set, as the pack's directory holds them.
@@ -111,17 +111,19 @@ const RUNGS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
 /// the provider's off-peak one. This crate cannot see the catalog, so the shape
 /// is checked here and the value itself is held to the daemon's own rule by
 /// `catalog::tests_switch`.
-const CHEAPER_MODELS: [&str; 10] = [
+const CHEAPER_MODELS: [&str; 12] = [
     "haiku",
     "sonnet",
     "opus",
     "fable",
     "deepseek_flash",
+    "gpt_oss",
     "haiku (off-peak)",
     "sonnet (off-peak)",
     "opus (off-peak)",
     "fable (off-peak)",
     "deepseek_flash (off-peak)",
+    "gpt_oss (off-peak)",
 ];
 
 /// What the owner or the design says Jev should choose.
@@ -524,6 +526,7 @@ fn read_as(written: &str, pack: &str) -> bool {
             "route.v16",
             "route.v17",
             "route.v19",
+            "route.v20",
         ],
         &["effort.v1", "effort.v2"],
     ];

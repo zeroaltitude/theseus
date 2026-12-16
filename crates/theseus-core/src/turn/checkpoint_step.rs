@@ -141,6 +141,8 @@ struct Active {
     brief: String,
     /// The last compile's estimate.
     est: u64,
+    /// The last compile's upper bound (`compiler::Estimate::upper`): what the context fit weighs (issue 131).
+    upper: u64,
     /// The universal prefix of that compile, in tokens: what the cache hold
     /// leaves out of `est` (`TurnRunner::fixed_prefix_tokens`, theseus-ataas).
     fixed: u64,
@@ -280,6 +282,7 @@ impl TurnRunner {
             plan: Self::plan_of(t),
             brief,
             est: 0,
+            upper: 0,
             fixed: 0,
             evidence: cp::Evidence::default(),
         }))
@@ -375,6 +378,7 @@ impl TurnRunner {
         a.loops
             .drain(..a.loops.len().saturating_sub(cp::LOOP_LINES));
         a.est = e.compiled.est_tokens;
+        a.upper = e.compiled.estimate.upper;
         a.fixed = self.fixed_prefix_tokens(&t.target.model, e.compiled);
         a.note_effort(&e.compiled.request, e.index);
         let window = self.cfg.routing.task_checkpoints.min_loops_between;
@@ -621,7 +625,8 @@ impl TurnRunner {
     /// for a conversation is already the inbound verdict's (the first
     /// review's B2). A task's brief's pick is its base, kept the same way.
     fn checkpoint_decision(&self, t: &Turn<'_>, a: &Active, v: &Verdict, own: &str) -> Decision {
-        let profiles = self.route_profiles();
+        // A model whose window cannot take the task's request as it stands is no pick (issue 131).
+        let profiles = self.route_profiles_for(a.upper);
         let ask = Ask {
             verdict: v,
             base: &t.target.profile,

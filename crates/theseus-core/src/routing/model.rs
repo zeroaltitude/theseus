@@ -23,7 +23,8 @@
 //!   model ([`OPTIONS`]), the profile named for the option first. Jev reaches a
 //!   model by its id, never by a profile's name.
 //! - **The floor**: a pick with no usable profile (no profile for the model, its provider or
-//!   key not ready, a model that cannot read the turn's images) is `fallback`.
+//!   key not ready, a model that cannot read the turn's images, or a request that would not fit
+//!   the model's window with the profile's output beside it, issue 131) is `fallback`.
 //! - **The cache hold** (design §1.4 step 7, the one hysteresis, money's and
 //!   not a cap): a pick that differs from the session's model, with the session
 //!   carrying `cold_switch_tokens` or more of its own context, waits one
@@ -86,13 +87,17 @@ pub const PARENT: &str = "parent";
 /// offers it again), and the catalog's switch price weighs the ones the acting
 /// pack offers ([`offered`]). A model nowhere best is not here: it is
 /// reachable only as the operator's pin. [`PARENT`] is not here either, for
-/// the opposite reason: it names no model.
-pub const OPTIONS: [(&str, &str); 5] = [
+/// the opposite reason: it names no model. `gpt_oss` (issue 131, route.v20)
+/// is Cerebras's gpt-oss-120b, for quick replies: an open-weight model on an
+/// open-weight host, which the owner put in Jev's hands on 2026-12-16;
+/// OpenAI's own models stay out (`catalog::gpt`'s tests).
+pub const OPTIONS: [(&str, &str); 6] = [
     ("haiku", "claude-haiku-5-5"),
     ("sonnet", "claude-sonnet-5-5"),
     ("opus", "claude-opus-5-5"),
     ("fable", "claude-fable-5-2"),
     ("deepseek_flash", "deepseek-flash"),
+    ("gpt_oss", crate::catalog::cerebras::GPT_OSS),
 ];
 
 /// The options of a pack's `model` question that [`OPTIONS`] does not name: a
@@ -126,8 +131,10 @@ pub fn offered(pack: &theseus_judge::Pack) -> Vec<(&'static str, &'static str)> 
 }
 
 /// The cheap tier: the options [`warm_guard`] holds back on a session whose
-/// cache is warm on another model.
-pub const CHEAP_TIER: [&str; 2] = ["haiku", "deepseek_flash"];
+/// cache is warm on another model. `gpt_oss` is one (issue 131): its cache
+/// hit has no published price and is priced as input, so a move to it from a
+/// warm cache nearly always costs more than staying, and the guard says so.
+pub const CHEAP_TIER: [&str; 3] = ["haiku", "deepseek_flash", "gpt_oss"];
 
 /// What [`warm_guard`] knows of the turn: the model the session's prompt cache
 /// is warm on, while it lives, and the whole prefix this turn's request
@@ -417,6 +424,35 @@ fn refusal(p: &Profile, a: &Ask<'_>) -> Option<Reason> {
     (p.unusable.is_some() || p.short_cost.is_none() || (a.images && !p.vision))
         .then_some(Reason::Fallback)
 }
+
+/// The profile cannot take this turn's request ([`super::Profile::unusable`]'s word, issue 131): see [`fits`].
+pub const TOO_BIG: &str = "context";
+
+/// A profile's room: the most request its model takes with the profile's output beside it, in tokens. The model's
+/// window less the output a call on the profile reserves: its `max_output_tokens` where it names one, else the
+/// model's own ceiling.
+pub fn room(e: &crate::catalog::CatalogEntry, max_output_tokens: Option<u32>) -> u64 {
+    let out = max_output_tokens.unwrap_or(e.max_output_tokens);
+    e.context_window.saturating_sub(u64::from(out))
+}
+
+/// Whether a request of `request_tokens` (its upper bound, `compiler::Estimate::upper`: the estimate and its margin)
+/// fits a profile's [`room`] (issue 131). The turn marks a profile that it does not fit [`TOO_BIG`] as it builds the
+/// profiles it routes among (`TurnRunner::route_profiles_for`), so the floor above falls back from a pick of it, as
+/// from any profile that cannot run the turn. Routing had no such check before Cerebras's 131K window: every
+/// option's window was 200K or more, and a turn past one met the provider's refusal and the compiler's ring instead.
+/// A task's brief weighs its first request and a checkpoint the task's latest; 0 (no compile weighed: the owner's
+/// correction, whose word is not refused for size) fits anywhere.
+pub fn fits(
+    e: &crate::catalog::CatalogEntry,
+    max_output_tokens: Option<u32>,
+    request_tokens: u64,
+) -> bool {
+    request_tokens <= room(e, max_output_tokens)
+}
+
+#[cfg(test)]
+mod tests_fit;
 
 /// route.v10's switch rule.
 pub fn decide(cfg: &RoutingConfig, profiles: &Profiles, a: &Ask<'_>) -> Decision {

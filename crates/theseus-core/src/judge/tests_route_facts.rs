@@ -94,11 +94,7 @@ fn only_a_pack_that_asks_model_reads_the_facts() {
     for p in theseus_judge::pack::embedded().as_ref().unwrap() {
         let has = p.questions.iter().any(|q| q.id == "model");
         assert_eq!(asks_model(p), has, "{}", p.name());
-        assert!(
-            !asks_model(p) || p.name().starts_with("route.v1"),
-            "{}",
-            p.name()
-        );
+        assert!(!asks_model(p) || p.id == "route", "{}", p.name());
     }
 }
 

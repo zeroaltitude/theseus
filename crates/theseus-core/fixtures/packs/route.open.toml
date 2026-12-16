@@ -27,6 +27,7 @@ options = [
   { id = "opus", means = "Opus 5.5 (Anthropic, US). Twice Sonnet's price. For reviewing code, a plan or an argument for mistakes. Not for programming itself." },
   { id = "fable", means = "Fable 5.2 (Anthropic, US), the most capable. Only for the hardest design or reasoning problems. Never for ordinary programming." },
   { id = "deepseek_flash", means = "DeepSeek V4.1 Flash (China-origin). The cheapest. Only for a bounded mechanical coding change on a long context. Never when the state says China-origin models are not allowed." },
+  { id = "gpt_oss", means = "gpt-oss-120b on Cerebras (US). The fastest to answer. Only for a quick reply in conversation that needs no tool, no file and no judgement." },
 ]
 
 # v5's own. Asked only when two or more personas may answer. The options are

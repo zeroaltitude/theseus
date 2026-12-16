@@ -282,6 +282,7 @@ fn the_step_up_is_code_from_the_tasks_own_model_and_only_a_reader_sees_it() {
     assert_eq!(next_model_up("claude-opus-5-5"), Some(StepUp::Fable));
     assert_eq!(next_model_up("claude-fable-5-2"), None);
     assert_eq!(next_model_up("gpt-6-astra"), None);
+    assert_eq!(next_model_up("gpt-oss-120b"), Some(StepUp::Sonnet));
     let mut f = facts();
     f.step_up();
     // The newest of task_models ran the loops: deepseek-flash, so sonnet.
@@ -299,8 +300,12 @@ fn the_step_up_is_code_from_the_tasks_own_model_and_only_a_reader_sees_it() {
     none.task_models.clear();
     none.step_up();
     assert_eq!(none.next_model_up, None);
-    // The live route version (route.v19, issue 120) reads it; route.v17, retired, never did.
-    let live = crate::pack::by_name("route.v19").unwrap();
+    // The live route version (route.v20, issue 131) reads it, as route.v19 (issue 120, retired) did; route.v17,
+    // retired, never did.
+    let live = crate::pack::by_name("route.v20").unwrap();
+    assert!(reads_next_model_up(
+        &crate::pack::retired("route.v19").unwrap()
+    ));
     assert!(reads_next_model_up(&live));
     let old = crate::pack::retired("route.v17").unwrap();
     assert!(!reads_next_model_up(&old));

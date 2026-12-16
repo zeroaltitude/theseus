@@ -42,6 +42,8 @@
 
 mod correct;
 mod fan_out_cue;
+#[cfg(test)]
+mod tests_fit;
 /// The cue's line, for the harness's block beside the message (`now_step`).
 pub(super) use fan_out_cue::LINE as FAN_OUT_LINE;
 
@@ -122,6 +124,10 @@ pub(super) struct RouteState {
     /// turn was routed fresh (issue 106, `routing::model::fresh`), and its row
     /// says `cold`.
     pub(super) cold: Option<Cold>,
+    /// The first compile's request at its upper bound (`compiler::Estimate::upper`), in tokens: what the
+    /// context fit weighs each profile against (issue 131, [`TurnRunner::route_profiles_for`]). 0 until the
+    /// first compile is decided on, which fits anywhere.
+    pub(super) request_tokens: u64,
 }
 
 /// A cold cache, as the turn read it (issue 106): how long since the session's
@@ -449,6 +455,14 @@ impl TurnRunner {
     /// provider is built, its key settled (or not on the board), and its
     /// model priced.
     pub(super) fn route_profiles(&self) -> routing::Profiles {
+        self.route_profiles_for(0)
+    }
+
+    /// [`Self::route_profiles`], each weighed against a request of `request_tokens` (issue 131): a profile whose
+    /// model's window, with the profile's output beside it, cannot take the request is unusable for it
+    /// (`routing::model::TOO_BIG`), so the floor falls back from a pick of it as from any profile that cannot run the
+    /// turn. 0 weighs nothing.
+    pub(super) fn route_profiles_for(&self, request_tokens: u64) -> routing::Profiles {
         let states = self.secrets.states();
         // A provider whose key names no item (the template's placeholder) has
         // no key, so a pick on it falls back at pick time.
@@ -474,6 +488,10 @@ impl TurnRunner {
                     Some("key")
                 } else if entry.is_none() {
                     Some("unpriced")
+                } else if entry
+                    .is_some_and(|e| !routing::model::fits(e, p.max_output_tokens, request_tokens))
+                {
+                    Some(routing::model::TOO_BIG)
                 } else {
                     None
                 };
@@ -668,6 +686,7 @@ impl TurnRunner {
             *m == t.target.model
                 && self.stay_keeps_cache(t, spec, verdict.as_ref(), compiled.est_tokens, at)
         });
+        t.route.request_tokens = compiled.estimate.upper;
         let (decision, cold) = self.decide(t, session, ask, &compiled, warm.as_deref());
         t.route.cold = cold;
         t.route.effort = verdict.as_ref().and_then(|v| {
@@ -892,7 +911,8 @@ impl TurnRunner {
     /// rule's floor, the cache hold and the warm-cache guard. `context` is the
     /// session's own, the estimate less the universal prefix
     /// ([`Self::fixed_prefix_tokens`]); `prefix` is the whole estimate, what a
-    /// switch would write cold. `warm` is the model the session's cache is warm
+    /// switch would write cold. The profiles are weighed against the turn's
+    /// request ([`Self::route_profiles_for`], issue 131). `warm` is the model the session's cache is warm
     /// on ([`Self::warm_now`]: its last reply's, while the cache lives), never
     /// read from the session record, whose target the turn's start already
     /// moved; the caller gives it only where it is the turn's own model and
@@ -925,7 +945,8 @@ impl TurnRunner {
             images: t.route.images,
         };
         let own = Self::own_base(session, t);
-        let d = routing::model::fresh(&self.cfg.routing, &self.route_profiles(), &ask, own);
+        let profiles = self.route_profiles_for(t.route.request_tokens);
+        let d = routing::model::fresh(&self.cfg.routing, &profiles, &ask, own);
         let changed = d.profile != usual.profile
             || d.switch != usual.switch
             || matches!(usual.hold, HoldNext::Set(_));
@@ -970,7 +991,7 @@ impl TurnRunner {
         (context, prefix): (u64, u64),
         warm: Option<&str>,
     ) -> Decision {
-        let profiles = self.route_profiles();
+        let profiles = self.route_profiles_for(t.route.request_tokens);
         let hold = session.routed.as_ref().and_then(|r| r.hold.clone());
         let ask = routing::Ask {
             verdict: v,
@@ -1195,13 +1216,14 @@ impl TurnRunner {
 
     /// Why a pick could not run, in the words `theseus why` prints: no model
     /// for the option, no profile that runs it, its provider without a key
-    /// (the whole message is `deepseek: no key`, never a reference), or a model
-    /// that cannot read the turn's images.
+    /// (the whole message is `deepseek: no key`, never a reference), a model
+    /// that cannot read the turn's images, or a request its window cannot take
+    /// with the profile's output beside it (issue 131).
     fn fallback_words(&self, t: &Turn<'_>, pick: &str) -> String {
         let Some(model) = routing::model::model_of(pick) else {
             return format!("no model is named {pick}");
         };
-        let profiles = self.route_profiles();
+        let profiles = self.route_profiles_for(t.route.request_tokens);
         let Some(name) = routing::model::profile_for(pick, &profiles) else {
             return format!("no profile runs {model}");
         };
@@ -1212,6 +1234,10 @@ impl TurnRunner {
                 .provider_without_key(&p.provider)
                 .unwrap_or_else(|| format!("{}: no key", p.provider)),
             Some("unpriced") => format!("{model} is not priced"),
+            Some(routing::model::TOO_BIG) => format!(
+                "{model} cannot take this request: about {} tokens, more than its window less {name}'s output",
+                crate::narrative::thousands(t.route.request_tokens)
+            ),
             _ if t.route.images && !p.vision => format!("{model} cannot read the images"),
             _ => format!("{name} cannot run it"),
         }

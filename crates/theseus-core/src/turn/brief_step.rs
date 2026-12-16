@@ -90,7 +90,8 @@ impl TurnRunner {
     /// base, not a move from its parent's model: it is kept as the session's
     /// target and routing's `from` is left empty.
     pub(super) fn decide_brief(&self, t: &Turn<'_>, v: &Verdict) -> Decision {
-        let profiles = self.route_profiles();
+        // A model whose window cannot take the brief's first request is no pick (issue 131).
+        let profiles = self.route_profiles_for(t.route.request_tokens);
         routing::decide(
             &self.cfg.routing,
             &profiles,

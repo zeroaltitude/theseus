@@ -87,7 +87,7 @@ async fn each_message_is_judged_for_focus_before_its_route_request_which_reads_i
         assert_eq!(row["pack"].as_str(), Some("focus.v1"), "{row}");
         assert_eq!(
             row["context"]["read_by"].as_str(),
-            Some("route.v19"),
+            Some("route.v20"),
             "{row}"
         );
         assert_eq!(
@@ -118,7 +118,7 @@ async fn each_message_is_judged_for_focus_before_its_route_request_which_reads_i
     // Each focus request asks focus.v1 alone, and goes before the route request of its message.
     let seen = requests(&jev);
     let route: Vec<usize> = (0..seen.len())
-        .filter(|&i| asks(&seen[i], "route.v19"))
+        .filter(|&i| asks(&seen[i], "route.v20"))
         .collect();
     let focus: Vec<usize> = (0..seen.len())
         .filter(|&i| asks(&seen[i], "focus.v1"))
@@ -208,7 +208,7 @@ async fn the_route_request_waits_for_the_focus_answer() {
         tokio::time::sleep(Duration::from_millis(300)).await;
         let held = requests(&jev);
         assert!(
-            held.iter().all(|k| !asks(k, "route.v19")),
+            held.iter().all(|k| !asks(k, "route.v20")),
             "no route request while the focus answer is held inside its bound: {held:?}"
         );
         // Released: focus.v1 answers, then the route lane asks (and is held in its turn, its state holding the
@@ -217,7 +217,7 @@ async fn the_route_request_waits_for_the_focus_answer() {
         loop {
             jev.release();
             let rows = r.core.store.scope_after("judge:focus", 0).unwrap();
-            if !rows.is_empty() && requests(&jev).iter().any(|k| asks(k, "route.v19")) {
+            if !rows.is_empty() && requests(&jev).iter().any(|k| asks(k, "route.v20")) {
                 break;
             }
             assert!(t0.elapsed() < Duration::from_secs(20));
@@ -227,7 +227,7 @@ async fn the_route_request_waits_for_the_focus_answer() {
     let (res, ()) = tokio::join!(asked, watch);
     assert_eq!(res.profile, "sonnet");
     let seen = requests(&jev);
-    let route = seen.iter().position(|k| asks(k, "route.v19")).unwrap();
+    let route = seen.iter().position(|k| asks(k, "route.v20")).unwrap();
     let focus = seen.iter().position(|k| asks(k, "focus.v1")).unwrap();
     assert!(focus < route, "{seen:?}");
 }

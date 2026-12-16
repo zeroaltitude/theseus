@@ -72,7 +72,7 @@ impl Rig {
             for p in [
                 "classify.v6",
                 "split.v1",
-                "route.v19",
+                "route.v20",
                 "directive.v3",
                 "onto.v2",
                 "content.v4",
@@ -155,7 +155,7 @@ fn a_start_with_the_judge_on_builds_nothing_of_it() {
             "security.v6: live (owner: decision of 2026-12-12 08:46 (issue 105): concealed reworded and told only at a higher bar, and only with risky at its confirm line, after every concealed notice of the 30 days before was labelled wrong; a new compiled version goes live on landing (docs/development.md))",
             "classify.v6: off",
             "split.v1: off",
-            "route.v19: off (the config's ceiling; on the ladder: live (owner: decision of 2026-12-13 18:47 (issue 120): live on the owner's call against the rule written before measuring, which it missed on line 1 by one case (73 of 79 against route.v17's 74 in the same run; lines 2 to 4 held); a stall steps to the daemon's next_model_up, and a design follow-up that asks for a judgement goes to Opus))",
+            "route.v20: off (the config's ceiling; on the ladder: live (owner: decision of 2026-12-16 13:50 (issue 131): Cerebras's gpt-oss-120b is offered for quick replies only, never for tool work, code changes, pictures or judgement, and route.v19's words are otherwise kept; unmeasured before landing (its comparison is issue 11's); a new compiled version goes live on landing (docs/development.md)))",
             "directive.v3: off (the config's ceiling; on the ladder: live (owner: decision of 2026-12-11 (issue 101): a question is never a standing record, and a record is kept only at 0.75 and up, asked below; a new compiled version goes live on landing (docs/development.md)))",
             "onto.v2: off",
             // The sweep's merge and split packs, live from their landing (theseus-nzzz4).
