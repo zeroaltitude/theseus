@@ -556,4 +556,12 @@ conversation that needs nothing but the model's own knowledge. Every other word 
 step up included. It went live on landing, unmeasured: its comparison with the other options is issue 11's. The
 protocol, the model's row, the routing floor's new context fit and what is open are in `chat-completions.md`.
 
+## 11. route.v21: the reply's shape beside the model (issue 131, part 2)
+
+**route.v21** is route.v20 with two questions asked in the same call, `tools` (`needs_tools` or `no_tools`) and
+`history` (`none`, `recent` or `much`), neither deciding the pack. The marks, the step up and every option's words are
+route.v20's. The daemon acts on the two only where they can act (this turn's own verdict, a pack that acts, each
+answer at its bar, a turn neither pinned nor steered): a quick reply is compiled small and without tools for the model
+that answers it. It went live on landing, unmeasured. `quick-replies.md` has the whole of it.
+
 *— written by Tabitha/Claude*

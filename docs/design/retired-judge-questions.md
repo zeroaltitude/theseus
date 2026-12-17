@@ -86,6 +86,19 @@ and its proposals are still read and answered as people's (`people::is_people`).
   people.v2 kept all 8 people (least `real` 0.61 and 0.60) and called none of the 14 a person; people.v1 kept 8 and
   called one a person in one run. The non-people's mean `real` fell from 0.31 to 0.09 (greatest 0.62 to 0.26).
 
+## route.v21 retires route.v20 (2026-12-16, issue 131, part 2)
+
+route.v21 is live on landing, the standing rule for a new compiled version, on the owner's design of 2026-12-16 16:20:
+Jev classifies whether a quick reply needs tools and how much history it leans on (`quick-replies.md`). route.v20 moves
+to `packs/retired/` byte for byte, is listed in `pack::RETIRED` and `pack::RETIRED_ROLLBACK` and carried in the retired
+texts, and its judgments still list, read and label.
+
+- **`route.v21`** is route.v20 with two questions added beside `model`, `tools` and `history`, neither deciding the
+  pack. Every other word, option, bar and rollback rule is route.v20's. The ladder adopts v21 (`WHY_ROUTE_V21`, whose
+  reason says it was not measured before landing). A pinned turn is asked neither.
+- **The labelled cases** (VERSION 13) and the mark cases declare route.v21, and no case or label moved. The shape's
+  twelve invented cases are a file of their own (`route.v21.shape.cases.toml`).
+
 ## route.v20 retires route.v19 (2026-12-16, issue 131)
 
 route.v20 is live on landing, the standing rule for a new compiled version, on the owner's word of 2026-12-16: include

@@ -116,7 +116,13 @@ room: the model's window less the output the profile's call reserves (`routing::
 - The template's profile caps its output at 8,192, so its room is 122,880 tokens. Without a cap, the model's 40,000
   leave 91,072.
 
-## 6. What is open
+## 6. Since: quick replies that fit, and plans (issue 131, part 2)
+
+The fit above weighed the request as compiled for the session's model. Since route.v21 it weighs the request as it
+would be compiled for the pick, under the pick's plan and working window, and a quick reply is compiled without tools.
+The model's limits are by plan (`free`, `paygo`, or one of the operator's own). `quick-replies.md` has it.
+
+## 7. What is open (as of bundle 254)
 
 - **The live measurement.** The issue asks for time to first token and total time on a few invented quick replies,
   beside Haiku. It was not taken in bundle 254: the vault's Cerebras key was refused (`401 Wrong API Key`). It runs
