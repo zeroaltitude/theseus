@@ -1,4 +1,4 @@
-# Quick replies that fit, and plan-aware limits (issue 131, part 2)
+# Quick replies that fit, and plan-aware limits (issue 131, parts 2 and 3)
 
 The owner, 2026-12-16 16:20: "The quick reply could be supplemented with jev classifications of 'requires tools',
 'involves significant history' or more as you need. I like the cerebras model sheet we maintain have an on demand
@@ -42,8 +42,8 @@ answers it:
 
 `theseus why` says "a quick reply: no tools, no history" (or "a small history") in the route row's detail.
 
-The invented cases are `packs/route.v21.shape.cases.toml`: twelve messages labelled from the options' words before any
-run. theseus-judge's `tests_route_shape` holds every label to an option of the pack's own questions, and
+The invented cases are `packs/route.v22.shape.cases.toml` (route.v21's file, which route.v22 declares): twelve
+messages labelled from the options' words before any run, and six more that label the model too (section 6). theseus-judge's `tests_route_shape` holds every label to an option of the pack's own questions, and
 `judge::quick`'s tests hold that the labels give the case's `quick`. The replay's grader (`route_cases`) grades
 deciding questions only, so no measured comparison of Jev's answers was made. That is issue 11's.
 
@@ -59,17 +59,18 @@ history is at most the quick room. A pick whose model cannot take even that fall
 The compile for the pick is the one that shrinks: the view makes its own room under the pick's window
 (`view_step::room`). So a request that fits by this measure is one the compiler sends.
 
-**The room** is the least of the model's window and three limits, less the output the profile reserves and the
+**The room** is the least of the model's window and two limits, less the output the profile reserves and the
 headroom the compiler keeps beside the reply for the turn's own calls (`view_step::CALL_HEADROOM`, 4,096), so a
 pick routing lets through is one whose view can be assembled:
 
 - `[context] working_window_tokens`, for every profile, as before;
-- **`[profiles.<name>] working_window_tokens`**, new: one profile's own working window;
-- **the plan's tokens a minute** (section 3). Cerebras counts a call's input and its whole `max_completion_tokens`
-  against its tokens a minute before the call. So that figure bounds one request as a window does.
+- **`[profiles.<name>] working_window_tokens`**, new: one profile's own working window.
 
 `TurnRunner::working_limit` is that least. The compiler's own window (`working_window`) takes the same limit, so the
 view, the fill and the overage check agree with routing.
+
+Part 2 counted **the plan's tokens a minute** in that least, as a window. Part 3 takes it out: a plan's tokens a
+minute is a bucket that refills, weighed on its own and softly (section 6).
 
 ## 3. Plans: a model's limits by the way its key is bought
 
@@ -122,13 +123,90 @@ any failure does. The provider's
 error row records the 429, and the loop's trace span records the cut (`quick_rate_limited`). Any other failure, and a
 turn that was not a quick reply moved to another model, goes on as before: the transient retry is unchanged.
 
-## 5. What is open
+## 6. Part 3: the trivial turns go to gpt_oss, at once (route.v22, 2026-12-16 22:27)
+
+The owner, 2026-12-16 22:27: trivial messages such as "hi" were going to Haiku, and he wants Cerebras to take them. Jev
+answered such a turn (route.v21, 22:26) `history = none` 0.68 and `tools = no_tools` 0.84, so the shape was right, and
+`model` haiku 0.69, gpt_oss 0.17. Two causes, one in the pack's words and one in the daemon's path.
+
+**The pack (route.v22).** route.v21's Haiku and gpt_oss options both named "a greeting, a thank-you, a remark that asks
+for nothing, a short factual answer". gpt_oss's added that a long or warm conversation costs more there than on Haiku
+or than staying, and `parent` kept light work in place on `cheaper_to_stay`. route.v22 gives those turns to gpt_oss
+alone: a greeting, a thank-you, an acknowledgement or a remark that asks for nothing, a one-line factual answer,
+explanation or definition, where the reply needs no tool and little or none of the history. Haiku keeps what needs a
+tool (a command to run and report, a reminder or a setting changed as stated), a small edit whose cause is known,
+mechanical edits, and condensing or reformatting material. The `model` instructions name the one exception to the
+`cheaper_to_stay` rule, so the two options never claim the same turn. Every other word of route.v21 is kept, and
+route.v21 is retired byte for byte. It acts on landing, unmeasured (issue 11's).
+
+**The daemon: the path a pick of gpt_oss took** (the owner's config: `plan = "free"`, profile `gpt_oss` at 2,048 of
+output; a long Discord DM on Sonnet or Haiku). Each step below kept, or could keep, a greeting off gpt_oss after Jev
+picked it:
+
+| step | before | now |
+|---|---|---|
+| the confirm bar (0.40) | gpt_oss at 0.17 was under it, so `parent` ran | the pack's words (above); nothing in code |
+| the cache hold | the session's context past `cold_switch_tokens` (30,000), so the move waited one agreeing turn, which a greeting never gets | a quick reply's pick is a **one-turn detour**: no hold (`routing::model::detour`) |
+| the warm-cache guard and `CHEAP_TIER` | gpt_oss is cheap-tier; on a warm cache the guard priced the whole prefix written cold there and stayed | a detour writes only its small request there and leaves the session's cache warm, so the guard does not weigh it |
+| `unsure_up` | only for an answer that names no model | unchanged: a sure pick of gpt_oss is no unsure answer |
+| the fit | the plan's 30,000 tokens a minute was a window (upper bound and 4,096 of headroom), at Claude's token rates | the window hard, the minute soft (below), each pick at its own model's rates |
+| the session after | a switch moved the session: its next message started on gpt_oss | a detour moves this turn alone: the session's routing record, last target and any hold stay |
+| a 429 | answered on the session's model (`quick_rate_limited`) | unchanged |
+
+`theseus why` says "a quick reply: no tools, no history, a one-turn detour: the session stays on <profile>".
+
+**A quick reply's weight** is its own small request: its compile drops its tools and all its history but the quick
+room whatever the pick's window, so the whole of that is credited, and its upper bound is what is left with the
+compiler's margin (`least_request`). A greeting on a conversation of 150,000 tokens weighs its own few thousand. The fit
+is a forecast of the pick's compile, and that compile is the judge: should it come to more than the quick model's
+window or minute after all, the detour goes back to the session's own model at once, as on a 429 (`quick_refused`),
+and the greeting is answered there, never failed. After a
+detour the newest reply is on gpt-oss-120b; the session's own model's cache still lives, so the warm and cold reads
+(`warm_now`, `cold`) read the session's own model first.
+
+**The two limits, weighed apart** (the owner, 2026-12-16 22:30: "this minute is a totally fresh minute, right? it's
+been hours"):
+
+- **The window is hard**: the request's upper bound, the profile's output and the compiler's 4,096 of headroom, as
+  before. A request past it falls back in routing (`TOO_BIG`) and fails in the compiler with the window's words.
+- **The plan's tokens a minute is soft**: a bucket that refills. The plain estimate and the output the call reserves
+  (Cerebras counts `max_completion_tokens` against it before the call), with no upper bound and no headroom
+  (`routing::model::fits_minute`). A request that fits a fresh minute is sent; one that no fresh minute could hold falls
+  back in routing (`PER_MINUTE`) and, where a turn runs there anyway (a pin), fails before any call with class
+  `plan_per_minute` (`TurnRunner::over_the_minute`). The plan's limit does not lower the compiler's window, so its
+  words never call it one.
+- **A 429** when the minute's tokens are spent: a quick reply's detour is answered on the session's own model at once;
+  any other turn retries as any rate limit does (two retries in the loop, then the driver's backoff, with one notice).
+  The notice says the plan's tokens a minute were spent and a fresh minute refills them. On the free plan a long task
+  on gpt-oss-120b meets this between its calls: it waits and goes on, or ends with that notice, never silently.
+- **The words** name the limit that bound a request, everywhere a fit is worded: `theseus why` (a fallback's words, and
+  the plan's two limits beside the route's detail), a task's brief (the same words) and a checkpoint (its row now
+  carries them where it had none), the turn's failure, and health (the plan line says "the window holds one request; the tokens a minute refill each minute").
+
+**gpt-oss-120b's own token rates** (`catalog::cerebras::RATES`), measured with three calls on the free trial's credits:
+twelve of Theseus's own tool definitions came to 2,570 tokens (5.06 bytes a token, where Claude's figure counted 5,418,
+2.1 times too many), and 6,000 bytes of the repository's Markdown to 1,565 (3.83 bytes a token, Claude's 1.16 times
+too many). The row takes 3.7 for `json` (GPT's tool-result figure: a tool's output is denser than its schema) and 3.8
+for text, both on the safe side. The fit weighs each pick as its own first compile would estimate the request (`Weight::at`): at the figures it was
+counted at, the counts stand (a provider's own count included); at another tokenizer's, from the request's bytes at
+the pick's figures with the compiler's margin, never a count made for another model and scaled. A checkpoint weighs
+a task's latest request the same way. The compiler's margin is unchanged. A tool task
+on the free plan that does not fit a minute is not cut to fit: it falls back, or fails saying why.
+
+**The cases** (Q1 to Q6 in the shape file): "hi", "thanks!", "ok" and "what time zone is Phoenix in?" are gpt_oss's;
+"List the files in my home directory." and a long mechanical rewrite are Haiku's. `turn::route_step::quick::tests_detour`
+runs each through the turn path with the owner's Cerebras settings and holds that the call lands on the labelled
+model; and the owner's case, "hi" on a long DM warm on Sonnet, lands on gpt-oss-120b while the session stays on Sonnet.
+route.v10's labelled cases are the owner's: six of them labelled `haiku` are such turns (L2, L4, L5, L10, W3, W4), and
+a replay may count a `gpt_oss` answer on them as a miss until he labels them again.
+
+## 7. What is open
 
 - **Jev's answers to the two questions are unmeasured.** Their comparison is issue 11's, with the cases file as its
   start.
-- **The rolling minute is not tracked.** The fit holds one request under the tokens a minute. It does not track what
-  earlier calls in the same minute spent: a second quick reply inside the minute can still meet a 429, which section 4
-  answers.
+- **The rolling minute is not tracked.** The fit holds one request under a fresh minute's tokens. It does not track
+  what earlier calls in the same minute spent: a second call inside the minute can still meet a 429, which section 6
+  says how each kind of turn answers.
 - **The free trial's daily cap** (a million tokens) is kept as a figure and not enforced.
 
 *— written by Tabitha/Claude*

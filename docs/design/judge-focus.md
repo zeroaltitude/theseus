@@ -564,4 +564,12 @@ route.v20's. The daemon acts on the two only where they can act (this turn's own
 answer at its bar, a turn neither pinned nor steered): a quick reply is compiled small and without tools for the model
 that answers it. It went live on landing, unmeasured. `quick-replies.md` has the whole of it.
 
+## 12. route.v22: the trivial turns are gpt_oss's (issue 131, part 3)
+
+**route.v22** is route.v21 with the trivial and quick turns (a greeting, a thank-you, an acknowledgement or a remark
+that asks for nothing, a one-line factual answer, needing no tool and little or no history) given to `gpt_oss` alone,
+where route.v21's Haiku option named them too; the `model` instructions and `parent` name the one exception to the
+`cheaper_to_stay` rule. The marks, the step up, the two shape questions and every other word are route.v21's. The
+daemon sends such a reply as a one-turn detour (`quick-replies.md`, section 6). It went live on landing, unmeasured.
+
 *— written by Tabitha/Claude*

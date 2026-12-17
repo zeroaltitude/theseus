@@ -86,6 +86,21 @@ and its proposals are still read and answered as people's (`people::is_people`).
   people.v2 kept all 8 people (least `real` 0.61 and 0.60) and called none of the 14 a person; people.v1 kept 8 and
   called one a person in one run. The non-people's mean `real` fell from 0.31 to 0.09 (greatest 0.62 to 0.26).
 
+## route.v22 retires route.v21 (2026-12-16, issue 131, part 3)
+
+route.v22 is live on landing, the standing rule for a new compiled version, on the owner's word of 2026-12-16 22:27:
+trivial messages such as "hi" were going to Haiku, and Cerebras should take them (`quick-replies.md`, section 6).
+route.v21 moves to `packs/retired/` byte for byte, is listed in `pack::RETIRED` and `pack::RETIRED_ROLLBACK` and
+carried in the retired texts, and its judgments still list, read and label.
+
+- **`route.v22`** is route.v21 with the trivial and quick turns given to `gpt_oss` alone: its option claims them, Haiku's
+  names them as gpt_oss's, `parent` keeps on `cheaper_to_stay` only light work that needs a tool or the history, and the
+  `model` instructions name that one exception to the `cheaper_to_stay` rule. Every other word, option, bar and rollback
+  rule is route.v21's. The ladder adopts v22 (`WHY_ROUTE_V22`, whose reason says it was not measured before landing).
+- **The labelled cases** (VERSION 14) and the mark cases declare route.v22, and no case or label moved; six of the
+  owner's `haiku` labels are such turns, which a replay may count as misses until he labels them again. The shape file
+  is `route.v22.shape.cases.toml`, with six cases (Q1 to Q6) that label the model too.
+
 ## route.v21 retires route.v20 (2026-12-16, issue 131, part 2)
 
 route.v21 is live on landing, the standing rule for a new compiled version, on the owner's design of 2026-12-16 16:20:

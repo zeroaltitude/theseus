@@ -120,7 +120,9 @@ room: the model's window less the output the profile's call reserves (`routing::
 
 The fit above weighed the request as compiled for the session's model. Since route.v21 it weighs the request as it
 would be compiled for the pick, under the pick's plan and working window, and a quick reply is compiled without tools.
-The model's limits are by plan (`free`, `paygo`, or one of the operator's own). `quick-replies.md` has it.
+The model's limits are by plan (`free`, `paygo`, or one of the operator's own). Since route.v22 (part 3) the window is
+weighed hard and the plan's tokens a minute soft, each pick at its own model's token rates (gpt-oss-120b's measured),
+and a quick reply's pick is a one-turn detour. `quick-replies.md` has it.
 
 ## 7. What is open (as of bundle 254)
 
