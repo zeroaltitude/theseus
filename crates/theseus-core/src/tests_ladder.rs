@@ -620,7 +620,7 @@ async fn each_adopted_rule_fires_on_its_events_and_not_on_a_near_miss() {
     type Event = fn(String) -> CanaryEvent;
     let cases: [(&str, usize, Event, &str); 4] = [
         (
-            "route.v21",
+            "route.v22",
             5,
             |day| CanaryEvent::Pinned { day },
             "pins_per_day",
@@ -883,10 +883,10 @@ async fn a_canary_judgment_records_its_arm() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_three_live_packs_are_adopted_once_after_serving() {
     let dir = tempfile::tempdir().unwrap();
-    let live = ["route.v21", "rerank.v1", SECURITY_PACK];
+    let live = ["route.v22", "rerank.v1", SECURITY_PACK];
     let why = |p: &str| {
         match p {
-        "route.v21" => "decision of 2026-12-16 16:20 (issue 131): Jev answers whether the reply needs a tool and how much history it leans on, beside the model, and a quick reply that needs neither is compiled small and without tools; route.v20's words are otherwise kept; unmeasured before landing (its comparison is issue 11's); a new compiled version goes live on landing (docs/development.md)",
+        "route.v22" => "decision of 2026-12-16 22:27 (issue 131): the trivial and quick turns (a greeting, a thank-you, a remark that asks for nothing, a one-line answer, needing no tool and little or no history) are gpt_oss's, not Haiku's, sent as a one-turn detour; route.v21's words are otherwise kept; unmeasured before landing (its comparison is issue 11's); a new compiled version goes live on landing (docs/development.md)",
         SECURITY_PACK => WHY_SECURITY_V6,
         _ => "decision of 2026-10-04",
     }

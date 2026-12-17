@@ -44,8 +44,16 @@ fn the_row_is_the_published_figures() {
     }
     assert_eq!(m.cache_min_tokens, 128);
     assert_eq!(m.origin, ModelOrigin::Us);
-    // Unmeasured: Claude's densest figures over-estimate it, the safe side for the context fit.
-    assert_eq!(m.bytes_per_token, TokenRates::CLAUDE);
+    // Measured (issue 131): its own figures, each on the safe side of what it counted (5.06 bytes a token for tool
+    // definitions, 3.83 for prose), and less dense than Claude's, which read its tool definitions twice too large.
+    assert_eq!(m.bytes_per_token, super::RATES);
+    let r = m.bytes_per_token;
+    assert!(r.json < 5.06 && r.text < 3.83, "{r:?}");
+    assert!(r.json > TokenRates::CLAUDE.json && r.text > TokenRates::CLAUDE.text);
+    // The twelve tool definitions measured: 13,003 bytes that gpt-oss-120b counted as 2,570 tokens are now read high
+    // by less than half, where Claude's figure read them 2.1 times too large.
+    let read = 13_003.0 / r.json;
+    assert!(read > 2_570.0 && read < 2_570.0 * 1.5, "{read}");
     assert!(m.output_per_mtok >= m.input_per_mtok && m.long_prompt.is_none());
 }
 

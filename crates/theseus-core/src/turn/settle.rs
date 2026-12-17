@@ -354,7 +354,9 @@ impl TurnRunner {
             Err(e) => return Err(Self::fault(t, session, e)),
         };
         t.close_books(session);
-        session.last_target = Some(Self::ran_on(&t));
+        // A quick reply's detour ran on another model for this turn alone: the session's record keeps its own
+        // (issue 131, part 3), which a continuation, a persona and a task started from it read.
+        session.last_target = Some(Self::detoured_from(&t).unwrap_or_else(|| Self::ran_on(&t)));
         let w0 = t.trace.now_us();
         // The labels the session carries once this turn's are merged in
         // (theseus-emqbm), read under the record's lock where that merge

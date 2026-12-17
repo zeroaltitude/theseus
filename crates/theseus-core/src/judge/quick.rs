@@ -1,4 +1,4 @@
-//! The reply's shape (issue 131, the owner's design of 2026-12-16 16:20): two questions route.v21 asks beside
+//! The reply's shape (issue 131, the owner's design of 2026-12-16 16:20): two questions route.v22 asks beside
 //! `model`, in the same call, "does this need tools" and "does it lean on much history". The turn acts on them
 //! (`turn::route_step::quick`): a quick reply that needs neither is compiled for the model that answers it with a
 //! small history budget and no tools, which is what lets a fast model with a small window take a quick reply from

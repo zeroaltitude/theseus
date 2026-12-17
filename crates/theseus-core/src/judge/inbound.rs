@@ -78,8 +78,9 @@ pub fn classify_reads(j: &theseus_judge::Judgment) -> bool {
 pub const OFFER_QUESTION: &str = "offer_task";
 /// ROUTE (25e), at `inbound`, in a request of its own beside the batch:
 /// live.
-/// The acting route pack: `route.v21` (issue 131, part 2: route.v20 with the reply's shape asked beside the model,
-/// `tools` and `history`, `judge::quick`; route.v20, issue 131: route.v19 with `gpt_oss`, Cerebras's gpt-oss-120b,
+/// The acting route pack: `route.v22` (issue 131, part 3: route.v21 with the trivial and quick turns given to
+/// `gpt_oss` alone; route.v21, part 2: route.v20 with the reply's shape asked beside the model, `tools` and `history`,
+/// `judge::quick`; route.v20, issue 131: route.v19 with `gpt_oss`, Cerebras's gpt-oss-120b,
 /// offered for quick replies only; route.v19, issue 120: the stall rule reads the daemon's `next_model_up`, and a design
 /// follow-up that asks for a judgement is Opus's; live on the owner's call of 2026-12-13, though it missed line 1 of the
 /// rule written before measuring by one case; route.v17, issue 119: route.v16 with no rule by a model's country of origin; route.v16,
@@ -94,7 +95,7 @@ pub const OFFER_QUESTION: &str = "offer_task";
 /// effort, and a `parent` that says an unsure answer leans up to Sonnet
 /// (`routing::model::unsure_up`). `route.v14` and earlier are retired (`pack::RETIRED`),
 /// their judgments still read, and the ladder never runs them again.
-pub const ROUTE_PACK: &str = "route.v21";
+pub const ROUTE_PACK: &str = "route.v22";
 /// DIRECTIVE (theseus-slvl.5), at `inbound`, batched with `classify.v1` and
 /// `role.v1` (no request of its own), live: asked only for the owner's own
 /// message in a place only the owner writes in (`Inbound.capture`).
@@ -212,7 +213,7 @@ impl Early {
 #[derive(Debug)]
 pub struct Answered {
     pub verdict: Option<crate::routing::Verdict>,
-    /// The reply's shape route.v21 answered beside the model (issue 131, `judge::quick`): none where the route
+    /// The reply's shape route.v22 answered beside the model (issue 131, `judge::quick`): none where the route
     /// judgment asked neither question or its answers cannot act.
     pub shape: Option<super::quick::Shape>,
     pub at: tokio::time::Instant,
@@ -1236,7 +1237,7 @@ struct Ready {
 /// untouched.
 fn unasked_when_pinned(ask: &mut Ask, pinned: bool) {
     if pinned && super::route_facts::asks_model(&ask.pack) {
-        // The reply's shape (route.v21, `judge::quick`) acts on no pinned turn either: it is not asked.
+        // The reply's shape (route.v22, `judge::quick`) acts on no pinned turn either: it is not asked.
         let shape = [super::quick::TOOLS, super::quick::HISTORY];
         ask.asked.retain(|a| {
             !matches!(a.def.as_str(), "model" | "effort") && !shape.contains(&a.def.as_str())

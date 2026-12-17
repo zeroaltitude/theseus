@@ -141,8 +141,9 @@ struct Active {
     brief: String,
     /// The last compile's estimate.
     est: u64,
-    /// The last compile's upper bound (`compiler::Estimate::upper`): what the context fit weighs (issue 131).
-    upper: u64,
+    /// The last compile's request as the context fit weighs it (issue 131): its upper bound and plain estimate, and
+    /// its bytes, so each pick weighs it at its own model's figures (`route_step::Weight`).
+    weight: super::route_step::Weight,
     /// The universal prefix of that compile, in tokens: what the cache hold
     /// leaves out of `est` (`TurnRunner::fixed_prefix_tokens`, theseus-ataas).
     fixed: u64,
@@ -282,7 +283,7 @@ impl TurnRunner {
             plan: Self::plan_of(t),
             brief,
             est: 0,
-            upper: 0,
+            weight: super::route_step::Weight::default(),
             fixed: 0,
             evidence: cp::Evidence::default(),
         }))
@@ -378,7 +379,7 @@ impl TurnRunner {
         a.loops
             .drain(..a.loops.len().saturating_sub(cp::LOOP_LINES));
         a.est = e.compiled.est_tokens;
-        a.upper = e.compiled.estimate.upper;
+        a.weight = self.weight_of(e.compiled);
         a.fixed = self.fixed_prefix_tokens(&t.target.model, e.compiled);
         a.note_effort(&e.compiled.request, e.index);
         let window = self.cfg.routing.task_checkpoints.min_loops_between;
@@ -626,7 +627,7 @@ impl TurnRunner {
     /// review's B2). A task's brief's pick is its base, kept the same way.
     fn checkpoint_decision(&self, t: &Turn<'_>, a: &Active, v: &Verdict, own: &str) -> Decision {
         // A model whose window cannot take the task's request as it stands is no pick (issue 131).
-        let profiles = self.route_profiles_for(a.upper);
+        let profiles = self.route_profiles_for(a.weight);
         let ask = Ask {
             verdict: v,
             base: &t.target.profile,
@@ -689,9 +690,39 @@ impl TurnRunner {
             }),
             injection: None,
             ran: self.ran_of(profile),
-            open: None,
+            open: self.checkpoint_open(a, v, d),
             model_probabilities: v.and_then(|v| self.judge.odds(&v.judgment)),
         });
+    }
+}
+
+impl TurnRunner {
+    /// What a checkpoint's row says of a pick the fit refused (issue 131): the limit that bound it, in the words
+    /// `theseus why` gives an inbound turn's (`too_big_words`), and never the plan's tokens a minute called a window.
+    /// None for any other decision.
+    fn checkpoint_open(
+        &self,
+        a: &Active,
+        v: Option<&Verdict>,
+        d: Option<&Decision>,
+    ) -> Option<fact::route::RouteOpen> {
+        let m = v?.model.as_ref()?;
+        if d?.reason != routing::Reason::Fallback {
+            return None;
+        }
+        let model = routing::model::model_of(&m.choice)?;
+        let profiles = self.route_profiles_for(a.weight);
+        let name = routing::model::profile_for(&m.choice, &profiles)?;
+        let why = profiles[name]
+            .unusable
+            .filter(|w| matches!(*w, routing::model::TOO_BIG | routing::model::PER_MINUTE))?;
+        Some(fact::route::RouteOpen {
+            pack: crate::judge::inbound::ROUTE_PACK.into(),
+            pick: Some(m.choice.clone()),
+            pick_confidence: Some(m.confidence),
+            block: None,
+            detail: Some(self.too_big_words(name, model, why, a.weight)),
+        })
     }
 }
 

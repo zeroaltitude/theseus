@@ -13,9 +13,8 @@
 //!   but no price is published for a hit: **a cache read is priced as input** here, the safe side, until one is
 //!   (and there is no write to pay for).
 //!
-//! **Its tokenizer is unmeasured**: Claude's figures (the densest measured) estimate its requests, so a request is
-//! over-estimated rather than under, which is the safe side for the context fit routing checks
-//! (`routing::model::refusal`). A measurement is owed with the benchmarks of issue 11.
+//! **Its tokenizer, measured** ([`RATES`], issue 131, 2026-12-16): Claude's figures read its requests about twice too
+//! large for tool definitions, so a task with the whole tool set looked too big for the free plan when it was not.
 //!
 //! **Jev may pick it for a quick reply** (route.v20's `gpt_oss`): the owner's call of 2026-12-16 for this one model,
 //! which an open-weight host serves, not OpenAI. OpenAI's own models (GPT-6.2 Sol and Astra, `gpt`'s file) stay pins
@@ -30,6 +29,19 @@ pub const GPT_OSS: &str = "gpt-oss-120b";
 
 /// The provider the row names: the `[providers.cerebras]` table (`kind = "openai_chat"`).
 pub const PROVIDER: &str = "cerebras";
+
+/// gpt-oss-120b's bytes a token (issue 131, measured live 2026-12-16 with three calls on the free trial's credits,
+/// `usage.prompt_tokens` less a one-message baseline): twelve of Theseus's own tool definitions, 13,003 bytes, came to
+/// 2,570 tokens (5.06 bytes a token; Claude's figure 2.4 counted 5,418, 2.1 times too many), and 6,000 bytes of the
+/// repository's own Markdown came to 1,565 (3.83; Claude's 3.3 counted 1,818, 1.16 times). The row takes GPT-6.2's
+/// tool-result figure for `json` (3.7, its tokenizer's family: a command's output or a file is denser than a tool's
+/// schema, and that is the class's other half), which still reads the schemas about a third high, and 3.8 for text,
+/// just under the measured prose: the safe side in both. The compiler's margin (`compiler::MARGIN_PERCENT`) is
+/// unchanged.
+pub const RATES: TokenRates = TokenRates {
+    json: 3.7,
+    text: 3.8,
+};
 
 /// The row.
 pub(super) fn rows(e: &mut BTreeMap<String, CatalogEntry>) {
@@ -62,7 +74,7 @@ pub(super) fn rows(e: &mut BTreeMap<String, CatalogEntry>) {
                      (default) or high, an automatic cache of 128-token blocks with no published hit price \
                      (priced as input)"
                 .into(),
-            bytes_per_token: TokenRates::CLAUDE,
+            bytes_per_token: RATES,
             origin: ModelOrigin::Us,
             default_effort: Some(crate::config::Effort::Medium),
             off_peak: None,

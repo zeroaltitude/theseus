@@ -116,6 +116,9 @@ impl TurnRunner {
         if let Some(f) = Self::overage(t, &compiled, i) {
             return Ok(Err(f));
         }
+        if let Some(f) = self.over_the_minute(&compiled, spec) {
+            return Ok(Err(f));
+        }
         if let Some(f) = self.admitted(t, &compiled, i)? {
             return Ok(Err(f));
         }
@@ -224,8 +227,8 @@ impl TurnRunner {
     }
 
     /// The window a request on `spec`'s model compiles against, when something lowers the catalog's: `[context]
-    /// working_window_tokens`, the profile's own `working_window_tokens`, or the plan's tokens a minute (issue 131,
-    /// [`Self::working_limit`]).
+    /// working_window_tokens` or the profile's own `working_window_tokens` (issue 131, [`Self::working_limit`]). The
+    /// plan's tokens a minute is not a window and does not lower it ([`Self::minute_limit`]).
     pub(crate) fn working_window(&self, spec: &RequestSpec) -> Option<u64> {
         let model = self.catalog.get(&spec.model).map(|e| e.context_window);
         let limit = self.working_limit(&spec.profile, &spec.model);
@@ -233,15 +236,63 @@ impl TurnRunner {
     }
 
     /// The least of what lowers a request's window on `profile` running `model` (issue 131): `[context]
-    /// working_window_tokens`, the profile's `working_window_tokens`, and the tokens a minute of the plan the model
-    /// runs under (`catalog::plans`), which bound one request as a window does where the provider counts a call's
-    /// output before it. None: nothing lowers it. Routing weighs a pick against the same
-    /// (`routing::model::room_within`), so a request that fits is one the compiler sends.
-    pub(crate) fn working_limit(&self, profile: &str, model: &str) -> Option<u64> {
+    /// working_window_tokens` and the profile's `working_window_tokens`. None: nothing lowers it. The window is a
+    /// hard limit, weighed at the request's upper bound with the compiler's headroom; routing weighs a pick against
+    /// the same (`routing::model::room_within`), so a request that fits is one the compiler sends.
+    pub(crate) fn working_limit(&self, profile: &str, _model: &str) -> Option<u64> {
         let global = self.cfg.context.working_window_tokens;
         let own = (self.cfg.all_profiles().get(profile)).and_then(|p| p.working_window_tokens);
-        let plan = (self.catalog.plan(model)).and_then(|u| u.limits.tokens_per_minute);
-        [global, own, plan].into_iter().flatten().min()
+        [global, own].into_iter().flatten().min()
+    }
+
+    /// The plan's tokens a minute for `model` (issue 131, `catalog::plans`), where its plan names one: a bucket that
+    /// refills each minute, not a window (the owner, 2026-12-16 22:30: "this minute is a totally fresh minute"). A
+    /// request whose plain estimate and reserved output fit a fresh bucket is sent; one that would not fit even a
+    /// fresh one is refused before any call ([`Self::over_the_minute`]), and a `429` when the bucket is spent is
+    /// answered as any rate limit is. Weighed soft: the plain estimate, with no upper bound and no headroom
+    /// (`routing::model::fits_minute`).
+    pub(crate) fn minute_limit(&self, model: &str) -> Option<u64> {
+        (self.catalog.plan(model)).and_then(|u| u.limits.tokens_per_minute)
+    }
+
+    /// The request passes the plan's tokens a minute even in a fresh minute (issue 131): its plain estimate and the
+    /// output the call reserves are more than the bucket holds, so no wait would let it through. The turn fails before
+    /// any call, its words naming the plan's per-minute limit and never the model's window, and nothing retries it.
+    pub(super) fn over_the_minute(
+        &self,
+        compiled: &Compiled,
+        spec: &RequestSpec,
+    ) -> Option<Failure> {
+        let tpm = self.minute_limit(&spec.model)?;
+        let (est, out) = (compiled.estimate.tokens, u64::from(spec.max_tokens));
+        if crate::routing::model::fits_minute(tpm, Some(spec.max_tokens), est) {
+            return None;
+        }
+        let plan = (self.catalog.plan(&spec.model)).map_or(String::new(), |u| {
+            format!(" ({} plan {})", u.provider, u.plan)
+        });
+        let n = crate::narrative::thousands;
+        let message = format!(
+            "{}'s request is estimated at {} tokens, with {} of output reserved: more than the plan's {} tokens a \
+             minute{plan}, so not even a fresh minute holds it. The model's window ({}) is not what bound it. Nothing \
+             was sent.",
+            spec.model,
+            n(est),
+            n(out),
+            n(tpm),
+            self.catalog
+                .get(&spec.model)
+                .map_or_else(|| "unknown".to_string(), |e| format!("{} tokens", n(e.context_window))),
+        );
+        Some(Failure {
+            class: MINUTE_CLASS.into(),
+            transient: false,
+            usage_unknown: false,
+            reason: format!("{MINUTE_CLASS}: {message}"),
+            source: anyhow::anyhow!(
+                "{message} Send something smaller, or name a model on another plan."
+            ),
+        })
     }
 
     /// The loop's compile, recorded: its `context.compiled` row and

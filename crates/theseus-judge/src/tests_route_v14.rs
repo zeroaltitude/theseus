@@ -109,13 +109,13 @@ fn route_v14s_parent_says_an_unsure_answer_leans_up_to_sonnet() {
 }
 
 /// The cases (VERSION 7) declared route.v14 and read as they did for route.v13: the same cases, labels and `must`
-/// list. VERSION 8 declared route.v15 (issue 101, part 2; VERSION 13 declares route.v21), read by route.v14 as it read VERSION 7, with the focus cases
+/// list. VERSION 8 declared route.v15 (issue 101, part 2; VERSION 13 declares route.v22), read by route.v14 as it read VERSION 7, with the focus cases
 /// added and nothing moved. W22 (the hardest design) is a `must` labelled Fable at max, W50 (unsolved after Opus tried it twice)
 /// Fable, and W42 (a design among two named indexes) Opus.
 #[test]
 fn the_cases_declare_route_v14_and_moved_no_label() {
     let s = CaseSet::parse(V10, &v14()).unwrap();
-    assert_eq!(s.pack, "route.v21");
+    assert_eq!(s.pack, "route.v22");
     let old = CaseSet::parse(V10, &v13()).unwrap();
     assert_eq!(old.cases, s.cases);
     let case = |id: &str| s.cases.iter().find(|c| c.id == id).unwrap();

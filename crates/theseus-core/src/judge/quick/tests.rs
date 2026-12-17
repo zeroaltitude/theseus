@@ -34,7 +34,7 @@ fn choice(question: &str, choice: &str, options: &[&str], confidence: f64) -> An
     }
 }
 
-/// A route.v21 judgment in `mode`, with the model, tools and history answers.
+/// A route.v22 judgment in `mode`, with the model, tools and history answers.
 fn judgment(mode: &str, tools: (&str, f64), history: (&str, f64)) -> Judgment {
     let answers = vec![
         choice("model", "gpt_oss", &["haiku", "gpt_oss", "parent"], 0.95),
@@ -42,7 +42,7 @@ fn judgment(mode: &str, tools: (&str, f64), history: (&str, f64)) -> Judgment {
         choice(HISTORY, history.0, &["none", "recent", "much"], history.1),
     ];
     serde_json::from_value(json!({
-        "id": "jdg_quick", "pack": "route.v21", "version": 21, "pack_sha256": "00",
+        "id": "jdg_quick", "pack": "route.v22", "version": 22, "pack_sha256": "00",
         "point": "inbound", "mode": mode, "model": "jev-1.13.0", "answered_by": "jev-1.13.0",
         "model_drift": false,
         "state": {"sha256": "00", "bytes": 2, "tokens": 1, "cap_tokens": 3000, "builder": "inbound",
@@ -101,11 +101,11 @@ fn a_route_pack_that_asks_neither_is_no_shape() {
     assert_eq!(shape_of(&j), None);
 }
 
-/// route.v21's invented shape cases (`packs/route.v21.shape.cases.toml`): Jev answering each case's labels, live and
+/// route.v22's invented shape cases (`packs/route.v22.shape.cases.toml`): Jev answering each case's labels, live and
 /// sure, gives the case's `quick`.
 #[test]
 fn the_shape_cases_labels_give_their_quick() {
-    const CASES: &str = include_str!("../../../../theseus-judge/packs/route.v21.shape.cases.toml");
+    const CASES: &str = include_str!("../../../../theseus-judge/packs/route.v22.shape.cases.toml");
     let file: toml::Table = toml::from_str(CASES).unwrap();
     let cases = file["case"].as_array().unwrap();
     assert!(cases.len() >= 10);

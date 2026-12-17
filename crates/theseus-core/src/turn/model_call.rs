@@ -279,16 +279,34 @@ impl TurnRunner {
                     self.plans_heard
                         .note(&self.catalog, &target.model, reported);
                 }
-                Ok(Called::Failed(Self::settle_failed(
-                    t,
-                    &action,
-                    started_ms,
-                    call_started,
-                    e,
-                    i,
-                )))
+                let mut f = Self::settle_failed(t, &action, started_ms, call_started, e, i);
+                if let Some(words) = self.minute_spent_words(&target.model, &f) {
+                    f.source = f.source.context(words);
+                }
+                Ok(Called::Failed(f))
             }
         }
+    }
+
+    /// A `429` from a model whose plan names tokens a minute (issue 131), in plain words: the plan's bucket was spent,
+    /// which a fresh minute refills, so the turn says that and is tried again as any rate limit is (a quick reply's
+    /// detour on the session's own model at once, `quick_rate_limited`; any other turn after the loop's retries, then
+    /// by the driver's backoff). A long task on a free plan meets this between its calls: it waits, it does not fail
+    /// silently. None for any other failure, or a model with no such plan.
+    pub(super) fn minute_spent_words(&self, model: &str, f: &Failure) -> Option<String> {
+        if f.class != "rate_limited" {
+            return None;
+        }
+        let plan = self.catalog.plan(model)?;
+        let tpm = plan.limits.tokens_per_minute?;
+        Some(format!(
+            "{}: {model} runs on the plan's {} tokens a minute ({} plan {}), and this minute's were spent; a fresh \
+             minute refills them, so the call is made again",
+            f.source,
+            crate::narrative::thousands(tpm),
+            plan.provider,
+            plan.plan
+        ))
     }
 
     /// The loop's call did not fit under the spend limit: ask the operator

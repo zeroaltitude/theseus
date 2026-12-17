@@ -131,7 +131,7 @@ impl JudgeService {
         let mode = self.ask_mode(&pack.name(), &mut context);
         let mut ask = Ask::new(pack, &state, mode, context);
         ask.id = Some(id);
-        // A job's pick reads the model alone: the reply's shape (route.v21, `judge::quick`) is not asked of it.
+        // A job's pick reads the model alone: the reply's shape (route.v22, `judge::quick`) is not asked of it.
         let shape = [super::quick::TOOLS, super::quick::HISTORY];
         ask.asked.retain(|a| !shape.contains(&a.def.as_str()));
         let need = built

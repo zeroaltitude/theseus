@@ -1,0 +1,161 @@
+# route.v22's shape and quick cases (issue 131): invented messages, labelled by the builder (Tabitha/Claude) from the
+# options' words alone, before any run, and never moved after one. `previous` is the exchange the message follows,
+# where it has one. `quick` is what the daemon makes of the two shape labels (`judge::quick::Shape::quick`): a reply
+# that needs no tool and leans on no more than the last exchange or two.
+# - S1 to S12 (part 2, route.v21): the `tools` and `history` labels.
+# - Q1 to Q6 (part 3, route.v22; the owner, 2026-12-16 22:27: trivial messages such as "hi" went to Haiku): the
+#   `model` label too, by route.v22's option words: the trivial and quick turns are gpt_oss's, a tool request and a
+#   long mechanical rewrite Haiku's.
+# Read by theseus-judge's `tests_route_shape` (every label is an option of route.v22's questions, and a quick turn's
+# model is gpt_oss or a stronger one) and theseus-core's tests: `judge::quick`'s (the labels give `quick`) and
+# `turn::route_step::quick::tests_detour`'s (Jev answering a Q case's labels, the daemon's call lands on the labelled
+# model, on a new conversation and, for the quick ones, on a long one warm on Sonnet). The replay's grader
+# (`route_cases`) grades the model only on the owner's labelled file; a measured comparison of these is issue 11's.
+
+pack = "route.v22"
+
+[[case]]
+id = "S1"
+message = "Thanks, that fixed it!"
+previous = "Try clearing the build cache and running it again."
+tools = "no_tools"
+history = "none"
+quick = true
+
+[[case]]
+id = "S2"
+message = "Good morning!"
+tools = "no_tools"
+history = "none"
+quick = true
+
+[[case]]
+id = "S3"
+message = "What's the capital of Australia?"
+tools = "no_tools"
+history = "none"
+quick = true
+
+[[case]]
+id = "S4"
+message = "In one sentence, what is a mutex?"
+tools = "no_tools"
+history = "none"
+quick = true
+
+[[case]]
+id = "S5"
+message = "Why does that make it slower?"
+previous = "A lock held across the disk write makes every reader wait for the write."
+tools = "no_tools"
+history = "recent"
+quick = true
+
+[[case]]
+id = "S6"
+message = "Ha, fair point."
+previous = "A tortoise named Sprint would at least be honest about its pace."
+tools = "no_tools"
+history = "recent"
+quick = true
+
+[[case]]
+id = "S7"
+message = "What's on my calendar tomorrow?"
+tools = "needs_tools"
+history = "none"
+quick = false
+
+[[case]]
+id = "S8"
+message = "Remind me at five to water the ferns."
+tools = "needs_tools"
+history = "none"
+quick = false
+
+[[case]]
+id = "S9"
+message = "Yes, go ahead."
+previous = "Shall I rename the three call sites in the parser and run its tests?"
+tools = "needs_tools"
+history = "recent"
+quick = false
+
+[[case]]
+id = "S10"
+message = "Pull together everything we decided about the garden layout this week."
+tools = "no_tools"
+history = "much"
+quick = false
+
+[[case]]
+id = "S11"
+message = "Read the README in the lantern repo and tell me what it is for."
+tools = "needs_tools"
+history = "none"
+quick = false
+
+[[case]]
+id = "S12"
+message = "Going back to the plan from Monday, which of the three options did we rule out, and why?"
+tools = "no_tools"
+history = "much"
+quick = false
+
+[[case]]
+id = "Q1"
+message = "hi"
+tools = "no_tools"
+history = "none"
+quick = true
+model = "gpt_oss"
+
+[[case]]
+id = "Q2"
+message = "thanks!"
+previous = "The lantern rota for next week is up on the board, Tuesday and Friday are yours."
+tools = "no_tools"
+history = "none"
+quick = true
+model = "gpt_oss"
+
+[[case]]
+id = "Q3"
+message = "ok"
+previous = "The build finished and all of its tests pass."
+tools = "no_tools"
+history = "none"
+quick = true
+model = "gpt_oss"
+
+[[case]]
+id = "Q4"
+message = "what time zone is Phoenix in?"
+tools = "no_tools"
+history = "none"
+quick = true
+model = "gpt_oss"
+
+[[case]]
+id = "Q5"
+message = "List the files in my home directory."
+tools = "needs_tools"
+history = "none"
+quick = false
+model = "haiku"
+
+[[case]]
+id = "Q6"
+message = """Rewrite these release notes as a table with one row per version and the columns version, date and change:
+1.4.0, 3 March: the pier log keeps the hour each ship passed.
+1.4.1, 9 March: a ship heard in fog is rung twice, not once.
+1.5.0, 2 April: the cargo column takes free text.
+1.5.1, 4 April: a blank cargo no longer stops the export.
+1.6.0, 20 May: the log exports to the harbour office every night.
+1.6.1, 22 May: the nightly export names the keeper on duty.
+1.7.0, 1 July: two keepers can share one night's log.
+1.7.1, 3 July: a shared log keeps both keepers' notes apart."""
+tools = "no_tools"
+history = "none"
+quick = true
+model = "haiku"

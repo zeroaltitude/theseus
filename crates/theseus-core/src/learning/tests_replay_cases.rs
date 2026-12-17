@@ -78,10 +78,10 @@ async fn a_jev_that_answers_every_label_meets_the_bar() {
     let jev = FakeJev::start().unwrap();
     let r = cases_rig(&jev);
     let c = &r.core;
-    script(&jev, "route.v21", V10, "model", &nothing);
+    script(&jev, "route.v22", V10, "model", &nothing);
     let out: JudgeReplayResult = c.judge_replay(params(), "cli").await.unwrap();
     // No candidate was named: the file's own pack was asked.
-    assert_eq!(out.candidate, "route.v21");
+    assert_eq!(out.candidate, "route.v22");
     assert_eq!(
         (out.set.as_str(), out.judgments, out.called),
         ("cases", 79, 79)
@@ -184,7 +184,7 @@ async fn a_wrong_must_case_is_shown_with_jevs_option_and_confidence_and_the_must
     let r = cases_rig(&jev);
     // W26 (CVE triage, `must`, Opus since route.v13) goes to Fable at 0.71, and W8 (`must`, Opus since
     // route.v13) to Sonnet; W27 (biology) is under the confirm bar.
-    script(&jev, "route.v21", V10, "model", &|id| match id {
+    script(&jev, "route.v22", V10, "model", &|id| match id {
         "W26" => Some(("fable", 0.71)),
         "W8" => Some(("sonnet", 0.9)),
         "W27" => Some(("sonnet", 0.55)),
@@ -229,7 +229,7 @@ async fn a_wrong_must_case_is_shown_with_jevs_option_and_confidence_and_the_must
 async fn a_pick_under_the_confirm_bar_is_graded_as_its_questions_no_match() {
     let jev = FakeJev::start().unwrap();
     let r = cases_rig(&jev);
-    script(&jev, "route.v21", V10, "model", &|id| match id {
+    script(&jev, "route.v22", V10, "model", &|id| match id {
         // W18 wants opus: a right opus under the bar runs `parent`, the model the
         // turn is already on, so it is a miss.
         "W18" => Some(("opus", 0.35)),
@@ -267,7 +267,7 @@ async fn a_pick_under_the_confirm_bar_is_graded_as_its_questions_no_match() {
     );
     // The graded answer is the pack's declared default, not a value that merely agrees with it.
     assert_eq!(
-        declared("route.v21", "model").as_deref(),
+        declared("route.v22", "model").as_deref(),
         Some(w18.model.got.as_str())
     );
     assert!(!w18.model.agrees && w18.model.raw_agrees);
@@ -335,7 +335,7 @@ async fn a_pick_under_the_confirm_bar_is_graded_as_its_questions_no_match() {
 /// at 0.33, as route.v12 answered it) stays on Sonnet, its label, so the must is met.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_replay_stays_where_decide_stays() {
-    let (set, _) = set_of("route.v21", V10);
+    let (set, _) = set_of("route.v22", V10);
     let not_sonnet: Vec<(&str, Option<&str>)> = (set.cases.iter())
         .map(|c| (c.id.as_str(), super::replay_cases::stays(c)))
         .filter(|(_, s)| *s != Some("sonnet"))
@@ -360,7 +360,7 @@ async fn the_replay_stays_where_decide_stays() {
     );
     let jev = FakeJev::start().unwrap();
     let r = cases_rig(&jev);
-    script(&jev, "route.v21", V10, "model", &|id| match id {
+    script(&jev, "route.v22", V10, "model", &|id| match id {
         "W15" => Some(("sonnet", 0.33)),
         _ => None,
     });
@@ -425,7 +425,7 @@ async fn the_refusals_send_nothing() {
         .await
         .unwrap_err()
         .to_string();
-    assert!(e.contains("wired") || e.contains("route.v21"), "{e}");
+    assert!(e.contains("wired") || e.contains("route.v22"), "{e}");
     // A broken file is refused with the loader's words.
     let e = c
         .judge_replay(
@@ -464,12 +464,12 @@ async fn an_embedded_pack_is_replayed_by_its_cases_and_counted() {
     let jev = FakeJev::start().unwrap();
     let r = cases_rig(&jev);
     let c = &r.core;
-    script(&jev, "route.v21", V10, "model", &nothing);
+    script(&jev, "route.v22", V10, "model", &nothing);
     let out = c.judge_replay(params(), "cli").await.unwrap();
     // The positive counts, not only an Ok: a run that graded nothing is no pass.
     assert_eq!(
         (out.candidate.as_str(), out.judgments, out.called),
-        ("route.v21", 79, 79)
+        ("route.v22", 79, 79)
     );
     let cases = out.cases.expect("a cases replay's numbers");
     assert_eq!((cases.cases.len(), cases.answered), (79, 79));
@@ -521,9 +521,9 @@ async fn a_text_that_takes_an_embedded_versions_name_is_refused_with_cases_wired
     let c = &r.core;
     let (_, embedded) = theseus_judge::pack::EMBEDDED
         .iter()
-        .find(|(n, _)| *n == "route.v21")
-        .expect("route.v21 is embedded");
-    let posing = format!("{embedded}\n# an edited text under route.v21's name\n");
+        .find(|(n, _)| *n == "route.v22")
+        .expect("route.v22 is embedded");
+    let posing = format!("{embedded}\n# an edited text under route.v22's name\n");
     let e = c
         .judge_replay(
             JudgeReplayParams {
@@ -536,7 +536,7 @@ async fn a_text_that_takes_an_embedded_versions_name_is_refused_with_cases_wired
         .unwrap_err()
         .to_string();
     assert!(
-        e.contains("route.v21") && e.contains("under another text"),
+        e.contains("route.v22") && e.contains("under another text"),
         "{e}"
     );
     assert!(jev.seen().is_empty(), "a refused run sent a call");
@@ -554,11 +554,11 @@ async fn the_embedded_text_as_a_pack_file_is_replayed_by_its_cases() {
     let jev = FakeJev::start().unwrap();
     let r = cases_rig(&jev);
     let c = &r.core;
-    script(&jev, "route.v21", V10, "model", &nothing);
+    script(&jev, "route.v22", V10, "model", &nothing);
     let (_, embedded) = theseus_judge::pack::EMBEDDED
         .iter()
-        .find(|(n, _)| *n == "route.v21")
-        .expect("route.v21 is embedded");
+        .find(|(n, _)| *n == "route.v22")
+        .expect("route.v22 is embedded");
     let out = c
         .judge_replay(
             JudgeReplayParams {

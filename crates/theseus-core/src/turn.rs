@@ -705,6 +705,10 @@ impl<'a> Turn<'a> {
 /// own ring could not fit (theseus-9p88).
 pub const WINDOW_CLASS: &str = "context_window";
 
+/// The failure class of a request that passes its plan's tokens a minute even in a fresh minute (issue 131,
+/// `TurnRunner::over_the_minute`): not the model's window, which its words never call it.
+pub const MINUTE_CLASS: &str = "plan_per_minute";
+
 /// A request of this turn's that the provider said passed the model's
 /// window (theseus-9p88): it refused the prompt, or cut the answer there.
 pub(crate) struct Overflowing {
@@ -1976,6 +1980,9 @@ impl TurnRunner {
                 .await?
             {
                 Ok(c) => c,
+                // A quick reply's detour whose own compile the quick model's window or minute refused after all:
+                // the turn goes back to the session's model (issue 131, part 3).
+                Err(f) if self.quick_refused(t, session, &mut spec, &mut routed_to, &f) => continue,
                 // A request that could not be made smaller than the one the provider refused for its
                 // size: the window's failure, in its words (nothing earlier could be dropped).
                 Err(f) => match (&overflow, f.class == WINDOW_CLASS) {

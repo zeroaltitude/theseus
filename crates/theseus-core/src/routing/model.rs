@@ -205,6 +205,54 @@ pub fn warm_guard(
     }
 }
 
+/// A quick reply's one-turn detour (issue 131, part 3; the owner, 2026-12-16 22:27: trivial messages such as "hi"
+/// should go to Cerebras, not Haiku). Where the turn's shape says quick (no tool, little or no history:
+/// `judge::quick`) and Jev's sure answer names a model that can run the turn and is not the session's, the reply goes
+/// there at once, and the session stays where it was:
+///
+/// - **No cache hold.** The hold waits one agreeing turn so that one turn's opinion does not write the session's
+///   whole context cold; a quick reply carries no tools and little or no history (`turn::route_step::quick`), so
+///   there is nothing of the session's to write, and a "hi" never has an agreeing turn after it.
+/// - **No warm-cache guard.** The guard prices a move as the whole prefix written cold on the pick; a detour writes
+///   only its small request there, and the session's own cache is left as warm as it was, for its next turn.
+/// - **The session is not moved** (the turn's `detour`, read by `route_to`): its routing record and last target stay,
+///   so the next message starts on the session's own model, a hold it carried is kept ([`HoldNext::Keep`]), and a
+///   `429` on the detour is answered there (`quick_rate_limited`).
+/// - **The floor applies as to any pick**: a profile that cannot run the turn (no key, no profile, a request its
+///   window or its plan's minute cannot take) is not a detour, and the usual path's fallback answers it.
+///
+/// None where it is no detour: an answer that names no model (`parent`, or any answer under its bar), a pick of the
+/// session's own model, or a pick the floor refuses; the usual path decides those.
+pub fn detour(cfg: &RoutingConfig, profiles: &Profiles, a: &Ask<'_>) -> Option<Decision> {
+    if names_no_model(a.verdict) {
+        return None;
+    }
+    let now = Ask {
+        context_tokens: 0,
+        hold: None,
+        ..a.clone()
+    };
+    // No hold, whatever `cold_switch_tokens` says (at 0 every switch holds): the pick the hold would defer goes now.
+    let to = match decide(cfg, profiles, &now) {
+        Decision {
+            hold: HoldNext::Set(h),
+            ..
+        } => h.profile,
+        Decision {
+            switch: true,
+            profile,
+            ..
+        } => profile,
+        _ => return None,
+    };
+    Some(Decision {
+        profile: to,
+        reason: Reason::Verdict,
+        switch: true,
+        hold: HoldNext::Keep,
+    })
+}
+
 /// The mode model (route.v14): the option the owner named as the one an unsure
 /// answer gravitates to, "the mode-model, sonnet" (2026-12-02 15:43), the
 /// middle tier of [`OPTIONS`]. [`unsure_up`] takes a session routing moved
@@ -428,6 +476,26 @@ fn refusal(p: &Profile, a: &Ask<'_>) -> Option<Reason> {
 /// The profile cannot take this turn's request ([`super::Profile::unusable`]'s word, issue 131): see [`fits`].
 pub const TOO_BIG: &str = "context";
 
+/// The profile's plan cannot take this turn's request in a minute ([`super::Profile::unusable`]'s word, issue 131):
+/// see [`fits_minute`]. Never the model's window, which [`TOO_BIG`] says.
+pub const PER_MINUTE: &str = "per_minute";
+
+/// Whether a request of `request_tokens` (its plain estimate, `compiler::Estimate::tokens`) fits a plan's tokens a
+/// minute with the output a call reserves beside it (issue 131; the owner, 2026-12-16 22:30: "this minute is a
+/// totally fresh minute"). A plan's tokens a minute is a bucket that refills, not a window: a request that fits a
+/// fresh bucket is sent, and a `429` when it is spent is answered as any rate limit is. So it is weighed soft: the
+/// plain estimate, with no upper bound and no headroom, where the window is weighed hard ([`fits_within`]: the upper
+/// bound and the compiler's headroom). Cerebras counts a call's `max_completion_tokens` against the bucket before the
+/// call, so the output is in it. 0 (nothing weighed) fits.
+pub fn fits_minute(
+    tokens_per_minute: u64,
+    max_output_tokens: Option<u32>,
+    request_tokens: u64,
+) -> bool {
+    request_tokens == 0
+        || request_tokens + u64::from(max_output_tokens.unwrap_or(0)) <= tokens_per_minute
+}
+
 /// A profile's room: the most request its model takes with the profile's output beside it, in tokens. The model's
 /// window less the output a call on the profile reserves: its `max_output_tokens` where it names one, else the
 /// model's own ceiling.
@@ -435,10 +503,8 @@ pub fn room(e: &crate::catalog::CatalogEntry, max_output_tokens: Option<u32>) ->
     room_within(e, max_output_tokens, None)
 }
 
-/// [`room`] under a lower working limit (issue 131): the profile's working window, `[context]`'s, or the plan's
-/// tokens a minute, whichever is least (`TurnRunner::working_limit`). A provider that counts a call's output
-/// against its tokens a minute before the call (Cerebras reserves `max_completion_tokens`) takes no request whose
-/// input and output together pass that figure, so it bounds one request as a window does.
+/// [`room`] under a lower working limit (issue 131): the profile's working window or `[context]`'s, whichever is
+/// least (`TurnRunner::working_limit`). A plan's tokens a minute is not one: [`fits_minute`] weighs it.
 pub fn room_within(
     e: &crate::catalog::CatalogEntry,
     max_output_tokens: Option<u32>,
@@ -474,6 +540,8 @@ pub fn fits(
     request_tokens <= room(e, max_output_tokens)
 }
 
+#[cfg(test)]
+mod tests_detour;
 #[cfg(test)]
 mod tests_fit;
 

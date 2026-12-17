@@ -126,14 +126,90 @@ pub(super) struct RouteState {
     /// turn was routed fresh (issue 106, `routing::model::fresh`), and its row
     /// says `cold`.
     pub(super) cold: Option<Cold>,
-    /// The first compile's request at its upper bound (`compiler::Estimate::upper`), in tokens: what the
-    /// context fit weighs each profile against (issue 131, [`TurnRunner::route_profiles_for`]). 0 until the
-    /// first compile is decided on, which fits anywhere.
-    pub(super) request_tokens: u64,
+    /// The first compile's request as the context fit weighs each profile against it (issue 131,
+    /// [`TurnRunner::route_profiles_for`]): its upper bound for the window, its plain estimate for a plan's tokens a
+    /// minute. Nothing weighed until the first compile is decided on, which fits anywhere.
+    pub(super) request: Weight,
+    /// The turn is a quick reply's one-turn detour to another model (issue 131, part 3, `routing::model::detour`):
+    /// the session's own model, its routing record and its last target stay as they were.
+    pub(super) detour: bool,
     /// The reply's shape this turn's own verdict answered, where it may act (issue 131, `quick`).
     pub(super) shape: Option<crate::judge::quick::Shape>,
     /// The turn is a quick reply, compiled small and without tools (`quick`), and the history it leans on.
     pub(super) quick: Option<crate::judge::quick::History>,
+}
+
+/// What the context fit weighs a pick against (issue 131): the first compile's request at its upper bound
+/// (`compiler::Estimate::upper`, the window's hard fit) and at its plain estimate (`compiler::Estimate::tokens`, the
+/// plan's per-minute soft fit), as counted for the model it was compiled for, with the bytes it was counted from, so
+/// that each pick weighs it as its own compile would ([`Weight::at`]), less what that compile is credited with
+/// cutting. All 0 weighs nothing, which fits anywhere.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Weight {
+    pub(crate) upper: u64,
+    pub(crate) plain: u64,
+    /// The request's bytes by class and the figures it was counted at; none: the counts stand for every model.
+    pub(crate) census: Option<(crate::provider::Census, crate::catalog::TokenRates)>,
+    /// The request's pictures, in tokens (they are not in the census).
+    pub(crate) images: u64,
+    /// What the pick's compile is credited with cutting, in the counted tokens: from the upper bound, and from the
+    /// plain estimate (`TurnRunner::least_request`).
+    pub(crate) cut: (u64, u64),
+    /// A quick reply (`quick`): its upper bound is its own small request's, the plain estimate left after the cut
+    /// with the compiler's margin on it, never the whole request's bound less the cut.
+    pub(crate) quick: bool,
+}
+
+impl Weight {
+    /// A weight counted for every model alike, with nothing cut (the tests' fit at given counts).
+    #[cfg(test)]
+    pub(crate) fn counted(upper: u64, plain: u64) -> Self {
+        Self {
+            upper,
+            plain,
+            ..Self::default()
+        }
+    }
+
+    /// The whole request `compiled` carries, counted at `rates` (its model's), with nothing cut.
+    pub(crate) fn of(compiled: &Compiled, rates: crate::catalog::TokenRates) -> Self {
+        let e = &compiled.estimate;
+        Self {
+            upper: e.upper,
+            plain: e.tokens,
+            census: Some((e.census, rates)),
+            images: compiled.request.image_tokens,
+            ..Self::default()
+        }
+    }
+
+    /// The weight at `rates`, a pick's own figures, as `(upper, plain)`. At the figures it was counted at, the counts
+    /// stand (a provider's own count included). At another tokenizer's, the request is weighed as a compile for the
+    /// pick would first estimate it, from its bytes at the pick's figures with the compiler's margin
+    /// (`compiler::estimate`, `MARGIN_PERCENT`), never as a count made by another model scaled (issue 131:
+    /// gpt-oss-120b reads Theseus's tool definitions in about half the tokens Claude does). The credited cut is scaled
+    /// to the pick's figures and taken off; a quick reply's upper bound is its plain estimate with the margin.
+    pub(crate) fn at(self, rates: crate::catalog::TokenRates) -> (u64, u64) {
+        let margin = |n: u64| n + (n * crate::compiler::MARGIN_PERCENT).div_ceil(100);
+        let (upper, plain, was, now) = match self.census {
+            Some((c, from)) if from != rates => {
+                let fresh = c.tokens(rates) + self.images;
+                (margin(fresh), fresh, c.tokens(from), c.tokens(rates))
+            }
+            _ => (self.upper, self.plain, 1, 1),
+        };
+        let scale = |n: u64| match was {
+            0 => n,
+            _ => u64::try_from((u128::from(n) * u128::from(now)).div_ceil(u128::from(was)))
+                .unwrap_or(u64::MAX),
+        };
+        let plain = plain.saturating_sub(scale(self.cut.1));
+        let upper = match self.quick {
+            true => margin(plain),
+            false => upper.saturating_sub(scale(self.cut.0)),
+        };
+        (upper, plain)
+    }
 }
 
 /// A cold cache, as the turn read it (issue 106): how long since the session's
@@ -464,14 +540,16 @@ impl TurnRunner {
     /// provider is built, its key settled (or not on the board), and its
     /// model priced.
     pub(super) fn route_profiles(&self) -> routing::Profiles {
-        self.route_profiles_for(0)
+        self.route_profiles_for(Weight::default())
     }
 
-    /// [`Self::route_profiles`], each weighed against a request of `request_tokens` (issue 131): a profile whose
-    /// model's window, with the profile's output beside it, cannot take the request is unusable for it
-    /// (`routing::model::TOO_BIG`), so the floor falls back from a pick of it as from any profile that cannot run the
-    /// turn. 0 weighs nothing.
-    pub(super) fn route_profiles_for(&self, request_tokens: u64) -> routing::Profiles {
+    /// [`Self::route_profiles`], each weighed against the request `w` at its model's own figures (issue 131): a
+    /// profile whose model's window, with the profile's output and the compiler's headroom beside it, cannot take the
+    /// request at its upper bound is unusable for it (`routing::model::TOO_BIG`, the hard fit); one whose plan's
+    /// tokens a minute cannot take its plain estimate and the output even in a fresh minute is unusable too
+    /// (`routing::model::PER_MINUTE`, the soft fit). The floor falls back from a pick of either as from any profile
+    /// that cannot run the turn. Nothing weighed fits anywhere.
+    pub(super) fn route_profiles_for(&self, w: Weight) -> routing::Profiles {
         let states = self.secrets.states();
         // A provider whose key names no item (the template's placeholder) has
         // no key, so a pick on it falls back at pick time.
@@ -497,18 +575,8 @@ impl TurnRunner {
                     Some("key")
                 } else if entry.is_none() {
                     Some("unpriced")
-                } else if entry.is_some_and(|e| {
-                    let limit = self.working_limit(name, &p.model);
-                    // The view keeps the compiler's headroom beside the reply (`view_step::CALL_HEADROOM`).
-                    let need = match request_tokens {
-                        0 => 0,
-                        n => n + super::view_step::CALL_HEADROOM,
-                    };
-                    !routing::model::fits_within(e, p.max_output_tokens, limit, need)
-                }) {
-                    Some(routing::model::TOO_BIG)
                 } else {
-                    None
+                    entry.and_then(|e| self.too_big(name, p, e, w))
                 };
                 (
                     name.clone(),
@@ -522,6 +590,32 @@ impl TurnRunner {
                 )
             })
             .collect()
+    }
+
+    /// Why `w` does not fit profile `name` running `e`'s model, if it does not (issue 131): the window, weighed hard
+    /// (the upper bound and the compiler's headroom, `view_step::CALL_HEADROOM`), or the plan's tokens a minute,
+    /// weighed soft (the plain estimate and the output alone).
+    pub(super) fn too_big(
+        &self,
+        name: &str,
+        p: &crate::config::ProfileConfig,
+        e: &crate::catalog::CatalogEntry,
+        w: Weight,
+    ) -> Option<&'static str> {
+        let (upper, plain) = w.at(e.bytes_per_token);
+        let limit = self.working_limit(name, &p.model);
+        let need = match upper {
+            0 => 0,
+            n => n + super::view_step::CALL_HEADROOM,
+        };
+        if !routing::model::fits_within(e, p.max_output_tokens, limit, need) {
+            return Some(routing::model::TOO_BIG);
+        }
+        let minute = self.minute_limit(&p.model)?;
+        // The output a call on the profile reserves: its own cap, else the model's.
+        let out = p.max_output_tokens.unwrap_or(e.max_output_tokens);
+        (!routing::model::fits_minute(minute, Some(out), plain))
+            .then_some(routing::model::PER_MINUTE)
     }
 
     /// The loop's compile, routed: on the first loop of a turn that asked
@@ -703,8 +797,9 @@ impl TurnRunner {
         });
         // The fit weighs a pick by the request as it would be compiled for it (issue 131, `quick`).
         self.shaped(t, shape, (&steering, verdict.as_ref(), reason), &compiled);
-        let (decision, cold) = self.decide(t, session, ask, &compiled, warm.as_deref());
+        let (decision, cold, detour) = self.decide(t, session, ask, &compiled, warm.as_deref());
         t.route.cold = cold;
+        t.route.detour = detour;
         t.route.quick = decision
             .as_ref()
             .and_then(|d| self.quick_for(t, d.profile != base));
@@ -892,18 +987,41 @@ impl TurnRunner {
         (steering, verdict, reason): (&Option<Steering>, &Option<Verdict>, Option<Reason>),
         compiled: &Compiled,
         warm: Option<&str>,
-    ) -> (Option<Decision>, Option<Cold>) {
+    ) -> (Option<Decision>, Option<Cold>, bool) {
         let fixed = self.fixed_prefix_tokens(&t.target.model, compiled);
         let context = compiled.est_tokens.saturating_sub(fixed);
         match (steering, verdict, reason) {
-            (Some(s), _, _) => (Some(self.decide_steer(t, session, s)), None),
-            (None, Some(v), None) => {
-                let (d, cold) =
-                    self.decide_route(t, session, v, (context, compiled.est_tokens), warm);
-                (Some(d), cold)
-            }
-            _ => (None, None),
+            (Some(s), _, _) => (Some(self.decide_steer(t, session, s)), None, false),
+            (None, Some(v), None) => match self.detour(t, v) {
+                Some(d) => (Some(d), None, true),
+                None => {
+                    let (d, cold) =
+                        self.decide_route(t, session, v, (context, compiled.est_tokens), warm);
+                    (Some(d), cold, false)
+                }
+            },
+            _ => (None, None, false),
         }
+    }
+
+    /// A quick reply's one-turn detour (issue 131, part 3; the owner, 2026-12-16 22:27: trivial messages should go
+    /// to Cerebras), where the turn's shape says quick and Jev's sure pick names another model that can run it
+    /// (`routing::model::detour`): the move goes at once, past the cache hold and the warm-cache guard, and leaves
+    /// the session where it was. Not for a task's brief, which picks the task's base.
+    fn detour(&self, t: &Turn<'_>, v: &Verdict) -> Option<Decision> {
+        if t.route.brief {
+            return None;
+        }
+        t.route.shape.and_then(|s| s.quick())?;
+        let profiles = self.route_profiles_for(t.route.request);
+        let ask = routing::Ask {
+            verdict: v,
+            base: &t.target.profile,
+            context_tokens: 0,
+            hold: None,
+            images: t.route.images,
+        };
+        routing::model::detour(&self.cfg.routing, &profiles, &ask)
     }
 
     /// What routing's cache hold leaves out of what it weighs (theseus-ataas):
@@ -966,7 +1084,7 @@ impl TurnRunner {
             images: t.route.images,
         };
         let own = Self::own_base(session, t);
-        let profiles = self.route_profiles_for(t.route.request_tokens);
+        let profiles = self.route_profiles_for(t.route.request);
         let d = routing::model::fresh(&self.cfg.routing, &profiles, &ask, own);
         let changed = d.profile != usual.profile
             || d.switch != usual.switch
@@ -986,6 +1104,11 @@ impl TurnRunner {
     /// new conversation already.
     fn cold(&self, t: &Turn<'_>) -> Option<Cold> {
         if t.tc.task.is_some() {
+            return None;
+        }
+        // The turn's own model's cache still lives: a quick reply's detour since (issue 131, part 3) left it warm,
+        // however short the detour model's own cache life.
+        if self.warm_on(t, &t.target.model) {
             return None;
         }
         let nodes = t.tc.store.transcript(t.tc.session_id).ok()?;
@@ -1012,7 +1135,7 @@ impl TurnRunner {
         (context, prefix): (u64, u64),
         warm: Option<&str>,
     ) -> Decision {
-        let profiles = self.route_profiles_for(t.route.request_tokens);
+        let profiles = self.route_profiles_for(t.route.request);
         let hold = session.routed.as_ref().and_then(|r| r.hold.clone());
         let ask = routing::Ask {
             verdict: v,
@@ -1091,6 +1214,11 @@ impl TurnRunner {
     /// against the cache as it is now; a request that failed wrote no reply,
     /// so it warms nothing.
     fn warm_now(&self, t: &Turn<'_>) -> Option<String> {
+        // A quick reply's detour (issue 131, part 3) wrote the newest reply on another model, and left the turn's own
+        // model's cache as warm as it was: staying reads it.
+        if self.warm_on(t, &t.target.model) {
+            return Some(t.target.model.clone());
+        }
         let nodes = t.tc.store.transcript(t.tc.session_id).ok()?;
         let (_, last) = nodes
             .iter()
@@ -1230,7 +1358,8 @@ impl TurnRunner {
         let profiles = self.cfg.all_profiles();
         let model = (d.and_then(|d| profiles.get(&d.profile)))
             .map_or(t.target.model.as_str(), |p| p.model.as_str());
-        let detail = match (detail, self.quick_words(model, t.route.quick)) {
+        let detour = (t.route.detour).then_some(t.target.profile.as_str());
+        let detail = match (detail, self.quick_words(model, t.route.quick, detour)) {
             (Some(a), Some(b)) => Some(format!("{a}; {b}")),
             (a, b) => a.or(b),
         };
@@ -1252,7 +1381,7 @@ impl TurnRunner {
         let Some(model) = routing::model::model_of(pick) else {
             return format!("no model is named {pick}");
         };
-        let profiles = self.route_profiles_for(t.route.request_tokens);
+        let profiles = self.route_profiles_for(t.route.request);
         let Some(name) = routing::model::profile_for(pick, &profiles) else {
             return format!("no profile runs {model}");
         };
@@ -1263,17 +1392,57 @@ impl TurnRunner {
                 .provider_without_key(&p.provider)
                 .unwrap_or_else(|| format!("{}: no key", p.provider)),
             Some("unpriced") => format!("{model} is not priced"),
-            Some(routing::model::TOO_BIG) => {
-                let plan = (self.catalog.plan(model))
-                    .map_or(String::new(), |u| format!(" ({})", u.words()));
-                format!(
-                    "{model} cannot take this request: about {} tokens as compiled for it, more than its window or \
-                     its tokens a minute less {name}'s output{plan}",
-                    crate::narrative::thousands(t.route.request_tokens)
-                )
+            Some(why @ (routing::model::TOO_BIG | routing::model::PER_MINUTE)) => {
+                self.too_big_words(name, model, why, t.route.request)
             }
             _ if t.route.images && !p.vision => format!("{model} cannot read the images"),
             _ => format!("{name} cannot run it"),
+        }
+    }
+
+    /// Why a request does not fit a profile, in words that name the limit that bound it (issue 131; the owner's rule
+    /// that a report must not mislead): the model's window, weighed at the upper bound with the output and the
+    /// compiler's headroom, or the plan's tokens a minute, weighed at the plain estimate with the output alone and
+    /// never called a window. Shared by `theseus why`, a task's brief and a checkpoint.
+    pub(super) fn too_big_words(&self, name: &str, model: &str, why: &str, w: Weight) -> String {
+        let n = crate::narrative::thousands;
+        let entry = self.catalog.get(model);
+        let (upper, plain) = entry.map_or((w.upper, w.plain), |e| w.at(e.bytes_per_token));
+        let profile = self.cfg.all_profiles().get(name);
+        let out = (profile.and_then(|p| p.max_output_tokens))
+            .map(u64::from)
+            .or(entry.map(|e| u64::from(e.max_output_tokens)))
+            .unwrap_or(0);
+        let plan = self.catalog.plan(model);
+        match why {
+            routing::model::PER_MINUTE => {
+                let tpm = (plan.and_then(|u| u.limits.tokens_per_minute)).unwrap_or(0);
+                let which = plan.map_or(String::new(), |u| {
+                    format!(" ({} plan {})", u.provider, u.plan)
+                });
+                format!(
+                    "{model} cannot take this request in a minute: about {} tokens as compiled for it and {} of \
+                     {name}'s output, more than the plan's {} tokens a minute{which}, which no fresh minute holds; \
+                     its window is not what bound it",
+                    n(plain),
+                    n(out),
+                    n(tpm)
+                )
+            }
+            _ => {
+                let window = entry.map_or(0, |e| {
+                    let limit = self.working_limit(name, model);
+                    limit.map_or(e.context_window, |l| l.min(e.context_window))
+                });
+                format!(
+                    "{model} cannot take this request: about {} tokens at the estimate's upper bound, with {} of \
+                     {name}'s output and {} of headroom, more than its {}-token window",
+                    n(upper),
+                    n(out),
+                    n(super::view_step::CALL_HEADROOM),
+                    n(window)
+                )
+            }
         }
     }
 
@@ -1403,7 +1572,8 @@ impl TurnRunner {
             "model": target.model,
         }));
         *spec = self.spec_for(t, session, target);
-        if d.switch {
+        // A quick reply's detour moves this turn alone: the session's model, routing record and last target stay.
+        if d.switch && !t.route.detour {
             session.last_target = Some(TargetRef::from(target));
             if t.route.brief {
                 // The class's profile is the task's base, not a move from

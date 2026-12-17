@@ -141,6 +141,12 @@ impl Config {
         self.resolved.profiles.insert("gpt_oss".into(), p);
     }
 
+    /// A test's profile `name` with its output capped at `tokens` (issue 131: the owner's `gpt_oss` takes 2,048).
+    pub(crate) fn set_max_output(&mut self, name: &str, tokens: u32) {
+        let p = self.resolved.profiles.get_mut(name).expect("the profile");
+        p.max_output_tokens = Some(tokens);
+    }
+
     /// A test's profile `name` with a working window of `tokens` (issue 131).
     pub(crate) fn set_working_window(&mut self, name: &str, tokens: u64) {
         let p = self.resolved.profiles.get_mut(name).expect("the profile");

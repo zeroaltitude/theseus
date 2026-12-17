@@ -10,11 +10,12 @@ use theseus_judge::fake::{FakeJev, Scripted as Jev};
 use super::{quick_room, QUICK_HERE_TOKENS};
 use crate::judge::quick::History;
 use crate::provider::{FakeProvider, ProviderError, RateLimitInfo, Scripted};
-use crate::routing::model::TOO_BIG;
+use crate::routing::model::{PER_MINUTE, TOO_BIG};
 use crate::tests_route::{decided, rig_parts, turn, Rig};
+use crate::turn::route_step::Weight;
 
 /// Jev's answers: the model, and the reply's shape, each at 0.95.
-fn says(jev: &FakeJev, model: &str, tools: &str, history: &str) {
+pub(super) fn says(jev: &FakeJev, model: &str, tools: &str, history: &str) {
     for (q, option) in [
         ("model", model),
         ("effort", "low"),
@@ -32,7 +33,11 @@ fn says(jev: &FakeJev, model: &str, tools: &str, history: &str) {
 }
 
 /// A rig with Cerebras on `plan` and its `gpt_oss` profile, the provider's fake answering `cerebras`.
-fn rig(jev: &FakeJev, plan: Option<&str>, cerebras: Vec<Scripted>) -> (Rig, Arc<FakeProvider>) {
+pub(super) fn rig(
+    jev: &FakeJev,
+    plan: Option<&str>,
+    cerebras: Vec<Scripted>,
+) -> (Rig, Arc<FakeProvider>) {
     let fake = Arc::new(FakeProvider::scripted(cerebras));
     let f = fake.clone();
     let r = rig_parts(
@@ -53,23 +58,32 @@ fn a_quick_replys_history_is_small_or_none() {
     assert_eq!(quick_room(History::Recent).keep, Some(0));
 }
 
-/// The plan's tokens a minute bound one request as a window does: the free trial's 30,000 less the profile's 8,192
-/// of output and the compiler's 4,096 of headroom is the room; a working window lower still bounds it lower;
+/// The two limits, each weighed its own way (the owner's correction of 2026-12-16 22:30: a plan's tokens a minute
+/// is a bucket that refills, not a window). The free trial's window, 65,536, is hard: the upper bound, the profile's
+/// 8,192 of output and the compiler's 4,096 of headroom. Its 30,000 tokens a minute is soft: the plain estimate and
+/// the output alone, to the last token, and never a window. A working window lower still bounds the window lower;
 /// Sonnet's is untouched.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_plans_tokens_a_minute_and_a_working_window_bound_the_fit() {
     let jev = FakeJev::start().unwrap();
     let (r, _) = rig(&jev, None, vec![]);
     let runner = &r.core.runner;
-    let unusable = |n: u64, name: &str| runner.route_profiles_for(n)[name].unusable;
-    assert_eq!(unusable(17_712, "gpt_oss"), None);
-    assert_eq!(unusable(17_713, "gpt_oss"), Some(TOO_BIG));
-    assert_eq!(unusable(17_713, "sonnet"), None);
+    let w = |n: u64| Weight::counted(n, n);
+    let unusable = |w: Weight, name: &str| runner.route_profiles_for(w)[name].unusable;
+    assert_eq!(unusable(w(21_808), "gpt_oss"), None);
+    assert_eq!(unusable(w(21_809), "gpt_oss"), Some(PER_MINUTE));
+    assert_eq!(unusable(w(21_809), "sonnet"), None);
+    // The window, hard, at the upper bound: 65,536 less 8,192 and 4,096 is 53,248.
+    assert_eq!(unusable(Weight::counted(53_248, 1_000), "gpt_oss"), None);
     assert_eq!(
-        runner.working_limit("gpt_oss", "gpt-oss-120b"),
-        Some(30_000)
+        unusable(Weight::counted(53_249, 1_000), "gpt_oss"),
+        Some(TOO_BIG)
     );
+    // The plan lowers no window: the minute is its own limit.
+    assert_eq!(runner.working_limit("gpt_oss", "gpt-oss-120b"), None);
+    assert_eq!(runner.minute_limit("gpt-oss-120b"), Some(30_000));
     assert_eq!(runner.working_limit("sonnet", "claude-sonnet-5-5"), None);
+    assert_eq!(runner.minute_limit("claude-sonnet-5-5"), None);
 
     let (r, _) = rig_parts_paygo_with_window(&jev);
     let runner = &r.core.runner;
@@ -77,7 +91,7 @@ async fn the_plans_tokens_a_minute_and_a_working_window_bound_the_fit() {
         runner.working_limit("gpt_oss", "gpt-oss-120b"),
         Some(20_000)
     );
-    let unusable = |n: u64| runner.route_profiles_for(n)["gpt_oss"].unusable;
+    let unusable = |n: u64| runner.route_profiles_for(w(n))["gpt_oss"].unusable;
     assert_eq!((unusable(7_712), unusable(7_713)), (None, Some(TOO_BIG)));
 }
 
@@ -122,6 +136,12 @@ async fn a_quick_reply_is_compiled_without_tools_for_the_quick_model() {
         "{detail}"
     );
     assert!(detail.contains("cerebras plan paygo"), "{detail}");
+    // `theseus why` states how the plan's two limits are weighed (issue 131, the owner's correction of 22:30).
+    assert!(
+        detail
+            .contains("the window bounds one request, and the tokens a minute refill each minute"),
+        "{detail}"
+    );
 }
 
 /// The same pick, but Jev says the reply needs a tool: the request keeps its tools (it is not a quick reply).

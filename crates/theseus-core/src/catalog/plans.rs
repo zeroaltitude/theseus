@@ -99,6 +99,22 @@ impl Limits {
     }
 }
 
+impl Limits {
+    /// [`Self::words`] as health says them (issue 131): where the plan names tokens a minute, how the two limits are
+    /// weighed, so that neither is taken for the other: `65,536-token window, 30,000 tokens and 5 requests a minute
+    /// (the window holds one request; the tokens a minute refill each minute)`.
+    pub fn health_words(&self) -> String {
+        let words = self.words();
+        match (self.context_window, self.tokens_per_minute) {
+            (Some(_), Some(_)) => {
+                format!("{words} (the window holds one request; the tokens a minute refill each minute)")
+            }
+            (None, Some(_)) => format!("{words} (they refill each minute)"),
+            _ => words,
+        }
+    }
+}
+
 /// A plan a provider publishes for a model: its name, its figures, and where they were read.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Published {
@@ -268,7 +284,7 @@ pub fn status(
             model: model.clone(),
             plan: u.plan.clone(),
             set: u.set,
-            words: u.limits.words(),
+            words: u.limits.health_words(),
             reported_tokens_per_minute: heard.reported(model),
         })
         .collect()
