@@ -40,12 +40,12 @@ pub struct Adopted {
 /// (`route.v1` to `route.v8`) were adopted the same way; their rows are in the
 /// store, and the build no longer embeds them (`route.v5` to `route.v8` were
 /// retired in issue 44, `route.v10` and `route.v11` in issue 46, `route.v12` by route.v13,
-/// `route.v13` by route.v14, `route.v14` by route.v15, `route.v15` by route.v16, `route.v16` by route.v17, `route.v17` by route.v19, `route.v19` by route.v20). A stored adoption of a retired version is checked by its own
+/// `route.v13` by route.v14, `route.v14` by route.v15, `route.v15` by route.v16, `route.v16` by route.v17, `route.v17` by route.v19, `route.v19` by route.v20, `route.v20` by route.v21). A stored adoption of a retired version is checked by its own
 /// file's rules (`rules::rules_of`).
 pub const ADOPTED: &[Adopted] = &[
     Adopted {
-        pack: "route.v20",
-        why: WHY_ROUTE_V20,
+        pack: "route.v21",
+        why: WHY_ROUTE_V21,
     },
     Adopted {
         pack: "rerank.v1",
@@ -93,6 +93,10 @@ pub const WHY_ROUTE_V19: &str = "decision of 2026-12-13 18:47 (issue 120): live 
 /// Jev pick it for quick responses, benchmarked later under issue 11. route.v19 with one option added; it was not
 /// measured before landing, and the reason says so. route.v19's stored row keeps its own reason.
 pub const WHY_ROUTE_V20: &str = "decision of 2026-12-16 13:50 (issue 131): Cerebras's gpt-oss-120b is offered for quick replies only, never for tool work, code changes, pictures or judgement, and route.v19's words are otherwise kept; unmeasured before landing (its comparison is issue 11's); a new compiled version goes live on landing (docs/development.md)";
+/// `route.v21`'s adoption row's reason (issue 131, part 2): the owner's design of 2026-12-16 16:20, Jev classifying
+/// whether a quick reply needs tools and how much history it leans on. route.v20 with two questions added; it was
+/// not measured before landing, and the reason says so. route.v20's stored row keeps its own reason.
+pub const WHY_ROUTE_V21: &str = "decision of 2026-12-16 16:20 (issue 131): Jev answers whether the reply needs a tool and how much history it leans on, beside the model, and a quick reply that needs neither is compiled small and without tools; route.v20's words are otherwise kept; unmeasured before landing (its comparison is issue 11's); a new compiled version goes live on landing (docs/development.md)";
 /// `security.v6`'s adoption row's reason (issue 105): the owner's word of
 /// 2026-12-12 08:46, after labelling every `concealed` notice of the 30 days
 /// before wrong, that the prompt needs tuning and the confidence and risk need

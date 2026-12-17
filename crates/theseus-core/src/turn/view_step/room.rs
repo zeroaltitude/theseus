@@ -159,7 +159,7 @@ impl TurnRunner {
 
     /// The turn's view assembled (again) under `room`, or the room its frozen view made (`None`): the
     /// answers whose thinking a reset retired, and the recall it laid, are carried.
-    pub(super) fn view_refrozen(
+    pub(in crate::turn) fn view_refrozen(
         &self,
         t: &mut Turn<'_>,
         spec: &RequestSpec,

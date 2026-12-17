@@ -1,9 +1,9 @@
 # Issue 115, route.v16's mark cases: invented words only, labelled by the builder (Tabitha/Claude) by route.v16's own
-# model descriptions. Since issue 119 the file declared route.v17, since issue 120 route.v19, and since issue 131 route.v20, each offering route.v16's
+# model descriptions. Since issue 119 the file declared route.v17, since issue 120 route.v19, and since issue 131 route.v20 and then route.v21, each offering route.v16's
 # options; no mark or label moved. Each gives `here`, `everywhere` and what the focus judgment found (`focus`), with one mark per
 # line (true = in focus). The marks decide: a hard subject left behind does not raise a light message, and a hard
 # subject returned to counts wherever it was said.
-pack = "route.v20"
+pack = "route.v21"
 derivation = "issue 115: mark cases M1 to M10 (dev) and H1 to H5 (the holdout, frozen before any run and asked once), written 2026-12-12 before any run"
 
 [defaults]

@@ -56,6 +56,7 @@ pub mod notice;
 pub mod offer;
 pub mod onto;
 pub mod people;
+pub mod quick;
 pub mod rerank;
 pub(crate) mod route_facts;
 pub mod rubrics;

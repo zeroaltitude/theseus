@@ -414,6 +414,7 @@ mod tests {
         let at = tokio::time::Instant::now();
         tx.send(crate::judge::inbound::Answered {
             verdict: Some(v("review", 0.9)),
+            shape: None,
             at,
             cost_micros: 7,
         })

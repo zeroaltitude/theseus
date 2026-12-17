@@ -223,11 +223,25 @@ impl TurnRunner {
         }
     }
 
-    /// The window a request on `spec`'s model compiles against, when
-    /// `[context] working_window_tokens` lowers the catalog's.
+    /// The window a request on `spec`'s model compiles against, when something lowers the catalog's: `[context]
+    /// working_window_tokens`, the profile's own `working_window_tokens`, or the plan's tokens a minute (issue 131,
+    /// [`Self::working_limit`]).
     pub(crate) fn working_window(&self, spec: &RequestSpec) -> Option<u64> {
         let model = self.catalog.get(&spec.model).map(|e| e.context_window);
-        self.cfg.context.working_window(model)
+        let limit = self.working_limit(&spec.profile, &spec.model);
+        limit.map(|w| model.map_or(w, |m| m.min(w)))
+    }
+
+    /// The least of what lowers a request's window on `profile` running `model` (issue 131): `[context]
+    /// working_window_tokens`, the profile's `working_window_tokens`, and the tokens a minute of the plan the model
+    /// runs under (`catalog::plans`), which bound one request as a window does where the provider counts a call's
+    /// output before it. None: nothing lowers it. Routing weighs a pick against the same
+    /// (`routing::model::room_within`), so a request that fits is one the compiler sends.
+    pub(crate) fn working_limit(&self, profile: &str, model: &str) -> Option<u64> {
+        let global = self.cfg.context.working_window_tokens;
+        let own = (self.cfg.all_profiles().get(profile)).and_then(|p| p.working_window_tokens);
+        let plan = (self.catalog.plan(model)).and_then(|u| u.limits.tokens_per_minute);
+        [global, own, plan].into_iter().flatten().min()
     }
 
     /// The loop's compile, recorded: its `context.compiled` row and

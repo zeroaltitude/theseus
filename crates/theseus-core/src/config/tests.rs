@@ -1240,6 +1240,8 @@ fn any_origin_word_loads_on_a_row_or_a_provider() {
                 kind: ProviderKind::AnthropicMessages,
                 timeouts: None,
                 origin: Some(origin),
+                plan: None,
+                plans: Default::default(),
             },
         );
         cfg.validate()

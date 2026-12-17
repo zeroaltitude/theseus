@@ -855,7 +855,7 @@ impl Core {
             "kernel accepting events"
         );
         let admission = Arc::new(tokio::sync::Notify::new());
-        let catalog = Arc::new(Catalog::with_overrides(&cfg.catalog));
+        let catalog = Arc::new(Catalog::configured(&cfg.catalog, cfg.all_providers()));
         // Every provider sends the vault's values substituted.
         let exits = crate::exits::Exits::new(secrets.clone(), cfg.privacy.redact_outbound);
         let providers = crate::exits::wrap(providers, &exits, &store);
@@ -999,6 +999,7 @@ impl Core {
             yes_facts: Default::default(),
             exchanges: Default::default(),
             defcon: Default::default(),
+            plans_heard: Default::default(),
             last_request: Default::default(),
             cache_numbers: Default::default(),
             judge,

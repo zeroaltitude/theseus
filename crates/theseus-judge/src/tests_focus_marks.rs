@@ -1,6 +1,6 @@
 //! The focus marks in the route slice (issue 115; `builders/focus_marks.rs`, `builders/here.rs`): each shown exchange
 //! marked `in focus` or `background`, what the focus judgment found said once as `focus`, the marks read by the route
-//! slice alone, a state with no marks byte for byte the one before, and route.v20's mark cases built as the daemon
+//! slice alone, a state with no marks byte for byte the one before, and route.v21's mark cases built as the daemon
 //! builds them. Invented words only: the repository is public.
 
 use crate::builders::{
@@ -108,7 +108,7 @@ fn a_mark_follows_its_line_when_older_lines_are_not_shown() {
 
 #[test]
 fn the_mark_cases_build_marked_states_as_the_daemon_does() {
-    let pack = crate::pack::by_name("route.v20").expect("route.v20 is embedded");
+    let pack = crate::pack::by_name("route.v21").expect("route.v21 is embedded");
     let set = crate::route_cases::CaseSet::parse(crate::route_cases::MARKS, &pack).unwrap();
     assert_eq!(set.cases.len(), 15, "ten dev cases and five holdout");
     for c in &set.cases {

@@ -246,6 +246,8 @@ pub struct TurnRunner {
     pub exchanges: crate::exchange::Board,
     /// DEFCON (issue 87): the level every footer and every turn's block reads, kept by its tender.
     pub defcon: Arc<crate::defcon::DefconTender>,
+    /// The tokens a minute a provider's headers reported against the plan in use (issue 131, `catalog::plans`).
+    pub plans_heard: crate::catalog::plans::Heard,
 }
 
 /// What a `/stop` tells the turn that holds its execution while the model's
@@ -463,6 +465,8 @@ struct Turn<'a> {
     checkpoint: checkpoint_step::Checkpoints,
     /// A refusal moved the turn to its model's fallback (theseus-7gir.18).
     fallback: Option<fallback_step::FellBack<'a>>,
+    /// A quick reply moved off this target, which a `429` sends it back to (issue 131, `route_step::quick`).
+    quick_from: Option<route_step::QuickFrom<'a>>,
     /// The same-model retries of refusals (theseus-keuap).
     again: fallback_step::Again,
     /// The stop judged live, and the one nudge (theseus-fh0u).
@@ -628,6 +632,7 @@ impl<'a> Turn<'a> {
             deliverable_told: false,
             checkpoint: checkpoint_step::Checkpoints::default(),
             fallback: None,
+            quick_from: None,
             again: Default::default(),
             nudge: nudge_step::Nudge::default(),
             heard: Default::default(),
@@ -2014,6 +2019,9 @@ impl TurnRunner {
                     *called
                 }
                 Called::Failed(failure) => {
+                    if self.quick_rate_limited(t, session, &mut spec, &mut routed_to, &failure) {
+                        continue;
+                    }
                     if self
                         .retry_after(t, &failure, &mut retried, &mut spec, fallback)
                         .await?

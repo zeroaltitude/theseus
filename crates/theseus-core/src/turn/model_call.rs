@@ -258,6 +258,10 @@ impl TurnRunner {
             )),
             Ok(Ok(mut resp)) => {
                 Self::strip_standing_ack(t, &mut resp, i);
+                // The provider's own figure against the plan the key is said to be on (issue 131).
+                let reported = resp.rate_limit.tokens_limit;
+                self.plans_heard
+                    .note(&self.catalog, &target.model, reported);
                 t.record(&fact::turn::ModelAnswered {
                     resp: &resp,
                     call_t0,
@@ -268,14 +272,22 @@ impl TurnRunner {
                 let node = self.settle_call(t, &action, compiled, &resp, started_ms, i)?;
                 Ok(Called::Answered(Box::new((resp, node))))
             }
-            Ok(Err(e)) => Ok(Called::Failed(Self::settle_failed(
-                t,
-                &action,
-                started_ms,
-                call_started,
-                e,
-                i,
-            ))),
+            Ok(Err(e)) => {
+                // A 429 carries the key's limits too: the plan is checked against them as on an answer (issue 131).
+                if let Some(ProviderError::RateLimited { rate_limit, .. }) = e.downcast_ref() {
+                    let reported = rate_limit.tokens_limit;
+                    self.plans_heard
+                        .note(&self.catalog, &target.model, reported);
+                }
+                Ok(Called::Failed(Self::settle_failed(
+                    t,
+                    &action,
+                    started_ms,
+                    call_started,
+                    e,
+                    i,
+                )))
+            }
         }
     }
 

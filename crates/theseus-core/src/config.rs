@@ -1220,6 +1220,12 @@ pub struct ProviderConfig {
     /// model menu shows. Without it an unknown host is `unknown`.
     #[serde(default)]
     pub origin: Option<crate::catalog::ModelOrigin>,
+    /// The plan the key is on (issue 131, `catalog::plans`); unset: the smallest the provider publishes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan: Option<String>,
+    /// Plans of the operator's own, or figures over a published one: `plans.<plan>."<model>"`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub plans: BTreeMap<String, BTreeMap<String, crate::catalog::plans::Limits>>,
 }
 
 /// A provider's wire protocol. The Anthropic Messages API is the default and
@@ -1281,6 +1287,9 @@ pub struct ProfileConfig {
     /// none: `[cache]`'s ttl (theseus-ezeg, `config/cache.rs`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cache_ttl: Option<CacheTtl>,
+    /// This profile's `[context] working_window_tokens` (issue 131, `TurnRunner::working_limit`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub working_window_tokens: Option<u64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -2045,6 +2054,7 @@ impl Config {
                 );
             }
         }
+        crate::catalog::plans::validate(&catalog, &self.providers)?;
         // The web UI has no auth yet (§3.14): whoever reaches it is the
         // operator, so it listens on loopback only (theseus-2fo).
         let bind = &self.web.bind;
@@ -2110,6 +2120,7 @@ impl Config {
                 on_max_loops: m.on_max_loops,
                 refusal_fallbacks: m.refusal_fallbacks,
                 cache_ttl: Some(cfg.cache.ttl),
+                working_window_tokens: None,
             });
         cache::inherit(&mut profiles, &cfg.cache);
         let mut providers = cfg.providers.clone();
@@ -2121,6 +2132,8 @@ impl Config {
                 kind: ProviderKind::AnthropicMessages,
                 timeouts: None,
                 origin: None,
+                plan: None,
+                plans: BTreeMap::new(),
             });
         cfg.resolved = Resolved {
             profiles,
@@ -2132,126 +2145,6 @@ impl Config {
         cfg.judge.resolve(&secrets);
         cfg.cockpit.resolve(cfg.web.port, cfg.web.enabled);
         Ok(cfg)
-    }
-
-    /// A test's `[model]` served from a China-origin endpoint, after the
-    /// providers were resolved (theseus-oejh3).
-    #[cfg(test)]
-    pub(crate) fn serve_default_from_cn(&mut self) {
-        let p = self.resolved.providers.get_mut("anthropic");
-        p.expect("the implicit provider").api_base = "https://api.z.ai/api/anthropic".into();
-    }
-
-    /// A test whose GLM profiles were only a second, cheaper model
-    /// (theseus-a1wvq.3): the `zai` provider served from a host vouched `us`,
-    /// and `glm` and `glm53` on Claude Haiku 5.5, so the data floor lets them
-    /// run. The profiles' names, their provider and its fake stay.
-    #[cfg(test)]
-    pub(crate) fn serve_glm_unrestricted(&mut self) {
-        let z = self
-            .resolved
-            .providers
-            .get_mut("zai")
-            .expect("the zai provider");
-        z.api_base = "https://llm-proxy.example.com/anthropic".into();
-        z.origin = Some(crate::catalog::ModelOrigin::Us);
-        for name in ["glm", "glm53"] {
-            let p = self.resolved.profiles.get_mut(name).expect("the profile");
-            p.model = UNRESTRICTED_SECOND.into();
-        }
-    }
-
-    /// A test's resolved output cap, kept in step with its source profile.
-    #[cfg(test)]
-    pub(crate) fn cap_profile_output(&mut self, name: &str, cap: u32) {
-        self.resolved
-            .profiles
-            .get_mut(name)
-            .expect("the profile")
-            .max_output_tokens = Some(cap);
-        if let Some(raw) = self.profiles.get_mut(name) {
-            raw.max_output_tokens = Some(cap);
-        }
-    }
-
-    /// A test's profile `name`, a copy of `like` (theseus-a1wvq.8's
-    /// `dsflash`, GLM's model on the `zai` fake).
-    #[cfg(test)]
-    pub(crate) fn copy_profile(&mut self, name: &str, like: &str) {
-        let p = self.resolved.profiles[like].clone();
-        self.resolved.profiles.insert(name.into(), p);
-    }
-
-    /// A test's profile `name` at `effort`, as its resolved settings.
-    #[cfg(test)]
-    pub(crate) fn set_profile_effort(&mut self, name: &str, effort: Option<Effort>) {
-        self.resolved
-            .profiles
-            .get_mut(name)
-            .expect("a configured profile")
-            .effort = effort;
-    }
-
-    /// A test's `dsflash` profile: Flash on the `deepseek` provider, whose key
-    /// is a real-looking `op://` reference (the template's is a placeholder).
-    #[cfg(test)]
-    pub(crate) fn serve_deepseek_flash(&mut self) {
-        self.copy_profile("dsflash", "sonnet");
-        let p = self.resolved.profiles.get_mut("dsflash").expect("copied");
-        p.provider = "deepseek".into();
-        p.model = "deepseek-flash".into();
-        self.name_every_provider_key();
-    }
-
-    /// A test's providers' keys named by real-looking `op://` references: the
-    /// template's are placeholders, and `provider_without_key` reads a
-    /// placeholder as no key, so a pick on one is a fallback. A test that
-    /// expects a pick to run (a job's, a reviewer's) calls this.
-    #[cfg(test)]
-    pub(crate) fn name_every_provider_key(&mut self) {
-        for k in ["anthropic_api_key", "zai_api_key", "deepseek_api_key"] {
-            self.secrets
-                .insert(k.into(), "op://test-vault/item/notesPlain".into());
-        }
-    }
-
-    /// A test's config without profile `name`.
-    #[cfg(test)]
-    pub(crate) fn remove_profile(&mut self, name: &str) {
-        self.resolved.profiles.remove(name);
-    }
-
-    /// A test's `glm` profile on `model` (US origin, on the `zai` fake), a
-    /// second provider with a model of its own (theseus-a1wvq.10).
-    #[cfg(test)]
-    pub(crate) fn serve_glm_as(&mut self, model: &str) {
-        self.serve_glm_unrestricted();
-        self.resolved
-            .profiles
-            .get_mut("glm")
-            .expect("the profile")
-            .model = model.into();
-    }
-
-    /// A test's `haiku` profile on a model the catalog has no price for.
-    #[cfg(test)]
-    pub(crate) fn unprice_haiku(&mut self) {
-        self.resolved
-            .profiles
-            .get_mut("haiku")
-            .expect("the haiku profile")
-            .model = "claude-unpriced-9".into();
-    }
-
-    /// A test's `zai` provider vouched of `origin`.
-    #[cfg(test)]
-    pub(crate) fn vouch_zai(&mut self, origin: crate::catalog::ModelOrigin) {
-        let z = self
-            .resolved
-            .providers
-            .get_mut("zai")
-            .expect("the zai provider");
-        z.origin = Some(origin);
     }
 
     /// Every profile by name, with the implicit `default` synthesized from
@@ -2443,6 +2336,8 @@ pub fn expand_with(p: &str, var: impl Fn(&str) -> Option<String>) -> String {
     out
 }
 
+#[cfg(test)]
+mod test_support;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

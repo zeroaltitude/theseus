@@ -261,6 +261,29 @@ pub struct HealthResult {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub hosts: Option<crate::hosts::HostsHealth>,
+    /// The plan each configured provider's key is on, by model (issue 131), and a provider whose own rate-limit
+    /// headers disagreed with it; empty when no configured provider sells a model more than one way.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub plans: Vec<PlanStatus>,
+}
+
+/// One model's plan (issue 131): which, whether the config named it or the smallest published holds by default,
+/// its figures in words, and the tokens a minute the provider's headers last reported where that disagreed.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct PlanStatus {
+    pub provider: String,
+    pub model: String,
+    pub plan: String,
+    /// The config named it (`[providers.<name>] plan`); false: the smallest published plan, by default.
+    pub set: bool,
+    /// Its figures: `65,536-token window, 30,000 tokens and 5 requests a minute`.
+    pub words: String,
+    /// The provider's rate-limit headers reported this many tokens a minute, which is not the plan's: the plan
+    /// setting is likely wrong. Absent while they agree or have not been read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional, type = "number"))]
+    pub reported_tokens_per_minute: Option<u64>,
 }
 
 /// The AWS accounts the config binds (`[aws.accounts.<id>]`).

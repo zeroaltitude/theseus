@@ -1776,6 +1776,23 @@ pub fn hosts_lines(h: Option<&theseus_protocol::hosts::HostsHealth>) -> Vec<Stri
     .unwrap_or_default()
 }
 
+/// One model's plan in health (issue 131): `plan: cerebras gpt-oss-120b free (by default): 65,536-token window,
+/// 30,000 tokens and 5 requests a minute`, and a warning where the provider's headers reported another figure.
+fn plan_line(p: &theseus_protocol::PlanStatus) -> String {
+    let how = if p.set { "" } else { " (by default)" };
+    let mut line = format!(
+        "plan: {} {} {}{how}: {}",
+        p.provider, p.model, p.plan, p.words
+    );
+    if let Some(r) = p.reported_tokens_per_minute {
+        line.push_str(&format!(
+            " · WARNING: {} reports {r} tokens a minute for this key, not this plan's: check `[providers.{}] plan`",
+            p.provider, p.provider
+        ));
+    }
+    line
+}
+
 /// `theseus health`: every line, `now_ms` for the ones that say how long ago.
 /// All `Plain`.
 #[expect(clippy::too_many_lines, reason = "shape budget: split it")]
@@ -1788,6 +1805,9 @@ pub fn health_lines(h: &theseus_protocol::HealthResult, now_ms: u64) -> Vec<Line
         h.name, h.version, h.protocol, h.uptime_secs, h.profile, h.provider, h.model, h.providers.join(", "), imported::sessions_words(h.sessions, &h.imported), h.turns, h.provider_errors, h.ledger_rows
     ));
     imported::push_sync(o, h.imported.sync.as_ref());
+    for p in &h.plans {
+        push(o, Tag::Plain, &plan_line(p));
+    }
     push(
         o,
         Tag::Plain,

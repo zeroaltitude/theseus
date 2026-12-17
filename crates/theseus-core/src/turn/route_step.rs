@@ -42,6 +42,8 @@
 
 mod correct;
 mod fan_out_cue;
+mod quick;
+pub(super) use quick::QuickFrom;
 #[cfg(test)]
 mod tests_fit;
 /// The cue's line, for the harness's block beside the message (`now_step`).
@@ -128,6 +130,10 @@ pub(super) struct RouteState {
     /// context fit weighs each profile against (issue 131, [`TurnRunner::route_profiles_for`]). 0 until the
     /// first compile is decided on, which fits anywhere.
     pub(super) request_tokens: u64,
+    /// The reply's shape this turn's own verdict answered, where it may act (issue 131, `quick`).
+    pub(super) shape: Option<crate::judge::quick::Shape>,
+    /// The turn is a quick reply, compiled small and without tools (`quick`), and the history it leans on.
+    pub(super) quick: Option<crate::judge::quick::History>,
 }
 
 /// A cold cache, as the turn read it (issue 106): how long since the session's
@@ -223,6 +229,8 @@ pub struct Waited {
     pub got: Got,
     pub waited: Duration,
     pub answered: Option<tokio::time::Instant>,
+    /// The reply's shape the verdict's judgment answered (issue 131).
+    pub shape: Option<crate::judge::quick::Shape>,
 }
 
 /// The row's times (theseus-ddbi), and the compile's estimate it was made at.
@@ -309,10 +317,10 @@ pub async fn beside<F: Future>(
         },
     };
     let waited = t0.elapsed();
-    let (got, answered) = match came {
-        Some(Some(a)) => (Got::Verdict(a.verdict), Some(a.at)),
-        Some(None) => (Got::Verdict(None), None),
-        None => (Got::Late, None),
+    let (got, answered, shape) = match came {
+        Some(Some(a)) => (Got::Verdict(a.verdict), Some(a.at), a.shape),
+        Some(None) => (Got::Verdict(None), None, None),
+        None => (Got::Late, None, None),
     };
     (
         out,
@@ -320,6 +328,7 @@ pub async fn beside<F: Future>(
             got,
             waited,
             answered,
+            shape,
         },
     )
 }
@@ -488,9 +497,15 @@ impl TurnRunner {
                     Some("key")
                 } else if entry.is_none() {
                     Some("unpriced")
-                } else if entry
-                    .is_some_and(|e| !routing::model::fits(e, p.max_output_tokens, request_tokens))
-                {
+                } else if entry.is_some_and(|e| {
+                    let limit = self.working_limit(name, &p.model);
+                    // The view keeps the compiler's headroom beside the reply (`view_step::CALL_HEADROOM`).
+                    let need = match request_tokens {
+                        0 => 0,
+                        n => n + super::view_step::CALL_HEADROOM,
+                    };
+                    !routing::model::fits_within(e, p.max_output_tokens, limit, need)
+                }) {
                     Some(routing::model::TOO_BIG)
                 } else {
                     None
@@ -651,7 +666,7 @@ impl TurnRunner {
             self.judge.record_route_wait(w.waited, late);
         }
         let timed = Timed::of(&w, late, t.started);
-        let got = w.got;
+        let (got, shape) = (w.got, w.shape);
         t.route.defer_persist = false;
         let compiled = match compiled? {
             Ok(c) => c,
@@ -686,9 +701,13 @@ impl TurnRunner {
             *m == t.target.model
                 && self.stay_keeps_cache(t, spec, verdict.as_ref(), compiled.est_tokens, at)
         });
-        t.route.request_tokens = compiled.estimate.upper;
+        // The fit weighs a pick by the request as it would be compiled for it (issue 131, `quick`).
+        self.shaped(t, shape, (&steering, verdict.as_ref(), reason), &compiled);
         let (decision, cold) = self.decide(t, session, ask, &compiled, warm.as_deref());
         t.route.cold = cold;
+        t.route.quick = decision
+            .as_ref()
+            .and_then(|d| self.quick_for(t, d.profile != base));
         t.route.effort = verdict.as_ref().and_then(|v| {
             self.route_effort(t, v, decision.as_ref(), (&*spec, compiled.est_tokens), at)
         });
@@ -736,13 +755,15 @@ impl TurnRunner {
         Self::hold_next(session, &d.hold);
         let Some((target, p)) = self.switch_target(t, &base, &d) else {
             return self
-                .stays_on_its_own(t, session, spec, compiled, (again, relaid), i)
+                .stays_or_quick(t, session, spec, compiled, (again, relaid), i)
                 .await;
         };
         // The first compile is not the call's: its rows go with it.
         Self::drop_first(t);
+        let from = QuickFrom::of(t.target, session);
         self.routed_to(t, session, spec, slot, target, &d).await?;
         *provider = Some(p);
+        self.quick_moved(t, spec, from)?;
         Box::pin(self.compile_step(t, session, spec, force, strip, overflow, i)).await
     }
 
@@ -1205,6 +1226,14 @@ impl TurnRunner {
             }),
             _ => None,
         });
+        // The plan the answering model's key is on, and a quick reply's shape (issue 131).
+        let profiles = self.cfg.all_profiles();
+        let model = (d.and_then(|d| profiles.get(&d.profile)))
+            .map_or(t.target.model.as_str(), |p| p.model.as_str());
+        let detail = match (detail, self.quick_words(model, t.route.quick)) {
+            (Some(a), Some(b)) => Some(format!("{a}; {b}")),
+            (a, b) => a.or(b),
+        };
         Some(fact::route::RouteOpen {
             pack: pack.name(),
             pick: m.map(|m| m.choice.clone()),
@@ -1234,10 +1263,15 @@ impl TurnRunner {
                 .provider_without_key(&p.provider)
                 .unwrap_or_else(|| format!("{}: no key", p.provider)),
             Some("unpriced") => format!("{model} is not priced"),
-            Some(routing::model::TOO_BIG) => format!(
-                "{model} cannot take this request: about {} tokens, more than its window less {name}'s output",
-                crate::narrative::thousands(t.route.request_tokens)
-            ),
+            Some(routing::model::TOO_BIG) => {
+                let plan = (self.catalog.plan(model))
+                    .map_or(String::new(), |u| format!(" ({})", u.words()));
+                format!(
+                    "{model} cannot take this request: about {} tokens as compiled for it, more than its window or \
+                     its tokens a minute less {name}'s output{plan}",
+                    crate::narrative::thousands(t.route.request_tokens)
+                )
+            }
             _ if t.route.images && !p.vision => format!("{model} cannot read the images"),
             _ => format!("{name} cannot run it"),
         }
@@ -1296,6 +1330,29 @@ impl TurnRunner {
         Box::pin(self.compile_step(t, session, spec, force, strip, overflow, i)).await
     }
 
+    /// The turn stays on its own model ([`Self::switch_target`] found no move): a quick reply on that model's cold
+    /// cache is compiled small (issue 131, `quick`), and any other turn is [`Self::stays_on_its_own`]'s.
+    async fn stays_or_quick<'a>(
+        &self,
+        t: &mut Turn<'a>,
+        session: &mut SessionRecord,
+        spec: &mut RequestSpec,
+        compiled: Compiled,
+        (again, relaid): ((bool, Option<&'static str>, Option<&Overflowed>), bool),
+        i: u32,
+    ) -> Result<Result<Compiled, Failure>> {
+        let Some(h) = t.route.quick.filter(|_| self.warm_now(t).is_none()) else {
+            t.route.quick = None;
+            return self
+                .stays_on_its_own(t, session, spec, compiled, (again, relaid), i)
+                .await;
+        };
+        let (force, strip, overflow) = again;
+        Self::drop_first(t);
+        self.quick_shaped(t, spec, h)?;
+        Box::pin(self.compile_step(t, session, spec, force, strip, overflow, i)).await
+    }
+
     /// The first compile is the one the call uses: persist it, and record
     /// its rows, as the compile step would have.
     fn keep_first(
@@ -1345,20 +1402,7 @@ impl TurnRunner {
             "provider": target.provider,
             "model": target.model,
         }));
-        let (mut s, _) = self.request_spec(target, session.kind, t.tc.place());
-        (s.session_text, t.own_file) = self.session_block_and_own(
-            t.tc.dir,
-            t.tc.place(),
-            self.session_flagged(t.tc.session_id),
-        );
-        s.walk = self.walk(t.tc.session_id, t.tc.place().class);
-        self.stand(t, &mut s);
-        self.helper_spec(&mut s, t.tc.session_id);
-        self.defer_tools(t, &mut s);
-        if t.route.fan_out {
-            self.defer_cued(t, &mut s);
-        }
-        *spec = s;
+        *spec = self.spec_for(t, session, target);
         if d.switch {
             session.last_target = Some(TargetRef::from(target));
             if t.route.brief {
@@ -1380,6 +1424,33 @@ impl TurnRunner {
             }
         }
         Ok(())
+    }
+}
+
+impl TurnRunner {
+    /// The spec a turn's request takes on `target`: its profile's, with the session's block, the walk, the standing
+    /// orders, a helper's part and the tools settled for it (`route_to`, and a quick reply's way back,
+    /// `quick_rate_limited`).
+    pub(super) fn spec_for(
+        &self,
+        t: &mut Turn<'_>,
+        session: &SessionRecord,
+        target: &Target,
+    ) -> RequestSpec {
+        let (mut s, _) = self.request_spec(target, session.kind, t.tc.place());
+        (s.session_text, t.own_file) = self.session_block_and_own(
+            t.tc.dir,
+            t.tc.place(),
+            self.session_flagged(t.tc.session_id),
+        );
+        s.walk = self.walk(t.tc.session_id, t.tc.place().class);
+        self.stand(t, &mut s);
+        self.helper_spec(&mut s, t.tc.session_id);
+        self.defer_tools(t, &mut s);
+        if t.route.fan_out {
+            self.defer_cued(t, &mut s);
+        }
+        s
     }
 }
 
@@ -1439,6 +1510,7 @@ mod tests {
                     tokio::time::sleep(Duration::from_millis(ms)).await;
                     let _ = tx.send(Answered {
                         verdict: Some(v("chat")),
+                        shape: None,
                         at: tokio::time::Instant::now(),
                         cost_micros: 0,
                     });

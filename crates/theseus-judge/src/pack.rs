@@ -59,10 +59,10 @@ pub const EMBEDDED: &[(&str, &str)] = &[
     ("directive.v3", include_str!("../packs/directive.v3.toml")),
     ("categorize.v1", include_str!("../packs/categorize.v1.toml")),
     ("rerank.v1", include_str!("../packs/rerank.v1.toml")),
-    // v20 since issue 131: route.v19 (issue 120: the stall rule reads the daemon's `next_model_up`, a design
-    // follow-up that asks for a judgement goes to Opus) with `gpt_oss`, Cerebras's gpt-oss-120b, offered for quick
-    // replies only. Live on landing, unmeasured: its comparison is issue 11's.
-    ("route.v20", include_str!("../packs/route.v20.toml")),
+    // v21 since issue 131: route.v20 (`gpt_oss`, Cerebras's gpt-oss-120b, for quick replies) with two questions beside
+    // `model`, `tools` and `history`, the reply's shape, on which the daemon compiles a quick reply small and without
+    // tools. Live on landing, unmeasured: its comparison is issue 11's.
+    ("route.v21", include_str!("../packs/route.v21.toml")),
     ("effort.v2", include_str!("../packs/effort.v2.toml")),
     ("work.v1", include_str!("../packs/work.v1.toml")),
     ("citation.v1", include_str!("../packs/citation.v1.toml")),
@@ -139,6 +139,9 @@ pub const RETIRED: &[&str] = &[
     // route.v20's text, with `gpt_oss` (Cerebras's gpt-oss-120b) offered for quick replies, replaces it (issue 131;
     // the owner, 2026-12-16 13:50).
     "route.v19",
+    // route.v21's text, with the reply's shape asked beside the model (`tools`, `history`), replaces it (issue 131;
+    // the owner, 2026-12-16 16:20).
+    "route.v20",
     "effort.v1",
     "content.v1",
     "content.v2",
@@ -367,6 +370,18 @@ rule = "pins_per_day"      # the operator overriding Jev's model often is the cl
 count = 5
 "#,
     ),
+    (
+        "route.v20",
+        r#"[[rollback]]
+rule = "labels_per_day"
+label = "wrong model"
+count = 3
+
+[[rollback]]
+rule = "pins_per_day"      # the operator overriding Jev's model often is the clearest signal it chose wrong
+count = 5
+"#,
+    ),
     ("effort.v1", r#""#),
     ("content.v1", r#""#),
     ("content.v2", r#""#),
@@ -541,6 +556,7 @@ pub const RETIRED_TEXTS: &[(&str, &str)] = &[
     ("route.v16", include_str!("../packs/retired/route.v16.toml")),
     ("route.v17", include_str!("../packs/retired/route.v17.toml")),
     ("route.v19", include_str!("../packs/retired/route.v19.toml")),
+    ("route.v20", include_str!("../packs/retired/route.v20.toml")),
     ("effort.v1", include_str!("../packs/retired/effort.v1.toml")),
     (
         "content.v1",

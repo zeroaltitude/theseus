@@ -79,6 +79,7 @@ pub mod cerebras;
 mod gpt;
 mod mythos;
 mod peak;
+pub mod plans;
 pub use peak::price_period_at;
 mod switch;
 pub use switch::{costs_more_to_switch, switch_cost, switch_cost_among, Switch};
@@ -762,6 +763,10 @@ impl CatalogRow {
 pub struct Catalog {
     pub version: String,
     pub entries: BTreeMap<String, CatalogEntry>,
+    /// The plan each model runs under, where its provider sells it more than one way (issue 131, [`plans`]):
+    /// laid over its row by [`Catalog::configured`]. Empty in the built-in table alone.
+    #[serde(skip)]
+    pub plans: BTreeMap<String, plans::InUse>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1198,6 +1203,7 @@ impl Catalog {
         Self {
             version: BUILTIN_VERSION.into(),
             entries: e,
+            plans: BTreeMap::new(),
         }
     }
 
@@ -1233,6 +1239,11 @@ impl Catalog {
 
     pub fn get(&self, model: &str) -> Option<&CatalogEntry> {
         self.entries.get(model)
+    }
+
+    /// The plan `model` runs under (issue 131), where its provider sells it more than one way.
+    pub fn plan(&self, model: &str) -> Option<&plans::InUse> {
+        self.plans.get(model)
     }
 
     /// Dollars for a call, or `None` when the model is not in the catalog.

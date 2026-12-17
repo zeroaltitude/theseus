@@ -28,6 +28,7 @@ import type { McpServerHealth } from "./McpServerHealth";
 import type { McpServerStatus } from "./McpServerStatus";
 import type { MemoryHealth } from "./MemoryHealth";
 import type { PlacesHealth } from "./PlacesHealth";
+import type { PlanStatus } from "./PlanStatus";
 import type { PromptCacheHealth } from "./PromptCacheHealth";
 import type { PushStatus } from "./PushStatus";
 import type { ResidentHealth } from "./ResidentHealth";
@@ -314,4 +315,9 @@ day_spend?: DayCeilingBudget,
  * The work hosts (issue 87): each host's reach and headroom, and what health warns of; none
  * when no host is listed.
  */
-hosts?: HostsHealth, };
+hosts?: HostsHealth, 
+/**
+ * The plan each configured provider's key is on, by model (issue 131), and a provider whose own rate-limit
+ * headers disagreed with it; empty when no configured provider sells a model more than one way.
+ */
+plans?: Array<PlanStatus>, };

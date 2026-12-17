@@ -191,7 +191,7 @@ impl TurnRunner {
 
     /// A new chain for the turn: its next call makes a new compilation, and the
     /// turn's own answers so far are sent without their thinking, which the change invalidated.
-    fn view_reset(t: &mut Turn<'_>, nodes: &[(u64, Stub)]) {
+    pub(in crate::turn) fn view_reset(t: &mut Turn<'_>, nodes: &[(u64, Stub)]) {
         let turn = t.tc.turn_id;
         let Some(f) = t.view.as_mut() else {
             return;
@@ -407,8 +407,9 @@ impl TurnRunner {
     }
 }
 
-/// The headroom the compiler keeps beside the reply for the turn's own calls, in tokens.
-const CALL_HEADROOM: u64 = 4_096;
+/// The headroom the compiler keeps beside the reply for the turn's own calls, in tokens. Routing's fit keeps it too
+/// (`route_profiles_for`), so a pick it lets through is one whose view can be assembled (issue 131).
+pub(crate) const CALL_HEADROOM: u64 = 4_096;
 
 /// How many times one call is compiled again when something its view laid was removed under it.
 const VIEW_REASSEMBLIES: u32 = 2;

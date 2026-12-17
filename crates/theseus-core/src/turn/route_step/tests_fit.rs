@@ -31,11 +31,12 @@ async fn a_profile_too_small_for_the_request_is_marked_and_no_other_is() {
     let (core, _dir) = core();
     let r = &core.runner;
     let unusable = |n: u64, name: &str| r.route_profiles_for(n)[name].unusable;
-    // 131,072 less 8,192: 122,880 fits, one more does not.
-    assert_eq!(unusable(122_880, "quick"), None);
-    assert_eq!(unusable(122_881, "quick"), Some(TOO_BIG));
+    // 131,072 less 8,192, less the compiler's 4,096 of headroom beside the reply (issue 131, part 2): 118,784
+    // fits, one more does not.
+    assert_eq!(unusable(118_784, "quick"), None);
+    assert_eq!(unusable(118_785, "quick"), Some(TOO_BIG));
     // Sonnet's window takes it; nothing is weighed at 0, which is what `route_profiles` builds.
-    assert_eq!(unusable(122_881, "sonnet"), None);
+    assert_eq!(unusable(118_785, "sonnet"), None);
     assert_eq!(unusable(0, "quick"), None);
     assert_eq!(r.route_profiles()["quick"].unusable, None);
 }

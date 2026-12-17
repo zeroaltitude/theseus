@@ -432,8 +432,31 @@ pub const TOO_BIG: &str = "context";
 /// window less the output a call on the profile reserves: its `max_output_tokens` where it names one, else the
 /// model's own ceiling.
 pub fn room(e: &crate::catalog::CatalogEntry, max_output_tokens: Option<u32>) -> u64 {
+    room_within(e, max_output_tokens, None)
+}
+
+/// [`room`] under a lower working limit (issue 131): the profile's working window, `[context]`'s, or the plan's
+/// tokens a minute, whichever is least (`TurnRunner::working_limit`). A provider that counts a call's output
+/// against its tokens a minute before the call (Cerebras reserves `max_completion_tokens`) takes no request whose
+/// input and output together pass that figure, so it bounds one request as a window does.
+pub fn room_within(
+    e: &crate::catalog::CatalogEntry,
+    max_output_tokens: Option<u32>,
+    limit: Option<u64>,
+) -> u64 {
     let out = max_output_tokens.unwrap_or(e.max_output_tokens);
-    e.context_window.saturating_sub(u64::from(out))
+    let window = limit.map_or(e.context_window, |l| l.min(e.context_window));
+    window.saturating_sub(u64::from(out))
+}
+
+/// [`fits`] under a lower working limit ([`room_within`]).
+pub fn fits_within(
+    e: &crate::catalog::CatalogEntry,
+    max_output_tokens: Option<u32>,
+    limit: Option<u64>,
+    request_tokens: u64,
+) -> bool {
+    request_tokens <= room_within(e, max_output_tokens, limit)
 }
 
 /// Whether a request of `request_tokens` (its upper bound, `compiler::Estimate::upper`: the estimate and its margin)

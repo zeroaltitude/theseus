@@ -13,6 +13,7 @@ ProfileConfig {
     cache_ttl: Some(
         OneHour,
     ),
+    working_window_tokens: None,
 }
 -- dsflash
 ProfileConfig {
@@ -30,6 +31,7 @@ ProfileConfig {
     cache_ttl: Some(
         OneHour,
     ),
+    working_window_tokens: None,
 }
 -- dsflashmax
 ProfileConfig {
@@ -47,6 +49,7 @@ ProfileConfig {
     cache_ttl: Some(
         OneHour,
     ),
+    working_window_tokens: None,
 }
 -- dspro
 ProfileConfig {
@@ -64,6 +67,7 @@ ProfileConfig {
     cache_ttl: Some(
         OneHour,
     ),
+    working_window_tokens: None,
 }
 -- fable
 ProfileConfig {
@@ -81,6 +85,7 @@ ProfileConfig {
     cache_ttl: Some(
         OneHour,
     ),
+    working_window_tokens: None,
 }
 -- glm
 ProfileConfig {
@@ -96,6 +101,7 @@ ProfileConfig {
     cache_ttl: Some(
         FiveMinutes,
     ),
+    working_window_tokens: None,
 }
 -- haiku
 ProfileConfig {
@@ -113,6 +119,7 @@ ProfileConfig {
     cache_ttl: Some(
         FiveMinutes,
     ),
+    working_window_tokens: None,
 }
 -- haiku_high
 ProfileConfig {
@@ -130,6 +137,7 @@ ProfileConfig {
     cache_ttl: Some(
         OneHour,
     ),
+    working_window_tokens: None,
 }
 -- opus
 ProfileConfig {
@@ -147,6 +155,7 @@ ProfileConfig {
     cache_ttl: Some(
         OneHour,
     ),
+    working_window_tokens: None,
 }
 -- sonnet
 ProfileConfig {
@@ -164,6 +173,7 @@ ProfileConfig {
     cache_ttl: Some(
         OneHour,
     ),
+    working_window_tokens: None,
 }
 -- sonnet_high
 ProfileConfig {
@@ -181,6 +191,7 @@ ProfileConfig {
     cache_ttl: Some(
         OneHour,
     ),
+    working_window_tokens: None,
 }
 == template
 -- default
@@ -197,6 +208,7 @@ ProfileConfig {
     cache_ttl: Some(
         FiveMinutes,
     ),
+    working_window_tokens: None,
 }
 -- fable
 ProfileConfig {
@@ -212,6 +224,7 @@ ProfileConfig {
     cache_ttl: Some(
         FiveMinutes,
     ),
+    working_window_tokens: None,
 }
 -- fable52
 ProfileConfig {
@@ -227,6 +240,7 @@ ProfileConfig {
     cache_ttl: Some(
         FiveMinutes,
     ),
+    working_window_tokens: None,
 }
 -- glm
 ProfileConfig {
@@ -242,6 +256,7 @@ ProfileConfig {
     cache_ttl: Some(
         FiveMinutes,
     ),
+    working_window_tokens: None,
 }
 -- glm53
 ProfileConfig {
@@ -257,6 +272,7 @@ ProfileConfig {
     cache_ttl: Some(
         FiveMinutes,
     ),
+    working_window_tokens: None,
 }
 -- haiku
 ProfileConfig {
@@ -274,6 +290,7 @@ ProfileConfig {
     cache_ttl: Some(
         OneHour,
     ),
+    working_window_tokens: None,
 }
 -- opus
 ProfileConfig {
@@ -289,6 +306,7 @@ ProfileConfig {
     cache_ttl: Some(
         FiveMinutes,
     ),
+    working_window_tokens: None,
 }
 -- sonnet
 ProfileConfig {
@@ -304,6 +322,7 @@ ProfileConfig {
     cache_ttl: Some(
         FiveMinutes,
     ),
+    working_window_tokens: None,
 }
 == bench
 -- bench
@@ -322,6 +341,7 @@ ProfileConfig {
     cache_ttl: Some(
         FiveMinutes,
     ),
+    working_window_tokens: None,
 }
 -- default
 ProfileConfig {
@@ -337,6 +357,7 @@ ProfileConfig {
     cache_ttl: Some(
         FiveMinutes,
     ),
+    working_window_tokens: None,
 }
 == bench_routed
 -- bench
@@ -355,6 +376,7 @@ ProfileConfig {
     cache_ttl: Some(
         FiveMinutes,
     ),
+    working_window_tokens: None,
 }
 -- default
 ProfileConfig {
@@ -370,6 +392,7 @@ ProfileConfig {
     cache_ttl: Some(
         FiveMinutes,
     ),
+    working_window_tokens: None,
 }
 -- fable
 ProfileConfig {
@@ -387,6 +410,7 @@ ProfileConfig {
     cache_ttl: Some(
         FiveMinutes,
     ),
+    working_window_tokens: None,
 }
 -- haiku
 ProfileConfig {
@@ -404,6 +428,7 @@ ProfileConfig {
     cache_ttl: Some(
         FiveMinutes,
     ),
+    working_window_tokens: None,
 }
 -- haiku_high
 ProfileConfig {
@@ -421,6 +446,7 @@ ProfileConfig {
     cache_ttl: Some(
         FiveMinutes,
     ),
+    working_window_tokens: None,
 }
 -- opus
 ProfileConfig {
@@ -438,6 +464,7 @@ ProfileConfig {
     cache_ttl: Some(
         FiveMinutes,
     ),
+    working_window_tokens: None,
 }
 -- opus_high
 ProfileConfig {
@@ -455,6 +482,7 @@ ProfileConfig {
     cache_ttl: Some(
         FiveMinutes,
     ),
+    working_window_tokens: None,
 }
 -- sonnet
 ProfileConfig {
@@ -472,6 +500,7 @@ ProfileConfig {
     cache_ttl: Some(
         FiveMinutes,
     ),
+    working_window_tokens: None,
 }
 -- sonnet_high
 ProfileConfig {
@@ -489,4 +518,5 @@ ProfileConfig {
     cache_ttl: Some(
         FiveMinutes,
     ),
+    working_window_tokens: None,
 }

@@ -79,7 +79,8 @@ use crate::state::{NoScrub, Scrub};
 pub const V10: &str = include_str!("../packs/route.v10.cases.toml");
 /// route.v16's mark cases (issue 115): `here` and `everywhere` with the focus judgment's marks, ten dev cases and the
 /// five-case holdout, measured once before route.v16 went live (`docs/design/judge-focus.md`, section 8); the file
-/// declared route.v17 since issue 119, route.v19 since issue 120, and route.v20 since issue 131.
+/// declared route.v17 since issue 119, route.v19 since issue 120, route.v20 since issue 131, and route.v21 since its
+/// second part (the reply's shape).
 pub const MARKS: &str = include_str!("../packs/route.v16.marks.cases.toml");
 
 /// The work set and the split set, as the pack's directory holds them.
@@ -527,6 +528,7 @@ fn read_as(written: &str, pack: &str) -> bool {
             "route.v17",
             "route.v19",
             "route.v20",
+            "route.v21",
         ],
         &["effort.v1", "effort.v2"],
     ];

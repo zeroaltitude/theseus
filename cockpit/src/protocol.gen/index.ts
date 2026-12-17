@@ -547,6 +547,7 @@ export type * from './PlainWords';
 export type * from './Plan';
 export type * from './PlanItem';
 export type * from './PlanState';
+export type * from './PlanStatus';
 export type * from './PolicyExplainParams';
 export type * from './PolicyExplainResult';
 export type * from './PolicyNotified';

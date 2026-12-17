@@ -141,7 +141,14 @@ impl Core {
             cache: Some(self.cache_health()),
             threads: None,
             hosts: self.tools.hosts.health(theseus_protocol::now_unix_ms()),
+            plans: self.plans_status(),
         }
+    }
+
+    /// Health's plan block (issue 131, `catalog::plans::status`).
+    fn plans_status(&self) -> Vec<theseus_protocol::PlanStatus> {
+        let (providers, heard) = (self.cfg.all_providers(), &self.runner.plans_heard);
+        crate::catalog::plans::status(&self.catalog, providers, heard)
     }
 
     fn startup_health(&self) -> Vec<theseus_protocol::StartupPhase> {
