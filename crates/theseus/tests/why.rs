@@ -182,7 +182,13 @@ fn script(turn: &str) -> Script {
         ("policy.explain", policy()),
         ("ledger.tail", route()),
         ("node.list", calls()),
+        ("ledger.tail", ended()),
     ]
+}
+
+/// The session's `turn.ended` rows: none carries a phrase of its own (build 259: a detour sent back would).
+fn ended() -> Value {
+    json!({"rows": [], "total": 0})
 }
 
 #[test]
@@ -262,6 +268,7 @@ fn json_prints_what_the_daemon_answered_and_every_request_is_a_read() {
     assert_eq!(v["policy"], policy());
     assert_eq!(v["route"], route());
     assert_eq!(v["nodes"], calls());
+    assert_eq!(v["ended"], ended());
     let requests = got
         .split("--- requests\n")
         .nth(1)
@@ -280,7 +287,8 @@ fn json_prints_what_the_daemon_answered_and_every_request_is_a_read() {
             "context.explain",
             "policy.explain",
             "ledger.tail",
-            "node.list"
+            "node.list",
+            "ledger.tail"
         ],
         "reads alone"
     );

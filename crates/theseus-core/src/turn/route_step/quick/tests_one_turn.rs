@@ -235,7 +235,10 @@ async fn the_whole_request_of_a_65k_dm_fits_gpt_oss_on_paygo_and_not_on_the_free
                 c.serve_cerebras(Some(plan));
                 c.set_max_output("gpt_oss", 2_048);
             },
-            |_| {},
+            |p| {
+                let cerebras = Arc::new(FakeProvider::scripted(vec![]));
+                p.providers.insert("cerebras".into(), cerebras);
+            },
         );
         let unusable = r.core.runner.route_profiles_for(w)["gpt_oss"].unusable;
         assert_eq!(unusable.is_none(), fits, "{plan}: {unusable:?}");

@@ -5,6 +5,7 @@ context.explain {"session_id":"ses_reef42","turn_id":"trn_b7q1w4"}
 policy.explain {"session_id":"ses_reef42"}
 ledger.tail {"kind":"route.decided","n":1000,"session_id":"ses_reef42"}
 node.list {"kind":"tool_call","n":1000,"session_id":"ses_reef42"}
+ledger.tail {"kind":"turn.ended","n":1000,"session_id":"ses_reef42"}
 --- stdout
 turn trn_b7q1w4 · session ses_reef42 (the harbour survey)
 place: CLI (private)
