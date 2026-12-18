@@ -1,4 +1,4 @@
-# Quick replies that fit, and plan-aware limits (issue 131, parts 2 and 3)
+# Quick replies that fit, and plan-aware limits (issue 131, parts 2 to 4)
 
 The owner, 2026-12-16 16:20: "The quick reply could be supplemented with jev classifications of 'requires tools',
 'involves significant history' or more as you need. I like the cerebras model sheet we maintain have an on demand
@@ -200,7 +200,89 @@ model; and the owner's case, "hi" on a long DM warm on Sonnet, lands on gpt-oss-
 route.v10's labelled cases are the owner's: six of them labelled `haiku` are such turns (L2, L4, L5, L10, W3, W4), and
 a replay may count a `gpt_oss` answer on them as a miss until he labels them again.
 
-## 7. What is open
+## 7. Part 4: a sure pick of gpt_oss never waits, and every turn says why (build 259, 2026-12-17)
+
+The owner's log of 2026-12-17, 22:00 to 22:02 (the times are his, the counts and answers Jev's; no message text):
+
+- 22:00:00, `reason = pinned`: his cockpit's "this turn only" ran one turn on gpt_oss. Right.
+- 22:00:26 and 22:00:47: started on Sonnet, `reason = verdict`, moved to gpt_oss by Jev (model gpt_oss 1.00 and 0.94,
+  history none): one-turn detours, right by route.v22. But nothing on the turn said why it ran there, and it looked
+  as though the pin had stuck.
+- 22:01:46, a Discord message on a long DM: `model` gpt_oss 0.96, `tools` no_tools 0.90, `history` recent 0.40.
+  `reason = cache_hold`, "waits one agreeing turn for gpt_oss": it ran on Sonnet.
+
+**Why it held.** The `history` question's bar is 0.60, so its 0.40 answer did not count, and the turn's shape was not
+quick (`judge::quick`: no tool *and* no more history than the last exchange or two, each at its bar). Part 3's detour
+applied only to a quick shape, so the turn took the usual path: past `cold_switch_tokens` a switch waits one agreeing
+turn (the cache hold), and on a warm cache the warm-cache guard prices the whole prefix written cold on gpt_oss.
+
+**The rule.** A sure pick of an option in `routing::model::ONE_TURN` is a one-turn detour **whatever the turn's
+shape**. The list holds `gpt_oss` alone, to start. The hold exists so that one turn's opinion does not write the
+session's whole context cold on another model and leave the session's own cache to die. A detour leaves the session
+where it was, so its cache is not lost; what the detour writes on the pick is its own request, and on gpt-oss-120b
+($0.35 a million tokens in) the whole request of a 65,000-token conversation is about two cents. Where that costs less
+than the cache a switch would lose, there is nothing to wait for. Haiku and DeepSeek Flash keep the hold and the guard,
+and a pick of them still moves the session.
+
+A detour whose shape is quick is compiled small, as part 3 built it. One whose shape is not (as at 22:01:46) is
+compiled whole for the pick, its tools and history offered, and the fit weighs it so: on the paygo plan
+(131,072-token window, 500,000 tokens a minute) a 65,000-token DM fits; on the free plan (65,536, 30,000) it does not,
+and the turn falls back to the session's model, saying which limit bound it.
+
+**The trace, the owner's settings** (`plan = "paygo"`, the `gpt_oss` profile at 2,048 of output, a 65,000-token DM on
+Sonnet, Jev's 22:01:46 answers):
+
+| step | before (build 256) | now |
+|---|---|---|
+| the confirm bar (0.40) | gpt_oss at 0.96 passes | unchanged |
+| the shape (`judge::quick`) | `history` under its 0.60 bar: not quick, so no detour | a sure gpt_oss pick is a detour without it |
+| the cache hold | 65,000 tokens past `cold_switch_tokens` (30,000): `cache_hold`, a hold set for gpt_oss | not reached |
+| the warm-cache guard, `CHEAP_TIER` | would stay on Sonnet's warm cache had the hold not | not reached |
+| `unsure_up`, `fresh` (a cold cache) | do not apply (a sure pick; a warm cache) | not reached |
+| the fit | (the whole request at gpt-oss-120b's rates fits paygo's window and minute) | unchanged; on the free plan it falls back, worded by the limit |
+| the switch, `route_to` | would have moved the session | the session's routing record and last target stay |
+| the turn's end (`settle.rs`) | `last_target` the detour's, for a detour not compiled quick: `quick_moved` kept where it came from only for a quick reply | kept for every detour (`detoured_from`) |
+| a 429, a refused compile | answered on the session's model only for a quick reply | for every detour (`quick_back`) |
+| the next turn | | starts on Sonnet, its cache read warm (`warm_on`) |
+
+`routing.rs`, which the keel holds, needed no change: the rule lives in `routing/model.rs` and `turn/route_step.rs`.
+
+**Why, in words.** Each turn now carries one short phrase that says why it ran on its model
+(`turn::route_step::why`), made once from what routing decided: the `route.decided` row's reason, the switch, the
+detour, the hold, Jev's pick and a checkpoint's trigger. It names profiles and Jev's options, never the message, so a
+shared place may show it.
+
+| what happened | the phrase |
+|---|---|
+| a pin, "this turn only", `-P` | pinned by you |
+| a quick reply's detour | Jev: quick reply |
+| a `ONE_TURN` detour compiled whole | Jev: one turn on gpt_oss |
+| Jev moved the session | Jev: moved to opus |
+| Jev named the model it is on | Jev: stays on sonnet |
+| Jev answered `parent` | your session's model |
+| the cache hold set a hold | held one turn to keep the cache |
+| the warm-cache guard stayed | kept on the warm cache |
+| a cold cache routed it fresh | cache cold: routed fresh to sonnet |
+| an unsure answer leaned up | Jev unsure: up to sonnet |
+| an unsure answer stayed | Jev unsure: your session's model |
+| the pick could not run it | gpt_oss could not run it: your session's model |
+| Jev late, unreachable, silent | Jev was late / Jev unreachable / no word from Jev: your session's model |
+| the owner's correction | placed by your correction |
+| a task's brief | Jev: sonnet for this task |
+| a checkpoint moved it | moved to opus after a stall (after failed tool calls, at a new step, for the report) |
+
+Where it shows, beside the model: the `route.decided` row's `why` (and `detour: true` on a detour's row); the turn's
+result, `TurnRoute.why`; Discord's footer (a pin's phrase stands where the bare `pinned` stood, every other phrase
+beside the route's bit); `theseus ask`'s status line and `ask --trace`'s route mark; `theseus why` ("in short: ...",
+beside the routing line); the cockpit's turn header and its ledger line. A detour's narration says "this turn runs on
+gpt_oss; the session stays on sonnet". A row or result from before build 259 carries no phrase and reads as it did.
+
+Tests: `turn::route_step::why` (every phrase), `turn::route_step::quick::tests_one_turn` (the owner's case end to end on
+the turn path, a Haiku pick that still holds and says so, a 429 on a whole detour, a pin's and a quick detour's
+phrases), `routing::model::tests_detour` (`ONE_TURN`), and each surface's own (Discord's footer, the CLI's status line
+and trace, `why`, the cockpit's `route.test.ts`).
+
+## 8. What is open
 
 - **Jev's answers to the two questions are unmeasured.** Their comparison is issue 11's, with the cases file as its
   start.
