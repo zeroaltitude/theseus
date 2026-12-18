@@ -35,6 +35,13 @@ export interface TurnRouted {
   why?: string
 }
 
+/** The turn's route as it ended: a one-turn detour sent back to the session's model (a 429 or a refused compile)
+ *  writes the phrase it ended with on its `turn.ended` row (build 259), which stands over its `route.decided` row's,
+ *  so the header never says the turn ran on a model that did not answer it. Any other turn's route is as it was. */
+export function endedRoute(t: TurnRouted | undefined, ended: Record<string, unknown>): TurnRouted | undefined {
+  return t && typeof ended.why === 'string' ? { ...t, why: ended.why } : t
+}
+
 /** A `route.decided` row's fields, as the turn view reads them. */
 export function routedOf(r: LedgerEntry): TurnRouted {
   const d = (r.data ?? {}) as D

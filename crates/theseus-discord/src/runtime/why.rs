@@ -12,7 +12,7 @@
 
 use serde_json::Value;
 use theseus_protocol::context::{ContextExplainParams, ContextExplainResult};
-use theseus_protocol::why::{tools_called, turn_rows, why_short, WhyInput};
+use theseus_protocol::why::{ended_route, tools_called, turn_rows, why_short, WhyInput};
 use theseus_protocol::{
     method, LedgerTailParams, LedgerTailResult, NodeListParams, NodeListResult,
     PolicyExplainParams, PolicyExplainResult,
@@ -156,6 +156,20 @@ impl Shared {
             )
             .await
             .ok();
+        // A detour sent back says on its `turn.ended` row where the turn ended (build 259).
+        let ended: Option<LedgerTailResult> = self
+            .rpc
+            .call(
+                method::LEDGER_TAIL,
+                LedgerTailParams {
+                    n: Some(ROWS),
+                    kind: Some("turn.ended".into()),
+                    session_id: Some(sid.clone()),
+                    ..LedgerTailParams::default()
+                },
+            )
+            .await
+            .ok();
         let nodes: Option<NodeListResult> = self
             .rpc
             .call(
@@ -168,7 +182,11 @@ impl Shared {
             )
             .await
             .ok();
-        let route = route.and_then(|r| turn_rows(&r, &turn).pop());
+        let route = ended_route(
+            route.and_then(|r| turn_rows(&r, &turn).pop()),
+            ended.as_ref(),
+            &turn,
+        );
         let tools = nodes.map(|n| tools_called(&n, &turn)).unwrap_or_default();
         Ok(fenced(&x, p.as_ref(), route.as_ref(), &tools))
     }

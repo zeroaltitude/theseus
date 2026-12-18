@@ -138,6 +138,9 @@ pub(super) struct RouteState {
     pub(super) shape: Option<crate::judge::quick::Shape>,
     /// The turn is a quick reply, compiled small and without tools (`quick`), and the history it leans on.
     pub(super) quick: Option<crate::judge::quick::History>,
+    /// The phrase a one-turn detour sent back to the session's model (a 429 or a refused compile) ends with
+    /// (`why::back`), which the turn's `turn.ended` row carries over its `route.decided` row's (build 259).
+    pub(super) back: Option<String>,
 }
 
 /// What the context fit weighs a pick against (issue 131): the first compile's request at its upper bound

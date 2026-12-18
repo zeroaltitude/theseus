@@ -150,6 +150,25 @@ pub fn turn_rows(rows: &LedgerTailResult, turn: &str) -> Vec<Value> {
     of.into_iter().map(|e| e.data.clone()).collect()
 }
 
+/// The turn's routing row as the turn ended (build 259): a one-turn detour that a 429 or a refused compile sent back
+/// to the session's model writes the phrase it ended with on its `turn.ended` row, which stands over the routing
+/// row's own `why`, so `why` never says the turn ran on a model that did not answer it. `ended` is a read of the
+/// session's `turn.ended` rows; any other turn's row is as it was.
+pub fn ended_route(
+    route: Option<Value>,
+    ended: Option<&LedgerTailResult>,
+    turn: &str,
+) -> Option<Value> {
+    let mut route = route?;
+    let back = ended
+        .and_then(|e| turn_rows(e, turn).pop())
+        .and_then(|d| d.get("why").filter(|w| w.is_string()).cloned());
+    if let Some(w) = back {
+        route["why"] = w;
+    }
+    Some(route)
+}
+
 /// All of it: every section, every item.
 pub fn why_lines(i: &WhyInput) -> Vec<String> {
     let w = build(i, false);

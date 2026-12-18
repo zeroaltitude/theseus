@@ -1959,6 +1959,10 @@ pub struct TurnBooked<'a> {
     pub late: u32,
     /// When the session's write began, on the trace's clock.
     pub w0: u64,
+    /// Why the turn ran where it ended, where that is not what its `route.decided` row said: a one-turn detour sent
+    /// back to the session's model by a 429 or a refused compile (build 259). None for every other turn, whose row
+    /// is what it was.
+    pub why: Option<&'a str>,
 }
 
 impl Fact for TurnBooked<'_> {
@@ -1975,6 +1979,11 @@ impl Fact for TurnBooked<'_> {
         // A refusal's fallback (theseus-7gir.18): only a turn that had one says.
         if let Some(f) = &result.fallback {
             row["fallback"] = json!(f);
+        }
+        // A detour sent back (build 259): the phrase the turn ended with, which the cockpit's turn header shows over
+        // its `route.decided` row's.
+        if let Some(w) = self.why {
+            row["why"] = json!(w);
         }
         // The stop nudge (theseus-fh0u): the prove counts it from here.
         if let Some(n) = &result.nudged {

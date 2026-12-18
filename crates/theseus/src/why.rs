@@ -10,7 +10,7 @@ use anyhow::{anyhow, Result};
 use serde_json::{json, Value};
 use theseus_client::{resolve, Conn};
 use theseus_protocol::context::{ContextExplainParams, ContextExplainResult};
-use theseus_protocol::why::{tools_called, turn_rows, why_lines, WhyInput};
+use theseus_protocol::why::{ended_route, tools_called, turn_rows, why_lines, WhyInput};
 use theseus_protocol::{
     method, LedgerTailParams, LedgerTailResult, NodeListParams, NodeListResult,
     PolicyExplainParams, PolicyExplainResult, SessionListResult,
@@ -25,6 +25,8 @@ pub struct Asked {
     pub policy: Value,
     pub route: Value,
     pub nodes: Value,
+    /// The session's `turn.ended` rows: a detour sent back says there where the turn ended (build 259).
+    pub ended: Value,
 }
 
 pub async fn why(
@@ -39,8 +41,7 @@ pub async fn why(
     };
     let a = ask(conn, &session_id, turn.as_deref()).await?;
     if json {
-        let v =
-            json!({"context": a.context, "policy": a.policy, "route": a.route, "nodes": a.nodes});
+        let v = json!({"context": a.context, "policy": a.policy, "route": a.route, "nodes": a.nodes, "ended": a.ended});
         println!("{}", serde_json::to_string(&v)?);
         return Ok(());
     }
@@ -51,7 +52,8 @@ pub async fn why(
         serde_json::from_value(a.nodes)?,
     );
     let turn_id = x.turn_id.clone().unwrap_or_default();
-    let route = turn_rows(&route, &turn_id).pop();
+    let ended = serde_json::from_value::<LedgerTailResult>(a.ended).ok();
+    let route = ended_route(turn_rows(&route, &turn_id).pop(), ended.as_ref(), &turn_id);
     let tools = tools_called(&nodes, &turn_id);
     let lines = why_lines(&WhyInput {
         explain: &x,
@@ -140,11 +142,23 @@ pub async fn ask(conn: &mut Conn, session_id: &str, turn: Option<&str>) -> Resul
             },
         )
         .await?;
+    let ended = conn
+        .request(
+            method::LEDGER_TAIL,
+            LedgerTailParams {
+                n: Some(ROWS),
+                kind: Some("turn.ended".into()),
+                session_id: Some(session_id.to_string()),
+                ..LedgerTailParams::default()
+            },
+        )
+        .await?;
     Ok(Asked {
         context,
         policy,
         route,
         nodes,
+        ended,
     })
 }
 

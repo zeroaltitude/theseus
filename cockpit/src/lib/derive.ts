@@ -5,7 +5,7 @@ import type { Decode, LedgerEntry, TurnFallback, TurnNudge, TurnPromise, Usage }
 import { useRpc } from './rpc'
 import { ledgerKind, type Tone } from './taxonomy'
 import { providerCalls, type ProviderCall } from './calls'
-import { routedOf, type TurnRouted } from './route'
+import { endedRoute, routedOf, type TurnRouted } from './route'
 
 // A billed call's shape and its reading are pure (calls.ts), so the tested modules can name them.
 export { providerCalls, totalIn, type ProviderCall, type RateLimit } from './calls'
@@ -81,6 +81,8 @@ export function turnRows(rows: LedgerEntry[] | undefined): TurnRow[] {
         usage: d.usage ?? undefined, decode: d.decode ?? undefined, fallback: d.fallback ?? undefined, nudged: d.nudged ?? undefined, promised: d.promised ?? undefined,
         ...(r.kind === 'turn.failed' ? { error: d.error ?? d.reason ?? d.message, errorClass: d.class ?? null } : {}),
       })
+      // A detour sent back says where the turn ended (build 259).
+      t.route = endedRoute(t.route, d)
       m.set(r.turn_id, t)
     }
   }

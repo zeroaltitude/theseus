@@ -91,9 +91,38 @@ fn checkpoint(p: &Placed<'_>, trigger: &str) -> String {
     }
 }
 
+/// The phrase of a one-turn detour that went back to the session's model (`quick_back`): `gone` is the profile it
+/// left, `decision` the loop's cut (`quick_rate_limited` or `quick_refused`). It replaces the turn's phrase, so no
+/// surface says the turn ran on a model that did not answer it.
+pub(crate) fn back(gone: &str, decision: &str) -> String {
+    match decision {
+        super::quick::QUICK_RATE_LIMITED => format!("{gone} was busy (rate limit): {OWN}"),
+        super::quick::QUICK_REFUSED => format!("too big for {gone}: {OWN}"),
+        _ => format!("{gone} could not run it: {OWN}"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A detour sent back names the model it left and why, and ends on the session's model.
+    #[test]
+    fn a_detour_sent_back_says_where_it_ended() {
+        use super::super::quick::{QUICK_RATE_LIMITED, QUICK_REFUSED};
+        assert_eq!(
+            back("gpt_oss", QUICK_RATE_LIMITED),
+            "gpt_oss was busy (rate limit): your session's model"
+        );
+        assert_eq!(
+            back("gpt_oss", QUICK_REFUSED),
+            "too big for gpt_oss: your session's model"
+        );
+        assert_eq!(
+            back("gpt_oss", "other"),
+            "gpt_oss could not run it: your session's model"
+        );
+    }
 
     fn on(reason: &str) -> Placed<'_> {
         Placed {

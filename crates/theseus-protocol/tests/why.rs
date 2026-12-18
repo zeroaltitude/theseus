@@ -430,3 +430,32 @@ fn the_routing_line_has_the_rows_phrase_beside_it() {
     assert_eq!(got[at + 1], "in short: Jev: moved to deep", "{got:#?}");
     assert!(!lines(&route()).iter().any(|l| l.starts_with("in short:")));
 }
+
+/// A one-turn detour that a 429 sent back to the session's model (build 259): its `turn.ended` row's phrase stands
+/// over its routing row's, so `why` says where the turn ended; a turn whose end row has none keeps its row's.
+#[test]
+fn a_detour_sent_back_says_where_it_ended() {
+    use theseus_protocol::why::ended_route;
+    use theseus_protocol::LedgerTailResult;
+    let ended: LedgerTailResult = serde_json::from_value(json!({"total": 2, "rows": [
+        {"position": 5, "at_unix_ms": 1, "kind": "turn.ended", "session_id": "ses_reef42", "turn_id": "trn_a",
+         "data": {"model": "claude-sonnet-5-5"}},
+        {"position": 9, "at_unix_ms": 2, "kind": "turn.ended", "session_id": "ses_reef42", "turn_id": "trn_b",
+         "data": {"model": "claude-sonnet-5-5", "why": "gpt_oss was busy (rate limit): your session's model"}},
+    ]}))
+    .unwrap();
+    let row = json!({"reason": "verdict", "profile": "gpt_oss", "detour": true, "why": "Jev: one turn on gpt_oss"});
+    let back = ended_route(Some(row.clone()), Some(&ended), "trn_b").unwrap();
+    assert_eq!(
+        back["why"],
+        "gpt_oss was busy (rate limit): your session's model"
+    );
+    assert_eq!(back["profile"], "gpt_oss", "the rest of the row is its own");
+    let kept = ended_route(Some(row.clone()), Some(&ended), "trn_a").unwrap();
+    assert_eq!(kept["why"], "Jev: one turn on gpt_oss");
+    assert_eq!(
+        ended_route(Some(row.clone()), None, "trn_b").unwrap()["why"],
+        "Jev: one turn on gpt_oss"
+    );
+    assert!(ended_route(None, Some(&ended), "trn_b").is_none());
+}

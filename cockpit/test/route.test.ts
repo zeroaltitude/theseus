@@ -2,7 +2,7 @@
 // route.v3's effort, applied, clamped, or recorded with why it stood aside (theseus-qe3v). Invented ids.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { chipEffort, chipHead, effortWords, pinFooter, routedOf, routeLine } from '../src/lib/route.ts'
+import { chipEffort, chipHead, effortWords, endedRoute, pinFooter, routedOf, routeLine } from '../src/lib/route.ts'
 
 const row = (data: Record<string, unknown>) =>
   ({ position: 1, at_unix_ms: 1, kind: 'route.decided', session_id: 'ses_a', turn_id: 'turn_a', data }) as any
@@ -89,4 +89,13 @@ test("a row's phrase says why the turn ran on its model, in the chip's reading a
   const before = row({ mode: 'chat', reason: 'verdict', from: 'sonnet', profile: 'sonnet' })
   assert.equal(routedOf(before).why, undefined)
   assert.equal(routeLine(before), 'chat · sonnet (verdict)')
+})
+
+test("a detour sent back says where the turn ended, from its turn.ended row (build 259)", () => {
+  const t = routedOf(row({ mode: 'gpt_oss', reason: 'verdict', from: 'sonnet', profile: 'gpt_oss', detour: true,
+    why: 'Jev: one turn on gpt_oss' }))
+  assert.equal(endedRoute(t, { why: "gpt_oss was busy (rate limit): your session's model" })?.why,
+    "gpt_oss was busy (rate limit): your session's model")
+  assert.equal(endedRoute(t, { model: 'claude-sonnet-5-5' })?.why, 'Jev: one turn on gpt_oss')
+  assert.equal(endedRoute(undefined, { why: 'x' }), undefined)
 })

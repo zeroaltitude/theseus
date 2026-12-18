@@ -432,11 +432,13 @@ impl TurnRunner {
         self.initiative_rows(&mut t, &mut result, late);
         // A pursuit's turn that would report is driven on instead (issue 73, Phase 2).
         self.pursue(&mut t, &end, late, &result);
+        let back = t.route.back.clone();
         t.record(&fact::turn::TurnBooked {
             result: &result,
             session_usage: &session.usage,
             late,
             w0,
+            why: back.as_deref(),
         });
         t.ended = true;
         // A task's turns post nothing to the place: its report does, once,

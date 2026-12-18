@@ -285,6 +285,13 @@ impl TurnRunner {
             return false;
         };
         t.record(&fact::turn::LoopCut { decision });
+        // The turn's phrase says where it ends, not the detour it left (build 259): the result's for Discord's
+        // footer and `theseus ask`, the turn's `turn.ended` row's for the cockpit.
+        let back = super::why::back(&t.target.profile, decision);
+        if let Some(r) = t.route.result.as_mut() {
+            r.why = Some(back.clone());
+        }
+        t.route.back = Some(back);
         t.target = from;
         t.tc.target = Some(from);
         t.trace.set_root(json!({
