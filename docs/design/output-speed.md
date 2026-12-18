@@ -54,5 +54,6 @@ A reply says how fast its model wrote, beside the total time it already said:
   `data: [DONE]`, not the connection's close, which a server may hold open after it; the Anthropic and Responses arms
   already stopped at their stream's own end (`message_stop`, `response.completed`).
 
-No stored record changed shape: the store format is unchanged. The `turn.ended` row gains a key only where a call was
-counted.
+The store format is unchanged (62). The new key is optional JSON, written only where a call was counted, in two stored
+places: the `turn.ended` ledger row and the turn result an outbox reply's action carries. A build before it reads both
+as before, since an unknown key is ignored there (as `defcon` was when it came).
