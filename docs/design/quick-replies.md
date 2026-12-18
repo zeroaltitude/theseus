@@ -270,6 +270,8 @@ shared place may show it.
 | the owner's correction | placed by your correction |
 | a task's brief | Jev: sonnet for this task |
 | a checkpoint moved it | moved to opus after a stall (after failed tool calls, at a new step, for the report) |
+| a detour a 429 sent back | gpt_oss was busy (rate limit): your session's model |
+| a detour whose own compile was too big | too big for gpt_oss: your session's model |
 
 Where it shows, beside the model: the `route.decided` row's `why` (and `detour: true` on a detour's row); the turn's
 result, `TurnRoute.why`; Discord's footer (a pin's phrase stands where the bare `pinned` stood, every other phrase
@@ -277,9 +279,16 @@ beside the route's bit); `theseus ask`'s status line and `ask --trace`'s route m
 beside the routing line); the cockpit's turn header and its ledger line. A detour's narration says "this turn runs on
 gpt_oss; the session stays on sonnet". A row or result from before build 259 carries no phrase and reads as it did.
 
+A detour sent back to the session's model (a 429, or its own compile over the pick's window or minute) says where the
+turn ended, not the detour it left: `quick_back` rewords the result's phrase, and the turn's `turn.ended` row carries
+it as `why` (only for such a turn), which stands over the `route.decided` row's in the cockpit's turn header and in
+`theseus why` (CLI and Discord). The `route.decided` row keeps what routing decided. The TUI's `/why` reads the
+routing row alone.
+
 Tests: `turn::route_step::why` (every phrase), `turn::route_step::quick::tests_one_turn` (the owner's case end to end on
 the turn path, a Haiku pick that still holds and says so, a 429 on a whole detour, a pin's and a quick detour's
-phrases), `routing::model::tests_detour` (`ONE_TURN`), and each surface's own (Discord's footer, the CLI's status line
+phrases, the whole request of a 65,000-token DM weighed on paygo and on the free trial), `routing::model::tests_detour`
+(`ONE_TURN`), and each surface's own (Discord's footer, the CLI's status line
 and trace, `why`, the cockpit's `route.test.ts`).
 
 ## 8. What is open
