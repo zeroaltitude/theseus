@@ -205,6 +205,16 @@ mod tests {
                 "Jev unsure: up to sonnet",
             ),
             (on("unsure"), "Jev unsure: your session's model"),
+        ];
+        for (p, want) in cases {
+            assert_eq!(words(&p), want, "{p:?}");
+        }
+    }
+
+    /// A fallback, a late or absent Jev, a correction, a task's brief and a checkpoint each have their own phrase.
+    #[test]
+    fn each_fallback_source_and_checkpoint_has_its_own_phrase() {
+        let cases: Vec<(Placed<'_>, &str)> = vec![
             (
                 Placed {
                     pick: Some("gpt_oss"),

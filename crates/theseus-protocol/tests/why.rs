@@ -454,7 +454,7 @@ fn a_detour_sent_back_says_where_it_ended() {
     let kept = ended_route(Some(row.clone()), Some(&ended), "trn_a").unwrap();
     assert_eq!(kept["why"], "Jev: one turn on gpt_oss");
     assert_eq!(
-        ended_route(Some(row.clone()), None, "trn_b").unwrap()["why"],
+        ended_route(Some(row), None, "trn_b").unwrap()["why"],
         "Jev: one turn on gpt_oss"
     );
     assert!(ended_route(None, Some(&ended), "trn_b").is_none());
