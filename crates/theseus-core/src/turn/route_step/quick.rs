@@ -28,6 +28,8 @@ use crate::view::select::Band;
 mod tests;
 #[cfg(test)]
 mod tests_detour;
+#[cfg(test)]
+mod tests_one_turn;
 
 /// Slot G's allowance for a quick reply that leans on the last exchange or two, in tokens.
 pub(crate) const QUICK_HERE_TOKENS: u64 = 4_000;
@@ -112,6 +114,9 @@ impl TurnRunner {
     }
 
     /// A quick reply the turn moved to another model (from `from`): compiled small, and sent back to `from` on a 429.
+    /// A one-turn detour that is not compiled quick (a sure pick of `routing::model::ONE_TURN` whose shape is not
+    /// quick, build 259) keeps `from` too: the turn's end keeps the session's own target as its last
+    /// ([`Self::detoured_from`]), and a 429 or a refused compile there goes back to it, as a quick reply's does.
     pub(super) fn quick_moved<'a>(
         &self,
         t: &mut Turn<'a>,
@@ -119,6 +124,9 @@ impl TurnRunner {
         from: QuickFrom<'a>,
     ) -> Result<()> {
         let Some(h) = t.route.quick else {
+            if t.route.detour {
+                t.quick_from = Some(from);
+            }
             return Ok(());
         };
         t.quick_from = Some(from);

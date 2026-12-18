@@ -372,12 +372,14 @@ function SubagentItem({ n }: { n: NodeInfo }) {
 }
 
 /** How routing placed the turn (`route.decided`): Jev's mode, and the effort it set or why it stood aside (route.v3,
- *  theseus-qe3v); `pinned` first when the model was the operator's (theseus-h66v4.3), in the chip and not only the tooltip. */
+ *  theseus-qe3v); `pinned` first when the model was the operator's (theseus-h66v4.3), in the chip and not only the tooltip.
+ *  Then why the turn ran on its model, in the daemon's phrase (issue 131, build 259), when the row carries one. */
 function TurnRoute({ r }: { r: TurnRouted }) {
   const effort = chipEffort(r)
   return (
     <span className="num text-[11px] text-ink-faint" title={`routing: ${r.reason}`}>
       {chipHead(r)}{effort && <> · <span className={r.effortApplied ? 'text-think' : undefined}>{effort}</span></>}
+      {r.why && <> · <span className="text-ink-dim" data-why>{r.why}</span></>}
     </span>
   )
 }

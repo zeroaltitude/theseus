@@ -30,6 +30,9 @@ export interface TurnRouted {
   effortReason?: string
   /** Jev's effort was set on the requests (`applied`, or `clamped` to `[routing] effort_bounds`). */
   effortApplied?: string
+  /** Why the turn ran on its model, in the daemon's one phrase (issue 131, build 259): `pinned by you`,
+   *  `Jev: quick reply`, `held one turn to keep the cache`. Absent from a row written before it. */
+  why?: string
 }
 
 /** A `route.decided` row's fields, as the turn view reads them. */
@@ -40,6 +43,7 @@ export function routedOf(r: LedgerEntry): TurnRouted {
     mode: str(d.mode), reason: str(d.reason) ?? '', profile: str(d.profile), from: str(d.from),
     effort: str(d.effort), effortReason: str(d.effort_reason),
     effortApplied: d.effort_applied === true ? str(d.effort_ran) : undefined,
+    why: str(d.why),
   }
 }
 
@@ -81,7 +85,8 @@ export function routeLine(r: LedgerEntry): string {
   const d = (r.data ?? {}) as D
   const t = routedOf(r)
   const where = t.profile && t.from && t.profile !== t.from ? `${t.from} → ${t.profile}` : t.profile ?? ''
-  const head = `${t.mode ?? 'no verdict'} · ${where} (${t.reason})${d.detour ? ' · this message alone' : ''}`
+  // Why it ran there, in the daemon's phrase (build 259), right after where it ran.
+  const head = `${t.mode ?? 'no verdict'} · ${where} (${t.reason})${d.detour ? ' · this message alone' : ''}${t.why ? ` · ${t.why}` : ''}`
   const effort = effortWords(t)
   const wait = typeof d.wait_ms === 'number' ? ` · waited ${d.wait_ms} ms${d.late ? ', late' : ''}` : ''
   // A running task's checkpoint (theseus-ypnxt.9), or a routed turn's (theseus-a1wvq): why it was asked, and what

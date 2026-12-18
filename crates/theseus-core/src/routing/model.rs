@@ -223,6 +223,10 @@ pub fn warm_guard(
 ///
 /// None where it is no detour: an answer that names no model (`parent`, or any answer under its bar), a pick of the
 /// session's own model, or a pick the floor refuses; the usual path decides those.
+///
+/// **A sure pick of a [`ONE_TURN`] option is a detour whatever the shape** (issue 131, build 259): the caller asks
+/// this for it even when the turn's shape is not quick (an answer about history under its bar, say), and the reply is
+/// then compiled whole for that model.
 pub fn detour(cfg: &RoutingConfig, profiles: &Profiles, a: &Ask<'_>) -> Option<Decision> {
     if names_no_model(a.verdict) {
         return None;
@@ -251,6 +255,24 @@ pub fn detour(cfg: &RoutingConfig, profiles: &Profiles, a: &Ask<'_>) -> Option<D
         switch: true,
         hold: HoldNext::Keep,
     })
+}
+
+/// The options whose sure pick is always a one-turn detour ([`detour`]), whatever the turn's shape (issue 131, build
+/// 259; the owner, 2026-12-17: "a quick reply to a model this cheap should not wait"). A switch is held one agreeing
+/// turn so that one turn's opinion does not write the session's whole context cold on another model and leave the
+/// session's own cache to die; a detour leaves the session where it was, so its own cache is not lost, and what the
+/// detour writes on the pick is its own request alone. Where that request costs less than the cache a switch would
+/// lose, there is nothing to wait for. gpt-oss-120b is the first such option ($0.35 a million tokens in: the whole
+/// request of a 65,000-token conversation is about two cents there). The other cheap options are not on the list:
+/// Haiku and DeepSeek Flash keep the hold and the warm-cache guard, and a pick of them moves the session.
+pub const ONE_TURN: [&str; 1] = ["gpt_oss"];
+
+/// Whether the verdict's `model` answer is a sure pick of a [`ONE_TURN`] option: one the turn runs as a one-turn
+/// detour whatever its shape. An answer under its bar is not one: what it runs is the question's default.
+pub fn one_turn(v: &super::Verdict) -> bool {
+    v.model
+        .as_ref()
+        .is_some_and(|m| m.sure && ONE_TURN.contains(&m.choice.as_str()))
 }
 
 /// The mode model (route.v14): the option the owner named as the one an unsure

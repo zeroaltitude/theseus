@@ -602,6 +602,15 @@ impl TurnRunner {
         (effort, applied): (Option<&EffortDecision>, Option<Effort>),
     ) {
         let had = t.route.result.take();
+        // Why the turn runs where it does now, in the checkpoint's phrase (build 259).
+        let why = super::route_step::why::words(&super::route_step::why::Placed {
+            reason: d.reason.as_str(),
+            switch: d.switch && t.target.profile != from,
+            pick: v.model.as_ref().map(|m| m.choice.as_str()),
+            profile: &t.target.profile,
+            trigger: Some(f.trigger.key()),
+            ..Default::default()
+        });
         t.route.result = Some(TurnRoute {
             mode: Some(v.mode.clone()),
             reason: d.reason.as_str().into(),
@@ -611,6 +620,7 @@ impl TurnRunner {
             effort_reason: effort.map(|e| e.reason.as_str().into()),
             effort_applied: applied.map(|e| effort::name(e).into()),
             persona: had.and_then(|r| r.persona),
+            why: Some(why),
         });
     }
 
@@ -662,14 +672,27 @@ impl TurnRunner {
         let profile = d.map_or(cur.as_str(), |d| d.profile.as_str());
         let profile = if moved { profile } else { cur.as_str() };
         let answer = v.and_then(|v| v.effort.as_ref());
+        let reason = d.map_or("budget", |d| d.reason.as_str());
+        let switch = moved && d.is_some_and(|d| d.switch);
+        // The checkpoint's phrase (build 259), as its turn's result says it.
+        let why = super::route_step::why::words(&super::route_step::why::Placed {
+            reason,
+            switch,
+            pick: v.and_then(|v| v.model.as_ref()).map(|m| m.choice.as_str()),
+            profile,
+            trigger: Some(trigger.key()),
+            ..Default::default()
+        });
         t.record(&fact::route::RouteDecided {
             mode: v.map(|v| v.mode.as_str()),
             confidence: v.map(|v| v.confidence),
             judgment: v.map(|v| v.judgment.as_str()),
             from: &cur,
             profile,
-            reason: d.map_or("budget", |d| d.reason.as_str()),
-            switch: moved && d.is_some_and(|d| d.switch),
+            reason,
+            switch,
+            detour: false,
+            why: Some(why),
             est_tokens: a.est,
             wait_ms: 0,
             late: false,

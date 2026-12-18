@@ -273,8 +273,12 @@ fn ran(i: &WhyInput) -> Vec<String> {
     };
     let s = |k: &str| r.get(k).and_then(Value::as_str);
     let reason = s("reason").unwrap_or("unknown");
+    // The daemon's one phrase for why it ran there (issue 131, build 259), beside the routing line; a row before it
+    // has none.
+    let short = s("why").map(|w| format!("in short: {w}"));
     if s("pack").is_some() {
         out.push(open_routing(r));
+        out.extend(short);
         if let Some(e) = s("effort") {
             let how = s("effort_reason").unwrap_or("recorded");
             let applied = match r.get("effort_ran").and_then(Value::as_str) {
@@ -304,6 +308,7 @@ fn ran(i: &WhyInput) -> Vec<String> {
         }
     }
     out.push(format!("routing: {why}"));
+    out.extend(short);
     if let Some(e) = s("effort") {
         let how = s("effort_reason").unwrap_or("recorded");
         let applied = match r.get("effort_ran").and_then(Value::as_str) {

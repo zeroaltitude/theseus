@@ -552,10 +552,12 @@ pub fn status_line(r: &TurnSubmitResult) -> String {
             .persona
             .as_ref()
             .map_or(String::new(), |p| format!(" · {}", p.words()));
+        // Why it ran on its model, in the daemon's phrase (issue 131, build 259), beside the route's words.
+        let why = ro.why.as_ref().map_or(String::new(), |w| format!(" · {w}"));
         match (&ro.mode, ro.reason.is_empty()) {
-            (Some(m), _) => format!("{who} · {m} ({}){effort}", ro.reason),
-            (None, true) => who,
-            (None, false) => format!("{who} · route {}{effort}", ro.reason),
+            (Some(m), _) => format!("{who} · {m} ({}){effort}{why}", ro.reason),
+            (None, true) => format!("{who}{why}"),
+            (None, false) => format!("{who} · route {}{effort}{why}", ro.reason),
         }
     });
     // Old held records carry a model name even though no model ran.
@@ -659,6 +661,12 @@ fn span_into(out: &mut Vec<Line>, s: &theseus_protocol::Span, depth: usize, f: &
     let attrs = match &s.attrs {
         // A judgment's mark names its id whole (M5 23b).
         _ if judge::is_mark(s) => judge::mark_note(s),
+        // Routing's mark says where the turn ran and why, in the daemon's phrase (issue 131, build 259), where the
+        // clipped row would have cut it off; a row with no phrase (an older daemon) reads as it did.
+        v if s.name == "route" && v.get("why").is_some_and(serde_json::Value::is_string) => {
+            let w = |k: &str| v.get(k).and_then(serde_json::Value::as_str).unwrap_or("?");
+            format!("  → {} ({}): {}", w("profile"), w("reason"), w("why"))
+        }
         serde_json::Value::Null => String::new(),
         v => {
             let t = serde_json::to_string(v).unwrap_or_default();

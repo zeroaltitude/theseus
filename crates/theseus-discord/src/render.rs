@@ -1290,15 +1290,16 @@ fn footer_in(r: &TurnSubmitResult, task: bool) -> String {
     if task {
         bits.push("subagent task reply".into());
     }
+    // Why the turn ran on its model, in one phrase (issue 131, build 259): `pinned by you`, `Jev: quick reply`,
+    // `held one turn to keep the cache`. A pin's phrase stands where the bare `pinned` stood; every other phrase
+    // goes beside the route's bit. A daemon before it sends none, and the footer is the one it was.
+    let why = r.route.as_ref().and_then(|t| t.why.clone());
+    let pinned = r.route.as_ref().and_then(|t| t.pin_footer());
     // A model the operator named, not Jev's verdict (theseus-h66v4.3).
-    bits.extend(
-        r.route
-            .as_ref()
-            .and_then(|t| t.pin_footer())
-            .map(Into::into),
-    );
+    bits.extend(pinned.map(|p| why.clone().unwrap_or_else(|| p.into())));
     // Where routing ran it: ⬆️ or ⬇️ on the reply corrects it (theseus-q31l).
     bits.extend(crate::runtime::route::routed(r));
+    bits.extend(why.filter(|_| pinned.is_none()));
     // Where Jev filed the session (theseus-xzxqv): `filed: topic › a › b (new)`.
     bits.extend(r.filed.clone());
     bits.push(format!(

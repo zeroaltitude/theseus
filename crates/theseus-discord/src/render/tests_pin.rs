@@ -165,3 +165,46 @@ fn a_task_brief_with_no_mode_is_not_routed_when_it_was_pinned() {
         "{plain}"
     );
 }
+
+/// Why the turn ran on its model (issue 131, build 259): the daemon's phrase sits beside the route's bit, and a pin's
+/// phrase stands where the bare `pinned` stood. A result with no phrase (an older daemon) keeps the footer it had,
+/// which the tests above hold.
+#[test]
+fn the_footer_says_why_the_turn_ran_on_its_model() {
+    let with = |reason: &str, mode: Option<&str>, why: &str| {
+        let mut r = ran(reason);
+        let t = r.route.as_mut().unwrap();
+        t.mode = mode.map(Into::into);
+        t.why = Some(why.into());
+        footer(&r)
+    };
+    let quick = with("verdict", Some("gpt_oss"), "Jev: quick reply");
+    assert!(
+        quick.starts_with(
+            "-# sonnet · claude-sonnet-5-5 · routed: gpt_oss · Jev: quick reply · 1 loop"
+        ),
+        "{quick}"
+    );
+    let held = with(
+        "cache_hold",
+        Some("gpt_oss"),
+        "held one turn to keep the cache",
+    );
+    assert!(
+        held.contains("· routed: gpt_oss · held one turn to keep the cache · 1 loop"),
+        "{held}"
+    );
+    let pinned = with("pinned", Some("quick"), "pinned by you");
+    assert!(
+        pinned.starts_with("-# sonnet · claude-sonnet-5-5 · pinned by you · Jev: quick · 1 loop"),
+        "{pinned}"
+    );
+    assert_eq!(pinned.matches("pinned").count(), 1, "{pinned}");
+    let own = with("no_verdict", None, "no word from Jev: your session's model");
+    assert!(
+        own.starts_with(
+            "-# sonnet · claude-sonnet-5-5 · no word from Jev: your session's model · 1 loop"
+        ),
+        "{own}"
+    );
+}

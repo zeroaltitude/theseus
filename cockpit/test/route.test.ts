@@ -80,3 +80,13 @@ test('a pinned turn says "Jev:" once in its chip, however much Jev answered (the
   assert.equal(chipHead(n), 'pinned')
   assert.equal(chipEffort(n), 'Jev: high, not applied')
 })
+
+test("a row's phrase says why the turn ran on its model, in the chip's reading and the ledger's line (build 259)", () => {
+  const r = row({ mode: 'gpt_oss', reason: 'verdict', from: 'sonnet', profile: 'gpt_oss', detour: true, wait_ms: 30,
+    late: false, why: 'Jev: quick reply' })
+  assert.equal(routedOf(r).why, 'Jev: quick reply')
+  assert.equal(routeLine(r), 'gpt_oss · sonnet → gpt_oss (verdict) · this message alone · Jev: quick reply · waited 30 ms')
+  const before = row({ mode: 'chat', reason: 'verdict', from: 'sonnet', profile: 'sonnet' })
+  assert.equal(routedOf(before).why, undefined)
+  assert.equal(routeLine(before), 'chat · sonnet (verdict)')
+})

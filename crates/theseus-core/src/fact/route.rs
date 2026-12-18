@@ -27,6 +27,12 @@ pub struct RouteDecided<'a> {
     pub profile: &'a str,
     pub reason: &'a str,
     pub switch: bool,
+    /// The switch is a one-turn detour (issue 131): the turn runs on `profile` and the session stays on `from`.
+    /// Written only when true, so every other row is byte for byte what it was.
+    pub detour: bool,
+    /// Why the turn ran on its model, in one short phrase (build 259, `turn::route_step::why`): the cockpit's turn
+    /// header and `theseus why` print it beside the model. Absent from rows written before it.
+    pub why: Option<String>,
     pub est_tokens: u64,
     pub wait_ms: u64,
     pub late: bool,
@@ -115,6 +121,12 @@ impl Fact for RouteDecided<'_> {
         if let Some(s) = self.effort_sent {
             row["effort_sent"] = json!(s);
         }
+        if self.detour {
+            row["detour"] = json!(true);
+        }
+        if let Some(w) = &self.why {
+            row["why"] = json!(w);
+        }
         if let Some(o) = &self.open {
             row["pack"] = json!(o.pack);
             for (k, v) in [
@@ -186,6 +198,11 @@ impl Fact for RouteDecided<'_> {
                     c.trigger, self.from, self.profile
                 )
             }
+            // A one-turn detour moves this turn alone (issue 131): the session stays where it was.
+            true if self.detour => format!(
+                "Routing{mode}: this turn runs on {}; the session stays on {}.",
+                self.profile, self.from
+            ),
             true => format!(
                 "Routing{mode}: the session moves from {} to {}.",
                 self.from, self.profile
@@ -275,6 +292,56 @@ mod tests {
 
     /// The line a checkpoint's switch narrates, from a source of `source`.
     fn moved(source: &str) -> String {
+        said(&RouteDecided {
+            source: Some(source),
+            checkpoint: Some(Checkpointed {
+                trigger: "failing",
+                loop_index: 3,
+                cold: None,
+                cost_usd: 0.0,
+            }),
+            ..decided("switch")
+        })
+    }
+
+    /// A row moving the turn from sonnet to fable, for `reason`.
+    fn decided(reason: &str) -> RouteDecided<'_> {
+        RouteDecided {
+            mode: None,
+            confidence: None,
+            judgment: None,
+            from: "sonnet",
+            profile: "fable",
+            reason,
+            switch: true,
+            detour: false,
+            why: None,
+            est_tokens: 0,
+            wait_ms: 0,
+            late: false,
+            answered_ms: None,
+            source: None,
+            follows: None,
+            effort: None,
+            effort_confidence: None,
+            effort_reason: None,
+            effort_applied: false,
+            effort_ran: None,
+            effort_sent: None,
+            checkpoint: None,
+            injection: None,
+            ran: Ran {
+                provider: None,
+                model: None,
+                origin: "unknown",
+            },
+            open: None,
+            model_probabilities: None,
+        }
+    }
+
+    /// The one line `d` narrates.
+    fn said(d: &RouteDecided<'_>) -> String {
         let dir = tempfile::tempdir().unwrap();
         let store = crate::store::Store::open(&dir.path().join("store")).unwrap();
         let narrator = Narrator::new(true);
@@ -285,41 +352,7 @@ mod tests {
             to: super::super::To::Nobody,
             store: &store,
         };
-        rec.announce(&RouteDecided {
-            mode: None,
-            confidence: None,
-            judgment: None,
-            from: "sonnet",
-            profile: "fable",
-            reason: "switch",
-            switch: true,
-            est_tokens: 0,
-            wait_ms: 0,
-            late: false,
-            answered_ms: None,
-            source: Some(source),
-            follows: None,
-            effort: None,
-            effort_confidence: None,
-            effort_reason: None,
-            effort_applied: false,
-            effort_ran: None,
-            effort_sent: None,
-            checkpoint: Some(Checkpointed {
-                trigger: "failing",
-                loop_index: 3,
-                cold: None,
-                cost_usd: 0.0,
-            }),
-            injection: None,
-            ran: Ran {
-                provider: None,
-                model: None,
-                origin: "unknown",
-            },
-            open: None,
-            model_probabilities: None,
-        });
+        rec.announce(d);
         let lines = narrator.tail();
         assert_eq!(lines.len(), 1);
         lines[0].text.clone()
@@ -334,6 +367,8 @@ mod tests {
             profile: "opus",
             reason: "verdict",
             switch: true,
+            detour: false,
+            why: None,
             est_tokens: 0,
             wait_ms: 0,
             late: false,
@@ -388,6 +423,31 @@ mod tests {
         assert_eq!(
             serde_json::to_string(&with).unwrap(),
             serde_json::to_string(&bare).unwrap()
+        );
+    }
+
+    /// A one-turn detour moves the turn alone, and its row and narration say so; the row carries the turn's phrase
+    /// (build 259). A row with neither is byte for byte what it was.
+    #[test]
+    fn a_detour_says_the_session_stays_and_the_row_carries_its_phrase() {
+        let d = RouteDecided {
+            profile: "gpt_oss",
+            detour: true,
+            why: Some("Jev: quick reply".into()),
+            ..decided("verdict")
+        };
+        assert_eq!(
+            said(&d),
+            "Routing: this turn runs on gpt_oss; the session stays on sonnet."
+        );
+        let row = d.row();
+        assert_eq!(row["detour"], serde_json::json!(true));
+        assert_eq!(row["why"], serde_json::json!("Jev: quick reply"));
+        let bare = decided("verdict").row();
+        assert!(bare.get("detour").is_none() && bare.get("why").is_none());
+        assert_eq!(
+            said(&decided("verdict")),
+            "Routing: the session moves from sonnet to fable."
         );
     }
 

@@ -58,6 +58,13 @@ pub struct TurnRoute {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub persona: Option<RoutePersona>,
+    /// Why the turn ran on its model, in one short phrase (issue 131, build 259): `pinned by you`,
+    /// `Jev: quick reply`, `held one turn to keep the cache`, `your session's model`, `moved to opus after a stall`.
+    /// The daemon words it from its `route.decided` row (the same phrase is the row's `why`); a surface prints it
+    /// beside the model. It names profiles and Jev's options only, never the message. Absent from a daemon before it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub why: Option<String>,
 }
 
 impl TurnRoute {

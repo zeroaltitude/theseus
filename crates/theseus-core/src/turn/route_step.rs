@@ -46,6 +46,7 @@ mod quick;
 pub(super) use quick::QuickFrom;
 #[cfg(test)]
 mod tests_fit;
+pub(super) mod why;
 /// The cue's line, for the harness's block beside the message (`now_step`).
 pub(super) use fan_out_cue::LINE as FAN_OUT_LINE;
 
@@ -1008,11 +1009,19 @@ impl TurnRunner {
     /// to Cerebras), where the turn's shape says quick and Jev's sure pick names another model that can run it
     /// (`routing::model::detour`): the move goes at once, past the cache hold and the warm-cache guard, and leaves
     /// the session where it was. Not for a task's brief, which picks the task's base.
+    ///
+    /// A sure pick of a `routing::model::ONE_TURN` option (gpt_oss) is a detour whatever the shape (build 259): on
+    /// 2026-12-17 a quick message on a long DM had `history` under its bar (`recent` at 0.40), so its shape was not
+    /// quick, and the cache hold kept a 0.96 pick of gpt_oss waiting for an agreeing turn. Such a reply is compiled
+    /// whole for the pick (tools and history), where the fit weighs it so.
     fn detour(&self, t: &Turn<'_>, v: &Verdict) -> Option<Decision> {
         if t.route.brief {
             return None;
         }
-        t.route.shape.and_then(|s| s.quick())?;
+        let quick = t.route.shape.and_then(|s| s.quick()).is_some();
+        if !quick && !routing::model::one_turn(v) {
+            return None;
+        }
         let profiles = self.route_profiles_for(t.route.request);
         let ask = routing::Ask {
             verdict: v,
@@ -1266,6 +1275,21 @@ impl TurnRunner {
         let row_effort = e.or_else(|| (reason == Reason::Pinned).then(|| self.own_effort(t)));
         let ran = self.ran_of(&profile);
         let open = self.open_row(t, verdict, reason, decision);
+        let switch = decision.is_some_and(|d| d.switch);
+        // Why it ran there, in one phrase, for every surface that prints the model (build 259).
+        let why = why::words(&why::Placed {
+            reason: said,
+            switch,
+            detour: t.route.detour && switch,
+            quick: t.route.quick.is_some(),
+            held: decision.is_some_and(|d| matches!(d.hold, HoldNext::Set(_))),
+            pick: verdict
+                .and_then(|v| v.model.as_ref())
+                .map(|m| m.choice.as_str()),
+            profile: &profile,
+            source,
+            trigger: None,
+        });
         t.record(&fact::route::RouteDecided {
             mode: verdict.map(|v| v.mode.as_str()).filter(|m| !m.is_empty()),
             confidence: verdict.map(|v| v.confidence),
@@ -1273,7 +1297,9 @@ impl TurnRunner {
             from: &base,
             profile: &profile,
             reason: said,
-            switch: decision.is_some_and(|d| d.switch),
+            switch,
+            detour: t.route.detour && switch,
+            why: Some(why.clone()),
             est_tokens: timed.est_tokens,
             wait_ms: timed.waited.as_millis() as u64,
             late: timed.late,
@@ -1309,6 +1335,7 @@ impl TurnRunner {
             effort_reason: e.map(|e| e.reason.as_str().into()),
             effort_applied: applied.map(|e| effort::name(e).into()),
             persona: persona_shown,
+            why: Some(why),
         });
     }
 

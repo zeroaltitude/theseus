@@ -395,3 +395,38 @@ fn a_detours_words_follow_its_row() {
     assert!(!lines("trivial", Some(true)).contains(own));
     assert!(!lines("quick", None).contains(own));
 }
+
+/// Why the turn ran on its model, in the daemon's phrase (issue 131, build 259): `why` prints the row's `why` beside
+/// its routing line, under route.v10's open row and the older one alike; a row with none reads as before (the
+/// goldens above).
+#[test]
+fn the_routing_line_has_the_rows_phrase_beside_it() {
+    let x = explain("private");
+    let lines = |r: &Value| {
+        why_lines(&WhyInput {
+            explain: &x,
+            policy: None,
+            route: Some(r),
+            tools: &[],
+            hide_sources: false,
+        })
+    };
+    let open = json!({"pack": "route.v22", "reason": "verdict", "from": "sonnet", "profile": "gpt_oss",
+        "model": "gpt-oss-120b", "pick": "gpt_oss", "pick_confidence": 0.96, "detour": true,
+        "why": "Jev: quick reply"});
+    let got = lines(&open);
+    let at = got
+        .iter()
+        .position(|l| l.starts_with("routing: model=gpt-oss-120b"))
+        .expect("the routing line");
+    assert_eq!(got[at + 1], "in short: Jev: quick reply", "{got:#?}");
+    let mut old = route();
+    old["why"] = json!("Jev: moved to deep");
+    let got = lines(&old);
+    let at = got
+        .iter()
+        .position(|l| l.starts_with("routing: "))
+        .expect("the routing line");
+    assert_eq!(got[at + 1], "in short: Jev: moved to deep", "{got:#?}");
+    assert!(!lines(&route()).iter().any(|l| l.starts_with("in short:")));
+}

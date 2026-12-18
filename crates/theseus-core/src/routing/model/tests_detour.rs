@@ -5,7 +5,7 @@
 
 use super::super::tests;
 use super::super::{short_cost, Ask, Hold, HoldNext, Pick, Profile, Profiles, Reason, Verdict};
-use super::{detour, fits_minute, PARENT, PER_MINUTE, TOO_BIG};
+use super::{detour, fits_minute, one_turn, ONE_TURN, PARENT, PER_MINUTE, TOO_BIG};
 use crate::catalog::cerebras::GPT_OSS;
 use crate::config::RoutingConfig;
 
@@ -140,4 +140,17 @@ fn the_plans_minute_is_weighed_soft_to_its_last_token() {
         Some(30_000),
         27_952 + 4_096
     ));
+}
+
+/// Build 259: a sure pick of a `ONE_TURN` option (gpt_oss alone, to start) is a detour whatever the turn's shape;
+/// an answer under its bar, and a sure pick of the other cheap options, are not.
+#[test]
+fn only_a_sure_pick_of_gpt_oss_is_one_turn_whatever_the_shape() {
+    assert_eq!(ONE_TURN, ["gpt_oss"]);
+    assert!(one_turn(&answered("gpt_oss", true)));
+    assert!(!one_turn(&answered("gpt_oss", false)));
+    for other in ["haiku", "deepseek_flash", "sonnet", PARENT] {
+        assert!(!one_turn(&answered(other, true)), "{other}");
+    }
+    assert!(!one_turn(&tests::verdict("", 0.9)), "no model answer");
 }
