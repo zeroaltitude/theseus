@@ -145,6 +145,7 @@ export type * from './CrashStatus';
 export type * from './DataCell';
 export type * from './DataMark';
 export type * from './DayCeilingBudget';
+export type * from './Decode';
 export type * from './DefconAckParams';
 export type * from './DefconLockParams';
 export type * from './DefconMark';

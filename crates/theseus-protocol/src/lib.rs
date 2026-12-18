@@ -108,6 +108,7 @@ pub mod rsi;
 pub mod sandbox;
 pub mod sessions;
 pub mod signals;
+mod speed;
 pub mod standing;
 pub mod standing_proposals;
 mod status;
@@ -186,6 +187,7 @@ pub use rewind::{
     RestoredFile, RewindPoint,
 };
 pub use sessions::{RetiredReason, SessionLink, SessionRetired, SessionState};
+pub use speed::{Decode, SPEED_MIN_TOKENS};
 pub use standing::*;
 pub use standing_proposals::*;
 pub use status::*;
@@ -898,6 +900,11 @@ pub struct TurnSubmitResult {
     /// Time to the first streamed token of the last loop.
     #[serde(default)]
     pub first_token_ms: Option<u64>,
+    /// What the turn's provider calls wrote and how long each took after its first token (issue 133): a footer's
+    /// output rate (`speed_words`). Absent when no call had every figure, and from a daemon before it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub decode: Option<Decode>,
     /// Provider request id of the last loop, for support tickets.
     #[serde(default)]
     pub request_id: Option<String>,

@@ -352,6 +352,9 @@ impl OpenAi {
             lines.push(&chunk);
             while let Some(line) = lines.next_line() {
                 let Some(ev) = data_of(&line) else { continue };
+                if out.timing.first_token_ms.is_none() && wire::began(&ev) {
+                    out.timing.first_token_ms = Some(elapsed(started));
+                }
                 match wire::step(&ev, &mut invalid, on_delta) {
                     wire::Step::Nothing => {}
                     wire::Step::Item(block) => {

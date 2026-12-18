@@ -464,6 +464,14 @@ pub enum Step {
     Failed(String),
 }
 
+/// The model began to write (issue 133): an output item opened, or any delta (text, reasoning, a call's arguments).
+/// This is the call's first token. A finished item (`response.output_item.done`) arrives only once the item is whole,
+/// which for a long answer is nearly the end of the call, so timing the first token by it hid the whole stream.
+pub fn began(ev: &Value) -> bool {
+    let kind = ev.get("type").and_then(Value::as_str).unwrap_or("");
+    kind == "response.output_item.added" || kind.ends_with(".delta")
+}
+
 /// One `data:` payload from the event stream, applied: the live deltas go to
 /// `on_delta` and the finished items come back as [`Step`].
 ///

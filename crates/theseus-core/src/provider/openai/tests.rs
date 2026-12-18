@@ -317,6 +317,31 @@ fn the_stream_sends_deltas_live_and_builds_blocks_from_finished_items() {
     ));
 }
 
+/// The first token is the first thing the model wrote (issue 133): an item opened or any delta, never the
+/// response's own events, and never only the first finished item, which on a long answer is nearly its end.
+#[test]
+fn the_first_token_is_the_first_item_begun_or_delta_not_the_first_item_finished() {
+    for kind in [
+        "response.output_item.added",
+        "response.output_text.delta",
+        "response.reasoning_summary_text.delta",
+        "response.reasoning_text.delta",
+        "response.function_call_arguments.delta",
+    ] {
+        assert!(wire::began(&json!({"type": kind})), "{kind}");
+    }
+    for kind in [
+        "response.created",
+        "response.in_progress",
+        "response.output_item.done",
+        "response.completed",
+        "error",
+    ] {
+        assert!(!wire::began(&json!({"type": kind})), "{kind}");
+    }
+    assert!(!wire::began(&json!({"delta": "no type"})));
+}
+
 /// A failed response, by either of its two event names, comes back as a
 /// failure carrying the far end's own message.
 #[test]

@@ -1967,6 +1967,11 @@ impl Fact for TurnBooked<'_> {
     fn row(&self) -> Value {
         let result = self.result;
         let mut row = json!({"loops": result.loops, "stop_reason": result.stop_reason, "usage": result.usage, "cost_usd": result.cost_usd, "tool_calls": result.tool_calls, "session_usage": self.session_usage, "elapsed_ms": result.elapsed_ms, "first_token_ms": result.first_token_ms, "provider": result.provider, "model": result.model, "awaiting_confirm": result.awaiting_confirm, "continuation": result.continuation, "late_results": self.late});
+        // Its calls' output and decode time (issue 133): the cockpit's turn header says the rate. Only a turn
+        // with the figures says.
+        if let Some(d) = &result.decode {
+            row["decode"] = json!(d);
+        }
         // A refusal's fallback (theseus-7gir.18): only a turn that had one says.
         if let Some(f) = &result.fallback {
             row["fallback"] = json!(f);

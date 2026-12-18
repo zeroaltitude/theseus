@@ -69,6 +69,8 @@ mod rsi;
 mod sandbox;
 pub mod session_dir;
 pub mod sessions;
+#[cfg(test)]
+mod speed_tests;
 mod store;
 pub mod style;
 mod task_graph;
@@ -585,7 +587,12 @@ pub fn status_line(r: &TurnSubmitResult) -> String {
         r.elapsed_ms,
         r.first_token_ms
             .map(|t| format!(" (first token {t} ms)"))
-            .unwrap_or_default(),
+            .unwrap_or_default()
+            // How fast the model wrote after its first token (issue 133), past a few dozen tokens.
+            + &r.decode
+                .and_then(|d| d.rate_words())
+                .map(|w| format!(" · {w}"))
+                .unwrap_or_default(),
         r.session_id,
         defcon::status_words(r),
         inspect_words(r),

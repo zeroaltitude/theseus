@@ -393,6 +393,8 @@ struct Turn<'a> {
     loops: u32,
     output: String,
     usage: Usage,
+    /// Its provider calls' output tokens and time after each first token: the footer's rate (issue 133).
+    decode: theseus_protocol::Decode,
     /// `None` once any call's price is unknown.
     cost: Option<f64>,
     tool_calls: u32,
@@ -603,6 +605,7 @@ impl<'a> Turn<'a> {
             loops: 0,
             output: String::new(),
             usage: Usage::default(),
+            decode: Default::default(),
             cost: Some(0.0),
             tool_calls: 0,
             last: None,

@@ -70,6 +70,8 @@ mod tests_rewind;
 #[cfg(test)]
 mod tests_shell;
 #[cfg(test)]
+mod tests_speed;
+#[cfg(test)]
 mod tests_task_new;
 #[cfg(test)]
 mod tests_task_view;

@@ -394,6 +394,7 @@ impl TurnRunner {
             usage: t.usage.clone(),
             elapsed_ms: t.started.elapsed().as_millis() as u64,
             first_token_ms: last.and_then(|r| r.timing.first_token_ms),
+            decode: Some(t.decode).filter(|d| d.calls > 0),
             request_id: last.and_then(|r| r.request_id.clone()),
             trace: None,
             execution_id: Some(t.tc.execution_id.into()),

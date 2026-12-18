@@ -4,6 +4,7 @@
 import type { LedgerEntry, NodeInfo } from '@protocol'
 import { ms, short, tokens, usd } from './figures.ts'
 import { routeLine } from './route.ts'
+import { rateWords } from './speed.ts'
 
 type D = Record<string, any>
 
@@ -38,7 +39,7 @@ export function summarize(r: LedgerEntry): string {
     case 'turn.started':
       return `turn started${d.model ? ` · ${s('profile')} → ${s('provider')}/${s('model')}` : ''}${d.input_chars ? ` · ${d.input_chars} chars in` : ''}`
     case 'turn.ended':
-      return `turn ended: ${d.loops} loops, ${d.tool_calls ?? 0} tools, ${usd(d.cost_usd)}, ${ms(d.elapsed_ms)} (first token ${ms(d.first_token_ms)})${d.stop_reason ? ` · ${s('stop_reason')}` : ''}`
+      return `turn ended: ${d.loops} loops, ${d.tool_calls ?? 0} tools, ${usd(d.cost_usd)}, ${ms(d.elapsed_ms)} (first token ${ms(d.first_token_ms)})${rateWords(d.decode) ? ` · ${rateWords(d.decode)}` : ''}${d.stop_reason ? ` · ${s('stop_reason')}` : ''}`
     case 'turn.failed': return `turn failed: ${d.class ?? d.error ?? ''}${d.reason ? ` · ${s('reason')}` : ''}`
     case 'turn.trace': return 'timing tree (open for spans)'
     case 'context.compiled':

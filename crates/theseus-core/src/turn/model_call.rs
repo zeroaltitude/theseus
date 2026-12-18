@@ -506,6 +506,12 @@ impl TurnRunner {
         // frame is written: a turn that faults on that frame still books
         // what the provider charged (R1).
         add_usage(&mut t.usage, &resp.usage);
+        // Its speed, from its own usage and timing (issue 133).
+        t.decode.add_call(
+            resp.usage.output_tokens,
+            resp.timing.first_token_ms,
+            resp.timing.total_ms,
+        );
         let call = fact::turn::ProviderCall {
             loop_index: i,
             provider: &target.provider,
