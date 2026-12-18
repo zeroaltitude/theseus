@@ -29,18 +29,20 @@ pub struct Decode {
 }
 
 impl Decode {
-    /// One provider call, from its own usage and timing. It counts only with every figure: a first token, at least
-    /// two output tokens, and some time after its first token. A call without them adds nothing, so a rate is never
-    /// made from a guess.
+    /// One provider call, from its own usage and timing. It counts only with every figure: a first token after the
+    /// call began (a zero is no measurement), at least two output tokens, and some time after its first token. A call
+    /// without them adds nothing, so a rate is never made from a guess.
     pub fn add_call(&mut self, output_tokens: u64, first_token_ms: Option<u64>, total_ms: u64) {
-        let Some(first) = first_token_ms else { return };
+        let Some(first) = first_token_ms.filter(|&ms| ms > 0) else {
+            return;
+        };
         let after = total_ms.saturating_sub(first);
         if output_tokens < 2 || after == 0 {
             return;
         }
-        self.output_tokens += output_tokens;
-        self.decode_ms += after;
-        self.calls += 1;
+        self.output_tokens = self.output_tokens.saturating_add(output_tokens);
+        self.decode_ms = self.decode_ms.saturating_add(after);
+        self.calls = self.calls.saturating_add(1);
     }
 
     /// Tokens a second after the first token: the counted output tokens, less each call's first, over the summed
@@ -148,6 +150,7 @@ mod tests {
     #[test]
     fn a_call_missing_a_figure_is_not_counted() {
         assert_eq!(one(500, None, 2_000), Decode::default());
+        assert_eq!(one(500, Some(0), 2_000), Decode::default());
         assert_eq!(one(1, Some(100), 2_000), Decode::default());
         assert_eq!(one(0, Some(100), 2_000), Decode::default());
         assert_eq!(one(500, Some(2_000), 2_000), Decode::default());
@@ -181,7 +184,7 @@ mod tests {
             Some("2,500 tok/s")
         );
         assert_eq!(
-            one(1_000_001, Some(0), 1_000).rate_words().as_deref(),
+            one(1_000_001, Some(1), 1_001).rate_words().as_deref(),
             Some("1,000,000 tok/s")
         );
         assert_eq!(rate(999.6), "1,000");

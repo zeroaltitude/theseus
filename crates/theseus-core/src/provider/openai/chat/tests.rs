@@ -428,6 +428,14 @@ fn a_top_level_error_message_is_said() {
 /// A stand-in that reads one request and answers it with `body`'s chunks as an event stream; the request's head and
 /// body come back on the channel.
 async fn stand_in(chunks: Vec<Value>) -> (String, tokio::sync::oneshot::Receiver<(String, Value)>) {
+    stand_in_lingering(chunks, std::time::Duration::ZERO).await
+}
+
+/// [`stand_in`], keeping the connection open for `linger` after its `[DONE]`, as a server may before it closes.
+async fn stand_in_lingering(
+    chunks: Vec<Value>,
+    linger: std::time::Duration,
+) -> (String, tokio::sync::oneshot::Receiver<(String, Value)>) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}/v1", listener.local_addr().unwrap());
     let (tx, rx) = tokio::sync::oneshot::channel();
@@ -466,7 +474,8 @@ async fn stand_in(chunks: Vec<Value>) -> (String, tokio::sync::oneshot::Receiver
         }
         out.push_str("data: [DONE]\n\n");
         conn.write_all(out.as_bytes()).await.unwrap();
-        conn.shutdown().await.unwrap();
+        tokio::time::sleep(linger).await;
+        let _ = conn.shutdown().await;
     });
     (base, rx)
 }
@@ -503,6 +512,31 @@ async fn the_client_calls_the_chat_path_and_assembles_the_answer() {
     assert_eq!(out.rate_limit.tokens_limit, Some(60_000));
     assert!(out.timing.first_token_ms.is_some() && out.timing.first_byte_ms.is_some());
     assert_eq!(out.content.len(), 3);
+}
+
+/// The call's time ends at the stream's own `[DONE]`, not at the connection's close (issue 133): a server that holds
+/// the connection open after it would otherwise count its wait as the model's decoding and understate the rate.
+#[tokio::test]
+async fn the_calls_time_ends_at_done_not_at_the_connections_close() {
+    let (base, _rx) = stand_in_lingering(chunks(), std::time::Duration::from_secs(3)).await;
+    let t0 = Instant::now();
+    let out = client(&base)
+        .stream_message(
+            &ProviderRequest::simple("gpt-oss-120b", 512, "read hulls"),
+            &mut |_| {},
+        )
+        .await
+        .unwrap();
+    assert_eq!(out.text, "Reading it.");
+    assert!(out.timing.total_ms < 2_000, "{:?}", out.timing);
+    assert!(
+        t0.elapsed().as_millis() < 2_000,
+        "the call waited for the close"
+    );
+    assert!(out
+        .timing
+        .first_token_ms
+        .is_some_and(|ft| ft <= out.timing.total_ms));
 }
 
 #[tokio::test]

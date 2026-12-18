@@ -599,6 +599,16 @@ pub fn thinking_of(blocks: &[Value]) -> String {
 }
 
 impl ModelResponse {
+    /// Adds this call to a turn's speed (issue 133), from its own usage and timing: its output tokens, the reasoning
+    /// included, and its time after its first token.
+    pub fn add_decode(&self, d: &mut theseus_protocol::Decode) {
+        d.add_call(
+            self.usage.output_tokens,
+            self.timing.first_token_ms,
+            self.timing.total_ms,
+        );
+    }
+
     pub fn tool_uses(&self) -> Vec<ToolUse> {
         tool_uses_in(&self.content)
     }

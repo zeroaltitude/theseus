@@ -357,10 +357,9 @@ impl OpenAi {
                 }
                 match wire::step(&ev, &mut invalid, on_delta) {
                     wire::Step::Nothing => {}
+                    // A finished item is no first token (issue 133): it comes once the item is whole. A stream
+                    // that never said an item began has none, and its rate is not shown.
                     wire::Step::Item(block) => {
-                        if out.timing.first_token_ms.is_none() {
-                            out.timing.first_token_ms = Some(elapsed(started));
-                        }
                         if let Some(b) = block {
                             out.content.push(b);
                         }
@@ -400,9 +399,14 @@ impl OpenAi {
         let mut lines = SseLines::default();
         let mut stream = resp.bytes_stream();
         let mut acc = chat::Stream::default();
-        while let Some(chunk) = self.next_chunk(&mut stream, started, deadline).await? {
+        'stream: while let Some(chunk) = self.next_chunk(&mut stream, started, deadline).await? {
             lines.push(&chunk);
             while let Some(line) = lines.next_line() {
+                // The stream's own end (issue 133): the call's time stops here, not at the connection's close, which
+                // a server may hold open after it and which is no part of the model's writing.
+                if is_done(&line) {
+                    break 'stream;
+                }
                 let Some(ev) = data_of(&line) else { continue };
                 match acc.step(&ev, on_delta) {
                     chat::Step::Nothing => {}
@@ -444,6 +448,11 @@ impl OpenAi {
 /// name, a comment, a blank). The Responses stream names its event in the
 /// payload's own `type`, so the `event:` line is redundant and is not read:
 /// one source of truth for what an event is.
+/// The Chat Completions stream's last line, `data: [DONE]`.
+fn is_done(line: &str) -> bool {
+    line.strip_prefix("data:").map(str::trim) == Some("[DONE]")
+}
+
 fn data_of(line: &str) -> Option<serde_json::Value> {
     let rest = line.strip_prefix("data:")?.trim();
     if rest.is_empty() || rest == "[DONE]" {

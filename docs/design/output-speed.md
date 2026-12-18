@@ -31,8 +31,9 @@ A reply says how fast its model wrote, beside the total time it already said:
 - **A short reply.** Under 40 output tokens (`theseus_protocol::SPEED_MIN_TOKENS`) there is no rate: a whole reply of a
   few dozen tokens can arrive in one or two chunks of the stream, so the rate would be the chunking, not the model.
 - **A figure missing or zero.** The figures are each provider call's own: its output tokens from its usage and its
-  first token and total time from its own timing. A call with no first token, under two output tokens, or no time after
-  its first token is not counted, so a rate is never made from a guess. A turn with no call counted says nothing.
+  first token and total time from its own timing. A call with no first token (or one at 0 ms, which is no
+  measurement), under two output tokens, or no time after its first token is not counted, so a rate is never made from
+  a guess. A turn with no call counted says nothing.
 - **A daemon before it** sends no `decode`, and every surface reads the result as it did.
 
 ## Where it comes from
@@ -46,8 +47,12 @@ A reply says how fast its model wrote, beside the total time it already said:
   the same cases.
 - **The first token on OpenAI's Responses arm** (the `openai` provider kind) was timed by the first *finished* output
   item, which for a long answer is nearly the end of the call. It is now the first item begun or the first delta
-  (`provider/openai/wire.rs`'s `began`), as the Anthropic and Chat Completions arms already timed theirs. So that arm's
-  first token reads earlier than before, and its rate is a real decode rate.
+  (`provider/openai/wire.rs`'s `began`), as the Anthropic and Chat Completions arms already timed theirs, and a
+  finished item never stands in for it: a stream that never says an item began has no first token, and no rate. So
+  that arm's first token reads earlier than before, and its rate is a real decode rate.
+- **The end of a Chat Completions call** (the `openai_chat` kind, Cerebras's gpt-oss-120b) is its stream's own
+  `data: [DONE]`, not the connection's close, which a server may hold open after it; the Anthropic and Responses arms
+  already stopped at their stream's own end (`message_stop`, `response.completed`).
 
 No stored record changed shape: the store format is unchanged. The `turn.ended` row gains a key only where a call was
 counted.
