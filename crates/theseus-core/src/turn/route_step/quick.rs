@@ -1,4 +1,4 @@
-//! A quick reply (issue 131, the owner's design of 2026-12-16 16:20): route.v22 answers, beside the model, whether
+//! A quick reply (issue 131, the owner's design of 2026-12-16 16:20): route.v23 answers, beside the model, whether
 //! the reply needs a tool and how much of the conversation it leans on (`judge::quick`). A reply that needs neither
 //! is compiled for the model that answers it with a small history budget and no tools:
 //!
@@ -30,6 +30,8 @@ mod tests;
 mod tests_detour;
 #[cfg(test)]
 mod tests_one_turn;
+#[cfg(test)]
+mod tests_reads;
 
 /// Slot G's allowance for a quick reply that leans on the last exchange or two, in tokens.
 pub(crate) const QUICK_HERE_TOKENS: u64 = 4_000;
@@ -145,7 +147,9 @@ impl TurnRunner {
         compiled: &Compiled,
         quick: Option<History>,
     ) -> Weight {
-        let whole = self.weight_of(compiled);
+        // A reply that only reads (issue 132) is weighed with `tool_allow::READS` alone, at each pick's own figures.
+        let reads = quick.is_none() && t.route.shape.is_some_and(|s| s.reads());
+        let whole = self.weight_in(t, compiled, reads);
         let view = (t.view.as_ref())
             .filter(|f| f.turn_id == t.tc.turn_id)
             .and_then(|f| f.record.as_ref());
@@ -206,6 +210,29 @@ impl TurnRunner {
             .map(|d| d.to_string().len())
             .sum();
         (bytes as f64 / rates.json.max(1.0)) as u64
+    }
+
+    /// Whether a reply that only reads (issue 132, route.v23's `reads`) is offered `tool_allow::READS` alone for the
+    /// decision: the shape says so, and, as for a quick reply, the turn moves to another model (`switches`) or stays
+    /// on a cold cache (on a warm stay, dropping tools would write the cached prefix again).
+    pub(super) fn reads_for(&self, t: &Turn<'_>, switches: bool) -> bool {
+        let reads = t.route.quick.is_none() && t.route.shape.is_some_and(|s| s.reads());
+        reads && (switches || self.warm_now(t).is_none())
+    }
+
+    /// The turn stays on its own model's cold cache with a reply that only reads (issue 132): its tools settle again,
+    /// narrowed to `tool_allow::READS` (`narrow_step`), and the first compile is not the call's.
+    pub(super) async fn stays_reading<'a>(
+        &self,
+        t: &mut Turn<'a>,
+        session: &mut SessionRecord,
+        spec: &mut RequestSpec,
+        (force, strip, overflow): (bool, Option<&'static str>, Option<&Overflowed>),
+        i: u32,
+    ) -> Result<Result<Compiled, Failure>> {
+        Self::drop_first(t);
+        self.defer_tools(t, spec);
+        Box::pin(self.compile_step(t, session, spec, force, strip, overflow, i)).await
     }
 
     /// Whether a quick reply is compiled small for the decision: the shape says quick, and the turn moves to

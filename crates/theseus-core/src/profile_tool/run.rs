@@ -58,11 +58,63 @@ const POST_CHARS: usize = task::REPORT_NODE_CHARS;
 struct Input {
     profile: String,
     work: String,
+    /// The tools the task is offered (issue 132): none, the profile's set.
+    #[serde(default)]
+    tools: Option<Vec<String>>,
 }
 
 /// The profile and the work, checked.
 fn input_of(input: &Value) -> Result<(String, String), String> {
     let i: Input = parse(input)?;
+    input_checked(i)
+}
+
+/// The tools the task is offered, as the call named them (issue 132): none for the profile's whole set.
+fn tools_of(input: &Value) -> Result<Option<Vec<String>>, String> {
+    let i: Input = parse(input)?;
+    let Some(names) = i.tools else {
+        return Ok(None);
+    };
+    let mut names: Vec<String> = names.iter().map(|n| n.trim().to_string()).collect();
+    names.sort();
+    names.dedup();
+    Ok(Some(names))
+}
+
+/// A task's own list, checked against the daemon's tools and the profile's own allowlist: a name that is not a
+/// tool, or one the profile does not offer, is refused, and nothing is started.
+fn tools_checked(core: &Core, profile: &str, names: &[String]) -> Result<(), String> {
+    let not_tools: Vec<&str> = (names.iter())
+        .filter(|n| core.tools.tool(n).is_none())
+        .map(String::as_str)
+        .collect();
+    if !not_tools.is_empty() {
+        return Err(format!(
+            "Not started: {} {} not a tool (name tools as look.theseus lists them, e.g. fs.read). Nothing was \
+             started.",
+            not_tools.join(", "),
+            if not_tools.len() == 1 { "is" } else { "are" }
+        ));
+    }
+    let own = (core.cfg.all_profiles().get(profile)).and_then(|p| p.tools.as_ref());
+    if let Some(own) = own {
+        let outside: Vec<&str> = (names.iter())
+            .filter(|n| !own.contains(n))
+            .map(String::as_str)
+            .collect();
+        if !outside.is_empty() {
+            return Err(format!(
+                "Not started: the profile {profile} offers its turns only {} (its `tools`), so a task on it cannot be \
+                 given {}. Nothing was started.",
+                own.join(", "),
+                outside.join(", ")
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn input_checked(i: Input) -> Result<(String, String), String> {
     let (profile, work) = (i.profile.trim(), i.work.trim());
     if profile.is_empty() || work.is_empty() {
         return Err("name a profile and say the work to do".into());
@@ -100,7 +152,8 @@ impl Tool for ProfileRun {
             "type": "object",
             "properties": {
                 "profile": {"type": "string", "description": "The profile's name, as look.theseus lists it."},
-                "work": {"type": "string", "description": "The work, in full: what to do, where, and what to report."}
+                "work": {"type": "string", "description": "The work, in full: what to do, where, and what to report."},
+                "tools": {"type": "array", "items": {"type": "string"}, "description": "Optional: the only tools the task is offered, by name (e.g. [\"fs.read\", \"fs.list\", \"fs.grep\"]), for light work on a small or fast model. Omitted: the profile's whole set."}
             },
             "required": ["profile", "work"],
             "additionalProperties": false,
@@ -432,9 +485,13 @@ fn open(
     input: &Value,
 ) -> Result<(String, String, Value), String> {
     let (profile, work) = input_of(input)?;
+    let tools = tools_of(input)?;
     crate::task_lineage::check_depth(tc.kernel, tc.execution_id)?;
     allowed_here(tc)?;
     let on = target_of(core, &profile)?;
+    if let Some(names) = &tools {
+        tools_checked(core, &profile, names)?;
+    }
     afford(core, tc, &profile, &on)?;
     let node = owner_message(tc, call_id)?;
     // The task's input is what `task.create` takes, less everything a model may not set here: no
@@ -454,17 +511,27 @@ fn open(
             (&core.tools.routines, &core.tools.projects),
         ),
         &core.tools.forecasts,
-        Some(&on),
+        Some(task::On {
+            target: &on,
+            tools: tools.as_deref(),
+        }),
     )?;
     let get = |k: &str| done.meta[k].as_str().unwrap_or_default().to_string();
+    let with = match &tools {
+        None => "It works with tools, as any task does.".to_string(),
+        Some(l) if l.is_empty() => "It is offered no tool.".to_string(),
+        Some(l) => format!("It is offered only {}.", l.join(", ")),
+    };
     let said = format!(
-        "Handed the work to {profile} (model {}, provider {}) as task {}, with a limit of ${:.2}. It \
-         works with tools, as any task does.",
+        "Handed the work to {profile} (model {}, provider {}) as task {}, with a limit of ${:.2}. {with}",
         on.model,
         on.provider,
         get("short"),
         done.meta["limit_usd"].as_f64().unwrap_or(0.0)
     );
-    let handed = json!({"profile": profile, "provider": on.provider, "model": on.model, "task": get("task_id")});
+    let mut handed = json!({"profile": profile, "provider": on.provider, "model": on.model, "task": get("task_id")});
+    if let Some(l) = &tools {
+        handed["tools"] = json!(l);
+    }
     Ok((get("execution_id"), said, handed))
 }

@@ -177,6 +177,7 @@ pub mod term;
 pub mod thread_recall;
 pub mod threads;
 pub mod tighten;
+pub mod tool_allow;
 pub mod tool_set;
 pub mod tool_words;
 pub mod toolrun;

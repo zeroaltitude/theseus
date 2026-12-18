@@ -975,6 +975,8 @@ mod tests_profile_run;
 #[cfg(test)]
 mod tests_profile_run_more;
 #[cfg(test)]
+mod tests_profile_run_tools;
+#[cfg(test)]
 mod tests_proof;
 #[cfg(test)]
 mod tests_proposals_offer;

@@ -569,6 +569,14 @@ pub fn create_call<'a>(
     )
 }
 
+/// The model a task handed to a profile runs on (issue 28, `profile.run`), and the only tools it is offered, where
+/// the call named them (issue 132): none, the profile's own set.
+#[derive(Clone, Copy)]
+pub struct On<'a> {
+    pub target: &'a TargetRef,
+    pub tools: Option<&'a [String]>,
+}
+
 /// Run `task.create` for the call `call_id` of the turn `tc` (the harness's
 /// side): open the child, and say what was opened. An error is the result the
 /// model reads. `open_id` is the id the task's execution and session come from
@@ -580,7 +588,8 @@ pub fn create_call<'a>(
 /// for every other task. It is an argument and not a field of the input, so no call a model
 /// writes can name one: only a tool that has judged the profile passes it. The task is pinned to
 /// it (no brief verdict picks its model) and carries the marker that makes its end speak in the
-/// conversation (`profile_tool::run`).
+/// conversation (`profile_tool::run`). Its `tools`, where given, are the only tools the task is offered (issue
+/// 132, `tool_allow`), kept in the frame that opens it.
 #[expect(clippy::too_many_lines, reason = "shape budget: split it")]
 pub fn create<'a>(
     tc: &TurnCtx<'a>,
@@ -591,7 +600,7 @@ pub fn create<'a>(
         crate::project::Ext<'_>,
     ),
     forecasts: &crate::forecast::Book,
-    on: Option<&TargetRef>,
+    on: Option<On<'_>>,
 ) -> Result<crate::task_graph::tools::Done<'a>, String> {
     let i = input_of(input)?;
     let Some(brief) = i.brief.as_deref() else {
@@ -756,8 +765,8 @@ pub fn create<'a>(
                 i.fidelity_ack,
             ));
             // A task handed to a profile runs on it, and its end speaks in the conversation.
-            if let Some(t) = on {
-                rec.last_target = Some(t.clone());
+            if let Some(o) = &on {
+                rec.last_target = Some(o.target.clone());
             }
             // A check runs on its profile, and reads its claim (M5 28a).
             if let Some(c) = &check {
@@ -795,8 +804,15 @@ pub fn create<'a>(
                 &rec,
             )?];
             records.push(brief.record()?);
-            if let Some(t) = on {
-                records.push(crate::profile_tool::run::marker(&task.session_id, t, tc)?);
+            if let Some(o) = &on {
+                records.push(crate::profile_tool::run::marker(
+                    &task.session_id,
+                    o.target,
+                    tc,
+                )?);
+                if let Some(names) = o.tools {
+                    records.push(crate::tool_allow::task_record(&task.session_id, names)?);
+                }
             }
             if let Some(reply) = &holder {
                 records.push(

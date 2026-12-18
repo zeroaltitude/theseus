@@ -1290,6 +1290,10 @@ pub struct ProfileConfig {
     /// This profile's `[context] working_window_tokens` (issue 131, `TurnRunner::working_limit`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub working_window_tokens: Option<u64>,
+    /// The tools a turn on this profile is offered, by name (issue 132): an allowlist that only narrows what the
+    /// place offers. None: the whole set, as before. Each name must be a tool (`validate`); `tool_allow`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tools: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -1972,22 +1976,51 @@ impl Config {
                 .chain(crate::learning::backfill_tool::NAMES)
                 .chain(crate::import::notes_tool::NAMES)
         };
-        for name in self.policy.tools.keys() {
-            let known = match name.strip_prefix(crate::policy::MCP_PREFIX) {
-                Some(rest) => rest.contains('/') && mcp_key(rest),
-                None => registry.get(name).is_some() || core_tools().any(|t| t == name),
-            };
-            if !known {
-                let names: Vec<&str> = registry
-                    .all()
-                    .map(|t| t.name())
-                    .chain(core_tools())
-                    .collect();
-                anyhow::bail!(
-                    "policy.tools.\"{name}\" is not a tool (the tools: {}; an MCP tool is \"mcp:<server>/<tool>\")",
-                    names.join(", ")
-                );
+        let known = |name: &str| match name.strip_prefix(crate::policy::MCP_PREFIX) {
+            Some(rest) => rest.contains('/') && mcp_key(rest),
+            None => registry.get(name).is_some() || core_tools().any(|t| t == name),
+        };
+        let all = || {
+            let names: Vec<&str> = registry
+                .all()
+                .map(|t| t.name())
+                .chain(core_tools())
+                .collect();
+            names.join(", ")
+        };
+        if let Some(name) = self.policy.tools.keys().find(|n| !known(n)) {
+            anyhow::bail!(
+                "policy.tools.\"{name}\" is not a tool (the tools: {}; an MCP tool is \"mcp:<server>/<tool>\")",
+                all()
+            );
+        }
+        // A profile's allowlist (issue 132): a name that is not a tool is an error, never ignored. Its catalog is
+        // the policy's with the chat acts and the mail tools, which a turn may be offered too, and an MCP tool must
+        // name a server this config declares (its tools are known only once it lists them).
+        let profile_tool = |name: &str| match name.strip_prefix(crate::policy::MCP_PREFIX) {
+            Some(rest) => {
+                let server = rest.split('/').next().unwrap_or(rest);
+                known(name) && self.mcp.servers.contains_key(server)
             }
+            None => {
+                known(name)
+                    || crate::chat_acts::NAMES.contains(&name)
+                    || crate::google::mail::NAMES.contains(&name)
+                    || crate::tool_allow::RUNTIME.contains(&name)
+            }
+        };
+        let unknown = (self.all_profiles().iter())
+            .flat_map(|(p, c)| c.tools.iter().flatten().map(move |n| (p, n)))
+            .find(|(_, n)| !profile_tool(n));
+        if let Some((profile, name)) = unknown {
+            anyhow::bail!(
+                "profiles.{profile}.tools names \"{name}\", which is not a tool (the tools: {}, {}, {}, {}; an MCP tool \
+                 is \"mcp:<server>/<tool>\" of a server under [mcp.servers])",
+                all(),
+                crate::chat_acts::NAMES.join(", "),
+                crate::google::mail::NAMES.join(", "),
+                crate::tool_allow::RUNTIME.join(", ")
+            );
         }
         for key in self.policy.mcp.keys() {
             if !mcp_key(key) {
@@ -2121,6 +2154,7 @@ impl Config {
                 refusal_fallbacks: m.refusal_fallbacks,
                 cache_ttl: Some(cfg.cache.ttl),
                 working_window_tokens: None,
+                tools: None,
             });
         cache::inherit(&mut profiles, &cfg.cache);
         let mut providers = cfg.providers.clone();
@@ -2362,6 +2396,8 @@ mod tests_openai;
 mod tests_option_profiles;
 #[cfg(test)]
 mod tests_persona;
+#[cfg(test)]
+mod tests_profile_tools;
 #[cfg(test)]
 mod tests_sensitivity;
 #[cfg(test)]

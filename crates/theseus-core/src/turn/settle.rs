@@ -203,6 +203,9 @@ impl TurnRunner {
         let (uses, unloaded) = self.defer_unloaded(t, &tc, &uses)?;
         // The calls as the model meant them (theseus-9dt2).
         let (uses, recovered) = self.tools.fit_uses(&uses, &resp.invalid_tool_inputs);
+        // A call to a tool outside the turn's narrowed set is answered, not run (issue 132): judged on the call as
+        // fitted, so a name the fit maps to a tool (`bash` to `proc.run`) is judged as that tool.
+        let (uses, outside) = self.not_offered(t, &tc, uses)?;
         let uses = uses.as_slice();
         let calls: Vec<Call<'_>> = uses
             .iter()
@@ -236,7 +239,7 @@ impl TurnRunner {
         }
         t.awaiting = batch.awaiting;
         t.repeats.note_idle(uses, &outcomes, t.awaiting.is_some());
-        Ok(answered + unloaded + refused)
+        Ok(answered + unloaded + refused + outside)
     }
 
     /// End a turn that failed after it began, the one exit of every turn

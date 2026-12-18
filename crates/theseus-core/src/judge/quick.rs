@@ -1,4 +1,4 @@
-//! The reply's shape (issue 131, the owner's design of 2026-12-16 16:20): two questions route.v22 asks beside
+//! The reply's shape (issue 131, the owner's design of 2026-12-16 16:20): two questions route.v23 asks beside
 //! `model`, in the same call, "does this need tools" and "does it lean on much history". The turn acts on them
 //! (`turn::route_step::quick`): a quick reply that needs neither is compiled for the model that answers it with a
 //! small history budget and no tools, which is what lets a fast model with a small window take a quick reply from
@@ -17,6 +17,8 @@ pub const TOOLS: &str = "tools";
 pub const NEEDS_TOOLS: &str = "needs_tools";
 /// The reply is words alone.
 pub const NO_TOOLS: &str = "no_tools";
+/// The reply needs tools that only read (issue 132, route.v23): a file read, a folder listed, files searched.
+pub const READS: &str = "reads";
 /// The history question's id in the route pack.
 pub const HISTORY: &str = "history";
 
@@ -57,6 +59,8 @@ pub struct Shape {
     /// `Some(false)`: the reply needs no tool; `Some(true)`: it needs one.
     pub tools: Option<bool>,
     pub history: Option<History>,
+    /// The tools it needs only read (issue 132, route.v23's `reads`): `tools` is `Some(true)` with it.
+    pub reads: bool,
 }
 
 impl Shape {
@@ -66,6 +70,11 @@ impl Shape {
             (Some(false), Some(h @ (History::None | History::Recent))) => Some(h),
             _ => None,
         }
+    }
+
+    /// A reply whose tools only read (issue 132): it is offered `tool_allow::READS` alone.
+    pub fn reads(&self) -> bool {
+        self.reads && self.tools == Some(true)
     }
 }
 
@@ -81,13 +90,15 @@ pub fn shape_of(j: &Judgment) -> Option<Shape> {
             _ => None,
         }
     };
+    let tools = sure(TOOLS);
     let shape = Shape {
-        tools: sure(TOOLS).and_then(|c| match c.as_str() {
+        tools: tools.as_deref().and_then(|c| match c {
             NO_TOOLS => Some(false),
-            NEEDS_TOOLS => Some(true),
+            NEEDS_TOOLS | READS => Some(true),
             _ => None,
         }),
         history: sure(HISTORY).and_then(|c| History::of(&c)),
+        reads: tools.as_deref() == Some(READS),
     };
     (shape != Shape::default()).then_some(shape)
 }

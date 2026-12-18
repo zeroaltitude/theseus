@@ -152,4 +152,10 @@ impl Config {
         let p = self.resolved.profiles.get_mut(name).expect("the profile");
         p.working_window_tokens = Some(tokens);
     }
+
+    /// A test's profile `name` offering only `tools` (issue 132).
+    pub(crate) fn set_profile_tools(&mut self, name: &str, tools: &[&str]) {
+        let p = self.resolved.profiles.get_mut(name).expect("the profile");
+        p.tools = Some(tools.iter().map(|t| t.to_string()).collect());
+    }
 }

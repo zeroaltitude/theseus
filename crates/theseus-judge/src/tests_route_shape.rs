@@ -1,4 +1,4 @@
-//! route.v22's shape and quick cases (issue 131, parts 2 and 3; `packs/route.v22.shape.cases.toml`): invented messages
+//! route.v23's shape and quick cases (issue 131, parts 2 and 3; `packs/route.v23.shape.cases.toml`): invented messages
 //! whose `tools` and `history` labels are options of the acting route pack's own questions, and whose `quick` follows
 //! from them (no tool, and no more history than the last exchange or two), as the daemon reads a quick reply; and,
 //! where a case labels the model, an option of its `model` question, the trivial turns gpt_oss's.
@@ -7,7 +7,7 @@ use serde::Deserialize;
 
 use crate::pack::by_name;
 
-const CASES: &str = include_str!("../packs/route.v22.shape.cases.toml");
+const CASES: &str = include_str!("../packs/route.v23.shape.cases.toml");
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

@@ -2,7 +2,7 @@
 //! 22:27: trivial messages such as "hi" went to Haiku, and he wants Cerebras to take them), with the owner's own
 //! settings for Cerebras (the free plan, a `gpt_oss` profile at 2,048 of output) and the fake Jev:
 //!
-//! - route.v22's Q cases (`packs/route.v22.shape.cases.toml`): Jev answering a case's labels, the call lands on the
+//! - route.v23's Q cases (`packs/route.v23.shape.cases.toml`): Jev answering a case's labels, the call lands on the
 //!   labelled model, on a new conversation; and a quick one lands on gpt-oss-120b on a long conversation warm on
 //!   Sonnet too, past the cache hold and the warm-cache guard, and the session stays on Sonnet;
 //! - the two limits' words: the plan's tokens a minute is never called a window, and a request no fresh minute holds
@@ -18,7 +18,7 @@ use crate::turn::route_step::Weight;
 use crate::turn::{Failure, TurnError, MINUTE_CLASS};
 use theseus_judge::fake::FakeJev;
 
-const CASES: &str = include_str!("../../../../../theseus-judge/packs/route.v22.shape.cases.toml");
+const CASES: &str = include_str!("../../../../../theseus-judge/packs/route.v23.shape.cases.toml");
 
 /// The owner's Cerebras settings (the free plan, the `gpt_oss` profile's output at 2,048), Claude answering `n`
 /// times, and `long`: every switch past the first message weighs the session's context against a line of one token,

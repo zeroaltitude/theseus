@@ -134,6 +134,11 @@ impl TurnRunner {
         self.chat_acts_offered(t, spec);
         self.flows_in_scope(t, spec);
         named_once(spec);
+        // A narrowed set (issue 132) is offered whole: nothing of it is deferred.
+        if self.narrow_tools(t, spec) {
+            t.route.tools_ceiling = None;
+            return;
+        }
         let kind = self.place_kind(t.tc.session_id, t.tc.task.is_some());
         let ceiling = t.route.injection.as_ref().map(|b| b.admit_ceiling);
         let said = Said {

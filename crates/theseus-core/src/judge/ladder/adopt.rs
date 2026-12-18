@@ -40,12 +40,12 @@ pub struct Adopted {
 /// (`route.v1` to `route.v8`) were adopted the same way; their rows are in the
 /// store, and the build no longer embeds them (`route.v5` to `route.v8` were
 /// retired in issue 44, `route.v10` and `route.v11` in issue 46, `route.v12` by route.v13,
-/// `route.v13` by route.v14, `route.v14` by route.v15, `route.v15` by route.v16, `route.v16` by route.v17, `route.v17` by route.v19, `route.v19` by route.v20, `route.v20` by route.v21, `route.v21` by route.v22). A stored adoption of a retired version is checked by its own
+/// `route.v13` by route.v14, `route.v14` by route.v15, `route.v15` by route.v16, `route.v16` by route.v17, `route.v17` by route.v19, `route.v19` by route.v20, `route.v20` by route.v21, `route.v21` by route.v22, `route.v22` by route.v23). A stored adoption of a retired version is checked by its own
 /// file's rules (`rules::rules_of`).
 pub const ADOPTED: &[Adopted] = &[
     Adopted {
-        pack: "route.v22",
-        why: WHY_ROUTE_V22,
+        pack: "route.v23",
+        why: WHY_ROUTE_V23,
     },
     Adopted {
         pack: "rerank.v1",
@@ -102,6 +102,10 @@ pub const WHY_ROUTE_V21: &str = "decision of 2026-12-16 16:20 (issue 131): Jev a
 /// `gpt_oss` alone; it was not measured before landing, and the reason says so. route.v21's stored row keeps its own
 /// reason.
 pub const WHY_ROUTE_V22: &str = "decision of 2026-12-16 22:27 (issue 131): the trivial and quick turns (a greeting, a thank-you, a remark that asks for nothing, a one-line answer, needing no tool and little or no history) are gpt_oss's, not Haiku's, sent as a one-turn detour; route.v21's words are otherwise kept; unmeasured before landing (its comparison is issue 11's); a new compiled version goes live on landing (docs/development.md)";
+/// `route.v23`'s adoption row's reason (issue 132, line 3): the owner's word of 2026-12-17 15:26, a minimal tool list
+/// for the fast model. route.v22 with a third answer to `tools`, `reads`; it was not measured before landing, and the
+/// reason says so. route.v22's stored row keeps its own reason.
+pub const WHY_ROUTE_V23: &str = "decision of 2026-12-17 15:26 (issue 132): Jev's tools answer may say the reply only reads, and such a reply is offered fs.read, fs.list and fs.grep alone; route.v22's words are otherwise kept; unmeasured before landing (its comparison is issue 11's); a new compiled version goes live on landing (docs/development.md)";
 /// `security.v6`'s adoption row's reason (issue 105): the owner's word of
 /// 2026-12-12 08:46, after labelling every `concealed` notice of the 30 days
 /// before wrong, that the prompt needs tuning and the confidence and risk need

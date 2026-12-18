@@ -72,7 +72,7 @@ impl Rig {
             for p in [
                 "classify.v6",
                 "split.v1",
-                "route.v22",
+                "route.v23",
                 "directive.v3",
                 "onto.v2",
                 "content.v4",
@@ -155,7 +155,7 @@ fn a_start_with_the_judge_on_builds_nothing_of_it() {
             "security.v6: live (owner: decision of 2026-12-12 08:46 (issue 105): concealed reworded and told only at a higher bar, and only with risky at its confirm line, after every concealed notice of the 30 days before was labelled wrong; a new compiled version goes live on landing (docs/development.md))",
             "classify.v6: off",
             "split.v1: off",
-            "route.v22: off (the config's ceiling; on the ladder: live (owner: decision of 2026-12-16 22:27 (issue 131): the trivial and quick turns (a greeting, a thank-you, a remark that asks for nothing, a one-line answer, needing no tool and little or no history) are gpt_oss's, not Haiku's, sent as a one-turn detour; route.v21's words are otherwise kept; unmeasured before landing (its comparison is issue 11's); a new compiled version goes live on landing (docs/development.md)))",
+            "route.v23: off (the config's ceiling; on the ladder: live (owner: decision of 2026-12-17 15:26 (issue 132): Jev's tools answer may say the reply only reads, and such a reply is offered fs.read, fs.list and fs.grep alone; route.v22's words are otherwise kept; unmeasured before landing (its comparison is issue 11's); a new compiled version goes live on landing (docs/development.md)))",
             "directive.v3: off (the config's ceiling; on the ladder: live (owner: decision of 2026-12-11 (issue 101): a question is never a standing record, and a record is kept only at 0.75 and up, asked below; a new compiled version goes live on landing (docs/development.md)))",
             "onto.v2: off",
             // The sweep's merge and split packs, live from their landing (theseus-nzzz4).

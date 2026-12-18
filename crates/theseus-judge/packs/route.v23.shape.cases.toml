@@ -1,18 +1,22 @@
-# route.v22's shape and quick cases (issue 131): invented messages, labelled by the builder (Tabitha/Claude) from the
-# options' words alone, before any run, and never moved after one. `previous` is the exchange the message follows,
-# where it has one. `quick` is what the daemon makes of the two shape labels (`judge::quick::Shape::quick`): a reply
-# that needs no tool and leans on no more than the last exchange or two.
-# - S1 to S12 (part 2, route.v21): the `tools` and `history` labels.
+# route.v23's shape and quick cases (issues 131 and 132): invented messages, labelled by the builder (Tabitha/Claude)
+# from the options' words alone, before any run, and never moved after one. `previous` is the exchange the message
+# follows, where it has one. `quick` is what the daemon makes of the two shape labels (`judge::quick::Shape::quick`): a
+# reply that needs no tool and leans on no more than the last exchange or two.
+# - S1 to S12 (issue 131, part 2, route.v21): the `tools` and `history` labels.
 # - Q1 to Q6 (part 3, route.v22; the owner, 2026-12-16 22:27: trivial messages such as "hi" went to Haiku): the
 #   `model` label too, by route.v22's option words: the trivial and quick turns are gpt_oss's, a tool request and a
 #   long mechanical rewrite Haiku's.
-# Read by theseus-judge's `tests_route_shape` (every label is an option of route.v22's questions, and a quick turn's
-# model is gpt_oss or a stronger one) and theseus-core's tests: `judge::quick`'s (the labels give `quick`) and
-# `turn::route_step::quick::tests_detour`'s (Jev answering a Q case's labels, the daemon's call lands on the labelled
+# - R1 to R5 (issue 132, route.v23): `tools = "reads"`, a reply whose tools only read a file, list a folder or search
+#   files' text, beside two that look light but write or run (`needs_tools`). The daemon offers a `reads` reply
+#   `tool_allow::READS` alone (`judge::quick::Shape::reads`). S11 and Q5, labelled `needs_tools` before route.v23 had a
+#   `reads` answer, only read a file or list a folder, so route.v23's words make them `reads` (the review of build 258).
+# Read by theseus-judge's `tests_route_shape` (every label is an option of route.v23's questions, and a quick turn's
+# model is gpt_oss or a stronger one) and theseus-core's tests: `judge::quick`'s (the labels give `quick` and `reads`)
+# and `turn::route_step::quick::tests_detour`'s (Jev answering a Q case's labels, the daemon's call lands on the labelled
 # model, on a new conversation and, for the quick ones, on a long one warm on Sonnet). The replay's grader
 # (`route_cases`) grades the model only on the owner's labelled file; a measured comparison of these is issue 11's.
 
-pack = "route.v22"
+pack = "route.v23"
 
 [[case]]
 id = "S1"
@@ -91,7 +95,7 @@ quick = false
 [[case]]
 id = "S11"
 message = "Read the README in the lantern repo and tell me what it is for."
-tools = "needs_tools"
+tools = "reads"
 history = "none"
 quick = false
 
@@ -139,7 +143,7 @@ model = "gpt_oss"
 [[case]]
 id = "Q5"
 message = "List the files in my home directory."
-tools = "needs_tools"
+tools = "reads"
 history = "none"
 quick = false
 model = "haiku"
@@ -159,3 +163,39 @@ tools = "no_tools"
 history = "none"
 quick = true
 model = "haiku"
+
+[[case]]
+id = "R1"
+message = "What's in the docs folder?"
+tools = "reads"
+history = "none"
+quick = false
+
+[[case]]
+id = "R2"
+message = "Show me the README."
+tools = "reads"
+history = "none"
+quick = false
+
+[[case]]
+id = "R3"
+message = "Where is retry_after used in the code?"
+previous = "The client waits two seconds after a refusal, then four."
+tools = "reads"
+history = "recent"
+quick = false
+
+[[case]]
+id = "R4"
+message = "Delete the old logs folder."
+tools = "needs_tools"
+history = "none"
+quick = false
+
+[[case]]
+id = "R5"
+message = "Run the tests and tell me what fails."
+tools = "needs_tools"
+history = "none"
+quick = false

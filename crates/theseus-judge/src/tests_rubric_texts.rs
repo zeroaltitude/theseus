@@ -43,7 +43,7 @@ fn every_pack_has_a_stage_of_the_loop() {
             p.point.stage()
         );
     }
-    let route = by_name("route.v22").expect("route.v22");
+    let route = by_name("route.v23").expect("route.v23");
     assert_eq!(route.point.stage(), "after_user_message");
     let gate = by_name("security.v6").expect("security.v6");
     assert_eq!(gate.point.stage(), "before_tool_call");
@@ -66,7 +66,7 @@ fn a_retired_text_is_read_only_under_its_own_digest() {
         "another digest reads nothing"
     );
     assert!(
-        retired_text("route.v22", &p.sha256).is_none(),
+        retired_text("route.v23", &p.sha256).is_none(),
         "a version this build runs is not retired"
     );
     // security.v1's one archived pair counts as one text (`SAME_TEXT`).

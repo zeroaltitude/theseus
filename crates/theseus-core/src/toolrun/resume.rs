@@ -45,6 +45,16 @@ impl ToolRuntime {
         for u in pending {
             let node = calls.get(u.id.as_str()).copied();
             let place = Self::where_is(tc, node)?;
+            // A call no turn gated, to a tool outside the kept narrowed set (issue 132): answered, not run.
+            if matches!(place, Pending::NeverPlanned) {
+                if let Some(why) = self.outside_kept_set(tc, &u) {
+                    let started = Instant::now();
+                    self.not_run(tc, &u, &why)?;
+                    out.answered(&u, done(ResultStatus::Cancelled), started);
+                    out.wrote += 1;
+                    continue;
+                }
+            }
             if matches!(place, Pending::NeverPlanned) && !has_input {
                 fresh.push(u);
                 continue;
@@ -105,6 +115,23 @@ impl ToolRuntime {
         self.run_fresh(tc, &assistant.id, &mut fresh, declined, &mut out)
             .await?;
         Ok(out)
+    }
+
+    /// The refusal for `u` where the session's kept narrowed set (issue 132, `tool_allow::persisted`: the profile's
+    /// `tools` and a task's own list) leaves its tool out; None where it is in the set, there is no set, or the name
+    /// is no tool (the gate answers that).
+    fn outside_kept_set(&self, tc: &TurnCtx<'_>, u: &ToolUse) -> Option<String> {
+        let name = self.tool_by_wire(&u.name)?.name().to_string();
+        let core = self.jobs.core()?;
+        let profile = tc.target.map(|t| t.profile.as_str());
+        let a = crate::tool_allow::persisted(
+            &core.cfg,
+            tc.store,
+            tc.session_id,
+            profile,
+            tc.task.is_some(),
+        )?;
+        (!a.has(&name)).then(|| a.refusal(&name))
     }
 
     /// `pending`, less each use of an id its response (`assistant`) gives to more than one call: a stored

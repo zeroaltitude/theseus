@@ -141,6 +141,12 @@ pub(super) struct RouteState {
     /// The phrase a one-turn detour sent back to the session's model (a 429 or a refused compile) ends with
     /// (`why::back`), which the turn's `turn.ended` row carries over its `route.decided` row's (build 259).
     pub(super) back: Option<String>,
+    /// The reply only reads (issue 132, route.v23's `tools = reads`), where it may act (`quick::reads_for`): its
+    /// request offers `tool_allow::READS` alone.
+    pub(super) reads: bool,
+    /// The tools the turn may be offered, where something narrowed them (issue 132, `narrow_step`): set where its
+    /// tools settle, read by the calls (`not_offered`) and `theseus why`.
+    pub(super) allowed: Option<crate::tool_allow::Allowed>,
 }
 
 /// What the context fit weighs a pick against (issue 131): the first compile's request at its upper bound
@@ -162,6 +168,16 @@ pub(crate) struct Weight {
     /// A quick reply (`quick`): its upper bound is its own small request's, the plain estimate left after the cut
     /// with the compiler's margin on it, never the whole request's bound less the cut.
     pub(crate) quick: bool,
+    /// The bytes of the request's tool definitions (issue 132).
+    pub(crate) tools_bytes: u64,
+    /// The bytes a pick whose profile names no `tools` would carry, at most (issue 132): the request's own, unless a
+    /// profile's `tools` or a `reads` answer narrowed it, then the turn's set without the profile's narrowing
+    /// (`TurnRunner::tools_base`).
+    pub(crate) tools_base: u64,
+    /// The bytes the pick's own compile carries (issue 132, `TurnRunner::picked`): set per pick, and weighed against
+    /// `tools_bytes` at the pick's own JSON figure in [`Weight::at`], apart from the census's scaling. None: as the
+    /// request.
+    pub(crate) pick_tools: Option<u64>,
 }
 
 impl Weight {
@@ -183,7 +199,24 @@ impl Weight {
             plain: e.tokens,
             census: Some((e.census, rates)),
             images: compiled.request.image_tokens,
+            tools_bytes: tools_json_bytes(&compiled.request.tools),
+            tools_base: tools_json_bytes(&compiled.request.tools),
             ..Self::default()
+        }
+    }
+
+    /// The tokens the pick's tools add to the request (positive) or take from it (negative) at the pick's own JSON
+    /// figure (issue 132): the tool definitions are JSON, so the census's mixed scaling never weighs them. A quick
+    /// reply carries none, whatever the pick.
+    fn tools_delta(&self, rates: crate::catalog::TokenRates) -> i64 {
+        let Some(pick) = self.pick_tools.filter(|_| !self.quick) else {
+            return 0;
+        };
+        let json = rates.json.max(1.0);
+        let tokens = |b: u64| (b as f64 / json).ceil() as i64;
+        match pick >= self.tools_bytes {
+            true => tokens(pick - self.tools_bytes),
+            false => -((self.tools_bytes - pick) as f64 / json).floor() as i64,
         }
     }
 
@@ -212,8 +245,25 @@ impl Weight {
             true => margin(plain),
             false => upper.saturating_sub(scale(self.cut.0)),
         };
-        (upper, plain)
+        // The pick's own tools (issue 132): more than the request carries weighs more, with the margin on the bound;
+        // fewer weighs less, the margin on them kept (the safe side).
+        match self.tools_delta(rates) {
+            0 => (upper, plain),
+            d if d > 0 => {
+                let d = d.unsigned_abs();
+                (upper + margin(d), plain + d)
+            }
+            d => {
+                let d = d.unsigned_abs();
+                (upper.saturating_sub(d), plain.saturating_sub(d))
+            }
+        }
     }
+}
+
+/// The bytes of a request's tool definitions, as the fit weighs them (issue 132).
+pub(crate) fn tools_json_bytes(tools: &[serde_json::Value]) -> u64 {
+    tools.iter().map(|d| d.to_string().len() as u64).sum()
 }
 
 /// A cold cache, as the turn read it (issue 106): how long since the session's
@@ -606,6 +656,8 @@ impl TurnRunner {
         e: &crate::catalog::CatalogEntry,
         w: Weight,
     ) -> Option<&'static str> {
+        // The request as compiled with the pick's own tools (issue 132).
+        let w = self.picked(p, w);
         let (upper, plain) = w.at(e.bytes_per_token);
         let limit = self.working_limit(name, &p.model);
         let need = match upper {
@@ -807,6 +859,7 @@ impl TurnRunner {
         t.route.quick = decision
             .as_ref()
             .and_then(|d| self.quick_for(t, d.profile != base));
+        t.route.reads = (decision.as_ref()).is_some_and(|d| self.reads_for(t, d.profile != base));
         t.route.effort = verdict.as_ref().and_then(|v| {
             self.route_effort(t, v, decision.as_ref(), (&*spec, compiled.est_tokens), at)
         });
@@ -1437,8 +1490,9 @@ impl TurnRunner {
     pub(super) fn too_big_words(&self, name: &str, model: &str, why: &str, w: Weight) -> String {
         let n = crate::narrative::thousands;
         let entry = self.catalog.get(model);
-        let (upper, plain) = entry.map_or((w.upper, w.plain), |e| w.at(e.bytes_per_token));
         let profile = self.cfg.all_profiles().get(name);
+        let w = profile.map_or(w, |p| self.picked(p, w));
+        let (upper, plain) = entry.map_or((w.upper, w.plain), |e| w.at(e.bytes_per_token));
         let out = (profile.and_then(|p| p.max_output_tokens))
             .map(u64::from)
             .or(entry.map(|e| u64::from(e.max_output_tokens)))
@@ -1540,8 +1594,13 @@ impl TurnRunner {
         (again, relaid): ((bool, Option<&'static str>, Option<&Overflowed>), bool),
         i: u32,
     ) -> Result<Result<Compiled, Failure>> {
-        let Some(h) = t.route.quick.filter(|_| self.warm_now(t).is_none()) else {
+        let cold = self.warm_now(t).is_none();
+        t.route.reads &= cold;
+        let Some(h) = t.route.quick.filter(|_| cold) else {
             t.route.quick = None;
+            if t.route.reads {
+                return self.stays_reading(t, session, spec, again, i).await;
+            }
             return self
                 .stays_on_its_own(t, session, spec, compiled, (again, relaid), i)
                 .await;
