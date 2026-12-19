@@ -468,7 +468,10 @@ joined since, for install #10, after that. Theseus has been feature complete (v1
   118 and 133).
 - **Tools for code.** Language servers as tools (`lsp.*`: diagnostics, navigation, rename; Item 114),
   an edit's result carrying its files' new errors (Item 127), rust-analyzer's compiler errors
-  after a save (Item 153), and servers that watch their own files (Item 151). Terminals
+  after a save (Item 153), and servers that watch their own files (Item 151). Since build 263 (issue 136,
+  [code intelligence](design/code-intelligence.md)): servers that start, stay up and run confined, an edit's errors as
+  a delta, a pre-gate check of a self branch, `code.read` and `code.replace` by symbol, grouped references,
+  implementations and the call hierarchy, a checked all-or-nothing rename, and each answer's server and freshness. Terminals
   as tools: `term.open`, `term.send`, `term.read` and `term.close` (Item 109). `proc.run` takes up
   to 16 steps as one batch, judged as the strictest and run in turn to the first failure, and `fs.patch` recounts a
   hunk's header from its body (Item 175).

@@ -111,8 +111,17 @@ named, at most five, with their counts (`meta.lsp.other_files`).
 **The pre-gate check** (`rsi/precheck.rs`). After a self branch is committed and before its gate, the gate's cheap
 reds are looked for in the builder's tree: `cargo fmt --all -- --check`, then `cargo clippy --workspace --all-targets
 -q -- -D warnings` (whose check of every target compiles the tests, as the gate's test build does), the first failure
-ending it. They run as the builder's own `proc.run` does: the job environment with the item's build folder (cargo's
-target there), the light mask, the operator's umask. A failure goes back to the builder's turn with what the command
+ending it. They run in exactly the confinement the builder's own `proc.run` of the same command gets in that tree,
+by the same path (`precheck::place`, which `toolrun/job.rs` shares): the command's class from `[sandbox]` in the
+builder's session (`sandbox::bound_of_command`, the gate's rule for a call that asks no sandbox), the job's view
+(`sandbox::view_of`), then the build folder, registries and package caches (`Sandbox::for_builder`). A builder whose
+cargo runs in L1 (`[sandbox] default = "l1"`, or an `l1_argv` naming it) has its check run in L1 in the builder's view
+(the build folder its one read-write directory, the registries its only network), from the calling thread as a
+watch's command runs (`probe_run`); one whose cargo runs on the machine has its check run there under the light mask,
+the operator's umask and a cgroup of its own under the daemon's, as an L0 job. The environment is the job's (the job
+base, the session's variable, the build folder's cargo target and `TMPDIR`, the caches' homes). The row names the
+class (`self.prechecked`'s `class`: `l0`, `l1`, or `l0+l1` when `[sandbox]` puts one phase's command in L1 and not
+the other's). A failure goes back to the builder's turn with what the command
 said (at most 4,000 characters, its head) and the phase (`fmt`, `compile`, `clippy`); the branch is not gated, no try
 is used, and no `self.branch.built` row is written. Each check is a `self.prechecked` row (`back`, `clean`,
 `skipped`, with its milliseconds). The whole check is bounded at 20 minutes, after which the branch goes to its gate
@@ -230,8 +239,97 @@ Code: `crates/theseus-core/src/lsp/code_replace.rs`. Tests: `tests_code.rs`.
   `meta.diff` as the file tools give it; and it is in `lsp::edits::EDITS`, so the edit block's
   diagnostics ride on its result exactly as on `fs.edit`'s (track A's delta applies to it unchanged).
   It counts as an edit for the turn's progress (`turn/progress_step.rs`).
-- **Not done here**: `code.replace` is not in the `edits` grant's tools (`policy/grants.rs`), nor in
-  `rewind::FILE_TOOLS` (an async tool's files are not kept first); both are noted for the owner.
+- **Rewind and the edits mode.** `code.replace` is in `rewind::FILE_TOOLS`: its file is kept before it
+  writes (an async tool's edit files are now kept first and settled after, as a core's are,
+  `toolrun/inproc.rs`), so a session's rewind restores it. It is in the `edits` grant's tools
+  (`policy/grants.rs` `EDIT_TOOLS`, the file-editing tools judged as one Write resource each), as
+  `fs.edit` is; a server start it would cause is still judged after the mode (`lsp::gate`).
+
+## Item 6: rename hardening and navigation
+
+Code: `lsp/rename.rs` (the check, the session key), `lsp/txn.rs` (the all-or-nothing write), `lsp/calls.rs`
+(`lsp.implementations`, `lsp.calls`); the client's requests in `crates/theseus-lsp/src/nav.rs`. Tests:
+`tests_lsp_nav.rs`, `lsp::txn`'s unit tests, `theseus-lsp` `types::tests`.
+
+- **`prepareRename` first.** `lsp.rename.plan` asks the server whether the name may be renamed where the call names
+  it (when its `renameProvider` offers `prepareProvider`). A refusal (`null`, or an error) is the plan's error
+  ("fake will not rename `def` at a.fake:1: `def` is a keyword and cannot be renamed"); its range is the identifier's,
+  and that text is the old name the edits are checked against. A server with no check, or one that leaves it to the
+  client (`defaultBehavior`), is checked against the name the call gave.
+- **The edits are checked against the old name** (`rename::fits`). Every span a server's edit replaces must be the old
+  identifier (a raw identifier's `r#` aside), and its new text the new name or a form a server writes to keep a
+  shorthand's meaning: `old: new` or `new: old` (a shorthand field or a destructuring, in Rust and TypeScript), `old as
+  new` or `new as old` (an import or export specifier). Any other span refuses the whole plan with where it was and
+  what was expected: a server whose view of a file is behind the disk (watcher lag, a file `proc.run` wrote) places its
+  edits at wrong offsets, and only overlap was checked before.
+- **One session's plan is its own.** Plans are kept by (session, digest), the newest 32; `lsp.rename` in another
+  session is refused ("no rename plan of this session ... has digest"), nothing written. The session is the call's
+  reads binding's (`theseus_tools::reads::Reads::session`, a default method; the runtime's binding names it). The
+  gate's plan, which is not bound to a session, lists the files of any plan by that digest, so the writes are judged
+  as the run would make them; the run then asks by its session.
+- **All or none** (`lsp/txn.rs`). Every file's new text is written to a temporary file beside it (its permissions
+  kept, synced) before any file is touched; a failure there removes them and writes nothing. Then each is renamed into
+  place, in order, the replaced ones listed; a failure partway puts each replaced file back from its before-text,
+  newest first, and the error says which (and names any that could not be put back). Servers are told of every file
+  either way.
+- **`lsp.implementations {path, line, symbol, occurrence?, page?}`** (`textDocument/implementation`): each
+  implementation with its line (`path:line: text`, the line trimmed and capped at 200 characters as references' rows
+  are), sorted and deduplicated, in pages of 60 with the true count.
+- **`lsp.calls {path, line, symbol, occurrence?, direction?, depth?, page?}`** (`prepareCallHierarchy`, then
+  `callHierarchy/incomingCalls` or `outgoingCalls`): who calls the function (`incoming`, the default) or what it calls
+  (`outgoing`), walked level by level to `depth` (1 by default, at most 3), each call site a row under the function it
+  was met from (`← caller (function) path:line: text`, indented by level). A function met again is shown, not walked
+  again; the walk stops after 200 functions asked about (`calls::MAX_NODES`) and says so. Pages of 60, the true count
+  of calls and functions in the head and in `meta` (`count`, `functions`, `depth`, `capped`, `page`, `pages`).
+- The client advertises `implementation` and `callHierarchy`; the fake answers `prepareRename` (a keyword refused),
+  `implementation` (its `impl` lines), the call hierarchy (each `def`/`fn`/`function` an item, its calls the whole-word
+  uses of another's name in its lines), a shorthand `{ NAME }` renamed `{ NAME: NEW }`, and, with `--rename-skew`
+  (`Config::rename_skew`), edits one column off.
+- Both tools are reads in the `code` family, in `lsp::NAMES` (11) and the template's `[policy.tools]` lines; no
+  setting.
+
+## Item 7: what answered, in every result's meta
+
+Code: `lsp/meta.rs`, stamped by the in-process run's result hook (`toolrun/inproc.rs`, beside the edit block's).
+Test: `tests_lsp_nav::every_result_says_its_server_version_root_and_freshness`.
+
+Every `lsp.*` and `code.*` result's `meta.server_state` is `{server, name, version, root, index, diagnostics}`: the
+board's name for the server, its own name and version from its `initialize` answer (`server_info`), the root it
+serves, its index `ready` or `loading` (`not started` when no server is up for the call's file), and the call's file's
+diagnostics `fresh` (the last list pushed is for the file's open version), `stale` (an older one), `unversioned` (a
+server that sends no versions), `none` (none pushed: a pull server's lists are asked for by `lsp_diagnostics` and
+edits), or, for an edit's block, its own word (`pending`, `mixed`). The file is the call's `path`, else the first file
+a rename wrote or a listing named. LSP answers depend on the server's version, settings, index and timing; with this
+the ledger can say why two answers to the same call differed.
+
+## Tests, by item
+
+All through `scripts/routine-test.sh` (gate isolation), the theseus-core ones on the M1 Max:
+
+- Item 1: `tests_lsp_life` (timeouts, probe, LRU stop, loading note, cold first edit, `[lsp] warm`), `lsp::resolve`,
+  `lsp::coding`, theseus-lsp `fake` (LRU close, language ids).
+- Item 2: `tests_lsp_confine` (a real child through the daemon's spawn: the socket and the floor hidden, umask 0027,
+  RLIMIT_DATA, only the job environment, its own cgroup).
+- Item 3: `lsp::delta`, `tests_lsp_life::an_edits_block_shows_what_changed_since_the_last`, `rsi::precheck`,
+  `rsi::tests_pr::gate_precheck` (the whole propose call), and the check's confinement beside the builder's own job
+  (`rsi::tests_pr::own_tree::builder_folder::an_l0_builders_precheck_runs_as_its_own_command_does`,
+  `an_l1_builders_precheck_runs_in_its_own_commands_view`).
+- Item 4: `tests_code` (read by name path and line, candidates, widening, outline spans, definition body, references
+  grouped and paged, grep symbols), `theseus-tools` `grep_budget`, per-module unit tests.
+- Item 5: `tests_code` (read then replace, refused after a change, hash, candidates, several sites, overlap, the gate's
+  one Write, the block as the delta, a rewind restoring a replace), `policy::grants::tests`.
+- Item 6: `tests_lsp_nav` (prepareRename refusal, skewed edits refused, alias form, session key, implementations, the
+  call hierarchy to its depth, pages), `lsp::txn` (all written; a failure in the middle puts back what was replaced;
+  an unwritable file in the middle writes nothing).
+- Item 7: `tests_lsp_nav::every_result_says_its_server_version_root_and_freshness`.
+
+## Left for later
+
+Not in this build, by the brief: code actions and `workspace/executeCommand` (a captured `applyEdit` into a plan, as
+the audit's §4.6 lays out); the L1 view for servers (which would let a server start in a self task's own tree); a
+tree-sitter fallback (outline and edit by symbol with no server); a persistent index. Also left: a concurrent,
+failure-tolerant `lsp.diagnostics` with no path; workspace-symbol fan-out across servers; `typeDefinition`; the
+pre-gate check for the join's fix sessions; a per-tree `memory.max` (needs the daemon in a leaf cgroup).
 
 ## Tool definitions (items 4 and 5)
 

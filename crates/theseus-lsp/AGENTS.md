@@ -2,7 +2,8 @@
 
 The Language Server Protocol, written by hand: a client for one language server over its stdin and stdout, with no
 core. Read by theseus-core's board (`crates/theseus-core/src/lsp/`, L2, theseus-n88g.8): the servers it starts, the
-`lsp.*` tools, and the gate's step for a start. L3 hooks its diagnostics into `fs.write`, `fs.edit`, and `fs.patch`.
+`lsp.*` and `code.*` tools, and the gate's step for a start. L3 hooks its diagnostics into `fs.write`, `fs.edit`,
+`fs.patch`, `code.replace` and `lsp.rename`.
 
 ## What is here
 
@@ -14,13 +15,16 @@ core. Read by theseus-core's board (`crates/theseus-core/src/lsp/`, L2, theseus-
   `file_changed`.
 - `src/diagnostics.rs`: pushed and pulled diagnostics, and `Client::diagnostics`, the bounded wait L3 calls, with the
   wait on a server's check after a save (`Options::check_token`).
-- `src/nav.rs`: definition, references, hover, document and workspace symbols, prepare-rename and rename.
+- `src/nav.rs`: definition, references, hover, document and workspace symbols, implementations, the call hierarchy
+  (prepare, incoming, outgoing), and rename's check (`prepare_rename`, build 263; before it the capability was
+  advertised and never sent) and edit.
 - `src/position.rs`: `locate`, the tools' addressing (a 1-based line and a symbol's text, made a UTF-16 position).
 - `src/types.rs`: the hand-written types; `src/uri.rs`: file URIs.
 - `src/servers.rs`: the presets for ty, pyright, basedpyright, TypeScript 7, typescript-language-server, and
   rust-analyzer, with their quirks.
 - `src/spawn.rs`: a plain spawn, for tests and the probe only.
-- `src/fake.rs`, `src/bin/theseus-lsp-fake.rs`: the scripted fake server.
+- `src/fake.rs`, `src/bin/theseus-lsp-fake.rs`: the scripted fake server (since build 263 it also answers
+  `prepareRename`, `implementation` and the call hierarchy, and `--rename-skew` sends a rename's edits one column off).
 - `fixtures/`: one small project per language for the live tests.
 
 ## Invariants
