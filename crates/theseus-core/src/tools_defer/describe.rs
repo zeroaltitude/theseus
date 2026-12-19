@@ -30,14 +30,12 @@ impl Tool for DescribeTool {
         DESCRIBE
     }
     fn description(&self) -> &'static str {
-        "The full description and parameters of one tool, or of every tool in a group, by name (\"fs_read\", \"files\"). Call it before you use a tool listed in brief that you are unsure of."
+        "The full description and parameters of one tool, or of every tool in a group, by name (\"fs_read\", \"files\")."
     }
     fn input_schema(&self) -> Value {
         json!({
             "type": "object",
-            "properties": {
-                "name": {"type": "string", "description": "A tool's name or a group's."}
-            },
+            "properties": {"name": {"type": "string"}},
             "required": ["name"],
             "additionalProperties": false
         })

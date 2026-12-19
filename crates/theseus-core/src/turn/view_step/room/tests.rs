@@ -539,7 +539,9 @@ fn short_json(v: &Value) -> String {
 async fn one_result_larger_than_the_window_is_laid_as_its_head_and_the_turn_answers() {
     let script = vec![reads(0), Scripted::text(DONE)];
     let r = rig_tweaked(1, script, (None, 200_000), |c| {
-        c.context.working_window_tokens = Some(40_000);
+        // 42,000: at 40,000 the floor alone came 163 tokens over at the estimate's upper bound once
+        // `tools_describe` joined every request (issue 135); what is tested is the head laid, not the window.
+        c.context.working_window_tokens = Some(42_000);
     });
     let root = r.core.runner.cfg.tools.projects_dir.clone().unwrap();
     let path = std::path::Path::new(&root).join("logs/keeper-000.txt");
@@ -554,7 +556,7 @@ async fn one_result_larger_than_the_window_is_laid_as_its_head_and_the_turn_answ
         "with its line: {result}"
     );
     assert!(!result.contains(end(0).trim()), "not the whole");
-    every_send_within(&r, 40_000);
+    every_send_within(&r, 42_000);
 }
 
 /// Two room episodes in one real turn: the window's large earlier exchanges make the first call over, and
@@ -620,7 +622,8 @@ async fn a_turn_that_lowered_slot_g_then_needs_clearing_still_answers() {
 async fn after_a_head_cut_the_next_short_message_answers_with_the_old_result_as_its_receipt() {
     let r = crate::tests_places::rig_setup_scripted(
         |c| {
-            c.context.working_window_tokens = Some(40_000);
+            // 42,000, as above (issue 135).
+            c.context.working_window_tokens = Some(42_000);
             c.catalog.insert(
                 "claude-sonnet-5-5".into(),
                 crate::catalog::CatalogRow {

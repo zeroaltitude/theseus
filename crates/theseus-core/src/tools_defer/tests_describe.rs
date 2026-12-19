@@ -92,12 +92,24 @@ fn an_unknown_name_lists_the_groups_here() {
 
 #[test]
 fn a_call_needs_a_name() {
-    assert!(run(&json!({}), &catalog()).is_err());
-    assert!(run(&json!({"name": "  "}), &catalog()).is_err());
-    assert!(run(&json!({"name": "mail"}), &catalog())
-        .unwrap()
-        .text
-        .contains("gmail_send"));
+    let none = |_: &str| None;
+    assert!(run(&json!({}), &catalog(), none).is_err());
+    assert!(run(&json!({"name": "  "}), &catalog(), none).is_err());
+    let text = |name: &str, wire_of: &dyn Fn(&str) -> Option<String>| {
+        run(&json!({ "name": name }), &catalog(), wire_of)
+            .unwrap()
+            .text
+    };
+    assert!(text("mail", &none).contains("gmail_send"));
+    // The catalog's own wire name for a tool name wins over the plain spelling (an MCP tool's may differ).
+    let odd = |n: &str| (n == "mcp:docs/find").then(|| "mcp__docs__search".to_string());
+    assert!(text("mcp:docs/find", &odd).starts_with("## mcp__docs__search"));
+    // A chat act is offered in full where it applies, so there is nothing more to give.
+    let act = text("chat_answer_question", &none);
+    assert!(
+        act.contains("only where it applies, and then in full"),
+        "{act}"
+    );
 }
 
 /// What a schema says inside a parameter is all given: an array's items, each choice of a `oneOf`,

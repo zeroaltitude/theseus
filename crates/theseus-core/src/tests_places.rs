@@ -474,6 +474,7 @@ pub(crate) const SHARED_TOOLS: &[&str] = &[
     "task_split",
     "task_update",
     "text_diff",
+    "tools_describe",
     "wake_at",
     "web_search",
 ];

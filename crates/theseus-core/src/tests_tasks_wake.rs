@@ -314,7 +314,7 @@ async fn a_task_sessions_typed_turn_is_a_persons() {
     );
 }
 
-const DM_PERSON: [&str; 5] = ["commands", "files", "history", "reminders", "web"];
+const DM_PERSON: [&str; 6] = ["commands", "files", "history", "reminders", "tools", "web"];
 // 9908 and 7624 until 1.0.4: the tools note's line about the approve list
 // became one about the floor, four characters shorter (theseus-c4i8m).
 // 9906 and 7622 until theseus-wadu, which put the OS and architecture in
@@ -383,7 +383,7 @@ const DM_PERSON: [&str; 5] = ["commands", "files", "history", "reminders", "web"
 // loads and the terminal defers; the card's few words). Measured on the M1 Max; no budget in `first_request.rs` is
 // touched.
 const DM_PERSON_TOKENS: u64 = 12243;
-const CLI_PERSON: [&str; 2] = ["commands", "files"];
+const CLI_PERSON: [&str; 3] = ["commands", "files", "tools"];
 // And 7800 until the self card's look-before-asking sentence named `context_history` (issue 44): one
 // token more at the terminal, where the tool itself is deferred.
 // And 7801 until every request was the view's (issue 44): 931 more tokens, as in the DM. A guideline.
