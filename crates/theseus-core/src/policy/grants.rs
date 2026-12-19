@@ -1,6 +1,7 @@
 //! What an edits mode covers (theseus-lyxy): `covers` is the one matching
 //! rule, which `modes` calls for a session's `edits` mode. An edits grant
-//! covers `fs.edit`, `fs.write` and `fs.patch` calls whose every resource,
+//! covers `fs.edit`, `fs.write`, `fs.patch` and `code.replace` (issue 136: a
+//! replace by symbol plans its one file's write as `fs.edit` does) calls whose every resource,
 //! canonical (symlinks resolved, `..` taken), is under the project's
 //! directory. The gate's step is `modes::gate`, which applies it only to a
 //! call the tool's posture alone makes wait (`ToolPolicy::posture_only`):
@@ -21,8 +22,8 @@ use theseus_tools::{paths, Plan};
 
 use super::normalized_argv;
 
-/// The tools an edits grant covers.
-pub const EDIT_TOOLS: [&str; 3] = ["fs.edit", "fs.write", "fs.patch"];
+/// The tools an edits grant covers: the file-editing tools, each judged as one Write resource.
+pub const EDIT_TOOLS: [&str; 4] = ["fs.edit", "fs.write", "fs.patch", "code.replace"];
 
 /// One call, as `covers` reads it.
 pub struct Call<'a> {

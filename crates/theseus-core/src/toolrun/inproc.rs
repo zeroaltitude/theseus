@@ -84,6 +84,13 @@ impl ToolRuntime {
             // turn's, and its deadline can stop it. Only an approved call
             // reaches the private address it names.
             ctx.approved = ran_at == Posture::Approve;
+            // An async edit tool's files are kept first too (`code.replace`, issue 136), as a
+            // core's are below (theseus-23rk).
+            let rewind = crate::rewind::keeps(tool.name()).then(|| {
+                let rewind = crate::rewind::Rewind::of(tc, &call.id);
+                let held = theseus_store::blocking(|| rewind.hold(tool.as_ref(), &input, &ctx));
+                (rewind, held)
+            });
             let started = theseus_protocol::now_unix_ms();
             let t0 = Instant::now();
             // A terminal's call needs its session (theseus-n88g.4).
@@ -166,6 +173,9 @@ impl ToolRuntime {
             // Its language-server requests are its call's spans (L2).
             if let Some(l) = &self.lsp {
                 l.bind(task_id, &call.id);
+            }
+            if let Some((rewind, held)) = rewind {
+                pre_images = theseus_store::blocking(|| rewind.settle(held, tool.name()));
             }
             (started, outcome, t0.elapsed())
         } else {

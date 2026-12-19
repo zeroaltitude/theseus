@@ -452,6 +452,42 @@ async fn a_replaces_block_is_the_edit_delta() {
     assert_eq!(meta["lsp"]["files"][0]["new"], 1, "{meta}");
 }
 
+/// A `code.replace` is an edit the session's rewind sees (build 263): its file is kept before it
+/// writes, as `fs.edit`'s is, and a restore puts the symbol back.
+#[tokio::test]
+async fn a_rewind_restores_a_replace() {
+    let script = vec![
+        Scripted::tools(
+            "Reading.",
+            &[(
+                "r1",
+                "code_read",
+                json!({"path": "ledger.rs", "symbol": "Ledger::total"}),
+            )],
+        ),
+        Scripted::tools(
+            "Replacing.",
+            &[(
+                "w1",
+                "code_replace",
+                json!({"path": "ledger.rs", "symbol": "Ledger::total",
+                       "new_text": "    fn total\n        let s = 2\n    end\n"}),
+            )],
+        ),
+        Scripted::text("Done."),
+    ];
+    let r = ledger_rig(script);
+    let path = r.work.join("ledger.rs");
+    let sid = session(&r.core, None);
+    turn(&r.core, &sid, "replace it").await;
+    assert_ne!(std::fs::read_to_string(&path).unwrap(), LEDGER, "replaced");
+    let now = theseus_protocol::now_unix_ms();
+    let done = crate::rewind::restore(&r.core.store, &sid, 0, false, now).unwrap();
+    assert_eq!(done.files.len(), 1, "the replace's file");
+    assert_eq!(done.files[0].outcome, "restored", "{:?}", done.files[0].why);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), LEDGER);
+}
+
 /// The hash `code.read` returns lets a replace through with no read note (a change elsewhere in
 /// the file is no matter), and refuses one whose symbol changed since; with neither a hash nor a
 /// read, a replace is refused with how to read it; an ambiguous name lists its candidates; two

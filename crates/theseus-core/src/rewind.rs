@@ -1,7 +1,7 @@
 //! Rewind (theseus-23rk, R20): put the files an edit tool changed, and the
 //! conversation, back to before a chosen message.
 //!
-//! **Pre-images.** Before `fs.edit`, `fs.write` or `fs.patch` changes a file,
+//! **Pre-images.** Before `fs.edit`, `fs.write`, `fs.patch` or `code.replace` changes a file,
 //! the file's prior bytes are kept as a blob (`Blobs::put`, synced before the
 //! edit runs) and, once the edit has run, one `PRE_IMAGE` record per file
 //! rides in the edit's own completion frame: the prior state (`Before`), the
@@ -39,8 +39,10 @@ pub(crate) use restore::{restore, words};
 pub const MAX_KEPT: u64 = 1 << 20;
 
 /// The tools whose changes are kept and restored. A command's changes are
-/// never known, so `proc.run` is not here.
-pub const FILE_TOOLS: [&str; 3] = ["fs.edit", "fs.write", "fs.patch"];
+/// never known, so `proc.run` is not here. `code.replace` (issue 136) plans its
+/// one file's write as `fs.edit` does, and runs as an async tool, whose files
+/// are kept first as a core's are (`toolrun/inproc.rs`).
+pub const FILE_TOOLS: [&str; 4] = ["fs.edit", "fs.write", "fs.patch", "code.replace"];
 
 /// The scope a session's pre-images are filed under.
 pub fn scope_of(session_id: &str) -> String {
