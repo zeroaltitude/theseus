@@ -67,6 +67,17 @@ impl TurnRunner {
         }
     }
 
+    /// Take the answer where the route's wait ends: if it is in by then, never waited for past it (`Take::Last`); a
+    /// turn whose route did not wait (`waited` false: a pin, a steer, a shadow) waits for it as long as the route
+    /// would have, from the inbound point (`Take::Wait`).
+    pub(super) async fn picks_after_route(&self, t: &mut Turn<'_>, waited: bool) {
+        let take = match waited {
+            true => Take::Last,
+            false => Take::Wait,
+        };
+        self.picks_take(t, take).await;
+    }
+
     /// Take the answer, once a turn: `Take::Wait` waits for it until its deadline (a turn with no route wait of its
     /// own); `Take::Peek` takes it only if it is in, and keeps waiting for it otherwise (a turn whose route waits,
     /// at its start); `Take::Last` takes it if it is in, and otherwise goes on with the menu alone (where the

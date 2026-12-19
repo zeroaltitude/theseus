@@ -855,14 +855,8 @@ impl TurnRunner {
         });
         // The fit weighs a pick by the request as it would be compiled for it (issue 131, `quick`).
         self.shaped(t, shape, (&steering, verdict.as_ref(), reason), &compiled);
-        // Jev's tool picks (issue 137): if they are in by the end of the route's wait, never waited for past it; a
-        // turn whose route did not wait (a pin, a steer, a shadow) waits for them as long as the route would have,
-        // from the inbound point.
-        let take = match wait {
-            true => super::picks_step::Take::Last,
-            false => super::picks_step::Take::Wait,
-        };
-        self.picks_take(t, take).await;
+        // Jev's tool picks (issue 137), where the route's wait ends (`picks_after_route`).
+        self.picks_after_route(t, wait).await;
         let (decision, cold, detour) = self.decide(t, session, ask, &compiled, warm.as_deref());
         t.route.cold = cold;
         t.route.detour = detour;
