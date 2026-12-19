@@ -757,6 +757,51 @@ enum Before {
     Failed,
 }
 
+impl Rig {
+    /// The listing `node`'s content verdict as `before` says, and the injection label on the session
+    /// for [`Before::Injection`].
+    fn judged(&self, sid: &str, node: &crate::node::Node, before: Before, case: &str) {
+        let key = crate::item_labels::key(&node.id);
+        let kept: Option<crate::item_labels::ItemLabels> = self.core.store.get_meta(&key).unwrap();
+        assert!(kept.is_none(), "{case}: no verdict lands in a test");
+        let outcome = match before {
+            Before::Waiting => None,
+            Before::Failed => Some("failed"),
+            Before::Judged | Before::Injection => Some("answered"),
+        };
+        if let Some(outcome) = outcome {
+            let mut rec = crate::item_labels::ItemLabels::new(
+                &node.id,
+                crate::content::ItemKind::ToolResult,
+                "rex.list",
+                node.created_at_ms,
+            );
+            rec.asked(crate::item_labels::Asked {
+                pack: "content.v4".into(),
+                at_ms: node.created_at_ms,
+                outcome: outcome.into(),
+                answers: vec![],
+                pieces: 1,
+                truncated: false,
+            });
+            self.core.store.put_meta(&key, &rec).unwrap();
+        }
+        if before == Before::Injection {
+            let mut rec: SessionRecord = self.core.store.get_session(sid).unwrap().unwrap();
+            let mut flags = crate::content::ContentFlags::default();
+            flags.raise(crate::content::deterministic::label(
+                crate::content::Flag::Injection,
+                &node.id,
+                crate::content::ItemKind::ToolResult,
+                "rex.list".into(),
+                node.created_at_ms,
+            ));
+            rec.data = Some(Box::new(flags));
+            self.core.store.put_session(sid, &rec).unwrap();
+        }
+    }
+}
+
 /// The floor no line lifts (issue 138): with the owner's `notify` line, the act asks on its card
 /// while the session carries the injection label, holds outside text still waiting for its content
 /// check, or one whose check failed; it is told when every outside item was judged. With no line,
@@ -815,44 +860,7 @@ async fn the_floor_keeps_the_card_whatever_the_line_says() {
             .into_iter()
             .find_map(|(_, n)| matches!(n.body, Body::ToolResult { .. }).then_some(n))
             .expect("the listing's result");
-        let key = crate::item_labels::key(&node.id);
-        let kept: Option<crate::item_labels::ItemLabels> = r.core.store.get_meta(&key).unwrap();
-        assert!(kept.is_none(), "{case}: no verdict lands in a test");
-        let outcome = match before {
-            Before::Waiting => None,
-            Before::Failed => Some("failed"),
-            Before::Judged | Before::Injection => Some("answered"),
-        };
-        if let Some(outcome) = outcome {
-            let mut rec = crate::item_labels::ItemLabels::new(
-                &node.id,
-                crate::content::ItemKind::ToolResult,
-                "rex.list",
-                node.created_at_ms,
-            );
-            rec.asked(crate::item_labels::Asked {
-                pack: "content.v4".into(),
-                at_ms: node.created_at_ms,
-                outcome: outcome.into(),
-                answers: vec![],
-                pieces: 1,
-                truncated: false,
-            });
-            r.core.store.put_meta(&key, &rec).unwrap();
-        }
-        if before == Before::Injection {
-            let mut rec: SessionRecord = r.core.store.get_session(&sid).unwrap().unwrap();
-            let mut flags = crate::content::ContentFlags::default();
-            flags.raise(crate::content::deterministic::label(
-                crate::content::Flag::Injection,
-                &node.id,
-                crate::content::ItemKind::ToolResult,
-                "rex.list".into(),
-                node.created_at_ms,
-            ));
-            rec.data = Some(Box::new(flags));
-            r.core.store.put_session(&sid, &rec).unwrap();
-        }
+        r.judged(&sid, &node, before, &case);
         let res = r.owners_turn(&sid).await;
         let pressed = r.acts().iter().filter(|a| a[0] == "send-key").count();
         let decided = r.decisions(&sid);
@@ -930,6 +938,25 @@ fn only_the_owners_own_line_tells_an_act() {
     assert_eq!(line(p, Some(same), crate::rex::TYPE), notify);
 }
 
+impl Rig {
+    /// A task's session, under a conversation of its own.
+    fn task_session(&self) -> String {
+        let parent = self.session(None);
+        let mut rec = SessionRecord::new(SessionKind::Task, None);
+        rec.task = Some(crate::session::TaskOf {
+            parent_session: parent,
+            parent_execution: "exe_none".into(),
+            by: "call_none".into(),
+            target: None,
+            arrangement: None,
+            check: None,
+            notify_done: false,
+        });
+        self.core.store.put_session(&rec.session_id, &rec).unwrap();
+        rec.session_id
+    }
+}
+
 /// With the owner's `notify` lines, every refusal still refuses before anything runs or is told
 /// (issue 138, item 8: they run before the posture): another person's turn in a channel he trusts,
 /// a shared channel, a task and a message through an agent's process; his own turn in his DM, his
@@ -1005,21 +1032,10 @@ async fn a_notify_line_keeps_every_refusal() {
         refused(&r, &sid, &res, "not offered in a shared one", &who);
         // A task's session.
         let r = rig(script(tool), told);
-        let parent = r.session(None);
-        let mut rec = SessionRecord::new(SessionKind::Task, None);
-        rec.task = Some(crate::session::TaskOf {
-            parent_session: parent,
-            parent_execution: "exe_none".into(),
-            by: "call_none".into(),
-            target: None,
-            arrangement: None,
-            check: None,
-            notify_done: false,
-        });
-        r.core.store.put_session(&rec.session_id, &rec).unwrap();
-        let res = r.owners_turn(&rec.session_id).await;
+        let task = r.task_session();
+        let res = r.owners_turn(&task).await;
         let who = format!("{tool}: a task");
-        refused(&r, &rec.session_id, &res, "not for a task's session", &who);
+        refused(&r, &task, &res, "not for a task's session", &who);
         // A message through an agent's process.
         let r = rig(script(tool), told);
         let sid = r.session(None);
