@@ -102,8 +102,16 @@ them. They are deferred: ask for them in your own words, and `tools_find` loads 
 
 A multiplexer's control socket lets whoever holds it type into your panes. The light mask every shell command runs
 under hides Rex's runtime directory (`$XDG_RUNTIME_DIR/rex`), herdr's directory and socket, tmux's and screen's
-(`sandbox::multiplexers`), and every socket `[rex.servers]` names: a job sees no socket there, and cannot type
-into your panes around these tools. The tools run `rex` from the daemon itself, outside the mask.
+(`sandbox::multiplexers`), and the directory of every socket `[rex.servers]` names, covered whole: a job sees no
+socket there, not even one a server makes after the job started, and cannot type into your panes around these
+tools. The tools run `rex` from the daemon itself, outside the mask.
+
+- The mask covers what exists when a job starts, so the daemon makes a named socket's directory (yours alone, 0700)
+  when it starts, if it is not there yet. If it cannot (it logs `rex: a socket's directory could not be made`), a
+  Rex server running as you could not make it either, so no socket can appear there.
+- A socket directly in a directory others share (`/tmp`, `/run`, your runtime or home directory itself) is refused
+  by the settings: its directory cannot be covered whole. Give it a directory of its own, as Rex's own
+  `rex/server.sock` is.
 
 ## How it is built
 
