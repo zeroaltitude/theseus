@@ -201,8 +201,9 @@ fn capped(text: &str) -> String {
     if text.chars().count() <= MAX_TEXT {
         return text.to_string();
     }
-    let cut: String = text.chars().take(MAX_TEXT).collect();
-    let cut = cut.rfind('\n').map_or(cut.as_str(), |n| &cut[..n]);
+    // Through `scrub::safe`: a compiler's words quote the source, which can hold a known value.
+    let (cut, _) = crate::scrub::safe::head(text, MAX_TEXT);
+    let cut = cut.rfind('\n').map_or(cut, |n| &cut[..n]);
     format!(
         "{cut}\n…[{} more characters not shown: run the same command in the tree for the rest]",
         text.chars().count() - cut.chars().count()

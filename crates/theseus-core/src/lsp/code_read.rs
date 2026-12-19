@@ -367,14 +367,15 @@ pub(super) const MAX_HOVER_CHARS: usize = 4_000;
 
 /// A hover's text, cut at [`MAX_HOVER_CHARS`] with the count of what was cut.
 pub(super) fn hover_capped(text: String) -> String {
-    match text.char_indices().nth(MAX_HOVER_CHARS) {
-        None => text,
-        Some((at, _)) => {
-            let rest = text[at..].chars().count();
+    // Through `scrub::safe`: a hover can quote the source, and a cut must never leave part of a
+    // known value that the outbound redaction would then not recognise.
+    match crate::scrub::safe::head(&text, MAX_HOVER_CHARS) {
+        (_, false) => text,
+        (kept, true) => {
+            let rest = text.chars().count() - kept.chars().count();
             format!(
-                "{}\n…[{rest} more characters of the hover not shown: lsp_definition or code_read \
-                 shows the symbol itself]",
-                &text[..at]
+                "{kept}\n…[{rest} more characters of the hover not shown: lsp_definition or \
+                 code_read shows the symbol itself]"
             )
         }
     }

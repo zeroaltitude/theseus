@@ -83,9 +83,10 @@ pub(super) fn test_path(path: &Path) -> bool {
 /// A line as a row shows it: trimmed, at most [`LINE_CHARS`] characters.
 pub(super) fn shown_line(line: &str) -> String {
     let t = line.trim();
-    match t.char_indices().nth(LINE_CHARS) {
-        Some((at, _)) => format!("{}… [line cut]", &t[..at]),
-        None => t.to_string(),
+    // Through `scrub::safe`: a source line can hold a known value, which a cut must never split.
+    match crate::scrub::safe::head(t, LINE_CHARS) {
+        (kept, true) => format!("{kept}… [line cut]"),
+        (_, false) => t.to_string(),
     }
 }
 
