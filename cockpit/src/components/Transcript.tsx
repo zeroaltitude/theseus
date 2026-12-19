@@ -1,6 +1,6 @@
 // A session's content graph as a readable transcript: turns as sections, model replies as markdown with their
 // thinking, and each tool call as one card holding its input, the gate's decision, and its result.
-import { useMemo, useState } from 'react'
+import { createContext, useContext, useMemo, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -15,6 +15,7 @@ import type { TurnRow } from '@/lib/derive'
 import { inspectCallHref, inspectMsgHref } from '@/lib/explorer'
 import { fallbackLine } from '@/lib/fallback'
 import { TurnSpeed } from './turnSpeed'
+import { publishAsk, publishChoices } from '@/lib/publishplaces'
 import { declinedNodes, heldNodes, nudgeLine, promiseLine, promiseShown } from '@/lib/nudge'
 import { chipEffort, chipHead, type TurnRouted } from '@/lib/route'
 import { byteWords, callSummary, diffLines, l1Words, looksLikeDiff, resultWords, wireToName } from '@/lib/toolwords'
@@ -120,6 +121,7 @@ export function Transcript({ nodes, turns, live, asking, tightened, scores, noti
   }, [nodes])
 
   return (
+    <PublishSession.Provider value={sessionId}>
     <div className="flex flex-col gap-4 p-4">
       {groups.map((g, gi) => {
         const t = g.turn_id ? turns.get(g.turn_id) : undefined
@@ -165,6 +167,7 @@ export function Transcript({ nodes, turns, live, asking, tightened, scores, noti
       {live && !groups.some((g) => g.turn_id === live.turn_id) && <LiveItem live={live} />}
       {drafts?.map((d) => <DraftItem key={d.id} d={d} />)}
     </div>
+    </PublishSession.Provider>
   )
 }
 
@@ -275,29 +278,43 @@ function UserItem({ n, steered }: { n: NodeInfo; steered?: boolean }) {
   )
 }
 
+/** The session this transcript shows, for its replies' publish control (issue 134): its own home goes first. */
+const PublishSession = createContext<string | undefined>(undefined)
+
 /** Publish (the place rule): put this item into a place's conversation, as your message there, where everyone who
- *  can read the place will. Confirmed first; the core judges it (only the owner, from a private place). Off while the
- *  time machine shows the past. */
+ *  can read the place will. The session's own Discord home comes first, labelled as this conversation, and a button
+ *  beside the list publishes there in one press (issue 134); the list keeps every other place. Either asks first, and
+ *  nothing is posted without the yes; the core judges it (only the owner, from a private place). Off while the time
+ *  machine shows the past. */
 function PublishControl({ nodeId }: { nodeId: string }) {
   const world = useWorld()
+  const sessionId = useContext(PublishSession)
   const { data: h } = useRpc<Health>('health', undefined, 10000)
   const [said, setSaid] = useState<string | null>(null)
-  const places = (h?.places?.places ?? []).filter((p) => p.place.startsWith('discord:'))
-  if (world || !places.length) return null
+  const { home, choices } = publishChoices(h?.places?.places, h?.bindings, sessionId)
+  if (world || !choices.length) return null
   if (said) return <span className="text-[11px] text-ink-faint">{said}</span>
+  const publish = async (to: string) => {
+    const name = choices.find((c) => c.place === to)?.name ?? to
+    if (!to || !window.confirm(publishAsk(name))) return
+    try { setSaid(`📎 published into ${(await call<PublishResult>('place.publish', { node_id: nodeId, to })).name}`) }
+    catch (err: any) { setSaid(err?.message ?? String(err)) }
+  }
   return (
-    <select value="" title="publish this into a place: it becomes your message there"
-      className="rounded bg-deck px-1 text-[11px] text-ink-faint ring-1 ring-line"
-      onChange={async (e) => {
-        const to = e.target.value
-        const name = places.find((p) => p.place === to)?.name ?? to
-        if (!to || !window.confirm(`Publish this into ${name}? Everyone who can read ${name} will.`)) return
-        try { setSaid(`📎 published into ${(await call<PublishResult>('place.publish', { node_id: nodeId, to })).name}`) }
-        catch (err: any) { setSaid(err?.message ?? String(err)) }
-      }}>
-      <option value="">📎 publish…</option>
-      {places.map((p) => <option key={p.place} value={p.place}>{p.name} ({p.class})</option>)}
-    </select>
+    <span className="inline-flex items-center gap-1">
+      {home && (
+        <button type="button" onClick={() => void publish(home.place)} data-testid="publish-home"
+          title={`publish this into ${home.name}, this conversation's own home: it becomes your message there (asked first)`}
+          className="rounded bg-deck px-1 text-[11px] text-ink-faint ring-1 ring-line hover:text-ink">📎 {home.name}</button>
+      )}
+      {/* No option is preselected: a preselected one fires no change, and choosing must ask first. */}
+      <select value="" title="publish this into a place: it becomes your message there"
+        className="rounded bg-deck px-1 text-[11px] text-ink-faint ring-1 ring-line"
+        onChange={(e) => void publish(e.target.value)}>
+        <option value="">📎 publish…</option>
+        {choices.map((c) => <option key={c.place} value={c.place}>{c.words}</option>)}
+      </select>
+    </span>
   )
 }
 
