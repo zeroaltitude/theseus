@@ -30,6 +30,11 @@ Key modules: `run.rs` (the loop), `app.rs` (no I/O), `board.rs`, `ui.rs`, and `c
   to pause it or `theseus routine rm`), enter opens a routine's conversation, esc/`H`/tab leave; a key that does not fit the row
   says so and sends nothing. No timer of its own: the local midnight moves a reminder from This week to Today at the next draw.
   Tests: `src/tests_horizon.rs`.
+- `src/clear.rs` (issue 139, `docs/design/list-clear.md`): `x` clears the row under the cursor (`list.clear`; a done task by its
+  execution, a quiet session by its id; any other row refused in words first), `X` the bulk prompt (`Mode::Bulk`: the count, N days
+  typed, one confirm), `C` the cleared rows (`Only::Cleared`), `u` there brings one back (`list.unclear`). `Board::hidden` leaves out
+  a view with `cleared_at_ms` and the rows under it, but a row that needs you or works shows with its ancestors; `tally` and `queue`
+  skip them. Tests: `src/tests_clear.rs`.
 - `src/new_task.rs` (theseus-7oq0w): `N` opens a one-line prompt for a brief; enter sends one `task.start` under the
   conversation the cursor is on (Home when it is on a task or on nothing), with no model turn, and esc starts nothing.
   `Mode::NewTask`, `App::brief`, `Purpose::NewTask`. Tests: `src/tests_new_task.rs`.

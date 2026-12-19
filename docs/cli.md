@@ -34,7 +34,7 @@ On a terminal, bare `theseus` (no argument) opens a conversation in this directo
   `theseus prompt SERVER/PROMPT --arg name=Ada`; `theseus mcp` lists the prompts.
 - **`chat`**: an inline conversation in this directory, new or SESSION's; runs `theseus-tui chat`.
   `theseus chat -c` continues this directory's last conversation, `-r` picks one.
-- **`tui`**: the terminal UI: every session in one sidebar, what needs you answered inline. Runs `theseus-tui`.
+- **`tui`**: the terminal UI: every session in one sidebar, what needs you answered inline. Runs `theseus-tui`: `x`/`X` clear done tasks and quiet sessions from its list (nothing is deleted), `C` shows them.
   `theseus tui`.
 - **`init`**: a guided first setup on Discord: the bot's token as a reference, your name, a one-time code you send
   the bot in a direct message to bind you as the owner, then a config and a bindings file, checked. Runs `theseusd

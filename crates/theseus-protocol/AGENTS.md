@@ -84,6 +84,10 @@ Key modules: `names.rs` (the `method` and `notify` tables), `lib.rs` (the `error
   surface: verbs, not `work.answer`'s answers. `ExecutionView` and `WorkView` carry `dismissed` (the attention rules
   read it: a dismissed failure is idle, `failed: <reason> · dismissed`, on the push and on `attention_of`) and
   `retry_of`. Both fields are left out of the bytes at their defaults.
+- `list_clear.rs` (issue 139): `list.clear` and `list.unclear` (`ListClearParams` by session or execution, `ListClearResult`
+  with its `refused` in words, `ListUnclearResult`), and `ClearMark` (the META record `list.cleared:<execution id>`: `at_ms`, and
+  `upto`, the position of the execution's record it covered; not a wire type). `ExecutionView.cleared_at_ms` is set only while the
+  mark holds, absent from the bytes otherwise.
 - `work_threads.rs` (theseus-5i8i): threads on the work board, pure. `WorkView.thread` (a wire field: the thread whose
   session is the view's root conversation) and `ThreadGroup` (in `work_watch.rs`: a thread's words, its session and its
   stats; `work.watch`'s `threads` and `work.changed`'s `threads`, absent when empty and never sent to a connection that
