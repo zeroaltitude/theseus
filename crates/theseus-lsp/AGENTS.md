@@ -33,6 +33,10 @@ core. Read by theseus-core's board (`crates/theseus-core/src/lsp/`, L2, theseus-
   every file the client has not opened. The client still announces its own writes (`file_changed`).
 - **An edit is never applied here.** `rename` returns the `WorkspaceEdit`; `workspace/applyEdit` from a server is
   answered `applied: false`.
+- **Open documents are capped** (build 263): past `Options::max_open_docs` (64) the least recently named document
+  is closed (`didClose`), and opened again when a request names it. `Client::is_ready` is readiness now, no wait.
+- **A `$/` request is answered at once by the fake** (a probe), as a live server's main loop answers it; the fake's
+  `stall` answers nothing after `initialize`, a hung server.
 - **A request never reads a document older than its file**: every request about a document syncs the open documents
   with the disk (modification time and size) first.
 - **The stop always ends the server**: `shutdown`, `exit`, then the kill after `exit_grace` (1 s). The last clone
