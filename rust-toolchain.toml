@@ -4,13 +4,15 @@
 # only from a fixed compiler (scripts/repro.sh).
 #
 # To bump it, as its own commit, `toolchain: bump to <version>`:
-#   1. `rustup toolchain install <version> -c rustfmt -c clippy -t x86_64-unknown-linux-musl`
-#      (a bare `rustup toolchain install` in this directory reads this file);
+#   1. `rustup toolchain install <version> -c rustfmt -c clippy -c rust-analyzer -t x86_64-unknown-linux-musl`
+#      (a bare `rustup toolchain install` in this directory reads this file). Keep `rust-analyzer`: the
+#      language-server board runs the root's pinned toolchain's, and without it every start dies at
+#      `initialize` (build 263; the board then looks for another toolchain's `bin/rust-analyzer`);
 #   2. change `channel` below, and `rust-version` in the root Cargo.toml if it must follow;
 #   3. run the gate, and fix in the same commit whatever the new clippy finds;
 #   4. run `scripts/repro.sh`: a new compiler must still build the same bytes twice.
 # CI installs from this file (`rustup toolchain install`), so there is one place to change.
 [toolchain]
 channel = "1.98.1"
-components = ["rustfmt", "clippy"]
+components = ["rustfmt", "clippy", "rust-analyzer"]
 targets = ["x86_64-unknown-linux-musl"]

@@ -33,9 +33,24 @@ pub struct LspConfig {
     /// A server unused this long stops; the next call starts it again.
     #[serde(default = "default_idle_stop_mins")]
     pub idle_stop_mins: f64,
-    /// A request unanswered this long is cancelled, and its server stopped.
+    /// A request to a ready server unanswered this long is cancelled; the
+    /// server stays up if it answers a probe, and is stopped after
+    /// `crate::lsp::TIMEOUTS_IN_A_ROW` timeouts in a row.
     #[serde(default = "default_request_timeout_secs")]
     pub request_timeout_secs: u64,
+    /// The same bound for a server still loading its index (the first
+    /// requests after a start): rust-analyzer took about 140 s on this
+    /// repository.
+    #[serde(default = "default_cold_timeout_secs")]
+    pub cold_timeout_secs: u64,
+    /// The most servers up at once: a start past it stops the least recently
+    /// used one with no request in flight (`lsp.stopped`, `why=lru`).
+    #[serde(default = "default_max_servers")]
+    pub max_servers: usize,
+    /// Roots a server is started for after the daemon serves, each through
+    /// the gate and confinement any start has: none by default.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub warm: Vec<String>,
     /// An edit's result carries the errors its files' servers report (L3).
     #[serde(default = "yes")]
     pub edit_diagnostics: bool,
@@ -98,6 +113,15 @@ fn default_request_timeout_secs() -> u64 {
 fn default_edit_wait_ms() -> u64 {
     1500
 }
+fn default_cold_timeout_secs() -> u64 {
+    120
+}
+fn default_max_servers() -> usize {
+    4
+}
+
+/// The most servers `max_servers` may allow.
+pub const MAX_SERVERS: usize = 64;
 
 /// The longest an edit may wait for its diagnostics.
 pub const MAX_EDIT_WAIT_MS: u64 = 30_000;
@@ -111,6 +135,9 @@ impl Default for LspConfig {
             enabled: false,
             idle_stop_mins: default_idle_stop_mins(),
             request_timeout_secs: default_request_timeout_secs(),
+            cold_timeout_secs: default_cold_timeout_secs(),
+            max_servers: default_max_servers(),
+            warm: Vec::new(),
             edit_diagnostics: true,
             edit_wait_ms: default_edit_wait_ms(),
             servers: BTreeMap::new(),
@@ -135,6 +162,25 @@ impl LspConfig {
                 "lsp.request_timeout_secs = {} is outside 1 to {MAX_REQUEST_TIMEOUT_SECS}",
                 self.request_timeout_secs
             );
+        }
+        if !(1..=MAX_REQUEST_TIMEOUT_SECS).contains(&self.cold_timeout_secs) {
+            bail!(
+                "lsp.cold_timeout_secs = {} is outside 1 to {MAX_REQUEST_TIMEOUT_SECS}",
+                self.cold_timeout_secs
+            );
+        }
+        if !(1..=MAX_SERVERS).contains(&self.max_servers) {
+            bail!(
+                "lsp.max_servers = {} is outside 1 to {MAX_SERVERS}",
+                self.max_servers
+            );
+        }
+        if let Some(w) = self
+            .warm
+            .iter()
+            .find(|w| !crate::config::expand(w).is_absolute())
+        {
+            bail!("lsp.warm: {w:?} must be an absolute path (or start with ~/)");
         }
         if !(1..=MAX_EDIT_WAIT_MS).contains(&self.edit_wait_ms) {
             bail!(
@@ -175,6 +221,9 @@ pub(crate) fn the_templates_lsp_section(l: &LspConfig) {
     assert!(l.enabled);
     assert_eq!(l.idle_stop_mins, 10.0);
     assert_eq!(l.request_timeout_secs, 30);
+    assert_eq!(l.cold_timeout_secs, 120);
+    assert_eq!(l.max_servers, 4);
+    assert_eq!(l.warm, ["~/projects/example"]);
     assert!(l.edit_diagnostics);
     assert_eq!(l.edit_wait_ms, 1500);
     assert!(l.servers["pyright"].settings.is_some());
@@ -204,6 +253,11 @@ mod tests {
         let d = crate::Config::example().lsp;
         assert!(!d.enabled);
         assert_eq!((d.idle_stop_mins, d.request_timeout_secs), (10.0, 30));
+        assert_eq!((d.cold_timeout_secs, d.max_servers), (120, 4));
+        assert!(
+            d.warm.is_empty(),
+            "no server is warmed unless the config names a root"
+        );
         assert!(d.edit_diagnostics);
         assert_eq!(d.edit_wait_ms, 1500);
         // Unset: on for ty, tsgo, and rust-analyzer, off for the rest.
@@ -233,6 +287,11 @@ mod tests {
             "idle_stop_mins = 0.0",
             "request_timeout_secs = 0",
             "request_timeout_secs = 601",
+            "cold_timeout_secs = 0",
+            "cold_timeout_secs = 601",
+            "max_servers = 0",
+            "max_servers = 65",
+            "warm = [\"relative/root\"]",
             "edit_wait_ms = 0",
             "edit_wait_ms = 30001",
             "[lsp.servers.mine]\ncommand = [\"mine\"]",

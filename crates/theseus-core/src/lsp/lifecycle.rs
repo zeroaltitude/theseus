@@ -1,0 +1,171 @@
+//! A server's life past its start (build 263, item 1): servers that start
+//! and stay usable.
+//!
+//! - **Cold and warm bounds.** A request to a server not yet ready (its
+//!   index loading: rust-analyzer took about 140 s on this repository) waits
+//!   up to `[lsp] cold_timeout_secs`; one to a ready server, up to
+//!   `request_timeout_secs` ([`Board::bound_for`]).
+//! - **A timeout cancels, and does not kill.** The request is cancelled at
+//!   the server (`$/cancelRequest`, the client's), and the server is asked a
+//!   probe: a `$/` request, which a server answers at once ("method not
+//!   found") while its main loop is alive. Answered, the server stays up;
+//!   unanswered within [`PROBE_WITHIN`], it is stopped (`unresponsive`). After
+//!   [`TIMEOUTS_IN_A_ROW`] timeouts in a row it is stopped with no probe
+//!   (`timeouts`). Each timeout is an `lsp.timeout` fact.
+//! - **Loading is said.** A result from a server whose index is still loading
+//!   says so, in one line the same in every tool ([`LOADING`]).
+//! - **A cap on servers.** At most `[lsp] max_servers` are up; a start past
+//!   it stops the least recently used one with no request in flight
+//!   (`lsp.stopped`, `why=lru`), and is refused, saying why, when every one
+//!   has a request in flight.
+
+use std::path::PathBuf;
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
+use std::time::Duration;
+
+use serde_json::Value;
+
+use super::{lock, Board, Key, Live};
+use crate::fact::lsp::LspTimeout;
+
+/// The words a result from a loading server carries, in every tool.
+pub const LOADING: &str = "index still loading: answers may be partial";
+
+/// The timeouts in a row after which a server is stopped with no probe.
+pub const TIMEOUTS_IN_A_ROW: u32 = 3;
+
+/// How long a probe after a timeout may take.
+pub const PROBE_WITHIN: Duration = Duration::from_secs(5);
+
+/// What the board's own bound adds to a request's, so the client's bound
+/// (a diagnostics wait's, which answers stale rather than fail) ends first.
+pub(super) const GRACE: Duration = Duration::from_secs(1);
+
+impl Live {
+    /// Whether its index is loaded (`lsp.ready` was recorded).
+    pub fn is_ready(&self) -> bool {
+        lock(&self.ready_ms).is_some()
+    }
+}
+
+impl Board {
+    /// The cold bound: a request to a server whose index is still loading.
+    pub fn cold_timeout(&self) -> Duration {
+        self.cold
+    }
+
+    /// How long a request to `live` may wait: the warm bound once it is
+    /// ready, the cold one before.
+    pub fn bound_for(&self, live: &Live) -> Duration {
+        match live.is_ready() {
+            true => self.timeout,
+            false => self.cold,
+        }
+    }
+
+    /// A request to `live` timed out after `after`: it was cancelled at the
+    /// server. Probe the server, or stop it after the timeouts in a row,
+    /// record it, and say what happened in a sentence.
+    pub(super) async fn timed_out(
+        &self,
+        live: &Arc<Live>,
+        method: &str,
+        after: Duration,
+    ) -> String {
+        let n = live.timeouts.fetch_add(1, Ordering::SeqCst) + 1;
+        let alive = match n >= TIMEOUTS_IN_A_ROW {
+            true => None,
+            false => Some(probe(live).await),
+        };
+        let stop = alive != Some(true);
+        self.record(&LspTimeout {
+            server: live.server(),
+            root: live.root(),
+            pid: live.pid,
+            method,
+            after_ms: after.as_millis() as u64,
+            in_row: n,
+            alive,
+            action: if stop { "stopped" } else { "cancelled" },
+        });
+        let (server, root) = (live.server(), live.root().display());
+        let head = format!("{method} got no answer within {} s", after.as_secs());
+        if !stop {
+            let loading = match live.is_ready() {
+                true => String::new(),
+                false => format!(" ({LOADING})"),
+            };
+            return format!(
+                "{head}, and was cancelled; {server} on {root} answered a probe and stays up{loading}. \
+                 Ask again, or something narrower ({TIMEOUTS_IN_A_ROW} timeouts in a row stop it)."
+            );
+        }
+        let why = if alive.is_none() {
+            "timeouts"
+        } else {
+            "unresponsive"
+        };
+        if let Some(board) = self.me() {
+            let l = live.clone();
+            tokio::spawn(async move { board.stop_live(&l, why).await });
+        }
+        match alive {
+            None => format!(
+                "{head}: {n} timeouts in a row, so {server} on {root} was stopped; the next call \
+                 starts it again."
+            ),
+            Some(_) => format!(
+                "{head}, and {server} on {root} did not answer a probe within {} s: it was stopped; \
+                 the next call starts it again.",
+                PROBE_WITHIN.as_secs()
+            ),
+        }
+    }
+
+    /// Room for one more server under `[lsp] max_servers`: the least
+    /// recently used one with no request in flight is stopped (`lru`). Every
+    /// one busy is a refusal that says so.
+    pub(super) async fn make_room(&self, key: &Key) -> Result<(), String> {
+        loop {
+            let victim = {
+                let up = lock(&self.up);
+                let others = up.keys().filter(|k| *k != key).count();
+                if others < self.max_servers {
+                    return Ok(());
+                }
+                up.values()
+                    .filter(|l| l.key != *key && l.busy.load(Ordering::SeqCst) == 0)
+                    .min_by_key(|l| *lock(&l.last_used))
+                    .cloned()
+            };
+            let Some(l) = victim else {
+                return Err(format!(
+                    "{} language servers are up, the most [lsp] max_servers allows, and each is \
+                     answering a request: ask again when one has answered",
+                    self.max_servers
+                ));
+            };
+            self.stop_live(&l, "lru").await;
+        }
+    }
+
+    /// The line a result of an `lsp.*` call gets when the server it came
+    /// from (its `meta.server` and `meta.root`) is still loading its index.
+    pub fn loading_note(&self, meta: &Value) -> Option<String> {
+        let server = meta.get("server")?.as_str()?;
+        let root = PathBuf::from(meta.get("root")?.as_str()?);
+        let live = lock(&self.up).get(&(server.to_string(), root)).cloned()?;
+        (!live.is_ready()).then(|| format!("{server}: {LOADING}"))
+    }
+}
+
+/// Whether `live` answers a `$/` request within [`PROBE_WITHIN`]: any
+/// answer, "method not found" included, is a live main loop.
+async fn probe(live: &Live) -> bool {
+    let r = live
+        .client
+        .request_within("$/theseus/probe", Value::Null, PROBE_WITHIN)
+        .await;
+    matches!(r, Ok(_) | Err(theseus_lsp::Error::Rpc { .. }))
+}

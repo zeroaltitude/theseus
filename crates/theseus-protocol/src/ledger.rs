@@ -224,6 +224,7 @@ ledger_kinds! {
     LspReady = "lsp.ready",
     LspStarted = "lsp.started",
     LspStopped = "lsp.stopped",
+    LspTimeout = "lsp.timeout",
     McpExited = "mcp.exited",
     McpFailed = "mcp.failed",
     McpPromptChanged = "mcp.prompt_changed",

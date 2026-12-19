@@ -1341,6 +1341,9 @@ fn warm_after_serving(core: &Arc<Core>) {
     // Rex (issue 83), when `[rex.servers]` names a server to watch: its events followed, and a stuck
     // pane told to the owner once. Nothing with none named.
     core.rex_after_serving();
+    // `[lsp] warm` (build 263): a server for each root it names, started in the background after
+    // the index tender's wait, through the gate and confinement any start has. None by default.
+    core.lsp_warm_after_serving();
 }
 
 /// The owner's own instruction file's first start (`Core::own_file_first_start`).

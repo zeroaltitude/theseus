@@ -78,10 +78,12 @@ pub(super) fn at_schema(extra: Value) -> Value {
     s
 }
 
-/// The deadline of a call that may start its server: the start, the wait
-/// for readiness, and the request, each within the request timeout.
+/// The deadline of a call that may start its server: the start and the
+/// wait for readiness, each within the request timeout, the request within
+/// the cold bound (a loading index), and the probe after a timeout.
 pub(super) fn deadline(board: &Board) -> std::time::Duration {
-    board.request_timeout() * 3 + std::time::Duration::from_secs(30)
+    let request = board.cold_timeout().max(board.request_timeout());
+    board.request_timeout() * 2 + request + super::PROBE_WITHIN + std::time::Duration::from_secs(30)
 }
 
 /// A read of `path`, whose server must exist.

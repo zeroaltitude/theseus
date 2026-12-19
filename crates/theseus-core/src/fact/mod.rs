@@ -496,6 +496,7 @@ facts![
     lsp::LspReady<'static>,
     lsp::LspStopped<'static>,
     lsp::LspFailed<'static>,
+    lsp::LspTimeout<'static>,
     sandbox::SandboxStarted<'static>,
     sandbox::SandboxEgress<'static>,
     sandbox::SandboxEgressRefused<'static>,

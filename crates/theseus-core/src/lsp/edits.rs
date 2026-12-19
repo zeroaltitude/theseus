@@ -226,6 +226,8 @@ struct File {
     path: PathBuf,
     server: String,
     got: Got,
+    /// Its server was starting, or still loading its index, at the edit.
+    cold: bool,
 }
 
 impl Board {
@@ -294,7 +296,7 @@ impl Board {
             }
             false => None,
         };
-        match (now, arrived) {
+        let out = match (now, arrived) {
             (now, None) => now,
             (None, Some(a)) => Some(Attached {
                 text: a.text,
@@ -303,6 +305,24 @@ impl Board {
             (Some(mut n), Some(a)) => {
                 n.text.push_str(&a.text);
                 n.meta["arrived"] = a.meta;
+                Some(n)
+            }
+        };
+        // A read's answer from a server whose index still loads says so
+        // (`lifecycle::LOADING`).
+        let loading = match edit {
+            true => None,
+            false => self.loading_note(meta),
+        };
+        match (out, loading) {
+            (out, None) => out,
+            (None, Some(l)) => Some(Attached {
+                text: format!("\n{l}"),
+                meta: json!({ "loading": true }),
+            }),
+            (Some(mut n), Some(l)) => {
+                n.text = format!("\n{l}{}", n.text);
+                n.meta["loading"] = json!(true);
                 Some(n)
             }
         }
@@ -350,6 +370,7 @@ impl Board {
                 path: p.path,
                 server: p.server,
                 got,
+                cold: false,
             });
         }
         if files.is_empty() {
@@ -437,13 +458,15 @@ impl Board {
             if tokio::fs::metadata(&path).await.is_err() {
                 return None;
             }
-            let timeout = board.request_timeout();
+            // Cold while the index loads: the wait goes on past the edit,
+            // pending, for as long as a loading server's request may.
+            let bound = board.bound_for(&live);
             Some(
                 board
                     .call(
                         &live,
                         "textDocument/diagnostic",
-                        live.client.diagnostics(&path, timeout),
+                        live.client.diagnostics(&path, bound),
                     )
                     .await,
             )
@@ -505,14 +528,15 @@ impl Board {
             if let Some(live) = up {
                 let _ = live.client.sync_disk().await;
             }
+            let cold = up.as_ref().is_none_or(|l| !l.is_ready());
             for file in files {
                 let server = spec.name.clone();
                 let task = self.wait_for(up.clone(), spec.clone(), key.1.clone(), file.clone());
-                waits.push((server, file.clone(), task));
+                waits.push((server, file.clone(), task, cold));
             }
         }
         let mut files = Vec::new();
-        for (server, path, mut task) in waits {
+        for (server, path, mut task, cold) in waits {
             let got = match tokio::time::timeout_at(deadline, &mut task).await {
                 Ok(Ok(None)) => continue,
                 Ok(Ok(Some(Ok(d)))) => Got::Diagnostics(d),
@@ -532,12 +556,18 @@ impl Board {
                         path,
                         server,
                         got: Got::Pending,
+                        cold,
                     });
                     continue;
                 }
             };
             self.bind(task.id(), tool_use_id);
-            files.push(File { path, server, got });
+            files.push(File {
+                path,
+                server,
+                got,
+                cold,
+            });
         }
         if files.is_empty() {
             return None;
@@ -631,6 +661,12 @@ async fn render(
         }));
         let name = f.path.display();
         match &f.got {
+            Got::Pending if f.cold => out.push(format!(
+                "{name}: pending: {} is starting ({}); its diagnostics for this file follow on \
+                 this session's next edit or lsp result",
+                f.server,
+                super::LOADING
+            )),
             Got::Pending => out.push(format!(
                 "{name}: pending: {} had not answered for it within {} ms; what it reports \
                  rides on this session's next edit or lsp result",
@@ -641,8 +677,9 @@ async fn render(
             Got::Diagnostics(d) => {
                 errors_all += errors;
                 warnings_all += warnings;
-                let stale = match d.freshness {
-                    Freshness::Stale => " (stale: the server had not answered for this text)",
+                let stale = match (d.freshness, f.cold) {
+                    (Freshness::Stale, _) => " (stale: the server had not answered for this text)",
+                    (_, true) => " (index still loading: answers may be partial)",
                     _ => "",
                 };
                 let mut head = match errors {
@@ -745,6 +782,7 @@ mod tests {
             path: PathBuf::from("/w/a.py"),
             server: "ty".into(),
             got: Got::Diagnostics(d),
+            cold: false,
         }];
         let wait = Duration::from_millis(1500);
         let heading = "Errors after this edit:";

@@ -725,3 +725,81 @@ async fn reopening_a_document_never_reuses_its_old_diagnostics_version() {
         (second_version, 0)
     );
 }
+
+/// Past `max_open_docs`, the least recently used document is closed
+/// (`didClose`); one a request names again is opened again.
+#[tokio::test]
+async fn the_least_recently_used_document_is_closed_past_the_cap() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut opts = options(dir.path());
+    opts.max_open_docs = 2;
+    let (c, _e) = in_process(Config::default(), opts).await;
+    let a = write(dir.path(), "a.fake", "def a\n");
+    let b = write(dir.path(), "b.fake", "def b\n");
+    let d = write(dir.path(), "d.fake", "def d\n");
+    c.open(&a).await.unwrap();
+    c.open(&b).await.unwrap();
+    // `a` is named again, so `b` is now the least recently used.
+    c.hover(
+        &a,
+        Position {
+            line: 0,
+            character: 4,
+        },
+    )
+    .await
+    .unwrap();
+    c.open(&d).await.unwrap();
+    assert_eq!(c.open_version(&b), None, "b was closed");
+    assert!(c.open_version(&a).is_some() && c.open_version(&d).is_some());
+    let s = seen(&c).await;
+    assert_eq!(s["closes"], json!([uri(&b)]), "{s}");
+    c.hover(
+        &b,
+        Position {
+            line: 0,
+            character: 4,
+        },
+    )
+    .await
+    .unwrap();
+    assert!(c.open_version(&b).is_some(), "opened again when named");
+    assert_eq!(
+        c.open_version(&a),
+        None,
+        "and a, now the least used, closed"
+    );
+}
+
+/// The LSP specification's language ids, by extension and by name.
+#[test]
+fn files_get_their_languages_id() {
+    use theseus_lsp::language_id;
+    for (file, id) in [
+        ("m.go", "go"),
+        ("m.c", "c"),
+        ("m.h", "c"),
+        ("m.cpp", "cpp"),
+        ("m.hpp", "cpp"),
+        ("m.cc", "cpp"),
+        ("M.java", "java"),
+        ("m.kt", "kotlin"),
+        ("m.rb", "ruby"),
+        ("m.php", "php"),
+        ("m.cs", "csharp"),
+        ("m.swift", "swift"),
+        ("m.lua", "lua"),
+        ("m.sh", "shellscript"),
+        ("m.yaml", "yaml"),
+        ("m.yml", "yaml"),
+        ("m.md", "markdown"),
+        ("m.html", "html"),
+        ("m.css", "css"),
+        ("Dockerfile", "dockerfile"),
+        ("Makefile", "makefile"),
+        ("m.rs", "rust"),
+        ("m.unknown", "plaintext"),
+    ] {
+        assert_eq!(language_id(Path::new(file)), id, "{file}");
+    }
+}

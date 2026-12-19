@@ -16,10 +16,13 @@
 //!   own, the stricter winning; once a server has started for a root, its
 //!   calls take their own postures.
 //! - **The stop.** A server stops when idle for `[lsp] idle_stop_mins`, at
-//!   the daemon's stop (SIGTERM to its group, never waited for), or after a
-//!   request it left unanswered for `request_timeout_secs`; one that ends
-//!   unasked is `lsp.failed`. The next call starts it again. A call's cancel
-//!   or `/stop` aborts its task, which drops its request: the client sends
+//!   the daemon's stop (SIGTERM to its group, never waited for), after
+//!   [`TIMEOUTS_IN_A_ROW`] requests in a row it left unanswered, or a timeout
+//!   and then no answer to a probe (`lifecycle`: a timeout alone cancels the
+//!   request and keeps the server), or as the least recently used idle one
+//!   when a start would pass `[lsp] max_servers`; one that ends unasked is
+//!   `lsp.failed`. The next call starts it again. A call's cancel or `/stop`
+//!   aborts its task, which drops its request: the client sends
 //!   `$/cancelRequest`, and the server stays up.
 //! - **Seen in** its facts (`fact::lsp`: `lsp.started`, `lsp.ready`,
 //!   `lsp.stopped`, `lsp.failed`), health's `lsp` block, and each request's
@@ -27,13 +30,17 @@
 //!   `theseus.lsp.request.duration` reads. The count of servers up is
 //!   health's, not a metric: the encoder has no gauge.
 
+pub mod coding;
 pub(crate) mod edits;
+mod lifecycle;
 mod rename;
+mod resolve;
 mod tools;
+pub(crate) mod warm;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::time::{Duration, Instant};
 use theseus_protocol::now_unix_ms;
@@ -54,6 +61,7 @@ use crate::policy::Decision;
 use crate::toolrun::ToolRuntime;
 
 pub use edits::{Attached, EDITS};
+pub use lifecycle::{LOADING, PROBE_WITHIN, TIMEOUTS_IN_A_ROW};
 pub use rename::RenameShown;
 
 /// Every `lsp.*` tool, for the config's `[policy.tools]` check.
@@ -159,14 +167,16 @@ impl Spec {
             .collect()
     }
 
-    /// The client's options on `root`.
-    fn options(&self, root: &Path, timeout: Duration) -> theseus_lsp::Options {
+    /// The client's options on `root`: its own bound on a request is the
+    /// cold one, the longer; the board bounds each request
+    /// ([`Board::bound_for`]).
+    fn options(&self, root: &Path, timeout: Duration, cold: Duration) -> theseus_lsp::Options {
         let mut o = match &self.preset {
             Some(p) => p.options(root),
             None => theseus_lsp::Options::new(root),
         };
         o.settings = self.settings.clone();
-        o.request_timeout = timeout;
+        o.request_timeout = cold.max(timeout);
         o.initialize_timeout = timeout.max(Duration::from_secs(30));
         if self.name == "typescript-language-server" {
             let ts = root.join("node_modules/typescript/lib/tsserver.js");
@@ -352,6 +362,8 @@ pub struct Live {
     requests: AtomicU64,
     /// Tool requests waiting for their answers.
     busy: AtomicU64,
+    /// Its requests that timed out in a row (`lifecycle`).
+    timeouts: AtomicU32,
     /// The board stopped it, so its close is no failure.
     ended: AtomicBool,
     /// The files the tools opened in it, for `lsp.diagnostics` with no path.
@@ -404,6 +416,12 @@ pub struct Board {
     log_dir: PathBuf,
     idle: Duration,
     timeout: Duration,
+    /// The bound on a request to a server still loading its index.
+    cold: Duration,
+    /// The most servers up at once.
+    max_servers: usize,
+    /// `[lsp] warm`: roots a server starts for after serving (`warm`).
+    warm: Vec<String>,
     /// L3: whether an edit's result carries diagnostics, and its wait.
     edit_diagnostics: bool,
     edit_wait: Duration,
@@ -462,6 +480,9 @@ impl Board {
             log_dir: state_dir.join("lsp"),
             idle: Duration::from_secs_f64(cfg.idle_stop_mins * 60.0),
             timeout: Duration::from_secs(cfg.request_timeout_secs),
+            cold: Duration::from_secs(cfg.cold_timeout_secs),
+            max_servers: cfg.max_servers.max(1),
+            warm: cfg.warm.clone(),
             edit_diagnostics: cfg.edit_diagnostics,
             edit_wait: Duration::from_millis(cfg.edit_wait_ms),
             spawner: Mutex::new(Arc::new(ChildrenSpawn)),
@@ -663,10 +684,17 @@ impl Board {
         if let Err(e) = std::fs::create_dir_all(&self.log_dir) {
             return fail(None, format!("its log directory: {e}"));
         }
+        if let Err(why) = self.make_room(&key).await {
+            return fail(None, why);
+        }
+        let argv = match resolve::argv(&spec.argv, &root, &self.env).await {
+            Ok(a) => a,
+            Err(why) => return fail(None, why),
+        };
         let spawner = lock(&self.spawner).clone();
-        let s = match spawner.spawn(&spec.argv, &root, &self.env, &log) {
+        let s = match spawner.spawn(&argv, &root, &self.env, &log) {
             Ok(s) => s,
-            Err(e) => return fail(None, format!("`{}`: {e}", spec.argv.join(" "))),
+            Err(e) => return fail(None, format!("`{}`: {e}", argv.join(" "))),
         };
         let pid = s.pid;
         lock(&self.started).insert(key.clone());
@@ -674,19 +702,19 @@ impl Board {
             server: &spec.name,
             root: &root,
             pid,
-            argv: &spec.argv,
+            argv: &argv,
             log: &log,
         });
-        let (client, events) =
-            match theseus_lsp::Client::start(s.server, spec.options(&root, self.timeout)).await {
-                Ok(c) => c,
-                Err(e) => {
-                    if let Some(t) = &s.term {
-                        t();
-                    }
-                    return fail(pid, format!("initialize: {e} (its log: {})", log.display()));
+        let opts = spec.options(&root, self.timeout, self.cold);
+        let (client, events) = match theseus_lsp::Client::start(s.server, opts).await {
+            Ok(c) => c,
+            Err(e) => {
+                if let Some(t) = &s.term {
+                    t();
                 }
-            };
+                return fail(pid, format!("initialize: {e} (its log: {})", log.display()));
+            }
+        };
         let live = Arc::new(Live {
             key: key.clone(),
             client,
@@ -698,6 +726,7 @@ impl Board {
             last_used: Mutex::new(tokio::time::Instant::now()),
             requests: AtomicU64::new(0),
             busy: AtomicU64::new(0),
+            timeouts: AtomicU32::new(0),
             ended: AtomicBool::new(false),
             opened: Mutex::default(),
             edit_blocks: AtomicU64::new(0),
@@ -735,7 +764,8 @@ impl Board {
         }
     }
 
-    /// Stop a server the board decided to (`idle`, `timeout`): `shutdown`,
+    /// Stop a server the board decided to (`idle`, `timeouts`,
+    /// `unresponsive`, `lru`): `shutdown`,
     /// `exit`, then the kill after its grace.
     pub async fn stop_live(&self, l: &Arc<Live>, why: &str) {
         if l.ended.swap(true, Ordering::SeqCst) {
@@ -776,10 +806,12 @@ impl Board {
         }
     }
 
-    /// One request of a tool's: timed for its call's span, counted, and,
-    /// when it timed out, its server stopped (the next call starts it
-    /// again). A dropped request (a cancel, `/stop`) is cancelled at the
-    /// server by the client, and the server stays up.
+    /// One request of a tool's: timed for its call's span, counted, and
+    /// bounded by [`Board::bound_for`] (cold while the index loads). A
+    /// timeout cancels it at the server and probes the server, which stays
+    /// up when it answers (`lifecycle`). A dropped request (a cancel,
+    /// `/stop`) is cancelled at the server by the client, and the server
+    /// stays up.
     pub async fn call<T>(
         &self,
         live: &Arc<Live>,
@@ -795,27 +827,33 @@ impl Board {
         };
         live.busy.fetch_add(1, Ordering::SeqCst);
         live.requests.fetch_add(1, Ordering::SeqCst);
-        let r = req.await;
+        let bound = self.bound_for(live);
+        // Past the bound the request is dropped, which cancels it at the
+        // server (`$/cancelRequest`).
+        let r = match tokio::time::timeout(bound + lifecycle::GRACE, req).await {
+            Ok(r) => r,
+            Err(_) => Err(theseus_lsp::Error::Timeout {
+                method: method.to_string(),
+                after: bound,
+            }),
+        };
         live.touch();
+        if !matches!(r, Err(theseus_lsp::Error::Timeout { .. })) {
+            live.timeouts.store(0, Ordering::SeqCst);
+        }
         t.outcome = match &r {
             Ok(_) => "ok",
             Err(theseus_lsp::Error::Timeout { .. }) => "timeout",
             Err(_) => "error",
         };
         drop(t);
-        r.map_err(|e| match e {
-            theseus_lsp::Error::Timeout { .. } => {
-                let why = format!(
-                    "{e}. {} on {} was stopped; the next call starts it again.",
-                    live.server(),
-                    live.root().display()
-                );
-                if let Some(board) = self.me() {
-                    let l = live.clone();
-                    tokio::spawn(async move { board.stop_live(&l, "timeout").await });
-                }
-                why
+        let r = match r {
+            Err(theseus_lsp::Error::Timeout { method, after }) => {
+                return Err(self.timed_out(live, &method, after).await)
             }
+            r => r,
+        };
+        r.map_err(|e| match e {
             theseus_lsp::Error::Closed(why) => {
                 self.lost(live, &why);
                 format!(

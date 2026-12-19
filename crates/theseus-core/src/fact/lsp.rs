@@ -49,8 +49,10 @@ impl Fact for LspReady<'_> {
     }
 }
 
-/// The board stopped a server: `idle`, `timeout` (a request unanswered),
-/// or `daemon` (the daemon's stop, SIGTERM to its group, never waited for).
+/// The board stopped a server: `idle`, `timeouts` (requests unanswered,
+/// [`crate::lsp::TIMEOUTS_IN_A_ROW`] in a row), `unresponsive` (a timeout,
+/// then no answer to a probe), `lru` (the least recently used idle server,
+/// to make room under `[lsp] max_servers`), or `daemon` (the daemon's stop, SIGTERM to its group, never waited for).
 pub struct LspStopped<'a> {
     pub server: &'a str,
     pub root: &'a Path,
@@ -84,6 +86,34 @@ impl Fact for LspFailed<'_> {
     fn row(&self) -> Value {
         json!({"server": self.server, "root": self.root.display().to_string(), "pid": self.pid,
             "why": self.why})
+    }
+}
+
+/// A request a tool made got no answer in time (build 263): it was
+/// cancelled at the server (`$/cancelRequest`), and the server kept when it
+/// answered a probe (`alive`), or stopped (`action`), as it is after
+/// [`crate::lsp::TIMEOUTS_IN_A_ROW`] timeouts in a row with no probe asked.
+pub struct LspTimeout<'a> {
+    pub server: &'a str,
+    pub root: &'a Path,
+    pub pid: Option<u32>,
+    pub method: &'a str,
+    pub after_ms: u64,
+    /// Its server's timeouts in a row, this one counted.
+    pub in_row: u32,
+    /// What the probe found; none when none was asked.
+    pub alive: Option<bool>,
+    /// `cancelled` (the server stays up) or `stopped`.
+    pub action: &'a str,
+}
+
+impl Fact for LspTimeout<'_> {
+    const KIND: Option<LedgerKind> = Some(LedgerKind::LspTimeout);
+
+    fn row(&self) -> Value {
+        json!({"server": self.server, "root": self.root.display().to_string(), "pid": self.pid,
+            "method": self.method, "after_ms": self.after_ms, "in_row": self.in_row,
+            "alive": self.alive, "action": self.action})
     }
 }
 

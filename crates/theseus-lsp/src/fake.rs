@@ -82,6 +82,9 @@ pub struct Config {
     pub ask: bool,
     /// The binary's: a crash exits the process.
     pub exit_on_crash: bool,
+    /// After `initialize`, answers nothing but `shutdown` and `fake/seen`:
+    /// a hung server, which no probe hears.
+    pub stall: bool,
 }
 
 impl Default for Config {
@@ -97,6 +100,7 @@ impl Default for Config {
             ignore_exit: false,
             ask: false,
             exit_on_crash: false,
+            stall: false,
         }
     }
 }
@@ -263,7 +267,12 @@ impl Fake {
             st.seen.requests.push(method.clone());
         }
         let quick = matches!(method.as_str(), "initialize" | "shutdown" | "fake/seen");
-        if quick || self.cfg.slow_ms == 0 {
+        if self.cfg.stall && !quick {
+            return Next::Go;
+        }
+        // A `$/` request is the protocol's own (a probe): it is answered at
+        // once, "method not found", as a busy server's main loop answers it.
+        if quick || self.cfg.slow_ms == 0 || method.starts_with("$/") {
             let answer = self.answer(&method, &params);
             self.reply(id, answer);
             return Next::Go;

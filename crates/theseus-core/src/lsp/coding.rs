@@ -1,0 +1,269 @@
+//! "Is this a coding place" (build 263, item 1): the predicate the `code`
+//! family's offer is to read, so the `lsp.*` tools are offered where code
+//! is written, not deferred everywhere (the ledger: deferred in every place
+//! since theseus-ykc7o, loaded in 20 turns, used in none).
+//!
+//! A session's place is a coding place when the session has edited a code
+//! file (`fs.write`, `fs.edit`, `fs.patch` of a file whose language a server
+//! serves or LSP names) or run a build or test command (`proc.run` of cargo,
+//! a test runner, a compiler, `make`, a gate script). It reads only the
+//! session's own tool calls (name and input), which the turn already holds:
+//! no store scan, no model, no clock.
+//!
+//! Not wired yet: build 262 (issue 135) brings `[tools] terse` and the
+//! family offer this belongs in, and the brief says to build on that
+//! mechanism once it is on main, never a second one. Until then this is the
+//! predicate alone, with its tests.
+
+use std::path::Path;
+
+use serde_json::Value;
+
+/// Whether `path` is a code file: one whose language LSP names, other than
+/// prose and data (Markdown, plain text, JSON, YAML, TOML, XML, INI).
+pub fn code_file(path: &Path) -> bool {
+    !matches!(
+        theseus_lsp::language_id(path),
+        "plaintext"
+            | "markdown"
+            | "json"
+            | "jsonc"
+            | "yaml"
+            | "toml"
+            | "xml"
+            | "ini"
+            | "diff"
+            | "bibtex"
+            | "latex"
+    )
+}
+
+/// The programs whose run is a build or a test, alone or with the
+/// subcommand that makes it one.
+const BUILDS: &[(&str, &[&str])] = &[
+    (
+        "cargo",
+        &[
+            "build", "check", "test", "clippy", "nextest", "run", "bench", "fmt",
+        ],
+    ),
+    ("go", &["build", "test", "vet", "run"]),
+    ("npm", &["test", "run", "build", "ci"]),
+    ("pnpm", &["test", "run", "build"]),
+    ("yarn", &["test", "run", "build"]),
+    ("bun", &["test", "run", "build"]),
+    ("dotnet", &["build", "test"]),
+    ("mvn", &[]),
+    ("gradle", &[]),
+    ("./gradlew", &[]),
+    ("pytest", &[]),
+    ("tox", &[]),
+    ("nox", &[]),
+    ("tsc", &[]),
+    ("vitest", &[]),
+    ("jest", &[]),
+    ("make", &[]),
+    ("cmake", &[]),
+    ("ninja", &[]),
+    ("rustc", &[]),
+    ("gcc", &[]),
+    ("g++", &[]),
+    ("clang", &[]),
+    ("javac", &[]),
+    ("mypy", &[]),
+    ("ruff", &[]),
+];
+
+/// Whether `argv` builds or tests: a program of [`BUILDS`] (by its file
+/// name, with its subcommand where it needs one, after `+toolchain` and
+/// flags), `python -m pytest`, or a script named like a gate, test or build.
+pub fn build_command(argv: &[String]) -> bool {
+    let Some(first) = argv.first() else {
+        return false;
+    };
+    let program = Path::new(first)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or(first);
+    let rest: Vec<&str> = argv[1..]
+        .iter()
+        .map(String::as_str)
+        .filter(|a| !a.starts_with('+') && !a.starts_with('-'))
+        .collect();
+    if program.starts_with("python") {
+        return argv.windows(2).any(|w| w[0] == "-m" && w[1] == "pytest");
+    }
+    if [".sh", ".py"].iter().any(|e| program.ends_with(e)) {
+        return ["gate", "test", "build", "check"]
+            .iter()
+            .any(|w| program.contains(w));
+    }
+    BUILDS
+        .iter()
+        .find(|(p, _)| {
+            *p == program || Path::new(p).file_name().and_then(|n| n.to_str()) == Some(program)
+        })
+        .is_some_and(|(_, subs)| subs.is_empty() || rest.first().is_some_and(|s| subs.contains(s)))
+}
+
+/// Whether a `proc.run` command line (`command`, run by bash) builds or
+/// tests: any of its `&&`, `;` and `|` parts does.
+fn build_line(line: &str) -> bool {
+    line.split(['&', ';', '|', '\n'])
+        .map(|part| {
+            part.split_whitespace()
+                .map(String::from)
+                .collect::<Vec<_>>()
+        })
+        .any(|argv| {
+            let start = argv
+                .iter()
+                .position(|w| !w.contains('=') || w.starts_with('-'))
+                .unwrap_or(0);
+            build_command(&argv[start..])
+        })
+}
+
+/// The files an `fs.patch` input names (its `---`/`+++` and `*** … File:`
+/// lines).
+fn patch_files(patch: &str) -> impl Iterator<Item = &str> {
+    patch.lines().filter_map(|l| {
+        let l = l.trim_end();
+        ["+++ ", "--- ", "*** Update File: ", "*** Add File: "]
+            .iter()
+            .find_map(|p| l.strip_prefix(p))
+            .map(|p| p.trim_start_matches("a/").trim_start_matches("b/"))
+            .filter(|p| *p != "/dev/null")
+    })
+}
+
+/// Whether one call, a tool's wire or dotted name and its input, is coding
+/// work: a code file edited, or a build or test run.
+pub fn coding_call(tool: &str, input: &Value) -> bool {
+    let tool = tool.replace('_', ".");
+    let path = || input.get("path").and_then(Value::as_str).map(Path::new);
+    match tool.as_str() {
+        "fs.write" | "fs.edit" => path().is_some_and(code_file),
+        "fs.patch" => input
+            .get("patch")
+            .and_then(Value::as_str)
+            .is_some_and(|p| patch_files(p).any(|f| code_file(Path::new(f)))),
+        "proc.run" => {
+            let argv = |v: &Value| -> Vec<String> {
+                v.as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .map(String::from)
+                    .collect()
+            };
+            let steps = input.get("steps").and_then(Value::as_array);
+            input.get("argv").is_some_and(|a| build_command(&argv(a)))
+                || input
+                    .get("command")
+                    .and_then(Value::as_str)
+                    .is_some_and(build_line)
+                || steps
+                    .into_iter()
+                    .flatten()
+                    .any(|s| s.get("argv").is_some_and(|a| build_command(&argv(a))))
+        }
+        _ => false,
+    }
+}
+
+/// Whether a session whose calls are `calls` (each its tool's name and
+/// input) works in a coding place.
+pub fn is_coding_place<'a>(calls: impl IntoIterator<Item = (&'a str, &'a Value)>) -> bool {
+    calls
+        .into_iter()
+        .any(|(tool, input)| coding_call(tool, input))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn argv(s: &str) -> Vec<String> {
+        s.split_whitespace().map(String::from).collect()
+    }
+
+    #[test]
+    fn a_code_file_is_one_a_language_is_named_for_but_prose_and_data() {
+        for f in [
+            "a.rs", "b.py", "c.ts", "d.go", "e.c", "f.cpp", "Makefile", "g.sh",
+        ] {
+            assert!(code_file(Path::new(f)), "{f}");
+        }
+        for f in [
+            "notes.md",
+            "a.txt",
+            "Cargo.toml",
+            "x.json",
+            "c.yaml",
+            "README",
+        ] {
+            assert!(!code_file(Path::new(f)), "{f}");
+        }
+    }
+
+    #[test]
+    fn builds_and_tests_are_told_from_other_commands() {
+        for c in [
+            "cargo test -p core",
+            "cargo +1.98.1 clippy --all-targets",
+            "/usr/bin/cargo build",
+            "cargo nextest run",
+            "python3 -m pytest -q",
+            "pytest tests",
+            "npm test",
+            "pnpm run build",
+            "go test ./...",
+            "make",
+            "scripts/gate.sh",
+            "bash scripts/routine-test.sh",
+            "tsc --noEmit",
+        ] {
+            let a = argv(c);
+            let ok = build_command(&a) || build_command(&a[1..]);
+            assert!(ok, "{c}");
+        }
+        for c in [
+            "git status",
+            "ls -la",
+            "cargo --version",
+            "python3 x.py",
+            "npm view x",
+            "cat a.rs",
+        ] {
+            assert!(!build_command(&argv(c)), "{c}");
+        }
+    }
+
+    #[test]
+    fn a_coding_place_is_one_whose_session_edited_code_or_built() {
+        let read = json!({"path": "src/a.rs"});
+        let note = json!({"path": "notes.md", "old_string": "a", "new_string": "b"});
+        let quiet = [("fs_read", &read), ("fs_edit", &note)];
+        assert!(!is_coding_place(quiet));
+        let edit = json!({"path": "src/a.rs", "old_string": "a", "new_string": "b"});
+        assert!(is_coding_place([("fs_read", &read), ("fs_edit", &edit)]));
+        assert!(is_coding_place([(
+            "fs.write",
+            &json!({"path": "x.py", "content": ""})
+        )]));
+        let patch = json!({"patch": "--- a/src/lib.rs\n+++ b/src/lib.rs\n@@ -1 +1 @@\n-a\n+b\n"});
+        assert!(is_coding_place([("fs_patch", &patch)]));
+        let doc = json!({"patch": "*** Update File: docs/a.md\n"});
+        assert!(!is_coding_place([("fs_patch", &doc)]));
+        let run = json!({"argv": ["cargo", "test"]});
+        assert!(is_coding_place([("proc_run", &run)]));
+        let line = json!({"command": "cd crates/x && RUST_LOG=1 cargo check 2>&1 | tail"});
+        assert!(is_coding_place([("proc_run", &line)]));
+        let steps = json!({"steps": [{"argv": ["git", "pull"]}, {"argv": ["make", "all"]}]});
+        assert!(is_coding_place([("proc.run", &steps)]));
+        let other = json!({"command": "git log -3 | cat"});
+        assert!(!is_coding_place([("proc_run", &other)]));
+    }
+}

@@ -1363,7 +1363,10 @@ resident_mb = 128                         # the index's memory at rest, the mode
 # [lsp]
 # enabled = true                          # off by default
 # idle_stop_mins = 10.0                   # a server unused this long stops
-# request_timeout_secs = 30               # a request unanswered this long is cancelled, and its server stopped
+# request_timeout_secs = 30               # a request unanswered this long is cancelled; its server is stopped after 3 in a row, or when it answers no probe
+# cold_timeout_secs = 120                 # the same while a server's index loads (the first requests after a start)
+# max_servers = 4                         # the most servers up at once; past it the least recently used idle one stops
+# warm = ["~/projects/example"]           # roots a server starts for after the daemon serves, gated as any start; none by default
 # edit_diagnostics = true                 # an edit's result carries its files' errors
 # edit_wait_ms = 1500                     # how long an edit waits for them, 1 to 30000
 # [lsp.servers.rust-analyzer]             # start_on_edit: an edit starts this server too; on for ty, tsgo, and

@@ -112,6 +112,9 @@ pub struct Options {
     pub exit_grace: Duration,
     /// A message larger than this ends the connection.
     pub max_message_bytes: usize,
+    /// The most documents open at once: past it, the least recently used is
+    /// closed (`didClose`), and opened again when a request names it.
+    pub max_open_docs: usize,
 }
 
 impl Options {
@@ -128,6 +131,7 @@ impl Options {
             shutdown_timeout: Duration::from_secs(2),
             exit_grace: Duration::from_secs(1),
             max_message_bytes: 64 << 20,
+            max_open_docs: 64,
         }
     }
 }
@@ -361,6 +365,9 @@ pub(crate) struct State {
     registrations: HashMap<String, (String, Value)>,
     /// `$/cancelRequest`s sent.
     pub(crate) cancels: u64,
+    /// Requests and changes that named a document, counted: each open
+    /// document's `used` is the count when it was last named.
+    pub(crate) uses: u64,
 }
 
 impl Shared {

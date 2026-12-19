@@ -40,10 +40,26 @@ pub(crate) struct Doc {
     pub(crate) sent_at: u64,
     /// The `didSave` of this version; the next change clears it.
     pub(crate) saved: Option<Saved>,
+    /// When a request or a change last named it, on the client's own count
+    /// ([`crate::Options::max_open_docs`]'s least recently used close).
+    pub(crate) used: u64,
 }
 
 /// The language id LSP names a file's language by, from its extension.
 pub fn language_id(path: &Path) -> &'static str {
+    // A few files are known by their whole name.
+    match path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or_default()
+    {
+        "Dockerfile" | "Containerfile" => return "dockerfile",
+        "Makefile" | "makefile" | "GNUmakefile" => return "makefile",
+        "CMakeLists.txt" => return "cmake",
+        _ => {}
+    }
+    // The LSP specification's identifiers (3.17, "Text Document Item"), and
+    // kotlin, jsonc and zig, which their servers expect.
     match path
         .extension()
         .and_then(|e| e.to_str())
@@ -56,7 +72,57 @@ pub fn language_id(path: &Path) -> &'static str {
         "jsx" => "javascriptreact",
         "rs" => "rust",
         "json" => "json",
+        "jsonc" => "jsonc",
         "toml" => "toml",
+        "go" => "go",
+        "c" | "h" => "c",
+        "cpp" | "cc" | "cxx" | "c++" | "hpp" | "hh" | "hxx" | "h++" | "ipp" => "cpp",
+        "m" => "objective-c",
+        "mm" => "objective-cpp",
+        "cs" => "csharp",
+        "java" => "java",
+        "kt" | "kts" => "kotlin",
+        "scala" | "sc" => "scala",
+        "groovy" | "gradle" => "groovy",
+        "clj" | "cljs" | "cljc" | "edn" => "clojure",
+        "rb" => "ruby",
+        "php" => "php",
+        "pl" | "pm" => "perl",
+        "raku" | "p6" => "perl6",
+        "swift" => "swift",
+        "lua" => "lua",
+        "r" | "R" => "r",
+        "dart" => "dart",
+        "ex" | "exs" => "elixir",
+        "erl" | "hrl" => "erlang",
+        "hs" => "haskell",
+        "fs" | "fsi" | "fsx" => "fsharp",
+        "vb" => "vb",
+        "zig" => "zig",
+        "d" => "d",
+        "sh" | "bash" | "zsh" | "ksh" => "shellscript",
+        "ps1" | "psm1" => "powershell",
+        "bat" | "cmd" => "bat",
+        "sql" => "sql",
+        "yaml" | "yml" => "yaml",
+        "xml" | "xsd" => "xml",
+        "xsl" | "xslt" => "xsl",
+        "md" | "markdown" => "markdown",
+        "tex" => "latex",
+        "bib" => "bibtex",
+        "html" | "htm" => "html",
+        "css" => "css",
+        "scss" => "scss",
+        "sass" => "sass",
+        "less" => "less",
+        "hbs" | "handlebars" => "handlebars",
+        "pug" | "jade" => "jade",
+        "cshtml" => "razor",
+        "coffee" => "coffeescript",
+        "ini" => "ini",
+        "diff" | "patch" => "diff",
+        "mk" => "makefile",
+        "dockerfile" => "dockerfile",
         _ => "plaintext",
     }
 }
@@ -116,6 +182,7 @@ impl Client {
         let uri = self.uri(&path)?;
         if self.shared().lock().docs.contains_key(&uri) {
             self.resync_locked(&uri).await?;
+            self.touch(&uri);
             return self.version(&uri).ok_or_else(|| Error::File {
                 path: path.clone(),
                 message: "the file is gone".into(),
@@ -152,10 +219,45 @@ impl Client {
                 stamp: Some(stamp),
                 sent_at: 0,
                 saved: None,
+                used: 0,
             },
             crate::jsonrpc::notification("textDocument/didOpen", params),
         );
+        self.touch(&uri);
+        self.close_least_used(&uri);
         Ok(version)
+    }
+
+    /// The document was named now: the last to be closed.
+    fn touch(&self, uri: &str) {
+        let mut st = self.shared().lock();
+        st.uses += 1;
+        let n = st.uses;
+        if let Some(d) = st.docs.get_mut(uri) {
+            d.used = n;
+        }
+    }
+
+    /// Past [`crate::Options::max_open_docs`], `didClose` the least recently used
+    /// documents but `keep` (the audit's §2.3: open documents only grew, and
+    /// every request stats each of them, and the server holds them all).
+    fn close_least_used(&self, keep: &str) {
+        let max = self.shared().opts.max_open_docs.max(1);
+        loop {
+            let victim = {
+                let st = self.shared().lock();
+                if st.docs.len() <= max {
+                    return;
+                }
+                st.docs
+                    .iter()
+                    .filter(|(u, _)| u.as_str() != keep)
+                    .min_by_key(|(_, d)| d.used)
+                    .map(|(u, _)| u.clone())
+            };
+            let Some(uri) = victim else { return };
+            self.close_uri(&uri);
+        }
     }
 
     fn version(&self, uri: &str) -> Option<i32> {
@@ -375,6 +477,7 @@ impl Client {
         if !self.shared().lock().docs.contains_key(&uri) {
             self.open(path).await?;
         }
+        self.touch(&uri);
         Ok(uri)
     }
 }

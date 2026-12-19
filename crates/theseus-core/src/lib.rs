@@ -485,6 +485,8 @@ mod tests_lsp;
 #[cfg(test)]
 mod tests_lsp_edits;
 #[cfg(test)]
+mod tests_lsp_life;
+#[cfg(test)]
 mod tests_m3;
 #[cfg(test)]
 mod tests_manifest_harness;
