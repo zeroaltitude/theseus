@@ -773,7 +773,7 @@ impl Chat {
             self.profile = Some(r.profile.clone());
         }
         let mut parts = vec![took(r.elapsed_ms)];
-        // How fast the model wrote, beside the total (issue 133), from eight output tokens.
+        // How fast the model wrote, beside the total (issue 133); the first token alone when there is no rate.
         parts.extend(r.speed_words());
         parts.push(match held {
             true => "held: no model ran".to_string(),
