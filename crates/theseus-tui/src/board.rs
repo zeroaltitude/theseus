@@ -653,7 +653,9 @@ impl Board {
     /// shows with the rows above it (a task under a cleared conversation that
     /// asks brings the conversation back into the tree).
     pub fn hidden(&self) -> HashSet<&str> {
-        let up = |v: &ExecutionView| v.parent_session_id.as_deref();
+        fn up(v: &ExecutionView) -> Option<&str> {
+            v.parent_session_id.as_deref()
+        }
         let mut kept: HashSet<&str> = HashSet::new();
         for v in self.views.values() {
             if matches!(v.attention.level, Level::NeedsYou | Level::Working) {
