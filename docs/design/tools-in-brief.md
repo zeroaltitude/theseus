@@ -65,7 +65,7 @@ The owner asked for the rarely used groups by default (30 days, 554 turns with a
 plan, card, channels, prompt-files, ask, sudo, classifications and owner-runs). Listed in brief, those 66 tools are
 about 23,000 bytes of tool JSON: about 9,700 tokens at Claude's 2.4 bytes a token, and 4,600 at gpt-oss-120b's 5.06.
 Each place's first request has a budget in `first_request.rs` (cli and task 10,800 tokens, DM 15,000, channel 9,700,
-headless 12,200), which the census and `bench turn` hold and the keel guards: raising one is the owner's signed change.
+headless 12,200, when this was built; cli, task and headless 14,100 since issue 137), which the census and `bench turn` hold and the keel guards: raising one is the owner's signed change.
 The list does not fit under them, so the build ships the mechanism with `terse = []`, and the list is one config line
 (the template's commented `terse`). Making it the default is the owner's call, with the budgets' raise beside it.
 
