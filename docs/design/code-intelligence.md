@@ -53,8 +53,10 @@ Every server the board starts, with no setting, is born (`lsp/confine.rs`):
   multiplexers' sockets, the doors). A mask that cannot be made (a daemon that runs as root) is a server that does not
   start;
 - with the **operator's umask**;
-- with a **memory cap per process**, `[lsp] memory_mb` (8192 by default; RLIMIT_DATA, its heap and private writable
-  mappings), which `cargo`, `rustc` and the proc-macro server it runs inherit;
+- with a **memory cap per process**, `[lsp] memory_mb` (16384 by default; RLIMIT_DATA, its heap and private writable
+  mappings), which `cargo`, `rustc` and the proc-macro server it runs inherit. RLIMIT_DATA counts mappings, not
+  resident pages: rust-analyzer on this repository peaked at 8.6 GB of it (8.6 GB resident with its checks) and died
+  at 8192 ("memory allocation ... failed"), so the default is about twice its need;
 - in a **cgroup of its own** under the daemon's delegated one (`job-lsp-<pid>-<n>`, the `pids.max` a job gets),
   removed once it has ended.
 
@@ -71,6 +73,14 @@ nothing else.
 **A self task's own tree still starts no server** (`edits::in_tree`, theseus-kq4z4). There a builder's commands run in
 L1 (their own namespaces, seccomp, overlays, no network) or watched under the mask, and the tree's code is the model's;
 a server with the mask and a cgroup is L0, less than L1. Building the L1 view for servers is not this build's.
+
+**Measured** (rust-analyzer 1.98.1; `initialize` is milliseconds everywhere):
+
+| Where | Ready | Cold first edit to its error | Warm edit to its error | Peak memory |
+|---|---|---|---|---|
+| The Rust fixture, WSL (loaded) | 2.5-3.4 s | 2.6-3.6 s | 0.14-0.17 s | 620 MiB RSS, 700 MiB data |
+| This repository, M1 Max, empty target | 74-84 s | 90-101 s | 0.68-0.81 s | 8.6 GB RSS (group), 8.6 GB data |
+| The same, build scripts already compiled | 22-49 s | 23-50 s | 0.74-0.76 s | 8.6 GB |
 
 ## Item 3: the diagnostics delta, and the pre-gate check
 

@@ -11,7 +11,8 @@
 //!   that runs as root) is a server that does not start, as a job is;
 //! - **with the operator's umask** (`theseus_kernel::umask::operator`);
 //! - **with a memory cap per process**, `[lsp] memory_mb` (RLIMIT_DATA: its
-//!   heap and private writable mappings), which each program it runs
+//!   heap and private writable mappings, mapped, not resident: rust-analyzer
+//!   on this repository needs 8.6 GB of it), which each program it runs
 //!   (`cargo`, `rustc`, a proc-macro server) inherits;
 //! - **in a cgroup of its own** where the daemon's is delegated (health's
 //!   `cgroup` phase), with the process cap a job gets (`pids.max`).

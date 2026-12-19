@@ -124,8 +124,11 @@ fn default_cold_timeout_secs() -> u64 {
 fn default_max_servers() -> usize {
     4
 }
+/// rust-analyzer on this repository peaked at 8.6 GB of data (VmData, what
+/// RLIMIT_DATA counts) and died at 8192 (build 263, on the M1 Max): twice its
+/// need, so a server works here and a runaway one still stops.
 fn default_memory_mb() -> u64 {
-    8192
+    16384
 }
 
 /// The least and the most `memory_mb` may be.
@@ -243,7 +246,7 @@ pub(crate) fn the_templates_lsp_section(l: &LspConfig) {
     assert_eq!(l.request_timeout_secs, 30);
     assert_eq!(l.cold_timeout_secs, 120);
     assert_eq!(l.max_servers, 4);
-    assert_eq!(l.memory_mb, 8192);
+    assert_eq!(l.memory_mb, 16384);
     assert_eq!(l.warm, ["~/projects/example"]);
     assert!(l.edit_diagnostics);
     assert_eq!(l.edit_wait_ms, 1500);
@@ -275,7 +278,7 @@ mod tests {
         assert!(!d.enabled);
         assert_eq!((d.idle_stop_mins, d.request_timeout_secs), (10.0, 30));
         assert_eq!((d.cold_timeout_secs, d.max_servers), (120, 4));
-        assert_eq!(d.memory_mb, 8192, "a memory cap with no setting");
+        assert_eq!(d.memory_mb, 16384, "a memory cap with no setting");
         assert!(
             d.warm.is_empty(),
             "no server is warmed unless the config names a root"
