@@ -225,8 +225,9 @@ impl Watch {
         steps
     }
 
-    /// What a listing of the server changes: a report told that is not blocked now is forgotten (its
-    /// pane told cleared when none is left), and one blocked now that was not told is told.
+    /// What a listing of the server changes: a report blocked now that was not told is kept (its pane
+    /// told when none of its reports was), then a report told that is not blocked now is forgotten
+    /// (its pane told cleared when none is left).
     pub fn seed(&mut self, snap: &Snapshot) -> Vec<Step> {
         let mut now = BTreeMap::new();
         for (s, p) in snap.panes() {
@@ -241,11 +242,13 @@ impl Watch {
             .filter(|k| !now.contains_key(*k))
             .cloned()
             .collect();
-        for (block, id) in stale {
-            self.drop_where(&mut steps, &block, |t| t.id == id, Why::NotNow);
-        }
+        // What is blocked now first, so a pane whose blocked record changed while the watch was away
+        // is neither told cleared nor told again: it is still blocked.
         for ((block, _), (session, record)) in now {
             self.add(&mut steps, session, block, record);
+        }
+        for (block, id) in stale {
+            self.drop_where(&mut steps, &block, |t| t.id == id, Why::NotNow);
         }
         steps
     }

@@ -83,13 +83,14 @@ async fn a_terminals_program_sees_nothing_the_mask_hides() {
 /// A Rex server's socket the settings name (issue 83) is out of every masked program's reach, as
 /// Rex's and herdr's own directories are (`sandbox::multiplexers`): the runtime's mask covers the
 /// socket's directory whole, so a shell command cannot type into the owner's panes around the Rex
-/// tools, even through a server that starts after the program does (the socket is bound here once
-/// the shell runs). Without the mask the same command sees the socket, so the test is not empty.
+/// tools, even through a server that starts after the program does (the directory does not exist
+/// until the runtime makes it, and the socket is bound once the shell runs). Without the mask the
+/// same command sees the socket, so the test is not empty.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_terminals_program_cannot_reach_a_rex_servers_socket() {
     let d = tempfile::tempdir().unwrap();
     let base = d.path().canonicalize().unwrap();
-    std::fs::create_dir(base.join("rex-lab")).unwrap();
+    // Not there yet: the runtime makes it, so the mask covers it before any server does.
     let sock = base.join("rex-lab").join("server.sock");
     let mut rex = crate::config::rex::RexConfig::default();
     rex.servers.insert(
@@ -103,6 +104,11 @@ async fn a_terminals_program_cannot_reach_a_rex_servers_socket() {
     crate::rex::hide_sockets(&rex, &sandbox);
     let hide = sandbox.mask().hide;
     assert!(hide.contains(&base.join("rex-lab")), "{hide:?}");
+    let made = std::fs::metadata(base.join("rex-lab")).expect("the directory is made");
+    assert_eq!(
+        std::os::unix::fs::PermissionsExt::mode(&made.permissions()) & 0o777,
+        0o700
+    );
     for m in crate::sandbox::multiplexers() {
         assert!(hide.contains(&m), "{m:?}: {hide:?}");
     }

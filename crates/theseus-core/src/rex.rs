@@ -256,10 +256,22 @@ pub fn shared_dir(dir: &std::path::Path) -> Option<&'static str> {
     }
 }
 
-/// Hide every socket [`mask_paths`] names from every shell command `sandbox` masks: the runtime
-/// does this once it builds its sandbox.
+/// Hide every socket directory [`mask_paths`] names from every shell command `sandbox` masks: the
+/// runtime does this once it builds its sandbox, before any job starts. A directory not there yet is
+/// made first (this user's alone, 0700), since the mask covers only what exists when a job starts and
+/// a server started later would make its socket in it.
 pub fn hide_sockets(cfg: &RexConfig, sandbox: &crate::sandbox::Sandbox) {
+    use std::os::unix::fs::DirBuilderExt;
     for p in mask_paths(cfg) {
+        if !p.exists() {
+            if let Err(e) = std::fs::DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(&p)
+            {
+                tracing::warn!(dir = %p.display(), error = %e, "rex: a socket's directory could not be made, so it is not covered until it exists");
+            }
+        }
         sandbox.hide(p);
     }
 }

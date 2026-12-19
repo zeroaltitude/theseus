@@ -307,15 +307,25 @@ fn pane_words(board: &Board, server: &str, pane: &str) -> String {
 /// One call's words, for its plan, its card and its line: what it does, where, and exactly what. The
 /// text an act sends, or the command it runs, is on a line of its own, whole.
 fn summary(board: Option<&Board>, tool: &str, i: &Input) -> String {
-    let on = match board.map(|b| server_of(b, i)) {
-        Some(Ok(r)) => format!("Rex server {} ({})", r.name, r.server),
-        _ => format!(
+    let kept = board.and_then(|b| server_of(b, i).ok()).map(|r| Shown {
+        server: r.name,
+        address: r.server,
+    });
+    summary_on(board, kept.as_ref(), tool, i)
+}
+
+/// [`summary`], naming the server `on` (an act's card names the server it kept).
+fn summary_on(board: Option<&Board>, on: Option<&Shown>, tool: &str, i: &Input) -> String {
+    let server = on.map(|s| s.server.clone());
+    let on = match on {
+        Some(s) => format!("Rex server {} ({})", s.server, s.address),
+        None => format!(
             "Rex server {}",
             i.server.as_deref().unwrap_or("(the one the settings name)")
         ),
     };
-    let pane = |p: &str| match (board, server_of_name(board, i)) {
-        (Some(b), Some(s)) => pane_words(b, &s, p),
+    let pane = |p: &str| match (board, &server) {
+        (Some(b), Some(s)) => pane_words(b, s, p),
         _ => format!("the pane {p}"),
     };
     let p = i.pane.as_deref().unwrap_or_default();
@@ -354,11 +364,6 @@ fn summary(board: Option<&Board>, tool: &str, i: &Input) -> String {
             format!("open {place} on {on}{cwd}, running:\n{run}")
         }
     }
-}
-
-/// The server's name a call resolves to, when it resolves.
-fn server_of_name(board: Option<&Board>, i: &Input) -> Option<String> {
-    board.and_then(|b| server_of(b, i).ok()).map(|r| r.name)
 }
 
 /// One Rex tool, by its name.
@@ -494,8 +499,9 @@ pub struct Shown {
 }
 
 /// A card's preview: the call's own words, whole (`post`: every surface shows it uncut). An act's
-/// server, as the card names it, is kept under the question's id (`asked`) the first time, so the
-/// run reaches that server or none ([`run`]).
+/// server is kept under the question's id (`asked`) the first time, and every drawing of the card
+/// names the server kept, so what the owner presses for is the server the run reaches, or none
+/// ([`run`]).
 pub fn preview(
     board: &Board,
     store: Option<&crate::store::Store>,
@@ -504,25 +510,29 @@ pub fn preview(
     asked: &str,
 ) -> Option<theseus_protocol::ConfirmPreview> {
     let i = parse(tool, input).ok()?;
-    if super::is_act(tool) {
-        let rex = server_of(board, &i).ok()?;
-        let key = format!("{CARD_KEY}{asked}");
-        let store = store?;
-        if store.get_meta::<Shown>(&key).ok().flatten().is_none() {
+    if !super::is_act(tool) {
+        return Some(theseus_protocol::ConfirmPreview {
+            kind: theseus_protocol::ConfirmPreview::TEXT.into(),
+            body: summary(Some(board), tool, &i),
+        });
+    }
+    let key = format!("{CARD_KEY}{asked}");
+    let store = store?;
+    let kept = match store.get_meta::<Shown>(&key).ok()? {
+        Some(k) => k,
+        None => {
+            let rex = server_of(board, &i).ok()?;
             let shown = Shown {
                 server: rex.name,
                 address: rex.server,
             };
             store.put_meta(&key, &shown).ok()?;
+            shown
         }
-    }
+    };
     Some(theseus_protocol::ConfirmPreview {
-        kind: match super::is_act(tool) {
-            true => theseus_protocol::ConfirmPreview::POST,
-            false => theseus_protocol::ConfirmPreview::TEXT,
-        }
-        .into(),
-        body: summary(Some(board), tool, &i),
+        kind: theseus_protocol::ConfirmPreview::POST.into(),
+        body: summary_on(Some(board), Some(&kept), tool, &i),
     })
 }
 

@@ -579,3 +579,42 @@ fn one_line_draws_nothing_and_is_cut() {
     assert_eq!(one_line(&"é".repeat(5), 3), "ééé…");
     assert_eq!(one_line("", 3), "");
 }
+
+/// A listing at a reconnect that finds the pane blocked by another record than the one told (the
+/// first cleared and a second came while the watch was away) says nothing: the pane is still
+/// blocked (round 2's finding).
+#[test]
+fn a_listing_that_finds_another_blocked_record_keeps_the_pane_quiet() {
+    let kept = vec![Told {
+        session: S1.into(),
+        block: B1.into(),
+        id: "a".into(),
+        at: "t1".into(),
+    }];
+    let mut w = Watch::kept(kept);
+    let mut s = snap(&[(B1, "agent", Some("t2"))]);
+    s.sessions[0].panes[0].status[0].id = "b".into();
+    let steps = w.seed(&s);
+    assert!(steps.iter().all(|st| st.say.is_none()), "{steps:?}");
+    assert_eq!(w.told().len(), 1);
+    assert_eq!(w.told()[0].id, "b");
+}
+
+/// Every drawing of an act's card names the server it kept the first time, whatever the settings
+/// name now (round 2's finding): the card the owner presses is the server the run reaches.
+#[test]
+fn a_card_drawn_again_names_the_server_it_kept() {
+    let d = tempfile::tempdir().unwrap();
+    let store = crate::store::Store::open(&d.path().join("store")).unwrap();
+    let input = json!({"pane": B1, "text": "y"});
+    let first = Board::new(&cfg("/srv/rex-a/s.sock"));
+    let p = preview(&first, Some(&store), TYPE, &input, "q1").unwrap();
+    assert!(p.body.contains("(/srv/rex-a/s.sock)"), "{}", p.body);
+    let moved = Board::new(&cfg("/srv/rex-b/s.sock"));
+    let p = preview(&moved, Some(&store), TYPE, &input, "q1").unwrap();
+    assert!(
+        p.body.contains("(/srv/rex-a/s.sock)") && !p.body.contains("rex-b"),
+        "{}",
+        p.body
+    );
+}
