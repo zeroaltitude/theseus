@@ -3,7 +3,10 @@
 //!
 //! Its language is words. A line holding `ERROR` has an error diagnostic
 //! there ("planted error"). `def NAME`, `fn NAME`, and `function NAME` define
-//! NAME, which is a document symbol (a function). A definition, its
+//! NAME, which is a document symbol (a function); `class`, `struct`, `impl` and
+//! `mod` make symbols too. A symbol is one line, or, when a later line at its
+//! indentation is `end`, runs to that line, and a symbol inside another's
+//! lines is its child (as `documentSymbol`'s nested answer). A definition, its
 //! references, and a rename find NAME as a whole word in the open documents
 //! and in the files directly under the root. A hover says the word.
 //!
@@ -726,9 +729,10 @@ impl Fake {
         let Some(doc) = st.docs.get(uri) else {
             return Vec::new();
         };
-        let mut out = Vec::new();
-        for (n, row) in doc.text.lines().enumerate() {
-            for kw in ["def ", "fn ", "function "] {
+        let rows: Vec<&str> = doc.text.lines().collect();
+        let mut flat: Vec<(usize, usize, Value)> = Vec::new();
+        for (n, row) in rows.iter().enumerate() {
+            for (kw, kind) in SYMBOL_WORDS {
                 let Some(i) = row.find(kw) else { continue };
                 let s = i + kw.len();
                 let name: String = row[s..]
@@ -740,11 +744,17 @@ impl Fake {
                 }
                 let c0 = crate::position::utf16_column(row, s);
                 let c1 = crate::position::utf16_column(row, s + name.len());
-                let end = crate::position::utf16_column(row, row.len());
-                out.push(json!({ "name": name, "kind": 12, "range": range(n, 0, end), "selectionRange": range(n, c0, c1) }));
+                let last = body_end(&rows, n);
+                let end = crate::position::utf16_column(rows[last], rows[last].len());
+                let shown = match kw {
+                    "impl " => format!("impl {name}"),
+                    _ => name,
+                };
+                let whole = json!({ "start": { "line": n, "character": 0 }, "end": { "line": last, "character": end } });
+                flat.push((n, last, json!({ "name": shown, "kind": kind, "range": whole, "selectionRange": range(n, c0, c1) })));
             }
         }
-        out
+        nest(flat)
     }
 
     fn workspace_symbols(&self, params: &Value) -> Value {
@@ -789,6 +799,62 @@ impl Fake {
             .collect();
         json!({ "documentChanges": changes })
     }
+}
+
+/// The words that make a document symbol, and its kind: a function, a class, a struct, an impl
+/// block (named `impl NAME`, as rust-analyzer names one), a module.
+const SYMBOL_WORDS: [(&str, u8); 7] = [
+    ("def ", 12),
+    ("fn ", 12),
+    ("function ", 12),
+    ("class ", 5),
+    ("struct ", 23),
+    ("impl ", 19),
+    ("mod ", 2),
+];
+
+/// The last line of the symbol defined on line `n`: the first later line that is `end` at the
+/// same indentation, else `n` itself (a one-line symbol).
+fn body_end(rows: &[&str], n: usize) -> usize {
+    let indent = |r: &str| r.len() - r.trim_start().len();
+    let at = indent(rows[n]);
+    rows.iter()
+        .enumerate()
+        .skip(n + 1)
+        .find(|(_, r)| r.trim() == "end" && indent(r) == at)
+        .map_or(n, |(i, _)| i)
+}
+
+/// Symbols (first line, last line, symbol) in line order, each inside the innermost one whose
+/// lines hold it, as `children`.
+fn nest(flat: Vec<(usize, usize, Value)>) -> Vec<Value> {
+    fn place(into: &mut Vec<(usize, usize, Value)>, s: (usize, usize, Value)) {
+        if let Some(p) = into
+            .iter_mut()
+            .rev()
+            .find(|p| p.0 < s.0 && s.1 <= p.1 && p.1 > p.0)
+        {
+            let mut kids: Vec<(usize, usize, Value)> = p.2["children"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default()
+                .into_iter()
+                .map(|v| {
+                    let line = |k: &str| v["range"][k]["line"].as_u64().unwrap_or(0) as usize;
+                    (line("start"), line("end"), v)
+                })
+                .collect();
+            place(&mut kids, s);
+            p.2["children"] = Value::Array(kids.into_iter().map(|k| k.2).collect());
+            return;
+        }
+        into.push(s);
+    }
+    let mut top = Vec::new();
+    for s in flat {
+        place(&mut top, s);
+    }
+    top.into_iter().map(|t| t.2).collect()
 }
 
 fn range(line: usize, c0: u32, c1: u32) -> Value {

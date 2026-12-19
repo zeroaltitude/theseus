@@ -81,7 +81,7 @@ pub const FAMILIES: &[(&str, &str)] = &[
     ),
     (
         "code",
-        "language servers: definitions, references, diagnostics, renames",
+        "language servers: read or replace a symbol by name, definitions, references, diagnostics, renames",
     ),
     ("channels", "post to other places and channels"),
     // The typed GitHub review acts (issue 92): offered only where `[github.acts]` names a repository.
@@ -247,7 +247,7 @@ pub fn of_wire(wire: &str) -> String {
             "project" => "projects",
             "plan" => "plan",
             "term" => "terminals",
-            "lsp" => "code",
+            "lsp" | "code" => "code",
             "channel" => "channels",
             "github" => "github",
             "aws" => aws_family(wire),

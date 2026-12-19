@@ -31,6 +31,7 @@ pub mod git;
 pub mod git_show;
 pub mod git_state;
 pub mod git_status;
+mod grep_budget;
 pub mod image;
 pub mod jobs;
 pub mod magic;

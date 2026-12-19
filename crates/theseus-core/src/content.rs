@@ -586,7 +586,8 @@ impl OutsideMode {
 /// machine boundary — no fetch, no search, no MCP tool, no Workspace or cloud
 /// call, no post — and nothing that writes or runs.
 ///
-/// **`lsp.` is deliberately NOT here**, though its reads are `Read` class. The
+/// **`lsp.` is deliberately NOT here**, nor `code.` (issue 136: its reads ask the same
+/// servers), though their reads are `Read` class. The
 /// review of 2026-10-26 found the hole: starting a language server *is* a run
 /// (`lsp/mod.rs`: "a language server runs build scripts and proc macros, as
 /// `cargo build` would"), and `lsp::gate` handles that by raising the call's
@@ -1176,6 +1177,10 @@ mod tests {
         }
         // `lsp.` is NOT here: starting a language server runs build scripts.
         assert!(!local_read("lsp.hover"), "a language server start is a run");
+        // Nor the code tools over the same servers (issue 136).
+        for t in ["code.read", "code.replace"] {
+            assert!(!local_read(t), "{t} may start a language server");
+        }
         assert!(
             refusal(
                 Some(&f),

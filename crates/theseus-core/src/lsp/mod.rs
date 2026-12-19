@@ -33,13 +33,17 @@
 //!   `theseus.lsp.request.duration` reads. The count of servers up is
 //!   health's, not a metric: the encoder has no gauge.
 
+mod code_read;
 pub mod coding;
 pub mod confine;
 pub(crate) mod delta;
 pub(crate) mod edits;
+mod grep_symbols;
 mod lifecycle;
+mod refs_group;
 mod rename;
 mod resolve;
+mod symbol;
 mod tools;
 pub(crate) mod warm;
 
@@ -69,8 +73,9 @@ pub use edits::{Attached, EDITS};
 pub use lifecycle::{LOADING, PROBE_WITHIN, TIMEOUTS_IN_A_ROW};
 pub use rename::RenameShown;
 
-/// Every `lsp.*` tool, for the config's `[policy.tools]` check.
-pub const NAMES: [&str; 7] = [
+/// Every `lsp.*` tool, and the `code.*` tools over the same board (issue 136), for the
+/// config's `[policy.tools]` check.
+pub const NAMES: [&str; 8] = [
     "lsp.definition",
     "lsp.references",
     "lsp.hover",
@@ -78,6 +83,7 @@ pub const NAMES: [&str; 7] = [
     "lsp.diagnostics",
     "lsp.rename.plan",
     "lsp.rename",
+    "code.read",
 ];
 
 /// The built-in servers, in the order a file's server is chosen among those
@@ -1075,13 +1081,16 @@ async fn idle_stop(board: Weak<Board>, live: Weak<Live>, idle: Duration) {
 /// write outside the workspace roots is labelled by the call's own order
 /// (`decide_in` names each file), not here.
 pub(crate) fn gate(rt: &ToolRuntime, tool: &dyn Tool, plan: &Plan, d: Decision) -> Decision {
-    let Some(board) = rt.lsp.as_ref().filter(|_| tool.family() == "lsp") else {
+    // The `code.*` tools ask the same servers (issue 136); `code.replace`'s one resource is its
+    // write, whose file's server it asks first.
+    let code = tool.family() == "code";
+    let Some(board) = rt.lsp.as_ref().filter(|_| tool.family() == "lsp" || code) else {
         return d;
     };
     let Some(path) = plan
         .resources
         .iter()
-        .find(|r| r.access == Access::Read)
+        .find(|r| r.access == Access::Read || code)
         .map(|r| r.path.clone())
     else {
         return d;

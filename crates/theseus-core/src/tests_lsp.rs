@@ -161,7 +161,7 @@ async fn the_read_tools_answer_and_a_server_starts_at_its_roots_first_call() {
     let def = r.call("lsp.definition", at(2)).await.unwrap();
     assert!(def.starts_with(&format!("{}:1:5", a.display())), "{def}");
     assert!(
-        def.contains(">    1  def total") && def.contains("     2  let x = total"),
+        def.contains("     1\tdef total") && def.contains(" — function total, line 1\n"),
         "{def}"
     );
     let refs = r.call("lsp.references", at(1)).await.unwrap();
@@ -219,7 +219,8 @@ async fn the_read_tools_answer_and_a_server_starts_at_its_roots_first_call() {
         h.iter().all(|s| s.server == "fake" && s.state == "ready"),
         "{h:?}"
     );
-    assert_eq!(h[0].requests, 8, "{h:?}");
+    // The definition's body asks for its file's symbols too (issue 136).
+    assert_eq!(h[0].requests, 9, "{h:?}");
     assert_eq!(
         r.kinds(),
         ["lsp.started", "lsp.ready", "lsp.started", "lsp.ready"]
@@ -388,7 +389,8 @@ async fn a_calls_requests_are_its_spans() {
     let spans = r.board.spans("tu_1", |i| {
         i.saturating_duration_since(origin).as_micros() as u64
     });
-    assert_eq!(spans.len(), 1, "{spans:?}");
+    // The definition, then its file's symbols for its body (issue 136).
+    assert_eq!(spans.len(), 2, "{spans:?}");
     assert_eq!(spans[0].name, "lsp.request");
     assert_eq!(spans[0].attrs["lsp.server"], "fake");
     assert_eq!(spans[0].attrs["lsp.method"], "textDocument/definition");
@@ -517,6 +519,7 @@ async fn a_shared_place_is_offered_no_lsp_tool() {
         "public paths offer the file tools"
     );
     assert!(!shared.iter().any(|n| n.starts_with("lsp_")), "{shared:?}");
+    assert!(!shared.iter().any(|n| n.starts_with("code_")), "{shared:?}");
     let plan = core
         .tools
         .registry

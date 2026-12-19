@@ -44,8 +44,10 @@ impl ToolRuntime {
         let mut ctx = self.ctx_in(tc).into_owned();
         // What this session has been handed, for the stale-edit guard
         // (theseus-w2cs sub-item 2): the file tools alone, since they are
-        // the ones that hand a file's bytes over and the ones that write it.
-        if tool.family() == "fs" {
+        // the ones that hand a file's bytes over and the ones that write it;
+        // and the code tools, whose reads hand a symbol over and whose
+        // `code.replace` writes (issue 136).
+        if matches!(tool.family(), "fs" | "code" | "lsp") {
             ctx.reads = Some(self.reads.bind(tc.session_id));
         }
         // A toollet granted a secret reads it through the broker, bound to
@@ -226,6 +228,9 @@ impl ToolRuntime {
         // cancel settled.
         let settled = by_cancel.is_none().then_some(status);
         self.lsp_onto(tc, &call.id, tool.name(), settled, &mut text, &mut meta)
+            .await;
+        // A grep's rows with their symbols, where a server is ready (issue 136).
+        self.grep_symbols(tc, call, tool.name(), settled, &mut text, &mut meta)
             .await;
         // A transcript file.read made is spend (theseus-c9l6).
         if tool.family() == crate::file_read::FAMILY && status == ResultStatus::Ok {

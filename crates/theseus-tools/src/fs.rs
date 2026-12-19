@@ -497,6 +497,28 @@ fn row_number(line: &str) -> Option<usize> {
     n.trim_start().parse().ok()
 }
 
+/// `text`'s lines `from` (1-based) on, at most `limit`, numbered exactly as
+/// `fs.read` numbers them (`    12\tline`), each cut and masked as its rows
+/// are, within its byte and character room; and the number of the last line
+/// shown. For a reader of a span elsewhere (theseus-core's `code.read` and
+/// `lsp.definition`, issue 136), so its rows compose with `fs.read`'s.
+pub fn numbered_rows(
+    text: &str,
+    from: usize,
+    limit: usize,
+    ctx: &ToolCtx,
+) -> (String, Option<usize>) {
+    let mut room = crate::fs_read_cap::Room::new(ctx.max_read_bytes);
+    crate::rows::whole(
+        text,
+        from.max(1),
+        limit,
+        MAX_LINE_CHARS,
+        ctx.cut.get(),
+        &mut room,
+    )
+}
+
 // ---------------------------------------------------------------- fs.write
 
 pub struct WriteFile;
@@ -1262,7 +1284,8 @@ impl Tool for Grep {
             .collect();
         let mut searcher = s.searcher();
         let mut ahead: Option<Vec<Option<Found>>> = None;
-        let mut out: Vec<String> = Vec::new();
+        // The rows shown, within the result's budget (issue 136).
+        let mut shown = crate::grep_budget::Shown::default();
         let mut hits = 0usize;
         let mut files_hit: Vec<(String, usize)> = Vec::new();
         let mut scanned = 0usize;
@@ -1299,10 +1322,7 @@ impl Tool for Grep {
                 hits += local_hits;
                 files_hit.push((f.display().to_string(), local_hits));
                 if s.content {
-                    if !out.is_empty() && ctxl > 0 {
-                        out.push("--".into());
-                    }
-                    out.extend(local);
+                    shown.take(&f.display().to_string(), local, ctxl > 0);
                 }
             }
             if !s.content && files_hit.len() >= max {
@@ -1320,7 +1340,7 @@ impl Tool for Grep {
                 .map(|(p, n)| format!("{p}:{n}"))
                 .collect::<Vec<_>>()
                 .join("\n"),
-            _ => out.join("\n"),
+            _ => shown.lines.join("\n"),
         };
         // Every result states its scope and what it left out (Appendix F,
         // theseus-8ye): how many lines or files, out of how many files
@@ -1331,6 +1351,16 @@ impl Tool for Grep {
         } else {
             files_hit.len() >= max && searched < files.len()
         };
+        // Cut by the budget, or by the default cap: the true total, what is shown, and how to
+        // narrow it (issue 136). An explicit max_results keeps its own words.
+        let explicit = a.max_results.is_some();
+        let total = crate::grep_budget::total(
+            s.content.then_some(&shown),
+            explicit,
+            capped,
+            (&files, &s.matcher),
+            (hits, &files_hit),
+        );
         let unsearched = files.len() - searched;
         let only = a
             .glob
@@ -1402,12 +1432,25 @@ impl Tool for Grep {
                     )
                 }
             };
-            format!("{text}\n{line}")
+            let closing = crate::grep_budget::Closing {
+                shown: &shown,
+                explicit,
+                max,
+                scope: format!("{} searched", files_in(files.len())),
+                walked: &walked,
+                base: &base,
+                pattern: &a.pattern,
+                glob: a.glob.is_some(),
+            };
+            closing.close(&text, line, total.as_ref())
         };
-        Ok(ToolOutput {
-            text,
-            meta: json!({"base": base, "files_with_matches": files_hit.len(), "matching_lines": hits, "files_scanned": scanned, "files_searched": searched, "files_total": files.len(), "capped": capped}),
-        })
+        let mut meta = json!({"base": base, "files_with_matches": files_hit.len(), "matching_lines": hits, "files_scanned": scanned, "files_searched": searched, "files_total": files.len(), "capped": capped});
+        if s.content {
+            meta["shown_lines"] = json!(shown.hits);
+            meta["budget_cut"] = json!(shown.cut);
+        }
+        crate::grep_budget::meta(&mut meta, total.as_ref().filter(|_| !explicit));
+        Ok(ToolOutput { text, meta })
     }
     fn rest(&self, _left_out: &str) -> String {
         "a narrower search returns them: a more specific pattern, a path or glob, fewer \

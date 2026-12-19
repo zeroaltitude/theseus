@@ -240,7 +240,7 @@ impl Core {
             }
             before = Some(after.posture);
         }
-        if tool.family() == "lsp" {
+        if matches!(tool.family(), "lsp" | "code") {
             conditions.push(lsp_condition(self));
         }
         let starting = starts_on_edit(self, s.view.class, tool);
@@ -293,7 +293,7 @@ impl Core {
                         .map(|g| format!("[broker] {} → {} ({})", g.secret, g.to, g.posture))
                 }),
             )],
-            Layer::Lsp if tool.family() == "lsp" => vec![row(
+            Layer::Lsp if matches!(tool.family(), "lsp" | "code") => vec![row(
                 "lsp",
                 "a call on a root whose language server has started takes its own posture".into(),
                 None,

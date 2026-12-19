@@ -8,13 +8,12 @@
 //! ([`super::gate`]). Paths in answers are absolute, and lines 1-based, as
 //! `fs.read` numbers them.
 
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde::Deserialize;
 use serde_json::{json, Value};
-use theseus_lsp::types::{Location, Range};
+use theseus_lsp::types::Range;
 use theseus_tools::{
     parse, Access, AsyncRun, Backend, Plan, Resource, Retry, Tool, ToolClass, ToolCtx, ToolFailure,
     ToolOutput,
@@ -40,6 +39,7 @@ pub(super) fn all(board: &Arc<Board>) -> Vec<Arc<dyn Tool>> {
         Arc::new(Diagnostics(board.clone())),
         Arc::new(super::rename::RenamePlan(board.clone())),
         Arc::new(super::rename::Rename(board.clone())),
+        Arc::new(super::code_read::CodeRead(board.clone())),
     ]
 }
 
@@ -145,13 +145,6 @@ enum Kind {
     Hover,
 }
 
-/// The lines around a definition: before and after.
-const AROUND: (usize, usize) = (2, 4);
-/// The most locations a definition shows.
-const MAX_DEFINITIONS: usize = 10;
-/// The most references shown.
-const MAX_REFERENCES: usize = 200;
-
 struct Nav {
     board: Arc<Board>,
     kind: Kind,
@@ -169,14 +162,15 @@ impl Tool for Nav {
     fn description(&self) -> &'static str {
         match self.kind {
             Kind::Definition => {
-                "Where a symbol is defined, from the file's language server: each location with a \
-                 few lines around it. Name the symbol by its file, its 1-based line, and its text \
-                 on that line."
+                "Where a symbol is defined, from the file's language server: each location with \
+                 the body of the symbol it is in (capped). Name the symbol by its file, its \
+                 1-based line, and its text on that line."
             }
             Kind::References => {
-                "Every reference to a symbol, from the file's language server, grouped by file, \
-                 each with its line. Name the symbol by its file, its 1-based line, and its text \
-                 on that line."
+                "Every reference to a symbol, from the file's language server, each with its \
+                 line, grouped as code, tests, and text mentions (whole-word lexical hits the \
+                 server does not count: comments, strings, docs), with exact counts, in pages. \
+                 Name the symbol by its file, its 1-based line, and its text on that line."
             }
             Kind::Hover => {
                 "What the file's language server says of a symbol: its type, signature, and \
@@ -189,7 +183,8 @@ impl Tool for Nav {
     fn input_schema(&self) -> Value {
         match self.kind {
             Kind::References => at_schema(json!({
-                "include_declaration": {"type": "boolean", "description": "Count the declaration as a reference (default true)."}
+                "include_declaration": {"type": "boolean", "description": "Count the declaration as a reference (default true)."},
+                "page": {"type": "integer", "minimum": 1, "description": "Which page of rows (60 each), from 1; the result names the next."}
             })),
             _ => {
                 let mut s = at_schema(json!({}));
@@ -218,6 +213,8 @@ impl Tool for Nav {
     }
 
     fn plan(&self, input: &Value, ctx: &ToolCtx) -> Result<Plan, String> {
+        let (input, _) = super::refs_group::take_page(input, self.kind == Kind::References)?;
+        let input = &input;
         let a: At = parse(input)?;
         if self.kind != Kind::References && input.get("include_declaration").is_some() {
             return Err("invalid input: include_declaration is lsp.references' alone".into());
@@ -235,6 +232,8 @@ impl Tool for Nav {
     fn run_async(&self, input: &Value, ctx: &ToolCtx) -> AsyncRun {
         let (board, input, ctx, kind) = (self.board.clone(), input.clone(), ctx.clone(), self.kind);
         Box::pin(async move {
+            let (input, page) = super::refs_group::take_page(&input, kind == Kind::References)
+                .map_err(ToolFailure::new)?;
             let a: At = parse(&input).map_err(ToolFailure::new)?;
             let (path, pos, spec, live) = locate(&board, &ctx, &a).await?;
             let c = &live.client;
@@ -244,7 +243,8 @@ impl Tool for Nav {
                     let locs = board
                         .call(&live, "textDocument/definition", c.definition(&path, pos))
                         .await?;
-                    let text = definitions(&a, &locs).await;
+                    let text =
+                        super::code_read::definitions(&board, &live, &a.symbol, &locs, &ctx).await;
                     return Ok((
                         ToolOutput {
                             text,
@@ -261,19 +261,26 @@ impl Tool for Nav {
                             c.references(&path, pos, a.include_declaration),
                         )
                         .await?;
-                    let text = references(&a, &locs).await;
-                    return Ok((
-                        ToolOutput {
-                            text,
-                            meta: meta(locs.len()),
-                        },
-                        None,
-                    ));
+                    let (text, more) = board
+                        .references_grouped(
+                            &live,
+                            &spec.extensions,
+                            &ctx.floor,
+                            &a.symbol,
+                            &locs,
+                            page,
+                        )
+                        .await?;
+                    let mut meta = meta(locs.len());
+                    if let (Some(m), Value::Object(more)) = (meta.as_object_mut(), more) {
+                        m.extend(more);
+                    }
+                    return Ok((ToolOutput { text, meta }, None));
                 }
                 Kind::Hover => board
                     .call(&live, "textDocument/hover", c.hover(&path, pos))
                     .await?
-                    .map(|h| h.text())
+                    .map(|h| super::code_read::hover_capped(h.text()))
                     .filter(|t| !t.trim().is_empty())
                     .unwrap_or_else(|| {
                         format!("{} says nothing of `{}` there.", spec.name, a.symbol)
@@ -288,75 +295,6 @@ impl Tool for Nav {
             ))
         })
     }
-}
-
-/// Each definition with the lines around it, numbered.
-async fn definitions(a: &At, locs: &[Location]) -> String {
-    if locs.is_empty() {
-        return format!("No definition found for `{}`.", a.symbol);
-    }
-    let mut out = Vec::new();
-    for l in locs.iter().take(MAX_DEFINITIONS) {
-        let path = path_of(&l.uri);
-        let lines = lines_of(&path).await;
-        let at = l.range.start.line as usize;
-        let mut block = vec![place(&path, &l.range, &lines)];
-        let from = at.saturating_sub(AROUND.0);
-        let to = (at + AROUND.1 + 1).min(lines.len());
-        for (i, line) in lines.iter().enumerate().take(to).skip(from) {
-            let mark = if i == at { '>' } else { ' ' };
-            block.push(format!("{mark}{:>5}  {line}", i + 1));
-        }
-        out.push(block.join("\n"));
-    }
-    if locs.len() > MAX_DEFINITIONS {
-        out.push(format!(
-            "…[{} more definitions not shown]",
-            locs.len() - MAX_DEFINITIONS
-        ));
-    }
-    out.join("\n\n")
-}
-
-/// References grouped by file, in file order, each with its line's text.
-async fn references(a: &At, locs: &[Location]) -> String {
-    if locs.is_empty() {
-        return format!("No references found to `{}`.", a.symbol);
-    }
-    let mut by_file: BTreeMap<PathBuf, Vec<&Range>> = BTreeMap::new();
-    for l in locs {
-        by_file.entry(path_of(&l.uri)).or_default().push(&l.range);
-    }
-    let mut out = vec![format!(
-        "{} to `{}` in {}:",
-        crate::narrative::count(locs.len() as u64, "reference", "references"),
-        a.symbol,
-        crate::narrative::count(by_file.len() as u64, "file", "files"),
-    )];
-    let mut shown = 0;
-    for (path, mut ranges) in by_file {
-        if shown >= MAX_REFERENCES {
-            break;
-        }
-        ranges.sort_by_key(|r| (r.start.line, r.start.character));
-        let lines = lines_of(&path).await;
-        out.push(format!("{} ({})", path.display(), ranges.len()));
-        for r in ranges {
-            if shown >= MAX_REFERENCES {
-                break;
-            }
-            shown += 1;
-            let text = lines.get(r.start.line as usize).map_or("", |l| l.trim());
-            out.push(format!("{:>7}: {text}", r.start.line + 1));
-        }
-    }
-    if locs.len() > shown {
-        out.push(format!(
-            "…[{} more references not shown: lsp_references on a narrower symbol, or fs_grep in one file, shows them]",
-            locs.len() - shown
-        ));
-    }
-    out.join("\n")
 }
 
 #[derive(Debug, Deserialize)]
@@ -515,18 +453,20 @@ async fn outline(
             live.client.document_symbols(path),
         )
         .await?;
-    let flat = s.flatten();
+    // Each with its whole span, so the outline doubles as a size map (issue 136).
+    let flat = super::symbol::flatten(&s);
     let mut out = vec![format!(
         "{} ({}):",
         path.display(),
         crate::narrative::count(flat.len() as u64, "symbol", "symbols")
     )];
-    for (depth, name, kind, r) in flat.iter().take(MAX_SYMBOLS) {
+    for sym in flat.iter().take(MAX_SYMBOLS) {
         out.push(format!(
-            "{}{} {name} — line {}",
-            "  ".repeat(*depth),
-            kind.name(),
-            r.start.line + 1
+            "{}{} {} — {}",
+            "  ".repeat(sym.chain.len()),
+            sym.kind.name(),
+            sym.name,
+            super::symbol::span(sym.start, sym.end)
         ));
     }
     if flat.len() > MAX_SYMBOLS {
