@@ -102,6 +102,23 @@ pub fn lines(
     out
 }
 
+/// `text` (a request's header) without the menu [`lines`] put in it: a quick reply offers no tool, so a menu of
+/// tools to load says nothing true there (issue 137; a quick reply's request is as it was before the menu).
+pub fn without(text: &str) -> String {
+    let head = format!("\n- {SENTENCE}");
+    let Some(at) = text.find(&head) else {
+        return text.to_string();
+    };
+    let rest = &text[at + head.len()..];
+    let mut end = 0;
+    while rest[end..].starts_with("\n  ") {
+        end = rest[end + 1..]
+            .find('\n')
+            .map_or(rest.len(), |i| end + 1 + i);
+    }
+    format!("{}{}", &text[..at], &rest[end..])
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -155,5 +172,28 @@ mod tests {
         let g = |_: &str, _: &Value| None;
         assert_eq!(lines(&a, &shown(), g), lines(&b, &shown(), g));
         assert!(lines(&[def("fs_read", "r"), def("proc_run", "p")], &shown(), g).is_empty());
+    }
+
+    /// A header without its menu is the header the menu was put in, byte for byte, whatever follows the menu; a
+    /// header with no menu is left as it is.
+    #[test]
+    fn a_header_without_its_menu_is_as_it_was() {
+        let menu = lines(
+            &[def("wake_at", "a"), def("aws_call", "b")],
+            &shown(),
+            |_, _| None,
+        );
+        for (before, after) in [
+            ("- Postures: read.", ""),
+            ("- Postures: read.", "\n- A ceiling.\nA card."),
+        ] {
+            let with = format!("{before}{menu}{after}");
+            assert_ne!(with, format!("{before}{after}"));
+            assert_eq!(without(&with), format!("{before}{after}"));
+            assert_eq!(
+                without(&format!("{before}{after}")),
+                format!("{before}{after}")
+            );
+        }
     }
 }

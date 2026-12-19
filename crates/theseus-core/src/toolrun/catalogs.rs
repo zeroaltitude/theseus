@@ -98,8 +98,9 @@ impl ToolRuntime {
         }
         let mut defs = self.built_for(place, &key);
         // The groups listed in brief (issue 135): cut once here, so every path offers the same bytes. `tools_describe`
-        // is offered everywhere since issue 137, beside the menu. A coding place lists the `code` family in brief too
-        // (build 263), after its class and ceiling chose the tools.
+        // is offered wherever the menu is (issue 137: deferral on, so tools are named and not loaded), and else only
+        // where a tool is in brief: with deferral off and no terse group a place's catalog is what it was. A coding
+        // place lists the `code` family in brief too (build 263), after its class and ceiling chose the tools.
         let terse = self.catalogs.terse.at(place.coding);
         terse.apply(&mut defs, |wire| {
             (self.registry.by_wire(wire).map(|t| t.name().to_string())).or_else(|| {
@@ -109,6 +110,9 @@ impl ToolRuntime {
                     .map(|t| t.canonical.clone())
             })
         });
+        if !self.catalogs.menu && !terse.any(&defs) {
+            defs.retain(|d| d["name"] != crate::tools_defer::describe::WIRE);
+        }
         let tools = Tools::from(defs);
         self.catalogs.built.fetch_add(1, Ordering::Relaxed);
         if kept.len() >= KEPT {

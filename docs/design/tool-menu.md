@@ -81,5 +81,20 @@ rows, as before. `theseus why` reads the row and says which tools the turn loade
 
 ## Budgets
 
-The keel-held first-request budgets (`first_request::{CLI_TASK,DM,CHANNEL,HEADLESS}_TOKENS`) are unchanged. With three
-groups loaded the first request shrinks, and the menu fits inside the room that frees (the build 264 report's census).
+The first-request budgets (`first_request::{CLI_TASK,DM,CHANNEL,HEADLESS}_TOKENS`) are keel-held. A fresh context's
+request on the default config (`theseus census`, Sonnet) came to 12,774 tokens in the cli, a task, a headless run and
+the DM, and 2,692 in a shared channel (from 9,928, 9,928, 11,189, 12,733 and 9,880). The DM and the channel shrank or
+held, as they dropped their standing sets; the cli, a task and a headless run had none to drop, and the looks
+(1,878 tokens) and the menu (about 584) put them over 10,800 and 12,200. By the owner's signed raise, the rule the
+budgets follow (a tenth over today's figure, to the hundred) makes `CLI_TASK_TOKENS` and `HEADLESS_TOKENS` 14,100;
+`DM_TOKENS` (15,000) and `CHANNEL_TOKENS` (9,700) are unchanged.
+
+## Edges
+
+- **A quick reply** offers no tool, so its header leaves the menu out (`menu::without`): its request is what it was
+  before the menu.
+- **With deferral off** (`[tools.defer] enabled = false`, the rollback) nothing is hidden, so there is no menu, and
+  `tools_describe` is offered only where a tool is listed in brief, as before.
+- **Without the provider's tool search** a tool once in the request's list stays there for the session, whatever put
+  it there: a wake's tasks too, which a person's next turn dropped before. With the search, the array never changes,
+  and the wake's tasks are deferred again at a person's turn as before.

@@ -144,6 +144,36 @@ async fn a_quick_reply_is_compiled_without_tools_for_the_quick_model() {
     );
 }
 
+/// Issue 137: the tools note's menu names tools to load, and a quick reply offers none, so its request leaves the
+/// menu out and is what it was before the menu; a reply that needs a tool keeps it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_quick_reply_leaves_the_tools_menu_out() {
+    for (tools, menu) in [("no_tools", false), ("needs_tools", true)] {
+        let jev = FakeJev::start().unwrap();
+        says(&jev, "gpt_oss", tools, "none");
+        let fake = Arc::new(FakeProvider::scripted(vec![Scripted::text("ok")]));
+        let f = fake.clone();
+        let r = rig_parts(
+            Some(&jev),
+            2,
+            |c| c.serve_cerebras(Some("paygo")),
+            |p| {
+                p.cfg.tools.defer.enabled = true;
+                p.providers.insert("cerebras".into(), f);
+            },
+        );
+        turn(&r.core, None, "Thanks, that fixed it!", None).await;
+        let sent = fake.requests();
+        assert_eq!(sent[0].model, "gpt-oss-120b", "{tools}");
+        let system = crate::tests_places::system_text(&sent[0]);
+        assert_eq!(
+            system.contains(crate::tools_defer::menu::SENTENCE),
+            menu,
+            "{tools}: {system}"
+        );
+    }
+}
+
 /// The same pick, but Jev says the reply needs a tool: the request keeps its tools (it is not a quick reply).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_reply_that_needs_a_tool_keeps_its_tools() {

@@ -252,6 +252,8 @@ impl TurnRunner {
     ) -> Result<()> {
         spec.tools = crate::tool_set::Tools::from(Vec::new());
         spec.defer = None;
+        // No tool is offered, so no menu of tools to load either (issue 137): the header is as it was before it.
+        spec.system_text = crate::tools_defer::menu::without(&spec.system_text);
         t.route.quick = Some(h);
         if t.view.as_ref().is_some_and(|f| f.turn_id == t.tc.turn_id) {
             self.view_refrozen(t, spec, Some(quick_room(h)))?;
