@@ -1068,6 +1068,12 @@ notify_channel = "theseus-notify"
 # personal event by its title and place, a work event (its calendar, organizer or an attendee on
 # a [google] sensitive_domains domain, or its text naming a [privacy] sensitive_names name, or
 # anything that cannot be told) as "Busy" and its time alone. Declined events are left out.
+# `work = "open"` shows a work event as a personal one: its title, its place and its Google
+# Calendar link (never its description or attendees). Busy whatever `work` says: an event marked
+# private or confidential in Google, one whose attendees or organizer cannot be told, a
+# free/busy block, any event of a calendar not read whole, and every event until the sensitive
+# names are handed over. A change rewrites the events standing at the next pass; one under way
+# keeps what it shows until it ends, unless that is to show less.
 [discord.calendar]
 enabled = false
 # guild = "123456789012345678"          # the trusted guild's id; required when enabled
@@ -1075,6 +1081,7 @@ days = 7                                # whole local days shown: today and the 
 max_events = 10                         # at most this many events stand at once (1 to 50)
 google_events = 40                      # at most this many Google events (0 to 80; 0 mirrors none;
                                         # with max_events at most 90, the guild keeps 10)
+work = "busy"                           # what a work event shows: "busy" (its time alone) or "open"
 
 # ---------------------------------------------------------------- voice
 # Voice in a Discord voice channel. Bind the voice channel in the bindings

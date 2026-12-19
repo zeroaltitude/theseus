@@ -10,9 +10,13 @@
 //!
 //! The Google calendars the daemon reads are mirrored there too (issue 129),
 //! up to `google_events` of them: a personal event by its title and place, a
-//! work event as "Busy" and its time alone (`google::mirror`).
+//! work event as "Busy" and its time alone (`google::mirror`). With `work =
+//! "open"` (issue 138) a work event shows as a personal one does: its title,
+//! its place and its link; an event marked private in Google, a free/busy
+//! block, one of a calendar not read whole, and one the guard could not read
+//! stay Busy whatever the setting.
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// The most events one guild may hold at once (Discord's published limit is
 /// 100 active and scheduled); `max_events` stays well under it so the guild's
@@ -52,6 +56,60 @@ pub struct CalendarConfig {
     /// and place, a work event as "Busy". 0 mirrors none.
     #[serde(default = "default_google_events")]
     pub google_events: u32,
+    /// What a Google event known to be work shows (issue 138): `busy`, the
+    /// default, its time alone; `open`, its title, place and link as a
+    /// personal event's. What the guard could not read, or the owner marked
+    /// private, is Busy either way (`google::mirror`).
+    #[serde(default)]
+    pub work: Work,
+}
+
+/// `[discord.calendar] work`: what a work event shows in the guild.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Work {
+    /// "Busy" and its time alone: the guard, the default.
+    #[default]
+    Busy,
+    /// Its title, place and link, as a personal event shows.
+    Open,
+}
+
+impl Work {
+    /// The word the config and health use.
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Busy => "busy",
+            Self::Open => "open",
+        }
+    }
+}
+
+impl std::fmt::Display for Work {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.word())
+    }
+}
+
+impl Serialize for Work {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(self.word())
+    }
+}
+
+/// Read as one of its two words, else refused with a sentence saying both.
+impl<'de> Deserialize<'de> for Work {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let s = String::deserialize(d)?;
+        match s.as_str() {
+            "busy" => Ok(Self::Busy),
+            "open" => Ok(Self::Open),
+            other => Err(serde::de::Error::custom(format!(
+                "discord.calendar: work is \"busy\" (a work event shows as Busy and its time \
+                 alone, the default) or \"open\" (a work event shows its title, place and link), \
+                 not {other:?}"
+            ))),
+        }
+    }
 }
 
 fn default_days() -> u32 {
@@ -73,6 +131,7 @@ impl Default for CalendarConfig {
             days: default_days(),
             max_events: default_max_events(),
             google_events: default_google_events(),
+            work: Work::Busy,
         }
     }
 }
@@ -137,6 +196,27 @@ mod tests {
         assert!(!c.enabled && c.guild.is_empty());
         assert_eq!((c.days, c.max_events, c.google_events), (7, 10, 40));
         c.validate().expect("off needs nothing");
+    }
+
+    #[test]
+    fn work_is_busy_by_default_open_by_its_word_and_anything_else_is_refused() {
+        assert_eq!(CalendarConfig::default().work, Work::Busy);
+        let read = |t: &str| toml::from_str::<CalendarConfig>(t);
+        assert_eq!(read("").unwrap().work, Work::Busy);
+        assert_eq!(read("work = \"busy\"").unwrap().work, Work::Busy);
+        assert_eq!(read("work = \"open\"").unwrap().work, Work::Open);
+        for bad in ["Open", "full", "", "busy "] {
+            let e = read(&format!("work = {bad:?}")).unwrap_err().to_string();
+            assert!(
+                e.contains("discord.calendar: work is \"busy\"") && e.contains("\"open\""),
+                "{bad}: {e}"
+            );
+        }
+        assert!(read("work = true").is_err());
+        assert_eq!(
+            (Work::Busy.to_string(), Work::Open.word()),
+            ("busy".into(), "open")
+        );
     }
 
     #[test]
