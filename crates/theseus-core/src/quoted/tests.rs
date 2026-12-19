@@ -281,6 +281,7 @@ const READERS: &[&str] = &[
     "toolrun.rs 1 the writer",
     "toolrun/parts.rs 2 the writer: the stored record's words cleared when it holds parts",
     "turn/checkpoint_step.rs 1 a failed command's error result",
+    "turn/picks_step.rs 1 the harness's own tools_find result for Jev's picks, written whole (issue 137)",
     "turn/progress_step.rs 1 failed commands' results",
     "turn/view_step.rs 1 the window's nodes, rendered before the labels",
     "turn/view_step/room.rs 1 the turn's own, measured by its rendering",

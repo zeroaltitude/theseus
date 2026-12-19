@@ -390,10 +390,11 @@ pub(super) fn deferred_core_with(
     (crate::Core::build(parts).unwrap(), dir)
 }
 
-/// What the family costs a private place's request, deferred as it is, and if a
-/// place loaded it by default. A bound, not a budget: the owner's rule is that a
-/// family is loaded by default only below 400 tokens, so the family stays
-/// deferred and this fails when what it adds to a request grows past that.
+/// What the family costs a private place's request, and if a place loaded it by default. Until issue 137 the
+/// owner's rule loaded a family by default only below 400 tokens, so the looks were deferred and added nothing;
+/// since, the owner's word of 2026-12-19 loads them in full from a fresh context, beside the commands and the files,
+/// so a private place's first request carries them at their full size, which is still above the 400. (The name is
+/// the test's from before.)
 #[test]
 fn the_look_family_is_deferred_and_its_cost_is_measured() {
     let (with, _a) = deferred_core(true);
@@ -411,15 +412,16 @@ fn the_look_family_is_deferred_and_its_cost_is_measured() {
         "{:?}",
         fam.tools
     );
-    assert!(!fam.loaded, "deferred in a direct message: {}", fam.why);
+    assert!(fam.loaded, "loaded in a direct message: {}", fam.why);
     let added = |place: &str| {
         let (a, b) = (
             with.first_request(place).unwrap(),
             without.first_request(place).unwrap(),
         );
         assert_eq!(
-            a.loaded, b.loaded,
-            "{place}: the looks load nothing by default"
+            a.loaded.len(),
+            b.loaded.len() + 3,
+            "{place}: the three looks load by default"
         );
         a.tokens - b.tokens
     };
@@ -432,10 +434,8 @@ fn the_look_family_is_deferred_and_its_cost_is_measured() {
     // (a deferred tool is counted at a constant, and its family's summary is read
     // only in the answer to a search), and loading it would add 1,184 tokens (re-measured 2026-11-19, with `look_work`): more
     // than the 400 under which the owner's rule would load it, so it stays deferred.
-    assert!(
-        dm_added <= 400 && cli_added <= 400,
-        "{dm_added} {cli_added}"
-    );
+    // Since issue 137 the family loads, so it adds its full size: above the 400.
+    assert!(dm_added > 400 && cli_added > 400, "{dm_added} {cli_added}");
     // Re-measured 2026-12-05 at 1,523, with `look_theseus`'s `process` and `log` parts, their `since` and `match`, and a
     // longer description (issue 72, the owner's amendment to #230): still above the 400 and still deferred. The ceiling
     // went from 1,350 to 1,550 with the owner's yes ("Option 1, all yes here", 2026-12-05 17:00 MST); the keel guard does

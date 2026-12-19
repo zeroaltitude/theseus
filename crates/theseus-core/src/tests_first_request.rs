@@ -95,13 +95,15 @@ fn the_measure_is_the_censuss_own_total() {
 fn each_kind_of_place_is_counted_with_its_own_families() {
     let (core, _dir) = rig();
     let loaded = |p: &str| core.first_request(p).unwrap().loaded;
-    // The DM defers the tasks and keeps the reminders (theseus-rwpbg.3, T5).
+    // The DM defers the tasks (theseus-rwpbg.3, T5), and since issue 137 the reminders and the web too: a fresh
+    // context loads the commands, the files and the looks, and names the rest in the menu, in every private place.
     assert!(!loaded("dm").contains(&"task_create".to_string()));
-    assert!(loaded("dm").contains(&"wake_at".to_string()));
-    assert!(loaded("dm").contains(&"http_fetch".to_string()));
+    assert!(!loaded("dm").contains(&"wake_at".to_string()));
+    assert!(!loaded("dm").contains(&"http_fetch".to_string()));
     assert!(!loaded("cli").contains(&"task_create".to_string()));
     assert!(!loaded("task").contains(&"context_history".to_string()));
-    assert!(loaded("headless").contains(&"term_open".to_string()));
+    assert!(!loaded("headless").contains(&"term_open".to_string()));
+    assert!(loaded("headless").contains(&"proc_run".to_string()));
     assert!(
         !loaded("channel").contains(&"fs_read".to_string()),
         "a channel is offered the public tools"
@@ -275,7 +277,13 @@ fn the_github_acts_cost_the_first_request_nothing() {
             "first request, the owner's shape, {place}: {} tokens, with the GitHub acts {} (the note names them: {named})",
             before.tokens, after.tokens
         );
-        assert!(after.tokens - before.tokens <= ACTS_NOTE_MAX, "{place}");
+        // Since issue 137 the menu names the acts too, in a line of their own: counted here the census's way, so the
+        // note's own line is still held to ACTS_NOTE_MAX.
+        let menu = menu_line_cost(&acts, place);
+        assert!(
+            after.tokens - before.tokens <= ACTS_NOTE_MAX + menu,
+            "{place}"
+        );
         assert_eq!(
             named,
             after.tokens > before.tokens,
@@ -294,6 +302,19 @@ fn the_github_acts_cost_the_first_request_nothing() {
 
 /// The most the tools note's line for the acts may cost a first request, in tokens.
 const ACTS_NOTE_MAX: u64 = 120;
+
+/// What the menu's line naming the typed acts costs `place`'s first request (issue 137), at the model's rate for
+/// text, as `the_profile_line_fits_every_places_room` counts its line: 0 where no menu line names them.
+fn menu_line_cost(core: &Core, place: &str) -> u64 {
+    let (live, _) = core.live_profile();
+    let next = core.runner.census_request(None, place, &live).unwrap();
+    let rates = crate::catalog::TokenRates::of(&next.target.model);
+    let chars: usize = (next.spec.system_text.split('\n'))
+        .filter(|l| l.starts_with("  ") && l.contains(": github_"))
+        .map(|l| l.len() + 1)
+        .sum();
+    (chars as f64 / rates.text).ceil() as u64
+}
 
 /// Whether `place`'s first request, as the census builds it, names every typed act in its system text.
 fn names_the_acts(core: &Core, place: &str) -> bool {

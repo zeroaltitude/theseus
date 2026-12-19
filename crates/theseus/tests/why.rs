@@ -305,6 +305,7 @@ fn json_prints_what_the_daemon_answered_and_every_request_is_a_read() {
             "policy.explain",
             "ledger.tail",
             "node.list",
+            "ledger.tail",
             "ledger.tail"
         ],
         "reads alone"

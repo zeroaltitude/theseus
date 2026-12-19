@@ -133,6 +133,8 @@ fn input_for(tool: &dyn Tool, open: &Path) -> Value {
         "proc.run" => return json!({"argv": ["wc", "-l"]}),
         // A plan has steps (theseus-lyxy).
         "plan.present" => return json!({"steps": ["read the tide table", "add the mean"]}),
+        // `names` or `query` (issue 137), so neither is required by the schema.
+        "tools.find" => return json!({"query": "the open tide table"}),
         _ => {}
     }
     let schema = tool.input_schema();

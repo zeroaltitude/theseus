@@ -2,12 +2,11 @@
 //! input (a wake, a report, a routine's run) is offered the `tasks` family in a DM and at the CLI,
 //! and a person's turn is exactly as it was (the owner's 13,290-token rule of 2026-10-14).
 //!
-//! **Since theseus-6su0y the second half of that holds only where `[tools.defer]
-//! always_admitted_private` is empty**, which is what the rigs here set. The shipped default
-//! names the tasks, so a person's turn in a private place carries them too, and the loosening has
-//! nothing left to loosen there; `a_private_places_person_turn_carries_the_tasks_by_default`
-//! holds the default, and every rule below is still the rule in a shared place and under the
-//! rollback. The wake's loosening is not retired by this: it is what a turn with no person's
+//! **Since theseus-6su0y the second half of that held only where `[tools.defer]
+//! always_admitted_private` is empty**, which is what the rigs here set; since issue 137 that list
+//! is empty by default, so the rigs and the shipped default agree
+//! (`a_private_places_person_turn_carries_the_tasks_by_default` holds it). The rigs also load the
+//! reminders, so the scripted model can set its wake (`tests_places::reminders_loaded`). The wake's loosening is not retired by this: it is what a turn with no person's
 //! input gets in a place that admits nothing standing.
 
 use std::sync::Arc;
@@ -32,9 +31,14 @@ fn rig() -> Rig {
         .permissions(std::os::unix::fs::PermissionsExt::from_mode(0o700))
         .tempdir_in("/tmp")
         .unwrap();
-    crate::tests_places::rig_deferring_in(dir, crate::tests_places::no_standing_admissions, |_| {
-        Scripted::text("Hello.")
-    })
+    crate::tests_places::rig_deferring_in(dir, standing, |_| Scripted::text("Hello."))
+}
+
+/// What every rig here runs with: no standing admission (the rollback of theseus-6su0y, and the shipped default
+/// since issue 137), and the reminders loaded so the scripted model can set its wake (`reminders_loaded`).
+fn standing(c: &mut crate::Config) {
+    crate::tests_places::no_standing_admissions(c);
+    crate::tests_places::reminders_loaded(c);
 }
 
 /// One turn: a person's when `input` is given, else a continuation (a wake's).
@@ -117,7 +121,7 @@ fn waking(req: &ProviderRequest) -> Scripted {
 
 /// The request of the turn the wake started, in a fresh session at `place`.
 async fn woken(place: Option<&str>) -> (Vec<String>, ProviderRequest) {
-    let r = rig_deferring(crate::tests_places::no_standing_admissions, waking);
+    let r = rig_deferring(standing, waking);
     let sid = session(&r.core, place);
     run(&r.core, &sid, Some("WAKE me")).await;
     r.until("the wake's turn", 30, |r| r.requests().len() >= 3)
@@ -167,7 +171,7 @@ async fn a_persons_turn_loads_what_it_always_did() {
 /// it recompiles without it (`Deferral::dropped`) and carries what a person's turn always did.
 #[tokio::test]
 async fn a_persons_turn_after_a_wake_costs_what_it_always_did() {
-    let r = rig_deferring(crate::tests_places::no_standing_admissions, waking);
+    let r = rig_deferring(standing, waking);
     let sid = session(&r.core, Some(DM));
     run(&r.core, &sid, Some("WAKE me")).await;
     r.until("the wake's turn", 30, |r| r.requests().len() >= 3)
@@ -199,7 +203,14 @@ fn offered(req: &ProviderRequest, name: &str) -> bool {
 /// turn, where the tasks would otherwise be held to the budget and evict it.
 #[tokio::test]
 async fn a_wake_turn_loads_the_tasks_and_evicts_no_learned_family() {
-    let r = rig_deferring(crate::tests_places::no_standing_admissions, waking);
+    // The ledger's learning is off by default since issue 137 (`learn`); this is the mechanism, turned on.
+    let r = rig_deferring(
+        |c| {
+            standing(c);
+            c.tools.defer.learn = true;
+        },
+        waking,
+    );
     let at = theseus_protocol::now_unix_ms() - 3 * 86_400_000;
     for i in 0..12 {
         r.core.runner.tools.defer.apply_used(
@@ -314,7 +325,7 @@ async fn a_task_sessions_typed_turn_is_a_persons() {
     );
 }
 
-const DM_PERSON: [&str; 5] = ["commands", "files", "history", "reminders", "web"];
+const DM_PERSON: [&str; 4] = ["commands", "files", "reminders", "tools"];
 // 9908 and 7624 until 1.0.4: the tools note's line about the approve list
 // became one about the floor, four characters shorter (theseus-c4i8m).
 // 9906 and 7622 until theseus-wadu, which put the OS and architecture in
@@ -382,8 +393,12 @@ const DM_PERSON: [&str; 5] = ["commands", "files", "history", "reminders", "web"
 // raw search (issue 110, 2026-12-12): 82 more tokens in a DM (the history family's description and schema, which a DM
 // loads and the terminal defers; the card's few words). Measured on the M1 Max; no budget in `first_request.rs` is
 // touched.
-const DM_PERSON_TOKENS: u64 = 12243;
-const CLI_PERSON: [&str; 2] = ["commands", "files"];
+// And 12243 until issue 137: a fresh context loads the commands and the files (the looks too, on a daemon started
+// from a file, which this rig is not), the DM's standing history and web went, the menu names the rest in the tools
+// note, `tools_find` and `tools_describe` are offered, and this rig loads the reminders so its model can set a wake.
+// Measured on the M1 Max: the DM's and the terminal's are now the same request.
+const DM_PERSON_TOKENS: u64 = 11674;
+const CLI_PERSON: [&str; 4] = ["commands", "files", "reminders", "tools"];
 // And 7800 until the self card's look-before-asking sentence named `context_history` (issue 44): one
 // token more at the terminal, where the tool itself is deferred.
 // And 7801 until every request was the view's (issue 44): 931 more tokens, as in the DM. A guideline.
@@ -399,24 +414,28 @@ const CLI_PERSON: [&str; 2] = ["commands", "files"];
 // And 9455 until `[policy] allow_argv` was retired (issue 72, lane A): 11 fewer, as in the DM (8040 on lane A
 // alone, from 8051).
 // Measured by this test on the merge of the four (land train 2).
-const CLI_PERSON_TOKENS: u64 = 9438; // 9444 until the memory page lost six tokens (issue 91)
+// And 9438 (9444 until the memory page lost six tokens, issue 91) until issue 137, as in the DM: the menu,
+// `tools_find`, `tools_describe`, and the reminders this rig loads. Measured on the M1 Max.
+const CLI_PERSON_TOKENS: u64 = 11674;
 
-/// The shipped default (theseus-6su0y), which the rigs above turn off: a person's turn in a
-/// private place carries the tasks family without asking for one, and that is the whole of what
-/// changed -- the rest of the request is what `DM_PERSON`/`CLI_PERSON` say, plus the tasks.
+/// The shipped default. Until issue 137 a person's turn in a private place carried the tasks family without
+/// asking for one (theseus-6su0y), which the rigs above turned off; since, `always_admitted_private` is empty, so
+/// the shipped default is the rigs': the request is what `DM_PERSON`/`CLI_PERSON` say, and no tasks joined. (The
+/// name is the test's from before.)
 #[tokio::test]
 async fn a_private_places_person_turn_carries_the_tasks_by_default() {
     for (place, was) in [(Some(DM), &DM_PERSON[..]), (None, &CLI_PERSON[..])] {
-        let r = rig_deferring(|_| {}, |_| Scripted::text("Hello."));
+        let r = rig_deferring(crate::tests_places::reminders_loaded, |_| {
+            Scripted::text("Hello.")
+        });
         let sid = session(&r.core, place);
         run(&r.core, &sid, Some("hello")).await;
         let (loaded, tokens, req) = first(&r);
         eprintln!("TABLE {place:?} person, default: {loaded:?} {tokens}");
-        assert!(!hidden(&req, "task_create"), "{loaded:?}");
+        assert!(hidden(&req, "task_create"), "{loaded:?}");
         let mut want: Vec<String> = was.iter().map(|s| s.to_string()).collect();
-        want.push("tasks".into());
         want.sort();
-        assert_eq!(loaded, want, "the tasks and nothing else joined");
+        assert_eq!(loaded, want, "nothing joined: no tasks");
     }
 }
 

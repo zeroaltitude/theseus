@@ -52,6 +52,7 @@ fn rig() -> Rig {
             // admits the tasks on every turn has nothing to drop. The rule being tested is still
             // the rule wherever that list is empty, and in every place that is not private.
             crate::tests_places::no_standing_admissions(c);
+            crate::tests_places::reminders_loaded(c);
             c.catalog.insert(
                 "claude-sonnet-5-5".into(),
                 CatalogRow {
@@ -105,7 +106,12 @@ async fn wake(r: &Rig, sid: &str) {
     .await;
 }
 
-/// Guard, not red-first: a family a wake loaded is dropped at the next person's turn.
+/// Guard, not red-first, until issue 137: a family a wake loaded was dropped at the next person's turn. Since, on a
+/// model without the provider's tool search (this rig's), a tool once in the request's list stays there for the
+/// session (the owner's "We never repeat a tool that the model already has seen": the list only grows, appended,
+/// so its cached prefix holds and no tool is sent twice), and a wake's tasks are such tools. With the provider's
+/// search the wake's tasks are still dropped (`tests_tasks_wake::a_persons_turn_after_a_wake_costs_what_it_always_did`):
+/// there the array never changes and the drop is a deferral. (The name is the test's from before.)
 #[tokio::test]
 async fn a_family_a_wake_loaded_is_still_dropped_at_the_next_persons_turn() {
     let r = rig();
@@ -113,7 +119,10 @@ async fn a_family_a_wake_loaded_is_still_dropped_at_the_next_persons_turn() {
     wake(&r, &sid).await;
     assert!(has(&r, "task_create"), "the wake's turn has the tasks");
     say(&r.core, &sid, "hello").await;
-    assert!(!has(&r, "task_create"), "a person's turn drops the wake's");
+    assert!(
+        has(&r, "task_create"),
+        "a person's turn keeps what the list already sent"
+    );
 }
 
 /// The row: a family the model found in a person's turn is kept at the next person's turn.
@@ -128,7 +137,8 @@ async fn a_family_tools_find_loaded_is_not_dropped_at_the_next_persons_turn() {
 }
 
 /// Both mechanisms in one session, on DIFFERENT families: the find's terminals stay through a wake
-/// and a person's turn, the wake's tasks go. This does NOT demonstrate the Find/wake distinction --
+/// and a person's turn, and since issue 137 the wake's tasks stay too on this rig (no tool search: a tool once in
+/// the list stays; see the test above). This does NOT demonstrate the Find/wake distinction --
 /// `Deferral::dropped` can only ever hold the tasks family, so the `term_open` assertion is outside
 /// its reach and would hold however the find were treated. The distinction test is the next one.
 #[tokio::test]
@@ -141,7 +151,10 @@ async fn a_finds_family_stays_and_a_wakes_goes_in_one_session() {
     assert!(has(&r, "task_create"), "the wake loaded the tasks");
     assert!(has(&r, "term_open"));
     say(&r.core, &sid, "hello").await;
-    assert!(!has(&r, "task_create"), "the wake's family is dropped");
+    assert!(
+        has(&r, "task_create"),
+        "the wake's family stays in the list"
+    );
     assert!(has(&r, "term_open"), "the find's family stays");
 }
 

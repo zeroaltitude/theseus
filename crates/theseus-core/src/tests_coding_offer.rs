@@ -83,8 +83,9 @@ fn first_request_tools(r: &Rig) -> String {
     serde_json::to_string(&next.compiled.request.tools).unwrap()
 }
 
-/// A fresh place is no coding place: no `code` tool is sent (each is deferred or left out),
-/// `tools_describe` is not offered and the note says nothing of brief, by either mechanism.
+/// A fresh place is no coding place: no `code` tool is sent (each is deferred or left out), and the note says
+/// nothing of brief, by either mechanism. `tools_describe` is offered (since issue 137 every place offers it: the
+/// menu says to name a tool to it), so its being there says nothing of a coding place.
 #[tokio::test]
 async fn a_fresh_place_is_not_offered_the_code_family() {
     for search in [true, false] {
@@ -100,7 +101,7 @@ async fn a_fresh_place_is_not_offered_the_code_family() {
                 offered(req)
             );
         }
-        assert!(tool(req, "tools_describe").is_none(), "{:?}", offered(req));
+        assert!(tool(req, "tools_describe").is_some(), "{:?}", offered(req));
         assert!(!system_text(req).contains("listed in brief"));
     }
 }
@@ -161,7 +162,8 @@ async fn an_edit_of_prose_makes_no_coding_place() {
     assert!(!coding(&r, &sid));
     let req = &r.requests()[2];
     assert!(!sent(req, "lsp_symbols"), "{:?}", offered(req));
-    assert!(tool(req, "tools_describe").is_none());
+    // Offered in every place since issue 137, coding or not.
+    assert!(tool(req, "tools_describe").is_some());
 }
 
 /// A coding place is by definition no first request: one session's edits leave the census's fresh
@@ -176,16 +178,18 @@ async fn a_coding_place_leaves_every_first_request_as_it_was() {
     turn(&r.core, &sid, &format!("EDIT {}", path.display())).await;
     assert!(coding(&r, &sid));
     assert_eq!(first_request_tools(&r), before);
-    assert!(!before.contains("tools_describe"));
+    // Offered in every first request since issue 137 (the menu names it), coding or not.
+    assert!(before.contains("tools_describe"));
     let fresh = session(&r.core, None);
     turn(&r.core, &fresh, "hello").await;
     let req = r.requests().pop().unwrap();
     assert!(!sent(&req, "lsp_symbols"), "{:?}", offered(&req));
-    assert!(tool(&req, "tools_describe").is_none());
+    assert!(tool(&req, "tools_describe").is_some());
 }
 
 /// A shared place is never a coding place, whatever its session did: the place rule offers it no
-/// `code` tool, and its catalog is the shared place's, with no `tools_describe`.
+/// `code` tool, and its catalog is the shared place's, with `tools_describe` (which every place offers since
+/// issue 137).
 #[tokio::test]
 async fn a_shared_place_is_never_a_coding_place() {
     let r = rig(false, |_| {});
@@ -203,7 +207,7 @@ async fn a_shared_place_is_never_a_coding_place() {
             .all(|n| !n.starts_with("lsp_") && !n.starts_with("code_")),
         "{names:?}"
     );
-    assert!(tool(req, "tools_describe").is_none(), "{names:?}");
+    assert!(tool(req, "tools_describe").is_some(), "{names:?}");
 }
 
 /// The place's ceiling chooses the tools first: a private place whose ceiling lists only files and

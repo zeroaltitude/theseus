@@ -468,6 +468,8 @@ async fn with_tools_deferred_the_census_is_the_request_a_turn_sends() {
     let dir = tempfile::tempdir().unwrap();
     let mut cfg = Config::example();
     cfg.tools.roots = vec![];
+    // The standing list is empty by default since issue 137; this is the mechanism, with the tasks on it.
+    cfg.tools.defer.always_admitted_private = vec!["tasks".into()];
     cfg.server.state_dir = dir.path().to_string_lossy().into_owned();
     let store = Store::open(&dir.path().join("store")).unwrap();
     let fake = Arc::new(FakeProvider::scripted(vec![Scripted::text("Aye.")]));

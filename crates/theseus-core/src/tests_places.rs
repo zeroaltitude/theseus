@@ -286,6 +286,13 @@ pub(crate) fn no_standing_admissions(c: &mut Config) {
     c.tools.defer.always_admitted_private = vec![];
 }
 
+/// The reminders loaded from a fresh context, for a scripted model that sets a wake with `wake_at` and never finds
+/// it first: since issue 137 a DM loads only the commands, the files and the looks, and names the reminders in the
+/// menu (Jev's picks, or the model's own `tools_find`, load them for a message that needs them).
+pub(crate) fn reminders_loaded(c: &mut Config) {
+    c.tools.defer.always_loaded.push("reminders".into());
+}
+
 /// `rig_scripted`, its tools deferred as a daemon's are (`tests_defer`).
 pub(crate) fn rig_deferring(
     tweak: impl FnOnce(&mut Config),

@@ -119,6 +119,9 @@ async fn admitted_at(pick: &str, label: &str) -> Value {
             c.context.files = vec![];
             c.routing.cold_switch_tokens = 1_000_000;
             c.tools.defer.judge_wait_ms = 2_000;
+            // Off by default since issue 137 (Jev picks tools, `tools.v1`); this rig admits by the families
+            // judgment, turned on.
+            c.tools.defer.judge_families = true;
             for model in ["claude-sonnet-5-5", "claude-opus-5-5"] {
                 c.catalog.entry(model.into()).or_default().tool_search = Some(false);
             }
@@ -231,6 +234,9 @@ async fn admitted_late(label: &str) -> (Value, Value) {
             c.context.files = vec![];
             c.routing.cold_switch_tokens = 1_000_000;
             c.tools.defer.judge_families = false;
+            // The standing tasks a private place admitted until issue 137: the room past the budget this test was
+            // measured in, where the ordinary ceiling refuses a named family the deep one admits.
+            c.tools.defer.always_admitted_private = vec!["tasks".into()];
             for model in ["claude-sonnet-5-5", "claude-opus-5-5"] {
                 c.catalog.entry(model.into()).or_default().tool_search = Some(false);
             }

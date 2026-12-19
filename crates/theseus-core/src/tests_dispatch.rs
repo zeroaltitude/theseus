@@ -90,14 +90,17 @@ async fn everyday_task_words_do_not_load_the_family() {
     }
 }
 
-/// The shipped default, which every test above turns off (theseus-6su0y): a private place admits
-/// the tasks family whatever the message says, so none of these words decides anything there.
+/// The shipped default. Until issue 137 a private place admitted the tasks family whatever the message said
+/// (theseus-6su0y), which every test above turns off; since, `always_admitted_private` is empty, so the shipped
+/// default is the words' rule alone: only a message that asks for a task loads them. (The name is the test's
+/// from before.)
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_private_place_admits_the_tasks_whatever_the_words_are() {
     for search in [true, false] {
         for message in ["good morning", "what tasks are open?", STEP_ONE] {
-            assert!(
+            assert_eq!(
                 loads_tasks_with(rig_with(search, |_| {}), message).await,
+                message == STEP_ONE,
                 "{message} ({search})"
             );
         }
@@ -106,5 +109,6 @@ async fn a_private_place_admits_the_tasks_whatever_the_words_are() {
 
 #[test]
 fn the_dm_defaults_still_defer_tasks() {
-    assert_eq!(PlaceKind::Dm.defaults(), ["history", "reminders", "web"]);
+    // Since issue 137 no place has a standing set: the DM defers the tasks, and the rest with them.
+    assert_eq!(PlaceKind::Dm.defaults(), &[] as &[&str]);
 }

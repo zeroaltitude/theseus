@@ -1,0 +1,10 @@
+{
+  "message": "Remind me at nine tomorrow to check the tide table.",
+  "tools": [
+    {"name": "wake_at", "does": "Set a reminder: wake this conversation at a time, with a note of what to do then."},
+    {"name": "wake_cancel", "does": "Cancel a reminder set earlier."},
+    {"name": "web_search", "does": "Search the web for pages about a question."},
+    {"name": "http_fetch", "does": "Fetch a web page or a file by its URL and read it."},
+    {"name": "task_create", "does": "Start a background task with a brief and a budget."}
+  ]
+}

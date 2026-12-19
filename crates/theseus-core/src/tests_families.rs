@@ -51,6 +51,8 @@ async fn one_families_judgment_per_prompt() {
             owner_shape(c, dir.path());
             // Waited for, not raced (theseus-powrh).
             c.tools.defer.judge_wait_ms = 2_000;
+            // Off by default since issue 137 (Jev picks tools, `tools.v1`); this is the judgment, turned on.
+            c.tools.defer.judge_families = true;
         },
         move |parts| {
             parts.cfg.tools.defer.enabled = true;

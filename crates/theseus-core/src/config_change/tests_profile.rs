@@ -366,7 +366,8 @@ async fn a_message_that_is_not_the_owners_own_input_holds_nothing() {
     assert!(r.rows("session.profile_set").is_empty());
 }
 
-/// What the family costs a request, deferred as it is: nothing, measured against the same daemon
+/// What the family costs a request, deferred as it is: nothing but its names in the tools note's menu (issue 137;
+/// until then nothing at all), measured against the same daemon
 /// without the two tools (the looks given to both, so their self card rule is in both) (a deferred tool is counted at a constant and the family's summary is read
 /// only in the answer to a search), and what loading it by default would add, which is more than
 /// the 400 under which the owner's rule would load it. A bound, not a budget.
@@ -404,7 +405,8 @@ fn the_profile_family_is_deferred_and_adds_nothing_to_a_request() {
         "MEASURED profile family: loads at {} tokens; deferred adds {dm_added} to a dm request, {cli_added} to a cli one",
         fam.tokens
     );
-    assert_eq!((dm_added, cli_added), (0, 0));
+    // The menu's `profile:` line, since issue 137 (the menu names every tool a place may use that is not loaded).
+    assert_eq!((dm_added, cli_added), (190, 190));
     assert!(fam.tokens > 400, "{}", fam.tokens);
 }
 

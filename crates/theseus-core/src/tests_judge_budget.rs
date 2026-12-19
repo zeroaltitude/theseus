@@ -246,6 +246,11 @@ const SHORT_DISPATCH: &[(&str, &str)] = &[
         "families.rs:live(Duration::from_secs(5))",
         "five-second detached recall-call window; the turn separately waits route_wait_ms",
     ),
+    (
+        "tool_picks.rs:live(Duration::from_secs(5))",
+        "five-second detached tool-picks window (issue 137); the turn separately waits the route's wait, or \
+         [routing] max_wait_ms from inbound",
+    ),
 ];
 
 /// Rust tokens keep comments and quoted examples out; groups handle multiline

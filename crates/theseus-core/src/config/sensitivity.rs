@@ -124,6 +124,9 @@ pub const ORDINARY_KEYS: &[&str] = &[
     "memory.recall_floor",
     // The memory feature's switch between its modes: no folder, secret or spend.
     "memory.mode",
+    // The least probability at which a tool Jev picked for a message loads (issue 137): a share, no folder, secret
+    // or spend.
+    "tools.defer.pick_floor",
 ];
 
 /// Why a key that holds an address is sensitive (`key_reason`).

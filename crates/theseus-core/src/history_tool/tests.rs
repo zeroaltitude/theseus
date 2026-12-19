@@ -518,8 +518,10 @@ fn the_tool_is_offered_in_company_and_loads_in_a_dm_and_a_channel() {
     let name = crate::view::history::HISTORY_TOOL;
     assert!(crate::places::offered(PlaceClass::Shared, name, &[]));
     assert_eq!(of_wire("context_history"), HISTORY);
+    // Since issue 137 no place loads it by default (no place has a standing set): it is named in the menu, and
+    // Jev's picks or the model's own `tools_find` load it. (The name is the test's from before.)
     for k in [PlaceKind::Dm, PlaceKind::Channel] {
-        assert!(k.defaults().contains(&HISTORY), "{}", k.as_str());
+        assert!(!k.defaults().contains(&HISTORY), "{}", k.as_str());
     }
 }
 

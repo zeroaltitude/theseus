@@ -60,7 +60,8 @@ fn sent(req: &ProviderRequest, name: &str) -> bool {
 }
 
 /// No terse group: the terminals stay deferred or left out as before, at full length where they
-/// go; `tools_describe` is not offered, and the note says nothing of brief. (The default request,
+/// go; `tools_describe` is offered (every place offers it since issue 137, terse group or none), and the note
+/// says nothing of brief. (The default request,
 /// byte for byte, is held by the goldens of `tests_private_view` and `tests_view_compile`, which
 /// this build leaves as they were.)
 #[tokio::test]
@@ -75,7 +76,7 @@ async fn without_a_terse_group_the_request_is_as_before() {
             "search {search}: {:?}",
             offered(req)
         );
-        assert!(tool(req, "tools_describe").is_none(), "{:?}", offered(req));
+        assert!(tool(req, "tools_describe").is_some(), "{:?}", offered(req));
         assert!(!system_text(req).contains("listed in brief"));
         if search {
             let full = tool(req, "term_open").unwrap();

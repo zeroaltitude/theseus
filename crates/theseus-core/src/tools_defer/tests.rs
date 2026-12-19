@@ -56,8 +56,9 @@ fn a_hidden_familys_tools_carry_defer_loading_and_the_search_tool_comes_first() 
             t["name"]
         );
     }
-    // Every tool is still declared: deferral drops nothing on this path.
-    assert_eq!(out.len(), catalog().len() + 1);
+    // Every tool is still declared: deferral drops nothing on this path. Beside the provider's search, `tools_find`
+    // is offered too since issue 137 (the harness's own pair of Jev's picks names it; the menu says to use it).
+    assert_eq!(out.len(), catalog().len() + 2);
 }
 
 #[test]
@@ -134,7 +135,8 @@ fn tools_find_is_not_in_the_catalog_and_its_definition_is_a_tool() {
     assert!(listed("fs.read"));
     let d = find_definition();
     assert_eq!(d["name"], FIND);
-    assert_eq!(d["input_schema"]["required"][0], "query");
+    // `names` (the menu's) or `query` (a few words), so neither is required (issue 137).
+    assert_eq!(d["input_schema"]["properties"]["query"]["type"], "string");
 }
 
 #[test]

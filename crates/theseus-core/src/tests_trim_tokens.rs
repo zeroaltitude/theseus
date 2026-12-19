@@ -14,6 +14,11 @@ use crate::{Config, Core};
 const OWNER_SHAPE: &str = include_str!("../fixtures/owner_shape.toml");
 
 fn rig_of(toml: &str) -> (Arc<Core>, tempfile::TempDir) {
+    rig_learning(toml, false)
+}
+
+/// [`rig_of`], with the ledger's learning on or off (`[tools.defer] learn`, off by default since issue 137).
+fn rig_learning(toml: &str, learn: bool) -> (Arc<Core>, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("work");
     std::fs::create_dir_all(&root).unwrap();
@@ -27,6 +32,7 @@ fn rig_of(toml: &str) -> (Arc<Core>, tempfile::TempDir) {
     let fake = Arc::new(FakeProvider::scripted(vec![]));
     let mut parts = crate::rpc::Parts::for_tests(cfg, fake, store);
     parts.cfg.tools.defer.enabled = true;
+    parts.cfg.tools.defer.learn = learn;
     (Core::build(parts).unwrap(), dir)
 }
 
@@ -51,7 +57,8 @@ fn first(core: &Core, place: &str) -> FirstRequest {
 /// 2026-11-22), and what was demoted is still one search away.
 #[test]
 fn the_owner_shaped_cli_with_learned_tasks_fits_8000() {
-    let (core, _dir) = rig_of(OWNER_SHAPE);
+    // The ledger's learning, off by default since issue 137, on: this is what it learned.
+    let (core, _dir) = rig_learning(OWNER_SHAPE, true);
     seed(&core, "cli", &["tasks", "aws"]);
     let req = first(&core, "cli");
     let max = guideline("cli").unwrap();
@@ -79,12 +86,14 @@ fn the_owner_shaped_cli_with_learned_tasks_fits_8000() {
 /// A place with room keeps what it learned: the demotion is for the budget, not for the family.
 #[test]
 fn a_learned_family_that_fits_stays_loaded() {
-    let (core, _dir) = rig_of(OWNER_SHAPE);
+    // The ledger's learning, off by default since issue 137, on: this is what it learned.
+    let (core, _dir) = rig_learning(OWNER_SHAPE, true);
     seed(&core, "dm", &["aws"]);
     assert!(first(&core, "dm").loaded.contains(&"aws_call".to_string()));
 }
 
-/// The DM keeps `wake_at` and defers the task tools; a channel keeps the families of both.
+/// The DM defers the task tools, and since issue 137 `wake_at` and the web too: no place has a standing set (a
+/// channel neither), and the menu names them. (The name is the test's from before.)
 #[test]
 fn the_dm_default_keeps_wake_at_and_defers_tasks() {
     use crate::tools_defer::PlaceKind;
@@ -92,7 +101,7 @@ fn the_dm_default_keeps_wake_at_and_defers_tasks() {
     let (core, _dir) = rig_of(&crate::tests_first_request::without_personas(OWNER_SHAPE));
     let dm = first(&core, "dm");
     for t in ["wake_at", "wake_move", "wake_cancel", "http_fetch"] {
-        assert!(dm.loaded.contains(&t.to_string()), "{t}");
+        assert!(!dm.loaded.contains(&t.to_string()), "{t}");
     }
     for t in [
         "task_create",
@@ -106,7 +115,7 @@ fn the_dm_default_keeps_wake_at_and_defers_tasks() {
     // A guideline with headroom: 10,500 and 4,000 more (the owner's word of 2026-11-22).
     assert!(dm.tokens < 14_500, "the DM reads {} tokens", dm.tokens);
     let channel = PlaceKind::Channel.defaults();
-    assert!(channel.contains(&"tasks") && channel.contains(&"reminders"));
+    assert!(!channel.contains(&"tasks") && !channel.contains(&"reminders"));
     assert!(!PlaceKind::Cli.defaults().contains(&"reminders"));
     assert!(!PlaceKind::Task.defaults().contains(&"reminders"));
 }

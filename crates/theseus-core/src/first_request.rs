@@ -119,8 +119,10 @@ impl crate::rpc::Core {
 /// The tools a place loads, each with the place kinds that load it and why.
 /// The reason is the evidence: where the ledger shows the use it says so;
 /// where it has not been read yet, it says that the entry is a committed
-/// default (`tools_defer::PlaceKind::defaults`, `[tools.defer] always_loaded`)
-/// the ledger's use column confirms or removes.
+/// default (`[tools.defer] always_loaded`) the ledger's use column confirms or
+/// removes. Since issue 137 no place has a standing set of its own
+/// (`tools_defer::PlaceKind::defaults` is empty): the commands, the files and the
+/// looks load from a fresh context, and every other tool is named in the menu.
 pub const ALWAYS_LOADED: &[(&str, &[&str], &str)] = &[
     (
         "fs_read",
@@ -187,51 +189,19 @@ pub const ALWAYS_LOADED: &[(&str, &[&str], &str)] = &[
          #230 (2026-12-05) (the ledger's `proc.run` asks held `sleep` among the plain reads); always_loaded by default",
     ),
     (
-        "context_history",
-        &["dm", "channel"],
-        "history: offered on every turn by the owner's design of 2026-11-21 (issue 44); a cli, task or headless \
-         first request has no room for it under its budget, so there it is deferred",
+        "look_theseus",
+        &["cli", "dm", "task", "headless"],
+        "look: the owner's word of 2026-12-19 (issue 137), a fresh context loads the commands, the files and the looks \
+         in full; the looks were used in 10% of 525 turns over 30 days, and misled a small model by name alone; \
+         always_loaded by default where the place rule offers them",
     ),
+    ("look_vault", &["cli", "dm", "task", "headless"], "look: always_loaded by default (issue 137)"),
+    ("look_work", &["cli", "dm", "task", "headless"], "look: always_loaded by default (issue 137)"),
     (
-        "term_open",
-        &["headless"],
-        "terminals: a committed default of headless runs (programs that want a screen)",
-    ),
-    ("term_send", &["headless"], "terminals: headless default"),
-    ("term_read", &["headless"], "terminals: headless default"),
-    ("term_close", &["headless"], "terminals: headless default"),
-    (
-        "task_create",
-        &["channel"],
-        "tasks: a committed default of channel (PlaceKind::defaults); the DM defers them (no call in 30 days)",
-    ),
-    ("task_update", &["channel"], "tasks: channel default"),
-    ("task_close", &["channel"], "tasks: channel default"),
-    ("task_claim", &["channel"], "tasks: channel default"),
-    ("task_split", &["channel"], "tasks: channel default"),
-    ("task_ask", &["channel"], "tasks: channel default"),
-    (
-        "wake_at",
-        &["dm", "channel"],
-        "reminders: a person's ask; dm and channel default",
-    ),
-    ("wake_move", &["dm"], "reminders: dm default"),
-    ("wake_cancel", &["dm"], "reminders: dm default"),
-    (
-        "web_search",
-        &["dm", "channel"],
-        "web: a committed default of dm (PlaceKind::defaults), offered where a search key is set; 5 calls in 30 days \
-         (install #30's census)",
-    ),
-    (
-        "http_fetch",
-        &["dm", "channel"],
-        "web: a committed default of dm (PlaceKind::defaults); a shared channel's public tool",
-    ),
-    (
-        "channel_post",
-        &["channel"],
-        "channels: a shared channel is offered the public tools alone, and none is deferred; a DM defers them",
+        "tools_describe",
+        &["cli", "dm", "task", "headless", "channel"],
+        "tools: how a tool named in the menu loads (issue 137): naming it to tools_describe (or tools_find) loads it for \
+         the conversation; every place that lists a menu offers it, a shared channel too",
     ),
 ];
 

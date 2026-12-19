@@ -139,7 +139,9 @@ fn waking(req: &ProviderRequest) -> Scripted {
 #[tokio::test]
 async fn a_self_turn_after_a_wake_does_not_drop_the_tasks() {
     for author in PIPELINE {
-        let r = rig_deferring(|_| {}, waking);
+        // The tasks this file is about are the ones a wake admits (a private place admits none on every turn since
+        // issue 137, so the shipped default and the rollback agree); the reminders load so the model sets its wake.
+        let r = rig_deferring(crate::tests_places::reminders_loaded, waking);
         let sid = session(&r.core, Some(DM));
         run(&r.core, &sid, Some("WAKE me"), "cli").await;
         r.until("the wake's turn", 30, |r| r.requests().len() >= 3)

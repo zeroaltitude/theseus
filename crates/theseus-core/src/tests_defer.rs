@@ -150,14 +150,15 @@ async fn a_hidden_familys_tools_carry_defer_loading_and_the_search_tool_is_there
             "{loaded}"
         );
     }
-    // The reminders, the terminals and the web are declared, deferred. (Not the tasks: a
-    // private place admits them on every turn, theseus-6su0y.)
+    // The reminders, the terminals and the web are declared, deferred (and since issue 137 the tasks too: no
+    // private place admits them on every turn any more).
     for hidden in ["wake_at", "term_open", "http_fetch"] {
         assert!(deferred(req, hidden), "{hidden}: {names:?}");
     }
     assert!(
-        tool(req, "tools_find").is_none(),
-        "the provider's search replaces tools_find"
+        tool(req, "tools_find").is_some(),
+        "beside the provider's search, tools_find is offered: the harness's own pair of Jev's picks names it, and \
+         the menu tells the model to name a tool to it (issue 137)"
     );
     // The manifest records what loaded, for the next append.
     let rec = r
@@ -261,7 +262,8 @@ fn seed_use(core: &Core, kind: &str, family: &str, turns: u32) {
 /// learned loads at the session's next turn, and a new conversation starts from the learned set.
 #[tokio::test]
 async fn the_loaded_set_holds_across_a_conversation_and_changes_where_it_recompiles() {
-    let r = rig();
+    // The ledger's learning is off by default since issue 137 (`learn`); this is the mechanism, turned on.
+    let r = rig_deferring(|c| c.tools.defer.learn = true, script);
     let sid = session(&r.core, None);
     say(&r.core, &sid, "hello").await;
     assert!(deferred(&r.requests()[0], "project_attach"));
@@ -282,7 +284,15 @@ async fn the_loaded_set_holds_across_a_conversation_and_changes_where_it_recompi
 
 #[tokio::test]
 async fn a_family_unused_for_the_hide_days_hides() {
-    let r = rig();
+    // The ledger's learning, and a private place's families admitted on every turn, are off by default since
+    // issue 137 (`learn`, `always_admitted_private = []`); this is the mechanism, with both turned on.
+    let r = rig_deferring(
+        |c| {
+            c.tools.defer.learn = true;
+            c.tools.defer.always_admitted_private = vec!["tasks".into()];
+        },
+        script,
+    );
     // The CLI has been watched for 30 days, 40 turns a day, using only files.
     let day = 86_400_000u64;
     let now = theseus_protocol::now_unix_ms();
@@ -322,7 +332,8 @@ async fn a_headless_daemon_uses_its_place_kinds_defaults() {
     let sid = session(&r.core, None);
     say(&r.core, &sid, "hello").await;
     let req = &r.requests()[0];
-    assert!(!deferred(req, "term_open"), "headless loads terminals");
+    // Since issue 137 no place has a standing set of its own: a headless run's terminals are in the menu.
+    assert!(deferred(req, "term_open"), "headless defers the terminals");
     assert!(
         deferred(req, "context_history"),
         "and leaves the history to the model's search"
@@ -337,7 +348,9 @@ async fn a_direct_message_loads_the_history_and_the_web_and_defers_the_terminals
     let sid = session(&r.core, Some("dm:271828182845904523"));
     say(&r.core, &sid, "hello").await;
     let req = &r.requests()[0];
-    assert!(!deferred(req, "context_history") && !deferred(req, "http_fetch"));
+    // Since issue 137 a DM's standing set (the history, the reminders, the web) is gone: they are in the menu, and
+    // Jev's picks load what a message needs.
+    assert!(deferred(req, "context_history") && deferred(req, "http_fetch"));
     assert!(deferred(req, "term_open"));
     assert_eq!(rows(&r.core, "tools.used")[0]["place"], "dm");
 }
@@ -501,8 +514,9 @@ async fn a_search_that_found_the_tool_lets_the_call_through_and_is_counted() {
 #[tokio::test]
 async fn the_ledgers_calls_promote_a_family_the_next_conversation_loads() {
     // The ledger shows projects called in most CLI turns: the selector
-    // loads it, without a hand-tuned list. (A search alone would not: theseus-buz3h.)
-    let r = rig();
+    // loads it, without a hand-tuned list. (A search alone would not: theseus-buz3h.) The ledger's learning is off
+    // by default since issue 137 (`learn`); this is the mechanism, turned on.
+    let r = rig_deferring(|c| c.tools.defer.learn = true, script);
     for i in 0..12u64 {
         r.core.runner.tools.defer.apply_used(
             theseus_protocol::now_unix_ms() - 3 * 86_400_000 + i,
@@ -1026,6 +1040,8 @@ async fn a_shell_look_answered_with_a_deferred_tool_can_call_it_in_the_same_turn
         let r = rig_deferring(
             |c| {
                 started_from_a_file(c);
+                // The looks load from a fresh context since issue 137; this is the path of a look that does not.
+                c.tools.defer.always_loaded = vec!["files".into(), "commands".into()];
                 if !search {
                     without_search(c);
                 }

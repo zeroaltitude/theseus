@@ -411,6 +411,9 @@ fn core_at(
     let mut cfg = Config::example();
     // These scripts call `task_create` in a DM, which defers the tasks by default (theseus-rwpbg.3).
     cfg.tools.defer.always_loaded.push("tasks".into());
+    // A shared channel's scripted wake and fetch (issue 137: no place loads the reminders or the web by default).
+    cfg.tools.defer.always_loaded.push("reminders".into());
+    cfg.tools.defer.always_loaded.push("web".into());
     cfg.discord.digest_at = vec![];
     cfg.discord.app_emojis = false;
     cfg.server.state_dir = dir.to_string_lossy().into_owned();
