@@ -28,11 +28,17 @@ struct Rig {
 }
 
 fn rig(fake: FakeConfig, tweak: &str) -> Rig {
+    rig_as("fake", fake, tweak)
+}
+
+/// The fake as the server `name`: as `rust-analyzer` it takes that preset's
+/// options (readiness is its status's `quiescent`).
+fn rig_as(name: &str, fake: FakeConfig, tweak: &str) -> Rig {
     let dir = tempfile::tempdir().unwrap();
     let work = project(dir.path());
     let mut cfg = Config::example();
     let extra: crate::config::LspConfig = toml::from_str(&format!(
-        "enabled = true\n{tweak}\n[servers.fake]\ncommand = [\"theseus-lsp-fake\"]\nextensions = [\"fake\"]\nroots = [\"fake.toml\"]\n"
+        "enabled = true\n{tweak}\n[servers.{name}]\ncommand = [\"theseus-lsp-fake\"]\nextensions = [\"fake\"]\nroots = [\"fake.toml\"]\nstart_on_edit = true\n"
     ))
     .unwrap();
     cfg.lsp = extra;
@@ -194,7 +200,11 @@ async fn a_loading_servers_answers_say_so() {
         load_ms: 600_000,
         ..FakeConfig::default()
     };
-    let r = rig(loading, "request_timeout_secs = 1\ncold_timeout_secs = 30");
+    let r = rig_as(
+        "rust-analyzer",
+        loading,
+        "request_timeout_secs = 1\ncold_timeout_secs = 30",
+    );
     let (_, meta) = r
         .call("lsp.hover", r.hover("a.fake", "total"))
         .await
@@ -204,7 +214,7 @@ async fn a_loading_servers_answers_say_so() {
         .attach("s1", "tu_1", "lsp.hover", true, &meta, &r.ctx())
         .await
         .expect("a loading note");
-    assert_eq!(a.text, format!("\nfake: {LOADING}"));
+    assert_eq!(a.text, format!("\nrust-analyzer: {LOADING}"));
     assert_eq!(a.meta["loading"], true);
     assert_eq!(LOADING, "index still loading: answers may be partial");
     let ready = rig(FakeConfig::default(), "");
@@ -234,7 +244,11 @@ async fn a_cold_servers_first_edit_says_it_is_starting_and_its_errors_follow() {
         load_ms: 2_500,
         ..FakeConfig::default()
     };
-    let r = rig(cold, "edit_wait_ms = 300\ncold_timeout_secs = 30");
+    let r = rig_as(
+        "rust-analyzer",
+        cold,
+        "edit_wait_ms = 300\ncold_timeout_secs = 30",
+    );
     let a = r.work.join("a.fake");
     std::fs::write(&a, "def total\nERROR new\n").unwrap();
     let first = r
@@ -244,7 +258,7 @@ async fn a_cold_servers_first_edit_says_it_is_starting_and_its_errors_follow() {
         .expect("never silently nothing");
     assert!(
         first.text.contains(&format!(
-            "pending: fake is starting ({LOADING}); its diagnostics"
+            "pending: rust-analyzer is starting ({LOADING}); its diagnostics"
         )),
         "{}",
         first.text
@@ -294,4 +308,55 @@ async fn a_warm_root_starts_its_server_and_a_self_tree_is_refused() {
     let up = board.up();
     assert_eq!(up.len(), 1);
     assert_eq!(up[0].root(), r.work);
+}
+
+/// An edit's block is a delta against the file's last (build 263, item 3):
+/// the first is a baseline; then only the new errors are listed, the fixed
+/// and the still present counted, lines moved by the edit.
+#[tokio::test]
+async fn an_edits_block_shows_what_changed_since_the_last() {
+    let r = rig(FakeConfig::default(), "");
+    let a = r.work.join("a.fake");
+    let (spec, root) = r.board.server_for(&a).unwrap();
+    r.board.live(&spec, &root).await.unwrap();
+    let edit = |text: &'static str| {
+        let (board, a) = (r.board.clone(), a.clone());
+        async move {
+            std::fs::write(&a, text).unwrap();
+            board
+                .after_edit("s1", "tu", std::slice::from_ref(&a))
+                .await
+                .expect("a block")
+        }
+    };
+    let planted = |t: &str| t.lines().filter(|l| l.contains("planted error")).count();
+    let first = edit("def total\nERROR one\nlet y\nERROR two\n").await;
+    assert!(first.text.contains("(fake): 2 errors"), "{}", first.text);
+    assert_eq!(planted(&first.text), 2, "{}", first.text);
+    assert!(first.text.contains("(a first block"), "{}", first.text);
+    let second = edit("new top\ndef total\nERROR one\nlet y\nERROR two\nERROR three\n").await;
+    assert!(
+        second
+            .text
+            .contains("(fake): 3 errors; 1 new, 2 still present"),
+        "{}",
+        second.text
+    );
+    assert_eq!(
+        planted(&second.text),
+        1,
+        "only the new one: {}",
+        second.text
+    );
+    assert_eq!(second.meta["files"][0]["new"], 1);
+    let third = edit("new top\ndef total\nlet y\nERROR two\nERROR three\n").await;
+    assert!(
+        third
+            .text
+            .contains("(fake): 2 errors; 1 fixed, 2 still present"),
+        "{}",
+        third.text
+    );
+    assert_eq!(planted(&third.text), 0, "{}", third.text);
+    assert!(!third.text.contains("first block"), "{}", third.text);
 }

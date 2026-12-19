@@ -138,7 +138,7 @@ fn own_cgroup(c: &Confine) -> OwnCgroup {
 /// The command, with what its child does before its exec: into its cgroup
 /// (`procs`), under the mask, back in `cwd` under the covers, the umask and
 /// the memory cap.
-fn command(
+pub(crate) fn command(
     argv: &[String],
     cwd: &Path,
     env: &[(String, String)],

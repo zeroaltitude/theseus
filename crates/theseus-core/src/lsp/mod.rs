@@ -35,6 +35,7 @@
 
 pub mod coding;
 pub mod confine;
+pub(crate) mod delta;
 pub(crate) mod edits;
 mod lifecycle;
 mod rename;
@@ -422,6 +423,8 @@ pub struct Board {
     renames: rename::Shows,
     /// Each session's edit diagnostics the bound beat (L3).
     pending: edits::Pendings,
+    /// Each file's last edit block, which the next one is a delta against.
+    diag_seen: delta::Seen,
     /// The daemon is stopping: nothing starts.
     stopping: AtomicBool,
     /// What the daemon's stop signalled, kept until the process ends, so no
@@ -477,6 +480,7 @@ impl Board {
             traced: Mutex::default(),
             renames: rename::Shows::default(),
             pending: edits::Pendings::default(),
+            diag_seen: delta::Seen::default(),
             stopping: AtomicBool::new(false),
             stopped: Mutex::default(),
         })

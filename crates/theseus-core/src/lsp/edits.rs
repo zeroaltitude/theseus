@@ -14,9 +14,14 @@
 //!   the gate ([`gate`]), as L2's starts are. `[lsp] edit_diagnostics = false`
 //!   turns the hook off.
 //! - **The block** follows the result's text: "Errors after this edit:",
-//!   each file's errors first, then its warnings, at most [`MAX_LINES`]
-//!   lines with a count of the rest, and the count of new errors the server
-//!   pushed for other files during the wait. A file the bound beat is said
+//!   and for each file what the edit changed (`delta`, build 263): its new
+//!   errors in full (at most `delta::MAX_NEW`, with a count of the rest), and
+//!   the fixed and still present as counts, matched against the file's last
+//!   block with lines moved by the edit; a file's first block shows its
+//!   errors, then its warnings, at most [`MAX_LINES`] lines with a count of
+//!   the rest, labelled a first block. Then the other files whose errors the
+//!   server pushed more of during the wait, named (at most five) with their
+//!   counts. A file the bound beat is said
 //!   to be pending: its wait goes on, and what it gets rides on the
 //!   session's next edit or `lsp.*` result ("Diagnostics that arrived since
 //!   an earlier edit:"), except an `lsp.diagnostics` result that lists the
@@ -381,7 +386,8 @@ impl Board {
             return None;
         }
         let heading = "Diagnostics that arrived since an earlier edit:";
-        Some(render(heading, &files, 0, Duration::ZERO, self.edit_wait).await)
+        let r = render(heading, &files, &[], Duration::ZERO, self.edit_wait);
+        Some(r.with(&self.diag_seen).await)
     }
 
     /// Keep a wait the bound beat for the session's next result.
@@ -576,41 +582,45 @@ impl Board {
         if files.is_empty() {
             return None;
         }
-        let mut others = 0;
+        let mut others = Vec::new();
         for (key, was, edited) in &before {
             if let Some(live) = self.up_for(key) {
-                others += new_errors(was, &live.client.pushed_errors(), &live.client, edited);
+                others.extend(new_errors(
+                    was,
+                    &live.client.pushed_errors(),
+                    &live.client,
+                    edited,
+                ));
                 live.edit_blocks.fetch_add(1, Ordering::SeqCst);
             }
         }
-        let wait = self.edit_wait;
-        Some(
-            render(
-                "Errors after this edit:",
-                &files,
-                others,
-                start.elapsed(),
-                wait,
-            )
-            .await,
-        )
+        let heading = "Errors after this edit:";
+        let r = render(heading, &files, &others, start.elapsed(), self.edit_wait);
+        Some(r.with(&self.diag_seen).await)
     }
 }
 
-/// The errors pushed for documents other than `edited` that were not there
-/// before: each document's rise in its count.
+/// The documents other than `edited` whose pushed errors rose since
+/// `before`: each, with its rise.
 fn new_errors(
     before: &BTreeMap<String, usize>,
     after: &BTreeMap<String, usize>,
     client: &theseus_lsp::Client,
     edited: &[PathBuf],
-) -> usize {
+) -> Vec<(PathBuf, usize)> {
     let edited: BTreeSet<String> = edited.iter().filter_map(|p| client.uri(p).ok()).collect();
     after
         .iter()
         .filter(|(u, _)| !edited.contains(*u))
-        .map(|(u, n)| n.saturating_sub(before.get(u).copied().unwrap_or(0)))
-        .sum()
+        .map(|(u, n)| (u, n.saturating_sub(before.get(u).copied().unwrap_or(0))))
+        .filter(|(_, n)| *n > 0)
+        .map(|(u, n)| {
+            (
+                theseus_lsp::uri::to_path(u).unwrap_or_else(|| PathBuf::from(u)),
+                n,
+            )
+        })
+        .collect()
 }
 
 fn freshness(got: &Got) -> &'static str {
@@ -636,106 +646,260 @@ fn shown(items: &[Diagnostic]) -> Vec<&Diagnostic> {
     errors.chain(items.iter().filter(warning)).collect()
 }
 
-/// The block, and `meta.lsp`.
-async fn render(
-    heading: &str,
-    files: &[File],
-    others: usize,
+/// A block to be rendered against the files' last blocks ([`Render::with`]).
+struct Render<'a> {
+    heading: &'a str,
+    files: &'a [File],
+    others: &'a [(PathBuf, usize)],
     waited: Duration,
     wait: Duration,
-) -> Attached {
-    let mut out = vec![String::new(), heading.to_string()];
-    let (mut lines, mut errors_all, mut errors_shown, mut warnings_all) = (0, 0, 0, 0);
-    let mut hidden = 0;
-    let mut each = Vec::new();
-    for f in files {
-        let (errors, warnings) = match &f.got {
-            Got::Diagnostics(d) => (
-                d.errors().count(),
-                d.items
-                    .iter()
-                    .filter(|x| x.severity == Some(theseus_lsp::types::Severity::WARNING))
-                    .count(),
-            ),
-            _ => (0, 0),
-        };
-        each.push(json!({
-            "path": f.path, "server": f.server, "freshness": freshness(&f.got),
-            "errors": errors, "warnings": warnings,
-        }));
-        let name = f.path.display();
-        match &f.got {
-            Got::Pending if f.cold => out.push(format!(
-                "{name}: pending: {} is starting ({}); its diagnostics for this file follow on \
-                 this session's next edit or lsp result",
-                f.server,
-                super::LOADING
-            )),
-            Got::Pending => out.push(format!(
-                "{name}: pending: {} had not answered for it within {} ms; what it reports \
-                 rides on this session's next edit or lsp result",
-                f.server,
-                wait.as_millis()
-            )),
-            Got::Failed(why) => out.push(format!("{name}: {} failed: {why}", f.server)),
-            Got::Diagnostics(d) => {
-                errors_all += errors;
-                warnings_all += warnings;
-                let stale = match (d.freshness, f.cold) {
-                    (Freshness::Stale, _) => " (stale: the server had not answered for this text)",
-                    (_, true) => " (index still loading: answers may be partial)",
-                    _ => "",
-                };
-                let mut head = match errors {
-                    0 => "no errors".to_string(),
-                    n => plural(n, "error", "errors"),
-                };
-                if warnings > 0 {
-                    head.push_str(&format!(", {}", plural(warnings, "warning", "warnings")));
-                }
-                out.push(format!("{name} ({}): {head}{stale}", f.server));
-                let text = lines_of(&f.path).await;
-                for item in shown(&d.items) {
-                    if lines >= MAX_LINES {
-                        hidden += 1;
-                        continue;
-                    }
-                    lines += 1;
-                    if item.is_error() {
-                        errors_shown += 1;
-                    }
-                    out.push(line(&f.path, item, &text));
-                }
+}
+
+fn render<'a>(
+    heading: &'a str,
+    files: &'a [File],
+    others: &'a [(PathBuf, usize)],
+    waited: Duration,
+    wait: Duration,
+) -> Render<'a> {
+    Render {
+        heading,
+        files,
+        others,
+        waited,
+        wait,
+    }
+}
+
+/// What the block says of one file, and counts for `meta.lsp`.
+#[derive(Default)]
+struct Told {
+    lines: Vec<String>,
+    shown: usize,
+    errors_shown: usize,
+    hidden: usize,
+    baseline: bool,
+    each: Value,
+}
+
+impl Render<'_> {
+    /// The block, and `meta.lsp`: each file's errors against its last block
+    /// in `seen` (`delta`), which then holds this one.
+    async fn with(self, seen: &super::delta::Seen) -> Attached {
+        let mut out = vec![String::new(), self.heading.to_string()];
+        let (mut errors_all, mut errors_shown, mut warnings_all) = (0, 0, 0);
+        let (mut lines, mut hidden, mut baseline) = (0, 0, false);
+        let mut each = Vec::new();
+        for f in self.files {
+            let t = self.file(f, seen, lines).await;
+            if let Got::Diagnostics(d) = &f.got {
+                errors_all += d.errors().count();
+                warnings_all += d.items.iter().filter(|x| is_warning(x)).count();
             }
+            out.extend(t.lines);
+            lines += t.shown;
+            errors_shown += t.errors_shown;
+            hidden += t.hidden;
+            baseline |= t.baseline;
+            each.push(t.each);
+        }
+        if hidden > 0 {
+            out.push(format!(
+                "…[{hidden} more not shown: lsp_diagnostics with a path lists a file's]"
+            ));
+        }
+        let others: usize = self.others.iter().map(|(_, n)| n).sum();
+        if others > 0 {
+            out.push(other_files(self.others, others));
+        }
+        if baseline {
+            out.push("(a first block: later edits show what changed)".into());
+        }
+        let first = self
+            .files
+            .first()
+            .map(|f| f.server.clone())
+            .unwrap_or_default();
+        let fresh: BTreeSet<&str> = self.files.iter().map(|f| freshness(&f.got)).collect();
+        let meta = json!({
+            "server": first,
+            "freshness": match fresh.len() { 1 => fresh.first().copied().unwrap_or(""), _ => "mixed" },
+            "errors": errors_all,
+            "errors_shown": errors_shown,
+            "warnings": warnings_all,
+            "other_errors": others,
+            "other_files": self.others.iter().take(MAX_OTHER_FILES)
+                .map(|(p, n)| json!({"path": p, "errors": n})).collect::<Vec<_>>(),
+            "waited_ms": self.waited.as_millis() as u64,
+            "files": each,
+        });
+        Attached {
+            text: out.join("\n"),
+            meta,
         }
     }
-    if hidden > 0 {
-        out.push(format!(
-            "…[{hidden} more not shown: lsp_diagnostics with a path lists a file's]"
+
+    /// One file's lines: pending, failed, its first block (every error then
+    /// warning, within the block's [`MAX_LINES`]), or what changed since its
+    /// last (the new errors, at most `delta::MAX_NEW`, and counts).
+    async fn file(&self, f: &File, seen: &super::delta::Seen, used: usize) -> Told {
+        let name = f.path.display();
+        let mut t = Told {
+            each: json!({"path": f.path, "server": f.server, "freshness": freshness(&f.got),
+                "errors": 0, "warnings": 0}),
+            ..Told::default()
+        };
+        let d = match &f.got {
+            Got::Pending if f.cold => {
+                t.lines.push(format!(
+                    "{name}: pending: {} is starting ({}); its diagnostics for this file follow on \
+                     this session's next edit or lsp result",
+                    f.server,
+                    super::LOADING
+                ));
+                return t;
+            }
+            Got::Pending => {
+                t.lines.push(format!(
+                    "{name}: pending: {} had not answered for it within {} ms; what it reports \
+                     rides on this session's next edit or lsp result",
+                    f.server,
+                    self.wait.as_millis()
+                ));
+                return t;
+            }
+            Got::Failed(why) => {
+                t.lines.push(format!("{name}: {} failed: {why}", f.server));
+                return t;
+            }
+            Got::Diagnostics(d) => d,
+        };
+        let (errors, warnings) = (
+            d.errors().count(),
+            d.items.iter().filter(|x| is_warning(x)).count(),
+        );
+        t.each["errors"] = json!(errors);
+        t.each["warnings"] = json!(warnings);
+        let note = match (d.freshness, f.cold) {
+            (Freshness::Stale, _) => " (stale: the server had not answered for this text)",
+            (_, true) => " (index still loading: answers may be partial)",
+            _ => "",
+        };
+        let mut head = match errors {
+            0 => "no errors".to_string(),
+            n => plural(n, "error", "errors"),
+        };
+        if warnings > 0 {
+            head.push_str(&format!(", {}", plural(warnings, "warning", "warnings")));
+        }
+        let text = lines_of(&f.path).await;
+        let before = seen.get(&f.path);
+        seen.put(
+            &f.path,
+            super::delta::Snapshot {
+                errors: d.errors().cloned().collect(),
+                lines: text.clone(),
+            },
+        );
+        let head = format!("{name} ({}): {head}", f.server);
+        match before {
+            None => first_block(&mut t, f, d, &text, used, &format!("{head}{note}")),
+            Some(before) => changed(&mut t, f, d, &text, &before, &head, note),
+        }
+        t
+    }
+}
+
+/// A file's first block: every error then warning, within the block's
+/// [`MAX_LINES`] (`used` already), labelled a baseline.
+fn first_block(
+    t: &mut Told,
+    f: &File,
+    d: &FileDiagnostics,
+    text: &[String],
+    used: usize,
+    head: &str,
+) {
+    t.baseline = d.errors().count() > 0;
+    t.each["baseline"] = json!(true);
+    t.lines.push(head.to_string());
+    for item in shown(&d.items) {
+        if used + t.shown >= MAX_LINES {
+            t.hidden += 1;
+            continue;
+        }
+        t.shown += 1;
+        t.errors_shown += usize::from(item.is_error());
+        t.lines.push(line(&f.path, item, text));
+    }
+}
+
+/// What changed since the file's last block: the counts on its line, then
+/// the new errors, at most `delta::MAX_NEW`.
+fn changed(
+    t: &mut Told,
+    f: &File,
+    d: &FileDiagnostics,
+    text: &[String],
+    before: &super::delta::Snapshot,
+    head: &str,
+    note: &str,
+) {
+    let delta = super::delta::delta(before, &d.items, text);
+    t.each["new"] = json!(delta.new.len());
+    t.each["fixed"] = json!(delta.fixed);
+    t.each["still"] = json!(delta.still);
+    let counts: Vec<String> = [
+        (delta.new.len(), "new"),
+        (delta.fixed, "fixed"),
+        (delta.still, "still present"),
+    ]
+    .into_iter()
+    .filter(|(n, _)| *n > 0)
+    .map(|(n, what)| format!("{n} {what}"))
+    .collect();
+    let counts = match counts.is_empty() {
+        true => String::new(),
+        false => format!("; {}", counts.join(", ")),
+    };
+    t.lines.push(format!("{head}{counts}{note}"));
+    for item in delta.new.iter().take(super::delta::MAX_NEW) {
+        t.shown += 1;
+        t.errors_shown += 1;
+        t.lines.push(line(&f.path, item, text));
+    }
+    if delta.new.len() > super::delta::MAX_NEW {
+        t.lines.push(format!(
+            "  …[{} more new errors not shown: lsp_diagnostics with its path lists them]",
+            delta.new.len() - super::delta::MAX_NEW
         ));
     }
-    if others > 0 {
-        out.push(format!(
-            "Other files: {others} new {} during this edit (lsp_diagnostics lists the open files').",
-            if others == 1 { "error" } else { "errors" }
-        ));
-    }
-    let first = files.first().map(|f| f.server.clone()).unwrap_or_default();
-    let fresh: BTreeSet<&str> = files.iter().map(|f| freshness(&f.got)).collect();
-    let meta = json!({
-        "server": first,
-        "freshness": match fresh.len() { 1 => fresh.first().copied().unwrap_or(""), _ => "mixed" },
-        "errors": errors_all,
-        "errors_shown": errors_shown,
-        "warnings": warnings_all,
-        "other_errors": others,
-        "waited_ms": waited.as_millis() as u64,
-        "files": each,
-    });
-    Attached {
-        text: out.join("\n"),
-        meta,
-    }
+}
+
+fn is_warning(d: &Diagnostic) -> bool {
+    d.severity == Some(theseus_lsp::types::Severity::WARNING)
+}
+
+/// The most other files a block names.
+const MAX_OTHER_FILES: usize = 5;
+
+/// "Other files: N new errors, in a (2), b (1)": the files named, at most
+/// [`MAX_OTHER_FILES`], with the count of the rest.
+fn other_files(others: &[(PathBuf, usize)], total: usize) -> String {
+    let named: Vec<String> = others
+        .iter()
+        .take(MAX_OTHER_FILES)
+        .map(|(p, n)| format!("{} ({n})", p.display()))
+        .collect();
+    let more = match others.len().saturating_sub(MAX_OTHER_FILES) {
+        0 => String::new(),
+        n => format!(", and {}", plural(n, "more file", "more files")),
+    };
+    format!(
+        "Other files: {total} new {} during this edit, in {}{more}.",
+        if total == 1 { "error" } else { "errors" },
+        named.join(", ")
+    )
 }
 
 /// `  path:line:col error [code]: message (source)`.
@@ -790,7 +954,11 @@ mod tests {
         }];
         let wait = Duration::from_millis(1500);
         let heading = "Errors after this edit:";
-        let a = render(heading, &files, 2, Duration::from_millis(3), wait).await;
+        let others = [(PathBuf::from("/w/b.py"), 2)];
+        let seen = crate::lsp::delta::Seen::default();
+        let a = render(heading, &files, &others, Duration::from_millis(3), wait)
+            .with(&seen)
+            .await;
         let lines: Vec<&str> = a.text.lines().collect();
         assert_eq!(lines[1], "Errors after this edit:");
         assert_eq!(lines[2], "/w/a.py (ty): 25 errors, 1 warning");

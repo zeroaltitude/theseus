@@ -66,6 +66,13 @@ pub const SELF_ROWS: &[SelfRowKind] = &[
               report, and what it cost.",
     },
     SelfRowKind {
+        name: "self.prechecked",
+        fields: &["item", "branch", "phase", "outcome", "ms"],
+        doc: "The pre-gate check of a self branch (build 263): fmt, then clippy over every \
+              target, in the builder's tree; `back` sent it to its builder with what it found, \
+              `clean` and `skipped` let it go to its gate.",
+    },
+    SelfRowKind {
         name: "self.review.verdict",
         fields: &["branch", "head", "reviewer", "verdict", "planted_revert"],
         doc: "An independent review's verdict on a branch, from a different session, with its \

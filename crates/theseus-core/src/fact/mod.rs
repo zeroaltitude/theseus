@@ -597,6 +597,7 @@ facts![
     rsi_mint::MintDeployed,
     rsi_mint::MintRetired,
     rsi_pr::SelfBranchBuilt<'static>,
+    rsi_pr::SelfPrechecked<'static>,
     rsi_exams::ExamCounted<'static>,
     rsi_exams::ExamRejected<'static>,
     rsi_exams::ExamPass,

@@ -316,6 +316,7 @@ ledger_kinds! {
     SelfBacklogRanked = "self.backlog.ranked",
     SelfBacklogStarted = "self.backlog.started",
     SelfBranchBuilt = "self.branch.built",
+    SelfPrechecked = "self.prechecked",
     SelfExamPass = "self.exam.pass",
     SelfGraduateProposed = "self.graduate.proposed",
     SelfMineRan = "self.mine.ran",

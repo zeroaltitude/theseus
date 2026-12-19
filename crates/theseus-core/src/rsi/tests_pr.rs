@@ -1322,6 +1322,7 @@ mod cut_by_stop;
 #[cfg(test)]
 mod deadline;
 mod formatted;
+mod gate_precheck;
 mod infra;
 
 /// The stop check of a self build's wait reads the kill switch...

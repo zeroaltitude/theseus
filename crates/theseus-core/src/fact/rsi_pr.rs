@@ -64,6 +64,36 @@ impl Fact for SelfBranchBuilt<'_> {
     }
 }
 
+/// The pre-gate check of a self branch (build 263, `rsi::precheck`): `back`
+/// (to its builder, with what it found), `clean`, or `skipped`.
+pub struct SelfPrechecked<'a> {
+    pub item: &'a str,
+    pub branch: &'a str,
+    /// `fmt`, `compile` or `clippy` for a check that sent it back.
+    pub phase: Option<&'a str>,
+    pub outcome: &'a str,
+    pub ms: u64,
+    /// What it found (capped), or why it was skipped.
+    pub why: &'a str,
+}
+
+impl Fact for SelfPrechecked<'_> {
+    const KIND: Option<LedgerKind> = Some(LedgerKind::SelfPrechecked);
+
+    fn row(&self) -> Value {
+        let what = match (self.outcome, self.phase) {
+            ("back", Some(p)) => format!(
+                "the pre-gate check sent {} back to its builder ({p})",
+                self.branch
+            ),
+            (o, _) => format!("the pre-gate check of {}: {o}", self.branch),
+        };
+        json!({"item": self.item, "branch": self.branch, "phase": self.phase,
+               "outcome": self.outcome, "ms": self.ms, "what": what, "why": self.why,
+               "numbers": {"ms": self.ms}, "undo": null})
+    }
+}
+
 fn upper(s: &str) -> String {
     let mut c = s.chars();
     c.next()

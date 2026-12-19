@@ -93,6 +93,9 @@ pub struct Board {
     /// launcher (`set_launched`); a daemon's never does (`Place::launcher`).
     #[cfg(test)]
     launched: std::sync::atomic::AtomicBool,
+    /// A test's switch (`set_prechecked`): its places' branches are checked before the gate.
+    #[cfg(test)]
+    prechecked: std::sync::atomic::AtomicBool,
     /// The lock on the self loop's trees, once this daemon holds it (issue 41, `trees_lock`): taken at the first
     /// place asked for, and asked again while another daemon holds it.
     trees_owner: Mutex<Option<super::trees_lock::TreesOwner>>,
@@ -266,6 +269,24 @@ impl Board {
     #[cfg(test)]
     pub fn set_env(&self, env: Vec<(std::ffi::OsString, std::ffi::OsString)>) {
         *self.env.lock().unwrap_or_else(PoisonError::into_inner) = env;
+    }
+
+    /// Whether a place's branch is checked before its gate (`precheck`): a daemon's place, which
+    /// launches; in a test, only where the test asks (`set_prechecked`).
+    pub(super) fn precheck_on(&self, place: &Place) -> bool {
+        #[cfg(test)]
+        {
+            let _ = place;
+            self.prechecked.load(std::sync::atomic::Ordering::Relaxed)
+        }
+        #[cfg(not(test))]
+        place.launcher.is_some()
+    }
+
+    #[cfg(test)]
+    pub fn set_prechecked(&self) {
+        self.prechecked
+            .store(true, std::sync::atomic::Ordering::Relaxed);
     }
 
     #[cfg(test)]
@@ -708,6 +729,9 @@ async fn attempt(
     if let Some(why) = stopped(core) {
         return halted(a, GATE, &why);
     }
+    if let Some(back) = prechecked(core, board, place, tc, a).await {
+        return back;
+    }
     // The gate, and a red in the change's own work once to a fixer (issue 36).
     let (run, commits) = match fixing::gated(core, board, place, tc, a, commits).await {
         Ok(r) => r,
@@ -775,6 +799,26 @@ async fn attempt(
         Err(_) => "The tree could not be closed.",
     });
     Ok(said(a, &after))
+}
+
+/// The gate's cheap reds (fmt, the test build, clippy) sent back to the builder before the gate
+/// (build 263: `precheck`), as the attempt's answer; none when the branch goes to its gate, which
+/// is unchanged.
+async fn prechecked(
+    core: &Arc<Core>,
+    board: &Board,
+    place: &Place,
+    tc: &TurnCtx<'_>,
+    a: &mut Attempt<'_>,
+) -> Option<Result<(String, Value), String>> {
+    if !board.precheck_on(place) {
+        return None;
+    }
+    let (item, branch) = (a.i.item.trim(), a.tree.branch.clone());
+    let back = super::precheck::before_gate(&core.tools, tc, item, &branch, &a.tree.dir).await?;
+    a.verdict = "prechecked";
+    let meta = json!({"tree": a.tree.dir, "branch": branch, "phase": "prechecked"});
+    Some(Ok((back, meta)))
 }
 
 /// What the attempt's commit leaves: its head (none when nothing was left to commit), the
@@ -1128,7 +1172,8 @@ fn said(a: &Attempt<'_>, after: &str) -> (String, Value) {
 
 /// Every attempt's one row.
 fn built(tc: &TurnCtx<'_>, a: &Attempt<'_>) {
-    if a.verdict == "empty" {
+    // No commit to gate, or sent back before its gate (`precheck`, its own row): no attempt.
+    if matches!(a.verdict, "empty" | "prechecked") {
         return;
     }
     let g = a.gate.as_ref();

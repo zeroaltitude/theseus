@@ -73,6 +73,7 @@ pub mod pause;
 pub mod pause_tool;
 pub mod pipeline;
 pub mod pr;
+pub mod precheck;
 pub mod reach;
 pub mod rerun;
 pub mod revert;

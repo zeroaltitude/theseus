@@ -1,0 +1,73 @@
+//! The pre-gate check (build 263, item 3) through the whole `self.propose_change` call: a
+//! branch whose tests do not compile, or that clippy warns about, goes back to its builder with
+//! what the check said, and never to its gate; no try is used. Fixed, it goes to its gate.
+
+use super::*;
+
+fn krate(tree: &std::path::Path, lib: &str) {
+    std::fs::create_dir_all(tree.join("src")).unwrap();
+    std::fs::write(
+        tree.join("Cargo.toml"),
+        "[package]\nname = \"mast\"\nversion = \"0.0.0\"\nedition = \"2021\"\n\n[workspace]\n",
+    )
+    .unwrap();
+    std::fs::write(tree.join("src/lib.rs"), lib).unwrap();
+}
+
+fn prechecked(r: &Rig) -> Vec<Value> {
+    r.core
+        .store
+        .ledger_tail::<crate::ledger::LedgerRow>(100_000)
+        .unwrap()
+        .into_iter()
+        .filter(|(_, row)| row.kind == "self.prechecked")
+        .map(|(_, row)| row.data)
+        .collect()
+}
+
+#[tokio::test]
+async fn a_cheap_red_goes_back_to_the_builder_and_never_to_the_gate() {
+    let r = rig(SelfMode::Act, None);
+    r.core.tools.self_pr.set_prechecked();
+    let sid = r.session("self");
+    let said = r.turn(&sid, WIRE, propose()).await;
+    assert!(said.contains("Tree open for trim-the-sails"), "{said}");
+    let tree =
+        r.f.place
+            .trees()
+            .canonicalize()
+            .unwrap()
+            .join("trim-the-sails");
+    krate(
+        &tree,
+        "pub fn sail(a: u32) -> u32 {\n    a + undefined_thing\n}\n",
+    );
+    let said = r.turn(&sid, WIRE, propose()).await;
+    assert!(
+        said.contains("Not gated yet") && said.contains("do not compile"),
+        "{said}"
+    );
+    assert!(
+        said.contains("E0425"),
+        "the compiler's words go back: {said}"
+    );
+    assert!(!said.contains("the gate is"), "never to the gate: {said}");
+    assert!(r.rows().is_empty(), "no attempt: {:?}", r.rows());
+    let p = prechecked(&r);
+    assert_eq!(
+        (&p[0]["outcome"], &p[0]["phase"]),
+        (&json!("back"), &json!("compile"))
+    );
+    krate(
+        &tree,
+        "pub fn sail(a: u32) -> u32 {\n    let b = a;\n    return b;\n}\n",
+    );
+    let said = r.turn(&sid, WIRE, propose()).await;
+    assert!(said.contains("clippy found warnings"), "{said}");
+    assert!(r.rows().is_empty());
+    krate(&tree, "pub fn sail(a: u32) -> u32 {\n    a\n}\n");
+    let said = r.turn(&sid, WIRE, propose()).await;
+    assert!(said.contains("the gate is green"), "{said}");
+    assert_eq!(r.rows().len(), 1, "one attempt, gated");
+    assert_eq!(prechecked(&r).last().unwrap()["outcome"], "clean");
+}
