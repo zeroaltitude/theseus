@@ -6,16 +6,17 @@ import type { Decode } from '@protocol'
 import { perSecond, rateWords, SPEED_MIN_TOKENS } from '../src/lib/speed.ts'
 import { summarize } from '../src/lib/summary.ts'
 
-const one = (output_tokens: number, decode_ms: number): Decode => ({ output_tokens, decode_ms, calls: 1 })
+/** One counted call: `output_tokens` written, `written_tokens` of them inside its `decode_ms` window. */
+const one = (output_tokens: number, decode_ms: number, written_tokens = output_tokens - 1): Decode => ({ output_tokens, decode_ms, calls: 1, written_tokens })
 
 test("one call's rate is its tokens after the first over its time after the first", () => {
-  assert.equal(perSecond(one(1900, 1000)), 1899)
-  assert.equal(rateWords(one(1900, 1000)), '1,899 tok/s')
+  assert.equal(perSecond(one(1900, 1000, 1881)), 1881)
+  assert.equal(rateWords(one(1900, 1000, 1881)), '1,881 tok/s')
 })
 
 test('many loops add their tokens and their decode times', () => {
-  assert.equal(perSecond({ output_tokens: 802, decode_ms: 4000, calls: 2 }), 200)
-  assert.equal(rateWords({ output_tokens: 802, decode_ms: 4000, calls: 2 }), '200 tok/s')
+  assert.equal(perSecond({ output_tokens: 802, decode_ms: 4000, calls: 2, written_tokens: 800 }), 200)
+  assert.equal(rateWords({ output_tokens: 802, decode_ms: 4000, calls: 2, written_tokens: 800 }), '200 tok/s')
 })
 
 test('a short reply, nothing counted or no figures say no rate', () => {
@@ -28,8 +29,30 @@ test('a short reply, nothing counted or no figures say no rate', () => {
 })
 
 test('a slow rate keeps a decimal and a fast one groups its thousands', () => {
-  assert.equal(rateWords(one(86, 10000)), '8.5 tok/s')
-  assert.equal(rateWords(one(25001, 10000)), '2,500 tok/s')
+  assert.equal(rateWords(one(86, 10000, 85)), '8.5 tok/s')
+  assert.equal(rateWords(one(25001, 10000, 25000)), '2,500 tok/s')
+})
+
+test('the cutoff is eight tokens (build 260): seven say no rate, eight do', () => {
+  assert.equal(SPEED_MIN_TOKENS, 8)
+  assert.equal(rateWords(one(7, 20, 6)), null)
+  assert.equal(rateWords(one(8, 20, 7)), '350 tok/s')
+})
+
+test('a tiny window says two significant figures, and one of 100 ms every figure', () => {
+  // The ledger's gpt-oss-120b reply: 38 tokens, a 13 ms window, 25 written inside it.
+  assert.equal(rateWords(one(38, 13, 25)), '1,900 tok/s')
+  assert.equal(rateWords(one(38, 13, 37)), '2,800 tok/s')
+  assert.equal(rateWords(one(9, 1, 8)), '8,000 tok/s')
+  assert.equal(rateWords(one(286, 100, 285)), '2,850 tok/s')
+  assert.equal(rateWords(one(86, 13, 85)), '6,500 tok/s')
+})
+
+test('a row from before the window (no written tokens, builds 257 to 259) says no rate', () => {
+  // The Claude turn of 2026-12-18 20:55 that read 12,606 tok/s: its window was one burst.
+  assert.equal(rateWords({ output_tokens: 897, decode_ms: 71, calls: 2 }), null)
+  // The same turn as build 260 counts it: the burst call left out, the other at Sonnet's speed.
+  assert.equal(rateWords({ output_tokens: 217, decode_ms: 1451, calls: 1, written_tokens: 217 }), '150 tok/s')
 })
 
 const row = (kind: string, data: Record<string, unknown>) =>

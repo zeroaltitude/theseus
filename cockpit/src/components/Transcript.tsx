@@ -14,7 +14,7 @@ import { cn, ms, stamp, tokens, usd } from '@/lib/format'
 import type { TurnRow } from '@/lib/derive'
 import { inspectCallHref, inspectMsgHref } from '@/lib/explorer'
 import { fallbackLine } from '@/lib/fallback'
-import { rateWords } from '@/lib/speed'
+import { TurnSpeed } from './turnSpeed'
 import { declinedNodes, heldNodes, nudgeLine, promiseLine, promiseShown } from '@/lib/nudge'
 import { chipEffort, chipHead, type TurnRouted } from '@/lib/route'
 import { byteWords, callSummary, diffLines, l1Words, looksLikeDiff, resultWords, wireToName } from '@/lib/toolwords'
@@ -139,8 +139,7 @@ export function Transcript({ nodes, turns, live, asking, tightened, scores, noti
                 <span className="num text-[11px] text-tool">{t.tool_calls ?? 0} tools</span>
                 <span className="num text-[11px] text-money">{usd(t.cost)}</span>
                 {t.usage && <TurnUsage u={t.usage} />}
-                {t.first_token_ms != null && <span className="num text-[11px] text-ink-faint" title="time to the first token">first token {ms(t.first_token_ms)}</span>}
-                {rateWords(t.decode) && <span className="num text-[11px] text-ink-faint" title="output tokens a second after the first token, the model's reasoning included">{rateWords(t.decode)}</span>}
+                <TurnSpeed t={t} />
                 {t.model && <span className="num text-[11px] text-ink-faint">{t.model}</span>}
                 {t.route && <TurnRoute r={t.route} />}
                 {t.stop && <span className="num text-[11px] text-ink-faint">{t.stop}</span>}
