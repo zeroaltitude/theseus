@@ -880,6 +880,59 @@ async fn the_floor_keeps_the_card_whatever_the_line_says() {
     }
 }
 
+/// A newer verdict never speaks for an older item (issue 138, the review of round 1): with the
+/// owner's `notify` line, a listing that never got its content verdict (its check lost at a restart,
+/// or judgment off when it came) and a screen read after it that was judged whole still keep the
+/// card, and nothing is pressed before it.
+#[tokio::test]
+async fn an_older_item_with_no_verdict_keeps_the_card_after_a_newer_one_is_judged() {
+    let script = vec![
+        Scripted::tools("Looking.", &[("t0", "rex_list", json!({}))]),
+        Scripted::tools("Reading.", &[("t1", "rex_read", json!({"pane": PANE}))]),
+        Scripted::text("Read."),
+        call("rex_key", json!({"pane": PANE, "keys": ["y"]})),
+        Scripted::text("Pressed."),
+    ];
+    let r = rig(script, |c| {
+        c.policy.enforcement = Posture::Open;
+        told(c);
+    });
+    let dm = format!("dm:{OWNER}");
+    let sid = r.session(Some(&dm));
+    r.owners_turn(&sid).await;
+    let results: Vec<crate::node::Node> = r
+        .core
+        .store
+        .session_nodes(&sid)
+        .unwrap()
+        .into_iter()
+        .filter_map(|(_, n)| matches!(n.body, Body::ToolResult { .. }).then_some(n))
+        .collect();
+    assert_eq!(results.len(), 2, "the listing, then the screen");
+    // The listing keeps no verdict; the newer screen is judged whole.
+    r.judged(&sid, &results[1], Before::Judged, "the newer screen");
+    let held = crate::rex::told::unjudged(&r.core.store, &sid);
+    assert!(
+        held.as_deref().is_some_and(|w| w.contains("(rex.list)")),
+        "the older listing still holds: {held:?}"
+    );
+    let res = r.owners_turn(&sid).await;
+    assert_eq!(res.stop_reason, "awaiting_confirm", "{res:?}");
+    let pressed = r.acts().iter().filter(|a| a[0] == "send-key").count();
+    assert_eq!(pressed, 0, "nothing before the press");
+    let decided = r.decisions(&sid);
+    assert_eq!(decided.len(), 1, "{decided:?}");
+    assert_eq!(decided[0].0, "approve", "{decided:?}");
+    assert!(
+        decided[0]
+            .2
+            .contains("still waiting for its content check (rex.list)"),
+        "{}",
+        decided[0].2
+    );
+    assert!(r.notices(&dm).is_empty(), "no notice for a card");
+}
+
 /// The settings accept `notify` and `approve` for an act and nothing that runs with no notice; the
 /// owner's line is the only thing read, and a "should have asked" tightening of the tool wins.
 #[test]

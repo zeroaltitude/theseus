@@ -21,10 +21,13 @@
 //!    an attempt to steer Theseus, and the owner has not removed the label;
 //! 2. the session holds outside text with no content verdict ([`unjudged`]): an item (a tool's
 //!    result, a page, a search, another person's message, a report: `content::item_text`, the owner's
-//!    own words left out) whose content ask failed, was refused, could not be built, was read only in
-//!    part, or ran in shadow, anywhere in the conversation; or one with no verdict yet that is newer
-//!    than the newest item that has one (queued, or being judged). An item with no record that is
-//!    older than a verdict is one from before items kept their verdicts (issue 44), and passes;
+//!    own words left out), anywhere in the conversation, whose content ask failed, was refused, could
+//!    not be built, was read only in part, or ran in shadow; or that has no verdict at all, whatever
+//!    newer items say: queued or being judged, a check a restart lost (the judge's queue is in memory,
+//!    and nothing asks again for an item it dropped), one that arrived while content judgment was off,
+//!    or one from before items kept their verdicts (issue 44). A newer verdict never speaks for an
+//!    older item (the review of round 1): such a conversation asks for every act, and a new one is
+//!    clean;
 //! 3. the notice could not show all of it in one message ([`NOTICE_UNITS`]): the card shows long
 //!    words whole, in parts, and a notice does not.
 //!
@@ -111,13 +114,12 @@ fn owners_own(store: &Store, n: &crate::stub::Stub, rec: Option<&ItemLabels>) ->
 }
 
 /// Why the session's outside text is not all judged, or none (the floor's second condition). Read
-/// from the newest node back: a failed ask anywhere holds; an item with no verdict holds when no
-/// newer item has one. A history that cannot be read holds.
+/// from the newest node back: every outside item must have a whole verdict; a failed ask, or no
+/// verdict at all, anywhere holds, whatever newer items say. A history that cannot be read holds.
 pub fn unjudged(store: &Store, session: &str) -> Option<String> {
     let Ok(nodes) = store.transcript(session) else {
         return Some("this conversation's history could not be read".into());
     };
-    let mut judged_after = false;
     for (_, n) in nodes.iter().rev() {
         if !matches!(
             n.kind,
@@ -140,20 +142,21 @@ pub fn unjudged(store: &Store, session: &str) -> Option<String> {
             (None, _) => "a message".to_string(),
         };
         match verdict(rec.as_ref()) {
-            Verdict::Judged => judged_after = true,
+            Verdict::Judged => {}
             Verdict::Failed(why) => {
                 return Some(format!(
                     "this conversation holds outside text that was never judged whole ({}: {why})",
                     super::one_line(&what, 80)
                 ))
             }
-            Verdict::Waiting if !judged_after => {
+            // No verdict, newer ones or not: queued, lost at a restart, or never asked.
+            Verdict::Waiting => {
                 return Some(format!(
-                    "this conversation holds outside text still waiting for its content check ({})",
+                    "this conversation holds outside text still waiting for its content check ({}), or one \
+                     whose check was lost or never asked: no newer verdict speaks for it",
                     super::one_line(&what, 80)
                 ))
             }
-            Verdict::Waiting => {}
         }
     }
     None

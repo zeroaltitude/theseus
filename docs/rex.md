@@ -141,12 +141,15 @@ So the default is the card on every call. If you want an act to run without the 
   2. the conversation holds **outside text with no content verdict**: a tool's result, a page, a search,
      another person's message or a report (never your own words, never Theseus's replies) whose content check
      failed, was refused (the day's judge budget), could not be built, read the text only in part (too long),
-     or ran in shadow, anywhere in the conversation; or one with no verdict yet (still queued or being
-     judged) that is newer than the newest item that has one. So an act right after `rex_read` or `rex_list`
-     usually asks until Jev's verdict on that screen lands; and a conversation where a check ever failed keeps
-     asking (start a new one for told acts). With content judgment off, or no judge, new outside text never
-     gets a verdict, so an act after it always asks. An item from before items kept their verdicts (issue 44)
-     that an older verdict follows does not hold it;
+     or ran in shadow; or that has **no verdict at all**, whatever newer items say: still queued or being
+     judged, a check a restart lost, text that arrived while content judgment was off (or with no judge), or
+     text from before items kept their verdicts (issue 44). A newer verdict never speaks for an older item.
+     So an act right after `rex_read` or `rex_list` usually asks until Jev's verdict on that screen lands. A
+     conversation that holds outside text from before verdicts were recorded, or any item whose check was lost,
+     asks for **every** act, for good: nothing asks Jev again about an item it never answered (its queue is
+     in memory, a restart drops it, and no sweep re-offers unjudged items), so such a conversation never clears
+     itself. Start a new conversation for told acts: a new one is clean. The same holds for a conversation where
+     a check ever failed;
   3. the notice would not fit one message (1,900 characters as Discord counts them): the card shows long
      words whole, in parts.
 
