@@ -239,6 +239,8 @@ impl ToolRuntime {
         let settled = by_cancel.is_none().then_some(status);
         self.lsp_onto(tc, &call.id, tool.name(), settled, &mut text, &mut meta)
             .await;
+        // Which server answered a code tool, its version, root and freshness (issue 136, item 7).
+        self.lsp_stamp(tool.name(), &call.input, &mut meta);
         // A grep's rows with their symbols, where a server is ready (issue 136).
         self.grep_symbols(tc, call, tool.name(), settled, &mut text, &mut meta)
             .await;

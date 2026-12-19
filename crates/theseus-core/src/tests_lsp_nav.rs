@@ -250,3 +250,69 @@ async fn many_calls_come_in_pages() {
         "{second}"
     );
 }
+
+/// Every `lsp.*` and `code.*` result's meta says what answered (item 7): the board's name for
+/// the server, its own name and version, the root, its index ready, and the file's diagnostics
+/// freshness; an applied rename's, by the file it wrote.
+#[tokio::test]
+async fn every_result_says_its_server_version_root_and_freshness() {
+    use crate::provider::Scripted;
+    use crate::tests_lsp_edits::{result_of, session, turn};
+    let script = vec![
+        Scripted::tools(
+            "Looking.",
+            &[
+                (
+                    "h1",
+                    "lsp_hover",
+                    json!({"path": "a.fake", "line": 1, "symbol": "total"}),
+                ),
+                ("s1", "lsp_symbols", json!({"path": "a.fake"})),
+            ],
+        ),
+        Scripted::text("Done."),
+    ];
+    let r = rig(script, FakeConfig::default(), |c, _| {
+        c.tools.defer.enabled = false
+    });
+    let sid = session(&r.core, None);
+    turn(&r.core, &sid, "look").await;
+    for id in ["h1", "s1"] {
+        let (_, meta) = result_of(&r.core, &sid, id);
+        let s = &meta["server_state"];
+        assert_eq!(s["server"], "fake", "{id}: {meta}");
+        assert_eq!(s["name"], "theseus-lsp-fake", "{id}: {meta}");
+        assert_eq!(s["version"], "1", "{id}: {meta}");
+        assert_eq!(s["root"], json!(r.work), "{id}: {meta}");
+        assert_eq!(s["index"], "ready", "{id}: {meta}");
+        let d = s["diagnostics"].as_str().unwrap();
+        assert!(["fresh", "stale", "none"].contains(&d), "{id}: {meta}");
+    }
+    // A call outside a turn, by the board's own stamp: an applied rename names no path, so its
+    // state is found by the file it wrote; a file no server is up for says so.
+    let (_, meta) = call_in(&r, "s1", "lsp.rename.plan", plan(&r, 2, "total", "sum"))
+        .await
+        .unwrap();
+    let (_, wrote) = call_in(&r, "s1", "lsp.rename", json!({"digest": meta["digest"]}))
+        .await
+        .unwrap();
+    let board = r.core.tools.lsp.as_ref().unwrap();
+    let s = board
+        .state_of(
+            &json!({"digest": meta["digest"]}),
+            &wrote,
+            &r.core.tools.ctx,
+        )
+        .unwrap();
+    assert_eq!(
+        (&s["server"], &s["index"]),
+        (&json!("fake"), &json!("ready")),
+        "{s}"
+    );
+    let sub = r.work.join("sub/c.fake");
+    let s = board
+        .state_of(&json!({"path": sub}), &json!({}), &r.core.tools.ctx)
+        .unwrap();
+    assert_eq!(s["index"], "not started", "{s}");
+    assert_eq!(s["version"], Value::Null);
+}

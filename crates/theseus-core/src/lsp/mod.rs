@@ -42,6 +42,7 @@ pub(crate) mod delta;
 pub(crate) mod edits;
 mod grep_symbols;
 mod lifecycle;
+mod meta;
 mod refs_group;
 mod rename;
 mod resolve;
