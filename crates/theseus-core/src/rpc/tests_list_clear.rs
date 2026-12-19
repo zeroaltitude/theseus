@@ -258,7 +258,7 @@ async fn unclear_brings_a_row_back() {
 #[tokio::test]
 async fn a_failure_must_be_dismissed_first_and_refusals_write_nothing() {
     let r = rig_with_a_task();
-    let (_, _, task) = ended_task(&r, "START: FAIL this, please").await;
+    let (_, _, task) = ended_task(&r, "START: FAIL, run this as a background task, please").await;
     assert_eq!(task.state, ExecState::Failed);
     let before = theseus_store::frames_written_here();
     let out = r
