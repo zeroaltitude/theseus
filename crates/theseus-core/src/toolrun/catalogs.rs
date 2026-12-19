@@ -17,6 +17,7 @@ use crate::flow;
 use crate::mcp::McpTool;
 use crate::places::PlaceClass;
 use crate::tool_set::Tools;
+use crate::tools_defer::terse::Terse;
 
 /// The catalogs kept: a private place, a shared one, and the few that have a ceiling.
 const KEPT: usize = 8;
@@ -50,14 +51,22 @@ impl Key {
     }
 }
 
-/// The catalogs a runtime has made, newest last.
+/// The catalogs a runtime has made, newest last, and the groups each lists in brief (`[tools] terse`, issue 135).
 #[derive(Default)]
 pub struct Catalogs {
     kept: Mutex<Vec<(Key, Tools)>>,
     built: AtomicU64,
+    terse: Terse,
 }
 
 impl Catalogs {
+    pub fn with(terse: Terse) -> Self {
+        Self {
+            terse,
+            ..Self::default()
+        }
+    }
+
     /// How many catalogs this runtime has made (a test's count: a plain turn makes none that exists already).
     pub fn built(&self) -> u64 {
         self.built.load(Ordering::Relaxed)
@@ -80,7 +89,7 @@ impl ToolRuntime {
         let mut defs = self.built_for(place, &key);
         // The groups listed in brief (issue 135): cut once here, so every path offers the same bytes. `tools_describe`
         // is offered where a tool is in brief, and nowhere else: with no terse group a place's catalog is what it was.
-        self.terse.apply(&mut defs, |wire| {
+        self.catalogs.terse.apply(&mut defs, |wire| {
             (self.registry.by_wire(wire).map(|t| t.name().to_string())).or_else(|| {
                 key.mcp
                     .iter()
@@ -88,7 +97,7 @@ impl ToolRuntime {
                     .map(|t| t.canonical.clone())
             })
         });
-        if !self.terse.any(&defs) {
+        if !self.catalogs.terse.any(&defs) {
             defs.retain(|d| d["name"] != crate::tools_defer::describe::WIRE);
         }
         let tools = Tools::from(defs);
@@ -124,7 +133,9 @@ impl ToolRuntime {
     /// An MCP tool's whole definition for what a request sent for it in brief (issue 135): a provider's 400 is about
     /// the tool the catalog offers when its definition, cut, is what was sent. `None` for anything else.
     pub(crate) fn whole_of_brief(&self, sent: &Value) -> Option<Value> {
-        let wire = sent["name"].as_str().filter(|w| self.terse.has(w))?;
+        let wire = sent["name"]
+            .as_str()
+            .filter(|w| self.catalogs.terse.has(w))?;
         let all = self.mcp.all();
         let t = all.iter().find(|t| t.wire == wire)?;
         let whole = json!({
@@ -132,17 +143,23 @@ impl ToolRuntime {
             "description": t.description,
             "input_schema": Tool::input_schema(t.as_ref()),
         });
-        self.terse
+        self.catalogs
+            .terse
             .sent_as(sent, &whole, Some(&t.canonical))
             .then_some(whole)
     }
 
+    /// `[tools] terse` and `shorts`: the groups listed in brief (issue 135).
+    pub fn terse(&self) -> &Terse {
+        &self.catalogs.terse
+    }
+
     /// The tools note's sentence on the tools in brief, when this place's catalog lists one.
     pub(super) fn terse_note(&self, place: PlaceView) -> &'static str {
-        if self.terse.families().is_empty() {
+        if self.catalogs.terse.families().is_empty() {
             return "";
         }
-        self.terse.note(&self.definitions_for(place))
+        self.catalogs.terse.note(&self.definitions_for(place))
     }
 
     fn key_of(&self, place: PlaceView) -> Key {

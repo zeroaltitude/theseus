@@ -152,7 +152,7 @@ impl TurnRunner {
             let skip = !family::hideable(&fam)
                 || fam == PLAN_FAMILY
                 || cfg.always_loaded.contains(&fam)
-                || self.tools.terse.families().contains(&fam)
+                || self.tools.terse().families().contains(&fam)
                 || kind.defaults().contains(&fam.as_str());
             if skip {
                 continue;

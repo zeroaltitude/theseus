@@ -120,7 +120,7 @@ impl crate::rpc::Core {
                     .map(|(f, tools)| {
                         let why = sel.families.get(f);
                         // A group listed in brief (issue 135) is always sent, cut.
-                        let brief = self.runner.tools.terse.families().contains(f);
+                        let brief = self.runner.tools.terse().families().contains(f);
                         DeferFamily {
                             family: f.clone(),
                             summary: family::summary(f).unwrap_or_default(),

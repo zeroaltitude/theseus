@@ -216,6 +216,12 @@ pub fn listed(canonical: &str) -> bool {
     canonical != "tools.find"
 }
 
+/// Register `tools_find` and `tools_describe` (issue 135).
+pub fn register(r: &mut theseus_tools::Registry) {
+    r.register(std::sync::Arc::new(find::FindTool));
+    r.register(std::sync::Arc::new(describe::DescribeTool));
+}
+
 /// `tools_find`'s definition, as it goes out.
 pub fn find_definition() -> Value {
     use theseus_tools::Tool;

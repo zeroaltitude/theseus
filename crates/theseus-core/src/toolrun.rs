@@ -365,8 +365,6 @@ pub struct ToolRuntime {
     /// `[places] public_paths`, expanded and canonical: all a shared place's
     /// file tools reach (the place rule, theseus-nbsh).
     pub public_roots: Vec<PathBuf>,
-    /// `[tools] terse` and `shorts`: the groups listed in brief (issue 135).
-    pub terse: crate::tools_defer::terse::Terse,
     /// The jobs turns wait on (Tier 7.1): the drain leaves each one's
     /// completion to its turn, and wakes it.
     pub job_waits: Arc<JobWaits>,
@@ -656,7 +654,6 @@ impl ToolRuntime {
             sandbox: Arc::new(Sandbox::new(&Default::default(), &[], &[])),
             stops: Default::default(),
             public_roots: Vec::new(),
-            terse: Default::default(),
             job_waits: Arc::default(),
             reads: Arc::default(),
             outputs: crate::outputs::Outputs::off(),
@@ -2310,8 +2307,7 @@ pub fn build_runtime(
         crate::rsi::evidence::register(cfg, &mut r);
         crate::rsi::backlog::tool::register(cfg, &mut r);
         crate::rsi::pause_tool::register(cfg, &mut r);
-        r.register(Arc::new(crate::tools_defer::find::FindTool));
-        r.register(Arc::new(crate::tools_defer::describe::DescribeTool));
+        crate::tools_defer::register(&mut r);
         r
     } else {
         Registry::new()
@@ -2364,7 +2360,7 @@ pub fn build_runtime(
     let config_change = crate::config_change::Where::new(cfg.config_file.clone(), state.clone());
     let root_install = crate::rsi::join::root_install::Board::new(state.clone());
     Ok(ToolRuntime {
-        catalogs: Default::default(),
+        catalogs: catalogs::Catalogs::with(crate::tools_defer::terse::Terse::of(&cfg.tools)),
         registry,
         policy: ToolPolicy {
             roots: roots.clone(),
@@ -2444,7 +2440,6 @@ pub fn build_runtime(
         sandbox,
         stops: Default::default(),
         public_roots: crate::places::public_roots(cfg),
-        terse: crate::tools_defer::terse::Terse::of(&cfg.tools),
         job_waits: Arc::new(waits::JobWaits::steered(terms.steers.clone())),
         admission: crate::turn::admission::Admission::new(
             cfg.kernel.admission_ceiling,
