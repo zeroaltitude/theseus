@@ -1285,7 +1285,9 @@ impl Tool for Grep {
         let mut searcher = s.searcher();
         let mut ahead: Option<Vec<Option<Found>>> = None;
         // The rows shown, within the result's budget (issue 136).
+        // An explicit max_results is what the caller asked for: not held to the budget.
         let mut shown = crate::grep_budget::Shown::default();
+        shown.unbounded = a.max_results.is_some();
         let mut hits = 0usize;
         let mut files_hit: Vec<(String, usize)> = Vec::new();
         let mut scanned = 0usize;

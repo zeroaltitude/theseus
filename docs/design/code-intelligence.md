@@ -220,8 +220,9 @@ and each module's own.
   rows, within 2 s (past it, "at least"). Then `[narrow it: path=<the directory that holds most of
   them> (it holds n of the N); glob=*.<the commonest extension>; a more exact pattern (\bX\b for the
   whole word, or its definition's form, e.g. fn X)]`. **An explicit `max_results` keeps its meaning
-  and its words** (the search stops there and says more may match); when the budget cuts its rows, a
-  line after its own says so. Its schema and description are unchanged (the first request carries
+  and its words** (the search stops there and says more may match), and its rows are not held to the
+  budget: the caller asked for that many, and the runtime's own result cap (30,000 characters, head
+  and tail kept) still applies, as before this build. Its schema and description are unchanged (the first request carries
   them). `meta` adds `shown_lines`, `budget_cut`, and, for a cut default search,
   `matching_lines_total`, `files_with_matches_total`, `total_complete`.
 - **`fs.grep`'s symbols** are added in the core's tool path after the tool runs

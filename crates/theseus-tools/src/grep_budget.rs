@@ -3,7 +3,9 @@
 //! `max_results` says its TRUE total of matching lines and files, counted to the end of its files
 //! (within [`COUNT_WITHIN`]; past it, "at least"), and how to narrow it: the directory that holds
 //! most of them, the extension most of them are in, a more exact pattern. An explicit
-//! `max_results` keeps its meaning: the search stops there and says that more may match.
+//! `max_results` keeps its meaning: the search stops there and says that more may match, and
+//! its rows are not held to the budget (the caller asked for that many; the runtime's own result
+//! cap still applies, as before the budget).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -29,6 +31,8 @@ pub(crate) struct Shown {
     pub files: usize,
     /// The budget cut the rows.
     pub cut: bool,
+    /// The rows are not held to the budget: the search named its own `max_results`.
+    pub unbounded: bool,
 }
 
 impl Shown {
@@ -44,7 +48,7 @@ impl Shown {
         let mut any = false;
         for l in lines {
             let n = l.chars().count() + 1;
-            if self.chars + n > BUDGET_CHARS {
+            if !self.unbounded && self.chars + n > BUDGET_CHARS {
                 self.cut = true;
                 break;
             }
@@ -383,19 +387,20 @@ mod tests {
             line.contains("cut at the result's budget of about 5,000 tokens]"),
             "{line}"
         );
-        // An explicit max_results: its own words, the budget said after them.
+        // An explicit max_results: every row it asked for, not held to the budget (the runtime's
+        // result cap still applies), and no total of the budget's.
         let out = crate::fs::Grep
             .run(
                 &serde_json::json!({"pattern": "wide", "max_results": 1000}),
                 &ctx,
             )
             .unwrap();
+        assert_eq!(out.text.matches(":wide ").count(), 150, "{}", out.text);
         assert!(
-            out.text.contains("[150 matching lines in 1 file; "),
+            out.text.chars().count() > BUDGET_CHARS,
             "{}",
-            out.text
+            out.text.len()
         );
-        assert!(out.text.contains("\n[shown: the first "), "{}", out.text);
         assert!(out.meta.get("matching_lines_total").is_none());
     }
 
