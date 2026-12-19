@@ -103,18 +103,24 @@ fn cleared(core: &Core, id: &str) -> bool {
     exec_view(core, id).cleared_at_ms.is_some()
 }
 
-/// A restarted daemon's core, over a copy of `c`'s store taken now.
+/// A restarted daemon's core, over a copy of `c`'s store taken now (copied
+/// here, with no child process).
 fn restarted(c: &Core) -> Arc<Core> {
-    let from = std::path::Path::new(&c.cfg.server.state_dir).join("store");
-    let to = std::path::Path::new(&c.cfg.server.state_dir).join("store-restarted");
-    let ok = std::process::Command::new("cp")
-        .arg("-r")
-        .arg(&from)
-        .arg(&to)
-        .status()
-        .unwrap()
-        .success();
-    assert!(ok, "copied the store");
+    fn copy(from: &std::path::Path, to: &std::path::Path) {
+        std::fs::create_dir_all(to).unwrap();
+        for e in std::fs::read_dir(from).unwrap() {
+            let e = e.unwrap();
+            let dest = to.join(e.file_name());
+            if e.file_type().unwrap().is_dir() {
+                copy(&e.path(), &dest);
+            } else {
+                std::fs::copy(e.path(), dest).unwrap();
+            }
+        }
+    }
+    let state = std::path::Path::new(&c.cfg.server.state_dir);
+    let to = state.join("store-restarted");
+    copy(&state.join("store"), &to);
     let store = crate::store::Store::open(&to).unwrap();
     let model = Arc::new(FakeProvider::default());
     Core::build(Parts::for_tests((*c.cfg).clone(), model, store)).unwrap()
