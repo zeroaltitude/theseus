@@ -1154,3 +1154,23 @@ fn short_secret_warning_is_the_last_health_line() {
         Some("  warning: not redacted at exits (shorter than eight bytes): pin")
     );
 }
+
+#[test]
+fn a_bindings_line_says_what_the_calendar_shows_of_work_and_its_trouble() {
+    let b = |work: Option<&str>, trouble: Option<&str>| theseus_protocol::BindingStatus {
+        kind: "discord".into(),
+        state: "ready".into(),
+        calendar_work: work.map(str::to_string),
+        calendar: trouble.map(str::to_string),
+        ..Default::default()
+    };
+    let line = |s| super::binding_line(&s);
+    assert!(line(b(Some("busy"), None)).ends_with(" · calendar: work: busy"));
+    assert!(line(b(Some("open"), None)).ends_with(" · calendar: work: open"));
+    assert!(
+        line(b(Some("open"), Some("waiting for room: the guild is full")))
+            .ends_with(" · calendar: work: open; waiting for room: the guild is full")
+    );
+    assert!(line(b(None, Some("stopped"))).ends_with(" · calendar: stopped"));
+    assert!(!line(b(None, None)).contains("calendar"));
+}

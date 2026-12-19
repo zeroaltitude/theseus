@@ -56,4 +56,10 @@ voice?: VoiceStatus,
  * pass stopped, or the items Discord refused, by operation, key and the
  * field it named. None once a pass writes all it meant to.
  */
-calendar?: string, };
+calendar?: string, 
+/**
+ * What the guild calendar shows of a Google event known to be work
+ * (`[discord.calendar] work`, issue 138): "busy" or "open". Set when
+ * the calendar starts; None while it is off.
+ */
+calendar_work?: string, };

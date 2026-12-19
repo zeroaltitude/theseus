@@ -650,6 +650,12 @@ pub struct BindingStatus {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub calendar: Option<String>,
+    /// What the guild calendar shows of a Google event known to be work
+    /// (`[discord.calendar] work`, issue 138): "busy" or "open". Set when
+    /// the calendar starts; None while it is off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub calendar_work: Option<String>,
 }
 
 /// A place Theseus lives in: a text channel or a DM, and the session behind it.

@@ -2028,10 +2028,18 @@ fn binding_line(b: &theseus_protocol::BindingStatus) -> String {
     ) + &places::places_by_guild(b)
         .map(|g| format!(" · {g}"))
         .unwrap_or_default()
-        + &b.calendar
-            .as_deref()
-            .map(|c| format!(" · calendar: {c}"))
-            .unwrap_or_default()
+        + &calendar_words(b)
+}
+
+/// The guild calendar on a binding's line: what a work event shows there
+/// (issue 138), while it runs, and its trouble while that lasts.
+fn calendar_words(b: &theseus_protocol::BindingStatus) -> String {
+    match (b.calendar_work.as_deref(), b.calendar.as_deref()) {
+        (Some(w), Some(c)) => format!(" · calendar: work: {w}; {c}"),
+        (Some(w), None) => format!(" · calendar: work: {w}"),
+        (None, Some(c)) => format!(" · calendar: {c}"),
+        (None, None) => String::new(),
+    }
 }
 
 /// The push (theseus-in3), as `theseus health` says it: `push: 2 watchers ·

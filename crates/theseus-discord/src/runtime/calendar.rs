@@ -56,7 +56,8 @@
 //!   (issue 138; the pass hands the setting to `Core::calendar_mirror`) a work
 //!   event shows as a personal one does, link and all; one marked private in
 //!   Google, a free/busy block, one the guard could not read and every event
-//!   of a calendar not read whole stay Busy.
+//!   of a calendar not read whole stay Busy. Health's binding line says which
+//!   (`calendar_work`, set when the calendar starts).
 //!   An edit follows at the next pass (one at least every
 //!   15 minutes while Google is mirrored), a cancelled or declined event's goes,
 //!   and when a calendar could not be read none of Google's is deleted. A
@@ -356,6 +357,9 @@ pub(super) fn ready(
         return tell("off: the bot's token is not ready".into());
     };
     let cx = cx.with_health(health);
+    // Health's binding line says what a work event shows (issue 138).
+    let work = c.work.word().to_string();
+    shared.board.update(|s| s.calendar_work = Some(work));
     let core = Arc::clone(&shared.core);
     let task = tokio::spawn(run(cx, pace));
     *slot = Some(Handle { task, core });
