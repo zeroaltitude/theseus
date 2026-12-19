@@ -426,9 +426,6 @@ pub fn one_line(s: &str, max: usize) -> String {
         space = false;
         out.push(c);
     }
-    let out = out.trim_end().to_string();
-    match out.chars().count() > max {
-        true => format!("{}…", out.chars().take(max).collect::<String>()),
-        false => out,
-    }
+    // Cut through `scrub::safe`, so a known value is kept whole or not at all and the scrub after finds it.
+    crate::scrub::safe::head_marked(out.trim_end(), max)
 }

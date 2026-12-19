@@ -81,7 +81,7 @@ them. They are deferred: ask for them in your own words, and `tools_find` loads 
 | tool | does | asks |
 |---|---|---|
 | `rex_list` | each session of a server, its panes with their labels and ids, and what each pane's program reports | as any read |
-| `rex_read` | a pane's screen: its last lines (60 by default, at most 400), cut to 32 KB, scrubbed, and marked outside text | as any read |
+| `rex_read` | a pane's screen: its last lines (60 by default, at most 400), cut to its newest 32,768 characters, scrubbed, and marked outside text | as any read |
 | `rex_open` | a new pane in a session (or a new session) running a command: `argv` (no shell) or `command` (a line in `sh`) | every call |
 | `rex_type` | text typed into a pane, and Enter after it with `enter` | every call |
 | `rex_key` | keys pressed in a pane, in Rex's syntax: `enter`, `escape`, `ctrl+c`, `up`, `y` | every call |

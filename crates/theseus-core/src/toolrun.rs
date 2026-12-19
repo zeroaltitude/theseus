@@ -1861,8 +1861,7 @@ impl ToolRuntime {
                     .await
             }
             Backend::Harness if crate::rex::is_tool(tool.name()) => {
-                self.run_rex(tc, correlation_id, tool.as_ref(), call, ran_at)
-                    .await
+                Box::pin(self.run_rex(tc, correlation_id, tool.as_ref(), call, ran_at)).await
             }
             Backend::Harness => self.run_harness(tc, correlation_id, tool.as_ref(), call, ran_at),
         }

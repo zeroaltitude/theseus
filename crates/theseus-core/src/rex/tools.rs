@@ -50,7 +50,7 @@ const ASKS: &str =
 /// What a read's lines default to, and the most it gives.
 pub const READ_LINES: usize = 60;
 pub const READ_MAX_LINES: usize = 400;
-/// The most bytes a read gives, after its lines are cut.
+/// The most characters a read gives, after its lines are cut (the newest part is kept).
 pub const READ_BYTES: usize = 32 * 1024;
 /// The most characters `rex.type` types in one call, and keys `rex.key` presses.
 pub const TYPE_CHARS: usize = 4000;
@@ -641,16 +641,9 @@ async fn read(board: &Board, rex: &Rex, i: &Input) -> Result<(String, Value), St
     let args = ["capture", "--block", pane, "--trim"].map(String::from);
     let (text, cut) = rex.run(&args).await?;
     let all: Vec<&str> = text.lines().collect();
-    let mut shown = all[all.len().saturating_sub(n)..].join("\n");
-    let mut bytes_cut = false;
-    if shown.len() > READ_BYTES {
-        let mut at = shown.len() - READ_BYTES;
-        while !shown.is_char_boundary(at) {
-            at += 1;
-        }
-        shown = shown[at..].to_string();
-        bytes_cut = true;
-    }
+    let lines = all[all.len().saturating_sub(n)..].join("\n");
+    // The newest part, cut through `scrub::safe` so a known value is kept whole or not at all.
+    let (shown, bytes_cut) = crate::scrub::safe::tail(&lines, READ_BYTES);
     let head = format!(
         "The screen of {} on Rex server {}, its last {} of {} lines{}:",
         pane_words(board, &rex.name, pane),
