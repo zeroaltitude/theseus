@@ -150,6 +150,60 @@ pub fn turn_rows(rows: &LedgerTailResult, turn: &str) -> Vec<Value> {
     of.into_iter().map(|e| e.data.clone()).collect()
 }
 
+/// Which tools a turn loaded, and why (issue 137), from its `tools.used` row's data: the groups loaded in full,
+/// each tool loaded one by one this turn with what loaded it (Jev's pick with its probability, or the model naming
+/// it to `tools_find` or `tools_describe`), the ones the conversation had loaded that way before, and the tools it
+/// called and described. None for a turn with no row.
+pub fn loaded_lines(row: Option<&Value>) -> Vec<String> {
+    let Some(row) = row else {
+        return vec!["tools loaded: the turn wrote no record of its tools".into()];
+    };
+    let list = |k: &str| -> Vec<String> {
+        row[k]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let mut out = vec!["tools loaded, and why:".to_string()];
+    let groups = list("loaded");
+    if !groups.is_empty() {
+        out.push(format!(
+            "  groups in full: {} (the groups a fresh context loads, and any its words or its place admitted)",
+            groups.join(", ")
+        ));
+    }
+    for l in row["loads"].as_array().into_iter().flatten() {
+        let tool = l["tool"].as_str().unwrap_or("?");
+        let why = match l["by"].as_str() {
+            Some("jev") => match l["p"].as_f64() {
+                Some(p) => format!("Jev's pick for the message, probability {p:.2}"),
+                None => "Jev's pick for the message".into(),
+            },
+            Some("find") => "the model named it to tools_find".into(),
+            Some("describe") => "the model asked tools_describe about it".into(),
+            Some(other) => other.to_string(),
+            None => "loaded".into(),
+        };
+        out.push(format!("  {tool}: {why}"));
+    }
+    for (key, label) in [
+        ("already", "loaded earlier in the conversation"),
+        ("called", "called"),
+        ("described", "described"),
+    ] {
+        let v = list(key);
+        if !v.is_empty() {
+            out.push(format!("  {label}: {}", v.join(", ")));
+        }
+    }
+    out
+}
+
 /// The turn's routing row as the turn ended (build 259): a one-turn detour that a 429 or a refused compile sent back
 /// to the session's model writes the phrase it ended with on its `turn.ended` row, which stands over the routing
 /// row's own `why`, so `why` never says the turn ran on a model that did not answer it. `ended` is a read of the

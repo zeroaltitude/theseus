@@ -78,10 +78,11 @@ pub(crate) async fn replay(
                     .with_context(|| format!("line {}: the focus input", n + 1))?,
             ),
             // A people pack's own input (issue 117's measurement): one candidate and the held people.
-            crate::pack::Builder::People | crate::pack::Builder::PeopleSeen => {
-                Input::parse(pack.builder, &v["input"].to_string())
-                    .with_context(|| format!("line {}: the people input", n + 1))?
-            }
+            // tools.v1's own input (issue 137's measurement): a message and the place's tools.
+            crate::pack::Builder::People
+            | crate::pack::Builder::PeopleSeen
+            | crate::pack::Builder::Tools => Input::parse(pack.builder, &v["input"].to_string())
+                .with_context(|| format!("line {}: the people input", n + 1))?,
             _ => {
                 let mut i = serde_json::from_value::<InboundInput>(v["input"].clone())
                     .with_context(|| format!("line {}: the input", n + 1))?;

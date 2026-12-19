@@ -121,6 +121,8 @@ pub(super) struct RouteState {
     pub(super) brief: bool,
     /// Jev's families judgment of the message, pending or taken (theseus-xlri5).
     pub(super) families: super::families_step::Judged,
+    /// Jev's tool picks for the message, pending or taken (issue 137).
+    pub(super) picks: super::picks_step::Picked,
     /// The static fan-out cue fired for this turn (theseus-z9mze.4), so its tail line rides.
     pub(super) fan_out: bool,
     /// The session's prompt cache was cold and that changed the decision: the
@@ -853,6 +855,14 @@ impl TurnRunner {
         });
         // The fit weighs a pick by the request as it would be compiled for it (issue 131, `quick`).
         self.shaped(t, shape, (&steering, verdict.as_ref(), reason), &compiled);
+        // Jev's tool picks (issue 137): if they are in by the end of the route's wait, never waited for past it; a
+        // turn whose route did not wait (a pin, a steer, a shadow) waits for them as long as the route would have,
+        // from the inbound point.
+        let take = match wait {
+            true => super::picks_step::Take::Last,
+            false => super::picks_step::Take::Wait,
+        };
+        self.picks_take(t, take).await;
         let (decision, cold, detour) = self.decide(t, session, ask, &compiled, warm.as_deref());
         t.route.cold = cold;
         t.route.detour = detour;
@@ -1571,7 +1581,7 @@ impl TurnRunner {
         (again, relaid): ((bool, Option<&'static str>, Option<&Overflowed>), bool),
         i: u32,
     ) -> Result<Result<Compiled, Failure>> {
-        let behind = self.tools_behind(t);
+        let behind = self.tools_behind(t) || self.picks_behind(t);
         if !relaid && !behind {
             return Self::keep_first(t, session, compiled, spec, i);
         }

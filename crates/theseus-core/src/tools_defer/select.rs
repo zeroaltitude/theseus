@@ -8,7 +8,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::family::{self, PlaceKind};
+use super::family;
 use crate::config::defer::DeferConfig;
 
 pub const DAY_MS: u64 = 86_400_000;
@@ -145,12 +145,13 @@ impl Selection {
     }
 }
 
-/// Choose the families of `known` that `kind` loads at `now_ms`.
+/// Choose the families of `known` that a place kind with the standing set `defaults` loads at `now_ms`.
 /// `extra` is the seam for what a message adds (Jev's branches, later): those
-/// load whatever the ledger says.
+/// load whatever the ledger says. The ledger's use loads a family, and hides an unused default, only while
+/// `[tools.defer] learn` is on (issue 137: off by default).
 pub fn select(
     stats: Option<&Stats>,
-    kind: PlaceKind,
+    defaults: &[&str],
     cfg: &DeferConfig,
     now_ms: u64,
     known: &BTreeSet<String>,
@@ -168,14 +169,14 @@ pub fn select(
         .and_then(|s| s.first_ms)
         .is_some_and(|f| f <= hide_from);
     let recent_turns = stats.map_or(0, |s| s.turns_since(hide_from));
-    let defaults = kind.defaults();
     let mut out = Selection::default();
     for fam in known {
         let why = if !family::hideable(fam) || cfg.always_loaded.iter().any(|a| a == fam) {
             Why::Always
         } else if extra.contains(fam) {
             Why::Extra
-        } else if turns >= MIN_TURNS
+        } else if cfg.learn
+            && turns >= MIN_TURNS
             && f64::from(used.get(fam).copied().unwrap_or(0)) / f64::from(turns) >= cfg.load_share
             && used.get(fam).copied().unwrap_or(0) > 0
         {
@@ -185,7 +186,7 @@ pub fn select(
         } else if defaults.contains(&fam.as_str()) {
             let last = stats.and_then(|s| s.last_used.get(fam)).copied();
             let idle = last.is_none_or(|l| l < hide_from);
-            if watched && recent_turns >= MIN_TURNS && idle {
+            if cfg.learn && watched && recent_turns >= MIN_TURNS && idle {
                 let since = last.or(stats.and_then(|s| s.first_ms)).unwrap_or(now_ms);
                 Why::Unused {
                     days: now_ms.saturating_sub(since) / DAY_MS,
@@ -222,9 +223,16 @@ mod tests {
         .collect()
     }
 
+    /// The ledger's use learns (issue 137 turned it off by default; these tests are of the rule itself).
     fn cfg() -> DeferConfig {
-        DeferConfig::default()
+        let mut c = DeferConfig::default();
+        c.learn = true;
+        c
     }
+
+    /// The standing sets these tests were written against (a direct message's and the rest's before issue 137).
+    const DM: &[&str] = &["history", "reminders", "web"];
+    const NONE: &[&str] = &[];
 
     /// A kind watched for `days` days, `per_day` turns each, in which the
     /// listed families were used in `share` of the turns.
@@ -252,7 +260,7 @@ mod tests {
     #[test]
     fn with_no_ledger_the_defaults_load_and_the_rest_defer() {
         let none = BTreeSet::new();
-        let sel = select(None, PlaceKind::Dm, &cfg(), NOW, &known(), &none);
+        let sel = select(None, DM, &cfg(), NOW, &known(), &none);
         assert_eq!(pick(&sel, "files"), Why::Always);
         assert_eq!(pick(&sel, "commands"), Why::Always);
         assert_eq!(pick(&sel, "other"), Why::Always);
@@ -267,11 +275,11 @@ mod tests {
         let none = BTreeSet::new();
         // aws in 2 of 10 turns a day over two weeks: 20%, over the 10% line.
         let s = watched(14, 10, &[("aws", 2)]);
-        let sel = select(Some(&s), PlaceKind::Cli, &cfg(), NOW, &known(), &none);
+        let sel = select(Some(&s), NONE, &cfg(), NOW, &known(), &none);
         assert!(matches!(pick(&sel, "aws"), Why::Learned { share } if (share - 0.2).abs() < 1e-9));
         // 1 in 20: 5%, under it.
         let s = watched(14, 20, &[("aws", 1)]);
-        let sel = select(Some(&s), PlaceKind::Cli, &cfg(), NOW, &known(), &none);
+        let sel = select(Some(&s), NONE, &cfg(), NOW, &known(), &none);
         assert_eq!(pick(&sel, "aws"), Why::Deferred);
     }
 
@@ -280,7 +288,7 @@ mod tests {
         let none = BTreeSet::new();
         // 5 turns, all using aws: below MIN_TURNS.
         let s = watched(1, 5, &[("aws", 5)]);
-        let sel = select(Some(&s), PlaceKind::Cli, &cfg(), NOW, &known(), &none);
+        let sel = select(Some(&s), NONE, &cfg(), NOW, &known(), &none);
         assert_eq!(pick(&sel, "aws"), Why::Deferred);
     }
 
@@ -291,7 +299,7 @@ mod tests {
         let mut s = watched(30, 10, &[("tasks", 5)]);
         // The reminders were used once, 20 days ago: older than the 14.
         s.last_used.insert("reminders".into(), NOW - 20 * DAY_MS);
-        let sel = select(Some(&s), PlaceKind::Dm, &cfg(), NOW, &known(), &none);
+        let sel = select(Some(&s), DM, &cfg(), NOW, &known(), &none);
         assert!(matches!(pick(&sel, "reminders"), Why::Unused { days } if days >= 19));
         assert!(!sel.loaded().contains("reminders"));
         // Web too: never used in the 30 days watched.
@@ -305,7 +313,7 @@ mod tests {
         let none = BTreeSet::new();
         // Three days watched: fewer than hide_after_days.
         let s = watched(3, 50, &[("tasks", 5)]);
-        let sel = select(Some(&s), PlaceKind::Dm, &cfg(), NOW, &known(), &none);
+        let sel = select(Some(&s), DM, &cfg(), NOW, &known(), &none);
         assert_eq!(pick(&sel, "web"), Why::Default);
         assert_eq!(pick(&sel, "reminders"), Why::Default);
     }
@@ -320,26 +328,33 @@ mod tests {
         old.used.insert("aws".into(), 100);
         let recent = s.day_mut(NOW - DAY_MS);
         recent.turns = 20;
-        let sel = select(Some(&s), PlaceKind::Cli, &cfg(), NOW, &known(), &none);
+        let sel = select(Some(&s), NONE, &cfg(), NOW, &known(), &none);
         assert_eq!(pick(&sel, "aws"), Why::Deferred);
     }
 
     #[test]
     fn the_per_message_seam_and_the_always_list_win() {
         let extra: BTreeSet<String> = ["aws".to_string()].into();
-        let sel = select(None, PlaceKind::Headless, &cfg(), NOW, &known(), &extra);
+        let sel = select(None, NONE, &cfg(), NOW, &known(), &extra);
         assert_eq!(pick(&sel, "aws"), Why::Extra);
         let mut c = cfg();
         c.always_loaded.push("web".into());
-        let sel = select(
-            None,
-            PlaceKind::Headless,
-            &c,
-            NOW,
-            &known(),
-            &BTreeSet::new(),
-        );
+        let sel = select(None, NONE, &c, NOW, &known(), &BTreeSet::new());
         assert_eq!(pick(&sel, "web"), Why::Always);
+    }
+
+    /// Issue 137: with `learn` off (the default) the ledger loads nothing and hides nothing: a family used in
+    /// every turn stays deferred, and an unused default stays loaded.
+    #[test]
+    fn with_learning_off_the_ledger_loads_and_hides_nothing() {
+        let none = BTreeSet::new();
+        let off = DeferConfig::default();
+        let mut s = watched(30, 10, &[("aws", 10)]);
+        s.last_used.insert("reminders".into(), NOW - 20 * DAY_MS);
+        let sel = select(Some(&s), DM, &off, NOW, &known(), &none);
+        assert_eq!(pick(&sel, "aws"), Why::Deferred);
+        assert_eq!(pick(&sel, "reminders"), Why::Default);
+        assert_eq!(pick(&sel, "files"), Why::Always);
     }
 
     #[test]

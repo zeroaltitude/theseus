@@ -104,6 +104,7 @@ pub mod overage;
 mod own_file_step;
 mod persona_engage;
 pub(crate) mod persona_step;
+mod picks_step;
 pub mod progress_step;
 mod project_step;
 pub(crate) mod promise_step;
@@ -1893,6 +1894,18 @@ impl TurnRunner {
         self.stand(t, &mut spec);
         self.helper_spec(&mut spec, sid);
         self.families_ready(t, &spec.model).await;
+        // A turn the route pack does not wait for waits for its tool picks here, as long as the route would have
+        // (issue 137); one that waits takes them where that wait ends (`compile_first`).
+        let no_route_wait = t.route.wait.is_none();
+        self.picks_take(
+            t,
+            if no_route_wait {
+                picks_step::Take::Wait
+            } else {
+                picks_step::Take::Peek
+            },
+        )
+        .await;
         self.injection(t, false);
         self.defer_tools(t, &mut spec);
         self.observe_persona(t, target, &spec);

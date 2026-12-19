@@ -43,6 +43,27 @@ impl Offers {
         }
     }
 
+    /// The `tool_reference` blocks a result that loaded tools by name carries (issue 137, its meta's
+    /// `tools_defer::find::LOADS`): one a tool, where this request has the tool search tool and offers every
+    /// tool named; none anywhere else, and none for a result that loaded nothing.
+    pub fn references(&self, meta: &Value) -> Option<Vec<Value>> {
+        let Offers::Search(names) = self else {
+            return None;
+        };
+        let loads: Vec<&str> = meta
+            .get(crate::tools_defer::find::LOADS)?
+            .as_array()?
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        (!loads.is_empty() && loads.iter().all(|w| names.contains(*w))).then(|| {
+            loads
+                .iter()
+                .map(|w| serde_json::json!({"type": "tool_reference", "tool_name": w}))
+                .collect()
+        })
+    }
+
     /// Whether a search's result can be replayed to this request.
     fn stands(&self, result: &Value) -> bool {
         match self {

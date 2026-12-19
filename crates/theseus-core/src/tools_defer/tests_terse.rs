@@ -211,6 +211,7 @@ fn a_terse_group_is_never_hidden() {
         dropped: Default::default(),
         raised: None,
         terse: terse.iter().map(|s| s.to_string()).collect(),
+        loads: Default::default(),
     };
     let names = |v: &[Value]| -> Vec<String> {
         v.iter()

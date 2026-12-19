@@ -669,14 +669,19 @@ keep_background = true                  # false: every close ends everything the
 # the prompt cache holds. `theseus tools` lists what each place loads, with its misses.
 [tools.defer]
 enabled = true                          # false: every offered tool loads
-always_loaded = ["files", "commands"]   # families that load in every place
-always_admitted_private = ["tasks"]     # families every turn in a private place (the cli, the terminal and web UIs, a DM) admits, whatever the message says and whichever model answers; they ride past the place's budget by their own size, under the ceiling, as a named family does ([]: the rollback)
-load_share = 0.10                       # a family used in this share of a place kind's turns loads
+always_loaded = ["files", "commands", "look"]   # families that load in full in every place; every other tool the place may use is in the tools note's menu, by group and name
+always_admitted_private = []            # families every turn in a private place (the cli, the terminal and web UIs, a DM) admits, whatever the message says and whichever model answers; they ride past the place's budget by their own size, under the ceiling, as a named family does
+learn = false                           # true: the ledger's use loads a family (load_share) and hides an unused default
+load_share = 0.10                       # a family used in this share of a place kind's turns loads (while learn is on)
 window_days = 14                        # ... over this many days
 hide_after_days = 14                    # a family loaded by default and unused this long hides
 admit_ceiling = 2.0                     # a family named or judged relevant loads past the place's budget, to this multiple of it (1.0: the cap); an ordinary prompt's
 admit_ceiling_deep = 3.0                # ... a deep prompt's (sophisticated, deep_coding, review); the three alike: one ceiling for all
-judge_families = true                   # Jev judges each hidden family against the prompt, once a prompt (false: named families only)
+judge_families = false                  # Jev judges each hidden family against the prompt, once a prompt (families.v1, retired: Jev picks tools instead)
+judge_tools = true                      # Jev picks the tools a message needs, once a prompt, for every model (tools.v1); they load before the turn's first request
+pick_floor = 0.05                       # ... a pick's least probability
+pick_cut = 0.90                         # ... the picks stop once their probabilities reach this together
+pick_max = 5                            # ... and at most this many load for one message (0 to 5)
 judge_wait_ms = 200                     # the most a turn waits for that judgment, from the message's arrival
 
 # ---------------------------------------------------------------- aws

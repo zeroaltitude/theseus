@@ -40,6 +40,8 @@ pub mod family;
 pub mod find;
 pub mod fit;
 pub mod list;
+pub mod menu;
+pub mod picks;
 pub mod scan;
 pub mod select;
 pub mod terse;
@@ -114,6 +116,70 @@ pub struct Deferral {
     pub raised: Option<theseus_protocol::route::ToolsRaised>,
     /// The groups listed in brief (`[tools] terse`, issue 135): never hidden, whatever loads.
     pub terse: BTreeSet<String>,
+    /// What loads tool by tool, and in what order (issue 137).
+    pub loads: Loads,
+}
+
+/// What a session loads tool by tool beyond its families, and in what order (issue 137, the owner's "We never
+/// repeat a tool that the model already has seen"): a tool once loaded stays loaded for the session, and is never
+/// sent twice.
+///
+/// - **Without the provider's tool search** a request lists the `base` families' tools first, sorted (the groups
+///   every fresh context loads), and then every other tool it loads in the order the session first loaded it
+///   (`appended`, as the compilation recorded it, then this turn's new ones): never re-sorted, so a newly loaded
+///   tool joins the end of the list and the cached prefix before it holds.
+/// - **With it** (Anthropic's `defer_loading`) the tools array never changes for a load: a tool Jev picks, or the
+///   model names to `tools_find`, is surfaced by a `tool_reference` in a `tools_find` result in the conversation
+///   (`referenced`), and stays deferred in the array. A tool a request without search loaded earlier in the
+///   session (`appended`) is sent whole.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Loads {
+    /// The families listed first, sorted (the groups a fresh context loads; `other` and `tools`, which never hide).
+    pub base: BTreeSet<String>,
+    /// The tools listed after them, in the order the session loaded them (wire names).
+    pub appended: Vec<String>,
+    /// The tools a reference in the conversation surfaces (wire names), in the order the session loaded them.
+    pub referenced: Vec<String>,
+    /// This turn's picks by Jev, with their probabilities (`tools.v1`), for the turn's row: new ones only.
+    pub picks: Vec<(String, f64)>,
+}
+
+impl Loads {
+    /// The tools the session loaded tool by tool, in the order it loaded them.
+    pub fn every(&self) -> impl Iterator<Item = &String> {
+        self.appended.iter().chain(
+            self.referenced
+                .iter()
+                .filter(|r| !self.appended.contains(r)),
+        )
+    }
+
+    /// Whether the session has loaded `wire` tool by tool.
+    pub fn has(&self, wire: &str) -> bool {
+        self.appended
+            .iter()
+            .chain(&self.referenced)
+            .any(|w| w == wire)
+    }
+
+    /// These loads after the session's recorded ones (`m`): the recorded order first, then whatever these add.
+    pub fn after(&self, m: &crate::compiler::Manifest) -> Loads {
+        let join = |rec: &Option<Vec<String>>, new: &[String]| {
+            let mut out: Vec<String> = rec.clone().unwrap_or_default();
+            for w in new {
+                if !out.contains(w) {
+                    out.push(w.clone());
+                }
+            }
+            out
+        };
+        Loads {
+            base: self.base.clone(),
+            appended: join(&m.appended, &self.appended),
+            referenced: join(&m.referenced, &self.referenced),
+            picks: self.picks.clone(),
+        }
+    }
 }
 
 impl Deferral {
@@ -130,6 +196,26 @@ impl Deferral {
             resolved: false,
             raised: None,
             ..self.clone()
+        }
+    }
+
+    /// [`Self::over`] a compilation's record `m`: its families, and the tools it loaded one by one (issue 137).
+    fn over_record(&self, recorded: &[String], m: &crate::compiler::Manifest) -> Deferral {
+        Deferral {
+            loads: self.loads.after(m),
+            ..self.over(recorded)
+        }
+    }
+
+    /// This fresh choice with the tools the session loaded one by one before it (issue 137): a new chain, a
+    /// recompile or a compaction keeps them.
+    fn with_session(&self, current: Option<&crate::compiler::Manifest>) -> Deferral {
+        match current {
+            Some(m) => Deferral {
+                loads: self.loads.after(m),
+                ..self.clone()
+            },
+            None => self.clone(),
         }
     }
 }
@@ -192,7 +278,7 @@ pub fn sent_tools(spec: &RequestSpec, current: Option<&crate::compiler::Manifest
     match current {
         None => resolve(&spec.tools, fresh),
         Some(m) => match &m.loaded {
-            Some(l) => resolve(&spec.tools, &fresh.over(l)),
+            Some(l) => resolve(&spec.tools, &fresh.over_record(l, m)),
             None => spec
                 .tools
                 .iter()
@@ -208,6 +294,15 @@ pub fn loaded_of(spec: &RequestSpec) -> Option<Vec<String>> {
     spec.defer
         .as_ref()
         .map(|d| d.loaded.iter().cloned().collect())
+}
+
+/// The tools a spec's request loaded one by one, listed and referenced, as its manifest records them (issue 137);
+/// none when it loaded none that way.
+pub fn loads_of(spec: &RequestSpec) -> (Option<Vec<String>>, Option<Vec<String>>) {
+    let some = |v: &Vec<String>| (!v.is_empty()).then(|| v.clone());
+    spec.defer.as_ref().map_or((None, None), |d| {
+        (some(&d.loads.appended), some(&d.loads.referenced))
+    })
 }
 
 /// Whether a tool is listed in the catalog the model is offered: `tools_find`
@@ -249,14 +344,33 @@ pub fn families_of(tools: &[Value]) -> BTreeSet<String> {
 /// offered) with every tool of a family outside `d.loaded` deferred or left
 /// out. Nothing is hidden when that would leave nothing loaded (the API
 /// refuses a request whose tools are all deferred).
+///
+/// A tool the session loaded one by one (`d.loads`, issue 137) is never hidden by its family. Without the
+/// provider's tool search the list is the `base` families' tools, sorted, and then the rest in the order the
+/// session loaded them (`Loads::appended`, then `Loads::referenced`), a tool not loaded that way yet after those,
+/// sorted: [`tooled`] records the order sent, so the next request lists them the same way. With it, the array is
+/// the catalog's own order with `tools_find` among it; a referenced tool stays deferred (its reference loads it).
 pub fn resolve(tools: &[Value], d: &Deferral) -> Vec<Value> {
     let plain: Vec<&Value> = tools
         .iter()
         .filter(|t| t.get("name").and_then(Value::as_str) != Some(FIND))
         .collect();
-    let hidden = |t: &Value| {
+    let name = |t: &Value| {
+        t.get("name")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string()
+    };
+    let by_family = |t: &Value| {
         let f = family_of(t);
         family::hideable(&f) && !d.loaded.contains(&f) && !d.terse.contains(&f)
+    };
+    let hidden = |t: &Value| {
+        by_family(t)
+            && match d.mechanism {
+                Mechanism::Search => !d.loads.appended.contains(&name(t)),
+                Mechanism::Find => !d.loads.has(&name(t)),
+            }
     };
     let any_loaded = plain.iter().any(|t| !hidden(t));
     let any_hidden = plain.iter().any(|t| hidden(t));
@@ -266,26 +380,67 @@ pub fn resolve(tools: &[Value], d: &Deferral) -> Vec<Value> {
     match d.mechanism {
         Mechanism::Search => {
             let mut out = vec![json!({"type": SEARCH_TYPE, "name": SEARCH_TOOL})];
-            for t in plain {
-                let mut t = t.clone();
-                if hidden(&t) {
-                    t["defer_loading"] = Value::Bool(true);
-                }
-                out.push(t);
-            }
-            out
-        }
-        Mechanism::Find => {
-            let mut out: Vec<Value> = plain.into_iter().filter(|t| !hidden(t)).cloned().collect();
-            out.push(find_definition());
-            out.sort_by(|a, b| {
+            let mut rest: Vec<Value> = plain
+                .into_iter()
+                .map(|t| {
+                    let mut t = t.clone();
+                    if hidden(&t) {
+                        t["defer_loading"] = Value::Bool(true);
+                    }
+                    t
+                })
+                .collect();
+            // `tools_find` loads a tool by name, and carries the references that surface it (issue 137).
+            rest.push(find_definition());
+            rest.sort_by(|a, b| {
                 a.get("name")
                     .and_then(Value::as_str)
                     .cmp(&b.get("name").and_then(Value::as_str))
             });
+            out.extend(rest);
             out
         }
+        Mechanism::Find => {
+            let by_name = |a: &Value, b: &Value| {
+                a.get("name")
+                    .and_then(Value::as_str)
+                    .cmp(&b.get("name").and_then(Value::as_str))
+            };
+            let is_base = |t: &Value| d.loads.base.contains(&family_of(t));
+            let mut base: Vec<Value> = plain
+                .iter()
+                .filter(|t| !hidden(t) && is_base(t))
+                .map(|t| (*t).clone())
+                .chain([find_definition()].into_iter().filter(is_base))
+                .collect();
+            base.sort_by(by_name);
+            let mut rest: Vec<Value> = plain
+                .iter()
+                .filter(|t| !hidden(t) && !is_base(t))
+                .map(|t| (*t).clone())
+                .chain([find_definition()].into_iter().filter(|t| !is_base(t)))
+                .collect();
+            let order: Vec<&String> = d.loads.every().collect();
+            let at = |t: &Value| {
+                let n = name(t);
+                order.iter().position(|w| **w == n).unwrap_or(usize::MAX)
+            };
+            rest.sort_by(|a, b| at(a).cmp(&at(b)).then_with(|| by_name(a, b)));
+            base.extend(rest);
+            base
+        }
     }
+}
+
+/// The tools of a resolved list sent after its base families', in order (issue 137): what the next request
+/// lists after the base the same way.
+fn appended_order(sent: &[Value], d: &Deferral) -> Vec<String> {
+    sent.iter()
+        .filter(|t| !d.loads.base.contains(&family_of(t)))
+        .filter_map(|t| t.get("name").and_then(Value::as_str))
+        .filter(|n| *n != FIND && *n != SEARCH_TOOL)
+        .map(str::to_string)
+        .collect()
 }
 
 /// `spec` with its tools resolved by `d` (none: whole, `tools_find` out).
@@ -294,8 +449,16 @@ fn tooled<'a>(spec: Cow<'a, RequestSpec>, d: Option<&Deferral>) -> Cow<'a, Reque
     match d {
         Some(d) => {
             s.tools = s.tools.resolved(d, |all| resolve(all, d));
+            let mut loads = d.loads.clone();
+            // Without search the order sent is what the next request keeps (issue 137); with it, the tools
+            // listed in full stay as the session loaded them.
+            if d.mechanism == Mechanism::Find && !d.loads.base.is_empty() {
+                loads.appended = appended_order(&s.tools, d);
+                loads.referenced.retain(|r| !loads.appended.contains(r));
+            }
             s.defer = Some(Deferral {
                 resolved: true,
+                loads,
                 ..d.clone()
             });
         }
@@ -339,11 +502,17 @@ pub fn forks<'a>(input: &CompileInput<'a>) -> (Option<Cow<'a, RequestSpec>>, Cow
         return (guided_app, guided_rec);
     };
     let app = input.current.map(|c| {
-        let sticky = c.manifest.loaded.as_ref().map(|l| fresh.over(l));
+        let sticky = c
+            .manifest
+            .loaded
+            .as_ref()
+            .map(|l| fresh.over_record(l, &c.manifest));
         let base = guided_app.unwrap_or_else(|| guided_rec.clone());
         tooled(base, sticky.as_ref())
     });
-    (app, tooled(guided_rec, Some(fresh)))
+    // A new chain keeps what the session loaded tool by tool (issue 137).
+    let fresh = fresh.with_session(input.current.map(|c| &c.manifest));
+    (app, tooled(guided_rec, Some(&fresh)))
 }
 
 /// `spec` with the tools the compilation of `current` recorded sending: its
@@ -370,6 +539,12 @@ pub fn as_recorded(spec: RequestSpec, current: &crate::compiler::Manifest) -> Re
         dropped: BTreeSet::new(),
         raised: None,
         terse: fresh.terse.clone(),
+        loads: Loads {
+            base: fresh.loads.base.clone(),
+            appended: current.appended.clone().unwrap_or_default(),
+            referenced: current.referenced.clone().unwrap_or_default(),
+            picks: Vec::new(),
+        },
     });
     tooled(Cow::Owned(spec), sticky.as_ref()).into_owned()
 }

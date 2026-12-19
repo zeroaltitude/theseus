@@ -61,6 +61,8 @@ impl TurnRunner {
         if !steered {
             self.families_start(t, route);
         }
+        // Jev's pick of the tools the message needs (issue 137), whoever steers the model.
+        self.picks_start(t);
         // A pin after a routed turn counts on route.v1's ladder (26a). A held turn's lands nothing:
         // `route_base` has already told the ladder that the routed turn before it is not the last.
         if t.target.chosen.is_some() && !steered {

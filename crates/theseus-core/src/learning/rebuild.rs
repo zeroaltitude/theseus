@@ -75,9 +75,9 @@ pub fn unrebuildable(b: Builder) -> Option<&'static str> {
             "a cross-stream state is the notes the thread lens dropped at that turn, read from \
              the index as it stood then, which is not kept",
         ),
-        Builder::Families => Some(
-            "a families state is the tool families the turn's request hid, from the catalog and \
-             the board's counts as they stood then, which are not kept",
+        Builder::Families | Builder::Tools => Some(
+            "a families or tools state is the tools the turn's place could use or hid, from the catalog \
+             and the board's counts as they stood then, which are not kept",
         ),
         // One item, and its state is in the judgment's blob: `content_input`.
         Builder::Content => None,

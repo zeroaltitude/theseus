@@ -383,49 +383,19 @@ impl PlaceKind {
     }
 
     /// The families this kind of place loads before the ledger says
-    /// anything, beyond `[tools.defer] always_loaded` (committed: the
-    /// role's needs, never a harness's or a benchmark's). The `aws` families, the
-    /// extensions, `self` and the MCP servers are deferred everywhere until a
-    /// place's own use loads them.
+    /// anything, beyond `[tools.defer] always_loaded`. Since issue 137 (the owner, 2026-12-19: "the fresh context-
+    /// beginning default should be that commands, files, and look should be fully loaded") no place has a standing
+    /// set of its own: those three groups are `always_loaded`, every other tool the place may use is named in the
+    /// tools note's menu, and Jev picks the tools a message needs. Before, a direct message loaded the history, the
+    /// reminders and the web, a shared channel those with the tasks and the channels, and a headless run the
+    /// terminals: over 30 days (525 turns) the history was called in 3% of turns, the reminders 6%, the tasks 5%.
     pub fn defaults(self) -> &'static [&'static str] {
         match self {
-            // A coding session at a terminal: the files and commands every
-            // place loads (its memory family went with `memory.lookup`, D6
-            // step 6). The tasks are the largest family
-            // (about 6,000 tokens of 15,500), and a coding session's use of
-            // them is what the ledger learns. The language servers (`code`,
-            // seven tools, about 1,860 tokens) are deferred in every place
-            // (theseus-ykc7o, the owner's "Go for it!" of 2026-10-15): no
-            // `lsp_*` call in 30 days across every session (install #30's
-            // census), and with them the owner's cli read 9,510 tokens of
-            // its 8,000; a search loads them, and the ledger's use puts them
-            // back where a place calls them.
-            PlaceKind::Cli => &[],
-            // A person's message: reminders, the web. Posting
-            // to and reading other places is deferred (theseus-to0xw): a
-            // direct message answers in itself, and the family is 855 tokens
-            // of the DM's 15,000 budget; a search loads it, and the ledger's
-            // use puts it back where a DM calls it in 1 of 10 turns. Routines
-            // and watches are deferred the same way (2026-10-15, the owner's
-            // "Go for it!"): `routine_create` and `watch` had no call in 30
-            // days across every session (install #30's census).
-            //
-            // The tasks themselves are deferred there (theseus-rwpbg.3, the owner's rule of
-            // 2026-10-14): `task_create`, `task_update`, `task_close`, `task_claim` and
-            // `task_split` had no call in 30 days, and with them the DM's request read 13,290
-            // tokens; `wake_at` had one, so the reminders stay. A shared channel keeps both.
-            //
-            // The history tool loads in both (issue 44, the owner's design: offered on every turn). The
-            // terminal's first request has no room for it under its budget, so there it is one search away.
-            PlaceKind::Dm => &[HISTORY, "reminders", "web"],
-            PlaceKind::Channel => &[HISTORY, "tasks", "reminders", "web", "channels"],
-            // A task's session works: the files and commands. Its wakes and
-            // sub-tasks, and the language servers, load once its place kind
-            // has used them.
-            PlaceKind::Task => &[],
-            // One client and one run: the work itself, with terminals for
-            // programs that want a screen.
-            PlaceKind::Headless => &["terminals"],
+            PlaceKind::Cli
+            | PlaceKind::Dm
+            | PlaceKind::Channel
+            | PlaceKind::Task
+            | PlaceKind::Headless => &[],
         }
     }
 }
@@ -562,15 +532,13 @@ mod tests {
         for k in PlaceKind::ALL {
             assert!(!k.defaults().contains(&HELPERS), "{}", k.as_str());
         }
+        // Issue 137: no place has a standing set of its own any more.
         let was: [(PlaceKind, &[&str]); 5] = [
             (PlaceKind::Cli, &[]),
-            (PlaceKind::Dm, &[HISTORY, "reminders", "web"]),
-            (
-                PlaceKind::Channel,
-                &[HISTORY, "tasks", "reminders", "web", "channels"],
-            ),
+            (PlaceKind::Dm, &[]),
+            (PlaceKind::Channel, &[]),
             (PlaceKind::Task, &[]),
-            (PlaceKind::Headless, &["terminals"]),
+            (PlaceKind::Headless, &[]),
         ];
         for (k, d) in was {
             assert_eq!(k.defaults(), d, "{}", k.as_str());

@@ -48,6 +48,8 @@ struct Convo {
     used: BTreeSet<String>,
     /// Families this turn called, until the turn's row.
     turn_called: BTreeSet<String>,
+    /// Tools this turn called, by wire name, until the turn's row (issue 137).
+    turn_tools: Vec<String>,
     /// This turn's searches, until the turn's row.
     searches: Vec<Search>,
     /// This turn's misses, until the turn's row.
@@ -62,6 +64,29 @@ struct Convo {
     /// `lsp::coding`): from its next turn on its place is a coding place, and
     /// stays one while its notes are kept.
     coding: bool,
+    /// The tools the conversation loaded one by one (issue 137), in the order it loaded them: listed in full by a
+    /// request without the provider's tool search, surfaced by a reference with it. Kept beside the compilations'
+    /// record (`Manifest::appended`, `referenced`), which a restart reads instead.
+    loads: crate::tools_defer::Loads,
+    /// Tools named to `tools_find` or `tools_describe` since the turn's last request, until its next loop takes
+    /// them (issue 137).
+    found_tools: Vec<String>,
+    /// This turn's tool loads, until the turn's row: Jev's picks with their probabilities, what loaded and by what.
+    turn_loads: Vec<Loaded>,
+    /// Tools `tools_describe` was asked about this turn, until the turn's row.
+    described: Vec<String>,
+    /// What the conversation had loaded tool by tool when this turn's first request was noted, until its row.
+    turn_already: Option<Vec<String>>,
+}
+
+/// One tool a turn loaded, and why (issue 137): `by` is `jev` (a pick, with its probability), `find` or `describe`
+/// (the model named it).
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct Loaded {
+    pub tool: String,
+    pub by: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub p: Option<f64>,
 }
 
 /// One search of a turn.
@@ -95,6 +120,14 @@ pub struct TurnUse {
     /// The families that raised the request past the place's budget
     /// (theseus-xlri5); none when nothing did.
     pub raised: Option<theseus_protocol::route::ToolsRaised>,
+    /// What loaded tool by tool this turn, and why (issue 137).
+    pub loads: Vec<Loaded>,
+    /// The tools the conversation had loaded one by one before this turn (issue 137).
+    pub already: Vec<String>,
+    /// The tools this turn called, by wire name (issue 137; `used` is their families).
+    pub called: Vec<String>,
+    /// The tools `tools_describe` was asked about this turn (issue 137).
+    pub described: Vec<String>,
 }
 
 #[derive(Default)]
@@ -202,7 +235,14 @@ impl Board {
             .get(session)
             .map(|c| c.wanted.clone())
             .unwrap_or_default();
-        let mut sel = select::select(st.kinds.get(&kind), kind, cfg, now_ms, known, &extra);
+        let mut sel = select::select(
+            st.kinds.get(&kind),
+            kind.defaults(),
+            cfg,
+            now_ms,
+            known,
+            &extra,
+        );
         for f in wanted {
             if let Some(w) = sel.families.get_mut(&f) {
                 if matches!(w, select::Why::Extra) {
@@ -318,6 +358,101 @@ impl Board {
         });
     }
 
+    /// A `tools_find {names}` or `tools_describe` of a tool the conversation's request hides (issue 137): each
+    /// such name loads, and is surfaced so a call to it is no miss. Returns the names that load, in order.
+    pub fn load_named(&self, session: &str, names: &[String], by: &'static str) -> Vec<String> {
+        let mut st = self.st();
+        let c = st.convo(session);
+        let mut out = Vec::new();
+        for n in names {
+            let Some(h) = c.hidden.iter().find(|h| h.wire == *n) else {
+                continue;
+            };
+            if c.loads.has(n) || out.contains(n) {
+                continue;
+            }
+            c.used.insert(h.family.clone());
+            c.surfaced.insert(n.clone());
+            c.found_tools.push(n.clone());
+            c.turn_loads.push(Loaded {
+                tool: n.clone(),
+                by,
+                p: None,
+            });
+            out.push(n.clone());
+        }
+        if !out.is_empty() {
+            let families: BTreeSet<String> = out.iter().map(|w| family::of_wire(w)).collect();
+            c.searches.push(Search {
+                query: format!("{by}: {}", out.join(", ")),
+                surfaced: out.clone(),
+                families: families.into_iter().collect(),
+                called: false,
+            });
+        }
+        out
+    }
+
+    /// Tools named since the last take (issue 137): the turn's next loop loads them.
+    pub fn take_found_tools(&self, session: &str) -> Vec<String> {
+        self.st()
+            .convos
+            .get_mut(session)
+            .map(|c| std::mem::take(&mut c.found_tools))
+            .unwrap_or_default()
+    }
+
+    /// The tools the conversation has loaded one by one (issue 137).
+    pub fn loads(&self, session: &str) -> crate::tools_defer::Loads {
+        self.st()
+            .convos
+            .get(session)
+            .map(|c| c.loads.clone())
+            .unwrap_or_default()
+    }
+
+    /// The tools a request of the conversation loaded one by one: they stay loaded (issue 137), and a call to one
+    /// is no miss.
+    pub fn note_loads(&self, session: &str, appended: &[String], referenced: &[String]) {
+        let mut st = self.st();
+        let c = st.convo(session);
+        if c.turn_already.is_none() {
+            c.turn_already = Some(c.loads.every().cloned().collect());
+        }
+        for (list, from) in [
+            (&mut c.loads.appended, appended),
+            (&mut c.loads.referenced, referenced),
+        ] {
+            for w in from {
+                if !list.contains(w) {
+                    list.push(w.clone());
+                }
+            }
+        }
+        c.surfaced.extend(referenced.iter().cloned());
+    }
+
+    /// Jev's picks that a turn loaded (issue 137), for its row.
+    pub fn picked(&self, session: &str, picks: &[(String, f64)]) {
+        let mut st = self.st();
+        let c = st.convo(session);
+        for (w, p) in picks {
+            if c.turn_loads.iter().any(|l| l.tool == *w) {
+                continue;
+            }
+            c.turn_loads.push(Loaded {
+                tool: w.clone(),
+                by: "jev",
+                p: Some(*p),
+            });
+        }
+    }
+
+    /// A `tools_describe` of `name` (issue 137), for the turn's row.
+    pub fn described(&self, session: &str, name: &str) {
+        self.st().convo(session).described.push(name.to_string());
+    }
+
     /// The families a `tools_find` asked for since the last take: the turn's
     /// next loop loads them at once (theseus-342qy).
     pub fn take_found(&self, session: &str) -> BTreeSet<String> {
@@ -336,6 +471,9 @@ impl Board {
         let f = family::of_wire(wire);
         c.used.insert(f.clone());
         c.turn_called.insert(f);
+        if !c.turn_tools.iter().any(|w| w == wire) {
+            c.turn_tools.push(wire.to_string());
+        }
         for s in &mut c.searches {
             if s.surfaced.iter().any(|w| w == wire) {
                 s.called = true;
@@ -370,7 +508,7 @@ impl Board {
     pub fn end_turn(&self, session: &str, fallback: PlaceKind, now_ms: u64) -> TurnUse {
         let mut st = self.st();
         st.live_since.get_or_insert(now_ms);
-        let (kind, mechanism, loaded, deferred, searches, misses, unused, called, raised) = {
+        let (kind, mechanism, loaded, deferred, searches, misses, unused, called, raised, tl) = {
             let c = st.convo(session);
             let kind = c.kind.unwrap_or(fallback);
             let deferred: BTreeSet<String> = c.hidden.iter().map(|h| h.family.clone()).collect();
@@ -390,8 +528,19 @@ impl Board {
                 unused,
                 std::mem::take(&mut c.turn_called),
                 c.raised.take(),
+                (
+                    std::mem::take(&mut c.turn_loads),
+                    std::mem::take(&mut c.turn_tools),
+                    std::mem::take(&mut c.described),
+                    c.turn_already.take().unwrap_or_default(),
+                ),
             )
         };
+        let (loads, called_tools, described, every) = tl;
+        let already: Vec<String> = every
+            .into_iter()
+            .filter(|w| !loads.iter().any(|l| l.tool == *w))
+            .collect();
         let searched: BTreeSet<String> = searches.iter().flat_map(|s| s.families.clone()).collect();
         let used = called.clone();
         let turn = TurnUse {
@@ -405,6 +554,10 @@ impl Board {
             searches,
             misses,
             raised,
+            loads,
+            already,
+            called: called_tools,
+            described,
         };
         Self::count(st.kinds.entry(kind).or_default(), &turn, &used, now_ms);
         turn
@@ -466,6 +619,10 @@ impl Board {
             searches: vec![],
             misses: vec![],
             raised: None,
+            loads: vec![],
+            already: vec![],
+            called: vec![],
+            described: vec![],
         };
         let mut st = self.st();
         if st.live_since.is_some_and(|l| at_ms >= l) {

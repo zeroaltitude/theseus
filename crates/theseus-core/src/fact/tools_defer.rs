@@ -34,6 +34,19 @@ impl Fact for ToolsUsed<'_> {
         if let Some(r) = &t.raised {
             row["raised"] = json!(r);
         }
+        // Issue 137, each only when there is one: what loaded tool by tool this turn and why (Jev's picks with their
+        // probabilities, a tool the model named to `tools_find` or `tools_describe`), what the conversation had
+        // loaded that way before, the tools called by name, and the tools described.
+        for (key, v) in [
+            ("loads", json!(t.loads)),
+            ("already", json!(t.already)),
+            ("called", json!(t.called)),
+            ("described", json!(t.described)),
+        ] {
+            if v.as_array().is_some_and(|a| !a.is_empty()) {
+                row[key] = v;
+            }
+        }
         row
     }
 }

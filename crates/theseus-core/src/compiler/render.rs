@@ -22,7 +22,12 @@ pub(super) fn is_thinking(b: &Value) -> bool {
     )
 }
 
-fn tool_result_block(r: &Node, media: &Media, spend: &mut crate::attach::Spend) -> Value {
+fn tool_result_block(
+    r: &Node,
+    media: &Media,
+    spend: &mut crate::attach::Spend,
+    offers: &Offers,
+) -> Value {
     match &r.body {
         Body::ToolResult {
             tool_use_id,
@@ -30,8 +35,17 @@ fn tool_result_block(r: &Node, media: &Media, spend: &mut crate::attach::Spend) 
             is_error,
             image,
             payload,
+            meta,
             ..
         } => {
+            // Issue 137: a result that loaded tools by name is a `tool_reference` for each where the request has
+            // the provider's tool search and offers every one of them; that reference is what surfaces a deferred
+            // tool with no change to the tools array. The references alone: Anthropic refuses them beside text
+            // ("Tool definitions ... cannot be mixed with other content", 400, the build's live run). Elsewhere
+            // its words alone (the tools are listed).
+            if let Some(refs) = offers.references(meta) {
+                return json!({"type": "tool_result", "tool_use_id": tool_use_id, "content": refs});
+            }
             if *is_error {
                 json!({"type": "tool_result", "tool_use_id": tool_use_id, "content": content, "is_error": true})
             } else if let Some(p) = payload {
@@ -245,7 +259,7 @@ impl State {
                                         ctx.notes.get(r.id.as_str()).map(String::as_str),
                                     )
                                 }
-                                Some(r) => tool_result_block(r, media, &mut self.spend),
+                                Some(r) => tool_result_block(r, media, &mut self.spend, ctx.offers),
                                 None => {
                                     self.repairs.push(u.id.clone());
                                     repaired(&u.id)

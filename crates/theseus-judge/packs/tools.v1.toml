@@ -1,0 +1,32 @@
+# tools.v1 (issue 137): which of the tools the place may use the person's message needs. Asked at `inbound`
+# beside the route pack, once a prompt, for every model: the options are every tool the turn's place may use
+# (at most 254, the most used groups first), each with the first sentence of its description, and `none`.
+# The daemon reads the answer's probabilities, not its choice: it loads the confident picks (a probability
+# floor and a cumulative cut, at most five, `[tools.defer] pick_floor`, `pick_cut`, `pick_max`), none when
+# route's `tools` answer says no tool at its act bar, and only when the answer is in by the end of the route's
+# own wait (`[routing] max_wait_ms`). A wrong pick costs tokens, never correctness: the menu in the tools note
+# still names every tool, and `tools_find` or `tools_describe` loads one by name.
+#
+# Live on landing, on the owner's word of 2026-12-19: "Yes, let's get that moving right away, I want to see how
+# it works". Measured offline on 276 saved requests over 138 tools (the build 264 report).
+id = "tools"
+version = 1
+jev_model = "jev-1.13.0"
+point = "inbound"
+state = "tools"
+state_cap_tokens = 1000
+sample = 1.0
+baseline = "none"
+action = "none"
+description = "Tools: which of the place's tools the person's message needs, so the daemon loads them before the first request."
+
+[questions.pick]
+type = "choice"
+instructions = "Which one of the listed tools would an assistant call to do what the person's message asks?"
+act = 0.80
+confirm = 0.50
+options_from = "tool_options"
+no_match = "none"
+options = [
+  { id = "none", means = "No listed tool: the message needs no tool, or none of the tools listed does what it asks." },
+]

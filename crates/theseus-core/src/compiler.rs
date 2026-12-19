@@ -108,6 +108,14 @@ pub struct Manifest {
     /// deferral, or with it off. An append takes these again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub loaded: Option<Vec<String>>,
+    /// The tools the session loaded one by one beyond those families (issue 137), listed after them in this
+    /// order; none when it loaded none that way. A new chain, an append and a recompile all keep them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub appended: Option<Vec<String>>,
+    /// The tools a `tool_reference` in the conversation surfaced (issue 137, the provider's tool search), in the
+    /// order the session loaded them; none when none was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub referenced: Option<Vec<String>>,
     /// The retired prefix library's header the third layer was (theseus-rr15, format 41): an old
     /// compilation's, still read; a new one records none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -524,6 +532,8 @@ pub fn manifest_for(
         guidance: spec.guidance.clone(),
         standing: vec![],
         loaded: crate::tools_defer::loaded_of(spec),
+        appended: crate::tools_defer::loads_of(spec).0,
+        referenced: crate::tools_defer::loads_of(spec).1,
         prefix: None,
     }
 }

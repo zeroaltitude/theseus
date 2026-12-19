@@ -1,5 +1,12 @@
 //! `[tools.defer]` (theseus-7m7w.2): which tool families a request loads.
 //!
+//! Since issue 137 a fresh context loads three groups in full, the commands, the files and the looks
+//! (`always_loaded`), and nothing else by default: no place's standing set, no admission for every private turn,
+//! nothing learned from the ledger (`learn`). Every other tool the place may use is named in the tools note's menu,
+//! and each turn Jev picks the tools its message needs (`tools.v1`, `judge_tools`): at most `pick_max`, each at
+//! `pick_floor` or more, until their probabilities reach `pick_cut`. They load with their full definitions before
+//! the turn's first request, and stay loaded for the session.
+//!
 //! Every model call reads the whole tool set, and most places use a few
 //! families of it. A family a place does not need is declared deferred
 //! (`defer_loading` on Anthropic's API, where the model finds it by search) or
@@ -41,8 +48,12 @@ pub struct DeferConfig {
     /// and then described work it had not done.
     #[serde(default = "always_admitted_private")]
     pub always_admitted_private: Vec<String>,
+    /// Whether the ledger's use loads families (the `load_share` rule) and hides an unused default (issue 137:
+    /// off, so a fresh context is the three groups and nothing else; Jev's picks load per turn instead).
+    #[serde(default)]
+    pub learn: bool,
     /// A family used in at least this share of a place kind's turns over the
-    /// window loads there.
+    /// window loads there, while `learn` is on.
     #[serde(default = "load_share")]
     pub load_share: f64,
     /// The days of ledger the share is counted over.
@@ -70,9 +81,23 @@ pub struct DeferConfig {
     pub admit_ceiling_deep: f64,
     /// Jev judges each hidden family's relevance to the prompt in focus, once
     /// a prompt (`families.v1`); off, only the families a message names are
-    /// admitted: the rollback.
+    /// admitted. Off since issue 137 (and `families.v1` retired): Jev picks the tools themselves
+    /// (`judge_tools`), and a family's yes loaded a whole family for what one or two tools do.
     #[serde(default = "judge_families")]
     pub judge_families: bool,
+    /// Jev picks the tools a turn's message needs (`tools.v1`, issue 137), once a prompt, for every model;
+    /// off, the menu alone.
+    #[serde(default = "judge_tools")]
+    pub judge_tools: bool,
+    /// A pick's least probability (issue 137): a tool under it is never loaded for the message.
+    #[serde(default = "pick_floor")]
+    pub pick_floor: f64,
+    /// The picks stop once their probabilities together reach this (issue 137): a sure first pick loads alone.
+    #[serde(default = "pick_cut")]
+    pub pick_cut: f64,
+    /// The most tools a message's picks load (issue 137), 0 to 5.
+    #[serde(default = "pick_max")]
+    pub pick_max: u32,
     /// The most a turn waits for that judgment, counted from its start at the
     /// inbound point (as `[routing] max_wait_ms`); a later answer is dropped.
     #[serde(default = "judge_wait_ms")]
@@ -89,11 +114,11 @@ fn enabled() -> bool {
 }
 
 fn always_loaded() -> Vec<String> {
-    vec!["files".into(), "commands".into()]
+    vec!["files".into(), "commands".into(), "look".into()]
 }
 
 fn always_admitted_private() -> Vec<String> {
-    vec![crate::tools_defer::family::TASKS.into()]
+    Vec::new()
 }
 
 fn load_share() -> f64 {
@@ -118,8 +143,28 @@ fn admit_ceiling_deep() -> f64 {
 }
 
 fn judge_families() -> bool {
+    false
+}
+
+fn judge_tools() -> bool {
     true
 }
+
+fn pick_floor() -> f64 {
+    PICK_FLOOR
+}
+
+fn pick_cut() -> f64 {
+    PICK_CUT
+}
+
+fn pick_max() -> u32 {
+    5
+}
+
+/// The pick rule's defaults, chosen on the 276 saved requests (the build 264 report): see `tools_defer::picks`.
+pub const PICK_FLOOR: f64 = 0.05;
+pub const PICK_CUT: f64 = 0.90;
 
 fn judge_wait_ms() -> u64 {
     200
@@ -131,12 +176,17 @@ impl Default for DeferConfig {
             enabled: enabled(),
             always_loaded: always_loaded(),
             always_admitted_private: always_admitted_private(),
+            learn: false,
             load_share: load_share(),
             window_days: window_days(),
             hide_after_days: hide_after_days(),
             admit_ceiling: admit_ceiling(),
             admit_ceiling_deep: admit_ceiling_deep(),
             judge_families: judge_families(),
+            judge_tools: judge_tools(),
+            pick_floor: pick_floor(),
+            pick_cut: pick_cut(),
+            pick_max: pick_max(),
             judge_wait_ms: judge_wait_ms(),
             admit_ceiling_small: None,
         }
@@ -177,6 +227,18 @@ impl DeferConfig {
                 "[tools.defer] always_admitted_private names {f:?}, which is no tool family"
             ));
         }
+        if !(0.0..=1.0).contains(&self.pick_floor) || !(0.0..=1.0).contains(&self.pick_cut) {
+            return Err(format!(
+                "[tools.defer] pick_floor = {} and pick_cut = {} must be between 0 and 1",
+                self.pick_floor, self.pick_cut
+            ));
+        }
+        if self.pick_max > 5 {
+            return Err(format!(
+                "[tools.defer] pick_max = {} must be at most 5",
+                self.pick_max
+            ));
+        }
         if self.judge_wait_ms > 2_000 {
             return Err(format!(
                 "[tools.defer] judge_wait_ms = {} must be at most 2000",
@@ -208,12 +270,18 @@ mod tests {
         let cfg = crate::Config::from_toml(crate::Config::EXAMPLE_TOML).unwrap();
         assert_eq!(cfg.tools.defer, DeferConfig::default());
         assert!(cfg.tools.defer.enabled);
-        assert_eq!(cfg.tools.defer.always_loaded, ["files", "commands"]);
-        assert_eq!(cfg.tools.defer.always_admitted_private, ["tasks"]);
+        assert_eq!(cfg.tools.defer.always_loaded, ["files", "commands", "look"]);
+        assert_eq!(
+            cfg.tools.defer.always_admitted_private,
+            Vec::<String>::new()
+        );
+        assert!(!cfg.tools.defer.learn);
+        assert!(cfg.tools.defer.judge_tools);
+        assert_eq!(cfg.tools.defer.pick_max, 5);
         assert_eq!(cfg.tools.defer.admit_ceiling, 2.0);
         assert!(cfg.tools.defer.retired().is_empty());
         assert_eq!(cfg.tools.defer.admit_ceiling_deep, 3.0);
-        assert!(cfg.tools.defer.judge_families);
+        assert!(!cfg.tools.defer.judge_families);
         assert_eq!(cfg.tools.defer.judge_wait_ms, 200);
     }
 
@@ -281,6 +349,28 @@ mod tests {
             ..Default::default()
         };
         assert!(several.check().is_ok());
+    }
+
+    /// Issue 137: the pick rule's numbers are shares, and at most five tools load for a message.
+    #[test]
+    fn a_pick_rule_out_of_bounds_is_refused() {
+        for (floor, cut, max) in [(1.5, 0.9, 5), (0.1, -0.1, 5), (0.1, 0.9, 6)] {
+            let bad = DeferConfig {
+                pick_floor: floor,
+                pick_cut: cut,
+                pick_max: max,
+                ..Default::default()
+            };
+            assert!(
+                bad.check().unwrap_err().contains("pick_"),
+                "{floor} {cut} {max}"
+            );
+        }
+        let off = DeferConfig {
+            pick_max: 0,
+            ..Default::default()
+        };
+        assert!(off.check().is_ok());
     }
 
     #[test]

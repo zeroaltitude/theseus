@@ -104,6 +104,7 @@ pub fn builder_identity(pack: &Pack) -> (&'static str, u32) {
         Builder::RecallCross => ("recall_cross", RECALL_CROSS_VERSION),
         Builder::Precedence => ("precedence", PRECEDENCE_VERSION),
         Builder::Families => ("families", FAMILIES_VERSION),
+        Builder::Tools => ("tools", crate::builders::TOOLS_VERSION),
         Builder::Content => (
             "content",
             crate::builders::content_builder_version(pack.version),

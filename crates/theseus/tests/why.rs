@@ -183,7 +183,20 @@ fn script(turn: &str) -> Script {
         ("ledger.tail", route()),
         ("node.list", calls()),
         ("ledger.tail", ended()),
+        ("ledger.tail", used()),
     ]
+}
+
+/// The session's `tools.used` rows (issue 137): the turn's says what it loaded and why; the older turn's, groups only.
+fn used() -> Value {
+    json!({"rows": [
+        {"position": 51, "at_unix_ms": 1, "kind": "tools.used", "session_id": S, "turn_id": T,
+         "data": {"place": "cli", "loaded": ["commands", "files", "look"], "used": ["commands"],
+                  "loads": [{"tool": "wake_at", "by": "jev", "p": 0.93}], "already": ["web_search"],
+                  "called": ["proc_run", "fs_read"]}},
+        {"position": 21, "at_unix_ms": 1, "kind": "tools.used", "session_id": S, "turn_id": OLDER,
+         "data": {"place": "cli", "loaded": ["commands", "files", "look"], "used": ["files"]}}],
+        "total": 2})
 }
 
 /// The session's `turn.ended` rows: none carries a phrase of its own (build 259: a detour sent back would).
@@ -211,6 +224,10 @@ fn why_prints_the_last_turn_its_route_its_recalls_its_drops_and_its_gated_tools(
     assert!(
         !got.contains("chat, by the route"),
         "another turn's route stayed out: {got}"
+    );
+    assert!(
+        got.contains("wake_at: Jev's pick for the message, probability 0.93"),
+        "issue 137: which tools the turn loaded, and why: {got}"
     );
     golden("why", &got);
 }

@@ -88,6 +88,9 @@ pub const PRECEDENCE_VERSION: u32 = 1;
 /// `families.v1`'s builder (module `families`, theseus-xlri5).
 pub const FAMILIES_VERSION: u32 = 1;
 
+/// `tools.v1`'s builder (module `tools`, issue 137).
+pub const TOOLS_VERSION: u32 = 1;
+
 /// `delay.v1`'s builder (module `delay`, theseus-5x8ry).
 pub const DELAY_VERSION: u32 = 1;
 
@@ -516,6 +519,8 @@ pub enum Input {
     /// `families.v1`'s (theseus-xlri5): the message and the tool families its
     /// request hides.
     Families(FamiliesInput),
+    /// `tools.v1`'s (issue 137): the message and every tool its place may use.
+    Tools(ToolsInput),
     /// `content.v2`'s (theseus-9ymz0): one item that entered a session.
     Content(ContentInput),
     /// `delay.v1`'s (theseus-5x8ry): one delayed piece of work, its elapsed
@@ -556,6 +561,7 @@ impl Input {
             Input::NameIt(_) => Builder::NameIt,
             Input::RecallCross(_) => Builder::RecallCross,
             Input::Families(_) => Builder::Families,
+            Input::Tools(_) => Builder::Tools,
             Input::Content(_) => Builder::Content,
             Input::TaskWords(_) => Builder::TaskWords,
             Input::Delay(_) => Builder::Delay,
@@ -598,6 +604,7 @@ impl Input {
             Builder::NameIt => Input::NameIt(serde_json::from_str(json)?),
             Builder::RecallCross => Input::RecallCross(serde_json::from_str(json)?),
             Builder::Families => Input::Families(serde_json::from_str(json)?),
+            Builder::Tools => Input::Tools(serde_json::from_str(json)?),
             Builder::Content => Input::Content(serde_json::from_str(json)?),
             Builder::Delay => Input::Delay(serde_json::from_str(json)?),
             Builder::Defcon => Input::Defcon(serde_json::from_str(json)?),
@@ -661,6 +668,7 @@ pub fn prepare(pack: &Pack, input: &Input, scrub: &dyn Scrub) -> Result<Prepared
         Input::RecallCross(i) => cross::cross(i, cap, scrub),
         Input::Precedence(i) => precedence::precedence(i, cap, scrub),
         Input::Families(i) => families::families(i, cap, scrub),
+        Input::Tools(i) => tools::tools(i, cap, scrub),
         Input::Content(i) => content::content(i, pack.version, cap, scrub),
         Input::Delay(i) => delay::delay(i, cap, scrub),
         Input::Defcon(i) => defcon::defcon(i, cap, scrub),
@@ -880,6 +888,7 @@ mod security2;
 mod sweep;
 mod sweep_names;
 mod task_words;
+mod tools;
 
 pub use allow_said::AllowSaidInput;
 pub use call_kind::{command_of, CallGroup, CallKindInput, CALL_KIND_GROUPS, GROUP_CALL_CHARS};
@@ -902,6 +911,7 @@ pub use sweep::{
 };
 pub use sweep_names::{KindSide, NameItInput, SameKindInput};
 pub use task_words::TaskWordsInput;
+pub use tools::{ToolOption, ToolsInput, TOOL_OPTIONS_MAX};
 
 /// `security.v1`: the call (tool, class, posture and why), its arguments
 /// (argv, paths, and a URL as host, path, and query, each clipped), the

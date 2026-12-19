@@ -85,6 +85,8 @@ pub const EMBEDDED: &[(&str, &str)] = &[
     ("name_it.v1", include_str!("../packs/name_it.v1.toml")),
     ("precedence.v1", include_str!("../packs/precedence.v1.toml")),
     ("families.v1", include_str!("../packs/families.v1.toml")),
+    // Issue 137: which of the place's tools a message needs, so the daemon loads them before the first request.
+    ("tools.v1", include_str!("../packs/tools.v1.toml")),
     ("content.v4", include_str!("../packs/content.v4.toml")),
     ("split.v1", include_str!("../packs/split.v1.toml")),
     ("delay.v1", include_str!("../packs/delay.v1.toml")),
@@ -783,6 +785,8 @@ pub enum Builder {
     /// `families.v1`'s: the message and the tool families its request hides
     /// (theseus-xlri5).
     Families,
+    /// `tools.v1`'s: the message and every tool its place may use (issue 137).
+    Tools,
     /// `content.v1`'s: one item that entered a session, and what it was and
     /// where it came from (theseus-9ymz0).
     Content,
@@ -931,6 +935,9 @@ pub enum Source {
     /// The recent topics a message may return to (`focus.v1`'s `resumed`, issue 107), by their category ids: at
     /// most eight.
     RecentTopics,
+    /// Every tool a turn's place may use, one option each with the first sentence of its description
+    /// (`tools.v1`, issue 137): at most 254, the most used groups first.
+    ToolOptions,
 }
 
 /// One dynamic item: its key (an option id, or what a per-item Noul is

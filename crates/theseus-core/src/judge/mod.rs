@@ -77,6 +77,7 @@ mod tests_quotes;
 mod tests_reserve;
 #[cfg(test)]
 mod tests_route_facts;
+pub mod tool_picks;
 pub mod undo;
 pub mod warm;
 
@@ -130,6 +131,8 @@ pub const WIRED: &[(&str, PackMode)] = &[
     (categorize::PACK, PackMode::Shadow),
     (rerank::RERANK_PACK, PackMode::Live),
     (families::FAMILIES_PACK, PackMode::Live),
+    // Which tools a message needs (issue 137): live on landing, the owner's word of 2026-12-19.
+    (tool_picks::PACK, PackMode::Live),
     (compare::COMPARE_PACK, PackMode::Shadow),
     (heard::PACK, PackMode::Live),
     (people::PACK, PackMode::Live),
@@ -180,7 +183,7 @@ pub fn reads_as(j: &theseus_judge::Judgment, root: &str) -> bool {
 /// the root's once it acts ([`reads_as`]). So a version drafted from the classifications tool
 /// can stand in any of these places, the owner's press deciding when it acts. The build's other classifications
 /// (`citation.v1`, `precedence.v1`, the probe, and older shipped versions) are asked at no point.
-pub const ASKED_IN_PLACE: [&str; 28] = [
+pub const ASKED_IN_PLACE: [&str; 29] = [
     inbound::CLASSIFY_PACK,
     inbound::ROUTE_PACK,
     inbound::EFFORT_PACK,
@@ -190,6 +193,7 @@ pub const ASKED_IN_PLACE: [&str; 28] = [
     onto::ONTO_PACK,
     focus::FOCUS_PACK,
     families::FAMILIES_PACK,
+    tool_picks::PACK,
     gate::SECURITY_PACK,
     allow_said::PACK,
     call_kind::PACK,

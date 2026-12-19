@@ -245,6 +245,7 @@ mod tests {
             dropped: Default::default(),
             raised: None,
             terse: Default::default(),
+            loads: Default::default(),
         };
         let mut made = 0;
         let first = tools.resolved(&d("x"), |l| {

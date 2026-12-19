@@ -4,6 +4,7 @@
 //! those. The MCP list and the flows are shared lists that a change swaps whole, so a kept catalog names the lists it
 //! was made from, which keeps them alive, and a swap cannot be mistaken for the old one.
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -55,18 +56,23 @@ impl Key {
     }
 }
 
-/// The catalogs a runtime has made, newest last, and the groups each lists in brief (`[tools] terse`, issue 135).
+/// The catalogs a runtime has made, newest last, the groups each lists in brief (`[tools] terse`, issue 135), and
+/// the groups a fresh context loads in full, which the menu leaves out (`[tools.defer] always_loaded`, issue 137).
 #[derive(Default)]
 pub struct Catalogs {
     kept: Mutex<Vec<(Key, Tools)>>,
     built: AtomicU64,
     terse: Terse,
+    loaded: BTreeSet<String>,
+    menu: bool,
 }
 
 impl Catalogs {
-    pub fn with(terse: Terse) -> Self {
+    pub fn with(cfg: &crate::config::ToolsConfig) -> Self {
         Self {
-            terse,
+            terse: Terse::of(cfg),
+            loaded: cfg.defer.always_loaded.iter().cloned().collect(),
+            menu: cfg.defer.enabled,
             ..Self::default()
         }
     }
@@ -92,8 +98,8 @@ impl ToolRuntime {
         }
         let mut defs = self.built_for(place, &key);
         // The groups listed in brief (issue 135): cut once here, so every path offers the same bytes. `tools_describe`
-        // is offered where a tool is in brief, and nowhere else: with no terse group a place's catalog is what it was.
-        // A coding place lists the `code` family in brief too (build 263), after its class and ceiling chose the tools.
+        // is offered everywhere since issue 137, beside the menu. A coding place lists the `code` family in brief too
+        // (build 263), after its class and ceiling chose the tools.
         let terse = self.catalogs.terse.at(place.coding);
         terse.apply(&mut defs, |wire| {
             (self.registry.by_wire(wire).map(|t| t.name().to_string())).or_else(|| {
@@ -103,9 +109,6 @@ impl ToolRuntime {
                     .map(|t| t.canonical.clone())
             })
         });
-        if !terse.any(&defs) {
-            defs.retain(|d| d["name"] != crate::tools_defer::describe::WIRE);
-        }
         let tools = Tools::from(defs);
         self.catalogs.built.fetch_add(1, Ordering::Relaxed);
         if kept.len() >= KEPT {
@@ -132,7 +135,26 @@ impl ToolRuntime {
                 .find(|t| t.canonical == name)
                 .map(|t| t.wire.clone())
         };
-        let r = crate::tools_defer::describe::run(input, &full, wire_of).map(|o| (o, None, None));
+        let wire = input["name"]
+            .as_str()
+            .map(str::trim)
+            .map(|n| wire_of(n).unwrap_or_else(|| n.to_string()));
+        let r = crate::tools_defer::describe::run(input, &full, wire_of).map(|mut o| {
+            // Issue 137: describing a tool the conversation's request hides loads it, as naming it to tools_find does.
+            if let Some(w) = wire {
+                self.defer.described(tc.session_id, &w);
+                let loaded =
+                    self.defer
+                        .load_named(tc.session_id, std::slice::from_ref(&w), "describe");
+                if !loaded.is_empty() {
+                    o.text.push_str(
+                        "\n\nIt is loaded for this conversation now: call it in your next step.",
+                    );
+                    o.meta = json!({ crate::tools_defer::find::LOADS: loaded });
+                }
+            }
+            (o, None, None)
+        });
         Box::pin(std::future::ready(r))
     }
 
@@ -160,13 +182,37 @@ impl ToolRuntime {
         &self.catalogs.terse
     }
 
-    /// The tools note's sentence on the tools in brief, when this place's catalog lists one.
-    pub(super) fn terse_note(&self, place: PlaceView) -> &'static str {
+    /// The tools note's sentence on the tools in brief, when this place's catalog lists one, and the menu of the
+    /// tools a fresh context does not load (issue 137, `tools_defer::menu`).
+    pub(super) fn terse_note(&self, place: PlaceView) -> String {
         let terse = self.catalogs.terse.at(place.coding);
-        if terse.families().is_empty() {
-            return "";
+        let defs = self.definitions_for(place);
+        let brief = match terse.families().is_empty() {
+            true => "",
+            false => terse.note(&defs),
+        };
+        if !self.catalogs.menu {
+            return brief.to_string();
         }
-        terse.note(&self.definitions_for(place))
+        let shown: BTreeSet<String> = self
+            .catalogs
+            .loaded
+            .union(terse.families())
+            .cloned()
+            .collect();
+        let gloss = |wire: &str, d: &Value| {
+            let name = self.registry.by_wire(wire).map(|t| t.name().to_string());
+            let short = name.and_then(|n| {
+                crate::tools_defer::terse::SHORTS
+                    .iter()
+                    .find(|(k, _)| *k == n)
+                    .map(|(_, s)| (*s).to_string())
+            });
+            Some(short.unwrap_or_else(|| {
+                crate::tools_defer::terse::cut_line(d["description"].as_str().unwrap_or_default())
+            }))
+        };
+        brief.to_string() + &crate::tools_defer::menu::lines(&defs, &shown, gloss)
     }
 
     fn key_of(&self, place: PlaceView) -> Key {

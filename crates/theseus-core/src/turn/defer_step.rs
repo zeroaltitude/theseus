@@ -38,6 +38,23 @@ struct Said<'a> {
     /// The place is a coding place (build 263): the `code` family is listed in brief, outside the
     /// deferral as a terse group is. The view the spec's catalog was built for says it.
     coding: bool,
+    /// Jev's picks for the message (issue 137, `turn::picks_step`), most probable first.
+    picks: &'a [(String, f64)],
+    /// The turn is Theseus's own self-improvement pipeline's (`is_self`): it loads the `self` family, which those
+    /// sessions call in about half their turns (issue 137's measurement).
+    self_run: bool,
+}
+
+/// The family of Theseus's own development tools.
+const SELF: &str = "self";
+
+/// Theseus's own self-improvement turns load the `self` family (issue 137): over 30 days those sessions called it in
+/// 58 of their 123 turns, and every one of its 16 misses was theirs; no other session called it.
+fn self_loads(self_run: bool, known: &BTreeSet<String>) -> BTreeSet<String> {
+    (self_run && known.contains(SELF))
+        .then(|| SELF.to_string())
+        .into_iter()
+        .collect()
 }
 
 impl Said<'_> {
@@ -144,6 +161,7 @@ impl TurnRunner {
         }
         let kind = self.place_kind(t.tc.session_id, t.tc.task.is_some());
         let ceiling = t.route.injection.as_ref().map(|b| b.admit_ceiling);
+        let chosen = self.picks_chosen(t);
         let said = Said {
             ask: &t.route.ask,
             jev: t.route.families.relevant.as_deref().unwrap_or_default(),
@@ -155,12 +173,35 @@ impl TurnRunner {
             noticed: t.continuation || t.self_authored,
             acting: true,
             coding: t.tc.coding,
+            picks: &chosen,
+            self_run: t.self_authored,
         };
         spec.defer = self.deferral_in(t.tc.session_id, kind, spec, said);
+        Self::picks_applied(t);
+        self.picks_loaded(t, spec);
         t.route.tools_ceiling = spec
             .defer
             .is_some()
             .then(|| ceiling.unwrap_or(self.cfg.tools.defer.admit_ceiling));
+    }
+
+    /// This turn's new picks (issue 137): with the provider's tool search, the harness's `tools_find` pair that
+    /// surfaces them; and the turn's row's record of each. A pair that cannot be written loads nothing by reference.
+    fn picks_loaded(&self, t: &mut Turn<'_>, spec: &mut RequestSpec) {
+        let Some(d) = spec.defer.as_mut() else {
+            return;
+        };
+        if d.loads.picks.is_empty() {
+            return;
+        }
+        let new: Vec<String> = d.loads.picks.iter().map(|(w, _)| w.clone()).collect();
+        if let Err(e) = Self::picks_written(t, d.mechanism, &new) {
+            tracing::warn!(error = %format!("{e:#}"), "tools.v1: the picks' tools_find pair was not written; they stay in the menu");
+            d.loads.referenced.retain(|w| !new.contains(w));
+            d.loads.picks.clear();
+            return;
+        }
+        self.tools.defer.picked(t.tc.session_id, &d.loads.picks);
     }
 
     /// **The chat acts this turn is offered** (chat-acts-are-tools, S43-1):
@@ -314,6 +355,8 @@ impl TurnRunner {
             noticed,
             acting,
             coding,
+            picks,
+            self_run,
         }: Said<'_>,
     ) -> Option<Deferral> {
         let cfg = &self.cfg.tools.defer;
@@ -325,25 +368,13 @@ impl TurnRunner {
             Some(e) if e.tool_search => Mechanism::Search,
             _ => Mechanism::Find,
         };
-        // A group listed in brief (issue 135) is outside the deferral: never weighed, never hidden. So is the
-        // `code` family in a coding place (build 263).
+        // A group listed in brief (issue 135), or `code` in a coding place (build 263), is never weighed or hidden.
         let terse = self.tools.terse().at(coding);
         let deferrable = terse.deferrable(&spec.tools);
         let known = tools_defer::families_of(&deferrable);
         let now = self.kernel.now_ms();
         let board = &self.tools.defer;
-        // A conversation in plan mode loads the family that holds the plan's
-        // tools (theseus-lyxy), since the refusal in plan mode names one of them.
-        let mut extra: BTreeSet<String> = (self.tools.modes.mode_of(sid) == SessionMode::Plan)
-            .then(|| tools_defer::PLAN_FAMILY.to_string())
-            .into_iter()
-            .collect();
-        // A pursuit's own session loads the tasks family: it closes its plan items, and itself, with
-        // `task_close` (issue 73, Phase 2), where any other task's session finds them by a search.
-        let pursued = || crate::pursuit::read(&self.store, sid).ok().flatten();
-        if kind == PlaceKind::Task && pursued().is_some_and(|p| p.is_open()) {
-            extra.insert(tools_defer::family::TASKS.to_string());
-        }
+        let mut extra = self.extra_in(sid, kind, self_run, &known);
         // Learned families stay inside the place's budget (theseus-buz3h).
         let rates = row.map_or_else(|| TokenRates::of(&spec.model), |e| e.bytes_per_token);
         let multiple = ceiling.unwrap_or(cfg.admit_ceiling);
@@ -435,6 +466,7 @@ impl TurnRunner {
             .then(|| tools_defer::family::TASKS.to_string())
             .into_iter()
             .collect();
+        let loads = self.loads_in(sid, (mechanism, acting), &loaded, &deferrable, picks);
         Some(Deferral {
             mechanism,
             loaded,
@@ -443,7 +475,71 @@ impl TurnRunner {
             dropped,
             raised,
             terse: terse.families().clone(),
+            loads,
         })
+    }
+
+    /// What a turn admits before its words are read: in plan mode the family that holds the plan's tools
+    /// (theseus-lyxy), since the refusal in plan mode names one of them; in a pursuit's own session the tasks, which
+    /// close its plan items and itself with `task_close` (issue 73, Phase 2), where any other task's session finds
+    /// them by a search; in a self-improvement turn the `self` family (issue 137, `self_loads`).
+    fn extra_in(
+        &self,
+        sid: &str,
+        kind: PlaceKind,
+        self_run: bool,
+        known: &BTreeSet<String>,
+    ) -> BTreeSet<String> {
+        let mut extra = self_loads(self_run, known);
+        if self.tools.modes.mode_of(sid) == SessionMode::Plan {
+            extra.insert(tools_defer::PLAN_FAMILY.to_string());
+        }
+        let pursued = || crate::pursuit::read(&self.store, sid).ok().flatten();
+        if kind == PlaceKind::Task && pursued().is_some_and(|p| p.is_open()) {
+            extra.insert(tools_defer::family::TASKS.to_string());
+        }
+        extra
+    }
+
+    /// What loads tool by tool (issue 137): the groups listed first (`[tools.defer] always_loaded`, the ones that
+    /// never hide, the ones listed in brief), what the conversation loaded one by one before (none for the census,
+    /// which counts a fresh first request), and Jev's picks that are not loaded yet, appended without the provider's
+    /// tool search and surfaced by reference with it.
+    fn loads_in(
+        &self,
+        sid: &str,
+        (mechanism, acting): (Mechanism, bool),
+        loaded: &BTreeSet<String>,
+        deferrable: &[serde_json::Value],
+        picks: &[(String, f64)],
+    ) -> tools_defer::Loads {
+        let cfg = &self.cfg.tools.defer;
+        let mut base: BTreeSet<String> = cfg.always_loaded.iter().cloned().collect();
+        base.extend([
+            tools_defer::family::OTHER.into(),
+            tools_defer::FAMILY.into(),
+        ]);
+        base.extend(self.tools.terse().families().iter().cloned());
+        let mut loads = match acting {
+            true => self.tools.defer.loads(sid),
+            false => tools_defer::Loads::default(),
+        };
+        loads.base = base;
+        let offered = |w: &str| deferrable.iter().any(|d| d["name"].as_str() == Some(w));
+        let new: Vec<(String, f64)> = picks
+            .iter()
+            .filter(|(w, _)| offered(w) && !loaded.contains(&tools_defer::family::of_wire(w)))
+            .filter(|(w, _)| !loads.has(w))
+            .cloned()
+            .collect();
+        for (w, _) in &new {
+            match mechanism {
+                Mechanism::Find => loads.appended.push(w.clone()),
+                Mechanism::Search => loads.referenced.push(w.clone()),
+            }
+        }
+        loads.picks = new;
+        loads
     }
 
     /// The families a `tools_find` of the last loop asked for join this
@@ -455,12 +551,27 @@ impl TurnRunner {
     /// provider's own search loads in the same turn already.
     pub(super) fn defer_found(&self, t: &Turn<'_>, spec: &mut RequestSpec) {
         let found = self.tools.defer.take_found(t.tc.session_id);
-        if found.is_empty() {
+        let named = self.tools.defer.take_found_tools(t.tc.session_id);
+        if found.is_empty() && named.is_empty() {
             return;
         }
         let Some(d) = spec.defer.as_mut().filter(|d| !d.resolved) else {
             return;
         };
+        // Tools named to `tools_find` or `tools_describe` (issue 137): listed after the rest at the next request
+        // without the provider's tool search; with it, the result's reference surfaced them already.
+        for w in named {
+            let list = match d.mechanism {
+                Mechanism::Find => &mut d.loads.appended,
+                Mechanism::Search => &mut d.loads.referenced,
+            };
+            if !list.contains(&w) {
+                list.push(w);
+            }
+        }
+        if found.is_empty() {
+            return;
+        }
         if d.mechanism != Mechanism::Find {
             return;
         }
@@ -497,6 +608,18 @@ impl TurnRunner {
         self.tools
             .defer
             .note_request(sid, kind, mechanism, loaded, hidden);
+        // What the conversation loaded tool by tool stays loaded (issue 137): what this request sent, and what the
+        // compilation it appends to recorded.
+        let m = &compiled.compilation.manifest;
+        let recorded = |v: &Option<Vec<String>>| v.clone().unwrap_or_default();
+        self.tools
+            .defer
+            .note_loads(sid, &recorded(&m.appended), &recorded(&m.referenced));
+        if let Some(d) = spec.defer.as_ref() {
+            self.tools
+                .defer
+                .note_loads(sid, &d.loads.appended, &d.loads.referenced);
+        }
     }
 
     /// The searches in a response, noted before its calls are run: a call to
@@ -568,7 +691,11 @@ impl TurnRunner {
         let sid = t.tc.session_id;
         let kind = self.place_kind(sid, t.tc.task.is_some());
         let turn = self.tools.defer.end_turn(sid, kind, self.kernel.now_ms());
-        if turn.loaded.is_empty() && turn.used.is_empty() && turn.searches.is_empty() {
+        if turn.loaded.is_empty()
+            && turn.used.is_empty()
+            && turn.searches.is_empty()
+            && turn.loads.is_empty()
+        {
             return turn.raised;
         }
         let board = &self.tools.defer;

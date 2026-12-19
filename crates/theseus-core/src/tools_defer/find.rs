@@ -18,22 +18,25 @@ use theseus_tools::{Backend, Retry, Tool, ToolClass, ToolCtx, ToolFailure, ToolO
 use super::board::{Board, HiddenTool};
 use super::{family, Mechanism, FIND, SEARCH_TOOL};
 
+/// `tools_find`'s name (its wire name is [`FIND`]).
+pub const TOOL: &str = "tools.find";
+
 pub struct FindTool;
 
 impl Tool for FindTool {
     fn name(&self) -> &'static str {
-        "tools.find"
+        TOOL
     }
     fn description(&self) -> &'static str {
-        "Find tools that are not loaded here. Some families of tools are left out of this conversation to keep its requests small; give a few words for what you need to do (\"aws bucket\", \"open a terminal\") and the answer names the matching families and their tools. They load at once: call a tool the answer names in your next step."
+        "Load tools that are not loaded here. Give the names of tools the tools note's menu lists (names), and they load for this conversation; or give a few words for what you need to do (query: \"aws bucket\", \"open a terminal\") and the answer names the matching families and their tools. Either way they load at once: call one in your next step."
     }
     fn input_schema(&self) -> Value {
         json!({
             "type": "object",
             "properties": {
+                "names": {"type": "array", "items": {"type": "string"}, "description": "Tools to load, by the names the menu lists."},
                 "query": {"type": "string", "description": "What you need to do, in a few words."}
             },
-            "required": ["query"],
             "additionalProperties": false
         })
     }
@@ -47,9 +50,13 @@ impl Tool for FindTool {
         Retry::SafeToRepeat
     }
     fn plan(&self, input: &Value, _ctx: &ToolCtx) -> Result<Plan, String> {
-        let q = query_of(input)?;
+        let names = names_of(input);
+        let summary = match names.is_empty() {
+            true => format!("find tools: {}", query_of(input)?),
+            false => format!("load tools: {}", names.join(", ")),
+        };
         Ok(Plan {
-            summary: format!("find tools: {q}"),
+            summary,
             ..Default::default()
         })
     }
@@ -69,6 +76,27 @@ fn query_of(input: &Value) -> Result<String, String> {
         .ok_or("give a query: a few words for what you need to do")?;
     Ok(crate::scrub::safe::head(q, 200).0.to_string())
 }
+
+/// The tool names a `tools_find {names}` gives (issue 137), trimmed, at most twenty.
+pub fn names_of(input: &Value) -> Vec<String> {
+    input
+        .get("names")
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(Value::as_str)
+                .map(str::trim)
+                .filter(|n| !n.is_empty())
+                .take(20)
+                .map(|n| crate::scrub::safe::head(n, 120).0.to_string())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The meta key of a result that loaded tools by name (issue 137): their wire names. With the provider's tool
+/// search, the render carries a `tool_reference` for each beside the result's text, which is what surfaces them.
+pub const LOADS: &str = "loads";
 
 pub(super) fn tokens(s: &str) -> Vec<String> {
     s.to_lowercase()
@@ -150,6 +178,29 @@ impl Board {
     /// A `tools_find` call for a conversation: what matches among the tools
     /// its request hides, and the families asked for.
     pub fn find(&self, session: &str, input: &Value) -> Result<ToolOutput, ToolFailure> {
+        let names = names_of(input);
+        if !names.is_empty() {
+            let loaded = self.load_named(session, &names, "find");
+            let rest: Vec<&String> = names.iter().filter(|n| !loaded.contains(n)).collect();
+            let mut text = match loaded.is_empty() {
+                true => "Nothing new loaded.".to_string(),
+                false => format!(
+                    "Loaded for this conversation: {}. Call them in your next step.",
+                    loaded.join(", ")
+                ),
+            };
+            if !rest.is_empty() {
+                let rest: Vec<&str> = rest.iter().map(|s| s.as_str()).collect();
+                text.push_str(&format!(
+                    " Already loaded here, or not a tool this place may use: {}.",
+                    rest.join(", ")
+                ));
+            }
+            return Ok(ToolOutput {
+                text,
+                meta: serde_json::json!({ LOADS: loaded }),
+            });
+        }
         let query = query_of(input).map_err(ToolFailure::new)?;
         let hidden = self.hidden(session);
         let (text, fams, tools) = answer(&query, &hidden);

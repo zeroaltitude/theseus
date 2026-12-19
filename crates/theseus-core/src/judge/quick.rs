@@ -61,6 +61,8 @@ pub struct Shape {
     pub history: Option<History>,
     /// The tools it needs only read (issue 132, route.v23's `reads`): `tools` is `Some(true)` with it.
     pub reads: bool,
+    /// The reply needs no tool, answered at the tools question's act bar (issue 137): Jev's tool picks load nothing.
+    pub no_tools_acts: bool,
 }
 
 impl Shape {
@@ -91,6 +93,10 @@ pub fn shape_of(j: &Judgment) -> Option<Shape> {
         }
     };
     let tools = sure(TOOLS);
+    let no_tools_acts = j.answer(TOOLS).is_some_and(|a| {
+        a.band.band == Band::Act
+            && matches!(&a.answer, Answer::Choice { choice, .. } if choice == NO_TOOLS)
+    });
     let shape = Shape {
         tools: tools.as_deref().and_then(|c| match c {
             NO_TOOLS => Some(false),
@@ -99,6 +105,7 @@ pub fn shape_of(j: &Judgment) -> Option<Shape> {
         }),
         history: sure(HISTORY).and_then(|c| History::of(&c)),
         reads: tools.as_deref() == Some(READS),
+        no_tools_acts,
     };
     (shape != Shape::default()).then_some(shape)
 }

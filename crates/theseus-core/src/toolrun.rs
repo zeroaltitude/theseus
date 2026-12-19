@@ -894,7 +894,7 @@ impl ToolRuntime {
                  - Postures (open runs; notify runs and tells the operator; approve waits for the operator's approval): {}.\n\
                  - A declined call is final for that request: tell the operator and do not route around it.{}",
                 postures,
-                self.terse_note(place).to_string() + &ceiling_note,
+                self.terse_note(place) + &ceiling_note,
             );
         }
         let roots: Vec<String> = self
@@ -914,7 +914,7 @@ impl ToolRuntime {
             roots.join(", "),
             postures,
             crate::task_graph::PLAN_NOTE,
-            self.mcp_note(&offered) + &self.acts_note(&offered) + self.terse_note(place) + &ceiling_note,
+            self.mcp_note(&offered) + &self.acts_note(&offered) + &self.terse_note(place) + &ceiling_note,
         )
     }
 
@@ -2360,7 +2360,7 @@ pub fn build_runtime(
     let config_change = crate::config_change::Where::new(cfg.config_file.clone(), state.clone());
     let root_install = crate::rsi::join::root_install::Board::new(state.clone());
     Ok(ToolRuntime {
-        catalogs: catalogs::Catalogs::with(crate::tools_defer::terse::Terse::of(&cfg.tools)),
+        catalogs: catalogs::Catalogs::with(&cfg.tools),
         registry,
         policy: ToolPolicy {
             roots: roots.clone(),
