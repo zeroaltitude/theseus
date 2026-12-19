@@ -407,6 +407,51 @@ async fn a_read_then_a_replace_writes_the_symbol_and_a_change_since_is_refused()
         .ends_with("// someone else\n"));
 }
 
+/// `code.replace`'s block is the edit delta (build 263, items 3 and 5): its first replace is a
+/// labelled first block, the next lists only the new error and counts the one still present.
+#[tokio::test]
+async fn a_replaces_block_is_the_edit_delta() {
+    let replace = |id: &str, new: &str| {
+        Scripted::tools(
+            "Replacing.",
+            &[(
+                id,
+                "code_replace",
+                json!({"path": "ledger.rs", "symbol": "Ledger::total", "new_text": new}),
+            )],
+        )
+    };
+    let script = vec![
+        Scripted::tools(
+            "Reading.",
+            &[(
+                "r1",
+                "code_read",
+                json!({"path": "ledger.rs", "symbol": "Ledger::total"}),
+            )],
+        ),
+        replace("w1", "    fn total\n        ERROR one\n    end\n"),
+        replace(
+            "w2",
+            "    fn total\n        ERROR one\n        ERROR two\n    end\n",
+        ),
+        Scripted::text("Done."),
+    ];
+    let r = ledger_rig(script);
+    let sid = session(&r.core, None);
+    turn(&r.core, &sid, "replace it twice").await;
+    let (first, _) = result_of(&r.core, &sid, "w1");
+    assert!(first.contains("(fake): 1 error"), "{first}");
+    assert!(first.contains("(a first block"), "{first}");
+    let (second, meta) = result_of(&r.core, &sid, "w2");
+    assert!(
+        second.contains("(fake): 2 errors; 1 new, 1 still present"),
+        "{second}"
+    );
+    assert!(!second.contains("first block"), "{second}");
+    assert_eq!(meta["lsp"]["files"][0]["new"], 1, "{meta}");
+}
+
 /// The hash `code.read` returns lets a replace through with no read note (a change elsewhere in
 /// the file is no matter), and refuses one whose symbol changed since; with neither a hash nor a
 /// read, a replace is refused with how to read it; an ambiguous name lists its candidates; two
