@@ -142,16 +142,16 @@ impl Decode {
 }
 
 impl TurnSubmitResult {
-    /// The reply's speed as a footer says it, beside its total time: `1,900 tok/s · first token 190 ms`. The first
-    /// token is the last loop's, the one the reply itself began with (the figure the CLI and the cockpit already show),
-    /// a 0 ms one included. None when there is no rate (a short reply, a stream that cannot support one, a daemon
-    /// before them): the footer is then the one it was.
+    /// The reply's speed as a footer says it, beside its total time: `1,900 tok/s · first token 190 ms`. Each part
+    /// stands alone: the first token whenever it is known (the last loop's, the one the reply itself began with, as
+    /// the CLI and the cockpit show it), the rate whenever [`Decode::rate_words`] has one. None with neither.
     pub fn speed_words(&self) -> Option<String> {
-        let rate = self.decode.as_ref()?.rate_words()?;
-        Some(match self.first_token_ms {
-            Some(ms) => format!("{rate} · first token {}", first_token(ms)),
-            None => rate,
-        })
+        let rate = self.decode.as_ref().and_then(Decode::rate_words);
+        let first = (self.first_token_ms).map(|ms| format!("first token {}", first_token(ms)));
+        match (rate, first) {
+            (Some(r), Some(f)) => Some(format!("{r} · {f}")),
+            (r, f) => r.or(f),
+        }
     }
 }
 
@@ -326,8 +326,9 @@ mod tests {
         }
     }
 
-    /// The footer's words: the rate, then the first token (ms under a second, s from one, 0 ms included); the rate
-    /// alone with no first token; nothing at all for a short reply, a turn with no figures, or a daemon before them.
+    /// The footer's words: the rate, then the first token (ms under a second, s from one); either alone when the
+    /// other is missing (a short reply, a turn with no figures, or a daemon before them still says its first token);
+    /// nothing with neither.
     #[test]
     fn the_footer_says_the_rate_and_the_first_token_or_nothing() {
         let d = Some(Decode {
@@ -353,10 +354,15 @@ mod tests {
             Some("1,899 tok/s · first token 0 ms")
         );
         assert_eq!(
-            result(Some(one(5, win(200, 5, 1))), Some(190)).speed_words(),
-            None
+            result(Some(one(5, win(200, 5, 1))), Some(190))
+                .speed_words()
+                .as_deref(),
+            Some("first token 190 ms")
         );
-        assert_eq!(result(None, Some(190)).speed_words(), None);
+        assert_eq!(
+            result(None, Some(190)).speed_words().as_deref(),
+            Some("first token 190 ms")
+        );
         assert_eq!(result(None, None).speed_words(), None);
     }
 
@@ -369,12 +375,16 @@ mod tests {
         assert_eq!(back.decode, None);
     }
 
-    /// The edges of the cutoff (build 260): seven tokens say no rate (and the footer is the one it was), eight do.
+    /// The edges of the cutoff (build 260): seven tokens say no rate, eight do, and the first token is said either
+    /// way.
     #[test]
-    fn the_cutoff_is_eight_tokens() {
+    fn the_cutoff_is_eight_tokens_and_the_first_token_stands_alone() {
         assert_eq!(SPEED_MIN_TOKENS, 8);
         let below = Some(one(7, win(20, 7, 1)));
-        assert_eq!(result(below, Some(290)).speed_words(), None);
+        assert_eq!(
+            result(below, Some(290)).speed_words().as_deref(),
+            Some("first token 290 ms")
+        );
         let at = Some(one(8, win(20, 8, 1)));
         assert_eq!(
             result(at, Some(290)).speed_words().as_deref(),

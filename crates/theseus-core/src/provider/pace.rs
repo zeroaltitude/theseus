@@ -205,10 +205,7 @@ mod tests {
         ]);
         let w = p.window().unwrap();
         assert_eq!((w.pieces, w.first, w.ms()), (5, 1, 63));
-        assert_eq!(
-            w.arrivals, 3,
-            "two reads under a millisecond apart are one arrival"
-        );
+        assert_eq!(w.arrivals, 3, "two reads under a millisecond apart are one arrival");
         assert_eq!(w.written(115), 92);
         assert!(w.supports());
     }
@@ -225,10 +222,7 @@ mod tests {
     /// far more than sixteen pieces, so the window supports no rate.
     #[test]
     fn a_held_reply_split_by_a_pause_supports_no_rate() {
-        let reads: Vec<(f64, String)> = vec![
-            (0.0, format!("b{}", "p".repeat(150))),
-            (2.0, format!("{}e", "p".repeat(150))),
-        ];
+        let reads: Vec<(f64, String)> = vec![(0.0, format!("b{}", "p".repeat(150))), (2.0, format!("{}e", "p".repeat(150)))];
         let reads: Vec<(f64, &str)> = reads.iter().map(|(t, e)| (*t, e.as_str())).collect();
         let w = feed(&reads).window().unwrap();
         assert_eq!((w.pieces, w.first, w.arrivals), (300, 150, 1));
