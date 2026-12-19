@@ -27,6 +27,7 @@ fn prechecked(r: &Rig) -> Vec<Value> {
 
 #[tokio::test]
 async fn a_cheap_red_goes_back_to_the_builder_and_never_to_the_gate() {
+    crate::rsi::precheck::allow_without_cgroup();
     let r = rig(SelfMode::Act, None);
     r.core.tools.self_pr.set_prechecked();
     let sid = r.session("self");

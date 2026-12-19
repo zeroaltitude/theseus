@@ -321,8 +321,22 @@ async fn head(stream: Option<impl tokio::io::AsyncRead + Unpin>) -> Vec<u8> {
     }
 }
 
-/// [`one`] on the machine, under `c`, in a cgroup of its own under the daemon's when it has one
-/// (an L0 job's: one that cannot be made is skipped, as the wrapper skips it). Both streams are
+/// Whether a check on the machine may run with no cgroup of its own. Never in a daemon: a
+/// process that leaves the check's process group (its own session, a double fork) could outlive
+/// the check and write on while the branch is gated, and only a cgroup reaches it; so with none
+/// the check is skipped, and the gate judges as before (review r2, finding 5). A test on a host
+/// whose cgroup is not delegated turns it on ([`allow_without_cgroup`]).
+static WITHOUT_CGROUP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// A test's switch: checks on the machine run with no cgroup of their own (each test is a
+/// process of its own under nextest, so it reaches no other test).
+#[cfg(test)]
+pub(crate) fn allow_without_cgroup() {
+    WITHOUT_CGROUP.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// [`one`] on the machine, under `c`, in a cgroup of its own under the daemon's (an L0 job's);
+/// with none, it is not run ([`WITHOUT_CGROUP`]). Both streams are
 /// drained as they come, each to a bounded head; at the command's end, at its limit, or at a
 /// cancellation, its whole group and cgroup are killed and the command reaped before it returns.
 async fn on_machine(
@@ -343,6 +357,19 @@ async fn on_machine(
     });
     let (job, fd) = match made {
         Some((j, fd)) => (Some(j), Some(fd)),
+        None if !WITHOUT_CGROUP.load(std::sync::atomic::Ordering::Relaxed) => {
+            return Err(match &c.cgroup {
+                None => "no cgroup of its own: the daemon's cgroup is not delegated (health's \
+                         `cgroup` phase says why), and without one a process that left the check's \
+                         group could outlive it"
+                    .into(),
+                Some(jobs) => format!(
+                    "no cgroup of its own: one could not be made under {}, and without one a \
+                     process that left the check's group could outlive it",
+                    jobs.dir.display()
+                ),
+            });
+        }
         None => (None, None),
     };
     let started =
@@ -547,6 +574,7 @@ mod tests {
     }
 
     async fn check(lib: &str) -> Checked {
+        allow_without_cgroup();
         let d = tempfile::tempdir().unwrap();
         krate(d.path(), lib);
         let path = std::env::var("PATH").unwrap_or_default();
@@ -563,6 +591,22 @@ mod tests {
             }
         }
         run(d.path(), &env, &Confine::default()).await
+    }
+
+    /// With no cgroup of its own, a check on the machine is not run: it is skipped, and the
+    /// branch goes to its gate as before (review r2, finding 5).
+    #[tokio::test]
+    async fn a_check_with_no_cgroup_of_its_own_is_skipped() {
+        let d = tempfile::tempdir().unwrap();
+        krate(d.path(), "pub fn sail( a:u32 )->u32{a}\n");
+        let env = vec![(
+            "PATH".to_string(),
+            std::env::var("PATH").unwrap_or_default(),
+        )];
+        let Checked::Skipped(why) = run(d.path(), &env, &Confine::default()).await else {
+            panic!("a check with no cgroup is skipped");
+        };
+        assert!(why.starts_with("fmt: no cgroup of its own"), "{why}");
     }
 
     /// A fmt error, a compile error and a clippy warning each go back with
@@ -606,6 +650,7 @@ mod tests {
 
     /// A shell command on the machine, as an L0 check's runs, with only `PATH`.
     async fn sh(script: &str, within: Duration) -> Result<(bool, String), String> {
+        allow_without_cgroup();
         let d = tempfile::tempdir().unwrap();
         let argv = vec!["sh".to_string(), "-c".to_string(), script.to_string()];
         let env = vec![(
