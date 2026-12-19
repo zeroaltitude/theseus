@@ -330,6 +330,7 @@ async fn a_tasks_request_carries_its_parents_persona() {
             ceiling: None,
             voice: false,
             chat: false,
+            coding: false,
         },
     );
     assert!(

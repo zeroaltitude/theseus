@@ -58,6 +58,10 @@ struct Convo {
     /// Jev's last families judgment of the conversation's prompt: the prompt's
     /// digest and the families it found relevant (theseus-xlri5), memory only.
     judged: Option<(u64, Vec<(String, f64)>)>,
+    /// The conversation has edited code or run a build (build 263,
+    /// `lsp::coding`): from its next turn on its place is a coding place, and
+    /// stays one while its notes are kept.
+    coding: bool,
 }
 
 /// One search of a turn.
@@ -337,6 +341,20 @@ impl Board {
                 s.called = true;
             }
         }
+    }
+
+    /// A call the request offered, with its input: one that edits code or
+    /// builds makes the conversation's place a coding place (build 263), from
+    /// its next turn on. Once one, always one while the notes are kept.
+    pub fn coded(&self, session: &str, wire: &str, input: &Value) {
+        if crate::lsp::coding::coding_call(wire, input) {
+            self.st().convo(session).coding = true;
+        }
+    }
+
+    /// Whether the conversation has edited code or run a build (`coded`).
+    pub fn coding(&self, session: &str) -> bool {
+        self.st().convos.get(session).is_some_and(|c| c.coding)
     }
 
     /// A call to a tool the request hid, with no search: a miss.
@@ -678,6 +696,35 @@ mod tests {
 
     /// A search surfaces a family; only a call counts as its use (theseus-buz3h): the ledger's
     /// `tools.used` rows read back the same way.
+    /// An edit of a code file or a build makes a coding place; a read, an
+    /// edit of prose, or another command does not; another conversation is
+    /// not one for it, and a forgotten one is not one any more.
+    #[test]
+    fn a_code_edit_or_a_build_makes_a_coding_place() {
+        let b = Board::default();
+        b.coded("s", "fs_read", &serde_json::json!({"path": "src/a.rs"}));
+        b.coded("s", "fs_edit", &serde_json::json!({"path": "notes.md"}));
+        b.coded(
+            "s",
+            "proc_run",
+            &serde_json::json!({"command": "git status"}),
+        );
+        assert!(!b.coding("s"));
+        b.coded(
+            "s",
+            "proc_run",
+            &serde_json::json!({"argv": ["cargo", "test"]}),
+        );
+        assert!(b.coding("s"));
+        b.coded("s", "fs_read", &serde_json::json!({"path": "a.md"}));
+        assert!(b.coding("s"), "once one, always one");
+        assert!(!b.coding("t"));
+        b.coded("t", "code_replace", &serde_json::json!({"path": "lib.rs"}));
+        assert!(b.coding("t"));
+        b.forget("s");
+        assert!(!b.coding("s"));
+    }
+
     #[test]
     fn a_search_alone_is_not_use() {
         let b = Board::default();

@@ -19,7 +19,8 @@ use crate::places::PlaceClass;
 use crate::tool_set::Tools;
 use crate::tools_defer::terse::Terse;
 
-/// The catalogs kept: a private place, a shared one, and the few that have a ceiling.
+/// The catalogs kept: a private place, a shared one, a private coding place (build 263), and the few that have a
+/// ceiling.
 const KEPT: usize = 8;
 
 /// What a place's catalog was made from.
@@ -32,6 +33,8 @@ struct Key {
     roots: Vec<PathBuf>,
     wait_cap: u64,
     registered: usize,
+    /// A coding place's catalog lists the `code` family in brief (build 263).
+    coding: bool,
 }
 
 impl Key {
@@ -48,6 +51,7 @@ impl Key {
             && self.roots == other.roots
             && self.wait_cap == other.wait_cap
             && self.registered == other.registered
+            && self.coding == other.coding
     }
 }
 
@@ -89,7 +93,9 @@ impl ToolRuntime {
         let mut defs = self.built_for(place, &key);
         // The groups listed in brief (issue 135): cut once here, so every path offers the same bytes. `tools_describe`
         // is offered where a tool is in brief, and nowhere else: with no terse group a place's catalog is what it was.
-        self.catalogs.terse.apply(&mut defs, |wire| {
+        // A coding place lists the `code` family in brief too (build 263), after its class and ceiling chose the tools.
+        let terse = self.catalogs.terse.at(place.coding);
+        terse.apply(&mut defs, |wire| {
             (self.registry.by_wire(wire).map(|t| t.name().to_string())).or_else(|| {
                 key.mcp
                     .iter()
@@ -97,7 +103,7 @@ impl ToolRuntime {
                     .map(|t| t.canonical.clone())
             })
         });
-        if !self.catalogs.terse.any(&defs) {
+        if !terse.any(&defs) {
             defs.retain(|d| d["name"] != crate::tools_defer::describe::WIRE);
         }
         let tools = Tools::from(defs);
@@ -156,10 +162,11 @@ impl ToolRuntime {
 
     /// The tools note's sentence on the tools in brief, when this place's catalog lists one.
     pub(super) fn terse_note(&self, place: PlaceView) -> &'static str {
-        if self.catalogs.terse.families().is_empty() {
+        let terse = self.catalogs.terse.at(place.coding);
+        if terse.families().is_empty() {
             return "";
         }
-        self.catalogs.terse.note(&self.definitions_for(place))
+        terse.note(&self.definitions_for(place))
     }
 
     fn key_of(&self, place: PlaceView) -> Key {
@@ -171,6 +178,7 @@ impl ToolRuntime {
             roots: self.public_roots.clone(),
             wait_cap: self.job_wait_max_secs,
             registered: self.registry.len(),
+            coding: place.coding,
         }
     }
 

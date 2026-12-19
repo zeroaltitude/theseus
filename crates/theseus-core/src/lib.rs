@@ -321,6 +321,8 @@ mod tests_code;
 #[cfg(test)]
 mod tests_coding_hint;
 #[cfg(test)]
+mod tests_coding_offer;
+#[cfg(test)]
 mod tests_commitments;
 #[cfg(test)]
 mod tests_concealed;

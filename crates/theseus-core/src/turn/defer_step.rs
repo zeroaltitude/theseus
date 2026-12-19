@@ -35,6 +35,9 @@ struct Said<'a> {
     /// *before* anything is admitted (`first_request`). Only the standing admissions of a place
     /// read it; a message's own are the census's blind spot either way, since it has no message.
     acting: bool,
+    /// The place is a coding place (build 263): the `code` family is listed in brief, outside the
+    /// deferral as a terse group is. The view the spec's catalog was built for says it.
+    coding: bool,
 }
 
 impl Said<'_> {
@@ -151,6 +154,7 @@ impl TurnRunner {
             // person's (theseus-lmyvl).
             noticed: t.continuation || t.self_authored,
             acting: true,
+            coding: t.tc.coding,
         };
         spec.defer = self.deferral_in(t.tc.session_id, kind, spec, said);
         t.route.tools_ceiling = spec
@@ -228,7 +232,11 @@ impl TurnRunner {
     /// says what that request carries. Both stand for a request that will be sent, so the place's
     /// standing admissions are in it.
     pub(crate) fn deferral(&self, sid: &str, task: bool, spec: &RequestSpec) -> Option<Deferral> {
-        self.deferral_in(sid, self.place_kind(sid, task), spec, Said::acting())
+        let said = Said {
+            coding: self.view_of(sid).coding,
+            ..Said::acting()
+        };
+        self.deferral_in(sid, self.place_kind(sid, task), spec, said)
     }
 
     /// The same for a census, which counts a *fresh* first request against the place's budget and
@@ -244,7 +252,12 @@ impl TurnRunner {
         let kind = fresh
             .and_then(PlaceKind::parse)
             .unwrap_or_else(|| self.place_kind(sid, task));
-        self.deferral_in(sid, kind, spec, Said::default())
+        // A fresh session's first request is never a coding place's: nothing has been edited yet.
+        let said = Said {
+            coding: fresh.is_none() && self.view_of(sid).coding,
+            ..Said::default()
+        };
+        self.deferral_in(sid, kind, spec, said)
     }
 
     /// Admit the families `[tools.defer] always_admitted_private` names into a private place's
@@ -300,18 +313,22 @@ impl TurnRunner {
             ceiling,
             noticed,
             acting,
+            coding,
         }: Said<'_>,
     ) -> Option<Deferral> {
         let cfg = &self.cfg.tools.defer;
         if !cfg.enabled {
             return None;
         }
-        let mechanism = match self.catalog.get(&spec.model) {
+        let row = self.catalog.get(&spec.model);
+        let mechanism = match row {
             Some(e) if e.tool_search => Mechanism::Search,
             _ => Mechanism::Find,
         };
-        // A group listed in brief (issue 135) is outside the deferral: never weighed, never hidden.
-        let deferrable = self.tools.terse().deferrable(&spec.tools);
+        // A group listed in brief (issue 135) is outside the deferral: never weighed, never hidden. So is the
+        // `code` family in a coding place (build 263).
+        let terse = self.tools.terse().at(coding);
+        let deferrable = terse.deferrable(&spec.tools);
         let known = tools_defer::families_of(&deferrable);
         let now = self.kernel.now_ms();
         let board = &self.tools.defer;
@@ -328,10 +345,7 @@ impl TurnRunner {
             extra.insert(tools_defer::family::TASKS.to_string());
         }
         // Learned families stay inside the place's budget (theseus-buz3h).
-        let rates = self
-            .catalog
-            .get(&spec.model)
-            .map_or_else(|| TokenRates::of(&spec.model), |e| e.bytes_per_token);
+        let rates = row.map_or_else(|| TokenRates::of(&spec.model), |e| e.bytes_per_token);
         let multiple = ceiling.unwrap_or(cfg.admit_ceiling);
         let mut fit = Fit::of(kind, spec, rates, mechanism, multiple);
         let offer = |extra: &BTreeSet<String>, fit: &Fit| {
@@ -428,7 +442,7 @@ impl TurnRunner {
             added,
             dropped,
             raised,
-            terse: self.tools.terse().families().clone(),
+            terse: terse.families().clone(),
         })
     }
 
@@ -533,6 +547,8 @@ impl TurnRunner {
                 }
                 None => {
                     board.called(sid, &u.name);
+                    // An edit of code or a build makes this a coding place from the next turn on (build 263).
+                    board.coded(sid, &u.name, &u.input);
                     rest.push(u.clone());
                 }
             }

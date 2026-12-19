@@ -184,6 +184,11 @@ pub struct PlaceView {
     /// has it, so the card does not offer a shell-less route to a surface
     /// with no slash commands on it.
     pub chat: bool,
+    /// The session works in a coding place (build 263, `lsp::coding`): it has
+    /// edited code or run a build, in a private place. Only `view_of` and the
+    /// turn's own view know it; the `code` family is listed in brief there
+    /// (`tools_defer::terse::Terse::at`), and its catalog is kept apart.
+    pub coding: bool,
 }
 
 impl From<PlaceClass> for PlaceView {
@@ -193,6 +198,7 @@ impl From<PlaceClass> for PlaceView {
             ceiling: None,
             voice: false,
             chat: false,
+            coding: false,
         }
     }
 }
@@ -254,6 +260,10 @@ impl crate::turn::TurnRunner {
                 Some(crate::rsi::roles::unread_ceiling())
             }
         };
+        // A coding place is a private one whose session has edited code or built (build 263); a
+        // shared place never is, whatever its session did.
+        let coding = view.class == PlaceClass::Private && self.tools.defer.coding(session_id);
+        let view = PlaceView { coding, ..view };
         match ceiling {
             Some(ceiling) => PlaceView {
                 ceiling: Some(ceiling),
@@ -403,6 +413,7 @@ mod tests {
             ceiling: Some(c),
             voice: false,
             chat: false,
+            coding: false,
         };
         for name in ["proc.run", "aws.call", "fs.read"] {
             assert!(!shared.offered(name, &[]), "{name}");
@@ -414,6 +425,7 @@ mod tests {
             ceiling: Some(c),
             voice: false,
             chat: false,
+            coding: false,
         };
         assert!(private.offered("proc.run", &[]));
         assert!(!private.offered("git.diff", &[]), "private, but not listed");

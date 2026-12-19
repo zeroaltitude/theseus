@@ -251,3 +251,20 @@ fn the_schema_walk_reaches_conditionals_and_dependent_schemas() {
         "{bared}"
     );
 }
+
+/// A coding place (build 263) lists the `code` family in brief as if `[tools] terse` named it, over
+/// the configured groups; elsewhere the groups are the config's alone, and a config that names
+/// `code` already is the same either way.
+#[test]
+fn a_coding_place_adds_the_code_family_to_the_groups_in_brief() {
+    let t = terse(&["mail"]);
+    assert_eq!(*t.at(false), t);
+    let names = |t: &Terse| t.families().iter().cloned().collect::<Vec<_>>();
+    assert_eq!(names(&t.at(true)), ["code", "mail"]);
+    assert!(t.at(true).has("lsp_references") && t.at(true).has("code_read"));
+    assert!(!t.has("lsp_references"));
+    assert_eq!(names(&terse(&[]).at(true)), ["code"]);
+    let named = terse(&["code"]);
+    assert_eq!(*named.at(true), named);
+    assert_eq!(*named.at(false), named);
+}

@@ -101,6 +101,7 @@ impl ToolRuntime {
             ceiling: tc.ceiling,
             voice: false,
             chat: false,
+            coding: tc.coding,
         };
         if !view.offered(&l.canonical, &self.public_roots) {
             return false;

@@ -52,6 +52,9 @@ definitions on every request, and `aws_describe` is already a real AWS tool.
   description is cut. Where it is offered it is a public tool and a local read; no default first request loads it, so
   `first_request::ALWAYS_LOADED` does not name it. A place with a ceiling is offered it only where its ceiling names it: the ceiling
   is the owner's own list of what the place gets, and is never widened.
+- **A coding place** (build 263, `docs/design/code-intelligence.md`): a private place whose session has edited code
+  or run a build lists the `code` family in brief as if `terse` named it (`Terse::at`), through this same path: the
+  catalog's cut, `Deferral::terse` and the note. A fresh session never is one, so no first request moves.
 - **A chat act** (`chat_answer_question`, `project_item_add`, ...) is never cut: it is offered per turn, where it
   applies, and its description says what waits in that conversation now. `tools_describe` says so for one.
 

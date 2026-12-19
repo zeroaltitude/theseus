@@ -100,6 +100,7 @@ fn run_refusal(r: &Rig, sid: &str) -> Option<String> {
             ceiling: None,
             voice: false,
             chat: false,
+            coding: false,
         },
         labels: &labels,
         mcp: &mcp,

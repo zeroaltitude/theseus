@@ -348,6 +348,8 @@ impl PlaceRule {
             // binding registers them when it connects, so a private Discord
             // place has them (F5).
             chat: discord,
+            // Only the session knows it (`TurnRunner::view_of`), not the place.
+            coding: false,
         }
     }
 

@@ -251,6 +251,7 @@ async fn the_plan_sentence_is_in_the_brief_and_the_system_note() {
         ceiling: None,
         voice: false,
         chat: false,
+        coding: false,
     });
     assert!(note.contains(crate::task_graph::PLAN_NOTE), "{note}");
 }

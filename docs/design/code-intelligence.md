@@ -46,11 +46,29 @@ particular tool.
   tender's wait (never on the start path), each judged at `proc.run`'s posture as any start is and spawned by the
   board, confined. A root in the self loop's directory or outside the workspace roots is refused, and a start that
   would ask first is not made (no one is there to answer); each is an `lsp.failed` row whose `why` begins `warm:`.
-- **A coding place** (`lsp/coding.rs`): a session that edited a code file (`fs.write`, `fs.edit`, `fs.patch` of a
-  file LSP names a language for, not prose or data) or ran a build or test (`cargo build/check/test/clippy/nextest`,
-  `pytest`, `go test`, `npm test`, `make`, a gate script, ...), read from the session's own calls. Build 262 (issue
-  135) brings the family offer this belongs in; until it is on `main` the predicate is not wired, so the `code`
-  family's offer is unchanged.
+- **A coding place** (`lsp/coding.rs`): a session that edited a code file (`fs.write`, `fs.edit`, `fs.patch`,
+  `code.replace` of a file LSP names a language for, not prose or data) or ran a build or test (`cargo
+  build/check/test/clippy/nextest`, `pytest`, `go test`, `npm test`, `make`, a gate script, ...), in a private place.
+  The deferral's board sees each call the request offered, with its input (`Board::coded`, beside `called`), and
+  keeps one bit per conversation in its notes; `TurnRunner::view_of` puts it on the place (`PlaceView::coding`, never
+  for a shared place), and the turn takes it with its class and ceiling (`TurnCtx::coding`).
+
+  **The `code` family is offered there through build 262's mechanism, not a second list**: `Terse::at(coding)` adds
+  `code` to the `[tools] terse` groups, and every reader of those groups reads it (the catalog's cut in
+  `definitions_for`, keyed by the bit so a coding place's catalog is kept apart; `Deferral::terse`, so the board never
+  weighs it and `resolve` never hides it, by either mechanism; the tools note's sentence; the families Jev is asked
+  about). It is offered **in brief** (each tool in ten words, no parameter prose, `tools_describe` beside it for the
+  rest), as a terse group is: listed whole, its 11 tools' full definitions and parameter prose would ride on every request
+  of the place, in brief only their names, ten words and schemas' structure do, and nothing in the tests showed a
+  reason to send them whole. The place's ceiling
+  and a profile's `tools` still decide first what is offered at all: the cut is made after the ceiling builds the
+  catalog, and the allowlist narrows the cut catalog. The edit's own turn is offered what it was (a turn's spec is
+  fixed for all its loops); from the next turn on, the request's tools change once and are then the same bytes every
+  turn. A coding place is never a first request (nothing is edited before one), so the keel-held first-request budgets
+  and the census are untouched (`tests_coding_offer::a_coding_place_leaves_every_first_request_as_it_was`). The bit
+  is memory only, like the rest of the board's conversation notes: a daemon restart, a session's end or the notes'
+  cap (256 conversations) forgets it, and the next edit or build sets it again. With `[tools.defer]` off nothing is
+  deferred and nothing is recorded, so nothing changes.
 
 ## Item 2: confinement
 
@@ -307,7 +325,11 @@ the ledger can say why two answers to the same call differed.
 All through `scripts/routine-test.sh` (gate isolation), the theseus-core ones on the M1 Max:
 
 - Item 1: `tests_lsp_life` (timeouts, probe, LRU stop, loading note, cold first edit, `[lsp] warm`), `lsp::resolve`,
-  `lsp::coding`, theseus-lsp `fake` (LRU close, language ids).
+  `lsp::coding`, theseus-lsp `fake` (LRU close, language ids); the coding place: `tests_coding_offer` (a fresh place
+  is not offered `code`; after an edit of a `.rs` file the next turn offers it in brief, by either mechanism, the same
+  bytes the turn after; an edit of prose does nothing; first requests unchanged; a shared place never; the ceiling
+  and the profile's allowlist filter first), `tools_defer::board::a_code_edit_or_a_build_makes_a_coding_place`,
+  `tools_defer::terse::tests::a_coding_place_adds_the_code_family_to_the_groups_in_brief`.
 - Item 2: `tests_lsp_confine` (a real child through the daemon's spawn: the socket and the floor hidden, umask 0027,
   RLIMIT_DATA, only the job environment, its own cgroup).
 - Item 3: `lsp::delta`, `tests_lsp_life::an_edits_block_shows_what_changed_since_the_last`, `rsi::precheck`,

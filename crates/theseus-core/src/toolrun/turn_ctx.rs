@@ -42,6 +42,9 @@ pub struct TurnCtx<'a> {
     /// That place's ceiling (step 38a), taken with its class: a floor, and
     /// the tools it offers (`ceiling.rs`).
     pub ceiling: Option<&'static crate::ceiling::Ceiling>,
+    /// Whether the turn's place is a coding place (build 263), taken with its
+    /// class: the `code` family is listed in brief in its catalog.
+    pub coding: bool,
     /// The bound places, as a glide names them (38b).
     pub places: crate::places::Places<'a>,
     /// The session's directory, as its client sent it (theseus-aab7):
@@ -66,6 +69,7 @@ impl TurnCtx<'_> {
             ceiling: self.ceiling,
             voice: false,
             chat: false,
+            coding: self.coding,
         }
     }
 }

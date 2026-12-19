@@ -4,16 +4,17 @@
 //! since theseus-ykc7o, loaded in 20 turns, used in none).
 //!
 //! A session's place is a coding place when the session has edited a code
-//! file (`fs.write`, `fs.edit`, `fs.patch` of a file whose language a server
-//! serves or LSP names) or run a build or test command (`proc.run` of cargo,
-//! a test runner, a compiler, `make`, a gate script). It reads only the
-//! session's own tool calls (name and input), which the turn already holds:
-//! no store scan, no model, no clock.
+//! file (`fs.write`, `fs.edit`, `fs.patch`, `code.replace` of a file whose
+//! language a server serves or LSP names) or run a build or test command
+//! (`proc.run` of cargo, a test runner, a compiler, `make`, a gate script).
+//! It reads only the session's own tool calls (name and input), as the
+//! deferral's board sees each one (`tools_defer::board::Board::coded`): no
+//! store scan, no model, no clock.
 //!
-//! Not wired yet: build 262 (issue 135) brings `[tools] terse` and the
-//! family offer this belongs in, and the brief says to build on that
-//! mechanism once it is on main, never a second one. Until then this is the
-//! predicate alone, with its tests.
+//! Wired through build 262's mechanism (issue 135), not a second one: a
+//! private place's session that is a coding place has the `code` family
+//! listed in brief, as a `[tools] terse` group is (`tools_defer::terse::
+//! Terse::at`), so it is offered and never deferred.
 
 use std::path::Path;
 
@@ -143,7 +144,7 @@ pub fn coding_call(tool: &str, input: &Value) -> bool {
     let tool = tool.replace('_', ".");
     let path = || input.get("path").and_then(Value::as_str).map(Path::new);
     match tool.as_str() {
-        "fs.write" | "fs.edit" => path().is_some_and(code_file),
+        "fs.write" | "fs.edit" | "code.replace" => path().is_some_and(code_file),
         "fs.patch" => input
             .get("patch")
             .and_then(Value::as_str)
@@ -253,6 +254,10 @@ mod tests {
             "fs.write",
             &json!({"path": "x.py", "content": ""})
         )]));
+        let replace = json!({"path": "src/lib.rs", "symbol": "f", "new_text": "fn f() {}"});
+        assert!(is_coding_place([("code_replace", &replace)]));
+        let prose = json!({"path": "README.md", "symbol": "Usage", "new_text": ""});
+        assert!(!is_coding_place([("code_replace", &prose)]));
         let patch = json!({"patch": "--- a/src/lib.rs\n+++ b/src/lib.rs\n@@ -1 +1 @@\n-a\n+b\n"});
         assert!(is_coding_place([("fs_patch", &patch)]));
         let doc = json!({"patch": "*** Update File: docs/a.md\n"});

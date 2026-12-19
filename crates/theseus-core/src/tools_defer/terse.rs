@@ -22,6 +22,9 @@ use super::family;
 /// The most words a terse tool's description has.
 pub const MAX_WORDS: usize = 10;
 
+/// The family listed in brief in a coding place (build 263): the language servers' tools.
+pub const CODING: &str = "code";
+
 /// Hand-written lines, by tool name, for tools whose first clause is longer than ten words (a cut
 /// mid-sentence reads badly). `[tools] shorts` wins over these; these win over the automatic cut.
 pub const SHORTS: &[(&str, &str)] = &[
@@ -157,6 +160,19 @@ impl Terse {
 
     pub fn families(&self) -> &BTreeSet<String> {
         &self.families
+    }
+
+    /// The groups listed in brief for a place: these, and in a coding place (build 263,
+    /// `lsp::coding`) the [`CODING`] family too, as if `[tools] terse` named it. The place's
+    /// catalog, its deferral and its note all read this, so the family is offered through the one
+    /// path a terse group takes, never a second list.
+    pub fn at(&self, coding: bool) -> std::borrow::Cow<'_, Terse> {
+        if !coding || self.families.contains(CODING) {
+            return std::borrow::Cow::Borrowed(self);
+        }
+        let mut t = self.clone();
+        t.families.insert(CODING.to_string());
+        std::borrow::Cow::Owned(t)
     }
 
     /// Whether the tool of this wire name is in a terse group.

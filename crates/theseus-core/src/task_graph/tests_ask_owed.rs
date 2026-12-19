@@ -161,6 +161,7 @@ async fn an_ask_dropped_before_its_send_holds_nothing() {
         task: None,
         class: crate::places::PlaceClass::Private,
         ceiling: None,
+        coding: false,
         places: crate::places::Places {
             rule: &r.core.runner.place_rule,
             cfg: &r.core.cfg,

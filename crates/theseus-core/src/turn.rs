@@ -1711,6 +1711,7 @@ impl TurnRunner {
             // Taken again once the turn has read its wakes and reports.
             class: place.class,
             ceiling: place.ceiling,
+            coding: place.coding,
             places: crate::places::Places {
                 rule: &self.place_rule,
                 cfg: &self.cfg,
@@ -1810,7 +1811,7 @@ impl TurnRunner {
         // Where the turn's words go, now that it has taken its wakes and
         // reports: their place, when the session's own has moved on.
         let here = self.view_of(sid);
-        (t.tc.class, t.tc.ceiling) = (here.class, here.ceiling);
+        (t.tc.class, t.tc.ceiling, t.tc.coding) = (here.class, here.ceiling, here.coding);
 
         // 2. The new input, with its files in the same node and frame.
         let prompted = prompt.is_some();
