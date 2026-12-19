@@ -114,6 +114,12 @@ impl ToolRuntime {
                 asked.0,
                 asked.1,
             ),
+            // A Rex call: the exact text, the pane and the server (issue 83).
+            t if crate::rex::is_tool(t) => {
+                let core = self.config_change.core();
+                let store = core.as_deref().map(|c| &c.store);
+                crate::rex::tools::preview(&self.rex, store, t, input, asked.0)
+            }
             _ => theseus_tools::change::preview(tool, input, ctx),
         }?;
         p.body = self.scrubber.scrub(&p.body).0;

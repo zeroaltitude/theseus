@@ -198,6 +198,8 @@ impl ToolRuntime {
         seen(Layer::McpClient, &decision);
         // `proc.sudo` asks, after every layer, so none lowers it (lane D).
         let decision = crate::sudo::asks(tool.name(), decision, &plan.summary);
+        // So does every act on a Rex pane (issue 83).
+        let decision = crate::rex::tools::asks(tool.name(), decision, &plan.summary);
         (decision, bound)
     }
 }

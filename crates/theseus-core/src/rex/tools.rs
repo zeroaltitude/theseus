@@ -1,0 +1,753 @@
+//! The Rex tools (issue 83, line 2): the owner's own, in his own private place.
+//!
+//! - `rex.list`: every session of a server and its panes, each with its label, its id and what its
+//!   program reports (one Lua listing, `SNAPSHOT_LUA`).
+//! - `rex.read`: a pane's screen, its last lines (`rex capture --trim`), capped twice (here, and as
+//!   every tool result is), scrubbed as every result is, and marked outside text.
+//! - `rex.open`: a new pane, in a session or a new one, running a command (`rex run`, `rex new`).
+//! - `rex.type`: text typed into a pane (`rex send`), and Enter after it if asked.
+//! - `rex.key`: keys pressed in a pane (`rex send-key`), such as `enter` or `ctrl+c`.
+//!
+//! **Who.** All five are refused at the gate, before any card, unless the turn is the owner's own
+//! in a private place (the settings' wall, `config_change::wall`: never a shared place, a task, a
+//! routine's run, the self loop, a job or a connected client, and never another participant's turn
+//! in a channel he trusts) and its message did not come through an agent's process. A shared place
+//! is not offered them (`places::offered`). The wall is asked again where an approved call runs.
+//!
+//! **Every act asks** ([`asks`]): `rex.open`, `rex.type` and `rex.key` take `approve` after every
+//! layer of the gate, so no posture, grant, mode, routine, standing record, allow list or judgment
+//! lowers it, and `[policy.tools]` may only say `approve` for them (`config::rex`). One press runs
+//! one call. Only the owner's own press of Approve answers the card (his DM, his terminal or the web
+//! UI; never an agent's process, never a channel, never a yes in words: [`BY_PRESS`]). The card
+//! shows the exact text (every character a surface would not show written out), the pane by its id
+//! and the names a listing last saw for it, and the server by its name and address ([`preview`]).
+//!
+//! **Reads** follow the place rule and the policy as every read does: no card at the default
+//! posture.
+//!
+//! **Which pane.** An act names a pane by its block id (`block:<uuid>`, from `rex_list`), never by a
+//! label, so the pane on the card is the pane that is typed into. A server is one `[rex.servers]`
+//! names, by its name; with one named, it is the default.
+
+use std::sync::Arc;
+
+use serde::Deserialize;
+use serde_json::{json, Value};
+use theseus_tools::{Backend, Plan, Retry, Tool, ToolClass, ToolCtx};
+
+use super::{one_line, Board, Rex, KEY, LIST, OPEN, READ, TYPE};
+use crate::policy::{Decision, Posture};
+use crate::toolrun::TurnCtx;
+
+/// What a yes typed or spoken in words is told.
+pub const BY_PRESS: &str = "typing into, pressing keys in or opening a pane of a terminal multiplexer is the \
+     owner's own press of Approve on its card, or `theseus answer` from his own terminal: a yes in words does not count";
+
+/// Why the gate asks, at every posture.
+const ASKS: &str =
+    "a Rex pane is the owner's own terminal: every call waits for his own press, and no setting lowers that";
+
+/// What a read's lines default to, and the most it gives.
+pub const READ_LINES: usize = 60;
+pub const READ_MAX_LINES: usize = 400;
+/// The most bytes a read gives, after its lines are cut.
+pub const READ_BYTES: usize = 32 * 1024;
+/// The most characters `rex.type` types in one call, and keys `rex.key` presses.
+pub const TYPE_CHARS: usize = 4000;
+pub const MAX_KEYS: usize = 16;
+/// The most characters a card shows of the text or the command, every unseen character written
+/// out: a call whose text shows longer is refused, so a card never cuts what is sent.
+pub const SHOWN_CHARS: usize = 8000;
+
+/// Where a card's server is kept, by the question's id: what the owner was shown is what is reached.
+pub const CARD_KEY: &str = "rex.card.";
+
+/// Register the five tools on a daemon started from a settings file that names a Rex server, as the
+/// owner's other tools are registered: a default config names none, so a request's tools are not
+/// moved by them.
+pub fn register(cfg: &crate::Config, r: &mut theseus_tools::Registry) {
+    if (cfg.config_file.is_some() || cfg.config_copy.is_some()) && cfg.rex.any() {
+        for name in super::NAMES {
+            r.register(Arc::new(RexTool(name)));
+        }
+    }
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Input {
+    #[serde(default)]
+    server: Option<String>,
+    #[serde(default)]
+    pane: Option<String>,
+    #[serde(default)]
+    lines: Option<usize>,
+    #[serde(default)]
+    session: Option<String>,
+    #[serde(default)]
+    label: Option<String>,
+    #[serde(default)]
+    argv: Option<Vec<String>>,
+    #[serde(default)]
+    command: Option<String>,
+    #[serde(default)]
+    cwd: Option<String>,
+    #[serde(default)]
+    text: Option<String>,
+    #[serde(default)]
+    enter: bool,
+    #[serde(default)]
+    keys: Option<Vec<String>>,
+}
+
+/// Each tool's input, read and checked: what it may name and how long.
+fn parse(tool: &str, input: &Value) -> Result<Input, String> {
+    let i: Input =
+        serde_json::from_value(input.clone()).map_err(|e| format!("invalid input: {e}"))?;
+    let given = |k: bool, n: &str| match k {
+        true => Err(format!("invalid input: {tool} takes no `{n}`")),
+        false => Ok(()),
+    };
+    if tool != READ {
+        given(i.lines.is_some(), "lines")?;
+    }
+    if tool != OPEN {
+        given(i.session.is_some(), "session")?;
+        given(i.label.is_some(), "label")?;
+        given(i.argv.is_some() || i.command.is_some(), "command")?;
+        given(i.cwd.is_some(), "cwd")?;
+    }
+    if tool != TYPE {
+        given(i.text.is_some(), "text")?;
+        given(i.enter, "enter")?;
+    }
+    if tool != KEY {
+        given(i.keys.is_some(), "keys")?;
+    }
+    match tool {
+        LIST | OPEN => given(i.pane.is_some(), "pane")?,
+        _ => {
+            pane_id(i.pane.as_deref())?;
+        }
+    }
+    match tool {
+        OPEN => {
+            if shown_argv(&program(&i)?).chars().count() > SHOWN_CHARS {
+                return Err(format!(
+                    "invalid input: the command is at most {SHOWN_CHARS} characters as its card shows it"
+                ));
+            }
+            for (n, v) in [
+                ("session", &i.session),
+                ("label", &i.label),
+                ("cwd", &i.cwd),
+            ] {
+                if let Some(v) = v {
+                    plain_word(n, v)?;
+                }
+            }
+        }
+        TYPE => match i.text.as_deref() {
+            Some(t)
+                if !t.is_empty()
+                    && t.chars().count() <= TYPE_CHARS
+                    && shown(t).chars().count() <= SHOWN_CHARS => {}
+            _ => {
+                return Err(format!(
+                    "invalid input: `text` is 1 to {TYPE_CHARS} characters, and at most {SHOWN_CHARS} as its \
+                     card shows it"
+                ))
+            }
+        },
+        KEY => keys(&i)?,
+        _ => {}
+    }
+    Ok(i)
+}
+
+/// A pane, as an act names it: its block id.
+fn pane_id(p: Option<&str>) -> Result<&str, String> {
+    let p = p.ok_or("invalid input: name the pane by its id (`block:...`, from rex_list)")?;
+    let ok = p.strip_prefix("block:").is_some_and(|r| {
+        !r.is_empty() && r.len() <= 64 && r.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-')
+    });
+    match ok {
+        true => Ok(p),
+        false => Err(format!(
+            "invalid input: `pane` is a pane's id as rex_list gives it (`block:` and its uuid), not {:?}",
+            one_line(p, 80)
+        )),
+    }
+}
+
+/// A session, a label or a directory: printable, at most 256 characters, not an option.
+fn plain_word(name: &str, v: &str) -> Result<(), String> {
+    if v.trim().is_empty() || v.len() > 256 || v.starts_with('-') || v.chars().any(char::is_control)
+    {
+        return Err(format!(
+            "invalid input: `{name}` is 1 to 256 printable characters and does not begin with `-`"
+        ));
+    }
+    Ok(())
+}
+
+/// What `rex.open` runs: `argv`, or `command` in `/bin/sh -c`.
+fn program(i: &Input) -> Result<Vec<String>, String> {
+    const ONE_OF: &str =
+        "give exactly one of argv (one program, no shell) and command (a line run in sh)";
+    match (&i.argv, &i.command) {
+        (Some(_), Some(_)) | (None, None) => Err(format!("invalid input: {ONE_OF}")),
+        (Some(a), None) if a.first().is_none_or(|p| p.trim().is_empty()) => {
+            Err("invalid input: argv must name a program".into())
+        }
+        (Some(a), None) if a.iter().map(String::len).sum::<usize>() > TYPE_CHARS => Err(format!(
+            "invalid input: argv is at most {TYPE_CHARS} characters"
+        )),
+        (Some(a), None) => Ok(a.clone()),
+        (None, Some(c)) if c.trim().is_empty() || c.len() > TYPE_CHARS => Err(format!(
+            "invalid input: command is 1 to {TYPE_CHARS} characters"
+        )),
+        (None, Some(c)) => Ok(vec!["/bin/sh".into(), "-c".into(), c.clone()]),
+    }
+}
+
+/// `rex.key`'s keys, in Rex's key syntax: letters, digits, `+`, `_`, `-` and brackets.
+fn keys(i: &Input) -> Result<(), String> {
+    let ks = i.keys.as_deref().unwrap_or_default();
+    let ok = |k: &String| {
+        (1..=32).contains(&k.len())
+            && !k.starts_with('-')
+            && k.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"+_-[]".contains(&b))
+    };
+    match !ks.is_empty() && ks.len() <= MAX_KEYS && ks.iter().all(ok) {
+        true => Ok(()),
+        false => Err(format!(
+            "invalid input: `keys` is 1 to {MAX_KEYS} keys in Rex's syntax, such as enter, ctrl+c, up, y"
+        )),
+    }
+}
+
+/// The text as the owner reads it on a card: every character as it is, except one a surface would
+/// not show (a line break, a tab, an escape, a zero-width mark), which is written out.
+pub fn shown(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '\\' => out.push_str("\\\\"),
+            c if c.is_control() => out.push_str(&format!("\\u{{{:x}}}", u32::from(c))),
+            c => out.push_str(&theseus_protocol::diff::post_shown(&c.to_string())),
+        }
+    }
+    out
+}
+
+/// A program and its arguments as a card shows them: each word as a shell would need it quoted
+/// (plain when it needs none), every unseen character written out, so two commands never show alike.
+pub fn shown_argv(argv: &[String]) -> String {
+    argv.iter()
+        .map(|w| {
+            let plain = !w.is_empty()
+                && w.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || "-_./=:,+@%".contains(c));
+            match plain {
+                true => w.clone(),
+                false => format!("'{}'", shown(w).replace('\'', r"'\''")),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// The server a call names, or the one the settings name when they name one; with its address.
+fn server_of(board: &Board, i: &Input) -> Result<Rex, String> {
+    let names: Vec<&String> = board.cfg.servers.keys().collect();
+    let name = match (&i.server, names.as_slice()) {
+        (Some(s), _) => s.clone(),
+        (None, [one]) => (*one).clone(),
+        (None, []) => return Err("no Rex server is named in [rex.servers]".into()),
+        (None, many) => {
+            return Err(format!(
+                "name the server: one of {}",
+                many.iter()
+                    .map(|s| s.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ))
+        }
+    };
+    board.rex(&name).ok_or_else(|| {
+        format!(
+            "{:?} is not a server [rex.servers] names; the ones named: {}",
+            one_line(&name, 40),
+            names
+                .iter()
+                .map(|s| s.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+    })
+}
+
+/// The pane as a card and a result name it: its names, when a listing saw them, and its id.
+fn pane_words(board: &Board, server: &str, pane: &str) -> String {
+    match board.named(server, pane) {
+        Some(n) => format!(
+            "the pane \u{201c}{}\u{201d} in session \u{201c}{}\u{201d} ({pane})",
+            one_line(&n.pane, 60),
+            one_line(&n.session, 60)
+        ),
+        None => format!("the pane {pane} (its name not yet listed: rex_list lists it)"),
+    }
+}
+
+/// One call's words, for its plan, its card and its line: what it does, where, and exactly what. The
+/// text an act sends, or the command it runs, is on a line of its own, whole.
+fn summary(board: Option<&Board>, tool: &str, i: &Input) -> String {
+    let on = match board.map(|b| server_of(b, i)) {
+        Some(Ok(r)) => format!("Rex server {} ({})", r.name, r.server),
+        _ => format!(
+            "Rex server {}",
+            i.server.as_deref().unwrap_or("(the one the settings name)")
+        ),
+    };
+    let pane = |p: &str| match (board, server_of_name(board, i)) {
+        (Some(b), Some(s)) => pane_words(b, &s, p),
+        _ => format!("the pane {p}"),
+    };
+    let p = i.pane.as_deref().unwrap_or_default();
+    match tool {
+        LIST => format!("list the sessions and panes of {on}"),
+        READ => format!(
+            "read the last {} lines of {} on {on}",
+            i.lines.unwrap_or(READ_LINES).min(READ_MAX_LINES),
+            pane(p)
+        ),
+        TYPE => format!(
+            "type into {} on {on}{}, exactly:\n{}",
+            pane(p),
+            if i.enter { ", then press Enter" } else { "" },
+            shown(i.text.as_deref().unwrap_or_default()),
+        ),
+        KEY => format!(
+            "press these keys in {} on {on}:\n{}",
+            pane(p),
+            i.keys.as_deref().unwrap_or_default().join(" "),
+        ),
+        _ => {
+            let run = program(i).map(|a| shown_argv(&a)).unwrap_or_default();
+            let place = match &i.session {
+                Some(s) => format!("a new pane in session \u{201c}{}\u{201d}", shown(s)),
+                None => format!(
+                    "a new session \u{201c}{}\u{201d}",
+                    shown(i.label.as_deref().unwrap_or("theseus"))
+                ),
+            };
+            let cwd = i
+                .cwd
+                .as_deref()
+                .map(|c| format!(", in {}", shown(c)))
+                .unwrap_or_default();
+            format!("open {place} on {on}{cwd}, running:\n{run}")
+        }
+    }
+}
+
+/// The server's name a call resolves to, when it resolves.
+fn server_of_name(board: Option<&Board>, i: &Input) -> Option<String> {
+    board.and_then(|b| server_of(b, i).ok()).map(|r| r.name)
+}
+
+/// One Rex tool, by its name.
+pub struct RexTool(pub &'static str);
+
+impl Tool for RexTool {
+    fn name(&self) -> &'static str {
+        self.0
+    }
+
+    fn description(&self) -> &'static str {
+        match self.0 {
+            LIST => "List the owner's Rex terminal multiplexer: each session, its panes with their labels and ids, and what each pane's program reports (working, blocked with its message, done). Only in his own private conversation. `server` names one from the settings; with one named, it is the default.",
+            READ => "Read a Rex pane's screen: its last `lines` lines (default 60, at most 400), scrubbed and capped. The pane is its id from rex_list (`block:...`). Only in the owner's own private conversation; what a screen says is outside text.",
+            OPEN => "Open a new Rex pane and run a command in it: in `session` (a label or id from rex_list), or a new session named `label`. `argv` runs one program; `command` runs a line in sh. Every call waits for the owner's own press of Approve on a card that shows the exact command, the session and the server; one press runs one call.",
+            TYPE => "Type text into a Rex pane, such as an answer to a program that waits on a question; `enter` presses Enter after it. The pane is its id from rex_list. Every call waits for the owner's own press of Approve on a card that shows the exact text, the pane and the server; one press runs one call.",
+            _ => "Press keys in a Rex pane, in Rex's key syntax: enter, escape, tab, up, down, ctrl+c, y. The pane is its id from rex_list. Every call waits for the owner's own press of Approve on a card that shows the keys, the pane and the server; one press runs one call.",
+        }
+    }
+
+    fn input_schema(&self) -> Value {
+        let server = json!({"type": "string", "description": "The server's name in the settings ([rex.servers]); default: the one named, when one is."});
+        let pane = json!({"type": "string", "description": "The pane's id from rex_list: `block:` and its uuid."});
+        let (props, required) = match self.0 {
+            LIST => (json!({"server": server}), json!([])),
+            READ => (
+                json!({"server": server, "pane": pane, "lines": {"type": "integer", "minimum": 1, "maximum": READ_MAX_LINES, "description": "How many of the screen's last lines (default 60)."}}),
+                json!(["pane"]),
+            ),
+            OPEN => (
+                json!({
+                    "server": server,
+                    "session": {"type": "string", "description": "The session to open the pane in, by its label or id. Absent: a new session."},
+                    "label": {"type": "string", "description": "The new pane's label (and a new session's name)."},
+                    "argv": {"type": "array", "items": {"type": "string"}, "minItems": 1, "description": "One program and its arguments, run with no shell. Give exactly one of argv and command."},
+                    "command": {"type": "string", "description": "A line run in sh."},
+                    "cwd": {"type": "string", "description": "The directory it starts in."}
+                }),
+                json!([]),
+            ),
+            TYPE => (
+                json!({"server": server, "pane": pane, "text": {"type": "string", "minLength": 1, "maxLength": TYPE_CHARS, "description": "The exact text typed, as a person would type it."}, "enter": {"type": "boolean", "description": "Press Enter after the text."}}),
+                json!(["pane", "text"]),
+            ),
+            _ => (
+                json!({"server": server, "pane": pane, "keys": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": MAX_KEYS, "description": "The keys, in order, in Rex's syntax (enter, ctrl+c, up, y)."}}),
+                json!(["pane", "keys"]),
+            ),
+        };
+        json!({"type": "object", "properties": props, "required": required, "additionalProperties": false})
+    }
+
+    fn class(&self) -> ToolClass {
+        match self.0 {
+            LIST | READ => ToolClass::Read,
+            _ => ToolClass::Run,
+        }
+    }
+
+    fn backend(&self) -> Backend {
+        Backend::Harness
+    }
+
+    fn retry(&self) -> Retry {
+        match self.0 {
+            LIST | READ => Retry::SafeToRepeat,
+            _ => Retry::NonRepeatable,
+        }
+    }
+
+    fn plan(&self, input: &Value, _ctx: &ToolCtx) -> Result<Plan, String> {
+        let i = parse(self.0, input)?;
+        Ok(Plan {
+            summary: summary(None, self.0, &i),
+            authority: super::is_act(self.0).then(|| ASKS.into()),
+            ..Default::default()
+        })
+    }
+}
+
+/// The decision for a call of `tool`: for an act of Rex's, `approve` whatever came before, with its
+/// own reason; any other call's, as it was. The gate applies it after every layer.
+pub fn asks(tool: &str, d: Decision, summary: &str) -> Decision {
+    if !super::is_act(tool) {
+        return d;
+    }
+    Decision {
+        posture: Posture::Approve,
+        reason: format!("{summary}: {tool} — approve ({ASKS})"),
+        notify: None,
+        floor: false,
+        granted: None,
+        outside: d.outside,
+    }
+}
+
+/// Why this turn may not call `tool`, or none (always none for any other tool): the settings' wall,
+/// then an agent's input.
+pub fn refusal(tc: &TurnCtx<'_>, tool: &str) -> Option<String> {
+    refusal_since(tc, tool, None)
+}
+
+/// [`refusal`], for an approved call asked again where it runs (`since`: its `tool_use_id`).
+fn refusal_since(tc: &TurnCtx<'_>, tool: &str, since: Option<&str>) -> Option<String> {
+    if !super::is_tool(tool) {
+        return None;
+    }
+    if let Some(why) = crate::config_change::wall::refusal_since(tc, since) {
+        return Some(crate::config_change::wall::words(
+            why,
+            tool,
+            "reach the owner's terminal panes",
+        ));
+    }
+    let kept = tc
+        .store
+        .get_meta::<String>(&crate::rpc::agent_input_key(tc.session_id))
+        .ok()
+        .flatten();
+    tc.sink.agent.clone().or(kept).map(|agent| {
+        format!(
+            "{tool} is the owner's own act, and this message came through a process that is not his own hand \
+             ({agent}): it is not offered. The owner asks in his own words, from a DM, his own terminal or the web UI"
+        )
+    })
+}
+
+/// The server an act's card showed, kept by its question's id.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Shown {
+    pub server: String,
+    pub address: String,
+}
+
+/// A card's preview: the call's own words, whole (`post`: every surface shows it uncut). An act's
+/// server, as the card names it, is kept under the question's id (`asked`) the first time, so the
+/// run reaches that server or none ([`run`]).
+pub fn preview(
+    board: &Board,
+    store: Option<&crate::store::Store>,
+    tool: &str,
+    input: &Value,
+    asked: &str,
+) -> Option<theseus_protocol::ConfirmPreview> {
+    let i = parse(tool, input).ok()?;
+    if super::is_act(tool) {
+        let rex = server_of(board, &i).ok()?;
+        let key = format!("{CARD_KEY}{asked}");
+        let store = store?;
+        if store.get_meta::<Shown>(&key).ok().flatten().is_none() {
+            let shown = Shown {
+                server: rex.name,
+                address: rex.server,
+            };
+            store.put_meta(&key, &shown).ok()?;
+        }
+    }
+    Some(theseus_protocol::ConfirmPreview {
+        kind: match super::is_act(tool) {
+            true => theseus_protocol::ConfirmPreview::POST,
+            false => theseus_protocol::ConfirmPreview::TEXT,
+        }
+        .into(),
+        body: summary(Some(board), tool, &i),
+    })
+}
+
+/// The card's plain line: what it does and where; the exact text is the preview's.
+pub fn plain(tool: &str, input: &Value) -> String {
+    match parse(tool, input) {
+        Ok(i) => one_line(&summary(None, tool, &i), 300),
+        Err(_) => format!("{tool} on a Rex pane"),
+    }
+}
+
+/// Run an approved or open call: the wall again, the act's press and the server its card showed,
+/// then rex. `call` is the call's (`tool_use_id`, correlation id).
+pub async fn run(
+    board: &Board,
+    tc: &TurnCtx<'_>,
+    tool: &str,
+    input: &Value,
+    (tool_use_id, correlation_id): (&str, &str),
+    approved: bool,
+) -> Result<(String, Value), String> {
+    let i = parse(tool, input)?;
+    if let Some(why) = refusal_since(tc, tool, Some(tool_use_id)) {
+        return Err(format!("Refused: {why}"));
+    }
+    let rex = server_of(board, &i)?;
+    if super::is_act(tool) {
+        if !approved {
+            return Err(format!(
+                "Refused: {tool} runs only on the owner's own press of Approve on its card, and this call was \
+                 not approved; nothing was sent"
+            ));
+        }
+        let card: Option<Shown> = tc
+            .store
+            .get_meta(&format!("{CARD_KEY}{correlation_id}"))
+            .ok()
+            .flatten();
+        let now = Shown {
+            server: rex.name.clone(),
+            address: rex.server.clone(),
+        };
+        if card.as_ref() != Some(&now) {
+            return Err(format!(
+                "Refused: the card for this call showed {}, and the settings now name {} ({}); nothing was sent. \
+                 Call {tool} again for a fresh card",
+                card.map_or("no server".into(), |c| format!("Rex server {} ({})", c.server, c.address)),
+                now.server,
+                now.address
+            ));
+        }
+    }
+    match tool {
+        LIST => list(board, &rex).await,
+        READ => read(board, &rex, &i).await,
+        _ => act(board, &rex, tool, &i).await,
+    }
+}
+
+async fn list(board: &Board, rex: &Rex) -> Result<(String, Value), String> {
+    let snap = rex.snapshot().await?;
+    board.learn(&rex.name, &snap);
+    let mut out = format!("Rex server {} ({}):", rex.name, rex.server);
+    let mut panes = 0;
+    for s in &snap.sessions {
+        out.push_str(&format!(
+            "\n- session \u{201c}{}\u{201d} ({})",
+            one_line(&s.label, 60),
+            s.id
+        ));
+        for p in &s.panes {
+            panes += 1;
+            let st = match p.status.iter().find(|r| r.blocked()).or(p.status.first()) {
+                Some(r) if r.blocked() => format!(
+                    ": blocked{} ({}): \u{201c}{}\u{201d}",
+                    match r.kind.as_str() {
+                        "" => String::new(),
+                        k => format!(", {}", one_line(k, 24)),
+                    },
+                    one_line(&r.app, 40),
+                    one_line(&r.msg, super::watch::MSG_CHARS)
+                ),
+                Some(r) => format!(": {} ({})", one_line(&r.state, 24), one_line(&r.app, 40)),
+                None => String::new(),
+            };
+            out.push_str(&format!(
+                "\n  - pane \u{201c}{}\u{201d} {}{st}",
+                one_line(&p.label, 60),
+                p.id
+            ));
+        }
+    }
+    if snap.sessions.is_empty() {
+        out.push_str(" no sessions");
+    }
+    // A program's message is its own words: the listing is outside text.
+    Ok((
+        out,
+        json!({"server": rex.name, "sessions": snap.sessions.len(), "panes": panes, "external": format!("rex://{}", rex.name)}),
+    ))
+}
+
+async fn read(board: &Board, rex: &Rex, i: &Input) -> Result<(String, Value), String> {
+    let pane = pane_id(i.pane.as_deref())?;
+    let n = i.lines.unwrap_or(READ_LINES).clamp(1, READ_MAX_LINES);
+    let args = ["capture", "--block", pane, "--trim"].map(String::from);
+    let (text, cut) = rex.run(&args).await?;
+    let all: Vec<&str> = text.lines().collect();
+    let mut shown = all[all.len().saturating_sub(n)..].join("\n");
+    let mut bytes_cut = false;
+    if shown.len() > READ_BYTES {
+        let mut at = shown.len() - READ_BYTES;
+        while !shown.is_char_boundary(at) {
+            at += 1;
+        }
+        shown = shown[at..].to_string();
+        bytes_cut = true;
+    }
+    let head = format!(
+        "The screen of {} on Rex server {}, its last {} of {} lines{}:",
+        pane_words(board, &rex.name, pane),
+        rex.name,
+        n.min(all.len()),
+        all.len(),
+        if cut || bytes_cut {
+            " (cut to the newest part)"
+        } else {
+            ""
+        }
+    );
+    Ok((
+        format!("{head}\n{shown}"),
+        json!({"server": rex.name, "pane": pane, "lines": all.len(), "external": format!("rex://{}/{pane}", rex.name)}),
+    ))
+}
+
+async fn act(board: &Board, rex: &Rex, tool: &str, i: &Input) -> Result<(String, Value), String> {
+    let own = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<String>>();
+    let done = match tool {
+        OPEN => {
+            let run = program(i)?;
+            let mut args = match &i.session {
+                Some(s) => {
+                    let mut a = own(&["run", "--session", s, "--focus=false", "--json"]);
+                    if let Some(l) = &i.label {
+                        a.extend(own(&["--label", l]));
+                    }
+                    a
+                }
+                None => own(&["new", i.label.as_deref().unwrap_or("theseus"), "--json"]),
+            };
+            if let Some(c) = &i.cwd {
+                args.extend(own(&["--cwd", c]));
+            }
+            args.push("--".into());
+            args.extend(run);
+            let (out, _) = rex.run(&args).await?;
+            let v: Value = serde_json::from_str(&out).unwrap_or(Value::Null);
+            let block = v["block_ids"][0]
+                .as_str()
+                .or(v["initial_windows"][0]["block_ids"][0].as_str())
+                .unwrap_or("(rex gave no id)")
+                .to_string();
+            format!("opened the pane {block} on Rex server {}", rex.name)
+        }
+        TYPE => {
+            let pane = pane_id(i.pane.as_deref())?;
+            let text = i.text.clone().unwrap_or_default();
+            rex.run(&own(&["send", "--block", pane, "--", &text]))
+                .await?;
+            if i.enter {
+                rex.run(&own(&["send-key", "--block", pane, "enter"]))
+                    .await?;
+            }
+            format!(
+                "typed {} characters into {}{}",
+                text.chars().count(),
+                pane_words(board, &rex.name, pane),
+                if i.enter { " and pressed Enter" } else { "" }
+            )
+        }
+        _ => {
+            let pane = pane_id(i.pane.as_deref())?;
+            let keys = i.keys.clone().unwrap_or_default();
+            let mut args = own(&["send-key", "--block", pane]);
+            args.extend(keys.iter().cloned());
+            rex.run(&args).await?;
+            format!(
+                "pressed {} in {}",
+                keys.join(" "),
+                pane_words(board, &rex.name, pane)
+            )
+        }
+    };
+    Ok((done, json!({"server": rex.name, "tool": tool})))
+}
+
+impl crate::rpc::Core {
+    /// `Err` when `who` may not approve `a`, a Rex act's card: the owner in person alone, as a
+    /// command run as root is (`rpc/sudo_card.rs`). The refusal is ledgered as any refused answer is.
+    pub(crate) fn judge_rex_card(
+        &self,
+        who: &crate::approval::Answerer,
+        a: &theseus_kernel::Action,
+        approve: bool,
+    ) -> anyhow::Result<()> {
+        if !approve || !super::is_act(&a.tool) {
+            return Ok(());
+        }
+        let verdict = crate::places::owner_in_person_of(
+            who,
+            &self.runner.place_rule,
+            &self.cfg,
+            "a Rex pane is the owner's own terminal: what is typed into it is his own to allow",
+            "typing into a Rex pane is allowed",
+        );
+        let Err(why) = verdict else {
+            return Ok(());
+        };
+        let r = crate::approval::Refusal {
+            who: who.who(),
+            via: who.via(),
+            why,
+        };
+        self.refused(crate::rpc::Act::Answer { action: a, approve }, who, &r)?;
+        Err(r.into())
+    }
+}

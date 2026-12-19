@@ -175,6 +175,8 @@ pub const NEVER: &[&str] = &[
     "hands.",
     // A command run as root is the owner's own press, every time (lane D).
     "proc.sudo",
+    // The owner's terminal panes, his own press for every act (issue 83).
+    "rex.",
 ];
 
 /// Programs that send something out when they run.

@@ -140,6 +140,7 @@ pub mod resident;
 pub mod restore;
 pub mod retract;
 pub mod rewind;
+pub mod rex;
 pub mod routine;
 pub mod routine_tool;
 pub mod routing;
@@ -657,6 +658,8 @@ mod tests_retired_reads;
 mod tests_retract;
 #[cfg(test)]
 mod tests_retry;
+#[cfg(test)]
+mod tests_rex;
 #[cfg(test)]
 mod tests_route;
 #[cfg(test)]

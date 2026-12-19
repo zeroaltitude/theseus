@@ -193,12 +193,15 @@ impl ToolRuntime {
         let notes = || crate::import::notes_tool::refusal(tc, tool.name());
         // And the self-improvement label, which is the owner's alone to put on an issue (issue 128).
         let label = || crate::rsi::backlog::issues::label_refusal(tool.name(), input);
+        // And the Rex tools, which reach the owner's own terminal panes (issue 83).
+        let rex = || crate::rex::tools::refusal(tc, tool.name());
         if let Some(why) = crate::sudo::refusal(tc, tool.name())
             .or_else(github)
             .or_else(defcon)
             .or_else(backfill)
             .or_else(notes)
             .or_else(label)
+            .or_else(rex)
         {
             return Decided::Stopped {
                 why,
@@ -212,6 +215,7 @@ impl ToolRuntime {
                 let d = crate::defcon::ack_tool::asks(tool.name(), d, &plan.summary);
                 let d = crate::learning::backfill_tool::asks(tool.name(), d, &plan.summary);
                 let d = crate::import::notes_tool::asks(tool.name(), d, &plan.summary);
+                let d = crate::rex::tools::asks(tool.name(), d, &plan.summary);
                 Decided::Runs(d, class)
             }
             stopped => stopped,

@@ -79,3 +79,57 @@ async fn a_terminals_program_sees_nothing_the_mask_hides() {
     assert!(!screen.contains(STORE), "{screen}");
     terms.close_session("s1", BY_SESSION_END);
 }
+
+/// A Rex server's socket the settings name (issue 83) is out of every masked program's reach, as
+/// Rex's and herdr's own directories are (`sandbox::multiplexers`): the runtime's mask covers the
+/// socket's directory whole, so a shell command cannot type into the owner's panes around the Rex
+/// tools, even through a server that starts after the program does (the socket is bound here once
+/// the shell runs). Without the mask the same command sees the socket, so the test is not empty.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_terminals_program_cannot_reach_a_rex_servers_socket() {
+    let d = tempfile::tempdir().unwrap();
+    let base = d.path().canonicalize().unwrap();
+    std::fs::create_dir(base.join("rex-lab")).unwrap();
+    let sock = base.join("rex-lab").join("server.sock");
+    let mut rex = crate::config::rex::RexConfig::default();
+    rex.servers.insert(
+        "lab".into(),
+        crate::config::rex::RexServer {
+            server: sock.display().to_string(),
+            watch: true,
+        },
+    );
+    let sandbox = Arc::new(crate::sandbox::Sandbox::new(&Default::default(), &[], &[]));
+    crate::rex::hide_sockets(&rex, &sandbox);
+    let hide = sandbox.mask().hide;
+    assert!(hide.contains(&base.join("rex-lab")), "{hide:?}");
+    for m in crate::sandbox::multiplexers() {
+        assert!(hide.contains(&m), "{m:?}: {hide:?}");
+    }
+    let path = std::env::var("PATH").unwrap_or_else(|_| "/usr/bin:/bin".into());
+    let env = vec![("PATH".into(), path), ("HOME".into(), "/tmp".into())];
+    let probe = format!(
+        "if test -S {s}; then echo reach-$((1+1)); else echo none-$((1+1)); fi\n",
+        s = sock.display()
+    );
+    let mut server = None;
+    for (terms, want) in [
+        (
+            Arc::new(Terms::new(env.clone()).masked_by(sandbox)),
+            "none-2",
+        ),
+        (Arc::new(Terms::new(env)), "reach-2"),
+    ] {
+        let (o, _) = call(&terms, "s1", OPEN, json!({"argv": ["sh"]}), &base).await;
+        let sh = id_of(&o);
+        // The server starts after the masked shell did.
+        if server.is_none() {
+            server = Some(std::os::unix::net::UnixListener::bind(&sock).unwrap());
+        }
+        let typed = json!({"terminal": sh, "text": probe});
+        call(&terms, "s1", SEND, typed, &base).await;
+        let screen = read_until(&terms, "s1", &sh, want, &base).await;
+        assert!(screen.contains(want), "{screen}");
+        terms.close_session("s1", BY_SESSION_END);
+    }
+}

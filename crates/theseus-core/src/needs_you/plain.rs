@@ -182,6 +182,8 @@ pub fn what_of(req: &ConfirmRequest, g: &Gloss) -> String {
         (crate::learning::backfill_tool::TOOL, ..) => crate::learning::backfill_tool::plain(input),
         // Importing agent notes: every note and its reading is the preview, whole (issue 127).
         (crate::import::notes_tool::TOOL, ..) => crate::import::notes_tool::plain(input),
+        // A Rex call: what it types, where (issue 83).
+        (t, ..) if crate::rex::is_tool(t) => crate::rex::tools::plain(t, input),
         ("http.fetch", ..) => match text(input, "url") {
             Some(u) => format!("fetch `{}`", short(u, 100)),
             None => "fetch a web page".into(),

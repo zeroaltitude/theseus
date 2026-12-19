@@ -168,6 +168,9 @@ pub fn by_press_only(q: &theseus_protocol::ConfirmRequest) -> Option<&'static st
     } else if q.tool == crate::import::notes_tool::TOOL {
         // Importing agent notes (issue 127).
         Some(crate::import::notes_tool::BY_PRESS)
+    } else if crate::rex::is_act(&q.tool) {
+        // Typing into the owner's terminal panes (issue 83).
+        Some(crate::rex::tools::BY_PRESS)
     } else if q.floor {
         Some(FLOOR_BY_PRESS)
     } else {

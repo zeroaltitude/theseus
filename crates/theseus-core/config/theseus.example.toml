@@ -1181,6 +1181,27 @@ keep_by_discord = true
 # [sudo]
 # password = "sudo_password"            # the [secrets] entry holding the sudo password (8 characters or more)
 
+# ---------------------------------------------------------------- rex
+# Rex, the terminal multiplexer (docs/rex.md). Off until a server is named:
+# with none, nothing is watched, the rex tools are not offered, and the rex
+# program is never run. For each server named, Theseus follows its events
+# (`rex events`) and tells you once, in your DM, when a program in a pane
+# reports that it is blocked (a permission, a question, a sign-in), with the
+# pane's label and the program's own one-line message, and again when it
+# clears (`watch = false` keeps the tools and drops the telling). Its tools,
+# in your own private conversation only: rex_list and rex_read read; rex_open,
+# rex_type and rex_key act, and every call of theirs waits for your own press
+# of Approve on a card that shows the exact text, the pane and the server; no
+# setting lowers that. A socket named here is hidden from every shell command,
+# as Rex's own runtime directory always is. Every call runs
+# `rex --autostart=false --server <server>`: Theseus never starts a server.
+# `theseus rex setup` prints these lines for your local server.
+# [rex]
+# program = "~/.local/bin/rex"          # the rex program; default: `rex` on the daemon's PATH
+# [rex.servers.local]
+# server = "/run/user/1000/rex/server.sock"   # what `rex --server` takes: a socket, a host's label, an address
+# watch = true                          # tell me of a stuck pane (default)
+
 # ---------------------------------------------------------------- signing
 # A shell command's `git commit -S` signs through the signing door. The light
 # mask hides your gpg-agent from every shell command, so without this section

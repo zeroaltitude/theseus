@@ -25,7 +25,7 @@
 //! index, or a renamed key reaches the same keys, and each is classified.
 
 /// A top-level table every key of which is sensitive, and why.
-pub const SENSITIVE_TABLES: [(&str, &str); 20] = [
+pub const SENSITIVE_TABLES: [(&str, &str); 21] = [
     ("policy", "what needs approval"),
     ("secrets", "where secrets come from"),
     ("sandbox", "the sandbox and the hosts it allows"),
@@ -56,6 +56,10 @@ pub const SENSITIVE_TABLES: [(&str, &str); 20] = [
         "where a secret's value may be typed: a form in a chat passes it through the chat service",
     ),
     ("sudo", "the password sudo is given: commands as root"),
+    (
+        "rex",
+        "the terminal multiplexers Theseus may watch and type into",
+    ),
     (
         "signing",
         "the key masked jobs may sign with, and the secret the daemon unlocks it with",

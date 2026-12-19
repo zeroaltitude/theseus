@@ -180,6 +180,11 @@ pub const FAMILIES: &[(&str, &str)] = &[
         "defcon",
         "acknowledge DEFCON's open hard signals for the owner: a card lists every one, and his own press of Approve acknowledges them",
     ),
+    // Issue 83: deferred everywhere; the owner asks for it in his own words.
+    (
+        "rex",
+        "the owner's Rex terminal multiplexer: list its sessions and panes, read a pane's screen, and, on his own press each time, open a pane, type into one or press keys",
+    ),
     // Issue 125: runs the owner starts in his own words, each on his own press.
     (
         "owner-runs",
@@ -255,6 +260,7 @@ pub fn of_wire(wire: &str) -> String {
             "profile" => "profile",
             "vault" => "vault",
             "self" => "self",
+            "rex" => "rex",
             _ => OTHER,
         },
     };

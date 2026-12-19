@@ -105,6 +105,7 @@ pub use sparse::{sparse_note, SPARSE_HEADER};
 pub mod mcp;
 pub mod mcp_server;
 pub mod owner_proof;
+pub mod rex;
 pub mod sensitivity;
 pub mod signing;
 pub mod sudo;
@@ -224,6 +225,9 @@ pub struct Config {
     /// `[sudo]` (lane D): the `[secrets]` entry of `proc.sudo`'s password, if any.
     #[serde(default, skip_serializing_if = "sudo::SudoConfig::is_default")]
     pub sudo: sudo::SudoConfig,
+    /// `[rex]` (issue 83): the Rex servers Theseus may watch and drive; none by default.
+    #[serde(default, skip_serializing_if = "rex::RexConfig::is_default")]
+    pub rex: rex::RexConfig,
     /// `[signing]` (issue 79): the key masked jobs sign with through the door, and its passphrase.
     #[serde(default, skip_serializing_if = "signing::SigningConfig::is_default")]
     pub signing: signing::SigningConfig,
@@ -1871,6 +1875,7 @@ impl Config {
         self.validate_voice()?;
         self.validate_mcp_server()?;
         self.validate_sudo()?;
+        self.validate_rex()?;
         self.validate_signing()?;
         self.validate_work_hosts()?;
         if let Some(name) = &self.context.default_persona {
@@ -1975,6 +1980,7 @@ impl Config {
                 .chain(crate::defcon::ack_tool::NAMES)
                 .chain(crate::learning::backfill_tool::NAMES)
                 .chain(crate::import::notes_tool::NAMES)
+                .chain(crate::rex::NAMES)
         };
         let known = |name: &str| match name.strip_prefix(crate::policy::MCP_PREFIX) {
             Some(rest) => rest.contains('/') && mcp_key(rest),

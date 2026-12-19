@@ -1338,6 +1338,9 @@ fn warm_after_serving(core: &Arc<Core>) {
     // The work hosts (issue 87), when `[work_hosts]` lists any: the private agent started with
     // their keys, and each host probed once in the background. No job is sent.
     core.hosts_after_serving();
+    // Rex (issue 83), when `[rex.servers]` names a server to watch: its events followed, and a stuck
+    // pane told to the owner once. Nothing with none named.
+    core.rex_after_serving();
 }
 
 /// The owner's own instruction file's first start (`Core::own_file_first_start`).

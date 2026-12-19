@@ -33,7 +33,7 @@ use crate::toolrun::ToolRuntime;
 /// Tools no grant names: a program or a prompt the model writes runs whatever
 /// it is given, and these change what may run or who may act. A routine that
 /// needs one asks, as any task does.
-pub const NEVER: [&str; 38] = [
+pub const NEVER: [&str; 43] = [
     "proc.run",
     "proc.sudo",
     // DEFCON's acknowledgement is the owner's own press (issue 102).
@@ -74,6 +74,12 @@ pub const NEVER: [&str; 38] = [
     "github.thread_unresolve",
     "github.pr_comment",
     "github.comment_delete",
+    // The owner's terminal panes (issue 83): his own turn, and his press for every act.
+    "rex.list",
+    "rex.read",
+    "rex.open",
+    "rex.type",
+    "rex.key",
 ];
 
 /// A notice's `setting` begins so: `ran under the routine's grant:

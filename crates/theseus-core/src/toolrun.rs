@@ -426,6 +426,8 @@ pub struct ToolRuntime {
     pub self_pr: Arc<crate::rsi::pr::Board>,
     /// `proc.sudo`'s password and its sudo (lane D).
     pub sudo: crate::sudo::Board,
+    /// The Rex servers the settings name, and each pane's names as last listed (issue 83).
+    pub rex: Arc<crate::rex::Board>,
     /// The signing door's key and passphrase (issue 79): `crate::signing`.
     pub signing: crate::signing::Signing,
     /// The work hosts, their keys' private agent and their probes (issue 87): `crate::hosts`.
@@ -675,6 +677,7 @@ impl ToolRuntime {
             jobs: Default::default(),
             self_pr: Arc::new(crate::rsi::pr::Board::new(tmp.join("state"))),
             sudo: Default::default(),
+            rex: Default::default(),
             signing: Default::default(),
             hosts: Default::default(),
             extend: Arc::new(crate::extend::Extensions::new(
@@ -1857,6 +1860,10 @@ impl ToolRuntime {
                 self.run_chat_act(tc, correlation_id, tool.as_ref(), call)
                     .await
             }
+            Backend::Harness if crate::rex::is_tool(tool.name()) => {
+                self.run_rex(tc, correlation_id, tool.as_ref(), call, ran_at)
+                    .await
+            }
             Backend::Harness => self.run_harness(tc, correlation_id, tool.as_ref(), call, ran_at),
         }
     }
@@ -2058,6 +2065,7 @@ impl ToolRuntime {
         // (issue 70), which says no more than that.
         let (status, external) = match tool.name() == crate::web::request::REQUEST
             || tool.name() == crate::mcp::restart::RESTART
+            || crate::rex::outside(tool.name())
         {
             true => result_node::sent(status, &meta),
             false => (status, None),
@@ -2172,6 +2180,7 @@ pub fn build_runtime(
         .unwrap_or_else(std::env::temp_dir);
     // No L1 view shows the floor's paths (M4 17b).
     let sandbox = Arc::new(Sandbox::new(&cfg.sandbox, &roots, &floor_paths));
+    crate::rex::hide_sockets(&cfg.rex, &sandbox);
     let cpu = crate::cpu::CpuPool::for_host();
     // AWS (row 29, C1): its tools when the config binds an account. Nothing
     // runs until a call, or the daemon's check after serving.
@@ -2281,6 +2290,7 @@ pub fn build_runtime(
         crate::learning::backfill_tool::register(cfg, &mut r);
         // Importing agent notes, a tool with his press each time (issue 127).
         crate::import::notes_tool::register(cfg, &mut r);
+        crate::rex::tools::register(cfg, &mut r);
         r.register(Arc::new(crate::glide::ChannelPost));
         // The files people gave the session (theseus-c9l6).
         r.register(Arc::new(crate::file_read::FileRead));
@@ -2456,6 +2466,7 @@ pub fn build_runtime(
         jobs: Default::default(),
         self_pr,
         sudo,
+        rex: Arc::new(crate::rex::Board::new(&cfg.rex)),
         signing,
         hosts,
         profiles: cfg
