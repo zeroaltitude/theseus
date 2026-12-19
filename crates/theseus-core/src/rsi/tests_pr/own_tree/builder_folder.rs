@@ -375,3 +375,93 @@ async fn a_command_that_writes_the_config_as_it_starts_is_told() {
     };
     assert_eq!(told, 1, "the owner is told once");
 }
+
+/// The pre-gate check (build 263) beside the builder's own `proc.run` of the same cargo command
+/// in its tree: each phase's place and the job's arguments, side by side.
+async fn precheck_and_job(l1_cargo: bool) -> (crate::rsi::precheck::Step, WrapperArgs, PathBuf) {
+    let kept = Arc::new(Kept::default());
+    let r = rig_launching(
+        fixture(),
+        SelfMode::Act,
+        None,
+        |cfg| {
+            cfg.policy.tools.remove("proc.run");
+            cfg.tools.proc_sync_secs = 1;
+            if l1_cargo {
+                cfg.sandbox.l1_argv = vec![vec!["cargo".into()]];
+            }
+        },
+        Some(kept.clone()),
+    );
+    let (sid, t) = item(&r, "sails");
+    let (_, argv) = crate::rsi::precheck::argvs().pop().unwrap();
+    r.turn(&sid, "proc_run", json!({"argv": argv, "cwd": t.dir}))
+        .await;
+    let args = only(&kept);
+    let mut steps =
+        theseus_store::blocking(|| crate::rsi::precheck::steps_for(&r.core.tools, &sid)).unwrap();
+    assert_eq!(steps.len(), 2);
+    let step = steps.pop().unwrap();
+    assert_eq!(
+        step.1, argv,
+        "the clippy phase, the command the builder ran"
+    );
+    (step, args, builder_dir::dir_in(&state(&r), "sails"))
+}
+
+/// The variables of the build folder and the caches, as an environment holds them.
+fn build_vars(env: &[(String, String)]) -> Vec<(String, String)> {
+    let mut v: Vec<(String, String)> = env
+        .iter()
+        .filter(|(k, _)| {
+            [
+                "CARGO_TARGET_DIR",
+                "TMPDIR",
+                "CARGO_HOME",
+                "npm_config_cache",
+            ]
+            .contains(&k.as_str())
+        })
+        .cloned()
+        .collect();
+    v.sort();
+    v
+}
+
+/// A builder whose cargo runs on the machine (L0) has its pre-gate check run there exactly as its
+/// own `proc.run` of that command does: the same mask, umask and job cgroup, and the build
+/// folder's and caches' variables.
+#[tokio::test]
+async fn an_l0_builders_precheck_runs_as_its_own_command_does() {
+    let ((_, _, at, env), args, folder) = precheck_and_job(false).await;
+    assert!(
+        args.sandbox.is_none(),
+        "the builder's cargo ran on the machine"
+    );
+    let crate::rsi::precheck::Where::Machine(c) = at else {
+        panic!("the check runs on the machine too");
+    };
+    assert!(c.mask.is_some(), "under the light mask");
+    assert_eq!(c.mask, args.mask, "the same mask");
+    assert_eq!(c.umask, args.umask);
+    assert_eq!(c.cgroup, args.cgroup);
+    assert_eq!(build_vars(&env), build_vars(&args.env));
+    assert!(build_vars(&env)
+        .iter()
+        .any(|(k, v)| k == "CARGO_TARGET_DIR" && v.starts_with(folder.to_str().unwrap())));
+}
+
+/// A builder whose cargo `[sandbox]` puts in L1 (`l1_argv`) has its pre-gate check run in L1, in
+/// exactly the view its own `proc.run` of that command gets: its build folder the one
+/// read-write directory, the registries its network, the builder's allocations.
+#[tokio::test]
+async fn an_l1_builders_precheck_runs_in_its_own_commands_view() {
+    let ((_, _, at, env), args, folder) = precheck_and_job(true).await;
+    let job = args.sandbox.clone().expect("the builder's cargo ran in L1");
+    let crate::rsi::precheck::Where::L1(view) = at else {
+        panic!("the check runs in L1 too, never on the machine");
+    };
+    assert_eq!(view, job, "the builder's own view");
+    assert_eq!(view.rw, std::slice::from_ref(&folder));
+    assert_eq!(build_vars(&env), build_vars(&args.env));
+}

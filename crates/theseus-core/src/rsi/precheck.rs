@@ -9,12 +9,20 @@
 //!   check of every target compiles the tests as the gate's test build does
 //!   (a compile error is told as one, a lint as one). The first that fails
 //!   ends the check. A tree with no `Cargo.toml` at its root is not checked.
-//! - **Where**: in the tree, as the builder's own `proc.run` runs (`toolrun/
-//!   job.rs`): the job environment with the item's build folder (cargo's
-//!   target and `TMPDIR` there, so the builder's later builds reuse it), under
-//!   the light mask (`Sandbox::mask_for`) and the operator's umask, in a
-//!   process group of its own. Never looser than the builder's own command,
-//!   which could run the same.
+//! - **Where**: in the tree, in exactly the confinement the builder's own
+//!   `proc.run` of the same command gets there (`toolrun/job.rs`), by the same
+//!   path ([`place`]): the class `[sandbox]` gives that command in the
+//!   builder's session (`sandbox::bound_of_command`), then the build folder,
+//!   registries and package caches (`Sandbox::for_builder`). A builder whose
+//!   command is L1 has its check run in L1, in the builder's view (the folder
+//!   its one read-write directory, the registries its only network), from the
+//!   calling thread as a watch's command runs (`probe_run`); one whose command
+//!   runs on the machine has its check run there under the light mask
+//!   (`Sandbox::mask_for`), the operator's umask, and a cgroup of its own
+//!   under the daemon's, as an L0 job is. The environment is the job's (the
+//!   job base, the build folder's cargo target and `TMPDIR`, the caches'
+//!   homes, the session's variable). Never looser than the builder's own
+//!   command: the same command in the same tree gets the same.
 //! - **Bounded**: [`WITHIN`] for the whole check; past it, the branch goes to
 //!   its gate as before. What goes back is capped ([`MAX_TEXT`] characters,
 //!   its head, where rustc and rustfmt put the first error).
@@ -79,17 +87,58 @@ const PHASES: [(&str, &[&str]); 2] = [
     ),
 ];
 
-/// Run the check in `tree` with `env`, under `c`.
+/// Where one command of the check runs, as the builder's own `proc.run` of it would ([`place`]).
+#[derive(Debug, Clone)]
+pub enum Where {
+    /// On the machine, under the mask, the umask and a cgroup (`Confine`).
+    Machine(Confine),
+    /// In L1, in this view.
+    L1(theseus_kernel::job::L1),
+}
+
+impl Where {
+    /// Its class, as the ledger names classes.
+    pub fn class(&self) -> &'static str {
+        match self {
+            Where::Machine(_) => "l0",
+            Where::L1(_) => "l1",
+        }
+    }
+}
+
+/// One phase of the check: its name, argv, where it runs and its environment.
+pub type Step = (&'static str, Vec<String>, Where, Vec<(String, String)>);
+
+/// Each phase's argv (`cargo ...`).
+pub fn argvs() -> Vec<(&'static str, Vec<String>)> {
+    PHASES
+        .iter()
+        .map(|(phase, args)| {
+            let mut argv = vec!["cargo".to_string()];
+            argv.extend(args.iter().map(|a| (*a).to_string()));
+            (*phase, argv)
+        })
+        .collect()
+}
+
+/// Run the check in `tree` with `env`, on the machine under `c`.
 pub async fn run(tree: &Path, env: &[(String, String)], c: &Confine) -> Checked {
+    let steps = argvs()
+        .into_iter()
+        .map(|(phase, argv)| (phase, argv, Where::Machine(c.clone()), env.to_vec()))
+        .collect();
+    run_steps(tree, steps).await
+}
+
+/// Run the check's `steps` in `tree`, in order, the first failure ending it.
+pub async fn run_steps(tree: &Path, steps: Vec<Step>) -> Checked {
     if !tree.join("Cargo.toml").is_file() {
         return Checked::Skipped("the tree has no Cargo.toml at its root".into());
     }
     let until = Instant::now() + WITHIN;
-    for (phase, args) in PHASES {
-        let mut argv = vec!["cargo".to_string()];
-        argv.extend(args.iter().map(|a| (*a).to_string()));
+    for (phase, argv, at, env) in steps {
         let left = until.saturating_duration_since(Instant::now());
-        match one(&argv, tree, env, c, left).await {
+        match one(&argv, tree, &env, &at, left).await {
             Ok((true, _)) => {}
             Ok((false, text)) => {
                 let phase = match phase {
@@ -105,6 +154,38 @@ pub async fn run(tree: &Path, env: &[(String, String)], c: &Confine) -> Checked 
         }
     }
     Checked::Clean
+}
+
+/// Where the builder's own `proc.run` of `argv` in `session` would run, and with what
+/// environment, by the path its command takes (`toolrun/job.rs`): its class from `[sandbox]`
+/// (`sandbox::bound_of_command`), then, with a build folder `dir`, the builder's view and caches
+/// (`Sandbox::for_builder`); on the machine, the light mask for that environment, the operator's
+/// umask and the daemon's job cgroup, as an L0 `proc.run` gets. `base` is the job's environment
+/// before them. Blocking (it makes directories).
+pub(crate) fn place(
+    rt: &crate::toolrun::ToolRuntime,
+    session: &str,
+    dir: Option<&Path>,
+    argv: &[String],
+    base: &[(String, String)],
+) -> Result<(Where, Vec<(String, String)>), String> {
+    let bound = crate::sandbox::bound_of_command(rt, Some(session), argv);
+    let view = crate::sandbox::view_of(rt, &bound);
+    let mut env = base.to_vec();
+    let view = match dir {
+        Some(d) => crate::sandbox::Sandbox::for_builder(view, d, &mut env)?,
+        None => view,
+    };
+    let at = match view {
+        Some(l1) => Where::L1(l1),
+        None => Where::Machine(Confine {
+            mask: Some(rt.sandbox.mask_for(&env)),
+            umask: theseus_kernel::umask::operator(),
+            memory_bytes: None,
+            cgroup: theseus_kernel::cgroup::ready_jobs().cloned(),
+        }),
+    };
+    Ok((at, env))
 }
 
 /// Whether clippy's failure is the compiler's (an error with a code, or a
@@ -128,30 +209,92 @@ fn capped(text: &str) -> String {
     )
 }
 
+/// The most of each stream an L1 command's output keeps (its head).
+const L1_OUTPUT: usize = 1 << 20;
+
 /// One command: whether it exited 0, and what it printed (both streams).
 async fn one(
+    argv: &[String],
+    tree: &Path,
+    env: &[(String, String)],
+    at: &Where,
+    within: Duration,
+) -> Result<(bool, String), String> {
+    match at {
+        Where::Machine(c) => on_machine(argv, tree, env, c, within).await,
+        Where::L1(view) => {
+            let (view, argv, tree, env) = (
+                view.clone(),
+                argv.to_vec(),
+                tree.to_path_buf(),
+                env.to_vec(),
+            );
+            let ms = within.as_millis() as u64;
+            let run = tokio::task::spawn_blocking(move || {
+                theseus_kernel::probe_run::run_with(
+                    &view,
+                    &argv,
+                    (tree.as_path(), env),
+                    "precheck",
+                    ms,
+                    L1_OUTPUT,
+                )
+                .0
+            })
+            .await
+            .map_err(|e| e.to_string())?;
+            if let Some(why) = run.failed {
+                return Err(why);
+            }
+            let mut text = run.stderr;
+            text.push_str(&run.stdout);
+            Ok((run.code == Some(0), text))
+        }
+    }
+}
+
+/// [`one`] on the machine, under `c`, in a cgroup of its own under the daemon's when it has one
+/// (an L0 job's: one that cannot be made is skipped, as the wrapper skips it).
+async fn on_machine(
     argv: &[String],
     tree: &Path,
     env: &[(String, String)],
     c: &Confine,
     within: Duration,
 ) -> Result<(bool, String), String> {
-    let mut cmd = crate::lsp::confine::command(argv, tree, env, c, None)
+    use std::os::fd::AsRawFd;
+    static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let job = c.cgroup.as_ref().and_then(|jobs| {
+        let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let id = format!("precheck-{}-{n}", std::process::id());
+        let j = theseus_kernel::cgroup::Job::make(jobs, &id).ok()?;
+        let fd = j.procs().ok()?;
+        Some((j, fd))
+    });
+    let procs = job.as_ref().map(|(_, fd)| fd.as_raw_fd());
+    let ran = async {
+        let mut cmd = crate::lsp::confine::command(argv, tree, env, c, procs)
+            .map_err(|e| format!("could not start `{}`: {e}", argv.join(" ")))?;
+        cmd.stdin(Stdio::null()).kill_on_drop(true);
+        let child = theseus_kernel::children::spawn(
+            theseus_kernel::children::Kind::Owned,
+            || cmd.spawn(),
+            tokio::process::Child::id,
+        )
         .map_err(|e| format!("could not start `{}`: {e}", argv.join(" ")))?;
-    cmd.stdin(Stdio::null()).kill_on_drop(true);
-    let child = theseus_kernel::children::spawn(
-        theseus_kernel::children::Kind::Owned,
-        || cmd.spawn(),
-        tokio::process::Child::id,
-    )
-    .map_err(|e| format!("could not start `{}`: {e}", argv.join(" ")))?;
-    let out = tokio::time::timeout(within, child.wait_with_output())
-        .await
-        .map_err(|_| format!("no answer within {} s", WITHIN.as_secs()))?
-        .map_err(|e| e.to_string())?;
-    let mut text = String::from_utf8_lossy(&out.stderr).into_owned();
-    text.push_str(&String::from_utf8_lossy(&out.stdout));
-    Ok((out.status.success(), text))
+        let out = tokio::time::timeout(within, child.wait_with_output())
+            .await
+            .map_err(|_| format!("no answer within {} s", WITHIN.as_secs()))?
+            .map_err(|e| e.to_string())?;
+        let mut text = String::from_utf8_lossy(&out.stderr).into_owned();
+        text.push_str(&String::from_utf8_lossy(&out.stdout));
+        Ok((out.status.success(), text))
+    }
+    .await;
+    if let Some((j, _)) = &job {
+        j.remove();
+    }
+    ran
 }
 
 /// The checks in a row that sent each tree back, by its branch.
@@ -185,8 +328,8 @@ pub fn cleared(branch: &str) {
 }
 
 /// The check before `branch`'s gate, in the builder's tree `tree`, as its
-/// `proc.run` runs (the job environment and its build folder, the light
-/// mask, the umask), recorded (`self.prechecked`): what goes back to the
+/// `proc.run` of each command would run there ([`steps_for`]), recorded
+/// (`self.prechecked`, with the class it ran in): what goes back to the
 /// builder's turn, or none when the branch goes to its gate.
 pub(crate) async fn before_gate(
     rt: &crate::toolrun::ToolRuntime,
@@ -196,56 +339,86 @@ pub(crate) async fn before_gate(
     tree: &Path,
 ) -> Option<String> {
     let t0 = Instant::now();
-    let record = |phase: Option<&str>, outcome: &str, why: &str| {
+    let record = |phase: Option<&str>, outcome: &str, class: Option<&str>, why: &str| {
         tc.record(&crate::fact::rsi_pr::SelfPrechecked {
             item,
             branch,
             phase,
             outcome,
+            class,
             ms: t0.elapsed().as_millis() as u64,
             why,
         });
     };
     if !may_send_back(branch) {
         cleared(branch);
-        record(
-            None,
-            "skipped",
-            "it sent this tree back as often as it may in a row",
-        );
+        let why = "it sent this tree back as often as it may in a row";
+        record(None, "skipped", None, why);
         return None;
     }
-    let mut env = rt.proc_env.clone();
-    let folder = theseus_store::blocking(|| super::own_tree::builder_folder(rt, tc.session_id));
-    if let Ok(Some(dir)) = folder {
-        for (k, v) in crate::sandbox::builder_env(&dir) {
-            env.retain(|(ek, _)| *ek != k);
-            env.push((k, v));
+    let steps = match theseus_store::blocking(|| steps_for(rt, tc.session_id)) {
+        Ok(s) => s,
+        Err(why) => {
+            cleared(branch);
+            record(None, "skipped", None, &why);
+            return None;
         }
-    }
-    let c = Confine {
-        mask: Some(rt.sandbox.mask_for(&env)),
-        umask: theseus_kernel::umask::operator(),
-        memory_bytes: None,
-        cgroup: None,
     };
-    match run(tree, &env, &c).await {
+    let class = class_of(&steps);
+    let class = Some(class.as_str());
+    match run_steps(tree, steps).await {
         Checked::Back(f) => {
             sent_back(branch);
-            record(Some(f.phase), "back", &f.text);
+            record(Some(f.phase), "back", class, &f.text);
             Some(told(&f, tree))
         }
         Checked::Clean => {
             cleared(branch);
-            record(None, "clean", "");
+            record(None, "clean", class, "");
             None
         }
         Checked::Skipped(why) => {
             cleared(branch);
-            record(None, "skipped", &why);
+            record(None, "skipped", class, &why);
             None
         }
     }
+}
+
+/// The check's phases for the builder `session`, each where the builder's own `proc.run` of it
+/// would run ([`place`]), with the job's environment: the job base, the session's variable, and
+/// the build folder's (`sandbox::builder_env`), as `toolrun/job.rs` sets them. Blocking.
+pub(crate) fn steps_for(
+    rt: &crate::toolrun::ToolRuntime,
+    session: &str,
+) -> Result<Vec<Step>, String> {
+    let mut base = rt.job_base_env();
+    let var = theseus_protocol::JOB_SESSION_ENV;
+    base.retain(|(k, _)| k != var);
+    base.push((var.into(), session.into()));
+    let dir = super::own_tree::builder_folder(rt, session)?;
+    if let Some(d) = &dir {
+        for (k, v) in crate::sandbox::builder_env(d) {
+            base.retain(|(ek, _)| *ek != k);
+            base.push((k, v));
+        }
+    }
+    argvs()
+        .into_iter()
+        .map(|(phase, argv)| {
+            let (at, env) = place(rt, session, dir.as_deref(), &argv, &base)?;
+            Ok((phase, argv, at, env))
+        })
+        .collect()
+}
+
+/// The class the steps run in: `l0`, `l1`, or both named (`l0+l1`) where `[sandbox]` puts one
+/// phase's command in L1 and not the other's.
+pub fn class_of(steps: &[Step]) -> String {
+    let mut c: Vec<&str> = steps.iter().map(|(_, _, at, _)| at.class()).collect();
+    c.sort_unstable();
+    c.dedup();
+    c.join("+")
 }
 
 /// What the builder's turn is told of a check that sent the branch back.

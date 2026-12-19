@@ -72,6 +72,31 @@ impl Sandbox {
         l.pids = l.pids.max(BUILDER_PIDS);
         view
     }
+
+    /// What a self builder's command with the build folder `dir` gets beyond its class, the one
+    /// path for its `proc.run` (`toolrun/job.rs`) and for the pre-gate check (`rsi::precheck`),
+    /// which runs in exactly what the builder's own command would: in L1 (`view`), the view with
+    /// the folder read-write and the builder's allocations ([`Self::with_builder_folder`]), and
+    /// the registries and package caches of `rsi::deps::builder`; on the machine (no view), the
+    /// caches' directory made. Either way the caches' variables replace any in `env`. Blocking:
+    /// it makes directories.
+    pub(crate) fn for_builder(
+        view: Option<L1>,
+        dir: &Path,
+        env: &mut Vec<(String, String)>,
+    ) -> Result<Option<L1>, String> {
+        let mut view = view.map(|v| Self::with_builder_folder(v, dir));
+        match view.as_mut() {
+            Some(v) => crate::rsi::deps::builder::apply(v, dir),
+            None => std::fs::create_dir_all(crate::rsi::deps::builder::cache_in(dir)),
+        }
+        .map_err(|e| format!("the builder's package cache could not be made: {e}"))?;
+        for (k, v) in crate::rsi::deps::builder::env(dir) {
+            env.retain(|(ek, _)| *ek != k);
+            env.push((k, v));
+        }
+        Ok(view)
+    }
 }
 
 /// The environment a builder's command is given for its build folder `dir`, which replaces any a call

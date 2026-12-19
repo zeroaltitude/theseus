@@ -245,16 +245,9 @@ pub(crate) fn unbrokered(
     match l1 {
         Some(why) => {
             let asked = crate::egress::asked(input);
-            // A self session's sandboxed command does not carry the operator's list, only the
-            // self builder's own, the registries (`rsi::deps::hosts`): the removal rule reads the same one.
-            let ours = rt.sandbox.egress_for(rt, session);
-            let (egress, beyond) = crate::egress::list(&ours, &asked);
-            let d = l1_decision(rt, tool.name(), plan, &why, &egress, tightened);
+            let (bound, beyond) = l1_bound(rt, session, &asked);
+            let d = l1_decision(rt, tool.name(), plan, &why, &bound.egress, tightened);
             let d = crate::egress::gate(d, &beyond, tool.name(), &plan.summary);
-            let bound = Bound {
-                class: Class::L1,
-                egress,
-            };
             (d, bound)
         }
         None => (
@@ -262,6 +255,42 @@ pub(crate) fn unbrokered(
             Bound::default(),
         ),
     }
+}
+
+/// An L1 call's bound in `session`, its call naming `asked` hosts, and the hosts it named beyond
+/// the list it starts from. A self session's sandboxed command does not carry the operator's
+/// list, only the self builder's own, the registries (`rsi::deps::hosts`): the removal rule reads
+/// the same one.
+fn l1_bound(rt: &ToolRuntime, session: Option<&str>, asked: &[String]) -> (Bound, Vec<String>) {
+    let ours = rt.sandbox.egress_for(rt, session);
+    let (egress, beyond) = crate::egress::list(&ours, asked);
+    let bound = Bound {
+        class: Class::L1,
+        egress,
+    };
+    (bound, beyond)
+}
+
+/// What a `proc.run` of `argv` in `session` binds when its call asks no sandbox and names no
+/// host: L1 where `[sandbox]` puts that command there (`Sandbox::l1_for`: `default = "l1"`, or
+/// an `l1_argv` prefix), with the list its session starts from; L0 otherwise. As [`unbrokered`]
+/// decides it for such a call. The pre-gate check (`rsi::precheck`) runs its commands in what the
+/// builder's own `proc.run` of the same command would get, from this.
+pub(crate) fn bound_of_command(rt: &ToolRuntime, session: Option<&str>, argv: &[String]) -> Bound {
+    match rt.sandbox.l1_for(argv, &Value::Null) {
+        Some(_) => l1_bound(rt, session, &[]).0,
+        None => Bound::default(),
+    }
+}
+
+/// The view `bound` gives a job: an L1 job's view with the egress list its proposal binds, and no
+/// other (18c); none at L0.
+pub(crate) fn view_of(rt: &ToolRuntime, bound: &Bound) -> Option<L1> {
+    bound.l1().then(|| {
+        let mut view = rt.sandbox.job_view();
+        view.egress.clone_from(&bound.egress);
+        view
+    })
 }
 
 /// A planned call's decision as the gate's record keeps it, with an L1
@@ -294,13 +323,7 @@ pub(crate) async fn for_job(
         .broker
         .for_job_of(&spec.argv, set, &spec.cwd, path, ran_at, Some(job))
         .await;
-    if !bound.l1() {
-        return (granted, None);
-    }
-    let mut view = rt.sandbox.job_view();
-    // The list its proposal binds, and no other (18c).
-    view.egress.clone_from(&bound.egress);
-    (granted, Some(view))
+    (granted, view_of(rt, bound))
 }
 
 /// A job was launched: counted by class, and an L1 job's `sandbox.started`

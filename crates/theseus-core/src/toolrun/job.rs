@@ -682,42 +682,24 @@ impl ToolRuntime {
             self.broker
                 .once_for_job((tc.session_id, &turn), &run, &mut brokered);
         }
-        // The view a self builder's command runs in keeps one more directory (`builder_view`).
-        let sandbox = match (&build, sandbox) {
-            (Some(dir), Some(view)) => {
-                Some(crate::sandbox::Sandbox::with_builder_folder(view, dir))
-            }
-            (_, view) => view,
-        };
-        // A self builder's command may also reach the registries, and keeps package caches of its
-        // own inside that folder (`rsi::deps::builder`); on the machine it has the network every
-        // command has, and the caches are the same. No other session's job is changed.
-        let mut sandbox = sandbox;
-        if let Some(dir) = &build {
-            let made = match sandbox.as_mut() {
-                Some(view) => {
-                    theseus_store::blocking(|| crate::rsi::deps::builder::apply(view, dir))
+        // The view a self builder's command runs in keeps one more directory (`builder_view`); it
+        // may also reach the registries, and keeps package caches of its own inside that folder
+        // (`rsi::deps::builder`); on the machine it has the network every command has, and the
+        // caches are the same. No other session's job is changed. The pre-gate check takes the
+        // same path (`Sandbox::for_builder`).
+        let sandbox = match &build {
+            Some(dir) => match theseus_store::blocking(|| {
+                crate::sandbox::Sandbox::for_builder(sandbox, dir, &mut env)
+            }) {
+                Ok(view) => view,
+                Err(why) => {
+                    return self
+                        .settle_job_failure(tc, correlation_id, tool.name(), call, &why)
+                        .map(Err);
                 }
-                None => theseus_store::blocking(|| {
-                    std::fs::create_dir_all(crate::rsi::deps::builder::cache_in(dir))
-                }),
-            };
-            if let Err(e) = made {
-                return self
-                    .settle_job_failure(
-                        tc,
-                        correlation_id,
-                        tool.name(),
-                        call,
-                        &format!("the builder's package cache could not be made: {e}"),
-                    )
-                    .map(Err);
-            }
-            for (k, v) in crate::rsi::deps::builder::env(dir) {
-                env.retain(|(ek, _)| *ek != k);
-                env.push((k, v));
-            }
-        }
+            },
+            None => sandbox,
+        };
         for (k, v) in &brokered.env {
             env.retain(|(ek, _)| ek != k);
             env.push((k.clone(), v.expose().to_string()));

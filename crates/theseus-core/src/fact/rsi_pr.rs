@@ -72,6 +72,9 @@ pub struct SelfPrechecked<'a> {
     /// `fmt`, `compile` or `clippy` for a check that sent it back.
     pub phase: Option<&'a str>,
     pub outcome: &'a str,
+    /// The class its commands ran in (`l0`, `l1`), as the builder's own `proc.run` of them would;
+    /// none when it did not get that far.
+    pub class: Option<&'a str>,
     pub ms: u64,
     /// What it found (capped), or why it was skipped.
     pub why: &'a str,
@@ -89,7 +92,7 @@ impl Fact for SelfPrechecked<'_> {
             (o, _) => format!("the pre-gate check of {}: {o}", self.branch),
         };
         json!({"item": self.item, "branch": self.branch, "phase": self.phase,
-               "outcome": self.outcome, "ms": self.ms, "what": what, "why": self.why,
+               "outcome": self.outcome, "class": self.class, "ms": self.ms, "what": what, "why": self.why,
                "numbers": {"ms": self.ms}, "undo": null})
     }
 }

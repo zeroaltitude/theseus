@@ -58,6 +58,10 @@ async fn a_cheap_red_goes_back_to_the_builder_and_never_to_the_gate() {
         (&p[0]["outcome"], &p[0]["phase"]),
         (&json!("back"), &json!("compile"))
     );
+    assert_eq!(
+        p[0]["class"], "l0",
+        "as a builder's command on the machine runs"
+    );
     krate(
         &tree,
         "pub fn sail(a: u32) -> u32 {\n    let b = a;\n    return b;\n}\n",
