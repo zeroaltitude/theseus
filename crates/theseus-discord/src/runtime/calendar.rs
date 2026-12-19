@@ -52,7 +52,12 @@
 //!   event by its title and place, with its Google Calendar entry's link in
 //!   its description when Google gave one, a work event as "Busy" at
 //!   "Calendar" with no link and nothing else (core's `google::mirror` judges
-//!   it, fail closed, and hands over only a `Face`). An edit follows at the next pass (one at least every
+//!   it, fail closed, and hands over only a `Face`). With `work = "open"`
+//!   (issue 138; the pass hands the setting to `Core::calendar_mirror`) a work
+//!   event shows as a personal one does, link and all; one marked private in
+//!   Google, a free/busy block, one the guard could not read and every event
+//!   of a calendar not read whole stay Busy.
+//!   An edit follows at the next pass (one at least every
 //!   15 minutes while Google is mirrored), a cancelled or declined event's goes,
 //!   and when a calendar could not be read none of Google's is deleted. A
 //!   Google event stands while it runs and is settled at its end. The
@@ -81,6 +86,14 @@
 //!   left as it shows until its end, deleted when moved, and edited only to
 //!   show less (turned to work: Busy, and deleted if that edit is refused,
 //!   which also tells the field Discord names) (`plan::diff`).
+//! - **A change of `work` rewrites what stands** (issue 138). The store keeps
+//!   each event's face digest, so the first pass after a restart with the
+//!   setting changed edits every mirrored work event to its new face: to its
+//!   title, place and link for `open`, to Busy with no link for `busy`. The
+//!   rule above holds: a work event under way when the setting turns to
+//!   `open` keeps Busy until it ends (showing more is not an edit made to an
+//!   event under way), and one under way when it turns to `busy` is edited to
+//!   Busy at once.
 //!
 //! Tests: `tests_gateway/calendar.rs` through the stand-in's scheduled-event
 //! routes; `plan.rs`'s own for the rules.
@@ -94,7 +107,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use theseus_core::config::calendar::{CalendarConfig, GUILD_EVENT_LIMIT};
+use theseus_core::config::calendar::{CalendarConfig, Work, GUILD_EVENT_LIMIT};
 use theseus_core::config::DiscordConfig;
 use theseus_core::google::mirror::{MirrorRead, Mirrored};
 use theseus_core::push::WorkScope;
@@ -152,27 +165,47 @@ pub(crate) static GOOGLE: std::sync::Mutex<
     Vec<(String, Option<theseus_core::google::mirror::MirrorRead>)>,
 > = std::sync::Mutex::new(Vec::new());
 
-/// Google's events over `from..to` as the mirror may show them; None when
-/// Google, or its calendar, is off.
+/// A test's Google as it answers a pass whose `work` is `open` (issue 138),
+/// by the state dir; without an entry here, `GOOGLE`'s answers either way.
+#[cfg(test)]
+pub(crate) static GOOGLE_OPEN: std::sync::Mutex<
+    Vec<(String, Option<theseus_core::google::mirror::MirrorRead>)>,
+> = std::sync::Mutex::new(Vec::new());
+
+/// Google's events over `from..to` as the mirror may show them under `work`;
+/// None when Google, or its calendar, is off.
 async fn google_of(
     core: &Arc<Core>,
     from: u64,
     to: u64,
+    work: Work,
 ) -> Option<theseus_core::google::mirror::MirrorRead> {
     #[cfg(test)]
-    if let Some((_, r)) = GOOGLE
-        .lock()
-        .unwrap()
-        .iter()
-        .find(|(d, _)| *d == core.cfg.server.state_dir)
     {
-        // As Google's read is: the events that meet the window.
-        return r.clone().map(|mut r| {
-            r.events.retain(|e| e.start_ms < to && e.end_ms > from);
-            r
-        });
+        let dir = &core.cfg.server.state_dir;
+        let open = GOOGLE_OPEN
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|(d, _)| d == dir && work == Work::Open)
+            .map(|(_, r)| r.clone());
+        let any = || {
+            GOOGLE
+                .lock()
+                .unwrap()
+                .iter()
+                .find(|(d, _)| d == dir)
+                .map(|(_, r)| r.clone())
+        };
+        if let Some(r) = open.or_else(any) {
+            // As Google's read is: the events that meet the window.
+            return r.map(|mut r| {
+                r.events.retain(|e| e.start_ms < to && e.end_ms > from);
+                r
+            });
+        }
     }
-    core.calendar_mirror(from, to).await
+    core.calendar_mirror(from, to, work).await
 }
 
 /// A test's pace, by the state dir of the core it runs (one entry per test's
@@ -346,6 +379,8 @@ pub(crate) struct Cx {
     max: usize,
     /// At most this many of Google's events; 0 mirrors none.
     google_max: usize,
+    /// What a Google event known to be work shows (issue 138).
+    work: Work,
     trusted: Trusted,
     /// The events made, by key; Discord's listing corrects them.
     entries: Vec<Entry>,
@@ -516,6 +551,7 @@ impl Cx {
             day,
             max: c.max_events as usize,
             google_max: c.google_events as usize,
+            work: c.work,
             trusted,
             entries,
             foreign: 0,
@@ -651,7 +687,7 @@ impl Cx {
         }
         let google = match self.google_max {
             0 => None,
-            _ => google_of(&core, from, to).await,
+            _ => google_of(&core, from, to, self.work).await,
         };
         self.draw(from, now, &agenda.lines, google.as_ref());
         let _ = self.apply(&agenda.lines, google.as_ref(), now).await;

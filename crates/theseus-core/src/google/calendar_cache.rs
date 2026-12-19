@@ -33,9 +33,11 @@
 //! - **A change** found by a refresh is returned as the calendar's label; the
 //!   caller tells the connections (`calendar.changed`, no content).
 //! - **The Discord calendar** (issue 129) reads the same windows through
-//!   [`Google::calendar_mirror`]. Each event's verdict, personal or work, is
-//!   judged on Google's JSON as it is projected (`mirror::Judge`) and kept
-//!   beside it in memory; that read hands out only `mirror::Mirrored`.
+//!   [`Google::calendar_mirror`]. Each event's verdict, personal, work or
+//!   withheld (issue 138), is judged on Google's JSON as it is projected
+//!   (`mirror::Judge`) and kept beside it in memory; that read hands out only
+//!   `mirror::Mirrored`, its face chosen by the verdict and `[discord.calendar]
+//!   work`.
 
 use std::collections::hash_map::DefaultHasher;
 use std::collections::HashMap;
@@ -379,13 +381,15 @@ impl Google {
 
     /// The Discord calendar's read (issue 129): every calendar over
     /// `from..to`, from the cache as `calendar_window` serves it, each event
-    /// as `mirror::mirrored` lets it show (declined ones left out, one to a
-    /// key), with the rows to write and the labels a refresh found changed.
-    /// `whole` is false when a calendar could not be read.
+    /// as `mirror::mirrored` lets it show under `work` (`[discord.calendar]
+    /// work`, issue 138; declined ones left out, one to a key), with the rows
+    /// to write and the labels a refresh found changed. `whole` is false when
+    /// a calendar could not be read.
     pub async fn calendar_mirror(
         &self,
         from: u64,
         to: u64,
+        work: crate::config::calendar::Work,
     ) -> (MirrorRead, Vec<Value>, Vec<String>) {
         let (names, mut rows, mut changed) = self.calendar_summaries().await;
         let mut out = MirrorRead {
@@ -400,7 +404,7 @@ impl Google {
             let sensitive = s.spec.sensitive;
             let (events, refreshed) = self
                 .serve(&mut s, from, to, &mut rows, |i| {
-                    mirror::mirrored(&i.mirror_key, &i.event, i.verdict, sensitive)
+                    mirror::mirrored(&i.mirror_key, &i.event, i.verdict, sensitive, work)
                 })
                 .await;
             if refreshed {
@@ -408,7 +412,8 @@ impl Google {
             }
             // Fail closed: a calendar whose read failed (its kept events may be
             // stale), whose window was cut, or whose sensitivity is not known
-            // (the account's list never read) shows Busy only, and deletes none.
+            // (the account's list never read) shows Busy only, and deletes none,
+            // whatever `work` says.
             let complete = s
                 .windows
                 .iter()
@@ -878,9 +883,10 @@ impl Google {
                     busy: true,
                     ..Default::default()
                 },
-                // A block has no words to judge: Busy, always.
+                // A block has no words to judge: withheld, Busy whatever
+                // `[discord.calendar] work` says.
                 mirror_key: mirror::busy_key(&s.spec.id, start_ms, end_ms),
-                verdict: Verdict::Work,
+                verdict: Verdict::Withheld,
             })
             .collect())
     }

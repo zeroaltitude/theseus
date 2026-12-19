@@ -1,27 +1,39 @@
 //! What the Discord calendar may show of a Google event (issue 129): the
-//! owner's personal events in full, his work events only as "Busy".
+//! owner's personal events in full, his work events only as "Busy", or in
+//! full too when `[discord.calendar] work = "open"` (issue 138).
 //!
 //! - **Judged where the event is read.** [`Judge::verdict`] runs on Google's own
 //!   JSON when the calendar cache projects an event (`calendar_cache::project`),
 //!   so it sees every field Google sent: the organizer, the creator, every
 //!   attendee, the description. The verdict is kept beside the event, in
 //!   memory, and nothing of the JSON is.
-//! - **Fail closed.** An event is personal only when everything says so: the
-//!   names are known (`[privacy] sensitive_names` was handed over at build),
-//!   the account is not on a sensitive domain, Google listed every attendee,
-//!   each address it names (organizer, creator, attendees, and any address or
-//!   sensitive domain in any of its text) is off the sensitive domains
-//!   (`[google] sensitive_domains`, else any workplace domain), no text of it
-//!   names a sensitive name, and the owner did not mark it private. Anything
-//!   else is work. A calendar that is sensitive makes all of its events work,
-//!   and a free/busy block, which has no words, is always "Busy".
+//! - **Fail closed, in three verdicts** ([`Verdict`], issue 138). First what
+//!   cannot be known or must not be shown: the names not handed over yet
+//!   (`[privacy] sensitive_names`, at build), an event the owner marked
+//!   private or confidential, attendees Google left out, an organizer or an
+//!   attendee with no address or attendees that are not a list, or an HTML
+//!   entity that cannot be read (it may hide a name). Any of these is
+//!   **withheld**, judged before any sign of work, so a work hit never hides a
+//!   private mark. Then what is known to be work: the account on a sensitive
+//!   domain, an address it names (organizer, creator, attendees, and any
+//!   address or sensitive domain in any of its text) on one (`[google]
+//!   sensitive_domains`, else any workplace domain), or a text naming a
+//!   sensitive name. Anything else is personal. A calendar that is sensitive
+//!   makes all of its events work, and a free/busy block, which has no words,
+//!   is withheld.
+//! - **What each shows** ([`mirrored`]): a personal event in full; a work
+//!   event "Busy", or in full with `work = "open"` (the owner's own guild,
+//!   issue 138); a withheld one, a free/busy block and every event of a
+//!   calendar not read whole (`calendar_cache`'s `trusted`) "Busy" whatever
+//!   the setting.
 //! - **An allow-list.** What leaves this module for Discord is a [`Mirrored`]:
 //!   an opaque key, the times, and a [`Face`]. [`Face::Busy`] carries nothing
 //!   at all; only [`Face::Open`] carries a title, a place and a link to the
-//!   event's Google Calendar entry. A work event has no link: Google's link
-//!   names the entry and the calendar it is on. The key is a hash
+//!   event's Google Calendar entry. A Busy event has no link: Google's link
+//!   names the entry and the calendar it is on. A description and the
+//!   attendees are never on a face, whatever the setting. The key is a hash
 //!   of Google's event id, so the same event in two calendars is one event, and
-//!   the one that is work wins ([`merged`]).
+//!   a copy that is Busy wins ([`merged`]).
 //! - **Declined events are left out**, and so are cancelled ones (the cache
 //!   never keeps them).
 
@@ -30,6 +42,7 @@ use sha2::{Digest, Sha256};
 use theseus_judge::names::Names;
 use theseus_protocol::calendar::CalendarEvent;
 
+use crate::config::calendar::Work;
 use crate::config::google_calendars::sensitive_by_domain;
 
 /// The name a work event shows.
@@ -41,10 +54,11 @@ pub const KEY_PREFIX: &str = "gcal-";
 /// What an event may show in the guild.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Face {
-    /// Work, or not known to be personal: the time alone.
+    /// Work (unless `work = "open"`), or withheld: the time alone.
     Busy,
-    /// Personal: its title, its place when it has one, and its Google
-    /// Calendar entry's address when Google gave one ([`link_of`]).
+    /// Personal, or work with `work = "open"`: its title, its place when it
+    /// has one, and its Google Calendar entry's address when Google gave one
+    /// ([`link_of`]).
     Open {
         title: String,
         place: Option<String>,
@@ -92,8 +106,14 @@ pub struct MirrorRead {
 /// What the cache decided of an event when it read it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Verdict {
+    /// Nothing says work, and everything could be told.
     Personal,
+    /// Known to be work: shown in full only with `work = "open"`.
     Work,
+    /// Not known, or not to be shown: marked private, someone it is with
+    /// cannot be told, a text that cannot be read, or the names not handed
+    /// over yet. Busy whatever the setting.
+    Withheld,
 }
 
 /// What a verdict is judged with.
@@ -105,49 +125,43 @@ pub(crate) struct Judge<'a> {
 }
 
 impl Judge<'_> {
-    /// Personal only when nothing says work, and everything could be told.
+    /// Withheld when anything cannot be told or is marked private, judged
+    /// first, whatever says work; else work when anything says so; else
+    /// personal.
     pub(crate) fn verdict(&self, e: &Value) -> Verdict {
-        if self.is_personal(e) {
-            Verdict::Personal
-        } else {
+        let Some(names) = self.names else {
+            return Verdict::Withheld;
+        };
+        let mut raw = Vec::new();
+        strings(e, &mut raw);
+        let Some(people) = withheld(e, &raw) else {
+            return Verdict::Withheld;
+        };
+        if self.is_work(&people, &raw, names) {
             Verdict::Work
+        } else {
+            Verdict::Personal
         }
     }
 
-    fn is_personal(&self, e: &Value) -> bool {
-        let Some(names) = self.names else {
-            return false;
-        };
+    /// Whether anything known of the event says work. `people` and `raw`
+    /// are [`withheld`]'s, the event already found readable.
+    fn is_work(&self, people: &[&str], raw: &[&str], names: &Names) -> bool {
         if sensitive_by_domain(self.account, self.domains) {
-            return false;
+            return true;
         }
-        if matches!(e["visibility"].as_str(), Some("private" | "confidential")) {
-            return false;
-        }
-        if e["attendeesOmitted"] != Value::Null && e["attendeesOmitted"] != false {
-            return false;
-        }
-        let Some(people) = people(e) else {
-            return false;
-        };
         if people.iter().any(|a| sensitive_by_domain(a, self.domains)) {
-            return false;
+            return true;
         }
-        let mut raw = Vec::new();
-        strings(e, &mut raw);
         // Each string as Google sent it, and as a reader sees it: tags gone
         // (joined, and spaced), entities decoded, invisible characters out.
-        // An entity that cannot be read may hide a name: that is not personal.
-        if raw.iter().any(|t| unreadable(t)) {
-            return false;
-        }
         let texts: Vec<String> = raw
             .iter()
             .flat_map(|t| [t.to_string(), plain(t, ""), plain(t, " ")])
             .collect();
         for t in &texts {
             if addresses(t).any(|a| sensitive_by_domain(a, self.domains)) {
-                return false;
+                return true;
             }
             if let Some(list) = self.domains {
                 let low = t.to_ascii_lowercase();
@@ -156,12 +170,31 @@ impl Judge<'_> {
                     !d.is_empty() && low.contains(&d)
                 };
                 if list.iter().any(named) {
-                    return false;
+                    return true;
                 }
             }
         }
-        names.hits(&texts.join("\n")).is_empty()
+        !names.hits(&texts.join("\n")).is_empty()
     }
+}
+
+/// Who the event is with ([`people`]) when it may be judged at all; None when
+/// it is withheld: the owner marked it private or confidential, Google left
+/// attendees out, someone it is with has no address (or the attendees are no
+/// list), or one of its strings (`raw`) holds an entity that cannot be read,
+/// which may hide a name. Each is judged here, before any sign of work.
+fn withheld<'a>(e: &'a Value, raw: &[&str]) -> Option<Vec<&'a str>> {
+    if matches!(e["visibility"].as_str(), Some("private" | "confidential")) {
+        return None;
+    }
+    if e["attendeesOmitted"] != Value::Null && e["attendeesOmitted"] != false {
+        return None;
+    }
+    let people = people(e)?;
+    if raw.iter().any(|t| unreadable(t)) {
+        return None;
+    }
+    Some(people)
 }
 
 /// `t` as it reads: each `<...>` tag replaced by `gap`, the common HTML
@@ -329,17 +362,25 @@ pub(crate) fn busy_key(calendar: &str, start_ms: u64, end_ms: u64) -> String {
 }
 
 /// `event` as the mirror receives it: None when the owner declined it; Busy
-/// when it is work, its calendar is sensitive, or it is a free/busy block.
+/// when it is withheld or a free/busy block, whatever `work` says, and when it
+/// is work (its verdict, or its calendar is sensitive) unless `work` is
+/// [`Work::Open`].
 pub(crate) fn mirrored(
     key: &str,
     event: &CalendarEvent,
     verdict: Verdict,
     calendar_sensitive: bool,
+    work: Work,
 ) -> Option<Mirrored> {
     if event.self_response.as_deref() == Some("declined") {
         return None;
     }
-    let open = verdict == Verdict::Personal && !calendar_sensitive && !event.busy;
+    let shown = match verdict {
+        Verdict::Personal => !calendar_sensitive || work == Work::Open,
+        Verdict::Work => work == Work::Open,
+        Verdict::Withheld => false,
+    };
+    let open = shown && !event.busy;
     let face = match (open, &event.title) {
         (true, Some(title)) => Face::Open {
             title: title.clone(),
@@ -358,7 +399,8 @@ pub(crate) fn mirrored(
 }
 
 /// One event to a key, soonest first: where an event is in two calendars, the
-/// copy that is Busy wins.
+/// copy that is Busy wins (withheld, untrusted or work under `busy`), whatever
+/// the setting; two open copies are one, open.
 pub(crate) fn merged(mut events: Vec<Mirrored>) -> Vec<Mirrored> {
     events.sort_by_key(|e| (e.start_ms, e.end_ms));
     let mut out: Vec<Mirrored> = Vec::new();
@@ -411,8 +453,10 @@ mod tests {
         assert_eq!(judge(&n, &d).verdict(&ev()), Verdict::Personal);
     }
 
-    /// Each a patch of the plain personal event's top-level fields.
-    fn work_cases() -> Vec<(&'static str, Value)> {
+    /// Each a patch of the plain personal event's top-level fields, and what
+    /// it makes the event: known to be work, or withheld (issue 138).
+    fn work_cases() -> Vec<(&'static str, Value, Verdict)> {
+        use Verdict::{Withheld, Work};
         let me = json!({"email": ACCOUNT, "self": true});
         let friend = json!({"email": "friend@else.example.test"});
         let with = |extra: Value| json!({"attendees": [me.clone(), friend.clone(), extra]});
@@ -420,76 +464,113 @@ mod tests {
             (
                 "organizer",
                 json!({"organizer": {"email": format!("boss@{WORK}")}}),
+                Work,
             ),
             (
                 "subdomain organizer",
                 json!({"organizer": {"email": format!("x@mail.{WORK}")}}),
+                Work,
             ),
             (
                 "creator",
                 json!({"creator": {"email": format!("pa@{WORK}")}}),
+                Work,
             ),
             (
                 "attendee",
                 with(json!({"email": format!("Dev@{}", WORK.to_uppercase())})),
+                Work,
             ),
-            ("name in title", json!({"summary": "widget works sync"})),
+            (
+                "name in title",
+                json!({"summary": "widget works sync"}),
+                Work,
+            ),
             (
                 "name in description",
                 json!({"description": "agenda: the\nWidget, works plan"}),
+                Work,
             ),
             (
                 "name in a display name",
                 json!({"organizer": {"email": ACCOUNT, "displayName": "Widget Works Team"}}),
+                Work,
             ),
             (
                 "address in description",
                 json!({"description": format!("ask <lead@{WORK}>.")}),
+                Work,
             ),
             (
                 "domain in a call link",
                 json!({"hangoutLink": format!("https://meet.{WORK}/abc")}),
+                Work,
             ),
-            ("private", json!({"visibility": "private"})),
-            ("confidential", json!({"visibility": "confidential"})),
-            ("attendees omitted", json!({"attendeesOmitted": true})),
+            ("private", json!({"visibility": "private"}), Withheld),
+            (
+                "confidential",
+                json!({"visibility": "confidential"}),
+                Withheld,
+            ),
+            (
+                "attendees omitted",
+                json!({"attendeesOmitted": true}),
+                Withheld,
+            ),
             (
                 "no organizer address",
                 json!({"organizer": {"displayName": "someone"}}),
+                Withheld,
             ),
             (
                 "an attendee without an address",
                 with(json!({"displayName": "a room"})),
+                Withheld,
             ),
-            ("attendees not a list", json!({"attendees": "everyone"})),
+            (
+                "attendees not a list",
+                json!({"attendees": "everyone"}),
+                Withheld,
+            ),
             (
                 "a name split by a tag",
                 json!({"description": "Widget <b>Works</b>"}),
+                Work,
             ),
             (
                 "a name joined by a break",
                 json!({"description": "Widget<br>Works"}),
+                Work,
             ),
             (
                 "a name split by an entity",
                 json!({"description": "Widget&nbsp;Works"}),
+                Work,
             ),
             (
                 "a name in numeric entities",
                 json!({"summary": "&#87;idget &#x57;orks"}),
+                Work,
             ),
             (
                 "a name split by a zero-width space",
                 json!({"summary": "Wid\u{200b}get Works"}),
+                Work,
             ),
             (
                 "an entity not known",
                 json!({"description": "Widget&zz9;Works"}),
+                Withheld,
             ),
-            ("an en space", json!({"description": "Widget&ensp;Works"})),
+            (
+                "an en space",
+                json!({"description": "Widget&ensp;Works"}),
+                Work,
+            ),
             (
                 "an address in an entity",
                 json!({"description": format!("lead&#64;{WORK}")}),
+                Work,
             ),
         ]
     }
@@ -498,12 +579,12 @@ mod tests {
     fn work_by_organizer_creator_attendee_text_name_or_mark() {
         let (n, d) = sets();
         let j = judge(&n, &d);
-        for (why, patch) in work_cases() {
+        for (why, patch, verdict) in work_cases() {
             let mut e = ev();
             for (k, v) in patch.as_object().unwrap() {
                 e[k] = v.clone();
             }
-            assert_eq!(j.verdict(&e), Verdict::Work, "{why}");
+            assert_eq!(j.verdict(&e), verdict, "{why}");
         }
     }
 
@@ -515,7 +596,7 @@ mod tests {
             domains: Some(&d),
             names: None,
         };
-        assert_eq!(blind.verdict(&ev()), Verdict::Work);
+        assert_eq!(blind.verdict(&ev()), Verdict::Withheld);
         let work_account = Judge {
             account: "owner@corp.example.test",
             domains: Some(&d),
@@ -559,7 +640,7 @@ mod tests {
     #[test]
     fn busy_carries_no_words_and_declined_is_left_out() {
         let e = event("Dinner");
-        let open = mirrored("gcal-1", &e, Verdict::Personal, false).unwrap();
+        let open = mirrored("gcal-1", &e, Verdict::Personal, false, Work::Busy).unwrap();
         assert_eq!(
             open.face,
             Face::Open {
@@ -572,8 +653,10 @@ mod tests {
             (Verdict::Work, false),
             (Verdict::Personal, true),
             (Verdict::Work, true),
+            (Verdict::Withheld, false),
+            (Verdict::Withheld, true),
         ] {
-            let m = mirrored("gcal-1", &e, v, cal).unwrap();
+            let m = mirrored("gcal-1", &e, v, cal, Work::Busy).unwrap();
             assert_eq!(m.face, Face::Busy);
             let shown = format!("{m:?}");
             assert!(
@@ -587,7 +670,7 @@ mod tests {
             ..e.clone()
         };
         assert_eq!(
-            mirrored("gcal-2", &block, Verdict::Personal, false)
+            mirrored("gcal-2", &block, Verdict::Personal, false, Work::Busy)
                 .unwrap()
                 .face,
             Face::Busy
@@ -597,7 +680,7 @@ mod tests {
             ..e
         };
         assert_eq!(
-            mirrored("gcal-3", &declined, Verdict::Personal, false),
+            mirrored("gcal-3", &declined, Verdict::Personal, false, Work::Busy),
             None
         );
     }
@@ -623,7 +706,7 @@ mod tests {
             html_link: String::new(),
             ..event("Dinner")
         };
-        let m = mirrored("gcal-1", &e, Verdict::Personal, false).unwrap();
+        let m = mirrored("gcal-1", &e, Verdict::Personal, false, Work::Busy).unwrap();
         assert!(matches!(m.face, Face::Open { link: None, .. }));
     }
 
@@ -667,5 +750,122 @@ mod tests {
             m("gcal-b", 20, Face::Busy),
         ]);
         assert_eq!(got, [m("gcal-a", 10, open), m("gcal-b", 20, Face::Busy)]);
+    }
+
+    #[test]
+    fn a_private_mark_is_withheld_whatever_says_work_beside_it() {
+        let (n, d) = sets();
+        let j = judge(&n, &d);
+        // Each mark that withholds, with each sign of work beside it: the
+        // mark is judged first, so no order of the checks lets work hide it.
+        let marks = [
+            json!({"visibility": "private"}),
+            json!({"visibility": "confidential"}),
+            json!({"attendeesOmitted": true}),
+            json!({"organizer": {"email": format!("boss@{WORK}"), "displayName": "x"},
+                "attendees": [{"displayName": "a room"}]}),
+            json!({"description": format!("Widget&zz9;Works at lead@{WORK}")}),
+        ];
+        let work = [
+            json!({"organizer": {"email": format!("boss@{WORK}")}}),
+            json!({"summary": "Widget Works review"}),
+            json!({"hangoutLink": format!("https://meet.{WORK}/abc")}),
+        ];
+        for mark in &marks {
+            for hit in &work {
+                let mut e = ev();
+                for patch in [hit, mark] {
+                    for (k, v) in patch.as_object().unwrap() {
+                        e[k] = v.clone();
+                    }
+                }
+                assert_eq!(j.verdict(&e), Verdict::Withheld, "{mark} with {hit}");
+            }
+        }
+        // On a work account too.
+        let work_account = Judge {
+            account: "owner@corp.example.test",
+            domains: Some(&d),
+            names: Some(&n),
+        };
+        let mut e = ev();
+        e["visibility"] = json!("private");
+        assert_eq!(work_account.verdict(&e), Verdict::Withheld);
+    }
+
+    #[test]
+    fn with_open_work_shows_in_full_and_withheld_and_blocks_stay_busy() {
+        let e = event("Standup");
+        let full = Face::Open {
+            title: "Standup".into(),
+            place: Some("Cafe".into()),
+            link: Some("https://cal.example.test/e".into()),
+        };
+        // Work, and personal on a sensitive calendar: in full, link and all,
+        // exactly as a personal event shows.
+        for (v, cal) in [
+            (Verdict::Work, false),
+            (Verdict::Work, true),
+            (Verdict::Personal, true),
+            (Verdict::Personal, false),
+        ] {
+            let m = mirrored("gcal-1", &e, v, cal, Work::Open).unwrap();
+            assert_eq!(m.face, full, "{v:?} on a sensitive calendar: {cal}");
+        }
+        // Withheld: Busy, and not a word of it.
+        for cal in [false, true] {
+            let m = mirrored("gcal-1", &e, Verdict::Withheld, cal, Work::Open).unwrap();
+            assert_eq!(m.face, Face::Busy);
+            let shown = format!("{m:?}");
+            assert!(
+                !shown.contains("Standup") && !shown.contains("Cafe") && !shown.contains("cal."),
+                "{shown}"
+            );
+        }
+        // A free/busy block, whatever its verdict.
+        let block = CalendarEvent {
+            busy: true,
+            title: None,
+            ..e.clone()
+        };
+        for v in [Verdict::Personal, Verdict::Work, Verdict::Withheld] {
+            let m = mirrored("gcal-2", &block, v, false, Work::Open).unwrap();
+            assert_eq!(m.face, Face::Busy, "{v:?}");
+        }
+        // Declined is left out, open or not.
+        let declined = CalendarEvent {
+            self_response: Some("declined".into()),
+            ..e
+        };
+        assert_eq!(
+            mirrored("gcal-3", &declined, Verdict::Work, false, Work::Open),
+            None
+        );
+        // With busy, the default, work is Busy as it always was.
+        let m = mirrored(
+            "gcal-1",
+            &event("Standup"),
+            Verdict::Work,
+            false,
+            Work::default(),
+        );
+        assert_eq!(m.unwrap().face, Face::Busy);
+    }
+
+    #[test]
+    fn with_open_the_same_open_event_twice_is_one_and_a_busy_copy_still_wins() {
+        let e = event("Standup");
+        let open = |at| Mirrored {
+            start_ms: at,
+            ..mirrored("gcal-w", &e, Verdict::Work, true, Work::Open).unwrap()
+        };
+        let personal = mirrored("gcal-w", &e, Verdict::Personal, false, Work::Open).unwrap();
+        let got = merged(vec![open(10), personal.clone()]);
+        assert_eq!(got.len(), 1);
+        assert!(matches!(&got[0].face, Face::Open { title, .. } if title == "Standup"));
+        let withheld = mirrored("gcal-w", &e, Verdict::Withheld, false, Work::Open).unwrap();
+        let got = merged(vec![personal, withheld]);
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].face, Face::Busy);
     }
 }
