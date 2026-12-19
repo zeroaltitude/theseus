@@ -274,7 +274,7 @@ impl Tool for Nav {
                         .references_grouped(
                             &live,
                             &spec.extensions,
-                            &ctx.floor,
+                            &board.readable(&ctx),
                             &a.symbol,
                             &locs,
                             page,

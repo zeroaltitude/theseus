@@ -43,6 +43,7 @@ pub(crate) mod edits;
 mod grep_symbols;
 mod lifecycle;
 mod meta;
+mod readable;
 mod refs_group;
 mod rename;
 mod resolve;

@@ -543,7 +543,8 @@ async fn a_shared_place_is_offered_no_lsp_tool() {
         .contains("lsp"));
 }
 
-/// A rename: its plan shows the diff and keeps it by digest, writing
+/// A rename: its plan shows the diff (but for a file this session may not
+/// read, whose lines it does not show) and keeps it by digest, writing
 /// nothing; its apply is gated as a write of every file it names, so one on
 /// the floor waits, and one outside the roots does not; applied, it writes
 /// exactly the plan's edit, and refuses a file changed since. The held file
@@ -568,8 +569,11 @@ async fn a_rename_is_gated_on_every_file_it_writes() {
         "{}",
         out.text
     );
+    // The floor's file is planned, never shown (review r1, finding 3).
     assert!(
-        out.text.contains("-use total here\n+use sum here"),
+        out.text.contains(
+            "b.fake: 1 edit (in a place this session may not read: its lines are not shown"
+        ) && !out.text.contains("use total here"),
         "{}",
         out.text
     );

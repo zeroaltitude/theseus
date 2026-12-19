@@ -316,3 +316,81 @@ async fn every_result_says_its_server_version_root_and_freshness() {
     assert_eq!(s["index"], "not started", "{s}");
     assert_eq!(s["version"], Value::Null);
 }
+
+/// A server names any path it likes: here, through links under the root, a file outside the
+/// roots and one on the floor. Neither is read for `lsp.implementations`, `lsp.calls` or
+/// `lsp.references` (review r1, finding 3: their lines were read in the daemon with no check):
+/// their rows are left out, and the answer says how many.
+#[tokio::test]
+async fn a_server_named_file_outside_the_roots_or_on_the_floor_is_not_read() {
+    let r = rig(vec![], FakeConfig::default(), |_, w| {
+        std::fs::write(
+            w.join("c.fake"),
+            "struct Shape\nimpl Shape for Circle\nfn run\nend\nfn ok\n    run\nend\n",
+        )
+        .unwrap();
+        let out = w.parent().unwrap().join("outside");
+        std::fs::create_dir_all(&out).unwrap();
+        std::fs::create_dir_all(w.join("vault")).unwrap();
+        for (dir, name, secret) in [
+            (&out, "s.fake", "SecretOutside"),
+            (&w.join("vault"), "k.fake", "SecretFloor"),
+        ] {
+            let body = format!("impl Shape for {secret}\nfn {secret}\n    run\nend\n");
+            std::fs::write(dir.join(name), body).unwrap();
+            std::os::unix::fs::symlink(dir.join(name), w.join(name)).unwrap();
+        }
+    });
+    let rt = &r.core.tools;
+    let mut ctx = rt.ctx.clone();
+    ctx.reads = Some(rt.reads.bind("s1"));
+    ctx.floor.push(r.work.join("vault"));
+    let call = |name: &str, input: Value| {
+        let (t, ctx) = (rt.registry.get(name).unwrap().clone(), ctx.clone());
+        async move {
+            t.plan(&input, &ctx).unwrap();
+            let (o, _) = t
+                .run_async(&input, &ctx)
+                .await
+                .map_err(|f| f.message)
+                .unwrap();
+            (o.text, o.meta)
+        }
+    };
+    let c = r.work.join("c.fake");
+    let (text, meta) = call(
+        "lsp.implementations",
+        json!({"path": c, "line": 1, "symbol": "Shape"}),
+    )
+    .await;
+    assert!(
+        text.starts_with("Implementations of `Shape` (fake): 1 implementation in 1 file. 2 results in places this session may not read are left out."),
+        "{text}"
+    );
+    assert_eq!(
+        (meta["count"].as_u64(), meta["left_out"].as_u64()),
+        (Some(1), Some(2))
+    );
+    let (calls, meta) = call("lsp.calls", json!({"path": c, "line": 3, "symbol": "run"})).await;
+    assert!(
+        calls.contains("← ok (function)") && calls.contains("2 results in places"),
+        "{calls}"
+    );
+    assert_eq!(meta["left_out"], 2);
+    let (refs, meta) = call(
+        "lsp.references",
+        json!({"path": c, "line": 3, "symbol": "run"}),
+    )
+    .await;
+    assert!(
+        refs.contains("2 results in places this session may not read are left out."),
+        "{refs}"
+    );
+    assert_eq!(meta["left_out"], 2);
+    for t in [&text, &calls, &refs] {
+        assert!(
+            !t.contains("Secret") && !t.contains("s.fake") && !t.contains("k.fake"),
+            "{t}"
+        );
+    }
+}

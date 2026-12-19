@@ -63,7 +63,9 @@ impl crate::toolrun::ToolRuntime {
         {
             return;
         }
-        if let Some(said) = board.annotate(text).await {
+        // Only files this session may read are opened in a server (`readable`).
+        let reader = board.readable(&self.ctx_in(tc));
+        if let Some(said) = board.annotate(text, &reader).await {
             *text = said.0;
             meta["symbols"] = said.1;
             if let Some(task) = tokio::task::try_id() {
@@ -76,7 +78,11 @@ impl crate::toolrun::ToolRuntime {
 impl super::Board {
     /// `text` (an `fs.grep` result) with each row's symbol, and what was done, when any file
     /// had a ready server.
-    pub async fn annotate(&self, text: &str) -> Option<(String, Value)> {
+    pub(crate) async fn annotate(
+        &self,
+        text: &str,
+        reader: &super::readable::Readable,
+    ) -> Option<(String, Value)> {
         let t0 = Instant::now();
         let mut files: Vec<PathBuf> = Vec::new();
         for row in text.lines() {
@@ -87,13 +93,18 @@ impl super::Board {
                 }
             }
         }
-        let mut ready = Vec::new();
+        let (mut ready, mut unread) = (Vec::new(), 0usize);
         for f in files {
             if ready.len() >= MAX_FILES {
                 break;
             }
-            if let Some(l) = self.ready_for(&f) {
-                ready.push((f, l));
+            let Some(l) = self.ready_for(&f) else {
+                continue;
+            };
+            let (r, at) = (reader.clone(), f.clone());
+            match tokio::task::spawn_blocking(move || r.may(&at).is_some()).await {
+                Ok(true) => ready.push((f, l)),
+                _ => unread += 1,
             }
         }
         if ready.is_empty() {
@@ -137,7 +148,7 @@ impl super::Board {
         }
         let meta = json!({
             "asked": asked, "files": syms.len(), "rows": annotated,
-            "ms": t0.elapsed().as_millis() as u64, "cut": cut,
+            "ms": t0.elapsed().as_millis() as u64, "cut": cut, "unread": unread,
         });
         Some((out, meta))
     }

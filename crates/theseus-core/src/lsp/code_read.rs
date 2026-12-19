@@ -278,7 +278,8 @@ impl Tool for CodeRead {
 /// `lsp.definition`'s answer: each definition (at most ten) with its enclosing symbol's body,
 /// widened over its docs, at most [`MAX_BODY_LINES`] lines with where to read on; a definition
 /// in a file no ready server answers for, or inside no symbol, gets the lines around it. Each
-/// file shown is noted as read.
+/// file shown is noted as read. A file this session may not read (`readable`: the server names
+/// any path it likes) is neither read nor opened in a server; the answer counts it.
 pub(super) async fn definitions(
     board: &Arc<Board>,
     live: &Arc<Live>,
@@ -291,9 +292,13 @@ pub(super) async fn definitions(
         return format!("No definition found for `{symbol_text}`.");
     }
     let mut out = Vec::new();
+    let (reader, mut left) = (board.readable(ctx), 0);
     for l in locs.iter().take(MAX) {
         let path = theseus_lsp::uri::to_path(&l.uri).unwrap_or_else(|| PathBuf::from(&l.uri));
-        let lines = super::tools::lines_of(&path).await;
+        let Some(lines) = reader.lines(&path).await else {
+            left += 1;
+            continue;
+        };
         let at = l.range.start.line as usize;
         let here = place(&path, &l.range, &lines);
         // The server that answered, for a file under its root; else one ready for the file.
@@ -350,6 +355,9 @@ pub(super) async fn definitions(
             "…[{} more definitions not shown]",
             locs.len() - MAX
         ));
+    }
+    if left > 0 {
+        out.push(super::readable::left_out(left));
     }
     out.join("\n\n")
 }

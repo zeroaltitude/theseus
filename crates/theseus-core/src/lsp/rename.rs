@@ -21,7 +21,7 @@
 //!   it, then writes them all or none (`txn`), tells the servers, and
 //!   returns the diff.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
@@ -187,11 +187,18 @@ pub(super) fn apply(text: &str, edits: &[TextEdit]) -> Result<String, String> {
     Ok(out)
 }
 
-fn diff_of(files: &[FileEdit]) -> String {
+fn diff_of(files: &[FileEdit], hidden: &HashSet<PathBuf>) -> String {
     files
         .iter()
         .map(|f| {
             let name = f.path.display().to_string();
+            if hidden.contains(&f.path) {
+                return format!(
+                    "{name}: {} (in a place this session may not read: its lines are not shown; \
+                     its write is judged as any write of it is)\n",
+                    crate::narrative::count(f.edits as u64, "edit", "edits")
+                );
+            }
             similar::TextDiff::from_lines(&f.before, &f.after)
                 .unified_diff()
                 .context_radius(1)
@@ -339,7 +346,9 @@ impl Tool for RenamePlan {
                     spec.name
                 )));
             }
-            let mut files = files_of(&edit, (&old, &a.new_name), &spec.name).await?;
+            let reader = board.readable(&ctx);
+            let (mut files, hidden) =
+                files_of(&edit, (&old, &a.new_name), &spec.name, &reader).await?;
             files.sort_by(|x, y| x.path.cmp(&y.path));
             if files.is_empty() {
                 return Err(ToolFailure::new(format!(
@@ -348,7 +357,7 @@ impl Tool for RenamePlan {
                 )));
             }
             let d = digest(&files);
-            let diff = diff_of(&files);
+            let diff = diff_of(&files, &hidden);
             let edits: usize = files.iter().map(|f| f.edits).sum();
             let names: Vec<String> = files.iter().map(|f| f.path.display().to_string()).collect();
             let mut text = format!(
@@ -430,13 +439,22 @@ async fn files_of(
     edit: &theseus_lsp::types::WorkspaceEdit,
     (old, new): (&str, &str),
     server: &str,
-) -> Result<Vec<FileEdit>, ToolFailure> {
+    reader: &super::readable::Readable,
+) -> Result<(Vec<FileEdit>, HashSet<PathBuf>), ToolFailure> {
     let mut by_file: HashMap<PathBuf, Vec<TextEdit>> = HashMap::new();
     for (uri, _, edits) in edit.text_edits() {
         let p = theseus_lsp::uri::to_path(&uri)
             .ok_or_else(|| format!("the rename names {uri}, which is not a file"))?;
         by_file.entry(p).or_default().extend(edits);
     }
+    // The files this session may not read (`readable`): planned, so the apply writes exactly
+    // its edit there (gated as every write of it is: the floor asks), but never shown.
+    let (r, paths) = (reader.clone(), by_file.keys().cloned().collect::<Vec<_>>());
+    let hidden: HashSet<PathBuf> = tokio::task::spawn_blocking(move || {
+        paths.into_iter().filter(|p| r.may(p).is_none()).collect()
+    })
+    .await
+    .map_err(|e| ToolFailure::new(e.to_string()))?;
     let mut files = Vec::new();
     for (p, edits) in by_file {
         let before = tokio::fs::read_to_string(&p)
@@ -446,6 +464,10 @@ async fn files_of(
             let (s, t) = (offset(&before, e.range.start), offset(&before, e.range.end));
             let span = before.get(s.min(t)..t).unwrap_or("");
             if !fits(old, new, span, &e.new_text) {
+                let span = match hidden.contains(&p) {
+                    true => "…",
+                    false => span,
+                };
                 return Err(ToolFailure::new(format!(
                     "{server}'s rename would replace `{span}` with `{}` at {}:{}, where `{old}` \
                      was expected: its view of the file may be behind the disk. Nothing was \
@@ -467,7 +489,7 @@ async fn files_of(
             });
         }
     }
-    Ok(files)
+    Ok((files, hidden))
 }
 
 #[derive(Debug, Deserialize)]

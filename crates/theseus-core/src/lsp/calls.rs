@@ -10,7 +10,7 @@
 //! functions asked about, which the answer says. Every request is the call's own span, bound by
 //! the board's request bound.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -20,8 +20,9 @@ use theseus_tools::{
     parse, AsyncRun, Backend, Plan, Retry, Tool, ToolClass, ToolCtx, ToolFailure, ToolOutput,
 };
 
+use super::readable::{left_out, Readable};
 use super::refs_group::{shown_line, PAGE_ROWS};
-use super::tools::{at_schema, deadline, lines_of, locate, plan_read, At};
+use super::tools::{at_schema, deadline, locate, plan_read, At};
 use super::Board;
 
 /// The deepest a call hierarchy is walked.
@@ -68,9 +69,35 @@ struct Row {
     line: u32,
 }
 
-/// The rows' page `page`, each with its line as the file holds it now, and the head and the
-/// next page's call.
-async fn paged(rows: &[Row], page: usize, head: String, again: &str) -> (String, Value) {
+/// The rows whose files this session may read (`readable`: a server names any path it likes),
+/// and how many were left out. Off the runtime's workers: each file is resolved and judged.
+async fn readable_rows(rows: Vec<Row>, r: &Readable) -> (Vec<Row>, usize) {
+    let r = r.clone();
+    let all = rows.len();
+    let kept = tokio::task::spawn_blocking(move || {
+        let mut ok: HashMap<PathBuf, bool> = HashMap::new();
+        rows.into_iter()
+            .filter(|row| {
+                *ok.entry(row.path.clone())
+                    .or_insert_with(|| r.may(&row.path).is_some())
+            })
+            .collect::<Vec<Row>>()
+    })
+    .await
+    .unwrap_or_default();
+    let left = all - kept.len();
+    (kept, left)
+}
+
+/// The rows' page `page`, each with its line as the file holds it now (read under `r`), and the
+/// head and the next page's call.
+async fn paged(
+    rows: &[Row],
+    page: usize,
+    head: String,
+    again: &str,
+    r: &Readable,
+) -> (String, Value) {
     let pages = rows.len().div_ceil(PAGE_ROWS).max(1);
     let page = page.min(pages);
     let mut text = head;
@@ -78,17 +105,21 @@ async fn paged(rows: &[Row], page: usize, head: String, again: &str) -> (String,
         text.push_str(&format!(" Page {page} of {pages}."));
     }
     text.push('\n');
-    for r in rows.iter().skip((page - 1) * PAGE_ROWS).take(PAGE_ROWS) {
-        let lines = lines_of(&r.path).await;
-        let shown = lines
-            .get(r.line as usize)
+    let mut files: HashMap<PathBuf, Vec<String>> = HashMap::new();
+    for row in rows.iter().skip((page - 1) * PAGE_ROWS).take(PAGE_ROWS) {
+        if !files.contains_key(&row.path) {
+            let lines = r.lines(&row.path).await.unwrap_or_default();
+            files.insert(row.path.clone(), lines);
+        }
+        let shown = files[&row.path]
+            .get(row.line as usize)
             .map(|l| shown_line(l))
             .unwrap_or_default();
         text.push_str(&format!(
             "{}{}:{}: {shown}\n",
-            r.lead,
-            r.path.display(),
-            r.line + 1
+            row.lead,
+            row.path.display(),
+            row.line + 1
         ));
     }
     if page < pages {
@@ -199,6 +230,7 @@ impl Tool for Nav {
             let (input, page, depth, incoming) = taken(&input, calls).map_err(ToolFailure::new)?;
             let a: At = parse(&input).map_err(ToolFailure::new)?;
             let (path, pos, spec, live) = locate(&board, &ctx, &a).await?;
+            let reader = board.readable(&ctx);
             let mut meta = json!({"server": spec.name, "root": live.root()});
             let (text, more) = match calls {
                 false => {
@@ -209,7 +241,7 @@ impl Tool for Nav {
                             live.client.implementation(&path, pos),
                         )
                         .await?;
-                    implementations(&spec.name, &a, &locs, page).await
+                    implementations(&spec.name, &a, &locs, page, &reader).await
                 }
                 true => {
                     let items = board
@@ -230,7 +262,8 @@ impl Tool for Nav {
                         )));
                     }
                     let walk = Walk::run(&board, &live, items, depth, incoming).await?;
-                    walk.render(&spec.name, &a, page, (depth, incoming)).await
+                    walk.render(&spec.name, &a, page, (depth, incoming), &reader)
+                        .await
                 }
             };
             if let (Some(m), Value::Object(more)) = (meta.as_object_mut(), more) {
@@ -242,7 +275,13 @@ impl Tool for Nav {
 }
 
 /// `lsp.implementations`' answer: one row per implementation, by file and line.
-async fn implementations(server: &str, a: &At, locs: &[Location], page: usize) -> (String, Value) {
+async fn implementations(
+    server: &str,
+    a: &At,
+    locs: &[Location],
+    page: usize,
+    reader: &Readable,
+) -> (String, Value) {
     let mut rows: Vec<Row> = locs
         .iter()
         .map(|l| Row {
@@ -253,21 +292,26 @@ async fn implementations(server: &str, a: &At, locs: &[Location], page: usize) -
         .collect();
     rows.sort_by(|x, y| (&x.path, x.line).cmp(&(&y.path, y.line)));
     rows.dedup_by(|x, y| x.path == y.path && x.line == y.line);
+    let (rows, left) = readable_rows(rows, reader).await;
     if rows.is_empty() {
+        let none = format!("{server} finds no implementation of `{}`.", a.symbol);
         return (
-            format!("{server} finds no implementation of `{}`.", a.symbol),
-            json!({"count": 0}),
+            format!("{none} {}", left_out(left)).trim_end().to_string(),
+            json!({"count": 0, "left_out": left}),
         );
     }
     let files: HashSet<&PathBuf> = rows.iter().map(|r| &r.path).collect();
     let head = format!(
-        "Implementations of `{}` ({server}): {} in {}.",
+        "Implementations of `{}` ({server}): {} in {}. {}",
         a.symbol,
         crate::narrative::count(rows.len() as u64, "implementation", "implementations"),
-        crate::narrative::count(files.len() as u64, "file", "files")
+        crate::narrative::count(files.len() as u64, "file", "files"),
+        left_out(left)
     );
-    let (text, mut more) = paged(&rows, page, head, "lsp_implementations").await;
+    let head = head.trim_end().to_string();
+    let (text, mut more) = paged(&rows, page, head, "lsp_implementations", reader).await;
     more["count"] = json!(rows.len());
+    more["left_out"] = json!(left);
     (text, more)
 }
 
@@ -361,6 +405,7 @@ impl Walk {
         a: &At,
         page: usize,
         (depth, incoming): (u64, bool),
+        reader: &Readable,
     ) -> (String, Value) {
         let mut rows = Vec::new();
         let roots: Vec<usize> = (0..self.nodes.len())
@@ -390,6 +435,7 @@ impl Walk {
                 .collect();
             stack.extend(children.into_iter().rev());
         }
+        let (rows, left) = readable_rows(rows, reader).await;
         let functions = self.nodes.iter().filter(|n| n.level > 0).count();
         let way = if incoming {
             "Calls into"
@@ -402,9 +448,10 @@ impl Walk {
             } else {
                 "no call out of"
             };
+            let said = format!("{server} finds {none} `{}`. {}", a.symbol, left_out(left));
             return (
-                format!("{server} finds {none} `{}`.", a.symbol),
-                json!({"count": 0, "functions": 0, "depth": depth}),
+                said.trim_end().to_string(),
+                json!({"count": 0, "functions": 0, "depth": depth, "left_out": left}),
             );
         }
         let mut head = format!(
@@ -419,8 +466,13 @@ impl Walk {
                  function further down, shows the rest."
             ));
         }
+        if left > 0 {
+            head.push(' ');
+            head.push_str(&left_out(left));
+        }
         let again = "lsp_calls with the same input";
-        let (text, mut more) = paged(&rows, page, head, again).await;
+        let (text, mut more) = paged(&rows, page, head, again, reader).await;
+        more["left_out"] = json!(left);
         more["count"] = json!(rows.len());
         more["functions"] = json!(functions);
         more["depth"] = json!(depth);

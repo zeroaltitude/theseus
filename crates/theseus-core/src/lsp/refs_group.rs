@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 use theseus_lsp::types::Location;
 
+use super::readable::{left_out, Readable};
 use super::{Board, Live};
 
 /// The rows one page shows.
@@ -101,13 +102,14 @@ fn holds_word(line: &str, name: &str) -> bool {
     })
 }
 
-/// The text search's hits: (file, 0-based line, the line), and whether it reached its end.
+/// The text search's hits: (file, 0-based line, the line), whether it reached its end, and how
+/// many files it left unread because this session may not read them (`readable`).
 fn lexical(
     root: &Path,
     exts: &[String],
-    floor: &[PathBuf],
+    r: &Readable,
     name: &str,
-) -> (Vec<(PathBuf, usize, String)>, bool) {
+) -> (Vec<(PathBuf, usize, String)>, bool, usize) {
     let t0 = Instant::now();
     let mut walk = ignore::WalkBuilder::new(root);
     walk.hidden(true)
@@ -118,25 +120,25 @@ fn lexical(
         .parents(true)
         .require_git(false)
         .filter_entry(|e| e.file_name() != ".git");
-    let (mut out, mut files) = (Vec::new(), 0usize);
+    let (mut out, mut files, mut left) = (Vec::new(), 0usize, 0usize);
     for e in walk.build().flatten() {
         if !e.file_type().is_some_and(|t| t.is_file()) {
             continue;
         }
         let p = e.path();
         let ext = p.extension().and_then(|x| x.to_str()).unwrap_or("");
-        if !(ext == "md" || exts.iter().any(|x| x == ext)) || floor.iter().any(|f| p.starts_with(f))
-        {
+        if !(ext == "md" || exts.iter().any(|x| x == ext)) {
             continue;
         }
         files += 1;
         if files > TEXT_FILES || out.len() >= TEXT_HITS || t0.elapsed() > TEXT_WITHIN {
-            return (out, false);
+            return (out, false, left);
         }
         if e.metadata().map_or(true, |m| m.len() > TEXT_FILE_BYTES) {
             continue;
         }
-        let Ok(text) = std::fs::read_to_string(p) else {
+        let Some(text) = r.text(p) else {
+            left += 1;
             continue;
         };
         for (n, line) in text.lines().enumerate() {
@@ -145,7 +147,7 @@ fn lexical(
             }
         }
     }
-    (out, true)
+    (out, true, left)
 }
 
 struct Row {
@@ -197,7 +199,7 @@ impl Board {
         &self,
         live: &Arc<Live>,
         exts: &[String],
-        floor: &[PathBuf],
+        reader: &Readable,
         name: &str,
         locs: &[Location],
         page: usize,
@@ -218,7 +220,8 @@ impl Board {
         }
         // Inline test modules are Rust's way (`#[cfg(test)] mod tests`); elsewhere a test is
         // known by its file's name.
-        let unnamed: Vec<PathBuf> = by_file
+        let (texts, left) = readable_texts(&by_file, reader).await;
+        let unnamed: Vec<PathBuf> = texts
             .keys()
             .filter(|p| !test_path(p) && p.extension().is_some_and(|e| e == "rs"))
             .cloned()
@@ -228,7 +231,9 @@ impl Board {
         let mut seen: BTreeSet<(PathBuf, usize)> = BTreeSet::new();
         for (path, mut at) in by_file.clone() {
             at.sort_unstable();
-            let lines = super::tools::lines_of(&path).await;
+            let Some(lines) = texts.get(&path) else {
+                continue;
+            };
             let named_test = test_path(&path);
             for (line, col) in at {
                 let in_module = modules
@@ -247,21 +252,21 @@ impl Board {
                 });
             }
         }
-        let (texts, complete) = match word(name) {
+        let (mentions, complete, unread) = match word(name) {
             true => {
-                let (root, exts, floor, n) = (
+                let (root, exts, r, n) = (
                     live.root().to_path_buf(),
                     exts.to_vec(),
-                    floor.to_vec(),
+                    reader.clone(),
                     name.to_string(),
                 );
-                tokio::task::spawn_blocking(move || lexical(&root, &exts, &floor, &n))
+                tokio::task::spawn_blocking(move || lexical(&root, &exts, &r, &n))
                     .await
                     .map_err(|e| format!("the text search failed: {e}"))?
             }
-            false => (Vec::new(), true),
+            false => (Vec::new(), true, 0),
         };
-        for (path, line, text) in texts {
+        for (path, line, text) in mentions {
             if seen.insert((path.clone(), line)) {
                 rows.push(Row {
                     group: Group::Text,
@@ -275,7 +280,7 @@ impl Board {
         rows.sort_by(|a, b| {
             (a.group, &a.path, a.line, a.col).cmp(&(b.group, &b.path, b.line, b.col))
         });
-        Ok(render(
+        let (mut text, mut meta) = render(
             name,
             locs.len(),
             by_file.len(),
@@ -283,8 +288,46 @@ impl Board {
             page,
             complete,
             word(name),
-        ))
+        );
+        said_unread(&mut text, &mut meta, left, unread);
+        Ok((text, meta))
     }
+}
+
+/// Each file's lines, when this session may read it (`readable`): one it may not is neither read
+/// nor opened in the server, and its references are left out; how many.
+async fn readable_texts(
+    by_file: &BTreeMap<PathBuf, Vec<(usize, u32)>>,
+    reader: &Readable,
+) -> (BTreeMap<PathBuf, Vec<String>>, usize) {
+    let mut texts = BTreeMap::new();
+    let mut left = 0usize;
+    for (path, at) in by_file {
+        match reader.lines(path).await {
+            Some(lines) => {
+                texts.insert(path.clone(), lines);
+            }
+            None => left += at.len(),
+        }
+    }
+    (texts, left)
+}
+
+/// What the answer says of the references it left out and the files the text search did not
+/// read, each this session's to read no more.
+fn said_unread(text: &mut String, meta: &mut Value, left: usize, unread: usize) {
+    if left > 0 {
+        text.push('\n');
+        text.push_str(&left_out(left));
+    }
+    if unread > 0 {
+        text.push_str(&format!(
+            "\nThe text search left out {} this session may not read.",
+            crate::narrative::count(unread as u64, "file", "files")
+        ));
+    }
+    meta["left_out"] = json!(left);
+    meta["text_unread"] = json!(unread);
 }
 
 /// The groups' counts line, the page's rows, and where the next page is.
