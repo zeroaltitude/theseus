@@ -52,7 +52,13 @@ use std::sync::atomic::Ordering;
 use theseus_tools::{Access, Plan, Tool};
 
 /// The tools whose success writes files, and so carries the block.
-pub const EDITS: [&str; 4] = ["fs.write", "fs.edit", "fs.patch", "lsp.rename"];
+pub const EDITS: [&str; 5] = [
+    "fs.write",
+    "fs.edit",
+    "fs.patch",
+    "lsp.rename",
+    "code.replace",
+];
 
 /// The longest the block is, in diagnostic lines.
 pub const MAX_LINES: usize = 20;
@@ -189,7 +195,7 @@ fn in_tree(own: Option<&Path>, path: &Path) -> bool {
 /// `meta.files[].path`; `lsp.rename`'s `meta.wrote`), resolved as its call's.
 pub fn written(tool: &str, meta: &Value, ctx: &ToolCtx) -> Vec<PathBuf> {
     let strs: Vec<&str> = match tool {
-        "fs.write" | "fs.edit" => meta
+        "fs.write" | "fs.edit" | "code.replace" => meta
             .get("path")
             .and_then(Value::as_str)
             .into_iter()
@@ -278,7 +284,7 @@ impl Board {
             start,
         } = who;
         let edit = ok && EDITS.contains(&tool) && self.edit_diagnostics;
-        if !edit && !tool.starts_with("lsp.") {
+        if !edit && !tool.starts_with("lsp.") && !tool.starts_with("code.") {
             return None;
         }
         let paths = match edit {

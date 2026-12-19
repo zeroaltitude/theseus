@@ -34,6 +34,7 @@
 //!   health's, not a metric: the encoder has no gauge.
 
 mod code_read;
+mod code_replace;
 pub mod coding;
 pub mod confine;
 pub(crate) mod delta;
@@ -75,7 +76,7 @@ pub use rename::RenameShown;
 
 /// Every `lsp.*` tool, and the `code.*` tools over the same board (issue 136), for the
 /// config's `[policy.tools]` check.
-pub const NAMES: [&str; 8] = [
+pub const NAMES: [&str; 9] = [
     "lsp.definition",
     "lsp.references",
     "lsp.hover",
@@ -84,6 +85,7 @@ pub const NAMES: [&str; 8] = [
     "lsp.rename.plan",
     "lsp.rename",
     "code.read",
+    "code.replace",
 ];
 
 /// The built-in servers, in the order a file's server is chosen among those

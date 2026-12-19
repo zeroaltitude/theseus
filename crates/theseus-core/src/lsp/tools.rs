@@ -40,6 +40,7 @@ pub(super) fn all(board: &Arc<Board>) -> Vec<Arc<dyn Tool>> {
         Arc::new(super::rename::RenamePlan(board.clone())),
         Arc::new(super::rename::Rename(board.clone())),
         Arc::new(super::code_read::CodeRead(board.clone())),
+        Arc::new(super::code_replace::CodeReplace(board.clone())),
     ]
 }
 

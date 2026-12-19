@@ -10,6 +10,7 @@ use std::time::Duration;
 use serde_json::{json, Value};
 use theseus_lsp::fake::Config as FakeConfig;
 
+use crate::policy::Posture;
 use crate::provider::Scripted;
 use crate::tests_lsp_edits::{result_of, rig, session, turn, Rig};
 use crate::{Config, Core};
@@ -19,9 +20,11 @@ use crate::{Config, Core};
 /// free `total`, and a `big` of 100 lines.
 pub(crate) const LEDGER: &str = "//! The ledger module.\n/// A ledger.\nstruct Ledger\nend\n\nimpl Ledger\n    /// The sum.\n    #[inline]\n    fn total\n        let s = 1\n        s\n    end\n    fn count\n    end\nend\n\nfn total\nend\n";
 
-/// The fake serves `.rs` files too, so the Rust rules apply to them.
+/// The fake serves `.rs` files too, so the Rust rules apply to them; every tool is offered
+/// (no deferral), so a scripted turn reaches the code tools.
 pub(crate) fn rust_too(cfg: &mut Config, _: &Path) {
     cfg.lsp.servers.get_mut("fake").unwrap().extensions = Some(vec!["fake".into(), "rs".into()]);
+    cfg.tools.defer.enabled = false;
 }
 
 pub(crate) async fn call(core: &Core, name: &str, input: Value) -> Result<(String, Value), String> {
@@ -320,4 +323,219 @@ async fn a_greps_rows_carry_their_symbols_only_where_a_server_is_ready() {
     );
     assert_eq!(meta["symbols"]["rows"], 1, "{meta}");
     assert_eq!(r.spawner.count(), 1);
+}
+
+/// Edit by symbol (issue 136, item 5), in a turn: `code.read`, then `code.replace` with no hash,
+/// which the read lets through; the span it replaced held the doc and the attribute, so they go
+/// with it; the result carries the diff, the new span and hash, and the edit block's diagnostics
+/// as `fs.edit`'s does. Then the file changes behind the session's back, and the next replace is
+/// refused, nothing written.
+#[tokio::test]
+async fn a_read_then_a_replace_writes_the_symbol_and_a_change_since_is_refused() {
+    let replace = |id: &str, new: &str| {
+        Scripted::tools(
+            "Replacing.",
+            &[(
+                id,
+                "code_replace",
+                json!({"path": "ledger.rs", "symbol": "Ledger::total", "new_text": new}),
+            )],
+        )
+    };
+    let script = vec![
+        Scripted::tools(
+            "Reading.",
+            &[(
+                "r1",
+                "code_read",
+                json!({"path": "ledger.rs", "symbol": "Ledger::total"}),
+            )],
+        ),
+        replace("w1", "    fn total\n        ERROR here\n    end\n"),
+        Scripted::text("Done."),
+        replace("w2", "    fn total\n    end\n"),
+        Scripted::text("Refused."),
+    ];
+    let r = ledger_rig(script);
+    let path = r.work.join("ledger.rs");
+    let sid = session(&r.core, None);
+    turn(&r.core, &sid, "replace it").await;
+    let (read, _) = result_of(&r.core, &sid, "r1");
+    assert!(
+        read.contains("function Ledger::total, lines 7-12"),
+        "{read}"
+    );
+    let (text, meta) = result_of(&r.core, &sid, "w1");
+    let now = std::fs::read_to_string(&path).unwrap();
+    assert_eq!(
+        now,
+        LEDGER.replace(
+            "    /// The sum.\n    #[inline]\n    fn total\n        let s = 1\n        s\n    end\n",
+            "    fn total\n        ERROR here\n    end\n"
+        ),
+        "the doc and the attribute were the span's, and went with it"
+    );
+    assert!(
+        text.starts_with(&format!(
+            "Replaced in {}: function Ledger::total (lines 7-12 before), now lines 7-9 (hash ",
+            path.display()
+        )),
+        "{text}"
+    );
+    assert!(
+        text.contains("-    /// The sum.\n") && text.contains("+        ERROR here\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains("\nErrors after this edit:\n"),
+        "the edit block: {text}"
+    );
+    assert_eq!(meta["lsp"]["server"], "fake", "{meta}");
+    assert_eq!(meta["replaced"][0]["from"], 7);
+    assert_eq!(meta["replaced"][0]["to"], 9);
+    assert!(meta["diff"].is_object(), "{meta}");
+    // Behind the session's back.
+    std::fs::write(&path, format!("{now}// someone else\n")).unwrap();
+    turn(&r.core, &sid, "again").await;
+    let (refused, _) = result_of(&r.core, &sid, "w2");
+    assert!(
+        refused.contains("changed since you read it") && refused.contains("Nothing was written"),
+        "{refused}"
+    );
+    assert!(std::fs::read_to_string(&path)
+        .unwrap()
+        .ends_with("// someone else\n"));
+}
+
+/// The hash `code.read` returns lets a replace through with no read note (a change elsewhere in
+/// the file is no matter), and refuses one whose symbol changed since; with neither a hash nor a
+/// read, a replace is refused with how to read it; an ambiguous name lists its candidates; two
+/// sites replace together, bottom up, with their new spans.
+#[tokio::test]
+async fn the_hash_the_candidates_and_several_sites() {
+    let r = ledger_rig(vec![]);
+    let path = r.work.join("ledger.rs");
+    let e = call(
+        &r.core,
+        "code.replace",
+        json!({"path": path, "symbol": "count", "new_text": "fn count\nend"}),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        e.contains("was not read in this session") && e.contains("expect_hash"),
+        "{e}"
+    );
+    let e = call(
+        &r.core,
+        "code.replace",
+        json!({"path": path, "symbol": "total", "new_text": "x"}),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        e.contains("total names 2 symbols") && e.contains("function Ledger::total — lines 9-12"),
+        "{e}"
+    );
+    let (_, m) = call(
+        &r.core,
+        "code.read",
+        json!({"path": path, "symbol": "count"}),
+    )
+    .await
+    .unwrap();
+    let count_hash = m["hash"].as_str().unwrap().to_string();
+    let (_, m) = call(
+        &r.core,
+        "code.read",
+        json!({"path": path, "symbol": "total", "line": 17}),
+    )
+    .await
+    .unwrap();
+    let total_hash = m["hash"].as_str().unwrap().to_string();
+    // A change elsewhere: the hashes still hold.
+    let before = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(&path, before.replace("/// A ledger.", "/// The ledger.")).unwrap();
+    let (text, meta) = call(
+        &r.core,
+        "code.replace",
+        json!({"path": path, "edits": [
+            {"symbol": "count", "new_text": "    fn count\n        1\n    end\n", "expect_hash": count_hash},
+            {"symbol": "total", "line": 17, "new_text": "fn total\n    2\nend\n", "expect_hash": total_hash}
+        ]}),
+    )
+    .await
+    .unwrap();
+    assert!(
+        text.contains("function Ledger::count (lines 13-14 before), now lines 13-15")
+            && text.contains("function total (lines 17-18 before), now lines 18-20"),
+        "{text}"
+    );
+    assert_eq!(meta["replaced"].as_array().unwrap().len(), 2);
+    let after = std::fs::read_to_string(&path).unwrap();
+    assert!(
+        after.contains("    fn count\n        1\n    end\nend\n\nfn total\n    2\nend\n"),
+        "{after}"
+    );
+    // The symbol changed since its hash: refused, nothing written.
+    let e = call(
+        &r.core,
+        "code.replace",
+        json!({"path": path, "symbol": "count", "new_text": "fn count\nend", "expect_hash": count_hash}),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        e.contains("`Ledger::count`") && e.contains("changed since code_read gave hash"),
+        "{e}"
+    );
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), after);
+    // Overlapping sites: refused.
+    let e = call(
+        &r.core,
+        "code.replace",
+        json!({"path": path, "edits": [
+            {"symbol": "Ledger", "kind": "object", "new_text": "x"},
+            {"symbol": "count", "new_text": "y"}
+        ]}),
+    )
+    .await
+    .unwrap_err();
+    assert!(e.contains("overlap"), "{e}");
+}
+
+/// The gate sees one write of the file, and a call that would start the file's server is
+/// judged as `proc.run` too, as the `lsp.*` tools are.
+#[tokio::test]
+async fn the_gate_sees_one_write_and_judges_the_start() {
+    let r = rig(vec![], FakeConfig::default(), |cfg, work| {
+        rust_too(cfg, work);
+        cfg.policy
+            .tools
+            .insert("code.replace".into(), Posture::Open);
+        cfg.policy.tools.insert("proc.run".into(), Posture::Approve);
+    });
+    std::fs::write(r.work.join("ledger.rs"), LEDGER).unwrap();
+    let rt = &r.core.tools;
+    let tool = rt.registry.get("code.replace").unwrap().clone();
+    let input = json!({"path": r.work.join("ledger.rs"), "symbol": "count", "new_text": "x"});
+    let plan = tool.plan(&input, &rt.ctx).unwrap();
+    assert_eq!(plan.resources.len(), 1);
+    assert_eq!(plan.resources[0].access, theseus_tools::Access::Write);
+    assert_eq!(plan.resources[0].path, r.work.join("ledger.rs"));
+    let own = rt.policy.decide_with(tool.as_ref(), &plan, None);
+    assert_eq!(own.posture, Posture::Open);
+    let d = crate::lsp::gate(rt, tool.as_ref(), &plan, own);
+    assert_eq!(d.posture, Posture::Approve, "{}", d.reason);
+    assert!(d.reason.contains("starts fake on"), "{}", d.reason);
+    let read = rt.registry.get("code.read").unwrap().clone();
+    assert_eq!(read.class(), theseus_tools::ToolClass::Read);
+    assert_eq!(tool.class(), theseus_tools::ToolClass::Write);
+    let e = tool
+        .plan(
+            &json!({"path": "notes.md", "symbol": "x", "new_text": "y"}),
+            &rt.ctx,
+        )
+        .unwrap_err();
+    assert!(e.contains("no language server serves .md files"), "{e}");
 }

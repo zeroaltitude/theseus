@@ -937,6 +937,8 @@ agent_processes = ["claude", "codex", "gemini", "aider", "opencode", "openclaw"]
 # code.read reads one symbol by name on the same servers (its first call for a
 # project starts one, judged as proc.run is)
 # "code.read" = "open"
+# code.replace writes the symbols it names, as fs.edit writes a file
+# "code.replace" = "notify"
 
 # Per-MCP postures, for when MCP servers land (M7): "server" covers every tool
 # from that server, "server/tool" one tool. An MCP tool's posture comes from
