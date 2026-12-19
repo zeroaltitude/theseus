@@ -98,7 +98,9 @@ fn end(output_tokens: u64) -> String {
 
 /// The thinking's summary and the first text arrive in one burst when the thinking ends, then the text is paced.
 /// Timed from the first delta (builds 257 to 259), the hidden thinking's tokens fell outside the window and the rate
-/// read several times too high; the window runs from the thinking block's start, so every token is in it.
+/// read several times too high; the window runs from the thinking block's start, so every token is in it. (No
+/// wall-clock ratio is asserted: a loaded host stretches both sides; the window's opening arrival holding no piece,
+/// and its length, are what the stand-in's 300 ms pause fixes.)
 #[tokio::test]
 async fn a_claude_stream_with_thinking_is_timed_from_its_first_block() {
     let burst = sse(&[
@@ -129,9 +131,6 @@ async fn a_claude_stream_with_thinking_is_timed_from_its_first_block() {
     let mut d = Decode::default();
     out.add_decode(&mut d);
     assert_eq!(d.written_tokens, Some(240));
-    // From the first delta to the end, the old window held a third of the time.
-    let old_ms = out.timing.total_ms - out.timing.first_token_ms.unwrap();
-    assert!(old_ms * 2 < w.ms(), "old {old_ms} ms, window {w:?}");
 }
 
 /// A reply the server held whole: the headers come with every event and the end (the owner's ledger, 2026-12-18

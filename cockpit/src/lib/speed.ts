@@ -20,15 +20,17 @@ export function perSecond(d: Decode | null | undefined): number | null {
 }
 
 /** `1,900 tok/s` (one decimal under ten, `8.5 tok/s`; two significant figures from a window under 100 ms,
- *  `2,800 tok/s`), or null as `perSecond`. */
+ *  `2,800 tok/s`), or null as `perSecond`. Every rounding is half up and made once, from the rate itself, as the
+ *  daemon's `rate` makes it, so both say the same digits. */
 export function rateWords(d: Decode | null | undefined): string | null {
   const r = perSecond(d)
   if (r === null || !d) return null
-  if (r < 10) return `${r.toFixed(1)} tok/s`
+  const tenths = Math.round(r * 10) / 10
+  if (tenths < 10) return `${tenths.toFixed(1)} tok/s`
   let n = Math.round(r)
   if (d.decode_ms < SPEED_ROUGH_MS) {
-    const step = 10 ** Math.max(0, String(n).length - 2)
-    n = Math.floor((n + step / 2) / step) * step
+    const step = 10 ** Math.max(0, String(Math.floor(r)).length - 2)
+    n = Math.round(r / step) * step
   }
   return `${n.toLocaleString('en-US')} tok/s`
 }

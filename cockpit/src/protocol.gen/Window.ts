@@ -24,6 +24,10 @@ pieces: number,
  */
 first: number, 
 /**
+ * The arrivals after the opening one that carried pieces.
+ */
+arrivals: number, 
+/**
  * Whether the stream said its own end (Anthropic's `message_stop`, the Responses API's `response.completed`,
  * Chat Completions' `[DONE]`), rather than only stopping.
  */

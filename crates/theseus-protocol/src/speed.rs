@@ -24,6 +24,12 @@ pub const SPEED_MIN_TOKENS: u64 = 8;
 /// claim more than it measured.
 pub const SPEED_ROUGH_MS: u64 = 100;
 
+/// At most this many pieces of output an arrival, on average, after the window's opening: more is a burst that a pause
+/// in the reader split (a held reply read in two parts a few milliseconds apart), not a model writing. A paced stream
+/// carries one or two pieces an arrival (gpt-oss-120b's host one, Claude's paced text one); Claude's thinking burst and
+/// the paced text after it about three.
+pub const SPEED_MAX_PIECES_AN_ARRIVAL: u32 = 16;
+
 /// One provider call's writing window, as its own stream showed it (issue 133, build 260). The daemon's provider arms
 /// build it as the events arrive (`theseus-core`'s `provider/pace.rs`); [`Decode::add_call`] decides from it whether
 /// the call can be counted.
@@ -41,6 +47,9 @@ pub struct Window {
     pub pieces: u32,
     /// Of them, the ones in the opening arrival itself: they were written before the window opened.
     pub first: u32,
+    /// The arrivals after the opening one that carried pieces.
+    #[serde(default)]
+    pub arrivals: u32,
     /// Whether the stream said its own end (Anthropic's `message_stop`, the Responses API's `response.completed`,
     /// Chat Completions' `[DONE]`), rather than only stopping.
     pub ended: bool,
@@ -50,11 +59,16 @@ pub struct Window {
 }
 
 impl Window {
-    /// Whether the window can carry a rate: the stream said its end, hid nothing before it opened, and delivered some
-    /// output after its opening arrival. One burst (everything in the arrival that opened the window, as when a
-    /// server holds the whole reply and sends it at once) shows no writing time at all.
+    /// Whether the window can carry a rate: the stream said its end, hid nothing before it opened, and delivered its
+    /// output after its opening arrival over enough arrivals. One burst (everything in the arrival that opened the
+    /// window, as when a server holds the whole reply and sends it at once) shows no writing time at all, and a burst
+    /// split by a pause carries more than [`SPEED_MAX_PIECES_AN_ARRIVAL`] pieces an arrival.
     pub fn supports(&self) -> bool {
-        self.ended && !self.hidden && self.pieces > self.first
+        let after = self.pieces.saturating_sub(self.first);
+        self.ended
+            && !self.hidden
+            && after > 0
+            && after <= self.arrivals.saturating_mul(SPEED_MAX_PIECES_AN_ARRIVAL)
     }
 
     /// The window to the nearest millisecond.
@@ -133,8 +147,7 @@ impl TurnSubmitResult {
     /// the CLI and the cockpit show it), the rate whenever [`Decode::rate_words`] has one. None with neither.
     pub fn speed_words(&self) -> Option<String> {
         let rate = self.decode.as_ref().and_then(Decode::rate_words);
-        let first = (self.first_token_ms.filter(|&ms| ms > 0))
-            .map(|ms| format!("first token {}", first_token(ms)));
+        let first = (self.first_token_ms).map(|ms| format!("first token {}", first_token(ms)));
         match (rate, first) {
             (Some(r), Some(f)) => Some(format!("{r} · {f}")),
             (r, f) => r.or(f),
@@ -143,15 +156,18 @@ impl TurnSubmitResult {
 }
 
 /// A rate in whole tokens with thousands grouped (`1,900`), or one decimal under ten (`8.5`). From a window under
-/// [`SPEED_ROUGH_MS`], two significant figures (`2,800`).
+/// [`SPEED_ROUGH_MS`], two significant figures (`2,800`). Every rounding is half up and made once, from the rate itself,
+/// so the cockpit's copy (`Math.round`) says the same digits.
 fn rate(r: f64, decode_ms: u64) -> String {
-    if r < 10.0 {
-        return format!("{r:.1}");
+    let tenths = (r * 10.0).round() / 10.0;
+    if tenths < 10.0 {
+        return format!("{tenths:.1}");
     }
     let mut n = r.round() as u64;
     if decode_ms < SPEED_ROUGH_MS {
-        let step = 10u64.pow((n.ilog10()).saturating_sub(1));
-        n = (n + step / 2) / step * step;
+        let digits = (r.floor() as u64).to_string().len() as u32;
+        let step = 10u64.pow(digits.saturating_sub(2));
+        n = (r / step as f64).round() as u64 * step;
     }
     let digits = n.to_string();
     let mut out = String::new();
@@ -183,6 +199,7 @@ mod tests {
             span_us: span_ms * 1000,
             pieces,
             first,
+            arrivals: pieces - first,
             ended: true,
             hidden: false,
         }
@@ -258,6 +275,11 @@ mod tests {
             span_us: 499,
             ..win(0, 50, 1)
         };
+        let spread_thin = Window {
+            arrivals: 0,
+            ..win(1_000, 50, 1)
+        };
+        assert_eq!(one(500, spread_thin), Decode::default());
         assert_eq!(one(500, under), Decode::default());
         // Beside a counted call, it changes nothing.
         let mut d = one(201, win(1_000, 201, 1));
@@ -329,7 +351,7 @@ mod tests {
         );
         assert_eq!(
             result(d, Some(0)).speed_words().as_deref(),
-            Some("1,899 tok/s")
+            Some("1,899 tok/s · first token 0 ms")
         );
         assert_eq!(
             result(Some(one(5, win(200, 5, 1))), Some(190))
@@ -401,6 +423,51 @@ mod tests {
         );
         assert_eq!(rate(85.4, 13), "85");
         assert_eq!(rate(8.54, 13), "8.5");
+    }
+
+    /// Every rounding is half up and made once (the review of build 260): 6.25 says `6.3` (Rust's own formatting would
+    /// say `6.2`, the cockpit `6.3`), 144.7 from a short window says `140` (not `150`, by way of `145`), and 9.96 says
+    /// `10`.
+    #[test]
+    fn a_rate_is_rounded_once_and_half_up() {
+        assert_eq!(rate(6.25, 4_000), "6.3");
+        assert_eq!(rate(11.0 * 1000.0 / 76.0, 76), "140");
+        assert_eq!(rate(9.96, 1_000), "10");
+        assert_eq!(rate(1_250.0, 50), "1,300");
+        assert_eq!(rate(99.6, 50), "100");
+    }
+
+    /// A held reply read in two parts a pause apart (the review of build 260: 680 tokens in reads 2 ms apart would have
+    /// said 170,000 tok/s) carries far more than sixteen pieces an arrival: no rate. A paced stream of the same pieces,
+    /// one or two an arrival, carries one.
+    #[test]
+    fn a_burst_split_by_a_pause_supports_no_rate() {
+        let split = Window {
+            arrivals: 1,
+            ..win(2, 300, 150)
+        };
+        assert!(!split.supports());
+        assert_eq!(one(680, split), Decode::default());
+        let paced = Window {
+            arrivals: 150,
+            ..win(4_000, 300, 1)
+        };
+        assert!(paced.supports());
+        let thinking = Window {
+            arrivals: 21,
+            ..win(3_379, 56, 0)
+        };
+        assert!(thinking.supports());
+        let at_the_bound = Window {
+            arrivals: 2,
+            ..win(100, 33, 1)
+        };
+        assert!(at_the_bound.supports());
+        let over = Window {
+            arrivals: 2,
+            ..win(100, 34, 1)
+        };
+        assert!(!over.supports());
     }
 
     /// The Claude turn of 2026-12-18 20:55 (the owner's ledger): two loops, 897 output tokens, `decode_ms` 71, which

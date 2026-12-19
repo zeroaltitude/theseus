@@ -34,6 +34,9 @@ pub struct Pace {
     /// Pieces of output from the window's opening on, and those in its opening arrival.
     pieces: u32,
     first: u32,
+    /// The arrivals after the opening one that carried pieces, and the last that did.
+    arrivals: u32,
+    last_piece_arrival: Option<u32>,
     /// When the stream said its own end.
     end: Option<Instant>,
     /// Reasoning the call was billed for that its stream neither carried nor showed the start of.
@@ -69,7 +72,10 @@ impl Pace {
         self.pieces += 1;
         if self.arrival == opened {
             self.first += 1;
+        } else if self.last_piece_arrival != Some(self.arrival) {
+            self.arrivals += 1;
         }
+        self.last_piece_arrival = Some(self.arrival);
     }
 
     /// The stream said its own end, in the read that arrived last.
@@ -93,6 +99,7 @@ impl Pace {
             span_us: close.saturating_duration_since(opened).as_micros() as u64,
             pieces: self.pieces,
             first: self.first,
+            arrivals: self.arrivals,
             ended: self.end.is_some(),
             hidden: self.hidden,
         })
@@ -121,6 +128,7 @@ pub const FAKE: Window = Window {
     span_us: 1_000,
     pieces: 2,
     first: 1,
+    arrivals: 1,
     ended: true,
     hidden: false,
 };
@@ -163,6 +171,7 @@ mod tests {
         ]);
         let w = p.window().unwrap();
         assert_eq!((w.pieces, w.first, w.ended, w.hidden), (10, 0, true, false));
+        assert_eq!(w.arrivals, 3, "the burst, then two paced pieces");
         assert_eq!(w.ms(), 3_379);
         assert!(w.supports());
         assert_eq!(w.written(544), 544);
@@ -196,6 +205,7 @@ mod tests {
         ]);
         let w = p.window().unwrap();
         assert_eq!((w.pieces, w.first, w.ms()), (5, 1, 63));
+        assert_eq!(w.arrivals, 3, "two reads under a millisecond apart are one arrival");
         assert_eq!(w.written(115), 92);
         assert!(w.supports());
     }
@@ -205,7 +215,18 @@ mod tests {
     fn reads_under_a_millisecond_apart_are_one_arrival() {
         let p = feed(&[(10.0, "p"), (10.9, "p"), (11.9, "p"), (12.4, "pe")]);
         let w = p.window().unwrap();
-        assert_eq!((w.pieces, w.first), (4, 2));
+        assert_eq!((w.pieces, w.first, w.arrivals), (4, 2, 1));
+    }
+
+    /// A held reply that a pause in the reader split into two arrivals (the review of build 260): the second carries
+    /// far more than sixteen pieces, so the window supports no rate.
+    #[test]
+    fn a_held_reply_split_by_a_pause_supports_no_rate() {
+        let reads: Vec<(f64, String)> = vec![(0.0, format!("b{}", "p".repeat(150))), (2.0, format!("{}e", "p".repeat(150)))];
+        let reads: Vec<(f64, &str)> = reads.iter().map(|(t, e)| (*t, e.as_str())).collect();
+        let w = feed(&reads).window().unwrap();
+        assert_eq!((w.pieces, w.first, w.arrivals), (300, 150, 1));
+        assert!(!w.supports());
     }
 
     /// A stream that stopped without its own end is closed at its last read and marked; one whose model never began

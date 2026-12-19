@@ -48,6 +48,17 @@ test('a tiny window says two significant figures, and one of 100 ms every figure
   assert.equal(rateWords(one(86, 13, 85)), '6,500 tok/s')
 })
 
+test('every rounding is half up and made once, as the daemon makes it', () => {
+  // 25 written over 4 s is 6.25: the daemon says 6.3, and so does this.
+  assert.equal(rateWords({ output_tokens: 26, decode_ms: 4000, calls: 1, written_tokens: 25 }), '6.3 tok/s')
+  // 11 written over 76 ms is 144.7: 140, not 150 by way of 145.
+  assert.equal(rateWords({ output_tokens: 12, decode_ms: 76, calls: 1, written_tokens: 11 }), '140 tok/s')
+  // 9.96 says 10.
+  assert.equal(rateWords({ output_tokens: 1000, decode_ms: 100_000, calls: 1, written_tokens: 996 }), '10 tok/s')
+  // 1,250 from a short window says 1,300.
+  assert.equal(rateWords({ output_tokens: 126, decode_ms: 80, calls: 1, written_tokens: 100 }), '1,300 tok/s')
+})
+
 test('a row from before the window (no written tokens, builds 257 to 259) says no rate', () => {
   // The Claude turn of 2026-12-18 20:55 that read 12,606 tok/s: its window was one burst.
   assert.equal(rateWords({ output_tokens: 897, decode_ms: 71, calls: 2 }), null)
