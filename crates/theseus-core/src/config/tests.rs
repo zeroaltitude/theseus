@@ -200,8 +200,11 @@ fn example_template_uncommented_still_parses() {
     // tag tool-let family: aws.tag.list, .set and .clear (three, theseus-mgw.15); channel.read
     // went (issue 46), and memory.lookup (D6 step 6); proc.sudo's line (lane D); and fs.stat, git.status,
     // git.show and time.wait (issue 72, the amendment to #230); and mcp.restart (issue 70); and
-    // code.read and code.replace, lsp.implementations and lsp.calls (issue 136).
-    assert_eq!(cfg.policy.tools.len(), 87);
+    // code.read and code.replace, lsp.implementations and lsp.calls (issue 136); and the five Rex
+    // tools (issue 138: the acts' lines are the owner's own, approve or notify).
+    assert_eq!(cfg.policy.tools.len(), 92);
+    assert_eq!(cfg.policy.tools["rex.type"], Posture::Approve);
+    assert_eq!(cfg.policy.tools["rex.read"], Posture::Notify);
     assert_eq!(cfg.policy.tools["proc.sudo"], Posture::Approve);
     assert_eq!(cfg.policy.tools["aws.tag.list"], Posture::Approve);
     assert_eq!(cfg.policy.tools["aws.tag.set"], Posture::Approve);
@@ -359,6 +362,7 @@ fn example_template_lists_every_tool_under_policy_tools() {
         .chain(crate::rsi::pr::NAMES.map(String::from))
         .chain(crate::sudo::NAMES.map(String::from))
         .chain(crate::mcp::restart::NAMES.map(String::from))
+        .chain(crate::rex::NAMES.map(String::from))
         .collect();
     for t in &tools {
         assert!(

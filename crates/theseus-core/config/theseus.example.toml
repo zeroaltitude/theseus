@@ -813,6 +813,9 @@ agent_processes = ["claude", "codex", "gemini", "aider", "opencode", "openclaw"]
 # "rex.open" = "approve"
 # "rex.type" = "approve"
 # "rex.key" = "approve"
+# Rex's reads, rex_list and rex_read, inherit enforcement as every read does
+# "rex.list" = "notify"
+# "rex.read" = "notify"
 # the web: inherit enforcement, so each fetch or search is a notice with its
 # URL (a GET's URL can carry data out); web.search also takes its key's posture
 # "http.fetch" = "notify"

@@ -631,11 +631,12 @@ fn told(c: &mut Config) {
 }
 
 impl Rig {
-    /// The notices posted to the place `target`, as their text.
-    fn notices(&self, target: &str) -> Vec<String> {
+    /// The notices posted to the bound place `place` (its outbox target is `discord:<place>`), as
+    /// their text.
+    fn notices(&self, place: &str) -> Vec<String> {
         self.core
             .outbox
-            .open_for(target)
+            .open_for(&format!("discord:{place}"))
             .iter()
             .filter(|a| crate::outbox::kind_of(a) == "notice")
             .map(|a| {
