@@ -16,13 +16,21 @@
 //! in a channel he trusts) and its message did not come through an agent's process. A shared place
 //! is not offered them (`places::offered`). The wall is asked again where an approved call runs.
 //!
-//! **Every act asks** ([`asks`]): `rex.open`, `rex.type` and `rex.key` take `approve` after every
-//! layer of the gate, so no posture, grant, mode, routine, standing record, allow list or judgment
-//! lowers it, and `[policy.tools]` may only say `approve` for them (`config::rex`). One press runs
-//! one call. Only the owner's own press of Approve answers the card (his DM, his terminal or the web
-//! UI; never an agent's process, never a channel, never a yes in words: [`BY_PRESS`]). The card
-//! shows the exact text (every character a surface would not show written out), the pane by its id
-//! and the names a listing last saw for it, and the server by its name and address ([`preview`]).
+//! **Every act asks by default** ([`asks`]): `rex.open`, `rex.type` and `rex.key` take `approve`
+//! after every layer of the gate, so no posture, grant, mode, routine, standing record, allow list or
+//! judgment lowers it. One press runs one call. Only the owner's own press of Approve answers the
+//! card (his DM, his terminal or the web UI; never an agent's process, never a channel, never a yes
+//! in words: [`BY_PRESS`]). The card shows the exact text (every character a surface would not show
+//! written out), the pane by its id and the names a listing last saw for it, the server by its name
+//! and address, and where a new pane goes ([`preview`]).
+//!
+//! **Told, on the owner's own line** (issue 138; `told.rs`): only his own `[policy.tools]` line for
+//! the act saying `notify` (the settings refuse any other but `approve`: `config::rex`) makes it run
+//! without a card, and he is told at once in the place the card would have gone, with the card's own
+//! words ([`Ran::Told`]). The floor keeps the card whatever the line says: the session's `injection`
+//! label, outside text in it with no content verdict, or words too long for one notice
+//! (`told::floor`). The wall below runs before all of it, so a told act is refused where a carded one
+//! is.
 //!
 //! **Reads** follow the place rule and the policy as every read does: no card at the default
 //! posture.
@@ -47,7 +55,8 @@ pub const BY_PRESS: &str = "typing into, pressing keys in or opening a pane of a
 
 /// Why the gate asks, at every posture.
 const ASKS: &str =
-    "a Rex pane is the owner's own terminal: every call waits for his own press, and no setting lowers that";
+    "a Rex pane is the owner's own terminal: every call waits for his own press, and no \
+     setting but his own [policy.tools] line for it lowers that";
 
 /// What a read's lines default to, and the most it gives.
 pub const READ_LINES: usize = 60;
@@ -495,8 +504,8 @@ impl Tool for RexTool {
             LIST => "List the owner's Rex terminal multiplexer: each session, its panes with their labels and ids, and what each pane's program reports (working, blocked with its message, done). Only in his own private conversation. `server` names one from the settings; with one named, it is the default.",
             READ => "Read a Rex pane's screen: its last `lines` lines (default 60, at most 400), scrubbed and capped. The pane is its id from rex_list (`block:...`). Only in the owner's own private conversation; what a screen says is outside text.",
             OPEN => "Open a new Rex pane running a command. `placement`: new_session (a new session named `label`; the default with no `session`), window (a new window in `session`, a label or id from rex_list; the default when `session` is given), or split (beside the pane `pane`, its id from rex_list, on the side `direction`: right, left, above or below). `argv` runs one program; `command` runs a line in sh. The owner sees the exact command, where it opens and the server: on a card he presses (one press runs one call), or as a notice when his own settings say so.",
-            TYPE => "Type text into a Rex pane, such as an answer to a program that waits on a question; `enter` presses Enter after it. The pane is its id from rex_list. Every call waits for the owner's own press of Approve on a card that shows the exact text, the pane and the server; one press runs one call.",
-            _ => "Press keys in a Rex pane, in Rex's key syntax: enter, escape, tab, up, down, ctrl+c, y. The pane is its id from rex_list. Every call waits for the owner's own press of Approve on a card that shows the keys, the pane and the server; one press runs one call.",
+            TYPE => "Type text into a Rex pane, such as an answer to a program that waits on a question; `enter` presses Enter after it. The pane is its id from rex_list. The owner sees the exact text, the pane and the server: on a card he presses (one press runs one call), or as a notice when his own settings say so.",
+            _ => "Press keys in a Rex pane, in Rex's key syntax: enter, escape, tab, up, down, ctrl+c, y. The pane is its id from rex_list. The owner sees the keys, the pane and the server: on a card he presses (one press runs one call), or as a notice when his own settings say so.",
         }
     }
 
@@ -663,15 +672,73 @@ pub fn plain(tool: &str, input: &Value) -> String {
     }
 }
 
-/// Run an approved or open call: the wall again, the act's press and the server its card showed,
-/// then rex. `call` is the call's (`tool_use_id`, correlation id).
+/// How an act came to run, as its runtime read it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Ran {
+    /// The owner pressed Approve on its card.
+    Pressed,
+    /// Told (issue 138): the owner's own `[policy.tools]` line says `notify`, and the floor was
+    /// clear when it was asked again where the call runs (`told.rs`).
+    Told,
+    /// It was to be told, and the floor holds now, or the line no longer says `notify`: why.
+    Held(String),
+    /// Neither pressed nor told.
+    Unasked,
+}
+
+/// The notice a told act posts (`told::notice`), drawn with the server the settings name now and
+/// scrubbed as a card's preview is; none for an input that does not parse or names no server.
+pub fn told_notice(
+    board: &Board,
+    scrubber: &crate::scrub::Scrubber,
+    tool: &str,
+    input: &Value,
+) -> Option<String> {
+    let i = parse(tool, input).ok()?;
+    let rex = server_of(board, &i).ok()?;
+    let on = Shown {
+        server: rex.name,
+        address: rex.server,
+    };
+    let words = summary_on(Some(board), Some(&on), tool, &i);
+    Some(scrubber.scrub(&super::told::notice(tool, &words)).0)
+}
+
+/// Tell the owner of a told act, in the place its card would have gone, before rex runs: a session
+/// with no place of its own (the terminal, the web UI) hears it from the gate's `notify` notice.
+/// `Err` when the notice could not be written: then nothing is sent.
+fn tell(board: &Board, tc: &TurnCtx<'_>, tool: &str, input: &Value) -> Result<(), String> {
+    let text = told_notice(board, tc.scrubber, tool, input)
+        .filter(|n| super::told::fits(n))
+        .ok_or_else(|| {
+            format!(
+                "Refused: {tool}'s notice could not show all of it in one message; nothing was sent. Call it \
+                 again: it asks on a card"
+            )
+        })?;
+    let posted = tc.outbox.post_for(
+        tc.session_id,
+        tc.execution_id,
+        json!({"kind": "notice", "text": text}),
+    );
+    match posted {
+        Ok(_) => Ok(()),
+        Err(e) => Err(format!(
+            "Refused: the owner's notice of this {tool} could not be written ({e:#}); nothing was sent"
+        )),
+    }
+}
+
+/// Run a call the gate let through: the wall again, then for an act the owner's press and the
+/// server its card showed, or his own `notify` line with its notice told first, then rex. `call` is
+/// the call's (`tool_use_id`, correlation id).
 pub async fn run(
     board: &Board,
     tc: &TurnCtx<'_>,
     tool: &str,
     input: &Value,
     (tool_use_id, correlation_id): (&str, &str),
-    approved: bool,
+    ran: Ran,
 ) -> Result<(String, Value), String> {
     let i = parse(tool, input)?;
     if let Some(why) = refusal_since(tc, tool, Some(tool_use_id)) {
@@ -679,11 +746,24 @@ pub async fn run(
     }
     let rex = server_of(board, &i)?;
     if super::is_act(tool) {
-        if !approved {
-            return Err(format!(
-                "Refused: {tool} runs only on the owner's own press of Approve on its card, and this call was \
-                 not approved; nothing was sent"
-            ));
+        match ran {
+            Ran::Pressed => {}
+            Ran::Told => {
+                tell(board, tc, tool, input)?;
+                return act(board, &rex, tool, &i).await;
+            }
+            Ran::Held(why) => {
+                return Err(format!(
+                    "Refused: {tool} was to run without a card, on the owner's own notify line, but not now: \
+                     {why}. Nothing was sent; call it again and it asks on a card"
+                ))
+            }
+            Ran::Unasked => {
+                return Err(format!(
+                    "Refused: {tool} runs only on the owner's own press of Approve on its card, or told on his \
+                     own notify line, and this call was neither; nothing was sent"
+                ))
+            }
         }
         let card: Option<Shown> = tc
             .store

@@ -216,6 +216,8 @@ impl ToolRuntime {
                 let d = crate::learning::backfill_tool::asks(tool.name(), d, &plan.summary);
                 let d = crate::import::notes_tool::asks(tool.name(), d, &plan.summary);
                 let d = crate::rex::tools::asks(tool.name(), d, &plan.summary);
+                // Unless the owner's own `notify` line for the act tells it, and the floor is clear (issue 138).
+                let d = self.rex_posture(tc, tool.name(), input, &plan.summary, d);
                 Decided::Runs(d, class)
             }
             stopped => stopped,

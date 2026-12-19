@@ -76,18 +76,21 @@ pub fn good_name(name: &str) -> bool {
 
 impl crate::config::Config {
     /// `[rex]`, and the acting Rex tools' lines in `[policy.tools]`: `rex.open`, `rex.type` and
-    /// `rex.key` ask the owner before every call, so their line may only say `approve`.
+    /// `rex.key` ask the owner before every call (`approve`, and no line), or, on his own `notify`
+    /// line, run and tell him at once with the card's words (issue 138; `rex::told`). `open` would
+    /// run with no notice, so it is refused: no setting lowers an act below a notice.
     pub(crate) fn validate_rex(&self) -> Result<()> {
         for tool in crate::rex::ACTS {
             if let Some(p) = self
                 .policy
                 .tools
                 .get(tool)
-                .filter(|p| **p != Posture::Approve)
+                .filter(|p| !matches!(**p, Posture::Approve | Posture::Notify))
             {
                 bail!(
-                    "policy.tools.\"{tool}\" = \"{}\": {tool} asks the owner before every call, and no \
-                     setting lowers that; remove the line",
+                    "policy.tools.\"{tool}\" = \"{}\": {tool} would run with no notice. Its line may say \
+                     \"approve\" (every call asks; the same as no line) or \"notify\" (it runs and you are told \
+                     at once, with the card's words, while the conversation is clean); no setting lowers that",
                     p.as_str()
                 );
             }

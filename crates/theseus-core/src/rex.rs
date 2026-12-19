@@ -16,8 +16,11 @@
 //!   clears. Nothing of a pane's screen is read for it.
 //! - **The tools** (`tools.rs`): `rex.list` and `rex.read` are reads; `rex.open`, `rex.type` and
 //!   `rex.key` act, and every call of theirs waits for the owner's own press of Approve on a card
-//!   that shows the exact text, the pane and the server. All five are the owner's own, in his
-//!   private place (the settings' wall), never a job's, a task's or a shared place's.
+//!   that shows the exact text, the pane and the server, unless his own `[policy.tools]` line for it
+//!   says `notify` (`told.rs`, issue 138): then it runs and he is told at once with the card's words,
+//!   except while the conversation carries the injection label or outside text with no content
+//!   verdict. All five are the owner's own, in his private place (the settings' wall), never a
+//!   job's, a task's or a shared place's.
 //! - **The only way in.** A multiplexer's control socket lets whoever holds it type into the
 //!   owner's panes, so the shell mask hides Rex's runtime directory and herdr's
 //!   (`sandbox::multiplexers`) and every socket `[rex.servers]` names ([`mask_paths`]) from every
@@ -35,6 +38,7 @@ use tokio::io::{AsyncRead, AsyncReadExt};
 use crate::config::rex::RexConfig;
 
 pub mod events;
+pub mod told;
 pub mod tools;
 pub mod watch;
 
@@ -49,7 +53,8 @@ pub const TYPE: &str = "rex.type";
 pub const KEY: &str = "rex.key";
 /// Every Rex tool, as the config's `[policy.tools]` checks them.
 pub const NAMES: [&str; 5] = [LIST, READ, OPEN, TYPE, KEY];
-/// The tools that act on a pane: every call asks the owner ([`tools::asks`]).
+/// The tools that act on a pane: every call asks the owner ([`tools::asks`]) unless his own
+/// `[policy.tools]` line says `notify` ([`told`]).
 pub const ACTS: [&str; 3] = [OPEN, TYPE, KEY];
 
 /// Whether `tool` is a Rex tool.

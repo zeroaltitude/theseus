@@ -487,7 +487,8 @@ async fn only_the_owners_own_press_approves_an_act() {
     assert_eq!(r.acts().iter().filter(|a| a[0] == "send").count(), 1);
 }
 
-/// A `[policy.tools]` line may not lower an act below `approve`; a read's may.
+/// A `[policy.tools]` line may not lower an act below a notice (`open` is refused; `notify` is the
+/// owner's own, issue 138); a read's may.
 #[test]
 fn a_policy_line_may_not_lower_an_act() {
     let doc = |line: &str| {
@@ -620,4 +621,310 @@ async fn an_open_reaches_rex_as_its_placement_says() {
             "{input}: {results:?}"
         );
     }
+}
+
+/// The owner's own `notify` line for each act (issue 138).
+fn told(c: &mut Config) {
+    for t in crate::rex::ACTS {
+        c.policy.tools.insert(t.into(), Posture::Notify);
+    }
+}
+
+impl Rig {
+    /// The notices posted to the place `target`, as their text.
+    fn notices(&self, target: &str) -> Vec<String> {
+        self.core
+            .outbox
+            .open_for(target)
+            .iter()
+            .filter(|a| crate::outbox::kind_of(a) == "notice")
+            .map(|a| {
+                crate::outbox::body_of(a)["text"]
+                    .as_str()
+                    .unwrap_or("")
+                    .to_string()
+            })
+            .collect()
+    }
+
+    /// Each act's gate decision in the session: its posture, and its notice's setting.
+    fn decisions(&self, sid: &str) -> Vec<(String, Option<String>, String)> {
+        self.core
+            .store
+            .session_nodes(sid)
+            .unwrap()
+            .into_iter()
+            .filter_map(|(_, n)| match &n.body {
+                Body::ToolCall {
+                    tool,
+                    gate: Some(g),
+                    ..
+                } if crate::rex::is_act(tool) => {
+                    let d = g.decision.clone().unwrap_or_default();
+                    Some((
+                        d.posture.unwrap_or_default(),
+                        d.notify.map(|n| n.setting),
+                        d.reason,
+                    ))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+}
+
+/// With the owner's own `notify` line, an act runs without a card, at an `approve` enforcement
+/// that would otherwise ask (the line is what is read), and he is told at once in the place the
+/// card would have gone: a notice with the card's own words (the exact text, every unseen
+/// character written out and nothing Discord would act on left whole, the pane by its id, the
+/// server by its name and address), and the gate's `notify` notice naming his line.
+#[tokio::test]
+async fn a_notify_line_runs_the_act_and_tells_the_owner_the_cards_words() {
+    let script = vec![
+        call(
+            "rex_type",
+            json!({"pane": PANE, "text": "yes\n@everyone ``x``", "enter": true}),
+        ),
+        Scripted::text("Answered."),
+    ];
+    let r = rig(script, |c| {
+        c.policy.enforcement = Posture::Approve;
+        told(c);
+    });
+    let dm = format!("dm:{OWNER}");
+    let sid = r.session(Some(&dm));
+    let res = r.owners_turn(&sid).await;
+    assert_ne!(res.stop_reason, "awaiting_confirm", "{res:?}");
+    assert!(r.core.pending_confirms(&sid).unwrap().is_empty(), "no card");
+    let log = std::fs::read_to_string(r.dir.path().join("calls")).unwrap();
+    assert_eq!(
+        log.matches("|send|--block|").count(),
+        1,
+        "typed once: {log}"
+    );
+    assert!(
+        log.contains(&format!("|send|--block|{PANE}|--|yes~@everyone ``x``|")),
+        "{log}"
+    );
+    assert!(
+        log.contains(&format!("|send-key|--block|{PANE}|enter|")),
+        "{log}"
+    );
+    let notices = r.notices(&dm);
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    let n = &notices[0];
+    assert!(
+        n.starts_with(
+            "Done without asking, as your `[policy.tools] \"rex.type\" = \"notify\"` says"
+        ),
+        "{n}"
+    );
+    assert!(
+        n.contains(&format!(
+            "> type into the pane {PANE} (its name not yet listed: rex_list lists it) on Rex server lab ({}), then press Enter, exactly:",
+            r.sock.display()
+        )),
+        "{n}"
+    );
+    assert!(
+        n.contains("\n> yes\\n@\u{200b}everyone `\u{200b}`x`\u{200b}`"),
+        "{n}"
+    );
+    let decided = r.decisions(&sid);
+    assert_eq!(decided.len(), 1, "{decided:?}");
+    assert_eq!(decided[0].0, "notify", "{decided:?}");
+    assert_eq!(
+        decided[0].1.as_deref(),
+        Some("[policy.tools] \"rex.type\" = \"notify\""),
+        "{decided:?}"
+    );
+    let results = r.results(&sid);
+    assert_eq!(results[0].0, ResultStatus::Ok, "{results:?}");
+}
+
+/// What the floor reads of a session before the act (issue 138): a listing the turn before, and
+/// what its content check said.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Before {
+    /// Judged whole, and the session clean.
+    Judged,
+    /// Judged, and the `injection` label on the session.
+    Injection,
+    /// No content verdict yet.
+    Waiting,
+    /// Its content ask failed.
+    Failed,
+}
+
+/// The floor no line lifts (issue 138): with the owner's `notify` line, the act asks on its card
+/// while the session carries the injection label, holds outside text still waiting for its content
+/// check, or one whose check failed; it is told when every outside item was judged. With no line,
+/// or an `approve` line, it asks whatever the session holds.
+#[tokio::test]
+async fn the_floor_keeps_the_card_whatever_the_line_says() {
+    for (line, before, asks, says) in [
+        (None, Before::Judged, true, "his own [policy.tools] line"),
+        (
+            Some(Posture::Approve),
+            Before::Judged,
+            true,
+            "his own [policy.tools] line",
+        ),
+        (Some(Posture::Notify), Before::Judged, false, ""),
+        (
+            Some(Posture::Notify),
+            Before::Injection,
+            true,
+            "injection label",
+        ),
+        (
+            Some(Posture::Notify),
+            Before::Waiting,
+            true,
+            "still waiting for its content check (rex.list)",
+        ),
+        (
+            Some(Posture::Notify),
+            Before::Failed,
+            true,
+            "never judged whole (rex.list: its content check failed)",
+        ),
+    ] {
+        let case = format!("{line:?} {before:?}");
+        let script = vec![
+            Scripted::tools("Looking.", &[("t0", "rex_list", json!({}))]),
+            Scripted::text("Listed."),
+            call("rex_key", json!({"pane": PANE, "keys": ["y"]})),
+            Scripted::text("Pressed."),
+        ];
+        let r = rig(script, |c| {
+            c.policy.enforcement = Posture::Open;
+            if let Some(p) = line {
+                c.policy.tools.insert(crate::rex::KEY.into(), p);
+            }
+        });
+        let dm = format!("dm:{OWNER}");
+        let sid = r.session(Some(&dm));
+        r.owners_turn(&sid).await;
+        let node = r
+            .core
+            .store
+            .session_nodes(&sid)
+            .unwrap()
+            .into_iter()
+            .find_map(|(_, n)| matches!(n.body, Body::ToolResult { .. }).then_some(n))
+            .expect("the listing's result");
+        let key = crate::item_labels::key(&node.id);
+        let kept: Option<crate::item_labels::ItemLabels> = r.core.store.get_meta(&key).unwrap();
+        assert!(kept.is_none(), "{case}: no verdict lands in a test");
+        let outcome = match before {
+            Before::Waiting => None,
+            Before::Failed => Some("failed"),
+            Before::Judged | Before::Injection => Some("answered"),
+        };
+        if let Some(outcome) = outcome {
+            let mut rec = crate::item_labels::ItemLabels::new(
+                &node.id,
+                crate::content::ItemKind::ToolResult,
+                "rex.list",
+                node.created_at_ms,
+            );
+            rec.asked(crate::item_labels::Asked {
+                pack: "content.v4".into(),
+                at_ms: node.created_at_ms,
+                outcome: outcome.into(),
+                answers: vec![],
+                pieces: 1,
+                truncated: false,
+            });
+            r.core.store.put_meta(&key, &rec).unwrap();
+        }
+        if before == Before::Injection {
+            let mut rec: SessionRecord = r.core.store.get_session(&sid).unwrap().unwrap();
+            let mut flags = crate::content::ContentFlags::default();
+            flags.raise(crate::content::deterministic::label(
+                crate::content::Flag::Injection,
+                &node.id,
+                crate::content::ItemKind::ToolResult,
+                "rex.list".into(),
+                node.created_at_ms,
+            ));
+            rec.data = Some(Box::new(flags));
+            r.core.store.put_session(&sid, &rec).unwrap();
+        }
+        let res = r.owners_turn(&sid).await;
+        let pressed = r.acts().iter().filter(|a| a[0] == "send-key").count();
+        let decided = r.decisions(&sid);
+        assert_eq!(decided.len(), 1, "{case}: {decided:?}");
+        if asks {
+            assert_eq!(res.stop_reason, "awaiting_confirm", "{case}: {res:?}");
+            assert_eq!(pressed, 0, "{case}: nothing before the press");
+            assert_eq!(decided[0].0, "approve", "{case}: {decided:?}");
+            assert!(decided[0].2.contains(says), "{case}: {}", decided[0].2);
+            assert!(r.notices(&dm).is_empty(), "{case}: no notice for a card");
+        } else {
+            assert_ne!(res.stop_reason, "awaiting_confirm", "{case}: {res:?}");
+            assert_eq!(pressed, 1, "{case}: told, and pressed once");
+            assert_eq!(decided[0].0, "notify", "{case}: {decided:?}");
+            assert_eq!(r.notices(&dm).len(), 1, "{case}");
+        }
+    }
+}
+
+/// The settings accept `notify` and `approve` for an act and nothing that runs with no notice; the
+/// owner's line is the only thing read, and a "should have asked" tightening of the tool wins.
+#[test]
+fn only_the_owners_own_line_tells_an_act() {
+    use crate::rex::told::{line, Line};
+    let doc = |l: &str| {
+        format!(
+            "[secrets]\nanthropic_api_key = \"env:THESEUS_TEST_KEY\"\n[policy.tools]\n{l}\n\
+             [rex.servers.lab]\nserver = \"/tmp/rex-lab/rex.sock\"\n"
+        )
+    };
+    for t in crate::rex::ACTS {
+        Config::parse(&doc(&format!("{t:?} = \"notify\""))).unwrap();
+        let e = Config::parse(&doc(&format!("{t:?} = \"open\""))).unwrap_err();
+        assert!(
+            format!("{e:#}").contains("would run with no notice"),
+            "{t}: {e:#}"
+        );
+    }
+    let r = rig(vec![], |c| {
+        c.policy.enforcement = Posture::Open;
+        c.policy
+            .tools
+            .insert(crate::rex::TYPE.into(), Posture::Notify);
+        c.policy
+            .tools
+            .insert(crate::rex::KEY.into(), Posture::Approve);
+    });
+    let p = &r.core.tools.policy;
+    let notify = Line::Told("[policy.tools] \"rex.type\" = \"notify\"".into());
+    assert_eq!(line(p, None, crate::rex::TYPE), notify);
+    assert_eq!(
+        line(p, None, crate::rex::KEY),
+        Line::Asks,
+        "an approve line"
+    );
+    assert_eq!(
+        line(p, None, crate::rex::OPEN),
+        Line::Asks,
+        "no line, at an open enforcement"
+    );
+    assert_eq!(
+        line(p, None, crate::rex::READ),
+        Line::Asks,
+        "a read is no act"
+    );
+    let tightened = crate::policy::Tightened {
+        posture: Posture::Approve,
+        by: "the owner",
+    };
+    assert_eq!(line(p, Some(tightened), crate::rex::TYPE), Line::Asks);
+    let same = crate::policy::Tightened {
+        posture: Posture::Notify,
+        by: "the owner",
+    };
+    assert_eq!(line(p, Some(same), crate::rex::TYPE), notify);
 }
