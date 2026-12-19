@@ -22,6 +22,9 @@ The plugin needs herdr 0.9.0 or later and `theseus` on the PATH of the herdr ser
 
 ## The keys
 
+The keys, and the setup helper's shape, are one table shared with Rex's (`crates/theseus/src/multiplexer.rs`;
+[rex.md](rex.md) binds three of them in Rex's syntax).
+
 | key | does |
 |---|---|
 | `prefix+a` | the answer card for the focused task's question, else the one that has waited longest |
