@@ -104,15 +104,17 @@ pub fn job_cpu_usec(id: &str) -> Option<u64> {
     job_cpu_usec_in(ready_jobs()?, id)
 }
 
-/// One job's cgroup, made by its wrapper before the command.
-pub(crate) struct Job {
+/// One job's cgroup, made by its wrapper before the command; or a language
+/// server's, made by the daemon before the server (theseus-core's
+/// `lsp::confine`, build 263).
+pub struct Job {
     dir: PathBuf,
     fd: OwnedFd,
 }
 
 impl Job {
     /// `<jobs.dir>/job-<id>`: threaded, with its cap.
-    pub(crate) fn make(jobs: &Jobs, id: &str) -> io::Result<Job> {
+    pub fn make(jobs: &Jobs, id: &str) -> io::Result<Job> {
         let dir = jobs.dir.join(format!("job-{id}"));
         fs::create_dir(&dir)?;
         let cap = match jobs.pids_max {
@@ -133,11 +135,16 @@ impl Job {
 
     /// Its `cgroup.procs`, open to write: a child writes `0` to it between its fork and its exec to
     /// move itself in (`machine_run`, whose child std spawns and `clone3` cannot place at its birth).
-    pub(crate) fn procs(&self) -> io::Result<OwnedFd> {
+    pub fn procs(&self) -> io::Result<OwnedFd> {
         Ok(fs::OpenOptions::new()
             .write(true)
             .open(self.dir.join("cgroup.procs"))?
             .into())
+    }
+
+    /// Its directory.
+    pub fn dir(&self) -> &Path {
+        &self.dir
     }
 
     /// For `clone3`'s `CLONE_INTO_CGROUP`.
@@ -246,7 +253,7 @@ impl Job {
 
     /// Remove it, once its last process has gone; one that is not empty stays,
     /// for the next daemon's `ready` to take.
-    pub(crate) fn remove(&self) {
+    pub fn remove(&self) {
         let _ = fs::remove_dir(&self.dir);
     }
 }

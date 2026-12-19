@@ -1366,6 +1366,7 @@ resident_mb = 128                         # the index's memory at rest, the mode
 # request_timeout_secs = 30               # a request unanswered this long is cancelled; its server is stopped after 3 in a row, or when it answers no probe
 # cold_timeout_secs = 120                 # the same while a server's index loads (the first requests after a start)
 # max_servers = 4                         # the most servers up at once; past it the least recently used idle one stops
+# memory_mb = 8192                        # each server process's memory cap (RLIMIT_DATA), 256 to 1048576; servers always run under the light mask
 # warm = ["~/projects/example"]           # roots a server starts for after the daemon serves, gated as any start; none by default
 # edit_diagnostics = true                 # an edit's result carries its files' errors
 # edit_wait_ms = 1500                     # how long an edit waits for them, 1 to 30000

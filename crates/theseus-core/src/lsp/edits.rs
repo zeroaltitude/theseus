@@ -170,8 +170,12 @@ const SELF_TREE: &str = "self tree";
 /// edits (`rsi::own_tree`): there an edit starts no language server, so the
 /// start is neither judged as a `proc.run` nor made. rust-analyzer runs a
 /// tree's build scripts and proc macros, and a self tree's code is the
-/// model's, so outside L1 it would run unconfined. `own` is canonical, and
-/// so is `path` here, so a link out of the tree is not in it.
+/// model's. Since build 263 a server is confined (`super::confine`: the light
+/// mask, the umask, a memory cap, a cgroup of its own), but that is L0, and
+/// the tree's own builds run in L1 (namespaces, seccomp, overlays, no
+/// network): less than what the tree's builds get, so the exclusion stays
+/// until a server can be started in the builder's L1 view. `own` is
+/// canonical, and so is `path` here, so a link out of the tree is not in it.
 fn in_tree(own: Option<&Path>, path: &Path) -> bool {
     own.is_some_and(|t| theseus_tools::paths::canonical_best_effort(path).starts_with(t))
 }

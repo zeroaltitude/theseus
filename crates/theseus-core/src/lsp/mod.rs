@@ -9,7 +9,10 @@
 //! - **Spawned as a job's program is**: through `children::spawn`
 //!   (`Kind::Owned`, so the reaper never takes its status), in a process
 //!   group of its own, with the job environment (`[tools] proc_env`), its
-//!   stderr in a capped `<state>/lsp/<server>-<root hash>.log`.
+//!   stderr in a capped `<state>/lsp/<server>-<root hash>.log`; and confined
+//!   (`confine`, build 263): the light mask, the operator's umask, a memory
+//!   cap per process (`[lsp] memory_mb`), and a cgroup of its own with a
+//!   process cap where the daemon's is delegated.
 //! - **The start is a run** (`gate`): a language server runs build scripts
 //!   and proc macros, as `cargo build` would, so a call that would start one
 //!   is judged at `proc.run`'s posture for the server's argv as well as its
@@ -31,6 +34,7 @@
 //!   health's, not a metric: the encoder has no gauge.
 
 pub mod coding;
+pub mod confine;
 pub(crate) mod edits;
 mod lifecycle;
 mod rename;
@@ -213,6 +217,20 @@ pub trait Spawn: Send + Sync + 'static {
         log: &Path,
     ) -> std::io::Result<Spawned>;
 
+    /// [`Spawn::spawn`] under `c` (`confine`), with what the start's record
+    /// says of it. A test's stand-in confines nothing, and says so (null).
+    fn spawn_confined(
+        &self,
+        argv: &[String],
+        cwd: &Path,
+        env: &[(String, String)],
+        log: &Path,
+        c: &confine::Confine,
+    ) -> std::io::Result<(Spawned, Value)> {
+        let _ = c;
+        self.spawn(argv, cwd, env, log).map(|s| (s, Value::Null))
+    }
+
     /// Whether `program` is there to run, on the job's `PATH`.
     fn installed(&self, program: &str, path: Option<&str>) -> bool {
         installed(program, path)
@@ -249,63 +267,18 @@ impl Spawn for ChildrenSpawn {
         env: &[(String, String)],
         log: &Path,
     ) -> std::io::Result<Spawned> {
-        use std::process::Stdio;
-        let (program, args) = argv
-            .split_first()
-            .ok_or_else(|| std::io::Error::other("an empty command"))?;
-        let mut cmd = tokio::process::Command::new(program);
-        cmd.args(args)
-            .current_dir(cwd)
-            .env_clear()
-            .envs(env.iter().map(|(k, v)| (k, v)))
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .process_group(0);
-        let mut child = theseus_kernel::children::spawn(
-            theseus_kernel::children::Kind::Owned,
-            || cmd.spawn(),
-            tokio::process::Child::id,
-        )?;
-        let pid = child
-            .id()
-            .ok_or_else(|| std::io::Error::other("the server exited at once"))?;
-        let (Some(stdin), Some(stdout), Some(stderr)) =
-            (child.stdin.take(), child.stdout.take(), child.stderr.take())
-        else {
-            return Err(std::io::Error::other("the server's pipes are missing"));
-        };
-        tokio::spawn(capped_log(stderr, log.to_path_buf()));
-        let exited = Arc::new(AtomicBool::new(false));
-        let flag = exited.clone();
-        // Its owner waits for it, so the registry's sweep never reaps it.
-        tokio::spawn(async move {
-            let _ = child.wait().await;
-            flag.store(true, Ordering::SeqCst);
-        });
-        let signal = move |exited: &AtomicBool, sig: libc::c_int| {
-            if exited.load(Ordering::SeqCst) {
-                return;
-            }
-            let Ok(pgid) = i32::try_from(pid) else { return };
-            // SAFETY: kill(2) only sends a signal. The group is the one
-            // `process_group(0)` made, whose leader is not yet reaped
-            // (checked above), so it is still this daemon's.
-            unsafe {
-                libc::kill(-pgid, sig);
-            }
-        };
-        let (e1, e2) = (exited.clone(), exited);
-        Ok(Spawned {
-            server: theseus_lsp::Server {
-                reader: Box::new(stdout),
-                writer: Box::new(stdin),
-                kill: Some(Box::new(move || signal(&e1, libc::SIGKILL))),
-                pid: Some(pid),
-            },
-            pid: Some(pid),
-            term: Some(Box::new(move || signal(&e2, libc::SIGTERM))),
-        })
+        confine::spawn(argv, cwd, env, log, &confine::Confine::default()).map(|(s, _)| s)
+    }
+
+    fn spawn_confined(
+        &self,
+        argv: &[String],
+        cwd: &Path,
+        env: &[(String, String)],
+        log: &Path,
+        c: &confine::Confine,
+    ) -> std::io::Result<(Spawned, Value)> {
+        confine::spawn(argv, cwd, env, log, c)
     }
 }
 
@@ -366,6 +339,9 @@ pub struct Live {
     timeouts: AtomicU32,
     /// The board stopped it, so its close is no failure.
     ended: AtomicBool,
+    /// What it was started under (`confine::Confine::said`); null for a
+    /// test's stand-in.
+    confined: Value,
     /// The files the tools opened in it, for `lsp.diagnostics` with no path.
     opened: Mutex<BTreeSet<PathBuf>>,
     /// The edit results that carried its diagnostics (L3).
@@ -422,6 +398,10 @@ pub struct Board {
     max_servers: usize,
     /// `[lsp] warm`: roots a server starts for after serving (`warm`).
     warm: Vec<String>,
+    /// `[lsp] memory_mb`, in bytes: each server process's RLIMIT_DATA.
+    memory_bytes: u64,
+    /// The light mask's lists (`confine`), once the runtime hands them over.
+    sandbox: OnceLock<Arc<crate::sandbox::Sandbox>>,
     /// L3: whether an edit's result carries diagnostics, and its wait.
     edit_diagnostics: bool,
     edit_wait: Duration,
@@ -483,6 +463,8 @@ impl Board {
             cold: Duration::from_secs(cfg.cold_timeout_secs),
             max_servers: cfg.max_servers.max(1),
             warm: cfg.warm.clone(),
+            memory_bytes: cfg.memory_mb << 20,
+            sandbox: OnceLock::new(),
             edit_diagnostics: cfg.edit_diagnostics,
             edit_wait: Duration::from_millis(cfg.edit_wait_ms),
             spawner: Mutex::new(Arc::new(ChildrenSpawn)),
@@ -508,6 +490,24 @@ impl Board {
     /// Who starts servers: the children registry, or a test's stand-in.
     pub fn set_spawner(&self, s: Arc<dyn Spawn>) {
         *lock(&self.spawner) = s;
+    }
+
+    /// Every server from now on is born under the light mask of `s`
+    /// (`confine`): the daemon's runtime sets it as it builds the board.
+    pub fn masked_by(&self, s: Arc<crate::sandbox::Sandbox>) {
+        let _ = self.sandbox.set(s);
+    }
+
+    /// What a server is started under now: the mask (the sandbox's lists,
+    /// read at each start, for the job environment), the operator's umask,
+    /// the memory cap, and the daemon's cgroup once readied.
+    pub fn confine(&self) -> confine::Confine {
+        confine::Confine {
+            mask: self.sandbox.get().map(|s| s.mask_for(&self.env)),
+            umask: theseus_kernel::umask::operator(),
+            memory_bytes: Some(self.memory_bytes),
+            cgroup: theseus_kernel::cgroup::ready_jobs().cloned(),
+        }
     }
 
     pub fn set_ledger(&self, l: Ledger) {
@@ -692,10 +692,11 @@ impl Board {
             Err(why) => return fail(None, why),
         };
         let spawner = lock(&self.spawner).clone();
-        let s = match spawner.spawn(&argv, &root, &self.env, &log) {
-            Ok(s) => s,
-            Err(e) => return fail(None, format!("`{}`: {e}", argv.join(" "))),
-        };
+        let (s, confined) =
+            match spawner.spawn_confined(&argv, &root, &self.env, &log, &self.confine()) {
+                Ok(s) => s,
+                Err(e) => return fail(None, format!("`{}`: {e}", argv.join(" "))),
+            };
         let pid = s.pid;
         lock(&self.started).insert(key.clone());
         self.record(&LspStarted {
@@ -704,6 +705,7 @@ impl Board {
             pid,
             argv: &argv,
             log: &log,
+            confined: &confined,
         });
         let opts = spec.options(&root, self.timeout, self.cold);
         let (client, events) = match theseus_lsp::Client::start(s.server, opts).await {
@@ -727,6 +729,7 @@ impl Board {
             requests: AtomicU64::new(0),
             busy: AtomicU64::new(0),
             timeouts: AtomicU32::new(0),
+            confined,
             ended: AtomicBool::new(false),
             opened: Mutex::default(),
             edit_blocks: AtomicU64::new(0),
@@ -959,6 +962,7 @@ impl Board {
                     requests: l.requests.load(Ordering::SeqCst),
                     edit_blocks: l.edit_blocks.load(Ordering::SeqCst),
                     why: None,
+                    confinement: (!l.confined.is_null()).then(|| confine::line(&l.confined)),
                 }
             })
             .collect();

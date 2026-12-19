@@ -45,4 +45,9 @@ edit_blocks: number,
 /**
  * Why its last start failed, or why it ended unasked.
  */
-why?: string, };
+why?: string, 
+/**
+ * What it was started under, in a line: the light mask, the umask, the
+ * memory cap, its cgroup (build 263).
+ */
+confinement?: string, };

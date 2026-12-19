@@ -43,4 +43,9 @@ pub struct LspServerStatus {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub why: Option<String>,
+    /// What it was started under, in a line: the light mask, the umask, the
+    /// memory cap, its cgroup (build 263).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub confinement: Option<String>,
 }

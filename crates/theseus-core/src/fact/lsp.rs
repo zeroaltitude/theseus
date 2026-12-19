@@ -20,6 +20,9 @@ pub struct LspStarted<'a> {
     pub pid: Option<u32>,
     pub argv: &'a [String],
     pub log: &'a Path,
+    /// What it was started under (build 263: `lsp::confine`): the mask, the
+    /// umask, the memory cap and how, its cgroup, and why no `memory.max`.
+    pub confined: &'a Value,
 }
 
 impl Fact for LspStarted<'_> {
@@ -27,7 +30,7 @@ impl Fact for LspStarted<'_> {
 
     fn row(&self) -> Value {
         json!({"server": self.server, "root": self.root.display().to_string(), "pid": self.pid,
-            "argv": self.argv, "log": self.log.display().to_string()})
+            "argv": self.argv, "log": self.log.display().to_string(), "confined": self.confined})
     }
 }
 

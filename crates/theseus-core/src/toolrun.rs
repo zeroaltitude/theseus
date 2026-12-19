@@ -2194,6 +2194,10 @@ pub fn build_runtime(
     // starts until a call for a file of a server's language.
     let lsp = (t.enabled && cfg.lsp.enabled)
         .then(|| crate::lsp::Board::new(&cfg.lsp, roots.clone(), proc_env.clone(), &state));
+    // Each server is born under the light mask, as an L0 `proc.run` command is (build 263).
+    if let Some(b) = &lsp {
+        b.masked_by(sandbox.clone());
+    }
     // web.search needs its key's [secrets] entry (theseus-4o4c).
     let not_offered: Vec<String> = t
         .enabled

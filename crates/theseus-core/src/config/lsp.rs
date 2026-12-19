@@ -47,6 +47,11 @@ pub struct LspConfig {
     /// used one with no request in flight (`lsp.stopped`, `why=lru`).
     #[serde(default = "default_max_servers")]
     pub max_servers: usize,
+    /// Each server process's memory cap, in MiB (RLIMIT_DATA: its heap and
+    /// private writable mappings; `crate::lsp::confine`). Every program it
+    /// runs (`cargo`, `rustc`, a proc-macro server) gets the same.
+    #[serde(default = "default_memory_mb")]
+    pub memory_mb: u64,
     /// Roots a server is started for after the daemon serves, each through
     /// the gate and confinement any start has: none by default.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -119,6 +124,12 @@ fn default_cold_timeout_secs() -> u64 {
 fn default_max_servers() -> usize {
     4
 }
+fn default_memory_mb() -> u64 {
+    8192
+}
+
+/// The least and the most `memory_mb` may be.
+pub const MEMORY_MB: (u64, u64) = (256, 1 << 20);
 
 /// The most servers `max_servers` may allow.
 pub const MAX_SERVERS: usize = 64;
@@ -137,6 +148,7 @@ impl Default for LspConfig {
             request_timeout_secs: default_request_timeout_secs(),
             cold_timeout_secs: default_cold_timeout_secs(),
             max_servers: default_max_servers(),
+            memory_mb: default_memory_mb(),
             warm: Vec::new(),
             edit_diagnostics: true,
             edit_wait_ms: default_edit_wait_ms(),
@@ -173,6 +185,14 @@ impl LspConfig {
             bail!(
                 "lsp.max_servers = {} is outside 1 to {MAX_SERVERS}",
                 self.max_servers
+            );
+        }
+        if !(MEMORY_MB.0..=MEMORY_MB.1).contains(&self.memory_mb) {
+            bail!(
+                "lsp.memory_mb = {} is outside {} to {}",
+                self.memory_mb,
+                MEMORY_MB.0,
+                MEMORY_MB.1
             );
         }
         if let Some(w) = self
@@ -223,6 +243,7 @@ pub(crate) fn the_templates_lsp_section(l: &LspConfig) {
     assert_eq!(l.request_timeout_secs, 30);
     assert_eq!(l.cold_timeout_secs, 120);
     assert_eq!(l.max_servers, 4);
+    assert_eq!(l.memory_mb, 8192);
     assert_eq!(l.warm, ["~/projects/example"]);
     assert!(l.edit_diagnostics);
     assert_eq!(l.edit_wait_ms, 1500);
@@ -254,6 +275,7 @@ mod tests {
         assert!(!d.enabled);
         assert_eq!((d.idle_stop_mins, d.request_timeout_secs), (10.0, 30));
         assert_eq!((d.cold_timeout_secs, d.max_servers), (120, 4));
+        assert_eq!(d.memory_mb, 8192, "a memory cap with no setting");
         assert!(
             d.warm.is_empty(),
             "no server is warmed unless the config names a root"
@@ -291,6 +313,7 @@ mod tests {
             "cold_timeout_secs = 601",
             "max_servers = 0",
             "max_servers = 65",
+            "memory_mb = 255",
             "warm = [\"relative/root\"]",
             "edit_wait_ms = 0",
             "edit_wait_ms = 30001",

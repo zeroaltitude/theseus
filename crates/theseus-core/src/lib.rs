@@ -483,6 +483,8 @@ mod tests_limits_notify;
 #[cfg(test)]
 mod tests_lsp;
 #[cfg(test)]
+mod tests_lsp_confine;
+#[cfg(test)]
 mod tests_lsp_edits;
 #[cfg(test)]
 mod tests_lsp_life;
