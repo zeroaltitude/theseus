@@ -17,7 +17,7 @@
 //!   `lsp.failed` (`why` beginning `warm:`) for a root refused or a start
 //!   that failed.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -137,7 +137,7 @@ pub(crate) fn decide(
 /// Whether `named` is a root the warm starts would refuse before any
 /// server is chosen (for tests and health).
 #[cfg(test)]
-pub(crate) fn refused(rt: &ToolRuntime, board: &Board, named: &Path) -> Option<String> {
+pub(crate) fn refused(rt: &ToolRuntime, board: &Board, named: &std::path::Path) -> Option<String> {
     decide(rt, board, &named.display().to_string())
         .err()
         .map(|(_, w)| w)

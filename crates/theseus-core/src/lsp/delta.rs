@@ -204,11 +204,8 @@ mod tests {
             errors: vec![err(1, "E5", "in the change")],
             lines: lines("a\nb\nc\n"),
         };
-        let d = delta(
-            &inside,
-            &[err(2, "E5", "in the change")],
-            &lines("a\nx\ny\nc\n"),
-        );
+        let now = [err(2, "E5", "in the change")];
+        let d = delta(&inside, &now, &lines("a\nx\ny\nc\n"));
         assert_eq!((d.new.len(), d.fixed, d.still), (0, 0, 1));
     }
 
