@@ -546,7 +546,7 @@ fn the_card_shows_the_exact_text_the_pane_and_the_server() {
         "q4",
     )
     .unwrap();
-    assert_eq!(p.body, "open a new pane in session \u{201c}tide\u{201d} on Rex server lab (/tmp/lab/s.sock), running:\nhtop -d 5");
+    assert_eq!(p.body, "open a new window in session \u{201c}tide\u{201d} on Rex server lab (/tmp/lab/s.sock), running:\nhtop -d 5");
     let p = preview(&board, None, READ, &json!({"pane": B1}), "q5").unwrap();
     assert_eq!(p.kind, theseus_protocol::ConfirmPreview::TEXT);
     for posture in [Posture::Open, Posture::Notify, Posture::Approve] {
@@ -617,4 +617,135 @@ fn a_card_drawn_again_names_the_server_it_kept() {
         "{}",
         p.body
     );
+}
+
+/// `rex.open` places its pane (issue 138): a new session (the default with no session), a new window
+/// in a named session (the default when one is named), or a split beside a pane named by its block
+/// id, on one of four sides; the card says where in words, the pane by its names and its id.
+#[test]
+fn an_open_says_where_its_pane_goes() {
+    let d = tempfile::tempdir().unwrap();
+    let store = crate::store::Store::open(&d.path().join("store")).unwrap();
+    let board = Board::new(&cfg("/tmp/lab/s.sock"));
+    let on = "on Rex server lab (/tmp/lab/s.sock)";
+    let card = |input: serde_json::Value, q: &str| {
+        preview(&board, Some(&store), OPEN, &input, q)
+            .expect("a card")
+            .body
+    };
+    assert_eq!(
+        card(json!({"argv": ["make"], "label": "work"}), "p1"),
+        format!("open a new session \u{201c}work\u{201d} {on}, running:\nmake")
+    );
+    assert_eq!(
+        card(json!({"argv": ["make"], "placement": "new_session"}), "p2"),
+        format!("open a new session \u{201c}theseus\u{201d} {on}, running:\nmake")
+    );
+    assert_eq!(
+        card(
+            json!({"argv": ["make"], "placement": "window", "session": "tide", "label": "build"}),
+            "p3"
+        ),
+        format!("open a new window in session \u{201c}tide\u{201d}, labelled \u{201c}build\u{201d} {on}, running:\nmake")
+    );
+    assert_eq!(
+        card(
+            json!({"argv": ["make"], "placement": "split", "pane": B1, "direction": "right"}),
+            "p4"
+        ),
+        format!("open a new pane split to the right of the pane {B1} (its name not yet listed: rex_list lists it) {on}, running:\nmake")
+    );
+    board.learn("lab", &snap(&[(B1, "agent", None)]));
+    for (dir, words) in [
+        ("right", "to the right of"),
+        ("left", "to the left of"),
+        ("above", "above"),
+        ("below", "below"),
+    ] {
+        assert_eq!(
+            card(
+                json!({"command": "tail -f app.log", "placement": "split", "pane": B1, "direction": dir}),
+                &format!("s-{dir}")
+            ),
+            format!("open a new pane split {words} the pane \u{201c}agent\u{201d} in session \u{201c}tide\u{201d} ({B1}) {on}, running:\n/bin/sh -c 'tail -f app.log'")
+        );
+    }
+}
+
+/// The shapes a placement refuses, each in words the model can act on: an unknown side, a split with
+/// no pane or with a pane that is not a block id, a window with no session, an unknown placement, and
+/// a word that belongs to another placement.
+#[test]
+fn an_open_refuses_a_placement_it_cannot_say() {
+    use theseus_tools::Tool;
+    let plan = |i: serde_json::Value| {
+        super::tools::RexTool(OPEN).plan(&i, &theseus_tools::ToolCtx::default())
+    };
+    let split = |more: serde_json::Value| {
+        let mut i = json!({"argv": ["htop"], "placement": "split"});
+        for (k, v) in more.as_object().unwrap() {
+            i[k] = v.clone();
+        }
+        i
+    };
+    for (bad, says) in [
+        (
+            split(json!({"pane": B1, "direction": "up"})),
+            "`direction` is right, left, above or below",
+        ),
+        (
+            split(json!({"direction": "right"})),
+            "a split names the pane it goes beside",
+        ),
+        (split(json!({"pane": B1})), "a split needs its `direction`"),
+        (
+            split(json!({"pane": "agent", "direction": "left"})),
+            "not \"agent\"",
+        ),
+        (
+            split(json!({"pane": "block:zz", "direction": "left"})),
+            "`pane` is a pane's id",
+        ),
+        (
+            split(json!({"pane": B1, "direction": "left", "session": "tide"})),
+            "not `session`",
+        ),
+        (
+            json!({"argv": ["htop"], "placement": "window"}),
+            "name it with `session`",
+        ),
+        (
+            json!({"argv": ["htop"], "placement": "tab"}),
+            "`placement` is new_session, window or split",
+        ),
+        (
+            json!({"argv": ["htop"], "session": "tide", "direction": "left"}),
+            "`direction` is for placement \"split\"",
+        ),
+        (
+            json!({"argv": ["htop"], "session": "tide", "pane": B1}),
+            "give it with placement \"split\"",
+        ),
+        (
+            json!({"argv": ["htop"], "placement": "new_session", "session": "tide"}),
+            "a new session takes no `session`",
+        ),
+    ] {
+        let e = plan(bad.clone()).unwrap_err();
+        assert!(e.contains(says), "{bad}: {e}");
+    }
+    for t in [TYPE, KEY, READ, LIST] {
+        let e = super::tools::RexTool(t)
+            .plan(
+                &json!({"pane": B1, "placement": "split"}),
+                &theseus_tools::ToolCtx::default(),
+            )
+            .unwrap_err();
+        assert!(e.contains("takes no `placement`"), "{t}: {e}");
+    }
+    plan(split(
+        json!({"pane": B1, "direction": "below", "label": "logs"}),
+    ))
+    .unwrap();
+    plan(json!({"argv": ["htop"], "placement": "window", "session": "tide"})).unwrap();
 }

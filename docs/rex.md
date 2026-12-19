@@ -82,7 +82,7 @@ them. They are deferred: ask for them in your own words, and `tools_find` loads 
 |---|---|---|
 | `rex_list` | each session of a server, its panes with their labels and ids, and what each pane's program reports | as any read |
 | `rex_read` | a pane's screen: its last lines (60 by default, at most 400), cut to its newest 32,768 characters, scrubbed, and marked outside text | as any read |
-| `rex_open` | a new pane in a session (or a new session) running a command: `argv` (no shell) or `command` (a line in `sh`) | every call |
+| `rex_open` | a new pane running a command, `argv` (no shell) or `command` (a line in `sh`), placed by `placement`: `new_session` (a new session named `label`), `window` (a new window in `session`), or `split` (beside the pane `pane`, by its block id, on the side `direction`: `right`, `left`, `above`, `below`) | every call |
 | `rex_type` | text typed into a pane, and Enter after it with `enter` | every call |
 | `rex_key` | keys pressed in a pane, in Rex's syntax: `enter`, `escape`, `ctrl+c`, `up`, `y` | every call |
 
@@ -95,7 +95,14 @@ them. They are deferred: ask for them in your own words, and `tools_find` loads 
   (`\n` for a line break, `\u{1b}` for an escape), the pane by its id and the names a listing last saw for it, and
   the server by its name and address.
 - **A pane is named by its id** (`block:…`, from `rex_list`), never by a label, so the pane on the card is the pane
-  that is typed into. A server is one `[rex.servers]` names, by its name; with one named, it is the default.
+  that is typed into.
+- **Where `rex_open` puts its pane** (issue 138). With no `placement`, a call that names a `session` opens a new
+  window there (`rex run --session`), and one that names none opens a new session (`rex new`), as before. A
+  `split` opens beside a pane named by its block id (`rex run --split <side> --block <pane>`), in that pane's
+  session, and takes no `session`. The card says where in words: "a new session “work”", "a new window in session
+  “tide”", "a new pane split to the right of the pane “agent” in session “tide” (block:…)". A window with no
+  session, a split with no pane, a pane that is not a block id, and a side other than the four are refused
+  before any card. A server is one `[rex.servers]` names, by its name; with one named, it is the default.
 - **Reads** follow the place rule and your policy as any read does: no card at the default posture.
 
 ## The only way in

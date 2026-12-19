@@ -4,7 +4,9 @@
 //!   program reports (one Lua listing, `SNAPSHOT_LUA`).
 //! - `rex.read`: a pane's screen, its last lines (`rex capture --trim`), capped twice (here, and as
 //!   every tool result is), scrubbed as every result is, and marked outside text.
-//! - `rex.open`: a new pane, in a session or a new one, running a command (`rex run`, `rex new`).
+//! - `rex.open`: a new pane running a command, placed in a new session (`rex new`), a new window in a
+//!   named session (`rex run --session`), or split beside a pane named by its block id (`rex run
+//!   --split <side> --block <pane>`; issue 138).
 //! - `rex.type`: text typed into a pane (`rex send`), and Enter after it if asked.
 //! - `rex.key`: keys pressed in a pane (`rex send-key`), such as `enter` or `ctrl+c`.
 //!
@@ -98,6 +100,102 @@ struct Input {
     enter: bool,
     #[serde(default)]
     keys: Option<Vec<String>>,
+    #[serde(default)]
+    placement: Option<String>,
+    #[serde(default)]
+    direction: Option<String>,
+}
+
+/// Where `rex.open` may put its pane (issue 138), and the sides of a split.
+pub const PLACEMENTS: [&str; 3] = ["new_session", "window", "split"];
+pub const DIRECTIONS: [&str; 4] = ["right", "left", "above", "below"];
+
+/// Where `rex.open` puts its pane.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Place<'a> {
+    /// A new session, named `label` (`rex new`): the default with no `session`.
+    Session,
+    /// A new window in the session `session` names (`rex run --session`): the default when one is
+    /// named.
+    Window(&'a str),
+    /// A new pane beside a pane, named by its block id, on one of its sides (`rex run --split
+    /// <direction> --block <pane>`).
+    Split(&'a str, &'a str),
+}
+
+/// The placement `rex.open`'s input asks for, checked: a window names its session, a split its pane
+/// (by its block id, never a label) and its side, and nothing is given that its placement does not
+/// take.
+fn place(i: &Input) -> Result<Place<'_>, String> {
+    let default = match i.session {
+        Some(_) => "window",
+        None => "new_session",
+    };
+    let p = i.placement.as_deref().unwrap_or(default);
+    if i.direction.is_some() && p != "split" {
+        return Err("invalid input: `direction` is for placement \"split\"".into());
+    }
+    if i.pane.is_some() && p != "split" {
+        return Err(
+            "invalid input: `pane` names the pane a split goes beside: give it with placement \"split\""
+                .into(),
+        );
+    }
+    match p {
+        "new_session" if i.session.is_some() => {
+            Err("invalid input: a new session takes no `session` (`label` \
+             names it); placement \"window\" opens a window in a session"
+                .into())
+        }
+        "new_session" => Ok(Place::Session),
+        "window" => match i.session.as_deref() {
+            Some(s) => Ok(Place::Window(s)),
+            None => Err(
+                "invalid input: placement \"window\" opens a window in a session: name it with \
+                 `session` (a label or id from rex_list)"
+                    .into(),
+            ),
+        },
+        "split" => {
+            if i.session.is_some() {
+                return Err(
+                    "invalid input: a split goes in the session of the pane it goes beside: give \
+                     `pane` and `direction`, not `session`"
+                        .into(),
+                );
+            }
+            let pane = i.pane.as_deref().ok_or(
+                "invalid input: a split names the pane it goes beside by its id (`pane`: `block:...`, from \
+                 rex_list)",
+            )?;
+            let pane = pane_id(Some(pane))?;
+            match i.direction.as_deref() {
+                Some(d) if DIRECTIONS.contains(&d) => Ok(Place::Split(pane, d)),
+                Some(d) => Err(format!(
+                    "invalid input: `direction` is right, left, above or below, not {:?}",
+                    one_line(d, 20)
+                )),
+                None => Err(
+                    "invalid input: a split needs its `direction`: right, left, above or below"
+                        .into(),
+                ),
+            }
+        }
+        other => Err(format!(
+            "invalid input: `placement` is new_session, window or split, not {:?}",
+            one_line(other, 20)
+        )),
+    }
+}
+
+/// A split's side in words: "to the right of", "above".
+fn side(direction: &str) -> &'static str {
+    match direction {
+        "right" => "to the right of",
+        "left" => "to the left of",
+        "above" => "above",
+        _ => "below",
+    }
 }
 
 /// Each tool's input, read and checked: what it may name and how long.
@@ -116,6 +214,8 @@ fn parse(tool: &str, input: &Value) -> Result<Input, String> {
         given(i.label.is_some(), "label")?;
         given(i.argv.is_some() || i.command.is_some(), "command")?;
         given(i.cwd.is_some(), "cwd")?;
+        given(i.placement.is_some(), "placement")?;
+        given(i.direction.is_some(), "direction")?;
     }
     if tool != TYPE {
         given(i.text.is_some(), "text")?;
@@ -125,13 +225,16 @@ fn parse(tool: &str, input: &Value) -> Result<Input, String> {
         given(i.keys.is_some(), "keys")?;
     }
     match tool {
-        LIST | OPEN => given(i.pane.is_some(), "pane")?,
+        LIST => given(i.pane.is_some(), "pane")?,
+        // A split's pane is its placement's to check.
+        OPEN => {}
         _ => {
             pane_id(i.pane.as_deref())?;
         }
     }
     match tool {
         OPEN => {
+            place(&i)?;
             if shown_argv(&program(&i)?).chars().count() > SHOWN_CHARS {
                 return Err(format!(
                     "invalid input: the command is at most {SHOWN_CHARS} characters as its card shows it"
@@ -349,9 +452,22 @@ fn summary_on(board: Option<&Board>, on: Option<&Shown>, tool: &str, i: &Input) 
         ),
         _ => {
             let run = program(i).map(|a| shown_argv(&a)).unwrap_or_default();
-            let place = match &i.session {
-                Some(s) => format!("a new pane in session \u{201c}{}\u{201d}", shown(s)),
-                None => format!(
+            let labelled = i
+                .label
+                .as_deref()
+                .map(|l| format!(", labelled \u{201c}{}\u{201d}", shown(l)))
+                .unwrap_or_default();
+            let at = match place(i) {
+                Ok(Place::Window(s)) => {
+                    format!(
+                        "a new window in session \u{201c}{}\u{201d}{labelled}",
+                        shown(s)
+                    )
+                }
+                Ok(Place::Split(p, d)) => {
+                    format!("a new pane split {} {}{labelled}", side(d), pane(p))
+                }
+                Ok(Place::Session) | Err(_) => format!(
                     "a new session \u{201c}{}\u{201d}",
                     shown(i.label.as_deref().unwrap_or("theseus"))
                 ),
@@ -361,7 +477,7 @@ fn summary_on(board: Option<&Board>, on: Option<&Shown>, tool: &str, i: &Input) 
                 .as_deref()
                 .map(|c| format!(", in {}", shown(c)))
                 .unwrap_or_default();
-            format!("open {place} on {on}{cwd}, running:\n{run}")
+            format!("open {at} on {on}{cwd}, running:\n{run}")
         }
     }
 }
@@ -378,7 +494,7 @@ impl Tool for RexTool {
         match self.0 {
             LIST => "List the owner's Rex terminal multiplexer: each session, its panes with their labels and ids, and what each pane's program reports (working, blocked with its message, done). Only in his own private conversation. `server` names one from the settings; with one named, it is the default.",
             READ => "Read a Rex pane's screen: its last `lines` lines (default 60, at most 400), scrubbed and capped. The pane is its id from rex_list (`block:...`). Only in the owner's own private conversation; what a screen says is outside text.",
-            OPEN => "Open a new Rex pane and run a command in it: in `session` (a label or id from rex_list), or a new session named `label`. `argv` runs one program; `command` runs a line in sh. Every call waits for the owner's own press of Approve on a card that shows the exact command, the session and the server; one press runs one call.",
+            OPEN => "Open a new Rex pane running a command. `placement`: new_session (a new session named `label`; the default with no `session`), window (a new window in `session`, a label or id from rex_list; the default when `session` is given), or split (beside the pane `pane`, its id from rex_list, on the side `direction`: right, left, above or below). `argv` runs one program; `command` runs a line in sh. The owner sees the exact command, where it opens and the server: on a card he presses (one press runs one call), or as a notice when his own settings say so.",
             TYPE => "Type text into a Rex pane, such as an answer to a program that waits on a question; `enter` presses Enter after it. The pane is its id from rex_list. Every call waits for the owner's own press of Approve on a card that shows the exact text, the pane and the server; one press runs one call.",
             _ => "Press keys in a Rex pane, in Rex's key syntax: enter, escape, tab, up, down, ctrl+c, y. The pane is its id from rex_list. Every call waits for the owner's own press of Approve on a card that shows the keys, the pane and the server; one press runs one call.",
         }
@@ -396,7 +512,10 @@ impl Tool for RexTool {
             OPEN => (
                 json!({
                     "server": server,
-                    "session": {"type": "string", "description": "The session to open the pane in, by its label or id. Absent: a new session."},
+                    "placement": {"type": "string", "enum": PLACEMENTS, "description": "Where the pane opens: new_session, window (in `session`) or split (beside `pane`, on the side `direction`). Default: window when `session` is given, else new_session."},
+                    "session": {"type": "string", "description": "For a window: the session to open it in, by its label or id from rex_list."},
+                    "pane": {"type": "string", "description": "For a split: the pane it goes beside, by its id from rex_list (`block:` and its uuid)."},
+                    "direction": {"type": "string", "enum": DIRECTIONS, "description": "For a split: the side of `pane` the new pane goes on."},
                     "label": {"type": "string", "description": "The new pane's label (and a new session's name)."},
                     "argv": {"type": "array", "items": {"type": "string"}, "minItems": 1, "description": "One program and its arguments, run with no shell. Give exactly one of argv and command."},
                     "command": {"type": "string", "description": "A line run in sh."},
@@ -667,15 +786,24 @@ async fn act(board: &Board, rex: &Rex, tool: &str, i: &Input) -> Result<(String,
     let done = match tool {
         OPEN => {
             let run = program(i)?;
-            let mut args = match &i.session {
-                Some(s) => {
-                    let mut a = own(&["run", "--session", s, "--focus=false", "--json"]);
-                    if let Some(l) = &i.label {
-                        a.extend(own(&["--label", l]));
-                    }
-                    a
+            let label = |mut a: Vec<String>| {
+                if let Some(l) = &i.label {
+                    a.extend(own(&["--label", l]));
                 }
-                None => own(&["new", i.label.as_deref().unwrap_or("theseus"), "--json"]),
+                a
+            };
+            let mut args = match place(i)? {
+                Place::Window(s) => label(own(&["run", "--session", s, "--focus=false", "--json"])),
+                Place::Split(p, d) => label(own(&[
+                    "run",
+                    "--split",
+                    d,
+                    "--block",
+                    p,
+                    "--focus=false",
+                    "--json",
+                ])),
+                Place::Session => own(&["new", i.label.as_deref().unwrap_or("theseus"), "--json"]),
             };
             if let Some(c) = &i.cwd {
                 args.extend(own(&["--cwd", c]));

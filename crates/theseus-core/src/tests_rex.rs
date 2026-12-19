@@ -555,3 +555,69 @@ async fn an_approved_act_reaches_only_the_server_its_card_showed() {
     );
     assert!(r.acts().iter().all(|a| a[0] != "send"), "nothing typed");
 }
+
+/// Each placement of `rex.open` reaches rex as its own command (issue 138): a new session is `rex
+/// new`, a window in a named session `rex run --session`, and a split `rex run --split <side>
+/// --block <pane>`, the pane by its block id; each on the owner's press of its card.
+#[tokio::test]
+async fn an_open_reaches_rex_as_its_placement_says() {
+    let words = |w: &[&str]| w.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    for (input, want) in [
+        (
+            json!({"argv": ["htop"]}),
+            words(&["new", "theseus", "--json", "--", "htop"]),
+        ),
+        (
+            json!({"argv": ["htop"], "session": "tide", "label": "top"}),
+            words(&[
+                "run",
+                "--session",
+                "tide",
+                "--focus=false",
+                "--json",
+                "--label",
+                "top",
+                "--",
+                "htop",
+            ]),
+        ),
+        (
+            json!({"argv": ["htop"], "placement": "split", "pane": PANE, "direction": "below"}),
+            words(&[
+                "run",
+                "--split",
+                "below",
+                "--block",
+                PANE,
+                "--focus=false",
+                "--json",
+                "--",
+                "htop",
+            ]),
+        ),
+    ] {
+        let script = vec![call("rex_open", input.clone()), Scripted::text("Opened.")];
+        let r = rig(script, |_| {});
+        let sid = r.session(Some(&format!("dm:{OWNER}")));
+        let res = r.owners_turn(&sid).await;
+        assert_eq!(res.stop_reason, "awaiting_confirm", "{input}: {res:?}");
+        assert!(r.calls().is_empty(), "{input}: nothing before the press");
+        let q = r.core.pending_confirms(&sid).unwrap().remove(0);
+        r.core
+            .confirm_action(&q.correlation_id, true, None, "test")
+            .unwrap();
+        r.core
+            .continue_execution(&res.execution_id.unwrap())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(r.acts(), vec![want], "{input}");
+        let results = r.results(&sid);
+        assert_eq!(results.len(), 1, "{input}: {results:?}");
+        assert_eq!(results[0].0, ResultStatus::Ok, "{input}: {results:?}");
+        assert!(
+            results[0].1.contains("opened the pane block:0000aaaa-1111"),
+            "{input}: {results:?}"
+        );
+    }
+}
