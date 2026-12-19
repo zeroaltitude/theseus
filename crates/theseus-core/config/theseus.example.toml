@@ -633,7 +633,7 @@ pdf_page_images = false                 # draw an attached PDF's pages that hold
 # Tools listed in brief (issue 135): a group named here is always offered and
 # never deferred, each of its tools in ten words or fewer with no notes on its
 # parameters (their types, choices and required fields stay); the model reads
-# the full text with tools_describe, which every place is offered. The groups
+# the full text with tools_describe, offered wherever a tool is in brief. The groups
 # are the deferral's families (`theseus tools` lists them). Empty by default:
 # each tool in brief is sent on every request, and the rarely used groups below
 # cost more than the first request's budgets hold.

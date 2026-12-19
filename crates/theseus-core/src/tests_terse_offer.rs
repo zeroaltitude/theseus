@@ -60,9 +60,11 @@ fn sent(req: &ProviderRequest, name: &str) -> bool {
 }
 
 /// No terse group: the terminals stay deferred or left out as before, at full length where they
-/// go; `tools_describe` is offered beside the place's tools, and the note says nothing of brief.
+/// go; `tools_describe` is not offered, and the note says nothing of brief. (The default request,
+/// byte for byte, is held by the goldens of `tests_private_view` and `tests_view_compile`, which
+/// this build leaves as they were.)
 #[tokio::test]
-async fn without_a_terse_group_the_request_is_as_before_with_tools_describe() {
+async fn without_a_terse_group_the_request_is_as_before() {
     for search in [true, false] {
         let r = rig(&[], search);
         let sid = session(&r.core, None);
@@ -73,7 +75,7 @@ async fn without_a_terse_group_the_request_is_as_before_with_tools_describe() {
             "search {search}: {:?}",
             offered(req)
         );
-        assert!(sent(req, "tools_describe"), "{:?}", offered(req));
+        assert!(tool(req, "tools_describe").is_none(), "{:?}", offered(req));
         assert!(!system_text(req).contains("listed in brief"));
         if search {
             let full = tool(req, "term_open").unwrap();
@@ -109,6 +111,10 @@ async fn a_terse_groups_tools_are_offered_in_brief_by_either_mechanism() {
         assert!(
             system_text(req).contains("call tools_describe with a tool's or a group's name"),
             "the note's sentence"
+        );
+        assert!(
+            sent(req, "tools_describe"),
+            "offered beside the tools in brief"
         );
         // A group that is not terse is deferred or left out as before.
         assert!(!sent(req, "wake_at"), "{:?}", offered(req));
@@ -149,7 +155,8 @@ async fn tools_describe_gives_a_terse_groups_full_text() {
 /// private tool is "no tool here", and its text never reaches the shared place.
 #[tokio::test]
 async fn tools_describe_never_shows_a_tool_the_place_may_not_use() {
-    let r = rig(&[], false);
+    // `channels` in brief: both places list a tool in brief, so both are offered `tools_describe`.
+    let r = rig(&["channels"], false);
     let shared = session(&r.core, Some(&format!("channel:{LAB}")));
     turn(&r.core, &shared, "DESCRIBE proc_run").await;
     let text = result_of(&r.core, &shared, "d1");

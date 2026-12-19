@@ -314,7 +314,7 @@ async fn a_task_sessions_typed_turn_is_a_persons() {
     );
 }
 
-const DM_PERSON: [&str; 6] = ["commands", "files", "history", "reminders", "tools", "web"];
+const DM_PERSON: [&str; 5] = ["commands", "files", "history", "reminders", "web"];
 // 9908 and 7624 until 1.0.4: the tools note's line about the approve list
 // became one about the floor, four characters shorter (theseus-c4i8m).
 // 9906 and 7622 until theseus-wadu, which put the OS and architecture in
@@ -382,10 +382,8 @@ const DM_PERSON: [&str; 6] = ["commands", "files", "history", "reminders", "tool
 // raw search (issue 110, 2026-12-12): 82 more tokens in a DM (the history family's description and schema, which a DM
 // loads and the terminal defers; the card's few words). Measured on the M1 Max; no budget in `first_request.rs` is
 // touched.
-// And 12243 until `tools_describe` joined every request (issue 135): 114 more tokens, its definition in the `tools`
-// family every place loads. Measured on the M1 Max; no budget in `first_request.rs` is touched.
-const DM_PERSON_TOKENS: u64 = 12357;
-const CLI_PERSON: [&str; 3] = ["commands", "files", "tools"];
+const DM_PERSON_TOKENS: u64 = 12243;
+const CLI_PERSON: [&str; 2] = ["commands", "files"];
 // And 7800 until the self card's look-before-asking sentence named `context_history` (issue 44): one
 // token more at the terminal, where the tool itself is deferred.
 // And 7801 until every request was the view's (issue 44): 931 more tokens, as in the DM. A guideline.
@@ -401,9 +399,7 @@ const CLI_PERSON: [&str; 3] = ["commands", "files", "tools"];
 // And 9455 until `[policy] allow_argv` was retired (issue 72, lane A): 11 fewer, as in the DM (8040 on lane A
 // alone, from 8051).
 // Measured by this test on the merge of the four (land train 2).
-// 9444 until the memory page lost six tokens (issue 91), then 9438 until `tools_describe` joined every request
-// (issue 135): 115 more, as in the DM.
-const CLI_PERSON_TOKENS: u64 = 9553;
+const CLI_PERSON_TOKENS: u64 = 9438; // 9444 until the memory page lost six tokens (issue 91)
 
 /// The shipped default (theseus-6su0y), which the rigs above turn off: a person's turn in a
 /// private place carries the tasks family without asking for one, and that is the whole of what

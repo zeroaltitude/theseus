@@ -556,9 +556,7 @@ async fn a_long_result_laid_in_the_view_holds_a_value_whole_or_not_at_all() {
                     ..Default::default()
                 },
             );
-            // 42,000: at 40,000 the newest exchange alone came 164 tokens over at the estimate's upper bound once
-            // `tools_describe` joined every request (issue 135); what is tested is the head laid, not the window.
-            c.context.working_window_tokens = Some(42_000);
+            c.context.working_window_tokens = Some(40_000);
             c.tools.result_max_chars = 1_000_000;
             c.tools.large_payload_chars = 0;
         },

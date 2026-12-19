@@ -78,7 +78,8 @@ impl ToolRuntime {
             return t.clone();
         }
         let mut defs = self.built_for(place, &key);
-        // The groups listed in brief (issue 135): cut once here, so every path offers the same bytes.
+        // The groups listed in brief (issue 135): cut once here, so every path offers the same bytes. `tools_describe`
+        // is offered where a tool is in brief, and nowhere else: with no terse group a place's catalog is what it was.
         self.terse.apply(&mut defs, |wire| {
             (self.registry.by_wire(wire).map(|t| t.name().to_string())).or_else(|| {
                 key.mcp
@@ -87,6 +88,9 @@ impl ToolRuntime {
                     .map(|t| t.canonical.clone())
             })
         });
+        if !self.terse.any(&defs) {
+            defs.retain(|d| d["name"] != crate::tools_defer::describe::WIRE);
+        }
         let tools = Tools::from(defs);
         self.catalogs.built.fetch_add(1, Ordering::Relaxed);
         if kept.len() >= KEPT {

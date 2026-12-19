@@ -45,10 +45,13 @@ definitions on every request, and `aws_describe` is already a real AWS tool.
   tool-loading budget by exactly their own size; no learned family is demoted for them, and nothing else about what
   loads moves. A call to one counts as use in `tools.used`, as any call does.
 - **`tools_describe` reads the place's own catalog before the cut** (`ToolRuntime::describe`), so it never shows a
-  tool the place may not use: in a shared channel it knows the shared place's tools alone. It is offered wherever the
-  tool list is (the place rule's public tools), is a local read, and is named in `first_request::ALWAYS_LOADED`. A place
-  with a ceiling is the exception: the ceiling is the owner's own list of what the place gets, and is never widened,
-  so such a place is offered `tools_describe` only where its ceiling names it.
+  tool the place may not use: in a shared channel it knows the shared place's tools alone. **It is offered where the
+  place's catalog lists a tool in brief, and nowhere else**: with `terse = []` a place's catalog, and so every request,
+  is byte for byte what it was. Offered everywhere, its definition (about 114 tokens) took the shared channel's first
+  request to 9,788 tokens against its keel-held 9,700 (the gate's `bench turn`), and buys nothing where no
+  description is cut. Where it is offered it is a public tool, a local read, and named in
+  `first_request::ALWAYS_LOADED`. A place with a ceiling is offered it only where its ceiling names it: the ceiling
+  is the owner's own list of what the place gets, and is never widened.
 - **A chat act** (`chat_answer_question`, `project_item_add`, ...) is never cut: it is offered per turn, where it
   applies, and its description says what waits in that conversation now. `tools_describe` says so for one.
 
@@ -69,7 +72,8 @@ The list does not fit under them, so the build ships the mechanism with `terse =
   hand-written line over the cut and the config's over both, the same bytes every time, every line in `SHORTS` ten
   words or fewer and sorted, the config's check, and a terse group never hidden by either mechanism.
 - `tools_defer/tests_describe.rs`: a group, one tool by each of its names, an unknown name, a call with no name.
-- `tests_terse_offer.rs`, through the whole core: with no terse group the request is as before plus
-  `tools_describe`; with one, its tools are offered in brief by either mechanism and the note says so; the request's
-  tools are the same bytes on a second turn; `tools_describe` gives a terse group's full text; a shared place's
-  `tools_describe` does not know a private tool.
+- `tests_terse_offer.rs`, through the whole core: with no terse group the request is as before, with no
+  `tools_describe` (the request goldens of `tests_private_view` and `tests_view_compile` are unchanged by this build);
+  with one, its tools are offered in brief by either mechanism, beside `tools_describe`, and the note says so; the
+  request's tools are the same bytes on a second turn; `tools_describe` gives a terse group's full text; a shared
+  place's `tools_describe` does not know a private tool.

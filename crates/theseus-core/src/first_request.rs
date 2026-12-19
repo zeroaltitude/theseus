@@ -231,8 +231,8 @@ pub const ALWAYS_LOADED: &[(&str, &[&str], &str)] = &[
     (
         "tools_describe",
         &["cli", "dm", "channel", "task", "headless"],
-        "tools: the full text of any tool or group of the place's own, by name (issue 135); offered wherever the tool \
-         list is, as tools_find is, and what a tool listed in brief (`[tools] terse`) is read through",
+        "tools: the full text of any tool or group of the place's own, by name (issue 135); offered only where a tool \
+         is listed in brief (`[tools] terse`, empty by default), so a default first request does not carry it",
     ),
 ];
 
