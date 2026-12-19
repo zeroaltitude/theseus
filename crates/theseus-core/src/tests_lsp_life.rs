@@ -191,6 +191,46 @@ async fn a_start_past_max_servers_stops_the_least_recently_used() {
     assert_eq!(stopped[0]["root"], r.work.display().to_string());
 }
 
+/// Two starts at once for different roots under `max_servers = 1`: the first reserves the one
+/// place, so exactly one server runs and the other start is refused, saying why (review r1,
+/// finding 6: admission counted only the servers up, so both saw room). A start that fails
+/// gives its place back.
+#[tokio::test]
+async fn starts_at_once_stay_within_max_servers_and_a_failed_start_gives_its_place_back() {
+    let r = rig(FakeConfig::default(), "max_servers = 1");
+    // Both starts are under way before either server is up: each call's start is a task of its
+    // own, spawned at its first poll.
+    let (sa, ra) = r.board.server_for(&r.work.join("a.fake")).unwrap();
+    let (sc, rc) = r.board.server_for(&r.work.join("sub/c.fake")).unwrap();
+    let (a, c) = tokio::join!(r.board.live(&sa, &ra), r.board.live(&sc, &rc));
+    assert!(a.is_ok() != c.is_ok(), "exactly one runs");
+    let refused = a.err().or(c.err()).unwrap();
+    assert!(
+        refused.contains("1 language servers are up or starting, the most [lsp] max_servers"),
+        "{refused}"
+    );
+    assert_eq!(r.spawner.count(), 1, "one server started");
+    assert_eq!(r.board.up().len(), 1);
+    // A start that fails at `initialize` gives its place back: the next one starts.
+    let r = rig(
+        FakeConfig {
+            crash_after: Some(0),
+            ..FakeConfig::default()
+        },
+        "max_servers = 1",
+    );
+    let e = r
+        .call("lsp.hover", r.hover("a.fake", "total"))
+        .await
+        .unwrap_err();
+    assert!(e.contains("could not start"), "{e}");
+    *r.spawner.cfg.lock().unwrap() = None;
+    r.call("lsp.hover", r.hover("sub/c.fake", "other"))
+        .await
+        .unwrap();
+    assert_eq!(r.board.up().len(), 1);
+}
+
 /// A loading server's answer carries the loading line, the same words in
 /// every tool; a ready one's carries none.
 #[tokio::test]

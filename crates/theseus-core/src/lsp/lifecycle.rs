@@ -125,16 +125,28 @@ impl Board {
         }
     }
 
-    /// Room for one more server under `[lsp] max_servers`: the least
-    /// recently used one with no request in flight is stopped (`lru`). Every
-    /// one busy is a refusal that says so.
-    pub(super) async fn make_room(&self, key: &Key) -> Result<(), String> {
+    /// Room for one more server under `[lsp] max_servers`, reserved for `key` until the
+    /// returned slot drops (its start has put it up, failed, or been dropped): servers up and
+    /// starts reserved count alike, across roots, so two starts at once cannot both see room
+    /// (review r1, finding 6). The least recently used server up with no request in flight is
+    /// stopped (`lru`) to make room; none such (every one busy or still starting) is a refusal
+    /// that says so.
+    pub(super) async fn make_room(&self, key: &Key) -> Result<Slot<'_>, String> {
         loop {
             let victim = {
+                let mut reserved = lock(&self.reserved);
                 let up = lock(&self.up);
-                let others = up.keys().filter(|k| *k != key).count();
+                let others = up
+                    .keys()
+                    .chain(reserved.iter().filter(|k| !up.contains_key(*k)))
+                    .filter(|k| *k != key)
+                    .count();
                 if others < self.max_servers {
-                    return Ok(());
+                    reserved.insert(key.clone());
+                    return Ok(Slot {
+                        board: self,
+                        key: key.clone(),
+                    });
                 }
                 up.values()
                     .filter(|l| l.key != *key && l.busy.load(Ordering::SeqCst) == 0)
@@ -143,8 +155,8 @@ impl Board {
             };
             let Some(l) = victim else {
                 return Err(format!(
-                    "{} language servers are up, the most [lsp] max_servers allows, and each is \
-                     answering a request: ask again when one has answered",
+                    "{} language servers are up or starting, the most [lsp] max_servers allows, \
+                     and each is starting or answering a request: ask again when one has answered",
                     self.max_servers
                 ));
             };
@@ -159,6 +171,19 @@ impl Board {
         let root = PathBuf::from(meta.get("root")?.as_str()?);
         let live = lock(&self.up).get(&(server.to_string(), root)).cloned()?;
         (!live.is_ready()).then(|| format!("{server}: {LOADING}"))
+    }
+}
+
+/// A start's place under `[lsp] max_servers` ([`Board::make_room`]), given back when it drops:
+/// after its server is up (then counted there), or at its failure or cancellation.
+pub(super) struct Slot<'a> {
+    board: &'a Board,
+    key: Key,
+}
+
+impl Drop for Slot<'_> {
+    fn drop(&mut self) {
+        lock(&self.board.reserved).remove(&self.key);
     }
 }
 

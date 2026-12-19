@@ -426,6 +426,9 @@ pub struct Board {
     up: Mutex<BTreeMap<Key, Arc<Live>>>,
     /// Starts not yet answered: since when.
     starting: Mutex<BTreeMap<Key, u64>>,
+    /// Starts holding a place under `max_servers` (`lifecycle::Slot`), until they are up or
+    /// have ended.
+    reserved: Mutex<BTreeSet<Key>>,
     /// The last failure of each key not up: when, and why.
     failed: Mutex<BTreeMap<Key, (u64, String)>>,
     /// Every key a start was made for in this daemon's life: its later
@@ -488,6 +491,7 @@ impl Board {
             cells: Mutex::default(),
             up: Mutex::default(),
             starting: Mutex::default(),
+            reserved: Mutex::default(),
             failed: Mutex::default(),
             started: Mutex::default(),
             traced: Mutex::default(),
@@ -703,9 +707,11 @@ impl Board {
         if let Err(e) = std::fs::create_dir_all(&self.log_dir) {
             return fail(None, format!("its log directory: {e}"));
         }
-        if let Err(why) = self.make_room(&key).await {
-            return fail(None, why);
-        }
+        // Held to the end of the start: given back once the server is up, or at its failure.
+        let _slot = match self.make_room(&key).await {
+            Ok(s) => s,
+            Err(why) => return fail(None, why),
+        };
         let argv = match resolve::argv(&spec.argv, &root, &self.env).await {
             Ok(a) => a,
             Err(why) => return fail(None, why),
