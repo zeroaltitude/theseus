@@ -933,6 +933,42 @@ async fn an_older_item_with_no_verdict_keeps_the_card_after_a_newer_one_is_judge
     assert!(r.notices(&dm).is_empty(), "no notice for a card");
 }
 
+/// A told act whose place cannot be looked up is refused (issue 138, the review of round 1): an
+/// unreadable outbox is never read as "no place", so the act does not run on the terminal's path with
+/// no notice; rex is never called, the result says why, and nothing is posted.
+#[tokio::test]
+async fn a_told_act_whose_place_cannot_be_read_is_refused_and_sends_nothing() {
+    let script = vec![
+        call(
+            "rex_type",
+            json!({"pane": PANE, "text": "y", "enter": true}),
+        ),
+        Scripted::text("Done."),
+    ];
+    let r = rig(script, told);
+    let dm = format!("dm:{OWNER}");
+    let sid = r.session(Some(&dm));
+    crate::rex::tools::fail_next_place_lookup(&sid);
+    let res = r.owners_turn(&sid).await;
+    assert_ne!(res.stop_reason, "awaiting_confirm", "{res:?}");
+    let decided = r.decisions(&sid);
+    assert_eq!(decided.len(), 1, "{decided:?}");
+    assert_eq!(decided[0].0, "notify", "told at the gate: {decided:?}");
+    assert!(r.calls().is_empty(), "rex was called: {:?}", r.calls());
+    let results = r.results(&sid);
+    assert_eq!(results.len(), 1, "{results:?}");
+    assert_ne!(results[0].0, ResultStatus::Ok, "{results:?}");
+    assert!(
+        results[0].1.contains(
+            "Refused: where the owner's notice of this rex.type goes could not be read (the outbox's \
+             index could not be read), so he could not be told; nothing was sent"
+        ),
+        "{}",
+        results[0].1
+    );
+    assert!(r.notices(&dm).is_empty(), "nothing posted");
+}
+
 /// The settings accept `notify` and `approve` for an act and nothing that runs with no notice; the
 /// owner's line is the only thing read, and a "should have asked" tightening of the tool wins.
 #[test]

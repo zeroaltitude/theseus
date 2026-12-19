@@ -133,7 +133,8 @@ So the default is the card on every call. If you want an act to run without the 
   mark Discord would act on broken (no mention, no code block, no spoiler, no masked link). The gate's own
   `notify` notice goes out too, as for any tool at `notify`: the tool line's "notified" mark on Discord, the
   CLI's `! notified:` line, and a `tool.notified` ledger row naming your line. In the terminal and the web UI,
-  which have no place of their own, that notice is what you see. If the notice cannot be written, nothing is
+  which have no place of their own, that notice is what you see. If the notice cannot be written, or where it
+  goes cannot be read (the outbox unreadable is never taken for "no place"), the act is refused and nothing is
   sent.
 - **The floor: it asks anyway, whatever your line says,** while
   1. the conversation carries the **injection label** (something in it was judged an attempt to steer

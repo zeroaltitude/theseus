@@ -704,9 +704,38 @@ pub fn told_notice(
     Some(scrubber.scrub(&super::told::notice(tool, &words)).0)
 }
 
+/// A test's seam: the sessions whose next lookup of their place fails, as an unreadable outbox does.
+#[cfg(test)]
+static PLACE_FAULT: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// Make the next lookup of `session`'s place by a told act fail (a test's).
+#[cfg(test)]
+pub(crate) fn fail_next_place_lookup(session: &str) {
+    PLACE_FAULT
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .push(session.into());
+}
+
+/// Where a told act's notice goes: the session's own place, or none for a session that has no place
+/// (the terminal, the web UI). `Err` when the outbox could not say (its index unreadable), which is
+/// never read as "no place" (the review of round 1): `Outbox::target` would make it `None`.
+fn place_of(tc: &TurnCtx<'_>) -> anyhow::Result<Option<String>> {
+    #[cfg(test)]
+    {
+        let mut faults = PLACE_FAULT.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(i) = faults.iter().position(|s| s == tc.session_id) {
+            faults.remove(i);
+            anyhow::bail!("the outbox's index could not be read");
+        }
+    }
+    tc.outbox.try_target(tc.session_id)
+}
+
 /// Tell the owner of a told act, in the place its card would have gone, before rex runs: a session
 /// with no place of its own (the terminal, the web UI) hears it from the gate's `notify` notice.
-/// `Err` when the notice could not be written: then nothing is sent.
+/// `Err` when the notice could not be written, or where it goes could not be read: then nothing is
+/// sent.
 fn tell(board: &Board, tc: &TurnCtx<'_>, tool: &str, input: &Value) -> Result<(), String> {
     let text = told_notice(board, tc.scrubber, tool, input)
         .filter(|n| super::told::fits(n))
@@ -716,9 +745,19 @@ fn tell(board: &Board, tc: &TurnCtx<'_>, tool: &str, input: &Value) -> Result<()
                  again: it asks on a card"
             )
         })?;
-    let posted = tc.outbox.post_for(
+    let place = place_of(tc).map_err(|e| {
+        format!(
+            "Refused: where the owner's notice of this {tool} goes could not be read ({e:#}), so he could \
+             not be told; nothing was sent"
+        )
+    })?;
+    let Some(target) = place else {
+        return Ok(());
+    };
+    let posted = tc.outbox.post(
         tc.session_id,
         tc.execution_id,
+        &target,
         json!({"kind": "notice", "text": text}),
     );
     match posted {
