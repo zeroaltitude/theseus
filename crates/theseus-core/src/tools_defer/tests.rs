@@ -25,6 +25,7 @@ fn deferral(mechanism: Mechanism, loaded: &[&str]) -> Deferral {
         added: Default::default(),
         dropped: Default::default(),
         raised: None,
+        terse: Default::default(),
     }
 }
 

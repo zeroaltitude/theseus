@@ -1,0 +1,101 @@
+//! `tools_describe` (issue 135): a group, one tool, an unknown name.
+
+use serde_json::json;
+
+use super::*;
+
+fn catalog() -> Vec<Value> {
+    vec![
+        json!({
+            "name": "gmail_send",
+            "description": "Send an existing Gmail draft, only the one the owner is shown.",
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "draft_id": {"type": "string", "description": "The draft's id, from gmail_draft."},
+                    "mode": {"type": "string", "enum": ["now", "later"]},
+                    "opts": {
+                        "type": "object",
+                        "properties": {"cc": {"type": "array", "items": {"type": "string"}, "description": "Copies."}}
+                    }
+                },
+                "required": ["draft_id"]
+            }
+        }),
+        json!({
+            "name": "gmail_read",
+            "description": "Read a Gmail thread.",
+            "input_schema": {"type": "object", "properties": {}}
+        }),
+        json!({
+            "name": "fs_read",
+            "description": "Read a file.",
+            "input_schema": {"type": "object", "properties": {"path": {"type": ["string", "null"]}}}
+        }),
+        json!({
+            "name": "mcp__docs__search",
+            "description": "Search the docs.",
+            "input_schema": {"type": "object", "properties": {"q": {"type": "string"}}}
+        }),
+    ]
+}
+
+#[test]
+fn a_group_gives_every_tool_in_full() {
+    let text = answer("mail", &catalog());
+    assert!(
+        text.starts_with("mail: Gmail: search, read, draft, send and label mail (2 tools)"),
+        "{text}"
+    );
+    assert!(text
+        .contains("## gmail_send\nSend an existing Gmail draft, only the one the owner is shown."));
+    assert!(
+        text.contains("- draft_id (string, required): The draft's id, from gmail_draft."),
+        "{text}"
+    );
+    assert!(
+        text.contains("- mode (one of \"now\", \"later\")"),
+        "{text}"
+    );
+    assert!(text.contains("  - cc (array of string): Copies."), "{text}");
+    assert!(text.contains("## gmail_read") && text.contains("Parameters: none."));
+    assert!(!text.contains("fs_read"));
+}
+
+#[test]
+fn one_tool_by_its_wire_name_or_its_tool_name() {
+    let by_wire = answer("gmail_send", &catalog());
+    assert!(by_wire.starts_with("## gmail_send"), "{by_wire}");
+    assert_eq!(answer("gmail.send", &catalog()), by_wire);
+    assert!(answer("mcp:docs/search", &catalog()).starts_with("## mcp__docs__search"));
+    assert!(answer("mcp:docs", &catalog()).contains("the tools of the docs MCP server"));
+    assert!(answer("fs_read", &catalog()).contains("- path (string or null)"));
+}
+
+/// A name that is neither lists the groups, and only the place's: a tool the place's catalog does
+/// not hold is never described (the catalog is the place rule's and policy's own).
+#[test]
+fn an_unknown_name_lists_the_groups_here() {
+    let text = answer("gmail_snd", &catalog());
+    assert!(
+        text.starts_with("No tool or group here is named \"gmail_snd\""),
+        "{text}"
+    );
+    assert!(text.contains("files (1), mail (2), mcp:docs (1)"), "{text}");
+    let shared = vec![catalog()[2].clone()];
+    let text = answer("gmail_send", &shared);
+    assert!(
+        text.starts_with("No tool or group") && !text.contains("Gmail"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_call_needs_a_name() {
+    assert!(run(&json!({}), &catalog()).is_err());
+    assert!(run(&json!({"name": "  "}), &catalog()).is_err());
+    assert!(run(&json!({"name": "mail"}), &catalog())
+        .unwrap()
+        .text
+        .contains("gmail_send"));
+}

@@ -310,7 +310,18 @@ impl TurnRunner {
             Some(e) if e.tool_search => Mechanism::Search,
             _ => Mechanism::Find,
         };
-        let known = tools_defer::families_of(&spec.tools);
+        // A group listed in brief (issue 135) is outside the deferral: never weighed, never hidden.
+        let terse = self.tools.terse.families();
+        let deferrable: std::borrow::Cow<'_, [serde_json::Value]> = match terse.is_empty() {
+            true => std::borrow::Cow::Borrowed(&spec.tools[..]),
+            false => spec
+                .tools
+                .iter()
+                .filter(|d| d["name"].as_str().is_none_or(|n| !self.tools.terse.has(n)))
+                .cloned()
+                .collect(),
+        };
+        let known = tools_defer::families_of(&deferrable);
         let now = self.kernel.now_ms();
         let board = &self.tools.defer;
         // A conversation in plan mode loads the family that holds the plan's
@@ -402,7 +413,7 @@ impl TurnRunner {
             // A family the message names, or Jev judged relevant, is held to the whole request, as
             // the learned loads are (`fit`), and may raise it past the budget to the ceiling
             // (theseus-xlri5); the learned families stay held to the budget plus that raise.
-            let wanted = tools_defer::want::extra(ask, jev, &spec.tools, &loaded, &fit);
+            let wanted = tools_defer::want::extra(ask, jev, &deferrable, &loaded, &fit);
             if !wanted.is_empty() {
                 let base = fit.total(&loaded);
                 let whole = base + wanted.iter().map(|a| a.tokens).sum::<u64>();
@@ -426,6 +437,7 @@ impl TurnRunner {
             added,
             dropped,
             raised,
+            terse: terse.clone(),
         })
     }
 

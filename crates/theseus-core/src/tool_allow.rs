@@ -38,6 +38,7 @@ pub const RUNTIME: &[&str] = &[
     crate::policy::modes::PLAN_PRESENT,
     crate::policy::modes::PLAN_STEP,
     "tools.find",
+    "tools.describe",
 ];
 
 /// Why a turn's set was narrowed: each source that narrowed it.

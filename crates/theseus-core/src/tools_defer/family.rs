@@ -208,7 +208,7 @@ pub fn of_wire(wire: &str) -> String {
         return format!("flow:{name}");
     }
     let family = match wire {
-        "tools_find" => TOOLS,
+        "tools_find" | "tools_describe" => TOOLS,
         "context_history" => HISTORY,
         "file_read" => "files",
         "card_observed" => CARD,

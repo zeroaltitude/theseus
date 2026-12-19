@@ -620,6 +620,12 @@ pub struct ToolsConfig {
     /// `[tools.defer]`: which tool families a request loads (theseus-7m7w.2).
     #[serde(default)]
     pub defer: defer::DeferConfig,
+    /// The tool groups listed in brief (issue 135, `tools_defer::terse`): always offered, ten words each.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub terse: Vec<String>,
+    /// Hand-written lines of ten words or fewer for tools in brief, by tool name (`mcp:<server>/<tool>`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub shorts: BTreeMap<String, String>,
 }
 
 impl ToolsConfig {
@@ -772,6 +778,8 @@ impl Default for ToolsConfig {
             web: WebToolsConfig::default(),
             term: term::TermToolsConfig::default(),
             defer: defer::DeferConfig::default(),
+            terse: Vec::new(),
+            shorts: BTreeMap::new(),
         }
     }
 }
@@ -1765,6 +1773,7 @@ impl Config {
             );
         }
         self.tools.defer.check().map_err(anyhow::Error::msg)?;
+        crate::tools_defer::terse::check(&self.tools).map_err(anyhow::Error::msg)?;
         if self.server.stop_grace_ms > MAX_STOP_GRACE_MS {
             anyhow::bail!(
                 "server.stop_grace_ms = {} is over {MAX_STOP_GRACE_MS}: a clean stop waits at most \

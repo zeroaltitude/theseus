@@ -595,9 +595,16 @@ impl OutsideMode {
 /// the project's `build.rs`. `fs.`, `git.` and `text.` are enough to
 /// investigate a frozen session, which is what this allowlist is for.
 pub fn local_read(tool: &str) -> bool {
-    ["fs.", "git.", "text.", "task.read", "tools.find"]
-        .iter()
-        .any(|p| tool.starts_with(p))
+    [
+        "fs.",
+        "git.",
+        "text.",
+        "task.read",
+        "tools.find",
+        "tools.describe",
+    ]
+    .iter()
+    .any(|p| tool.starts_with(p))
 }
 
 /// Whether a call **acts**: anything that is not a local read of files and

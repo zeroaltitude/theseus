@@ -147,6 +147,10 @@ impl TurnRunner {
         let Some(d) = spec.defer.as_mut() else {
             return;
         };
+        // A group listed in brief (issue 135) is offered already: nothing to admit.
+        if d.terse.contains(family::HELPERS) {
+            return;
+        }
         if let Some(a) = want::cued(family::HELPERS, &spec.tools, &d.loaded, &fit) {
             d.loaded.insert(a.family.clone());
             d.added.insert(a.family);

@@ -129,6 +129,9 @@ impl ToolRuntime {
                 _ if tool.name() == crate::rsi::pause_tool::PAUSE => {
                     self.self_pause.run(tc, &input)
                 }
+                _ if tool.name() == crate::tools_defer::describe::DESCRIBE => {
+                    self.describe(tc, &input)
+                }
                 crate::tools_defer::FAMILY => self.defer.run(tc.session_id, &input),
                 // A pause, ended at once by a person's message (issue 72).
                 _ if tool.name() == theseus_tools::time_wait::WAIT => {

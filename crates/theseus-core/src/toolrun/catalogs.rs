@@ -68,15 +68,7 @@ impl ToolRuntime {
     /// The tools a place is offered (the place rule, narrowed by its
     /// ceiling): its model never sees one it may not use.
     pub fn definitions_for(&self, place: PlaceView) -> Tools {
-        let key = Key {
-            class: place.class,
-            ceiling: place.ceiling.map_or(0, |c| std::ptr::from_ref(c) as usize),
-            mcp: self.mcp.all(),
-            flows: self.flows.all(),
-            roots: self.public_roots.clone(),
-            wait_cap: self.job_wait_max_secs,
-            registered: self.registry.len(),
-        };
+        let key = self.key_of(place);
         let mut kept = self
             .catalogs
             .kept
@@ -85,13 +77,57 @@ impl ToolRuntime {
         if let Some((_, t)) = kept.iter().find(|(k, _)| k.is(&key)) {
             return t.clone();
         }
-        let tools = Tools::from(self.built_for(place, &key));
+        let mut defs = self.built_for(place, &key);
+        // The groups listed in brief (issue 135): cut once here, so every path offers the same bytes.
+        self.terse.apply(&mut defs, |wire| {
+            (self.registry.by_wire(wire).map(|t| t.name().to_string())).or_else(|| {
+                key.mcp
+                    .iter()
+                    .find(|t| t.wire == wire)
+                    .map(|t| t.canonical.clone())
+            })
+        });
+        let tools = Tools::from(defs);
         self.catalogs.built.fetch_add(1, Ordering::Relaxed);
         if kept.len() >= KEPT {
             kept.remove(0);
         }
         kept.push((key, tools.clone()));
         tools
+    }
+
+    /// `tools_describe` (issue 135): the full text of a tool or a group, from the catalog of the call's own place
+    /// before any cut, so it never shows a tool that place may not use.
+    pub(super) fn describe(
+        &self,
+        tc: &super::TurnCtx<'_>,
+        input: &Value,
+    ) -> theseus_tools::AsyncMediaRun {
+        let place = tc.place();
+        let key = self.key_of(place);
+        let full = self.built_for(place, &key);
+        let r = crate::tools_defer::describe::run(input, &full).map(|o| (o, None, None));
+        Box::pin(std::future::ready(r))
+    }
+
+    /// The tools note's sentence on the tools in brief, when this place's catalog lists one.
+    pub(super) fn terse_note(&self, place: PlaceView) -> &'static str {
+        if self.terse.families().is_empty() {
+            return "";
+        }
+        self.terse.note(&self.definitions_for(place))
+    }
+
+    fn key_of(&self, place: PlaceView) -> Key {
+        Key {
+            class: place.class,
+            ceiling: place.ceiling.map_or(0, |c| std::ptr::from_ref(c) as usize),
+            mcp: self.mcp.all(),
+            flows: self.flows.all(),
+            roots: self.public_roots.clone(),
+            wait_cap: self.job_wait_max_secs,
+            registered: self.registry.len(),
+        }
     }
 
     fn built_for(&self, place: PlaceView, key: &Key) -> Vec<Value> {

@@ -807,6 +807,8 @@ mod tests_tender;
 #[cfg(test)]
 mod tests_term;
 #[cfg(test)]
+mod tests_terse_offer;
+#[cfg(test)]
 mod tests_thinking_writer;
 #[cfg(test)]
 mod tests_tier_manifest;

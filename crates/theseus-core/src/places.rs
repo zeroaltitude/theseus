@@ -572,8 +572,10 @@ pub fn owner_in_person_of(
 /// offered whatever its config; and the history tool, which reads a shared
 /// place's own history alone (`history_tool`).
 pub fn public_tool(name: &str) -> bool {
-    matches!(name, "web.search" | "http.fetch" | "tools.find")
-        || name == crate::view::history::HISTORY_TOOL
+    matches!(
+        name,
+        "web.search" | "http.fetch" | "tools.find" | "tools.describe"
+    ) || name == crate::view::history::HISTORY_TOOL
         || name == "wake.at"
         || (name.starts_with("task.") && !crate::task_wait::helper_tool(name))
 }

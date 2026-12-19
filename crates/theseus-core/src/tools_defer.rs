@@ -35,12 +35,14 @@ use serde_json::{json, Value};
 use crate::compiler::{CompileInput, RequestSpec};
 
 pub mod board;
+pub mod describe;
 pub mod family;
 pub mod find;
 pub mod fit;
 pub mod list;
 pub mod scan;
 pub mod select;
+pub mod terse;
 pub mod want;
 pub mod warm;
 
@@ -110,6 +112,8 @@ pub struct Deferral {
     /// (theseus-xlri5), when any were: the fresh choice's alone, so an append
     /// over a recorded set raises nothing.
     pub raised: Option<theseus_protocol::route::ToolsRaised>,
+    /// The groups listed in brief (`[tools] terse`, issue 135): never hidden, whatever loads.
+    pub terse: BTreeSet<String>,
 }
 
 impl Deferral {
@@ -246,7 +250,7 @@ pub fn resolve(tools: &[Value], d: &Deferral) -> Vec<Value> {
         .collect();
     let hidden = |t: &Value| {
         let f = family_of(t);
-        family::hideable(&f) && !d.loaded.contains(&f)
+        family::hideable(&f) && !d.loaded.contains(&f) && !d.terse.contains(&f)
     };
     let any_loaded = plain.iter().any(|t| !hidden(t));
     let any_hidden = plain.iter().any(|t| hidden(t));
@@ -359,6 +363,7 @@ pub fn as_recorded(spec: RequestSpec, current: &crate::compiler::Manifest) -> Re
         added: BTreeSet::new(),
         dropped: BTreeSet::new(),
         raised: None,
+        terse: fresh.terse.clone(),
     });
     tooled(Cow::Owned(spec), sticky.as_ref()).into_owned()
 }

@@ -365,6 +365,8 @@ pub struct ToolRuntime {
     /// `[places] public_paths`, expanded and canonical: all a shared place's
     /// file tools reach (the place rule, theseus-nbsh).
     pub public_roots: Vec<PathBuf>,
+    /// `[tools] terse` and `shorts`: the groups listed in brief (issue 135).
+    pub terse: crate::tools_defer::terse::Terse,
     /// The jobs turns wait on (Tier 7.1): the drain leaves each one's
     /// completion to its turn, and wakes it.
     pub job_waits: Arc<JobWaits>,
@@ -654,6 +656,7 @@ impl ToolRuntime {
             sandbox: Arc::new(Sandbox::new(&Default::default(), &[], &[])),
             stops: Default::default(),
             public_roots: Vec::new(),
+            terse: Default::default(),
             job_waits: Arc::default(),
             reads: Arc::default(),
             outputs: crate::outputs::Outputs::off(),
@@ -894,7 +897,7 @@ impl ToolRuntime {
                  - Postures (open runs; notify runs and tells the operator; approve waits for the operator's approval): {}.\n\
                  - A declined call is final for that request: tell the operator and do not route around it.{}",
                 postures,
-                ceiling_note,
+                self.terse_note(place).to_string() + &ceiling_note,
             );
         }
         let roots: Vec<String> = self
@@ -914,7 +917,7 @@ impl ToolRuntime {
             roots.join(", "),
             postures,
             crate::task_graph::PLAN_NOTE,
-            self.mcp_note(&offered) + &self.acts_note(&offered) + &ceiling_note,
+            self.mcp_note(&offered) + &self.acts_note(&offered) + self.terse_note(place) + &ceiling_note,
         )
     }
 
@@ -2308,6 +2311,7 @@ pub fn build_runtime(
         crate::rsi::backlog::tool::register(cfg, &mut r);
         crate::rsi::pause_tool::register(cfg, &mut r);
         r.register(Arc::new(crate::tools_defer::find::FindTool));
+        r.register(Arc::new(crate::tools_defer::describe::DescribeTool));
         r
     } else {
         Registry::new()
@@ -2440,6 +2444,7 @@ pub fn build_runtime(
         sandbox,
         stops: Default::default(),
         public_roots: crate::places::public_roots(cfg),
+        terse: crate::tools_defer::terse::Terse::of(&cfg.tools),
         job_waits: Arc::new(waits::JobWaits::steered(terms.steers.clone())),
         admission: crate::turn::admission::Admission::new(
             cfg.kernel.admission_ceiling,
