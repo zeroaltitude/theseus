@@ -7,8 +7,8 @@ screens. Theseus works with it both ways:
 - **Theseus reports to Rex** (since build 232): the CLI and the TUI send the Program Status Protocol (OSC 7501), so
   a Theseus conversation shows as working, blocked or done on a Rex tab. See [program-status.md](program-status.md).
 - **Theseus uses Rex** (issue 83): it watches your Rex servers for a pane whose program is stuck and tells you,
-  and it has typed tools to list, read, open and answer panes, every act on your own press. This guide is that
-  half.
+  and it has typed tools to list, read, open and answer panes, every act on your own press unless your own
+  `notify` line tells it instead. This guide is that half.
 
 Nothing here is on until you name a server. With no `[rex.servers]`, nothing is watched, the `rex_*` tools are
 not offered, and the daemon never runs the `rex` program.
@@ -82,15 +82,15 @@ them. They are deferred: ask for them in your own words, and `tools_find` loads 
 |---|---|---|
 | `rex_list` | each session of a server, its panes with their labels and ids, and what each pane's program reports | as any read |
 | `rex_read` | a pane's screen: its last lines (60 by default, at most 400), cut to its newest 32,768 characters, scrubbed, and marked outside text | as any read |
-| `rex_open` | a new pane running a command, `argv` (no shell) or `command` (a line in `sh`), placed by `placement`: `new_session` (a new session named `label`), `window` (a new window in `session`), or `split` (beside the pane `pane`, by its block id, on the side `direction`: `right`, `left`, `above`, `below`) | every call |
-| `rex_type` | text typed into a pane, and Enter after it with `enter` | every call |
-| `rex_key` | keys pressed in a pane, in Rex's syntax: `enter`, `escape`, `ctrl+c`, `up`, `y` | every call |
+| `rex_open` | a new pane running a command, `argv` (no shell) or `command` (a line in `sh`), placed by `placement`: `new_session` (a new session named `label`), `window` (a new window in `session`), or `split` (beside the pane `pane`, by its block id, on the side `direction`: `right`, `left`, `above`, `below`) | every call, unless your line says `notify` |
+| `rex_type` | text typed into a pane, and Enter after it with `enter` | every call, unless your line says `notify` |
+| `rex_key` | keys pressed in a pane, in Rex's syntax: `enter`, `escape`, `ctrl+c`, `up`, `y` | every call, unless your line says `notify` |
 
-- **Every act asks, on your own press.** `rex_open`, `rex_type` and `rex_key` take `approve` after every layer of
-  the gate: no posture, grant, mode, routine, standing record, allow list or judgment lowers it, and a
-  `[policy.tools]` line for them may only say `approve`. One press runs one call. Only your own press answers
-  the card (your DM, your terminal or the web UI; never an agent's process, never a channel, never a yes in
-  words).
+- **Every act asks, on your own press, by default.** `rex_open`, `rex_type` and `rex_key` take `approve` after
+  every layer of the gate: no posture, grant, mode, routine, standing record, allow list or judgment lowers it.
+  One press runs one call. Only your own press answers the card (your DM, your terminal or the web UI; never an
+  agent's process, never a channel, never a yes in words). The one thing that changes it is your own line for
+  the act in `[policy.tools]`, below.
 - **The card shows exactly what is sent**: the text with every character a surface would not show written out
   (`\n` for a line break, `\u{1b}` for an escape), the pane by its id and the names a listing last saw for it, and
   the server by its name and address.
@@ -104,6 +104,60 @@ them. They are deferred: ask for them in your own words, and `tools_find` loads 
   session, a split with no pane, a pane that is not a block id, and a side other than the four are refused
   before any card. A server is one `[rex.servers]` names, by its name; with one named, it is the default.
 - **Reads** follow the place rule and your policy as any read does: no card at the default posture.
+
+## Told instead of asked: your own `notify` line (issue 138)
+
+A Rex pane runs as you, outside the sandbox, and a model steered by something it read could type anything there.
+So the default is the card on every call. If you want an act to run without the card, say so per tool:
+
+```toml
+[policy.tools]
+"rex.open" = "notify"
+"rex.type" = "notify"
+"rex.key" = "notify"
+```
+
+- **What a line may say.** `approve` (the same as no line: every call asks) or `notify`. `open` would run with
+  no notice and is refused when the settings load; so is any other value. `[policy] enforcement` never applies
+  to these three: with no line they ask at any enforcement.
+- **Only your line is read.** The gate reads the line from the settings the daemon started with, after every
+  other layer, and ignores what those layers decided: a grant, a routine, a mode, a standing record, an allow
+  list or a judgment cannot make an act told, and a "should have asked" tightening of the tool (`theseus policy
+  tighten rex.type`) makes it ask again. `[policy]` is a sensitive table: a change Theseus proposes to it takes
+  your card.
+- **Told at once, in the same place.** A told act runs without a card, and you are told before `rex` runs, in
+  the place its card would have gone (your DM, or the private channel): a notice that starts "Done without
+  asking, as your `[policy.tools] "rex.type" = "notify"` says" and then gives the card's own words: the exact
+  text with every unseen character written out, the command shell-quoted, the pane by its id with the names a
+  listing saw, the server by its name and address, and where a new pane goes. Each line is quoted, with every
+  mark Discord would act on broken (no mention, no code block, no spoiler, no masked link). The gate's own
+  `notify` notice goes out too, as for any tool at `notify`: the tool line's "notified" mark on Discord, the
+  CLI's `! notified:` line, and a `tool.notified` ledger row naming your line. In the terminal and the web UI,
+  which have no place of their own, that notice is what you see. If the notice cannot be written, nothing is
+  sent.
+- **The floor: it asks anyway, whatever your line says,** while
+  1. the conversation carries the **injection label** (something in it was judged an attempt to steer
+     Theseus) and you have not removed it;
+  2. the conversation holds **outside text with no content verdict**: a tool's result, a page, a search,
+     another person's message or a report (never your own words, never Theseus's replies) whose content check
+     failed, was refused (the day's judge budget), could not be built, read the text only in part (too long),
+     or ran in shadow, anywhere in the conversation; or one with no verdict yet (still queued or being
+     judged) that is newer than the newest item that has one. So an act right after `rex_read` or `rex_list`
+     usually asks until Jev's verdict on that screen lands; and a conversation where a check ever failed keeps
+     asking (start a new one for told acts). With content judgment off, or no judge, new outside text never
+     gets a verdict, so an act after it always asks. An item from before items kept their verdicts (issue 44)
+     that an older verdict follows does not hold it;
+  3. the notice would not fit one message (1,900 characters as Discord counts them): the card shows long
+     words whole, in parts.
+
+  The card then says why it asks ("the owner's ... line tells instead of asking, but not now: ..."). The floor
+  is asked again where the act runs; if it holds by then, nothing is sent and the next call asks.
+- **Who may call them does not change.** The refusals run before the posture: your own turn, in a private
+  place, never a job, a task, a routine's run, the self loop, a connected client or a message through an
+  agent's process. Grants and routines still cannot hold these acts, and the miner never proposes them.
+- **The record.** A told act leaves what an approved one leaves (its call, its result, the gate's decision,
+  now `notify` with your line as its setting), a `tool.notified` row, and the notice's post. It leaves no
+  card and no press.
 
 ## The only way in
 
@@ -124,10 +178,14 @@ tools. The tools run `rex` from the daemon itself, outside the mask.
 
 - `crates/theseus-core/src/rex.rs`: the module's map, the `rex` call (its options, its time limit and its cap), the
   Lua listing, and the board of pane names. `rex/events.rs` reads the event lines; `rex/watch.rs` is the watch;
-  `rex/tools.rs` the tools. The settings: `config/rex.rs`.
+  `rex/tools.rs` the tools; `rex/told.rs` an act told on your `notify` line, and its floor (applied in
+  `toolrun/reversible.rs` after `asks`, and again where the act runs, `toolrun/owner_runs.rs`). The settings:
+  `config/rex.rs`.
 - `crates/theseus/src/multiplexer.rs`: what herdr's adapter and Rex's share, the key table and the setup helper's
   shape. `rex_setup.rs` is Rex's helper; herdr's is `herdr_setup.rs`.
 - Tests: `rex/tests.rs` (the events, the watch's once-and-cleared rule, the notice, the listing, the call's
-  options, the settings, the cards), `tests_rex.rs` (the tools through the whole core with a stand-in `rex`),
+  options, the settings, the cards, the placements), `tests_rex.rs` (the tools through the whole core with a
+  stand-in `rex`: the cards, the placements' commands, a told act and its notice, the floor, the refusals under
+  a `notify` line),
   `term/tests_mask.rs` (a named socket is out of a terminal's reach), and the CLI's `rex_setup.rs` and
   `multiplexer.rs`.

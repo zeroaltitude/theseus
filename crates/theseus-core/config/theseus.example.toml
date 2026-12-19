@@ -805,6 +805,14 @@ agent_processes = ["claude", "codex", "gemini", "aider", "opencode", "openclaw"]
 # a command as root: every call asks, whatever this table says, and a line for
 # it loads only as approve
 # "proc.sudo" = "approve"
+# the acting Rex tools (docs/rex.md): with no line, or "approve", every call
+# waits for your own press on a card that shows exactly what is sent. "notify"
+# runs it without a card and tells you at once, where the card would have gone,
+# with the card's own words; it still asks while the conversation carries the
+# injection label or outside text with no content verdict. No other value loads
+# "rex.open" = "approve"
+# "rex.type" = "approve"
+# "rex.key" = "approve"
 # the web: inherit enforcement, so each fetch or search is a notice with its
 # URL (a GET's URL can carry data out); web.search also takes its key's posture
 # "http.fetch" = "notify"
@@ -1215,8 +1223,9 @@ keep_by_discord = true
 # clears (`watch = false` keeps the tools and drops the telling). Its tools,
 # in your own private conversation only: rex_list and rex_read read; rex_open,
 # rex_type and rex_key act, and every call of theirs waits for your own press
-# of Approve on a card that shows the exact text, the pane and the server; no
-# setting lowers that. A socket named here is hidden from every shell command,
+# of Approve on a card that shows the exact text, the pane and the server,
+# unless your own [policy.tools] line for it says "notify" (see there); nothing
+# else lowers that. A socket named here is hidden from every shell command,
 # as Rex's own runtime directory always is. Every call runs
 # `rex --autostart=false --server <server>`: Theseus never starts a server.
 # `theseus rex setup` prints these lines for your local server.

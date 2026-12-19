@@ -928,3 +928,119 @@ fn only_the_owners_own_line_tells_an_act() {
     };
     assert_eq!(line(p, Some(same), crate::rex::TYPE), notify);
 }
+
+/// With the owner's `notify` lines, every refusal still refuses before anything runs or is told
+/// (issue 138, item 8: they run before the posture): another person's turn in a channel he trusts,
+/// a shared channel, a task and a message through an agent's process; his own turn in his DM, his
+/// terminal and the channel he trusts is told. Grants and the miner still never hold an act.
+#[tokio::test]
+async fn a_notify_line_keeps_every_refusal() {
+    let trusted = "channel:900000000000000078";
+    let bind = |r: &Rig| {
+        r.core.bind_places(vec![crate::places::BoundPlace {
+            target: format!("discord:{trusted}"),
+            name: "#lab".into(),
+            private: true,
+            ..Default::default()
+        }]);
+    };
+    let script = |tool: &str| {
+        let input = match tool {
+            "rex_type" => json!({"pane": PANE, "text": "y"}),
+            "rex_key" => json!({"pane": PANE, "keys": ["enter"]}),
+            _ => json!({"argv": ["htop"]}),
+        };
+        vec![call(tool, input), Scripted::text("Done.")]
+    };
+    let refused = |r: &Rig, sid: &str, res: &TurnSubmitResult, says: &str, who: &str| {
+        assert_ne!(res.stop_reason, "awaiting_confirm", "{who}: {res:?}");
+        let results = r.results(sid);
+        assert_eq!(results.len(), 1, "{who}: {results:?}");
+        assert_ne!(results[0].0, ResultStatus::Ok, "{who}");
+        assert!(results[0].1.contains(says), "{who}: {}", results[0].1);
+        assert!(r.calls().is_empty(), "{who}: rex ran");
+        assert!(
+            r.notices(trusted).is_empty() && r.notices("channel:900000000000000077").is_empty(),
+            "{who}: told"
+        );
+    };
+    let ran = |r: &Rig, sid: &str, res: &TurnSubmitResult, who: &str| {
+        assert_ne!(res.stop_reason, "awaiting_confirm", "{who}: {res:?}");
+        let results = r.results(sid);
+        assert_eq!(results.len(), 1, "{who}: {results:?}");
+        assert_eq!(results[0].0, ResultStatus::Ok, "{who}: {results:?}");
+        assert_eq!(r.calls().len(), 1, "{who}");
+    };
+    for tool in ["rex_type", "rex_key", "rex_open"] {
+        // His own turn in the channel he trusts: told there.
+        let r = rig(script(tool), told);
+        bind(&r);
+        let sid = r.session(Some(trusted));
+        let mark = crate::config_change::tests_wall::mark_of(OWNER, true);
+        let res = r
+            .turn_with(&sid, |s| s.with_arrival(Some(mark)).from_owner(true))
+            .await;
+        ran(&r, &sid, &res, &format!("{tool}: a trusted channel"));
+        assert_eq!(r.notices(trusted).len(), 1, "{tool}: told in the channel");
+        // Another person's turn in it.
+        let r = rig(script(tool), told);
+        bind(&r);
+        let sid = r.session(Some(trusted));
+        let guest = crate::config_change::tests_wall::mark_of(OWNER + 404, false);
+        let res = r.turn_with(&sid, |s| s.with_arrival(Some(guest))).await;
+        let who = format!("{tool}: a guest in a trusted channel");
+        refused(
+            &r,
+            &sid,
+            &res,
+            crate::config_change::wall::OTHERS_TAIL,
+            &who,
+        );
+        // A shared channel.
+        let r = rig(script(tool), told);
+        let sid = r.session(Some("channel:900000000000000077"));
+        let res = r.owners_turn(&sid).await;
+        let who = format!("{tool}: a shared channel");
+        refused(&r, &sid, &res, "not offered in a shared one", &who);
+        // A task's session.
+        let r = rig(script(tool), told);
+        let parent = r.session(None);
+        let mut rec = SessionRecord::new(SessionKind::Task, None);
+        rec.task = Some(crate::session::TaskOf {
+            parent_session: parent,
+            parent_execution: "exe_none".into(),
+            by: "call_none".into(),
+            target: None,
+            arrangement: None,
+            check: None,
+            notify_done: false,
+        });
+        r.core.store.put_session(&rec.session_id, &rec).unwrap();
+        let res = r.owners_turn(&rec.session_id).await;
+        let who = format!("{tool}: a task");
+        refused(&r, &rec.session_id, &res, "not for a task's session", &who);
+        // A message through an agent's process.
+        let r = rig(script(tool), told);
+        let sid = r.session(None);
+        let res = r
+            .turn_with(&sid, |s| s.from_agent(Some("agent:claude".into())))
+            .await;
+        let who = format!("{tool}: an agent's message");
+        refused(&r, &sid, &res, "not his own hand", &who);
+        // His DM, and his terminal (no place: the gate's notice alone).
+        for place in [Some(format!("dm:{OWNER}")), None] {
+            let r = rig(script(tool), told);
+            let sid = r.session(place.as_deref());
+            let res = r.owners_turn(&sid).await;
+            ran(&r, &sid, &res, &format!("{tool}: {place:?}"));
+            if let Some(p) = &place {
+                assert_eq!(r.notices(p).len(), 1, "{tool}: told in the DM");
+            }
+        }
+    }
+    for t in crate::rex::ACTS {
+        let e = crate::routine::grant::check(&[t.to_string()], &|_| true).unwrap_err();
+        assert!(e.contains("can't be in a grant"), "{t}: {e}");
+        assert!(crate::rsi::mine::shape::never_tool(t), "{t}: mined");
+    }
+}
