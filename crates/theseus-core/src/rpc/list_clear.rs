@@ -247,7 +247,8 @@ impl Core {
             return Ok(Some("a call it made is still running".into()));
         }
         if let Some(w) = e.wakes.iter().min_by_key(|w| w.due_at_ms) {
-            let what = match (w.is_routine(), w.paused_at_ms.is_some()) {
+            let routine = w.purpose == theseus_kernel::Purpose::Routine;
+            let what = match (routine, w.paused_at_ms.is_some()) {
                 (true, true) => "a routine, paused".to_string(),
                 (true, false) => format!("a routine, next at {}", crate::push::hm(w.due_at_ms)),
                 (false, _) => format!("a wake at {}", crate::push::hm(w.due_at_ms)),
