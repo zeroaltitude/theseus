@@ -164,6 +164,15 @@ impl Terse {
         !self.families.is_empty() && self.families.contains(&family::of_wire(wire))
     }
 
+    /// `tools` without the terse groups' tools: what the deferral weighs and may hide.
+    pub fn deferrable<'a>(&self, tools: &'a [Value]) -> std::borrow::Cow<'a, [Value]> {
+        if self.families.is_empty() {
+            return std::borrow::Cow::Borrowed(tools);
+        }
+        let keep = |d: &&Value| d["name"].as_str().is_none_or(|n| !self.has(n));
+        tools.iter().filter(keep).cloned().collect()
+    }
+
     /// Whether any of `defs` is in a terse group.
     pub fn any(&self, defs: &[Value]) -> bool {
         defs.iter()

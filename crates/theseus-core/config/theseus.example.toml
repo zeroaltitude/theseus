@@ -630,6 +630,15 @@ large_payload_chars = 200000            # characters of a whole output that make
 # page)", as it always has. It draws at most 8 pages of one PDF, only the ones
 # that hold no text, and nothing at all on a machine with no renderer.
 pdf_page_images = false                 # draw an attached PDF's pages that hold no text, and show them to a model that reads no PDFs
+# Tools listed in brief (issue 135): a group named here is always offered and
+# never deferred, each of its tools in ten words or fewer with no notes on its
+# parameters (their types, choices and required fields stay); the model reads
+# the full text with tools_describe, which every place is offered. The groups
+# are the deferral's families (`theseus tools` lists them). Empty by default:
+# each tool in brief is sent on every request, and the rarely used groups below
+# cost more than the first request's budgets hold.
+# terse = ["aws", "aws-hands", "aws-logs", "aws-review", "aws-s3", "aws-stacks", "aws-tags", "ask", "calendar", "card", "channels", "classifications", "code", "docs", "extensions", "helpers", "mail", "mcp-restart", "owner-runs", "plan", "projects", "prompt-files", "routines", "sudo", "terminals"]
+# shorts = { "mcp:docs/search" = "Search the docs." }   # a tool's own line in brief (1 to 10 words), by its name; over the built-in lines and the automatic cut
 
 # The web tools (DD5): http.fetch GETs a URL, follows up to 5 redirects, and
 # returns an HTML page as text (text, JSON, and XML as they are; other types

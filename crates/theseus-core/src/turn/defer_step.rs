@@ -311,16 +311,7 @@ impl TurnRunner {
             _ => Mechanism::Find,
         };
         // A group listed in brief (issue 135) is outside the deferral: never weighed, never hidden.
-        let terse = self.tools.terse.families();
-        let deferrable: std::borrow::Cow<'_, [serde_json::Value]> = match terse.is_empty() {
-            true => std::borrow::Cow::Borrowed(&spec.tools[..]),
-            false => spec
-                .tools
-                .iter()
-                .filter(|d| d["name"].as_str().is_none_or(|n| !self.tools.terse.has(n)))
-                .cloned()
-                .collect(),
-        };
+        let deferrable = self.tools.terse.deferrable(&spec.tools);
         let known = tools_defer::families_of(&deferrable);
         let now = self.kernel.now_ms();
         let board = &self.tools.defer;
@@ -437,7 +428,7 @@ impl TurnRunner {
             added,
             dropped,
             raised,
-            terse: terse.clone(),
+            terse: self.tools.terse.families().clone(),
         })
     }
 
