@@ -215,6 +215,14 @@ impl Terse {
         })
     }
 
+    /// Whether `sent` is `whole` as listed in brief (`name`: the tool's name, for its hand-written line): what a
+    /// request sent for a tool of a terse group.
+    pub fn sent_as(&self, sent: &Value, whole: &Value, name: Option<&str>) -> bool {
+        let mut cut = [whole.clone()];
+        self.apply(&mut cut, |_| name.map(str::to_string));
+        cut[0] == *sent
+    }
+
     /// The tools note's sentence, when the place's catalog lists a tool in brief.
     pub fn note(&self, defs: &[Value]) -> &'static str {
         match self.any(defs) {

@@ -148,13 +148,9 @@ impl McpTool {
     /// A provider's 400 is about what was sent: a server that listed the tool differently since has a tool that
     /// 400 says nothing of.
     pub(super) fn offers_as(&self, sent: &Value) -> bool {
-        use crate::tools_defer::terse;
-        let line = sent["description"].as_str();
         sent["name"].as_str() == Some(self.wire.as_str())
-            && ((line == Some(self.description.as_str()) && sent["input_schema"] == self.schema)
-                // Listed in brief (issue 135): its line cut and its schema bared, which is what a 400 is about.
-                || (line.is_some_and(|l| terse::words(l) <= terse::MAX_WORDS)
-                    && sent["input_schema"] == terse::bare(&self.schema)))
+            && sent["description"].as_str() == Some(self.description.as_str())
+            && sent["input_schema"] == self.schema
     }
 
     /// The server's own hints, shown and never acted on.

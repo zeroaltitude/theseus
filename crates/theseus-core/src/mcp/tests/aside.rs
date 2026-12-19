@@ -421,22 +421,28 @@ fn a_refusal_is_new_once_and_a_tool_that_is_not_an_mcp_tool_is_none_of_its_busin
     assert_eq!(catalog.aside().len(), 1);
 }
 
-/// A tool listed in brief (issue 135) is sent with its line cut and its schema bared: a refusal of THAT definition is
-/// still a refusal of the tool the catalog offers, and sets it aside.
+/// A tool listed in brief (issue 135) is sent with its line cut and its schema bared: what was sent is known as the
+/// cut of the tool the catalog offers, and a refusal of it, read as the whole definition, sets that tool aside; a cut
+/// of another definition is not.
 #[test]
 fn a_refusal_of_a_tool_sent_in_brief_sets_it_aside() {
     let r = rig_with(fake::Mode::Ok, server_cfg(&[]), Some(stored(&["pick"])));
     let catalog = &r.core.tools.mcp;
-    let mut brief = vec![sent(catalog, PICK)];
-    crate::tools_defer::terse::Terse::of(&{
+    let terse = crate::tools_defer::terse::Terse::of(&{
         let mut c = crate::config::ToolsConfig::default();
         c.terse = vec!["mcp:fake".into()];
         c
-    })
-    .apply(&mut brief, |_| None);
+    });
+    let whole = sent(catalog, PICK);
+    let mut brief = [whole.clone()];
+    terse.apply(&mut brief, |_| None);
     assert!(crate::tools_defer::terse::words(brief[0]["description"].as_str().unwrap()) <= 10);
+    assert!(terse.sent_as(&brief[0], &whole, None));
+    let mut other = whole.clone();
+    other["description"] = json!("Another tool's words, now.");
+    assert!(!terse.sent_as(&brief[0], &other, None));
     assert!(matches!(
-        catalog.refuse(&brief[0], "input_schema: nope", 7),
+        catalog.refuse(&whole, "input_schema: nope", 7),
         Refusal::New(_)
     ));
     assert!(catalog.by_wire(PICK).is_none());

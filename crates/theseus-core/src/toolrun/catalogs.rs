@@ -117,6 +117,22 @@ impl ToolRuntime {
         Box::pin(std::future::ready(r))
     }
 
+    /// An MCP tool's whole definition for what a request sent for it in brief (issue 135): a provider's 400 is about
+    /// the tool the catalog offers when its definition, cut, is what was sent. `None` for anything else.
+    pub(crate) fn whole_of_brief(&self, sent: &Value) -> Option<Value> {
+        let wire = sent["name"].as_str().filter(|w| self.terse.has(w))?;
+        let all = self.mcp.all();
+        let t = all.iter().find(|t| t.wire == wire)?;
+        let whole = json!({
+            "name": t.wire,
+            "description": t.description,
+            "input_schema": Tool::input_schema(t.as_ref()),
+        });
+        self.terse
+            .sent_as(sent, &whole, Some(&t.canonical))
+            .then_some(whole)
+    }
+
     /// The tools note's sentence on the tools in brief, when this place's catalog lists one.
     pub(super) fn terse_note(&self, place: PlaceView) -> &'static str {
         if self.terse.families().is_empty() {

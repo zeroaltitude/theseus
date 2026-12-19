@@ -42,7 +42,13 @@ impl TurnRunner {
             let Some(wire) = sent["name"].as_str() else {
                 continue;
             };
-            match self.tools.mcp.refuse(sent, &named.words, at_ms) {
+            // A tool listed in brief was sent cut (issue 135): the refusal is of its whole definition.
+            let whole = self.tools.whole_of_brief(sent);
+            match self
+                .tools
+                .mcp
+                .refuse(whole.as_ref().unwrap_or(sent), &named.words, at_ms)
+            {
                 Refusal::New(a) => {
                     self.told_aside(t, &a);
                     left_out.push(wire.to_string());
