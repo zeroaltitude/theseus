@@ -453,10 +453,20 @@ mod tests {
         assert_eq!(judge(&n, &d).verdict(&ev()), Verdict::Personal);
     }
 
-    /// Each a patch of the plain personal event's top-level fields, and what
-    /// it makes the event: known to be work, or withheld (issue 138).
-    fn work_cases() -> Vec<(&'static str, Value, Verdict)> {
-        use Verdict::{Withheld, Work};
+    /// The cases of [`work_cases`] that withhold the event (issue 138): it
+    /// is not known, or not to be shown. Every other case is known to be work.
+    const WITHHELD: [&str; 7] = [
+        "private",
+        "confidential",
+        "attendees omitted",
+        "no organizer address",
+        "an attendee without an address",
+        "attendees not a list",
+        "an entity not known",
+    ];
+
+    /// Each a patch of the plain personal event's top-level fields.
+    fn work_cases() -> Vec<(&'static str, Value)> {
         let me = json!({"email": ACCOUNT, "self": true});
         let friend = json!({"email": "friend@else.example.test"});
         let with = |extra: Value| json!({"attendees": [me.clone(), friend.clone(), extra]});
@@ -464,113 +474,76 @@ mod tests {
             (
                 "organizer",
                 json!({"organizer": {"email": format!("boss@{WORK}")}}),
-                Work,
             ),
             (
                 "subdomain organizer",
                 json!({"organizer": {"email": format!("x@mail.{WORK}")}}),
-                Work,
             ),
             (
                 "creator",
                 json!({"creator": {"email": format!("pa@{WORK}")}}),
-                Work,
             ),
             (
                 "attendee",
                 with(json!({"email": format!("Dev@{}", WORK.to_uppercase())})),
-                Work,
             ),
-            (
-                "name in title",
-                json!({"summary": "widget works sync"}),
-                Work,
-            ),
+            ("name in title", json!({"summary": "widget works sync"})),
             (
                 "name in description",
                 json!({"description": "agenda: the\nWidget, works plan"}),
-                Work,
             ),
             (
                 "name in a display name",
                 json!({"organizer": {"email": ACCOUNT, "displayName": "Widget Works Team"}}),
-                Work,
             ),
             (
                 "address in description",
                 json!({"description": format!("ask <lead@{WORK}>.")}),
-                Work,
             ),
             (
                 "domain in a call link",
                 json!({"hangoutLink": format!("https://meet.{WORK}/abc")}),
-                Work,
             ),
-            ("private", json!({"visibility": "private"}), Withheld),
-            (
-                "confidential",
-                json!({"visibility": "confidential"}),
-                Withheld,
-            ),
-            (
-                "attendees omitted",
-                json!({"attendeesOmitted": true}),
-                Withheld,
-            ),
+            ("private", json!({"visibility": "private"})),
+            ("confidential", json!({"visibility": "confidential"})),
+            ("attendees omitted", json!({"attendeesOmitted": true})),
             (
                 "no organizer address",
                 json!({"organizer": {"displayName": "someone"}}),
-                Withheld,
             ),
             (
                 "an attendee without an address",
                 with(json!({"displayName": "a room"})),
-                Withheld,
             ),
-            (
-                "attendees not a list",
-                json!({"attendees": "everyone"}),
-                Withheld,
-            ),
+            ("attendees not a list", json!({"attendees": "everyone"})),
             (
                 "a name split by a tag",
                 json!({"description": "Widget <b>Works</b>"}),
-                Work,
             ),
             (
                 "a name joined by a break",
                 json!({"description": "Widget<br>Works"}),
-                Work,
             ),
             (
                 "a name split by an entity",
                 json!({"description": "Widget&nbsp;Works"}),
-                Work,
             ),
             (
                 "a name in numeric entities",
                 json!({"summary": "&#87;idget &#x57;orks"}),
-                Work,
             ),
             (
                 "a name split by a zero-width space",
                 json!({"summary": "Wid\u{200b}get Works"}),
-                Work,
             ),
             (
                 "an entity not known",
                 json!({"description": "Widget&zz9;Works"}),
-                Withheld,
             ),
-            (
-                "an en space",
-                json!({"description": "Widget&ensp;Works"}),
-                Work,
-            ),
+            ("an en space", json!({"description": "Widget&ensp;Works"})),
             (
                 "an address in an entity",
                 json!({"description": format!("lead&#64;{WORK}")}),
-                Work,
             ),
         ]
     }
@@ -579,13 +552,23 @@ mod tests {
     fn work_by_organizer_creator_attendee_text_name_or_mark() {
         let (n, d) = sets();
         let j = judge(&n, &d);
-        for (why, patch, verdict) in work_cases() {
+        let cases = work_cases();
+        for (why, patch) in &cases {
             let mut e = ev();
             for (k, v) in patch.as_object().unwrap() {
                 e[k] = v.clone();
             }
+            let verdict = if WITHHELD.contains(why) {
+                Verdict::Withheld
+            } else {
+                Verdict::Work
+            };
             assert_eq!(j.verdict(&e), verdict, "{why}");
         }
+        // Each withholding case is one of them.
+        assert!(WITHHELD
+            .iter()
+            .all(|w| cases.iter().any(|(why, _)| why == w)));
     }
 
     #[test]
