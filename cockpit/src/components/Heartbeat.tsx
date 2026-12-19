@@ -18,12 +18,13 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, 
 import { createPortal } from 'react-dom'
 import { Link, useNavigate } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
-import { Check, ChevronDown, Pause, Play, RefreshCw } from 'lucide-react'
+import { Check, ChevronDown, Pause, Play, RefreshCw, RotateCw } from 'lucide-react'
 import type { Health, ProfileList, SessionInfo } from '@protocol'
 import { call, client, useConn, usePaused, useRpc } from '@/lib/rpc'
 import { readNow } from '@/lib/history'
 import { cn, tokens, uptime, usd, clock } from '@/lib/format'
 import { binaryLine } from '@/lib/binary'
+import { hearBuild, STALE_TITLE, STALE_WORDS } from '@/lib/stale'
 import { diskSummary } from '@/lib/disk'
 import { useTick } from '@/lib/hooks'
 import { useFlow } from '@/lib/flow'
@@ -71,6 +72,8 @@ function Heartbeat({ world }: { world: World | null }) {
     .filter((s) => (s.attention ? s.attention.level === 'needs_you' : (s.pending_confirms ?? 0) > 0))
     .sort((x, y) => (x.attention?.since_ms ?? 0) - (y.attention?.since_ms ?? 0)), [sl])
   const firstWaiting = needsYou[0]
+  // A page older than the daemon (bundle 260): after an install the tab keeps its old code until it is reloaded.
+  const stale = hearBuild(h?.build)
   // Ledger rows of the last minute: one gold plank each (up to nine), in the strip under the bar.
   const { flow } = useFlow()
   const lit = Math.round(flow.slice(-30).reduce((a, b) => a + b * 2, 0))
@@ -105,6 +108,13 @@ function Heartbeat({ world }: { world: World | null }) {
       <Readout label="running" then={!!g} tone={running ? 'live' : 'idle'} value={String(running)} title="executions running" />
       {!g && <TasksWorking />}
       <div className="ml-auto flex shrink-0 items-center gap-3">
+        {stale && (
+          <button type="button" onClick={() => window.location.reload()} title={STALE_TITLE} data-testid="stale-cockpit"
+            className="flex shrink-0 items-center gap-1.5 rounded-md bg-live/10 px-2 py-1 text-[11px] text-live ring-1 ring-live/40 hover:bg-live/20">
+            <RotateCw size={11} />
+            <span className="font-semibold uppercase tracking-wider">{STALE_WORDS}</span>
+          </button>
+        )}
         {firstWaiting && (
           <button type="button" onClick={() => nav(`/session/${firstWaiting.session_id}`)}
             title={`sessions that need you: a question, a failure, or a block; this opens the longest waiting${firstWaiting.attention ? ` (${firstWaiting.attention.label})` : ''}`}
