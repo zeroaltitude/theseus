@@ -431,6 +431,9 @@ pub struct Board {
     /// Starts holding a place under `max_servers` (`lifecycle::Slot`), until they are up or
     /// have ended.
     reserved: Mutex<BTreeSet<Key>>,
+    /// Servers taken off `up` whose stop has not ended: still running, so still counted under
+    /// `max_servers` until it has (`lifecycle::Draining`; review r2, finding 6).
+    draining: std::sync::atomic::AtomicUsize,
     /// The last failure of each key not up: when, and why.
     failed: Mutex<BTreeMap<Key, (u64, String)>>,
     /// Every key a start was made for in this daemon's life: its later
@@ -496,6 +499,7 @@ impl Board {
             up: Mutex::default(),
             starting: Mutex::default(),
             reserved: Mutex::default(),
+            draining: std::sync::atomic::AtomicUsize::new(0),
             failed: Mutex::default(),
             started: Mutex::default(),
             traced: Mutex::default(),
@@ -804,6 +808,7 @@ impl Board {
         if l.ended.swap(true, Ordering::SeqCst) {
             return;
         }
+        let _draining = lifecycle::Draining::new(&self.draining);
         self.take(l);
         self.record(&LspStopped {
             server: l.server(),

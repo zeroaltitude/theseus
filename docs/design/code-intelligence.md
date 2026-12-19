@@ -40,6 +40,9 @@ particular tool.
   request in flight (`lsp.stopped`, `why=lru`), and is refused with a sentence when every one is busy or still
   starting. A start reserves its place before it spawns (`lifecycle::Slot`, given back once the server is up, or at
   its failure or cancellation), so starts at once for different roots count against the cap together.
+  A server being stopped (to make room, idle, after timeouts) counts too until its stop has ended
+  (`lifecycle::Draining`), so a start that comes while another start's eviction waits on that stop is refused
+  rather than run beside the server still exiting.
 - **Open documents are capped.** Past `Options::max_open_docs` (64) the client closes the least recently named
   document (`didClose`) and opens it again when a request names it.
 - **Language ids** for the LSP specification's languages (go, c, cpp, java, kotlin, ruby, php, csharp, swift, lua,
@@ -146,7 +149,10 @@ base, the session's variable, the build folder's cargo target and `TMPDIR`, the 
 class (`self.prechecked`'s `class`: `l0`, `l1`, or `l0+l1` when `[sandbox]` puts one phase's command in L1 and not
 the other's). On the machine, both streams are read as they come, each kept to a head of 1 MiB (L1's bound),
 and at the command's end, its limit or the check's cancellation its whole process group and every process left in
-its cgroup are killed and the command reaped before the check returns. A failure goes back to the builder's turn
+its cgroup are killed and the command reaped before the check returns. A check on the machine runs only in a cgroup of its
+own: where the daemon's cgroup is not delegated, or one cannot be made, the check is skipped and the branch goes to
+its gate as before, because a process that left the check's process group (its own session, a double fork) could
+otherwise outlive it and write on while the branch is gated. A failure goes back to the builder's turn
 with what the command said (at most 4,000 characters, its head) and the phase (`fmt`, `compile`, `clippy`); the branch is not gated, no try
 is used, and no `self.branch.built` row is written. Each check is a `self.prechecked` row (`back`, `clean`,
 `skipped`, with its milliseconds). The whole check is bounded at 20 minutes, after which the branch goes to its gate

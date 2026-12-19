@@ -126,9 +126,10 @@ impl Board {
     }
 
     /// Room for one more server under `[lsp] max_servers`, reserved for `key` until the
-    /// returned slot drops (its start has put it up, failed, or been dropped): servers up and
-    /// starts reserved count alike, across roots, so two starts at once cannot both see room
-    /// (review r1, finding 6). The least recently used server up with no request in flight is
+    /// returned slot drops (its start has put it up, failed, or been dropped): servers up,
+    /// starts reserved and servers still stopping count alike, across roots, so two starts at
+    /// once cannot both see room (review r1, finding 6), nor can a start that comes while another
+    /// start's eviction waits on its stop (review r2, finding 6). The least recently used server up with no request in flight is
     /// stopped (`lru`) to make room; none such (every one busy or still starting) is a refusal
     /// that says so.
     pub(super) async fn make_room(&self, key: &Key) -> Result<Slot<'_>, String> {
@@ -140,7 +141,8 @@ impl Board {
                     .keys()
                     .chain(reserved.iter().filter(|k| !up.contains_key(*k)))
                     .filter(|k| *k != key)
-                    .count();
+                    .count()
+                    + self.draining.load(Ordering::SeqCst);
                 if others < self.max_servers {
                     reserved.insert(key.clone());
                     return Ok(Slot {
@@ -149,7 +151,11 @@ impl Board {
                     });
                 }
                 up.values()
-                    .filter(|l| l.key != *key && l.busy.load(Ordering::SeqCst) == 0)
+                    .filter(|l| {
+                        l.key != *key
+                            && l.busy.load(Ordering::SeqCst) == 0
+                            && !l.ended.load(Ordering::SeqCst)
+                    })
                     .min_by_key(|l| *lock(&l.last_used))
                     .cloned()
             };
@@ -184,6 +190,23 @@ pub(super) struct Slot<'a> {
 impl Drop for Slot<'_> {
     fn drop(&mut self) {
         lock(&self.board.reserved).remove(&self.key);
+    }
+}
+
+/// A server's stop under way ([`Board::stop_live`]): it is off `up` but still running, so it is
+/// counted under `max_servers` until the stop has ended, or been dropped.
+pub(super) struct Draining<'a>(&'a std::sync::atomic::AtomicUsize);
+
+impl<'a> Draining<'a> {
+    pub(super) fn new(n: &'a std::sync::atomic::AtomicUsize) -> Self {
+        n.fetch_add(1, Ordering::SeqCst);
+        Self(n)
+    }
+}
+
+impl Drop for Draining<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
     }
 }
 

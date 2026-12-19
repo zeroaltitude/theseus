@@ -231,6 +231,45 @@ async fn starts_at_once_stay_within_max_servers_and_a_failed_start_gives_its_pla
     assert_eq!(r.board.up().len(), 1);
 }
 
+/// A server stopped to make room still counts under `max_servers` until its stop has ended: a
+/// start that comes while another start's eviction waits on that stop is refused, so the old
+/// server and a new one never run beside each other (review r2, finding 6). The fake ignores
+/// `exit`, so its stop waits out the exit grace (1 s) before the kill.
+#[tokio::test]
+async fn a_server_stopping_to_make_room_still_counts_under_max_servers() {
+    let r = rig(
+        FakeConfig {
+            ignore_exit: true,
+            ..FakeConfig::default()
+        },
+        "max_servers = 1",
+    );
+    let (sa, ra) = r.board.server_for(&r.work.join("a.fake")).unwrap();
+    r.board.live(&sa, &ra).await.unwrap();
+    let (sb, rb) = r.board.server_for(&r.work.join("sub/c.fake")).unwrap();
+    assert_ne!(ra, rb, "two roots");
+    let evicts = r.board.live(&sb, &rb);
+    let comes_meanwhile = async {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        r.board.live(&sa, &ra).await
+    };
+    let (b, c) = tokio::join!(evicts, comes_meanwhile);
+    assert!(b.is_ok(), "the start that made room runs: {:?}", b.err());
+    let refused = c
+        .err()
+        .expect("the start that came during the stop is refused");
+    assert!(
+        refused.contains("1 language servers are up or starting, the most [lsp] max_servers"),
+        "{refused}"
+    );
+    assert_eq!(
+        r.spawner.count(),
+        2,
+        "the first server, then the one that made room"
+    );
+    assert_eq!(r.board.up().len(), 1);
+}
+
 /// A loading server's answer carries the loading line, the same words in
 /// every tool; a ready one's carries none.
 #[tokio::test]
