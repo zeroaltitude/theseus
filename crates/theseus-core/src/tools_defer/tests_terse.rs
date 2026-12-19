@@ -7,11 +7,14 @@ use super::*;
 use crate::config::ToolsConfig;
 use crate::tools_defer::{resolve, Deferral, Mechanism};
 
+fn tools_cfg(groups: &[&str]) -> ToolsConfig {
+    let mut c = ToolsConfig::default();
+    c.terse = groups.iter().map(|s| s.to_string()).collect();
+    c
+}
+
 fn terse(groups: &[&str]) -> Terse {
-    Terse::of(&ToolsConfig {
-        terse: groups.iter().map(|s| s.to_string()).collect(),
-        ..ToolsConfig::default()
-    })
+    Terse::of(&tools_cfg(groups))
 }
 
 fn def(name: &str, desc: &str) -> Value {
@@ -109,13 +112,10 @@ fn only_a_terse_groups_tools_are_cut_and_a_hand_written_line_wins() {
         .to_string()
         .contains("Who it goes to"));
     // The config's line wins over SHORTS, by tool name or by wire name.
-    let mut cfg = ToolsConfig {
-        terse: vec!["mail".into()],
-        ..ToolsConfig::default()
-    };
+    let mut cfg = tools_cfg(&["mail"]);
     cfg.shorts
         .insert("gmail.send".into(), "Send a draft.".into());
-    let mut again = before.clone();
+    let mut again = before;
     Terse::of(&cfg).apply(&mut again, name_of);
     assert_eq!(again[0]["description"], "Send a draft.");
 }
@@ -153,12 +153,7 @@ fn every_hand_written_line_is_ten_words_or_fewer_and_names_a_group() {
 
 #[test]
 fn the_config_names_groups_and_short_lines() {
-    let ok = |terse: &[&str]| {
-        check(&ToolsConfig {
-            terse: terse.iter().map(|s| s.to_string()).collect(),
-            ..ToolsConfig::default()
-        })
-    };
+    let ok = |terse: &[&str]| check(&tools_cfg(terse));
     assert!(ok(&[]).is_ok());
     assert!(ok(&["aws", "aws-s3", "mail", "mcp:docs"]).is_ok());
     let e = ok(&["mails"]).unwrap_err();
@@ -177,7 +172,7 @@ fn the_config_names_groups_and_short_lines() {
 
 #[test]
 fn the_config_reads_terse_and_shorts() {
-    let c = crate::Config::parse(
+    let (c, _) = crate::Config::parse(
         "[secrets]\nanthropic_api_key = \"env:THESEUS_TEST_KEY\"\n[tools]\nterse = [\"mail\", \"calendar\"]\n\
          [tools.shorts]\n\"gmail.send\" = \"Send a draft.\"\n",
     )
@@ -190,8 +185,12 @@ fn the_config_reads_terse_and_shorts() {
     .unwrap_err();
     assert!(format!("{e:#}").contains("terse names \"mailz\""), "{e:#}");
     assert!(
-        crate::Config::default().tools.terse.is_empty(),
+        ToolsConfig::default().terse.is_empty(),
         "off unless the config names groups"
+    );
+    assert!(
+        crate::Config::example().tools.terse.is_empty(),
+        "the template's line is commented"
     );
 }
 
