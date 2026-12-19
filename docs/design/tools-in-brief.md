@@ -46,8 +46,11 @@ definitions on every request, and `aws_describe` is already a real AWS tool.
   loads moves. A call to one counts as use in `tools.used`, as any call does.
 - **`tools_describe` reads the place's own catalog before the cut** (`ToolRuntime::describe`), so it never shows a
   tool the place may not use: in a shared channel it knows the shared place's tools alone. It is offered wherever the
-  tool list is (the place rule's public tools, past any ceiling, as `tools_find` is), is a local read, and is named in
-  `first_request::ALWAYS_LOADED`.
+  tool list is (the place rule's public tools), is a local read, and is named in `first_request::ALWAYS_LOADED`. A place
+  with a ceiling is the exception: the ceiling is the owner's own list of what the place gets, and is never widened,
+  so such a place is offered `tools_describe` only where its ceiling names it.
+- **A chat act** (`chat_answer_question`, `project_item_add`, ...) is never cut: it is offered per turn, where it
+  applies, and its description says what waits in that conversation now. `tools_describe` says so for one.
 
 ## The default is empty, and why
 

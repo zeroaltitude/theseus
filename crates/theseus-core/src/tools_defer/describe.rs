@@ -30,7 +30,7 @@ impl Tool for DescribeTool {
         DESCRIBE
     }
     fn description(&self) -> &'static str {
-        "The full description and parameters of one tool, or of every tool in a group, by name (\"gmail_send\", \"mail\"). Call it before you use a tool listed in brief that you are unsure of."
+        "The full description and parameters of one tool, or of every tool in a group, by name (\"fs_read\", \"files\"). Call it before you use a tool listed in brief that you are unsure of."
     }
     fn input_schema(&self) -> Value {
         json!({
@@ -71,7 +71,7 @@ fn name_of(input: &Value) -> Result<String, String> {
         .map(str::trim)
         .filter(|n| !n.is_empty())
         .map(|n| crate::scrub::safe::head(n, 200).0.to_string())
-        .ok_or_else(|| "give a name: a tool's (gmail_send) or a group's (mail)".to_string())
+        .ok_or_else(|| "give a name: a tool's (fs_read) or a group's (files)".to_string())
 }
 
 /// The answer to a `tools_describe` over `catalog`, the place's full definitions; `wire_of` gives a tool name's
