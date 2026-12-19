@@ -7,6 +7,13 @@ and the `code` family was deferred everywhere. This build makes the servers star
 what an edit changed. One section per item; items 4 and 5 (symbol reads, references, `fs.grep`'s budget, edit by
 symbol) have their own sections, written by their builder.
 
+The evidence items 4 and 5 design from: agents already read code in
+slices (nine reads in ten were line ranges) and search with grep, and rarely call a separate tool; a
+symbol id and span put INTO the output they already read cut cost where a tool beside it went unused.
+So symbol information goes where agents already look, every new tool accepts and returns line spans
+that compose with `fs.read {offset, limit}`, and the edit does not require a prior read through one
+particular tool.
+
 ## Item 1: servers start and stay usable
 
 - **rust-analyzer resolves.** `rust-toolchain.toml` lists the `rust-analyzer` component, and its bump instructions say
@@ -110,3 +117,126 @@ said (at most 4,000 characters, its head) and the phase (`fmt`, `compile`, `clip
 is used, and no `self.branch.built` row is written. Each check is a `self.prechecked` row (`back`, `clean`,
 `skipped`, with its milliseconds). The whole check is bounded at 20 minutes, after which the branch goes to its gate
 as before; a tree sent back three times in a row goes to its gate the fourth time. The gate itself is unchanged.
+
+## Item 4: symbol-sized reading and searching
+
+Code: `crates/theseus-core/src/lsp/symbol.rs` (the symbol list, the name path, the widening, the hash,
+`Board::ready_for`), `lsp/code_read.rs` (`code.read`, `lsp.definition`'s body, the hover cap),
+`lsp/refs_group.rs` (`lsp.references` grouped), `lsp/grep_symbols.rs` (`fs.grep`'s symbols),
+`crates/theseus-tools/src/grep_budget.rs` (`fs.grep`'s budget). Tests: `theseus-core/src/tests_code.rs`
+and each module's own.
+
+- **`code.read {path, symbol?, line?, kind?}`.** `symbol` is a name or a name path (`Ledger::total`,
+  `Ledger.total`, `total`): its last segment is the symbol's name and the others its ancestors in order,
+  where an impl block (`impl<T> Display for Ledger<T>`) stands for its type and its trait. A symbol
+  named exactly beats an impl block that only holds the name. `line` is a 1-based line inside the
+  symbol: alone, the innermost symbol holding it; with `symbol`, the one of that name holding it.
+  `kind` keeps one kind (`fn`, `def`, `func` mean a function or a method). From the file's
+  hierarchical `documentSymbol` answer (a flat answer works with its container names).
+  - The answer: `path: kind Name::path, lines 40-88 (hash 1a2b3c4d5e6f)`, then the rows numbered
+    exactly as `fs.read` numbers them (`theseus_tools::fs::numbered_rows`: the same row format, line
+    cut, masking and room), so `fs.read {offset, limit}` and `fs.edit` compose; a cut says the next
+    offset. `meta` holds `from`, `to`, `hash`, `kind`, `symbol`.
+  - **Never a guess.** An ambiguous name is an error that lists every candidate (`kind Name::path —
+    lines a-b`); a name not found lists the file's top-level symbols.
+  - **The span widens** up over the doc comments, attributes and decorators directly above it, by the
+    file's language: Rust `///` and `/** */` and `#[...]` (one line or several, brackets balanced),
+    never `//!`; Python `@decorator` (a call over several lines too); TypeScript, JavaScript, Java,
+    Kotlin, C#, Swift and the like `/** */` (only `/**` opens one), `@` decorators and annotations,
+    `///`; Go, C, C++ and Zig `//` lines and `/** */`. A blank line ends the widening; a file of no
+    known language is not widened. rust-analyzer's own range already covers attributes and docs, so
+    there the widening changes nothing.
+  - **The hash** is SHA-256 of the span's lines joined by `\n`, its first 12 hex characters: a change
+    elsewhere in the file does not move it.
+  - A `code.read` hands the file over, so it notes it for the stale guard (`fs_stale::noted`, a
+    window), as `fs.read` does. So does `lsp.definition`'s body. The runtime binds the read board for
+    the `code` and `lsp` families now, as for `fs`.
+- **`lsp.symbols`' outline** gives each symbol's whole span (`— lines 40-88`, or `— line 7`), so the
+  outline doubles as a size map.
+- **`lsp.definition`** returns, for each location (at most ten), the enclosing symbol's body, widened,
+  at most 80 lines, then `… N more lines: code_read {path, line: L} or fs_read offset=… limit=… shows
+  them`. A location in a file no ready server answers for (outside the answering server's root), or
+  inside no symbol, gets the lines around it (2 before, 4 after), as before but in `fs.read`'s rows.
+- **`lsp.references`** returns each reference's line, trimmed and cut at 200 characters (`… [line
+  cut]`: a minified line can no longer fill the result), in three groups with exact counts on the line
+  under the header:
+  - *code*;
+  - *tests*: a path under `tests/`, `test/`, `__tests__/`, or named `*_test.*`, `*_tests.*`,
+    `test_*.py`, `tests_*.rs`, `*.test.*`, `*.spec.*`; and, for Rust only (where inline test modules
+    are the way), a line inside a module named `tests`, `test` or `tests_*` that the file's
+    `documentSymbol` shows (at most 20 files, 2 s);
+  - *text mentions, lexical*: whole-word hits of the name the server does not count (comments,
+    strings, docs, other symbols of the same name), from a walk of the server's root (its ignore
+    files honoured, hidden files and the floor left out) over the server's extensions and `*.md`,
+    bounded at 20,000 files, 2 s and 10,000 hits ("at least" past a bound). A name that is not a word
+    (an operator) is not searched, and the result says so.
+  - Rows go in pages of 60, ordered by group, file, line; `page` (from 1) takes the next, and the
+    result names it. The header keeps its old first line (`N references to `x` in M files:`).
+- **`lsp.hover`** is cut at 4,000 characters with the count of the rest.
+- **`fs.grep`'s budget** (in theseus-tools): a content search's rows stop at about 20,000 characters
+  (5,000 tokens), at a whole row. A search cut by the budget or by the DEFAULT `max_results` (200)
+  says its TRUE total, `[N matching lines in M files (…searched…); shown: the first K matching lines
+  from J files, …]`: past the default cap the files are counted again to their end, without keeping
+  rows, within 2 s (past it, "at least"). Then `[narrow it: path=<the directory that holds most of
+  them> (it holds n of the N); glob=*.<the commonest extension>; a more exact pattern (\bX\b for the
+  whole word, or its definition's form, e.g. fn X)]`. **An explicit `max_results` keeps its meaning
+  and its words** (the search stops there and says more may match); when the budget cuts its rows, a
+  line after its own says so. Its schema and description are unchanged (the first request carries
+  them). `meta` adds `shown_lines`, `budget_cut`, and, for a cut default search,
+  `matching_lines_total`, `files_with_matches_total`, `total_complete`.
+- **`fs.grep`'s symbols** are added in the core's tool path after the tool runs
+  (`ToolRuntime::grep_symbols`, beside the edit hook in `toolrun/inproc.rs`), since theseus-tools
+  knows no language server. For a successful content search in a private place, each matching row of
+  a file whose server is ALREADY up and ready (`Board::ready_for`, which never starts or waits) says
+  the symbol it is in, once per symbol in a run of rows: `path:42:text  ← in method Ledger::total
+  (lines 40-88)`. One `documentSymbol` per file, at most 20 files, all within 300 ms; no server ready,
+  or the bound run out, and the rows stay as they were, silently. Its requests are the grep call's
+  `lsp.request` spans; `meta.symbols` says files asked and answered, rows annotated, time, and
+  whether the bound cut it.
+- **Seen**: no new ledger kind. Each new request is an `lsp.request` span under its call (and so in
+  `theseus.lsp.request.duration`), and each result's `meta` says what it did, in the result node.
+
+## Item 5: edit by symbol
+
+Code: `crates/theseus-core/src/lsp/code_replace.rs`. Tests: `tests_code.rs`.
+
+- **`code.replace {path, symbol? | line?, kind?, new_text, expect_hash?}`**, or `{path, edits: [{symbol
+  | line, kind?, new_text, expect_hash?}, …]}` (1 to 20 sites of one file). Each site's span is
+  `code.read`'s (widened), and its `new_text` replaces the whole span, docs and attributes included.
+  Sites are all found and checked first, may not overlap (the outer one alone), and are spliced bottom
+  up, all or none. The last line's ending is kept, and a span with CRLF endings gets CRLF on its new
+  lines. The result names each site's span before and after with its new hash (so the next replace
+  can pass it without a read), then the unified diff.
+- **The stale contract**, in order, per site, before anything is written:
+  1. `expect_hash` given: refused when the symbol's span hashes otherwise now ("`X` in path changed
+     since code_read gave hash h: nothing was written. Read it again (code_read), then replace it.").
+     A change elsewhere in the file does not refuse it.
+  2. no hash: the session must have read the file through any reading tool that notes it (`fs.read`,
+     `code.read`, `lsp.definition`'s body), and the file must be unchanged since (`fs_stale::fresh`,
+     whose sentence names the re-read).
+  3. neither: refused, "path was not read in this session, so a replace by address has nothing to
+     check against: nothing was written. Read the symbol first (code_read {path, symbol} returns its
+     body and a hash to pass as expect_hash), or read the file, then replace."
+  - **Why rule 3, when `docs/design/stale-edit.md` §2 rejected a required read for `fs.edit`.** An
+    `fs.edit` carries its own proof that the model saw the text (its `old_string` must match), so a
+    missing note costs nothing there. A replace by address carries none: with no hash and no read,
+    nothing ties `new_text` to what the file holds, and a whole symbol is replaced from memory. The
+    refusal is answerable in one call (a `code.read`, which is itself the proof), so a self session
+    is not stopped dead: it reads and replaces. `fs.edit` keeps its own rule unchanged.
+- **The write is `fs.edit`'s path.** One `Write` resource for the gate (the floor, approvals, the
+  outside-roots label: `decide_in` names the file); its first call for a root is judged at `proc.run`'s
+  posture as the `lsp.*` tools' are (`lsp::gate` now takes the `code` family, and `code.replace`'s
+  write is the path it judges); `write_atomic` with the call's umask; `fs_stale::wrote` (a window);
+  `meta.diff` as the file tools give it; and it is in `lsp::edits::EDITS`, so the edit block's
+  diagnostics ride on its result exactly as on `fs.edit`'s (track A's delta applies to it unchanged).
+  It counts as an edit for the turn's progress (`turn/progress_step.rs`).
+- **Not done here**: `code.replace` is not in the `edits` grant's tools (`policy/grants.rs`), nor in
+  `rewind::FILE_TOOLS` (an async tool's files are not kept first); both are noted for the owner.
+
+## Tool definitions (items 4 and 5)
+
+`code.read` (Read) and `code.replace` (Write) are the board's tools beside `lsp.*`: registered when
+`[lsp]` is on, in `lsp::NAMES` (so the config's `[policy.tools]` catalog and a profile's `tools` know
+them), in the template's `[policy.tools]` lines, in the deferred family `code`
+(`tools_defer::family`), out of a shared place (`places::offered` offers neither), and out of a frozen
+session (`content::local_read` is an allowlist without `code.`; its test says so).
