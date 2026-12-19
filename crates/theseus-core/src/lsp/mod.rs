@@ -510,8 +510,10 @@ impl Board {
 
     /// Every server from now on is born under the light mask of `s`
     /// (`confine`): the daemon's runtime sets it as it builds the board.
-    pub fn masked_by(&self, s: Arc<crate::sandbox::Sandbox>) {
+    /// The board, for the builder's chain.
+    pub fn masked_by(self: Arc<Self>, s: Arc<crate::sandbox::Sandbox>) -> Arc<Self> {
         let _ = self.sandbox.set(s);
+        self
     }
 
     /// What a server is started under now: the mask (the sandbox's lists,

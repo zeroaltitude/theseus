@@ -2190,14 +2190,10 @@ pub fn build_runtime(
     // With a signing key, what the door's setup will cover, covered from the first job on (issue 79,
     // review r1's B1): the door's directory, made now, and the agent's key files and home sockets.
     crate::signing::cover_from_the_start(cfg, &proc_env, &sandbox);
-    // The language servers (L2): their tools when [lsp] is on. Nothing
-    // starts until a call for a file of a server's language.
-    // Each server is born under the light mask, as an L0 `proc.run` command is (build 263).
-    let lsp = (t.enabled && cfg.lsp.enabled).then(|| {
-        let b = crate::lsp::Board::new(&cfg.lsp, roots.clone(), proc_env.clone(), &state);
-        b.masked_by(sandbox.clone());
-        b
-    });
+    // The language servers (L2), when [lsp] is on, born under the light mask (build 263).
+    let lsp = (t.enabled && cfg.lsp.enabled)
+        .then(|| crate::lsp::Board::new(&cfg.lsp, roots.clone(), proc_env.clone(), &state))
+        .map(|b| b.masked_by(sandbox.clone()));
     // web.search needs its key's [secrets] entry (theseus-4o4c).
     let not_offered: Vec<String> = t
         .enabled

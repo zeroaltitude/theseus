@@ -55,7 +55,7 @@ async fn a_server_cannot_see_the_socket_or_the_floor_and_gets_the_umask_and_the_
         std::slice::from_ref(&floor),
     ));
     sandbox.hide(sock.clone());
-    board.masked_by(sandbox);
+    let board = board.masked_by(sandbox);
     let mut c = board.confine();
     let hide = &c.mask.as_ref().expect("on by default, no setting").hide;
     assert!(hide.contains(&sock) && hide.contains(&floor), "{hide:?}");
