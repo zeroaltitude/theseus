@@ -160,6 +160,7 @@ pub const VERBS: &[Entry] = &[
     e("rpc", &[], Act),
     e("shutdown", &[], Act),
     e("herdr", &[], Act),
+    e("rex", &[], Act),
     e("tui", &[], Act),
     e("chat", &[], Act),
     e("init", &[], Act),

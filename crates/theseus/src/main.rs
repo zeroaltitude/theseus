@@ -58,6 +58,7 @@ mod ledger_verify;
 mod mcp;
 mod mode_cmd;
 mod money_cmd;
+mod multiplexer;
 mod notices_cmd;
 mod onto_cmd;
 mod ontology;
@@ -78,6 +79,7 @@ mod remind;
 mod retract;
 mod retry;
 mod rewind_cmd;
+mod rex_setup;
 mod routine;
 mod self_cmd;
 #[cfg(test)]
@@ -769,6 +771,13 @@ enum Cmd {
     Herdr {
         #[command(subcommand)]
         cmd: herdr_sync::HerdrCmd,
+    },
+    /// Rex, the terminal multiplexer: `theseus rex setup` prints Theseus's `[rex]` settings and
+    /// Rex's init.lua keys to paste (the daemon's side is `[rex]`, docs/rex.md).
+    #[command(hide = true)]
+    Rex {
+        #[command(subcommand)]
+        cmd: rex_setup::RexCmd,
     },
     /// Recall: `memory search <QUERY>` runs recall's pipeline for a query, writing nothing;
     /// `memory recalled <SESSION>` shows what each of its turns recalled for the view.
@@ -1608,10 +1617,11 @@ async fn ledger_cmd(c: &mut Conn, json: bool, l: Cmd) -> Result<()> {
     }
 }
 
-/// `theseus herdr answer|plugin|setup|popup|link` connect nothing for themselves.
+/// `theseus herdr answer|plugin|setup|popup|link` and `theseus rex` connect nothing for themselves.
 async fn run_or_own(cli: Cli) -> Result<()> {
     match cli.cmd {
         Cmd::Herdr { ref cmd } if cmd.is_own() => herdr_keys::run_own(&cli.socket, cmd).await,
+        Cmd::Rex { ref cmd } => rex_setup::run_cmd(cmd),
         // `theseus herdr up` connects for itself.
         Cmd::Herdr {
             cmd: HerdrCmd::Up(a),
@@ -1703,6 +1713,7 @@ async fn run(cli: Cli) -> Result<()> {
         | Cmd::Postmortem(_)
         | Cmd::Tui { .. }
         | Cmd::Init { .. }
+        | Cmd::Rex { .. }
         | Cmd::Chat { .. } => unreachable!("above"),
         cmd @ (Cmd::Card { .. } | Cmd::Owner { .. } | Cmd::Vault { .. } | Cmd::OwnFile { .. }) => {
             long_cmd(c, json, cmd).await

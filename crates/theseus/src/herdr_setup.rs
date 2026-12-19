@@ -1,7 +1,8 @@
 //! `theseus herdr setup [--config FILE]` (theseus-pkaq): the herdr config Theseus is built to be
 //! used with, printed as a snippet the owner pastes (toasts through herdr, the sidebar sorted by
 //! what needs attention, a row of Theseus's own tokens per agent, the keys of the plugin), and, with
-//! `--config`, what a given config lacks. It reads and prints; it never writes a config.
+//! `--config`, what a given config lacks. It reads and prints; it never writes a config. The keys and
+//! the helper's shape are shared with Rex's (`multiplexer`, issue 83).
 //!
 //! The snippet is made from the tables below, so what it prints, what `lacks` looks for, and the
 //! tokens the reporter sends (`herdr_slots::TOKENS`) have one source each, and a test ties them.
@@ -18,57 +19,8 @@ pub const ROWS: [&[&str]; 3] = [
     &["$cost", "$model", "$parent"],
 ];
 
-/// A key the plugin binds: the key, the plugin's action, and what it does.
-pub struct Binding {
-    pub key: &'static str,
-    pub action: &'static str,
-    pub description: &'static str,
-}
-
-/// The owner's keys (2026-10-08): answer, next, the TUI, stop, a new task, back to main, inspect a
-/// task, pause or resume one.
-pub const KEYS: [Binding; 8] = [
-    Binding {
-        key: "prefix+a",
-        action: "theseus.answer",
-        description: "answer the focused task's question",
-    },
-    Binding {
-        key: "prefix+shift+a",
-        action: "theseus.next",
-        description: "jump to the task that has waited longest",
-    },
-    Binding {
-        key: "prefix+t",
-        action: "theseus.tui",
-        description: "the Theseus terminal UI",
-    },
-    Binding {
-        key: "prefix+shift+s",
-        action: "theseus.stop",
-        description: "stop the focused task or session",
-    },
-    Binding {
-        key: "prefix+n",
-        action: "theseus.new",
-        description: "start a task",
-    },
-    Binding {
-        key: "prefix+m",
-        action: "theseus.main",
-        description: "back to the main conversation",
-    },
-    Binding {
-        key: "prefix+i",
-        action: "theseus.inspect",
-        description: "read the focused task's transcript",
-    },
-    Binding {
-        key: "prefix+p",
-        action: "theseus.pause",
-        description: "pause the focused task, or resume it",
-    },
-];
+/// The keys of the plugin: one table for both multiplexers (`multiplexer`, issue 83).
+pub use crate::multiplexer::KEYS;
 
 /// The `$tokens` the rows name, without the `$`.
 pub fn row_tokens() -> Vec<&'static str> {
@@ -182,25 +134,24 @@ pub fn lacks(text: &str) -> Result<Vec<String>> {
     Ok(out)
 }
 
+/// herdr's setup helper, for the shape both multiplexers share (`multiplexer::run`).
+pub struct Herdr;
+
+impl crate::multiplexer::Setup for Herdr {
+    fn name(&self) -> &'static str {
+        "herdr"
+    }
+    fn snippet(&self) -> String {
+        snippet()
+    }
+    fn lacks(&self, text: &str) -> Result<Vec<String>> {
+        lacks(text)
+    }
+}
+
 /// `theseus herdr setup [--config FILE]`.
 pub fn run(config: Option<&Path>) -> Result<()> {
-    let Some(path) = config else {
-        print!("{}", snippet());
-        return Ok(());
-    };
-    let text = std::fs::read_to_string(path)
-        .with_context(|| format!("reading {} (read only)", path.display()))?;
-    let missing = lacks(&text)?;
-    if missing.is_empty() {
-        println!("{} has everything the snippet has", path.display());
-    } else {
-        println!("{} lacks:", path.display());
-        for m in &missing {
-            println!("  {m}");
-        }
-        println!("`theseus herdr setup` prints the snippet to paste");
-    }
-    Ok(())
+    crate::multiplexer::run(&Herdr, config)
 }
 
 #[cfg(test)]

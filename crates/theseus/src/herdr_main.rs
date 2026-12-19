@@ -21,12 +21,7 @@ pub fn main_pane(panes: &[Value]) -> Option<&Value> {
 /// The line at the top of a task's pane: whose it is and the keys that leave it or hold it. The
 /// keys are read from the plugin's own table, so the words and the bindings cannot differ.
 pub fn task_header(short: &str, parent: Option<&str>) -> String {
-    let key = |action: &str| {
-        crate::herdr_setup::KEYS
-            .iter()
-            .find(|k| k.action == action)
-            .map_or("", |k| k.key)
-    };
+    let key = crate::multiplexer::key_of;
     let of = parent.map_or(String::new(), |p| format!(" of {p}"));
     format!(
         "── ⚙ task {short}{of} · {} main · {} inspect · {} pause ──",
