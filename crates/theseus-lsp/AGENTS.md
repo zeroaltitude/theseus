@@ -24,7 +24,8 @@ core. Read by theseus-core's board (`crates/theseus-core/src/lsp/`, L2, theseus-
   rust-analyzer, with their quirks.
 - `src/spawn.rs`: a plain spawn, for tests and the probe only.
 - `src/fake.rs`, `src/bin/theseus-lsp-fake.rs`: the scripted fake server (since build 263 it also answers
-  `prepareRename`, `implementation` and the call hierarchy, and `--rename-skew` sends a rename's edits one column off).
+  `prepareRename`, `implementation` and the call hierarchy, `--rename-skew` sends a rename's edits one column off, and several
+  symbols on one row are each spanned by characters, up to the next one's word).
 - `fixtures/`: one small project per language for the live tests.
 
 ## Invariants

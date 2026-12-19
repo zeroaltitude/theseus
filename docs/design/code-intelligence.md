@@ -37,7 +37,9 @@ particular tool.
   `pending: <server> is starting (index still loading: answers may be partial); its diagnostics for this file
   follow on this session's next edit or lsp result`, never nothing.
 - **A cap on servers.** `[lsp] max_servers` (4): a start past it stops the least recently used server with no
-  request in flight (`lsp.stopped`, `why=lru`), and is refused with a sentence when every one is busy.
+  request in flight (`lsp.stopped`, `why=lru`), and is refused with a sentence when every one is busy or still
+  starting. A start reserves its place before it spawns (`lifecycle::Slot`, given back once the server is up, or at
+  its failure or cancellation), so starts at once for different roots count against the cap together.
 - **Open documents are capped.** Past `Options::max_open_docs` (64) the client closes the least recently named
   document (`didClose`) and opens it again when a request names it.
 - **Language ids** for the LSP specification's languages (go, c, cpp, java, kotlin, ruby, php, csharp, swift, lua,
@@ -98,6 +100,9 @@ nothing else.
 **A self task's own tree still starts no server** (`edits::in_tree`, theseus-kq4z4). There a builder's commands run in
 L1 (their own namespaces, seccomp, overlays, no network) or watched under the mask, and the tree's code is the model's;
 a server with the mask and a cgroup is L0, less than L1. Building the L1 view for servers is not this build's.
+`code.read` and `code.replace` keep the same rule (`lsp/self_tree.rs`): in the calling self session's own tree they use
+a server already up for the root, and start none cold; the call is refused with a sentence naming `fs_read` and
+`fs_edit`. The `lsp.*` tools keep their exception (a start judged at `proc.run`'s posture).
 
 **Measured** (rust-analyzer 1.98.1; `initialize` is milliseconds everywhere):
 
@@ -139,8 +144,10 @@ watch's command runs (`probe_run`); one whose cargo runs on the machine has its 
 the operator's umask and a cgroup of its own under the daemon's, as an L0 job. The environment is the job's (the job
 base, the session's variable, the build folder's cargo target and `TMPDIR`, the caches' homes). The row names the
 class (`self.prechecked`'s `class`: `l0`, `l1`, or `l0+l1` when `[sandbox]` puts one phase's command in L1 and not
-the other's). A failure goes back to the builder's turn with what the command
-said (at most 4,000 characters, its head) and the phase (`fmt`, `compile`, `clippy`); the branch is not gated, no try
+the other's). On the machine, both streams are read as they come, each kept to a head of 1 MiB (L1's bound),
+and at the command's end, its limit or the check's cancellation its whole process group and every process left in
+its cgroup are killed and the command reaped before the check returns. A failure goes back to the builder's turn
+with what the command said (at most 4,000 characters, its head) and the phase (`fmt`, `compile`, `clippy`); the branch is not gated, no try
 is used, and no `self.branch.built` row is written. Each check is a `self.prechecked` row (`back`, `clean`,
 `skipped`, with its milliseconds). The whole check is bounded at 20 minutes, after which the branch goes to its gate
 as before; a tree sent back three times in a row goes to its gate the fourth time. The gate itself is unchanged.
@@ -220,6 +227,14 @@ and each module's own.
   or the bound run out, and the rows stay as they were, silently. Its requests are the grep call's
   `lsp.request` spans; `meta.symbols` says files asked and answered, rows annotated, time, and
   whether the bound cut it.
+- **Files a server names** (`lsp/readable.rs`). A definition's, a reference's, an implementation's, a call site's
+  and a rename's files, and the text mentions' walk, are read in the daemon, which the server's mask does not bind,
+  so each goes through a file tool's read rule for the session first: inside the roots by its resolved path, off the
+  floor, not covered by the server's mask, an `fs.read` of it unasked by the gate's policy, a regular file of at most
+  4 MiB. One that fails is never read nor opened in a server; its results are left out and the answer counts them
+  ("2 results in places this session may not read are left out", `meta.left_out`). A rename that would change such
+  a file plans it without showing its lines (its edits computed so the apply writes exactly them), and the apply's
+  write of it is judged by the gate as any write of it is (the floor asks).
 - **Seen**: no new ledger kind. Each new request is an `lsp.request` span under its call (and so in
   `theseus.lsp.request.duration`), and each result's `meta` says what it did, in the result node.
 
@@ -231,7 +246,10 @@ Code: `crates/theseus-core/src/lsp/code_replace.rs`. Tests: `tests_code.rs`.
   | line, kind?, new_text, expect_hash?}, …]}` (1 to 20 sites of one file). Each site's span is
   `code.read`'s (widened), and its `new_text` replaces the whole span, docs and attributes included.
   Sites are all found and checked first, may not overlap (the outer one alone), and are spliced bottom
-  up, all or none. The last line's ending is kept, and a span with CRLF endings gets CRLF on its new
+  up, all or none. A span is whole lines, so a symbol that shares its first or last line with other code
+  (`fn a() {} fn b() {}`, an inline method, a field of a one-line struct: anything but whitespace before
+  its range, or after it but a lone `,`/`;` and a line comment, `symbol::shared_line`) is refused, nothing
+  written, pointing to `fs.edit`; `code.read` says so of it (`meta.shared_line`). The last line's ending is kept, and a span with CRLF endings gets CRLF on its new
   lines. The result names each site's span before and after with its new hash (so the next replace
   can pass it without a read), then the unified diff.
 - **The stale contract**, in order, per site, before anything is written:
