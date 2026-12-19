@@ -180,6 +180,13 @@ pub struct ExecutionView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub retry_of: Option<String>,
+    /// The owner cleared it from the list at this time (`list.clear`, issue
+    /// 139), and nothing has happened in it since: a surface's list leaves it
+    /// out until he brings it back or it moves. Never set on a view that
+    /// needs you or works.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub cleared_at_ms: Option<u64>,
     pub attention: Attention,
 }
 
@@ -651,6 +658,7 @@ mod tests {
             wake_at_ms: None,
             dismissed: false,
             retry_of: None,
+            cleared_at_ms: None,
             attention: Attention {
                 level: Level::Idle,
                 label: String::new(),

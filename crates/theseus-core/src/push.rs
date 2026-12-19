@@ -30,6 +30,8 @@ mod last_line;
 mod short;
 mod work;
 
+#[cfg(test)]
+pub(crate) use board::cleared_at as board_cleared_at;
 use board::{parent_session, seed_inputs, Board};
 #[cfg(test)]
 use board::{seed, seed_from, seed_recent};
@@ -137,6 +139,7 @@ pub fn view(
             .min(),
         dismissed: e.dismissal().is_some(),
         retry_of: e.retry_of.clone(),
+        cleared_at_ms: None,
         attention: Attention {
             level: theseus_protocol::Level::Idle,
             label: String::new(),

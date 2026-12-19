@@ -89,6 +89,7 @@ mod digest_promises;
 mod forecast;
 mod grants;
 mod judge_latency;
+mod list_clear;
 mod look;
 mod memory_read;
 mod money;
@@ -174,6 +175,8 @@ mod tests_ledger;
 mod tests_ledger_rows;
 #[cfg(test)]
 mod tests_ledger_verify;
+#[cfg(test)]
+mod tests_list_clear;
 #[cfg(test)]
 mod tests_lists;
 #[cfg(test)]

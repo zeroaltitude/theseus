@@ -208,6 +208,8 @@ ledger_kinds! {
     LedgerChainStarted = "ledger.chain_started",
     LedgerHistoryPinned = "ledger.history_pinned",
     LedgerUnverified = "ledger.unverified",
+    ListCleared = "list.cleared",
+    ListUncleared = "list.uncleared",
     LoopCapReached = "loop.cap_reached",
     LoopEnded = "loop.ended",
     LoopStarted = "loop.started",

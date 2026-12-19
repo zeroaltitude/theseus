@@ -89,6 +89,8 @@ const ROWS: &[&str] = &[
     "synthesis.proposed",
     "index.rebuild",
     "judge.call",
+    // The owner's clears (issue 139): the execution board's, read in the same pass.
+    "list.",
 ];
 
 /// Whether a ledger record's payload is a row the work board reads. The kind

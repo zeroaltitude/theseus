@@ -120,6 +120,7 @@ const NOT_WIRE: &[&str] = &[
     "initiative.rs Proactive", // the order of first messages, in the core
     "jsonrpc.rs Incoming",     // a message as read, before it is one of the wire's types
     "outbox.rs Receipt",       // a channel's receipt, as the outbox stores it
+    "list_clear.rs ClearMark", // a cleared row's stored mark, read by the core
     "own_command.rs Way",      // what a verb of the command line does, for the shell's answer
     "own_command.rs Entry",    // one row of that table
     "own_command.rs Answered", // the tool a shell look is answered with, in the core
@@ -190,7 +191,7 @@ fn the_cockpits_types_are_generated_from_the_rust_ones() {
         PlaceStatus, TelemetryStatus, KernelStatus, ChildrenStatus, GrantStatus,
         ExecutionInfo,
         BudgetInfo, ExecutionListResult, ExecutionListParams, ActionInfo, ActionListParams, ActionListResult,
-        ExecutionCancelParams, ExecutionCancelResult, ExecutionStopParams, ExecutionStopResult, ExecutionDismissParams, ExecutionDismissResult, TaskRetryParams, TaskRetryResult, task_pause::TaskPauseParams, task_pause::TaskPauseResult, task_not_this::TaskNotThisParams, task_not_this::TaskNotThisResult, ops::DataMark, ops::SessionProfileParams, ops::SessionProfileResult, ops::TaskRehomeParams, ops::TaskRehomeResult, ops::TaskRescheduleParams, ops::TaskRescheduleResult,
+        ExecutionCancelParams, ExecutionCancelResult, ExecutionStopParams, ExecutionStopResult, ExecutionDismissParams, ExecutionDismissResult, TaskRetryParams, TaskRetryResult, task_pause::TaskPauseParams, task_pause::TaskPauseResult, task_not_this::TaskNotThisParams, task_not_this::TaskNotThisResult, list_clear::ListClearParams, list_clear::ListClearResult, list_clear::ListUnclearResult, list_clear::ListRow, list_clear::ListRefusal, ops::DataMark, ops::SessionProfileParams, ops::SessionProfileResult, ops::TaskRehomeParams, ops::TaskRehomeResult, ops::TaskRescheduleParams, ops::TaskRescheduleResult,
         TaskInfo, TaskListParams, TaskListResult, tasks::TaskDetail, TaskCancelParams, TaskCancelResult, WakeInfo,
         WakeListParams, WakeListResult, WakeCancelParams, WakeCancelResult, wakes::WakeCreateParams, wakes::WakeEditResult, wakes::WakeSnoozeParams, wakes::WakePauseParams, wakes::WakeNameParams, wakes::WakeDoneResult, wakes::WakeAnswer, wakes::WakeNoticed, watches::WatchCheck, watches::WatchThen, watches::WatchCreateParams, watches::WatchInfo, watches::WatchCreateResult, watches::WatchListParams, watches::WatchListResult, TaskRef, SessionKind, task_start::TaskStartParams, task_start::TaskStartResult, task_start::ReportTo, task_start::Expect,
         SessionOpenParams, SessionInfo, SessionListResult, TurnSubmitParams, Attachment, sessions::SessionRetireParams, sessions::SessionReopenParams, money::ExecutionReopenParams, money::ExecutionReopenResult, money::ActionSettleParams, money::ActionSettleResult,

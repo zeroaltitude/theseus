@@ -104,6 +104,7 @@ fn exec(
         wake_at_ms: wake_at,
         dismissed: false,
         retry_of: None,
+        cleared_at_ms: None,
         attention: Attention {
             level: Level::Idle,
             label: String::new(),

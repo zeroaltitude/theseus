@@ -1,0 +1,314 @@
+//! `list.clear` and `list.unclear` (issue 139): the owner clears rows from the
+//! terminal UI's list, and brings them back. Nothing is erased or archived:
+//! the session, its history, recall, the ledger and `theseus history` are as
+//! they were.
+//!
+//! - **The mark** is a META record per execution, `list.cleared:<execution id>`
+//!   (`ClearMark`: when, and the WAL position of the execution's record it
+//!   covered), written with one `list.cleared` row (the count and the ids, never
+//!   a title or a word of text), in one frame. No stored record gains a field,
+//!   so the store's format is unchanged: a build before this one never asks
+//!   for the keys and lists every row.
+//! - **It holds until something happens.** Any later record of the execution
+//!   (a message's turn, a wake that fires, a question, a task started under it)
+//!   is past the mark's position, and the push's view stops saying
+//!   `cleared_at_ms`; nothing is written for it. A view that needs the owner or
+//!   works never says it.
+//! - **Refusals are the daemon's**, in words: a task that is not done (done is
+//!   complete, cancelled, or a failure the owner dismissed), and any row that
+//!   works, waits on the owner, waits on a call or a task, has a wake or a
+//!   routine scheduled, or has a task under it not done.
+//! - Both are the owner's, judged as `execution.dismiss` is (`Act::Session`:
+//!   the owner, from a private place), and refused by the CLI's client inside
+//!   a job (`client::OPERATORS`).
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use serde_json::{json, Value};
+use theseus_kernel::{ExecState, Execution, SessionKind, Wake};
+use theseus_protocol::list_clear::{
+    ClearMark, ListClearParams, ListClearResult, ListRefusal, ListRow, ListUnclearResult,
+    CLEARED_PREFIX,
+};
+use theseus_protocol::{error_code, method, LedgerKind};
+use theseus_store::{kinds, NewRecord};
+
+use super::confirms::Act;
+use super::server::{route, Conn, RpcFailure};
+use super::Core;
+use crate::approval::{Answerer, Refusal};
+use crate::ledger::LedgerRow;
+use crate::session::SessionRecord;
+
+/// The methods routed here.
+pub(super) const OWN: [&str; 2] = [method::LIST_CLEAR, method::LIST_UNCLEAR];
+
+/// A row as asked for, found: the id it was asked by, its execution and the
+/// position of that execution's record.
+struct Found {
+    asked: String,
+    pos: u64,
+    e: Execution,
+}
+
+impl Core {
+    pub(super) fn rpc_list_clear(
+        self: &Arc<Self>,
+        m: &str,
+        params: Value,
+        conn: Conn<'_>,
+    ) -> Result<Value, RpcFailure> {
+        let who = conn.answerer(None, None);
+        match m {
+            method::LIST_CLEAR => route(params, |p| self.clear_rows(&p, &who).map_err(failure)),
+            _ => route(params, |p| self.unclear_rows(&p, &who).map_err(failure)),
+        }
+    }
+
+    /// The owner clears the rows `p` names from the list: those that may be,
+    /// in one frame; the rest refused with why.
+    pub fn clear_rows(
+        &self,
+        p: &ListClearParams,
+        who: &Answerer,
+    ) -> anyhow::Result<ListClearResult> {
+        let what = format!("Clearing {} rows from the list", p.len());
+        self.judge_act(
+            who,
+            Act::Session {
+                method: method::LIST_CLEAR,
+                what: &what,
+            },
+        )?;
+        let (found, mut refused) = self.find_rows(p)?;
+        let asks = self.questions_by_execution()?;
+        let now = self.kernel.now_ms();
+        let mut out = ListClearResult {
+            at_ms: now,
+            ..Default::default()
+        };
+        let mut records = Vec::new();
+        for f in found {
+            if let Some(why) =
+                self.why_not_cleared(&f.e, asks.get(&f.e.id).copied().unwrap_or(0))?
+            {
+                refused.push(ListRefusal { id: f.asked, why });
+                continue;
+            }
+            let key = format!("{CLEARED_PREFIX}{}", f.e.id);
+            let held = self
+                .store
+                .get_meta::<ClearMark>(&key)?
+                .is_some_and(|m| m.holds(f.pos));
+            if !held {
+                let mark = ClearMark {
+                    at_ms: now,
+                    upto: f.pos,
+                };
+                records.push(NewRecord::json(kinds::META, Some(&key), &mark)?);
+            }
+            out.cleared.push(ListRow {
+                session_id: f.e.session_id,
+                execution_id: f.e.id,
+            });
+        }
+        if !records.is_empty() {
+            let ids: Vec<&str> = out
+                .cleared
+                .iter()
+                .map(|r| r.execution_id.as_str())
+                .collect();
+            let sessions: Vec<&str> = out.cleared.iter().map(|r| r.session_id.as_str()).collect();
+            records.push(row(
+                LedgerKind::ListCleared,
+                json!({"count": ids.len(), "executions": ids, "sessions": sessions,
+                       "refused": refused.len()}),
+            )?);
+            self.store.append(&records)?;
+        }
+        out.refused = refused;
+        Ok(out)
+    }
+
+    /// The owner brings the rows `p` names back into the list: their marks
+    /// end, in one frame.
+    pub fn unclear_rows(
+        &self,
+        p: &ListClearParams,
+        who: &Answerer,
+    ) -> anyhow::Result<ListUnclearResult> {
+        let what = format!("Bringing {} rows back into the list", p.len());
+        self.judge_act(
+            who,
+            Act::Session {
+                method: method::LIST_UNCLEAR,
+                what: &what,
+            },
+        )?;
+        let (found, refused) = self.find_rows(p)?;
+        let mut out = ListUnclearResult {
+            not_cleared: refused.into_iter().map(|r| r.id).collect(),
+            ..Default::default()
+        };
+        let mut records = Vec::new();
+        for f in found {
+            let key = format!("{CLEARED_PREFIX}{}", f.e.id);
+            let Some(mark) = self.store.get_meta::<ClearMark>(&key)? else {
+                out.not_cleared.push(f.asked);
+                continue;
+            };
+            records.push(NewRecord::delete_meta(&key));
+            if mark.holds(f.pos) {
+                out.restored.push(ListRow {
+                    session_id: f.e.session_id,
+                    execution_id: f.e.id,
+                });
+            } else {
+                out.not_cleared.push(f.asked);
+            }
+        }
+        if !records.is_empty() {
+            let ids: Vec<&str> = out
+                .restored
+                .iter()
+                .map(|r| r.execution_id.as_str())
+                .collect();
+            let sessions: Vec<&str> = out.restored.iter().map(|r| r.session_id.as_str()).collect();
+            records.push(row(
+                LedgerKind::ListUncleared,
+                json!({"count": ids.len(), "executions": ids, "sessions": sessions}),
+            )?);
+            self.store.append(&records)?;
+        }
+        Ok(out)
+    }
+
+    /// Each row `p` names, by session or by execution, with its execution
+    /// and that record's position; an id that names nothing is refused.
+    fn find_rows(&self, p: &ListClearParams) -> anyhow::Result<(Vec<Found>, Vec<ListRefusal>)> {
+        let (mut found, mut refused) = (Vec::new(), Vec::new());
+        let mut seen = std::collections::HashSet::new();
+        let by_session = p.sessions.iter().map(|s| (s, true));
+        let by_execution = p.executions.iter().map(|s| (s, false));
+        for (id, session) in by_session.chain(by_execution) {
+            let exec = if session {
+                self.store
+                    .get_session::<SessionRecord>(id)?
+                    .and_then(|r| r.execution_id)
+            } else {
+                Some(id.clone())
+            };
+            let at = match exec.as_deref() {
+                Some(e) => self.kernel.execution_at(e)?,
+                None => None,
+            };
+            match at {
+                Some((pos, e)) if seen.insert(e.id.clone()) => found.push(Found {
+                    asked: id.clone(),
+                    pos,
+                    e,
+                }),
+                Some(_) => {}
+                None => refused.push(ListRefusal {
+                    id: id.clone(),
+                    why: format!("no session or execution {id} to clear"),
+                }),
+            }
+        }
+        Ok((found, refused))
+    }
+
+    /// How many questions wait on the owner, by execution.
+    fn questions_by_execution(&self) -> anyhow::Result<HashMap<String, usize>> {
+        let mut n = HashMap::new();
+        for a in self.kernel.pending_confirms()? {
+            *n.entry(a.execution_id).or_default() += 1;
+        }
+        Ok(n)
+    }
+
+    /// Why `e` may not leave the list, in words; none when it may.
+    pub(super) fn why_not_cleared(
+        &self,
+        e: &Execution,
+        questions: usize,
+    ) -> anyhow::Result<Option<String>> {
+        if let Some(why) = state_refusal(e) {
+            return Ok(Some(why));
+        }
+        if questions > 0 {
+            return Ok(Some(format!(
+                "it waits on you: {questions} question{}",
+                if questions == 1 { "" } else { "s" }
+            )));
+        }
+        if !e.outstanding.is_empty() {
+            return Ok(Some("a call it made is still running".into()));
+        }
+        if let Some(w) = e.wakes.iter().min_by_key(|w| w.due_at_ms) {
+            let what = match (w.is_routine(), w.paused_at_ms.is_some()) {
+                (true, true) => "a routine, paused".to_string(),
+                (true, false) => format!("a routine, next at {}", crate::push::hm(w.due_at_ms)),
+                (false, _) => format!("a wake at {}", crate::push::hm(w.due_at_ms)),
+            };
+            return Ok(Some(format!("it has something scheduled: {what}")));
+        }
+        let open = self
+            .kernel
+            .tasks(Some(e.id.as_str()))?
+            .iter()
+            .filter(|t| !t.state.is_terminal())
+            .count();
+        if open > 0 {
+            return Ok(Some(format!(
+                "{open} of its tasks {} not done",
+                if open == 1 { "is" } else { "are" }
+            )));
+        }
+        Ok(None)
+    }
+}
+
+/// What `e`'s own state says against clearing it, in words.
+fn state_refusal(e: &Execution) -> Option<String> {
+    let task = e.kind == SessionKind::Task;
+    if e.state.is_failure() && e.dismissal().is_none() {
+        return Some("it failed and still asks for you: dismiss it first".into());
+    }
+    match e.state {
+        ExecState::Queued | ExecState::Running => Some("it is working".into()),
+        ExecState::Waiting if task => Some("the task is not done: it is waiting".into()),
+        ExecState::Waiting => match &e.wake {
+            None | Some(Wake::Input) => None,
+            Some(Wake::Confirm { .. } | Wake::Budget { .. }) => Some("it waits on you".into()),
+            Some(Wake::Actions { .. }) => Some("it waits on a call it made".into()),
+            Some(Wake::Execution { .. }) => Some("it waits on a task".into()),
+            Some(Wake::DueAt { at_ms }) => Some(format!(
+                "it has something scheduled: it goes on at {}",
+                crate::push::hm(*at_ms)
+            )),
+        },
+        _ => None,
+    }
+}
+
+/// A row of the owner's clears: counts and ids, never words.
+fn row(kind: LedgerKind, data: Value) -> anyhow::Result<NewRecord> {
+    NewRecord::json(kinds::LEDGER, None, &LedgerRow::new(kind, None, None, data))
+}
+
+/// A refusal of the owner's act stays one; any other error is the params'.
+fn failure(e: anyhow::Error) -> RpcFailure {
+    match e.downcast::<Refusal>() {
+        Ok(r) => RpcFailure {
+            code: error_code::REFUSED,
+            message: format!(
+                "from {} through {}: {}. The list is as it was.",
+                r.who, r.via, r.why
+            ),
+            data: json!({"who": r.who, "via": r.via, "why": r.why}),
+        },
+        Err(e) => RpcFailure::invalid(e),
+    }
+}

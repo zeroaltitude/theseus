@@ -73,6 +73,7 @@ pub mod later;
 pub mod learning;
 mod ledger;
 mod ledger_verify;
+pub mod list_clear;
 pub mod lsp;
 pub mod mcp;
 pub mod mcp_server;

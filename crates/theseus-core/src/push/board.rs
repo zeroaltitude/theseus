@@ -7,7 +7,8 @@
 use std::collections::HashMap;
 
 use theseus_kernel::{Action, Execution, BUDGET_TOOL, PROVIDER_TOOL};
-use theseus_protocol::{attention, ExecutionView, GateDecision, PendingConfirm};
+use theseus_protocol::list_clear::{ClearMark, CLEARED_PREFIX};
+use theseus_protocol::{attention, ExecutionView, GateDecision, Level, PendingConfirm};
 use theseus_store::{kinds, Store as _};
 
 use super::{hm, pending_of, view, Frame};
@@ -57,6 +58,42 @@ pub(super) struct Board {
     pub(super) questions: u64,
     /// The short line's facts, moved with each view (theseus-8kn12).
     pub(super) short: super::short::Short,
+    /// The rows the owner cleared from the list (issue 139), by execution:
+    /// read from their META records at the seed, and moved by the
+    /// `list.cleared` and `list.uncleared` rows.
+    pub(super) marks: HashMap<String, ClearMark>,
+}
+
+/// When the owner cleared `v` from the list, while the mark holds (issue 139):
+/// its execution's record is still the one the mark covered, and it neither
+/// needs you nor works. Any later record of the execution is new activity.
+pub(crate) fn cleared_at(
+    marks: &HashMap<String, ClearMark>,
+    exec_pos: u64,
+    v: &ExecutionView,
+) -> Option<u64> {
+    let m = marks.get(&v.execution_id)?;
+    let quiet = matches!(v.attention.level, Level::Idle | Level::Ready);
+    (quiet && m.holds(exec_pos)).then_some(m.at_ms)
+}
+
+/// Every mark the store holds, by execution (one META prefix read, at the
+/// seed). A store that cannot be read leaves none: a row shows, never hides.
+fn read_marks(core: &Core) -> HashMap<String, ClearMark> {
+    let read = core
+        .store
+        .inner()
+        .latest_with_prefix(kinds::META, CLEARED_PREFIX);
+    let Ok(records) = read else {
+        return HashMap::new();
+    };
+    records
+        .iter()
+        .filter_map(|r| {
+            let id = r.key.as_deref()?.strip_prefix(CLEARED_PREFIX)?;
+            Some((id.to_string(), r.decode::<ClearMark>().ok()?))
+        })
+        .collect()
 }
 
 /// The seed (theseus-id8d): the actions not settled, then the executions
@@ -109,7 +146,10 @@ fn seed_refs(
     execs: &[(u64, Execution)],
     actions: &[(u64, Action)],
 ) -> anyhow::Result<Board> {
-    let mut b = Board::default();
+    let mut b = Board {
+        marks: read_marks(core),
+        ..Board::default()
+    };
     let session_of: HashMap<&str, &str> = execs
         .iter()
         .map(|(_, e)| (e.id.as_str(), e.session_id.as_str()))
@@ -161,6 +201,7 @@ fn seed_refs(
         );
         v.outstanding = tool_calls(e, &mut entry.models);
         v.attention = attention(&v, &hm);
+        v.cleared_at_ms = cleared_at(&b.marks, entry.exec_pos, &v);
         b.by_session.insert(e.session_id.clone(), e.id.clone());
         entry.view = Some(v);
     }
@@ -195,6 +236,7 @@ impl Board {
         let mut v = view(e, entry.pending.clone(), parent, pos, e.updated_at_ms);
         v.outstanding = tool_calls(e, &mut entry.models);
         v.attention = attention(&v, &hm);
+        v.cleared_at_ms = cleared_at(&self.marks, pos, &v);
         self.short.change(None, Some(&v));
         entry.view = Some(v.clone());
         self.views += 1;
@@ -220,6 +262,7 @@ impl Board {
         let mut why: HashMap<String, String> = HashMap::new();
         let mut asks: Vec<Action> = Vec::new();
         let mut actions: Vec<Action> = Vec::new();
+        let mut marked: Vec<String> = Vec::new();
         for (kind, pos, payload) in &f.records {
             match *kind {
                 kinds::EXECUTION => {
@@ -264,6 +307,12 @@ impl Board {
                         if let (Some(id), Some(w)) = (id, row.data["why"].as_str()) {
                             why.insert(id.to_string(), w.to_string());
                         }
+                    }
+                    // The owner cleared rows from the list, or brought them
+                    // back (issue 139): each named view is sent again.
+                    for id in self.marked(core, &row) {
+                        touch(&mut touched, &id);
+                        marked.push(id);
                     }
                 }
                 _ => {}
@@ -358,7 +407,10 @@ impl Board {
                     let mut v = old.clone();
                     v.pending = entry.pending.clone();
                     v.position = f.position;
-                    v.at_ms = f.at_ms;
+                    // A clear is no activity: the view keeps its time.
+                    if !(marked.contains(&id) && v.pending == old.pending) {
+                        v.at_ms = f.at_ms;
+                    }
                     v
                 }
                 // A question of an execution not seen yet: kept for its record.
@@ -368,6 +420,7 @@ impl Board {
                 new.why = None;
             }
             new.attention = attention(&new, &hm);
+            new.cleared_at_ms = cleared_at(&self.marks, entry.exec_pos, &new);
             match &entry.view {
                 Some(old) if same(old, &new) => continue,
                 Some(old) => {
@@ -385,6 +438,39 @@ impl Board {
             out.push(new);
         }
         out
+    }
+}
+
+impl Board {
+    /// The executions a `list.cleared` or `list.uncleared` row names, with
+    /// the board's marks moved to match (issue 139): a clear's marks are read
+    /// from the store, which committed them in the same frame; nothing for
+    /// any other row.
+    fn marked(&mut self, core: &Core, row: &LedgerRow) -> Vec<String> {
+        let cleared = match row.kind.as_str() {
+            "list.cleared" => true,
+            "list.uncleared" => false,
+            _ => return Vec::new(),
+        };
+        let ids: Vec<String> = row.data["executions"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .filter_map(|x| x.as_str().map(String::from))
+                    .collect()
+            })
+            .unwrap_or_default();
+        for id in &ids {
+            let key = format!("{CLEARED_PREFIX}{id}");
+            match cleared
+                .then(|| core.store.get_meta::<ClearMark>(&key).ok().flatten())
+                .flatten()
+            {
+                Some(m) => self.marks.insert(id.clone(), m),
+                None => self.marks.remove(id),
+            };
+        }
+        ids
     }
 }
 
@@ -422,6 +508,7 @@ pub(super) fn same(a: &ExecutionView, b: &ExecutionView) -> bool {
         && a.why == b.why
         && a.dismissed == b.dismissed
         && a.retry_of == b.retry_of
+        && a.cleared_at_ms == b.cleared_at_ms
 }
 
 /// The frame's nodes, read from the store by position: only for a new

@@ -268,6 +268,7 @@ fn execution(state: &str, wake: Option<WaitingOn>) -> ExecutionView {
         wake_at_ms: None,
         dismissed: false,
         retry_of: None,
+        cleared_at_ms: None,
         attention: Attention {
             level: Level::Working,
             label: String::new(),

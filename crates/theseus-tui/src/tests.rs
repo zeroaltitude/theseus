@@ -347,6 +347,7 @@ pub fn view(
         wake_at_ms: None,
         dismissed: false,
         retry_of: None,
+        cleared_at_ms: None,
         attention: Attention {
             level: Level::Idle,
             label: String::new(),

@@ -42,6 +42,8 @@ pub mod method {
         EXECUTION_LIST = "execution.list", EXECUTION_CANCEL = "execution.cancel",
         /// `/stop` (W1): halt a conversation's work, and keep the conversation; a failure dismissed, a failed task retried (theseus-7zgsm).
         EXECUTION_STOP = "execution.stop", EXECUTION_DISMISS = "execution.dismiss", TASK_RETRY = "task.retry",
+        /// The owner clears rows from the terminal UI's list, and brings them back (issue 139, `list_clear`).
+        LIST_CLEAR = "list.clear", LIST_UNCLEAR = "list.unclear",
         ACTION_LIST = "action.list",
         ACTION_CONFIRM = "action.confirm",
         /// Every question waiting for the operator, across sessions.

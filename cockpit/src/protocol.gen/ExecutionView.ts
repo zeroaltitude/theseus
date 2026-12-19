@@ -76,4 +76,11 @@ dismissed?: boolean,
 /**
  * The failed task this one retries (`task.retry`), by execution id.
  */
-retry_of?: string, attention: Attention, };
+retry_of?: string, 
+/**
+ * The owner cleared it from the list at this time (`list.clear`, issue
+ * 139), and nothing has happened in it since: a surface's list leaves it
+ * out until he brings it back or it moves. Never set on a view that
+ * needs you or works.
+ */
+cleared_at_ms?: number, attention: Attention, };

@@ -266,6 +266,9 @@ mod tests {
         method::EXECUTION_STOP,
         method::EXECUTION_DISMISS,
         method::TASK_RETRY,
+        // The owner clears rows from the terminal UI's list (issue 139): his, never an MCP client's.
+        method::LIST_CLEAR,
+        method::LIST_UNCLEAR,
         method::ACTION_LIST,
         method::CONFIRM_LIST,
         method::SESSION_WATCH,
