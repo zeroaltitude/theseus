@@ -148,8 +148,9 @@ pub(super) fn pick(path: &Path, syms: &[Sym], n: &Named) -> Result<Sym, String> 
 }
 
 impl Board {
-    /// The symbol `n` names: its file's server (started when it is not up), its symbols, the
-    /// one named, widened, with the file's lines as they are now.
+    /// The symbol `n` names: its file's server (started when it is not up, but never cold in
+    /// the calling self session's own tree: `self_tree`), its symbols, the one named, widened,
+    /// with the file's lines as they are now.
     pub(super) async fn locate_named(
         self: &Arc<Self>,
         ctx: &ToolCtx,
@@ -157,7 +158,7 @@ impl Board {
     ) -> Result<(PathBuf, Located, Arc<Live>), String> {
         let path = ctx.resolve(&n.path);
         let (spec, root) = self.server_for(&path)?;
-        let live = self.live(&spec, &root).await?;
+        let live = self.live_for_code(ctx, &spec, &root, &path).await?;
         let syms = self.symbols_in(&live, &path).await?;
         let sym = pick(&path, &syms, n)?;
         let lines = symbol::lines_now(&path).await?;

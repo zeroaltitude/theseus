@@ -46,6 +46,7 @@ mod meta;
 mod refs_group;
 mod rename;
 mod resolve;
+mod self_tree;
 mod symbol;
 mod tools;
 mod txn;
@@ -441,6 +442,8 @@ pub struct Board {
     pending: edits::Pendings,
     /// Each file's last edit block, which the next one is a delta against.
     diag_seen: delta::Seen,
+    /// The runtime its tools run in (`self_tree`), once the core is built.
+    rt: OnceLock<Weak<ToolRuntime>>,
     /// The daemon is stopping: nothing starts.
     stopping: AtomicBool,
     /// What the daemon's stop signalled, kept until the process ends, so no
@@ -498,6 +501,7 @@ impl Board {
             renames: rename::Shows::default(),
             pending: edits::Pendings::default(),
             diag_seen: delta::Seen::default(),
+            rt: OnceLock::new(),
             stopping: AtomicBool::new(false),
             stopped: Mutex::default(),
         })

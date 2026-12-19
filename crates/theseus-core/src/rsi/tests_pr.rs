@@ -1295,6 +1295,35 @@ mod own_tree_edits {
         assert!(file.exists());
     }
 
+    /// A self task's first `code.read` and `code.replace` in its own tree start no language
+    /// server, as its edits start none (review r1, finding 1: both started one, cold, before
+    /// the edit hook looked). Under the template's postures each call runs and is refused with
+    /// a sentence that says what to use; nothing is written.
+    #[tokio::test]
+    async fn a_self_tasks_code_tools_in_its_own_tree_start_no_server() {
+        let (r, spawner) = held_with(|_| {});
+        let (sid, file, _) = task(&r, "sails");
+        let said = r
+            .turn(&sid, "code_read", json!({"path": file, "symbol": "wind"}))
+            .await;
+        assert_eq!(asked(&r, &sid), None, "{said}");
+        assert!(
+            said.contains("own tree, where no language server is started")
+                && said.contains("fs_read"),
+            "{said}"
+        );
+        let replace =
+            json!({"path": file, "symbol": "wind", "new_text": "pub fn wind() -> u8 { 2 }"});
+        let said = r.turn(&sid, "code_replace", replace).await;
+        assert!(
+            said.contains("own tree, where no language server is started")
+                && said.contains("Nothing was read or written"),
+            "{said}"
+        );
+        assert_eq!(spawner.count(), 0, "no server started");
+        assert!(!changed(&file), "nothing written");
+    }
+
     #[tokio::test]
     async fn explain_names_the_self_tree_rule() {
         let (r, _) = held_with(|_| {});

@@ -264,7 +264,8 @@ impl Tool for CodeReplace {
             let sites = a.sites().map_err(ToolFailure::new)?;
             let path = ctx.resolve(&a.path);
             let (spec, root) = board.server_for(&path)?;
-            let live = board.live(&spec, &root).await?;
+            // Never a cold start in the calling self session's own tree (`self_tree`).
+            let live = board.live_for_code(&ctx, &spec, &root, &path).await?;
             let syms = board.symbols_in(&live, &path).await?;
             let found = found(&path, &syms, sites).await?;
             write(&ctx, &path, &found).await.map(|o| (o, None))

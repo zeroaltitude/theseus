@@ -1107,6 +1107,7 @@ impl Core {
         core.mcp.attach(Arc::downgrade(&core));
         if let Some(lsp) = &core.tools.lsp {
             lsp.set_ledger(rows);
+            lsp.attach_runtime(Arc::downgrade(&core.tools));
         }
         core.tools.extend.attach(&core.mcp);
         core.tools.extend.attach_core(Arc::downgrade(&core));

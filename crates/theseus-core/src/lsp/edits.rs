@@ -187,7 +187,7 @@ const SELF_TREE: &str = "self tree";
 /// network): less than what the tree's builds get, so the exclusion stays
 /// until a server can be started in the builder's L1 view. `own` is
 /// canonical, and so is `path` here, so a link out of the tree is not in it.
-fn in_tree(own: Option<&Path>, path: &Path) -> bool {
+pub(super) fn in_tree(own: Option<&Path>, path: &Path) -> bool {
     own.is_some_and(|t| theseus_tools::paths::canonical_best_effort(path).starts_with(t))
 }
 
@@ -407,7 +407,7 @@ impl Board {
     }
 
     /// The server up for `key`, if one is.
-    fn up_for(&self, key: &Key) -> Option<Arc<Live>> {
+    pub(super) fn up_for(&self, key: &Key) -> Option<Arc<Live>> {
         lock(&self.up)
             .get(key)
             .filter(|l| l.client.closed().is_none())
