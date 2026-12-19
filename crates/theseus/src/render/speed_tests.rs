@@ -1,5 +1,5 @@
 //! The status line (`theseus ask`, with `--trace` or without) says how fast the model wrote (issue 133): the rate
-//! after the first token, beside the total and the first token it already says, past a few dozen tokens.
+//! while it wrote, beside the total and the first token it already says, from eight output tokens.
 
 use super::status_line;
 use theseus_protocol::{Decode, TurnSubmitResult};
@@ -26,6 +26,7 @@ fn the_status_line_says_the_rate_beside_the_total_and_the_first_token() {
         output_tokens: 1_900,
         decode_ms: 1_000,
         calls: 1,
+        written_tokens: Some(1_899),
     };
     let line = status_line(&result(Some(d)));
     assert!(
@@ -41,10 +42,12 @@ fn a_short_reply_or_no_figures_say_no_rate() {
         none.contains(" · 1190 ms (first token 190 ms) · session ses_a"),
         "{none}"
     );
+    // Under the cutoff of eight tokens (build 260).
     let short = Decode {
-        output_tokens: 12,
+        output_tokens: 7,
         decode_ms: 10,
         calls: 1,
+        written_tokens: Some(6),
     };
     assert_eq!(status_line(&result(Some(short))), none);
 }

@@ -317,6 +317,8 @@ pub enum Step {
     Nothing,
     /// The model's output: text, reasoning or a call began.
     Output,
+    /// More of a call's arguments: output for the writing window (issue 133, build 260), not a first token.
+    Piece,
     /// The far end reported a failure inside the stream.
     Failed(String),
 }
@@ -408,6 +410,9 @@ impl Stream {
                 }
                 if let Some(a) = f.and_then(|f| f.get("arguments")).and_then(Value::as_str) {
                     call.args.push_str(a);
+                    if step == Step::Nothing && !a.is_empty() {
+                        step = Step::Piece;
+                    }
                 }
                 if !call.told && !call.name.is_empty() {
                     call.told = true;
@@ -421,6 +426,16 @@ impl Stream {
             }
         }
         step
+    }
+
+    /// Whether the usage counts reasoning the stream never carried (issue 133, build 260): such tokens were written
+    /// before the first visible output, outside the writing window, so the call can carry no rate.
+    pub fn hid_reasoning(&self) -> bool {
+        let reasoning = (self.usage.as_ref())
+            .and_then(|u| u.pointer("/completion_tokens_details/reasoning_tokens"))
+            .and_then(Value::as_u64)
+            .unwrap_or(0);
+        reasoning > 0 && self.reasoning.is_empty()
     }
 
     /// The stored id of the call at `index`.

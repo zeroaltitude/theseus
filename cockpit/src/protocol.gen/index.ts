@@ -924,6 +924,7 @@ export type * from './WholeCall';
 export type * from './WholeReplay';
 export type * from './WholeSame';
 export type * from './Why';
+export type * from './Window';
 export type * from './Woke';
 export type * from './WorkAnswerParams';
 export type * from './WorkAnswerResult';

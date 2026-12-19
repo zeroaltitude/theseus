@@ -172,15 +172,20 @@ fn run(evs: &[Value]) -> (super::super::super::ModelResponse, chat::End, Vec<Str
     (out, whole, seen)
 }
 
-/// What a chunk is expected to be: output where it carries text, reasoning or a call's name.
+/// What a chunk is expected to be: output where it carries text, reasoning or a call's name; a piece where it carries
+/// only more of a call's arguments (build 260).
 fn s_step_kind(ev: &Value) -> chat::Step {
     let d = &ev["choices"][0]["delta"];
     let out = d["content"].as_str().is_some_and(|t| !t.is_empty())
         || d["reasoning"].as_str().is_some_and(|t| !t.is_empty())
         || d["tool_calls"][0]["function"]["name"].is_string();
-    match out {
-        true => chat::Step::Output,
-        false => chat::Step::Nothing,
+    let args = d["tool_calls"][0]["function"]["arguments"]
+        .as_str()
+        .is_some_and(|a| !a.is_empty());
+    match (out, args) {
+        (true, _) => chat::Step::Output,
+        (false, true) => chat::Step::Piece,
+        (false, false) => chat::Step::Nothing,
     }
 }
 

@@ -590,7 +590,7 @@ pub fn status_line(r: &TurnSubmitResult) -> String {
         r.first_token_ms
             .map(|t| format!(" (first token {t} ms)"))
             .unwrap_or_default()
-            // How fast the model wrote after its first token (issue 133), past a few dozen tokens.
+            // How fast the model wrote (issue 133), from eight output tokens and a stream that shows its writing.
             + &r.decode
                 .and_then(|d| d.rate_words())
                 .map(|w| format!(" · {w}"))

@@ -472,6 +472,12 @@ pub fn began(ev: &Value) -> bool {
     kind == "response.output_item.added" || kind.ends_with(".delta")
 }
 
+/// A piece of output (issue 133, build 260): any delta, of text, reasoning or a call's arguments. The call's writing
+/// window counts these (`provider/pace.rs`).
+pub fn is_delta(ev: &Value) -> bool {
+    (ev.get("type").and_then(Value::as_str)).is_some_and(|k| k.ends_with(".delta"))
+}
+
 /// One `data:` payload from the event stream, applied: the live deltas go to
 /// `on_delta` and the finished items come back as [`Step`].
 ///

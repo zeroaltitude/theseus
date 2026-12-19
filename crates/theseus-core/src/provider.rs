@@ -515,6 +515,10 @@ pub struct CallTiming {
     pub first_byte_ms: Option<u64>,
     pub first_token_ms: Option<u64>,
     pub total_ms: u64,
+    /// The call's writing window, as its stream showed it (issue 133, build 260; `provider/pace.rs`): what its rate
+    /// is made from. Absent when the model never began writing, and on a row from before it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window: Option<theseus_protocol::Window>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -599,14 +603,10 @@ pub fn thinking_of(blocks: &[Value]) -> String {
 }
 
 impl ModelResponse {
-    /// Adds this call to a turn's speed (issue 133), from its own usage and timing: its output tokens, the reasoning
-    /// included, and its time after its first token.
+    /// Adds this call to a turn's speed (issue 133), from its own usage and its stream's writing window: its output
+    /// tokens, the reasoning included, and the time its stream showed it writing them.
     pub fn add_decode(&self, d: &mut theseus_protocol::Decode) {
-        d.add_call(
-            self.usage.output_tokens,
-            self.timing.first_token_ms,
-            self.timing.total_ms,
-        );
+        d.add_call(self.usage.output_tokens, self.timing.window.as_ref());
     }
 
     pub fn tool_uses(&self) -> Vec<ToolUse> {
@@ -905,8 +905,11 @@ mod digest;
 pub use binding::Binding;
 pub mod one_tool;
 pub mod openai;
+pub mod pace;
 #[cfg(test)]
 mod tests_count;
+#[cfg(test)]
+mod tests_pace;
 #[cfg(test)]
 mod tests_stream_cause;
 #[cfg(test)]
@@ -1125,6 +1128,7 @@ impl Anthropic {
         let mut stream = resp.bytes_stream();
         let idle = Duration::from_secs(self.timeouts.stream_idle_secs);
         let mut saw_stop = false;
+        let mut pace = pace::Pace::default();
 
         'outer: loop {
             let now = Instant::now();
@@ -1155,6 +1159,7 @@ impl Anthropic {
                     .into());
                 }
             };
+            pace.read(Instant::now());
             lines.push(&chunk);
             while let Some(line) = lines.next_line() {
                 let Some(ev) = parse_sse_line(&line) else {
@@ -1165,15 +1170,18 @@ impl Anthropic {
                         out.timing.first_token_ms = Some(elapsed(started));
                     }
                 }
+                pace::anthropic(&mut pace, &ev);
                 match acc.apply(ev, &mut out, on_delta)? {
                     Flow::Continue => {}
                     Flow::Stop => {
                         saw_stop = true;
+                        pace.ended();
                         break 'outer;
                     }
                 }
             }
         }
+        out.timing.window = pace.window();
         let (content, invalid) = acc.finish();
         out.content = content;
         out.invalid_tool_inputs = invalid;
@@ -1817,6 +1825,7 @@ impl Provider for FakeProvider {
                     first_byte_ms: Some(1),
                     first_token_ms: Some(2),
                     total_ms: 3,
+                    window: Some(pace::FAKE),
                 },
                 ..Default::default()
             })

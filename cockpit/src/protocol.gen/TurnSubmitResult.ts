@@ -33,8 +33,9 @@ profile: string, usage: Usage, elapsed_ms: number,
  */
 first_token_ms: number | null, 
 /**
- * What the turn's provider calls wrote and how long each took after its first token (issue 133): a footer's
- * output rate (`speed_words`). Absent when no call had every figure, and from a daemon before it.
+ * What the turn's provider calls wrote and how long each took to write it, inside its stream's writing window
+ * (issue 133): a footer's output rate (`speed_words`). Absent when no call's stream could support a rate, and
+ * from a daemon before it.
  */
 decode?: Decode, 
 /**

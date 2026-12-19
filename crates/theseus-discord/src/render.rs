@@ -1318,7 +1318,8 @@ fn footer_in(r: &TurnSubmitResult, task: bool) -> String {
     // or the session's total with this reply's cost (theseus-c0bb).
     bits.extend(r.cost_words());
     bits.push(format!("{:.1} s", r.elapsed_ms as f64 / 1000.0));
-    // How fast the model wrote, beside the total (issue 133): `1,900 tok/s · first token 190 ms`, past a few dozen tokens.
+    // How fast the model wrote, beside the total (issue 133): `1,900 tok/s · first token 190 ms`; the first token alone
+    // when there is no rate (build 260).
     bits.extend(r.speed_words());
     if r.continuation {
         bits.push("continued".into());

@@ -348,12 +348,22 @@ impl OpenAi {
         let mut lines = SseLines::default();
         let mut stream = resp.bytes_stream();
         let mut invalid = std::collections::BTreeMap::new();
+        let mut pace = super::pace::Pace::default();
         while let Some(chunk) = self.next_chunk(&mut stream, started, deadline).await? {
+            pace.read(Instant::now());
             lines.push(&chunk);
             while let Some(line) = lines.next_line() {
                 let Some(ev) = data_of(&line) else { continue };
                 if out.timing.first_token_ms.is_none() && wire::began(&ev) {
                     out.timing.first_token_ms = Some(elapsed(started));
+                }
+                // The window (issue 133, build 260): it opens at the first item begun, the reasoning's included, and
+                // every delta is a piece.
+                if wire::began(&ev) {
+                    pace.began();
+                }
+                if wire::is_delta(&ev) {
+                    pace.piece();
                 }
                 match wire::step(&ev, &mut invalid, on_delta) {
                     wire::Step::Nothing => {}
@@ -366,6 +376,8 @@ impl OpenAi {
                     }
                     wire::Step::Done(response) => {
                         out.invalid_tool_inputs = invalid;
+                        pace.ended();
+                        out.timing.window = pace.window();
                         return Ok(Some(response));
                     }
                     // A failure reported inside a 200 stream is a stream
@@ -399,22 +411,29 @@ impl OpenAi {
         let mut lines = SseLines::default();
         let mut stream = resp.bytes_stream();
         let mut acc = chat::Stream::default();
+        let mut pace = super::pace::Pace::default();
         'stream: while let Some(chunk) = self.next_chunk(&mut stream, started, deadline).await? {
+            pace.read(Instant::now());
             lines.push(&chunk);
             while let Some(line) = lines.next_line() {
                 // The stream's own end (issue 133): the call's time stops here, not at the connection's close, which
                 // a server may hold open after it and which is no part of the model's writing.
                 if is_done(&line) {
+                    pace.ended();
                     break 'stream;
                 }
                 let Some(ev) = data_of(&line) else { continue };
                 match acc.step(&ev, on_delta) {
                     chat::Step::Nothing => {}
+                    // The window opens at the first piece of output (build 260): this host sends its headers before
+                    // the prompt is read, so nothing earlier marks the model's start.
                     chat::Step::Output => {
+                        pace.piece();
                         if out.timing.first_token_ms.is_none() {
                             out.timing.first_token_ms = Some(elapsed(started));
                         }
                     }
+                    chat::Step::Piece => pace.piece(),
                     chat::Step::Failed(message) => {
                         return Err(ProviderError::Stream {
                             kind: "response_failed".into(),
@@ -425,6 +444,10 @@ impl OpenAi {
                 }
             }
         }
+        if acc.hid_reasoning() {
+            pace.hid();
+        }
+        out.timing.window = pace.window();
         let end = acc.settle(&mut out);
         out.text = super::text_of(&out.content);
         out.timing.total_ms = elapsed(started);
