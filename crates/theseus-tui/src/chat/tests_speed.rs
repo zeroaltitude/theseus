@@ -1,5 +1,5 @@
 //! A turn's line says how fast the model wrote (issue 133): `1.2 s · 1,899 tok/s · first token 190 ms · Sonnet 5.5`
-//! from eight output tokens, and only its first token for a short reply (build 260).
+//! from eight output tokens (build 260), and nothing more for a short reply.
 
 use std::sync::Arc;
 
@@ -53,10 +53,5 @@ async fn a_long_turns_line_says_its_rate_and_a_short_ones_does_not() {
     r.shows("Answer 1.").await;
     let text = r.text();
     assert_eq!(text.matches("tok/s").count(), 1, "{text}");
-    assert_eq!(
-        text.matches("1.2 s · first token 190 ms · Sonnet 5.5")
-            .count(),
-        1,
-        "{text}"
-    );
+    assert_eq!(text.matches("1.2 s · Sonnet 5.5").count(), 1, "{text}");
 }

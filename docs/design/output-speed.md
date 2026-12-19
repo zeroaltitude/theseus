@@ -15,8 +15,11 @@ A reply says how fast its model wrote, beside the total time it already said:
 - **The cockpit**: a turn's header in a session's transcript (the session deck and the Operations page's join pane),
   and the ledger's `turn.ended` line.
 
-The first token is said whenever it is known (a 0 ms one too), with or without a rate: a "thanks" too short for a
-rate still says `0.4 s · first token 290 ms`.
+The CLI's status line and the cockpit say the first token whenever it is known (a 0 ms one too), with or without a
+rate. The Discord footer and the terminal UI say it beside the rate, which from build 260 nearly every reply has; for
+a reply with no rate (under 8 tokens, or a stream that cannot support one) they say the total alone, as before. To
+say the first token alone there too changes the Discord DM flow that the owner locked
+(`crates/theseus-discord/src/golden/dm_flow.txt`), so that change waits for his signed keel ack.
 
 ## The figure
 
