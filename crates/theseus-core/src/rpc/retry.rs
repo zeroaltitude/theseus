@@ -34,8 +34,15 @@ use crate::fact;
 use crate::node::{Body, Node, Origin};
 use crate::session::{SessionRecord, TaskOf};
 
-/// The methods routed here.
-pub(super) const OWN: [&str; 2] = [method::EXECUTION_DISMISS, method::TASK_RETRY];
+/// The methods routed here: these two, and the list's clears (issue 139,
+/// `list_clear.rs`), the owner's other tidy of what needs no one, routed on
+/// from here so the dispatch stays within its size.
+pub(super) const OWN: [&str; 4] = [
+    method::EXECUTION_DISMISS,
+    method::TASK_RETRY,
+    method::LIST_CLEAR,
+    method::LIST_UNCLEAR,
+];
 
 impl Core {
     pub(super) fn rpc_retry(
@@ -46,6 +53,7 @@ impl Core {
     ) -> Result<Value, RpcFailure> {
         match m {
             method::EXECUTION_DISMISS => route(params, |p| self.execution_dismiss(p, conn)),
+            method::LIST_CLEAR | method::LIST_UNCLEAR => self.rpc_list_clear(m, params, conn),
             _ => route(params, |p| self.task_retry(p, conn)),
         }
     }

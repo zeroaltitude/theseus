@@ -103,8 +103,8 @@ impl App {
             return Vec::new();
         }
         let params = match v.kind {
-            SessionKind::Task => rows(vec![], vec![v.execution_id.clone()]),
-            SessionKind::Conversation => rows(vec![v.session_id.clone()], vec![]),
+            SessionKind::Task => rows(vec![], vec![v.execution_id]),
+            SessionKind::Conversation => rows(vec![v.session_id], vec![]),
         };
         vec![call(method::LIST_CLEAR, params, Purpose::Clear(name))]
     }
@@ -125,7 +125,7 @@ impl App {
             return Vec::new();
         };
         let name = self.board.name(&v.session_id);
-        let params = rows(vec![v.session_id.clone()], vec![]);
+        let params = rows(vec![v.session_id], vec![]);
         vec![call(method::LIST_UNCLEAR, params, Purpose::Unclear(name))]
     }
 

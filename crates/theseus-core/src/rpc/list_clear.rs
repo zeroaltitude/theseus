@@ -18,6 +18,7 @@
 //!   complete, cancelled, or a failure the owner dismissed), and any row that
 //!   works, waits on the owner, waits on a call or a task, has a wake or a
 //!   routine scheduled, or has a task under it not done.
+//! - Routed on from `retry.rs` (its `OWN`), which keeps the dispatch's size.
 //! - Both are the owner's, judged as `execution.dismiss` is (`Act::Session`:
 //!   the owner, from a private place), and refused by the CLI's client inside
 //!   a job (`client::OPERATORS`).
@@ -40,9 +41,6 @@ use super::Core;
 use crate::approval::{Answerer, Refusal};
 use crate::ledger::LedgerRow;
 use crate::session::SessionRecord;
-
-/// The methods routed here.
-pub(super) const OWN: [&str; 2] = [method::LIST_CLEAR, method::LIST_UNCLEAR];
 
 /// A row as asked for, found: the id it was asked by, its execution and the
 /// position of that execution's record.
