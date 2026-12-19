@@ -20,8 +20,8 @@ use super::family;
 pub const DESCRIBE: &str = "tools.describe";
 pub const WIRE: &str = "tools_describe";
 
-/// How deep a parameter's own fields are listed.
-const DEPTH: usize = 3;
+/// How deep what is inside a parameter is listed.
+const DEPTH: usize = 6;
 
 pub struct DescribeTool;
 
@@ -74,11 +74,25 @@ fn name_of(input: &Value) -> Result<String, String> {
         .ok_or_else(|| "give a name: a tool's (gmail_send) or a group's (mail)".to_string())
 }
 
-/// The answer to a `tools_describe` over `catalog`, the place's full definitions.
-pub fn run(input: &Value, catalog: &[Value]) -> Result<ToolOutput, ToolFailure> {
+/// The answer to a `tools_describe` over `catalog`, the place's full definitions; `wire_of` gives a tool name's
+/// wire name where the catalog knows it (an MCP tool's, whose wire name is not its name with its dots replaced).
+pub fn run(
+    input: &Value,
+    catalog: &[Value],
+    wire_of: impl Fn(&str) -> Option<String>,
+) -> Result<ToolOutput, ToolFailure> {
     let name = name_of(input).map_err(ToolFailure::new)?;
+    if crate::chat_acts::conditional(&name) || crate::chat_acts::is_chat_act_wire(&name) {
+        return Ok(ToolOutput {
+            text: format!(
+                "{name} is offered only where it applies, and then in full: its description in your tools is the whole of it."
+            ),
+            meta: Value::Null,
+        });
+    }
+    let wire = wire_of(&name);
     Ok(ToolOutput {
-        text: answer(&name, catalog),
+        text: answer(wire.as_deref().unwrap_or(&name), catalog),
         meta: Value::Null,
     })
 }
@@ -135,7 +149,9 @@ fn wire_form(name: &str) -> String {
 }
 
 /// One tool: its name, its whole description, and each parameter with its type, whether it is
-/// required, its choices and its own description; an object's fields under it.
+/// required, its choices and its own description; what is inside a parameter (an object's fields, an
+/// array's items, each choice of a `oneOf`/`anyOf`, an object's other keys) under it, with its own
+/// descriptions, to [`DEPTH`] levels. Nothing a schema says in prose is left out above that depth.
 pub fn tool_text(d: &Value) -> String {
     let mut out = format!(
         "## {}\n{}\n",
@@ -143,46 +159,87 @@ pub fn tool_text(d: &Value) -> String {
         d["description"].as_str().unwrap_or_default().trim()
     );
     let schema = &d["input_schema"];
-    if schema["properties"]
-        .as_object()
-        .is_some_and(|p| !p.is_empty())
-    {
-        out.push_str("Parameters:\n");
-        params(&mut out, schema, 0);
-    } else {
-        out.push_str("Parameters: none.\n");
+    let mut body = String::new();
+    inner(&mut body, schema, 0);
+    match body.is_empty() {
+        true => out.push_str("Parameters: none.\n"),
+        false => {
+            out.push_str("Parameters:\n");
+            out.push_str(&body);
+        }
     }
     out
 }
 
-fn params(out: &mut String, schema: &Value, depth: usize) {
-    let Some(props) = schema["properties"].as_object() else {
+/// One line: `- label (kind[, required]): description`.
+fn line(out: &mut String, depth: usize, label: &str, p: &Value, required: bool) {
+    let mut kind = kind_of(p);
+    if required {
+        kind.push_str(", required");
+    }
+    let _ = write!(out, "{}- {label} ({kind})", "  ".repeat(depth));
+    match p["description"].as_str().map(str::trim) {
+        Some(text) if !text.is_empty() => {
+            let _ = writeln!(out, ": {text}");
+        }
+        _ => out.push('\n'),
+    }
+}
+
+/// What is inside `schema`, one level down from `depth`.
+fn inner(out: &mut String, schema: &Value, depth: usize) {
+    if depth >= DEPTH {
         return;
-    };
+    }
     let required: Vec<&str> = schema["required"]
         .as_array()
         .map(|r| r.iter().filter_map(Value::as_str).collect())
         .unwrap_or_default();
-    let pad = "  ".repeat(depth);
-    for (name, p) in props {
-        let mut kind = kind_of(p);
-        if required.contains(&name.as_str()) {
-            kind.push_str(", required");
+    if let Some(props) = schema["properties"].as_object() {
+        for (name, p) in props {
+            line(out, depth, name, p, required.contains(&name.as_str()));
+            inner(out, p, depth + 1);
         }
-        let _ = write!(out, "{pad}- {name} ({kind})");
-        match p["description"].as_str().map(str::trim) {
-            Some(text) if !text.is_empty() => {
-                let _ = writeln!(out, ": {text}");
+    }
+    let items = &schema["items"];
+    if items.is_object() && (has_prose(items) || items["properties"].is_object()) {
+        line(out, depth, "each item", items, false);
+        inner(out, items, depth + 1);
+    }
+    for key in ["oneOf", "anyOf", "allOf"] {
+        for (i, b) in schema[key].as_array().into_iter().flatten().enumerate() {
+            if has_prose(b) || b["properties"].is_object() {
+                line(
+                    out,
+                    depth,
+                    &format!("{} {}", choice_word(key), i + 1),
+                    b,
+                    false,
+                );
+                inner(out, b, depth + 1);
             }
-            _ => out.push('\n'),
         }
-        if depth + 1 < DEPTH {
-            let inner = match p["type"].as_str() {
-                Some("array") => &p["items"],
-                _ => p,
-            };
-            params(out, inner, depth + 1);
-        }
+    }
+    let other = &schema["additionalProperties"];
+    if other.is_object() && (has_prose(other) || other["properties"].is_object()) {
+        line(out, depth, "any other key", other, false);
+        inner(out, other, depth + 1);
+    }
+}
+
+fn choice_word(key: &str) -> &'static str {
+    match key {
+        "allOf" => "also",
+        _ => "or",
+    }
+}
+
+/// Whether a schema, or anything inside it, has a description.
+fn has_prose(v: &Value) -> bool {
+    match v {
+        Value::Object(m) => m.iter().any(|(k, v)| k == "description" || has_prose(v)),
+        Value::Array(a) => a.iter().any(has_prose),
+        _ => false,
     }
 }
 

@@ -106,7 +106,14 @@ impl ToolRuntime {
         let place = tc.place();
         let key = self.key_of(place);
         let full = self.built_for(place, &key);
-        let r = crate::tools_defer::describe::run(input, &full).map(|o| (o, None, None));
+        // An MCP tool's wire name is the catalog's to say (`mcp:<server>/<tool>` is not always `mcp__<server>__<tool>`).
+        let wire_of = |name: &str| {
+            key.mcp
+                .iter()
+                .find(|t| t.canonical == name)
+                .map(|t| t.wire.clone())
+        };
+        let r = crate::tools_defer::describe::run(input, &full, wire_of).map(|o| (o, None, None));
         Box::pin(std::future::ready(r))
     }
 

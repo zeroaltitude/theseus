@@ -119,13 +119,18 @@ impl crate::rpc::Core {
                     .iter()
                     .map(|(f, tools)| {
                         let why = sel.families.get(f);
+                        // A group listed in brief (issue 135) is always sent, cut.
+                        let brief = self.runner.tools.terse.families().contains(f);
                         DeferFamily {
                             family: f.clone(),
                             summary: family::summary(f).unwrap_or_default(),
                             tools: tools.clone(),
                             tokens: cost.get(f).copied().unwrap_or(0),
-                            loaded: why.is_none_or(|w| w.loads()),
-                            why: why.map(|w| w.words()).unwrap_or_default(),
+                            loaded: brief || why.is_none_or(|w| w.loads()),
+                            why: match brief {
+                                true => "listed in brief (tools_describe gives the rest)".into(),
+                                false => why.map(|w| w.words()).unwrap_or_default(),
+                            },
                             used_turns: used.get(f).copied().unwrap_or(0),
                             searched: searched.get(f).copied().unwrap_or(0),
                             missed: missed.get(f).copied().unwrap_or(0),

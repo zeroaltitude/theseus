@@ -229,3 +229,25 @@ fn a_terse_group_is_never_hidden() {
     let before = resolve(&tools, &d(Mechanism::Find, &[]));
     assert_eq!(names(&before), ["fs_read", "tools_find"]);
 }
+
+/// Every place a schema can hold a schema is bared: conditionals, dependent schemas, property names.
+#[test]
+fn the_schema_walk_reaches_conditionals_and_dependent_schemas() {
+    let s = json!({
+        "type": "object",
+        "if": {"properties": {"a": {"const": 1, "description": "p1"}}},
+        "then": {"required": ["b"], "description": "p2"},
+        "else": {"description": "p3"},
+        "dependentSchemas": {"a": {"description": "p4", "properties": {"c": {"type": "string"}}}},
+        "propertyNames": {"pattern": "^x", "description": "p5"},
+        "properties": {"b": {"type": "string"}}
+    });
+    let bared = bare(&s).to_string();
+    for p in ["p1", "p2", "p3", "p4", "p5"] {
+        assert!(!bared.contains(p), "{p} in {bared}");
+    }
+    assert!(
+        bared.contains("\"pattern\":\"^x\"") && bared.contains("\"required\":[\"b\"]"),
+        "{bared}"
+    );
+}

@@ -266,12 +266,24 @@ pub fn bare(schema: &Value) -> Value {
         }
         let v = match (k.as_str(), v) {
             // A map of names to schemas: the names stay, each schema is bared.
-            ("properties" | "patternProperties" | "$defs" | "definitions", Value::Object(p)) => {
-                Value::Object(p.iter().map(|(n, s)| (n.clone(), bare(s))).collect())
-            }
-            ("items" | "additionalProperties" | "not" | "contains", s @ Value::Object(_)) => {
-                bare(s)
-            }
+            (
+                "properties" | "patternProperties" | "$defs" | "definitions" | "dependentSchemas",
+                Value::Object(p),
+            ) => Value::Object(p.iter().map(|(n, s)| (n.clone(), bare(s))).collect()),
+            (
+                "items"
+                | "additionalProperties"
+                | "not"
+                | "contains"
+                | "if"
+                | "then"
+                | "else"
+                | "propertyNames"
+                | "additionalItems"
+                | "unevaluatedItems"
+                | "unevaluatedProperties",
+                s @ Value::Object(_),
+            ) => bare(s),
             ("items" | "anyOf" | "oneOf" | "allOf" | "prefixItems", Value::Array(a)) => {
                 Value::Array(a.iter().map(bare).collect())
             }

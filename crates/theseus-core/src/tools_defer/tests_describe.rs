@@ -99,3 +99,40 @@ fn a_call_needs_a_name() {
         .text
         .contains("gmail_send"));
 }
+
+/// What a schema says inside a parameter is all given: an array's items, each choice of a `oneOf`,
+/// an object's other keys, nested objects.
+#[test]
+fn the_prose_inside_a_parameter_is_given_too() {
+    let d = json!({
+        "name": "deep_tool",
+        "description": "Deep.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "rows": {"type": "array", "items": {
+                    "type": "object",
+                    "description": "One row.",
+                    "properties": {"cell": {"type": "string", "description": "A cell."}}
+                }},
+                "pick": {"oneOf": [
+                    {"type": "string", "description": "By name."},
+                    {"type": "integer", "description": "By number."}
+                ]},
+                "tags": {"type": "object", "additionalProperties": {"type": "string", "description": "A tag's value."}}
+            }
+        }
+    });
+    let text = tool_text(&d);
+    for want in [
+        "- rows (array of object)",
+        "  - each item (object): One row.",
+        "    - cell (string): A cell.",
+        "- pick (string or integer)",
+        "  - or 1 (string): By name.",
+        "  - or 2 (integer): By number.",
+        "  - any other key (string): A tag's value.",
+    ] {
+        assert!(text.contains(want), "{want:?} in {text}");
+    }
+}
