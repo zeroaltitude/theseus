@@ -11,6 +11,7 @@ mod app;
 mod board;
 mod card;
 mod chat;
+mod clear;
 mod detail;
 mod follow;
 mod glyph;
@@ -38,6 +39,8 @@ mod tests_board_edges;
 mod tests_cancel;
 #[cfg(test)]
 mod tests_cite;
+#[cfg(test)]
+mod tests_clear;
 #[cfg(test)]
 mod tests_diff;
 #[cfg(test)]

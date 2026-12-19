@@ -63,6 +63,7 @@ impl App {
             level: Level::Idle,
             done: false,
             dismissed: false,
+            cleared: false,
             label: format!("{mark} {n} one-turn conversations"),
             name: String::new(),
             spent_usd,

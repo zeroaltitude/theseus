@@ -126,6 +126,10 @@ pub enum Purpose {
     },
     /// `turn.inspect` for the session's newest turn, from `I` (theseus-mu0e6).
     Inspect(String),
+    /// `list.clear`, from `x` or `X` (issue 139): what the footer names.
+    Clear(String),
+    /// `list.unclear`, from `u` in the cleared rows.
+    Unclear(String),
 }
 
 /// What the loop does for the app.
@@ -185,6 +189,8 @@ pub enum Mode {
     /// `N`: the brief of a new task, and the conversation it goes under
     /// (none: Home), typed into `App::brief` (theseus-7oq0w).
     NewTask(Option<String>),
+    /// `X`: the bulk clear's prompt, with the days typed so far (issue 139).
+    Bulk(String),
     /// `?`: the keys.
     Help,
     /// `l`: what Theseus changed about itself (theseus-pw1q.19).
@@ -932,6 +938,8 @@ impl App {
                 return self.submitted(&sid, v)
             }
             Purpose::Inspect(sid) => self.inspected(&sid, v),
+            Purpose::Clear(what) => self.cleared(&what, v),
+            Purpose::Unclear(what) => self.uncleared(&what, v),
             Purpose::Standing(sid) => self.standing_read(&sid, v),
             Purpose::Health => self.health_read(v),
             Purpose::NewTask => self.task_started(v),
@@ -1037,6 +1045,13 @@ impl App {
                 return;
             }
         }
+        // A clear the daemon refused as not the owner's (issue 139).
+        if matches!(purpose, Purpose::Clear(_) | Purpose::Unclear(_))
+            && e.code == error_code::REFUSED
+        {
+            self.flash = Some((Tag::Bad, format!("refused: {}", e.message)));
+            return;
+        }
         if let Purpose::Node { session, node } = purpose {
             if let Some(d) = self.detail.as_mut().filter(|d| d.session_id == *session) {
                 d.unmark(node);
@@ -1069,6 +1084,8 @@ impl App {
             Purpose::Answer { .. } => method::WORK_ANSWER,
             Purpose::Dismiss { .. } => method::EXECUTION_DISMISS,
             Purpose::Retry { .. } => method::TASK_RETRY,
+            Purpose::Clear(_) => method::LIST_CLEAR,
+            Purpose::Unclear(_) => method::LIST_UNCLEAR,
             Purpose::Typing => method::SESSION_TYPING,
             Purpose::Health => method::HEALTH,
             Purpose::FollowFind(_) => return self.follow_failed(purpose, method::ACTION_LIST, e),
@@ -1185,6 +1202,7 @@ impl App {
             Mode::Armed(arm, sid) => self.armed_key(k, arm, &sid),
             Mode::Note(id) => self.note_key(k, &id),
             Mode::NewTask(home) => self.new_task_key(k, home),
+            Mode::Bulk(days) => self.bulk_key(k, days),
             Mode::Normal => self.normal_key(k),
         }
     }
@@ -1308,6 +1326,11 @@ impl App {
             KeyCode::Char('w') => self.only = Only::Working,
             KeyCode::Char('r') => self.only = Only::Ready,
             KeyCode::Char('d') => self.only = Only::Done,
+            // Clearing rows from the list (issue 139).
+            KeyCode::Char('x') => return self.clear_key(),
+            KeyCode::Char('X') => self.bulk_prompt(),
+            KeyCode::Char('C') => self.only = Only::Cleared,
+            KeyCode::Char('u') => return self.unclear_key(),
             // `a` and `e` take the card's grant when it offers one
             // (theseus-drjs); else `a` shows every session.
             KeyCode::Char(k @ ('a' | 'e')) if self.grant_offered(k) => return self.grant_key(),
@@ -1759,6 +1782,9 @@ impl App {
             }
             Mode::Note(_) => self.note.push_str(&text),
             Mode::NewTask(_) => self.brief.push_str(&text.replace(['\n', '\t'], " ")),
+            Mode::Bulk(ref mut days) => {
+                days.extend(text.chars().filter(char::is_ascii_digit).take(5))
+            }
             // The self view takes no paste.
             Mode::SelfView => {}
             Mode::Normal | Mode::Help | Mode::Standing | Mode::Horizon | Mode::Armed(..) => {

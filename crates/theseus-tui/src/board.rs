@@ -59,6 +59,9 @@ pub struct Row {
     pub done: bool,
     /// A failed task the owner dismissed: it reads `✗ dismissed`, never done.
     pub dismissed: bool,
+    /// The owner cleared it from the list (issue 139): shown only by the
+    /// cleared filter, or as the parent of a row that shows.
+    pub cleared: bool,
     /// What it needs, as the sidebar says it: `confirm proc.run`, `turn 2`.
     pub label: String,
     pub name: String,
@@ -79,6 +82,8 @@ pub enum Only {
     Working,
     Ready,
     Done,
+    /// The rows the owner cleared (issue 139): `C`, and `u` brings one back.
+    Cleared,
 }
 
 impl Only {
@@ -89,6 +94,7 @@ impl Only {
             Only::Working => "working",
             Only::Ready => "ready",
             Only::Done => "done",
+            Only::Cleared => "cleared",
         }
     }
 }
@@ -413,9 +419,11 @@ impl Board {
     /// you, the longest waiting first, then every one done until seen, the
     /// most recent first.
     pub fn queue(&self, done: &dyn Fn(&ExecutionView) -> bool) -> Vec<String> {
+        let hidden = self.hidden();
         let mut q: Vec<&ExecutionView> = self
             .views
             .values()
+            .filter(|v| !hidden.contains(v.session_id.as_str()))
             .filter(|v| v.attention.level == Level::NeedsYou || done(v))
             .collect();
         q.sort_by(|a, b| queue_order(a, done(a), b, done(b)));
@@ -485,18 +493,21 @@ impl Board {
 
     fn rows_of(&self, only: Only, text: &str, done: &dyn Fn(&ExecutionView) -> bool) -> Vec<Row> {
         let text = text.trim().to_lowercase();
+        let hidden = self.hidden();
         if only != Only::All || !text.is_empty() {
             let mut flat: Vec<&ExecutionView> = self
                 .views
                 .values()
                 .filter(|v| {
                     let d = done(v);
+                    let shown = !hidden.contains(v.session_id.as_str());
                     let level_ok = match only {
-                        Only::All => true,
-                        Only::NeedsYou => v.attention.level == Level::NeedsYou,
-                        Only::Working => !d && v.attention.level == Level::Working,
-                        Only::Ready => !d && v.attention.level == Level::Ready,
-                        Only::Done => d,
+                        Only::All => shown,
+                        Only::NeedsYou => shown && v.attention.level == Level::NeedsYou,
+                        Only::Working => shown && !d && v.attention.level == Level::Working,
+                        Only::Ready => shown && !d && v.attention.level == Level::Ready,
+                        Only::Done => shown && d,
+                        Only::Cleared => v.cleared_at_ms.is_some(),
                     };
                     level_ok && (text.is_empty() || self.matches(v, &text))
                 })
@@ -510,6 +521,9 @@ impl Board {
         let mut children: HashMap<&str, Vec<&ExecutionView>> = HashMap::new();
         let mut roots = Vec::new();
         for v in self.views.values() {
+            if hidden.contains(v.session_id.as_str()) {
+                continue;
+            }
             match v.parent_session_id.as_deref() {
                 Some(p) if self.views.contains_key(p) && p != v.session_id => {
                     children.entry(p).or_default().push(v)
@@ -570,6 +584,7 @@ impl Board {
             level: v.attention.level,
             done,
             dismissed: v.dismissed && v.state == "failed",
+            cleared: v.cleared_at_ms.is_some(),
             label: if done {
                 "done".to_string()
             } else if v.dismissed && v.state == "failed" {
@@ -612,7 +627,11 @@ impl Board {
     /// done until seen.
     pub fn tally(&self, done: &dyn Fn(&ExecutionView) -> bool) -> Tally {
         let mut t = Tally::default();
+        let hidden = self.hidden();
         for v in self.views.values() {
+            if hidden.contains(v.session_id.as_str()) {
+                continue;
+            }
             let failed = v.state == "failed";
             if failed {
                 t.failed += 1;
@@ -625,6 +644,52 @@ impl Board {
             }
         }
         t
+    }
+}
+
+impl Board {
+    /// The sessions the list leaves out (issue 139): each the owner cleared,
+    /// and the rows under it, but for a row that needs you or works, which
+    /// shows with the rows above it (a task under a cleared conversation that
+    /// asks brings the conversation back into the tree).
+    pub fn hidden(&self) -> HashSet<&str> {
+        let up = |v: &ExecutionView| v.parent_session_id.as_deref();
+        let mut kept: HashSet<&str> = HashSet::new();
+        for v in self.views.values() {
+            if matches!(v.attention.level, Level::NeedsYou | Level::Working) {
+                kept.insert(v.session_id.as_str());
+                let mut at = up(v);
+                for _ in 0..MAX_DEPTH {
+                    let Some(p) = at else { break };
+                    kept.insert(p);
+                    at = self.views.get(p).and_then(up);
+                }
+            }
+        }
+        let mut hidden = HashSet::new();
+        for v in self.views.values() {
+            if kept.contains(v.session_id.as_str()) {
+                continue;
+            }
+            let mut at = Some(v);
+            for _ in 0..=MAX_DEPTH {
+                let Some(x) = at else { break };
+                if x.cleared_at_ms.is_some() {
+                    hidden.insert(v.session_id.as_str());
+                    break;
+                }
+                at = up(x).and_then(|p| self.views.get(p));
+            }
+        }
+        hidden
+    }
+
+    /// The sessions under `sid` that have not ended (its tasks, a level down).
+    pub fn open_children(&self, sid: &str) -> usize {
+        self.views
+            .values()
+            .filter(|v| v.parent_session_id.as_deref() == Some(sid) && !ended_state(&v.state))
+            .count()
     }
 }
 

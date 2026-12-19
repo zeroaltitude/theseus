@@ -643,6 +643,7 @@ fn footer(app: &App, area: Rect, buf: &mut Buffer) -> Option<(u16, u16)> {
     let prompt = app.input_prompt();
     let new_task = match &app.mode {
         Mode::NewTask(home) => app.new_task_words(home.as_deref()),
+        Mode::Bulk(days) => app.bulk_words(days),
         _ => String::new(),
     };
     let typed = match &app.mode {
@@ -650,6 +651,7 @@ fn footer(app: &App, area: Rect, buf: &mut Buffer) -> Option<(u16, u16)> {
         Mode::Input => Some((prompt.as_str(), app.input.as_str())),
         Mode::Note(_) => Some(("decline, with a note (enter: none)> ", app.note.as_str())),
         Mode::NewTask(_) => Some((new_task.as_str(), app.brief.as_str())),
+        Mode::Bulk(days) => Some((new_task.as_str(), days.as_str())),
         _ => None,
     };
     if let Some((prompt, text)) = typed {
@@ -720,7 +722,7 @@ fn tail_fit(text: &str, room: usize) -> String {
 
 /// The keys (design §2.9), over the body.
 fn help(area: Rect, buf: &mut Buffer) {
-    const KEYS: [&str; 25] = [
+    const KEYS: [&str; 26] = [
         " keys",
         " ↑ ↓  j k   move (on a narrow screen's session: scroll it)",
         " enter      open the session under the cursor",
@@ -736,7 +738,8 @@ fn help(area: Rect, buf: &mut Buffer) {
         " l          follow the running job of the session under the cursor (esc closes)",
         " PgUp PgDn  scroll the open session (End: back to its end)",
         " / text     filter by text (enter keeps it, esc clears)",
-        " b w r d a  only needs you, working, ready, done; all",
+        " b w r d a  only needs you, working, ready, done; all (C: only the cleared, u brings one back)",
+        " x X        clear the row under the cursor from the list / in bulk (asks once; nothing is deleted)",
         " r d o      on a failed row: retry (a task) / dismiss / open it",
         " L          what Theseus changed about itself (esc closes)",
         " p          the standing records that hold in the open session; in a task, back to its parent (⌫ too)",
