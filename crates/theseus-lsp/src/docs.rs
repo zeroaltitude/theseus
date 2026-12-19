@@ -211,7 +211,7 @@ impl Client {
         }});
         let s = self.shared();
         s.send_open(
-            uri,
+            uri.clone(),
             Doc {
                 path,
                 version,

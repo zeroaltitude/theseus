@@ -771,6 +771,13 @@ impl Client {
         self.shared().lock().cancels
     }
 
+    /// Whether the server is ready now ([`Readiness::is_ready`]), or its
+    /// connection has closed (no wait would change it).
+    pub fn is_ready(&self) -> bool {
+        let expects = self.shared().opts.expects_server_status;
+        self.readiness().is_ready(expects) || self.closed().is_some()
+    }
+
     /// Wait until the server is ready ([`Readiness::is_ready`]), at most
     /// `bound`. `Err` carries the readiness when the bound ran out.
     pub async fn wait_ready(&self, bound: Duration) -> Result<Readiness, Readiness> {

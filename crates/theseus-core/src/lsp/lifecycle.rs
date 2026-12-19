@@ -43,9 +43,11 @@ pub const PROBE_WITHIN: Duration = Duration::from_secs(5);
 pub(super) const GRACE: Duration = Duration::from_secs(1);
 
 impl Live {
-    /// Whether its index is loaded (`lsp.ready` was recorded).
+    /// Whether its index is loaded: no work-done progress running and, for
+    /// a server that reports a status, quiescent (the client's own reading,
+    /// which `lsp.ready` records once).
     pub fn is_ready(&self) -> bool {
-        lock(&self.ready_ms).is_some()
+        lock(&self.ready_ms).is_some() || self.client.is_ready()
     }
 }
 
