@@ -201,6 +201,13 @@ impl Job {
         }
     }
 
+    /// Every process in it stopped now: [`Job::stop`] with no grace, for a caller that started
+    /// its own command in it (`procs`) and must leave nothing of it behind (theseus-core's
+    /// pre-gate check). Blocking, up to `tree::KILL_WAIT`.
+    pub fn kill(&self) -> Stopped {
+        self.stop(Duration::ZERO, &mut || tree::Left::Unknown)
+    }
+
     /// Its tasks now: a threaded cgroup lists threads, never processes.
     fn tasks(&self) -> Vec<u32> {
         fs::read_to_string(self.dir.join("cgroup.threads"))

@@ -209,8 +209,12 @@ fn capped(text: &str) -> String {
     )
 }
 
-/// The most of each stream an L1 command's output keeps (its head).
+/// The most of each stream a command's output keeps (its head), in L1 and on the machine.
 const L1_OUTPUT: usize = 1 << 20;
+
+/// How long a command's streams are read for once it has ended and its group is killed: a
+/// process that left the group and kept a copy of a pipe holds the check no longer.
+const DRAIN: Duration = Duration::from_secs(5);
 
 /// One command: whether it exited 0, and what it printed (both streams).
 async fn one(
@@ -253,8 +257,74 @@ async fn one(
     }
 }
 
+/// A check's command on the machine: its process group (`process_group(0)`, its id the
+/// command's pid) and its cgroup when it has one. Ended ([`Group::end`]) at the command's end or
+/// its limit, and when dropped (the check cancelled), so nothing the command started outlives
+/// the check (review r1, finding 5: the kill reached the command alone, and its compiler and
+/// build-script descendants could run on, writing, while the branch went to its gate).
+struct Group {
+    pgid: Option<libc::pid_t>,
+    job: Option<theseus_kernel::cgroup::Job>,
+}
+
+impl Group {
+    /// SIGKILL to the whole group, then every process left in the cgroup, whatever group it
+    /// moved to, then the cgroup removed. Blocking (the cgroup's kill waits for it to empty).
+    fn end(&mut self) {
+        self.kill_group();
+        if let Some(j) = self.job.take() {
+            let _ = j.kill();
+            j.remove();
+        }
+    }
+
+    fn kill_group(&mut self) {
+        if let Some(g) = self.pgid.take() {
+            // SAFETY: kill(2) only sends a signal, to the group the check's command made; ESRCH
+            // when no member of it is left.
+            unsafe {
+                libc::kill(-g, libc::SIGKILL);
+            }
+        }
+    }
+}
+
+impl Drop for Group {
+    fn drop(&mut self) {
+        self.kill_group();
+        if let Some(j) = self.job.take() {
+            // Off the runtime's workers: the cgroup's kill waits for it to empty.
+            std::thread::spawn(move || {
+                let _ = j.kill();
+                j.remove();
+            });
+        }
+    }
+}
+
+/// A stream read to its end as it comes, keeping its head: at most [`L1_OUTPUT`] bytes (review
+/// r1, finding 4: the whole output was gathered before it was cut).
+async fn head(stream: Option<impl tokio::io::AsyncRead + Unpin>) -> Vec<u8> {
+    use tokio::io::AsyncReadExt;
+    let Some(mut s) = stream else {
+        return Vec::new();
+    };
+    let (mut kept, mut buf) = (Vec::new(), vec![0u8; 64 * 1024]);
+    loop {
+        match s.read(&mut buf).await {
+            Ok(0) | Err(_) => return kept,
+            Ok(n) => {
+                let room = L1_OUTPUT.saturating_sub(kept.len());
+                kept.extend_from_slice(&buf[..n.min(room)]);
+            }
+        }
+    }
+}
+
 /// [`one`] on the machine, under `c`, in a cgroup of its own under the daemon's when it has one
-/// (an L0 job's: one that cannot be made is skipped, as the wrapper skips it).
+/// (an L0 job's: one that cannot be made is skipped, as the wrapper skips it). Both streams are
+/// drained as they come, each to a bounded head; at the command's end, at its limit, or at a
+/// cancellation, its whole group and cgroup are killed and the command reaped before it returns.
 async fn on_machine(
     argv: &[String],
     tree: &Path,
@@ -264,37 +334,63 @@ async fn on_machine(
 ) -> Result<(bool, String), String> {
     use std::os::fd::AsRawFd;
     static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let job = c.cgroup.as_ref().and_then(|jobs| {
+    let made = c.cgroup.as_ref().and_then(|jobs| {
         let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let id = format!("precheck-{}-{n}", std::process::id());
         let j = theseus_kernel::cgroup::Job::make(jobs, &id).ok()?;
         let fd = j.procs().ok()?;
         Some((j, fd))
     });
-    let procs = job.as_ref().map(|(_, fd)| fd.as_raw_fd());
-    let ran = async {
-        let mut cmd = crate::lsp::confine::command(argv, tree, env, c, procs)
-            .map_err(|e| format!("could not start `{}`: {e}", argv.join(" ")))?;
-        cmd.stdin(Stdio::null()).kill_on_drop(true);
-        let child = theseus_kernel::children::spawn(
-            theseus_kernel::children::Kind::Owned,
-            || cmd.spawn(),
-            tokio::process::Child::id,
-        )
-        .map_err(|e| format!("could not start `{}`: {e}", argv.join(" ")))?;
-        let out = tokio::time::timeout(within, child.wait_with_output())
-            .await
-            .map_err(|_| format!("no answer within {} s", WITHIN.as_secs()))?
-            .map_err(|e| e.to_string())?;
-        let mut text = String::from_utf8_lossy(&out.stderr).into_owned();
-        text.push_str(&String::from_utf8_lossy(&out.stdout));
-        Ok((out.status.success(), text))
+    let (job, fd) = match made {
+        Some((j, fd)) => (Some(j), Some(fd)),
+        None => (None, None),
+    };
+    let started =
+        crate::lsp::confine::command(argv, tree, env, c, fd.as_ref().map(|f| f.as_raw_fd()))
+            .and_then(|mut cmd| {
+                cmd.stdin(Stdio::null()).kill_on_drop(true);
+                theseus_kernel::children::spawn(
+                    theseus_kernel::children::Kind::Owned,
+                    || cmd.spawn(),
+                    tokio::process::Child::id,
+                )
+            });
+    drop(fd);
+    let mut child = match started {
+        Ok(c) => c,
+        Err(e) => {
+            if let Some(j) = &job {
+                j.remove();
+            }
+            return Err(format!("could not start `{}`: {e}", argv.join(" ")));
+        }
+    };
+    // After the child, so a drop kills the group before the child's own kill reaps its leader.
+    let mut group = Group {
+        pgid: child.id().and_then(|p| libc::pid_t::try_from(p).ok()),
+        job,
+    };
+    let out = tokio::spawn(head(child.stdout.take()));
+    let err = tokio::spawn(head(child.stderr.take()));
+    let status = tokio::time::timeout(within, child.wait()).await;
+    let ended = tokio::task::spawn_blocking(move || group.end()).await;
+    if status.is_err() {
+        // Reaped: the kill above reached it, unreaped, with its group.
+        let _ = child.kill().await;
     }
-    .await;
-    if let Some((j, _)) = &job {
-        j.remove();
+    ended.map_err(|e| e.to_string())?;
+    let mut text = String::new();
+    for h in [err, out] {
+        let stop = h.abort_handle();
+        match tokio::time::timeout(DRAIN, h).await {
+            Ok(Ok(bytes)) => text.push_str(&String::from_utf8_lossy(&bytes)),
+            _ => stop.abort(),
+        }
     }
-    ran
+    let status = status
+        .map_err(|_| format!("no answer within {} s", within.as_secs()))?
+        .map_err(|e| e.to_string())?;
+    Ok((status.success(), text))
 }
 
 /// The checks in a row that sent each tree back, by its branch.
@@ -506,6 +602,89 @@ mod tests {
             run(d.path(), &[], &Confine::default()).await,
             Checked::Skipped(_)
         ));
+    }
+
+    /// A shell command on the machine, as an L0 check's runs, with only `PATH`.
+    async fn sh(script: &str, within: Duration) -> Result<(bool, String), String> {
+        let d = tempfile::tempdir().unwrap();
+        let argv = vec!["sh".to_string(), "-c".to_string(), script.to_string()];
+        let env = vec![(
+            "PATH".to_string(),
+            std::env::var("PATH").unwrap_or_default(),
+        )];
+        one(
+            &argv,
+            d.path(),
+            &env,
+            &Where::Machine(Confine::default()),
+            within,
+        )
+        .await
+    }
+
+    /// A command that writes far more than the bound on both streams: what is kept is each
+    /// stream's head, at most [`L1_OUTPUT`] bytes, read as it came (review r1, finding 4).
+    #[tokio::test]
+    async fn an_l0_commands_output_is_kept_to_a_bounded_head() {
+        let (ok, text) = sh(
+            "head -c 30000000 /dev/zero | tr '\\0' o; head -c 30000000 /dev/zero | tr '\\0' e >&2; exit 1",
+            Duration::from_secs(60),
+        )
+        .await
+        .unwrap();
+        assert!(!ok);
+        assert_eq!(text.len(), 2 * L1_OUTPUT, "each stream's head, no more");
+        assert!(
+            text.starts_with('e') && text.ends_with('o'),
+            "stderr, then stdout"
+        );
+    }
+
+    /// A command past its bound whose shell forked a sleeper: the check returns with the whole
+    /// process group killed, the sleeper too (review r1, finding 5: only the shell was).
+    #[tokio::test]
+    async fn a_timed_out_l0_command_leaves_no_process_behind() {
+        let d = tempfile::tempdir().unwrap();
+        let pid_file = d.path().join("sleeper");
+        let script = format!("sleep 300 & echo $! > {}; wait", pid_file.display());
+        let e = sh(&script, Duration::from_secs(1)).await.unwrap_err();
+        assert!(e.contains("no answer within 1 s"), "{e}");
+        let pid: u32 = std::fs::read_to_string(&pid_file)
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        // Gone, or a zombie waiting on its new parent's reap: never running.
+        let running =
+            || theseus_kernel::tree::stat(pid).is_some_and(|s| !matches!(s.state, 'Z' | 'X'));
+        for _ in 0..100 {
+            if !running() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(!running(), "the sleeper {pid} outlived the check");
+        // And a command that ends on its own leaves nothing either.
+        let file = d.path().join("second");
+        let script = format!("sleep 300 & echo $! > {}; exit 0", file.display());
+        assert!(sh(&script, Duration::from_secs(30)).await.unwrap().0);
+        let pid: u32 = std::fs::read_to_string(&file)
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        let running =
+            || theseus_kernel::tree::stat(pid).is_some_and(|s| !matches!(s.state, 'Z' | 'X'));
+        for _ in 0..100 {
+            if !running() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(
+            !running(),
+            "the sleeper {pid} outlived a command that ended"
+        );
     }
 
     #[test]
