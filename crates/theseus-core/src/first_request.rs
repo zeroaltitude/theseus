@@ -228,12 +228,6 @@ pub const ALWAYS_LOADED: &[(&str, &[&str], &str)] = &[
         &["channel"],
         "channels: a shared channel is offered the public tools alone, and none is deferred; a DM defers them",
     ),
-    (
-        "tools_describe",
-        &["cli", "dm", "channel", "task", "headless"],
-        "tools: the full text of any tool or group of the place's own, by name (issue 135); offered only where a tool \
-         is listed in brief (`[tools] terse`, empty by default), so a default first request does not carry it",
-    ),
 ];
 
 /// Whether `tool` is named for `place` in [`ALWAYS_LOADED`].
