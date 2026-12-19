@@ -12,8 +12,10 @@
 //! **Told.** With `notify`, the act runs without a card and the owner is told at once, in the place
 //! the card would have gone: a notice with the card's own words ([`notice`]: the exact text, every
 //! unseen character written out, the command shell-quoted, the pane by its id and its names, the
-//! server by its name and address, and where a new pane goes), posted before `rex` runs; and the
-//! gate's `notify` row and notice, as for any tool at `notify`.
+//! server by its name and address, and where a new pane goes), posted before `rex` runs; in a
+//! session with no place of its own (the terminal, the web UI), the same words as a
+//! `policy.notified` of its own (`by: rex`) and its `tool.notified` row, written before `rex` runs
+//! (`tools::tell`); and the gate's `notify` row and notice, as for any tool at `notify`.
 //!
 //! **The floor** ([`floor`], and the notice's size where the runtime applies it,
 //! `toolrun/owner_runs.rs`): the act asks, whatever the line says, while

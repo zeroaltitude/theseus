@@ -1178,3 +1178,64 @@ async fn a_held_turn_names_no_model_in_the_chat() {
     r.press(KeyCode::Enter).await;
     r.shows("900 ms · Sonnet 5.5").await;
 }
+
+/// A Rex act told on the owner's own `notify` line (issue 138): in a conversation with no place of
+/// its own the chat prints the told notice (`by: rex`), its card's words whole, each line with its
+/// spaces kept and a long one wrapped (never cut), then how to make it ask again. The gate's own
+/// notice (no `by`) and another conversation's say nothing here.
+#[tokio::test(start_paused = true)]
+async fn a_told_rex_act_shows_its_cards_words_whole() {
+    let mut r = Rig::new(120, 30).await;
+    r.ready().await;
+    let first = "type into the pane \u{201c}agent\u{201d} in session \u{201c}tide\u{201d} \
+                 (block:01a28c7b-ac23-7bc3-9932-f3c7fac18f6d) on Rex server lab \
+                 (/run/user/1000/rex-lab/server.sock), then press Enter, exactly:";
+    let text = "yes  two  spaces\\nmore";
+    let notice = |session: &str, by: Option<&str>| {
+        Event::PolicyNotified(theseus_protocol::PolicyNotified {
+            session_id: session.into(),
+            turn_id: "trn_1".into(),
+            tool_use_id: "t1".into(),
+            correlation_id: "act_1".into(),
+            tool: "rex.type".into(),
+            summary: format!("{first}\n{text}"),
+            notice: theseus_protocol::Notice {
+                kind: "notify".into(),
+                setting: "[policy.tools] \"rex.type\" = \"notify\"".into(),
+                rule: "rex.type \u{2014} notify".into(),
+            },
+            by: by.map(Into::into),
+            ..Default::default()
+        })
+    };
+    r.tell(notice("ses_another", Some("rex")));
+    r.tell(notice(SID, None));
+    r.tell(notice(SID, Some("rex")));
+    r.shows("should have asked: theseus policy tighten rex.type --call act_1")
+        .await;
+    let screen = r.text();
+    assert_eq!(screen.matches("runs without asking").count(), 1, "{screen}");
+    assert!(
+        screen.contains(
+            "! rex.type runs without asking, as your [policy.tools] \"rex.type\" = \"notify\" says:"
+        ),
+        "{screen}"
+    );
+    let rows: Vec<&str> = screen
+        .lines()
+        .filter_map(|l| l.strip_prefix("  \u{2502} "))
+        .collect();
+    assert!(rows.len() >= 3, "the long line wraps: {screen}");
+    assert_eq!(rows.last(), Some(&text), "{screen}");
+    let joined: String = rows[..rows.len() - 1]
+        .iter()
+        .map(|l| l.strip_prefix("\u{21aa} ").unwrap_or(l))
+        .collect();
+    // A screen's rows lose their trailing blanks, so the words are compared without them.
+    let bare = |s: &str| s.chars().filter(|c| *c != ' ').collect::<String>();
+    assert_eq!(
+        bare(&joined),
+        bare(first),
+        "every character of it, in order: {screen}"
+    );
+}

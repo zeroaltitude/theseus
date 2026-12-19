@@ -491,7 +491,7 @@ pub struct PolicyNotified {
     pub tool: String,
     #[cfg_attr(test, ts(type = "unknown"))]
     pub input: Value,
-    /// The plan's summary.
+    /// The plan's summary; for a `by: rex` notice, the act's card words, whole.
     pub summary: String,
     #[serde(flatten)]
     pub notice: Notice,
@@ -502,7 +502,10 @@ pub struct PolicyNotified {
     #[cfg_attr(test, ts(optional))]
     pub task: Option<String>,
     /// Who notified: `judge` for Jev's live notice after an open call
-    /// (step 24's notices); none, the gate's `notify` posture.
+    /// (step 24's notices); `rex` for a Rex act told on the owner's own
+    /// `notify` line in a session with no place of its own (issue 138:
+    /// sent before the act runs, with its card's words); none, the gate's
+    /// `notify` posture.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub by: Option<String>,
@@ -510,6 +513,11 @@ pub struct PolicyNotified {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub judgment: Option<String>,
+}
+
+impl PolicyNotified {
+    /// `by` on a told Rex act's own notice (issue 138).
+    pub const BY_REX: &'static str = "rex";
 }
 
 /// Every notification as `(variant, its params, method)`: `Event` and its

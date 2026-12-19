@@ -78,7 +78,7 @@ impl ToolRuntime {
                 self.rex_line(tool.name()),
                 self.rex_floor(tc, tool.name(), &call.input),
             ) {
-                (Line::Told(_), None) => Ran::Told,
+                (Line::Told(setting), None) => Ran::Told(setting),
                 (Line::Asks, _) => Ran::Held("the owner's settings do not tell it".into()),
                 (Line::Told(_), Some(why)) => Ran::Held(why),
             },

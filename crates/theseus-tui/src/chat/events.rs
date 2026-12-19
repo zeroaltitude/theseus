@@ -14,7 +14,7 @@ use super::banner::model_words;
 use super::live::{elapsed, took, LiveTool, Phase, TurnLive};
 use super::render_seam::tool_line as seam_line;
 use super::state::{call, Chat, Effect, Purpose};
-use super::style::{span, Line, Sty};
+use super::style::{hard_wrap, span, Line, Sty};
 
 /// Turn ids remembered, so an event of an old turn is not taken for ours.
 const KEPT: usize = 64;
@@ -522,10 +522,49 @@ impl Chat {
                 self.released = false;
                 self.turn_ended(&r);
             }
+            // A Rex act told on the owner's own `notify` line (issue 138): its card's words,
+            // before it runs.
+            Event::PolicyNotified(n) => self.told(&n),
             Event::EventsLost(lost) => effects = self.recover_lost(&lost),
             _ => {}
         }
         effects
+    }
+
+    /// A Rex act told instead of asked (issue 138), in this conversation: what runs, as the owner's
+    /// line says, then the card's words, each line whole with its spaces kept (wrapped at the width,
+    /// never cut or run together), and how to make it ask again. Any other notice (the gate's own,
+    /// another conversation's) says nothing here.
+    fn told(&mut self, n: &theseus_protocol::PolicyNotified) {
+        if !self.ours(&n.session_id)
+            || n.by.as_deref() != Some(theseus_protocol::PolicyNotified::BY_REX)
+        {
+            return;
+        }
+        self.say_words(
+            Sty::Yellow,
+            &format!(
+                "! {} runs without asking, as your {} says:",
+                n.tool, n.notice.setting
+            ),
+        );
+        let cols = usize::from(self.width).saturating_sub(6);
+        for l in n.summary.split('\n') {
+            for row in hard_wrap(l, cols) {
+                self.say_plain(Sty::Plain, &format!("  \u{2502} {row}"));
+            }
+        }
+        let call = match n.correlation_id.as_str() {
+            "" => String::new(),
+            c => format!(" --call {c}"),
+        };
+        self.say_plain(
+            Sty::Dim,
+            &format!(
+                "  should have asked: theseus policy tighten {}{call}",
+                n.tool
+            ),
+        );
     }
 
     fn phase(&mut self, phase: Phase) {

@@ -26,8 +26,10 @@
 //!
 //! **Told, on the owner's own line** (issue 138; `told.rs`): only his own `[policy.tools]` line for
 //! the act saying `notify` (the settings refuse any other but `approve`: `config::rex`) makes it run
-//! without a card, and he is told at once in the place the card would have gone, with the card's own
-//! words ([`Ran::Told`]). The floor keeps the card whatever the line says: the session's `injection`
+//! without a card, and he is told at once, before `rex` runs, with the card's own words
+//! ([`Ran::Told`]): in the place the card would have gone, or, in a session with no place (his
+//! terminal, the web UI), as a `policy.notified` of its own (`by: rex`) and its `tool.notified` row.
+//! A notice that cannot be written, or a place that cannot be looked up, refuses the act. The floor keeps the card whatever the line says: the session's `injection`
 //! label, outside text in it with no content verdict, or words too long for one notice
 //! (`told::floor`). The wall below runs before all of it, so a told act is refused where a carded one
 //! is.
@@ -677,9 +679,10 @@ pub fn plain(tool: &str, input: &Value) -> String {
 pub enum Ran {
     /// The owner pressed Approve on its card.
     Pressed,
-    /// Told (issue 138): the owner's own `[policy.tools]` line says `notify`, and the floor was
-    /// clear when it was asked again where the call runs (`told.rs`).
-    Told,
+    /// Told (issue 138): the owner's own `[policy.tools]` line says `notify` (its words, as the
+    /// notice names it), and the floor was clear when it was asked again where the call runs
+    /// (`told.rs`).
+    Told(String),
     /// It was to be told, and the floor holds now, or the line no longer says `notify`: why.
     Held(String),
     /// Neither pressed nor told.
@@ -694,14 +697,53 @@ pub fn told_notice(
     tool: &str,
     input: &Value,
 ) -> Option<String> {
+    let words = card_words(board, tool, input)?;
+    Some(scrubber.scrub(&super::told::notice(tool, &words)).0)
+}
+
+/// A told act's card words, as its card would draw them now: the exact text with every unseen
+/// character written out, the command shell-quoted, the pane by its id with the names a listing saw,
+/// the server by its name and address, and where a new pane goes. Unscrubbed.
+fn card_words(board: &Board, tool: &str, input: &Value) -> Option<String> {
     let i = parse(tool, input).ok()?;
     let rex = server_of(board, &i).ok()?;
     let on = Shown {
         server: rex.name,
         address: rex.server,
     };
-    let words = summary_on(Some(board), Some(&on), tool, &i);
-    Some(scrubber.scrub(&super::told::notice(tool, &words)).0)
+    Some(summary_on(Some(board), Some(&on), tool, &i))
+}
+
+/// The owner's own notice of a told act in a session with no place of its own (the terminal, the
+/// web UI; issue 138, the review of round 1): `policy.notified`, `by: rex`, whose summary is the
+/// card's words, scrubbed as a card's preview is. The CLI prints it as its `! notified:` lines, the
+/// chat as the told act's lines, and the web UI reads its `tool.notified` row.
+fn told_here(
+    board: &Board,
+    tc: &TurnCtx<'_>,
+    tool: &str,
+    input: &Value,
+    (setting, tool_use_id, correlation_id): (&str, &str, &str),
+) -> Option<theseus_protocol::PolicyNotified> {
+    let words = card_words(board, tool, input)?;
+    Some(theseus_protocol::PolicyNotified {
+        session_id: tc.session_id.into(),
+        turn_id: tc.turn_id.into(),
+        tool_use_id: tool_use_id.into(),
+        correlation_id: correlation_id.into(),
+        tool: tool.into(),
+        input: input.clone(),
+        summary: tc.scrubber.scrub(&words).0,
+        notice: theseus_protocol::Notice {
+            kind: "notify".into(),
+            setting: setting.into(),
+            rule: format!("{tool} — notify ({setting})"),
+        },
+        granted: None,
+        task: None,
+        by: Some(theseus_protocol::PolicyNotified::BY_REX.into()),
+        judgment: None,
+    })
 }
 
 /// A test's seam: the sessions whose next lookup of their place fails, as an unreadable outbox does.
@@ -732,11 +774,18 @@ fn place_of(tc: &TurnCtx<'_>) -> anyhow::Result<Option<String>> {
     tc.outbox.try_target(tc.session_id)
 }
 
-/// Tell the owner of a told act, in the place its card would have gone, before rex runs: a session
-/// with no place of its own (the terminal, the web UI) hears it from the gate's `notify` notice.
-/// `Err` when the notice could not be written, or where it goes could not be read: then nothing is
-/// sent.
-fn tell(board: &Board, tc: &TurnCtx<'_>, tool: &str, input: &Value) -> Result<(), String> {
+/// Tell the owner of a told act, before rex runs, with the card's words: in the place its card would
+/// have gone, or, for a session with no place of its own (the terminal, the web UI), as its own
+/// `policy.notified` and `tool.notified` row, written in a frame of its own ([`told_here`]). `Err`
+/// when the notice could not be written, or where it goes could not be read: then nothing is sent.
+/// `call` is the owner's line's words and the call's (`tool_use_id`, correlation id).
+fn tell(
+    board: &Board,
+    tc: &TurnCtx<'_>,
+    tool: &str,
+    input: &Value,
+    call: (&str, &str, &str),
+) -> Result<(), String> {
     let text = told_notice(board, tc.scrubber, tool, input)
         .filter(|n| super::told::fits(n))
         .ok_or_else(|| {
@@ -751,7 +800,21 @@ fn tell(board: &Board, tc: &TurnCtx<'_>, tool: &str, input: &Value) -> Result<()
              not be told; nothing was sent"
         )
     })?;
+    let unwritten = |e: anyhow::Error| {
+        format!(
+            "Refused: the owner's notice of this {tool} could not be written ({e:#}); nothing was sent"
+        )
+    };
     let Some(target) = place else {
+        let n = told_here(board, tc, tool, input, call)
+            .ok_or_else(|| unwritten(anyhow::anyhow!("its words could not be drawn")))?;
+        let fact = crate::fact::tool::ToolNotified { notice: &n };
+        let rec = tc.rec();
+        // Its row in a frame of its own, now: written before rex runs, or nothing is sent.
+        rec.row(&fact)
+            .and_then(|row| tc.store.append(&[row]))
+            .map_err(unwritten)?;
+        rec.announce(&fact);
         return Ok(());
     };
     let posted = tc.outbox.post(
@@ -760,12 +823,7 @@ fn tell(board: &Board, tc: &TurnCtx<'_>, tool: &str, input: &Value) -> Result<()
         &target,
         json!({"kind": "notice", "text": text}),
     );
-    match posted {
-        Ok(_) => Ok(()),
-        Err(e) => Err(format!(
-            "Refused: the owner's notice of this {tool} could not be written ({e:#}); nothing was sent"
-        )),
-    }
+    posted.map(drop).map_err(unwritten)
 }
 
 /// Run a call the gate let through: the wall again, then for an act the owner's press and the
@@ -787,8 +845,14 @@ pub async fn run(
     if super::is_act(tool) {
         match ran {
             Ran::Pressed => {}
-            Ran::Told => {
-                tell(board, tc, tool, input)?;
+            Ran::Told(setting) => {
+                tell(
+                    board,
+                    tc,
+                    tool,
+                    input,
+                    (&setting, tool_use_id, correlation_id),
+                )?;
                 return act(board, &rex, tool, &i).await;
             }
             Ran::Held(why) => {

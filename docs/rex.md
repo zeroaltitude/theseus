@@ -132,10 +132,18 @@ So the default is the card on every call. If you want an act to run without the 
   listing saw, the server by its name and address, and where a new pane goes. Each line is quoted, with every
   mark Discord would act on broken (no mention, no code block, no spoiler, no masked link). The gate's own
   `notify` notice goes out too, as for any tool at `notify`: the tool line's "notified" mark on Discord, the
-  CLI's `! notified:` line, and a `tool.notified` ledger row naming your line. In the terminal and the web UI,
-  which have no place of their own, that notice is what you see. If the notice cannot be written, or where it
-  goes cannot be read (the outbox unreadable is never taken for "no place"), the act is refused and nothing is
-  sent.
+  CLI's `! notified:` line, and a `tool.notified` ledger row naming your line.
+- **In your terminal and the web UI** (a conversation with no place of its own), the same card words, resolved
+  (the pane's listed names, the server's name and address), are told before `rex` runs as a notice of their own:
+  a `policy.notified` with `by: rex` whose summary is the card's words, and its `tool.notified` row, written in
+  the store before `rex` is called. The chat (`theseus`) prints it as "! rex.type runs without asking, as your
+  `[policy.tools] "rex.type" = "notify"` says:", then every line of the words whole (spaces kept, a long line
+  wrapped with `↪`, never cut), then "should have asked: theseus policy tighten rex.type --call ...". `theseus
+  ask` / `watch` and the board's pane print it as a second `! notified:` line, its words on the lines under it.
+  The web UI shows the row (the activity river and the session deck give it one line; the ledger explorer and
+  the call's inspector give it whole). The gate's shorter notice comes first, as for any tool.
+- **If the notice cannot be written, or where it goes cannot be read** (an unreadable outbox is never taken for
+  "no place"), the act is refused and nothing is sent.
 - **The floor: it asks anyway, whatever your line says,** while
   1. the conversation carries the **injection label** (something in it was judged an attempt to steer
      Theseus) and you have not removed it;

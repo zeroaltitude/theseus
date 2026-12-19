@@ -134,6 +134,11 @@ new lines, the dock again, in synchronized-output mode 2026).
   error), the board's views after every message (a record for each running task and job), and `finish` clears it. It writes the
   bytes with `Runner::write`, beside the frames. Not the board (`theseus tui`). Tests: `chat/tests_program_status.rs`, the rig's
   `Rig::with_all`.
+- A Rex act told on the owner's own `notify` line (issue 138, `docs/rex.md`): a `policy.notified` of the
+  conversation's own session with `by: rex` prints `! rex.type runs without asking, as your ... says:`, every line
+  of its summary (the card's words) whole through `hard_wrap`, and `should have asked: theseus policy tighten ...`
+  (`events.rs::told`). Any other `policy.notified` prints nothing in the chat, as before. Test:
+  `chat/tests.rs::a_told_rex_act_shows_its_cards_words_whole`.
 - `chat/render_seam.rs`: the one place a reply and a tool call are worded: `reply_lines` is term-render's markdown
   renderer, `tool_line` tool-words' `summarize`; nothing else renders text.
 - `chat/editor.rs`: the multi-line input (Ctrl-J, Alt/Shift-Enter, `\` then Enter), this directory's history

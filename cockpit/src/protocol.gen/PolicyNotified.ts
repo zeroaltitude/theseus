@@ -5,7 +5,7 @@
  */
 export type PolicyNotified = { session_id: string, turn_id: string, tool_use_id: string, correlation_id: string, tool: string, input: unknown, 
 /**
- * The plan's summary.
+ * The plan's summary; for a `by: rex` notice, the act's card words, whole.
  */
 summary: string, 
 /**
@@ -18,7 +18,10 @@ granted: string | null,
 task?: string, 
 /**
  * Who notified: `judge` for Jev's live notice after an open call
- * (step 24's notices); none, the gate's `notify` posture.
+ * (step 24's notices); `rex` for a Rex act told on the owner's own
+ * `notify` line in a session with no place of its own (issue 138:
+ * sent before the act runs, with its card's words); none, the gate's
+ * `notify` posture.
  */
 by?: string, 
 /**

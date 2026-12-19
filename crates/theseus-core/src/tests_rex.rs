@@ -34,19 +34,26 @@ struct Rig {
 
 /// The stand-in `rex`: each call's arguments to `calls`, one line a call (the words joined by `|`, a
 /// line break in a word written `~`), and canned answers by the subcommand (its ninth word, after the options every call carries).
+/// Each call also writes to `told_before`, a line a call, how many rows of a told act's own notice
+/// (`"by":"rex"`) the store held when it ran: what was written before rex ran.
 fn stand_in(dir: &Path) -> PathBuf {
     let calls = dir.join("calls");
+    let store = dir.join("store");
+    let told = dir.join("told_before");
     let script = format!(
         r#"#!/bin/sh
 printf '%s|' "$@" | tr '\n' '~' >> '{calls}'
 echo >> '{calls}'
+grep -raoF '"by":"rex"' '{store}' 2>/dev/null | wc -l | tr -d ' ' >> '{told}'
 case "$8" in
   do) printf '%s' '{{"sessions":[{{"session_id":"session:1","label":"tide","panes":[{{"block_id":"{PANE}","label":"agent","status":{{"records":[{{"state":"blocked","kind":"question","app":"fakeagent","msg":"Proceed?","updated_at":"t1"}}]}}}}]}}]}}' ;;
   capture) i=1; while [ $i -le 100 ]; do echo "screen-line-$i"; i=$((i+1)); done ;;
   run|new) echo '{{"block_ids":["block:0000aaaa-1111"]}}' ;;
 esac
 "#,
-        calls = calls.display()
+        calls = calls.display(),
+        store = store.display(),
+        told = told.display()
     );
     let p = dir.join("rex");
     std::fs::write(&p, script).unwrap();
@@ -967,6 +974,93 @@ async fn a_told_act_whose_place_cannot_be_read_is_refused_and_sends_nothing() {
         results[0].1
     );
     assert!(r.notices(&dm).is_empty(), "nothing posted");
+}
+
+/// In a session with no place of its own (the owner's terminal, the web UI), a told act's notice is
+/// still the card's own words, told before rex runs (issue 138, the review of round 1): a
+/// `policy.notified` of its own (`by: rex`) whose summary names the pane by its id and the names a
+/// listing saw, the server by its name and address, and the exact text with its line break written
+/// out, and its `tool.notified` row, in the store before the stand-in is called.
+#[tokio::test]
+async fn a_told_act_in_a_session_with_no_place_tells_the_cards_words_before_it_runs() {
+    let script = vec![
+        Scripted::tools("Looking.", &[("t0", "rex_list", json!({}))]),
+        Scripted::text("Listed."),
+        call(
+            "rex_type",
+            json!({"pane": PANE, "text": "yes\nmore", "enter": true}),
+        ),
+        Scripted::text("Answered."),
+    ];
+    let r = rig(script, told);
+    let sid = r.session(None);
+    r.owners_turn(&sid).await;
+    let listing = r
+        .core
+        .store
+        .session_nodes(&sid)
+        .unwrap()
+        .into_iter()
+        .find_map(|(_, n)| matches!(n.body, Body::ToolResult { .. }).then_some(n))
+        .expect("the listing's result");
+    r.judged(&sid, &listing, Before::Judged, "the listing");
+    let (tx, mut events) = tokio::sync::mpsc::unbounded_channel();
+    *r.core.bus.tap.lock().unwrap() = Some(tx);
+    let res = r.owners_turn(&sid).await;
+    assert_ne!(res.stop_reason, "awaiting_confirm", "{res:?}");
+    assert_eq!(r.decisions(&sid)[0].0, "notify");
+    // The notifications, in the order they were sent.
+    let mut said = Vec::new();
+    while let Ok(m) = events.try_recv() {
+        if let theseus_protocol::Message::Notification(n) = m {
+            said.push((n.method.clone(), n.params.clone()));
+        }
+    }
+    let told_at = said
+        .iter()
+        .position(|(m, p)| m == "policy.notified" && p["by"] == "rex")
+        .unwrap_or_else(|| panic!("no told notice: {said:?}"));
+    let n: theseus_protocol::PolicyNotified =
+        serde_json::from_value(said[told_at].1.clone()).unwrap();
+    assert_eq!(n.tool, "rex.type");
+    assert_eq!(n.session_id, sid);
+    assert_eq!(n.notice.setting, "[policy.tools] \"rex.type\" = \"notify\"");
+    let want = format!(
+        "type into the pane \u{201c}agent\u{201d} in session \u{201c}tide\u{201d} ({PANE}) on Rex server \
+         lab ({}), then press Enter, exactly:\nyes\\nmore",
+        r.sock.display()
+    );
+    assert_eq!(n.summary, want);
+    let ended = said
+        .iter()
+        .position(|(m, p)| m == "tool.ended" && p["tool"] == "rex.type");
+    assert!(
+        ended.is_some_and(|e| e > told_at),
+        "told before the call ended: {said:?}"
+    );
+    // Its row, and the store held it before either of rex's calls for the act.
+    let rows = crate::test_support::rows(&r.core, "tool.notified");
+    let row = rows
+        .iter()
+        .find(|d| d["by"] == "rex")
+        .expect("the told notice's row");
+    assert_eq!(row["summary"], want.as_str());
+    let before: Vec<usize> = std::fs::read_to_string(r.dir.path().join("told_before"))
+        .unwrap()
+        .lines()
+        .map(|l| l.trim().parse().unwrap())
+        .collect();
+    let acts = r.acts();
+    assert_eq!(acts.len(), 3, "the listing, the text, Enter: {acts:?}");
+    assert_eq!(before.len(), 3, "{before:?}");
+    assert_eq!(before[0], 0, "nothing told before the listing");
+    assert!(
+        before[1] >= 1 && before[2] >= 1,
+        "told before rex ran: {before:?}"
+    );
+    assert_eq!(acts[1][0], "send", "{acts:?}");
+    let results = r.results(&sid);
+    assert_eq!(results.last().unwrap().0, ResultStatus::Ok, "{results:?}");
 }
 
 /// The settings accept `notify` and `approve` for an act and nothing that runs with no notice; the
