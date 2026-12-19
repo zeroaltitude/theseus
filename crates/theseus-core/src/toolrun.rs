@@ -2192,12 +2192,12 @@ pub fn build_runtime(
     crate::signing::cover_from_the_start(cfg, &proc_env, &sandbox);
     // The language servers (L2): their tools when [lsp] is on. Nothing
     // starts until a call for a file of a server's language.
-    let lsp = (t.enabled && cfg.lsp.enabled)
-        .then(|| crate::lsp::Board::new(&cfg.lsp, roots.clone(), proc_env.clone(), &state));
     // Each server is born under the light mask, as an L0 `proc.run` command is (build 263).
-    if let Some(b) = &lsp {
+    let lsp = (t.enabled && cfg.lsp.enabled).then(|| {
+        let b = crate::lsp::Board::new(&cfg.lsp, roots.clone(), proc_env.clone(), &state);
         b.masked_by(sandbox.clone());
-    }
+        b
+    });
     // web.search needs its key's [secrets] entry (theseus-4o4c).
     let not_offered: Vec<String> = t
         .enabled

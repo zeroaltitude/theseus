@@ -32,9 +32,12 @@ pub struct Snapshot {
     pub lines: Vec<String>,
 }
 
+/// A count of puts, and each file's last block with the count it was put at.
+type Kept = (u64, HashMap<PathBuf, (u64, Snapshot)>);
+
 /// Each file's last block, newest kept.
 #[derive(Default)]
-pub struct Seen(Mutex<(u64, HashMap<PathBuf, (u64, Snapshot)>)>);
+pub struct Seen(Mutex<Kept>);
 
 impl Seen {
     pub fn get(&self, path: &Path) -> Option<Snapshot> {

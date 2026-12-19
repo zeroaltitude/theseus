@@ -275,12 +275,11 @@ impl Board {
     /// launches; in a test, only where the test asks (`set_prechecked`).
     pub(super) fn precheck_on(&self, place: &Place) -> bool {
         #[cfg(test)]
-        {
-            let _ = place;
-            self.prechecked.load(std::sync::atomic::Ordering::Relaxed)
-        }
+        let on = self.prechecked.load(std::sync::atomic::Ordering::Relaxed);
         #[cfg(not(test))]
-        place.launcher.is_some()
+        let on = place.launcher.is_some() && self.core.get().is_some();
+        let _ = place;
+        on
     }
 
     #[cfg(test)]
