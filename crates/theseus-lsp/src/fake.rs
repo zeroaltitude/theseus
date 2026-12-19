@@ -9,6 +9,12 @@
 //! lines is its child (as `documentSymbol`'s nested answer). A definition, its
 //! references, and a rename find NAME as a whole word in the open documents
 //! and in the files directly under the root. A hover says the word.
+//! A rename is checked first (`prepareRename`: the word's range, or a
+//! refusal for a keyword), and a word in a shorthand `{ NAME }` is renamed as
+//! `{ NAME: NEW }`, as rust-analyzer renames a local in a shorthand field.
+//! The implementations of NAME are the `impl` lines that name it. Each `def`,
+//! `fn` or `function` is a call hierarchy item; its calls are the whole-word
+//! uses of another's name in its lines after the first.
 //!
 //! What it does is scripted by [`Config`]: diagnostics pushed (with or
 //! without versions) or pulled (declared, or registered after
@@ -88,6 +94,9 @@ pub struct Config {
     /// After `initialize`, answers nothing but `shutdown` and `fake/seen`:
     /// a hung server, which no probe hears.
     pub stall: bool,
+    /// A rename's edits land one column right of each use, as a server
+    /// whose view of a file is behind the disk's would send them.
+    pub rename_skew: bool,
 }
 
 impl Default for Config {
@@ -104,6 +113,7 @@ impl Default for Config {
             ask: false,
             exit_on_crash: false,
             stall: false,
+            rename_skew: false,
         }
     }
 }
@@ -353,6 +363,19 @@ impl Fake {
                 let name = params.get("newName").and_then(Value::as_str).unwrap_or("").to_string();
                 Ok(at().map_or(Value::Null, |w| self.rename(&w, &name)))
             }
+            "textDocument/prepareRename" => match at() {
+                Some(w) if KEYWORDS.contains(&w.as_str()) => {
+                    Err((code::REQUEST_FAILED, format!("`{w}` is a keyword and cannot be renamed")))
+                }
+                Some(w) => Ok(self.word_range(params, &w)),
+                None => Ok(Value::Null),
+            },
+            "textDocument/implementation" => Ok(at().map_or(json!([]), |w| json!(self.implementations(&w)))),
+            "textDocument/prepareCallHierarchy" => Ok(at().map_or(json!([]), |w| {
+                json!(self.functions().into_iter().filter(|f| f.name == w).map(|f| f.item()).collect::<Vec<_>>())
+            })),
+            "callHierarchy/incomingCalls" => Ok(self.calls(params, true)),
+            "callHierarchy/outgoingCalls" => Ok(self.calls(params, false)),
             _ => Err((code::METHOD_NOT_FOUND, format!("the fake has no {method}"))),
         }
     }
@@ -374,7 +397,9 @@ impl Fake {
             "hoverProvider": true,
             "documentSymbolProvider": true,
             "workspaceSymbolProvider": true,
-            "renameProvider": true,
+            "renameProvider": { "prepareProvider": true },
+            "implementationProvider": true,
+            "callHierarchyProvider": true,
         });
         if matches!(
             self.cfg.diagnostics,
@@ -784,14 +809,155 @@ impl Fake {
         json!(out)
     }
 
+    /// `word`'s range at the request's position, with a placeholder, as `prepareRename` answers.
+    fn word_range(&self, params: &Value, word: &str) -> Value {
+        let uri = params
+            .pointer("/textDocument/uri")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let line = params
+            .pointer("/position/line")
+            .and_then(Value::as_u64)
+            .unwrap_or(0);
+        let col = params
+            .pointer("/position/character")
+            .and_then(Value::as_u64)
+            .unwrap_or(0);
+        let st = self.lock();
+        let row = st
+            .docs
+            .get(uri)
+            .and_then(|d| d.text.lines().nth(line as usize))
+            .unwrap_or("")
+            .to_string();
+        drop(st);
+        let hit = whole_words(&row, word)
+            .into_iter()
+            .find(|(c0, c1)| u64::from(*c0) <= col && col <= u64::from(*c1));
+        hit.map_or(
+            Value::Null,
+            |(c0, c1)| json!({ "range": range(line as usize, c0, c1), "placeholder": word }),
+        )
+    }
+
+    /// The `impl` lines that name `word`: its implementations.
+    fn implementations(&self, word: &str) -> Vec<Value> {
+        let mut out = Vec::new();
+        for (uri, _, text) in self.texts() {
+            for (n, row) in text.lines().enumerate() {
+                if !row.trim_start().starts_with("impl ") {
+                    continue;
+                }
+                if let Some((c0, c1)) = whole_words(row, word).into_iter().next() {
+                    out.push(json!({ "uri": uri, "range": range(n, c0, c1) }));
+                }
+            }
+        }
+        out
+    }
+
+    /// Every function (`def`, `fn`, `function`) in the texts, as a call hierarchy item.
+    fn functions(&self) -> Vec<Function> {
+        let mut out = Vec::new();
+        for (uri, _, text) in self.texts() {
+            let rows: Vec<&str> = text.lines().collect();
+            for (n, row) in rows.iter().enumerate() {
+                for kw in ["def ", "fn ", "function "] {
+                    let Some(i) = row.find(kw) else { continue };
+                    let s = i + kw.len();
+                    let name: String = row[s..]
+                        .chars()
+                        .take_while(|c| c.is_alphanumeric() || *c == '_')
+                        .collect();
+                    if name.is_empty() {
+                        continue;
+                    }
+                    let c0 = crate::position::utf16_column(row, s);
+                    let c1 = crate::position::utf16_column(row, s + name.len());
+                    let last = body_end(&rows, n);
+                    let end = crate::position::utf16_column(rows[last], rows[last].len());
+                    let body = rows[n + 1..=last]
+                        .iter()
+                        .map(|r| (*r).to_string())
+                        .collect();
+                    out.push(Function {
+                        name,
+                        uri: uri.clone(),
+                        line: n,
+                        last,
+                        c0,
+                        c1,
+                        end,
+                        body,
+                    });
+                }
+            }
+        }
+        out
+    }
+
+    /// `callHierarchy/incomingCalls` (`incoming`) or `outgoingCalls` for the request's item.
+    fn calls(&self, params: &Value, incoming: bool) -> Value {
+        let name = params
+            .pointer("/item/name")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let all = self.functions();
+        let mut out = Vec::new();
+        match incoming {
+            true => {
+                for f in &all {
+                    let ranges = f.uses(name);
+                    if !ranges.is_empty() {
+                        out.push(json!({ "from": f.item(), "fromRanges": ranges }));
+                    }
+                }
+            }
+            false => {
+                let Some(me) = all.iter().find(|f| f.name == name) else {
+                    return json!([]);
+                };
+                let mut seen = Vec::new();
+                for g in &all {
+                    if seen.contains(&g.name) {
+                        continue;
+                    }
+                    let ranges = me.uses(&g.name);
+                    if !ranges.is_empty() {
+                        seen.push(g.name.clone());
+                        out.push(json!({ "to": g.item(), "fromRanges": ranges }));
+                    }
+                }
+            }
+        }
+        json!(out)
+    }
+
     fn rename(&self, word: &str, new_name: &str) -> Value {
         let mut by_doc: BTreeMap<String, (Option<i64>, Vec<Value>)> = BTreeMap::new();
-        for (uri, version, r) in self.ranges(word) {
+        let texts: HashMap<String, String> =
+            self.texts().into_iter().map(|(u, _, t)| (u, t)).collect();
+        for (uri, version, mut r) in self.ranges(word) {
+            let line = r["start"]["line"].as_u64().unwrap_or(0) as usize;
+            let row = texts
+                .get(&uri)
+                .and_then(|t| t.lines().nth(line))
+                .unwrap_or("");
+            let new_text = match row.contains(&format!("{{ {word} }}")) {
+                true => format!("{word}: {new_name}"),
+                false => new_name.to_string(),
+            };
+            if self.cfg.rename_skew {
+                for end in ["start", "end"] {
+                    let c = r[end]["character"].as_u64().unwrap_or(0);
+                    r[end]["character"] = json!(c + 1);
+                }
+            }
             by_doc
                 .entry(uri)
                 .or_insert((version, Vec::new()))
                 .1
-                .push(json!({ "range": r, "newText": new_name }));
+                .push(json!({ "range": r, "newText": new_text }));
         }
         let changes: Vec<Value> = by_doc
             .into_iter()
@@ -799,6 +965,62 @@ impl Fake {
             .collect();
         json!({ "documentChanges": changes })
     }
+}
+
+/// The words the fake will not rename (`prepareRename` refuses them).
+const KEYWORDS: [&str; 8] = [
+    "def", "fn", "function", "end", "class", "struct", "impl", "mod",
+];
+
+/// A function of the fake's language, for its call hierarchy.
+struct Function {
+    name: String,
+    uri: String,
+    line: usize,
+    last: usize,
+    c0: u32,
+    c1: u32,
+    end: u32,
+    /// Its lines after the first.
+    body: Vec<String>,
+}
+
+impl Function {
+    fn item(&self) -> Value {
+        json!({ "name": self.name, "kind": 12, "uri": self.uri,
+            "range": { "start": { "line": self.line, "character": 0 }, "end": { "line": self.last, "character": self.end } },
+            "selectionRange": range(self.line, self.c0, self.c1), "data": { "fake": self.name } })
+    }
+
+    /// The ranges of `word`'s whole-word uses in its lines after the first.
+    fn uses(&self, word: &str) -> Vec<Value> {
+        let mut out = Vec::new();
+        for (k, row) in self.body.iter().enumerate() {
+            for (c0, c1) in whole_words(row, word) {
+                out.push(range(self.line + 1 + k, c0, c1));
+            }
+        }
+        out
+    }
+}
+
+/// The UTF-16 column ranges of `word`'s whole-word occurrences in `row`.
+fn whole_words(row: &str, word: &str) -> Vec<(u32, u32)> {
+    let ident = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
+    if word.is_empty() {
+        return Vec::new();
+    }
+    row.match_indices(word)
+        .filter(|(i, _)| {
+            !ident(row[..*i].chars().next_back()) && !ident(row[i + word.len()..].chars().next())
+        })
+        .map(|(i, _)| {
+            (
+                crate::position::utf16_column(row, i),
+                crate::position::utf16_column(row, i + word.len()),
+            )
+        })
+        .collect()
 }
 
 /// The words that make a document symbol, and its kind: a function, a class, a struct, an impl
@@ -924,6 +1146,7 @@ pub fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Config, Stri
             }
             "--ignore-exit" => cfg.ignore_exit = true,
             "--ask" => cfg.ask = true,
+            "--rename-skew" => cfg.rename_skew = true,
             other => return Err(format!("unknown argument {other:?}")),
         }
     }

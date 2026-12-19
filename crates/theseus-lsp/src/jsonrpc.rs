@@ -21,6 +21,9 @@ pub mod code {
     pub const SERVER_CANCELLED: i64 = -32802;
     /// The client cancelled it with `$/cancelRequest`.
     pub const REQUEST_CANCELLED: i64 = -32800;
+    /// The request was valid and the server could not do it (a rename
+    /// `prepareRename` refuses, for one).
+    pub const REQUEST_FAILED: i64 = -32803;
 }
 
 #[cfg(test)]

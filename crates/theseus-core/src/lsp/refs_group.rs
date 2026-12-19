@@ -80,7 +80,7 @@ pub(super) fn test_path(path: &Path) -> bool {
 }
 
 /// A line as a row shows it: trimmed, at most [`LINE_CHARS`] characters.
-fn shown_line(line: &str) -> String {
+pub(super) fn shown_line(line: &str) -> String {
     let t = line.trim();
     match t.char_indices().nth(LINE_CHARS) {
         Some((at, _)) => format!("{}… [line cut]", &t[..at]),

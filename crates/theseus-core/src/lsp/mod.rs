@@ -33,6 +33,7 @@
 //!   `theseus.lsp.request.duration` reads. The count of servers up is
 //!   health's, not a metric: the encoder has no gauge.
 
+mod calls;
 mod code_read;
 mod code_replace;
 pub mod coding;
@@ -46,6 +47,7 @@ mod rename;
 mod resolve;
 mod symbol;
 mod tools;
+mod txn;
 pub(crate) mod warm;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
@@ -76,7 +78,7 @@ pub use rename::RenameShown;
 
 /// Every `lsp.*` tool, and the `code.*` tools over the same board (issue 136), for the
 /// config's `[policy.tools]` check.
-pub const NAMES: [&str; 9] = [
+pub const NAMES: [&str; 11] = [
     "lsp.definition",
     "lsp.references",
     "lsp.hover",
@@ -84,6 +86,8 @@ pub const NAMES: [&str; 9] = [
     "lsp.diagnostics",
     "lsp.rename.plan",
     "lsp.rename",
+    "lsp.implementations",
+    "lsp.calls",
     "code.read",
     "code.replace",
 ];

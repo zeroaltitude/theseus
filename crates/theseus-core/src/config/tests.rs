@@ -200,8 +200,8 @@ fn example_template_uncommented_still_parses() {
     // tag tool-let family: aws.tag.list, .set and .clear (three, theseus-mgw.15); channel.read
     // went (issue 46), and memory.lookup (D6 step 6); proc.sudo's line (lane D); and fs.stat, git.status,
     // git.show and time.wait (issue 72, the amendment to #230); and mcp.restart (issue 70); and
-    // code.read and code.replace (issue 136).
-    assert_eq!(cfg.policy.tools.len(), 85);
+    // code.read and code.replace, lsp.implementations and lsp.calls (issue 136).
+    assert_eq!(cfg.policy.tools.len(), 87);
     assert_eq!(cfg.policy.tools["proc.sudo"], Posture::Approve);
     assert_eq!(cfg.policy.tools["aws.tag.list"], Posture::Approve);
     assert_eq!(cfg.policy.tools["aws.tag.set"], Posture::Approve);

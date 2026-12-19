@@ -2,17 +2,24 @@
 //! a gate's plan is synchronous, and a rename's edit is known only once the
 //! server answers.
 //!
-//! - `lsp.rename.plan {path, line, symbol, new_name}`, a read: the server's
-//!   edit, made into each file's new text and shown as a diff, kept by its
-//!   digest for this daemon's life. It writes nothing. When the symbol's
-//!   definition is elsewhere (TypeScript renames an imported name at its
-//!   import), the rename is asked at the definition, and the answer says so.
-//! - `lsp.rename {digest}`, a write and not repeatable: exactly that edit.
-//!   Its plan's resources are every file it writes, so the gate judges it as
-//!   an `fs.patch` of each (the floor, the approve list, and the label a file
-//!   outside the workspace roots gets). It writes nothing
-//!   unless every file is as the plan read it, then writes each, tells the
-//!   servers, and returns the diff.
+//! - `lsp.rename.plan {path, line, symbol, new_name}`, a read: the server is
+//!   asked first whether the name may be renamed there (`prepareRename`,
+//!   build 263 item 6): its refusal is the tool's error, and its range is the
+//!   identifier's, whose text is the old name. Then the server's edit, each
+//!   replaced span checked against the old name ([`fits`]: a span that is
+//!   not the old identifier refuses the whole plan, as a server whose view of
+//!   a file is behind the disk would place its edits), made into each file's
+//!   new text and shown as a diff, kept by its session and digest for this
+//!   daemon's life. It writes nothing. When the symbol's definition is
+//!   elsewhere (TypeScript renames an imported name at its import), the
+//!   rename is asked at the definition, and the answer says so.
+//! - `lsp.rename {digest}`, a write and not repeatable: exactly that edit,
+//!   and only in the session that planned it. Its plan's resources are every
+//!   file it writes, so the gate judges it as an `fs.patch` of each (the
+//!   floor, the approve list, and the label a file outside the workspace
+//!   roots gets). It writes nothing unless every file is as the plan read
+//!   it, then writes them all or none (`txn`), tells the servers, and
+//!   returns the diff.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -21,7 +28,7 @@ use std::sync::{Arc, Mutex};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use theseus_lsp::types::{Position, TextEdit};
+use theseus_lsp::types::{Position, PrepareRename, TextEdit};
 use theseus_tools::{
     parse, Access, AsyncRun, Backend, Plan, Resource, Retry, Tool, ToolClass, ToolCtx, ToolFailure,
     ToolOutput,
@@ -49,32 +56,63 @@ pub struct RenameShown {
     pub diff: String,
 }
 
-/// The plans kept: the newest few.
+/// The plans kept, the newest few, each by the session that made it and its digest: one
+/// session cannot apply another's plan by its digest.
 #[derive(Default)]
-pub(super) struct Shows(Mutex<Vec<(String, RenameShown)>>);
+pub(super) struct Shows(Mutex<Vec<(String, String, RenameShown)>>);
 
 const KEPT: usize = 32;
 
+/// The session a call is in, as its reads binding names it; none (a test's bare context) is a
+/// session of its own.
+fn session_of(ctx: &ToolCtx) -> String {
+    ctx.reads
+        .as_ref()
+        .and_then(|r| r.session().map(String::from))
+        .unwrap_or_default()
+}
+
 impl Shows {
-    fn put(&self, digest: &str, s: RenameShown) {
+    fn put(&self, session: &str, digest: &str, s: RenameShown) {
         let mut v = lock(&self.0);
-        v.retain(|(d, _)| d != digest);
+        v.retain(|(w, d, _)| !(w == session && d == digest));
         if v.len() >= KEPT {
             v.remove(0);
         }
-        v.push((digest.to_string(), s));
+        v.push((session.to_string(), digest.to_string(), s));
     }
 
-    fn get(&self, digest: &str) -> Option<RenameShown> {
+    /// `session`'s plan by `digest`; with no session (the gate's plan, which is not bound to
+    /// one), any plan by it, so the gate judges the writes the run would make (the run then
+    /// asks by its session).
+    fn get(&self, session: Option<&str>, digest: &str) -> Option<RenameShown> {
         lock(&self.0)
             .iter()
-            .find(|(d, _)| d == digest)
-            .map(|(_, s)| s.clone())
+            .find(|(w, d, _)| d == digest && session.is_none_or(|s| s == w))
+            .map(|(_, _, s)| s.clone())
     }
 
-    fn take(&self, digest: &str) {
-        lock(&self.0).retain(|(d, _)| d != digest);
+    fn take(&self, session: &str, digest: &str) {
+        lock(&self.0).retain(|(w, d, _)| !(w == session && d == digest));
     }
+}
+
+/// Whether one edit of a rename of `old` to `new` is one: the span it replaces is the old
+/// identifier (a raw identifier's `r#` aside), and its new text is the new name, or a form a
+/// server writes to keep a shorthand's meaning: `old: new` or `new: old` (a shorthand field in
+/// Rust or TypeScript), `old as new` or `new as old` (an import or export specifier).
+pub(super) fn fits(old: &str, new: &str, span: &str, text: &str) -> bool {
+    let bare = |s: &str| s.strip_prefix("r#").unwrap_or(s).to_string();
+    if bare(span) != bare(old) {
+        return false;
+    }
+    let forms = [
+        format!("{old}: {new}"),
+        format!("{new}: {old}"),
+        format!("{old} as {new}"),
+        format!("{new} as {old}"),
+    ];
+    bare(text) == bare(new) || forms.iter().any(|f| f == text)
 }
 
 fn sha(text: &str) -> String {
@@ -259,6 +297,7 @@ impl Tool for RenamePlan {
             };
             let (path, pos, spec, live) = locate(&board, &ctx, &a.at).await?;
             let c = &live.client;
+            let old = prepared(&board, &live, &spec.name, (&path, pos), &a.at).await?;
             // Rename where the symbol is defined, when that is one place in
             // the workspace: TypeScript renames an imported name at its
             // import site, and the definition's rename reaches every use.
@@ -300,7 +339,7 @@ impl Tool for RenamePlan {
                     spec.name
                 )));
             }
-            let mut files = files_of(&edit).await?;
+            let mut files = files_of(&edit, (&old, &a.new_name), &spec.name).await?;
             files.sort_by(|x, y| x.path.cmp(&y.path));
             if files.is_empty() {
                 return Err(ToolFailure::new(format!(
@@ -328,6 +367,7 @@ impl Tool for RenamePlan {
                 "\nNothing is written yet. Apply exactly this with lsp_rename {{\"digest\": \"{d}\"}}.\n"
             ));
             board.renames.put(
+                &session_of(&ctx),
                 &d,
                 RenameShown {
                     symbol: a.at.symbol.clone(),
@@ -338,14 +378,59 @@ impl Tool for RenamePlan {
                 },
             );
             let meta = json!({"server": spec.name, "root": live.root(), "digest": d,
-                "files": names, "edits": edits, "definition": moved});
+                "files": names, "edits": edits, "definition": moved, "old": old});
             Ok((ToolOutput { text, meta }, None))
         })
     }
 }
 
-/// Each file the server's edit changes: as it is now, and after.
-async fn files_of(edit: &theseus_lsp::types::WorkspaceEdit) -> Result<Vec<FileEdit>, ToolFailure> {
+/// The old name, as the server's `prepareRename` gives its range at `at` (or as the call named
+/// it, where the server offers no check or leaves it to the client); its refusal, the tool's.
+async fn prepared(
+    board: &Board,
+    live: &Arc<super::Live>,
+    server: &str,
+    (path, pos): (&std::path::Path, Position),
+    a: &At,
+) -> Result<String, ToolFailure> {
+    let asked = board
+        .call(
+            live,
+            "textDocument/prepareRename",
+            live.client.prepare_rename(path, pos),
+        )
+        .await;
+    let place = format!("{}:{}", path.display(), a.line);
+    match asked {
+        Err(e) => Err(ToolFailure::new(format!(
+            "{server} will not rename `{}` at {place}: {e}",
+            a.symbol
+        ))),
+        Ok(Some(PrepareRename::Refused)) => Err(ToolFailure::new(format!(
+            "{server} will not rename `{}` at {place}: nothing there can be renamed (a keyword, a \
+             literal, or a name defined outside the workspace). Name the identifier itself on its \
+             line.",
+            a.symbol
+        ))),
+        Ok(Some(PrepareRename::At { range, .. })) => {
+            let text = tokio::fs::read_to_string(path)
+                .await
+                .map_err(|e| format!("{}: {e}", path.display()))?;
+            let (s, e) = (offset(&text, range.start), offset(&text, range.end));
+            Ok(text.get(s..e).unwrap_or(a.symbol.as_str()).to_string())
+        }
+        Ok(Some(PrepareRename::Default) | None) => Ok(a.symbol.clone()),
+    }
+}
+
+/// Each file the server's edit changes: as it is now, and after. Every edit must replace the
+/// old name (`old`, renamed `new`) with the new one or one of its forms ([`fits`]); one that
+/// does not refuses the whole plan.
+async fn files_of(
+    edit: &theseus_lsp::types::WorkspaceEdit,
+    (old, new): (&str, &str),
+    server: &str,
+) -> Result<Vec<FileEdit>, ToolFailure> {
     let mut by_file: HashMap<PathBuf, Vec<TextEdit>> = HashMap::new();
     for (uri, _, edits) in edit.text_edits() {
         let p = theseus_lsp::uri::to_path(&uri)
@@ -357,6 +442,21 @@ async fn files_of(edit: &theseus_lsp::types::WorkspaceEdit) -> Result<Vec<FileEd
         let before = tokio::fs::read_to_string(&p)
             .await
             .map_err(|e| format!("{}: {e}", p.display()))?;
+        for e in &edits {
+            let (s, t) = (offset(&before, e.range.start), offset(&before, e.range.end));
+            let span = before.get(s.min(t)..t).unwrap_or("");
+            if !fits(old, new, span, &e.new_text) {
+                return Err(ToolFailure::new(format!(
+                    "{server}'s rename would replace `{span}` with `{}` at {}:{}, where `{old}` \
+                     was expected: its view of the file may be behind the disk. Nothing was \
+                     planned. Let the server catch up (lsp_diagnostics on the file, or wait for \
+                     its index), then plan the rename again.",
+                    e.new_text,
+                    p.display(),
+                    e.range.start.line + 1
+                )));
+            }
+        }
         let after = apply(&before, &edits).map_err(|e| format!("{}: {e}", p.display()))?;
         if after != before {
             files.push(FileEdit {
@@ -379,12 +479,13 @@ struct ApplyArgs {
 pub(super) struct Rename(pub Arc<Board>);
 
 impl Rename {
-    fn shown(&self, input: &Value) -> Result<(RenameShown, String), String> {
+    /// The plan `input` names, of `session` (none: any session's, for the gate).
+    fn shown(&self, input: &Value, session: Option<&str>) -> Result<(RenameShown, String), String> {
         let a: ApplyArgs = parse(input)?;
-        let s = self.0.renames.get(&a.digest).ok_or_else(|| {
+        let s = self.0.renames.get(session, &a.digest).ok_or_else(|| {
             format!(
-                "no rename plan in this daemon's life has digest {}: run lsp_rename_plan, and \
-                 apply the digest it returns",
+                "no rename plan of this session in this daemon's life has digest {}: run \
+                 lsp_rename_plan in this session, and apply the digest it returns",
                 a.digest
             )
         })?;
@@ -425,7 +526,7 @@ impl Tool for Rename {
     }
 
     fn plan(&self, input: &Value, _ctx: &ToolCtx) -> Result<Plan, String> {
-        let (s, digest) = self.shown(input)?;
+        let (s, digest) = self.shown(input, None)?;
         let names: Vec<String> = s
             .files
             .iter()
@@ -452,7 +553,8 @@ impl Tool for Rename {
     }
 
     fn run_async(&self, input: &Value, ctx: &ToolCtx) -> AsyncRun {
-        let shown = self.shown(input);
+        let session = session_of(ctx);
+        let shown = self.shown(input, Some(&session));
         let (board, umask) = (self.0.clone(), ctx.umask);
         Box::pin(async move {
             let (s, digest) = shown.map_err(ToolFailure::new)?;
@@ -468,30 +570,25 @@ impl Tool for Rename {
             }
             let files = s.files.clone();
             let wrote = tokio::task::spawn_blocking(move || {
-                let mut wrote = Vec::new();
-                for f in &files {
-                    theseus_tools::fs::write_atomic(&f.path, f.after.as_bytes(), umask)
-                        .map_err(|e| (wrote.clone(), format!("{}: {e}", f.path.display())))?;
-                    wrote.push(f.path.clone());
-                }
-                Ok::<_, (Vec<PathBuf>, String)>(wrote)
+                let all: Vec<super::txn::One<'_>> = files
+                    .iter()
+                    .map(|f| super::txn::One {
+                        path: &f.path,
+                        before: &f.before,
+                        after: &f.after,
+                    })
+                    .collect();
+                super::txn::write_all(&all, umask, &|a, b| std::fs::rename(a, b))
             })
             .await
             .map_err(|e| ToolFailure::new(e.to_string()))?;
-            board.renames.take(&digest);
+            board.renames.take(&session, &digest);
             let wrote = match wrote {
                 Ok(w) => w,
-                Err((w, why)) => {
-                    told(&board, &w).await;
-                    let names: Vec<String> = w.iter().map(|p| p.display().to_string()).collect();
-                    return Err(ToolFailure::new(format!(
-                        "the rename stopped at {why}; it had written {}",
-                        if names.is_empty() {
-                            "nothing".into()
-                        } else {
-                            names.join(", ")
-                        }
-                    )));
+                Err(why) => {
+                    let all: Vec<PathBuf> = s.files.iter().map(|f| f.path.clone()).collect();
+                    told(&board, &all).await;
+                    return Err(ToolFailure::new(format!("the rename was not made: {why}")));
                 }
             };
             told(&board, &wrote).await;

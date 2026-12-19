@@ -1,5 +1,7 @@
 //! Navigation: definition, references, hover, document and workspace
-//! symbols, and rename's edit, which is returned and never applied.
+//! symbols, implementations, the call hierarchy (prepare, incoming,
+//! outgoing), and rename's check (`prepareRename`) and edit, which is
+//! returned and never applied.
 //!
 //! Each request about a document opens it if it is not open and syncs every
 //! open document with the disk first (`docs.rs`), then asks within the
@@ -12,7 +14,8 @@ use serde_json::{json, Value};
 
 use crate::client::{Client, Error};
 use crate::types::{
-    self, DocumentSymbols, Hover, Location, Position, SymbolInformation, WorkspaceEdit,
+    self, Call, CallHierarchyItem, DocumentSymbols, Hover, Location, Position, PrepareRename,
+    SymbolInformation, WorkspaceEdit,
 };
 
 impl Client {
@@ -132,5 +135,93 @@ impl Client {
         serde_json::from_value(v)
             .map(Some)
             .map_err(|e| Error::Protocol(format!("an unreadable rename edit: {e}")))
+    }
+
+    /// Whether the symbol at `pos` may be renamed, and its range, as the
+    /// server says (`textDocument/prepareRename`). `Ok(None)`: the server
+    /// does not offer the check (its `renameProvider` names no
+    /// `prepareProvider`), so the rename itself is asked. A refusal is the
+    /// server's error, or [`PrepareRename::Refused`] for its `null`.
+    pub async fn prepare_rename(
+        &self,
+        path: &Path,
+        pos: Position,
+    ) -> Result<Option<PrepareRename>, Error> {
+        let prepares = self
+            .capabilities()
+            .raw
+            .pointer("/renameProvider/prepareProvider")
+            .and_then(Value::as_bool)
+            == Some(true);
+        if !prepares {
+            return Ok(None);
+        }
+        let v = self
+            .at("textDocument/prepareRename", path, pos, Value::Null)
+            .await?;
+        Ok(Some(PrepareRename::from_value(&v)))
+    }
+
+    /// Where the symbol at `pos` is implemented (`textDocument/implementation`).
+    pub async fn implementation(&self, path: &Path, pos: Position) -> Result<Vec<Location>, Error> {
+        self.offered("implementationProvider", "implementations")?;
+        let v = self
+            .at("textDocument/implementation", path, pos, Value::Null)
+            .await?;
+        types::locations(v).map_err(|e| Error::Protocol(format!("unreadable implementations: {e}")))
+    }
+
+    /// The call hierarchy's items at `pos` (`textDocument/prepareCallHierarchy`).
+    pub async fn prepare_call_hierarchy(
+        &self,
+        path: &Path,
+        pos: Position,
+    ) -> Result<Vec<CallHierarchyItem>, Error> {
+        self.offered("callHierarchyProvider", "the call hierarchy")?;
+        let v = self
+            .at("textDocument/prepareCallHierarchy", path, pos, Value::Null)
+            .await?;
+        if v.is_null() {
+            return Ok(Vec::new());
+        }
+        serde_json::from_value(v)
+            .map_err(|e| Error::Protocol(format!("unreadable call hierarchy items: {e}")))
+    }
+
+    /// The calls into `item` (`incoming`) or out of it: each other item, and
+    /// the ranges of the calls (in the caller's file for incoming, in
+    /// `item`'s for outgoing).
+    pub async fn calls(
+        &self,
+        item: &CallHierarchyItem,
+        incoming: bool,
+    ) -> Result<Vec<Call>, Error> {
+        self.offered("callHierarchyProvider", "the call hierarchy")?;
+        let (method, key) = match incoming {
+            true => ("callHierarchy/incomingCalls", "from"),
+            false => ("callHierarchy/outgoingCalls", "to"),
+        };
+        let t = self.shared().opts.request_timeout;
+        let v = self
+            .request_within(method, json!({ "item": item }), t)
+            .await?;
+        let Value::Array(items) = v else {
+            return Ok(Vec::new());
+        };
+        items
+            .into_iter()
+            .map(|mut c| {
+                let other =
+                    serde_json::from_value(c.get_mut(key).map(Value::take).unwrap_or_default())?;
+                let ranges = serde_json::from_value(
+                    c.get_mut("fromRanges").map(Value::take).unwrap_or_default(),
+                )?;
+                Ok(Call {
+                    item: other,
+                    ranges,
+                })
+            })
+            .collect::<Result<_, serde_json::Error>>()
+            .map_err(|e| Error::Protocol(format!("unreadable calls: {e}")))
     }
 }

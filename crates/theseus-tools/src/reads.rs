@@ -105,6 +105,12 @@ pub trait Reads: Send + Sync + std::fmt::Debug {
     /// because a write must never bring a path under the guard.
     fn mark_of(&self, path: &Path) -> Option<Mark>;
 
+    /// The session this binding notes for, where the runtime bound one: what a tool keys state
+    /// of its own by, so one session cannot use another's (`lsp.rename`'s plans, issue 136).
+    fn session(&self) -> Option<&str> {
+        None
+    }
+
     /// This call wrote `path`, so a note of it is now of the file as it was
     /// after this call's own write. **It does not bring the path under the
     /// stale guard** -- the note it makes or moves is unguarded unless a read

@@ -449,6 +449,67 @@ impl From<FileChangeType> for u8 {
     }
 }
 
+/// A call hierarchy's item, as the server gave it: what is read here, and
+/// every other field (`data`, `tags`, `detail`) kept, so the item goes back
+/// to the server exactly for its calls.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CallHierarchyItem {
+    pub name: String,
+    pub kind: u32,
+    pub uri: String,
+    pub range: Range,
+    pub selection_range: Range,
+    #[serde(flatten)]
+    pub rest: serde_json::Map<String, Value>,
+}
+
+/// One call in a hierarchy: the other item, and where the calls are.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Call {
+    pub item: CallHierarchyItem,
+    pub ranges: Vec<Range>,
+}
+
+/// `textDocument/prepareRename`'s answer.
+#[derive(Debug, Clone, PartialEq)]
+pub enum PrepareRename {
+    /// The identifier's range (a bare range, or one with a placeholder).
+    At {
+        range: Range,
+        placeholder: Option<String>,
+    },
+    /// `{ defaultBehavior: true }`: the client finds the identifier itself.
+    Default,
+    /// `null`: the server will not rename there.
+    Refused,
+}
+
+impl PrepareRename {
+    pub fn from_value(v: &Value) -> Self {
+        if v.is_null() {
+            return Self::Refused;
+        }
+        if let Ok(range) = serde_json::from_value::<Range>(v.clone()) {
+            return Self::At {
+                range,
+                placeholder: None,
+            };
+        }
+        if let Some(range) = v
+            .get("range")
+            .and_then(|r| serde_json::from_value::<Range>(r.clone()).ok())
+        {
+            let placeholder = v
+                .get("placeholder")
+                .and_then(Value::as_str)
+                .map(String::from);
+            return Self::At { range, placeholder };
+        }
+        Self::Default
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -571,6 +632,32 @@ mod tests {
         assert_eq!(
             serde_json::to_value(FileChangeType::Deleted).unwrap(),
             json!(3)
+        );
+    }
+
+    /// `prepareRename`'s three answers: a range (bare or with a placeholder), the client's
+    /// default, and a refusal.
+    #[test]
+    fn prepare_rename_reads_each_answer() {
+        let r = json!({"start": {"line": 1, "character": 2}, "end": {"line": 1, "character": 7}});
+        let at = PrepareRename::At {
+            range: serde_json::from_value(r.clone()).unwrap(),
+            placeholder: None,
+        };
+        assert_eq!(PrepareRename::from_value(&r), at);
+        let PrepareRename::At { placeholder, .. } =
+            PrepareRename::from_value(&json!({"range": r, "placeholder": "total"}))
+        else {
+            panic!("a range with a placeholder");
+        };
+        assert_eq!(placeholder.as_deref(), Some("total"));
+        assert_eq!(
+            PrepareRename::from_value(&json!({"defaultBehavior": true})),
+            PrepareRename::Default
+        );
+        assert_eq!(
+            PrepareRename::from_value(&Value::Null),
+            PrepareRename::Refused
         );
     }
 }

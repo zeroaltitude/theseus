@@ -284,6 +284,9 @@ impl Reads for Bound {
     fn mark_of(&self, path: &Path) -> Option<Mark> {
         self.records.mark_of(&self.session, path)
     }
+    fn session(&self) -> Option<&str> {
+        Some(&self.session)
+    }
     fn wrote(&self, path: &Path, mark: Mark, whole: Whole) {
         self.records.wrote(&self.session, path, mark, whole);
     }

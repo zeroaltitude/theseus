@@ -934,6 +934,9 @@ agent_processes = ["claude", "codex", "gemini", "aider", "opencode", "openclaw"]
 # "lsp.diagnostics" = "open"
 # "lsp.rename.plan" = "open"
 # "lsp.rename" = "notify"
+# implementations and the call hierarchy (issue 136) are reads on the same servers
+# "lsp.implementations" = "open"
+# "lsp.calls" = "open"
 # code.read reads one symbol by name on the same servers (its first call for a
 # project starts one, judged as proc.run is)
 # "code.read" = "open"

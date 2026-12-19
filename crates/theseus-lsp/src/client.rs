@@ -974,6 +974,8 @@ fn client_capabilities() -> Value {
             "hover": { "contentFormat": ["markdown", "plaintext"] },
             "documentSymbol": { "hierarchicalDocumentSymbolSupport": true },
             "rename": { "prepareSupport": true },
+            "implementation": { "linkSupport": true },
+            "callHierarchy": { "dynamicRegistration": false },
         },
         "window": { "workDoneProgress": true, "showMessage": {} },
         "experimental": { "serverStatusNotification": true },
