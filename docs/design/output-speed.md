@@ -15,8 +15,8 @@ A reply says how fast its model wrote, beside the total time it already said:
 - **The cockpit**: a turn's header in a session's transcript (the session deck and the Operations page's join pane),
   and the ledger's `turn.ended` line.
 
-The first token is said whenever it is known, with or without a rate: a "thanks" too short for a rate still says
-`0.4 s · first token 290 ms`.
+The first token is said whenever it is known (a 0 ms one too), with or without a rate: a "thanks" too short for a
+rate still says `0.4 s · first token 290 ms`.
 
 ## The figure
 
@@ -57,7 +57,7 @@ it opened, so their share of the call's tokens is taken off: a host that sends a
 and it assumes the pieces carry about as many tokens each.
 
 The window rides on each call's timing (`timing.window` in its `provider.call` row: `span_us`, `pieces`, `first`,
-`ended`, `hidden`), so a figure can always be traced to the stream that made it.
+`arrivals`, `ended`, `hidden`), so a figure can always be traced to the stream that made it.
 
 ### What the figure is based on, and its precision
 
@@ -65,7 +65,8 @@ The window rides on each call's timing (`timing.window` in its `provider.call` r
   (`decode_ms`). A 13 ms window is therefore good to about ±0.5 ms, ±4%.
 - So under 100 ms of window the rate is said to **two significant figures**: 38 tokens with 25 of them written in a
   13 ms window read `1,900 tok/s`, not `1,923`. From 100 ms, every figure (`2,850 tok/s`). Under ten, one decimal
-  (`8.5 tok/s`); thousands are grouped.
+  (`8.5 tok/s`); thousands are grouped. Every rounding is half up and made once, from the rate itself, in the
+  daemon and in the cockpit alike (6.25 says `6.3`; 144.7 from a short window says `140`).
 - The arrival a window opens with is a network read, so on a fast host the figure measures the stream's pace, which
   for a short reply is a handful of reads.
 
@@ -75,6 +76,11 @@ The window rides on each call's timing (`timing.window` in its `provider.call` r
   "thanks" or "hi") there is no rate. The cutoff is low because the window, not the count, keeps the figure honest.
 - **A call whose stream cannot support one** is left out of the sum (a turn with no call counted says nothing):
   - **one burst**: every piece arrived in the arrival that opened the window, as when a server holds a whole reply;
+  - **a burst a pause split**: the pieces after the opening came more than 16 an arrival on average
+    (`SPEED_MAX_PIECES_AN_ARRIVAL`), as when the reader paused a few milliseconds in the middle of a held reply. A
+    paced stream carries one or two an arrival, and Claude's thinking burst with the paced text after it about
+    three, so a Claude call whose tool arguments or whole short text came in one burst after its thinking says
+    nothing either;
   - **a missing end**: the stream stopped without its own end (a Chat Completions stream with no `[DONE]` is closed
     by the connection, whose timing is not the model's);
   - **reasoning not streamed**: the usage counts reasoning tokens that the stream neither carried nor showed the start
