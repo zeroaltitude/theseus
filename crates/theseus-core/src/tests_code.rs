@@ -585,6 +585,68 @@ async fn the_hash_the_candidates_and_several_sites() {
     assert!(e.contains("overlap"), "{e}");
 }
 
+/// A symbol that shares a line with other code (two functions on one line, an inline method) is
+/// read with its whole lines and a line saying so, and a replace of it is refused, nothing
+/// written, even with its fresh hash: a replace replaces whole lines, and took the neighbour
+/// with it (review r1, finding 2). A symbol alone on its lines below still replaces.
+#[tokio::test]
+async fn a_symbol_sharing_a_line_with_other_code_is_not_replaced() {
+    let r = ledger_rig(vec![]);
+    let path = r.work.join("shared.rs");
+    // The fake runs a row's last symbol to the next `end` at its indentation: `c` comes first.
+    let before = "/// Its doc.\nfn c\nend\nfn a() {} fn b() {}\nimpl A { fn m() {} }\n";
+    std::fs::write(&path, before).unwrap();
+    for (symbol, line) in [("a", 4), ("b", 4), ("m", 5)] {
+        let (text, m) = call(
+            &r.core,
+            "code.read",
+            json!({"path": path, "symbol": symbol}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(m["shared_line"], json!(line), "{symbol}: {m}");
+        assert!(
+            text.contains(&format!(
+                "[line {line} holds other code too: code_replace refuses"
+            )),
+            "{text}"
+        );
+        let e = call(
+            &r.core,
+            "code.replace",
+            json!({"path": path, "symbol": symbol, "new_text": "fn z() {}", "expect_hash": m["hash"]}),
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            e.contains(&format!("`{symbol}` shares line {line} of"))
+                && e.contains("Nothing was written"),
+            "{e}"
+        );
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), before, "{symbol}");
+    }
+    let (_, m) = call(&r.core, "code.read", json!({"path": path, "symbol": "c"}))
+        .await
+        .unwrap();
+    assert_eq!(m["shared_line"], Value::Null);
+    assert_eq!(
+        (m["from"].as_u64(), m["to"].as_u64()),
+        (Some(1), Some(3)),
+        "its doc widened"
+    );
+    call(
+        &r.core,
+        "code.replace",
+        json!({"path": path, "symbol": "c", "new_text": "fn c\n    1\nend", "expect_hash": m["hash"]}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        "fn c\n    1\nend\nfn a() {} fn b() {}\nimpl A { fn m() {} }\n"
+    );
+}
+
 /// The gate sees one write of the file, and a call that would start the file's server is
 /// judged as `proc.run` too, as the `lsp.*` tools are.
 #[tokio::test]

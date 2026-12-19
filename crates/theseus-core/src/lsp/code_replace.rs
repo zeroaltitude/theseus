@@ -296,6 +296,9 @@ async fn found(
         }
         let first = symbol::widen(&lines, sym.start, path);
         let name = symbol::path_of(&sym, symbol::sep_for(path));
+        if let Some(n) = symbol::shared_line(&lines, &sym, path) {
+            return Err(ToolFailure::new(shared(&name, path, n, &lines[n])));
+        }
         if let Some(o) = out
             .iter()
             .find(|o| first <= o.sym.end && o.first <= sym.end)
@@ -317,6 +320,20 @@ async fn found(
         });
     }
     Ok((before, lines, out))
+}
+
+/// Why a symbol that shares line `n` (0-based) with other code is not replaced: a replace
+/// replaces whole lines, and would take that code with it (review r1, finding 2).
+pub(super) fn shared(name: &str, path: &Path, n: usize, line: &str) -> String {
+    format!(
+        "`{name}` shares line {} of {} with other code (`{}`): a replace by symbol replaces whole \
+         lines, so it would delete that code too. Nothing was written. Change it with fs_edit \
+         (its old_string names exactly what changes), or replace the symbol that holds the \
+         whole line.",
+        n + 1,
+        path.display(),
+        super::refs_group::shown_line(line)
+    )
 }
 
 /// The sites written, if the stale contract lets every one through: the result's text (what
@@ -408,6 +425,8 @@ mod tests {
                 start: first,
                 end,
                 at: first,
+                from: 0,
+                to: None,
             },
             name: "x".into(),
             first,

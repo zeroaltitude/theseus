@@ -253,10 +253,21 @@ impl Tool for CodeRead {
                     at.sym.end + 1 - last
                 ));
             }
+            // Its span is whole lines, as code_replace replaces them: one shared with other
+            // code is said, since a replace refuses it.
+            let shared = symbol::shared_line(&at.lines, &at.sym, &path);
+            if let Some(n) = shared {
+                text.push_str(&format!(
+                    "[line {} holds other code too: code_replace refuses `{name}`; fs_edit \
+                     changes it]\n",
+                    n + 1
+                ));
+            }
             let meta = json!({
                 "path": path, "symbol": name, "kind": at.sym.kind.name(),
                 "from": at.first + 1, "to": at.sym.end + 1, "hash": hash,
                 "lines_total": at.lines.len(), "server": live.server(), "root": live.root(),
+                "shared_line": shared.map(|n| n + 1),
             });
             Ok((ToolOutput { text, meta }, None))
         })

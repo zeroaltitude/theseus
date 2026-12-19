@@ -29,6 +29,10 @@ pub(super) struct Sym {
     pub end: usize,
     /// The line its name is on.
     pub at: usize,
+    /// Where its range begins on its first line, and ends on its last (UTF-16 columns, as the
+    /// server gives them); none: at the line's end.
+    pub from: u32,
+    pub to: Option<u32>,
 }
 
 /// The last line a range covers: one that ends at a line's first character ends on the line
@@ -38,6 +42,12 @@ fn last_line(r: &Range) -> usize {
         true => r.end.line as usize - 1,
         false => r.end.line as usize,
     }
+}
+
+/// Where a range ends on its last line ([`last_line`]): none for one that ends at the next
+/// line's first character, which takes its last line whole.
+fn last_column(r: &Range) -> Option<u32> {
+    (last_line(r) == r.end.line as usize).then_some(r.end.character)
 }
 
 /// Every symbol of an answer, depth first, in the server's order.
@@ -51,6 +61,8 @@ pub(super) fn flatten(s: &DocumentSymbols) -> Vec<Sym> {
                 start: d.range.start.line as usize,
                 end: last_line(&d.range).max(d.range.start.line as usize),
                 at: d.selection_range.start.line as usize,
+                from: d.range.start.character,
+                to: last_column(&d.range),
             });
             let mut inner = chain.to_vec();
             inner.push((d.name.clone(), d.kind));
@@ -73,6 +85,8 @@ pub(super) fn flatten(s: &DocumentSymbols) -> Vec<Sym> {
                 start: r.start.line as usize,
                 end: last_line(&r).max(r.start.line as usize),
                 at: r.start.line as usize,
+                from: r.start.character,
+                to: last_column(&r),
             })
         })),
     }
@@ -312,6 +326,26 @@ pub(super) fn widen(lines: &[String], start: usize, path: &Path) -> usize {
     first
 }
 
+/// The line of `s`'s span that holds code outside `s`'s own range, or none: on its first line
+/// anything but whitespace before its range; on its last, anything after it but whitespace, a
+/// lone `,` or `;` (a field's, a statement's) and a line comment. A span is whole lines
+/// (`code.read` shows them, `code.replace` replaces them), so a symbol that shares a line with
+/// other code (`fn a() {} fn b() {}`, an inline method, a field of a one-line struct) cannot be
+/// replaced by its span without deleting that code (review r1, finding 2).
+pub(super) fn shared_line(lines: &[String], s: &Sym, path: &Path) -> Option<usize> {
+    let col = |row: &str, c: u32| theseus_lsp::position::byte_column(row, c).min(row.len());
+    let first = lines.get(s.start)?;
+    if !first[..col(first, s.from)].trim().is_empty() {
+        return Some(s.start);
+    }
+    let last = lines.get(s.end)?;
+    let after = s.to.map_or("", |c| last[col(last, c)..].trim());
+    let after = after.strip_prefix([',', ';']).unwrap_or(after).trim_start();
+    let comment =
+        after.starts_with("//") || (lead_of(path) == Some(Lead::Python) && after.starts_with('#'));
+    (!after.is_empty() && !comment).then_some(s.end)
+}
+
 /// A span's short content hash: its lines joined by `\n`, SHA-256, the first 12 hex characters.
 /// `code.read` returns it; `code.replace` compares it (`expect_hash`).
 pub(super) fn hash(lines: &[String], start: usize, end: usize) -> String {
@@ -385,7 +419,7 @@ impl Board {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
+    use serde_json::{json, Value};
 
     fn lines(t: &str) -> Vec<String> {
         t.lines().map(String::from).collect()
@@ -481,6 +515,60 @@ mod tests {
             10,
             "no rule, no widening"
         );
+    }
+
+    /// A symbol sharing its first or last line with other code is found; one alone on its
+    /// lines (its docs widened above, a field's comma, a trailing comment) is not.
+    #[test]
+    fn a_symbol_that_shares_a_line_with_other_code_is_found() {
+        let at = |text: &str, r: Value| {
+            let s = DocumentSymbols::from_value(json!([
+                {"name": "x", "kind": 12, "range": r, "selectionRange": r}
+            ]))
+            .unwrap();
+            shared_line(&lines(text), &flatten(&s)[0], Path::new("a.rs"))
+        };
+        let r = |l0: u32, c0: u32, l1: u32, c1: u32| json!({"start": {"line": l0, "character": c0}, "end": {"line": l1, "character": c1}});
+        let two = "fn a() {} fn b() {}";
+        assert_eq!(at(two, r(0, 0, 0, 9)), Some(0), "a, before b");
+        assert_eq!(at(two, r(0, 10, 0, 19)), Some(0), "b, after a");
+        assert_eq!(
+            at("impl A { fn m(&self) {} }", r(0, 9, 0, 23)),
+            Some(0),
+            "an inline method"
+        );
+        assert_eq!(
+            at("struct P { x: u32, y: u32 }", r(0, 11, 0, 17)),
+            Some(0),
+            "a field"
+        );
+        assert_eq!(
+            at("struct P {\n    pub x: u32,\n}", r(1, 4, 1, 14)),
+            None,
+            "a field's comma"
+        );
+        assert_eq!(
+            at("fn a() {} // a note", r(0, 0, 0, 9)),
+            None,
+            "a trailing comment"
+        );
+        assert_eq!(
+            at("/// Its doc.\npub fn t() {\n}\nfn u() {}", r(1, 0, 2, 1)),
+            None
+        );
+        assert_eq!(
+            at("fn t() {\n}\r\nfn u() {}", r(0, 0, 2, 0)),
+            None,
+            "to the next line"
+        );
+        assert_eq!(
+            at("fn t() {\n} fn u() {}", r(0, 0, 1, 1)),
+            Some(1),
+            "its last line"
+        );
+        // Columns are UTF-16, not bytes.
+        assert_eq!(at("fn a() { \"é\" }", r(0, 0, 0, 14)), None);
+        assert_eq!(at("let é = 1; fn a() {}", r(0, 11, 0, 20)), Some(0));
     }
 
     #[test]

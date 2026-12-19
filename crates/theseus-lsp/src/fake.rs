@@ -757,25 +757,47 @@ impl Fake {
         let rows: Vec<&str> = doc.text.lines().collect();
         let mut flat: Vec<(usize, usize, Value)> = Vec::new();
         for (n, row) in rows.iter().enumerate() {
-            for (kw, kind) in SYMBOL_WORDS {
-                let Some(i) = row.find(kw) else { continue };
+            // Every symbol word on the row, in its order. Several on one row (`fn a() {} fn b()
+            // {}`) are each one line: the first from the row's start, a later one from its word,
+            // each up to the next one's word, as a server spans them by characters.
+            let mut hits: Vec<(usize, &str, u8, String)> = SYMBOL_WORDS
+                .iter()
+                .flat_map(|(kw, kind)| row.match_indices(kw).map(move |(i, _)| (i, *kw, *kind)))
+                .filter_map(|(i, kw, kind)| {
+                    let name: String = row[i + kw.len()..]
+                        .chars()
+                        .take_while(|c| c.is_alphanumeric() || *c == '_')
+                        .collect();
+                    (!name.is_empty()).then_some((i, kw, kind, name))
+                })
+                .collect();
+            hits.sort_by_key(|h| h.0);
+            for (k, (i, kw, kind, name)) in hits.iter().enumerate() {
                 let s = i + kw.len();
-                let name: String = row[s..]
-                    .chars()
-                    .take_while(|c| c.is_alphanumeric() || *c == '_')
-                    .collect();
-                if name.is_empty() {
-                    continue;
-                }
                 let c0 = crate::position::utf16_column(row, s);
                 let c1 = crate::position::utf16_column(row, s + name.len());
-                let last = body_end(&rows, n);
-                let end = crate::position::utf16_column(rows[last], rows[last].len());
-                let shown = match kw {
-                    "impl " => format!("impl {name}"),
-                    _ => name,
+                let from = match k {
+                    0 => 0,
+                    _ => crate::position::utf16_column(row, *i),
                 };
-                let whole = json!({ "start": { "line": n, "character": 0 }, "end": { "line": last, "character": end } });
+                let (last, end) = match hits.get(k + 1) {
+                    Some(next) => (
+                        n,
+                        crate::position::utf16_column(row, row[..next.0].trim_end().len()),
+                    ),
+                    None => {
+                        let last = body_end(&rows, n);
+                        (
+                            last,
+                            crate::position::utf16_column(rows[last], rows[last].len()),
+                        )
+                    }
+                };
+                let shown = match *kw {
+                    "impl " => format!("impl {name}"),
+                    _ => name.clone(),
+                };
+                let whole = json!({ "start": { "line": n, "character": from }, "end": { "line": last, "character": end } });
                 flat.push((n, last, json!({ "name": shown, "kind": kind, "range": whole, "selectionRange": range(n, c0, c1) })));
             }
         }
