@@ -3,17 +3,22 @@
 //! a moved item edits its event, a cancelled one deletes it, a passed one is
 //! settled; the soonest ten stand and the eleventh waits; a restart finds its
 //! events again and makes no duplicate; off, not one request is made; and a
-//! private title never reaches a guild the bindings file does not trust.
+//! private title never reaches a guild the bindings file does not trust. And
+//! `work` (issue 138): health says it, a guild not trusted gets nothing with
+//! `open` either, and a change of it rewrites the Google work events standing,
+//! both ways.
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::json;
+use theseus_core::config::calendar::Work;
+use theseus_core::google::mirror::{key_of, Face, MirrorRead, Mirrored};
 use theseus_core::provider::{FakeProvider, Provider};
 use theseus_sim::fake_discord::{FakeEvent, DEFAULT_GUILD};
 
 use super::{guild, Rig, ANA, LAB};
-use crate::runtime::calendar::{Pace, PACES};
+use crate::runtime::calendar::{Cx, Pace, GOOGLE, GOOGLE_OPEN, PACES};
 
 /// Quick, so a test need not wait ten minutes.
 const FAST: Pace = Pace {
@@ -36,6 +41,11 @@ fn bindings(trusted: bool) -> String {
 }
 
 async fn rig(on: bool, trusted: bool) -> Rig {
+    rig_work(on, trusted, Work::Busy).await
+}
+
+/// The rig with `[discord.calendar] work` set.
+async fn rig_work(on: bool, trusted: bool, work: Work) -> Rig {
     let model =
         |_: &std::path::Path, _| -> Arc<dyn Provider> { Arc::new(FakeProvider::scripted(vec![])) };
     Rig::start_tweaked(model, guild(true), &bindings(trusted), &[], move |cfg| {
@@ -45,6 +55,7 @@ async fn rig(on: bool, trusted: bool) -> Rig {
             .push((cfg.server.state_dir.clone(), FAST));
         cfg.discord.calendar.enabled = on;
         cfg.discord.calendar.guild = DEFAULT_GUILD.to_string();
+        cfg.discord.calendar.work = work;
     })
     .await
 }
@@ -428,4 +439,193 @@ async fn calendar_event_masks_before_the_name_cut() {
     let name = &r.events()[0].name;
     assert!(!name.contains("vault"), "{name}");
     assert!(name.contains("[redact"), "{name}");
+}
+
+/// A Google event of an hour from `start_ms`, showing `face`.
+fn gcal(id: &str, start_ms: u64, face: Face) -> Mirrored {
+    Mirrored {
+        key: key_of(id),
+        start_ms,
+        end_ms: start_ms + HOUR,
+        all_day: false,
+        face,
+    }
+}
+
+/// A work event's face with `work = "open"`: as a personal one's.
+fn standup(n: u32) -> Face {
+    Face::Open {
+        title: format!("Standup {n}"),
+        place: Some(format!("Room {n}")),
+        link: Some(format!("https://calendar.example.test/event?eid=c3t{n}")),
+    }
+}
+
+impl Rig {
+    /// What the test's Google answers a pass with `busy`, and one with `open`.
+    fn google_by_work(&self, busy: Vec<Mirrored>, open: Vec<Mirrored>) {
+        let dir = self.core.cfg.server.state_dir.clone();
+        for (table, events) in [(&GOOGLE, busy), (&GOOGLE_OPEN, open)] {
+            let mut g = table.lock().unwrap();
+            g.retain(|(d, _)| *d != dir);
+            g.push((
+                dir.clone(),
+                Some(MirrorRead {
+                    events,
+                    whole: true,
+                }),
+            ));
+        }
+    }
+
+    /// A pass's context as a start with `work` makes it, over the store's
+    /// saved entries.
+    fn cx_work(&self, work: Work) -> Cx {
+        let mut c = self.core.cfg.discord.calendar.clone();
+        c.work = work;
+        Cx::open(
+            &self.core,
+            &c,
+            Default::default(),
+            0,
+            Arc::new(|_| {}),
+            Arc::new(|| true),
+        )
+        .unwrap()
+    }
+
+    fn by_name(&self, name: &str) -> FakeEvent {
+        self.events()
+            .into_iter()
+            .find(|e| e.name == name)
+            .unwrap_or_else(|| panic!("{name}: {:?}", self.events()))
+    }
+}
+
+#[tokio::test]
+async fn health_says_what_a_work_event_shows() {
+    for (work, word) in [(Work::Busy, "busy"), (Work::Open, "open")] {
+        let r = rig_work(true, true, work).await;
+        r.until("the calendar's work in health", || {
+            r.core
+                .bindings
+                .all()
+                .first()
+                .is_some_and(|b| b.calendar_work.as_deref() == Some(word))
+        })
+        .await;
+    }
+    // Off, it says nothing.
+    let off = rig_work(false, true, Work::Open).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(off
+        .core
+        .bindings
+        .all()
+        .iter()
+        .all(|b| b.calendar_work.is_none()));
+}
+
+#[tokio::test]
+async fn open_changes_nothing_about_a_guild_the_bindings_file_does_not_trust() {
+    let r = rig_work(true, false, Work::Open).await;
+    let at = r.core.kernel.now_ms() + HOUR;
+    r.google_by_work(
+        vec![gcal("w1", at, Face::Busy)],
+        vec![gcal("w1", at, standup(1))],
+    );
+    r.remind(HOUR, "stretch");
+    tokio::time::sleep(Duration::from_millis(800)).await;
+    assert!(
+        r.fake.event_requests().is_empty(),
+        "{:?}",
+        r.fake.event_requests()
+    );
+    assert!(r.events().is_empty());
+    let err = r
+        .core
+        .bindings
+        .all()
+        .first()
+        .and_then(|b| b.last_error.clone())
+        .unwrap_or_default();
+    assert!(err.contains("not one the bindings file trusts"), "{err}");
+}
+
+/// A change of `work` rewrites what stands (issue 138): a pass with `busy`,
+/// then a start with `open` over the same saved entries edits every work
+/// event ahead to its title, place and link, and a start with `busy` again
+/// edits each back to Busy with no link. A work event under way keeps Busy
+/// when the setting turns to `open` (an event under way is edited only to
+/// show less), and a personal event is not touched.
+#[tokio::test]
+async fn a_change_of_work_rewrites_the_work_events_standing_both_ways() {
+    let r = rig(false, true).await;
+    let now = r.core.kernel.now_ms();
+    let (w1, w2, soon) = (now + 2 * HOUR, now + 3 * HOUR, now + 20 * 60_000);
+    let dinner = Face::Open {
+        title: "Dinner".into(),
+        place: Some("Home".into()),
+        link: None,
+    };
+    let busy = vec![
+        gcal("w1", w1, Face::Busy),
+        gcal("w2", w2, Face::Busy),
+        gcal("soon", soon, Face::Busy),
+        gcal("p1", now + 4 * HOUR, dinner.clone()),
+    ];
+    let open = vec![
+        gcal("w1", w1, standup(1)),
+        gcal("w2", w2, standup(2)),
+        gcal("soon", soon, standup(3)),
+        gcal("p1", now + 4 * HOUR, dinner),
+    ];
+    r.google_by_work(busy, open);
+
+    // Busy, the default: every work event shows Busy at "Calendar".
+    r.cx_work(Work::Busy).pass().await;
+    let evs = r.events();
+    assert_eq!(evs.len(), 4, "{evs:?}");
+    assert_eq!(evs.iter().filter(|e| e.name == "Busy").count(), 3);
+    assert!(evs
+        .iter()
+        .filter(|e| e.name == "Busy")
+        .all(|e| e.location == "Calendar" && !e.description.contains("https://")));
+
+    // A start with `open`, half an hour on: "soon" is under way.
+    let later = now + 30 * 60_000;
+    r.cx_work(Work::Open).pass_at(later).await;
+    for (n, id) in [(1, "w1"), (2, "w2")] {
+        let e = r.by_name(&format!("Standup {n}"));
+        assert_eq!(e.location, format!("Room {n}"));
+        assert_eq!(
+            e.description,
+            format!(
+                "From Google Calendar.\nhttps://calendar.example.test/event?eid=c3t{n}\n\n\
+                 theseus-calendar:{}",
+                key_of(id)
+            )
+        );
+        assert_eq!(e.history, ["create", "edit"], "edited, not made again");
+    }
+    let under_way = r.by_name("Busy");
+    assert_eq!(under_way.history, ["create"], "under way: it keeps Busy");
+    assert_eq!(r.by_name("Dinner").history, ["create"]);
+    assert_eq!(r.events().len(), 4);
+
+    // And back to `busy`: each is Busy again, and its link is gone.
+    r.cx_work(Work::Busy).pass_at(later).await;
+    let evs = r.events();
+    assert_eq!(evs.len(), 4, "{evs:?}");
+    for e in evs.iter().filter(|e| e.name != "Dinner") {
+        assert_eq!((e.name.as_str(), e.location.as_str()), ("Busy", "Calendar"));
+        assert!(!e.description.contains("https://"), "{}", e.description);
+        assert!(!e.description.contains("Standup"), "{}", e.description);
+    }
+    let rewritten = evs
+        .iter()
+        .filter(|e| e.history == ["create", "edit", "edit"])
+        .count();
+    assert_eq!(rewritten, 2, "{evs:?}");
+    assert_eq!(r.by_name("Dinner").history, ["create"]);
 }
