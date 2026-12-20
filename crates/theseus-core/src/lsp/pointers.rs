@@ -24,7 +24,7 @@
 //! - **Inside the result's budget**: at most [`MAX_CHARS`] characters, and only when the result
 //!   with it still fits its cap (a shorter form first), so no budgeted row is ever pushed out.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -50,24 +50,41 @@ pub const MAX_CHARS: usize = 250;
 const MAX_FILES: usize = 4;
 /// The distinct hit files looked at for a ready server.
 const MAX_LOOKED: usize = 50;
-/// The sessions whose pointers are kept (the oldest key goes first past it).
+/// The sessions whose pointers are kept (past it, the session first noted goes first).
 const MAX_SESSIONS: usize = 512;
 
 /// What each session was pointed at, or asked about: `grep:IDENT`, `read:PATH`.
 #[derive(Default)]
-pub(super) struct Pointed(Mutex<BTreeMap<String, BTreeSet<String>>>);
+pub(super) struct Pointed(Mutex<Keys>);
+
+/// Each session's keys, and the sessions in the order they were first noted (review r1, note 4:
+/// a session's id says nothing of its age, so the smallest is not the oldest).
+#[derive(Default)]
+struct Keys {
+    by: BTreeMap<String, BTreeSet<String>>,
+    order: VecDeque<String>,
+}
 
 impl Pointed {
     fn seen(&self, session: &str, key: &str) -> bool {
-        lock(&self.0).get(session).is_some_and(|s| s.contains(key))
+        lock(&self.0)
+            .by
+            .get(session)
+            .is_some_and(|s| s.contains(key))
     }
 
     fn note(&self, session: &str, key: String) {
         let mut m = lock(&self.0);
-        if m.len() >= MAX_SESSIONS && !m.contains_key(session) {
-            m.pop_first();
+        if !m.by.contains_key(session) {
+            while m.by.len() >= MAX_SESSIONS {
+                let Some(oldest) = m.order.pop_front() else {
+                    break;
+                };
+                m.by.remove(&oldest);
+            }
+            m.order.push_back(session.to_string());
         }
-        m.entry(session.to_string()).or_default().insert(key);
+        m.by.entry(session.to_string()).or_default().insert(key);
     }
 }
 
@@ -199,6 +216,16 @@ async fn counted(
     Some((kept.len() as u64, files as u64))
 }
 
+/// `path`'s text when this session may read it ([`Readable::text`]: the read rule first, then at
+/// most its bound, a regular file, from its resolved path), off the runtime's workers.
+async fn readable_text(reader: &Readable, path: &Path) -> Option<String> {
+    let (r, p) = (reader.clone(), path.to_path_buf());
+    tokio::task::spawn_blocking(move || r.text(&p))
+        .await
+        .ok()
+        .flatten()
+}
+
 /// The paths among `paths` this session may read, off the runtime's workers.
 async fn readable_of(reader: &Readable, paths: Vec<PathBuf>) -> BTreeSet<PathBuf> {
     let r = reader.clone();
@@ -299,7 +326,7 @@ impl Board {
         // Asked once: a pattern whose references did not pay is not asked again.
         self.pointed.note(session, key);
         let (path, line, locs) =
-            tokio::time::timeout(GREP_WITHIN, self.references_of(ident, &hits))
+            tokio::time::timeout(GREP_WITHIN, self.references_of(ident, &hits, reader))
                 .await
                 .ok()??;
         let (refs, ref_files) = counted(reader, &path, &locs).await?;
@@ -308,14 +335,17 @@ impl Board {
     }
 
     /// `ident`'s definition among `hits` (a file and a 1-based line) and its references there,
-    /// the declaration left out.
+    /// the declaration left out. The definition's file may be one a server named: it goes through
+    /// the session's read rule before a byte of it is read or it is opened in a server (review
+    /// r1, finding 1), and a file the session may not read ends the pointer there.
     async fn references_of(
         &self,
         ident: &str,
         hits: &[(PathBuf, usize, Arc<Live>)],
+        reader: &Readable,
     ) -> Option<(PathBuf, usize, Vec<theseus_lsp::types::Location>)> {
-        let (path, line, live) = self.definition_of(ident, hits).await?;
-        let src = tokio::fs::read_to_string(&path).await.ok()?;
+        let (path, line, live) = self.definition_of(ident, hits, reader).await?;
+        let src = readable_text(reader, &path).await?;
         let pos = theseus_lsp::locate(&src, u32::try_from(line).ok()?, ident, Some(1)).ok()?;
         live.opened(&path);
         let locs = self
@@ -355,11 +385,13 @@ impl Board {
     }
 
     /// Where `ident` is defined, as a file, a 1-based line, and its server: a hit file's symbol
-    /// of that name, else the definition a hit's server gives.
+    /// of that name, else the definition a hit's server gives, when the server for the file it
+    /// names is ready (never the hit's, whose root need not hold it).
     async fn definition_of(
         &self,
         ident: &str,
         hits: &[(PathBuf, usize, Arc<Live>)],
+        reader: &Readable,
     ) -> Option<(PathBuf, usize, Arc<Live>)> {
         for (f, _, l) in hits {
             let Ok(syms) = self.symbols_in(l, f).await else {
@@ -370,7 +402,7 @@ impl Board {
             }
         }
         let (f, n, l) = hits.first()?;
-        let src = tokio::fs::read_to_string(f).await.ok()?;
+        let src = readable_text(reader, f).await?;
         let pos = theseus_lsp::locate(&src, u32::try_from(*n).ok()?, ident, Some(1)).ok()?;
         l.opened(f);
         let locs = self
@@ -379,7 +411,7 @@ impl Board {
             .ok()?;
         let loc = locs.first()?;
         let path = theseus_lsp::uri::to_path(&loc.uri)?;
-        let live = self.ready_for(&path).unwrap_or_else(|| l.clone());
+        let live = self.ready_for(&path)?;
         Some((path, loc.range.start.line as usize + 1, live))
     }
 
@@ -491,5 +523,25 @@ mod tests {
         let forms = [format!("[{}]", "x".repeat(300)), "[short]".to_string()];
         assert_eq!(fitting(&forms, 10, 1_000), Some(&forms[1]));
         assert_eq!(fitting(&forms, 995, 1_000), None);
+    }
+
+    /// Past its bound, the session noted first goes, whatever its id (review r1, note 4: the
+    /// smallest id went, so a session still at work could be pointed again).
+    #[test]
+    fn past_its_bound_the_session_noted_first_goes_first() {
+        let p = Pointed::default();
+        p.note("z-first", "grep:a".into());
+        for i in 0..MAX_SESSIONS - 1 {
+            p.note(&format!("a{i:04}"), "grep:a".into());
+        }
+        p.note("z-first", "grep:b".into());
+        assert!(
+            p.seen("z-first", "grep:b"),
+            "a session already kept is not new"
+        );
+        p.note("m-last", "grep:a".into());
+        assert!(!p.seen("z-first", "grep:a"), "the first noted went");
+        assert!(p.seen("a0000", "grep:a"), "the smallest id stays");
+        assert!(p.seen("m-last", "grep:a"));
     }
 }

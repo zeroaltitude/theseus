@@ -154,3 +154,108 @@ async fn a_reads_pointer_names_code_read_for_a_large_file_only_where_a_server_is
     }
     assert_eq!(r.spawner.count(), 1, "only the code tool's own start");
 }
+
+/// What the rig's server saw opened (`didOpen` and `didChange`: each document's URI), and the
+/// requests it was sent.
+async fn opened_and_asked(r: &Rig) -> (Vec<String>, Vec<String>) {
+    let board = r.core.tools.lsp.clone().unwrap();
+    let live = board.up().pop().expect("a server is up");
+    let seen = live.client.request("fake/seen", Value::Null).await.unwrap();
+    let strings = |k: &str, at: Option<usize>| -> Vec<String> {
+        seen[k]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|v| at.map_or(v, |i| &v[i]).as_str().map(String::from))
+            .collect()
+    };
+    (strings("versions", Some(0)), strings("requests", None))
+}
+
+/// A grep's definition comes from the server's answer when no hit file has the symbol, and a
+/// server names any file it likes: here, through a link under the root, a file outside the
+/// roots (`stash`), and a file on the floor (`vault_key`). Neither is read nor opened in the
+/// server, so its text never reaches it, and no pointer is shown (review r1, finding 1: both
+/// were read and sent in a `didOpen` before the read rule was put to them).
+#[tokio::test]
+async fn a_greps_definition_in_a_file_the_session_may_not_read_is_never_read_or_opened() {
+    let script = steps(&[
+        ("g1", "fs_grep", json!({"pattern": "stash"})),
+        ("g2", "fs_grep", json!({"pattern": "vault_key"})),
+    ]);
+    let r = rig(script, FakeConfig::default(), |cfg, w| {
+        rust_too(cfg, w);
+        let out = w.parent().unwrap().join("outside");
+        std::fs::create_dir_all(&out).unwrap();
+        std::fs::write(out.join("s.rs"), "fn stash\n    SecretOutside\nend\n").unwrap();
+        std::os::unix::fs::symlink(out.join("s.rs"), w.join("s.rs")).unwrap();
+        std::fs::write(w.join("k.rs"), "fn vault_key\n    SecretFloor\nend\n").unwrap();
+        // The config file is a floor path a test can point at one file.
+        cfg.config_file = Some(w.join("k.rs"));
+    });
+    let uses = "    stash\n    vault_key\n".repeat(12);
+    std::fs::write(r.work.join("hits.rs"), format!("fn here\n{uses}end\n")).unwrap();
+    ready(&r, "hits.rs").await;
+    let sid = session(&r.core, None);
+    turn(&r.core, &sid, "find them").await;
+    for (id, first) in [
+        ("g1", "hits.rs:2:    stash"),
+        ("g2", "hits.rs:3:    vault_key"),
+    ] {
+        let (text, meta) = result_of(&r.core, &sid, id);
+        assert!(text.contains(first), "{id}: {text}");
+        assert!(!text.contains("lsp_references {"), "{id}: {text}");
+        assert!(meta.get("pointer").is_none(), "{id}: {meta}");
+    }
+    let (opened, asked) = opened_and_asked(&r).await;
+    assert_eq!(
+        asked
+            .iter()
+            .filter(|m| *m == "textDocument/definition")
+            .count(),
+        2,
+        "each grep asked the server where its identifier is defined: {asked:?}"
+    );
+    assert!(
+        opened
+            .iter()
+            .all(|u| !u.ends_with("/s.rs") && !u.ends_with("/k.rs")),
+        "a file the session may not read was opened in the server: {opened:?}"
+    );
+    assert!(opened.iter().any(|u| u.ends_with("/hits.rs")), "{opened:?}");
+}
+
+/// The pointer is a private place's alone: in a shared channel whose public paths hold the
+/// file, the grep runs and nothing is pointed or asked; the same grep in a private place, the
+/// server as ready, is pointed.
+#[tokio::test]
+async fn a_shared_place_gets_no_pointer() {
+    let mut script = steps(&[("s1", "fs_grep", json!({"pattern": "tally"}))]);
+    script.extend(steps(&[("p1", "fs_grep", json!({"pattern": "tally"}))]));
+    let r = rig(script, FakeConfig::default(), |cfg, w| {
+        rust_too(cfg, w);
+        cfg.places.public_paths = vec![w.to_string_lossy().into_owned()];
+    });
+    std::fs::write(r.work.join("tally.rs"), tally_file()).unwrap();
+    ready(&r, "tally.rs").await;
+    let lab = crate::tests_places::LAB;
+    let shared = session(&r.core, Some(&format!("channel:{lab}")));
+    turn(&r.core, &shared, "find it").await;
+    let (text, meta) = result_of(&r.core, &shared, "s1");
+    assert!(
+        text.contains("tally.rs:4:    tally"),
+        "the grep ran: {text}"
+    );
+    assert!(!text.contains("lsp_references {"), "{text}");
+    assert!(meta.get("pointer").is_none(), "{meta}");
+    let (_, asked) = opened_and_asked(&r).await;
+    assert!(
+        !asked.iter().any(|m| m == "textDocument/references"),
+        "{asked:?}"
+    );
+    let private = session(&r.core, None);
+    turn(&r.core, &private, "find it").await;
+    let (text, meta) = result_of(&r.core, &private, "p1");
+    assert!(text.contains("lsp_references {"), "{text}");
+    assert_eq!(meta["pointer"]["to"], "lsp.references", "{meta}");
+}
