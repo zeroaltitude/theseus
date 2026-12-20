@@ -348,9 +348,50 @@ fn rig_for(tool: &str) -> Rig {
 /// Each tool, in each place, for each caller. The owner's own turn in a channel he trusts is let
 /// through; another person's turn there is refused in the wall's words for another's turn, and so
 /// are a task and a shared channel. His DM and the terminal are let through as before.
+///
+/// The matrix is dealt over [`SHARDS`] tests, each a share of the tools, so no one test holds a
+/// hundred rigs in a row: whole, it ran a minute under load and met the runner's time limit.
+const SHARDS: usize = 5;
+
 #[tokio::test]
-async fn every_tool_is_the_owners_in_a_trusted_place_on_his_own_turn_and_no_one_elses() {
-    let tools = matrix();
+async fn every_tool_is_the_owners_in_a_trusted_place_on_his_own_turn_and_no_one_elses_0() {
+    drive_shard(0).await;
+}
+
+#[tokio::test]
+async fn every_tool_is_the_owners_in_a_trusted_place_on_his_own_turn_and_no_one_elses_1() {
+    drive_shard(1).await;
+}
+
+#[tokio::test]
+async fn every_tool_is_the_owners_in_a_trusted_place_on_his_own_turn_and_no_one_elses_2() {
+    drive_shard(2).await;
+}
+
+#[tokio::test]
+async fn every_tool_is_the_owners_in_a_trusted_place_on_his_own_turn_and_no_one_elses_3() {
+    drive_shard(3).await;
+}
+
+#[tokio::test]
+async fn every_tool_is_the_owners_in_a_trusted_place_on_his_own_turn_and_no_one_elses_4() {
+    drive_shard(4).await;
+}
+
+/// Every tool of the matrix lands in exactly one shard.
+#[test]
+fn the_shards_deal_every_tool_once() {
+    let all = matrix().len();
+    let dealt: usize = (0..SHARDS)
+        .map(|s| matrix().into_iter().skip(s).step_by(SHARDS).count())
+        .sum();
+    assert_eq!(dealt, all);
+    assert!(all >= SHARDS);
+}
+
+/// The tools of one shard, each through every place and caller.
+async fn drive_shard(shard: usize) {
+    let tools: Vec<_> = matrix().into_iter().skip(shard).step_by(SHARDS).collect();
     for (tool, input) in &tools {
         let r = rig_for(tool);
         let own = Some(mark_of(OWNER, true));
