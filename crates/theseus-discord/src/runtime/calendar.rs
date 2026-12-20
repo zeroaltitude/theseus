@@ -79,6 +79,13 @@
 //!   guild, a rate limit past its wait or no answer still end the pass, as
 //!   they say something of every write. Health's `calendar` says what is
 //!   wrong while it is, and is cleared by a pass that writes all it meant to.
+//! - **Health says each pass** (issue 141). Health's `calendar_pass` says
+//!   when the last pass ran and what it wrote (created, edited, deleted,
+//!   unchanged, and settled when any); a pass put off (Discord not answering
+//!   or a rate limit past its wait, or the work board unread) says when and
+//!   why, beside the last pass that ran. A 403 gives the grant link for the
+//!   guild: the invite with the events permissions
+//!   (`guilds::invite_permissions`), that guild preselected.
 //! - **An event under way is not edited.** Discord begins an external event
 //!   at its start, and ends it at its end, by itself. The live 400 of
 //!   2026-12-14 (an `edit`, 50035, before Discord's fields were kept) is most
@@ -271,11 +278,14 @@ impl Drop for Handle {
 
 /// Start the calendar at Ready, once: a second Ready finds it running. Off,
 /// untrusted, or without a token it starts nothing (and the last two say why).
+/// `app` is the application's id, as Ready names it: a 403's grant link
+/// names it.
 pub(super) fn ready(
     slot: &mut Option<Handle>,
     shared: &Arc<Shared>,
     cfg: &DiscordConfig,
     bindings: &Bindings,
+    app: u64,
 ) {
     let c: &CalendarConfig = &cfg.calendar;
     if !c.enabled || slot.is_some() {
@@ -288,6 +298,10 @@ pub(super) fn ready(
     let health: Health = {
         let shared = Arc::clone(shared);
         Arc::new(move |now: Option<String>| shared.board.update(|s| s.calendar = now))
+    };
+    let passes: Health = {
+        let shared = Arc::clone(shared);
+        Arc::new(move |now: Option<String>| shared.board.update(|s| s.calendar_pass = now))
     };
     let Ok(_) = c.guild.parse::<u64>() else {
         return tell(format!("the guild {:?} is not a Discord id", c.guild));
@@ -306,7 +320,7 @@ pub(super) fn ready(
         let cx = made
             .then(|| Cx::open(&shared.core, c, HashMap::new(), 0, Arc::clone(&tell), never))
             .flatten()
-            .map(|cx| cx.with_health(health));
+            .map(|cx| cx.with_health(health).with_passes(passes).with_app(app));
         if let Some(mut cx) = cx {
             let core = Arc::clone(&shared.core);
             let again = pace_of(&core).debounce;
@@ -356,7 +370,7 @@ pub(super) fn ready(
     ) else {
         return tell("off: the bot's token is not ready".into());
     };
-    let cx = cx.with_health(health);
+    let cx = cx.with_health(health).with_passes(passes).with_app(app);
     // Health's binding line says what a work event shows (issue 138).
     let work = c.work.word().to_string();
     shared.board.update(|s| s.calendar_work = Some(work));
@@ -408,6 +422,18 @@ pub(crate) struct Cx {
     /// Health's `calendar`, and what it last said.
     health: Option<Health>,
     shown: Option<String>,
+    /// Health's `calendar_pass` (issue 141): when the last pass ran and what
+    /// it wrote, and a pass put off.
+    passes: Option<Health>,
+    /// This pass's writes.
+    tally: Tally,
+    /// Why this pass was put off (Discord or the work board not answering).
+    put_off: Option<String>,
+    /// What the last pass that ran said, kept under a pass put off.
+    last_ran: Option<String>,
+    /// The application's id, for the grant link a 403 gives; 0 when not
+    /// known (no link).
+    app: u64,
     /// Channel id → `#name`, for the trusted guild's bound channels.
     names: HashMap<String, String>,
     lead_ms: u64,
@@ -568,6 +594,11 @@ impl Cx {
             aborted: false,
             health: None,
             shown: None,
+            passes: None,
+            tally: Tally::default(),
+            put_off: None,
+            last_ran: None,
+            app: 0,
             names,
             lead_ms,
         })
@@ -577,6 +608,52 @@ impl Cx {
     pub(crate) fn with_health(mut self, health: Health) -> Self {
         self.health = Some(health);
         self
+    }
+
+    /// This, telling health's `calendar_pass` when each pass ran and what it
+    /// did, or that it was put off (issue 141).
+    pub(crate) fn with_passes(mut self, passes: Health) -> Self {
+        self.passes = Some(passes);
+        self
+    }
+
+    /// This, with the application's id for a 403's grant link.
+    pub(crate) fn with_app(mut self, app: u64) -> Self {
+        self.app = app;
+        self
+    }
+
+    /// Health's `calendar_pass` after a pass: when it ran and what it wrote,
+    /// or, put off, when and why, with the last pass that ran.
+    fn said_pass(&mut self) {
+        let core = &self.core;
+        let when = theseus_kernel::cron::when(&core.kernel.config().zone, core.kernel.now_ms());
+        let line = match self.put_off.take() {
+            Some(why) => {
+                tracing::info!(why = %why, "discord: a calendar pass was put off");
+                let wrote = match self.tally.wrote() {
+                    true => format!(" (it had written: {})", self.tally.said()),
+                    false => String::new(),
+                };
+                let last = match &self.last_ran {
+                    Some(l) => format!("; {l}"),
+                    None => String::new(),
+                };
+                format!("a pass put off {when}: {why}{wrote}; the next pass tries again{last}")
+            }
+            None => {
+                let early = match self.aborted {
+                    true => ", stopped early",
+                    false => "",
+                };
+                let ran = format!("last pass {when}: {}{early}", self.tally.said());
+                self.last_ran = Some(ran.clone());
+                ran
+            }
+        };
+        if let Some(p) = &self.passes {
+            p(Some(line));
+        }
     }
 
     /// Tell health once per kind of trouble while it lasts.
@@ -664,7 +741,10 @@ impl Cx {
     /// A pass as at `now` (a test's clock may be a day ahead of the kernel's).
     pub(crate) async fn pass_at(&mut self, now: u64) -> Option<u64> {
         let core = Arc::clone(&self.core);
+        self.tally = Tally::default();
         if core.push.ensure(&core).await.is_err() {
+            self.put_off = Some("the work board could not be read".into());
+            self.said_pass();
             return self.earliest();
         }
         self.skipped.clear();
@@ -687,6 +767,7 @@ impl Cx {
                 "off: the guild is no longer trusted; its events are taken down".into()
             });
             self.after_pass();
+            self.said_pass();
             return self.earliest();
         }
         let google = match self.google_max {
@@ -696,6 +777,7 @@ impl Cx {
         self.draw(from, now, &agenda.lines, google.as_ref());
         let _ = self.apply(&agenda.lines, google.as_ref(), now).await;
         self.after_pass();
+        self.said_pass();
         self.earliest()
     }
 
@@ -777,7 +859,7 @@ impl Cx {
         }
         for e in self.entries.clone() {
             match self.rest.delete(self.guild, &e.event_id).await {
-                Ok(()) => {}
+                Ok(()) => self.tally.deleted += 1,
                 Err(f) if f.gone() => {}
                 Err(f) if f.item() => {
                     self.skip("delete", &e.key, &f, "");
@@ -851,6 +933,9 @@ impl Cx {
             want.extend(missing);
         }
         let mut ops = plan::diff(&self.entries, &want, now, usize::MAX);
+        // Each op but a create touches one event of ours: the rest stand as they are.
+        let touched = ops.iter().filter(|o| !matches!(o, Op::Create(_))).count();
+        self.tally.unchanged = self.entries.len().saturating_sub(touched);
         // The guild's room: its limit, less what stands and is not ours, less
         // what stands of ours, plus what this pass removes.
         let removals = ops
@@ -964,7 +1049,7 @@ impl Cx {
         let mut again = false;
         for (key, id) in doubled {
             match self.rest.delete(self.guild, &id).await {
-                Ok(()) => {}
+                Ok(()) => self.tally.deleted += 1,
                 Err(f) if f.gone() => {}
                 Err(f) if f.item() => {
                     self.skip("delete of a doubled event", &key, &f, "");
@@ -985,11 +1070,18 @@ impl Cx {
     fn refused(&mut self, what: &str, f: &Fail) -> Result<(), Abort> {
         self.aborted = true;
         if f.forbidden() {
+            let grant = match self.app {
+                0 => String::new(),
+                app => format!(
+                    "; grant it with {}",
+                    super::guilds::invite_link(app, true, Some(self.guild))
+                ),
+            };
             self.say(
                 "forbidden",
                 format!(
                     "Discord refused it (403): the bot needs the Manage Events permission in guild {}; \
-                     the calendar writes nothing until it has it",
+                     the calendar writes nothing until it has it{grant}",
                     self.guild
                 ),
             );
@@ -998,15 +1090,14 @@ impl Cx {
             return Err(Abort);
         }
         if f.transient() {
-            tracing::debug!(%f, what, "discord: the calendar will try again");
+            let status = match f.status {
+                0 => "no answer".to_string(),
+                n => n.to_string(),
+            };
             self.stopped = Some(format!(
-                "stopped: Discord did not answer the {what} ({}); the next pass tries again",
-                if f.status == 0 {
-                    "no answer".to_string()
-                } else {
-                    f.status.to_string()
-                }
+                "stopped: Discord did not answer the {what} ({status}); the next pass tries again"
             ));
+            self.put_off = Some(format!("Discord did not answer the {what} ({status})"));
             return Err(Abort);
         }
         self.say("refused", format!("{what}: {f}"));
@@ -1028,7 +1119,7 @@ impl Cx {
             Op::Settle(e) => self.settle(e).await,
             Op::Delete(e) => {
                 match self.rest.delete(self.guild, &e.event_id).await {
-                    Ok(()) => {}
+                    Ok(()) => self.tally.deleted += 1,
                     Err(f) if f.gone() => {}
                     Err(f) if f.item() => {
                         self.skip("delete", &e.key, &f, "");
@@ -1053,6 +1144,7 @@ impl Cx {
                 }
                 match self.rest.edit(self.guild, &e.event_id, &body).await {
                     Ok(_) => {
+                        self.tally.edited += 1;
                         self.remember(Entry {
                             event_id: e.event_id,
                             status: e.status,
@@ -1079,7 +1171,7 @@ impl Cx {
                             ", and its event is to be deleted instead, as it was to show Busy",
                         );
                         match self.rest.delete(self.guild, &e.event_id).await {
-                            Ok(()) => {}
+                            Ok(()) => self.tally.deleted += 1,
                             Err(g) if g.gone() => {}
                             Err(g) if g.item() => {
                                 self.skip("delete", &e.key, &g, "");
@@ -1105,6 +1197,7 @@ impl Cx {
                 });
                 match self.rest.create(self.guild, &body).await {
                     Ok(v) => {
+                        self.tally.created += 1;
                         let id = v["id"].as_str().unwrap_or_default();
                         self.remember(entry_of(&i, id));
                         Ok(())
@@ -1148,7 +1241,7 @@ impl Cx {
             .edit(self.guild, &e.event_id, &json!({"status": 3}))
             .await
         {
-            Ok(_) => {}
+            Ok(_) => self.tally.settled += 1,
             Err(f) if !(f.item() || f.gone()) => return self.refused("settle", &f),
             Err(_) => {}
         }
@@ -1171,6 +1264,38 @@ impl Cx {
     fn forget(&mut self, key: &str) {
         self.entries.retain(|x| x.key != key);
         self.save();
+    }
+}
+
+/// What one pass wrote (issue 141): health's `calendar_pass` says it.
+#[derive(Clone, Copy, Debug, Default)]
+struct Tally {
+    created: usize,
+    edited: usize,
+    deleted: usize,
+    /// Events over, completed.
+    settled: usize,
+    /// Events of ours the pass left as they stand.
+    unchanged: usize,
+}
+
+impl Tally {
+    /// `2 created, 1 edited, 0 deleted, 5 unchanged`, and the settled when
+    /// there are any.
+    fn said(&self) -> String {
+        let mut s = format!(
+            "{} created, {} edited, {} deleted, {} unchanged",
+            self.created, self.edited, self.deleted, self.unchanged
+        );
+        if self.settled > 0 {
+            s.push_str(&format!(", {} settled", self.settled));
+        }
+        s
+    }
+
+    /// Whether it wrote anything.
+    fn wrote(&self) -> bool {
+        self.created + self.edited + self.deleted + self.settled > 0
     }
 }
 

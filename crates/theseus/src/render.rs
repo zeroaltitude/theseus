@@ -2032,13 +2032,17 @@ fn binding_line(b: &theseus_protocol::BindingStatus) -> String {
 }
 
 /// The guild calendar on a binding's line: what a work event shows there
-/// (issue 138), while it runs, and its trouble while that lasts.
+/// (issue 138), while it runs, its trouble while that lasts, and when its
+/// last pass ran and what it did, or was put off (issue 141).
 fn calendar_words(b: &theseus_protocol::BindingStatus) -> String {
-    match (b.calendar_work.as_deref(), b.calendar.as_deref()) {
-        (Some(w), Some(c)) => format!(" · calendar: work: {w}; {c}"),
-        (Some(w), None) => format!(" · calendar: work: {w}"),
-        (None, Some(c)) => format!(" · calendar: {c}"),
-        (None, None) => String::new(),
+    let work = b.calendar_work.as_deref().map(|w| format!("work: {w}"));
+    let said: Vec<String> = [work, b.calendar.clone(), b.calendar_pass.clone()]
+        .into_iter()
+        .flatten()
+        .collect();
+    match said.is_empty() {
+        true => String::new(),
+        false => format!(" · calendar: {}", said.join("; ")),
     }
 }
 

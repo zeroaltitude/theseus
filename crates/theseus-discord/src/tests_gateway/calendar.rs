@@ -15,7 +15,7 @@ use serde_json::json;
 use theseus_core::config::calendar::Work;
 use theseus_core::google::mirror::{key_of, Face, MirrorRead, Mirrored};
 use theseus_core::provider::{FakeProvider, Provider};
-use theseus_sim::fake_discord::{FakeEvent, DEFAULT_GUILD};
+use theseus_sim::fake_discord::{FakeEvent, APP_ID, DEFAULT_GUILD};
 
 use super::{guild, Rig, ANA, LAB};
 use crate::runtime::calendar::{Cx, Pace, GOOGLE, GOOGLE_OPEN, PACES};
@@ -330,6 +330,84 @@ async fn a_bot_without_manage_events_is_told_once_and_stops() {
     .await;
     assert!(r.events().is_empty());
     assert_eq!(r.ledger("discord.error").len(), 1);
+}
+
+/// The 403 line in health gives the grant link for the calendar's guild (issue 141): the
+/// application's id, the guild preselected, and the full set with the events permissions.
+#[tokio::test]
+async fn a_403_gives_the_grant_link_for_the_calendars_guild() {
+    let r = rig(true, true).await;
+    r.fake.refuse_events(true);
+    r.remind(HOUR, "stretch");
+    let link = format!(
+        "grant it with https://discord.com/oauth2/authorize?client_id={APP_ID}\
+         &scope=bot+applications.commands&permissions=17927462046800\
+         &guild_id={DEFAULT_GUILD}&disable_guild_select=true"
+    );
+    r.until("the grant link in health", || {
+        r.core.bindings.all().first().is_some_and(|b| {
+            b.last_error
+                .as_deref()
+                .is_some_and(|e| e.contains("Manage Events") && e.contains(&link))
+        })
+    })
+    .await;
+    assert!(r.events().is_empty());
+}
+
+/// Health says when the calendar's last pass ran and what it did (issue 141): created, then
+/// edited with the other unchanged; and a pass put off by Discord's rate limit says so, with
+/// the last pass that ran.
+#[tokio::test]
+async fn health_says_the_calendars_last_pass_and_one_put_off() {
+    let r = rig(true, true).await;
+    let pass = || {
+        r.core
+            .bindings
+            .all()
+            .first()
+            .and_then(|b| b.calendar_pass.clone())
+            .unwrap_or_default()
+    };
+    let first = r.remind(HOUR, "stretch");
+    r.remind(2 * HOUR, "water the plants");
+    // One pass for both, or one each: the second then leaves the first unchanged.
+    r.until("two created", || {
+        let p = pass();
+        r.events().len() == 2
+            && (p.contains(": 2 created, 0 edited, 0 deleted, 0 unchanged")
+                || p.contains(": 1 created, 0 edited, 0 deleted, 1 unchanged"))
+    })
+    .await;
+    assert!(pass().starts_with("last pass "), "{}", pass());
+    let home = r.core.home().unwrap();
+    r.core
+        .kernel
+        .snooze_wake(
+            &home.execution_id,
+            &first,
+            r.core.kernel.now_ms() + 3 * HOUR,
+            false,
+            "the test",
+        )
+        .unwrap();
+    r.until("one edited, one unchanged", || {
+        pass().contains(": 0 created, 1 edited, 0 deleted, 1 unchanged")
+    })
+    .await;
+    let ran = pass();
+    // Three 429s: the write and its two tries again; the pass is put off.
+    r.fake.rate_limit_events(3);
+    r.remind(4 * HOUR, "call the dentist");
+    r.until("a pass put off", || pass().starts_with("a pass put off "))
+        .await;
+    let off = pass();
+    assert!(
+        off.contains(": Discord did not answer the create (429); the next pass tries again; ")
+            && off.ends_with(&ran),
+        "{off}"
+    );
+    assert_eq!(r.events().len(), 2, "nothing made while it was put off");
 }
 
 #[tokio::test]

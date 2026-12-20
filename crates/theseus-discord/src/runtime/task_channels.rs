@@ -50,7 +50,7 @@ use twilight_model::id::marker::ChannelMarker;
 use twilight_model::id::Id;
 
 use super::follow::report_line;
-use super::guilds::INVITE_PERMISSIONS;
+use super::guilds::invite_link;
 use super::threads::{clip, Made, Mark, Parent, PlaceKind};
 use super::{Place, PlaceMsg, Shared};
 use crate::render::board_v2;
@@ -654,7 +654,7 @@ impl Shared {
                     let line = format!(
                         "-# I can't make task channels in guild {guild}: grant the bot Manage \
                          Channels and Manage Roles (re-invite: {})",
-                        self.invite_url().await
+                        self.invite_url(guild).await
                     );
                     self.say_to(&self.owner_dm_target(p), line, &p.session);
                 }
@@ -677,15 +677,14 @@ impl Shared {
         format!("discord:dm:{owner}")
     }
 
-    /// The link that invites the bot with the permissions channels need.
-    async fn invite_url(&self) -> String {
+    /// The link that invites the bot to `guild` with the permissions channels need (and the
+    /// calendar's, while it is on: `guilds::invite_permissions`).
+    async fn invite_url(&self, guild: u64) -> String {
         let app = match self.http.current_user_application().await {
             Ok(r) => r.model().await.map(|a| a.id.get()).unwrap_or_default(),
             Err(_) => 0,
         };
-        format!(
-            "https://discord.com/oauth2/authorize?client_id={app}&scope=bot+applications.commands&permissions={INVITE_PERMISSIONS}"
-        )
+        invite_link(app, self.core.cfg.discord.calendar.enabled, Some(guild))
     }
 
     /// The thread a task left for its channel: archived, and its place, lane

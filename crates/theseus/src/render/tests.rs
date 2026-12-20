@@ -1174,3 +1174,23 @@ fn a_bindings_line_says_what_the_calendar_shows_of_work_and_its_trouble() {
     assert!(line(b(None, Some("stopped"))).ends_with(" · calendar: stopped"));
     assert!(!line(b(None, None)).contains("calendar"));
 }
+
+/// The calendar's last pass on the binding's line (issue 141): when it ran and what it wrote,
+/// after the work setting and the trouble.
+#[test]
+fn a_bindings_line_says_the_calendars_last_pass() {
+    let pass = "last pass Sat 21:04: 2 created, 1 edited, 0 deleted, 5 unchanged";
+    let b = theseus_protocol::BindingStatus {
+        kind: "discord".into(),
+        state: "ready".into(),
+        calendar_work: Some("busy".into()),
+        calendar_pass: Some(pass.into()),
+        ..Default::default()
+    };
+    assert!(super::binding_line(&b).ends_with(&format!(" · calendar: work: busy; {pass}")));
+    let only = theseus_protocol::BindingStatus {
+        calendar_work: None,
+        ..b
+    };
+    assert!(super::binding_line(&only).ends_with(&format!(" · calendar: {pass}")));
+}

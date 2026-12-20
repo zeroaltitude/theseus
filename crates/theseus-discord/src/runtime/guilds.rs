@@ -52,6 +52,34 @@ pub(crate) struct PlaceBits(
 /// Threads (1<<38). Task channels (theseus-bh3t.1) need the first two.
 pub(super) const INVITE_PERMISSIONS: u64 = 326_686_067_792;
 
+/// Manage Events (1<<33) and Create Events (1<<44): what the guild calendar
+/// needs to write its scheduled events (issue 141).
+pub(super) const EVENT_PERMISSIONS: u64 = (1 << 33) | (1 << 44);
+
+/// What the invite asks for: [`INVITE_PERMISSIONS`], and with
+/// `[discord.calendar]` on, [`EVENT_PERMISSIONS`] too (issue 141).
+pub(crate) fn invite_permissions(calendar: bool) -> u64 {
+    match calendar {
+        true => INVITE_PERMISSIONS | EVENT_PERMISSIONS,
+        false => INVITE_PERMISSIONS,
+    }
+}
+
+/// The link that invites the bot of application `app` with
+/// [`invite_permissions`]; with `guild`, that guild is preselected and the
+/// choice of another is off, which also grants what is missing to a bot
+/// already there.
+pub(crate) fn invite_link(app: u64, calendar: bool, guild: Option<u64>) -> String {
+    let mut link = format!(
+        "https://discord.com/oauth2/authorize?client_id={app}&scope=bot+applications.commands&permissions={}",
+        invite_permissions(calendar)
+    );
+    if let Some(g) = guild {
+        link.push_str(&format!("&guild_id={g}&disable_guild_select=true"));
+    }
+    link
+}
+
 #[derive(Clone, Default)]
 pub(crate) struct Bits {
     pub(crate) guild: Option<String>,
@@ -252,8 +280,11 @@ impl Shared {
         self.routes.lock().unwrap().bot_roles = roles;
     }
 
-    /// The guilds of `guilds` the bot is not in, as the detail health says.
+    /// The guilds of `guilds` the bot is not in, as the detail health says,
+    /// with the invite link (the events permissions in it while the calendar
+    /// is on).
     pub(super) fn not_in(
+        &self,
         missing: &[Id<GuildMarker>],
         app: Id<twilight_model::id::marker::ApplicationMarker>,
     ) -> Option<String> {
@@ -261,9 +292,11 @@ impl Shared {
             return None;
         }
         let named: Vec<String> = missing.iter().map(ToString::to_string).collect();
+        let calendar = self.core.cfg.discord.calendar.enabled;
         Some(format!(
-            "the bot is not in guild {} yet; invite it: https://discord.com/oauth2/authorize?client_id={app}&scope=bot+applications.commands&permissions={INVITE_PERMISSIONS}",
-            named.join(", ")
+            "the bot is not in guild {} yet; invite it: {}",
+            named.join(", "),
+            invite_link(app.get(), calendar, None)
         ))
     }
 
@@ -321,6 +354,49 @@ mod tests {
              [[dm]]\nuser = \"{OWNER}\"\nname = \"zeroaltitude\"\n"
         ))
         .unwrap()
+    }
+
+    /// The invite's permission number (issue 141): with `[discord.calendar]` off it is the one it
+    /// always was; on, it carries Manage Events (1<<33) and Create Events (1<<44) too. A guild's
+    /// link preselects that guild; the not-in-the-guild line in health takes the calendar's
+    /// setting from the config.
+    #[test]
+    fn the_invite_carries_the_events_permissions_while_the_calendar_is_on() {
+        assert_eq!(invite_permissions(false), 326_686_067_792);
+        assert_eq!(invite_permissions(true), 17_927_462_046_800);
+        assert_eq!(
+            invite_permissions(true),
+            326_686_067_792 | (1 << 33) | (1 << 44)
+        );
+        assert_eq!(
+            invite_link(42, false, None),
+            "https://discord.com/oauth2/authorize?client_id=42&scope=bot+applications.commands&permissions=326686067792"
+        );
+        assert_eq!(
+            invite_link(42, true, Some(7)),
+            "https://discord.com/oauth2/authorize?client_id=42&scope=bot+applications.commands&permissions=17927462046800&guild_id=7&disable_guild_select=true"
+        );
+        let missing = [Id::<GuildMarker>::new(7)];
+        let app = Id::new(42);
+        for (on, perms) in [(false, "326686067792"), (true, "17927462046800")] {
+            let dir = tempfile::tempdir().unwrap();
+            let core = core_with(
+                dir.path(),
+                theseus_core::secrets::SecretBoard::empty(),
+                |c| {
+                    c.discord.calendar.enabled = on;
+                    c.discord.calendar.guild = HOME.to_string();
+                },
+            );
+            let line = shared_for_tests(&core).not_in(&missing, app).unwrap();
+            assert!(
+                line.starts_with("the bot is not in guild 7 yet; invite it: ")
+                    && line.ends_with(&format!(
+                        "client_id=42&scope=bot+applications.commands&permissions={perms}"
+                    )),
+                "{line}"
+            );
+        }
     }
 
     /// The binding's start over two guilds, against the stand-in's REST: each

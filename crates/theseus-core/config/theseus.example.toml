@@ -1089,7 +1089,10 @@ notify_channel = "theseus-notify"
 # private or confidential in Google, one whose attendees or organizer cannot be told, a
 # free/busy block, any event of a calendar not read whole, and every event until the sensitive
 # names are handed over. A change rewrites the events standing at the next pass; one under way
-# keeps what it shows until it ends, unless that is to show less.
+# keeps what it shows until it ends, unless that is to show less. The bot needs Manage Events
+# and Create Events in the guild: while this is on, the invite link Theseus prints asks for
+# them, and a refusal (403) in health gives the guild's grant link. Health's binding line says
+# when the last pass ran and what it wrote, and a pass put off.
 [discord.calendar]
 enabled = false
 # guild = "123456789012345678"          # the trusted guild's id; required when enabled

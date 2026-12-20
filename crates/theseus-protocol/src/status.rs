@@ -656,6 +656,12 @@ pub struct BindingStatus {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub calendar_work: Option<String>,
+    /// When the guild calendar's last pass ran and what it did (created,
+    /// edited, deleted and unchanged events), and when a pass was put off
+    /// and why (issue 141). None until the first pass.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub calendar_pass: Option<String>,
 }
 
 /// A place Theseus lives in: a text channel or a DM, and the session behind it.

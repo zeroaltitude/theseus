@@ -567,7 +567,7 @@ async fn event_loop(
                 presence::on_ready(shared, &shard);
                 emoji::on_ready(shared, r.application.id);
                 default_forum::ready(shared);
-                calendar::ready(&mut calendar, shared, cfg, bindings);
+                calendar::ready(&mut calendar, shared, cfg, bindings, r.application.id.get());
                 // Back: whatever waited goes now (the lanes back off alone).
                 shared.wake_lanes();
             }
@@ -1037,7 +1037,7 @@ impl Shared {
             .filter(|g| !mine.iter().any(|m| m.id == **g))
             .copied()
             .collect();
-        if let Some(detail) = Self::not_in(&missing, app_id) {
+        if let Some(detail) = self.not_in(&missing, app_id) {
             self.board.update(|s| s.detail = Some(detail));
         }
         register_commands(&self.http, app_id, &self.board).await;

@@ -98,6 +98,11 @@ key, then pairs you with the bot instead of having you copy ids with developer m
 `--yes` asks nothing (every answer from `--token`, `--model-key` and `--name`), and `--dir` writes somewhere else
 (the config then names its own state directory, and the daemon is started with `--config`).
 
+The pairing's link asks for what a DM and channels need. The invite link Theseus prints later in health (a bound guild
+the bot is not in, task channels it may not make) asks for Manage Events and Create Events too while
+`[discord.calendar]` is on, which the guild calendar needs to write its events; when Discord refuses the calendar
+(403), health's line gives that guild's grant link, the guild preselected (issue 141).
+
 ## Where the config lives
 
 `theseusd` finds its config in this order (theseus-5aqz):
