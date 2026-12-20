@@ -1185,37 +1185,40 @@ impl Cx {
                     Err(f) => self.refused("edit", &f),
                 }
             }
-            Op::Create(i) => {
-                let body = json!({
-                    "name": i.name,
-                    "description": plan::description(i.kind, &i.key, i.link.as_deref()),
-                    "scheduled_start_time": stamp(i.at_ms),
-                    "scheduled_end_time": stamp(i.end_ms),
-                    "entity_type": 3,
-                    "privacy_level": 2,
-                    "entity_metadata": {"location": i.location},
-                });
-                match self.rest.create(self.guild, &body).await {
-                    Ok(v) => {
-                        self.tally.created += 1;
-                        let id = v["id"].as_str().unwrap_or_default();
-                        self.remember(entry_of(&i, id));
-                        Ok(())
-                    }
-                    Err(f) if f.full() => {
-                        // No later create can be made: the pass ends here.
-                        self.full_guild(format!(
-                            "Discord refused a new event ({f}): the guild is full; the calendar waits for room"
-                        ));
-                        Err(Abort)
-                    }
-                    Err(f) if f.item() => {
-                        self.skip("create", &i.key, &f, "");
-                        Ok(())
-                    }
-                    Err(f) => self.refused("create", &f),
-                }
+            Op::Create(i) => self.create(i).await,
+        }
+    }
+
+    /// A new item's event, remembered by its id; a full guild ends the pass.
+    async fn create(&mut self, i: Item) -> Result<(), Abort> {
+        let body = json!({
+            "name": i.name,
+            "description": plan::description(i.kind, &i.key, i.link.as_deref()),
+            "scheduled_start_time": stamp(i.at_ms),
+            "scheduled_end_time": stamp(i.end_ms),
+            "entity_type": 3,
+            "privacy_level": 2,
+            "entity_metadata": {"location": i.location},
+        });
+        match self.rest.create(self.guild, &body).await {
+            Ok(v) => {
+                self.tally.created += 1;
+                let id = v["id"].as_str().unwrap_or_default();
+                self.remember(entry_of(&i, id));
+                Ok(())
             }
+            Err(f) if f.full() => {
+                // No later create can be made: the pass ends here.
+                self.full_guild(format!(
+                    "Discord refused a new event ({f}): the guild is full; the calendar waits for room"
+                ));
+                Err(Abort)
+            }
+            Err(f) if f.item() => {
+                self.skip("create", &i.key, &f, "");
+                Ok(())
+            }
+            Err(f) => self.refused("create", &f),
         }
     }
 

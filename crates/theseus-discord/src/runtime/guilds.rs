@@ -360,8 +360,8 @@ mod tests {
     /// always was; on, it carries Manage Events (1<<33) and Create Events (1<<44) too. A guild's
     /// link preselects that guild; the not-in-the-guild line in health takes the calendar's
     /// setting from the config.
-    #[test]
-    fn the_invite_carries_the_events_permissions_while_the_calendar_is_on() {
+    #[tokio::test]
+    async fn the_invite_carries_the_events_permissions_while_the_calendar_is_on() {
         assert_eq!(invite_permissions(false), 326_686_067_792);
         assert_eq!(invite_permissions(true), 17_927_462_046_800);
         assert_eq!(
