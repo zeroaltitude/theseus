@@ -166,6 +166,8 @@ fn a_start_with_the_judge_on_builds_nothing_of_it() {
             "categorize.v1: shadow",
             "rerank.v1: live (owner: decision of 2026-10-04)",
             "families.v1: live",
+            // Which tools a message needs (issue 137).
+            "tools.v1: live",
             "compare.v1: shadow",
             "heard.v1: live",
             "people.v2: live",
