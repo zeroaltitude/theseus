@@ -60,7 +60,40 @@ pub struct Placed {
     pub env: Vec<(String, String)>,
     /// `[lsp] memory_mb`, in bytes.
     pub memory_bytes: u64,
+    /// The self session whose start it is, and its task's own tree (canonical): the server
+    /// serves that tree alone ([`Live::confined_for`]).
+    pub session: String,
+    pub tree: std::path::PathBuf,
+    /// What the start's judgment tells the owner (a self session's fail-open, a `notify`
+    /// posture), posted at the start once per tree and server, as the builder's own `proc.run`
+    /// of the command is (review r2, finding 2).
+    pub notify: Option<theseus_protocol::Notice>,
+    /// On the machine, the watch over the loop's runs it is a run of (issue 99), as the
+    /// builder's own `proc.run` is: its processes marked, looked at until it ends.
+    pub watched: Option<Watched>,
+    /// The tree's compile stops when it was placed: a start placed before a later one is not
+    /// made (`Board::stop_for_compile`).
+    pub compiles: u64,
 }
+
+/// A self tree's server on the machine as a run of the loop's own (`rsi::watch`): the watch, and
+/// its run's start, whose mark and command are its spawn's.
+#[derive(Clone)]
+pub struct Watched {
+    pub watch: Arc<crate::rsi::watch::Watch>,
+    pub begin: crate::rsi::watch::Begin,
+}
+
+impl std::fmt::Debug for Watched {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Watched")
+            .field("begin", &self.begin)
+            .finish_non_exhaustive()
+    }
+}
+
+/// What a run of a self tree's server is called in the watch's rows and the owner's notes.
+pub const WATCH_KIND: &str = "language server";
 
 /// A self tree's groups of files placed for a start: its key, spec, files and place.
 type PlacedGroups = Vec<(Key, Spec, Vec<std::path::PathBuf>, Placed)>;
@@ -83,8 +116,103 @@ impl Board {
             .runtime()
             .ok_or_else(|| "the board has no runtime yet".to_string())?;
         let memory = self.memory_bytes;
+        let compiles = |tree: &Path| self.compiles_of(tree);
         // Off the runtime's workers: the build folder is made, and its size walked.
-        theseus_store::blocking(|| placed(&rt, session, spec, root, memory))
+        theseus_store::blocking(|| placed(&rt, session, spec, root, (memory, &compiles)))
+    }
+
+    /// How many compile stops `tree` has had.
+    fn compiles_of(&self, tree: &Path) -> u64 {
+        super::lock(&self.compiles).get(tree).copied().unwrap_or(0)
+    }
+
+    /// A self tree's start placed before that tree's last compile stop is not made: the stop
+    /// came while it was in flight (review r2's note 4).
+    pub(super) fn compiled_since(
+        &self,
+        spec: &Spec,
+        root: &Path,
+        p: &Placed,
+    ) -> Result<(), String> {
+        if self.compiles_of(&p.tree) == p.compiles {
+            return Ok(());
+        }
+        Err(format!(
+            "{} was not started on {}: this task's build began while it was starting ([lsp] \
+             self_during_compile = false); its next edit starts it again",
+            spec.name,
+            root.display()
+        ))
+    }
+
+    /// No start of the board's own (any session's but a self task's in its own tree) for a root
+    /// inside the self loop's directory, as `[lsp] warm` refuses one (review r2, finding 3): a
+    /// self tree's server starts only in its builder's confinement.
+    pub(super) fn self_dir_refuses(&self, spec: &Spec, root: &Path) -> Result<(), String> {
+        let Some(rt) = self.runtime() else {
+            return Ok(());
+        };
+        if !super::warm::in_self_dir(&rt, root) {
+            return Ok(());
+        }
+        Err(format!(
+            "{} does not start on {}: it is inside the self loop's directory, whose trees' \
+             servers start only in their own task's builder's confinement, at that task's own call",
+            spec.name,
+            root.display()
+        ))
+    }
+
+    /// A server up for a self tree's root that was not started in that tree's builder's
+    /// confinement: stopped, with its plain line, before the confined one starts (review r2,
+    /// finding 3).
+    pub(super) async fn stop_unconfined(&self, l: &Arc<Live>) {
+        let line = format!(
+            "{} on {} was stopped: it was not started in this self task's builder's confinement, \
+             the only one its tree's server runs in",
+            l.server(),
+            l.root().display()
+        );
+        self.stop_said(l, SELF_TREE, Some(&line)).await;
+    }
+
+    /// A self tree's start told to the owner as the builder's own `proc.run` of its command is
+    /// (a `tool.notified` row and notice), once per tree and server: a restart after a compile
+    /// stop is not told again.
+    pub(super) fn post_notice(&self, p: &Placed, spec: &Spec, root: &Path, argv: &[String]) {
+        let Some(notice) = p.notify.clone() else {
+            return;
+        };
+        if !super::lock(&self.notified).insert((spec.name.clone(), p.tree.clone())) {
+            return;
+        }
+        let Some(core) = self.runtime().and_then(|rt| rt.self_pr.core()) else {
+            return;
+        };
+        let n = theseus_protocol::PolicyNotified {
+            session_id: p.session.clone(),
+            turn_id: String::new(),
+            tool_use_id: String::new(),
+            correlation_id: String::new(),
+            tool: crate::sandbox::PROC_RUN.into(),
+            input: json!({"argv": argv, "cwd": root}),
+            summary: format!(
+                "start {} on {}: this self task's language server, judged as its proc.run of \
+                 the command",
+                spec.name,
+                root.display()
+            ),
+            notice,
+            granted: None,
+            task: Some(crate::task::short(&p.session)),
+            by: None,
+            judgment: None,
+        };
+        let session = p.session.clone();
+        tokio::task::spawn_blocking(move || {
+            core.session_rec(&session)
+                .record(&crate::fact::tool::ToolNotified { notice: &n });
+        });
     }
 
     /// The server for `spec` on `root`, started where `placed` says when it is not up, and ready
@@ -110,27 +238,36 @@ impl Board {
         root: &Path,
     ) -> Result<Arc<Live>, String> {
         let key: Key = (spec.name.clone(), root.to_path_buf());
+        let own = self
+            .runtime()
+            .and_then(|rt| crate::rsi::own_tree::of(&rt, session));
         if let Some(live) = self.up_for(&key) {
-            live.touch();
-            let _ = live.client.wait_ready(self.timeout).await;
-            return Ok(live);
+            if live.confined_for(own.as_deref()) {
+                live.touch();
+                let _ = live.client.wait_ready(self.timeout).await;
+                return Ok(live);
+            }
+            self.stop_unconfined(&live).await;
         }
         let placed = self.self_placed(session, spec, root)?;
         self.live_placed(spec, root, placed).await
     }
 
-    /// The spawn of a start: the board's confinement, or a self tree's ([`Placed`]).
+    /// The spawn of a start: the board's confinement, or a self tree's ([`Placed`]), whose
+    /// start's notice is posted once it is made.
     pub(super) fn spawn_for(
         &self,
+        spec: &Spec,
         argv: &[String],
-        root: &Path,
-        log: &Path,
+        (root, log): (&Path, &Path),
         placed: Option<&Placed>,
     ) -> std::io::Result<(Spawned, Value)> {
         let spawner = super::lock(&self.spawner).clone();
         match placed {
             None => spawner.spawn_confined(argv, root, &self.env, log, &self.confine()),
-            Some(p) => spawner.spawn_placed(p, argv, root, log),
+            Some(p) => spawner
+                .spawn_placed(p, argv, root, log)
+                .inspect(|_| self.post_notice(p, spec, root, argv)),
         }
     }
 
@@ -177,21 +314,43 @@ impl Board {
         if self.self_during_compile {
             return 0;
         }
-        let inside: Vec<Arc<Live>> = self
-            .up()
-            .into_iter()
-            .filter(|l| l.root().starts_with(tree))
-            .collect();
-        for l in &inside {
-            let line = format!(
+        // A start placed before now is not made (`compiled_since`).
+        *super::lock(&self.compiles)
+            .entry(tree.to_path_buf())
+            .or_default() += 1;
+        let canonical = theseus_tools::paths::canonical_best_effort;
+        let tree = canonical(tree);
+        let within = |root: &Path| canonical(root).starts_with(&tree);
+        let line = |l: &Live| {
+            format!(
                 "{} on {} was stopped while this task's {what} runs ([lsp] self_during_compile = \
                  false); its next edit starts it again",
                 l.server(),
                 l.root().display()
-            );
-            self.stop_said(l, "compile", Some(&line)).await;
+            )
+        };
+        let inside: Vec<Arc<Live>> = self.up().into_iter().filter(|l| within(l.root())).collect();
+        for l in &inside {
+            self.stop_said(l, "compile", Some(&line(l))).await;
         }
-        inside.len()
+        // A start in flight there (the task's first turn's, an edit's) is waited for, within the
+        // cold bound, and stopped once up (review r2's note 4).
+        let cells: Vec<(Key, Arc<tokio::sync::Mutex<()>>)> = super::lock(&self.cells)
+            .iter()
+            .filter(|(k, _)| within(&k.1))
+            .map(|(k, c)| (k.clone(), c.clone()))
+            .collect();
+        let mut stopped = inside.len();
+        for (key, cell) in cells {
+            let Ok(_one) = tokio::time::timeout(self.cold, cell.lock()).await else {
+                continue;
+            };
+            if let Some(l) = self.up_for(&key) {
+                self.stop_said(&l, "compile", Some(&line(&l))).await;
+                stopped += 1;
+            }
+        }
+        stopped
     }
 }
 
@@ -201,7 +360,7 @@ impl ToolRuntime {
     /// Nothing for a session that is no self task's, or with no server up.
     pub(crate) async fn lsp_stop_for_compile(&self, session: &str, what: &str) {
         let Some(board) = &self.lsp else { return };
-        if board.self_during_compile || board.up().is_empty() {
+        if board.self_during_compile || !board.self_builds {
             return;
         }
         if let Some(tree) = crate::rsi::own_tree::of(self, session) {
@@ -291,20 +450,23 @@ fn placed(
     session: &str,
     spec: &Spec,
     root: &Path,
-    memory_bytes: u64,
+    (memory_bytes, compiles): (u64, &dyn Fn(&Path) -> u64),
 ) -> Result<Placed, String> {
     // Its root is the task's own tree or inside it: a marker above the tree (the trees' root, the
-    // self loop's directory) would serve other trees from this one's start.
+    // self loop's directory) would serve other trees from this one's start. Both as they resolve,
+    // so a `..` in the root does not leave the tree (review r2's note 6).
     let tree = crate::rsi::own_tree::of(rt, session)
         .ok_or_else(|| "this session is no self task's with a tree".to_string())?;
-    if !theseus_tools::paths::within(root, &tree) {
+    let canonical = theseus_tools::paths::canonical_best_effort;
+    if !theseus_tools::paths::within(&canonical(root), &canonical(&tree)) {
         return Err(format!(
             "its root {} is outside this task's tree {}",
             root.display(),
             tree.display()
         ));
     }
-    judged(rt, session, spec, root)?;
+    let compiles = compiles(&tree);
+    let notify = judged(rt, session, spec, root)?;
     let (base, dir) = precheck::job_env(rt, session)?;
     let (at, env) = precheck::place(rt, session, dir.as_deref(), &spec.argv, &base)?;
     let at = match at {
@@ -331,21 +493,56 @@ fn placed(
             Where::L1(view)
         }
     };
+    let watched = matches!(at, Where::Machine(_)).then(|| watched(rt, session, &tree));
     Ok(Placed {
         at,
         env,
         memory_bytes,
+        session: session.to_string(),
+        tree,
+        notify,
+        watched,
+        compiles,
     })
+}
+
+/// A self tree's server on the machine as a run of the loop's own, watched as the builder's own
+/// `proc.run` there is (`toolrun/job.rs`): the tree's paths, its keel files among them for an
+/// item's tree, and the branch's budget. Blocking (the keel list is read from the clone).
+fn watched(rt: &ToolRuntime, session: &str, tree: &Path) -> Watched {
+    let watch = rt.self_pr.watch.clone();
+    let paths = watch.paths_for(rt.self_pr.state_dir(), tree);
+    let branch = rt
+        .self_pr
+        .core()
+        .and_then(|c| c.runner.self_budget.branch_of(session));
+    Watched {
+        watch,
+        begin: crate::rsi::watch::Begin {
+            kind: WATCH_KIND.into(),
+            branch,
+            tree: tree.to_path_buf(),
+            command: String::new(),
+            mark: String::new(),
+            pid: None,
+            paths,
+        },
+    }
 }
 
 /// The start of `spec` on `root` judged as `session`'s own `proc.run` of its command would be:
 /// the policy at `proc.run`'s posture for its argv (`super::judge_start`), then the self
 /// session's fail-open and its L1 in its own tree (`rsi::own_tree`), as the gate's order takes
 /// them. A start that would still ask, or meets the floor, is not made: no one is there to
-/// answer it.
-fn judged(rt: &ToolRuntime, session: &str, spec: &Spec, root: &Path) -> Result<(), String> {
+/// answer it. What it tells the owner, when it does (review r2, finding 2: it was dropped).
+fn judged(
+    rt: &ToolRuntime,
+    session: &str,
+    spec: &Spec,
+    root: &Path,
+) -> Result<Option<theseus_protocol::Notice>, String> {
     let Some(proc) = rt.registry.get("proc.run") else {
-        return Ok(());
+        return Ok(None);
     };
     let plan = Plan {
         resources: vec![Resource {
@@ -376,7 +573,7 @@ fn judged(rt: &ToolRuntime, session: &str, spec: &Spec, root: &Path) -> Result<(
             d.reason
         ));
     }
-    Ok(())
+    Ok(d.notify)
 }
 
 /// Start `argv` in L1, in `view`, through the daemon's own binary `exe` in its `mcp-sandbox` role
@@ -429,14 +626,14 @@ pub fn spawn_l1(
 
 /// The daemon's spawn of a self tree's server: on the machine under [`Placed::at`]'s
 /// confinement, or in L1 by [`spawn_l1`] with the daemon's own binary.
-pub(super) fn spawn_placed(
+pub(crate) fn spawn_placed(
     p: &Placed,
     argv: &[String],
     cwd: &Path,
     log: &Path,
 ) -> std::io::Result<(Spawned, Value)> {
     let (s, mut said) = match &p.at {
-        Where::Machine(c) => confine::spawn(argv, cwd, &p.env, log, c)?,
+        Where::Machine(c) => on_machine(p, c, argv, cwd, log)?,
         Where::L1(view) => {
             let exe = Path::new("/proc/self/exe");
             return spawn_l1(
@@ -453,6 +650,46 @@ pub(super) fn spawn_placed(
     said["class"] = json!("l0");
     said["self_tree"] = json!(true);
     Ok((s, said))
+}
+
+/// [`spawn_placed`] on the machine, under `c`: a run of the loop's own, as the builder's own
+/// `proc.run` there is (`toolrun/job.rs`, issue 99; review r2, finding 2). Its processes carry
+/// the run's mark (`machine_run::MARK`), and the watch looks at it from before its start until
+/// it has ended and its cgroup with it.
+fn on_machine(
+    p: &Placed,
+    c: &Confine,
+    argv: &[String],
+    cwd: &Path,
+    log: &Path,
+) -> std::io::Result<(Spawned, Value)> {
+    let Some(w) = &p.watched else {
+        return confine::spawn(argv, cwd, &p.env, log, c);
+    };
+    let mark = crate::rsi::watch::mark(WATCH_KIND);
+    let key = theseus_kernel::machine_run::MARK;
+    let mut env = p.env.clone();
+    env.retain(|(k, _)| k != key);
+    env.push((key.to_string(), mark.clone()));
+    let run = w.watch.begin(crate::rsi::watch::Begin {
+        command: argv.join(" "),
+        mark,
+        ..w.begin.clone()
+    });
+    let (watch, ran) = (w.watch.clone(), run.clone());
+    let on_exit: confine::OnExit = Box::new(move || drop(watch.end(&ran, None)));
+    match confine::spawn_then(argv, cwd, &env, log, c, Some(on_exit)) {
+        Ok((s, said)) => {
+            if let Some(pid) = s.pid {
+                w.watch.started(&run, pid);
+            }
+            Ok((s, said))
+        }
+        Err(e) => {
+            w.watch.end(&run, None);
+            Err(e)
+        }
+    }
 }
 
 #[cfg(test)]

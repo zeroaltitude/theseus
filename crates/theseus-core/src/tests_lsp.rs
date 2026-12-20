@@ -52,6 +52,7 @@ impl Spawn for InProcess {
             server: theseus_lsp::Server::pipes(cr, cw),
             pid: None,
             term: None,
+            end: None,
         })
     }
 

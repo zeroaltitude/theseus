@@ -1140,6 +1140,7 @@ mod own_tree_edits {
     use super::*;
     use crate::tests_lsp::InProcess;
 
+    mod self_confined;
     mod self_server;
     use theseus_protocol::tasks::{TaskOrigin, TaskRecord, TaskState};
     use theseus_protocol::PolicyExplainParams;

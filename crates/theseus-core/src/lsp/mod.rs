@@ -243,7 +243,14 @@ pub struct Spawned {
     pub pid: Option<u32>,
     /// SIGTERM to its group: the daemon's stop, which never waits.
     pub term: Option<Box<dyn Fn() + Send + Sync>>,
+    /// The end of every stop: SIGKILL to its group, and every process in its own cgroup killed,
+    /// whatever group or session it moved to, then the cgroup removed (review r2, finding 1).
+    /// `true` waits for the cgroup to empty (the daemon's stop); `false` leaves that to a thread.
+    pub end: Option<End>,
 }
+
+/// [`Spawned::end`].
+pub type End = Box<dyn Fn(bool) + Send + Sync>;
 
 /// Starts a server. The daemon's goes through the children registry
 /// ([`ChildrenSpawn`]); tests serve the fake in this process.
@@ -345,6 +352,17 @@ impl Spawn for ChildrenSpawn {
     }
 }
 
+/// A start whose `initialize` failed: SIGTERM to its group, then its end ([`Spawned::end`]), so
+/// nothing it started is left behind.
+fn abandon(term: Option<&(dyn Fn() + Send + Sync)>, end: Option<&(dyn Fn(bool) + Send + Sync)>) {
+    if let Some(t) = term {
+        t();
+    }
+    if let Some(e) = end {
+        e(false);
+    }
+}
+
 /// A server's stderr into its log, up to [`LOG_CAP_BYTES`], then read and
 /// dropped, so the server never blocks on a full pipe.
 async fn capped_log(mut from: tokio::process::ChildStderr, path: PathBuf) {
@@ -391,6 +409,11 @@ pub struct Live {
     pub client: Client,
     pub pid: Option<u32>,
     term: Option<Box<dyn Fn() + Send + Sync>>,
+    /// [`Spawned::end`]: every stop's last step.
+    end: Option<End>,
+    /// The self task's tree whose builder's confinement it was started in (`self_build`); none
+    /// for the board's own start. Only such a server serves that tree (review r2, finding 3).
+    self_tree: Option<PathBuf>,
     started: tokio::time::Instant,
     since_ms: u64,
     ready_ms: Mutex<Option<u64>>,
@@ -432,6 +455,18 @@ impl Live {
 
     pub fn open_files(&self) -> Vec<PathBuf> {
         lock(&self.opened).iter().cloned().collect()
+    }
+
+    /// Whether it was started in the builder's confinement of the self task whose tree is `own`.
+    pub(crate) fn confined_for(&self, own: Option<&Path>) -> bool {
+        own.is_some() && self.self_tree.as_deref() == own
+    }
+
+    /// Its end ([`Spawned::end`]), when it has one.
+    fn end(&self, wait: bool) {
+        if let Some(e) = &self.end {
+            e(wait);
+        }
     }
 }
 
@@ -518,6 +553,11 @@ pub struct Board {
     pointed: pointers::Pointed,
     /// The runtime its tools run in (`self_tree`), once the core is built.
     rt: OnceLock<Weak<ToolRuntime>>,
+    /// The self trees and servers whose start's notice was posted (`self_build`): once each.
+    notified: Mutex<BTreeSet<Key>>,
+    /// Each self tree's compile stops so far (`self_build::stop_for_compile`): a start placed
+    /// before the last one is not made.
+    compiles: Mutex<BTreeMap<PathBuf, u64>>,
     /// The daemon is stopping: nothing starts.
     stopping: AtomicBool,
     /// What the daemon's stop signalled, kept until the process ends, so no
@@ -586,6 +626,8 @@ impl Board {
             diag_seen: delta::Seen::default(),
             pointed: pointers::Pointed::default(),
             rt: OnceLock::new(),
+            notified: Mutex::default(),
+            compiles: Mutex::default(),
             stopping: AtomicBool::new(false),
             stopped: Mutex::default(),
         })
@@ -764,12 +806,24 @@ impl Board {
         let found = lock(&self.up).get(&key).cloned();
         if let Some(l) = found {
             match l.client.closed() {
-                None => return Ok(l),
+                // A self tree's start takes only a server started in that tree's builder's
+                // confinement; any other there is stopped first (review r2, finding 3).
+                None if placed
+                    .as_ref()
+                    .is_none_or(|p| l.confined_for(Some(&p.tree))) =>
+                {
+                    return Ok(l)
+                }
+                None => self.stop_unconfined(&l).await,
                 Some(why) => self.lost(&l, &why),
             }
         }
         if self.stopping.load(Ordering::SeqCst) {
             return Err("the daemon is stopping: no language server starts".into());
+        }
+        match &placed {
+            None => self.self_dir_refuses(spec, root)?,
+            Some(p) => self.compiled_since(spec, root, p)?,
         }
         // The start is a task of its own: a cancelled call leaves it to
         // finish, for the next call.
@@ -824,7 +878,7 @@ impl Board {
             Ok(a) => a,
             Err(why) => return fail(None, why),
         };
-        let (s, confined) = match self.spawn_for(&argv, &root, &log, placed.as_ref()) {
+        let (s, confined) = match self.spawn_for(spec, &argv, (&root, &log), placed.as_ref()) {
             Ok(s) => s,
             Err(e) => return fail(None, format!("`{}`: {e}", argv.join(" "))),
         };
@@ -842,9 +896,7 @@ impl Board {
         let (client, events) = match theseus_lsp::Client::start(s.server, opts).await {
             Ok(c) => c,
             Err(e) => {
-                if let Some(t) = &s.term {
-                    t();
-                }
+                abandon(s.term.as_deref(), s.end.as_deref());
                 return fail(pid, format!("initialize: {e} (its log: {})", log.display()));
             }
         };
@@ -853,6 +905,8 @@ impl Board {
             client,
             pid,
             term: s.term,
+            end: s.end,
+            self_tree: placed.as_ref().map(|p| p.tree.clone()),
             started,
             since_ms: now_unix_ms(),
             ready_ms: Mutex::new(None),
@@ -883,6 +937,8 @@ impl Board {
             return;
         }
         self.take(l);
+        // Whatever it left behind, in its group or its cgroup, goes with it (review r2, finding 1).
+        l.end(false);
         // A server its own `memory_mb` stopped says so (`guard`), here and on the root's next result.
         let cap = self.cap_line(l);
         if let Some(line) = &cap {
@@ -931,6 +987,9 @@ impl Board {
             requests: l.requests.load(Ordering::SeqCst),
         });
         l.client.stop().await;
+        // After its own exit or its kill: nothing it started outlives the stop, whatever group or
+        // session it moved to (review r2, finding 1).
+        l.end(false);
     }
 
     /// The daemon stops: SIGTERM to each server's group, never waited for.
@@ -943,6 +1002,11 @@ impl Board {
             }
             if let Some(t) = &l.term {
                 t();
+            }
+            // A server with a cgroup of its own leaves nothing in it (review r2, finding 1); one
+            // with none keeps its SIGTERM's grace.
+            if l.confined["cgroup"].is_string() {
+                l.end(true);
             }
             self.record(&LspStopped {
                 server: l.server(),
@@ -1019,6 +1083,19 @@ impl Board {
 
     fn me(&self) -> Option<Arc<Board>> {
         self.this.upgrade()
+    }
+
+    /// A test's start under the board's own confinement for any root, past every rule of
+    /// `get_or_start_in` (the self loop's directory's among them): a server a self tree must not
+    /// reuse.
+    #[cfg(test)]
+    pub(crate) async fn start_unplaced(
+        self: &Arc<Self>,
+        spec: &Spec,
+        root: &Path,
+    ) -> Result<Arc<Live>, String> {
+        self.start(spec, (spec.name.clone(), root.to_path_buf()), None)
+            .await
     }
 }
 

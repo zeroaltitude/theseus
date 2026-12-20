@@ -70,6 +70,14 @@ impl crate::Core {
     }
 }
 
+/// Whether `root`, as it resolves, is inside the self loop's directory (its trees, build folders
+/// and review scratch), where no server of the board's own starts: a warm one, or any session's
+/// but a self task's in its own tree (`Board::self_dir_refuses`, review r2, finding 3).
+pub(crate) fn in_self_dir(rt: &ToolRuntime, root: &std::path::Path) -> bool {
+    theseus_tools::paths::canonical_best_effort(root)
+        .starts_with(crate::rsi::own_tree::self_dir(rt))
+}
+
 /// The server and root a warm root `named` starts, or the root and why
 /// none starts: the self loop's directory, a root outside the workspace, no
 /// server's marker there, or a start that would ask first.
@@ -83,7 +91,7 @@ pub(crate) fn decide(
     if !root.is_dir() {
         return no("it is not a directory".into());
     }
-    if root.starts_with(crate::rsi::own_tree::self_dir(rt)) {
+    if in_self_dir(rt, &root) {
         return no(
             "it is inside the self loop's directory, whose trees start no language server \
              outside L1 (theseus-kq4z4)"

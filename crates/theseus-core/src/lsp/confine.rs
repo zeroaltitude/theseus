@@ -39,7 +39,7 @@ use std::ffi::CString;
 use std::os::fd::{AsRawFd, OwnedFd};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use serde_json::{json, Value};
 use theseus_kernel::mask::{Mask, MaskSpec};
@@ -217,14 +217,31 @@ pub(crate) fn command(
 }
 
 /// Start `argv` in `cwd` with exactly `env`, under `c`: the daemon's spawn
-/// ([`super::ChildrenSpawn`]). Its cgroup (when made) is removed once it has
-/// ended. Returns what it was started under, for the record.
+/// ([`super::ChildrenSpawn`]). Its cgroup (when made) is emptied and removed once it has
+/// ended, or at its stop ([`Spawned::end`]). Returns what it was started under, for the record.
 pub fn spawn(
     argv: &[String],
     cwd: &Path,
     env: &[(String, String)],
     log: &Path,
     c: &Confine,
+) -> std::io::Result<(Spawned, Value)> {
+    spawn_then(argv, cwd, env, log, c, None)
+}
+
+/// What runs once a started server has ended and its cgroup with it (a self tree's watched run's
+/// end, `self_build`).
+pub(crate) type OnExit = Box<dyn FnOnce() + Send>;
+
+/// [`spawn`], with `on_exit` run once the server's leader has ended and everything left in its
+/// cgroup has been killed.
+pub(crate) fn spawn_then(
+    argv: &[String],
+    cwd: &Path,
+    env: &[(String, String)],
+    log: &Path,
+    c: &Confine,
+    on_exit: Option<OnExit>,
 ) -> std::io::Result<(Spawned, Value)> {
     let (job, made) = own_cgroup(c);
     if let (true, Err(why)) = (c.cgroup_required, &made) {
@@ -252,15 +269,31 @@ pub fn spawn(
         }
     };
     let said = c.said(made.as_deref().map_err(String::as_str));
-    Ok((handed(child, log, job)?, said))
+    Ok((handed(child, log, job, on_exit)?, said))
 }
 
-/// A started server handed over: its pipes, its log, its wait (which removes
-/// its cgroup once it has ended), and its group's signals.
+/// A server's own cgroup, until it is ended once.
+type OwnJob = Arc<Mutex<Option<theseus_kernel::cgroup::Job>>>;
+
+/// Every process in the server's cgroup killed, whatever group or session it moved to (a build
+/// script's `setsid`, a double fork), then the cgroup removed: as the pre-gate check's
+/// `Group::end` and a job's stop do (review r2, finding 1: only the group was signalled, and a
+/// process that left it outlived the stop). Once; blocking, the kill waits for it to empty.
+fn end_job(job: &OwnJob) {
+    let taken = job.lock().unwrap_or_else(PoisonError::into_inner).take();
+    if let Some(j) = taken {
+        let _ = j.kill();
+        j.remove();
+    }
+}
+
+/// A started server handed over: its pipes, its log, its wait (which empties
+/// and removes its cgroup once it has ended), its group's signals, and its end.
 fn handed(
     mut child: tokio::process::Child,
     log: &Path,
     job: Option<theseus_kernel::cgroup::Job>,
+    on_exit: Option<OnExit>,
 ) -> std::io::Result<Spawned> {
     let pid = child
         .id()
@@ -273,15 +306,20 @@ fn handed(
     tokio::spawn(capped_log(stderr, log.to_path_buf()));
     let exited = Arc::new(AtomicBool::new(false));
     let flag = exited.clone();
-    // Its owner waits for it, so the registry's sweep never reaps it; its
-    // cgroup goes once it has ended (one still holding a process stays, for
-    // the next daemon's `cgroup::ready`).
+    // Its owner waits for it, so the registry's sweep never reaps it; once it has ended (stopped,
+    // or dead at its memory cap) whatever it left in its cgroup is killed and the cgroup goes.
+    let job: OwnJob = Arc::new(Mutex::new(job));
+    let ended = job.clone();
     tokio::spawn(async move {
         let _ = child.wait().await;
         flag.store(true, Ordering::SeqCst);
-        if let Some(j) = job {
-            j.remove();
-        }
+        let _ = tokio::task::spawn_blocking(move || {
+            end_job(&ended);
+            if let Some(f) = on_exit {
+                f();
+            }
+        })
+        .await;
     });
     let signal = move |exited: &AtomicBool, sig: libc::c_int| {
         if exited.load(Ordering::SeqCst) {
@@ -295,7 +333,18 @@ fn handed(
             libc::kill(-pgid, sig);
         }
     };
-    let (e1, e2) = (exited.clone(), exited);
+    let (e1, e2, e3) = (exited.clone(), exited.clone(), exited);
+    let end = move |wait: bool| {
+        signal(&e3, libc::SIGKILL);
+        if job.lock().unwrap_or_else(PoisonError::into_inner).is_none() {
+            return;
+        }
+        let job = job.clone();
+        match wait {
+            true => end_job(&job),
+            false => drop(std::thread::spawn(move || end_job(&job))),
+        }
+    };
     Ok(Spawned {
         server: theseus_lsp::Server {
             reader: Box::new(stdout),
@@ -305,5 +354,6 @@ fn handed(
         },
         pid: Some(pid),
         term: Some(Box::new(move || signal(&e2, libc::SIGTERM))),
+        end: Some(Box::new(end)),
     })
 }

@@ -435,21 +435,31 @@ impl Board {
     /// Each file's server: one up for its root, or one that starts on an
     /// edit; a file with neither is left out.
     /// The second is the files inside `own` whose server is not up, by root: a self tree's,
-    /// which start only in the builder's confinement (`self_build`).
+    /// which start only in the builder's confinement (`self_build`). A server up for such a
+    /// file's root that was not started in it serves none of them (review r2, finding 3): it is
+    /// the third, to be stopped.
     fn targets(
         &self,
         paths: &[PathBuf],
         own: Option<&Path>,
         start: bool,
-    ) -> (BTreeMap<Key, Group>, Own) {
+    ) -> (BTreeMap<Key, Group>, Own, Vec<Arc<Live>>) {
         let mut groups: BTreeMap<Key, Group> = BTreeMap::new();
         let mut unstarted: Own = Vec::new();
+        let mut unconfined: Vec<Arc<Live>> = Vec::new();
         for p in paths {
             let Ok((spec, root)) = self.server_for(p) else {
                 continue;
             };
             let key: Key = (spec.name.clone(), root);
-            let up = self.up_for(&key);
+            let mut up = self.up_for(&key);
+            if in_tree(own, p) {
+                if let Some(l) = up.take_if(|l| !l.confined_for(own)) {
+                    if !unconfined.iter().any(|u| Arc::ptr_eq(u, &l)) {
+                        unconfined.push(l);
+                    }
+                }
+            }
             if up.is_none() && !start {
                 continue;
             }
@@ -468,6 +478,21 @@ impl Board {
                 .or_insert((spec, up, Vec::new(), None))
                 .2
                 .push(p.clone());
+        }
+        (groups, unstarted, unconfined)
+    }
+
+    /// [`Board::targets`], with the servers up for `own`'s files that were not started in its
+    /// builder's confinement stopped.
+    async fn targets_stopping(
+        &self,
+        paths: &[PathBuf],
+        own: Option<&Path>,
+        start: bool,
+    ) -> (BTreeMap<Key, Group>, Own) {
+        let (groups, unstarted, unconfined) = self.targets(paths, own, start);
+        for l in &unconfined {
+            self.stop_unconfined(l).await;
         }
         (groups, unstarted)
     }
@@ -548,7 +573,7 @@ impl Board {
     ) -> Option<Attached> {
         let start = tokio::time::Instant::now();
         let deadline = start + self.edit_wait;
-        let (mut groups, own_groups) = self.targets(paths, own, allow_start);
+        let (mut groups, own_groups) = self.targets_stopping(paths, own, allow_start).await;
         let (placed, not_started) = self.place_own(session, own_groups);
         for (key, spec, files, p) in placed {
             groups.insert(key, (spec, None, files, Some(p)));
