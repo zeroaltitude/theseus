@@ -6,8 +6,9 @@
 //! start one inside the builder's own confinement (`self_build`, issue 142), as an edit does;
 //! where none can start there, the call is refused with the reason and what to use instead.
 //!
-//! The `lsp.*` tools are unchanged: their start in a self tree is judged at `proc.run`'s posture
-//! (`lsp::gate`), the exception the build kept.
+//! The `lsp.*` tools take the same path (issue 142): their first start for a root is judged at
+//! `proc.run`'s posture at the gate (`lsp::gate`), and in the calling self session's own tree the
+//! server then starts only inside the builder's confinement, never under the board's L0 one.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
@@ -36,8 +37,9 @@ impl Board {
         crate::rsi::own_tree::of(&rt, &session)
     }
 
-    /// The server for `spec` on `root`, for a `code.*` call on `path`: [`Board::live`], but in
-    /// the calling self session's own tree only a server already up, never one started cold.
+    /// The server for `spec` on `root`, for a `code.*` or `lsp.*` call on `path`: [`Board::live`],
+    /// but in the calling self session's own tree a server already up, or one started inside the
+    /// builder's own confinement (`self_build`), never one under the board's.
     pub(super) async fn live_for_code(
         self: &Arc<Self>,
         ctx: &ToolCtx,

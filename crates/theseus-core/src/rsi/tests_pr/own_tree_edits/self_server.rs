@@ -345,3 +345,33 @@ async fn a_root_above_the_tasks_own_tree_starts_nothing() {
     let why = meta["lsp"]["why"][0].as_str().unwrap_or_default();
     assert!(why.contains("is outside this task's tree"), "{meta}");
 }
+
+/// An `lsp.*` call in a self session's own tree starts its server inside the builder's
+/// confinement too, never under the board's own L0 one; with no confinement to be had, it is
+/// refused with the reason and nothing starts.
+#[tokio::test]
+async fn an_lsp_call_in_its_own_tree_starts_its_server_only_in_the_builders_confinement() {
+    let (r, spawner) = held_with(|_| {});
+    as_rust_analyzer(&spawner);
+    let (sid, file, _) = task(&r, "sails");
+    let hover = json!({"path": file, "line": 1, "symbol": "wind"});
+    let said = r.turn(&sid, "lsp_hover", hover.clone()).await;
+    assert!(
+        said.contains("own tree, where no language server is started")
+            && said.contains("no cgroup of its own"),
+        "{said}"
+    );
+    assert_eq!(
+        spawner.count(),
+        0,
+        "no server under the board's confinement"
+    );
+    crate::rsi::precheck::allow_without_cgroup();
+    let said = r.turn(&sid, "lsp_hover", hover).await;
+    assert_eq!(spawner.count(), 1, "{said}");
+    let line = board(&r).health()[0]
+        .confinement
+        .clone()
+        .unwrap_or_default();
+    assert!(line.contains("a self task's tree"), "{line}");
+}

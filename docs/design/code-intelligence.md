@@ -116,7 +116,8 @@ nothing else.
 builder's commands run in L1 (their own namespaces, seccomp, overlays, no network) or watched under the mask, and the
 tree's code is the model's; a server with the mask and a cgroup is L0, less than L1. Since build 266 the tree's server
 starts inside the builder's own confinement instead: see "Self builds" below. `code.read` and `code.replace` keep the
-same rule (`lsp/self_tree.rs`). The `lsp.*` tools keep their exception (a start judged at `proc.run`'s posture).
+same rule (`lsp/self_tree.rs`), and so do the `lsp.*` tools since build 266 (their first start for a root is still
+judged at `proc.run`'s posture at the gate first).
 
 **Measured** (rust-analyzer 1.98.1; `initialize` is milliseconds everywhere):
 
@@ -422,7 +423,8 @@ errors. Now the tree's server starts **inside the builder's own confinement, nev
   made: no one is there to answer.
 - **When.** When the task starts work (`backlog_run` calls `Core::lsp_self_warm`: in the background, so its first edit
   is not cold), at its first edit of a file the server serves (`fs.edit`, `fs.patch`, `fs.write`, `code.replace`), and
-  at a `code.*` call.
+  at a `code.*` or `lsp.*` call (an `lsp.*` start is judged at `proc.run`'s posture at the gate as well). No server
+  starts in a self session's own tree under the board's own L0 confinement any more.
 - **When not**, and said: `[lsp] self_builds = false`; no confinement to be had (no cgroup of its own on the machine, a
   daemon that cannot start L1); a start that would ask. The edit's `meta.lsp` is `{"not_started": "self tree", "why":
   ["rust-analyzer on <root>: <why>"]}`; a `code.*` call is refused with the reason; a start at the task's start that

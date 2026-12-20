@@ -122,7 +122,8 @@ pub(super) async fn locate(
         .map_err(|e| format!("{}: {e}", path.display()))?;
     let pos = theseus_lsp::locate(&text, a.line, &a.symbol, a.occurrence)
         .map_err(|e| format!("{}: {e}", path.display()))?;
-    let live = board.live(&spec, &root).await?;
+    // In a self session's own tree, only inside the builder's confinement (`self_build`).
+    let live = board.live_for_code(ctx, &spec, &root, &path).await?;
     live.opened(&path);
     Ok((path, pos, spec, live))
 }
@@ -389,7 +390,7 @@ impl Tool for Symbols {
                     Some(p) => {
                         let path = ctx.resolve(p);
                         let (spec, root) = board.server_for(&path)?;
-                        let live = board.live(&spec, &root).await?;
+                        let live = board.live_for_code(&ctx, &spec, &root, &path).await?;
                         if a.query.is_none() {
                             return outline(&board, &live, &path).await;
                         }
@@ -570,7 +571,7 @@ impl Tool for Diagnostics {
                 Some(p) => {
                     let path = ctx.resolve(&p);
                     let (spec, root) = board.server_for(&path)?;
-                    let live = board.live(&spec, &root).await?;
+                    let live = board.live_for_code(&ctx, &spec, &root, &path).await?;
                     live.opened(&path);
                     files.push((live, path));
                 }
