@@ -55,6 +55,7 @@ mod readable;
 mod refs_group;
 mod rename;
 mod resolve;
+pub mod self_build;
 mod self_tree;
 mod symbol;
 mod tools;
@@ -269,6 +270,20 @@ pub trait Spawn: Send + Sync + 'static {
         self.spawn(argv, cwd, env, log).map(|s| (s, Value::Null))
     }
 
+    /// A self task's tree's server, started where [`self_build::Placed`] says: the builder's own
+    /// confinement. A test's stand-in serves the fake as [`Spawn::spawn`] does, and says where
+    /// it would have run.
+    fn spawn_placed(
+        &self,
+        p: &self_build::Placed,
+        argv: &[String],
+        cwd: &Path,
+        log: &Path,
+    ) -> std::io::Result<(Spawned, Value)> {
+        let said = serde_json::json!({"self_tree": true, "class": p.at.class()});
+        self.spawn(argv, cwd, &p.env, log).map(|s| (s, said))
+    }
+
     /// Whether `program` is there to run, on the job's `PATH`.
     fn installed(&self, program: &str, path: Option<&str>) -> bool {
         installed(program, path)
@@ -317,6 +332,16 @@ impl Spawn for ChildrenSpawn {
         c: &confine::Confine,
     ) -> std::io::Result<(Spawned, Value)> {
         confine::spawn(argv, cwd, env, log, c)
+    }
+
+    fn spawn_placed(
+        &self,
+        p: &self_build::Placed,
+        argv: &[String],
+        cwd: &Path,
+        log: &Path,
+    ) -> std::io::Result<(Spawned, Value)> {
+        self_build::spawn_placed(p, argv, cwd, log)
     }
 }
 
@@ -441,6 +466,9 @@ pub struct Board {
     warm: Vec<String>,
     /// `[lsp] memory_mb`, in bytes: each server process's RLIMIT_DATA.
     memory_bytes: u64,
+    /// `[lsp] self_builds`: a self task's tree gets its server, in the builder's confinement
+    /// (`self_build`).
+    self_builds: bool,
     /// `[lsp] min_available_mb`: the machine's floor (`guard`); 0, no guard.
     min_available_mb: u64,
     /// The machine's available memory, as the guard reads it, and how often it looks.
@@ -528,6 +556,7 @@ impl Board {
             warm: cfg.warm.clone(),
             memory_bytes: cfg.memory_mb << 20,
             min_available_mb: cfg.min_available_mb,
+            self_builds: cfg.self_builds,
             meminfo: Mutex::new((guard::host(), guard::LOOK)),
             watching: AtomicBool::new(false),
             notes: Mutex::default(),
@@ -581,6 +610,7 @@ impl Board {
             umask: theseus_kernel::umask::operator(),
             memory_bytes: Some(self.memory_bytes),
             cgroup: theseus_kernel::cgroup::ready_jobs().cloned(),
+            cgroup_required: false,
         }
     }
 
@@ -710,6 +740,16 @@ impl Board {
     }
 
     async fn get_or_start(self: &Arc<Self>, spec: &Spec, root: &Path) -> Result<Arc<Live>, String> {
+        self.get_or_start_in(spec, root, None).await
+    }
+
+    /// [`Board::get_or_start`], a start made where `placed` says (a self tree's, `self_build`).
+    async fn get_or_start_in(
+        self: &Arc<Self>,
+        spec: &Spec,
+        root: &Path,
+        placed: Option<self_build::Placed>,
+    ) -> Result<Arc<Live>, String> {
         let key: Key = (spec.name.clone(), root.to_path_buf());
         let cell = lock(&self.cells).entry(key.clone()).or_default().clone();
         let guard = cell.lock_owned().await;
@@ -728,13 +768,18 @@ impl Board {
         let (me, spec) = (self.clone(), spec.clone());
         tokio::spawn(async move {
             let _one = guard;
-            me.start(&spec, key).await
+            me.start(&spec, key, placed).await
         })
         .await
         .map_err(|e| format!("the language server's start failed: {e}"))?
     }
 
-    async fn start(self: &Arc<Self>, spec: &Spec, key: Key) -> Result<Arc<Live>, String> {
+    async fn start(
+        self: &Arc<Self>,
+        spec: &Spec,
+        key: Key,
+        placed: Option<self_build::Placed>,
+    ) -> Result<Arc<Live>, String> {
         let root = key.1.clone();
         lock(&self.starting).insert(key.clone(), now_unix_ms());
         let started = tokio::time::Instant::now();
@@ -771,12 +816,10 @@ impl Board {
             Ok(a) => a,
             Err(why) => return fail(None, why),
         };
-        let spawner = lock(&self.spawner).clone();
-        let (s, confined) =
-            match spawner.spawn_confined(&argv, &root, &self.env, &log, &self.confine()) {
-                Ok(s) => s,
-                Err(e) => return fail(None, format!("`{}`: {e}", argv.join(" "))),
-            };
+        let (s, confined) = match self.spawn_for(&argv, &root, &log, placed.as_ref()) {
+            Ok(s) => s,
+            Err(e) => return fail(None, format!("`{}`: {e}", argv.join(" "))),
+        };
         let pid = s.pid;
         lock(&self.started).insert(key.clone());
         self.record(&LspStarted {
@@ -1051,9 +1094,11 @@ impl Board {
                     pid: l.pid,
                     since_ms: l.since_ms,
                     ready_ms: ready,
+                    // Its group's, or its process tree's where that is more: a server in L1
+                    // runs below the role, in groups of its namespace's own.
                     memory_kib: l
                         .pid
-                        .map(theseus_lsp::spawn::group_rss_kib)
+                        .map(|p| theseus_lsp::spawn::group_rss_kib(p).max(guard::tree_rss_kib(p)))
                         .filter(|k| *k > 0),
                     idle_secs: Some(now.saturating_duration_since(*lock(&l.last_used)).as_secs()),
                     requests: l.requests.load(Ordering::SeqCst),

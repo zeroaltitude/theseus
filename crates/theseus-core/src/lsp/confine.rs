@@ -28,10 +28,12 @@
 //! secret-like names `resolve_proc_env` refuses), and nothing else: no
 //! granted secret, no `THESEUS_*` of the daemon's.
 //!
-//! **A self task's own tree** still starts no server (`edits::in_tree`,
-//! theseus-kq4z4): there a builder's `proc.run` runs in L1 (its own
-//! namespaces, seccomp, overlays, no network), and the mask with a cgroup is
-//! L0, less than that. Building the L1 view for servers is not this build's.
+//! **A self task's own tree** is not served from here (`edits::in_tree`,
+//! theseus-kq4z4): a builder's `proc.run` there may run in L1 (its own
+//! namespaces, seccomp, overlays, no network beyond the registries), and the
+//! mask with a cgroup is L0, less than that. Its server starts where the
+//! builder's own `proc.run` of the server's command would run, never looser
+//! (`super::self_build`, issue 142).
 
 use std::ffi::CString;
 use std::os::fd::{AsRawFd, OwnedFd};
@@ -60,6 +62,9 @@ pub struct Confine {
     pub memory_bytes: Option<u64>,
     /// Where its own cgroup is made: the daemon's, once readied.
     pub cgroup: Option<theseus_kernel::cgroup::Jobs>,
+    /// No start without its own cgroup: a self tree's server on the machine, as the builder's
+    /// own commands there are watched in one (`lsp::self_build`, `rsi::precheck`).
+    pub cgroup_required: bool,
 }
 
 impl Confine {
@@ -84,6 +89,9 @@ impl Confine {
 /// One sentence of a server's confinement, for health.
 pub fn line(said: &Value) -> String {
     let mut parts = Vec::new();
+    if said["class"] == "l1" {
+        parts.push("in the builder's L1 view".to_string());
+    }
     if said["mask"] == true {
         parts.push("light mask".to_string());
     }
@@ -96,6 +104,9 @@ pub fn line(said: &Value) -> String {
     match said["cgroup"].as_str() {
         Some(_) => parts.push("its own cgroup (pids.max; no memory.max)".into()),
         None => parts.push("no cgroup of its own".into()),
+    }
+    if said["self_tree"] == true {
+        parts.push("a self task's tree, confined as its builder's commands are".into());
     }
     parts.join(", ")
 }
@@ -216,6 +227,12 @@ pub fn spawn(
     c: &Confine,
 ) -> std::io::Result<(Spawned, Value)> {
     let (job, made) = own_cgroup(c);
+    if let (true, Err(why)) = (c.cgroup_required, &made) {
+        return Err(std::io::Error::other(format!(
+            "no cgroup of its own ({why}), and without one a process that left its group could \
+             outlive it"
+        )));
+    }
     let procs = job.as_ref().map(|(_, fd)| fd.as_raw_fd());
     let started = command(argv, cwd, env, c, procs).and_then(|mut cmd| {
         theseus_kernel::children::spawn(

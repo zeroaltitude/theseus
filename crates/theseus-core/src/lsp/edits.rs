@@ -78,8 +78,17 @@ pub(super) struct Pending {
     wait: Wait,
 }
 
-/// The files of one server and root, and the server when it is up.
-type Group = (Spec, Option<Arc<Live>>, Vec<PathBuf>);
+/// The files of one server and root, the server when it is up, and where a self tree's starts
+/// (`self_build`).
+type Group = (
+    Spec,
+    Option<Arc<Live>>,
+    Vec<PathBuf>,
+    Option<super::self_build::Placed>,
+);
+
+/// A self tree's files whose server is not up: its key, its spec, the files.
+type Own = Vec<(Key, Spec, Vec<PathBuf>)>;
 
 /// Each session's pending waits, oldest first.
 pub(super) type Pendings = Mutex<HashMap<String, Vec<Pending>>>;
@@ -175,18 +184,17 @@ pub struct Who<'a> {
 }
 
 /// What `meta.lsp.not_started` says of an edit that started no server.
-const SELF_TREE: &str = "self tree";
+const SELF_TREE: &str = super::self_build::SELF_TREE;
 
 /// Whether `path` is inside `own`, the tree of the self task whose session
-/// edits (`rsi::own_tree`): there an edit starts no language server, so the
-/// start is neither judged as a `proc.run` nor made. rust-analyzer runs a
+/// edits (`rsi::own_tree`): there an edit starts no server under the board's
+/// confinement, and the gate judges no such start. rust-analyzer runs a
 /// tree's build scripts and proc macros, and a self tree's code is the
-/// model's. Since build 263 a server is confined (`super::confine`: the light
-/// mask, the umask, a memory cap, a cgroup of its own), but that is L0, and
-/// the tree's own builds run in L1 (namespaces, seccomp, overlays, no
-/// network): less than what the tree's builds get, so the exclusion stays
-/// until a server can be started in the builder's L1 view. `own` is
-/// canonical, and so is `path` here, so a link out of the tree is not in it.
+/// model's: the board's confinement (`super::confine`) is L0, less than what
+/// the tree's builds may get, so its server starts only inside the builder's
+/// own confinement (`super::self_build`, issue 142), judged there as the
+/// builder's own `proc.run` of its command. `own` is canonical, and so is
+/// `path` here, so a link out of the tree is not in it.
 pub(super) fn in_tree(own: Option<&Path>, path: &Path) -> bool {
     own.is_some_and(|t| theseus_tools::paths::canonical_best_effort(path).starts_with(t))
 }
@@ -426,15 +434,16 @@ impl Board {
 
     /// Each file's server: one up for its root, or one that starts on an
     /// edit; a file with neither is left out.
-    /// The second is whether a file inside `own` left a server unstarted.
+    /// The second is the files inside `own` whose server is not up, by root: a self tree's,
+    /// which start only in the builder's confinement (`self_build`).
     fn targets(
         &self,
         paths: &[PathBuf],
         own: Option<&Path>,
         start: bool,
-    ) -> (BTreeMap<Key, Group>, bool) {
+    ) -> (BTreeMap<Key, Group>, Own) {
         let mut groups: BTreeMap<Key, Group> = BTreeMap::new();
-        let mut unstarted = false;
+        let mut unstarted: Own = Vec::new();
         for p in paths {
             let Ok((spec, root)) = self.server_for(p) else {
                 continue;
@@ -445,7 +454,10 @@ impl Board {
                 continue;
             }
             if up.is_none() && spec.start_on_edit && in_tree(own, p) {
-                unstarted = true;
+                match unstarted.iter_mut().find(|(k, _, _)| *k == key) {
+                    Some(g) => g.2.push(p.clone()),
+                    None => unstarted.push((key, spec, vec![p.clone()])),
+                }
                 continue;
             }
             if up.is_none() && !spec.start_on_edit {
@@ -453,7 +465,7 @@ impl Board {
             }
             groups
                 .entry(key)
-                .or_insert((spec, up, Vec::new()))
+                .or_insert((spec, up, Vec::new(), None))
                 .2
                 .push(p.clone());
         }
@@ -467,18 +479,20 @@ impl Board {
     fn wait_for(
         self: &Arc<Self>,
         up: Option<Arc<Live>>,
-        spec: Spec,
+        (spec, placed): (Spec, Option<super::self_build::Placed>),
         root: PathBuf,
         path: PathBuf,
     ) -> Wait {
         let board = self.clone();
         tokio::spawn(async move {
-            let live = match up {
-                Some(l) => l,
-                None => match board.live(&spec, &root).await {
-                    Ok(l) => l,
-                    Err(why) => return Some(Err(why)),
-                },
+            let started = match (up, placed) {
+                (Some(l), _) => Ok(l),
+                (None, Some(p)) => board.live_placed(&spec, &root, p).await,
+                (None, None) => board.live(&spec, &root).await,
+            };
+            let live = match started {
+                Ok(l) => l,
+                Err(why) => return Some(Err(why)),
             };
             let _ = live.client.file_changed(&path).await;
             if tokio::fs::metadata(&path).await.is_err() {
@@ -534,16 +548,20 @@ impl Board {
     ) -> Option<Attached> {
         let start = tokio::time::Instant::now();
         let deadline = start + self.edit_wait;
-        let (groups, unstarted) = self.targets(paths, own, allow_start);
+        let (mut groups, own_groups) = self.targets(paths, own, allow_start);
+        let (placed, not_started) = self.place_own(session, own_groups);
+        for (key, spec, files, p) in placed {
+            groups.insert(key, (spec, None, files, Some(p)));
+        }
         if groups.is_empty() {
-            return unstarted.then(|| Attached {
+            return (!not_started.is_empty()).then(|| Attached {
                 text: String::new(),
-                meta: json!({ "not_started": SELF_TREE }),
+                meta: json!({ "not_started": SELF_TREE, "why": not_started }),
             });
         }
         let mut waits = Vec::new();
         let mut before = Vec::new();
-        for (key, (spec, up, files)) in &groups {
+        for (key, (spec, up, files, placed)) in &groups {
             let was = up
                 .as_ref()
                 .map(|l| l.client.pushed_errors())
@@ -557,7 +575,8 @@ impl Board {
             let cold = up.as_ref().is_none_or(|l| !l.is_ready());
             for file in files {
                 let server = spec.name.clone();
-                let task = self.wait_for(up.clone(), spec.clone(), key.1.clone(), file.clone());
+                let how = (spec.clone(), placed.clone());
+                let task = self.wait_for(up.clone(), how, key.1.clone(), file.clone());
                 waits.push((server, file.clone(), task, cold));
             }
         }
@@ -612,7 +631,12 @@ impl Board {
         }
         let heading = "Errors after this edit:";
         let r = render(heading, &files, &others, start.elapsed(), self.edit_wait);
-        Some(r.with(&self.diag_seen).await)
+        let mut out = r.with(&self.diag_seen).await;
+        if !not_started.is_empty() {
+            out.meta["not_started"] = json!(SELF_TREE);
+            out.meta["why"] = json!(not_started);
+        }
+        Some(out)
     }
 }
 

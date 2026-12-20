@@ -66,6 +66,13 @@ pub struct LspConfig {
     /// line, and starts no heavy server. 0 turns the guard off.
     #[serde(default = "default_min_available_mb")]
     pub min_available_mb: u64,
+    /// A self task's own tree gets a language server, inside the builder's
+    /// own confinement (`crate::lsp::self_build`): where its `proc.run` of
+    /// the server's command would run (L1 in its view, or on the machine
+    /// under the mask, the umask and a cgroup of its own), never looser. Off:
+    /// no server starts there, and an edit's result says why.
+    #[serde(default = "yes")]
+    pub self_builds: bool,
     /// Roots a server is started for after the daemon serves, each through
     /// the gate and confinement any start has: none by default.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -186,6 +193,7 @@ impl Default for LspConfig {
             max_light_servers: default_max_light_servers(),
             memory_mb: default_memory_mb(),
             min_available_mb: default_min_available_mb(),
+            self_builds: true,
             warm: Vec::new(),
             edit_diagnostics: true,
             edit_wait_ms: default_edit_wait_ms(),
@@ -398,6 +406,18 @@ mod tests {
         set.validate().unwrap();
         let cfg = parse("[lsp]\nenabled = true\nmin_available_mb = 1048577\n").unwrap();
         assert!(cfg.validate().is_err());
+    }
+
+    /// A self task's tree gets its server by default (issue 142), and `self_builds = false`
+    /// turns it off.
+    #[test]
+    fn a_self_tasks_tree_gets_its_server_unless_self_builds_is_off() {
+        assert!(crate::Config::example().lsp.self_builds);
+        let off = parse("[lsp]\nenabled = true\nself_builds = false\n")
+            .unwrap()
+            .lsp;
+        assert!(!off.self_builds);
+        off.validate().unwrap();
     }
 
     /// Light and heavy servers (issue 140): rust-analyzer and the operator's own heavy, under

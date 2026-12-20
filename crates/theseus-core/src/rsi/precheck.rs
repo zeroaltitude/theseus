@@ -183,6 +183,7 @@ pub(crate) fn place(
             umask: theseus_kernel::umask::operator(),
             memory_bytes: None,
             cgroup: theseus_kernel::cgroup::ready_jobs().cloned(),
+            cgroup_required: true,
         }),
     };
     Ok((at, env))
@@ -334,6 +335,12 @@ static WITHOUT_CGROUP: std::sync::atomic::AtomicBool = std::sync::atomic::Atomic
 #[cfg(test)]
 pub(crate) fn allow_without_cgroup() {
     WITHOUT_CGROUP.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether a test turned on [`allow_without_cgroup`]: a self tree's language server on the
+/// machine is held to the same rule (`lsp::self_build`).
+pub(crate) fn without_cgroup() -> bool {
+    WITHOUT_CGROUP.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// [`one`] on the machine, under `c`, in a cgroup of its own under the daemon's (an L0 job's);
@@ -516,6 +523,24 @@ pub(crate) fn steps_for(
     rt: &crate::toolrun::ToolRuntime,
     session: &str,
 ) -> Result<Vec<Step>, String> {
+    let (base, dir) = job_env(rt, session)?;
+    argvs()
+        .into_iter()
+        .map(|(phase, argv)| {
+            let (at, env) = place(rt, session, dir.as_deref(), &argv, &base)?;
+            Ok((phase, argv, at, env))
+        })
+        .collect()
+}
+
+/// A builder's job environment and its build folder ([`job_env`]).
+pub(crate) type JobEnv = (Vec<(String, String)>, Option<std::path::PathBuf>);
+
+/// The job's environment for the builder `session` before [`place`] (the job base, the session's
+/// variable, the build folder's), and its build folder, made if it was not there: what
+/// `toolrun/job.rs` gives the builder's own `proc.run`, for the check's phases and for the
+/// language server of its tree (`lsp::self_build`). Blocking.
+pub(crate) fn job_env(rt: &crate::toolrun::ToolRuntime, session: &str) -> Result<JobEnv, String> {
     let mut base = rt.job_base_env();
     let var = theseus_protocol::JOB_SESSION_ENV;
     base.retain(|(k, _)| k != var);
@@ -527,13 +552,7 @@ pub(crate) fn steps_for(
             base.push((k, v));
         }
     }
-    argvs()
-        .into_iter()
-        .map(|(phase, argv)| {
-            let (at, env) = place(rt, session, dir.as_deref(), &argv, &base)?;
-            Ok((phase, argv, at, env))
-        })
-        .collect()
+    Ok((base, dir))
 }
 
 /// The class the steps run in: `l0`, `l1`, or both named (`l0+l1`) where `[sandbox]` puts one

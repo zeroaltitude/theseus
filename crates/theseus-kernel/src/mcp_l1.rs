@@ -112,6 +112,10 @@ pub fn spec(s: &Server) -> Spec {
             .filter(|p| p.is_dir())
             .cloned()
             .collect();
+    // A self builder's view binds its build folder read-write (`L1::rw`); a language server for
+    // its tree runs in that same view (theseus-core `lsp::self_build`). An MCP server's view is a
+    // job's, whose `rw` is always empty, so it binds nothing here.
+    spec.rw = s.l1.rw.iter().filter(|p| p.is_dir()).cloned().collect();
     spec.hidden = s.l1.hidden.clone();
     spec.limits = s.l1.limits;
     // An MCP server's L1 comes from the operator's config, which has no way
@@ -352,6 +356,20 @@ mod tests {
         assert_eq!(spec.hidden, s.l1.hidden);
         assert_eq!(spec.limits, s.l1.limits);
         assert_eq!(spec.egress_port, None, "no list, no listener");
+    }
+
+    /// A builder's view's read-write folder is bound read-write, as a job's is (`job_l1`); one
+    /// that does not exist is left out; a job's view (an MCP server's) binds none.
+    #[test]
+    fn a_builders_read_write_folder_is_bound_and_a_jobs_view_binds_none() {
+        let d = tempfile::tempdir().unwrap();
+        let mut s = server();
+        assert!(
+            spec(&s).rw.is_empty(),
+            "a job's view binds nothing read-write"
+        );
+        s.l1.rw = vec![d.path().to_path_buf(), "/nonexistent/build".into()];
+        assert_eq!(spec(&s).rw, [d.path().to_path_buf()]);
     }
 
     /// It rides in one variable as JSON and reads back whole; its debug

@@ -1,9 +1,10 @@
 //! The own-tree rule for the `code.*` tools (review r1, finding 1). A self task's edits in its
-//! own tree start no language server (`edits::in_tree`, theseus-kq4z4): the tree's builds run in
-//! L1, and a server, confined as it is (`confine`), is L0. `code.read` and `code.replace` started
-//! one there all the same, at their first call, before the edit hook ever looked: so in a self
-//! session's own tree they use a server already up for the file's root, as an edit does, and
-//! start none cold; the call is refused with a sentence that says what to use instead.
+//! own tree start no server under the board's confinement (`edits::in_tree`, theseus-kq4z4): the
+//! tree's builds may run in L1, and the board's confinement (`confine`) is L0. `code.read` and
+//! `code.replace` started one there all the same, at their first call, before the edit hook ever
+//! looked: so in a self session's own tree they use a server already up for the file's root, or
+//! start one inside the builder's own confinement (`self_build`, issue 142), as an edit does;
+//! where none can start there, the call is refused with the reason and what to use instead.
 //!
 //! The `lsp.*` tools are unchanged: their start in a self tree is judged at `proc.run`'s posture
 //! (`lsp::gate`), the exception the build kept.
@@ -13,7 +14,7 @@ use std::sync::{Arc, Weak};
 
 use theseus_tools::ToolCtx;
 
-use super::{Board, Key, Live, Spec};
+use super::{Board, Live, Spec};
 use crate::toolrun::ToolRuntime;
 
 impl Board {
@@ -48,20 +49,22 @@ impl Board {
         if !super::edits::in_tree(own.as_deref(), path) {
             return self.live(spec, root).await;
         }
-        let key: Key = (spec.name.clone(), root.to_path_buf());
-        let Some(live) = self.up_for(&key) else {
-            return Err(format!(
-                "{} is in this self task's own tree, where no language server is started (the \
-                 tree's builds run in L1; a server would run in L0), and no {} is up for {}: \
-                 read it with fs_read or fs_grep, and change it with fs_edit. Nothing was read \
-                 or written.",
+        let session = ctx
+            .reads
+            .as_ref()
+            .and_then(|r| r.session())
+            .unwrap_or_default()
+            .to_string();
+        self.live_self(&session, spec, root).await.map_err(|why| {
+            format!(
+                "{} is in this self task's own tree, where no language server is started \
+                 outside the builder's own confinement, and none could start in it ({why}), \
+                 and no {} is up for {}: read it with fs_read or fs_grep, and change it with \
+                 fs_edit. Nothing was read or written.",
                 path.display(),
                 spec.name,
                 root.display()
-            ));
-        };
-        live.touch();
-        let _ = live.client.wait_ready(self.timeout).await;
-        Ok(live)
+            )
+        })
     }
 }

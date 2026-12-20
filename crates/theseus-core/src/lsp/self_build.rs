@@ -1,0 +1,301 @@
+//! A self task's own tree gets its language server inside the builder's own confinement (issue
+//! 142, line 1). Until build 266 no server started there (`edits::in_tree`, theseus-kq4z4): a
+//! server runs the tree's build scripts, proc macros and `cargo check`, code the model wrote, and
+//! the board's confinement (`confine`: the light mask, the umask, RLIMIT_DATA, a cgroup) is L0,
+//! less than what the builder's own `proc.run` there may get. So 25 of 26 self-build edits came
+//! back with no errors (the ledger, after build 263).
+//!
+//! - **Where it runs**: exactly where the builder's own `proc.run` of the server's command would
+//!   run, by the one path the pre-gate check takes (`rsi::precheck::place`): the class `[sandbox]`
+//!   gives that command in the builder's session, then the build folder, registries and package
+//!   caches (`Sandbox::for_builder`). In **L1**, the server runs in the builder's view (the tree
+//!   read-only under overlays, the build folder its one read-write directory, the registries its
+//!   only network, the floor and the daemon's socket hidden) through the daemon's own
+//!   `mcp-sandbox` role ([`spawn_l1`]: a stdio child whose init holds the server, as an MCP
+//!   server in L1 runs). **On the machine**, under the light mask for the job's environment, the
+//!   operator's umask and a cgroup of its own, which it never starts without (a test's
+//!   `precheck::allow_without_cgroup` aside), as the pre-gate check is. Either way with the job's
+//!   environment (`precheck::job_env`) and `[lsp] memory_mb` (RLIMIT_DATA) on top: never looser
+//!   than the builder's own command, and tighter by the cap.
+//! - **When**: at the session's first edit of a file the server serves, at a `code.*` call, and
+//!   when the task starts work. The start is judged as the builder's own `proc.run` of the
+//!   server's command would be (the policy, the self session's fail-open, its L1 in its own
+//!   tree); one that would ask is not made, since no one is there to answer.
+//! - **When not**: `[lsp] self_builds = false`, no confinement to be had (no cgroup on the
+//!   machine; a daemon that cannot start L1), a start that would ask. Nothing starts, and the
+//!   edit's `meta.lsp` says `not_started = "self tree"` and `why`; a `code.*` call is refused with
+//!   the same reason.
+
+use std::path::Path;
+use std::sync::Arc;
+
+use serde_json::{json, Value};
+use theseus_kernel::job::L1;
+use theseus_tools::{Access, Plan, Resource};
+
+use super::confine::{self, Confine};
+use super::{Board, Key, Live, Spawned, Spec};
+use crate::policy::{Decision, Posture};
+use crate::rsi::precheck::{self, Where};
+use crate::toolrun::ToolRuntime;
+
+/// Where a self tree's server starts: the builder's own confinement for its command, the job's
+/// environment, and the server's memory cap.
+#[derive(Debug, Clone)]
+pub struct Placed {
+    pub at: Where,
+    pub env: Vec<(String, String)>,
+    /// `[lsp] memory_mb`, in bytes.
+    pub memory_bytes: u64,
+}
+
+/// A self tree's groups of files placed for a start: its key, spec, files and place.
+type PlacedGroups = Vec<(Key, Spec, Vec<std::path::PathBuf>, Placed)>;
+
+/// What `meta.lsp.not_started` says of an edit in a self tree whose server did not start.
+pub const SELF_TREE: &str = "self tree";
+
+impl Board {
+    /// Where `spec`'s server on `root`, in `session`'s own tree, would start, or why none does.
+    pub(super) fn self_placed(
+        &self,
+        session: &str,
+        spec: &Spec,
+        root: &Path,
+    ) -> Result<Placed, String> {
+        if !self.self_builds {
+            return Err("[lsp] self_builds is off".into());
+        }
+        let rt = self
+            .runtime()
+            .ok_or_else(|| "the board has no runtime yet".to_string())?;
+        let memory = self.memory_bytes;
+        // Off the runtime's workers: the build folder is made, and its size walked.
+        theseus_store::blocking(|| placed(&rt, session, spec, root, memory))
+    }
+
+    /// The server for `spec` on `root`, started where `placed` says when it is not up, and ready
+    /// or past the request timeout waiting to be.
+    pub(super) async fn live_placed(
+        self: &Arc<Self>,
+        spec: &Spec,
+        root: &Path,
+        placed: Placed,
+    ) -> Result<Arc<Live>, String> {
+        let live = self.get_or_start_in(spec, root, Some(placed)).await?;
+        live.touch();
+        let _ = live.client.wait_ready(self.timeout).await;
+        Ok(live)
+    }
+
+    /// The server for a self session's file in its own tree: one up for its root, or one started
+    /// in the builder's confinement; or why there is none.
+    pub(super) async fn live_self(
+        self: &Arc<Self>,
+        session: &str,
+        spec: &Spec,
+        root: &Path,
+    ) -> Result<Arc<Live>, String> {
+        let key: Key = (spec.name.clone(), root.to_path_buf());
+        if let Some(live) = self.up_for(&key) {
+            live.touch();
+            let _ = live.client.wait_ready(self.timeout).await;
+            return Ok(live);
+        }
+        let placed = self.self_placed(session, spec, root)?;
+        self.live_placed(spec, root, placed).await
+    }
+
+    /// The spawn of a start: the board's confinement, or a self tree's ([`Placed`]).
+    pub(super) fn spawn_for(
+        &self,
+        argv: &[String],
+        root: &Path,
+        log: &Path,
+        placed: Option<&Placed>,
+    ) -> std::io::Result<(Spawned, Value)> {
+        let spawner = super::lock(&self.spawner).clone();
+        match placed {
+            None => spawner.spawn_confined(argv, root, &self.env, log, &self.confine()),
+            Some(p) => spawner.spawn_placed(p, argv, root, log),
+        }
+    }
+
+    /// For an edit: each of `own`'s groups (a self tree's files whose server is not up) placed
+    /// for a start, or the reasons none starts.
+    pub(super) fn place_own(
+        &self,
+        session: &str,
+        own: Vec<(Key, Spec, Vec<std::path::PathBuf>)>,
+    ) -> (PlacedGroups, Vec<String>) {
+        let (mut placed, mut why) = (Vec::new(), Vec::new());
+        for (key, spec, files) in own {
+            match self.self_placed(session, &spec, &key.1) {
+                Ok(p) => placed.push((key, spec, files, p)),
+                Err(w) => why.push(format!("{} on {}: {w}", spec.name, key.1.display())),
+            }
+        }
+        (placed, why)
+    }
+}
+
+/// [`Board::self_placed`], blocking: the start judged as the builder's own `proc.run` of the
+/// server's command, then where that command would run, with the job's environment. On the
+/// machine a cgroup of its own is required, as the pre-gate check requires one.
+fn placed(
+    rt: &ToolRuntime,
+    session: &str,
+    spec: &Spec,
+    root: &Path,
+    memory_bytes: u64,
+) -> Result<Placed, String> {
+    judged(rt, session, spec, root)?;
+    let (base, dir) = precheck::job_env(rt, session)?;
+    let (at, env) = precheck::place(rt, session, dir.as_deref(), &spec.argv, &base)?;
+    let at = match at {
+        Where::Machine(c) => {
+            let loose = precheck::without_cgroup();
+            if c.cgroup.is_none() && !loose {
+                return Err(
+                    "no cgroup of its own: the daemon's cgroup is not delegated (health's \
+                            `cgroup` phase says why), and the builder's commands on the machine \
+                            are held to one"
+                        .into(),
+                );
+            }
+            Where::Machine(Confine {
+                memory_bytes: Some(memory_bytes),
+                cgroup_required: !loose,
+                ..c
+            })
+        }
+        Where::L1(view) => {
+            if let Some(why) = theseus_sandbox::refused_here() {
+                return Err(format!("it cannot start in L1: {why}"));
+            }
+            Where::L1(view)
+        }
+    };
+    Ok(Placed {
+        at,
+        env,
+        memory_bytes,
+    })
+}
+
+/// The start of `spec` on `root` judged as `session`'s own `proc.run` of its command would be:
+/// the policy at `proc.run`'s posture for its argv (`super::judge_start`), then the self
+/// session's fail-open and its L1 in its own tree (`rsi::own_tree`), as the gate's order takes
+/// them. A start that would still ask, or meets the floor, is not made: no one is there to
+/// answer it.
+fn judged(rt: &ToolRuntime, session: &str, spec: &Spec, root: &Path) -> Result<(), String> {
+    let Some(proc) = rt.registry.get("proc.run") else {
+        return Ok(());
+    };
+    let plan = Plan {
+        resources: vec![Resource {
+            path: root.to_path_buf(),
+            access: Access::Exec,
+        }],
+        argv: Some(spec.argv.clone()),
+        summary: format!("start {} on {}", spec.name, root.display()),
+        ..Default::default()
+    };
+    let open = Decision {
+        posture: Posture::Open,
+        reason: String::new(),
+        notify: None,
+        floor: false,
+        granted: None,
+        outside: Vec::new(),
+    };
+    let l1 = crate::sandbox::bound_of_command(rt, Some(session), &spec.argv).l1();
+    let d = super::judge_start(rt, spec, root, &plan, open);
+    let own = crate::rsi::own_tree::failing_open(rt, Some(session), proc.as_ref(), &plan, l1, d);
+    let d = crate::rsi::own_tree::l1_in_own_tree(rt, Some(session), proc.as_ref(), &plan, l1, own);
+    if d.floor || d.posture == Posture::Approve {
+        return Err(format!(
+            "its start would ask first, as the builder's own proc.run of `{}` would ({}), and no \
+             one is there to answer",
+            spec.argv.join(" "),
+            d.reason
+        ));
+    }
+    Ok(())
+}
+
+/// Start `argv` in L1, in `view`, through the daemon's own binary `exe` in its `mcp-sandbox` role
+/// (`theseus_kernel::mcp_l1`: the init holds the server; a stop's SIGTERM to the group stops it,
+/// and the daemon's death ends it), with exactly `env`, in `cwd`, the operator's umask, and
+/// `memory_bytes` as RLIMIT_DATA, which the role, its init and the server inherit. The role is
+/// in a cgroup of its own where the daemon's is delegated. What it was started under, for the
+/// record.
+pub fn spawn_l1(
+    exe: &Path,
+    view: L1,
+    argv: &[String],
+    env: Vec<(String, String)>,
+    cwd: &Path,
+    log: &Path,
+    memory_bytes: Option<u64>,
+) -> std::io::Result<(Spawned, Value)> {
+    use theseus_kernel::mcp_l1::{Server, ROLE, SPEC_ENV};
+    if let Some(why) = theseus_sandbox::refused_here() {
+        return Err(std::io::Error::other(format!(
+            "it cannot start in L1: {why}"
+        )));
+    }
+    let (rw, egress) = (view.rw.clone(), view.egress.clone());
+    let server = Server {
+        argv: argv.to_vec(),
+        env,
+        cwd: cwd.to_path_buf(),
+        binds: Vec::new(),
+        l1: view,
+        umask: theseus_kernel::umask::operator(),
+    };
+    let spec = serde_json::to_string(&server).map_err(std::io::Error::other)?;
+    let role = vec![exe.display().to_string(), ROLE.to_string()];
+    let c = Confine {
+        mask: None,
+        umask: None,
+        memory_bytes,
+        cgroup: theseus_kernel::cgroup::ready_jobs().cloned(),
+        cgroup_required: false,
+    };
+    let (s, mut said) = confine::spawn(&role, cwd, &[(SPEC_ENV.to_string(), spec)], log, &c)?;
+    said["class"] = json!("l1");
+    said["umask"] = json!(server.umask.map(theseus_kernel::umask::format));
+    said["rw"] = json!(rw);
+    said["egress"] = json!(egress);
+    said["self_tree"] = json!(true);
+    Ok((s, said))
+}
+
+/// The daemon's spawn of a self tree's server: on the machine under [`Placed::at`]'s
+/// confinement, or in L1 by [`spawn_l1`] with the daemon's own binary.
+pub(super) fn spawn_placed(
+    p: &Placed,
+    argv: &[String],
+    cwd: &Path,
+    log: &Path,
+) -> std::io::Result<(Spawned, Value)> {
+    let (s, mut said) = match &p.at {
+        Where::Machine(c) => confine::spawn(argv, cwd, &p.env, log, c)?,
+        Where::L1(view) => {
+            let exe = Path::new("/proc/self/exe");
+            return spawn_l1(
+                exe,
+                view.clone(),
+                argv,
+                p.env.clone(),
+                cwd,
+                log,
+                Some(p.memory_bytes),
+            );
+        }
+    };
+    said["class"] = json!("l0");
+    said["self_tree"] = json!(true);
+    Ok((s, said))
+}

@@ -1404,6 +1404,7 @@ resident_mb = 128                         # the index's memory at rest, the mode
 # max_light_servers = 4                   # the most light servers up at once (ty, pyright, basedpyright, tsgo, typescript-language-server), counted apart: one never stops a heavy one
 # memory_mb = 12288                       # each server process's memory cap (RLIMIT_DATA), 256 to 1048576; servers always run under the light mask
 # min_available_mb = 4096                 # every server: under this much memory available it stops the largest with a plain line, and no heavy one starts; 0 = off
+# self_builds = true                      # a self task's tree gets its server, inside the builder's own confinement (its L1 view, or the mask and a cgroup); off: none
 # warm = ["~/projects/example"]           # roots a server starts for after the daemon serves, gated as any start; none by default
 # edit_diagnostics = true                 # an edit's result carries its files' errors
 # edit_wait_ms = 1500                     # how long an edit waits for them, 1 to 30000
