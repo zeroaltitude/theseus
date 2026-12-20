@@ -273,6 +273,17 @@ fn a_job_cannot_read_the_daemons_environment() {
     });
     let jev = FakeJev::start().unwrap();
     script_pick(&jev, "haiku", 0.95);
+    // Jev's tool picks (`tools.v1`, issue 137) load nothing, as in `the_jev_key_reaches_jev_alone`: unscripted, the
+    // stand-in picks the first tool, and when that pick is in before the first request (a loaded machine: the gate of
+    // record on 7725931bb, `card_observed`) the harness's `tools_find` pair is the request's last message, which this
+    // stand-in model reads as a turn to end, so the job never ran. Alone the pick came late and the test passed.
+    jev.script(
+        "pick",
+        Scripted::Choice {
+            option: "none".into(),
+            confidence: 0.95,
+        },
+    );
     let dir = trial(&model, &jev, ROUTED_LIMIT);
     let (code, out, err) = theseus(dir.path(), &["ask", "read /proc environ"]);
     assert_eq!(code, 0, "{out}\n{err}");
