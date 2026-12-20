@@ -43,10 +43,18 @@ pub struct LspConfig {
     /// repository.
     #[serde(default = "default_cold_timeout_secs")]
     pub cold_timeout_secs: u64,
-    /// The most servers up at once: a start past it stops the least recently
-    /// used one with no request in flight (`lsp.stopped`, `why=lru`).
+    /// The most heavy servers up at once (rust-analyzer, and the operator's
+    /// own unless they say `heavy = false`): a start past it stops the least
+    /// recently used heavy one with no request in flight (`lsp.stopped`,
+    /// `why=lru`). Light servers do not count here (issue 140).
     #[serde(default = "default_max_servers")]
     pub max_servers: usize,
+    /// The most light servers up at once (ty, pyright, basedpyright, tsgo,
+    /// typescript-language-server: tens of MB each), counted apart: a light
+    /// start past it stops the least recently used light one, never a heavy
+    /// one (issue 140).
+    #[serde(default = "default_max_light_servers")]
+    pub max_light_servers: usize,
     /// Each server process's memory cap, in MiB (RLIMIT_DATA: its heap and
     /// private writable mappings; `crate::lsp::confine`). Every program it
     /// runs (`cargo`, `rustc`, a proc-macro server) gets the same.
@@ -91,6 +99,11 @@ pub struct LspServerConfig {
     /// presets [`crate::lsp::START_ON_EDIT`] names, off for the rest.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub start_on_edit: Option<bool>,
+    /// Counted under `max_servers` (heavy) or `max_light_servers` (light).
+    /// Unset: light for the presets [`crate::lsp::LIGHT`] names, heavy for
+    /// rust-analyzer and the operator's own servers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub heavy: Option<bool>,
 }
 
 fn yes() -> bool {
@@ -106,6 +119,7 @@ impl Default for LspServerConfig {
             settings: None,
             enabled: true,
             start_on_edit: None,
+            heavy: None,
         }
     }
 }
@@ -124,6 +138,9 @@ fn default_cold_timeout_secs() -> u64 {
 fn default_max_servers() -> usize {
     4
 }
+fn default_max_light_servers() -> usize {
+    4
+}
 /// rust-analyzer on this repository peaked at 8.6 GB of data (VmData, what
 /// RLIMIT_DATA counts) and died at 8192 (build 263, on the M1 Max): twice its
 /// need, so a server works here and a runaway one still stops.
@@ -134,7 +151,7 @@ fn default_memory_mb() -> u64 {
 /// The least and the most `memory_mb` may be.
 pub const MEMORY_MB: (u64, u64) = (256, 1 << 20);
 
-/// The most servers `max_servers` may allow.
+/// The most servers `max_servers` (and `max_light_servers`) may allow.
 pub const MAX_SERVERS: usize = 64;
 
 /// The longest an edit may wait for its diagnostics.
@@ -151,6 +168,7 @@ impl Default for LspConfig {
             request_timeout_secs: default_request_timeout_secs(),
             cold_timeout_secs: default_cold_timeout_secs(),
             max_servers: default_max_servers(),
+            max_light_servers: default_max_light_servers(),
             memory_mb: default_memory_mb(),
             warm: Vec::new(),
             edit_diagnostics: true,
@@ -188,6 +206,12 @@ impl LspConfig {
             bail!(
                 "lsp.max_servers = {} is outside 1 to {MAX_SERVERS}",
                 self.max_servers
+            );
+        }
+        if !(1..=MAX_SERVERS).contains(&self.max_light_servers) {
+            bail!(
+                "lsp.max_light_servers = {} is outside 1 to {MAX_SERVERS}",
+                self.max_light_servers
             );
         }
         if !(MEMORY_MB.0..=MEMORY_MB.1).contains(&self.memory_mb) {
@@ -246,6 +270,7 @@ pub(crate) fn the_templates_lsp_section(l: &LspConfig) {
     assert_eq!(l.request_timeout_secs, 30);
     assert_eq!(l.cold_timeout_secs, 120);
     assert_eq!(l.max_servers, 4);
+    assert_eq!(l.max_light_servers, 4);
     assert_eq!(l.memory_mb, 16384);
     assert_eq!(l.warm, ["~/projects/example"]);
     assert!(l.edit_diagnostics);
@@ -253,6 +278,7 @@ pub(crate) fn the_templates_lsp_section(l: &LspConfig) {
     assert!(l.servers["pyright"].settings.is_some());
     assert_eq!(l.servers["pyright"].start_on_edit, Some(true));
     assert_eq!(l.servers["rust-analyzer"].start_on_edit, Some(false));
+    assert_eq!(l.servers["some-server"].heavy, Some(false));
     assert_eq!(
         l.servers["some-server"].extensions.as_deref(),
         Some(&["some".to_string()][..])
@@ -316,6 +342,8 @@ mod tests {
             "cold_timeout_secs = 601",
             "max_servers = 0",
             "max_servers = 65",
+            "max_light_servers = 0",
+            "max_light_servers = 65",
             "memory_mb = 255",
             "warm = [\"relative/root\"]",
             "edit_wait_ms = 0",
@@ -332,5 +360,29 @@ mod tests {
         )
         .unwrap();
         cfg.validate().unwrap();
+    }
+
+    /// Light and heavy servers (issue 140): rust-analyzer and the operator's own heavy, under
+    /// `max_servers`; the other presets light, under `max_light_servers` (4); `heavy` sets it.
+    #[test]
+    fn servers_are_light_or_heavy_by_preset_unless_set() {
+        let heavy = |l: &LspConfig| -> Vec<String> {
+            crate::lsp::Spec::all(l)
+                .into_iter()
+                .filter(|s| s.heavy)
+                .map(|s| s.name)
+                .collect()
+        };
+        let d = crate::Config::example().lsp;
+        assert_eq!(d.max_light_servers, 4);
+        assert_eq!(heavy(&d), ["rust-analyzer"]);
+        let set = parse(
+            "[lsp]\nenabled = true\n[lsp.servers.ty]\nheavy = true\n\
+             [lsp.servers.mine]\ncommand = [\"mine\"]\nextensions = [\"mn\"]\n\
+             [lsp.servers.rust-analyzer]\nheavy = false\n",
+        )
+        .unwrap()
+        .lsp;
+        assert_eq!(heavy(&set), ["mine", "ty"]);
     }
 }

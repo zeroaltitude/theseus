@@ -43,6 +43,17 @@ particular tool.
   A server being stopped (to make room, idle, after timeouts) counts too until its stop has ended
   (`lifecycle::Draining`), so a start that comes while another start's eviction waits on that stop is refused
   rather than run beside the server still exiting.
+- **Light servers beside a heavy one** (issue 140). The cap is by class: `max_servers` counts the heavy servers
+  (rust-analyzer, and the operator's own unless `[lsp.servers.<name>] heavy = false`), and `[lsp]
+  max_light_servers` (4) the light ones (ty, pyright, basedpyright, tsgo, typescript-language-server: `lsp::LIGHT`,
+  tens of MB each), each with its own LRU stop: a light start never stops a heavy server, so with `max_servers = 1`
+  a Python file beside a large Rust workspace does not cost rust-analyzer's cold start again.
+- **"Content modified" is asked again** (issue 140). A request answered -32801 (rust-analyzer says it while it
+  takes in a change; three code tools in one step on a server just started met it) is asked again up to 4 times,
+  waiting 100, 200, 300 then 400 ms, inside the request's own time limit (`theseus-lsp`'s `nav.rs`).
+- **A root with no marker is the file's folder** (issue 140). With no marker at or above a file inside the
+  workspace roots, its server's root is the file's own directory, never the workspace root above it (a loose
+  Python file was served from the whole projects directory, and its references' text mentions walked 606 files).
 - **Open documents are capped.** Past `Options::max_open_docs` (64) the client closes the least recently named
   document (`didClose`) and opens it again when a request names it.
 - **Language ids** for the LSP specification's languages (go, c, cpp, java, kotlin, ruby, php, csharp, swift, lua,

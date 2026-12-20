@@ -4,7 +4,10 @@
 //! server is stopped at its first; a start past `[lsp] max_servers` stops
 //! the least recently used idle server (`lru`); a loading server's answers
 //! say so; and a cold server's first edit says it is starting, its
-//! diagnostics following on a later result.
+//! diagnostics following on a later result, a cold start past the warm
+//! bound too. Issue 140: a light server beside a heavy one, each counted
+//! under its own cap; three code tools at once on a server answering
+//! "content modified".
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -270,6 +273,98 @@ async fn a_server_stopping_to_make_room_still_counts_under_max_servers() {
     assert_eq!(r.board.up().len(), 1);
 }
 
+/// A light server beside a heavy one (issue 140): under `max_servers = 1` a light start stops
+/// nothing, and past `max_light_servers = 1` a light start stops the least recently used light
+/// server, never the heavy one; a heavy start past its cap stops a heavy one, never the light.
+#[tokio::test]
+async fn a_light_server_starts_beside_a_heavy_one_and_neither_stops_the_other() {
+    let r = rig(
+        FakeConfig::default(),
+        "max_servers = 1\nmax_light_servers = 1\n[servers.ty]\ncommand = [\"theseus-lsp-fake\"]\n\
+         extensions = [\"lite\"]\nroots = [\"fake.toml\"]",
+    );
+    std::fs::write(r.work.join("l.lite"), "def total\n").unwrap();
+    std::fs::write(r.work.join("sub/m.lite"), "def other\n").unwrap();
+    let up = |r: &Rig| -> Vec<(String, PathBuf)> {
+        let mut v: Vec<_> = r
+            .board
+            .up()
+            .iter()
+            .map(|l| (l.server().to_string(), l.root().to_path_buf()))
+            .collect();
+        v.sort();
+        v
+    };
+    let (fake, ty) = ("fake".to_string(), "ty".to_string());
+    r.call("lsp.hover", r.hover("a.fake", "total"))
+        .await
+        .unwrap();
+    r.call("lsp.hover", r.hover("l.lite", "total"))
+        .await
+        .unwrap();
+    assert_eq!(
+        up(&r),
+        [(fake.clone(), r.work.clone()), (ty.clone(), r.work.clone())]
+    );
+    assert!(
+        r.rows_of("lsp.stopped").is_empty(),
+        "the light start stopped nothing"
+    );
+    r.call("lsp.hover", r.hover("sub/m.lite", "other"))
+        .await
+        .unwrap();
+    assert_eq!(
+        up(&r),
+        [
+            (fake.clone(), r.work.clone()),
+            (ty.clone(), r.work.join("sub"))
+        ]
+    );
+    let stopped = r.rows_of("lsp.stopped");
+    assert_eq!(stopped.len(), 1, "{stopped:?}");
+    assert_eq!(
+        (&stopped[0]["server"], &stopped[0]["why"]),
+        (&json!("ty"), &json!("lru"))
+    );
+    r.call("lsp.hover", r.hover("sub/c.fake", "other"))
+        .await
+        .unwrap();
+    assert_eq!(
+        up(&r),
+        [(fake, r.work.join("sub")), (ty, r.work.join("sub"))]
+    );
+    let stopped = r.rows_of("lsp.stopped");
+    assert_eq!(stopped.len(), 2, "{stopped:?}");
+    assert_eq!(stopped[1]["server"], "fake");
+}
+
+/// Three code tools in one step on a server just started (issue 140): it answers "content
+/// modified" while it takes the files in, and each tool asks again and answers.
+#[tokio::test]
+async fn three_code_tools_in_one_step_on_a_server_just_started_all_answer() {
+    let modified = FakeConfig {
+        content_modified: 3,
+        ..FakeConfig::default()
+    };
+    let r = rig(modified, "");
+    let (refs, hover, def) = tokio::join!(
+        r.call("lsp.references", r.hover("a.fake", "total")),
+        r.call(
+            "lsp.hover",
+            json!({"path": r.work.join("a.fake"), "line": 2, "symbol": "total"})
+        ),
+        r.call(
+            "lsp.definition",
+            json!({"path": r.work.join("a.fake"), "line": 2, "symbol": "total"})
+        ),
+    );
+    for (name, got) in [("references", refs), ("hover", hover), ("definition", def)] {
+        let (text, _) = got.unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert!(text.contains("total"), "{name}: {text}");
+    }
+    assert_eq!(r.spawner.count(), 1, "one server for the three");
+}
+
 /// A loading server's answer carries the loading line, the same words in
 /// every tool; a ready one's carries none.
 #[tokio::test]
@@ -361,6 +456,53 @@ async fn a_cold_servers_first_edit_says_it_is_starting_and_its_errors_follow() {
             && later.text.contains("planted error"),
         "{}",
         later.text
+    );
+}
+
+/// A cold start longer than the warm request bound (issue 140's last line: about 140 s on a
+/// large workspace, against `request_timeout_secs`): the first edit's wait outlives both the
+/// edit and the warm bound, under the cold one, and its errors arrive on a later result rather
+/// than never.
+#[tokio::test]
+async fn a_cold_start_past_the_warm_bound_still_brings_the_first_edits_errors() {
+    let cold = FakeConfig {
+        diagnostics: Diagnostics::PullAndCheck,
+        load_ms: 2_500,
+        ..FakeConfig::default()
+    };
+    let r = rig_as(
+        "rust-analyzer",
+        cold,
+        "edit_wait_ms = 300\nrequest_timeout_secs = 1\ncold_timeout_secs = 30",
+    );
+    let a = r.work.join("a.fake");
+    std::fs::write(&a, "def total\nERROR new\n").unwrap();
+    let first = r
+        .board
+        .after_edit("s1", "tu_1", std::slice::from_ref(&a))
+        .await
+        .expect("never silently nothing");
+    assert!(
+        first.text.contains("pending: rust-analyzer is starting"),
+        "{}",
+        first.text
+    );
+    let mut later = None;
+    for _ in 0..200 {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        later = r
+            .board
+            .attach("s1", "tu_2", "lsp.symbols", true, &json!({}), &r.ctx())
+            .await;
+        if later.is_some() {
+            break;
+        }
+    }
+    let later = later.expect("the diagnostics arrived on a later result");
+    assert!(later.text.contains("planted error"), "{}", later.text);
+    assert!(
+        r.board.up()[0].is_ready(),
+        "ready by then, after the warm bound"
     );
 }
 

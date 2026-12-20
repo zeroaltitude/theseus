@@ -238,12 +238,12 @@ async fn the_read_tools_answer_and_a_server_starts_at_its_roots_first_call() {
 
 /// The root a file's server is started on: the nearest marker, inside the
 /// workspace root; for Rust, the nearest `Cargo.toml` with `[workspace]`,
-/// else the topmost.
+/// else the topmost; with no marker, the file's own directory (issue 140).
 #[test]
 fn a_files_root_is_its_nearest_marker_and_cargos_workspace() {
     let dir = tempfile::tempdir().unwrap();
     let work = dir.path().canonicalize().unwrap();
-    for d in ["ws/crates/one/src", "solo/inner/src", "py/pkg"] {
+    for d in ["ws/crates/one/src", "solo/inner/src", "py/pkg", "loose"] {
         std::fs::create_dir_all(work.join(d)).unwrap();
     }
     std::fs::write(work.join("ws/Cargo.toml"), "[workspace]\nmembers = []\n").unwrap();
@@ -271,12 +271,60 @@ fn a_files_root_is_its_nearest_marker_and_cargos_workspace() {
         board.root_for(&py, &work.join("py/pkg/m.py")),
         work.join("py/pkg")
     );
-    assert_eq!(board.root_for(&py, &work.join("loose.py")), work);
+    assert_eq!(
+        board.root_for(&py, &work.join("loose/x.py")),
+        work.join("loose")
+    );
     // Outside every root: the file's own directory, never above it.
     assert_eq!(
         board.root_for(&py, Path::new("/elsewhere/x.py")),
         Path::new("/elsewhere")
     );
+}
+
+/// A Python file in a folder with no project marker, under a workspace root that holds other
+/// projects (issue 140): its server's root is its own folder, and its references' text
+/// mentions are searched there alone, not across the projects beside it.
+#[tokio::test]
+async fn a_file_with_no_marker_is_rooted_at_its_folder_and_its_mentions_stay_there() {
+    let dir = tempfile::tempdir().unwrap();
+    for d in ["projects/loose", "projects/beside"] {
+        std::fs::create_dir_all(dir.path().join(d)).unwrap();
+    }
+    let projects = dir.path().join("projects").canonicalize().unwrap();
+    let m = projects.join("loose/m.py");
+    std::fs::write(&m, "def total\nlet x = total\n").unwrap();
+    std::fs::write(projects.join("loose/notes.py"), "# the total, kept\n").unwrap();
+    std::fs::write(projects.join("beside/n.py"), "# a total elsewhere\n").unwrap();
+    let mut cfg = Config::example();
+    cfg.lsp =
+        toml::from_str("enabled = true\n[servers.ty]\ncommand = [\"theseus-lsp-fake\"]\n").unwrap();
+    let board = Board::new(&cfg.lsp, vec![projects.clone()], vec![], dir.path());
+    let spawner = Arc::new(InProcess::default());
+    board.set_spawner(spawner.clone());
+    let (spec, root) = board.server_for(&m).unwrap();
+    assert_eq!(spec.name, "ty");
+    assert_eq!(
+        root,
+        projects.join("loose"),
+        "its own folder, not the projects directory"
+    );
+    let tool = board
+        .tools()
+        .into_iter()
+        .find(|t| t.name() == "lsp.references")
+        .unwrap();
+    let ctx = ToolCtx::for_tests(&projects);
+    let input = json!({"path": m, "line": 1, "symbol": "total"});
+    tool.plan(&input, &ctx).unwrap();
+    let text = tool
+        .run_async(&input, &ctx)
+        .await
+        .map(|(o, _)| o.text)
+        .unwrap_or_else(|f| panic!("{}", f.message));
+    assert_eq!(*spawner.spawns.lock().unwrap(), [projects.join("loose")]);
+    assert!(text.contains("notes.py"), "{text}");
+    assert!(!text.contains("beside"), "{text}");
 }
 
 /// A server unused for `idle_stop_mins` stops (`lsp.stopped`, `idle`) on

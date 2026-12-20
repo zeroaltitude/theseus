@@ -1400,7 +1400,8 @@ resident_mb = 128                         # the index's memory at rest, the mode
 # idle_stop_mins = 10.0                   # a server unused this long stops
 # request_timeout_secs = 30               # a request unanswered this long is cancelled; its server is stopped after 3 in a row, or when it answers no probe
 # cold_timeout_secs = 120                 # the same while a server's index loads (the first requests after a start)
-# max_servers = 4                         # the most servers up at once; past it the least recently used idle one stops
+# max_servers = 4                         # the most heavy servers up at once (rust-analyzer, your own unless heavy = false); past it the least recently used idle heavy one stops
+# max_light_servers = 4                   # the most light servers up at once (ty, pyright, basedpyright, tsgo, typescript-language-server), counted apart: one never stops a heavy one
 # memory_mb = 16384                       # each server process's memory cap (RLIMIT_DATA), 256 to 1048576; servers always run under the light mask
 # warm = ["~/projects/example"]           # roots a server starts for after the daemon serves, gated as any start; none by default
 # edit_diagnostics = true                 # an edit's result carries its files' errors
@@ -1413,6 +1414,7 @@ resident_mb = 128                         # the index's memory at rest, the mode
 # [lsp.servers.some-server]               # or add one: a command and its extensions
 # command = ["some-server", "--stdio"]
 # extensions = ["some"]
+# heavy = false                           # counted under max_light_servers; unset, your own servers are heavy
 
 # ---------------------------------------------------------------- sessions
 # A session's state, which the cockpit's Ship filters by (Live by default):

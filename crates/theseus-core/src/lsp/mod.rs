@@ -5,7 +5,10 @@
 //!   server starts at the first call for a file of its language under a
 //!   root, one per (server, root). The root is the nearest marker at or above
 //!   the file, inside the workspace roots ([`Board::root_for`]): for Rust,
-//!   the nearest `Cargo.toml` with `[workspace]`, else the topmost.
+//!   the nearest `Cargo.toml` with `[workspace]`, else the topmost. With no
+//!   marker, the file's own directory, never the workspace root (issue 140:
+//!   a loose Python file served from the whole projects directory scanned
+//!   606 files for its references' text mentions).
 //! - **Spawned as a job's program is**: through `children::spawn`
 //!   (`Kind::Owned`, so the reaper never takes its status), in a process
 //!   group of its own, with the job environment (`[tools] proc_env`), its
@@ -23,7 +26,10 @@
 //!   [`TIMEOUTS_IN_A_ROW`] requests in a row it left unanswered, or a timeout
 //!   and then no answer to a probe (`lifecycle`: a timeout alone cancels the
 //!   request and keeps the server), or as the least recently used idle one
-//!   when a start would pass `[lsp] max_servers`; one that ends unasked is
+//!   of its class when a start would pass its cap: `[lsp] max_servers` for
+//!   the heavy (rust-analyzer, the operator's own), `max_light_servers` for
+//!   the light ([`LIGHT`]), counted apart, so a light start never stops a
+//!   heavy server (issue 140); one that ends unasked is
 //!   `lsp.failed`. The next call starts it again. A call's cancel or `/stop`
 //!   aborts its task, which drops its request: the client sends
 //!   `$/cancelRequest`, and the server stays up.
@@ -112,6 +118,17 @@ pub const PRESETS: [&str; 6] = [
 /// checks build apart from the agent's (its preset's `cargo.targetDir`).
 pub const START_ON_EDIT: [&str; 3] = ["rust-analyzer", "ty", "tsgo"];
 
+/// The presets that are light (tens of MB, against rust-analyzer's gigabytes on a large
+/// workspace) when `[lsp.servers.<name>] heavy` is unset: counted under `[lsp]
+/// max_light_servers`, apart from the heavy ones' `max_servers` (issue 140).
+pub const LIGHT: [&str; 5] = [
+    "ty",
+    "pyright",
+    "basedpyright",
+    "tsgo",
+    "typescript-language-server",
+];
+
 const RUST: &[&str] = &["rs"];
 const PYTHON: &[&str] = &["py", "pyi"];
 const TS_JS: &[&str] = &["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"];
@@ -144,6 +161,8 @@ pub struct Spec {
     pub markers: Vec<String>,
     /// An edit of one of its files starts it (L3).
     pub start_on_edit: bool,
+    /// Counted under `[lsp] max_servers`; light, under `max_light_servers`.
+    pub heavy: bool,
     settings: Value,
     preset: Option<Preset>,
 }
@@ -177,6 +196,7 @@ impl Spec {
                     start_on_edit: c
                         .start_on_edit
                         .unwrap_or_else(|| START_ON_EDIT.contains(&name)),
+                    heavy: c.heavy.unwrap_or_else(|| !LIGHT.contains(&name)),
                     settings: c
                         .settings
                         .and_then(|s| serde_json::to_value(s).ok())
@@ -411,8 +431,9 @@ pub struct Board {
     timeout: Duration,
     /// The bound on a request to a server still loading its index.
     cold: Duration,
-    /// The most servers up at once.
+    /// The most heavy servers up at once, and the most light ones.
     max_servers: usize,
+    max_light: usize,
     /// `[lsp] warm`: roots a server starts for after serving (`warm`).
     warm: Vec<String>,
     /// `[lsp] memory_mb`, in bytes: each server process's RLIMIT_DATA.
@@ -432,9 +453,9 @@ pub struct Board {
     /// Starts holding a place under `max_servers` (`lifecycle::Slot`), until they are up or
     /// have ended.
     reserved: Mutex<BTreeSet<Key>>,
-    /// Servers taken off `up` whose stop has not ended: still running, so still counted under
-    /// `max_servers` until it has (`lifecycle::Draining`; review r2, finding 6).
-    draining: std::sync::atomic::AtomicUsize,
+    /// Servers taken off `up` whose stop has not ended, light then heavy: still running, so
+    /// still counted under their cap until it has (`lifecycle::Draining`; review r2, finding 6).
+    draining: [std::sync::atomic::AtomicUsize; 2],
     /// The last failure of each key not up: when, and why.
     failed: Mutex<BTreeMap<Key, (u64, String)>>,
     /// Every key a start was made for in this daemon's life: its later
@@ -491,6 +512,7 @@ impl Board {
             timeout: Duration::from_secs(cfg.request_timeout_secs),
             cold: Duration::from_secs(cfg.cold_timeout_secs),
             max_servers: cfg.max_servers.max(1),
+            max_light: cfg.max_light_servers.max(1),
             warm: cfg.warm.clone(),
             memory_bytes: cfg.memory_mb << 20,
             sandbox: OnceLock::new(),
@@ -502,7 +524,7 @@ impl Board {
             up: Mutex::default(),
             starting: Mutex::default(),
             reserved: Mutex::default(),
-            draining: std::sync::atomic::AtomicUsize::new(0),
+            draining: Default::default(),
             failed: Mutex::default(),
             started: Mutex::default(),
             traced: Mutex::default(),
@@ -608,8 +630,10 @@ impl Board {
     /// The workspace root `spec` serves `path` from: the nearest directory
     /// at or above it, inside the workspace root that holds it, with one of
     /// its markers; for `Cargo.toml`, the nearest that declares a workspace,
-    /// else the topmost. With none, the workspace root, or, outside every
-    /// root, the file's directory.
+    /// else the topmost. With none, the file's own directory (a directory's
+    /// own self), inside a workspace root or outside every one: never the
+    /// workspace root above it, which may be a whole projects directory
+    /// (issue 140).
     pub fn root_for(&self, spec: &Spec, path: &Path) -> PathBuf {
         let top = self
             .roots
@@ -644,7 +668,6 @@ impl Board {
         workspace
             .or(topmost)
             .or(nearest)
-            .or(top.map(PathBuf::as_path))
             .or(start)
             .unwrap_or(path)
             .to_path_buf()
@@ -812,7 +835,8 @@ impl Board {
         if l.ended.swap(true, Ordering::SeqCst) {
             return;
         }
-        let _draining = lifecycle::Draining::new(&self.draining);
+        let _draining =
+            lifecycle::Draining::new(&self.draining[usize::from(self.heavy(l.server()))]);
         self.take(l);
         self.record(&LspStopped {
             server: l.server(),

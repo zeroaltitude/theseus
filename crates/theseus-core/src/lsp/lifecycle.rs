@@ -14,10 +14,14 @@
 //!   (`timeouts`). Each timeout is an `lsp.timeout` fact.
 //! - **Loading is said.** A result from a server whose index is still loading
 //!   says so, in one line the same in every tool ([`LOADING`]).
-//! - **A cap on servers.** At most `[lsp] max_servers` are up; a start past
-//!   it stops the least recently used one with no request in flight
-//!   (`lsp.stopped`, `why=lru`), and is refused, saying why, when every one
-//!   has a request in flight.
+//! - **A cap on servers, by class** (issue 140). At most `[lsp] max_servers`
+//!   heavy servers are up (rust-analyzer, the operator's own), and at most
+//!   `max_light_servers` light ones (`super::LIGHT`), counted apart; a start
+//!   past its class's cap stops the least recently used server of that class
+//!   with no request in flight (`lsp.stopped`, `why=lru`), and is refused,
+//!   saying why, when every one has a request in flight. A light start never
+//!   stops a heavy server, so a Python file beside a large Rust workspace
+//!   does not cost rust-analyzer's cold start again.
 
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
@@ -125,14 +129,29 @@ impl Board {
         }
     }
 
-    /// Room for one more server under `[lsp] max_servers`, reserved for `key` until the
+    /// Whether the server named `server` is counted under `max_servers` (heavy) or
+    /// `max_light_servers`; one the board has no spec for, heavy.
+    pub(super) fn heavy(&self, server: &str) -> bool {
+        self.specs
+            .iter()
+            .find(|s| s.name == server)
+            .is_none_or(|s| s.heavy)
+    }
+
+    /// Room for one more server under its class's cap (`[lsp] max_servers` for a heavy one,
+    /// `max_light_servers` for a light one, issue 140), reserved for `key` until the
     /// returned slot drops (its start has put it up, failed, or been dropped): servers up,
     /// starts reserved and servers still stopping count alike, across roots, so two starts at
     /// once cannot both see room (review r1, finding 6), nor can a start that comes while another
     /// start's eviction waits on its stop (review r2, finding 6). The least recently used server up with no request in flight is
     /// stopped (`lru`) to make room; none such (every one busy or still starting) is a refusal
-    /// that says so.
+    /// that says so. Servers of the other class are neither counted nor stopped.
     pub(super) async fn make_room(&self, key: &Key) -> Result<Slot<'_>, String> {
+        let heavy = self.heavy(&key.0);
+        let (cap, setting, what) = match heavy {
+            true => (self.max_servers, "max_servers", ""),
+            false => (self.max_light, "max_light_servers", "light "),
+        };
         loop {
             let victim = {
                 let mut reserved = lock(&self.reserved);
@@ -140,10 +159,10 @@ impl Board {
                 let others = up
                     .keys()
                     .chain(reserved.iter().filter(|k| !up.contains_key(*k)))
-                    .filter(|k| *k != key)
+                    .filter(|k| *k != key && self.heavy(&k.0) == heavy)
                     .count()
-                    + self.draining.load(Ordering::SeqCst);
-                if others < self.max_servers {
+                    + self.draining[usize::from(heavy)].load(Ordering::SeqCst);
+                if others < cap {
                     reserved.insert(key.clone());
                     return Ok(Slot {
                         board: self,
@@ -153,6 +172,7 @@ impl Board {
                 up.values()
                     .filter(|l| {
                         l.key != *key
+                            && self.heavy(l.server()) == heavy
                             && l.busy.load(Ordering::SeqCst) == 0
                             && !l.ended.load(Ordering::SeqCst)
                     })
@@ -161,9 +181,9 @@ impl Board {
             };
             let Some(l) = victim else {
                 return Err(format!(
-                    "{} language servers are up or starting, the most [lsp] max_servers allows, \
-                     and each is starting or answering a request: ask again when one has answered",
-                    self.max_servers
+                    "{cap} {what}language servers are up or starting, the most [lsp] {setting} \
+                     allows, and each is starting or answering a request: ask again when one has \
+                     answered"
                 ));
             };
             self.stop_live(&l, "lru").await;
