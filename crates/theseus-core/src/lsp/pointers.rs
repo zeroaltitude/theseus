@@ -171,7 +171,7 @@ pub(super) fn read_line(path: &Path, total: u64, syms: &[Sym]) -> Option<[String
 fn fitting(forms: &[String; 2], chars: usize, cap: usize) -> Option<&String> {
     forms.iter().find(|f| {
         let n = f.chars().count();
-        n <= MAX_CHARS && chars + n + 1 <= cap
+        n <= MAX_CHARS && chars + n < cap
     })
 }
 
