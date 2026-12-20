@@ -319,6 +319,8 @@ mod tests_classify_before;
 #[cfg(test)]
 mod tests_code;
 #[cfg(test)]
+mod tests_code_pointers;
+#[cfg(test)]
 mod tests_code_read_gap;
 #[cfg(test)]
 mod tests_coding_hint;

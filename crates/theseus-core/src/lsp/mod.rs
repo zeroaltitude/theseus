@@ -43,6 +43,7 @@ pub(crate) mod edits;
 mod grep_symbols;
 mod lifecycle;
 mod meta;
+mod pointers;
 mod readable;
 mod refs_group;
 mod rename;
@@ -446,6 +447,8 @@ pub struct Board {
     pending: edits::Pendings,
     /// Each file's last edit block, which the next one is a delta against.
     diag_seen: delta::Seen,
+    /// What each session's greps and reads were pointed at (issue 142).
+    pointed: pointers::Pointed,
     /// The runtime its tools run in (`self_tree`), once the core is built.
     rt: OnceLock<Weak<ToolRuntime>>,
     /// The daemon is stopping: nothing starts.
@@ -506,6 +509,7 @@ impl Board {
             renames: rename::Shows::default(),
             pending: edits::Pendings::default(),
             diag_seen: delta::Seen::default(),
+            pointed: pointers::Pointed::default(),
             rt: OnceLock::new(),
             stopping: AtomicBool::new(false),
             stopped: Mutex::default(),

@@ -244,6 +244,9 @@ impl ToolRuntime {
         // A grep's rows with their symbols, where a server is ready (issue 136).
         self.grep_symbols(tc, call, tool.name(), settled, &mut text, &mut meta)
             .await;
+        // What the code tool would have given, where a server is ready (issue 142).
+        self.code_pointer(tc, call, tool.name(), settled, &mut text, &mut meta)
+            .await;
         // A transcript file.read made is spend (theseus-c9l6).
         if tool.family() == crate::file_read::FAMILY && status == ResultStatus::Ok {
             Self::book_transcript(tc, &meta);

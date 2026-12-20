@@ -345,6 +345,48 @@ edits), or, for an edit's block, its own word (`pending`, `mixed`). The file is 
 a rename wrote or a listing named. LSP answers depend on the server's version, settings, index and timing; with this
 the ledger can say why two answers to the same call differed.
 
+## Pointers at the point of use (issue 142)
+
+Code: `lsp/pointers.rs`, called by the in-process run's result hook (`toolrun/inproc.rs`) after `grep_symbols`.
+Tests: `tests_code_pointers` (both pointers, each way), `lsp::pointers` (the pattern, the total, the rule, the line).
+
+The code tools went unused because read and grep work everywhere (issue 142: 31 reads, 32 greps, no code-tool call in
+three self builds). So where a server is ALREADY ready, the result of the universal tool says in one line what the code
+tool would have given, with the numbers of that very call:
+
+- `fs.grep` whose pattern is one identifier (`Foo`, `\bfoo_bar\b`), content mode: the identifier's definition is
+  found among the hits (a hit file's `documentSymbol` of that name, at its line; else `textDocument/definition` from
+  the first hit) and `textDocument/references` asked with `includeDeclaration` false. Counted are the references in
+  files the session may read. The result ends with
+  `[grep matched 212 lines in 40 files; lsp_references has the 14 true uses of `Foo` in 6 files (no comments, strings
+  or look-alikes): lsp_references {"path": "/w/src/foo.rs", "line": 12, "symbol": "Foo"}]`, the grep's figures
+  being its true total (`grep_budget`'s, "at least" when the count stopped).
+- `fs.read` of a code file (`lsp::coding::code_file`) over 400 lines with no offset, limit or pages: one
+  `documentSymbol`, and the result STARTS with
+  `[this file is 2,400 lines with 85 symbols; code_read reads one by name (Ledger::total is 48 lines): code_read
+  {"path": "/w/src/ledger.rs", "symbol": "Ledger::total"}]`, the example being the file's largest function or method
+  whose name path reads it alone.
+
+What holds them:
+
+- Never a start and never a wait: `Board::ready_for` only. No server ready, nothing is asked or said.
+- Bounded: a grep's symbols, definition and references within 1.5 s (`GREP_WITHIN`), a read's one `documentSymbol`
+  within 300 ms (`READ_WITHIN`, the grep symbols' bound); past it, nothing is said and the request is cancelled.
+- Only when the code tool is better (`pays`): a grep of 10 lines or more whose references are fewer than its lines and
+  either a third fewer (lines >= 1.5 x references) or in fewer files; a read of a file over 400 lines.
+- Once per pattern or file in a conversation: the board keeps what each session was pointed at or asked about
+  (`Pointed`, `grep:IDENT` and `read:PATH`, 512 sessions), so a pattern asked once is not asked again either.
+- A private place, a successful call, as the edit block.
+- Inside the result's budget: at most 250 characters, and only when the result with the line still fits its cap
+  (`[tools] result_max_chars`, or `fs.read`'s own 100,000); the full form gives way to a shorter one (without the
+  parenthesis, or the symbol count), and none is added rather than a budgeted row pushed out. The result's
+  `meta.pointer` is `{to, ms}`.
+
+The code tools' descriptions say in their first sentence what they do better than `fs_read` or `fs_grep` (exact,
+smaller, following types), because that sentence is what the menu's gloss and Jev's `tools.v1` options show. The
+self builder's rules (`rsi/backlog/brief.rs`, rule 7) name `lsp_references`, `code_read` and `lsp_rename_plan` then
+`lsp_rename`.
+
 ## Tests, by item
 
 All through `scripts/routine-test.sh` (gate isolation), the theseus-core ones on the M1 Max:

@@ -26,7 +26,7 @@ pub const MAX_FILES: usize = 20;
 pub const WITHIN: Duration = Duration::from_millis(300);
 
 /// A matching row's file and line (1-based): `path:N:text`.
-fn row_at(row: &str) -> Option<(&str, usize)> {
+pub(super) fn row_at(row: &str) -> Option<(&str, usize)> {
     let mut from = 0;
     while let Some(i) = row[from..].find(':').map(|i| from + i) {
         let rest = &row[i + 1..];
