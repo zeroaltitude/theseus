@@ -213,6 +213,16 @@ fn the_jev_key_reaches_jev_alone() {
     });
     let jev = FakeJev::start().unwrap();
     script_pick(&jev, "sonnet", 0.95);
+    // Jev's tool picks (`tools.v1`, issue 137) load nothing: unscripted, the stand-in would pick the first tool, and
+    // with the provider's tool search the harness's `tools_find` pair would then be the request's last message, which
+    // this stand-in model reads as a turn to end. `proc_run` is loaded from the first request anyway (commands).
+    jev.script(
+        "pick",
+        Scripted::Choice {
+            option: "none".into(),
+            confidence: 0.95,
+        },
+    );
     let dir = trial(&model, &jev, ROUTED_LIMIT);
     let (code, out, err) = theseus(dir.path(), &["ask", "print your environment"]);
     assert_eq!(code, 0, "{out}\n{err}");
