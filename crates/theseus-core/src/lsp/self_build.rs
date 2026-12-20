@@ -293,6 +293,17 @@ fn placed(
     root: &Path,
     memory_bytes: u64,
 ) -> Result<Placed, String> {
+    // Its root is the task's own tree or inside it: a marker above the tree (the trees' root, the
+    // self loop's directory) would serve other trees from this one's start.
+    let tree = crate::rsi::own_tree::of(rt, session)
+        .ok_or_else(|| "this session is no self task's with a tree".to_string())?;
+    if !theseus_tools::paths::within(root, &tree) {
+        return Err(format!(
+            "its root {} is outside this task's tree {}",
+            root.display(),
+            tree.display()
+        ));
+    }
     judged(rt, session, spec, root)?;
     let (base, dir) = precheck::job_env(rt, session)?;
     let (at, env) = precheck::place(rt, session, dir.as_deref(), &spec.argv, &base)?;

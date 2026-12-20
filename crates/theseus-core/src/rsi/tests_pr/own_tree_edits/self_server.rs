@@ -329,3 +329,19 @@ async fn a_self_tasks_server_starts_when_it_starts_work() {
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(spawner.count(), 0);
 }
+
+/// A root above the task's own tree (here a Cargo workspace at the trees' root) would serve
+/// other trees from this task's start: no server starts there, and the edit says why.
+#[tokio::test]
+async fn a_root_above_the_tasks_own_tree_starts_nothing() {
+    crate::rsi::precheck::allow_without_cgroup();
+    let (r, spawner) = held();
+    let (sid, file, tree) = task(&r, "sails");
+    let trees = tree.parent().unwrap();
+    std::fs::write(trees.join("Cargo.toml"), "[workspace]\n").unwrap();
+    r.turn(&sid, "fs_edit", edit(&file)).await;
+    assert_eq!(spawner.count(), 0);
+    let (_, meta) = crate::tests_lsp_edits::result_of(&r.core, &sid, "c1");
+    let why = meta["lsp"]["why"][0].as_str().unwrap_or_default();
+    assert!(why.contains("is outside this task's tree"), "{meta}");
+}
