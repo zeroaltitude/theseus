@@ -148,6 +148,9 @@ pub struct Terse {
     families: BTreeSet<String>,
     /// `[tools] shorts`, by the name the config gives (a tool's name or its wire name).
     shorts: BTreeMap<String, String>,
+    /// Whether the deferral is on, so the place has the names menu (issue 137): then a coding place loads the
+    /// [`CODING`] family in full, tool by tool (issue 142, `turn::defer_step`), instead of listing it in brief.
+    menu: bool,
 }
 
 impl Terse {
@@ -155,6 +158,7 @@ impl Terse {
         Self {
             families: cfg.terse.iter().cloned().collect(),
             shorts: cfg.shorts.clone(),
+            menu: cfg.defer.enabled,
         }
     }
 
@@ -163,11 +167,13 @@ impl Terse {
     }
 
     /// The groups listed in brief for a place: these, and in a coding place (build 263,
-    /// `lsp::coding`) the [`CODING`] family too, as if `[tools] terse` named it. The place's
-    /// catalog, its deferral and its note all read this, so the family is offered through the one
-    /// path a terse group takes, never a second list.
+    /// `lsp::coding`) with the deferral off the [`CODING`] family too, as if `[tools] terse` named
+    /// it. The place's catalog, its deferral and its note all read this, so the family is offered
+    /// through the one path a terse group takes, never a second list. With the deferral on (the
+    /// names menu, issue 137) a coding place's catalog and menu are a plain place's, byte for byte,
+    /// and the `code` tools load in full instead (issue 142, `turn::defer_step::coding_loads`).
     pub fn at(&self, coding: bool) -> std::borrow::Cow<'_, Terse> {
-        if !coding || self.families.contains(CODING) {
+        if !coding || self.menu || self.families.contains(CODING) {
             return std::borrow::Cow::Borrowed(self);
         }
         let mut t = self.clone();

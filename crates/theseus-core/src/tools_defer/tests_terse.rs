@@ -253,11 +253,18 @@ fn the_schema_walk_reaches_conditionals_and_dependent_schemas() {
     );
 }
 
-/// A coding place (build 263) lists the `code` family in brief as if `[tools] terse` named it, over
-/// the configured groups; elsewhere the groups are the config's alone, and a config that names
-/// `code` already is the same either way.
+/// A coding place (build 263) with the deferral off lists the `code` family in brief as if `[tools]
+/// terse` named it, over the configured groups; elsewhere the groups are the config's alone, and a
+/// config that names `code` already is the same either way. (With the deferral on, the names menu's
+/// world, the family loads in full instead: the test below.)
 #[test]
 fn a_coding_place_adds_the_code_family_to_the_groups_in_brief() {
+    let off = |groups: &[&str]| {
+        let mut c = tools_cfg(groups);
+        c.defer.enabled = false;
+        Terse::of(&c)
+    };
+    let terse = off;
     let t = terse(&["mail"]);
     assert_eq!(*t.at(false), t);
     let names = |t: &Terse| t.families().iter().cloned().collect::<Vec<_>>();
@@ -268,4 +275,19 @@ fn a_coding_place_adds_the_code_family_to_the_groups_in_brief() {
     let named = terse(&["code"]);
     assert_eq!(*named.at(true), named);
     assert_eq!(*named.at(false), named);
+}
+
+/// With the deferral on (issue 137's names menu), a coding place's groups in brief are a plain place's: the `code`
+/// family loads in full, tool by tool, instead (issue 142), so the catalog, the menu and the cached front are
+/// byte-identical to a place that has not touched code.
+#[test]
+fn with_the_menu_a_coding_place_lists_nothing_more_in_brief() {
+    let t = terse(&["mail"]);
+    assert!(
+        tools_cfg(&[]).defer.enabled,
+        "the deferral is on by default"
+    );
+    assert_eq!(*t.at(true), t);
+    assert!(!t.at(true).has("lsp_references") && !t.at(true).has("code_read"));
+    assert_eq!(*terse(&[]).at(true), terse(&[]));
 }

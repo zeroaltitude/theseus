@@ -57,6 +57,23 @@ fn self_loads(self_run: bool, known: &BTreeSet<String>) -> BTreeSet<String> {
         .collect()
 }
 
+/// The `code` family's tools of a place's deferrable catalog, sorted by wire name, unless the family is loaded whole
+/// already (issue 142): what coding work loads tool by tool.
+fn coding_loads(deferrable: &[serde_json::Value], loaded: &BTreeSet<String>) -> Vec<String> {
+    let code = tools_defer::terse::CODING;
+    if loaded.contains(code) {
+        return Vec::new();
+    }
+    let mut out: Vec<String> = deferrable
+        .iter()
+        .filter_map(|d| d["name"].as_str())
+        .filter(|w| tools_defer::family::of_wire(w) == code)
+        .map(String::from)
+        .collect();
+    out.sort();
+    out
+}
+
 impl Said<'_> {
     /// The choice a request that will be sent makes with no message of its own.
     fn acting() -> Said<'static> {
@@ -191,17 +208,23 @@ impl TurnRunner {
         let Some(d) = spec.defer.as_mut() else {
             return;
         };
-        if d.loads.picks.is_empty() {
+        if d.loads.picks.is_empty() && d.loads.coding.is_empty() {
             return;
         }
         let new: Vec<String> = d.loads.picks.iter().map(|(w, _)| w.clone()).collect();
-        if let Err(e) = Self::picks_written(t, d.mechanism, &new) {
+        if let Err(e) = Self::picks_written(t, d.mechanism, &new, &d.loads.coding) {
             tracing::warn!(error = %format!("{e:#}"), "tools.v1: the picks' tools_find pair was not written; they stay in the menu");
-            d.loads.referenced.retain(|w| !new.contains(w));
+            d.loads
+                .referenced
+                .retain(|w| !new.contains(w) && !d.loads.coding.contains(w));
             d.loads.picks.clear();
+            d.loads.coding.clear();
             return;
         }
         self.tools.defer.picked(t.tc.session_id, &d.loads.picks);
+        self.tools
+            .defer
+            .coding_loaded(t.tc.session_id, &d.loads.coding);
     }
 
     /// **The chat acts this turn is offered** (chat-acts-are-tools, S43-1):
@@ -466,7 +489,8 @@ impl TurnRunner {
             .then(|| tools_defer::family::TASKS.to_string())
             .into_iter()
             .collect();
-        let loads = self.loads_in(sid, (mechanism, acting), &loaded, &deferrable, picks);
+        let coded = coding || self_run;
+        let loads = self.loads_in(sid, (mechanism, acting, coded), &loaded, &deferrable, picks);
         Some(Deferral {
             mechanism,
             loaded,
@@ -508,7 +532,7 @@ impl TurnRunner {
     fn loads_in(
         &self,
         sid: &str,
-        (mechanism, acting): (Mechanism, bool),
+        (mechanism, acting, coded): (Mechanism, bool, bool),
         loaded: &BTreeSet<String>,
         deferrable: &[serde_json::Value],
         picks: &[(String, f64)],
@@ -539,6 +563,21 @@ impl TurnRunner {
             }
         }
         loads.picks = new;
+        // Coding work loads the `code` tools in full, by rule and not by a pick (issue 142): a conversation that
+        // edited a code file or ran a build or a test (`lsp::coding`), and a self build from its first request. Each
+        // loads as a pick does (appended, or surfaced by reference), so the cached front holds and it stays loaded.
+        if coded {
+            for w in coding_loads(deferrable, loaded) {
+                if loads.has(&w) {
+                    continue;
+                }
+                match mechanism {
+                    Mechanism::Find => loads.appended.push(w.clone()),
+                    Mechanism::Search => loads.referenced.push(w.clone()),
+                }
+                loads.coding.push(w);
+            }
+        }
         loads
     }
 

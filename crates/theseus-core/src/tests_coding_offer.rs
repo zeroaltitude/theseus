@@ -1,8 +1,9 @@
-//! The `code` family in coding places (build 263, `lsp::coding`), through the whole core: a session
-//! that has edited code or built has the language servers' tools offered, listed in brief as a
-//! `[tools] terse` group is (build 262's one path), from its next turn on, the same bytes every turn
-//! after; a fresh session, and so every first request, is offered what it was; a shared place never;
-//! and the place's ceiling and the profile's allowlist decide what is offered at all, first.
+//! The `code` family in coding places (build 263, `lsp::coding`; issue 142), through the whole core: a session
+//! that has edited code or built has the language servers' tools loaded in full, tool by tool as a pick of Jev's is
+//! (issue 137's path: appended without the provider's tool search, surfaced by reference with it), from its next
+//! turn on, the same bytes every turn after; a self build from its first request; a fresh session, and so every
+//! first request, is offered what it was; a shared place never; and the place's ceiling and the profile's allowlist
+//! decide what is offered at all, first. (With the deferral off the family is listed in brief, as build 263 had it.)
 
 use serde_json::{json, Value};
 
@@ -10,7 +11,7 @@ use crate::catalog::CatalogRow;
 use crate::places::BoundPlace;
 use crate::provider::{ProviderRequest, Scripted};
 use crate::tests_places::{
-    answers_a_call, last_user, offered, rig_deferring, session, system_text, turn, Rig, LAB,
+    answers_a_call, last_user, offered, rig_deferring, rows, session, system_text, turn, Rig, LAB,
 };
 use crate::tools_defer::terse::{words, MAX_WORDS};
 
@@ -106,10 +107,28 @@ async fn a_fresh_place_is_not_offered_the_code_family() {
     }
 }
 
-/// An edit of a `.rs` file makes the place a coding place: the edit's own turn is offered what it
-/// was (its spec is fixed for all its loops), the next turn every `code` tool, sent and in brief,
-/// beside `tools_describe` and the note's sentence, by either mechanism; and the turn after that the
-/// same bytes, so the prompt cache holds.
+/// Whether the request loads `name` in full: sent whole without the provider's tool search, surfaced by a
+/// `tool_reference` with it (the tools array keeps it deferred, as it was).
+fn loaded(req: &ProviderRequest, name: &str, search: bool) -> bool {
+    let full = tool(req, name).is_some_and(|d| {
+        d["description"]
+            .as_str()
+            .is_some_and(|l| words(l) > MAX_WORDS)
+    });
+    let messages = serde_json::to_string(&req.messages).unwrap();
+    let referenced = messages.contains("tool_reference")
+        && messages.contains(&format!(r#""tool_name":"{name}""#));
+    full && match search {
+        false => sent(req, name),
+        true => referenced,
+    }
+}
+
+/// An edit of a `.rs` file makes the place a coding place (the name is build 263's, when the family was listed in
+/// brief): the edit's own turn is offered what it was (its spec is fixed for all its loops), the next turn loads
+/// every `code` tool in full (issue 142), by either mechanism, its description whole and its schema with its prose;
+/// the tools note is a plain place's (the menu is byte-stable, nothing is listed in brief); and the turn after that
+/// sends the same tools, so the prompt cache holds.
 #[tokio::test]
 async fn after_a_code_edit_the_next_turn_offers_the_code_family_in_brief() {
     for search in [true, false] {
@@ -131,20 +150,20 @@ async fn after_a_code_edit_the_next_turn_offers_the_code_family_in_brief() {
         let (next, after) = (&reqs[2], &reqs[3]);
         for name in code_tools() {
             assert!(
-                sent(next, &name),
+                loaded(next, &name, search),
                 "search {search}: {name} in {:?}",
                 offered(next)
             );
             let d = tool(next, &name).unwrap();
             let line = d["description"].as_str().unwrap();
-            assert!(words(line) <= MAX_WORDS, "{name}: {line}");
+            assert!(words(line) > MAX_WORDS, "{name}: {line}");
             assert!(
-                !d["input_schema"].to_string().contains("\"description\":\""),
+                d["input_schema"].to_string().contains("\"description\":\""),
                 "{d}"
             );
         }
         assert!(sent(next, "tools_describe"), "{:?}", offered(next));
-        assert!(system_text(next).contains("call tools_describe with a tool's or a group's name"));
+        assert!(!system_text(next).contains("call tools_describe with a tool's or a group's name"));
         let bytes = |req: &ProviderRequest| serde_json::to_string(&req.tools).unwrap();
         assert_eq!(bytes(next), bytes(after), "the same bytes every turn");
         assert_eq!(system_text(next), system_text(after));
@@ -245,7 +264,7 @@ async fn the_places_ceiling_still_filters_first() {
 
 /// The profile's allowlist (build 258) narrows what the coding place's catalog offers: a profile
 /// whose `tools` name no `code` tool is offered none of them; one that names `lsp.symbols` is
-/// offered it alone of the family, as listed in brief.
+/// offered it alone of the family, loaded in full (issue 142; build 263 listed it in brief).
 #[tokio::test]
 async fn the_profiles_allowlist_still_filters_first() {
     for (list, symbols) in [
@@ -276,8 +295,75 @@ async fn the_profiles_allowlist_still_filters_first() {
                 let line = tool(req, "lsp_symbols").unwrap()["description"]
                     .as_str()
                     .unwrap();
-                assert!(words(line) <= MAX_WORDS, "{line}");
+                assert!(words(line) > MAX_WORDS, "{line}");
             }
         }
     }
+}
+
+/// A self build loads the `code` tools from its first request, by rule (issue 142: "always in a self build"), by
+/// either mechanism, and its row says each was loaded by `coding`; a person's first turn in a fresh session beside
+/// it loads none.
+#[tokio::test]
+async fn a_self_build_loads_the_code_tools_from_its_first_request() {
+    for search in [true, false] {
+        let r = rig(search, |_| {});
+        crate::tests_route::turn_by(&r.core, None, "build the item", "self:backlog").await;
+        let first = &r.requests()[0];
+        for name in code_tools() {
+            assert!(
+                loaded(first, &name, search),
+                "search {search}: {name} in {:?}",
+                offered(first)
+            );
+        }
+        let used = rows(&r.core, "tools.used");
+        let by: Vec<&str> = used[0]["loads"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|l| l["by"] == "coding")
+            .filter_map(|l| l["tool"].as_str())
+            .collect();
+        assert_eq!(by.len(), code_tools().len(), "search {search}: {used:?}");
+        let fresh = session(&r.core, None);
+        turn(&r.core, &fresh, "hello").await;
+        let req = r.requests().pop().unwrap();
+        assert!(!loaded(&req, "lsp_symbols", search), "{:?}", offered(&req));
+    }
+}
+
+/// The code tools load once: a coding place's third turn loads nothing new by `coding` (each is in the session's
+/// loads already), and with the deferral off the family is listed in brief as build 263 had it.
+#[tokio::test]
+async fn the_code_tools_load_once_and_the_rollback_keeps_the_brief_listing() {
+    let r = rig(false, |_| {});
+    let sid = session(&r.core, None);
+    let edit = json!({"path": "src/a.rs", "content": ""});
+    r.core.runner.tools.defer.coded(&sid, "fs_write", &edit);
+    turn(&r.core, &sid, "hello").await;
+    turn(&r.core, &sid, "again").await;
+    let used = rows(&r.core, "tools.used");
+    let coded = |row: &Value| {
+        row["loads"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|l| l["by"] == "coding")
+            .count()
+    };
+    assert_eq!(coded(&used[0]), code_tools().len(), "{used:?}");
+    assert_eq!(coded(&used[1]), 0, "loaded once: {used:?}");
+    let off = rig(false, |c| c.tools.defer.enabled = false);
+    let sid = session(&off.core, None);
+    off.core.runner.tools.defer.coded(&sid, "fs_write", &edit);
+    turn(&off.core, &sid, "hello").await;
+    let req = &off.requests()[0];
+    let line = tool(req, "lsp_symbols").unwrap()["description"]
+        .as_str()
+        .unwrap();
+    assert!(
+        words(line) <= MAX_WORDS,
+        "in brief with the deferral off: {line}"
+    );
 }

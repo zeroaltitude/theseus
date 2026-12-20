@@ -186,6 +186,10 @@ pub fn loaded_lines(row: Option<&Value>) -> Vec<String> {
             },
             Some("find") => "the model named it to tools_find".into(),
             Some("describe") => "the model asked tools_describe about it".into(),
+            Some("coding") => {
+                "coding work: a code file was edited, or a build or a test ran, or a self build"
+                    .into()
+            }
             Some(other) => other.to_string(),
             None => "loaded".into(),
         };

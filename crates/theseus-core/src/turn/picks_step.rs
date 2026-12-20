@@ -175,14 +175,43 @@ impl TurnRunner {
 
     /// With the provider's tool search, the harness's own `tools_find` call naming `picks` and its result, before the
     /// turn's first request (once a turn): the result's `tool_reference`s surface them (issue 137).
+    ///
+    /// The `code` tools coding work loads by rule (issue 142, `coding`) ride in the same pair, after the picks.
     pub(super) fn picks_written(
         t: &mut Turn<'_>,
         mechanism: Mechanism,
-        new: &[String],
+        picks: &[String],
+        coding: &[String],
     ) -> anyhow::Result<()> {
+        let new: Vec<String> = picks.iter().chain(coding).cloned().collect();
         if mechanism != Mechanism::Search || new.is_empty() || t.route.picks.written {
             return Ok(());
         }
+        let (content, by) = match (picks.is_empty(), coding.is_empty()) {
+            (_, true) => (
+                format!(
+                    "Loaded for this message (the harness's picks): {}. Call them as any other tool.",
+                    new.join(", ")
+                ),
+                "jev",
+            ),
+            (true, false) => (
+                format!(
+                    "Loaded for coding work (the harness's rule): {}. Call them as any other tool.",
+                    new.join(", ")
+                ),
+                "coding",
+            ),
+            (false, false) => (
+                format!(
+                    "Loaded for this message (the harness's picks): {}; and for coding work (the harness's rule): {}. \
+                     Call them as any other tool.",
+                    picks.join(", "),
+                    coding.join(", ")
+                ),
+                "jev, coding",
+            ),
+        };
         t.route.picks.written = true;
         let (sid, turn) = (t.tc.session_id, t.tc.turn_id);
         let id = format!("toolu_picks_{}", turn.trim_start_matches("turn_"));
@@ -216,17 +245,14 @@ impl TurnRunner {
                 tool: crate::tools_defer::find::TOOL.into(),
                 status: ResultStatus::Ok,
                 is_error: false,
-                content: format!(
-                    "Loaded for this message (the harness's picks): {}. Call them as any other tool.",
-                    new.join(", ")
-                ),
+                content,
                 correlation_id: None,
                 bytes_total: 0,
                 truncated: false,
                 full_ref: None,
                 duration_ms: None,
                 late: false,
-                meta: json!({ crate::tools_defer::find::LOADS: new, "by": "jev" }),
+                meta: json!({ crate::tools_defer::find::LOADS: new, "by": by }),
                 image: None,
                 external: None,
                 payload: None,

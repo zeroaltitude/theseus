@@ -448,6 +448,22 @@ impl Board {
         }
     }
 
+    /// The `code` tools coding work loaded by rule (issue 142), for the turn's row.
+    pub fn coding_loaded(&self, session: &str, tools: &[String]) {
+        let mut st = self.st();
+        let c = st.convo(session);
+        for w in tools {
+            if c.turn_loads.iter().any(|l| l.tool == *w) {
+                continue;
+            }
+            c.turn_loads.push(Loaded {
+                tool: w.clone(),
+                by: "coding",
+                p: None,
+            });
+        }
+    }
+
     /// A `tools_describe` of `name` (issue 137), for the turn's row.
     pub fn described(&self, session: &str, name: &str) {
         self.st().convo(session).described.push(name.to_string());

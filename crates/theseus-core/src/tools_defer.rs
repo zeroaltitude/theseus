@@ -142,6 +142,9 @@ pub struct Loads {
     pub referenced: Vec<String>,
     /// This turn's picks by Jev, with their probabilities (`tools.v1`), for the turn's row: new ones only.
     pub picks: Vec<(String, f64)>,
+    /// The `code` tools this turn loads by rule, not by a pick (issue 142): coding work (a code file edited, a
+    /// build or a test run) or a self build. New ones only, for the turn's row.
+    pub coding: Vec<String>,
 }
 
 impl Loads {
@@ -178,6 +181,7 @@ impl Loads {
             appended: join(&m.appended, &self.appended),
             referenced: join(&m.referenced, &self.referenced),
             picks: self.picks.clone(),
+            coding: self.coding.clone(),
         }
     }
 }
@@ -544,6 +548,7 @@ pub fn as_recorded(spec: RequestSpec, current: &crate::compiler::Manifest) -> Re
             appended: current.appended.clone().unwrap_or_default(),
             referenced: current.referenced.clone().unwrap_or_default(),
             picks: Vec::new(),
+            coding: Vec::new(),
         },
     });
     tooled(Cow::Owned(spec), sticky.as_ref()).into_owned()
