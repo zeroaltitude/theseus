@@ -97,6 +97,10 @@ pub struct Config {
     /// A rename's edits land one column right of each use, as a server
     /// whose view of a file is behind the disk's would send them.
     pub rename_skew: bool,
+    /// The first this many definition, references and hover requests are
+    /// answered "content modified" (-32801), as rust-analyzer does while it
+    /// takes in a change; the next are answered.
+    pub content_modified: u32,
 }
 
 impl Default for Config {
@@ -114,6 +118,7 @@ impl Default for Config {
             exit_on_crash: false,
             stall: false,
             rename_skew: false,
+            content_modified: 0,
         }
     }
 }
@@ -161,6 +166,8 @@ struct State {
     checking: Option<u64>,
     /// Pushes that go out just before the next answer (`check_end_first`).
     held: Vec<Value>,
+    /// Navigation requests answered "content modified" so far.
+    modified: u32,
 }
 
 pub struct Fake {
@@ -207,6 +214,7 @@ impl Fake {
                 checks: 0,
                 checking: None,
                 held: Vec::new(),
+                modified: 0,
             }),
             out,
         });
@@ -341,6 +349,16 @@ impl Fake {
                 .unwrap_or(0);
             self.word_at(uri, line as usize, col as usize)
         };
+        if matches!(
+            method,
+            "textDocument/definition" | "textDocument/references" | "textDocument/hover"
+        ) {
+            let mut st = self.lock();
+            if st.modified < self.cfg.content_modified {
+                st.modified += 1;
+                return Err((code::CONTENT_MODIFIED, "content modified".into()));
+            }
+        }
         match method {
             "initialize" => Ok(self.initialize(params)),
             "shutdown" => {
@@ -1169,6 +1187,10 @@ pub fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Config, Stri
             "--ignore-exit" => cfg.ignore_exit = true,
             "--ask" => cfg.ask = true,
             "--rename-skew" => cfg.rename_skew = true,
+            "--content-modified" => {
+                cfg.content_modified =
+                    u32::try_from(number(args.next(), "--content-modified")?).unwrap_or(u32::MAX);
+            }
             other => return Err(format!("unknown argument {other:?}")),
         }
     }

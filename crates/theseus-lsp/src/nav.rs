@@ -9,14 +9,21 @@
 //! it is sent ([`Error::NotOffered`]).
 
 use std::path::Path;
+use std::time::Duration;
 
 use serde_json::{json, Value};
 
 use crate::client::{Client, Error};
+use crate::jsonrpc::code;
 use crate::types::{
     self, Call, CallHierarchyItem, DocumentSymbols, Hover, Location, Position, PrepareRename,
     SymbolInformation, WorkspaceEdit,
 };
+
+/// How many times a request the server answered "content modified" is asked
+/// again, and the wait before the first of them (each waits one more).
+const MODIFIED_RETRIES: u32 = 4;
+const MODIFIED_BACKOFF: Duration = Duration::from_millis(100);
 
 impl Client {
     fn offered(&self, provider: &str, what: &str) -> Result<(), Error> {
@@ -34,13 +41,27 @@ impl Client {
         pos: Position,
         extra: Value,
     ) -> Result<Value, Error> {
-        let uri = self.prepare(path).await?;
-        let mut params = json!({ "textDocument": { "uri": uri }, "position": pos });
-        if let (Value::Object(p), Value::Object(e)) = (&mut params, extra) {
-            p.extend(e);
+        let mut retried = 0;
+        loop {
+            let uri = self.prepare(path).await?;
+            let mut params = json!({ "textDocument": { "uri": uri }, "position": pos });
+            if let (Value::Object(p), Value::Object(e)) = (&mut params, extra.clone()) {
+                p.extend(e);
+            }
+            let t = self.shared().opts.request_timeout;
+            match self.request_within(method, params, t).await {
+                // The document changed under the request (rust-analyzer
+                // answers so while it reloads): the protocol says to ask
+                // again, after the server has taken the change in.
+                Err(Error::Rpc { code: c, .. })
+                    if c == code::CONTENT_MODIFIED && retried < MODIFIED_RETRIES =>
+                {
+                    retried += 1;
+                    tokio::time::sleep(MODIFIED_BACKOFF * retried).await;
+                }
+                answer => return answer,
+            }
         }
-        let t = self.shared().opts.request_timeout;
-        self.request_within(method, params, t).await
     }
 
     /// Where the symbol at `pos` is defined.
