@@ -495,6 +495,8 @@ mod tests_lsp_confine;
 #[cfg(test)]
 mod tests_lsp_edits;
 #[cfg(test)]
+mod tests_lsp_guard;
+#[cfg(test)]
 mod tests_lsp_life;
 #[cfg(test)]
 mod tests_lsp_nav;

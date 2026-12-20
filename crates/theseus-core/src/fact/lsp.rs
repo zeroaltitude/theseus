@@ -55,12 +55,17 @@ impl Fact for LspReady<'_> {
 /// The board stopped a server: `idle`, `timeouts` (requests unanswered,
 /// [`crate::lsp::TIMEOUTS_IN_A_ROW`] in a row), `unresponsive` (a timeout,
 /// then no answer to a probe), `lru` (the least recently used idle server,
-/// to make room under `[lsp] max_servers`), or `daemon` (the daemon's stop, SIGTERM to its group, never waited for).
+/// to make room under `[lsp] max_servers`), `memory` (the machine under `[lsp]
+/// min_available_mb`, `lsp::guard`), `compile` (a self task's own build, `lsp::self_build`),
+/// or `daemon` (the daemon's stop, SIGTERM to its group, never waited for).
 pub struct LspStopped<'a> {
     pub server: &'a str,
     pub root: &'a Path,
     pub pid: Option<u32>,
     pub why: &'a str,
+    /// The plain line of a stop the owner reads (issue 142): `memory`'s, under the machine's
+    /// floor, and `compile`'s, while a self task's own build runs.
+    pub said: Option<&'a str>,
     pub ran_ms: u64,
     pub requests: u64,
 }
@@ -69,8 +74,12 @@ impl Fact for LspStopped<'_> {
     const KIND: Option<LedgerKind> = Some(LedgerKind::LspStopped);
 
     fn row(&self) -> Value {
-        json!({"server": self.server, "root": self.root.display().to_string(), "pid": self.pid,
-            "why": self.why, "ran_ms": self.ran_ms, "requests": self.requests})
+        let mut row = json!({"server": self.server, "root": self.root.display().to_string(),
+            "pid": self.pid, "why": self.why, "ran_ms": self.ran_ms, "requests": self.requests});
+        if let Some(said) = self.said {
+            row["said"] = json!(said);
+        }
+        row
     }
 }
 

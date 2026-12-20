@@ -329,7 +329,7 @@ impl Board {
             true => None,
             false => self.loading_note(meta),
         };
-        match (out, loading) {
+        let out = match (out, loading) {
             (out, None) => out,
             (None, Some(l)) => Some(Attached {
                 text: format!("\n{l}"),
@@ -340,7 +340,17 @@ impl Board {
                 n.meta["loading"] = json!(true);
                 Some(n)
             }
-        }
+        };
+        // A server stopped for memory on one of these roots says so, once (`guard`).
+        let on: Vec<PathBuf> = match edit {
+            true => paths,
+            false => meta["path"]
+                .as_str()
+                .map(|p| ctx.resolve(p))
+                .into_iter()
+                .collect(),
+        };
+        with_stops(out, self.notes_for(&on))
     }
 
     /// What the session's pending waits got since, each taken once; a wait
@@ -604,6 +614,22 @@ impl Board {
         let r = render(heading, &files, &others, start.elapsed(), self.edit_wait);
         Some(r.with(&self.diag_seen).await)
     }
+}
+
+/// A result's block with the plain lines of servers stopped for memory on its roots
+/// (`guard`) at its head, in `meta.stopped`.
+fn with_stops(out: Option<Attached>, stops: Vec<String>) -> Option<Attached> {
+    if stops.is_empty() {
+        return out;
+    }
+    let lines: String = stops.iter().map(|l| format!("\n[{l}]")).collect();
+    let mut a = out.unwrap_or(Attached {
+        text: String::new(),
+        meta: json!({}),
+    });
+    a.text = format!("{lines}{}", a.text);
+    a.meta["stopped"] = json!(stops);
+    Some(a)
 }
 
 /// The documents other than `edited` whose pushed errors rose since

@@ -47,6 +47,7 @@ pub mod confine;
 pub(crate) mod delta;
 pub(crate) mod edits;
 mod grep_symbols;
+pub mod guard;
 mod lifecycle;
 mod meta;
 mod pointers;
@@ -379,6 +380,8 @@ pub struct Live {
     /// What it was started under (`confine::Confine::said`); null for a
     /// test's stand-in.
     confined: Value,
+    /// Its stderr's log, whose tail says whether it reached its memory cap (`guard`).
+    log: PathBuf,
     /// The files the tools opened in it, for `lsp.diagnostics` with no path.
     opened: Mutex<BTreeSet<PathBuf>>,
     /// The edit results that carried its diagnostics (L3).
@@ -438,6 +441,15 @@ pub struct Board {
     warm: Vec<String>,
     /// `[lsp] memory_mb`, in bytes: each server process's RLIMIT_DATA.
     memory_bytes: u64,
+    /// `[lsp] min_available_mb`: the machine's floor (`guard`); 0, no guard.
+    min_available_mb: u64,
+    /// The machine's available memory, as the guard reads it, and how often it looks.
+    meminfo: Mutex<(guard::Reader, Duration)>,
+    /// The guard's watch is running.
+    watching: AtomicBool,
+    /// A plain line for the next result on a root, by its key: its server was stopped for
+    /// memory (`guard`).
+    notes: Mutex<BTreeMap<Key, String>>,
     /// The light mask's lists (`confine`), once the runtime hands them over.
     sandbox: OnceLock<Arc<crate::sandbox::Sandbox>>,
     /// L3: whether an edit's result carries diagnostics, and its wait.
@@ -515,6 +527,10 @@ impl Board {
             max_light: cfg.max_light_servers.max(1),
             warm: cfg.warm.clone(),
             memory_bytes: cfg.memory_mb << 20,
+            min_available_mb: cfg.min_available_mb,
+            meminfo: Mutex::new((guard::host(), guard::LOOK)),
+            watching: AtomicBool::new(false),
+            notes: Mutex::default(),
             sandbox: OnceLock::new(),
             edit_diagnostics: cfg.edit_diagnostics,
             edit_wait: Duration::from_millis(cfg.edit_wait_ms),
@@ -743,6 +759,9 @@ impl Board {
         if let Err(e) = std::fs::create_dir_all(&self.log_dir) {
             return fail(None, format!("its log directory: {e}"));
         }
+        if let Some(line) = self.floor_refuses(&spec.name, &root) {
+            return fail(None, line);
+        }
         // Held to the end of the start: given back once the server is up, or at its failure.
         let _slot = match self.make_room(&key).await {
             Ok(s) => s,
@@ -791,6 +810,7 @@ impl Board {
             busy: AtomicU64::new(0),
             timeouts: AtomicU32::new(0),
             confined,
+            log,
             ended: AtomicBool::new(false),
             opened: Mutex::default(),
             edit_blocks: AtomicU64::new(0),
@@ -802,6 +822,7 @@ impl Board {
         tokio::spawn(drain(events, board.clone(), Arc::downgrade(&live)));
         tokio::spawn(readiness(board.clone(), Arc::downgrade(&live)));
         tokio::spawn(idle_stop(board, Arc::downgrade(&live), self.idle));
+        self.watch_memory();
         Ok(live)
     }
 
@@ -811,6 +832,12 @@ impl Board {
             return;
         }
         self.take(l);
+        // A server its own `memory_mb` stopped says so (`guard`), here and on the root's next result.
+        let cap = self.cap_line(l);
+        if let Some(line) = &cap {
+            self.note(&l.key, line);
+        }
+        let why = cap.as_deref().unwrap_or(why);
         self.record(&LspFailed {
             server: l.server(),
             root: l.root(),
@@ -832,6 +859,11 @@ impl Board {
     /// `unresponsive`, `lru`): `shutdown`,
     /// `exit`, then the kill after its grace.
     pub async fn stop_live(&self, l: &Arc<Live>, why: &str) {
+        self.stop_said(l, why, None).await;
+    }
+
+    /// [`Board::stop_live`], with the plain line its record carries (`memory`, `compile`).
+    pub(super) async fn stop_said(&self, l: &Arc<Live>, why: &str, said: Option<&str>) {
         if l.ended.swap(true, Ordering::SeqCst) {
             return;
         }
@@ -843,6 +875,7 @@ impl Board {
             root: l.root(),
             pid: l.pid,
             why,
+            said,
             ran_ms: l.started.elapsed().as_millis() as u64,
             requests: l.requests.load(Ordering::SeqCst),
         });
@@ -865,6 +898,7 @@ impl Board {
                 root: l.root(),
                 pid: l.pid,
                 why: "daemon",
+                said: None,
                 ran_ms: l.started.elapsed().as_millis() as u64,
                 requests: l.requests.load(Ordering::SeqCst),
             });
@@ -1062,6 +1096,11 @@ impl Board {
 async fn drain(mut events: Events, board: Weak<Board>, live: Weak<Live>) {
     while let Some(e) = events.recv().await {
         if let Event::Closed { reason } = e {
+            // A server's last words reach its log a moment after its output ends: the tail
+            // says whether its memory cap ended it (`guard`).
+            if live.upgrade().is_some_and(|l| l.log.is_file()) {
+                tokio::time::sleep(Duration::from_millis(300)).await;
+            }
             if let (Some(b), Some(l)) = (board.upgrade(), live.upgrade()) {
                 b.lost(&l, &reason);
             }

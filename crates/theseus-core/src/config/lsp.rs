@@ -60,6 +60,12 @@ pub struct LspConfig {
     /// runs (`cargo`, `rustc`, a proc-macro server) gets the same.
     #[serde(default = "default_memory_mb")]
     pub memory_mb: u64,
+    /// The machine's floor for every server (issue 142): while any is up, the
+    /// board reads `MemAvailable` every few seconds, and under this many MiB
+    /// it stops the largest (by its processes' resident memory) with a plain
+    /// line, and starts no heavy server. 0 turns the guard off.
+    #[serde(default = "default_min_available_mb")]
+    pub min_available_mb: u64,
     /// Roots a server is started for after the daemon serves, each through
     /// the gate and confinement any start has: none by default.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -150,6 +156,13 @@ fn default_memory_mb() -> u64 {
     12288
 }
 
+/// A server on a machine with less memory available than this is stopped:
+/// one rust-analyzer beside a self build's compile left the owner's 23 GB
+/// machine about this much (build 266's measurement).
+fn default_min_available_mb() -> u64 {
+    4096
+}
+
 /// The least and the most `memory_mb` may be.
 pub const MEMORY_MB: (u64, u64) = (256, 1 << 20);
 
@@ -172,6 +185,7 @@ impl Default for LspConfig {
             max_servers: default_max_servers(),
             max_light_servers: default_max_light_servers(),
             memory_mb: default_memory_mb(),
+            min_available_mb: default_min_available_mb(),
             warm: Vec::new(),
             edit_diagnostics: true,
             edit_wait_ms: default_edit_wait_ms(),
@@ -221,6 +235,13 @@ impl LspConfig {
                 "lsp.memory_mb = {} is outside {} to {}",
                 self.memory_mb,
                 MEMORY_MB.0,
+                MEMORY_MB.1
+            );
+        }
+        if self.min_available_mb > MEMORY_MB.1 {
+            bail!(
+                "lsp.min_available_mb = {} is outside 0 to {}",
+                self.min_available_mb,
                 MEMORY_MB.1
             );
         }
@@ -362,6 +383,21 @@ mod tests {
         )
         .unwrap();
         cfg.validate().unwrap();
+    }
+
+    /// The machine's floor (issue 142): 4096 MiB available by default, 0 turns it off, and no
+    /// more than `memory_mb`'s own bound.
+    #[test]
+    fn the_memory_floor_has_its_default_and_bounds() {
+        let d = crate::Config::example().lsp;
+        assert_eq!(d.min_available_mb, 4096);
+        let set = parse("[lsp]\nenabled = true\nmin_available_mb = 0\n")
+            .unwrap()
+            .lsp;
+        assert_eq!(set.min_available_mb, 0, "0 turns the guard off");
+        set.validate().unwrap();
+        let cfg = parse("[lsp]\nenabled = true\nmin_available_mb = 1048577\n").unwrap();
+        assert!(cfg.validate().is_err());
     }
 
     /// Light and heavy servers (issue 140): rust-analyzer and the operator's own heavy, under
