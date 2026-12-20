@@ -17,8 +17,9 @@
 //!   `precheck::allow_without_cgroup` aside), as the pre-gate check is. Either way with the job's
 //!   environment (`precheck::job_env`) and `[lsp] memory_mb` (RLIMIT_DATA) on top: never looser
 //!   than the builder's own command, and tighter by the cap.
-//! - **When**: at the session's first edit of a file the server serves, at a `code.*` call, and
-//!   when the task starts work. The start is judged as the builder's own `proc.run` of the
+//! - **When**: when the task starts work (its first turn, `Core::lsp_self_warm`, in the
+//!   background, so its first edit is not cold), at the session's first edit of a file the server
+//!   serves, and at a `code.*` call. The start is judged as the builder's own `proc.run` of the
 //!   server's command would be (the policy, the self session's fail-open, its L1 in its own
 //!   tree); one that would ask is not made, since no one is there to answer.
 //! - **Light** (`[lsp] self_light`, on): there rust-analyzer runs with proc macros, build
@@ -206,6 +207,52 @@ impl ToolRuntime {
         if let Some(tree) = crate::rsi::own_tree::of(self, session) {
             board.stop_for_compile(&tree, what).await;
         }
+    }
+}
+
+impl crate::Core {
+    /// A self task's builder starts work in `session` (its first turn): its tree's server starts
+    /// in the background, placed and judged as an edit's start would be, so its first edit is not
+    /// cold. Nothing with `[lsp] self_builds` off or no server for the tree's root; a start that
+    /// cannot be made is `lsp.failed`, its why beginning `self tree:`.
+    pub(crate) fn lsp_self_warm(self: &Arc<Self>, session: &str) {
+        let Some(board) = self.tools.lsp.clone().filter(|b| b.self_builds) else {
+            return;
+        };
+        let (core, session) = (self.clone(), session.to_string());
+        tokio::spawn(async move {
+            let Some(tree) = crate::rsi::own_tree::of(&core.tools, &session) else {
+                return;
+            };
+            let Some((spec, root)) = board.tree_server(&tree) else {
+                return;
+            };
+            match board.self_placed(&session, &spec, &root) {
+                // A failed start records itself (`lsp.failed`).
+                Ok(p) => drop(board.live_placed(&spec, &root, p).await),
+                Err(why) => board.record(&crate::fact::lsp::LspFailed {
+                    server: &spec.name,
+                    root: &root,
+                    pid: None,
+                    why: &format!("self tree: {why}"),
+                }),
+            }
+        });
+    }
+}
+
+impl Board {
+    /// The server an edit in `tree` starts (`start_on_edit`), whose marker is at the tree's root
+    /// and whose program is installed, with its root.
+    pub(super) fn tree_server(&self, tree: &Path) -> Option<(Spec, std::path::PathBuf)> {
+        let spawner = super::lock(&self.spawner).clone();
+        let path = self.job_path();
+        let spec = self.specs.iter().find(|s| {
+            s.start_on_edit
+                && s.markers.iter().any(|m| tree.join(m).is_file())
+                && spawner.installed(&s.argv[0], path.as_deref())
+        })?;
+        Some((spec.clone(), self.root_for(spec, tree)))
     }
 }
 

@@ -295,3 +295,37 @@ async fn with_self_during_compile_on_a_build_leaves_the_server_up() {
     r.turn(&sid, "proc_run", build).await;
     assert_eq!(board(&r).up().len(), 1);
 }
+
+/// When the task starts work (`backlog_run`'s `Core::lsp_self_warm`), its tree's server starts in
+/// the background through the same path, so the first edit is not cold; with `self_builds` off,
+/// none does.
+#[tokio::test]
+async fn a_self_tasks_server_starts_when_it_starts_work() {
+    crate::rsi::precheck::allow_without_cgroup();
+    let (r, spawner) = held();
+    let (sid, _, tree) = task(&r, "sails");
+    r.core.lsp_self_warm(&sid);
+    for _ in 0..100 {
+        if !board(&r).up().is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let up = board(&r).up();
+    assert_eq!(up.len(), 1, "started at the task's start");
+    assert!(up[0].root().starts_with(&tree));
+    assert_eq!(spawner.count(), 1);
+    let health = board(&r).health();
+    assert!(
+        health[0]
+            .confinement
+            .as_deref()
+            .is_some_and(|l| l.contains("a self task's tree")),
+        "{health:?}"
+    );
+    let (r, spawner) = held_with(|cfg| cfg.lsp.self_builds = false);
+    let (sid, _, _) = task(&r, "sails");
+    r.core.lsp_self_warm(&sid);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(spawner.count(), 0);
+}

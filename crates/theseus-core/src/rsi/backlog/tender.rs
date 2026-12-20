@@ -110,6 +110,8 @@ impl Core {
         if gate(&self.self_ctx()) != Gate::Allowed {
             return;
         }
+        // Its tree's language server, in the builder's confinement, before its first edit (issue 142).
+        self.lsp_self_warm(&s.session_id);
         let run = async {
             let session = self
                 .store
