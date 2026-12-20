@@ -728,6 +728,10 @@ async fn attempt(
     if let Some(why) = stopped(core) {
         return halted(a, GATE, &why);
     }
+    // The tree's language server does not run beside its check and gate (issue 142).
+    core.tools
+        .lsp_stop_for_compile(tc.session_id, "pre-gate check and gate")
+        .await;
     if let Some(back) = prechecked(core, board, place, tc, a).await {
         return back;
     }

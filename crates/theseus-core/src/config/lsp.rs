@@ -80,6 +80,12 @@ pub struct LspConfig {
     /// it misses. Other servers are unchanged.
     #[serde(default = "yes")]
     pub self_light: bool,
+    /// A self task's server keeps running while that task's own build or
+    /// test `proc.run`, its pre-gate check or its gate runs. Off (the
+    /// default): it is stopped first (`lsp.stopped`, why `compile`), and the
+    /// next edit starts it again.
+    #[serde(default)]
+    pub self_during_compile: bool,
     /// Roots a server is started for after the daemon serves, each through
     /// the gate and confinement any start has: none by default.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -202,6 +208,7 @@ impl Default for LspConfig {
             min_available_mb: default_min_available_mb(),
             self_builds: true,
             self_light: true,
+            self_during_compile: false,
             warm: Vec::new(),
             edit_diagnostics: true,
             edit_wait_ms: default_edit_wait_ms(),
@@ -437,6 +444,17 @@ mod tests {
             .unwrap()
             .lsp;
         assert!(!off.self_light);
+    }
+
+    /// A self task's server stops while the task compiles by default (issue 142), and
+    /// `self_during_compile = true` keeps it.
+    #[test]
+    fn a_self_tasks_server_stops_for_its_compile_unless_set() {
+        assert!(!crate::Config::example().lsp.self_during_compile);
+        let on = parse("[lsp]\nenabled = true\nself_during_compile = true\n")
+            .unwrap()
+            .lsp;
+        assert!(on.self_during_compile);
     }
 
     /// Light and heavy servers (issue 140): rust-analyzer and the operator's own heavy, under

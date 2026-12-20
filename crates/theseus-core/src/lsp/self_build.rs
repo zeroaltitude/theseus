@@ -28,6 +28,11 @@
 //!   266's measurement). What it cannot see (items a derive or an attribute makes, a build
 //!   script's output) the builder's own build and the pre-gate check still catch. Other servers
 //!   are unchanged.
+//! - **Not beside its own compile** (`[lsp] self_during_compile`, off): before the same task's
+//!   build or test `proc.run` (`build_hold::is_build`, `coding::build_command`), its pre-gate
+//!   check and its gate, the servers up in its tree are stopped (`lsp.stopped`, why `compile`,
+//!   with the plain line), and its next edit starts one again (about 9 s, light). The measured
+//!   server (7-9 GB) beside a self build's compile (~9 GB) does not fit the owner's 23 GB.
 //! - **When not**: `[lsp] self_builds = false`, no confinement to be had (no cgroup on the
 //!   machine; a daemon that cannot start L1), a start that would ask. Nothing starts, and the
 //!   edit's `meta.lsp` says `not_started = "self tree"` and `why`; a `code.*` call is refused with
@@ -160,6 +165,47 @@ impl Board {
             light(&mut o);
         }
         o
+    }
+}
+
+impl Board {
+    /// The servers up for roots inside `tree` (a self task's own) stopped, each with its plain
+    /// line, before that task's `what` runs; none when `[lsp] self_during_compile` is on. How
+    /// many were.
+    pub async fn stop_for_compile(&self, tree: &Path, what: &str) -> usize {
+        if self.self_during_compile {
+            return 0;
+        }
+        let inside: Vec<Arc<Live>> = self
+            .up()
+            .into_iter()
+            .filter(|l| l.root().starts_with(tree))
+            .collect();
+        for l in &inside {
+            let line = format!(
+                "{} on {} was stopped while this task's {what} runs ([lsp] self_during_compile = \
+                 false); its next edit starts it again",
+                l.server(),
+                l.root().display()
+            );
+            self.stop_said(l, "compile", Some(&line)).await;
+        }
+        inside.len()
+    }
+}
+
+impl ToolRuntime {
+    /// `session`'s own `what` (a build or test, its pre-gate check, its gate) is about to run:
+    /// its tree's servers stop first, unless `[lsp] self_during_compile` (`Board::stop_for_compile`).
+    /// Nothing for a session that is no self task's, or with no server up.
+    pub(crate) async fn lsp_stop_for_compile(&self, session: &str, what: &str) {
+        let Some(board) = &self.lsp else { return };
+        if board.self_during_compile || board.up().is_empty() {
+            return;
+        }
+        if let Some(tree) = crate::rsi::own_tree::of(self, session) {
+            board.stop_for_compile(&tree, what).await;
+        }
     }
 }
 

@@ -475,6 +475,10 @@ impl ToolRuntime {
         correlation_id: &str,
         argv: &[String],
     ) -> Result<Held> {
+        // A self task's language server does not run beside its own build (issue 142).
+        if super::build_hold::is_build(argv) || crate::lsp::coding::build_command(argv) {
+            self.lsp_stop_for_compile(tc.session_id, "build").await;
+        }
         let steer = self.job_waits.steers.watch(tc.session_id);
         let held = self
             .build_hold

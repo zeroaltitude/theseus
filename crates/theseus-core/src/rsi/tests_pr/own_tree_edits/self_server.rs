@@ -219,3 +219,79 @@ async fn a_real_child_through_the_self_tree_path_cannot_see_the_socket_or_the_fl
         "{bare}"
     );
 }
+
+/// The ledger's rows of `kind`, waited for a moment: the board writes them off the workers.
+async fn rows_of(r: &Rig, kind: &str) -> Vec<Value> {
+    let read = || -> Vec<Value> {
+        r.core
+            .store
+            .ledger_tail::<crate::ledger::LedgerRow>(100_000)
+            .unwrap()
+            .into_iter()
+            .filter(|(_, row)| row.is_kind(kind))
+            .map(|(_, row)| row.data)
+            .collect()
+    };
+    for _ in 0..100 {
+        if !read().is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    read()
+}
+
+/// `[lsp] self_during_compile = false`, the default: a build `proc.run` of the same task stops
+/// its tree's server first, with the plain line in its `lsp.stopped` row; a command that builds
+/// nothing, and another task's build, leave it up; the next edit starts it again.
+#[tokio::test]
+async fn a_build_of_the_same_task_stops_its_server_first() {
+    crate::rsi::precheck::allow_without_cgroup();
+    let (r, spawner) = held();
+    let (sid, file, tree) = task(&r, "sails");
+    r.turn(&sid, "fs_edit", edit(&file)).await;
+    assert_eq!(board(&r).up().len(), 1);
+    r.turn(&sid, "proc_run", json!({"argv": ["ls"], "cwd": tree}))
+        .await;
+    assert_eq!(board(&r).up().len(), 1, "a command that builds nothing");
+    let (other, _, other_tree) = task(&r, "tides");
+    let build = |cwd: &Path| json!({"argv": ["cargo", "build", "--offline"], "cwd": cwd});
+    r.turn(&other, "proc_run", build(&other_tree)).await;
+    assert_eq!(board(&r).up().len(), 1, "another task's build");
+    r.turn(&sid, "proc_run", build(&tree)).await;
+    assert!(board(&r).up().is_empty(), "stopped for its own build");
+    let rows = rows_of(&r, "lsp.stopped").await;
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0]["why"], "compile");
+    let said = rows[0]["said"].as_str().unwrap_or_default();
+    assert!(
+        said.starts_with("rust-analyzer on ")
+            && said.contains(
+                "was stopped while this task's build runs ([lsp] self_during_compile = false)"
+            ),
+        "{said}"
+    );
+    r.turn(
+        &sid,
+        "fs_edit",
+        json!({"path": file, "old_string": "{ 2 }", "new_string": "{ 3 }"}),
+    )
+    .await;
+    assert_eq!(board(&r).up().len(), 1, "the next edit starts it again");
+    assert_eq!(spawner.count(), 2);
+}
+
+/// `self_during_compile = true` keeps it up through the task's own build.
+#[tokio::test]
+async fn with_self_during_compile_on_a_build_leaves_the_server_up() {
+    crate::rsi::precheck::allow_without_cgroup();
+    let (r, _) = held_with(|cfg| {
+        cfg.policy.tools.insert("proc.run".into(), Posture::Approve);
+        cfg.lsp.self_during_compile = true;
+    });
+    let (sid, file, tree) = task(&r, "sails");
+    r.turn(&sid, "fs_edit", edit(&file)).await;
+    let build = json!({"argv": ["cargo", "build", "--offline"], "cwd": tree});
+    r.turn(&sid, "proc_run", build).await;
+    assert_eq!(board(&r).up().len(), 1);
+}

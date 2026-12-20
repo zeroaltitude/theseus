@@ -472,6 +472,9 @@ pub struct Board {
     /// `[lsp] self_light`: there rust-analyzer runs without proc macros, build scripts or its
     /// check after a save (`self_build::light`).
     self_light: bool,
+    /// `[lsp] self_during_compile`: off, a self task's server stops while that task's own build,
+    /// test, pre-gate check or gate runs (`self_build`).
+    self_during_compile: bool,
     /// `[lsp] min_available_mb`: the machine's floor (`guard`); 0, no guard.
     min_available_mb: u64,
     /// The machine's available memory, as the guard reads it, and how often it looks.
@@ -561,6 +564,7 @@ impl Board {
             min_available_mb: cfg.min_available_mb,
             self_builds: cfg.self_builds,
             self_light: cfg.self_light,
+            self_during_compile: cfg.self_during_compile,
             meminfo: Mutex::new((guard::host(), guard::LOOK)),
             watching: AtomicBool::new(false),
             notes: Mutex::default(),
