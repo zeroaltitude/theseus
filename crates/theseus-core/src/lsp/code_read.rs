@@ -156,11 +156,31 @@ impl Board {
         ctx: &ToolCtx,
         n: &Named,
     ) -> Result<(PathBuf, Located, Arc<Live>), String> {
+        let (path, syms, live) = self.symbols_named(ctx, n).await?;
+        Self::locate_in(path, &syms, live, n).await
+    }
+
+    /// The file `n` names, its server and its symbols.
+    pub(super) async fn symbols_named(
+        self: &Arc<Self>,
+        ctx: &ToolCtx,
+        n: &Named,
+    ) -> Result<(PathBuf, Vec<Sym>, Arc<Live>), String> {
         let path = ctx.resolve(&n.path);
         let (spec, root) = self.server_for(&path)?;
         let live = self.live_for_code(ctx, &spec, &root, &path).await?;
         let syms = self.symbols_in(&live, &path).await?;
-        let sym = pick(&path, &syms, n)?;
+        Ok((path, syms, live))
+    }
+
+    /// The symbol `n` names among `syms`, widened, with the file's lines as they are now.
+    async fn locate_in(
+        path: PathBuf,
+        syms: &[Sym],
+        live: Arc<Live>,
+        n: &Named,
+    ) -> Result<(PathBuf, Located, Arc<Live>), String> {
+        let sym = pick(&path, syms, n)?;
         let lines = symbol::lines_now(&path).await?;
         if sym.end >= lines.len() {
             return Err(format!(
@@ -233,46 +253,122 @@ impl Tool for CodeRead {
         Box::pin(async move {
             let n: Named = parse(&input).map_err(ToolFailure::new)?;
             n.check().map_err(ToolFailure::new)?;
-            let (path, at, live) = board.locate_named(&ctx, &n).await?;
-            let (body, last) = rows(&at.lines, at.first, at.sym.end, &ctx);
-            theseus_tools::fs_stale::noted(&ctx, &path, theseus_tools::reads::Whole::No);
-            let name = symbol::path_of(&at.sym, symbol::sep_for(&path));
-            let hash = at.hash();
-            let mut text = format!(
-                "{}: {} {name}, {} (hash {hash})\n{body}",
-                path.display(),
-                at.sym.kind.name(),
-                at.span(),
-            );
-            if last < at.sym.end + 1 {
-                text.push_str(&format!(
-                    "[showing lines {}-{last} of the symbol's {}; fs_read with offset={} and \
-                     limit={} reads on]\n",
-                    at.first + 1,
-                    at.span(),
-                    last + 1,
-                    at.sym.end + 1 - last
-                ));
+            // A bare line inside no symbol (a comment, an import, a blank between two
+            // functions) is not a failure: it gets the lines around it, as a definition in no
+            // symbol does, and says where the symbols are.
+            if n.symbol.is_none() {
+                let (path, syms, live) = board.symbols_named(&ctx, &n).await?;
+                let at = n.line.map_or(0, |l| l as usize - 1);
+                if symbol::enclosing(&syms, at).is_none() {
+                    let lines = symbol::lines_now(&path).await?;
+                    return Ok((gap(&path, &syms, &lines, at, &live, &ctx)?, None));
+                }
+                let found = Board::locate_in(path, &syms, live, &n).await?;
+                return Ok((read_located(found, &ctx), None));
             }
-            // Its span is whole lines, as code_replace replaces them: one shared with other
-            // code is said, since a replace refuses it.
-            let shared = symbol::shared_line(&at.lines, &at.sym, &path);
-            if let Some(n) = shared {
-                text.push_str(&format!(
-                    "[line {} holds other code too: code_replace refuses `{name}`; fs_edit \
-                     changes it]\n",
-                    n + 1
-                ));
-            }
-            let meta = json!({
-                "path": path, "symbol": name, "kind": at.sym.kind.name(),
-                "from": at.first + 1, "to": at.sym.end + 1, "hash": hash,
-                "lines_total": at.lines.len(), "server": live.server(), "root": live.root(),
-                "shared_line": shared.map(|n| n + 1),
-            });
-            Ok((ToolOutput { text, meta }, None))
+            let found = board.locate_named(&ctx, &n).await?;
+            Ok((read_located(found, &ctx), None))
         })
     }
+}
+
+/// What `code.read` says of a line that no symbol holds: the lines around it (two before, four
+/// after), and the top-level symbols nearest to it, so a model can read one by name.
+fn gap(
+    path: &Path,
+    syms: &[Sym],
+    lines: &[String],
+    at: usize,
+    live: &Arc<Live>,
+    ctx: &ToolCtx,
+) -> Result<ToolOutput, String> {
+    if at >= lines.len() {
+        return Err(format!(
+            "line {} is past the end of {}, which has {} lines",
+            at + 1,
+            path.display(),
+            lines.len()
+        ));
+    }
+    let from = at.saturating_sub(2);
+    let to = (at + 4).min(lines.len() - 1);
+    let (body, _) = rows(lines, from, to, ctx);
+    theseus_tools::fs_stale::noted(ctx, path, theseus_tools::reads::Whole::No);
+    let mut near: Vec<&Sym> = syms.iter().filter(|s| s.chain.is_empty()).collect();
+    near.sort_by_key(|s| s.start.abs_diff(at).min(s.end.abs_diff(at)));
+    let near: Vec<String> = near
+        .iter()
+        .take(3)
+        .map(|s| {
+            format!(
+                "{} {} ({})",
+                s.kind.name(),
+                s.name,
+                symbol::span(s.start, s.end)
+            )
+        })
+        .collect();
+    let mut text = format!(
+        "{}: line {} is inside no symbol; lines {}-{} around it\n{body}",
+        path.display(),
+        at + 1,
+        from + 1,
+        to + 1
+    );
+    if !near.is_empty() {
+        text.push_str(&format!(
+            "[nearest symbols: {}; code_read {{path, symbol}} reads one]\n",
+            near.join(", ")
+        ));
+    }
+    let meta = json!({
+        "path": path, "symbol": null, "line": at + 1,
+        "from": from + 1, "to": to + 1,
+        "lines_total": lines.len(), "server": live.server(), "root": live.root(),
+    });
+    Ok(ToolOutput { text, meta })
+}
+
+/// The answer for a symbol found: its body, span, hash, and what a replace would refuse.
+fn read_located(found: (PathBuf, Located, Arc<Live>), ctx: &ToolCtx) -> ToolOutput {
+    let (path, at, live) = found;
+    let (body, last) = rows(&at.lines, at.first, at.sym.end, ctx);
+    theseus_tools::fs_stale::noted(ctx, &path, theseus_tools::reads::Whole::No);
+    let name = symbol::path_of(&at.sym, symbol::sep_for(&path));
+    let hash = at.hash();
+    let mut text = format!(
+        "{}: {} {name}, {} (hash {hash})\n{body}",
+        path.display(),
+        at.sym.kind.name(),
+        at.span(),
+    );
+    if last < at.sym.end + 1 {
+        text.push_str(&format!(
+            "[showing lines {}-{last} of the symbol's {}; fs_read with offset={} and \
+             limit={} reads on]\n",
+            at.first + 1,
+            at.span(),
+            last + 1,
+            at.sym.end + 1 - last
+        ));
+    }
+    // Its span is whole lines, as code_replace replaces them: one shared with other
+    // code is said, since a replace refuses it.
+    let shared = symbol::shared_line(&at.lines, &at.sym, &path);
+    if let Some(n) = shared {
+        text.push_str(&format!(
+            "[line {} holds other code too: code_replace refuses `{name}`; fs_edit \
+             changes it]\n",
+            n + 1
+        ));
+    }
+    let meta = json!({
+        "path": path, "symbol": name, "kind": at.sym.kind.name(),
+        "from": at.first + 1, "to": at.sym.end + 1, "hash": hash,
+        "lines_total": at.lines.len(), "server": live.server(), "root": live.root(),
+        "shared_line": shared.map(|n| n + 1),
+    });
+    ToolOutput { text, meta }
 }
 
 /// `lsp.definition`'s answer: each definition (at most ten) with its enclosing symbol's body,
