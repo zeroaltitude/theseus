@@ -295,6 +295,26 @@ impl Ran {
             other => Ran::Other(other),
         }
     }
+
+    /// A run's end, read from its exit code and the last lines of its output. Cargo exits 101
+    /// when a compiler it started was killed (a stop, the machine out of memory), the same code
+    /// as a build its code broke: a kill with no compiler error in sight is a run cut short, not
+    /// a broken build, so it answers nothing either way.
+    pub fn of_run(code: Option<i32>, tail: &str) -> Ran {
+        match Ran::of(code) {
+            Ran::BuildFailed if compiler_killed(tail) => Ran::Other(None),
+            ran => ran,
+        }
+    }
+}
+
+/// Whether a failed build's tail shows a compiler killed by a signal and no compile error.
+fn compiler_killed(tail: &str) -> bool {
+    let killed = tail
+        .lines()
+        .any(|l| l.contains("didn't exit successfully") && l.contains("(signal: "));
+    let errored = tail.lines().any(|l| l.contains("error["));
+    killed && !errored
 }
 
 /// Whether an inherited variable stays out of the child's environment: Theseus's own, and nextest's
@@ -362,7 +382,7 @@ impl Tests for Cargo {
         let text = String::from_utf8_lossy(&o.stderr);
         let lines: Vec<&str> = text.lines().collect();
         let tail = lines[lines.len().saturating_sub(20)..].join("\n");
-        Ok((Ran::of(o.status.code()), tail))
+        Ok((Ran::of_run(o.status.code(), &tail), tail))
     }
 }
 
@@ -409,10 +429,8 @@ pub(super) fn on_the_machine(
     )?;
     let text = std::fs::read_to_string(&log).unwrap_or_default();
     let lines: Vec<&str> = text.lines().collect();
-    Ok((
-        Ran::of(code),
-        lines[lines.len().saturating_sub(20)..].join("\n"),
-    ))
+    let tail = lines[lines.len().saturating_sub(20)..].join("\n");
+    Ok((Ran::of_run(code, &tail), tail))
 }
 
 /// The longest a planted revert's test run may take before it is stopped.
