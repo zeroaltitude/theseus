@@ -45,7 +45,7 @@ impl Client {
     /// One request, `ask` given the time left of the request timeout: asked
     /// again after a "content modified" answer, as the module says, every
     /// try and wait inside that one limit. A try that runs out of it is the
-    /// request's timeout, after the whole limit.
+    /// request's timeout, said as after the whole limit.
     async fn asked_again<F, Fut>(&self, method: &str, mut ask: F) -> Result<Value, Error>
     where
         F: FnMut(Duration) -> Fut,
@@ -68,7 +68,7 @@ impl Client {
                     retried += 1;
                     tokio::time::sleep(MODIFIED_BACKOFF * retried).await;
                 }
-                Err(Error::Timeout { .. }) if retried > 0 => {
+                Err(Error::Timeout { .. }) => {
                     return Err(Error::Timeout {
                         method: method.into(),
                         after: limit,
