@@ -97,9 +97,10 @@ pub struct Config {
     /// A rename's edits land one column right of each use, as a server
     /// whose view of a file is behind the disk's would send them.
     pub rename_skew: bool,
-    /// The first this many definition, references and hover requests are
-    /// answered "content modified" (-32801), as rust-analyzer does while it
-    /// takes in a change; the next are answered.
+    /// The first this many definition, references, hover, document and
+    /// workspace symbol requests are answered "content modified" (-32801),
+    /// as rust-analyzer does while it takes in a change; the next are
+    /// answered.
     pub content_modified: u32,
 }
 
@@ -351,7 +352,11 @@ impl Fake {
         };
         if matches!(
             method,
-            "textDocument/definition" | "textDocument/references" | "textDocument/hover"
+            "textDocument/definition"
+                | "textDocument/references"
+                | "textDocument/hover"
+                | "textDocument/documentSymbol"
+                | "workspace/symbol"
         ) {
             let mut st = self.lock();
             if st.modified < self.cfg.content_modified {

@@ -7,7 +7,15 @@
 //! open document with the disk first (`docs.rs`), then asks within the
 //! default timeout. A request the server did not declare is refused before
 //! it is sent ([`Error::NotOffered`]).
+//!
+//! A request answered "content modified" (-32801, which rust-analyzer says
+//! while it takes in a change, as three code tools in one step on a server
+//! just started meet) is asked again, as the protocol says to: up to
+//! [`MODIFIED_RETRIES`] times, waiting 100, 200, 300 then 400 ms, all inside
+//! the request's own time limit; a wait the time left would not cover is not
+//! made, and the server's error is given (issue 140).
 
+use std::future::Future;
 use std::path::Path;
 use std::time::Duration;
 
@@ -34,6 +42,43 @@ impl Client {
         }
     }
 
+    /// One request, `ask` given the time left of the request timeout: asked
+    /// again after a "content modified" answer, as the module says, every
+    /// try and wait inside that one limit. A try that runs out of it is the
+    /// request's timeout, after the whole limit.
+    async fn asked_again<F, Fut>(&self, method: &str, mut ask: F) -> Result<Value, Error>
+    where
+        F: FnMut(Duration) -> Fut,
+        Fut: Future<Output = Result<Value, Error>>,
+    {
+        let limit = self.shared().opts.request_timeout;
+        let deadline = tokio::time::Instant::now() + limit;
+        let left = || deadline.saturating_duration_since(tokio::time::Instant::now());
+        let mut retried = 0;
+        loop {
+            match ask(left()).await {
+                // The document changed under the request (rust-analyzer
+                // answers so while it reloads): the protocol says to ask
+                // again, after the server has taken the change in.
+                Err(Error::Rpc { code: c, .. })
+                    if c == code::CONTENT_MODIFIED
+                        && retried < MODIFIED_RETRIES
+                        && left() > MODIFIED_BACKOFF * (retried + 1) =>
+                {
+                    retried += 1;
+                    tokio::time::sleep(MODIFIED_BACKOFF * retried).await;
+                }
+                Err(Error::Timeout { .. }) if retried > 0 => {
+                    return Err(Error::Timeout {
+                        method: method.into(),
+                        after: limit,
+                    })
+                }
+                answer => return answer,
+            }
+        }
+    }
+
     async fn at(
         &self,
         method: &str,
@@ -41,27 +86,16 @@ impl Client {
         pos: Position,
         extra: Value,
     ) -> Result<Value, Error> {
-        let mut retried = 0;
-        loop {
+        let extra = &extra;
+        self.asked_again(method, move |left| async move {
             let uri = self.prepare(path).await?;
             let mut params = json!({ "textDocument": { "uri": uri }, "position": pos });
             if let (Value::Object(p), Value::Object(e)) = (&mut params, extra.clone()) {
                 p.extend(e);
             }
-            let t = self.shared().opts.request_timeout;
-            match self.request_within(method, params, t).await {
-                // The document changed under the request (rust-analyzer
-                // answers so while it reloads): the protocol says to ask
-                // again, after the server has taken the change in.
-                Err(Error::Rpc { code: c, .. })
-                    if c == code::CONTENT_MODIFIED && retried < MODIFIED_RETRIES =>
-                {
-                    retried += 1;
-                    tokio::time::sleep(MODIFIED_BACKOFF * retried).await;
-                }
-                answer => return answer,
-            }
-        }
+            self.request_within(method, params, left).await
+        })
+        .await
     }
 
     /// Where the symbol at `pos` is defined.
@@ -104,14 +138,13 @@ impl Client {
     /// The document's symbols, in the shape the server gives.
     pub async fn document_symbols(&self, path: &Path) -> Result<DocumentSymbols, Error> {
         self.offered("documentSymbolProvider", "document symbols")?;
-        let uri = self.prepare(path).await?;
-        let t = self.shared().opts.request_timeout;
+        let method = "textDocument/documentSymbol";
         let v = self
-            .request_within(
-                "textDocument/documentSymbol",
-                json!({ "textDocument": { "uri": uri } }),
-                t,
-            )
+            .asked_again(method, move |left| async move {
+                let uri = self.prepare(path).await?;
+                let params = json!({ "textDocument": { "uri": uri } });
+                self.request_within(method, params, left).await
+            })
             .await?;
         DocumentSymbols::from_value(v)
             .map_err(|e| Error::Protocol(format!("unreadable document symbols: {e}")))
@@ -121,8 +154,13 @@ impl Client {
     /// skipped.
     pub async fn workspace_symbols(&self, query: &str) -> Result<Vec<SymbolInformation>, Error> {
         self.offered("workspaceSymbolProvider", "workspace symbols")?;
+        let method = "workspace/symbol";
         let v = self
-            .request("workspace/symbol", json!({ "query": query }))
+            .asked_again(method, move |left| async move {
+                self.sync_disk().await?;
+                let params = json!({ "query": query });
+                self.request_within(method, params, left).await
+            })
             .await?;
         let Value::Array(items) = v else {
             return Ok(Vec::new());
@@ -222,9 +260,11 @@ impl Client {
             true => ("callHierarchy/incomingCalls", "from"),
             false => ("callHierarchy/outgoingCalls", "to"),
         };
-        let t = self.shared().opts.request_timeout;
         let v = self
-            .request_within(method, json!({ "item": item }), t)
+            .asked_again(method, move |left| async move {
+                self.request_within(method, json!({ "item": item }), left)
+                    .await
+            })
             .await?;
         let Value::Array(items) = v else {
             return Ok(Vec::new());
