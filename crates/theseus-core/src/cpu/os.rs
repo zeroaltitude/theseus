@@ -36,6 +36,23 @@ impl Os {
         }
     }
 
+    /// What a request's block 3 carries: this machine's. In this crate's own
+    /// test build it is one fixed machine's, so the block is the same bytes
+    /// wherever the tests run: the pinned token counts count them, and an
+    /// architecture's name is not one width (`aarch64` is a byte longer than
+    /// `x86_64`), so a count measured on one machine read a token off on the
+    /// other whenever that byte crossed a token's edge.
+    pub fn of_block() -> Self {
+        if cfg!(test) {
+            Self {
+                name: "linux",
+                arch: "aarch64",
+            }
+        } else {
+            Self::of_machine()
+        }
+    }
+
     /// The fact as the model reads it, one line beside the CPU fact.
     pub fn fact(&self) -> String {
         format!("OS: {} ({}).", self.name, self.arch)
@@ -58,6 +75,14 @@ mod tests {
         assert!(fact.starts_with("OS: "), "{fact}");
         assert!(fact.ends_with(").") && fact.contains(" ("), "{fact}");
         assert_eq!(Os::of_machine().fact(), fact, "the same every time");
+    }
+
+    /// A test build's block reads one fixed machine, whatever machine runs
+    /// it, and the machine's own fact is still read apart from it.
+    #[test]
+    fn a_test_builds_block_is_one_fixed_machines() {
+        assert_eq!(Os::of_block().fact(), "OS: linux (aarch64).");
+        assert_eq!(Os::of_machine().arch, std::env::consts::ARCH);
     }
 
     /// A worked example, so a reader of the test knows the shape without
