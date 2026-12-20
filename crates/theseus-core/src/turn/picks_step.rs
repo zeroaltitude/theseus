@@ -45,6 +45,9 @@ pub(super) struct Picked {
     applied: bool,
     /// The harness's `tools_find` call and result are written (once a turn).
     pub(super) written: bool,
+    /// The `code` tools joined this turn at a later loop, after a call made the place a coding place (issue 142,
+    /// `defer_step::defer_coded`): their pair is written (once a turn).
+    pub(super) coded: bool,
 }
 
 impl TurnRunner {
@@ -213,12 +216,46 @@ impl TurnRunner {
             ),
         };
         t.route.picks.written = true;
+        Self::loads_pair(t, ("picks", 0), &new, content, by)
+    }
+
+    /// With the provider's tool search, the harness's own `tools_find` call naming `coding` and its result, written
+    /// after a loop's results and before the next request of the turn that made the place a coding place (issue
+    /// 142, `defer_step::defer_coded`), at loop `at`; once a turn. The render carries the result as the
+    /// `tool_reference`s alone (its meta's `loads`), which surface them.
+    pub(super) fn coding_written(
+        t: &mut Turn<'_>,
+        mechanism: Mechanism,
+        coding: &[String],
+        at: u32,
+    ) -> anyhow::Result<()> {
+        if mechanism != Mechanism::Search || coding.is_empty() || t.route.picks.coded {
+            return Ok(());
+        }
+        let content = format!(
+            "Loaded for coding work (the harness's rule): {}. Call them as any other tool.",
+            coding.join(", ")
+        );
+        Self::loads_pair(t, ("coding", at), coding, content, "coding")?;
+        t.route.picks.coded = true;
+        Ok(())
+    }
+
+    /// The harness's `tools_find` call naming `new` and its result, `content` with meta `loads` and `by`, at loop
+    /// `at` of the turn, its id `toolu_{what}_{turn}`.
+    fn loads_pair(
+        t: &Turn<'_>,
+        (what, at): (&str, u32),
+        new: &[String],
+        content: String,
+        by: &str,
+    ) -> anyhow::Result<()> {
         let (sid, turn) = (t.tc.session_id, t.tc.turn_id);
-        let id = format!("toolu_picks_{}", turn.trim_start_matches("turn_"));
+        let id = format!("toolu_{what}_{}", turn.trim_start_matches("turn_"));
         let call = Node::assistant(
             sid,
             turn,
-            0,
+            at,
             Body::AssistantMessage {
                 blocks: vec![
                     json!({"type": "tool_use", "id": id, "name": FIND, "input": {"names": new}}),
@@ -239,7 +276,7 @@ impl TurnRunner {
         let result = Node::tool_result(
             sid,
             Some(turn),
-            Some(0),
+            Some(at),
             Body::ToolResult {
                 tool_use_id: id,
                 tool: crate::tools_defer::find::TOOL.into(),

@@ -1,7 +1,7 @@
 //! The `code` family in coding places (build 263, `lsp::coding`; issue 142), through the whole core: a session
 //! that has edited code or built has the language servers' tools loaded in full, tool by tool as a pick of Jev's is
-//! (issue 137's path: appended without the provider's tool search, surfaced by reference with it), from its next
-//! turn on, the same bytes every turn after; a self build from its first request; a fresh session, and so every
+//! (issue 137's path: appended without the provider's tool search, surfaced by reference with it), from the next
+//! request of the turn that made it one (the loop after the edit's results), the same bytes every turn after; a self build from its first request; a fresh session, and so every
 //! first request, is offered what it was; a shared place never; and the place's ceiling and the profile's allowlist
 //! decide what is offered at all, first. (With the deferral off the family is listed in brief, as build 263 had it.)
 
@@ -125,8 +125,10 @@ fn loaded(req: &ProviderRequest, name: &str, search: bool) -> bool {
 }
 
 /// An edit of a `.rs` file makes the place a coding place (the name is build 263's, when the family was listed in
-/// brief): the edit's own turn is offered what it was (its spec is fixed for all its loops), the next turn loads
-/// every `code` tool in full (issue 142), by either mechanism, its description whole and its schema with its prose;
+/// brief): the edit's own turn loads the `code` tools from its next request, the one after the edit's results
+/// (issue 142, "from the first edit of a code file"; until review r1 this asserted they were not in the edit's own
+/// turn, whose spec was fixed for all its loops), and the next turn has every `code` tool in full, by either
+/// mechanism, its description whole and its schema with its prose;
 /// the tools note is a plain place's (the menu is byte-stable, nothing is listed in brief); and the turn after that
 /// sends the same tools, so the prompt cache holds.
 #[tokio::test]
@@ -141,8 +143,9 @@ async fn after_a_code_edit_the_next_turn_offers_the_code_family_in_brief() {
         let during = r.requests();
         assert_eq!(during.len(), 2, "the call, then its answer");
         assert!(
-            !sent(&during[1], "lsp_symbols"),
-            "not in the edit's own turn"
+            loaded(&during[1], "lsp_symbols", search),
+            "search {search}: in the edit's own turn, from the request after its results: {:?}",
+            offered(&during[1])
         );
         turn(&r.core, &sid, "hello").await;
         turn(&r.core, &sid, "and again").await;
@@ -375,4 +378,109 @@ async fn the_code_tools_load_once_and_the_rollback_keeps_the_brief_listing() {
         words(line) <= MAX_WORDS,
         "in brief with the deferral off: {line}"
     );
+}
+
+/// The `code` tools the turn's row says were loaded by `coding`.
+fn by_coding(row: &Value) -> Vec<String> {
+    let mut out: Vec<String> = row["loads"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|l| l["by"] == "coding")
+        .filter_map(|l| l["tool"].as_str().map(String::from))
+        .collect();
+    out.sort();
+    out
+}
+
+/// The harness's mid-turn `tools_find` pair for coding work in a request's messages: its call's and its result's
+/// mentions of the pair's id, and the result's content.
+fn coding_pair(req: &ProviderRequest) -> (usize, Vec<Value>) {
+    let messages = serde_json::to_value(&req.messages).unwrap();
+    let ids = messages.to_string().matches("toolu_coding_").count();
+    let content = messages
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|m| m["content"].as_array())
+        .flatten()
+        .find(|b| {
+            b["type"] == "tool_result"
+                && b["tool_use_id"]
+                    .as_str()
+                    .is_some_and(|i| i.starts_with("toolu_coding_"))
+        })
+        .and_then(|b| b["content"].as_array().cloned())
+        .unwrap_or_default();
+    (ids, content)
+}
+
+/// The edit's own turn, by `search`'s mechanism: the request right after the edit's results carries every `code`
+/// tool in full (none before the edit), each listed once; the turn's row says each was loaded by `coding`; with the
+/// provider's tool search they are surfaced by one harness `tools_find` pair whose result is the references alone
+/// (beside text it is a 400), and without it no pair is written; and the next turn loads nothing again (no row by
+/// `coding`, no second pair) and still has them all.
+async fn the_code_tools_join_the_edits_own_turn(search: bool) {
+    let r = rig(search, |_| {});
+    let sid = session(&r.core, None);
+    let path = r.root.join("src/main.rs");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    turn(&r.core, &sid, &format!("EDIT {}", path.display())).await;
+    let during = r.requests();
+    assert_eq!(during.len(), 2, "the call, then its answer");
+    let mut names = code_tools();
+    names.sort();
+    for name in &names {
+        assert!(
+            !loaded(&during[0], name, search),
+            "{name}: not before the edit"
+        );
+        assert!(
+            loaded(&during[1], name, search),
+            "search {search}: {name} in {:?}",
+            offered(&during[1])
+        );
+        let listed = during[1]
+            .tools
+            .iter()
+            .filter(|t| t["name"] == name.as_str());
+        assert_eq!(listed.count(), 1, "{name} listed once");
+    }
+    let used = rows(&r.core, "tools.used");
+    assert_eq!(by_coding(&used[0]), names, "{used:?}");
+    let (ids, content) = coding_pair(&during[1]);
+    match search {
+        true => {
+            assert_eq!(ids, 2, "one call and its result");
+            assert_eq!(content.len(), names.len(), "{content:?}");
+            assert!(
+                content.iter().all(|b| b["type"] == "tool_reference"),
+                "the references alone: {content:?}"
+            );
+        }
+        false => assert_eq!(ids, 0, "listed, not referenced"),
+    }
+    turn(&r.core, &sid, "hello").await;
+    let next = &r.requests()[2];
+    for name in &names {
+        assert!(loaded(next, name, search), "search {search}: {name}");
+        let listed = next.tools.iter().filter(|t| t["name"] == name.as_str());
+        assert_eq!(listed.count(), 1, "{name} listed once");
+    }
+    assert_eq!(coding_pair(next).0, ids, "no second pair");
+    let used = rows(&r.core, "tools.used");
+    assert!(by_coding(&used[1]).is_empty(), "loaded once: {used:?}");
+}
+
+/// Without the provider's tool search the `code` tools are appended at the edit's turn's next request (issue 142).
+#[tokio::test]
+async fn the_code_tools_join_the_edits_own_turn_appended_without_tool_search() {
+    the_code_tools_join_the_edits_own_turn(false).await;
+}
+
+/// With the provider's tool search the `code` tools are surfaced by the harness's `tools_find` pair, written after
+/// the edit's results and before the turn's next request (issue 142).
+#[tokio::test]
+async fn the_code_tools_join_the_edits_own_turn_by_reference_with_tool_search() {
+    the_code_tools_join_the_edits_own_turn(true).await;
 }

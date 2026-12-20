@@ -620,6 +620,52 @@ impl TurnRunner {
         d.added.extend(found);
     }
 
+    /// The `code` tools join at the next loop of the turn whose call made the place a coding place (issue 142: "from
+    /// the first edit of a code file or the first build or test run"), as the families a `tools_find` of the last
+    /// loop asked for join (`defer_found`): listed after the rest without the provider's tool search; with it,
+    /// surfaced by the harness's `tools_find` pair naming them, written after the loop's results and before the next
+    /// request, once (`picks_written`'s, at this loop). The turn's row says each was loaded by `coding`.
+    ///
+    /// Only where the place rule makes a coding place now (a private place, `ceiling.rs`'s `view_of`). A turn that
+    /// began as one, or a self build, loaded them at its start (`loads_in`); the next turn's spec carries them from
+    /// the session's loads, so nothing loads twice.
+    pub(super) fn defer_coded(&self, t: &mut Turn<'_>, spec: &mut RequestSpec) {
+        let sid = t.tc.session_id;
+        if t.tc.coding
+            || t.self_authored
+            || spec.defer.as_ref().is_none_or(|d| d.resolved)
+            || !self.tools.defer.coding(sid)
+        {
+            return;
+        }
+        let deferrable = self.tools.terse().deferrable(&spec.tools);
+        let Some(d) = spec.defer.as_mut() else {
+            return;
+        };
+        let new: Vec<String> = coding_loads(&deferrable, &d.loaded)
+            .into_iter()
+            .filter(|w| !d.loads.has(w))
+            .collect();
+        if new.is_empty() || !self.view_of(sid).coding {
+            return;
+        }
+        let at = t.loops;
+        if let Err(e) = Self::coding_written(t, d.mechanism, &new, at) {
+            tracing::warn!(error = %format!("{e:#}"), "tools.v1: the code tools' tools_find pair was not written; they stay in the menu");
+            return;
+        }
+        for w in &new {
+            match d.mechanism {
+                Mechanism::Find => d.loads.appended.push(w.clone()),
+                Mechanism::Search => d.loads.referenced.push(w.clone()),
+            }
+            if !d.loads.coding.contains(w) {
+                d.loads.coding.push(w.clone());
+            }
+        }
+        self.tools.defer.coding_loaded(sid, &new);
+    }
+
     /// What the loop's compile sent: the families it loaded and the tools it
     /// hides, which `tools_find` and the answer to a miss read.
     pub(super) fn defer_noted(&self, t: &Turn<'_>, spec: &RequestSpec, compiled: &Compiled) {

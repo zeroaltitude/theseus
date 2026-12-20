@@ -86,6 +86,14 @@ particular tool.
   cap (256 conversations) forgets it, and the next edit or build sets it again. With `[tools.defer]` off nothing is
   deferred and nothing is recorded, so nothing changes.
 
+  Since issue 142, with `[tools.defer]` on, the family is no longer listed in brief: its tools load in full, tool by
+  tool, as a pick of Jev's does (`turn::defer_step::coding_loads`), and a self build loads them from its first
+  request. They join at the next request of the very turn whose call made the place a coding place, not at the next
+  turn (`turn::defer_step`'s `defer_coded`, as a `tools_find` of the last loop joins): appended without the provider's
+  tool search, and with it surfaced by the harness's own `tools_find` pair, written once after that loop's results,
+  its result the `tool_reference`s alone. The turn's `tools.used` row says each was loaded `by: coding`, and the turns
+  after carry them from the session's loads, so nothing loads twice.
+
 ## Item 2: confinement
 
 Every server the board starts, with no setting, is born (`lsp/confine.rs`):

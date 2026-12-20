@@ -1969,6 +1969,8 @@ impl TurnRunner {
                     return Ok(Next::Fail(f));
                 }
                 self.defer_found(t, &mut spec);
+                // A call of the last loop made the place a coding place: the code tools join now (issue 142).
+                self.defer_coded(t, &mut spec);
             }
             Self::clock_line(t)?;
             Self::helper_note(t)?;
