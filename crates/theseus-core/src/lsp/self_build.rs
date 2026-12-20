@@ -21,6 +21,13 @@
 //!   when the task starts work. The start is judged as the builder's own `proc.run` of the
 //!   server's command would be (the policy, the self session's fail-open, its L1 in its own
 //!   tree); one that would ask is not made, since no one is there to answer.
+//! - **Light** (`[lsp] self_light`, on): there rust-analyzer runs with proc macros, build
+//!   scripts and its check after a save off ([`light`]): on this repository it is ready in about
+//!   9 s against 70, holds about 7 GB against 9, and its own `cargo check` (16-19 GB with the
+//!   server) never runs; an edit's errors come from its own analysis in under a second (build
+//!   266's measurement). What it cannot see (items a derive or an attribute makes, a build
+//!   script's output) the builder's own build and the pre-gate check still catch. Other servers
+//!   are unchanged.
 //! - **When not**: `[lsp] self_builds = false`, no confinement to be had (no cgroup on the
 //!   machine; a daemon that cannot start L1), a start that would ask. Nothing starts, and the
 //!   edit's `meta.lsp` says `not_started = "self tree"` and `why`; a `code.*` call is refused with
@@ -136,6 +143,50 @@ impl Board {
             }
         }
         (placed, why)
+    }
+}
+
+impl Board {
+    /// The client's options for a start on `root`: the spec's, and for a self tree's
+    /// rust-analyzer under `[lsp] self_light`, [`light`].
+    pub(super) fn options_for(
+        &self,
+        spec: &Spec,
+        root: &Path,
+        self_tree: bool,
+    ) -> theseus_lsp::Options {
+        let mut o = spec.options(root, self.timeout, self.cold);
+        if self_tree && self.self_light && spec.name == "rust-analyzer" {
+            light(&mut o);
+        }
+        o
+    }
+}
+
+/// rust-analyzer's light settings, in `initialize`'s options and in its `workspace/configuration`
+/// answers (which replace them): no proc macros (and no diagnostic for a macro left unexpanded
+/// for that), no build scripts, no check after a save; and the client waits for no check.
+pub fn light(o: &mut theseus_lsp::Options) {
+    let off = json!({
+        "procMacro": { "enable": false },
+        "cargo": { "buildScripts": { "enable": false } },
+        "checkOnSave": false,
+        "diagnostics": { "disabled": ["unresolved-proc-macro"] },
+    });
+    merge(&mut o.initialization_options, &off);
+    merge(&mut o.settings, &json!({ "rust-analyzer": off }));
+    o.check_token = None;
+}
+
+/// `over` merged into `into`, object by object; anything else in `over` replaces.
+fn merge(into: &mut Value, over: &Value) {
+    match (into, over) {
+        (Value::Object(a), Value::Object(b)) => {
+            for (k, v) in b {
+                merge(a.entry(k.clone()).or_insert(Value::Null), v);
+            }
+        }
+        (into, over) => *into = over.clone(),
     }
 }
 
@@ -298,4 +349,45 @@ pub(super) fn spawn_placed(
     said["class"] = json!("l0");
     said["self_tree"] = json!(true);
     Ok((s, said))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A self tree's rust-analyzer starts light under `self_light`, keeping its preset's (and the
+    /// operator's) other settings; a start outside a self tree, another server, or
+    /// `self_light = false` is unchanged.
+    #[test]
+    fn a_self_trees_rust_analyzer_starts_light_and_nothing_else_does() {
+        let d = tempfile::tempdir().unwrap();
+        let mut cfg = crate::Config::example();
+        cfg.lsp = toml::from_str("enabled = true\n").unwrap();
+        let board = Board::new(&cfg.lsp, vec![], vec![], d.path());
+        let spec = |name: &str| board.specs.iter().find(|s| s.name == name).unwrap().clone();
+        let ra = spec("rust-analyzer");
+        let root = Path::new("/t");
+        let o = board.options_for(&ra, root, true);
+        for v in [&o.initialization_options, &o.settings["rust-analyzer"]] {
+            assert_eq!(v["procMacro"]["enable"], false, "{v}");
+            assert_eq!(v["cargo"]["buildScripts"]["enable"], false, "{v}");
+            assert_eq!(v["checkOnSave"], false, "{v}");
+            assert_eq!(
+                v["cargo"]["targetDir"], true,
+                "the preset's own is kept: {v}"
+            );
+        }
+        assert_eq!(o.check_token, None, "no check to wait for");
+        let full = board.options_for(&ra, root, false);
+        assert!(full.initialization_options["procMacro"].is_null());
+        assert!(full.check_token.is_some());
+        let ty = board.options_for(&spec("ty"), root, true);
+        assert_eq!(
+            ty.settings,
+            spec("ty").options(root, board.timeout, board.cold).settings
+        );
+        cfg.lsp = toml::from_str("enabled = true\nself_light = false\n").unwrap();
+        let all_on = Board::new(&cfg.lsp, vec![], vec![], d.path());
+        assert!(all_on.options_for(&ra, root, true).check_token.is_some());
+    }
 }

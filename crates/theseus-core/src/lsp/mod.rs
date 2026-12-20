@@ -469,6 +469,9 @@ pub struct Board {
     /// `[lsp] self_builds`: a self task's tree gets its server, in the builder's confinement
     /// (`self_build`).
     self_builds: bool,
+    /// `[lsp] self_light`: there rust-analyzer runs without proc macros, build scripts or its
+    /// check after a save (`self_build::light`).
+    self_light: bool,
     /// `[lsp] min_available_mb`: the machine's floor (`guard`); 0, no guard.
     min_available_mb: u64,
     /// The machine's available memory, as the guard reads it, and how often it looks.
@@ -557,6 +560,7 @@ impl Board {
             memory_bytes: cfg.memory_mb << 20,
             min_available_mb: cfg.min_available_mb,
             self_builds: cfg.self_builds,
+            self_light: cfg.self_light,
             meminfo: Mutex::new((guard::host(), guard::LOOK)),
             watching: AtomicBool::new(false),
             notes: Mutex::default(),
@@ -830,7 +834,7 @@ impl Board {
             log: &log,
             confined: &confined,
         });
-        let opts = spec.options(&root, self.timeout, self.cold);
+        let opts = self.options_for(spec, &root, placed.is_some());
         let (client, events) = match theseus_lsp::Client::start(s.server, opts).await {
             Ok(c) => c,
             Err(e) => {

@@ -73,6 +73,13 @@ pub struct LspConfig {
     /// no server starts there, and an edit's result says why.
     #[serde(default = "yes")]
     pub self_builds: bool,
+    /// In a self task's tree, rust-analyzer runs with proc macros, build
+    /// scripts and its check after a save off: ready in seconds, about 7 GB on
+    /// this repository against 9 and its checks' 16-19 (build 266's
+    /// measurement); the builder's own build and the pre-gate check catch what
+    /// it misses. Other servers are unchanged.
+    #[serde(default = "yes")]
+    pub self_light: bool,
     /// Roots a server is started for after the daemon serves, each through
     /// the gate and confinement any start has: none by default.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -194,6 +201,7 @@ impl Default for LspConfig {
             memory_mb: default_memory_mb(),
             min_available_mb: default_min_available_mb(),
             self_builds: true,
+            self_light: true,
             warm: Vec::new(),
             edit_diagnostics: true,
             edit_wait_ms: default_edit_wait_ms(),
@@ -418,6 +426,17 @@ mod tests {
             .lsp;
         assert!(!off.self_builds);
         off.validate().unwrap();
+    }
+
+    /// A self tree's rust-analyzer is light by default (issue 142), and `self_light = false`
+    /// runs it with everything on.
+    #[test]
+    fn a_self_trees_server_is_light_unless_self_light_is_off() {
+        assert!(crate::Config::example().lsp.self_light);
+        let off = parse("[lsp]\nenabled = true\nself_light = false\n")
+            .unwrap()
+            .lsp;
+        assert!(!off.self_light);
     }
 
     /// Light and heavy servers (issue 140): rust-analyzer and the operator's own heavy, under
