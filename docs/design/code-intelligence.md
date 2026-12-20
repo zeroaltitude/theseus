@@ -112,12 +112,11 @@ memory cap needs the daemon in a leaf of its own unit, which theseus-gyin's desi
 The server's **environment** is the job environment (`[tools] proc_env`, whose secret-like names are refused), and
 nothing else.
 
-**A self task's own tree still starts no server** (`edits::in_tree`, theseus-kq4z4). There a builder's commands run in
-L1 (their own namespaces, seccomp, overlays, no network) or watched under the mask, and the tree's code is the model's;
-a server with the mask and a cgroup is L0, less than L1. Building the L1 view for servers is not this build's.
-`code.read` and `code.replace` keep the same rule (`lsp/self_tree.rs`): in the calling self session's own tree they use
-a server already up for the root, and start none cold; the call is refused with a sentence naming `fs_read` and
-`fs_edit`. The `lsp.*` tools keep their exception (a start judged at `proc.run`'s posture).
+**A self task's own tree starts no server under this confinement** (`edits::in_tree`, theseus-kq4z4). There a
+builder's commands run in L1 (their own namespaces, seccomp, overlays, no network) or watched under the mask, and the
+tree's code is the model's; a server with the mask and a cgroup is L0, less than L1. Since build 266 the tree's server
+starts inside the builder's own confinement instead: see "Self builds" below. `code.read` and `code.replace` keep the
+same rule (`lsp/self_tree.rs`). The `lsp.*` tools keep their exception (a start judged at `proc.run`'s posture).
 
 **Measured** (rust-analyzer 1.98.1; `initialize` is milliseconds everywhere):
 
@@ -399,6 +398,71 @@ smaller, following types), because that sentence is what the menu's gloss and Je
 self builder's rules (`rsi/backlog/brief.rs`, rule 7) name `lsp_references`, `code_read` and `lsp_rename_plan` then
 `lsp_rename`.
 
+## Self builds: a server inside the builder's confinement, and memory first (issue 142, build 266)
+
+Until build 266 an edit in a self task's own tree started no server, so 25 of 26 self-build edits came back with no
+errors. Now the tree's server starts **inside the builder's own confinement, never looser** (`lsp/self_build.rs`):
+
+- **Where.** Exactly where the builder's own `proc.run` of the server's command would run, by the one path the pre-gate
+  check takes (`rsi::precheck::place`, after `precheck::job_env`): the class `[sandbox]` gives that argv in the
+  builder's session, then the build folder, registries and package caches (`Sandbox::for_builder`).
+  - **L1** (the class says L1): the builder's view (the tree read-only under overlays, the build folder its one
+    read-write directory, the registries its only network, the floor and the daemon's socket hidden), through the
+    daemon's own binary in its `mcp-sandbox` role (`self_build::spawn_l1`; the role's init holds the server, a stop's
+    SIGTERM to its group stops it, the daemon's death ends it). The role's spec now carries the view's `rw` binds
+    (`theseus_kernel::mcp_l1::spec`); an MCP server's view is a job's, whose `rw` is always empty.
+  - **The machine** (the class says L0): the light mask for the job's environment, the operator's umask, and a cgroup
+    of its own under the daemon's, which it never starts without (`Confine::cgroup_required`), as the pre-gate check
+    never runs without one.
+  - Either way: the job's environment (the job base, the session's variable, the build folder's `CARGO_TARGET_DIR` and
+    `TMPDIR`, the caches' homes), and `[lsp] memory_mb` as RLIMIT_DATA on top (the role, its init and the server
+    inherit it in L1).
+- **Judged** as that `proc.run` is: the policy at `proc.run`'s posture for the server's argv, then the self session's
+  fail-open and its L1 in its own tree (`rsi::own_tree`). A start that would still ask, or meets the floor, is not
+  made: no one is there to answer.
+- **When.** When the task starts work (`backlog_run` calls `Core::lsp_self_warm`: in the background, so its first edit
+  is not cold), at its first edit of a file the server serves (`fs.edit`, `fs.patch`, `fs.write`, `code.replace`), and
+  at a `code.*` call.
+- **When not**, and said: `[lsp] self_builds = false`; no confinement to be had (no cgroup of its own on the machine, a
+  daemon that cannot start L1); a start that would ask. The edit's `meta.lsp` is `{"not_started": "self tree", "why":
+  ["rust-analyzer on <root>: <why>"]}`; a `code.*` call is refused with the reason; a start at the task's start that
+  cannot be made is `lsp.failed`, its why beginning `self tree:`. Health's `confinement` line for such a server says
+  "in the builder's L1 view" or the mask, and "a self task's tree, confined as its builder's commands are".
+- **Light** (`[lsp] self_light`, on): in a self tree rust-analyzer runs with `procMacro.enable`,
+  `cargo.buildScripts.enable` and `checkOnSave` off (in `initialize` and in its `workspace/configuration` answers), the
+  `unresolved-proc-macro` diagnostic off, and the client waits for no check after a save. Other servers are
+  unchanged.
+- **Not beside its own compile** (`[lsp] self_during_compile`, off): before the same task's build or test `proc.run`
+  (`build_hold::is_build` or `coding::build_command`, at `hold_for_memory`), and before its pre-gate check and gate
+  (`rsi::pr::attempt`), the servers up in its tree stop: `lsp.stopped`, why `compile`, `said` "rust-analyzer on
+  <root> was stopped while this task's build runs ([lsp] self_during_compile = false); its next edit starts it again".
+
+**Memory, for every server** (`lsp/guard.rs`):
+
+- `[lsp] min_available_mb` (4096; 0 turns it off): while any server is up, `MemAvailable` from `/proc/meminfo` every
+  3 s. Under the floor the largest server (by the resident memory of its process and every process below it) is
+  stopped, one per look: `lsp.stopped`, why `memory`, `said` "rust-analyzer on <root> was stopped: the machine had N MB
+  available, under [lsp] min_available_mb = M"; the next result of an edit or a code tool on that root carries the same
+  line once (`meta.stopped`). No heavy server starts under the floor: "... was not started: the machine had N MB
+  available, under [lsp] min_available_mb = M".
+- `[lsp] memory_mb` (12288, was 16384): a server that ends with Rust's "memory allocation of N bytes failed" at its
+  log's tail reached it: its `lsp.failed` why and the next result on its root say "rust-analyzer on <root> was stopped:
+  it reached its memory cap, [lsp] memory_mb = N", not a bare crash.
+
+**Measured** on the M1 Max, rust-analyzer 1.98.1 on this workspace (build 266, `meas/ra-266.md` in the build's
+report), three tries:
+
+| Config | Ready | Server at rest (RSS + swap) | Peak, server and its processes | VmData peak | Edit to its error, p50 |
+|---|---|---|---|---|---|
+| All on (the daemon's preset), empty target | 70 s | 8.6-8.8 GB | 16-19.6 GB (its `cargo check`) | 9.04-9.11 GB | 7-10 s (rustc) |
+| Proc macros and build scripts off | 9 s | 7.2-8.0 GB | 18 GB (check-on-save still on) | 8.2-8.5 GB | 0.86 s (its own analysis) |
+| All on, under RLIMIT_DATA 12288 | 69-105 s | 8.6-8.8 GB | 14-17 GB | 9.04-9.07 GB, no death | 8.6-8.8 s |
+
+A self build's own compile takes about 9 GB; the owner's machine has 23 GB, about 17 GB after the OS and the daemon.
+All on does not fit beside a compile, so the defaults are: light in self trees (check-on-save off too), stopped while
+the task compiles, the floor for every server, and a cap of 12288 (the lowest tested that survives, about a third over
+the 9.1 GB peak; 8192 died in build 263). `self_light = false` costs about 1.3 GB more and 70 s cold starts.
+
 ## Tests, by item
 
 All through `scripts/routine-test.sh` (gate isolation), the theseus-core ones on the M1 Max:
@@ -423,11 +487,20 @@ All through `scripts/routine-test.sh` (gate isolation), the theseus-core ones on
   call hierarchy to its depth, pages), `lsp::txn` (all written; a failure in the middle puts back what was replaced;
   an unwritable file in the middle writes nothing).
 - Item 7: `tests_lsp_nav::every_result_says_its_server_version_root_and_freshness`.
+- Self builds (issue 142): `rsi::tests_pr::own_tree_edits::self_server` (a real child through the self-tree path on
+  the machine cannot see the socket or the floor and has the build folder's environment and the cap; an edit comes
+  back with the new errors; no cgroup or `self_builds` off starts nothing and says why; `code.read`; a build of the
+  same task stops its server first, another task's does not; the start at the task's start), theseusd's
+  `lsp_self_l1` (a real child through the L1 role: the socket and the floor hidden, only the build folder writable,
+  the cap), `theseus_kernel::mcp_l1::tests::a_builders_read_write_folder_is_bound_and_a_jobs_view_binds_none`,
+  `lsp::self_build::tests` (light settings), `tests_lsp_guard` (the floor's stop and its line, no heavy start under
+  it, a floor of 0, the cap's line), `config::lsp::tests`.
 
 ## Left for later
 
 Not in this build, by the brief: code actions and `workspace/executeCommand` (a captured `applyEdit` into a plan, as
-the audit's §4.6 lays out); the L1 view for servers (which would let a server start in a self task's own tree); a
+the audit's §4.6 lays out); the L1 view for servers outside self trees (a self task's own tree has it since build
+266); a
 tree-sitter fallback (outline and edit by symbol with no server); a persistent index. Also left: a concurrent,
 failure-tolerant `lsp.diagnostics` with no path; workspace-symbol fan-out across servers; `typeDefinition`; the
 pre-gate check for the join's fix sessions; a per-tree `memory.max` (needs the daemon in a leaf cgroup).
