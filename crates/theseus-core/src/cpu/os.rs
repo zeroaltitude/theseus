@@ -15,7 +15,10 @@
 //! them fail on any machine but the one they were written on, every gate, for
 //! ever. The CPU fact already carries the machine's own numbers; this one
 //! carries what is true of every machine running this build. A distribution
-//! name can join it later behind a seam the tests pin.
+//! name can join it later behind a seam the tests pin. The architecture's
+//! name is the build's and not one width either, so this crate's own test
+//! build reads one fixed machine's ([`Os::of_block`]), and there the fact is
+//! the same bytes on every machine.
 
 /// The system a command runs on: what this build targets, which for a native
 /// daemon is what it runs on.

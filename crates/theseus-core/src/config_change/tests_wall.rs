@@ -378,20 +378,39 @@ async fn every_tool_is_the_owners_in_a_trusted_place_on_his_own_turn_and_no_one_
     drive_shard(4).await;
 }
 
-/// Every tool of the matrix lands in exactly one shard.
+/// The tools of shard `s`: every [`SHARDS`]th of the matrix, from its `s`th.
+fn shard(s: usize) -> Vec<(&'static str, Value)> {
+    matrix().into_iter().skip(s).step_by(SHARDS).collect()
+}
+
+/// Every tool of the matrix lands in exactly one shard, by its name, and every shard has the one
+/// test that drives it: a tool the dealing drops, a shard with no test (a raised [`SHARDS`], a
+/// test deleted) or a test of a shard that is not one fails here, where it would else be silent.
 #[test]
 fn the_shards_deal_every_tool_once() {
-    let all = matrix().len();
-    let dealt: usize = (0..SHARDS)
-        .map(|s| matrix().into_iter().skip(s).step_by(SHARDS).count())
-        .sum();
+    let mut all: Vec<&str> = matrix().into_iter().map(|(tool, _)| tool).collect();
+    let mut dealt: Vec<&str> = (0..SHARDS).flat_map(shard).map(|(tool, _)| tool).collect();
+    all.sort_unstable();
+    dealt.sort_unstable();
     assert_eq!(dealt, all);
-    assert!(all >= SHARDS);
+    assert!(all.len() >= SHARDS, "a shard with no tool");
+    // The shards this file's tests drive, read from its own lines, in the order they stand.
+    let driven: Vec<usize> = include_str!("tests_wall.rs")
+        .lines()
+        .filter_map(|l| {
+            l.trim()
+                .strip_prefix("drive_shard(")?
+                .strip_suffix(").await;")
+        })
+        .map(|n| n.parse().expect("a shard's number"))
+        .collect();
+    assert_eq!(driven, (0..SHARDS).collect::<Vec<_>>());
 }
 
 /// The tools of one shard, each through every place and caller.
-async fn drive_shard(shard: usize) {
-    let tools: Vec<_> = matrix().into_iter().skip(shard).step_by(SHARDS).collect();
+async fn drive_shard(s: usize) {
+    assert!(s < SHARDS, "shard {s} of {SHARDS}");
+    let tools = shard(s);
     for (tool, input) in &tools {
         let r = rig_for(tool);
         let own = Some(mark_of(OWNER, true));
