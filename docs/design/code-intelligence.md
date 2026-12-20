@@ -433,6 +433,16 @@ errors. Now the tree's server starts **inside the builder's own confinement, nev
   is not cold), at its first edit of a file the server serves (`fs.edit`, `fs.patch`, `fs.write`, `code.replace`), and
   at a `code.*` or `lsp.*` call (an `lsp.*` start is judged at `proc.run`'s posture at the gate as well). No server
   starts in a self session's own tree under the board's own L0 confinement any more.
+- **On the machine, as the builder's own `proc.run` there** (review r2, findings 1 and 2): the server is a run of the
+  loop's own (issue 99): its processes carry the watch's mark (`THESEUS_RUN_MARK`), the watch looks at it from before
+  its start until it has ended (a `self.run` row, kind `language server`), and the start's notice (a self session's
+  fail-open, a `notify` posture) is a `tool.notified` row, once per tree and server. Every stop of a server with a
+  cgroup of its own (the board's stops, its leader's death, the daemon's stop) kills what that cgroup holds, whatever
+  group or session it moved to, and removes it.
+- **Only its own server** (review r2, finding 3): a self session's edit, `code.*` and `lsp.*` in its tree reuse only a
+  server started in that tree's builder's confinement and stop any other first (`lsp.stopped`, why `self tree`); no
+  other session's start under the board's confinement is made for a root inside the self loop's directory, as `[lsp]
+  warm` refuses one there. A compile stop also waits for a start in flight in the tree and stops it.
 - **When not**, and said: `[lsp] self_builds = false`; no confinement to be had (no cgroup of its own on the machine, a
   daemon that cannot start L1); a start that would ask. The edit's `meta.lsp` is `{"not_started": "self tree", "why":
   ["rust-analyzer on <root>: <why>"]}`; a `code.*` call is refused with the reason; a start at the task's start that
@@ -500,7 +510,10 @@ All through `scripts/routine-test.sh` (gate isolation), the theseus-core ones on
 - Self builds (issue 142): `rsi::tests_pr::own_tree_edits::self_server` (a real child through the self-tree path on
   the machine cannot see the socket or the floor and has the build folder's environment and the cap; an edit comes
   back with the new errors; no cgroup or `self_builds` off starts nothing and says why; `code.read`; a build of the
-  same task stops its server first, another task's does not; the start at the task's start), theseusd's
+  same task stops its server first, another task's does not; the start at the task's start), `self_confined` (review
+  r2: a real child in a real delegated cgroup whose setsid grandchild is gone after each stop and its cgroup removed;
+  the mark, the watch's run from start to stop, the notice once; a non-self start refused and an unconfined server
+  not reused), theseusd's
   `lsp_self_l1` (a real child through the L1 role: the socket and the floor hidden, only the build folder writable,
   the cap), `theseus_kernel::mcp_l1::tests::a_builders_read_write_folder_is_bound_and_a_jobs_view_binds_none`,
   `lsp::self_build::tests` (light settings), `tests_lsp_guard` (the floor's stop and its line, no heavy start under

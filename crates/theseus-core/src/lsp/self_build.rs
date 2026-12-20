@@ -34,6 +34,18 @@
 //!   check and its gate, the servers up in its tree are stopped (`lsp.stopped`, why `compile`,
 //!   with the plain line), and its next edit starts one again (about 9 s, light). The measured
 //!   server (7-9 GB) beside a self build's compile (~9 GB) does not fit the owner's 23 GB.
+//! - **Watched and told, on the machine** (review r2, finding 2): as the builder's own `proc.run`
+//!   there, the server is a run of the loop's own (issue 99, `rsi::watch`): its processes carry
+//!   the run's mark, the watch looks at it from before its start until it has ended, and the
+//!   judgment's notice (a self session's fail-open, a `notify` posture) is posted at the start, a
+//!   `tool.notified` row, once per tree and server.
+//! - **Nothing left behind** (review r2, finding 1): every stop of a server with a cgroup of its
+//!   own (the board's, its leader's death, the daemon's) kills what the cgroup holds, whatever
+//!   group or session it moved to, and removes it (`confine`, `Spawned::end`).
+//! - **Only its own server** (review r2, finding 3): a self session's edit, `code.*` and `lsp.*` in
+//!   its tree reuse only a server started in its builder's confinement, and stop any other first;
+//!   no session's start under the board's own confinement is made inside the self loop's
+//!   directory (`Board::self_dir_refuses`, as `[lsp] warm` refuses one there).
 //! - **When not**: `[lsp] self_builds = false`, no confinement to be had (no cgroup on the
 //!   machine; a daemon that cannot start L1), a start that would ask. Nothing starts, and the
 //!   edit's `meta.lsp` says `not_started = "self tree"` and `why`; a `code.*` call is refused with

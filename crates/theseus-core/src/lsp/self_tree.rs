@@ -9,6 +9,9 @@
 //! The `lsp.*` tools take the same path (issue 142): their first start for a root is judged at
 //! `proc.run`'s posture at the gate (`lsp::gate`), and in the calling self session's own tree the
 //! server then starts only inside the builder's confinement, never under the board's L0 one.
+//! Any other session's start for a root inside the self loop's directory is refused (review r2,
+//! finding 3), and a server up there that was not started in the tree's builder's confinement
+//! does not serve the self session: it is stopped and the confined one started.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
