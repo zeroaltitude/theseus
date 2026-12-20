@@ -94,10 +94,11 @@ Every server the board starts, with no setting, is born (`lsp/confine.rs`):
   multiplexers' sockets, the doors). A mask that cannot be made (a daemon that runs as root) is a server that does not
   start;
 - with the **operator's umask**;
-- with a **memory cap per process**, `[lsp] memory_mb` (16384 by default; RLIMIT_DATA, its heap and private writable
-  mappings), which `cargo`, `rustc` and the proc-macro server it runs inherit. RLIMIT_DATA counts mappings, not
-  resident pages: rust-analyzer on this repository peaked at 8.6 GB of it (8.6 GB resident with its checks) and died
-  at 8192 ("memory allocation ... failed"), so the default is about twice its need;
+- with a **memory cap per process**, `[lsp] memory_mb` (12288 by default since build 266, 16384 before; RLIMIT_DATA,
+  its heap and private writable mappings), which `cargo`, `rustc` and the proc-macro server it runs inherit.
+  RLIMIT_DATA counts mappings, not resident pages: rust-analyzer on this repository peaked at 9.1 GB of it (8.6-8.8 GB
+  resident) and died at 8192 ("memory allocation ... failed"); 12288 survived every try of build 266's measurement
+  with its checks on, about a third over its need;
 - in a **cgroup of its own** under the daemon's delegated one (`job-lsp-<pid>-<n>`, the `pids.max` a job gets),
   removed once it has ended.
 
