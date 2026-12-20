@@ -326,10 +326,19 @@ async fn a_self_build_loads_the_code_tools_from_its_first_request() {
             .filter_map(|l| l["tool"].as_str())
             .collect();
         assert_eq!(by.len(), code_tools().len(), "search {search}: {used:?}");
+        // A person's first turn in a fresh session beside it loads no code tool by the rule (its row names none).
         let fresh = session(&r.core, None);
         turn(&r.core, &fresh, "hello").await;
-        let req = r.requests().pop().unwrap();
-        assert!(!loaded(&req, "lsp_symbols", search), "{:?}", offered(&req));
+        let rows_now = rows(&r.core, "tools.used");
+        let last = rows_now.last().unwrap();
+        assert!(
+            !last["loads"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|l| l["by"] == "coding"),
+            "search {search}: {last}"
+        );
     }
 }
 
