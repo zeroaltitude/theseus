@@ -42,9 +42,17 @@ pub fn rules(tries: u32) -> String {
          starts no build while main itself is failing; a failure your change did not cause is \
          evidence, and yours to fix when it is the problem in front of you: say which in your \
          why.\n\
-         6. {TESTIMONY}"
+         6. {TESTIMONY}\n\
+         7. {CODE_TOOLS}"
     )
 }
+
+/// The code tools, by the names a builder calls them (issue 142): in the 19 hours after they shipped,
+/// three self builds made 31 reads, 32 greps and no call of theirs.
+pub const CODE_TOOLS: &str =
+    "Where a language server answers in your tree, lsp_references lists a symbol's true uses \
+     (fs_grep also matches comments, strings and look-alikes), code_read reads one function by \
+     name, and lsp_rename_plan then lsp_rename renames a symbol in every file.";
 
 /// What a building session of the self loop (a builder, a fixer) is told of what it reads from other
 /// conversations, which its view and its history tool reach (issue 53).

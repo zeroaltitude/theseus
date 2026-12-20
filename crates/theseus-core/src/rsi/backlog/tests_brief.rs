@@ -56,3 +56,17 @@ fn the_rules_name_no_internal_part() {
         assert!(!text.contains(word), "{word}: {text}");
     }
 }
+
+/// Issue 142: the builder is told the code tools by the names it calls them, beside grep and read.
+#[test]
+fn the_rules_name_the_code_tools_a_builder_calls() {
+    let text = rules(3);
+    for want in [
+        "7. Where a language server answers in your tree",
+        "lsp_references lists a symbol's true uses",
+        "code_read reads one function by name",
+        "lsp_rename_plan then lsp_rename",
+    ] {
+        assert!(text.contains(want), "{want}: {text}");
+    }
+}
