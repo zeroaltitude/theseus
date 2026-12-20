@@ -171,20 +171,22 @@ impl Tool for Nav {
     fn description(&self) -> &'static str {
         match self.kind {
             Kind::Definition => {
-                "Where a symbol is defined, from the file's language server: each location with \
-                 the body of the symbol it is in (capped). Name the symbol by its file, its \
+                "Where a symbol is defined, exactly, with its body: the file's language server \
+                 follows types and imports, where fs_grep matches look-alikes. Each location comes \
+                 with the body of the symbol it is in (capped). Name the symbol by its file, its \
                  1-based line, and its text on that line."
             }
             Kind::References => {
-                "Every reference to a symbol, from the file's language server, each with its \
-                 line, grouped as code, tests, and text mentions (whole-word lexical hits the \
-                 server does not count: comments, strings, docs), with exact counts, in pages. \
-                 Name the symbol by its file, its 1-based line, and its text on that line."
+                "Every true use of a symbol, from the file's language server: exact, where \
+                 fs_grep also matches comments, strings and look-alikes. Each with its line, \
+                 grouped as code, tests, and text mentions (whole-word lexical hits the server \
+                 does not count: comments, strings, docs), with exact counts, in pages. Name the \
+                 symbol by its file, its 1-based line, and its text on that line."
             }
             Kind::Hover => {
-                "What the file's language server says of a symbol: its type, signature, and \
-                 documentation. Name the symbol by its file, its 1-based line, and its text on \
-                 that line."
+                "A symbol's type, signature, and documentation from the file's language server, \
+                 in one answer where fs_read would need its definition and imports. Name the \
+                 symbol by its file, its 1-based line, and its text on that line."
             }
         }
     }
@@ -326,9 +328,11 @@ impl Tool for Symbols {
     }
 
     fn description(&self) -> &'static str {
-        "Symbols from a language server: {path} for a file's outline (each symbol, its kind, and \
-         its line, nested as it is), or {query} for the workspace's symbols whose names match \
-         (with a path, in that file's project; without, on the server up)."
+        "A file's outline or the workspace's symbols by name, from a language server: smaller \
+         than fs_read of the whole file, and exact where fs_grep guesses. Give {path} for a \
+         file's outline (each symbol, its kind, and its line, nested as it is), or {query} for \
+         the workspace's symbols whose names match (with a path, in that file's project; \
+         without, on the server up)."
     }
 
     fn input_schema(&self) -> Value {
@@ -512,7 +516,8 @@ impl Tool for Diagnostics {
     }
 
     fn description(&self) -> &'static str {
-        "A language server's errors and warnings: {path} for one file's, checked against its text \
+        "A language server's errors and warnings, without a build: each one's exact line and \
+         message, sooner than a compile. Give {path} for one file's, checked against its text \
          now; without a path, those of every file the lsp tools opened on the servers up."
     }
 

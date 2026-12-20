@@ -161,14 +161,16 @@ impl Tool for Nav {
         match self.calls {
             false => {
                 "Where a trait, interface or abstract method is implemented, from the file's \
-                 language server: each implementation with its line, in pages. Name the symbol by \
-                 its file, its 1-based line, and its text on that line."
+                 language server: exact, following types where fs_grep only matches text. Each \
+                 implementation with its line, in pages. Name the symbol by its file, its 1-based \
+                 line, and its text on that line."
             }
             true => {
-                "Who calls a function (direction \"incoming\", the default) or what it calls \
-                 (\"outgoing\"), from the file's language server: each call with its line, to a \
-                 depth of 1 to 3 (default 1), in pages. Name the function by its file, its \
-                 1-based line, and its text on that line."
+                "Who calls a function, or what it calls, from the file's language server: exact, \
+                 where fs_grep only matches its name. Direction \"incoming\" (the default) or \
+                 \"outgoing\", each call with its line, to a depth of 1 to 3 (default 1), in \
+                 pages. Name the function by its file, its 1-based line, and its text on that \
+                 line."
             }
         }
     }

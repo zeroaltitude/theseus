@@ -193,11 +193,11 @@ impl Tool for CodeReplace {
     }
 
     fn description(&self) -> &'static str {
-        "Replace a symbol's whole text (its span as code_read shows it, docs and attributes \
-         included) by its name or name path (Ledger::total), or several in one file (edits), \
-         with no old text to copy. Refused if it changed since you read it: pass expect_hash \
-         from code_read, or read the file first. Returns the diff, the new spans, and the \
-         file's diagnostics."
+        "Replace one symbol's whole text by its name, with no old text to copy, unlike fs_edit: \
+         its span as code_read shows it, docs and attributes included, or several in one file \
+         (edits). Name it by its name or name path (Ledger::total). Refused if it changed since \
+         you read it: pass expect_hash from code_read, or read the file first. Returns the diff, \
+         the new spans, and the file's diagnostics."
     }
 
     fn input_schema(&self) -> Value {

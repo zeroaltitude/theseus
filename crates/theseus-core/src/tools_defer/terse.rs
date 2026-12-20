@@ -98,7 +98,7 @@ pub const SHORTS: &[(&str, &str)] = &[
     ),
     (
         "lsp.references",
-        "Every reference to a symbol, from the language server.",
+        "Every true use of a symbol: exact, unlike fs_grep.",
     ),
     (
         "owner_ask",

@@ -245,9 +245,10 @@ impl Tool for RenamePlan {
     }
 
     fn description(&self) -> &'static str {
-        "Plan a rename with the file's language server: every edit it would make, in every file, \
-         as a diff, and the plan's digest. It changes nothing: lsp_rename with the digest applies \
-         exactly this edit. Name the symbol by its file, its 1-based line, and its text on that line."
+        "Plan a rename that follows types and imports to every true use, unlike a text replace: \
+         each edit the file's language server would make, in every file, as a diff, and the \
+         plan's digest. It changes nothing: lsp_rename with the digest applies exactly this edit. \
+         Name the symbol by its file, its 1-based line, and its text on that line."
     }
 
     fn input_schema(&self) -> Value {
@@ -521,8 +522,9 @@ impl Tool for Rename {
     }
 
     fn description(&self) -> &'static str {
-        "Apply the rename an lsp_rename_plan showed, by its digest: exactly that edit, to every \
-         file it named, and only if none changed since. Returns the diff it wrote."
+        "Rename a symbol at every true use, in every file: apply the rename an lsp_rename_plan \
+         showed, by its digest, exactly that edit, and only if no file it named changed since. \
+         Returns the diff it wrote."
     }
 
     fn input_schema(&self) -> Value {

@@ -213,11 +213,11 @@ impl Tool for CodeRead {
     }
 
     fn description(&self) -> &'static str {
-        "Read one symbol (a function, method, struct, class, ...) by its name or name path \
-         (Ledger::total), or the one holding a line, from the file's language server: its body \
-         with line numbers as fs_read gives them, its kind, its lines (lines 40-88), and a hash \
-         code_replace can check. Its docs and attributes are included. A name that fits several \
-         symbols lists them."
+        "Read one symbol by name, not the whole file: a function, method, struct or class, by \
+         its name or name path (Ledger::total) or a line inside it. It comes from the file's \
+         language server, its body with line numbers as fs_read gives them, its kind, its lines \
+         (lines 40-88), and a hash code_replace can check. Its docs and attributes are included. \
+         A name that fits several symbols lists them."
     }
 
     fn input_schema(&self) -> Value {
