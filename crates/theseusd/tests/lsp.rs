@@ -489,7 +489,8 @@ fn every_checkout_of_a_served_repository_is_answered_with_its_own_files() {
         }
     });
     let lsp = format!(
-        "enabled = true\n[servers.served]\nextensions = [\"fake\"]\nroot = {:?}\nconnect = {:?}\n",
+        // `rs` too: a checkout is laid over a Rust server alone (review r1, S1).
+        "enabled = true\n[servers.served]\nextensions = [\"fake\", \"rs\"]\nroot = {:?}\nconnect = {:?}\n",
         served.display().to_string(),
         socket.display().to_string()
     );

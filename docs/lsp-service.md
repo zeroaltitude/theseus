@@ -127,8 +127,12 @@ hub = "/run/user/1000/theseus-lsp/hub.sock"
 - **What it serves**: a workspace under one of `serves`, never one under the keys, Theseus's state or a system folder. The
   workspace is found from the file as its build tool finds it (the outermost `Cargo.toml` with `[workspace]`, the nearest
   `pyproject.toml`, `tsconfig.json` or `package.json`).
-- **What runs**: its rust-analyzer runs no build script and no proc macro (the hub refuses a file that does not say so),
-  since these workspaces are not reviewed code. Each server is a unit of its own, `theseus-lsp-hub-<language>-<hash>`, with
+- **What runs**: its rust-analyzer runs nothing of a workspace's own: no build script, proc macro or check after a save
+  (the hub refuses a file that does not say so, and one whose rust-analyzer is not a toolchain's own binary or watches files
+  itself), and its cargo and rustc are the toolchain's whatever a workspace's config names. A Rust workspace with a
+  `.cargo/config`, a `rust-toolchain` file or a `rust-analyzer.toml` (up to the folder it is served under) is refused, since
+  those can name programs or turn the rest back on; a running one that gains one is stopped. A Python or TypeScript server
+  reads what its workspace's files import, anywhere its unit may read, and a hover can quote it. Each server is a unit of its own, `theseus-lsp-hub-<language>-<hash>`, with
   its language's `memory_max_mib`; their sum stays within `memory_budget_mib` (the longest idle is stopped to make room); one
   no question reached for `idle_secs` is stopped.
 - **See it**: `theseus-lspd --hub --config ~/.config/theseus-lsp/hub.toml --status` (its servers, when each was last used);

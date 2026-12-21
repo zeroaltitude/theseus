@@ -44,9 +44,13 @@ its changed files included:
   have none), and "the served HEAD is an ancestor" needs a commit a lane may not have fetched yet. `mirrors` is optional:
   an explicit list still works, and a mirror that is no git checkout keeps the 267 rule below. Read natively
   (`theseus_tools::worktree`, gitoxide): Theseus runs no `git` in a tree an agent writes, whose config could name a program.
+- **Rust servers alone.** A laid-over text is the agent's own, and a TypeScript or Python server follows its imports to
+  any file the service may read, whose words a hover would then show (review r1, S1). rust-analyzer reads nothing outside
+  its source roots. So the other servers keep the 267 rule below for other checkouts.
 - **What differs.** Both working trees are listed by blob id: the index's where git's own stat shortcut holds, the bytes
   hashed where not (a cache keyed by path and stat), and untracked files that no ignore file names. No shared commit is
-  needed, and a fresh lane costs two stat walks.
+  needed, and a fresh lane costs two stat walks. An index is a file anyone who writes the tree can write, and gitoxide
+  does not check its paths: an entry that is not plain names (a `..`, an absolute path, a `.git`) is never read.
 - **Laid over for the question.** The checkout's text of each changed file is sent as an open document at the served
   path (an added file opened where the server has none: rust-analyzer then takes it as a module where a `mod` in another
   open document names it, measured; a removed file as an empty text). The question is asked at the served path, and every
@@ -61,8 +65,10 @@ its changed files included:
   rust-analyzer 1.98.1: after a `didClose` alone it answered 0 of 185 references for a moment, since it drops a closed file
   until it reads it again; and closing an added file (a removed file, a change of the workspace's shape) did the same. So an
   added file is emptied and kept open, a tombstone no module names.
-- **What is never laid over.** A manifest or lock file (its change makes the server reload the workspace), a build script,
-  any file of a proc-macro crate, a new file where Cargo would see a new target. Every answer names the changed files it
+- **What is never laid over.** A manifest or lock file (its change makes the server reload the workspace), cargo's or
+  rust-analyzer's own config (a `rust-analyzer.toml` overrides the server's settings: measured), a build script (by name, or
+  as a manifest names it), any file of a proc-macro crate (as the served manifests say), a new file where Cargo would see a
+  new target. Every answer names the changed files it
   could not cover in one line; a question about such a file is refused in one line. Past 200 files or 16 MB a checkout is
   not laid over at all and keeps the 267 rule (answers where a file is the same).
 - **Errors after an edit** in such a checkout come the same way: the checkout's changed files laid over (the edited one
@@ -120,8 +126,16 @@ until it restarts, as an absence is.
 - The workspace root is found as its build tool would: the outermost `Cargo.toml` with `[workspace]`, else the nearest
   `Cargo.toml` (none: no server); the nearest `pyproject.toml`, `setup.py` or `setup.cfg`; the nearest `tsconfig.json` or
   `package.json`; for those two, the file's own folder when there is none.
-- Its rust-analyzer runs with build scripts and proc macros off, and the hub refuses a file that does not say so: these
-  workspaces are not reviewed main. Answers about what a macro makes are missing there, not run.
+- Its rust-analyzer runs nothing of the workspace's own (review r1, B2, measured on a hostile workspace): build scripts,
+  proc macros and the check after a save are off, and the hub refuses a file that does not say so (rust-analyzer's default is
+  on); cargo's own load would run a workspace config's `rustc` and wrapper, so the broker's environment names the
+  toolchain's (`RUSTC`, an empty `RUSTC_WRAPPER`, no `RUSTFLAGS`, offline), which no config file overrides; a
+  `rust-analyzer.toml` in the workspace overrides the client's settings (its build script ran), so a workspace with one, a
+  `.cargo/config` or a `rust-toolchain` file, from its root up to the folder it is served under, is refused; the server
+  watches through the broker, which tells it of `.rs` files alone, so one written later is not read until a restart, whose
+  admission refuses it, and the hub's look stops a server whose workspace gained one. **What remains:** such a file placed
+  in the moment between the hub's check and the server's load is read by that load. Answers about what a macro makes are
+  missing there, not run.
 - Its budget is the sum of its brokers' limits; a start that would pass it stops the longest idle first, and is refused if
   that is not enough. A broker no request reached for `idle_secs` is stopped, and the next question starts it again (Theseus
   asks the hub once more after a dropped connection). It stops only what it started, never `theseus-lsp@<name>`.
