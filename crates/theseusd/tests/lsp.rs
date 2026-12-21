@@ -520,7 +520,7 @@ fn the_hub_starts_a_server_for_a_workspace_and_stops_it_when_it_idles() {
         .stderr(Stdio::null())
         .spawn()
         .unwrap();
-    let _hub = Service(child);
+    let hub = Service(child);
     let deadline = Instant::now() + Duration::from_secs(20);
     while !hub_socket.exists() {
         assert!(Instant::now() < deadline, "no hub socket in 20 s");
@@ -581,4 +581,9 @@ fn the_hub_starts_a_server_for_a_workspace_and_stops_it_when_it_idles() {
     let again = ask_with(&s, &model, "where is total elsewhere");
     assert!(again.contains("does not ask the hub for it again"), "{again}");
     assert_eq!(hub_status()["brokers"].as_array().unwrap().len(), 1);
+    // The hub's own stop takes its brokers with it.
+    drop(s);
+    let socket = PathBuf::from(pid.as_str().unwrap());
+    assert!(hub.stop().success());
+    assert!(!socket.exists(), "its broker is gone with it");
 }

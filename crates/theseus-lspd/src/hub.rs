@@ -608,6 +608,33 @@ impl Hub {
         let _ = framing::write_message(&mut stream, reply.to_string().as_bytes()).await;
     }
 
+    /// What an earlier run of the hub left (it ended without stopping its brokers: a kill, a crash): each broker config
+    /// in its directory is a broker it no longer counts, so its unit is stopped and its files go. The budget stays true.
+    pub async fn clean_left(&self) {
+        let Ok(dir) = std::fs::read_dir(&self.cfg.dir) else {
+            return;
+        };
+        for e in dir.flatten() {
+            let p = e.path();
+            if p.extension().is_none_or(|x| x != "toml") {
+                continue;
+            }
+            let Some(name) = p.file_stem().and_then(|n| n.to_str()).map(String::from) else {
+                continue;
+            };
+            if self.cfg.launch == Launch::Systemd {
+                let unit = format!("theseus-lsp-hub-{name}.service");
+                let _ = tokio::process::Command::new("systemctl")
+                    .args(["--user", "stop", &unit])
+                    .output()
+                    .await;
+            }
+            let _ = std::fs::remove_file(&p);
+            let _ = std::fs::remove_file(self.cfg.dir.join(format!("{name}.sock")));
+            eprintln!("theseus-lspd hub: stopped {name}, left by an earlier run");
+        }
+    }
+
     /// Stop every broker this hub started (its own end).
     pub async fn stop_all(&self) {
         let names: Vec<String> = self.brokers().keys().cloned().collect();
@@ -640,6 +667,7 @@ pub async fn run(cfg: HubConfig, stop: impl std::future::Future<Output = ()>) ->
     );
     let every = cfg.look;
     let hub = Hub::new(cfg);
+    hub.clean_left().await;
     let mut tick = tokio::time::interval(every);
     tokio::pin!(stop);
     loop {
