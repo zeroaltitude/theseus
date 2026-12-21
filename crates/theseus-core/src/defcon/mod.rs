@@ -28,6 +28,8 @@ mod tests_core;
 mod tests_first_read;
 #[cfg(test)]
 mod tests_recovery;
+#[cfg(test)]
+mod tests_start_phase;
 pub mod words;
 
 use std::collections::HashSet;
