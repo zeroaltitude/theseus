@@ -401,6 +401,16 @@ impl Board {
         });
     }
 
+    /// How many reports the session has pending, come or not: for a test's words.
+    #[cfg(test)]
+    pub(crate) fn pending_count(&self, session: &str) -> String {
+        let all = lock(&self.pending);
+        let list = all.get(session);
+        let n = list.map_or(0, Vec::len);
+        let come = list.map_or(0, |l| l.iter().filter(|p| p.come()).count());
+        format!("{n} pending, {come} come")
+    }
+
     /// The edit's own report of `path` came with it: every older one of that file has been answered.
     fn replaced(&self, session: &str, path: &Path) {
         let mut all = lock(&self.pending);

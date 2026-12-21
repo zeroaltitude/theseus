@@ -257,7 +257,7 @@ async fn an_edit_in_a_lane_on_a_loading_server_gets_its_errors_late() {
     script.extend(vec![
         Scripted::tools(
             "Next.",
-            &[("w1", "proc_run", json!({"argv": ["sleep", "3"]}))],
+            &[("w1", "proc_run", json!({"argv": ["sleep", "6"]}))],
         ),
         Scripted::text("Done."),
         Scripted::tools(
@@ -284,7 +284,12 @@ async fn an_edit_in_a_lane_on_a_loading_server_gets_its_errors_late() {
         .into_iter()
         .filter(|t| t.contains(late))
         .collect();
-    assert_eq!(with.len(), 1, "said once: {slept}\n{read}");
+    let pending = r.core.tools.lsp.as_ref().unwrap().pending_count(&sid);
+    assert_eq!(
+        with.len(),
+        1,
+        "said once: {slept}\n{read}\nthe edit's: {text}\npending now: {pending}"
+    );
     assert!(
         with[0].contains("planted error") && with[0].contains("a.fake"),
         "{}",

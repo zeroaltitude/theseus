@@ -376,10 +376,11 @@ fn daemon_with(dir: &Path, base: &str, projects: &Path, lsp: &str) -> Served {
     s
 }
 
-/// One turn with `input`, and the tool results the model was given in it.
+/// One turn with `input`, in a session of its own, and the tool results the model was given in it.
 fn ask_with(s: &Served, model: &FakeModel, input: &str) -> String {
     let before = model.requests().len();
-    let session = s.call("session.open", json!({"label": "lsp"})).unwrap();
+    let label = format!("lsp {before} {}", input.len());
+    let session = s.call("session.open", json!({"label": label})).unwrap();
     let r = s
         .call(
             "turn.submit",
