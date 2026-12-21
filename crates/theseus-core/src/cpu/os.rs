@@ -15,7 +15,10 @@
 //! them fail on any machine but the one they were written on, every gate, for
 //! ever. The CPU fact already carries the machine's own numbers; this one
 //! carries what is true of every machine running this build. A distribution
-//! name can join it later behind a seam the tests pin.
+//! name can join it later behind a seam the tests pin. The architecture's
+//! name is the build's and not one width either, so this crate's own test
+//! build reads one fixed machine's ([`Os::of_block`]), and there the fact is
+//! the same bytes on every machine.
 
 /// The system a command runs on: what this build targets, which for a native
 /// daemon is what it runs on.
@@ -33,6 +36,23 @@ impl Os {
         Self {
             name: std::env::consts::OS,
             arch: std::env::consts::ARCH,
+        }
+    }
+
+    /// What a request's block 3 carries: this machine's. In this crate's own
+    /// test build it is one fixed machine's, so the block is the same bytes
+    /// wherever the tests run: the pinned token counts count them, and an
+    /// architecture's name is not one width (`aarch64` is a byte longer than
+    /// `x86_64`), so a count measured on one machine read a token off on the
+    /// other whenever that byte crossed a token's edge.
+    pub fn of_block() -> Self {
+        if cfg!(test) {
+            Self {
+                name: "linux",
+                arch: "aarch64",
+            }
+        } else {
+            Self::of_machine()
         }
     }
 
@@ -58,6 +78,14 @@ mod tests {
         assert!(fact.starts_with("OS: "), "{fact}");
         assert!(fact.ends_with(").") && fact.contains(" ("), "{fact}");
         assert_eq!(Os::of_machine().fact(), fact, "the same every time");
+    }
+
+    /// A test build's block reads one fixed machine, whatever machine runs
+    /// it, and the machine's own fact is still read apart from it.
+    #[test]
+    fn a_test_builds_block_is_one_fixed_machines() {
+        assert_eq!(Os::of_block().fact(), "OS: linux (aarch64).");
+        assert_eq!(Os::of_machine().arch, std::env::consts::ARCH);
     }
 
     /// A worked example, so a reader of the test knows the shape without

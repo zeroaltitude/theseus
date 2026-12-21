@@ -329,6 +329,6 @@ fn block(dir: &std::path::Path) -> String {
         "Directory: {}\n{}\n{}",
         dir.display(),
         crate::cpu::commands::Cpus::of_commands().fact(),
-        crate::cpu::os::Os::of_machine().fact(),
+        crate::cpu::os::Os::of_block().fact(),
     )
 }

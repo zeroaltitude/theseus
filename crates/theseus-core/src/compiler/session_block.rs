@@ -111,7 +111,7 @@ impl TurnRunner {
             "Directory: {}\n{}\n{}",
             cwd.display(),
             crate::cpu::commands::Cpus::of_commands().fact(),
-            crate::cpu::os::Os::of_machine().fact(),
+            crate::cpu::os::Os::of_block().fact(),
         );
         let (part, own) = crate::project_context::block_and_own(
             &self.cfg,

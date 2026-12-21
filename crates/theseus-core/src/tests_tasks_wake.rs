@@ -329,9 +329,9 @@ const DM_PERSON: [&str; 4] = ["commands", "files", "reminders", "tools"];
 // 9908 and 7624 until 1.0.4: the tools note's line about the approve list
 // became one about the floor, four characters shorter (theseus-c4i8m).
 // 9906 and 7622 until theseus-wadu, which put the OS and architecture in
-// block 3 beside the CPU fact: one line of 20 characters, the same bytes on
-// every machine of a family (`cpu::os`), so these counts stay machine-
-// independent as they were.
+// block 3 beside the CPU fact: one line of 20 characters, the same bytes in
+// every test build of this crate, whatever machine runs it (`cpu::os`'s
+// `of_block`), so these counts stay machine-independent as they were.
 // And 9912 and 7628 until `fs.grep` and `fs.glob` took the hidden-files
 // `all` flag (theseus-w2cs): two schema properties and two longer
 // descriptions in a family a person's turn loads.
