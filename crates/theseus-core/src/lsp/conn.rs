@@ -244,7 +244,13 @@ impl Board {
                     pid: None,
                     why: &why,
                 });
-                *lock(&s.state) = State::Absent(now_unix_ms(), line.clone());
+                // A hub that was slow to answer (another server's start) is asked again at the next call, not taken
+                // for absent until a restart (review r1, S4).
+                let slow = entry.hub.is_some() && why.contains("no answer within");
+                *lock(&s.state) = match slow {
+                    true => State::NotAsked,
+                    false => State::Absent(now_unix_ms(), line.clone()),
+                };
                 Err(line)
             }
         }

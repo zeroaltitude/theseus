@@ -545,7 +545,9 @@ fn the_hub_starts_a_server_for_a_workspace_and_stops_it_when_it_idles() {
         &hub_cfg,
         format!(
             "socket = {:?}\nserves = [{:?}]\nmemory_budget_mib = 1000\nidle_secs = 2\nlook_secs = 1\n\
-             launch = \"direct\"\nlspd = {:?}\n[languages.rust]\ncommand = [{:?}]\nmemory_max_mib = 100\n",
+             launch = \"direct\"\nlspd = {:?}\n[languages.rust]\ncommand = [{:?}]\nmemory_max_mib = 100\n\
+             [languages.rust.settings.rust-analyzer]\ncargo.buildScripts.enable = false\nprocMacro.enable = false\n\
+             checkOnSave = false\nfiles.watcher = \"client\"\n",
             hub_socket.display().to_string(),
             w.display().to_string(),
             beside("theseus-lspd").display().to_string(),

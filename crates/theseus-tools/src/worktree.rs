@@ -15,6 +15,10 @@
 //!
 //! Bounded: a walk stops at its time and entry limits and says so ([`Ids::cut`]); a file over [`HASH_MAX`], or one
 //! that cannot be read, is [`Id::Unread`], which is never the same as anything.
+//!
+//! **Only plain paths** ([`plain`]): an index is a file anyone who can write the tree can write, and gitoxide does not
+//! check its entries' paths. An entry that is not made of plain names (a `..`, an absolute path, an empty or `.git`
+//! component) is never read or listed: it is counted in [`Ids::refused`].
 
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
@@ -52,6 +56,22 @@ pub struct Ids {
     pub of: BTreeMap<String, Id>,
     /// What a limit left undone, in words; none when every file was looked at.
     pub cut: Option<String>,
+    /// Entries whose paths are not plain names ([`plain`]): never read.
+    pub refused: usize,
+}
+
+/// Whether `rel`, a path in a working tree, is made of plain names: no `..` or `.`, not absolute, no empty component,
+/// and none named `.git`.
+pub fn plain(rel: &str) -> bool {
+    !rel.is_empty()
+        && !rel.starts_with('/')
+        && rel.split('/').all(|c| {
+            !c.is_empty()
+                && c != "."
+                && c != ".."
+                && !c.eq_ignore_ascii_case(".git")
+                && !c.contains('\0')
+        })
 }
 
 /// How a file differs between two working trees ([`differ`]).
@@ -210,6 +230,10 @@ pub fn ids(
         let Ok(path) = std::str::from_utf8(e.path(&index)) else {
             continue;
         };
+        if !plain(path) {
+            out.refused += 1;
+            continue;
+        }
         tracked.insert(path.to_string());
         if e.stage_raw() != 0
             || e.mode.is_submodule()
@@ -323,6 +347,10 @@ fn untracked(
             continue;
         };
         let Some(rel) = rel.to_str() else { continue };
+        if !plain(rel) {
+            out.refused += 1;
+            continue;
+        }
         if tracked.contains(rel) || !keep(rel) {
             continue;
         }
@@ -401,6 +429,33 @@ mod tests {
         scan: Duration::from_secs(10),
         walk: 100_000,
     };
+
+    #[test]
+    fn only_plain_names_are_paths_in_a_tree() {
+        for ok in [
+            "a.rs",
+            "src/a.rs",
+            "crates/x/src/lib.rs",
+            ".github/x.yml",
+            "a..b/c",
+        ] {
+            assert!(plain(ok), "{ok}");
+        }
+        for bad in [
+            "",
+            "/etc/passwd",
+            "../other/x.rs",
+            "src/../../x.rs",
+            "./a.rs",
+            "a//b.rs",
+            ".git/config",
+            "sub/.git/hooks/x",
+            "sub/.GIT/x",
+            "a/",
+        ] {
+            assert!(!plain(bad), "{bad}");
+        }
+    }
 
     /// The cost of listing a real checkout, for the design note: `THESEUS_WORKTREE_BENCH=<dir> ... -- --ignored`.
     #[test]

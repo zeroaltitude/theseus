@@ -53,6 +53,9 @@ pub(crate) struct Doc {
     pub(crate) used: u64,
     /// Held: its text is another checkout's, until released.
     pub(crate) held: bool,
+    /// A held document whose file was not there when it was released, emptied (a tombstone): the disk sync gives it
+    /// its file's text, and lets it go, once the file is there (one the served checkout gains later, say).
+    pub(crate) tomb: bool,
 }
 
 /// The language id LSP names a file's language by, from its extension.
@@ -231,6 +234,7 @@ impl Client {
                 saved: None,
                 used: 0,
                 held: false,
+                tomb: false,
             },
             crate::jsonrpc::notification("textDocument/didOpen", params),
         );
@@ -383,6 +387,7 @@ impl Client {
                     saved: None,
                     used: 0,
                     held: true,
+                    tomb: false,
                 };
                 self.shared().send_open(
                     uri.clone(),
@@ -392,8 +397,15 @@ impl Client {
                 version
             }
         };
-        if let Some(d) = self.shared().lock().docs.get_mut(&uri) {
-            d.held = true;
+        {
+            let mut st = self.shared().lock();
+            // What was said of another text of it is no answer for this one (review r1, B4).
+            st.pushed.remove(&uri);
+            st.pulled.remove(&uri);
+            if let Some(d) = st.docs.get_mut(&uri) {
+                d.held = true;
+                d.tomb = false;
+            }
         }
         self.touch(&uri);
         Ok(version)
@@ -410,6 +422,11 @@ impl Client {
         if !held {
             return Ok(());
         }
+        {
+            let mut st = self.shared().lock();
+            st.pushed.remove(&uri);
+            st.pulled.remove(&uri);
+        }
         match read(&path).await {
             Ok(Some((text, stamp))) => {
                 let same = self
@@ -423,6 +440,7 @@ impl Client {
                 }
                 if let Some(d) = self.shared().lock().docs.get_mut(&uri) {
                     d.held = false;
+                    d.tomb = false;
                     d.stamp = Some(stamp);
                 }
             }
@@ -436,6 +454,9 @@ impl Client {
                     .is_some_and(|d| d.text.is_empty());
                 if !empty {
                     self.send_change(&uri, String::new(), None);
+                }
+                if let Some(d) = self.shared().lock().docs.get_mut(&uri) {
+                    d.tomb = true;
                 }
             }
         }
@@ -544,16 +565,33 @@ impl Client {
     /// Bring one open document up to date with its file. Holds the sync
     /// lock (its caller does).
     async fn resync_locked(&self, uri: &str) -> Result<bool, Error> {
-        let Some((path, old)) = self
+        let Some((path, old, tomb)) = self
             .shared()
             .lock()
             .docs
             .get(uri)
-            .filter(|d| !d.held)
-            .map(|d| (d.path.clone(), d.stamp))
+            .filter(|d| !d.held || d.tomb)
+            .map(|d| (d.path.clone(), d.stamp, d.tomb))
         else {
             return Ok(false);
         };
+        // A tombstone stays empty while its file is not there, and is its file's from the moment it is (review r1, B3).
+        if tomb {
+            let Some((text, stamp)) = read(&path).await? else {
+                return Ok(false);
+            };
+            {
+                let mut st = self.shared().lock();
+                st.pushed.remove(uri);
+                st.pulled.remove(uri);
+            }
+            self.send_change(uri, text, Some(stamp));
+            if let Some(d) = self.shared().lock().docs.get_mut(uri) {
+                d.held = false;
+                d.tomb = false;
+            }
+            return Ok(true);
+        }
         let now = stamp(&path).await;
         if now.is_some() && now == old {
             return Ok(false);

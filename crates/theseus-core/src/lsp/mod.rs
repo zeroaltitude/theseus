@@ -245,6 +245,8 @@ pub struct Board {
     checkouts: Mutex<std::collections::HashMap<(PathBuf, theseus_tools::worktree::Commit), bool>>,
     /// The blob ids of files git's stat could not vouch for, by path and stat.
     hashes: Mutex<theseus_tools::worktree::Hashes>,
+    /// The plans made lately, by entry and working tree, for what may reuse one (`overlay::Board::plan_for`).
+    plans: Mutex<std::collections::HashMap<(String, PathBuf), (std::time::Instant, overlay::Plan)>>,
     /// The runtime its tools run in, once the core is built.
     rt: OnceLock<Weak<ToolRuntime>>,
 }
@@ -256,6 +258,20 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 impl Board {
     /// The board for `cfg`, with the job environment `env`. Nothing is connected to.
     pub fn new(cfg: &LspConfig, env: Vec<(String, String)>) -> Arc<Self> {
+        let board = Self::built(cfg, env);
+        // Each served checkout's history is walked once, on a thread of its own, and not on a plan's path (review r1, S6).
+        let warm = board.clone();
+        let _ = std::thread::Builder::new()
+            .name("lsp-served".into())
+            .spawn(move || {
+                for s in &warm.servers {
+                    warm.served(&s.entry);
+                }
+            });
+        board
+    }
+
+    fn built(cfg: &LspConfig, env: Vec<(String, String)>) -> Arc<Self> {
         Arc::new(Self {
             servers: Entry::all(cfg)
                 .into_iter()
@@ -281,6 +297,7 @@ impl Board {
             served: Mutex::default(),
             checkouts: Mutex::default(),
             hashes: Mutex::default(),
+            plans: Mutex::default(),
             rt: OnceLock::new(),
         })
     }

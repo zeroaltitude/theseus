@@ -204,11 +204,18 @@ impl Mirror {
             .zip(self.in_tree(rel))
             .and_then(|(p, t)| p.answers(&t).map(|a| (a, p.lays(&t))));
         let s = match by_plan {
-            // Laid over: the server holds this checkout's text of it.
-            Some((true, true)) => exactly(&self.here, rel).is_some_and(|p| bytes(&p).is_some()),
-            // Not changed.
+            // Laid over: the server holds this checkout's text of it, as long as the file is still that text.
+            Some((true, true)) => {
+                let now = exactly(&self.here, rel)
+                    .and_then(|p| bytes(&p))
+                    .and_then(|b| theseus_tools::worktree::blob_hex(&b));
+                now.is_some() && now == self.laid_id(rel)
+            }
+            // Not changed when the plan was made: still the same now, byte for byte (review r1, S8: a file changed since
+            // would be shown with the server's lines).
             Some((true, false)) => {
-                exactly(&self.root, rel).is_some() && exactly(&self.here, rel).is_some()
+                let read = |root: &Path| exactly(root, rel).and_then(|p| bytes(&p));
+                matches!((read(&self.root), read(&self.here)), (Some(a), Some(b)) if a == b)
             }
             Some((false, _)) => false,
             None => {
@@ -490,6 +497,16 @@ impl Board {
     /// nothing to say of it: no entry serves it, or it is another checkout's and the server cannot be given it (a file
     /// that cannot be laid over, or one of a checkout too far from main that is not the same as the served one).
     pub(super) async fn known(self: &Arc<Self>, path: &Path) -> Result<Known, String> {
+        self.known_as(path, true).await
+    }
+
+    /// [`Board::known`] that may reuse a plan made within seconds (`fresh` false): for a pointer, which never changes
+    /// what is laid over and only asks when it is already this plan's.
+    pub(super) async fn known_as(
+        self: &Arc<Self>,
+        path: &Path,
+        fresh: bool,
+    ) -> Result<Known, String> {
         let s = self.serves(path)?;
         let Some(here) = &s.mirror else {
             return Ok(Known {
@@ -509,6 +526,12 @@ impl Board {
         );
         let planned = tokio::task::spawn_blocking(move || {
             let wt = wt?;
+            // Laid over a Rust server alone: rust-analyzer reads nothing outside its source roots, while a TypeScript or
+            // Python server follows a laid-over file's imports anywhere its service may read, and its hovers would show
+            // that (review r1, S1). The others keep the rule of the byte-identical file.
+            if !entry.extensions.iter().any(|e| e == "rs") {
+                return None;
+            }
             let served = me.served(&entry)?;
             // A plan's paths are the working tree's: only a checkout whose served part is where the served root is.
             if super::overlay::part(&wt, &served.prefix) != here2
@@ -516,7 +539,7 @@ impl Board {
             {
                 return None;
             }
-            let plan = me.plan(&entry, &served, &wt).ok()?;
+            let plan = me.plan_for(&entry, &served, &wt, fresh).ok()?;
             Some((plan, served.prefix))
         })
         .await

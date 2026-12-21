@@ -471,13 +471,11 @@ impl Board {
             if tokio::fs::metadata(&path).await.is_err() {
                 return None;
             }
-            let bound = match live.is_ready() {
-                true => board.timeout,
-                false => {
-                    let _ = live.client.wait_ready(LATE_WITHIN).await;
-                    LATE_WITHIN
-                }
-            };
+            // A loading server is waited for outside the gate; the request is then bounded as any other (review r1, S7).
+            if !live.is_ready() {
+                let _ = live.client.wait_ready(LATE_WITHIN).await;
+            }
+            let bound = board.timeout;
             // Asked with nothing of another checkout laid over (issue 144).
             let _held = match board.hold(&live, &Default::default()).await {
                 Ok(h) => h,
@@ -598,7 +596,10 @@ impl Board {
         let mut before = Vec::new();
         for (e, files) in groups.values() {
             let up = self.up_for(e);
-            if up.is_none() && !who.private {
+            // A shared place's edit connects to nothing; nor does any edit to a hub's server, which only a question
+            // starts (review r1, B2: an edit alone would have the hub start a server on whatever it wrote).
+            let connects = who.private && e.hub.is_none();
+            if up.is_none() && !connects {
                 continue;
             }
             let was = up
@@ -611,7 +612,7 @@ impl Board {
             if let Some(live) = &up {
                 let _ = live.client.sync_disk().await;
             }
-            let only = up.filter(|_| !who.private);
+            let only = up.filter(|_| !connects);
             for file in files {
                 let wait = self.wait_for(e, file.clone(), only.clone());
                 waits.push((e.clone(), file.clone(), wait));
@@ -690,8 +691,10 @@ impl Board {
                 live.edit_blocks.fetch_add(1, Ordering::SeqCst);
             }
         }
-        // The server sees its whole project: a file this session may not read is not named, nor any in a shared place.
-        others.retain(|(p, _)| who.private && r.is_none_or(|r| r.may(p).is_some()));
+        // The server sees its whole project: a file this session may not read is not named, nor any in a shared place, nor
+        // one that holds another checkout's text now (review r1, S3).
+        let held = |p: &PathBuf| self.up().iter().any(|l| l.client.is_held(p));
+        others.retain(|(p, _)| who.private && !held(p) && r.is_none_or(|r| r.may(p).is_some()));
         let r = Render {
             heading: "Errors after this edit:",
             files,

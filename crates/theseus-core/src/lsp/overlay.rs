@@ -43,6 +43,12 @@ pub(super) const MOST_FILES: usize = 200;
 /// The most text one question lays over.
 pub(super) const MOST_BYTES: u64 = 16 << 20;
 
+/// How long a plan is reused by what may not wait (a grep's or a read's pointers), review r1, S6.
+const PLAN_FRESH: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// What the gate records of a document while it is being changed: no plan's id, so a change cut short is done again.
+const UNKNOWN: &str = "?";
+
 /// How long reading a working tree may take, each part.
 const SCAN: Duration = Duration::from_secs(2);
 
@@ -186,6 +192,8 @@ fn manifest(rel: &str) -> bool {
             | "pnpm-lock.yaml"
             | "yarn.lock"
             | "uv.lock"
+            | "rust-analyzer.toml"
+            | ".rust-analyzer.toml"
     ) || (name.starts_with("tsconfig") && name.ends_with(".json"))
         || rel.contains(".cargo/config")
 }
@@ -204,7 +212,11 @@ fn not_laid_why(
     rel: &str,
     change: Change,
     in_macro: &dyn Fn(&str) -> bool,
+    builds: &[String],
 ) -> Option<&'static str> {
+    if !worktree::plain(rel) {
+        return Some("not a plain path");
+    }
     if manifest(rel) {
         return Some("a manifest");
     }
@@ -212,7 +224,7 @@ fn not_laid_why(
         return Some("not readable here, or a link");
     }
     if entry.extensions.iter().any(|e| e == "rs") {
-        if rel.rsplit('/').next() == Some("build.rs") {
+        if rel.rsplit('/').next() == Some("build.rs") || builds.iter().any(|b| b == rel) {
             return Some("a build script");
         }
         if in_macro(rel) {
@@ -239,23 +251,34 @@ pub(super) fn new_target(rel: &str) -> bool {
                 .any(|p| matches!(*p, "examples" | "tests" | "benches")))
 }
 
-/// The proc-macro crates of the served working tree: the directory (with its `/`, empty for the root) of each
-/// `Cargo.toml` among `rels` that says `proc-macro = true`. The served checkout's, whose builds the server uses.
-fn proc_macro_dirs(wt: &Path, rels: &[&String]) -> Vec<String> {
-    let mut out = Vec::new();
+/// What the served working tree's manifests say a server is never given: the directory (with its `/`, empty for the
+/// root) of each proc-macro crate, and each build script a `package.build` names (`build.rs` is known by name). Read as
+/// TOML, from the served checkout, whose builds the server uses.
+fn never_given(wt: &Path, rels: &[&String]) -> (Vec<String>, Vec<String>) {
+    let (mut macros, mut builds) = (Vec::new(), Vec::new());
     for rel in rels {
         let Ok(text) = std::fs::read_to_string(wt.join(rel)) else {
             continue;
         };
-        let says = text.lines().any(|l| {
-            let l: String = l.chars().filter(|c| !c.is_whitespace()).collect();
-            l.starts_with("proc-macro=true") || l.starts_with("proc_macro=true")
-        });
-        if says {
-            out.push(rel.trim_end_matches("Cargo.toml").to_string());
+        let Ok(t) = text.parse::<toml::Table>() else {
+            continue;
+        };
+        let dir = rel.trim_end_matches("Cargo.toml").to_string();
+        let lib = t.get("lib").and_then(toml::Value::as_table);
+        let says =
+            |k: &str| lib.and_then(|l| l.get(k)).and_then(toml::Value::as_bool) == Some(true);
+        if says("proc-macro") || says("proc_macro") {
+            macros.push(dir.clone());
+        }
+        let build = t
+            .get("package")
+            .and_then(|p| p.get("build"))
+            .and_then(toml::Value::as_str);
+        if let Some(b) = build.filter(|b| worktree::plain(b)) {
+            builds.push(format!("{dir}{b}"));
         }
     }
-    out
+    (macros, builds)
 }
 
 impl Board {
@@ -334,12 +357,21 @@ impl Board {
             .keys()
             .filter(|r| r.ends_with("Cargo.toml"))
             .collect();
-        let macros = proc_macro_dirs(&served.wt, &cargo);
+        let (macros, builds) = never_given(&served.wt, &cargo);
         let in_macro = |rel: &str| macros.iter().any(|d| rel.starts_with(d.as_str()));
+        let refused = base.refused + mine.refused;
+        if refused > 0 {
+            let said =
+                format!("{refused} index entries whose paths are not plain names were not read");
+            plan.cut = Some(match plan.cut.take() {
+                Some(c) => format!("{c}; {said}"),
+                None => said,
+            });
+        }
         let mut bytes = 0u64;
         for (rel, change) in &changes {
             plan.changed.insert(rel.clone());
-            if let Some(why) = not_laid_why(entry, rel, *change, &in_macro) {
+            if let Some(why) = not_laid_why(entry, rel, *change, &in_macro, &builds) {
                 plan.not_laid.insert(rel.clone(), why);
                 continue;
             }
@@ -361,13 +393,47 @@ impl Board {
                     continue;
                 }
             };
-            plan.lay.insert(served.wt.join(rel), lay);
+            // Plain names (above), so both stay in their trees.
+            let at = served.wt.join(rel);
+            if !at.starts_with(&served.wt)
+                || lay.from.as_ref().is_some_and(|f| !f.starts_with(here_wt))
+            {
+                plan.not_laid.insert(rel.clone(), "not a plain path");
+                continue;
+            }
+            plan.lay.insert(at, lay);
         }
         if plan.lay.len() > MOST_FILES || bytes > MOST_BYTES {
             plan.too_many = Some(plan.changed.len());
             plan.lay.clear();
         }
         Ok(plan)
+    }
+
+    /// [`Board::plan`], or, when `fresh` is false, one made for the same checkout within [`PLAN_FRESH`]: a pointer on
+    /// each result of a grep would otherwise read two working trees a file.
+    pub(super) fn plan_for(
+        &self,
+        entry: &Entry,
+        served: &Served,
+        here_wt: &Path,
+        fresh: bool,
+    ) -> Result<Plan, String> {
+        let key = (entry.name.clone(), here_wt.to_path_buf());
+        if !fresh {
+            if let Some((at, p)) = lock(&self.plans).get(&key) {
+                if at.elapsed() < PLAN_FRESH {
+                    return Ok(p.clone());
+                }
+            }
+        }
+        let p = self.plan(entry, served, here_wt)?;
+        let mut all = lock(&self.plans);
+        if all.len() > 256 {
+            all.clear();
+        }
+        all.insert(key, (std::time::Instant::now(), p.clone()));
+        Ok(p)
     }
 
     /// The gate of `live`'s server, read, with `plan`'s set laid over it: as it is when that is what is laid over,
@@ -420,6 +486,7 @@ async fn lay_over(
         .collect();
     for p in gone {
         // Recorded as put back only once it is.
+        now.of.insert(p.clone(), Some(UNKNOWN.to_string()));
         c.release(&p).await.map_err(|e| e.to_string())?;
         now.of.remove(&p);
     }
@@ -441,9 +508,11 @@ async fn lay_over(
                 }
             }
         };
-        // Recorded before it is sent: a failure leaves the gate saying more than the server holds, never less.
-        now.of.insert(p.clone(), got.clone());
+        // Recorded as unknown before it is sent, and as what it is once it is: a failure or a cancel in between leaves a
+        // record no plan matches, so the next question lays it over again (review r1, S2).
+        now.of.insert(p.clone(), Some(UNKNOWN.to_string()));
         c.hold(p, text).await.map_err(|e| e.to_string())?;
+        now.of.insert(p.clone(), got.clone());
         if got != l.id && moved.is_none() {
             moved = l.from.clone();
         }

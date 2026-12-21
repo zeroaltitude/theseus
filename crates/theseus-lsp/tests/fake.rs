@@ -803,3 +803,66 @@ fn files_get_their_languages_id() {
         assert_eq!(language_id(Path::new(file)), id, "{file}");
     }
 }
+
+/// A held document (issue 144): another text laid over its file, kept through the disk sync, put back by a change and
+/// left open; one whose file is not there is emptied and kept (a tombstone), and given its file's text once the file is
+/// there (review r1, B3); and no diagnostics said of one text are taken for another's (B4).
+#[tokio::test]
+async fn a_held_document_keeps_its_text_until_released_and_a_tombstone_wakes() {
+    let d = tempfile::tempdir().unwrap();
+    let root = d.path().canonicalize().unwrap();
+    let a = write(&root, "a.fake", "def total\n");
+    let pull = Config {
+        diagnostics: Diagnostics::Pull,
+        ..Config::default()
+    };
+    let (c, _e) = in_process(pull, options(&root)).await;
+    let bound = Duration::from_secs(5);
+    assert!(c.diagnostics(&a, bound).await.unwrap().items.is_empty());
+    c.hold(&a, "ERROR here\n".into()).await.unwrap();
+    c.sync_disk().await.unwrap();
+    assert!(c.is_held(&a));
+    assert_eq!(
+        c.diagnostics(&a, bound).await.unwrap().items.len(),
+        1,
+        "the held text's"
+    );
+    c.release(&a).await.unwrap();
+    assert!(
+        !c.is_held(&a) && c.open_version(&a).is_some(),
+        "put back, and left open"
+    );
+    assert!(c.diagnostics(&a, bound).await.unwrap().items.is_empty());
+
+    // A file only the other text has: emptied and kept open, then its own once it is there.
+    let b = root.join("b.fake");
+    c.hold(&b, "ERROR new\n".into()).await.unwrap();
+    c.release(&b).await.unwrap();
+    assert!(c.is_held(&b) && c.open_version(&b).is_some(), "a tombstone");
+    assert!(
+        c.diagnostics(&b, bound).await.unwrap().items.is_empty(),
+        "emptied"
+    );
+    std::fs::write(&b, "def later\nERROR on main\n").unwrap();
+    c.sync_disk().await.unwrap();
+    assert!(!c.is_held(&b), "woken by its file");
+    let got = c.diagnostics(&b, bound).await.unwrap();
+    assert_eq!(got.items.len(), 1, "main's text now: {got:?}");
+
+    // A slow server: a pull the bound beats says the last list known only for the text it was for.
+    let slow = Config {
+        diagnostics: Diagnostics::Pull,
+        slow_ms: 400,
+        ..Config::default()
+    };
+    let (s, _e2) = in_process(slow, options(&root)).await;
+    s.hold(&a, "ERROR one\nERROR two\n".into()).await.unwrap();
+    assert_eq!(s.diagnostics(&a, bound).await.unwrap().items.len(), 2);
+    s.hold(&a, "def other\n".into()).await.unwrap();
+    let late = s.diagnostics(&a, Duration::from_millis(50)).await.unwrap();
+    assert_eq!(late.freshness, Freshness::Stale, "{late:?}");
+    assert!(
+        late.items.is_empty(),
+        "the other text's errors are not this one's: {late:?}"
+    );
+}

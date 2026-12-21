@@ -243,8 +243,9 @@ async fn an_edit_in_a_lane_on_a_loading_server_gets_its_errors_late() {
     if !have_git() {
         return;
     }
+    // The fake reports its load (rust-analyzer's status) only in this mode.
     let fake = FakeConfig {
-        diagnostics: Diagnostics::Pull,
+        diagnostics: Diagnostics::PullAndCheck,
         load_ms: 1_500,
         ..Default::default()
     };

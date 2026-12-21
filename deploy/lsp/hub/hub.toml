@@ -7,8 +7,10 @@ memory_budget_mib = 8192              # the sum of its servers' limits; past it,
 idle_secs = 1800                      # a server no question reached for this long is stopped
 lspd = "~/.local/lib/theseus-lsp/theseus-lspd"   # the broker it starts for each workspace
 
-# rust-analyzer on code that is not reviewed main: build scripts and proc macros OFF (the hub refuses a file that
-# turns them on), and no check after a save. Answers about what a macro makes are then missing, not run.
+# rust-analyzer on code that is not reviewed main: build scripts, proc macros and the check after a save OFF (the hub
+# refuses a file that does not say so), its files watched through the broker (.rs alone), and its cargo and rustc its
+# toolchain's, whatever a workspace's config names. A workspace with a .cargo/config, a rust-toolchain file or a
+# rust-analyzer.toml (which overrides these settings) is refused. Answers about what a macro makes are missing, not run.
 [languages.rust]
 command = ["~/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/rust-analyzer"]
 memory_max_mib = 6144
@@ -21,7 +23,7 @@ PATH = "$HOME/.cargo/bin:/usr/local/bin:/usr/bin:/bin"
 
 [languages.rust.settings.rust-analyzer]
 checkOnSave = false
-files.watcher = "server"
+files.watcher = "client"
 cachePriming.enable = false
 cargo.buildScripts.enable = false
 cargo.targetDir = true

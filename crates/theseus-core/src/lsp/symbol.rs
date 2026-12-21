@@ -400,7 +400,7 @@ impl Board {
             return None;
         }
         // A pointer never waits for another question's set, nor changes what is laid over (issue 144).
-        let k = self.known(path).await.ok()?;
+        let k = self.known_as(path, false).await.ok()?;
         self.reached_now(k, up).await
     }
 
