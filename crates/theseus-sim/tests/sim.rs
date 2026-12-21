@@ -270,9 +270,12 @@ fn the_restore_rows_store_is_the_same_with_the_cancel_row_selected() {
     // The bench's binding binds its DM on the fake Discord once the fake op
     // answers, so a run's store may hold that DM's session, or an orphan one
     // a bind left when its start was stopped, by the machine's load: a
-    // session and a few KB either way. The old order put the cancel row's
-    // sessions in, twenty times the WAL (3 sessions and 135,855 B against 0
-    // and 6,243).
+    // session and the bind's 9 KB either way (both warm-up starts held 15 s:
+    // 666,922 B against 657,906). The judge's 650 KB, which a warm-up start
+    // wrote once it had served half a second (a gate run's 659,888 B alone
+    // against 8,827), is the bench's own before its first start, so no load
+    // moves it. The old order put the cancel row's run in: a session and
+    // 70 KB (727,668 B against 658,072).
     assert!(
         alone.2.abs_diff(with_cancel.2) <= 1,
         "the restore row restores {} sessions alone and {} with the cancel row selected",
@@ -281,9 +284,69 @@ fn the_restore_rows_store_is_the_same_with_the_cancel_row_selected() {
     );
     let (a, w) = (alone.1, with_cancel.1);
     assert!(
-        w < 2 * a && a < 2 * w,
+        a.abs_diff(w) < 32 * 1024,
         "the restore row's WAL is {a} bytes alone and {w} with the cancel row selected"
     );
+}
+
+/// The bench's store holds the judge's records before its first start: the
+/// adoptions on the ladder and the rubrics' records, some 650 KB, which a
+/// daemon writes once in a quiet stretch after it serves (`Core::warm_ladder`).
+/// They sit ahead of the first start's rows and none is left for a start to
+/// write, so a warm-up start that outlives that stretch on a loaded machine
+/// adds none of them to the store the later phases read. A real `theseusd`,
+/// the one beside `theseus-sim`.
+#[test]
+fn the_benchs_store_holds_the_judges_records_before_its_first_start() {
+    let sim_bin = std::path::PathBuf::from(env!("CARGO_BIN_EXE_theseus-sim"));
+    let theseusd = sim_bin.with_file_name("theseusd");
+    assert!(
+        theseusd.exists(),
+        "{} is not built: build the workspace first",
+        theseusd.display()
+    );
+    let tmp = tempfile::tempdir().unwrap();
+    let work = tmp.path().join("work");
+    sim(&[
+        "bench",
+        "lifecycle",
+        "--phases",
+        "restore",
+        "--runs",
+        "1",
+        "--dir",
+        &work.to_string_lossy(),
+    ]);
+    let store = theseus_core::store::Store::open(&work.join("state").join("store")).unwrap();
+    let rows: Vec<(u64, serde_json::Value)> = store.ledger_after(0, 10_000).unwrap();
+    let at = |kind: &str| -> Vec<u64> {
+        rows.iter()
+            .filter(|(_, r)| r["kind"] == kind)
+            .map(|(p, _)| *p)
+            .collect()
+    };
+    let first_start = at("startup.step")
+        .first()
+        .copied()
+        .expect("the warm-up starts' rows");
+    for kind in ["pack.mode", "rubric.version", "rubric.live"] {
+        let written = at(kind);
+        assert!(
+            !written.is_empty() && written.iter().all(|p| *p < first_start),
+            "{kind} rows at {written:?}; the first start's rows begin at {first_start}"
+        );
+    }
+    // What a start's quiet stretch would write is all there.
+    let learned = theseus_core::judge::lineage::Lineage::default().all(&store);
+    let missing = theseus_core::judge::rubrics::missing(&store, &learned).unwrap();
+    assert!(
+        missing.is_empty(),
+        "{} rubric records missing",
+        missing.len()
+    );
+    let ladder = theseus_core::judge::ladder::Ladder::new(store);
+    ladder.read();
+    assert!(!ladder.adoption_missing(), "an adoption is missing");
 }
 
 /// `bench turn --judge`'s every-pack arm measures a plain turn: the fake Jev answers

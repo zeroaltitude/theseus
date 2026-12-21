@@ -1113,6 +1113,24 @@ pub(crate) fn fake_op(ms: u64, note: &Path) -> String {
     )
 }
 
+/// What a daemon writes into its store once, in a quiet stretch after it
+/// serves (`Core::warm_ladder`): the judge's adoptions on the ladder and its
+/// rubrics' records (issue 118), some 650 KB. The bench's store holds them
+/// before its first start, as a store a daemon has run on does, so no start
+/// writes them. A warm-up start that outlived that stretch on a loaded machine
+/// wrote them into the store every later phase reads: the restore row's WAL
+/// went from 9 KB to 660 KB, for a reason that is not the restore's code.
+fn judge_records(store: &theseus_core::store::Store) -> Result<()> {
+    let ladder = theseus_core::judge::ladder::Ladder::new(store.clone());
+    ladder.adopt();
+    if ladder.adoption_missing() {
+        bail!("the judge's adoptions were not written into the bench's store");
+    }
+    let learned = theseus_core::judge::lineage::Lineage::default().all(store);
+    theseus_core::judge::rubrics::seed(store, &learned)?;
+    Ok(())
+}
+
 /// The bench's bindings file: one DM, so the Discord binding starts and
 /// waits for its token, which the fake op gives only after `resolver_ms`.
 /// Its ids are invented ones of Discord's length (15 to 21 digits), which the
@@ -1421,13 +1439,16 @@ pub fn run(o: &Opts) -> Result<Report> {
             // The vault phase starts from the note's copy, as a daemon that
             // has run before does, its digest in the store (theseus-zmgb);
             // the fake op answers the note with the same text after
-            // `resolver_ms`.
+            // `resolver_ms`. The judge's records go in beside it.
+            let store = theseus_core::store::Store::open(&state.join("store"))?;
             theseus_core::config_copy::keep(
-                &theseus_core::store::Store::open(&state.join("store"))?,
+                &store,
                 &theseus_core::config_copy::path(Some(&state)),
                 VAULT_REF,
                 &text,
             )?;
+            judge_records(&store)?;
+            drop(store);
             let op = fake_bin.join("op");
             std::fs::write(&op, fake_op(o.resolver_ms, &config))?;
             {
