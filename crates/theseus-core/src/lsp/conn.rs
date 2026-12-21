@@ -216,6 +216,7 @@ impl Board {
                     opened: Mutex::default(),
                     edit_blocks: Default::default(),
                     lost: Default::default(),
+                    gate: Default::default(),
                 });
                 *lock(&s.state) = State::Up(live.clone());
                 self.record(&LspConnected {

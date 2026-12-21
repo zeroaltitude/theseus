@@ -75,6 +75,7 @@ mod tests_stale;
 mod tests_window;
 pub mod text;
 pub mod time_wait;
+pub mod worktree;
 
 pub use busy::{bound_factor, busy_factor, Busy, BOUND_CAP};
 pub use cut::{Cut, Cutter, Masked};

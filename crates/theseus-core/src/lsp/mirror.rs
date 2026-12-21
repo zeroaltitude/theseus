@@ -1,15 +1,22 @@
-//! One warm server answers for other checkouts of the repository it serves (issue 143): a self task's tree, or the
-//! owner's working checkout, is mostly the same files as the served one.
+//! One warm server answers for every other checkout of the repository it serves (issues 143, 144): a lane, a
+//! worktree, a self task's tree, the owner's working checkout. Each is main plus its own changes.
 //!
-//! The rule, for a read-only question about a file under a mirror:
+//! **Which checkouts** (`Board::serves`): a configured `mirrors` pattern, or, with no config, any git working tree that
+//! holds the served checkout's first commit (`overlay`, `theseus_tools::worktree`).
 //!
-//! 1. The file must be **byte-identical** in the two checkouts. It is then asked about at its path under the served
-//!    root. If it differs, one line says so and the server is not asked: it knows another text.
-//! 2. **Nothing of a mirror reaches the server**: no path, no text, no open, change or save. What it is asked about is
-//!    its own checkout, which it reads itself.
-//! 3. Each file the answer names is mapped back to the mirror **only if it is byte-identical there** too. The others
-//!    are counted and named apart, as changed in this checkout ([`Asked::apart`]), for a grep. A file outside the served
-//!    root (a library's) is the same for both, and is left as it is.
+//! The rule, for a read-only question about a file in another checkout:
+//!
+//! 1. The checkout's changed files are **laid over** the server for the question (`overlay`): its text of each, as an
+//!    open document at the served path. The file asked about is then asked about at its path under the served root,
+//!    whether it is changed or not. A file that cannot be laid over (a manifest, a build script, a proc-macro crate's)
+//!    is refused in one line, as is every file of a checkout too far from main to lay over (then the old rule holds:
+//!    asked only when byte-identical).
+//! 2. **No path of the checkout reaches the server, and no file of it is written or saved**: only the text of its
+//!    changed files, which the server analyses and never builds or runs.
+//! 3. Each file the answer names is mapped back to the checkout **only if the server knows it as the checkout has
+//!    it**: laid over, or not changed. The others are counted and named apart, as changed in this checkout
+//!    ([`Asked::apart`]), for a grep; so is every file a plan names as not laid over. A file outside the served root (a
+//!    library's) is the same for both, and is left as it is.
 //! 4. The session's read rule (`readable`) is applied to the mapped path **before that file is opened to be compared**:
 //!    one the session may not read is counted, and neither read nor named.
 //!
@@ -17,8 +24,7 @@
 //! carried across only when it is made of plain names and lands, resolved, exactly where it says: a `..`, or a link on
 //! either side that leads anywhere else, is refused, so no answer about one file can come back as another's.
 //!
-//! What a mirror cannot know: a use written only in this checkout is not in the served one, so every mirrored answer
-//! says where it came from.
+//! What a checkout too far from main cannot know: a use written only there. Its answers say where they came from.
 
 use std::collections::{BTreeMap, HashMap};
 use std::io::Read;
@@ -30,6 +36,7 @@ use std::sync::{Arc, Mutex};
 use theseus_lsp::types::Location;
 use theseus_tools::paths::canonical_best_effort;
 
+use super::overlay::{Held, Plan};
 use super::readable::{Readable, MAX_FILE_BYTES};
 use super::{lock, Board, Entry, Live};
 
@@ -108,6 +115,8 @@ pub(crate) struct Asked {
     pub(super) ask: PathBuf,
     pub(super) live: Arc<Live>,
     pub(super) view: View,
+    /// The server's gate, held for the question: what is laid over it is this question's set.
+    pub(super) held: Option<Held>,
 }
 
 /// How the server's paths are shown: as they are, or as another checkout's.
@@ -129,6 +138,11 @@ pub(super) struct Mirror {
     apart: Mutex<BTreeMap<PathBuf, usize>>,
     /// The results in files this session may not read: left out, and only counted.
     unread: AtomicUsize,
+    /// What the question lays over the server; none for a checkout that is not laid over (not a git working tree of the
+    /// repository, or a mirror whose root is not the working tree's part the server serves).
+    plan: Option<Plan>,
+    /// The served root's place in its working tree, which a plan's paths are relative to.
+    prefix: PathBuf,
 }
 
 /// `rel` under `root`, when it is made of plain names and is there exactly as written: no `..`, no link on the way.
@@ -156,27 +170,88 @@ fn bytes(p: &Path) -> Option<Vec<u8>> {
 
 impl Mirror {
     fn new(root: &Path, here: &Path) -> Self {
+        Self::planned(root, here, None, PathBuf::new())
+    }
+
+    fn planned(root: &Path, here: &Path, plan: Option<Plan>, prefix: PathBuf) -> Self {
         Self {
             root: root.to_path_buf(),
             here: here.to_path_buf(),
             same: Mutex::default(),
             apart: Mutex::default(),
             unread: AtomicUsize::new(0),
+            plan,
+            prefix,
         }
     }
 
-    /// Whether `rel` is the same file, byte for byte, in the two checkouts. Compared once a call. Blocking.
+    /// `rel`'s path in the working tree, as a plan names it.
+    fn in_tree(&self, rel: &Path) -> Option<String> {
+        self.prefix.join(rel).to_str().map(String::from)
+    }
+
+    /// Whether the server answers about `rel` as this checkout has it: laid over, or the same file in the two
+    /// checkouts (by the plan, or byte for byte where there is none, or it is cut short). Its path must be made of plain
+    /// names and there exactly as written in this checkout, and, unless it is laid over, in the served one. Compared once
+    /// a call. Blocking.
     fn same(&self, rel: &Path) -> bool {
         if let Some(s) = lock(&self.same).get(rel) {
             return *s;
         }
-        let read = |root: &Path| exactly(root, rel).and_then(|p| bytes(&p));
-        let s = match (read(&self.root), read(&self.here)) {
-            (Some(a), Some(b)) => a == b,
-            _ => false,
+        let by_plan = self
+            .plan
+            .as_ref()
+            .zip(self.in_tree(rel))
+            .and_then(|(p, t)| p.answers(&t).map(|a| (a, p.lays(&t))));
+        let s = match by_plan {
+            // Laid over: the server holds this checkout's text of it.
+            Some((true, true)) => exactly(&self.here, rel).is_some_and(|p| bytes(&p).is_some()),
+            // Not changed.
+            Some((true, false)) => exactly(&self.root, rel).is_some() && exactly(&self.here, rel).is_some(),
+            Some((false, _)) => false,
+            None => {
+                let read = |root: &Path| exactly(root, rel).and_then(|p| bytes(&p));
+                match (read(&self.root), read(&self.here)) {
+                    (Some(a), Some(b)) => a == b,
+                    _ => false,
+                }
+            }
         };
         lock(&self.same).insert(rel.to_path_buf(), s);
         s
+    }
+
+    /// Why a question about `path`, a file of this checkout, is not asked, in one line.
+    fn refusal(&self, path: &Path, server: &str) -> String {
+        let rel = canonical_best_effort(path)
+            .strip_prefix(&self.here)
+            .ok()
+            .and_then(|r| self.in_tree(r));
+        let plan = self.plan.as_ref();
+        if let Some(why) = plan.zip(rel).and_then(|(p, r)| p.not_laid.get(&r).copied()) {
+            return format!(
+                "{} is changed in this checkout and is {why}: {server} is never given such a file (it builds and runs \
+                 only main's), so it has nothing to say of this one: use fs_read and fs_grep here",
+                path.display()
+            );
+        }
+        let far = plan
+            .and_then(|p| p.note(&self.here))
+            .filter(|_| plan.is_some_and(|p| p.too_many.is_some()))
+            .map(|n| format!(" {n}"))
+            .unwrap_or_default();
+        format!(
+            "{} is not the same file as in {}, which {server} serves, so its server has nothing to say of it: use \
+             fs_read and fs_grep here{far}",
+            path.display(),
+            self.root.display()
+        )
+    }
+
+    /// The id (hex) the file at `rel` was laid over with, when it was.
+    fn laid_id(&self, rel: &Path) -> Option<String> {
+        let plan = self.plan.as_ref()?;
+        plan.lay.get(&self.root.join(rel))?.id.clone()
     }
 
     /// The served root's file at `p` as this checkout's, when the two are the same. A file outside the served root is
@@ -288,12 +363,24 @@ impl View {
         let View::Mirror(m) = self else {
             return String::new();
         };
-        let mut out = format!(
-            "[from {} on {}, where this file is the same; code written only in this checkout is not in it: fs_grep \
-             finds that]",
-            live.server(),
-            m.root.display()
-        );
+        let mut out = match &m.plan {
+            Some(p) if p.too_many.is_none() => format!(
+                "[from {} on {}, with this checkout's {} laid over it]",
+                live.server(),
+                m.root.display(),
+                crate::narrative::count(p.lay.len() as u64, "changed file", "changed files"),
+            ),
+            _ => format!(
+                "[from {} on {}, where this file is the same; code written only in this checkout is not in it: \
+                 fs_grep finds that]",
+                live.server(),
+                m.root.display()
+            ),
+        };
+        if let Some(note) = m.plan.as_ref().and_then(|p| p.note(&m.here)) {
+            out.push('\n');
+            out.push_str(&note);
+        }
         let unread = m.unread.load(Ordering::SeqCst);
         if unread > 0 {
             out.push('\n');
@@ -328,6 +415,9 @@ impl View {
             let apart: usize = lock(&m.apart).values().sum();
             let unread = m.unread.load(Ordering::SeqCst);
             meta["mirror"] = serde_json::json!({"of": m.root, "apart": apart, "unread": unread});
+            if let Some(p) = &m.plan {
+                meta["mirror"]["overlay"] = p.meta();
+            }
         }
     }
 }
@@ -344,8 +434,14 @@ impl Asked {
         let text = text.map(|t| t.as_bytes().to_vec());
         let same = tokio::task::spawn_blocking(move || {
             let rel = theirs.strip_prefix(&m.root).ok()?;
+            let here = bytes(&ours)?;
+            // Laid over: the checkout's file must still be the text the server was given.
+            if let Some(id) = m.laid_id(rel) {
+                let now = theseus_tools::worktree::blob_hex(&here)?;
+                return Some(now == id && text.is_none_or(|t| t == here));
+            }
             let served = exactly(&m.root, rel).and_then(|p| bytes(&p))?;
-            Some(served == bytes(&ours)? && text.is_none_or(|t| t == served))
+            Some(served == here && text.is_none_or(|t| t == served))
         });
         match same.await.ok().flatten() {
             Some(true) => Ok(()),
@@ -376,10 +472,26 @@ pub(super) struct Known {
     view: View,
 }
 
+impl Known {
+    /// What its question lays over the server: nothing for a file of the served root, or of a checkout that is not
+    /// laid over.
+    fn lay(&self) -> BTreeMap<PathBuf, super::overlay::Lay> {
+        match &self.view {
+            View::Mirror(m) => m
+                .plan
+                .as_ref()
+                .map(|p| p.lay.clone())
+                .unwrap_or_default(),
+            View::Own => BTreeMap::new(),
+        }
+    }
+}
+
 impl Board {
     /// The file `path` as the server that serves it knows it, for a read-only question; or, in one line, why it has
-    /// nothing to say of it: no entry serves it, or it is a mirror's and not the same file as the served one.
-    pub(super) async fn known(&self, path: &Path) -> Result<Known, String> {
+    /// nothing to say of it: no entry serves it, or it is another checkout's and the server cannot be given it (a file
+    /// that cannot be laid over, or one of a checkout too far from main that is not the same as the served one).
+    pub(super) async fn known(self: &Arc<Self>, path: &Path) -> Result<Known, String> {
         let s = self.serves(path)?;
         let Some(here) = &s.mirror else {
             return Ok(Known {
@@ -389,7 +501,30 @@ impl Board {
                 view: View::Own,
             });
         };
-        let m = Arc::new(Mirror::new(&s.root, here));
+        // What the question lays over (blocking: two working trees read).
+        let (me, entry, root, here2, wt) = (
+            self.clone(),
+            s.entry.clone(),
+            s.root.clone(),
+            here.clone(),
+            s.wt.clone(),
+        );
+        let planned = tokio::task::spawn_blocking(move || {
+            let wt = wt?;
+            let served = me.served(&entry)?;
+            // A plan's paths are the working tree's: only a checkout whose served part is where the served root is.
+            if wt.join(&served.prefix) != here2 || served.wt.join(&served.prefix) != root {
+                return None;
+            }
+            let plan = me.plan(&entry, &served, &wt).ok()?;
+            Some((plan, served.prefix))
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+        let m = Arc::new(match planned {
+            Some((plan, prefix)) => Mirror::planned(&s.root, here, Some(plan), prefix),
+            None => Mirror::new(&s.root, here),
+        });
         // Shown as it resolves, as every other path of an answer is.
         let (at, of) = (canonical_best_effort(path), m.clone());
         let found = tokio::task::spawn_blocking(move || {
@@ -404,23 +539,34 @@ impl Board {
                 ask,
                 view: View::Mirror(m),
             }),
-            None => Err(format!(
-                "{} is not the same file as in {}, which {} serves, so its server has nothing to say of it: use \
-                 fs_read and fs_grep here",
-                path.display(),
-                s.root.display(),
-                s.entry.name
-            )),
+            None => Err(m.refusal(path, &s.entry.name)),
         }
     }
 
-    /// [`Board::known`]'s file with its server connected to.
+    /// [`Board::known`]'s file with its server connected to, and its gate held with the file's checkout laid over it
+    /// (or nothing, for the served root's): the question holds that until its answer is made.
     pub(super) async fn reached(self: &Arc<Self>, k: Known) -> Result<Asked, String> {
+        let live = self.live(&k.entry).await?;
+        let held = self.hold(&live, &k.lay()).await?;
         Ok(Asked {
-            live: self.live(&k.entry).await?,
+            live,
             path: k.path,
             ask: k.ask,
             view: k.view,
+            held: Some(held),
+        })
+    }
+
+    /// [`Board::reached`] for what may neither wait for the gate nor change what is laid over: none unless the server
+    /// already holds this question's set (the pointers on a grep's or a read's results).
+    pub(super) async fn reached_now(self: &Arc<Self>, k: Known, live: Arc<Live>) -> Option<Asked> {
+        let held = self.hold_now(&live, &k.lay())?;
+        Some(Asked {
+            live,
+            path: k.path,
+            ask: k.ask,
+            view: k.view,
+            held: Some(held),
         })
     }
 

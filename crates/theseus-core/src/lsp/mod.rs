@@ -2,9 +2,12 @@
 //! machine's service manager behind a broker (`theseus-lspd`), which this connects to and never starts, stops, caps or
 //! restarts.
 //!
-//! - **What serves a file** is the configured entry whose `root` holds it, or one of whose `mirrors` does (another
-//!   checkout of the same repository, `mirror`), and whose extensions name it ([`Board::serves`]). A file under no entry
-//!   gets one plain line, with no connection tried.
+//! - **What serves a file** is the configured entry whose `root` holds it, or one of whose `mirrors` does, or, with no
+//!   config, whose served checkout's repository the file's git working tree is (another checkout of it: `mirror`,
+//!   `overlay`), and whose extensions name it ([`Board::serves`]). A file under none gets one plain line, with no
+//!   connection tried.
+//! - **Another checkout's changed files are laid over the server** for the length of a question (`overlay`), one set at
+//!   a time per server, and its answers are shown at that checkout's paths.
 //! - **A connection is made at the first need** and kept for the daemon's life; one that drops is made again once, at
 //!   the next call. One that cannot be made is remembered until the daemon restarts: every later call gets the same
 //!   line at once (`conn`).
@@ -24,6 +27,7 @@ pub(crate) mod edits;
 mod grep_symbols;
 mod meta;
 mod mirror;
+mod overlay;
 mod pointers;
 mod readable;
 mod refs_group;
@@ -130,6 +134,8 @@ pub struct Serves {
     pub root: PathBuf,
     /// The mirror's root, resolved, for a file in another checkout; none for one under the served root.
     pub mirror: Option<PathBuf>,
+    /// That checkout's git working tree, when it is one.
+    pub wt: Option<PathBuf>,
 }
 
 /// Where the board's facts' rows go: the ledger, off the runtime's workers.
@@ -152,6 +158,8 @@ pub struct Live {
     edit_blocks: AtomicU64,
     /// Its end was recorded.
     lost: AtomicBool,
+    /// What is laid over its served checkout, and the lock a question holds for its length (`overlay`).
+    gate: overlay::Gate,
 }
 
 impl Live {
@@ -218,6 +226,12 @@ pub struct Board {
     no_reports: Mutex<BTreeSet<(String, PathBuf)>>,
     /// What each session's greps and reads were pointed at (issue 142).
     pointed: pointers::Pointed,
+    /// Each entry's served checkout: its working tree and first commit, once read (`overlay`).
+    served: Mutex<std::collections::HashMap<String, Option<overlay::Served>>>,
+    /// Each working tree asked about: whether it is a checkout of a served repository, by that repository's first commit.
+    checkouts: Mutex<std::collections::HashMap<(PathBuf, theseus_tools::worktree::Commit), bool>>,
+    /// The blob ids of files git's stat could not vouch for, by path and stat.
+    hashes: Mutex<theseus_tools::worktree::Hashes>,
     /// The runtime its tools run in, once the core is built.
     rt: OnceLock<Weak<ToolRuntime>>,
 }
@@ -244,6 +258,9 @@ impl Board {
             diag_seen: delta::Seen::default(),
             no_reports: Mutex::default(),
             pointed: pointers::Pointed::default(),
+            served: Mutex::default(),
+            checkouts: Mutex::default(),
+            hashes: Mutex::default(),
             rt: OnceLock::new(),
         })
     }
@@ -307,10 +324,13 @@ impl Board {
     }
 
     /// The entry that serves `path`, and which checkout of its project the file is in: the deepest root or mirror that
-    /// holds it, a root before a mirror of the same depth. `path` is taken as it resolves, so a link or a `..` that
-    /// leads out of a root is not in it. Synchronous, for a plan.
+    /// holds it, a root before a mirror of the same depth; or, when none does, the entry whose served checkout's
+    /// repository the file's git working tree is (`overlay`). `path` is taken as it resolves, so a link or a `..` that
+    /// leads out of a root is not in it. Synchronous, for a plan: a working tree's repository is looked at once a daemon's
+    /// life (milliseconds), each served checkout's history walked once.
     pub fn serves(&self, path: &Path) -> Result<Serves, String> {
         let at = canonical_best_effort(path);
+        let wt = theseus_tools::worktree::checkout_of(&at);
         // Each checkout that holds the file: its depth, whether it is a served root, and what serves it.
         let mut here: Vec<((usize, bool), Serves)> = Vec::new();
         for s in &self.servers {
@@ -320,6 +340,7 @@ impl Board {
                 let serves = Serves {
                     entry: s.entry.clone(),
                     root: root.clone(),
+                    wt: mirror.as_ref().and(wt.clone()),
                     mirror,
                 };
                 here.push((rank, serves));
@@ -332,6 +353,9 @@ impl Board {
             for m in mirrors.filter(|m| *m != root) {
                 held(&m, Some(m.clone()));
             }
+        }
+        if here.is_empty() {
+            here = self.recognised(&at, wt.as_deref());
         }
         if here.is_empty() {
             return Err(format!(
@@ -357,6 +381,32 @@ impl Board {
             },
             exts.join(", .")
         ))
+    }
+
+    /// The entries whose served checkout's repository the git working tree `wt` (which holds `at`) is a checkout of,
+    /// as [`Board::serves`] ranks them: at the depth of that checkout's part the entry serves.
+    fn recognised(&self, at: &Path, wt: Option<&Path>) -> Vec<((usize, bool), Serves)> {
+        let Some(wt) = wt else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for s in &self.servers {
+            let Some(served) = self.served(&s.entry) else {
+                continue;
+            };
+            let here = wt.join(&served.prefix);
+            if wt == served.wt || !at.starts_with(&here) || !self.same_repository(wt, &served) {
+                continue;
+            }
+            let serves = Serves {
+                entry: s.entry.clone(),
+                root: served.wt.join(&served.prefix),
+                mirror: Some(here.clone()),
+                wt: Some(wt.to_path_buf()),
+            };
+            out.push(((here.components().count(), false), serves));
+        }
+        out
     }
 
     /// The servers connected to now.

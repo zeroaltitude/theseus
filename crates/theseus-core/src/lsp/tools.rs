@@ -583,19 +583,28 @@ impl Tool for Diagnostics {
         let (board, input, ctx) = (self.0.clone(), input.clone(), ctx.clone());
         Box::pin(async move {
             let a: DiagnosticsArgs = parse(&input).map_err(ToolFailure::new)?;
-            let mut files: Vec<(Arc<Live>, PathBuf)> = Vec::new();
+            // Each file: its server, the path it is asked by, the path it is shown at. The gates are held until the
+            // answer is made: what a server holds of another checkout is this call's (issue 144).
+            let mut files: Vec<(Arc<Live>, PathBuf, PathBuf)> = Vec::new();
+            let (mut asks, mut gates) = (Vec::new(), Vec::new());
+            let mut note = None;
             match a.path {
                 Some(p) => {
                     let path = ctx.resolve(&p);
-                    board.at_root(&path, "diagnostics")?;
                     let at = board.asked(&path).await?;
-                    at.live.opened(&path);
-                    files.push((at.live, path));
+                    at.live.opened(&at.ask);
+                    files.push((at.live.clone(), at.ask.clone(), at.path.clone()));
+                    note = Some(at.answer(String::new()).await?);
+                    asks.push(at);
                 }
                 None => {
+                    // The files open on a server, as main has them: what is laid over it is put back first.
                     for l in board.up() {
+                        gates.push(board.hold(&l, &Default::default()).await?);
                         for f in l.open_files() {
-                            files.push((l.clone(), f));
+                            if !l.client.is_held(&f) {
+                                files.push((l.clone(), f.clone(), f));
+                            }
                         }
                     }
                 }
@@ -611,12 +620,12 @@ impl Tool for Diagnostics {
             }
             let mut out = Vec::new();
             let (mut total, mut shown) = (0usize, 0usize);
-            for (live, path) in &files {
+            for (live, ask, path) in &files {
                 let d = board
                     .call(
                         live,
                         "textDocument/diagnostic",
-                        live.client.diagnostics(path, board.request_timeout()),
+                        live.client.diagnostics(ask, board.request_timeout()),
                     )
                     .await?;
                 total += d.items.len();
@@ -660,12 +669,16 @@ impl Tool for Diagnostics {
                     total - shown
                 ));
             }
+            if let Some(n) = note.filter(|n| !n.trim().is_empty()) {
+                out.push(n.trim().to_string());
+            }
+            drop((asks, gates));
             Ok((
                 ToolOutput {
                     text: out.join("\n"),
                     // The files it lists, which the edit hook leaves out of
                     // what arrived for the session's pending waits.
-                    meta: json!({"count": total, "files": files.iter().map(|(_, p)| p).collect::<Vec<_>>()}),
+                    meta: json!({"count": total, "files": files.iter().map(|(_, _, p)| p).collect::<Vec<_>>()}),
                 },
                 None,
             ))

@@ -11,6 +11,14 @@
 //! which also tells the server's file watcher. For a server that checks
 //! after a save (`Options::check_token`, rust-analyzer), it opens and saves a
 //! file it has not opened, so the check covers that file's first edit too.
+//!
+//! **A held document** (issue 144) carries a text that is not its file's: another checkout's text of the same file,
+//! laid over the served one for a question ([`Client::hold`]). The disk sync and the least-used close leave it alone
+//! until [`Client::release`] gives it its file's text again, as a change, and leaves it open: a `didClose` makes
+//! rust-analyzer drop the file until its loader reads it again, and a question asked in that moment is answered without
+//! it (measured: 0 of 185 references). A held document with no file (one only the other checkout has) is emptied and
+//! stays open and held, a tombstone no module names: its close would be a removed file, a change of the workspace's
+//! shape, and a question asked then is answered without the files around it (measured too).
 
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -43,6 +51,8 @@ pub(crate) struct Doc {
     /// When a request or a change last named it, on the client's own count
     /// ([`crate::Options::max_open_docs`]'s least recently used close).
     pub(crate) used: u64,
+    /// Held: its text is another checkout's, until released.
+    pub(crate) held: bool,
 }
 
 /// The language id LSP names a file's language by, from its extension.
@@ -220,6 +230,7 @@ impl Client {
                 sent_at: 0,
                 saved: None,
                 used: 0,
+                held: false,
             },
             crate::jsonrpc::notification("textDocument/didOpen", params),
         );
@@ -251,7 +262,7 @@ impl Client {
                 }
                 st.docs
                     .iter()
-                    .filter(|(u, _)| u.as_str() != keep)
+                    .filter(|(u, d)| u.as_str() != keep && !d.held)
                     .min_by_key(|(_, d)| d.used)
                     .map(|(u, _)| u.clone())
             };
@@ -335,6 +346,113 @@ impl Client {
             d.saved = Some(saved);
         }
         Ok(())
+    }
+
+    /// Lay `text` over the document at `path` (issue 144): opened with it, or changed to it, and held so, whatever its
+    /// file says, until [`Client::release`]. Returns its version.
+    pub async fn hold(&self, path: &Path, text: String) -> Result<i32, Error> {
+        let _sync = self.shared().sync.lock().await;
+        let path = self.abs(path);
+        let uri = self.uri(&path)?;
+        let open = self.shared().lock().docs.get(&uri).map(|d| d.text == text);
+        let version = match open {
+            Some(true) => self.version(&uri).unwrap_or(0),
+            Some(false) => self.send_change(&uri, text, None),
+            None => {
+                let version = self
+                    .shared()
+                    .lock()
+                    .closed_versions
+                    .get(&uri)
+                    .copied()
+                    .unwrap_or(0)
+                    .checked_add(1)
+                    .ok_or_else(|| Error::File {
+                        path: path.clone(),
+                        message: "document version exhausted".into(),
+                    })?;
+                let params = json!({ "textDocument": {
+                    "uri": uri, "languageId": language_id(&path), "version": version, "text": text,
+                }});
+                let doc = Doc {
+                    path,
+                    version,
+                    text,
+                    stamp: None,
+                    sent_at: 0,
+                    saved: None,
+                    used: 0,
+                    held: true,
+                };
+                self.shared().send_open(
+                    uri.clone(),
+                    doc,
+                    crate::jsonrpc::notification("textDocument/didOpen", params),
+                );
+                version
+            }
+        };
+        if let Some(d) = self.shared().lock().docs.get_mut(&uri) {
+            d.held = true;
+        }
+        self.touch(&uri);
+        Ok(version)
+    }
+
+    /// The held document at `path` back on its file: changed to the file's text and left open, no longer held; or, for
+    /// a file that is not there, emptied and left open and held (the module's tombstone). A document not held is left
+    /// alone.
+    pub async fn release(&self, path: &Path) -> Result<(), Error> {
+        let _sync = self.shared().sync.lock().await;
+        let path = self.abs(path);
+        let uri = self.uri(&path)?;
+        let held = self
+            .shared()
+            .lock()
+            .docs
+            .get(&uri)
+            .is_some_and(|d| d.held);
+        if !held {
+            return Ok(());
+        }
+        match read(&path).await {
+            Ok(Some((text, stamp))) => {
+                let same = self
+                    .shared()
+                    .lock()
+                    .docs
+                    .get(&uri)
+                    .is_some_and(|d| d.text == text);
+                if !same {
+                    self.send_change(&uri, text, Some(stamp));
+                }
+                if let Some(d) = self.shared().lock().docs.get_mut(&uri) {
+                    d.held = false;
+                    d.stamp = Some(stamp);
+                }
+            }
+            // Not there (or unreadable): nothing of its text may stay in the server, and no close either.
+            _ => {
+                let empty = self
+                    .shared()
+                    .lock()
+                    .docs
+                    .get(&uri)
+                    .is_some_and(|d| d.text.is_empty());
+                if !empty {
+                    self.send_change(&uri, String::new(), None);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether the document at `path` is held.
+    pub fn is_held(&self, path: &Path) -> bool {
+        self.uri(path)
+            .ok()
+            .and_then(|u| self.shared().lock().docs.get(&u).map(|d| d.held))
+            .unwrap_or(false)
     }
 
     /// `didClose`, and forget the document.
@@ -436,6 +554,7 @@ impl Client {
             .lock()
             .docs
             .get(uri)
+            .filter(|d| !d.held)
             .map(|d| (d.path.clone(), d.stamp))
         else {
             return Ok(false);

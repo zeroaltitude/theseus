@@ -10,9 +10,15 @@
 //!   (`file_changed`, after a sync of the other open documents), connected
 //!   to if it was not, and the call waits up to `[lsp] edit_wait_ms` for that
 //!   file's diagnostics. `[lsp] edit_diagnostics = false` turns the hook off.
-//! - **A file in another checkout** of what a server serves (`mirror`) has no
-//!   error reports: its text never reaches the server. The first edit there
-//!   says so, once a session; so does the first whose server is not there.
+//! - **A file in another checkout** of what a server serves (`mirror`, issue
+//!   144) gets its errors the same way: that checkout's changed files, the
+//!   edited one included, are laid over the server (`overlay`), its
+//!   diagnostics asked for at the served path and shown at the checkout's,
+//!   within the same wait, or late as below (within the request timeout, since
+//!   the gate is held while it waits). A file that cannot be laid over (a build
+//!   script, a manifest, a proc-macro crate's), or one of a checkout too far
+//!   from main to lay over, gets one line, once a session for that file; so
+//!   does the first edit whose server is not there.
 //! - **The block** follows the result's text: "Errors after this edit:",
 //!   and for each file what the edit changed (`delta`, build 263): its new
 //!   errors in full (at most `delta::MAX_NEW`, with a count of the rest), and
@@ -461,6 +467,11 @@ impl Board {
                     LATE_WITHIN
                 }
             };
+            // Asked with nothing of another checkout laid over (issue 144).
+            let _held = match board.hold(&live, &Default::default()).await {
+                Ok(h) => h,
+                Err(why) => return Some(Err(why)),
+            };
             Some(
                 board
                     .call_within(
@@ -474,29 +485,55 @@ impl Board {
         })
     }
 
-    /// The files of an edit by the server that reads them, those under its own root; and a line for each other
-    /// checkout, or server that is not there, the session has not been told of yet.
-    fn targets(&self, session: &str, paths: &[PathBuf]) -> (Groups, Vec<String>) {
+    /// The files of an edit by the server that reads them: those under its own root, and those of other checkouts of
+    /// what it serves (laid over for their wait, issue 144).
+    fn targets(&self, paths: &[PathBuf]) -> (Groups, Vec<(Arc<Entry>, PathBuf)>) {
         let mut groups = Groups::new();
-        let mut told = Vec::new();
+        let mut laid = Vec::new();
         for p in paths {
             let Ok(s) = self.serves(p) else { continue };
-            let Some(here) = s.mirror else {
-                let g = groups.entry(s.entry.name.clone());
-                g.or_insert_with(|| (s.entry, Vec::new())).1.push(p.clone());
+            if s.mirror.is_some() {
+                laid.push((s.entry, p.clone()));
                 continue;
-            };
-            if self.first_time(session, &here) {
-                told.push(format!(
-                    "[no error reports in this checkout, {}: {} reads {} and not this one. A build or a test finds \
-                     its errors.]",
-                    here.display(),
-                    s.entry.name,
-                    s.root.display()
-                ));
             }
+            let g = groups.entry(s.entry.name.clone());
+            g.or_insert_with(|| (s.entry, Vec::new())).1.push(p.clone());
         }
-        (groups, told)
+        (groups, laid)
+    }
+
+    /// One file of another checkout's wait, a task of its own (issue 144): its checkout's changed files laid over the
+    /// server, the edited one's text among them, then its diagnostics at the served path within the request timeout,
+    /// the gate held until then. With `only`, a server already connected to is asked and none is connected to (a shared
+    /// place's edit). A file that cannot be laid over fails in one line.
+    fn wait_laid(self: &Arc<Self>, e: &Arc<Entry>, path: PathBuf, private: bool) -> Wait {
+        let (board, e) = (self.clone(), e.clone());
+        tokio::spawn(async move {
+            if !private && board.up_for(&e).is_none() {
+                return Some(Err(format!("{} is not connected", e.name)));
+            }
+            if tokio::fs::metadata(&path).await.is_err() {
+                return None;
+            }
+            let at = match board.asked(&path).await {
+                Ok(a) => a,
+                Err(why) => return Some(Err(why)),
+            };
+            let bound = board.timeout;
+            let got = board
+                .call_within(
+                    &at.live,
+                    "textDocument/diagnostic",
+                    bound,
+                    at.live.client.diagnostics(&at.ask, bound),
+                )
+                .await;
+            // Of the text the server was given, still the file's.
+            if let Err(why) = at.still(None).await {
+                return Some(Err(why));
+            }
+            Some(got)
+        })
     }
 
     /// Whether `session` is told of `what` (a checkout, a server's address) for the first time.
@@ -530,11 +567,13 @@ impl Board {
         let session = who.session;
         let start = tokio::time::Instant::now();
         let deadline = start + self.edit_wait;
-        let (groups, mut told) = self.targets(session, paths);
-        if !who.private {
-            told.clear();
-        }
+        let (groups, laid) = self.targets(paths);
+        let mut told = Vec::new();
         let mut waits = Vec::new();
+        for (e, file) in laid {
+            let wait = self.wait_laid(&e, file.clone(), who.private);
+            waits.push((e, file, wait));
+        }
         let mut before = Vec::new();
         for (e, files) in groups.values() {
             let up = self.up_for(e);
@@ -567,6 +606,17 @@ impl Board {
                     if self.up_for(&e).is_none() && !self.first_time(session, &e.address) =>
                 {
                     continue
+                }
+                // Neither is a shared place's edit in a checkout no question has connected to.
+                Ok(Ok(Some(Err(_)))) if !who.private && self.up_for(&e).is_none() => continue,
+                // A file of another checkout that cannot be laid over: said once a session for that file.
+                Ok(Ok(Some(Err(why))))
+                    if why.contains("is never given such a file") || why.contains("is not the same file as in") =>
+                {
+                    if who.private && self.first_time(session, &path) {
+                        told.push(format!("[no error reports for this file: {why}]"));
+                    }
+                    continue;
                 }
                 Ok(Ok(Some(Err(why)))) => Got::Failed(why),
                 Ok(Err(join)) => Got::Failed(join.to_string()),

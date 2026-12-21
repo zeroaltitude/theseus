@@ -396,10 +396,12 @@ impl Board {
     pub(super) async fn ready_for(self: &Arc<Self>, path: &Path) -> Option<Asked> {
         let entry = self.serves(path).ok()?.entry;
         let up = self.up().into_iter().find(|l| l.server() == entry.name)?;
-        match up.is_ready() {
-            true => self.asked(path).await.ok(),
-            false => None,
+        if !up.is_ready() {
+            return None;
         }
+        // A pointer never waits for another question's set, nor changes what is laid over (issue 144).
+        let k = self.known(path).await.ok()?;
+        self.reached_now(k, up).await
     }
 
     /// The symbols of `path`, a file the answer about `asked` named, from the same server: none for one outside what
