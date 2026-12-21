@@ -39,6 +39,10 @@ struct File {
     /// File extensions the broker watches under the root and tells the server of. Empty: the server watches for itself.
     #[serde(default)]
     watch: Vec<String>,
+    /// The broker offers the server to register its file watchers with it, and tells it of `watch` alone (issue 144:
+    /// the hub's rust-analyzer, whose own watcher would read a config file written after its start).
+    #[serde(default)]
+    watch_offered: bool,
     #[serde(default = "start_timeout")]
     start_timeout_secs: u64,
     #[serde(default = "stop_grace")]
@@ -76,6 +80,8 @@ pub struct Config {
     pub ready: Ready,
     pub check_token: Option<String>,
     pub watch: Vec<String>,
+    /// [`File`]'s `watch_offered`: the server's file watchers are the broker's to register.
+    pub watch_offered: bool,
     pub start_timeout: Duration,
     pub stop_grace: Duration,
     pub env: Vec<(String, String)>,
@@ -161,6 +167,7 @@ impl Config {
             languages: f.languages,
             ready: f.ready,
             check_token: f.check_token,
+            watch_offered: f.watch_offered && !f.watch.is_empty(),
             watch: f.watch,
             start_timeout: Duration::from_secs(f.start_timeout_secs),
             stop_grace: Duration::from_secs(f.stop_grace_secs),

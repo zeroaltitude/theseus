@@ -432,10 +432,18 @@ impl Client {
 
     fn last_known(&self, uri: &str) -> Vec<Diagnostic> {
         let st = self.shared().lock();
+        // A held document's text is another checkout's: a push for an earlier version of it is another text's list,
+        // never this one's (issue 144, review r2, S3).
+        let doc = st.docs.get(uri);
+        let held = doc.is_some_and(|d| d.held);
+        let pushed = st
+            .pushed
+            .get(uri)
+            .filter(|p| !held || doc.is_some_and(|d| p.version == Some(d.version)));
         st.pulled
             .get(uri)
             .map(|p| p.items.clone())
-            .or_else(|| st.pushed.get(uri).map(|p| p.items.clone()))
+            .or_else(|| pushed.map(|p| p.items.clone()))
             .unwrap_or_default()
     }
 

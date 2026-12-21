@@ -184,14 +184,29 @@ const SYSTEM: [&str; 9] = [
 ];
 
 /// Files that can make a Rust workspace's load run a program, or turn back on what the hub turns off.
-const PROGRAM_FILES: [&str; 6] = [
+const PROGRAM_FILES: [&str; 8] = [
     ".cargo/config",
     ".cargo/config.toml",
     "rust-toolchain",
     "rust-toolchain.toml",
     "rust-analyzer.toml",
     ".rust-analyzer.toml",
+    // A project file rust-analyzer takes before Cargo.toml: it names a sysroot whose rustc it runs (review r2, B2).
+    "rust-project.json",
+    ".rust-project.json",
 ];
+
+/// Of [`PROGRAM_FILES`], the ones rust-analyzer also reads below a workspace's root (a crate's own config, a project
+/// file): looked for in the whole workspace (review r2, S4).
+const PROGRAM_FILES_BELOW: [&str; 4] = [
+    "rust-analyzer.toml",
+    ".rust-analyzer.toml",
+    "rust-project.json",
+    ".rust-project.json",
+];
+
+/// The most entries the walk for [`PROGRAM_FILES_BELOW`] looks at; past it, a workspace is refused, unread.
+const BELOW_MOST: u64 = 100_000;
 
 /// Folders under the home a hub never serves: keys and Theseus's own state.
 const NEVER_HOME: [&str; 7] = [
@@ -352,6 +367,28 @@ impl HubConfig {
                 }
             }
         }
+        // Below the root too, as git sees it (what an ignore file names is not read by rust-analyzer either), within a
+        // bound: a workspace too large to look through is refused.
+        let mut seen = 0u64;
+        let mut w = ignore::WalkBuilder::new(root);
+        w.hidden(false)
+            .git_ignore(true)
+            .git_global(false)
+            .git_exclude(true)
+            .parents(false)
+            .require_git(false)
+            .follow_links(false)
+            .filter_entry(|e| e.file_name() != ".git");
+        for e in w.build().flatten() {
+            seen += 1;
+            if seen > BELOW_MOST {
+                return Some(root.join(format!("(more than {BELOW_MOST} files to look through)")));
+            }
+            let name = e.file_name().to_str().unwrap_or("");
+            if PROGRAM_FILES_BELOW.contains(&name) {
+                return Some(e.path().to_path_buf());
+            }
+        }
         None
     }
 
@@ -386,6 +423,8 @@ impl HubConfig {
         if rust {
             // The broker tells it of `.rs` files alone (review r1, B2).
             t.insert("watch".into(), toml::Value::from(vec!["rs".to_string()]));
+            // ...and its watchers are the broker's to register, or it watches the root itself (review r2, B1).
+            t.insert("watch_offered".into(), toml::Value::from(true));
         } else if !lang.watch.is_empty() {
             t.insert("watch".into(), toml::Value::from(lang.watch.clone()));
         }
@@ -546,8 +585,9 @@ impl Hub {
         let root = self.cfg.admit(&ask.language, &ask.root)?;
         let name = HubConfig::name(&ask.language, &root);
         let socket = self.cfg.dir.join(format!("{name}.sock"));
-        // A running one is answered at once, never behind another's start (review r1, S4).
-        if self.running(&name, &socket) {
+        // A running one is answered at once, never behind another's start (review r1, S4); a record is forgotten only
+        // under the lock, never one that is starting (review r2, S1).
+        if self.running_now(&name, &socket) {
             return Ok(Served {
                 socket,
                 name,
@@ -573,8 +613,25 @@ impl Hub {
         })
     }
 
+    /// Whether the broker `name` runs and answers now, a use being activity; nothing is forgotten here.
+    fn running_now(&self, name: &str, socket: &Path) -> bool {
+        let mut all = self.brokers();
+        let Some(b) = all.get_mut(name) else {
+            return false;
+        };
+        let alive = b
+            .child
+            .as_mut()
+            .is_none_or(|c| c.try_wait().ok().flatten().is_none());
+        let up = alive && std::os::unix::net::UnixStream::connect(socket).is_ok();
+        if up {
+            b.info.active_at_ms = now_ms();
+        }
+        up
+    }
+
     /// Whether the broker `name` runs (its process, when it is the hub's child, and its socket); one that does not is
-    /// forgotten. A use is activity.
+    /// forgotten (under the start lock: none is starting). A use is activity.
     fn running(&self, name: &str, socket: &Path) -> bool {
         let mut all = self.brokers();
         let alive = all.get_mut(name).is_some_and(|b| {
@@ -633,6 +690,10 @@ impl Hub {
         root: &Path,
         socket: &Path,
     ) -> std::result::Result<(), String> {
+        // A socket a dead broker left is no sign of a new one (review r2, S5).
+        if std::os::unix::net::UnixStream::connect(socket).is_err() {
+            let _ = std::fs::remove_file(socket);
+        }
         let file = self.write_file(name, lang, language, root, socket)?;
         let child = self.launch(name, lang, &file).await?;
         let info = HubBroker {
@@ -654,7 +715,7 @@ impl Hub {
         );
         let within = Duration::from_secs(lang.start_timeout_secs.unwrap_or(60).min(120));
         let t = tokio::time::Instant::now();
-        while !socket.exists() {
+        while std::os::unix::net::UnixStream::connect(socket).is_err() {
             let gone = self.brokers().get_mut(name).is_some_and(|b| {
                 b.child
                     .as_mut()
@@ -824,8 +885,11 @@ impl Hub {
                     b.requests = n;
                     b.info.active_at_ms = now_ms();
                 }
-                let dead =
-                    requests.is_none() && std::os::unix::net::UnixStream::connect(&socket).is_err();
+                // One still within its start is not dead yet (review r2, S2).
+                let starting = now_ms().saturating_sub(b.info.started_at_ms) < 120_000;
+                let dead = requests.is_none()
+                    && !starting
+                    && std::os::unix::net::UnixStream::connect(&socket).is_err();
                 let quiet = now_ms().saturating_sub(b.info.active_at_ms)
                     >= self.cfg.idle.as_millis() as u64;
                 dead || quiet
@@ -1066,6 +1130,8 @@ mod tests {
             ("projects/game", ".cargo/config.toml"),
             ("projects/game", ".cargo/config"),
             ("projects", "rust-toolchain.toml"),
+            ("projects/game/sub", "rust-project.json"),
+            ("projects/game/sub/deep/er", "rust-analyzer.toml"),
         ] {
             let p = d.join(at).join(f);
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();
@@ -1105,6 +1171,11 @@ mod tests {
             parsed["watch"].as_array().unwrap().len(),
             1,
             "the broker tells it of .rs files alone"
+        );
+        assert_eq!(
+            parsed["watch_offered"].as_bool(),
+            Some(true),
+            "and its watchers are the broker's"
         );
         let env = parsed["env"].as_table().unwrap();
         assert_eq!(env["RUSTC_WRAPPER"].as_str(), Some(""), "{t}");

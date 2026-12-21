@@ -187,6 +187,11 @@ impl State {
     pub fn initialize(&self) {
         let mut can = theseus_lsp::client::capabilities();
         can["textDocument"]["diagnostic"]["dynamicRegistration"] = json!(false);
+        // Its file watchers registered with the broker, which tells it of `watch` alone: a server that would otherwise
+        // watch the root itself (rust-analyzer) sees no other file change until it restarts (issue 144).
+        if self.cfg.watch_offered {
+            can["workspace"]["didChangeWatchedFiles"]["dynamicRegistration"] = json!(true);
+        }
         let folder = self.folder();
         self.tell(jsonrpc::request(
             0,
