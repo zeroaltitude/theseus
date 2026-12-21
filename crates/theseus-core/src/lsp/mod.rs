@@ -434,13 +434,13 @@ impl Board {
             let Some(served) = self.served(&s.entry) else {
                 continue;
             };
-            let here = super::overlay::part(wt, &served.prefix);
+            let here = overlay::part(wt, &served.prefix);
             if wt == served.wt || !at.starts_with(&here) || !self.same_repository(wt, &served) {
                 continue;
             }
             let serves = Serves {
                 entry: s.entry.clone(),
-                root: super::overlay::part(&served.wt, &served.prefix),
+                root: overlay::part(&served.wt, &served.prefix),
                 mirror: Some(here.clone()),
                 wt: Some(wt.to_path_buf()),
             };

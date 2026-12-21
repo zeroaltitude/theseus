@@ -76,6 +76,14 @@ fn repos(w: &Path) {
 }
 
 fn laid(script: Vec<Scripted>, fake: FakeConfig) -> Rig {
+    laid_with(script, fake, |_| {})
+}
+
+fn laid_with(
+    script: Vec<Scripted>,
+    fake: FakeConfig,
+    tweak: impl FnOnce(&mut crate::Config),
+) -> Rig {
     rig(script, fake, |cfg, w| {
         repos(w);
         cfg.lsp = toml::from_str(&format!(
@@ -85,6 +93,7 @@ fn laid(script: Vec<Scripted>, fake: FakeConfig) -> Rig {
             w = w.display()
         ))
         .unwrap();
+        tweak(cfg);
     })
 }
 
@@ -225,4 +234,60 @@ async fn an_edit_in_a_lane_gets_its_errors_from_its_own_text() {
     );
     assert!(!text.contains("no error reports"), "{text}");
     assert!(meta.get("lsp").is_some(), "{meta}");
+}
+
+/// The first edit in a lane on a server still loading its project (issue 140's last line, in a checkout): its errors are
+/// pending past the edit's wait, and ride on the next result, from the lane's own text.
+#[tokio::test]
+async fn an_edit_in_a_lane_on_a_loading_server_gets_its_errors_late() {
+    if !have_git() {
+        return;
+    }
+    let fake = FakeConfig {
+        diagnostics: Diagnostics::Pull,
+        load_ms: 1_500,
+        ..Default::default()
+    };
+    let mut script = edit(
+        "e1",
+        "lane/a.fake",
+        "let x = total",
+        "let x = total\nERROR now",
+    );
+    script.extend(vec![
+        Scripted::tools(
+            "Next.",
+            &[("w1", "proc_run", json!({"argv": ["sleep", "3"]}))],
+        ),
+        Scripted::text("Done."),
+        Scripted::tools(
+            "Next.",
+            &[("r1", "fs_read", json!({"path": "lane/b.fake"}))],
+        ),
+        Scripted::text("Done."),
+    ]);
+    let r = laid_with(script, fake, |cfg| {
+        cfg.lsp.edit_wait_ms = 100;
+        cfg.tools.defer.enabled = false;
+        cfg.policy.enforcement = crate::policy::Posture::Open;
+    });
+    let sid = session(&r.core, None);
+    turn(&r.core, &sid, "edit it").await;
+    let (text, _) = result_of(&r.core, &sid, "e1");
+    assert!(text.contains("pending"), "{text}");
+    turn(&r.core, &sid, "wait").await;
+    turn(&r.core, &sid, "read").await;
+    let (slept, _) = result_of(&r.core, &sid, "w1");
+    let (read, _) = result_of(&r.core, &sid, "r1");
+    let late = "Diagnostics that arrived since an earlier edit:";
+    let with: Vec<&String> = [&slept, &read]
+        .into_iter()
+        .filter(|t| t.contains(late))
+        .collect();
+    assert_eq!(with.len(), 1, "said once: {slept}\n{read}");
+    assert!(
+        with[0].contains("planted error") && with[0].contains("a.fake"),
+        "{}",
+        with[0]
+    );
 }

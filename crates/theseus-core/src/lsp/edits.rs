@@ -14,8 +14,9 @@
 //!   144) gets its errors the same way: that checkout's changed files, the
 //!   edited one included, are laid over the server (`overlay`), its
 //!   diagnostics asked for at the served path and shown at the checkout's,
-//!   within the same wait, or late as below (within the request timeout, since
-//!   the gate is held while it waits). A file that cannot be laid over (a build
+//!   within the same wait, or late as below (a loading server is waited for
+//!   outside the gate, then the request is bounded by the request timeout, since
+//!   the gate is held while it runs). A file that cannot be laid over (a build
 //!   script, a manifest, a proc-macro crate's), or one of a checkout too far
 //!   from main to lay over, gets one line, once a session for that file; so
 //!   does the first edit whose server is not there.
@@ -509,11 +510,21 @@ impl Board {
     fn wait_laid(self: &Arc<Self>, e: &Arc<Entry>, path: PathBuf, private: bool) -> Wait {
         let (board, e) = (self.clone(), e.clone());
         tokio::spawn(async move {
-            if !private && board.up_for(&e).is_none() {
-                return Some(Err(format!("{} is not connected", e.name)));
-            }
+            let live = match (private, board.up_for(&e)) {
+                (_, Some(l)) => l,
+                (true, None) => match board.live(&e).await {
+                    Ok(l) => l,
+                    Err(why) => return Some(Err(why)),
+                },
+                (false, None) => return Some(Err(format!("{} is not connected", e.name))),
+            };
             if tokio::fs::metadata(&path).await.is_err() {
                 return None;
+            }
+            // A server still loading its project is waited for first, outside the gate (issue 140: the first edit's
+            // errors come late, never not at all); the gate is then held for the request alone.
+            if !live.is_ready() {
+                let _ = live.client.wait_ready(LATE_WITHIN).await;
             }
             let at = match board.asked(&path).await {
                 Ok(a) => a,
