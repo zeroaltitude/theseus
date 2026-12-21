@@ -264,7 +264,7 @@ impl Board {
     ) -> Result<(Client, Events, Hello), String> {
         let dial = lock(&self.dial).clone();
         // A hub's server: the hub says where its broker is, starting it if it is not running (issue 144).
-        let address = match &self.hub_of(entry) {
+        let address = match &Board::hub_of(entry) {
             None => entry.address.clone(),
             Some(hub) => {
                 let got = super::hub::ask(hub, entry).await;

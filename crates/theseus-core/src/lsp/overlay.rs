@@ -463,7 +463,7 @@ impl Board {
 
     /// The gate of `live`'s server, read, only if what is laid over now is `plan`'s set: for what may neither wait
     /// nor change it (the pointers on a grep's or a read's results).
-    pub(super) fn hold_now(&self, live: &Arc<Live>, plan: &BTreeMap<PathBuf, Lay>) -> Option<Held> {
+    pub(super) fn hold_now(live: &Arc<Live>, plan: &BTreeMap<PathBuf, Lay>) -> Option<Held> {
         let r = live.gate.clone().try_read_owned().ok()?;
         let same = r.of.len() == plan.len() && plan.iter().all(|(p, l)| r.of.get(p) == Some(&l.id));
         same.then_some(r)

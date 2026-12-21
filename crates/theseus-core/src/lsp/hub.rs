@@ -109,7 +109,7 @@ impl Board {
     }
 
     /// The hub `entry` is asked of, for a hub's entry.
-    pub(super) fn hub_of(&self, entry: &Entry) -> Option<PathBuf> {
+    pub(super) fn hub_of(entry: &Entry) -> Option<PathBuf> {
         entry.hub.as_ref().map(|_| entry.address.clone())
     }
 

@@ -1081,8 +1081,14 @@ mod tests {
             std::fs::remove_file(&p).unwrap();
         }
         assert_eq!(c.refuses("rust", &d.join("projects/game/sub")), None);
+    }
 
-        // The broker file: the language's settings, root and socket; for Rust its watch and the guard.
+    /// The broker file: the language's settings, root and socket; for Rust its watch and the guard (review r1, B2).
+    #[test]
+    fn a_rust_broker_file_carries_its_watch_and_the_guard() {
+        let d = tempfile::tempdir().unwrap();
+        let d = d.path().canonicalize().unwrap();
+        let c = cfg(&d, "").unwrap();
         let t = HubConfig::broker_file(
             &c.languages["rust"],
             "rust",

@@ -401,7 +401,7 @@ impl Board {
         }
         // A pointer never waits for another question's set, nor changes what is laid over (issue 144).
         let k = self.known_as(path, false).await.ok()?;
-        self.reached_now(k, up).await
+        Self::reached_now(k, up)
     }
 
     /// The symbols of `path`, a file the answer about `asked` named, from the same server: none for one outside what

@@ -582,8 +582,8 @@ impl Board {
 
     /// [`Board::reached`] for what may neither wait for the gate nor change what is laid over: none unless the server
     /// already holds this question's set (the pointers on a grep's or a read's results).
-    pub(super) async fn reached_now(self: &Arc<Self>, k: Known, live: Arc<Live>) -> Option<Asked> {
-        let held = self.hold_now(&live, &k.lay())?;
+    pub(super) fn reached_now(k: Known, live: Arc<Live>) -> Option<Asked> {
+        let held = Self::hold_now(&live, &k.lay())?;
         Some(Asked {
             live,
             path: k.path,

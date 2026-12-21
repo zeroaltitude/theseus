@@ -268,7 +268,7 @@ mod tests {
         assert_eq!(r.text(&served.join("keys/k.rs")), None, "the floor holds");
         assert_eq!(r.text(&other.join("b.rs")), None, "no other folder");
         // The call's own roots, which every file tool and the policy read, are as they were.
-        assert_eq!(ctx.roots, vec![work.clone()]);
+        assert_eq!(ctx.roots, vec![work]);
         let without = Board::new(&crate::Config::example().lsp, vec![]).readable(&ctx);
         assert_eq!(without.text(&served.join("a.rs")), None);
     }
