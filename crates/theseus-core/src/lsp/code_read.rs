@@ -249,7 +249,6 @@ impl Tool for CodeRead {
             // A bare line inside no symbol (a comment, an import, a blank between two
             // functions) is not a failure: it gets the lines around it, as a definition in no
             // symbol does, and says where the symbols are.
-            let reader = board.readable(&ctx);
             let (at, mut out) = match &n.symbol {
                 None => {
                     let (at, syms) = board.symbols_named(&ctx, &n).await?;
@@ -271,7 +270,7 @@ impl Tool for CodeRead {
                 }
             };
             at.view.marked(&mut out.meta);
-            out.text = at.answer(out.text, &reader).await?;
+            out.text = at.answer(out.text).await?;
             Ok((out, None))
         })
     }

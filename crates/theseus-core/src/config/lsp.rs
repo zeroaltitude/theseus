@@ -127,6 +127,13 @@ impl LspServerConfig {
                 );
             }
         }
+        let socket = crate::config::expand(connect);
+        if let Some(why) = socket.parent().and_then(crate::rex::shared_dir) {
+            bail!(
+                "lsp.servers.{name}.connect: {connect:?} is in {why}: a socket's directory is covered whole from every \
+                 shell command, so give it one of its own (/run/user/<uid>/theseus-lsp/)"
+            );
+        }
         for m in &self.mirrors {
             let stars = crate::config::expand(m)
                 .components()
@@ -226,7 +233,7 @@ mod tests {
             .unwrap();
         assert!(parse("[lsp]\nidle_stop = 1\n").is_err(), "an unknown key");
         assert!(parse("[lsp.servers.ty]\nargs = []\n").is_err());
-        let whole = "extensions = [\"rs\"]\nroot = \"~/served\"\nconnect = \"$HOME/a.sock\"\n";
+        let whole = "extensions = [\"rs\"]\nroot = \"~/served\"\nconnect = \"$HOME/run/a.sock\"\n";
         let with = |more: &str| parse(&format!("[lsp]\n[lsp.servers.mine]\n{more}")).unwrap();
         with(&format!(
             "{whole}mirrors = [\"~/trees/*\", \"/srv/b-*/repo\"]\n"
@@ -240,6 +247,8 @@ mod tests {
             "root = \"a\"\nconnect = \"/a.sock\"\nextensions = [\"rs\"]".into(),
             "root = \"/a\"\nconnect = \"a.sock\"\nextensions = [\"rs\"]".into(),
             "extensions = [\".rs\"]".into(),
+            "root = \"/a\"\nconnect = \"/tmp/a.sock\"\nextensions = [\"rs\"]".into(),
+            "root = \"/a\"\nconnect = \"~/a.sock\"\nextensions = [\"rs\"]".into(),
             format!("{whole}mirrors = [\"trees/*\"]"),
             format!("{whole}mirrors = [\"/*\"]"),
             format!("{whole}mirrors = [\"/srv/**\"]"),

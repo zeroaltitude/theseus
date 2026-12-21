@@ -88,6 +88,11 @@ impl Server {
         }
     }
 
+    /// Never asked in this daemon's life, and why.
+    pub(super) fn refuse(&self, why: String) {
+        *lock(&self.state) = State::Absent(now_unix_ms(), absent(&self.entry, &why));
+    }
+
     /// The connection, when there is one and it stands.
     pub(super) fn up(&self) -> Option<Arc<Live>> {
         match &*lock(&self.state) {
@@ -226,13 +231,7 @@ impl Board {
                 Ok(live)
             }
             Err(why) => {
-                let line = format!(
-                    "the language server {} is not there: {} ({why}). Theseus does not start it, \
-                     and does not ask again until it restarts itself: start the service, then \
-                     restart Theseus. Until then use fs_read and fs_grep.",
-                    entry.name,
-                    entry.address.display()
-                );
+                let line = absent(entry, &why);
                 self.record(&LspFailed {
                     server: &entry.name,
                     root: &root,
@@ -308,6 +307,16 @@ impl Board {
             l.client.notify("exit", serde_json::Value::Null);
         }
     }
+}
+
+/// The one line every call of a server that is not there gets.
+fn absent(e: &Entry, why: &str) -> String {
+    format!(
+        "the language server {} is not there: {} ({why}). Theseus does not start it, and does not ask again until it \
+         restarts itself: start the service, then restart Theseus. Until then use fs_read and fs_grep.",
+        e.name,
+        e.address.display()
+    )
 }
 
 /// A connection failure in words a person can act on.

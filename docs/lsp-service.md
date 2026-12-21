@@ -97,14 +97,25 @@ journalctl --user -u theseus-lsp@rust-theseus -n 50   # the broker's and the ser
 
 ## Memory
 
-| server | after normal use | after heavy use |
-|---|---|---|
-| rust-analyzer on this repository | 4.7 GB | 8.7 GB |
-| ty, TypeScript 7 | tens of MB | hundreds of MB |
+rust-analyzer on this repository, with its build scripts and macros on, behind the broker (measured on a 10-core machine):
 
-Past its `MemoryMax=` the whole service is ended and started again: rust-analyzer is then ready in about 25 seconds, and
-Theseus connects again at the next call. The limit is 8G here for a machine of 24 GB. With 32 GB or more, raise it to 12G
-(`systemctl --user edit theseus-lsp@rust-theseus`), which heavy use does not reach.
+| | warming off (the example) | warming on |
+|---|---|---|
+| ready after a first start / a later one | 43 s / not measured | 70 s / 28 s |
+| memory when ready | 0.8 GB | 8.7 GB |
+| after a first question about references | 3.8 GB | 8.9 GB |
+| after a search of all the workspace's symbols | 8.3 GB | 11.2 GB |
+| after six more names | 8.8 GB | 11.7 GB |
+| the first references answer | 31 s, then milliseconds | 3 s, then milliseconds |
+
+ty and TypeScript 7 take tens to hundreds of MB.
+
+**8G does not hold rust-analyzer in every use.** Past its `MemoryMax=` the whole service is ended and started again, and
+Theseus connects again at the next call; so with warming off it works, and now and then starts over. **With warming on, 8G
+ends it before it is ready, every time.** The example is for a machine of 24 GB that also compiles. With more memory:
+`MemoryMax=12G` (`systemctl --user edit theseus-lsp@rust-theseus`) held every use measured with warming off, and warming
+on (`cachePriming.enable = true`) wants 16G. A first question can pass Theseus's 30 seconds on a server that was not warmed: it is answered when asked
+again.
 
 ## Stop, change, remove
 

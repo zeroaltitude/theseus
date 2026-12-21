@@ -45,8 +45,10 @@ use theseus_lsp::types::Diagnostic;
 use theseus_lsp::{FileDiagnostics, Freshness};
 use theseus_tools::ToolCtx;
 
+use super::readable::Readable;
 use super::tools::{lines_of, place};
 use super::{lock, Board, Entry, Live, LATE_WITHIN};
+use crate::places::PlaceClass;
 use std::sync::atomic::Ordering;
 
 /// The tools whose success writes files, and so carries the block.
@@ -72,6 +74,8 @@ type Wait = tokio::task::JoinHandle<Option<Result<FileDiagnostics, String>>>;
 /// record has the edit's result, which said it was pending).
 pub(super) struct Pending {
     path: PathBuf,
+    /// The edit was made in a private place.
+    private: bool,
     /// The report, once it has come: `None` inside for a file that is gone.
     report: Arc<Mutex<Option<Option<File>>>>,
     waits: [tokio::task::AbortHandle; 2],
@@ -112,8 +116,12 @@ impl crate::toolrun::ToolRuntime {
             return;
         };
         let ok = status == crate::node::ResultStatus::Ok;
+        let who = Who {
+            session: tc.session_id,
+            private: tc.class == PlaceClass::Private,
+        };
         if let Some(a) = board
-            .attach(tc.session_id, tool_use_id, tool, ok, meta, &self.ctx)
+            .attach_in(who, tool_use_id, tool, ok, meta, &self.ctx_in(tc))
             .await
         {
             text.push_str(&a.text);
@@ -121,11 +129,41 @@ impl crate::toolrun::ToolRuntime {
         }
     }
 
-    /// What came since for `session`'s pending files, for the result of any tool, in the words that follow it: none,
-    /// nearly always.
-    pub(crate) fn lsp_late(&self, session: &str) -> Option<Attached> {
-        self.lsp.as_ref()?.arrived(session, &[])
+    /// What came since for the session's pending files, for the result of any tool: none, nearly always. It goes past
+    /// the result's own cap, so it has one of its own ([`LATE_CHARS`]), and its words, a server's, are scrubbed here as
+    /// a result's are.
+    pub(crate) fn lsp_late(&self, tc: &crate::toolrun::TurnCtx<'_>) -> Option<Attached> {
+        let who = Who {
+            session: tc.session_id,
+            private: tc.class == PlaceClass::Private,
+        };
+        let mut a = self.lsp.as_ref()?.arrived(who, &[])?;
+        a.text = bounded(&self.scrubber, &a.text);
+        Some(a)
     }
+}
+
+/// A server's words for a place past every cap: scrubbed, then cut at [`LATE_CHARS`].
+fn bounded(s: &crate::scrub::Scrubber, text: &str) -> String {
+    let (text, _) = s.scrub(text);
+    match crate::scrub::safe::head_with(&s.cuts(), &text, LATE_CHARS) {
+        (_, false) => text,
+        (kept, true) => format!(
+            "{kept}\n…[cut at {LATE_CHARS} characters: lsp_diagnostics with a path lists a file's]"
+        ),
+    }
+}
+
+/// The most characters of the reports that ride on another tool's result.
+pub(crate) const LATE_CHARS: usize = 6_000;
+
+/// Whose result a report is for: the session, and whether its call was made in a private place. A shared place's edit
+/// gets the errors of the files it wrote from a server connected to already, and connects to none; it is told of no
+/// other file, and of no report an edit made in a private place left pending.
+#[derive(Debug, Clone, Copy)]
+pub struct Who<'a> {
+    pub session: &'a str,
+    pub private: bool,
 }
 
 /// The files an edit's result says it wrote (`meta.path`; `fs.patch`'s
@@ -201,6 +239,23 @@ impl Board {
         meta: &Value,
         ctx: &ToolCtx,
     ) -> Option<Attached> {
+        let who = Who {
+            session,
+            private: true,
+        };
+        self.attach_in(who, tool_use_id, tool, ok, meta, ctx).await
+    }
+
+    /// [`Board::attach`] for `who`.
+    pub async fn attach_in(
+        self: &Arc<Self>,
+        who: Who<'_>,
+        tool_use_id: &str,
+        tool: &str,
+        ok: bool,
+        meta: &Value,
+        ctx: &ToolCtx,
+    ) -> Option<Attached> {
         let edit = ok && EDITS.contains(&tool) && self.edit_diagnostics;
         if !edit && !tool.starts_with("lsp.") && !tool.starts_with("code.") {
             return None;
@@ -222,10 +277,13 @@ impl Board {
             _ => Vec::new(),
         };
         let now = match edit {
-            true => self.after_edit(session, tool_use_id, &paths).await,
+            true => {
+                let r = self.readable(ctx);
+                self.after_edit_in(who, tool_use_id, &paths, Some(&r)).await
+            }
             false => None,
         };
-        let out = match (now, self.arrived(session, &listed)) {
+        let out = match (now, self.arrived(who, &listed)) {
             (now, None) => now,
             (None, Some(a)) => Some(a),
             (Some(mut n), Some(a)) => {
@@ -256,15 +314,16 @@ impl Board {
     /// The session's pending reports that have come, each taken once, as a
     /// block, with `meta.arrived`; one for a file of `listed` (a result that
     /// lists it now) is taken unsaid.
-    fn arrived(&self, session: &str, listed: &[PathBuf]) -> Option<Attached> {
+    fn arrived(&self, who: Who<'_>, listed: &[PathBuf]) -> Option<Attached> {
         let come: Vec<Pending> = {
             let mut all = lock(&self.pending);
-            let list = all.get_mut(session)?;
-            let (come, waiting): (Vec<Pending>, Vec<Pending>) =
-                std::mem::take(list).into_iter().partition(Pending::come);
+            let list = all.get_mut(who.session)?;
+            let (come, waiting): (Vec<Pending>, Vec<Pending>) = std::mem::take(list)
+                .into_iter()
+                .partition(|p| p.come() && (who.private || !p.private));
             *list = waiting;
             if list.is_empty() {
-                all.remove(session);
+                all.remove(who.session);
             }
             come
         };
@@ -293,7 +352,7 @@ impl Board {
     /// Keep a wait the bound beat: its report, when it comes, is said with the session's next result. An older report of
     /// the same file that has come unsaid is kept, as one of an earlier text; an older wait still going is dropped,
     /// since this one is for the file as it is now.
-    fn keep_pending(self: &Arc<Self>, session: &str, e: &Arc<Entry>, path: &Path, wait: Wait) {
+    fn keep_pending(self: &Arc<Self>, who: Who<'_>, e: &Arc<Entry>, path: &Path, wait: Wait) {
         let report = Arc::new(Mutex::new(None));
         let (of, board, entry, at) = (report.clone(), self.clone(), e.clone(), path.to_path_buf());
         let asking = wait.abort_handle();
@@ -311,7 +370,7 @@ impl Board {
             *lock(&of) = Some(file);
         });
         let mut all = lock(&self.pending);
-        let list = all.entry(session.to_string()).or_default();
+        let list = all.entry(who.session.to_string()).or_default();
         for old in std::mem::take(list) {
             if old.path != path {
                 list.push(old);
@@ -329,6 +388,7 @@ impl Board {
         }
         list.push(Pending {
             path: path.to_path_buf(),
+            private: who.private,
             report,
             waits: [asking, telling.abort_handle()],
         });
@@ -378,10 +438,15 @@ impl Board {
     /// from a server that still loads its project, whenever that is done
     /// (within [`LATE_WITHIN`]). The edit waits on it within its bound; past
     /// that, it goes on as a pending wait.
-    fn wait_for(self: &Arc<Self>, e: &Arc<Entry>, path: PathBuf) -> Wait {
+    /// With `only`, that connection is asked and none is made (a shared place's edit).
+    fn wait_for(self: &Arc<Self>, e: &Arc<Entry>, path: PathBuf, only: Option<Arc<Live>>) -> Wait {
         let (board, e) = (self.clone(), e.clone());
         tokio::spawn(async move {
-            let live = match board.live(&e).await {
+            let live = match only {
+                Some(l) => Ok(l),
+                None => board.live(&e).await,
+            };
+            let live = match live {
                 Ok(l) => l,
                 Err(why) => return Some(Err(why)),
             };
@@ -447,13 +512,35 @@ impl Board {
         tool_use_id: &str,
         paths: &[PathBuf],
     ) -> Option<Attached> {
+        let who = Who {
+            session,
+            private: true,
+        };
+        self.after_edit_in(who, tool_use_id, paths, None).await
+    }
+
+    /// [`Board::after_edit`] for `who`, whose session reads by `r`.
+    async fn after_edit_in(
+        self: &Arc<Self>,
+        who: Who<'_>,
+        tool_use_id: &str,
+        paths: &[PathBuf],
+        r: Option<&Readable>,
+    ) -> Option<Attached> {
+        let session = who.session;
         let start = tokio::time::Instant::now();
         let deadline = start + self.edit_wait;
-        let (groups, told) = self.targets(session, paths);
+        let (groups, mut told) = self.targets(session, paths);
+        if !who.private {
+            told.clear();
+        }
         let mut waits = Vec::new();
         let mut before = Vec::new();
         for (e, files) in groups.values() {
             let up = self.up_for(e);
+            if up.is_none() && !who.private {
+                continue;
+            }
             let was = up
                 .as_ref()
                 .map(|l| l.client.pushed_errors())
@@ -461,11 +548,13 @@ impl Board {
             before.push((e.clone(), was, files.clone()));
             // The other open documents first, so what the server says of
             // them during the wait is counted.
-            if let Some(live) = up {
+            if let Some(live) = &up {
                 let _ = live.client.sync_disk().await;
             }
+            let only = up.filter(|_| !who.private);
             for file in files {
-                waits.push((e.clone(), file.clone(), self.wait_for(e, file.clone())));
+                let wait = self.wait_for(e, file.clone(), only.clone());
+                waits.push((e.clone(), file.clone(), wait));
             }
         }
         let mut files = Vec::new();
@@ -485,14 +574,14 @@ impl Board {
             };
             self.bind(task.id(), tool_use_id);
             match got {
-                Got::Pending => self.keep_pending(session, &e, &path, task),
+                Got::Pending => self.keep_pending(who, &e, &path, task),
                 _ => self.replaced(session, &path),
             }
             files.push(self.file(&e, path, got).await);
         }
         let block = match files.is_empty() {
             true => None,
-            false => Some(self.block(&files, &before, start.elapsed())),
+            false => Some(self.block(who, &files, &before, start.elapsed(), r)),
         };
         match (block, told.is_empty()) {
             (b, true) => b,
@@ -509,7 +598,14 @@ impl Board {
     }
 
     /// An edit's block, with the errors that rose in other files since `before`.
-    fn block(&self, files: &[File], before: &[Before], waited: Duration) -> Attached {
+    fn block(
+        &self,
+        who: Who<'_>,
+        files: &[File],
+        before: &[Before],
+        waited: Duration,
+        r: Option<&Readable>,
+    ) -> Attached {
         let mut others = Vec::new();
         for (e, was, edited) in before {
             if let Some(live) = self.up_for(e) {
@@ -522,6 +618,8 @@ impl Board {
                 live.edit_blocks.fetch_add(1, Ordering::SeqCst);
             }
         }
+        // The server sees its whole project: a file this session may not read is not named, nor any in a shared place.
+        others.retain(|(p, _)| who.private && r.is_none_or(|r| r.may(p).is_some()));
         let r = Render {
             heading: "Errors after this edit:",
             files,
@@ -903,6 +1001,22 @@ mod tests {
         assert_eq!(a.meta["errors_shown"], 20);
         assert_eq!(a.meta["other_errors"], 2);
         assert_eq!(a.meta["freshness"], "pushed");
+    }
+
+    #[test]
+    fn late_words_are_scrubbed_and_cut() {
+        let s = crate::scrub::Scrubber::with_values(vec![(
+            "harbor-lantern-4711".into(),
+            "lantern".into(),
+        )]);
+        let said = bounded(&s, "error: found \"harbor-lantern-4711\" here");
+        assert!(
+            !said.contains("4711") && said.contains("error: found"),
+            "{said}"
+        );
+        let long = bounded(&s, &"x".repeat(LATE_CHARS * 3));
+        assert!(long.chars().count() < LATE_CHARS + 120, "{}", long.len());
+        assert!(long.contains("…[cut at 6000 characters"));
     }
 
     /// The files an edit wrote, from its meta, each once.

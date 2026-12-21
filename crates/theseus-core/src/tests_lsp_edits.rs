@@ -503,3 +503,18 @@ async fn lsp_diagnostics_after_a_pending_edit_lists_each_error_once() {
     );
     assert_eq!(extra.meta["arrived"]["files"].as_array().unwrap().len(), 1);
 }
+
+#[tokio::test]
+async fn a_shared_places_edit_still_starts_no_language_server() {
+    let r = rig(
+        edit("e1", "a.fake", "let y = 2\n", "ERROR 2\n"),
+        FakeConfig::default(),
+        |cfg, work| cfg.places.public_paths = vec![work.to_string_lossy().into_owned()],
+    );
+    let sid = session(&r.core, Some("channel:31415926535"));
+    turn(&r.core, &sid, "edit").await;
+    let (text, meta) = result_of(&r.core, &sid, "e1");
+    assert!(text.starts_with("Replaced 1 occurrence"), "{text}");
+    assert!(meta.get("lsp").is_none(), "{meta}");
+    assert_eq!(r.spawner.count(), 0);
+}

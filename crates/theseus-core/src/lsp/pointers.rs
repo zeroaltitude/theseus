@@ -360,7 +360,7 @@ impl Board {
             )
             .await
             .ok()?;
-        let locs = at.view.locations(locs).await;
+        let locs = at.view.locations(locs, reader).await;
         Some((at.path, line, locs))
     }
 
@@ -419,7 +419,7 @@ impl Board {
             )
             .await
             .ok()?;
-        let locs = at.view.locations(locs).await;
+        let locs = at.view.locations(locs, reader).await;
         let loc = locs.first()?;
         let path = theseus_lsp::uri::to_path(&loc.uri)?;
         Some((

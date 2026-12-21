@@ -10,7 +10,8 @@
 //! 3. Each file the answer names is mapped back to the mirror **only if it is byte-identical there** too. The others
 //!    are counted and named apart, as changed in this checkout ([`Asked::apart`]), for a grep. A file outside the served
 //!    root (a library's) is the same for both, and is left as it is.
-//! 4. The session's read rule (`readable`) is applied to the mapped path, as to every file a server names.
+//! 4. The session's read rule (`readable`) is applied to the mapped path **before that file is opened to be compared**:
+//!    one the session may not read is counted, and neither read nor named.
 //!
 //! **Paths.** A checkout is known by its resolved root. A path is in it only as it resolves, and a relative path is
 //! carried across only when it is made of plain names and lands, resolved, exactly where it says: a `..`, or a link on
@@ -23,6 +24,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::io::Read;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use theseus_lsp::types::Location;
@@ -125,6 +127,8 @@ pub(super) struct Mirror {
     same: Mutex<HashMap<PathBuf, bool>>,
     /// The files an answer named that are not the same here, by relative path, with how many times.
     apart: Mutex<BTreeMap<PathBuf, usize>>,
+    /// The results in files this session may not read: left out, and only counted.
+    unread: AtomicUsize,
 }
 
 /// `rel` under `root`, when it is made of plain names and is there exactly as written: no `..`, no link on the way.
@@ -157,6 +161,7 @@ impl Mirror {
             here: here.to_path_buf(),
             same: Mutex::default(),
             apart: Mutex::default(),
+            unread: AtomicUsize::new(0),
         }
     }
 
@@ -190,8 +195,29 @@ impl Mirror {
         }
     }
 
-    fn note(&self, rel: PathBuf) {
-        *lock(&self.apart).entry(rel).or_default() += 1;
+    /// [`Mirror::here`] for a file an answer named, in a session that reads by `r`: none for one that is not the same
+    /// here, or that the session may not read, each counted.
+    fn shown(&self, p: &Path, r: &Readable) -> Option<PathBuf> {
+        if let Ok(rel) = p.strip_prefix(&self.root) {
+            let to = self.here.join(rel);
+            if !r.may_name(&to) {
+                self.unread.fetch_add(1, Ordering::SeqCst);
+                return None;
+            }
+        }
+        match self.here(p) {
+            Ok(p) => Some(p),
+            // Another name of a file under the served root (a link, a `..`): never named, since the name judged above is
+            // not the one it was given.
+            Err(alias) if alias.is_absolute() => {
+                self.unread.fetch_add(1, Ordering::SeqCst);
+                None
+            }
+            Err(rel) => {
+                *lock(&self.apart).entry(rel).or_default() += 1;
+                None
+            }
+        }
     }
 }
 
@@ -200,30 +226,25 @@ fn path_of(uri: &str) -> PathBuf {
 }
 
 impl View {
-    /// The server's `paths` as this checkout's, off the runtime's workers: none for one that is not the same here,
-    /// which is counted apart.
-    pub(super) async fn paths(&self, paths: Vec<PathBuf>) -> Vec<Option<PathBuf>> {
+    /// The server's `paths` as this checkout's, off the runtime's workers: none for one that is not the same here, or
+    /// that a session reading by `r` may not read, each counted.
+    pub(super) async fn paths(&self, paths: Vec<PathBuf>, r: &Readable) -> Vec<Option<PathBuf>> {
         let View::Mirror(m) = self else {
             return paths.into_iter().map(Some).collect();
         };
-        let (m, n) = (m.clone(), paths.len());
-        tokio::task::spawn_blocking(move || {
-            paths
-                .into_iter()
-                .map(|p| m.here(&p).map_err(|rel| m.note(rel)).ok())
-                .collect()
-        })
-        .await
-        .unwrap_or_else(|_| vec![None; n])
+        let (m, r, n) = (m.clone(), r.clone(), paths.len());
+        tokio::task::spawn_blocking(move || paths.iter().map(|p| m.shown(p, &r)).collect())
+            .await
+            .unwrap_or_else(|_| vec![None; n])
     }
 
     /// The server's locations as this checkout's, those not the same here left out and counted apart.
-    pub(super) async fn locations(&self, locs: Vec<Location>) -> Vec<Location> {
+    pub(super) async fn locations(&self, locs: Vec<Location>, r: &Readable) -> Vec<Location> {
         if matches!(self, View::Own) {
             return locs;
         }
         let paths = self
-            .paths(locs.iter().map(|l| path_of(&l.uri)).collect())
+            .paths(locs.iter().map(|l| path_of(&l.uri)).collect(), r)
             .await;
         locs.into_iter()
             .zip(paths)
@@ -256,9 +277,9 @@ impl View {
         }
     }
 
-    /// Where a mirrored answer came from, and the files it named that are not the same here, by count and path: only
-    /// the names this session may read, the others counted. Nothing for a file of the served root.
-    fn apart(&self, live: &Live, reader: &Readable) -> String {
+    /// Where a mirrored answer came from, the files it named that are not the same here, by count and path, and how many
+    /// results this session may not read. Nothing for a file of the served root.
+    fn apart(&self, live: &Live) -> String {
         let View::Mirror(m) = self else {
             return String::new();
         };
@@ -268,30 +289,24 @@ impl View {
             live.server(),
             m.root.display()
         );
+        let unread = m.unread.load(Ordering::SeqCst);
+        if unread > 0 {
+            out.push('\n');
+            out.push_str(&super::readable::left_out(unread));
+        }
         let apart = lock(&m.apart);
         if apart.is_empty() {
             return out;
         }
         let results: usize = apart.values().sum();
-        let (named, hidden): (Vec<_>, Vec<_>) = apart
-            .iter()
-            .map(|(rel, n)| (m.here.join(rel), n))
-            .partition(|(p, _)| reader.may_name(p));
-        let mut names: Vec<String> = named
+        let mut names: Vec<String> = apart
             .iter()
             .take(NAMED)
-            .map(|(p, n)| format!("{} ({n})", p.display()))
+            .map(|(rel, n)| format!("{} ({n})", m.here.join(rel).display()))
             .collect();
-        let more = named.len().saturating_sub(NAMED);
+        let more = apart.len().saturating_sub(NAMED);
         if more > 0 {
             names.push(format!("{more} more files"));
-        }
-        if !hidden.is_empty() {
-            names.push(
-                super::readable::left_out(hidden.len())
-                    .trim_end_matches('.')
-                    .into(),
-            );
         }
         out.push_str(&format!(
             "\n[changed in this checkout, so not from the server: {} in {}: {}. fs_grep these]",
@@ -306,32 +321,45 @@ impl View {
     pub(super) fn marked(&self, meta: &mut serde_json::Value) {
         if let View::Mirror(m) = self {
             let apart: usize = lock(&m.apart).values().sum();
-            meta["mirror"] = serde_json::json!({"of": m.root, "apart": apart});
+            let unread = m.unread.load(Ordering::SeqCst);
+            meta["mirror"] = serde_json::json!({"of": m.root, "apart": apart, "unread": unread});
         }
     }
 }
 
 impl Asked {
-    /// An answer about it as it is shown: with [`View::apart`]'s lines, for a mirror's; refused when the served
-    /// checkout moved to another text of the file while the server answered.
-    pub(super) async fn answer(&self, text: String, reader: &Readable) -> Result<String, String> {
+    /// Whether the file is still, now, the same in the two checkouts, and `text` when it is given: the served one may
+    /// have moved to another commit while the server answered, and then the answer is about another text. Always, for a
+    /// file of the served root. What uses an answer's lines asks this first.
+    pub(super) async fn still(&self, text: Option<&str>) -> Result<(), String> {
         let View::Mirror(m) = &self.view else {
-            return Ok(text);
+            return Ok(());
         };
         let (m, theirs, ours) = (m.clone(), self.ask.clone(), self.path.clone());
-        let still = tokio::task::spawn_blocking(move || {
+        let text = text.map(|t| t.as_bytes().to_vec());
+        let same = tokio::task::spawn_blocking(move || {
             let rel = theirs.strip_prefix(&m.root).ok()?;
-            Some(exactly(&m.root, rel).and_then(|p| bytes(&p))? == bytes(&ours)?)
+            let served = exactly(&m.root, rel).and_then(|p| bytes(&p))?;
+            Some(served == bytes(&ours)? && text.is_none_or(|t| t == served))
         });
-        if still.await.ok().flatten() != Some(true) {
-            return Err(format!(
+        match same.await.ok().flatten() {
+            Some(true) => Ok(()),
+            _ => Err(format!(
                 "{} changed in one of its two checkouts while {} answered: ask again",
                 self.path.display(),
                 self.live.server()
-            ));
+            )),
         }
-        let apart = self.view.apart(&self.live, reader);
-        Ok(format!("{}\n{apart}", text.trim_end()))
+    }
+
+    /// An answer about it as it is shown: with [`View::apart`]'s lines, for a mirror's; refused when the file is no
+    /// longer the same ([`Asked::still`]).
+    pub(super) async fn answer(&self, text: String) -> Result<String, String> {
+        self.still(None).await?;
+        Ok(match &self.view {
+            View::Own => text,
+            v => format!("{}\n{}", text.trim_end(), v.apart(&self.live)),
+        })
     }
 }
 
@@ -493,5 +521,27 @@ mod tests {
         assert_eq!(m.here(&out.join("k.rs")), Ok(out.join("k.rs")));
         assert!(m.here(&out.join("../served/src/same.rs")).is_err());
         assert!(!m.same(Path::new("")));
+
+        // In an answer: a changed file is named, a file on the floor and another name of a served file are only counted.
+        let mut ctx = theseus_tools::ToolCtx::for_tests(&base);
+        ctx.floor = vec![here.join("src/gone.rs")];
+        let r = Board::new(&crate::Config::example().lsp, vec![]).readable(&ctx);
+        std::os::unix::fs::symlink(root.join("src/changed.rs"), out.join("alias.rs")).unwrap();
+        let ask = |p: PathBuf| m.shown(&p, &r);
+        assert_eq!(
+            ask(root.join("src/same.rs")),
+            Some(here.join("src/same.rs"))
+        );
+        assert_eq!(ask(root.join("src/changed.rs")), None);
+        for p in [
+            root.join("src/gone.rs"),
+            out.join("alias.rs"),
+            out.join("../served/src/changed.rs"),
+        ] {
+            assert_eq!(ask(p.clone()), None, "{}", p.display());
+        }
+        let named: Vec<PathBuf> = lock(&m.apart).keys().cloned().collect();
+        assert_eq!(named, [PathBuf::from("src/changed.rs")]);
+        assert_eq!(m.unread.load(Ordering::SeqCst), 3);
     }
 }

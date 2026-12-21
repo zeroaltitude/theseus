@@ -245,7 +245,7 @@ impl Tool for Nav {
                             live.client.implementation(&at.ask, pos),
                         )
                         .await?;
-                    let locs = at.view.locations(locs).await;
+                    let locs = at.view.locations(locs, &reader).await;
                     implementations(server, &a, &locs, page, &reader).await
                 }
                 true => {
@@ -267,7 +267,7 @@ impl Tool for Nav {
                         )));
                     }
                     let mut walk = Walk::run(&board, &at, items, depth, incoming).await?;
-                    walk.shown_as(&at.view).await;
+                    walk.shown_as(&at.view, &reader).await;
                     walk.render(server, &a, page, (depth, incoming), &reader)
                         .await
                 }
@@ -276,7 +276,7 @@ impl Tool for Nav {
                 m.extend(more);
             }
             at.view.marked(&mut meta);
-            let text = at.answer(text, &reader).await?;
+            let text = at.answer(text).await?;
             Ok((ToolOutput { text, meta }, None))
         })
     }
@@ -408,10 +408,10 @@ impl Walk {
     }
 
     /// Every call site as the asked checkout's, those in files that are not the same there left out (`mirror`).
-    async fn shown_as(&mut self, view: &View) {
+    async fn shown_as(&mut self, view: &View, r: &Readable) {
         for n in &mut self.nodes {
             let sites = std::mem::take(&mut n.sites);
-            let paths = view.paths(sites.iter().map(|(p, _)| p.clone()).collect());
+            let paths = view.paths(sites.iter().map(|(p, _)| p.clone()).collect(), r);
             let lines = sites.iter().map(|(_, l)| *l);
             n.sites = paths
                 .await

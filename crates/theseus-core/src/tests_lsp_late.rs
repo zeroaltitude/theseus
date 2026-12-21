@@ -164,6 +164,147 @@ async fn an_edits_own_report_takes_an_older_ones_place() {
     assert!(none.is_none(), "nothing is left to say");
 }
 
+/// A late report goes past the result's own cap, so it has one of its own, however many files' reports come at once.
+#[tokio::test]
+async fn late_reports_together_are_bounded() {
+    let errors: String = (0..20)
+        .map(|i| format!("ERROR {i} {}\n", "x".repeat(50)))
+        .collect();
+    let mut script = Vec::new();
+    let names: Vec<String> = (0..12).map(|i| format!("f{i}.fake")).collect();
+    for (i, n) in names.iter().enumerate() {
+        script.extend(edit(&format!("e{i}"), n, "clean\n", &errors));
+    }
+    script.extend(then("n1", "proc_run", json!({"argv": ["sleep", "1.2"]})));
+    script.extend(then("n2", "fs_read", json!({"path": "b.fake"})));
+    let r = rig(script, slow(600), |cfg, w| {
+        quick(cfg, w);
+        cfg.lsp.edit_wait_ms = 1;
+        cfg.policy.enforcement = crate::policy::Posture::Open;
+        for i in 0..12 {
+            std::fs::write(w.join(format!("f{i}.fake")), "clean\n").unwrap();
+        }
+    });
+    let sid = session(&r.core, None);
+    for _ in 0..names.len() + 2 {
+        turn(&r.core, &sid, "go on").await;
+    }
+    let all: Vec<(String, Value)> = ["n1", "n2"]
+        .iter()
+        .map(|id| result_of(&r.core, &sid, id))
+        .collect();
+    let (text, meta) = all
+        .iter()
+        .find(|(t, _)| t.contains(LATE))
+        .expect("the reports came late");
+    let at = text.find(LATE).unwrap();
+    assert!(
+        text[at..].chars().count() < crate::lsp::LATE_CHARS + 200,
+        "{}",
+        text[at..].len()
+    );
+    assert!(
+        text.contains("more not shown"),
+        "a count of the rest: {text}"
+    );
+    assert!(
+        meta.to_string().len() < 3 * crate::lsp::LATE_CHARS,
+        "{}",
+        meta.to_string().len()
+    );
+}
+
+/// In a shared place an edit gets its own files' errors from a server already connected to, connects to none, and is
+/// told of no other file; a report a private place's edit left pending is not said there.
+#[tokio::test]
+async fn a_shared_place_connects_to_nothing_and_hears_only_of_its_own_edit() {
+    use crate::lsp::edits::Who;
+    let r = rig(vec![], FakeConfig::default(), |_, _| {});
+    let board = r.core.tools.lsp.clone().unwrap();
+    let (a, b) = (r.work.join("a.fake"), r.work.join("b.fake"));
+    let ctx = r.core.tools.ctx.clone();
+    let shared = Who {
+        session: "s1",
+        private: false,
+    };
+    let meta = json!({"path": a});
+    let none = board.attach_in(shared, "tu_1", "fs.edit", true, &meta, &ctx);
+    assert!(none.await.is_none());
+    assert_eq!(r.spawner.count(), 0, "an edit there connects to nothing");
+    let live = board.live(&board.serves(&a).unwrap().entry).await.unwrap();
+    live.client.open(&b).await.unwrap();
+    std::fs::write(&b, "ERROR there\n").unwrap();
+    let got = board
+        .attach_in(shared, "tu_2", "fs.edit", true, &meta, &ctx)
+        .await
+        .unwrap();
+    assert!(got.text.contains("(fake): 1 error"), "{}", got.text);
+    assert!(!got.text.contains("Other files"), "{}", got.text);
+    let dials = r.spawner.count();
+    // The same in a private place names it, unless it is one the session may not read.
+    for (floor, named) in [(false, true), (true, false)] {
+        std::fs::write(&b, "fine\n").unwrap();
+        board
+            .attach("s2", "tu_3", "fs.edit", true, &meta, &ctx)
+            .await;
+        std::fs::write(&b, "ERROR there\n").unwrap();
+        let mut ctx = ctx.clone();
+        if floor {
+            ctx.floor.push(b.clone());
+        }
+        let got = board
+            .attach("s2", "tu_4", "fs.edit", true, &meta, &ctx)
+            .await
+            .unwrap();
+        assert_eq!(
+            got.text.contains("Other files: 1 new error"),
+            named,
+            "{}",
+            got.text
+        );
+    }
+    // Its connection gone, a shared place's edit makes no new one.
+    board.disconnect();
+    for _ in 0..100 {
+        if board.up().is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let none = board
+        .attach_in(shared, "tu_5", "fs.edit", true, &meta, &ctx)
+        .await;
+    assert!(none.is_none(), "{none:?}");
+    assert_eq!(r.spawner.count(), dials);
+}
+
+/// What a private place's edit left pending waits for a private result.
+#[tokio::test]
+async fn a_private_edits_late_report_is_not_said_in_a_shared_place() {
+    use crate::lsp::edits::Who;
+    let r = rig(vec![], slow(200), quick);
+    let board = r.core.tools.lsp.clone().unwrap();
+    let ctx = r.core.tools.ctx.clone();
+    let meta = json!({"path": r.work.join("a.fake")});
+    let first = board
+        .attach("s1", "tu_1", "fs.edit", true, &meta, &ctx)
+        .await;
+    assert_eq!(first.unwrap().meta["freshness"], "pending");
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    let shared = Who {
+        session: "s1",
+        private: false,
+    };
+    let none = board
+        .attach_in(shared, "tu_2", "lsp.hover", true, &json!({}), &ctx)
+        .await;
+    assert!(none.is_none());
+    let said = board
+        .attach("s1", "tu_3", "lsp.hover", true, &json!({}), &ctx)
+        .await;
+    assert!(said.unwrap().text.contains(LATE), "kept, not lost");
+}
+
 /// A server that runs no check after a save (its broker names no token) costs an edit no wait for one: the answer comes
 /// as soon as the server gives it. One that names its token is waited for, and its check's error is in the block.
 #[tokio::test]

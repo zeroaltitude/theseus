@@ -147,10 +147,10 @@ impl Raw {
     }
 
     async fn next(&mut self) -> Option<Value> {
-        let read = framing::read_message(&mut self.r, 1 << 20);
-        let body = tokio::time::timeout(Duration::from_secs(5), read)
+        let read = framing::read_message(&mut self.r, 64 << 20);
+        let body = tokio::time::timeout(Duration::from_secs(60), read)
             .await
-            .expect("a message within 5 s")
+            .expect("a message within a minute")
             .ok()??;
         Some(serde_json::from_slice(&body).unwrap())
     }
@@ -624,7 +624,62 @@ async fn a_client_that_reads_nothing_stalls_nothing() {
     assert_eq!(seen["versions"].as_array().unwrap().len(), 40);
 }
 
+/// A client dropped for reading nothing keeps its end open: its writer, its socket and its queue go all the same, so one
+/// after another costs nothing that stays.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_client_dropped_for_reading_nothing_leaves_nothing_behind() {
+    let r = Rig::start(FakeConfig::default(), "");
+    r.up().await;
+    let fds = || std::fs::read_dir("/proc/self/fd").unwrap().count();
+    let big = "ERROR\n".repeat(20_000);
+    let f = r.write("a.fake", &big);
+    let before = fds();
+    let mut held = Vec::new();
+    for _ in 0..3 {
+        let mut a = r.attached_once_free().await;
+        // Each list is over 3 MB: the queue is full long before the last.
+        for v in 1..=60 {
+            let uri = theseus_lsp::uri::from_path(&f);
+            let open = json!({ "textDocument": { "uri": uri, "languageId": "fake", "version": v, "text": big } });
+            let m = jsonrpc::notification("textDocument/didOpen", open);
+            if framing::write_message(&mut a.w, m.to_string().as_bytes())
+                .await
+                .is_err()
+            {
+                break;
+            }
+        }
+        held.push(a);
+    }
+    r.attached_once_free().await;
+    // This side's three ends are still open; the broker's are not.
+    for _ in 0..300 {
+        if fds() <= before + 4 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(fds() <= before + 4, "{} then, {} now", before, fds());
+    drop(held);
+}
+
 impl Rig {
+    async fn attached_once_free(&self) -> Raw {
+        for _ in 0..2000 {
+            let mut raw = self.raw().await;
+            if raw
+                .initialize_refused(&self.root)
+                .await
+                .get("result")
+                .is_some()
+            {
+                return raw;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("the broker never came free");
+    }
+
     /// [`Rig::seen`], once the client before has been let go.
     async fn seen_once_free(&self) -> Value {
         for _ in 0..200 {

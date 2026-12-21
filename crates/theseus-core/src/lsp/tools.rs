@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use serde::Deserialize;
 use serde_json::{json, Value};
-use theseus_lsp::types::Range;
+use theseus_lsp::types::{Range, SymbolInformation};
 use theseus_tools::{
     parse, Access, AsyncRun, Backend, Plan, Resource, Retry, Tool, ToolClass, ToolCtx, ToolFailure,
     ToolOutput,
@@ -256,7 +256,7 @@ impl Tool for Nav {
                             c.definition(&at.ask, pos),
                         )
                         .await?;
-                    let locs = at.view.locations(locs).await;
+                    let locs = at.view.locations(locs, &reader).await;
                     meta["count"] = json!(locs.len());
                     super::code_read::definitions(&board, &at, &a.symbol, &locs, &ctx).await
                 }
@@ -268,7 +268,7 @@ impl Tool for Nav {
                             c.references(&at.ask, pos, a.include_declaration),
                         )
                         .await?;
-                    let locs = at.view.locations(locs).await;
+                    let locs = at.view.locations(locs, &reader).await;
                     meta["count"] = json!(locs.len());
                     let (text, more) = board
                         .references_grouped(&at, &reader, &a.symbol, &locs, page)
@@ -286,7 +286,7 @@ impl Tool for Nav {
                     .unwrap_or_else(|| format!("{server} says nothing of `{}` there.", a.symbol)),
             };
             at.view.marked(&mut meta);
-            let text = at.answer(text, &reader).await?;
+            let text = at.answer(text).await?;
             Ok((ToolOutput { text, meta }, None))
         })
     }
@@ -373,7 +373,7 @@ impl Tool for Symbols {
                 Some(p) => {
                     let at = board.asked(&ctx.resolve(p)).await?;
                     if a.query.is_none() {
-                        return outline(&board, &at, &reader).await;
+                        return outline(&board, &at).await;
                     }
                     Some(at)
                 }
@@ -397,7 +397,7 @@ impl Tool for Symbols {
             let mut root = live.root();
             if let Some(at) = &at {
                 let paths = found.iter().map(|s| path_of(&s.location.uri)).collect();
-                let mut here = at.view.paths(paths).await.into_iter();
+                let mut here = at.view.paths(paths, &reader).await.into_iter();
                 found.retain_mut(|s| {
                     let p = here.next().flatten();
                     let uri = p.and_then(|p| theseus_lsp::uri::from_path(&p));
@@ -406,6 +406,9 @@ impl Tool for Symbols {
                 at.view.marked(&mut meta);
                 root = at.view.root(&at.live);
             }
+            // The server names any file it likes: one this session may not read is not named, nor its symbols.
+            let (found, left) = readable_symbols(found, &reader).await;
+            meta["left_out"] = json!(left);
             meta["count"] = json!(found.len());
             let mut out = vec![format!(
                 "{} matching `{q}` in {} ({}):",
@@ -437,20 +440,44 @@ impl Tool for Symbols {
                     found.len() - MAX_SYMBOLS
                 ));
             }
+            if left > 0 {
+                out.push(super::readable::left_out(left));
+            }
             let mut text = out.join("\n");
             if let Some(at) = &at {
-                text = at.answer(text, &reader).await?;
+                text = at.answer(text).await?;
             }
             Ok((ToolOutput { text, meta }, None))
         })
     }
 }
 
+/// The symbols in files this session may read (`readable`), and how many were left out. Off the runtime's workers.
+async fn readable_symbols(
+    found: Vec<SymbolInformation>,
+    r: &super::readable::Readable,
+) -> (Vec<SymbolInformation>, usize) {
+    let (r, all) = (r.clone(), found.len());
+    let kept = tokio::task::spawn_blocking(move || {
+        let mut ok: std::collections::HashMap<PathBuf, bool> = Default::default();
+        found
+            .into_iter()
+            .filter(|s| {
+                let p = path_of(&s.location.uri);
+                *ok.entry(p.clone()).or_insert_with(|| r.may(&p).is_some())
+            })
+            .collect::<Vec<_>>()
+    })
+    .await
+    .unwrap_or_default();
+    let left = all - kept.len();
+    (kept, left)
+}
+
 /// A file's outline: each symbol, its kind, and its line, nested.
 async fn outline(
     board: &Board,
     at: &Asked,
-    reader: &super::readable::Readable,
 ) -> Result<(ToolOutput, Option<theseus_tools::External>), ToolFailure> {
     let (live, path) = (&at.live, &at.path);
     live.opened(&at.ask);
@@ -485,7 +512,7 @@ async fn outline(
     }
     let mut meta = json!({"server": live.server(), "root": live.root(), "count": flat.len()});
     at.view.marked(&mut meta);
-    let text = at.answer(out.join("\n"), reader).await?;
+    let text = at.answer(out.join("\n")).await?;
     Ok((ToolOutput { text, meta }, None))
 }
 

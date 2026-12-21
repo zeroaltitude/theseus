@@ -29,7 +29,28 @@ const NOT_INITIALIZED: i64 = -32002;
 /// The most bytes that may wait for a client that does not read; past it, the client is dropped.
 pub const CLIENT_BACKLOG: usize = 64 << 20;
 
-/// The way out to one connection: its queue, and how much of it waits.
+/// The most bytes that may wait for a server that does not read; past it, the broker ends, and its service manager
+/// starts the two again.
+pub const SERVER_BACKLOG: usize = 256 << 20;
+
+/// The most requests a client may have waiting; one past it is refused. A server that answers nothing leaves each one
+/// waiting, its cancel too.
+pub const MOST_WAITING: usize = 1024;
+
+/// The most documents a client may have open; one past it, the client is dropped.
+pub const MOST_OPEN: usize = 4096;
+
+/// The most characters kept of a progress' title, or of its token.
+const TITLE: usize = 200;
+
+/// The most bytes of pushed lists kept for the next client; past it they are forgotten, and the server's next lists are
+/// kept again.
+const KEPT_LISTS: usize = 16 << 20;
+
+/// The most progress tokens, registrations and document versions kept.
+const KEPT_NAMES: usize = 20_000;
+
+/// The way out to one peer: its queue, and how much of it waits.
 #[derive(Clone)]
 pub struct Out {
     tx: mpsc::UnboundedSender<String>,
@@ -53,8 +74,8 @@ impl Out {
         let _ = self.tx.send(s);
     }
 
-    fn flooded(&self) -> bool {
-        self.waiting.load(Ordering::SeqCst) > CLIENT_BACKLOG
+    fn over(&self, most: usize) -> bool {
+        self.waiting.load(Ordering::SeqCst) > most
     }
 }
 
@@ -83,7 +104,7 @@ pub enum After {
 pub struct State {
     cfg: Config,
     pid: Option<u32>,
-    server: mpsc::UnboundedSender<Value>,
+    server: Out,
     client: Option<Client>,
     /// The server's answer to the broker's `initialize`.
     initialized: Value,
@@ -95,8 +116,12 @@ pub struct State {
     status: Option<Value>,
     /// The last list pushed for each file.
     pushed: BTreeMap<String, Value>,
+    /// How many bytes they are.
+    pushed_bytes: usize,
     /// The highest version the server was sent of each file.
     versions: HashMap<String, i64>,
+    /// The highest of those forgotten: a file not in `versions` may have had any up to it.
+    forgotten: i64,
     /// Capabilities the server registered after its start: by id, its method and options.
     registered: BTreeMap<String, (String, Value)>,
     started_ms: u64,
@@ -117,7 +142,7 @@ fn token(params: &Value) -> Option<String> {
 }
 
 impl State {
-    pub fn new(cfg: Config, pid: Option<u32>, server: mpsc::UnboundedSender<Value>) -> Self {
+    pub fn new(cfg: Config, pid: Option<u32>, server: Out) -> Self {
         let now = now_unix_ms();
         Self {
             cfg,
@@ -131,7 +156,9 @@ impl State {
             progress: BTreeMap::new(),
             status: None,
             pushed: BTreeMap::new(),
+            pushed_bytes: 0,
             versions: HashMap::new(),
+            forgotten: 0,
             registered: BTreeMap::new(),
             started_ms: now,
             ready: false,
@@ -141,7 +168,12 @@ impl State {
     }
 
     fn tell(&self, v: Value) {
-        let _ = self.server.send(v);
+        self.server.send(&v);
+    }
+
+    /// The server reads nothing: more than [`SERVER_BACKLOG`] waits for it.
+    pub fn server_stuck(&self) -> bool {
+        self.server.over(SERVER_BACKLOG)
     }
 
     fn id(&mut self) -> i64 {
@@ -299,6 +331,12 @@ impl State {
             ));
         }
         out.send(&jsonrpc::response(id, self.initialize_answer()));
+        if out.over(CLIENT_BACKLOG) {
+            eprintln!(
+                "theseus-lspd: more is kept for a new client than one may have waiting: refused"
+            );
+            return After::Close;
+        }
         self.client = Some(Client {
             conn,
             out,
@@ -385,6 +423,10 @@ impl State {
             "initialize" => {
                 jsonrpc::error_response(id, code::INVALID_REQUEST, "initialize was sent already")
             }
+            _ if self.waiting.len() >= MOST_WAITING => {
+                let why = format!("{MOST_WAITING} requests wait for the server already");
+                jsonrpc::error_response(id, code::REQUEST_FAILED, &why)
+            }
             _ => {
                 let mine = self.id();
                 self.waiting.insert(mine, Waiting { conn, id });
@@ -416,7 +458,19 @@ impl State {
                 }
                 return After::Keep;
             }
-            "textDocument/didOpen" | "textDocument/didChange" => self.versioned(&mut params),
+            "textDocument/didOpen" | "textDocument/didChange" => {
+                self.versioned(&mut params);
+                if self
+                    .client
+                    .as_ref()
+                    .is_some_and(|c| c.docs.len() > MOST_OPEN)
+                {
+                    eprintln!(
+                        "theseus-lspd: the client has over {MOST_OPEN} documents open: dropped"
+                    );
+                    return After::Close;
+                }
+            }
             "textDocument/didClose" => {
                 let uri = text(&params, "/textDocument/uri").to_string();
                 if let Some(c) = &mut self.client {
@@ -439,7 +493,13 @@ impl State {
             return;
         };
         let Some(c) = &mut self.client else { return };
-        let last = self.versions.get(&uri).copied().unwrap_or(0);
+        if self.versions.len() >= KEPT_NAMES && !self.versions.contains_key(&uri) {
+            // Forgotten all at once: a file named again goes on past the highest of them, so its versions still grow.
+            let most = self.versions.values().copied().max().unwrap_or(0);
+            self.forgotten = self.forgotten.max(most);
+            self.versions.clear();
+        }
+        let last = self.versions.get(&uri).copied().unwrap_or(self.forgotten);
         let add = *c
             .docs
             .entry(uri.clone())
@@ -451,7 +511,7 @@ impl State {
     fn pass_on(&mut self, v: &Value) {
         let Some(c) = &self.client else { return };
         c.out.send(v);
-        if c.out.flooded() {
+        if c.out.over(CLIENT_BACKLOG) {
             eprintln!(
                 "theseus-lspd: the client reads nothing ({} MB wait for it): dropped",
                 CLIENT_BACKLOG >> 20
@@ -545,10 +605,7 @@ impl State {
             "textDocument/publishDiagnostics" => {
                 let uri = text(&params, "/uri").to_string();
                 let empty = params["diagnostics"].as_array().is_none_or(Vec::is_empty);
-                match empty {
-                    true => self.pushed.remove(&uri),
-                    false => self.pushed.insert(uri.clone(), params.clone()),
-                };
+                self.keep_list(&uri, (!empty).then(|| params.clone()));
                 let add = self.client.as_ref().and_then(|c| c.docs.get(&uri).copied());
                 match (add, params.get("version").and_then(Value::as_i64)) {
                     // For a text of an earlier client's: not this client's to hear while it has the file open.
@@ -560,8 +617,10 @@ impl State {
             "$/progress" => {
                 let Some(t) = token(&params) else { return };
                 match text(&params, "/value/kind") {
-                    "begin" => {
-                        self.progress.insert(t, params.clone());
+                    "begin" if self.progress.len() < KEPT_NAMES && t.len() <= TITLE => {
+                        let title = jsonrpc::clip(text(&params, "/value/title"), TITLE);
+                        let kept = json!({ "token": params["token"], "value": { "kind": "begin", "title": title } });
+                        self.progress.insert(t, kept);
                     }
                     "end" => {
                         self.progress.remove(&t);
@@ -579,6 +638,24 @@ impl State {
         self.pass_on(&jsonrpc::notification(method, params));
     }
 
+    /// The last list pushed for `uri`, kept for the next client, or none any more.
+    fn keep_list(&mut self, uri: &str, list: Option<Value>) {
+        let size = |v: &Value| v.to_string().len();
+        if let Some(old) = self.pushed.remove(uri) {
+            self.pushed_bytes -= size(&old);
+        }
+        let Some(list) = list else { return };
+        let n = size(&list);
+        if self.pushed_bytes + n > KEPT_LISTS {
+            self.pushed.clear();
+            self.pushed_bytes = 0;
+        }
+        if n <= KEPT_LISTS {
+            self.pushed_bytes += n;
+            self.pushed.insert(uri.to_string(), list);
+        }
+    }
+
     /// The answer to one of the server's own requests, client or no client.
     fn answer(&mut self, method: &str, params: &Value) -> Result<Value, (i64, String)> {
         match method {
@@ -593,6 +670,9 @@ impl State {
             "client/registerCapability" => {
                 for r in params["registrations"].as_array().into_iter().flatten() {
                     let options = r.get("registerOptions").cloned().unwrap_or(Value::Null);
+                    if self.registered.len() >= KEPT_NAMES {
+                        break;
+                    }
                     let what = (text(r, "/method").to_string(), options);
                     self.registered.insert(text(r, "/id").to_string(), what);
                 }
@@ -633,5 +713,138 @@ impl State {
 fn unversioned(params: &mut Value) {
     if let Some(o) = params.as_object_mut() {
         o.remove("version");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn state() -> (
+        tempfile::TempDir,
+        State,
+        mpsc::UnboundedReceiver<String>,
+        Arc<AtomicUsize>,
+    ) {
+        let d = tempfile::tempdir().unwrap();
+        let text = format!(
+            "command = [\"x\"]\nroot = {:?}\nsocket = \"/x/a.sock\"\nlanguages = [\"x\"]\n",
+            d.path().display().to_string()
+        );
+        let cfg = Config::parse("a", &text, &|_| None).unwrap();
+        let (out, rx, waiting) = Out::new();
+        (d, State::new(cfg, None, out), rx, waiting)
+    }
+
+    fn attach(s: &mut State) -> mpsc::UnboundedReceiver<String> {
+        let options = Attach {
+            root: s.cfg.root.clone(),
+        }
+        .options();
+        let init = jsonrpc::request(1, "initialize", json!({ "initializationOptions": options }));
+        let (out, rx, _) = Out::new();
+        assert_eq!(s.first(1, init, out), After::Keep);
+        rx
+    }
+
+    /// What is kept of a server that floods, or of a client whose requests are never answered, is bounded.
+    #[test]
+    fn what_is_kept_is_bounded() {
+        let (_d, mut s, _server, waiting) = state();
+        let mut client = attach(&mut s);
+        let big = "x".repeat(1 << 20);
+        for n in 0..40 {
+            let list =
+                json!({ "uri": format!("file:///{n}.rs"), "diagnostics": [{ "message": big }] });
+            s.server_says(jsonrpc::notification(
+                "textDocument/publishDiagnostics",
+                list,
+            ));
+            while client.try_recv().is_ok() {}
+        }
+        let kept: usize = s.pushed.values().map(|v| v.to_string().len()).sum();
+        assert!(kept <= KEPT_LISTS && !s.pushed.is_empty(), "{kept}");
+        assert_eq!(kept, s.pushed_bytes, "the count is of what is there");
+        for n in 0..KEPT_NAMES + 10 {
+            s.server_says(jsonrpc::notification(
+                "$/progress",
+                json!({ "token": n, "value": { "kind": "begin", "title": "t" } }),
+            ));
+        }
+        assert_eq!(s.progress.len(), KEPT_NAMES);
+
+        for n in 0..MOST_WAITING + 5 {
+            let id = i64::try_from(n).unwrap();
+            s.client_says(1, jsonrpc::request(id, "x/slow", json!({})));
+            s.client_says(
+                1,
+                jsonrpc::notification("$/cancelRequest", json!({ "id": id })),
+            );
+        }
+        assert_eq!(s.waiting.len(), MOST_WAITING);
+        let mut refused = 0;
+        while let Ok(m) = client.try_recv() {
+            refused += usize::from(m.contains("requests wait for the server already"));
+        }
+        assert_eq!(refused, 5, "each one past it is answered");
+        assert!(!s.server_stuck());
+        waiting.fetch_add(SERVER_BACKLOG, Ordering::SeqCst);
+        assert!(s.server_stuck());
+    }
+
+    /// A client that opens and never closes is dropped; one for whom more is kept than may wait is refused, not
+    /// attached and stuck.
+    #[test]
+    fn a_client_with_too_much_open_or_kept_for_it_is_let_go() {
+        let (_d, mut s, mut server, _) = state();
+        let _client = attach(&mut s);
+        let mut open = |n: usize| {
+            let doc = json!({ "textDocument": { "uri": format!("file:///{n}"), "version": 1, "text": "" } });
+            s.client_says(1, jsonrpc::notification("textDocument/didOpen", doc))
+        };
+        assert!((0..MOST_OPEN).all(|n| open(n) == After::Keep));
+        assert_eq!(open(MOST_OPEN), After::Close);
+        s.gone(1);
+        let mut closed = 0;
+        while let Ok(m) = server.try_recv() {
+            closed += usize::from(m.contains("didClose"));
+        }
+        assert!(closed >= MOST_OPEN, "what it had open is closed: {closed}");
+
+        s.status = Some(json!({ "message": "x".repeat(CLIENT_BACKLOG + 1) }));
+        let options = Attach {
+            root: s.cfg.root.clone(),
+        }
+        .options();
+        let init = jsonrpc::request(1, "initialize", json!({ "initializationOptions": options }));
+        let (out, _rx, _) = Out::new();
+        assert_eq!(s.first(2, init, out), After::Close);
+        assert!(
+            s.attached().is_none(),
+            "the next client is not refused for it"
+        );
+    }
+
+    /// A file whose version was forgotten still goes on upward.
+    #[test]
+    fn a_forgotten_files_versions_still_grow() {
+        let (_d, mut s, mut server, _) = state();
+        let _client = attach(&mut s);
+        let mut open = |s: &mut State, uri: &str, version: i64| {
+            let doc = json!({ "textDocument": { "uri": uri, "version": version, "text": "" } });
+            s.client_says(1, jsonrpc::notification("textDocument/didOpen", doc));
+            let doc = json!({ "textDocument": { "uri": uri } });
+            s.client_says(1, jsonrpc::notification("textDocument/didClose", doc));
+            let sent = server.try_recv().unwrap();
+            server.try_recv().unwrap();
+            let v: Value = serde_json::from_str(&sent).unwrap();
+            v["params"]["textDocument"]["version"].as_i64().unwrap()
+        };
+        assert_eq!(open(&mut s, "file:///a", 7), 7);
+        for n in 0..KEPT_NAMES {
+            open(&mut s, &format!("file:///{n}"), 1);
+        }
+        assert!(s.versions.len() <= KEPT_NAMES);
+        assert!(open(&mut s, "file:///a", 1) > 7);
     }
 }

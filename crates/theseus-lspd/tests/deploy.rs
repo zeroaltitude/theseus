@@ -47,6 +47,8 @@ fn every_example_config_is_read() {
             assert_eq!(o["checkOnSave"], false);
             assert_eq!(o["files"]["watcher"], "server");
             assert_eq!(o["procMacro"]["enable"], true);
+            // Warmed at the start it does not fit the example's memory limit (docs/lsp-service.md).
+            assert_eq!(o["cachePriming"]["enable"], false);
             assert_eq!(c.section(Some("rust-analyzer")), *o);
             assert!(c.check_token.is_none(), "no check runs, so none is named");
         } else {

@@ -268,6 +268,10 @@ impl Tool for CodeReplace {
             let at = board.asked(&ctx.resolve(&a.path)).await?;
             let syms = board.symbols_in(&at.live, &at.ask).await?;
             let found = found(&at.path, &syms, sites).await?;
+            // The spans are of the served file the server read: used only while that is this very text.
+            at.still(Some(&found.0))
+                .await
+                .map_err(|why| ToolFailure::new(format!("{why}. Nothing was written.")))?;
             write(&ctx, &at.path, &found).await.map(|o| (o, None))
         })
     }

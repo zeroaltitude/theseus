@@ -82,11 +82,11 @@ impl Readable {
         (m.is_file() && m.len() <= MAX_FILE_BYTES).then_some(p)
     }
 
-    /// Whether an answer may name `path`, which may not be there: inside the workspace roots, off the floor, and not
-    /// covered by the mask. Of its text it says nothing.
+    /// Whether an answer may name `path`, which may not be there: inside the workspace roots, off the floor, not
+    /// covered by the mask, and one an `fs.read` would not ask for. Of its text it says nothing.
     pub(crate) fn may_name(&self, path: &Path) -> bool {
         let p = paths::canonical_best_effort(path);
-        self.open_to(&p)
+        self.open_to(&p) && self.policy_reads(&p)
     }
 
     /// The rule's part that is about places alone, for a resolved path.

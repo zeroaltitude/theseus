@@ -50,13 +50,18 @@ impl Dial for InProcess {
     }
 }
 
+/// Where a test's servers are said to be: beside its project, in a directory of their own.
+pub(crate) fn address(work: &Path, name: &str) -> PathBuf {
+    work.with_file_name("run").join(format!("{name}.sock"))
+}
+
 /// `[lsp]` on, with the fake as the server `fake` of `work`'s `.fake` files, and as `far` of the `.far` files under
 /// its `sub/`.
 pub(crate) fn lsp_config(cfg: &mut Config, work: &Path) {
     let entry = |ext: &str, root: PathBuf| LspServerConfig {
         extensions: vec![ext.into()],
         root: Some(root.display().to_string()),
-        connect: Some(format!("/nowhere/{ext}.sock")),
+        connect: Some(address(work, ext).display().to_string()),
         ..Default::default()
     };
     cfg.lsp.enabled = true;
@@ -206,10 +211,7 @@ async fn the_read_tools_answer_and_a_server_is_connected_to_at_its_first_call() 
     r.call("lsp.hover", at(1)).await.unwrap();
     assert_eq!(
         *r.spawner.dials.lock().unwrap(),
-        [
-            Path::new("/nowhere/fake.sock"),
-            Path::new("/nowhere/far.sock")
-        ],
+        [address(&r.work, "fake"), address(&r.work, "far")],
         "one connection per server, each made once"
     );
     let h = r.board.health();
@@ -542,4 +544,49 @@ async fn lsp_off_is_no_board_and_no_tools() {
     .unwrap();
     assert!(core.tools.lsp.is_none() && core.health().lsp.is_none());
     assert!(core.tools.registry.all().all(|t| t.family() != "lsp"));
+}
+
+/// A broker's socket is out of every job's reach, whenever its service starts: its whole directory is covered, and made
+/// first when it is not there, since a mask covers only what exists when a job starts.
+#[tokio::test]
+async fn a_brokers_socket_directory_is_covered_before_its_service_starts() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let run = dir.path().join("run/theseus-lsp");
+    let (core, _, _) = core_in(dir.path(), |cfg, _| {
+        cfg.lsp.servers.get_mut("fake").unwrap().connect =
+            Some(run.join("a.sock").display().to_string());
+    });
+    assert!(run.is_dir(), "made before any job starts");
+    let mode = std::fs::metadata(&run).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o700);
+    let mask = core.tools.sandbox.mask_for(&[]);
+    assert!(mask.hide.contains(&run), "{:?}", mask.hide);
+}
+
+/// A socket's directory that is not there and cannot be made could not be covered from a job that starts first: its
+/// server is not used in that daemon's life, and health and the call say why.
+#[tokio::test]
+async fn a_server_whose_socket_cannot_be_covered_is_not_used() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("file"), "").unwrap();
+    let (core, work, spawner) = core_in(dir.path(), |cfg, _| {
+        cfg.lsp.servers.get_mut("fake").unwrap().connect =
+            Some(dir.path().join("file/run/a.sock").display().to_string());
+    });
+    let tool = core.tools.registry.get("lsp.hover").unwrap().clone();
+    let input = json!({"path": work.join("a.fake"), "line": 1, "symbol": "total"});
+    let e = tool.run_async(&input, &core.tools.ctx).await.unwrap_err();
+    assert!(
+        e.message
+            .contains("its directory is not there and could not be made"),
+        "{}",
+        e.message
+    );
+    assert_eq!(spawner.count(), 0);
+    let h = core.health().lsp.unwrap();
+    assert_eq!(
+        h.iter().find(|s| s.server == "fake").unwrap().state,
+        "absent"
+    );
 }

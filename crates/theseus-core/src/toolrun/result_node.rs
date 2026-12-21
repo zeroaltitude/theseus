@@ -156,12 +156,26 @@ impl<'a> ResultNode<'a> {
 
     /// The diagnostics of an earlier edit that have come since (`lsp::edits`), after its text; `meta.lsp.arrived` says
     /// what they were, beside what this call's own edit says.
-    pub(super) fn say_late(&mut self, a: crate::lsp::Attached) {
+    fn say_late(&mut self, a: crate::lsp::Attached) {
         self.say_after(a.text.trim_start_matches('\n').to_string());
         if !self.meta["lsp"].is_object() {
             self.meta["lsp"] = serde_json::json!({});
         }
         self.meta["lsp"]["arrived"] = a.meta["arrived"].clone();
+    }
+}
+
+impl super::ToolRuntime {
+    /// `r` with an edit's errors that came late: they ride on the session's next result, whatever its tool (issue 143).
+    pub(super) fn with_late<'a>(
+        &self,
+        tc: &super::TurnCtx<'_>,
+        mut r: ResultNode<'a>,
+    ) -> ResultNode<'a> {
+        if let Some(a) = self.lsp_late(tc) {
+            r.say_late(a);
+        }
+        r
     }
 }
 

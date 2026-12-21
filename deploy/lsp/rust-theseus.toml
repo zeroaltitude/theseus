@@ -14,7 +14,9 @@ PATH = "$HOME/.cargo/bin:/usr/local/bin:/usr/bin:/bin"   # it runs cargo
 [settings.rust-analyzer]
 checkOnSave = false                   # a whole-workspace check takes 16 GB; build instead
 files.watcher = "server"              # it watches the checkout itself, so a moved checkout is seen
-cachePriming.enable = true            # warm at the start, not at the first question
+# Off for a limit of 8G: warmed at the start it holds 8.7 GB when it is ready, so the limit would end it over and over.
+# With 16G, turn it on: the first question about references then takes 3 seconds, not half a minute.
+cachePriming.enable = false
 cargo.buildScripts.enable = true
 cargo.targetDir = true                # its builds go in target/rust-analyzer
 procMacro.enable = true

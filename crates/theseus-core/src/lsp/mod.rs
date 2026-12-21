@@ -51,6 +51,8 @@ use crate::ledger::LedgerRow;
 use crate::toolrun::ToolRuntime;
 
 pub use conn::{Dial, Dialed};
+#[cfg(test)]
+pub(crate) use edits::LATE_CHARS;
 pub use edits::{Attached, EDITS};
 pub(crate) use mirror::Asked;
 pub use rename::RenameShown;
@@ -251,11 +253,31 @@ impl Board {
         tools::all(self)
     }
 
-    /// The light mask of `s`, whose lists the read rule takes (`readable`); and each broker's socket hidden under it:
-    /// a job that reached one could ask the server, which no mask is over, for what the job may not read.
+    /// The light mask of `s`, whose lists the read rule takes (`readable`); and each broker's socket covered by it, a
+    /// job that reached one could ask the server, which no mask is over, for what the job may not read. Its whole
+    /// directory is covered, and made first (this user's alone) if it is not there: the mask covers only what exists
+    /// when a job starts, and a service started later would make its socket in the job's sight. The config refuses a
+    /// socket in a directory others share (`config::lsp`).
     pub fn masked_by(self: Arc<Self>, s: Arc<crate::sandbox::Sandbox>) -> Arc<Self> {
+        use std::os::unix::fs::DirBuilderExt;
         for x in &self.servers {
-            s.hide(x.entry.address.clone());
+            let Some(dir) = x.entry.address.parent() else {
+                continue;
+            };
+            if !dir.exists() {
+                let made = std::fs::DirBuilder::new()
+                    .recursive(true)
+                    .mode(0o700)
+                    .create(dir);
+                // Not covered for a job that starts before it is there: so it is not used in this daemon's life.
+                if let Err(e) = made {
+                    tracing::warn!(server = %x.entry.name, dir = %dir.display(), error = %e, "lsp: a socket's directory is not there and could not be made: its server is not used");
+                    x.refuse(format!(
+                        "its directory is not there and could not be made: {e}"
+                    ));
+                }
+            }
+            s.hide(dir.to_path_buf());
         }
         let _ = self.sandbox.set(s);
         self

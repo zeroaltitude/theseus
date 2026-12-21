@@ -39,7 +39,8 @@ fn mirrored(script: Vec<Scripted>) -> Rig {
         checkouts(w);
         cfg.lsp = toml::from_str(&format!(
             "enabled = true\n[servers.fake]\nextensions = [\"fake\"]\nroot = \"{w}/served\"\n\
-             connect = \"/nowhere/a.sock\"\nmirrors = [\"{w}/mine\", \"{w}/trees/*\"]\n",
+             connect = \"{run}\"\nmirrors = [\"{w}/mine\", \"{w}/trees/*\"]\n",
+            run = crate::tests_lsp::address(w, "a").display(),
             w = w.display()
         ))
         .unwrap();
@@ -113,7 +114,10 @@ async fn the_same_file_is_answered_at_this_checkouts_paths_and_changed_ones_are_
     assert!(text.contains(&format!(
         "[from fake on {root}, where this file is the same"
     )));
-    assert_eq!(meta["mirror"], json!({"of": served, "apart": 3}));
+    assert_eq!(
+        meta["mirror"],
+        json!({"of": served, "apart": 3, "unread": 0})
+    );
     assert_eq!(meta["count"], 3);
 
     let (def, _) = call(&r, "lsp.definition", at(mine.join("c.fake"), 2, "total"))
@@ -218,25 +222,30 @@ async fn a_file_that_differs_is_refused_and_a_path_that_leaves_the_mirror_is_not
     assert_eq!(r.spawner.count(), 0, "no server was reached for any");
 }
 
-/// The read rule on the mapped path: a file of this checkout on the floor is left out and counted, though the served
-/// one is not on it; and a changed one there is not named.
+/// The read rule on the mapped path, before the file is opened: a file of this checkout on the floor is counted, and
+/// neither compared nor named, the same or changed, in references and in symbols; and with `fs.read` held at approve,
+/// which this session may not do unasked, no other file is named at all.
 #[tokio::test]
 async fn the_read_rule_holds_for_every_mapped_file() {
     let r = mirrored(vec![]);
     let mine = r.work.join("mine");
     let mut ctx = r.core.tools.ctx.clone();
     ctx.floor.extend([mine.join("c.fake"), mine.join("b.fake")]);
-    let (text, meta) = call_as(
-        &r,
-        &ctx,
-        "lsp.references",
-        at(mine.join("a.fake"), 1, "total"),
+    // Comparing it would hang on this: a file that may not be read is not opened.
+    std::fs::remove_file(mine.join("b.fake")).unwrap();
+    std::fs::write(
+        r.work.join("served/c.fake"),
+        "def caller\n    total\nend\ndef total_c\n",
     )
-    .await
     .unwrap();
-    assert_eq!(meta["left_out"], 1, "{text}");
+    std::fs::copy(r.work.join("served/c.fake"), mine.join("c.fake")).unwrap();
+    let at_total = at(mine.join("a.fake"), 1, "total");
+    let (text, meta) = call_as(&r, &ctx, "lsp.references", at_total.clone())
+        .await
+        .unwrap();
+    assert_eq!(meta["mirror"]["unread"], 2, "{text}");
     assert!(
-        text.contains("1 result in a place this session may not read is left out."),
+        text.contains("2 results in places this session may not read are left out."),
         "{text}"
     );
     assert!(
@@ -247,6 +256,52 @@ async fn the_read_rule_holds_for_every_mapped_file() {
         text.contains(&mine.join("d.fake").display().to_string()),
         "{text}"
     );
+    let query = json!({"path": mine.join("a.fake"), "query": "tot"});
+    let (text, _) = call_as(&r, &ctx, "lsp.symbols", query).await.unwrap();
+    assert!(text.contains("function total — "), "{text}");
+    assert!(
+        !text.contains("total_c") && !text.contains("c.fake"),
+        "{text}"
+    );
+    // The served checkout's own, and the query with no path.
+    ctx.floor.push(r.work.join("served/c.fake"));
+    let (text, meta) = call_as(&r, &ctx, "lsp.symbols", json!({"query": "tot"}))
+        .await
+        .unwrap();
+    assert!(
+        text.contains("served/a.fake:1") && !text.contains("total_c"),
+        "{text}"
+    );
+    assert_eq!(meta["left_out"], 1, "{meta}");
+}
+
+/// The served checkout moves to another commit between the look at the file and the server's answer: a replace in the
+/// mirror would use the new text's lines on the old, so it writes nothing.
+#[tokio::test]
+async fn a_replace_writes_nothing_when_the_served_file_moved_under_the_answer() {
+    let r = mirrored(vec![]);
+    // Its next connection answers slowly enough to move the file meanwhile.
+    *r.spawner.cfg.lock().unwrap() = Some(FakeConfig {
+        slow_ms: 600,
+        ..FakeConfig::default()
+    });
+    let (mine, served) = (r.work.join("mine/c.fake"), r.work.join("served/c.fake"));
+    let before = std::fs::read_to_string(&mine).unwrap();
+    let mut ctx = r.core.tools.ctx.clone();
+    ctx.reads = Some(r.core.tools.reads.bind("s1"));
+    theseus_tools::fs_stale::noted(&ctx, &mine, theseus_tools::reads::Whole::Yes);
+    let input = json!({"path": mine, "symbol": "caller", "new_text": "def caller\nend"});
+    let moved = async {
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        std::fs::write(&served, "# one\n# two\ndef caller\n    total\nend\n").unwrap();
+    };
+    let (got, ()) = tokio::join!(call_as(&r, &ctx, "code.replace", input), moved);
+    let e = got.unwrap_err();
+    assert!(
+        e.contains("changed in one of its two checkouts") && e.contains("Nothing was written"),
+        "{e}"
+    );
+    assert_eq!(std::fs::read_to_string(&mine).unwrap(), before);
 }
 
 /// What needs the server to know this very text is refused for a mirror: its diagnostics, a rename. A replace by symbol

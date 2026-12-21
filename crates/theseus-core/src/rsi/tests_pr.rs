@@ -1145,7 +1145,7 @@ mod own_tree_edits {
             cfg.policy.tools.insert("proc.run".into(), Posture::Approve);
             let state = cfg.server.state_dir.clone();
             cfg.lsp = toml::from_str(&format!(
-                "enabled = true\n[servers.rust]\nextensions = [\"rs\"]\nconnect = \"/nowhere/rust.sock\"\n\
+                "enabled = true\n[servers.rust]\nextensions = [\"rs\"]\nconnect = \"{state}/run/rust.sock\"\n\
                  root = \"{state}/served\"\nmirrors = [\"{state}/self/trees/*\"]\n"
             ))
             .unwrap();

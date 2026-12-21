@@ -31,6 +31,7 @@ use theseus_lsp::jsonrpc::{self, Incoming};
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::mpsc;
+use tokio::task::JoinHandle;
 
 use config::Config;
 use state::{After, Out, State};
@@ -38,8 +39,12 @@ use state::{After, Out, State};
 /// The largest message either side may send.
 const MAX_MESSAGE: usize = 64 << 20;
 
-/// How long a new connection has to send its first message.
-const FIRST_WITHIN: Duration = Duration::from_secs(2);
+/// How long a new connection has to send its first message: long past a loop busy with a flood, since one that says
+/// nothing costs a descriptor and no more.
+const FIRST_WITHIN: Duration = Duration::from_secs(10);
+
+/// How long a connection the broker lets go of has to take its last messages.
+const LAST_WORDS: Duration = Duration::from_secs(1);
 
 /// What the loop hears.
 enum Heard {
@@ -78,8 +83,8 @@ pub async fn serve(cfg: Config, server: Server, stop: impl Future<Output = ()>) 
         pid,
     } = server;
     let (tx, mut heard) = mpsc::channel::<Heard>(1024);
-    let (to_server, from_state) = mpsc::unbounded_channel::<Value>();
-    let writing = tokio::spawn(write_server(writer, from_state));
+    let (to_server, from_state, unwritten) = Out::new();
+    let writing = tokio::spawn(write_out(writer, from_state, unwritten));
     let mut reading = tokio::spawn(read_server(reader, tx.clone()));
     let mut state = State::new(cfg.clone(), pid, to_server);
     tokio::pin!(stop);
@@ -173,8 +178,8 @@ async fn serving(
     tx: mpsc::Sender<Heard>,
 ) -> Result<()> {
     let mut conns = 0u64;
-    // The attached client's reader, stopped when the broker lets the client go.
-    let mut reading: Option<(u64, tokio::task::JoinHandle<()>)> = None;
+    // The attached client's reader and writer, ended when the broker lets the client go.
+    let mut attached: Option<(u64, JoinHandle<()>, JoinHandle<()>)> = None;
     loop {
         let h = tokio::select! {
             h = heard.recv() => h.context("the server's output is gone")?,
@@ -197,10 +202,13 @@ async fn serving(
                 conns += 1;
                 let (r, w) = stream.into_split();
                 let (out, rx, waiting) = Out::new();
-                tokio::spawn(write_client(w, rx, waiting));
-                if state.first(conns, first, out) == After::Keep {
-                    let read = tokio::spawn(read_client(r, conns, tx.clone()));
-                    reading = Some((conns, read));
+                let write = tokio::spawn(write_out(w, rx, waiting));
+                match state.first(conns, first, out) {
+                    After::Keep => {
+                        let read = tokio::spawn(read_client(r, conns, tx.clone()));
+                        attached = Some((conns, read, write));
+                    }
+                    After::Close => let_go(write),
                 }
             }
             Heard::Client(conn, v) => {
@@ -210,14 +218,29 @@ async fn serving(
             }
             Heard::ClientGone(conn) => state.gone(conn),
         }
-        // A client the state let go of (its `exit`, a full queue): its connection ends too.
-        if let Some((conn, read)) = &reading {
-            if state.attached() != Some(*conn) {
-                read.abort();
-                reading = None;
-            }
+        // A client the state let go of (its `exit`, its end, a full queue): its connection ends too, and what still
+        // waits for it.
+        if let Some((_, read, write)) = attached.take_if(|(c, _, _)| state.attached() != Some(*c)) {
+            read.abort();
+            let_go(write);
+        }
+        if state.server_stuck() {
+            bail!(
+                "the language server reads nothing: {} MB wait for it",
+                state::SERVER_BACKLOG >> 20
+            );
         }
     }
+}
+
+/// A connection that is over: its writer has [`LAST_WORDS`] for what is queued (a refusal, an answer), then ends, and the
+/// socket and the queue with it, whether or not the peer reads.
+fn let_go(mut write: JoinHandle<()>) {
+    tokio::spawn(async move {
+        if tokio::time::timeout(LAST_WORDS, &mut write).await.is_err() {
+            write.abort();
+        }
+    });
 }
 
 /// A new connection: its first message, within [`FIRST_WITHIN`], from this user.
@@ -258,7 +281,8 @@ async fn read_client(r: impl AsyncRead + Unpin, conn: u64, tx: mpsc::Sender<Hear
     let _ = tx.send(Heard::ClientGone(conn)).await;
 }
 
-async fn write_client(
+/// What is queued for a peer, written as fast as it reads.
+async fn write_out(
     mut w: impl AsyncWrite + Unpin,
     mut rx: mpsc::UnboundedReceiver<String>,
     waiting: Arc<AtomicUsize>,
@@ -290,21 +314,6 @@ async fn read_server(r: Box<dyn AsyncRead + Send + Unpin>, tx: mpsc::Sender<Hear
         }
     };
     let _ = tx.send(Heard::ServerEnded(why)).await;
-}
-
-async fn write_server(
-    mut w: Box<dyn AsyncWrite + Send + Unpin>,
-    mut rx: mpsc::UnboundedReceiver<Value>,
-) {
-    while let Some(m) = rx.recv().await {
-        if framing::write_message(&mut w, m.to_string().as_bytes())
-            .await
-            .is_err()
-        {
-            return;
-        }
-    }
-    let _ = w.shutdown().await;
 }
 
 /// The socket's file, removed when this drops if it is still this broker's.

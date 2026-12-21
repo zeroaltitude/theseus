@@ -949,6 +949,7 @@ impl ToolRuntime {
 
     /// The node for a result, its text as the tool printed it, capped.
     fn result_node(&self, tc: &TurnCtx<'_>, r: ResultNode<'_>) -> Node {
+        let r = self.with_late(tc, r);
         self.result_node_in(tc.session_id, Some(tc.turn_id), tc.loop_index, r)
     }
 
@@ -966,10 +967,6 @@ impl ToolRuntime {
         // line, so `content::item_text` never reads it as the program's output.
         if let Some(line) = self.mint_hints.take(r.tool_use_id) {
             r.say_after(line);
-        }
-        // An edit's errors that came late ride on the session's next result, whatever its tool (issue 143).
-        if let Some(a) = self.lsp_late(session_id) {
-            r.say_late(a);
         }
         // The owner's "Approve and clear" ran this call: the hold counts from here (issue 54).
         if r.correlation_id.is_some_and(|c| self.holds.take_cleared(c)) {
