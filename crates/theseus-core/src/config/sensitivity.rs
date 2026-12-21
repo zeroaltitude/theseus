@@ -254,12 +254,14 @@ pub fn reason(path: &[String]) -> Option<String> {
     if first == "github" && path.get(1).is_some_and(|k| k == "acts") {
         return Some(GITHUB_ACTS_REASON.into());
     }
-    // A language server (issue 143): the socket Theseus asks about code, and the folders it answers for.
+    // A language server (issue 143): the socket Theseus asks about code, and the folders it answers for; the hub
+    // (issue 144), which starts a server for any folder it serves.
     if first == "lsp"
-        && path.get(1).is_some_and(|k| k == "servers")
-        && path
-            .last()
-            .is_some_and(|k| matches!(k.as_str(), "connect" | "root" | "mirrors"))
+        && (path.get(1).is_some_and(|k| k == "hub")
+            || path.get(1).is_some_and(|k| k == "servers")
+                && path
+                    .last()
+                    .is_some_and(|k| matches!(k.as_str(), "connect" | "root" | "mirrors")))
     {
         return Some(
             "which service Theseus asks about your code, and which folders it answers for".into(),
@@ -580,6 +582,7 @@ mod tests {
             "lsp.servers.mine.connect",
             "lsp.servers.mine.root",
             "lsp.servers.mine.mirrors",
+            "lsp.hub",
             "places.owner",
             "places.public",
             "discord.bindings_file",

@@ -86,6 +86,107 @@ impl Hello {
     }
 }
 
+/// The request a client sends the hub (`theseus-lspd --hub`, issue 144): which language, on which workspace root. The
+/// hub answers with a [`Served`], starting a broker for it if none runs, or refuses with [`HUB_REFUSED`].
+pub const HUB_SERVE: &str = "theseusLspd/hubServe";
+
+/// The request that asks the hub for its [`HubStatus`].
+pub const HUB_STATUS: &str = "theseusLspd/hubStatus";
+
+/// The hub's refusal: not a folder it serves, a language it has no server for, or past its memory budget.
+pub const HUB_REFUSED: i64 = -32052;
+
+/// What a client asks the hub for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HubAsk {
+    /// The language, as the hub's config names it (`rust`, `python`, `typescript`).
+    pub language: String,
+    /// The workspace root, absolute.
+    pub root: PathBuf,
+}
+
+/// The hub's answer: where the broker for it is reached.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Served {
+    /// The broker's socket.
+    pub socket: PathBuf,
+    /// Its name (`<language>-<a hash of the root>`).
+    pub name: String,
+    /// Started for this request, not running before.
+    pub started: bool,
+}
+
+/// One broker the hub runs.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct HubBroker {
+    pub name: String,
+    pub language: String,
+    pub root: PathBuf,
+    pub socket: PathBuf,
+    /// Its memory limit, in MiB.
+    pub memory_max_mib: u64,
+    pub started_at_ms: u64,
+    /// When a request last reached it, as the hub last saw.
+    pub active_at_ms: u64,
+}
+
+/// What the hub says of itself.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct HubStatus {
+    pub version: String,
+    /// The folders it serves.
+    pub serves: Vec<PathBuf>,
+    pub memory_budget_mib: u64,
+    pub idle_secs: u64,
+    pub brokers: Vec<HubBroker>,
+}
+
+/// The longest a hub may take to answer: a broker's start, its server's `initialize` included.
+pub const HUB_WITHIN: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// One request to the hub at `socket`, and its answer: a result, or the hub's error (its code and words). A connection
+/// that fails is an `Err` of its own kind, in words.
+pub async fn hub_request(
+    socket: &std::path::Path,
+    method: &str,
+    params: Value,
+    within: std::time::Duration,
+) -> Result<Result<Value, (i64, String)>, String> {
+    use tokio::io::BufReader;
+    let ask = async {
+        let stream = tokio::net::UnixStream::connect(socket)
+            .await
+            .map_err(|e| match e.kind() {
+                std::io::ErrorKind::NotFound => "no such socket".to_string(),
+                std::io::ErrorKind::ConnectionRefused => "nothing answers on it".to_string(),
+                _ => e.to_string(),
+            })?;
+        let (r, mut w) = stream.into_split();
+        let body = crate::jsonrpc::request(1, method, params);
+        crate::framing::write_message(&mut w, body.to_string().as_bytes())
+            .await
+            .map_err(|e| e.to_string())?;
+        let mut r = BufReader::new(r);
+        let msg = crate::framing::read_message(&mut r, 1 << 20)
+            .await
+            .map_err(|e| e.to_string())?
+            .ok_or("the hub closed the connection without an answer")?;
+        let v: Value = serde_json::from_slice(&msg).map_err(|e| e.to_string())?;
+        if let Some(e) = v.get("error") {
+            let code = e.get("code").and_then(Value::as_i64).unwrap_or(0);
+            let words = e.get("message").and_then(Value::as_str).unwrap_or("").to_string();
+            return Ok(Err((code, words)));
+        }
+        Ok(Ok(v.get("result").cloned().unwrap_or(Value::Null)))
+    };
+    tokio::time::timeout(within, ask)
+        .await
+        .map_err(|_| format!("no answer within {} s", within.as_secs()))?
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

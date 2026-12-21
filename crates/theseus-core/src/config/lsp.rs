@@ -33,6 +33,9 @@ pub struct LspConfig {
     /// The servers, by the name each is told by.
     #[serde(default)]
     pub servers: BTreeMap<String, LspServerConfig>,
+    /// The hub's socket (`theseus-lspd --hub`, issue 144): asked for a server for a workspace no entry covers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hub: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -84,6 +87,7 @@ impl Default for LspConfig {
             edit_diagnostics: true,
             edit_wait_ms: default_edit_wait_ms(),
             servers: BTreeMap::new(),
+            hub: None,
         }
     }
 }
@@ -187,6 +191,17 @@ impl LspConfig {
         for (name, s) in &self.servers {
             s.validate(name)?;
         }
+        if let Some(h) = &self.hub {
+            if !absolute(h) {
+                bail!("lsp.hub: {h:?} must be an absolute path (or start with ~/)");
+            }
+            if let Some(why) = crate::config::expand(h).parent().and_then(crate::rex::shared_dir) {
+                bail!(
+                    "lsp.hub: {h:?} is in {why}: a socket's directory is covered whole from every shell command, so \
+                     give it one of its own (/run/user/<uid>/theseus-lsp/)"
+                );
+            }
+        }
         Ok(())
     }
 }
@@ -206,6 +221,7 @@ pub(crate) fn the_templates_lsp_section(l: &LspConfig) {
     assert_eq!(s.mirrors.len(), 2);
     assert!(s.settings_hash.is_some());
     assert_eq!(l.servers.len(), 1);
+    assert!(l.hub.is_some());
     assert!(l.warnings().is_empty());
     l.validate().unwrap();
     assert!(!crate::Config::example().lsp.enabled);

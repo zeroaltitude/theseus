@@ -1384,10 +1384,17 @@ resident_mb = 128                         # the index's memory at rest, the mode
 # lsp line says of each: ready or loading, its memory, absent since when, or not
 # asked yet.
 # A file is served by the entry whose root holds it, or one of whose mirrors
-# does, and whose extensions name it. A mirror is another checkout of the same
-# repository: a question about a file that is the same, byte for byte, in both
-# is answered from the served one, and an answer names only files that are the
-# same here too. A mirror has no error reports, and no renames.
+# does, or, with no config at all, whose served checkout's repository the
+# file's git working tree is (a lane, a worktree, a self build's tree: git
+# knows them by the served history's first commit), and whose extensions name
+# it. For a question about such another checkout, its changed files are laid
+# over the server as open documents (never built or run; a manifest, a build
+# script or a proc-macro crate's file is not laid over, and the answer says
+# so), and the answer is at its own paths; an edit there gets its errors the
+# same way. One set at a time per server. Renames stay its root's alone.
+# A file no entry covers may be served by the hub (theseus-lspd --hub), which
+# starts a server for its workspace at the first question and stops it when
+# it idles: hub names its socket.
 # An edit (fs.write, fs.edit, fs.patch, lsp.rename) of a file under a root waits
 # up to edit_wait_ms for that server's errors, and its result shows them under
 # "Errors after this edit:"; a file the wait beats is pending, and what arrives
@@ -1398,6 +1405,7 @@ resident_mb = 128                         # the index's memory at rest, the mode
 # request_timeout_secs = 30               # a request unanswered this long is cancelled; its server is left alone
 # edit_diagnostics = true                 # an edit's result carries its files' errors
 # edit_wait_ms = 2500                     # how long an edit waits for them, 1 to 30000
+# hub = "/run/user/1000/theseus-lsp/hub.sock"   # the hub's socket, for workspaces no entry covers
 # [lsp.servers.rust-example]              # one service: a language server on one project
 # extensions = ["rs"]                     # which files
 # root = "~/served/example"               # the project the service was started on

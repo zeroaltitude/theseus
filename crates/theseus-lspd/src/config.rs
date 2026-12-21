@@ -203,7 +203,7 @@ fn as_json(v: Option<toml::Value>) -> Result<Value> {
 
 /// `s` with a leading `~/` as the home directory and `$NAME` or `${NAME}` as its value; a name with no value is an
 /// error, never an empty path.
-fn expand(s: &str, var: &dyn Fn(&str) -> Option<String>) -> Result<String> {
+pub(crate) fn expand(s: &str, var: &dyn Fn(&str) -> Option<String>) -> Result<String> {
     let value = |name: &str| {
         var(name)
             .filter(|v| !v.is_empty())

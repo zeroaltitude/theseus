@@ -25,6 +25,7 @@ mod conn;
 pub(crate) mod delta;
 pub(crate) mod edits;
 mod grep_symbols;
+mod hub;
 mod meta;
 mod mirror;
 mod overlay;
@@ -100,6 +101,9 @@ pub struct Entry {
     mirrors: Vec<mirror::Pattern>,
     /// The settings the service must have been started with, by their hash; any when unset.
     settings_hash: Option<String>,
+    /// A hub's server (issue 144): its language; `address` is then the hub's, which says the broker's at each
+    /// connection.
+    hub: Option<String>,
 }
 
 impl Entry {
@@ -115,6 +119,7 @@ impl Entry {
                     address: crate::config::expand(c.connect.as_deref()?),
                     mirrors: c.mirrors.iter().map(|m| mirror::Pattern::new(m)).collect(),
                     settings_hash: c.settings_hash.clone(),
+                    hub: None,
                 })
             })
             .collect()
@@ -204,7 +209,15 @@ struct Traced {
 const TRACED: usize = 512;
 
 pub struct Board {
-    servers: Vec<conn::Server>,
+    servers: Vec<Arc<conn::Server>>,
+    /// The hub's socket (`[lsp] hub`), when one is configured (issue 144).
+    hub: Option<PathBuf>,
+    /// The servers asked of the hub, by name.
+    hubbed: Mutex<std::collections::BTreeMap<String, Arc<conn::Server>>>,
+    /// What the hub last answered: when, and why it was not there.
+    hub_seen: Mutex<Option<(u64, Option<String>)>>,
+    /// The hub is not used in this daemon's life, and why.
+    hub_off: OnceLock<String>,
     timeout: Duration,
     dial: Mutex<Arc<dyn Dial>>,
     /// The job environment, for the light mask's lists (`readable`).
@@ -244,7 +257,14 @@ impl Board {
     /// The board for `cfg`, with the job environment `env`. Nothing is connected to.
     pub fn new(cfg: &LspConfig, env: Vec<(String, String)>) -> Arc<Self> {
         Arc::new(Self {
-            servers: Entry::all(cfg).into_iter().map(conn::Server::new).collect(),
+            servers: Entry::all(cfg)
+                .into_iter()
+                .map(|e| Arc::new(conn::Server::new(e)))
+                .collect(),
+            hub: cfg.hub.as_deref().map(crate::config::expand),
+            hubbed: Mutex::default(),
+            hub_seen: Mutex::default(),
+            hub_off: OnceLock::new(),
             timeout: Duration::from_secs(cfg.request_timeout_secs),
             dial: Mutex::new(Arc::new(conn::Socket)),
             env,
@@ -292,6 +312,21 @@ impl Board {
                     x.refuse(format!(
                         "its directory is not there and could not be made: {e}"
                     ));
+                }
+            }
+            s.hide(dir.to_path_buf());
+        }
+        // The hub's socket too: a job that reached it could have a server started for any folder the hub serves. Its
+        // brokers' sockets are under the same directory (`hub/`).
+        if let Some(dir) = self.hub.as_ref().and_then(|h| h.parent()) {
+            if !dir.exists() {
+                let made = std::fs::DirBuilder::new()
+                    .recursive(true)
+                    .mode(0o700)
+                    .create(dir);
+                if let Err(e) = made {
+                    tracing::warn!(dir = %dir.display(), error = %e, "lsp: the hub's directory is not there and could not be made: the hub is not used");
+                    let _ = self.hub_off.set(format!("its directory could not be made: {e}"));
                 }
             }
             s.hide(dir.to_path_buf());
@@ -358,6 +393,9 @@ impl Board {
             here = self.recognised(&at, wt.as_deref());
         }
         if here.is_empty() {
+            if let Some(h) = self.by_hub(&at) {
+                return Ok(h);
+            }
             return Err(format!(
                 "no language server is configured for this folder ({})",
                 path.display()
@@ -409,9 +447,13 @@ impl Board {
         out
     }
 
-    /// The servers connected to now.
+    /// The servers connected to now, the hub's among them.
     pub fn up(&self) -> Vec<Arc<Live>> {
-        self.servers.iter().filter_map(conn::Server::up).collect()
+        self.servers
+            .iter()
+            .chain(self.hubbed().iter())
+            .filter_map(|s| s.up())
+            .collect()
     }
 
     /// One request of a tool's: timed for its call's span, counted, and bounded by the request timeout. One that times
@@ -560,7 +602,15 @@ impl Board {
 
     /// Health's `lsp` block: every configured server, whether it was reached or not.
     pub fn health(&self) -> Vec<LspServerStatus> {
-        let mut out: Vec<LspServerStatus> = self.servers.iter().map(conn::Server::health).collect();
+        let mut out: Vec<LspServerStatus> = self
+            .servers
+            .iter()
+            .chain(self.hubbed().iter())
+            .map(|s| s.health())
+            .collect();
+        if let Some(h) = &self.hub {
+            out.push(self.hub_health(h));
+        }
         out.sort_by(|a, b| a.server.cmp(&b.server));
         out
     }

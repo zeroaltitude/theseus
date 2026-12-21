@@ -154,8 +154,12 @@ impl Board {
         *lock(&self.dial) = d;
     }
 
-    fn server(&self, name: &str) -> Option<&Server> {
-        self.servers.iter().find(|s| s.entry.name == name)
+    fn server(&self, name: &str) -> Option<Arc<Server>> {
+        self.servers
+            .iter()
+            .find(|s| s.entry.name == name)
+            .cloned()
+            .or_else(|| self.hubbed().into_iter().find(|s| s.entry.name == name))
     }
 
     /// The connection to `entry`'s server, made when there is none yet, or the line that says it is not there.
@@ -253,10 +257,19 @@ impl Board {
         again: bool,
     ) -> Result<(Client, Events, Hello), String> {
         let dial = lock(&self.dial).clone();
+        // A hub's server: the hub says where its broker is, starting it if it is not running (issue 144).
+        let address = match &self.hub_of(entry) {
+            None => entry.address.clone(),
+            Some(hub) => {
+                let got = super::hub::ask(hub, entry).await;
+                self.hub_said(&got);
+                got?
+            }
+        };
         let start = tokio::time::Instant::now();
         loop {
             let waited = start.elapsed();
-            let ends = match dial.dial(&entry.address).await {
+            let ends = match dial.dial(&address).await {
                 Ok(e) => e,
                 // The service that was there is starting again.
                 Err(_) if again && waited < BACK_WITHIN => {
@@ -312,6 +325,13 @@ impl Board {
 
 /// The one line every call of a server that is not there gets.
 fn absent(e: &Entry, why: &str) -> String {
+    if e.hub.is_some() {
+        return format!(
+            "no language server for {}: {why}. Theseus does not ask the hub for it again until it restarts itself. \
+             Until then use fs_read and fs_grep.",
+            e.root.display()
+        );
+    }
     format!(
         "the language server {} is not there: {} ({why}). Theseus does not start it, and does not ask again until it \
          restarts itself: start the service, then restart Theseus. Until then use fs_read and fs_grep.",

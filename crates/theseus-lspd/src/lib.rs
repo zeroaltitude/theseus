@@ -5,12 +5,15 @@
 //! - [`state`]: what each message does, with no socket and no process.
 //! - [`watch`]: the root's files, watched for a server that does not watch them itself.
 //! - [`run`]: the server started, the socket opened once it has answered `initialize`, the loop, the stop.
+//! - [`hub`]: `--hub`, a server for a workspace no configured service covers, started at its first question and
+//!   stopped when it idles (issue 144).
 //!
 //! A missing socket means "not there": the file appears only when the server is up, and goes with it. The broker ends
 //! when the server does, with an error, so its service manager starts the two again together. It holds no secret and
 //! opens nothing but its socket, which only its own user may use.
 
 pub mod config;
+pub mod hub;
 pub mod state;
 pub mod watch;
 
@@ -317,8 +320,8 @@ async fn read_server(r: Box<dyn AsyncRead + Send + Unpin>, tx: mpsc::Sender<Hear
 }
 
 /// The socket's file, removed when this drops if it is still this broker's.
-struct Socket {
-    listener: UnixListener,
+pub(crate) struct Socket {
+    pub(crate) listener: UnixListener,
     path: PathBuf,
     inode: Option<u64>,
 }
@@ -326,7 +329,7 @@ struct Socket {
 impl Socket {
     /// Open `path`, mode 0600, in a directory only this user may enter (made if it is not there). A socket another
     /// broker answers on is an error; one nobody answers on is a dead broker's, and goes.
-    fn open(path: &Path) -> Result<Self> {
+    pub(crate) fn open(path: &Path) -> Result<Self> {
         let dir = path.parent().context("the socket has no directory")?;
         if !dir.is_dir() {
             std::fs::DirBuilder::new()

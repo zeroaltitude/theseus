@@ -304,29 +304,36 @@ async fn a_replace_writes_nothing_when_the_served_file_moved_under_the_answer() 
     assert_eq!(std::fs::read_to_string(&mine).unwrap(), before);
 }
 
-/// What needs the server to know this very text is refused for a mirror: its diagnostics, a rename. A replace by symbol
-/// finds its span while the file is the same, writes here alone, and is refused the next time. An edit says once that
-/// this checkout has no error reports.
+/// A mirror that is no git checkout (issue 144: nothing is laid over it): a rename is refused; its diagnostics are
+/// main's where the file is the same. A replace by symbol finds its span while the file is the same, writes here alone,
+/// and is refused the next time. An edit that leaves a file not the same says once, for that file, that it gets no
+/// error reports; nothing of the mirror reaches the server.
 #[tokio::test]
-async fn a_mirror_has_no_renames_and_no_error_reports_and_says_so_once() {
+async fn a_mirror_that_is_no_checkout_has_main_s_diagnostics_and_no_renames() {
     let mut script = edit("e1", "mine/a.fake", "let x", "let y");
     script.extend(edit("e2", "mine/a.fake", "let y", "let z"));
     script.extend(edit("e3", "trees/one/b.fake", "here", "there"));
     let r = mirrored(script);
     let mine = r.work.join("mine");
-    for (tool, input) in [
-        ("lsp.diagnostics", json!({"path": mine.join("a.fake")})),
-        (
-            "lsp.rename.plan",
-            json!({"path": mine.join("a.fake"), "line": 1, "symbol": "total", "new_name": "sum"}),
-        ),
-    ] {
-        let e = call(&r, tool, input).await.unwrap_err();
-        assert!(
-            e.contains("is in another checkout of what fake serves") && e.lines().count() == 1,
-            "{tool}: {e}"
-        );
-    }
+    let e = call(
+        &r,
+        "lsp.rename.plan",
+        json!({"path": mine.join("a.fake"), "line": 1, "symbol": "total", "new_name": "sum"}),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        e.contains("is in another checkout of what fake serves") && e.lines().count() == 1,
+        "{e}"
+    );
+    let (d, _) = call(&r, "lsp.diagnostics", json!({"path": mine.join("a.fake")}))
+        .await
+        .unwrap();
+    assert!(
+        d.contains(&format!("{}: no diagnostics", mine.join("a.fake").display()))
+            && d.contains("where this file is the same"),
+        "{d}"
+    );
     let c = mine.join("c.fake");
     let (_, m) = call(&r, "code.read", json!({"path": c, "symbol": "caller"}))
         .await
@@ -351,7 +358,7 @@ async fn a_mirror_has_no_renames_and_no_error_reports_and_says_so_once() {
         turn(&r.core, &sid, "edit").await;
         let (text, meta) = result_of(&r.core, &sid, id);
         assert_eq!(
-            text.contains("[no error reports in this checkout"),
+            text.contains("[no error reports for this file:") && text.contains("is not the same file as in"),
             told,
             "{id}: {text}"
         );

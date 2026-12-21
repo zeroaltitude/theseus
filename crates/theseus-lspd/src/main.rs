@@ -5,6 +5,8 @@
 //! theseus-lspd --config FILE            serve it until SIGTERM
 //! theseus-lspd --config FILE --check    read the file and say what it would serve
 //! theseus-lspd --config FILE --status   ask the broker that serves it how it is
+//! theseus-lspd --hub --config FILE      the hub: a server for any workspace it serves, started at need (issue 144)
+//! theseus-lspd --hub --config FILE --check | --status
 //! theseus-lspd --version
 //! ```
 
@@ -15,7 +17,10 @@ use anyhow::{bail, Context, Result};
 use theseus_lspd::config::Config;
 use tokio::signal::unix::{signal, SignalKind};
 
-const USAGE: &str = "usage: theseus-lspd --config FILE [--check | --status], or --version";
+const USAGE: &str = "usage: theseus-lspd [--hub] --config FILE [--check | --status], or --version";
+
+/// How often the hub looks at its brokers' activity.
+const HUB_LOOK: std::time::Duration = std::time::Duration::from_secs(30);
 
 #[derive(Clone, Copy, PartialEq)]
 enum Do {
@@ -24,8 +29,8 @@ enum Do {
     Status,
 }
 
-fn args() -> Result<(PathBuf, Do)> {
-    let (mut file, mut what) = (None, Do::Serve);
+fn args() -> Result<(PathBuf, Do, bool)> {
+    let (mut file, mut what, mut hub) = (None, Do::Serve, false);
     let mut args = std::env::args_os().skip(1);
     while let Some(a) = args.next() {
         match a.to_str() {
@@ -34,14 +39,61 @@ fn args() -> Result<(PathBuf, Do)> {
             }
             Some("--check") => what = Do::Check,
             Some("--status") => what = Do::Status,
+            Some("--hub") => hub = true,
             _ => bail!("{} is no argument; {USAGE}", a.to_string_lossy()),
         }
     }
-    Ok((file.context(USAGE)?, what))
+    Ok((file.context(USAGE)?, what, hub))
+}
+
+async fn hub_of(file: PathBuf, what: Do) -> Result<()> {
+    use theseus_lspd::hub::HubConfig;
+    let cfg = HubConfig::load(&file, &|name| std::env::var(name).ok())?;
+    match what {
+        Do::Check => {
+            println!(
+                "hub at {}: serves {}; budget {} MiB, idle {} s; {} ({})",
+                cfg.socket.display(),
+                cfg.serves.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join(", "),
+                cfg.memory_budget_mib,
+                cfg.idle.as_secs(),
+                cfg.languages.keys().cloned().collect::<Vec<_>>().join(", "),
+                if cfg.launch == theseus_lspd::hub::Launch::Systemd { "systemd-run --user" } else { "its own children" }
+            );
+            Ok(())
+        }
+        Do::Status => {
+            let got = theseus_lsp::broker::hub_request(
+                &cfg.socket,
+                theseus_lsp::broker::HUB_STATUS,
+                serde_json::Value::Null,
+                std::time::Duration::from_secs(5),
+            )
+            .await
+            .map_err(|e| anyhow::anyhow!("nothing answers at {}: {e}", cfg.socket.display()))?
+            .map_err(|(_, w)| anyhow::anyhow!("{w}"))?;
+            println!("{}", serde_json::to_string_pretty(&got)?);
+            Ok(())
+        }
+        Do::Serve => {
+            let mut term = signal(SignalKind::terminate())?;
+            let mut int = signal(SignalKind::interrupt())?;
+            theseus_lspd::hub::run(cfg, HUB_LOOK, async move {
+                tokio::select! {
+                    _ = term.recv() => {}
+                    _ = int.recv() => {}
+                }
+            })
+            .await
+        }
+    }
 }
 
 async fn main_of() -> Result<()> {
-    let (file, what) = args()?;
+    let (file, what, hub) = args()?;
+    if hub {
+        return hub_of(file, what).await;
+    }
     let cfg = Config::load(&file, &|name| std::env::var(name).ok())?;
     match what {
         Do::Check => {
