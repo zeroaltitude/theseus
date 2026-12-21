@@ -198,6 +198,11 @@ impl Mirror {
     /// [`Mirror::here`] for a file an answer named, in a session that reads by `r`: none for one that is not the same
     /// here, or that the session may not read, each counted.
     fn shown(&self, p: &Path, r: &Readable) -> Option<PathBuf> {
+        // Not a file's address at all: it would be read from wherever the daemon happens to run.
+        if !p.is_absolute() {
+            self.unread.fetch_add(1, Ordering::SeqCst);
+            return None;
+        }
         if let Ok(rel) = p.strip_prefix(&self.root) {
             let to = self.here.join(rel);
             if !r.may_name(&to) {
@@ -537,11 +542,12 @@ mod tests {
             root.join("src/gone.rs"),
             out.join("alias.rs"),
             out.join("../served/src/changed.rs"),
+            PathBuf::from("src/changed.rs"),
         ] {
             assert_eq!(ask(p.clone()), None, "{}", p.display());
         }
         let named: Vec<PathBuf> = lock(&m.apart).keys().cloned().collect();
         assert_eq!(named, [PathBuf::from("src/changed.rs")]);
-        assert_eq!(m.unread.load(Ordering::SeqCst), 3);
+        assert_eq!(m.unread.load(Ordering::SeqCst), 4);
     }
 }
