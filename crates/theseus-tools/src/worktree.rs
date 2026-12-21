@@ -220,7 +220,7 @@ pub fn ids(
     let started = Instant::now();
     let mut real_dirs = HashMap::new();
     for (n, e) in index.entries().iter().enumerate() {
-        if n % 64 == 0 && started.elapsed() >= lim.scan {
+        if n.is_multiple_of(64) && started.elapsed() >= lim.scan {
             out.cut = Some(format!(
                 "the check of tracked files stopped at its limit of {} ms",
                 lim.scan.as_millis()
@@ -328,7 +328,7 @@ fn untracked(
     let mut seen = 0u64;
     for e in w.build().flatten() {
         seen += 1;
-        if seen > lim.walk || (seen % 256 == 0 && started.elapsed() >= lim.scan) {
+        if seen > lim.walk || (seen.is_multiple_of(256) && started.elapsed() >= lim.scan) {
             let said = format!(
                 "the walk for untracked files stopped at its limit of {} entries or {} ms",
                 lim.walk,
