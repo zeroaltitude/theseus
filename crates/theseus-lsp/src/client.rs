@@ -42,6 +42,7 @@ use serde_json::{json, Value};
 use tokio::io::{AsyncRead, AsyncWrite, BufReader};
 use tokio::sync::{mpsc, oneshot, watch};
 
+use crate::broker::{self, Hello};
 use crate::docs::Doc;
 use crate::framing;
 use crate::jsonrpc::{self, code, Incoming, RpcError};
@@ -345,6 +346,8 @@ pub(crate) struct State {
     /// The server closed its stdout.
     eof: bool,
     pub(crate) server: Option<ServerInfo>,
+    /// What the broker said of itself in its `initialize` answer; none for a server spoken to directly.
+    pub(crate) broker: Option<Hello>,
     pub(crate) caps: Capabilities,
     pub(crate) readiness: Readiness,
     /// Open documents, by normalized URI.
@@ -469,9 +472,7 @@ impl Shared {
             "window/workDoneProgress/create" => Ok(Value::Null),
             "workspace/workspaceFolders" => Ok(json!([self.folder()])),
             "workspace/diagnostic/refresh" => {
-                // Every pulled list is stale: the next wait pulls again.
-                self.lock().pulled.clear();
-                self.bump();
+                self.refresh();
                 Ok(Value::Null)
             }
             "workspace/semanticTokens/refresh"
@@ -597,7 +598,31 @@ impl Shared {
                 level: level(&params),
                 message: text(&params, "message"),
             }),
+            broker::REFRESH => self.refresh(),
             _ => self.event(Event::Notification { method, params }),
+        }
+    }
+
+    /// Every pulled list is stale: the next wait pulls again.
+    fn refresh(&self) {
+        self.lock().pulled.clear();
+        self.bump();
+    }
+
+    /// Whether the server reports its readiness with a status: as its broker says, else as the caller did.
+    pub(crate) fn expects_status(&self) -> bool {
+        let st = self.lock();
+        st.broker
+            .as_ref()
+            .map_or(self.opts.expects_server_status, |b| b.expects_status)
+    }
+
+    /// The token prefix of the server's check after a save ([`Options::check_token`]), as its broker says, else as the
+    /// caller did.
+    pub(crate) fn check_token(&self) -> Option<String> {
+        match &self.lock().broker {
+            Some(b) => b.check_token.clone(),
+            None => self.opts.check_token.clone(),
         }
     }
 
@@ -610,11 +635,7 @@ impl Shared {
         let value = params.get("value").cloned().unwrap_or(Value::Null);
         let kind = text(&value, "kind");
         let title = value.get("title").and_then(Value::as_str).map(String::from);
-        let check = self
-            .opts
-            .check_token
-            .as_deref()
-            .is_some_and(|p| token.starts_with(p));
+        let check = self.check_token().is_some_and(|p| token.starts_with(&p));
         {
             let mut st = self.lock();
             match kind.as_str() {
@@ -709,13 +730,14 @@ impl Client {
             "rootUri": uri::from_path(&s.opts.root),
             "rootPath": s.opts.root,
             "workspaceFolders": [s.folder()],
-            "capabilities": client_capabilities(),
+            "capabilities": capabilities(),
             "initializationOptions": s.opts.initialization_options,
             "trace": "off",
         });
         let v = self
             .request_within("initialize", params, s.opts.initialize_timeout)
             .await?;
+        let hello = Hello::read(&v);
         let r: InitializeResult = serde_json::from_value(v)
             .map_err(|e| Error::Protocol(format!("an unreadable initialize answer: {e}")))?;
         {
@@ -723,6 +745,7 @@ impl Client {
             let regs = std::mem::take(&mut st.registrations);
             st.caps = Capabilities::read(r.capabilities);
             st.server = r.server_info;
+            st.broker = hello;
             // A registration that came before the answer stands.
             for (m, o) in regs.values() {
                 if m == "textDocument/diagnostic" {
@@ -741,6 +764,11 @@ impl Client {
     /// What the server said about itself.
     pub fn server_info(&self) -> Option<ServerInfo> {
         self.shared().lock().server.clone()
+    }
+
+    /// What the broker said of itself when the client attached; none for a server spoken to directly.
+    pub fn broker(&self) -> Option<Hello> {
+        self.shared().lock().broker.clone()
     }
 
     pub fn capabilities(&self) -> Capabilities {
@@ -774,7 +802,7 @@ impl Client {
     /// Whether the server is ready now ([`Readiness::is_ready`]), or its
     /// connection has closed (no wait would change it).
     pub fn is_ready(&self) -> bool {
-        let expects = self.shared().opts.expects_server_status;
+        let expects = self.shared().expects_status();
         self.readiness().is_ready(expects) || self.closed().is_some()
     }
 
@@ -782,7 +810,7 @@ impl Client {
     /// `bound`. `Err` carries the readiness when the bound ran out.
     pub async fn wait_ready(&self, bound: Duration) -> Result<Readiness, Readiness> {
         let s = self.shared();
-        let expects = s.opts.expects_server_status;
+        let expects = s.expects_status();
         let mut rx = s.subscribe();
         let deadline = tokio::time::Instant::now() + bound;
         loop {
@@ -945,7 +973,7 @@ impl Drop for Outstanding<'_> {
 /// and then misses what a job writes (a `git checkout`, `cargo fmt`, a
 /// generator) in every file the client has not opened. The client still
 /// tells a server of its own writes (`Client::file_changed`).
-fn client_capabilities() -> Value {
+pub fn capabilities() -> Value {
     json!({
         "general": { "positionEncodings": ["utf-16"] },
         "workspace": {

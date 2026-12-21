@@ -26,6 +26,7 @@
 //! What a core needs on top (the board, the tools, the gate, the hooks into
 //! `fs.write`, `fs.edit`, and `fs.patch`) is lanes L2's and L3's.
 
+pub mod broker;
 pub mod client;
 pub mod diagnostics;
 mod docs;

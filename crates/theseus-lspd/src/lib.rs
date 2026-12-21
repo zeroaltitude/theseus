@@ -1,0 +1,384 @@
+//! The language-server broker (issue 143): one process for one language server and one project root, run by the
+//! machine's service manager, holding the server warm behind a unix socket that speaks ordinary LSP.
+//!
+//! - [`config`]: the one file that says everything the server is started with.
+//! - [`state`]: what each message does, with no socket and no process.
+//! - [`watch`]: the root's files, watched for a server that does not watch them itself.
+//! - [`run`]: the server started, the socket opened once it has answered `initialize`, the loop, the stop.
+//!
+//! A missing socket means "not there": the file appears only when the server is up, and goes with it. The broker ends
+//! when the server does, with an error, so its service manager starts the two again together. It holds no secret and
+//! opens nothing but its socket, which only its own user may use.
+
+pub mod config;
+pub mod state;
+pub mod watch;
+
+use std::future::Future;
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
+
+use anyhow::{bail, Context, Result};
+use serde_json::{json, Value};
+use theseus_lsp::broker::STATUS;
+use theseus_lsp::client::Server;
+use theseus_lsp::framing;
+use theseus_lsp::jsonrpc::{self, Incoming};
+use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
+use tokio::net::{UnixListener, UnixStream};
+use tokio::sync::mpsc;
+
+use config::Config;
+use state::{After, Out, State};
+
+/// The largest message either side may send.
+const MAX_MESSAGE: usize = 64 << 20;
+
+/// How long a new connection has to send its first message.
+const FIRST_WITHIN: Duration = Duration::from_secs(2);
+
+/// What the loop hears.
+enum Heard {
+    Server(Value),
+    ServerEnded(String),
+    /// A new connection's first message.
+    Door(UnixStream, Value),
+    Client(u64, Value),
+    ClientGone(u64),
+    Files(Vec<Value>),
+}
+
+/// Start the server `cfg` names and serve it until `stop` ends (`Ok`) or the server does (an error).
+pub async fn run(cfg: Config, stop: impl Future<Output = ()>) -> Result<()> {
+    let (server, process) =
+        theseus_lsp::spawn::spawn(&cfg.command, &cfg.root, &cfg.env, Stdio::inherit())
+            .with_context(|| format!("starting {:?}", cfg.command))?;
+    let mut status = process.status.clone();
+    let r = serve(cfg, server, stop).await;
+    if r.is_err() {
+        // How it ended, when it did: the service manager's log is where an operator looks.
+        let _ = tokio::time::timeout(Duration::from_secs(1), status.changed()).await;
+        if let Some(s) = *status.borrow() {
+            eprintln!("theseus-lspd: the language server ended: {s}");
+        }
+    }
+    r
+}
+
+/// [`run`] on a server already started.
+pub async fn serve(cfg: Config, server: Server, stop: impl Future<Output = ()>) -> Result<()> {
+    let Server {
+        reader,
+        writer,
+        kill,
+        pid,
+    } = server;
+    let (tx, mut heard) = mpsc::channel::<Heard>(1024);
+    let (to_server, from_state) = mpsc::unbounded_channel::<Value>();
+    let writing = tokio::spawn(write_server(writer, from_state));
+    let mut reading = tokio::spawn(read_server(reader, tx.clone()));
+    let mut state = State::new(cfg.clone(), pid, to_server);
+    tokio::pin!(stop);
+    let end = async {
+        tokio::select! {
+            r = handshake(&cfg, &mut state, &mut heard) => r?,
+            () = &mut stop => return Ok(()),
+        }
+        let socket = Socket::open(&cfg.socket)?;
+        eprintln!(
+            "theseus-lspd {}: {} serves {} at {}",
+            env!("CARGO_PKG_VERSION"),
+            cfg.name,
+            cfg.root.display(),
+            cfg.socket.display()
+        );
+        let _watch = watch::start(&cfg, tx.clone());
+        tokio::select! {
+            r = serving(&socket, &mut state, &mut heard, tx.clone()) => r,
+            () = &mut stop => Ok(()),
+        }
+    }
+    .await;
+    // The socket is gone by now: nothing new comes. The server gets its shutdown and exit, and its grace.
+    if let Some(conn) = state.attached() {
+        state.gone(conn);
+    }
+    state.stop();
+    drop(state);
+    let ended = async {
+        let _ = writing.await;
+        // What it still says is read to its end, so its last writes do not block it.
+        loop {
+            tokio::select! {
+                _ = &mut reading => return,
+                _ = heard.recv() => {}
+            }
+        }
+    };
+    if tokio::time::timeout(cfg.stop_grace, ended).await.is_err() {
+        eprintln!("theseus-lspd: the server had not ended in its grace: killed");
+        if let Some(k) = &kill {
+            k();
+        }
+    }
+    end
+}
+
+/// `initialize`, and whatever the server says before it answers.
+async fn handshake(
+    cfg: &Config,
+    state: &mut State,
+    heard: &mut mpsc::Receiver<Heard>,
+) -> Result<()> {
+    state.initialize();
+    let answered = async {
+        loop {
+            match heard.recv().await {
+                Some(Heard::Server(v)) => match jsonrpc::classify(v.clone()) {
+                    Ok(Incoming::Response { id, outcome }) if id == json!(0) => {
+                        return outcome
+                            .map_err(|e| anyhow::anyhow!("the server refused initialize: {e:?}"))
+                    }
+                    _ => state.from_server(v),
+                },
+                Some(Heard::ServerEnded(why)) => {
+                    bail!("the server ended before it answered initialize: {why}")
+                }
+                Some(_) => {}
+                None => bail!("the server's output is gone"),
+            }
+        }
+    };
+    let result = tokio::time::timeout(cfg.start_timeout, answered)
+        .await
+        .map_err(|_| {
+            anyhow::anyhow!(
+                "the server did not answer initialize within {} s",
+                cfg.start_timeout.as_secs()
+            )
+        })??;
+    state.answered(result);
+    Ok(())
+}
+
+/// The loop once the socket is open. It never waits on a peer: everything it sends is queued.
+async fn serving(
+    socket: &Socket,
+    state: &mut State,
+    heard: &mut mpsc::Receiver<Heard>,
+    tx: mpsc::Sender<Heard>,
+) -> Result<()> {
+    let mut conns = 0u64;
+    // The attached client's reader, stopped when the broker lets the client go.
+    let mut reading: Option<(u64, tokio::task::JoinHandle<()>)> = None;
+    loop {
+        let h = tokio::select! {
+            h = heard.recv() => h.context("the server's output is gone")?,
+            s = socket.listener.accept() => {
+                match s {
+                    Ok((s, _)) => { tokio::spawn(door(s, tx.clone())); }
+                    Err(e) => {
+                        eprintln!("theseus-lspd: accepting a connection: {e}");
+                        tokio::time::sleep(Duration::from_millis(100)).await;
+                    }
+                }
+                continue;
+            }
+        };
+        match h {
+            Heard::Server(v) => state.from_server(v),
+            Heard::ServerEnded(why) => bail!("the language server ended: {why}"),
+            Heard::Files(changes) => state.files_changed(&changes),
+            Heard::Door(stream, first) => {
+                conns += 1;
+                let (r, w) = stream.into_split();
+                let (out, rx, waiting) = Out::new();
+                tokio::spawn(write_client(w, rx, waiting));
+                if state.first(conns, first, out) == After::Keep {
+                    let read = tokio::spawn(read_client(r, conns, tx.clone()));
+                    reading = Some((conns, read));
+                }
+            }
+            Heard::Client(conn, v) => {
+                if state.from_client(conn, v) == After::Close {
+                    state.gone(conn);
+                }
+            }
+            Heard::ClientGone(conn) => state.gone(conn),
+        }
+        // A client the state let go of (its `exit`, a full queue): its connection ends too.
+        if let Some((conn, read)) = &reading {
+            if state.attached() != Some(*conn) {
+                read.abort();
+                reading = None;
+            }
+        }
+    }
+}
+
+/// A new connection: its first message, within [`FIRST_WITHIN`], from this user.
+async fn door(mut stream: UnixStream, tx: mpsc::Sender<Heard>) {
+    // SAFETY: getuid(2) takes nothing and cannot fail.
+    let me = unsafe { libc::getuid() };
+    if !stream.peer_cred().is_ok_and(|c| c.uid() == me) {
+        return;
+    }
+    // Unbuffered, so nothing past the first message is read and lost here.
+    let first = async {
+        let mut one = BufReader::with_capacity(1, &mut stream);
+        framing::read_message(&mut one, MAX_MESSAGE).await
+    };
+    let msg = match tokio::time::timeout(FIRST_WITHIN, first).await {
+        Ok(Ok(Some(body))) => serde_json::from_slice(&body).ok(),
+        Ok(Ok(None)) => return,
+        _ => None,
+    };
+    let Some(msg) = msg else {
+        let why = "no readable first message: this is an LSP socket, and initialize comes first";
+        let e = jsonrpc::error_response(Value::Null, jsonrpc::code::INVALID_REQUEST, why);
+        let _ = framing::write_message(&mut stream, e.to_string().as_bytes()).await;
+        return;
+    };
+    let _ = tx.send(Heard::Door(stream, msg)).await;
+}
+
+async fn read_client(r: impl AsyncRead + Unpin, conn: u64, tx: mpsc::Sender<Heard>) {
+    let mut r = BufReader::with_capacity(64 * 1024, r);
+    while let Ok(Some(body)) = framing::read_message(&mut r, MAX_MESSAGE).await {
+        if let Ok(v) = serde_json::from_slice(&body) {
+            if tx.send(Heard::Client(conn, v)).await.is_err() {
+                return;
+            }
+        }
+    }
+    let _ = tx.send(Heard::ClientGone(conn)).await;
+}
+
+async fn write_client(
+    mut w: impl AsyncWrite + Unpin,
+    mut rx: mpsc::UnboundedReceiver<String>,
+    waiting: Arc<AtomicUsize>,
+) {
+    while let Some(m) = rx.recv().await {
+        if framing::write_message(&mut w, m.as_bytes()).await.is_err() {
+            break;
+        }
+        waiting.fetch_sub(m.len(), Ordering::SeqCst);
+    }
+    let _ = w.shutdown().await;
+}
+
+/// The server's output, read as fast as it comes: nothing a client does can stall it.
+async fn read_server(r: Box<dyn AsyncRead + Send + Unpin>, tx: mpsc::Sender<Heard>) {
+    let mut r = BufReader::with_capacity(64 * 1024, r);
+    let why = loop {
+        match framing::read_message(&mut r, MAX_MESSAGE).await {
+            Ok(Some(body)) => match serde_json::from_slice(&body) {
+                Ok(v) => {
+                    if tx.send(Heard::Server(v)).await.is_err() {
+                        return;
+                    }
+                }
+                Err(e) => eprintln!("theseus-lspd: a message from the server is not JSON: {e}"),
+            },
+            Ok(None) => break "it closed its output".to_string(),
+            Err(e) => break e.to_string(),
+        }
+    };
+    let _ = tx.send(Heard::ServerEnded(why)).await;
+}
+
+async fn write_server(
+    mut w: Box<dyn AsyncWrite + Send + Unpin>,
+    mut rx: mpsc::UnboundedReceiver<Value>,
+) {
+    while let Some(m) = rx.recv().await {
+        if framing::write_message(&mut w, m.to_string().as_bytes())
+            .await
+            .is_err()
+        {
+            return;
+        }
+    }
+    let _ = w.shutdown().await;
+}
+
+/// The socket's file, removed when this drops if it is still this broker's.
+struct Socket {
+    listener: UnixListener,
+    path: PathBuf,
+    inode: Option<u64>,
+}
+
+impl Socket {
+    /// Open `path`, mode 0600, in a directory only this user may enter (made if it is not there). A socket another
+    /// broker answers on is an error; one nobody answers on is a dead broker's, and goes.
+    fn open(path: &Path) -> Result<Self> {
+        let dir = path.parent().context("the socket has no directory")?;
+        if !dir.is_dir() {
+            std::fs::DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(dir)
+                .with_context(|| dir.display().to_string())?;
+        }
+        if std::os::unix::net::UnixStream::connect(path).is_ok() {
+            bail!("another broker serves {}", path.display());
+        }
+        if let Err(e) = std::fs::remove_file(path) {
+            if e.kind() != std::io::ErrorKind::NotFound {
+                return Err(e).with_context(|| path.display().to_string());
+            }
+        }
+        // Made under a name of its own and closed to others before it takes the one clients look for.
+        let made = path.with_extension(format!("sock.{}", std::process::id()));
+        let _ = std::fs::remove_file(&made);
+        let listener = UnixListener::bind(&made).with_context(|| made.display().to_string())?;
+        std::fs::set_permissions(&made, std::fs::Permissions::from_mode(0o600))
+            .and_then(|()| std::fs::rename(&made, path))
+            .with_context(|| path.display().to_string())?;
+        Ok(Self {
+            listener,
+            path: path.to_path_buf(),
+            inode: std::fs::metadata(path).ok().map(|m| m.ino()),
+        })
+    }
+}
+
+impl Drop for Socket {
+    fn drop(&mut self) {
+        let now = std::fs::metadata(&self.path).ok().map(|m| m.ino());
+        if now.is_some() && now == self.inode {
+            let _ = std::fs::remove_file(&self.path);
+        }
+    }
+}
+
+/// Ask the broker at `socket` how it is (`theseus-lspd --status`): it answers beside its one client.
+pub async fn status(socket: &Path) -> Result<Value> {
+    let ask = async {
+        let mut s = UnixStream::connect(socket).await.with_context(|| {
+            format!(
+                "nothing answers at {}: is the service up?",
+                socket.display()
+            )
+        })?;
+        let q = jsonrpc::request(1, STATUS, Value::Null);
+        framing::write_message(&mut s, q.to_string().as_bytes()).await?;
+        let body = framing::read_message(&mut BufReader::new(s), MAX_MESSAGE)
+            .await?
+            .context("the broker closed the connection")?;
+        let v: Value = serde_json::from_slice(&body)?;
+        match v.get("result") {
+            Some(r) => Ok(r.clone()),
+            None => bail!("the broker answered {v}"),
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(5), ask)
+        .await
+        .map_err(|_| anyhow::anyhow!("the broker did not answer within 5 s"))?
+}

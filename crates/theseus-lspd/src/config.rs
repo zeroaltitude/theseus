@@ -1,0 +1,320 @@
+//! One served project's file: the language server's command, the project root, the socket, and the settings the server
+//! starts with. Every setting the server ever sees comes from here, never from a client.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use anyhow::{bail, Context, Result};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+
+/// How the server says it has loaded the project.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Ready {
+    /// No work-done progress is open.
+    #[default]
+    Progress,
+    /// `experimental/serverStatus` says `quiescent` (rust-analyzer), and no progress is open.
+    Status,
+}
+
+/// The file as written.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct File {
+    command: Vec<String>,
+    root: String,
+    #[serde(default)]
+    socket: Option<String>,
+    /// The LSP language ids it serves, for the record.
+    languages: Vec<String>,
+    #[serde(default)]
+    ready: Ready,
+    /// The progress token prefix of the server's check after a save. Only for a server that runs one.
+    #[serde(default)]
+    check_token: Option<String>,
+    /// File extensions the broker watches under the root and tells the server of. Empty: the server watches for itself.
+    #[serde(default)]
+    watch: Vec<String>,
+    #[serde(default = "start_timeout")]
+    start_timeout_secs: u64,
+    #[serde(default = "stop_grace")]
+    stop_grace_secs: u64,
+    /// Added to the server's environment.
+    #[serde(default)]
+    env: BTreeMap<String, String>,
+    #[serde(default)]
+    initialization_options: Option<toml::Value>,
+    /// Take `initializationOptions` from this section of `[settings]`, so the two cannot differ.
+    #[serde(default)]
+    initialize_from: Option<String>,
+    #[serde(default)]
+    settings: Option<toml::Value>,
+}
+
+fn start_timeout() -> u64 {
+    60
+}
+
+fn stop_grace() -> u64 {
+    5
+}
+
+/// One served project.
+#[derive(Debug, Clone)]
+pub struct Config {
+    /// The file's stem: `rust-ledger` of `rust-ledger.toml`.
+    pub name: String,
+    pub command: Vec<String>,
+    /// Canonical.
+    pub root: PathBuf,
+    pub socket: PathBuf,
+    pub languages: Vec<String>,
+    pub ready: Ready,
+    pub check_token: Option<String>,
+    pub watch: Vec<String>,
+    pub start_timeout: Duration,
+    pub stop_grace: Duration,
+    pub env: Vec<(String, String)>,
+    pub initialization_options: Value,
+    pub settings: Value,
+}
+
+impl Config {
+    /// Read and check `path`. `var` gives an environment variable.
+    pub fn load(path: &Path, var: &dyn Fn(&str) -> Option<String>) -> Result<Self> {
+        let text = std::fs::read_to_string(path).with_context(|| path.display().to_string())?;
+        let name = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or_default();
+        Self::parse(name, &text, var).with_context(|| path.display().to_string())
+    }
+
+    /// [`Config::load`] of `text`.
+    pub fn parse(name: &str, text: &str, var: &dyn Fn(&str) -> Option<String>) -> Result<Self> {
+        let f: File = toml::from_str(text)?;
+        if name.is_empty() || name.contains('/') {
+            bail!("the file's name gives the service its name, and {name:?} is none");
+        }
+        let command = f
+            .command
+            .iter()
+            .map(|a| expand(a, var))
+            .collect::<Result<Vec<_>>>()?;
+        if command.first().is_none_or(String::is_empty) {
+            bail!("command is empty");
+        }
+        if f.languages.is_empty() {
+            bail!("languages is empty: name the LSP language ids it serves");
+        }
+        if let Some(e) = f
+            .watch
+            .iter()
+            .find(|e| e.is_empty() || e.starts_with('.') || e.contains('/'))
+        {
+            bail!("watch: {e:?} must be an extension without its dot");
+        }
+        if f.check_token.as_deref() == Some("") {
+            bail!("check_token is empty: leave it out for a server that runs no check");
+        }
+        if f.start_timeout_secs == 0 {
+            bail!("start_timeout_secs is 0");
+        }
+        let root = PathBuf::from(expand(&f.root, var)?);
+        if !root.is_absolute() {
+            bail!("root {} must be absolute", root.display());
+        }
+        let root = std::fs::canonicalize(&root)
+            .with_context(|| format!("root {}: the checkout is not there", root.display()))?;
+        let socket = match &f.socket {
+            Some(s) => PathBuf::from(expand(s, var)?),
+            None => {
+                let dir = var("XDG_RUNTIME_DIR")
+                    .filter(|d| !d.is_empty())
+                    .context("no socket is named and XDG_RUNTIME_DIR is not set")?;
+                Path::new(&dir)
+                    .join("theseus-lsp")
+                    .join(format!("{name}.sock"))
+            }
+        };
+        if !socket.is_absolute() {
+            bail!("socket {} must be absolute", socket.display());
+        }
+        let settings = as_json(f.settings)?;
+        let initialization_options = match (&f.initialize_from, f.initialization_options) {
+            (Some(_), Some(_)) => bail!("give initialization_options or initialize_from, not both"),
+            (Some(section), None) => settings
+                .get(section)
+                .cloned()
+                .with_context(|| format!("initialize_from: [settings] has no {section:?}"))?,
+            (None, own) => as_json(own)?,
+        };
+        Ok(Self {
+            name: name.to_string(),
+            command,
+            root,
+            socket,
+            languages: f.languages,
+            ready: f.ready,
+            check_token: f.check_token,
+            watch: f.watch,
+            start_timeout: Duration::from_secs(f.start_timeout_secs),
+            stop_grace: Duration::from_secs(f.stop_grace_secs),
+            env: f
+                .env
+                .iter()
+                .map(|(k, v)| Ok((k.clone(), expand(v, var)?)))
+                .collect::<Result<_>>()?,
+            initialization_options,
+            settings,
+        })
+    }
+
+    /// A short hash of what the server was started with: its command, options and settings. A client that names one
+    /// refuses a broker started with others.
+    pub fn settings_hash(&self) -> String {
+        let all = json!([self.command, self.initialization_options, self.settings]);
+        Sha256::digest(all.to_string().as_bytes())[..6]
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
+    }
+
+    /// `workspace/configuration`'s answer for one `section` (`a.b` is `settings["a"]["b"]`; none is the whole).
+    pub fn section(&self, section: Option<&str>) -> Value {
+        match section {
+            None | Some("") => self.settings.clone(),
+            Some(s) => s
+                .split('.')
+                .try_fold(&self.settings, |v, k| v.get(k))
+                .cloned()
+                .unwrap_or(Value::Null),
+        }
+    }
+}
+
+fn as_json(v: Option<toml::Value>) -> Result<Value> {
+    Ok(v.map_or(Ok(Value::Null), serde_json::to_value)?)
+}
+
+/// `s` with a leading `~/` as the home directory and `$NAME` or `${NAME}` as its value; a name with no value is an
+/// error, never an empty path.
+fn expand(s: &str, var: &dyn Fn(&str) -> Option<String>) -> Result<String> {
+    let value = |name: &str| {
+        var(name)
+            .filter(|v| !v.is_empty())
+            .with_context(|| format!("{s:?} names ${name}, which is not set"))
+    };
+    let mut out = String::new();
+    let mut rest = s;
+    if let Some(after) = s.strip_prefix("~/") {
+        out = value("HOME")? + "/";
+        rest = after;
+    }
+    while let Some(at) = rest.find('$') {
+        out.push_str(&rest[..at]);
+        let after = &rest[at + 1..];
+        let (name, used) = match after.strip_prefix('{') {
+            Some(b) => {
+                let end = b
+                    .find('}')
+                    .with_context(|| format!("{s:?} has a ${{ with no }}"))?;
+                (&b[..end], end + 2)
+            }
+            None => {
+                let end = after
+                    .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                    .unwrap_or(after.len());
+                (&after[..end], end)
+            }
+        };
+        if name.is_empty() {
+            bail!("{s:?} has a $ with no name");
+        }
+        out.push_str(&value(name)?);
+        rest = &after[used..];
+    }
+    out.push_str(rest);
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn vars(name: &str) -> Option<String> {
+        match name {
+            "HOME" => Some("/home/someone".into()),
+            "XDG_RUNTIME_DIR" => Some("/run/user/1000".into()),
+            _ => None,
+        }
+    }
+
+    fn parse(root: &Path, more: &str) -> Result<Config> {
+        let text = format!(
+            "command = [\"serve\", \"--stdio\"]\nroot = {:?}\nlanguages = [\"rust\"]\n{more}",
+            root.display().to_string()
+        );
+        Config::parse("rust-ledger", &text, &vars)
+    }
+
+    #[test]
+    fn a_file_gives_the_socket_the_settings_and_their_hash() {
+        let d = tempfile::tempdir().unwrap();
+        let c = parse(
+            d.path(),
+            "initialize_from = \"rust-analyzer\"\n[settings.rust-analyzer]\ncheckOnSave = false\nfiles.watcher = \"server\"\n",
+        )
+        .unwrap();
+        assert_eq!(
+            c.socket,
+            Path::new("/run/user/1000/theseus-lsp/rust-ledger.sock")
+        );
+        assert_eq!(
+            c.initialization_options,
+            json!({"checkOnSave": false, "files": {"watcher": "server"}}),
+            "the start's options are the settings' own section, so the two cannot differ"
+        );
+        assert_eq!(
+            c.section(Some("rust-analyzer.files.watcher")),
+            json!("server")
+        );
+        assert_eq!(c.section(Some("rust-analyzer.none")), Value::Null);
+        assert_eq!(c.section(None), c.settings);
+        let other = parse(
+            d.path(),
+            "initialize_from = \"rust-analyzer\"\n[settings.rust-analyzer]\ncheckOnSave = true\nfiles.watcher = \"server\"\n",
+        )
+        .unwrap();
+        assert_eq!(c.settings_hash().len(), 12);
+        assert_ne!(c.settings_hash(), other.settings_hash());
+    }
+
+    #[test]
+    fn a_wrong_file_is_refused_saying_what_is_wrong() {
+        let d = tempfile::tempdir().unwrap();
+        for (more, says) in [
+            ("start = true", "unknown field"),
+            ("watch = [\".py\"]", "without its dot"),
+            ("check_token = \"\"", "check_token is empty"),
+            ("start_timeout_secs = 0", "start_timeout_secs"),
+            ("socket = \"here.sock\"", "must be absolute"),
+            ("socket = \"$NOWHERE/a.sock\"", "$NOWHERE, which is not set"),
+            ("initialize_from = \"x\"", "has no \"x\""),
+        ] {
+            let e = format!("{:#}", parse(d.path(), more).unwrap_err());
+            assert!(e.contains(says), "{more}: {e}");
+        }
+        let gone = parse(&d.path().join("gone"), "").unwrap_err();
+        assert!(format!("{gone:#}").contains("the checkout is not there"));
+        assert_eq!(expand("~/x", &vars).unwrap(), "/home/someone/x");
+        assert_eq!(
+            expand("${HOME}/$HOME", &vars).unwrap(),
+            "/home/someone//home/someone"
+        );
+    }
+}

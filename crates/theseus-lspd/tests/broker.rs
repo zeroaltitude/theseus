@@ -1,0 +1,687 @@
+//! The broker in this process, before the scripted fake server over pipes: raw messages on its socket where the wire is
+//! what is tested, the client library where a real client's view is.
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use serde_json::{json, Value};
+use theseus_lsp::broker::{Attach, Hello, BUSY, KEY, STATUS, WRONG_ROOT};
+use theseus_lsp::client::Server;
+use theseus_lsp::fake::{Config as FakeConfig, Diagnostics, Fake};
+use theseus_lsp::{framing, jsonrpc, Client, Options};
+use theseus_lspd::config::Config;
+use tokio::io::BufReader;
+use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
+use tokio::net::UnixStream;
+use tokio::sync::oneshot;
+
+/// A broker on a scratch root, its server the fake as `cfg` scripts it.
+struct Rig {
+    dir: tempfile::TempDir,
+    root: PathBuf,
+    socket: PathBuf,
+    stop: Option<oneshot::Sender<()>>,
+    run: tokio::task::JoinHandle<anyhow::Result<()>>,
+}
+
+fn config(dir: &Path, more: &str) -> Config {
+    let root = dir.join("ledger");
+    std::fs::create_dir_all(&root).unwrap();
+    let text = format!(
+        "command = [\"fake\"]\nroot = {:?}\nsocket = {:?}\nlanguages = [\"fake\"]\nstop_grace_secs = 1\n{more}",
+        root.display().to_string(),
+        dir.join("run/ledger.sock").display().to_string()
+    );
+    Config::parse("ledger", &text, &|_| None).unwrap()
+}
+
+fn pipes(cfg: FakeConfig) -> Server {
+    let (ours, theirs) = tokio::io::duplex(1 << 16);
+    let (r, w) = tokio::io::split(theirs);
+    tokio::spawn(Fake::serve(cfg, r, w));
+    let (r, w) = tokio::io::split(ours);
+    Server::pipes(r, w)
+}
+
+impl Rig {
+    fn start(fake: FakeConfig, more: &str) -> Self {
+        Self::with(more, |_| pipes(fake))
+    }
+
+    fn with(more: &str, server: impl FnOnce(&Path) -> Server) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let cfg = config(dir.path(), more);
+        let (root, socket) = (cfg.root.clone(), cfg.socket.clone());
+        let (stop, stopped) = oneshot::channel::<()>();
+        let server = server(&root);
+        let run = tokio::spawn(theseus_lspd::serve(cfg, server, async {
+            let _ = stopped.await;
+        }));
+        Self {
+            dir,
+            root,
+            socket,
+            stop: Some(stop),
+            run,
+        }
+    }
+
+    fn write(&self, name: &str, text: &str) -> PathBuf {
+        let p = self.root.join(name);
+        std::fs::write(&p, text).unwrap();
+        p
+    }
+
+    async fn up(&self) {
+        for _ in 0..1000 {
+            if self.socket.exists() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        panic!("no socket in 5 s");
+    }
+
+    async fn raw(&self) -> Raw {
+        self.up().await;
+        let (r, w) = UnixStream::connect(&self.socket)
+            .await
+            .unwrap()
+            .into_split();
+        Raw {
+            r: BufReader::new(r),
+            w,
+        }
+    }
+
+    /// A connection attached with raw messages, and its `initialize` answer.
+    async fn attached(&self) -> (Raw, Value) {
+        let mut raw = self.raw().await;
+        let answer = raw.initialize(&self.root).await;
+        (raw, answer)
+    }
+
+    /// The client library, attached.
+    async fn client(&self) -> Client {
+        self.up().await;
+        let (r, w) = UnixStream::connect(&self.socket)
+            .await
+            .unwrap()
+            .into_split();
+        let mut o = Options::new(&self.root);
+        o.initialization_options = Attach {
+            root: self.root.clone(),
+        }
+        .options();
+        Client::start(Server::pipes(r, w), o).await.unwrap().0
+    }
+
+    async fn status(&self) -> Hello {
+        serde_json::from_value(theseus_lspd::status(&self.socket).await.unwrap()).unwrap()
+    }
+
+    /// The fake's own account, asked through a client of its own.
+    async fn seen(&self) -> Value {
+        let (mut raw, _) = self.attached().await;
+        let seen = raw.ask(99, "fake/seen", Value::Null).await["result"].clone();
+        raw.tell("exit", Value::Null).await;
+        assert!(raw.ended().await);
+        seen
+    }
+}
+
+struct Raw {
+    r: BufReader<OwnedReadHalf>,
+    w: OwnedWriteHalf,
+}
+
+impl Raw {
+    async fn send(&mut self, v: Value) {
+        framing::write_message(&mut self.w, v.to_string().as_bytes())
+            .await
+            .unwrap();
+    }
+
+    async fn tell(&mut self, method: &str, params: Value) {
+        self.send(jsonrpc::notification(method, params)).await;
+    }
+
+    async fn next(&mut self) -> Option<Value> {
+        let read = framing::read_message(&mut self.r, 1 << 20);
+        let body = tokio::time::timeout(Duration::from_secs(5), read)
+            .await
+            .expect("a message within 5 s")
+            .ok()??;
+        Some(serde_json::from_slice(&body).unwrap())
+    }
+
+    /// The answer to `id`, past whatever comes before it.
+    async fn answer(&mut self, id: impl Into<Value>) -> Value {
+        let id = id.into();
+        loop {
+            let v = self.next().await.expect("an answer, not the end");
+            if v.get("method").is_none() && v["id"] == id {
+                return v;
+            }
+        }
+    }
+
+    async fn ask(&mut self, id: i64, method: &str, params: Value) -> Value {
+        self.send(jsonrpc::request(id, method, params)).await;
+        self.answer(id).await
+    }
+
+    async fn initialize(&mut self, root: &Path) -> Value {
+        let options = Attach { root: root.into() }.options();
+        let params = json!({ "initializationOptions": options, "capabilities": {} });
+        let v = self.ask(1, "initialize", params).await;
+        self.tell("initialized", json!({})).await;
+        v
+    }
+
+    async fn open(&mut self, path: &Path, version: i64, text: &str) {
+        let uri = theseus_lsp::uri::from_path(path);
+        self.tell(
+            "textDocument/didOpen",
+            json!({ "textDocument": { "uri": uri, "languageId": "fake", "version": version, "text": text } }),
+        )
+        .await;
+    }
+
+    async fn ended(&mut self) -> bool {
+        while let Some(_v) = self.next().await {}
+        true
+    }
+}
+
+/// The handshake is answered from the broker's own: the server saw one `initialize`, with the file's options, and
+/// never a client's `initialize`, `shutdown` or `exit`; the answer carries the server's capabilities and the broker's
+/// word of itself. A client that leaves finds the same warm server when it comes back.
+#[tokio::test]
+async fn a_client_is_answered_from_the_one_handshake_and_comes_back_to_the_same_server() {
+    let r = Rig::start(
+        FakeConfig::default(),
+        "initialize_from = \"fake\"\n[settings.fake]\nlight = true\n",
+    );
+    let (mut raw, answer) = r.attached().await;
+    let result = &answer["result"];
+    assert_eq!(result["capabilities"]["definitionProvider"], true);
+    assert_eq!(result["serverInfo"]["name"], "theseus-lsp-fake");
+    let hello = Hello::read(result).unwrap();
+    assert_eq!(hello.name, "ledger");
+    assert_eq!(hello.root, r.root);
+    assert_eq!(hello.command, ["fake"]);
+    assert_eq!(hello.version, env!("CARGO_PKG_VERSION"));
+    assert_eq!(hello.settings_hash.len(), 12);
+    assert!(hello.ready && hello.started_at_ms > 0 && hello.check_token.is_none());
+    assert_eq!(
+        raw.ask(2, "initialize", json!({})).await["error"]["code"],
+        jsonrpc::code::INVALID_REQUEST
+    );
+    assert_eq!(
+        raw.ask(3, "shutdown", Value::Null).await["result"],
+        Value::Null
+    );
+    raw.tell("exit", Value::Null).await;
+    assert!(raw.ended().await, "an exit ends the connection alone");
+
+    let (mut again, answer) = r.attached().await;
+    let back = Hello::read(&answer["result"]).unwrap();
+    assert_eq!(back.started_at_ms, hello.started_at_ms, "the same server");
+    let seen = again.ask(4, "fake/seen", Value::Null).await["result"].clone();
+    assert_eq!(seen["requests"], json!(["initialize", "fake/seen"]));
+    assert_eq!(seen["initialization_options"], json!({ "light": true }));
+    assert_eq!(seen["initialized"], true);
+    assert_eq!(seen["shutdown"], false);
+    assert_eq!(seen["exit"], false);
+}
+
+/// One client at a time: a second gets one error that says so, and the end; the first is not disturbed. The status is
+/// answered beside it.
+#[tokio::test]
+async fn a_second_client_is_refused_and_the_status_is_answered_beside_the_first() {
+    let r = Rig::start(FakeConfig::default(), "");
+    let (mut first, _) = r.attached().await;
+    let mut second = r.raw().await;
+    let e = second.initialize_refused(&r.root).await;
+    assert_eq!(e["error"]["code"], BUSY, "{e}");
+    assert!(e["error"]["message"]
+        .as_str()
+        .unwrap()
+        .contains("one at a time"));
+    assert!(second.next().await.is_none(), "then it is closed");
+    let s = r.status().await;
+    assert_eq!((s.requests, s.ready), (0, true));
+    assert_eq!(
+        first.ask(5, "fake/seen", Value::Null).await["result"]["initialized"],
+        true
+    );
+    assert_eq!(
+        first.ask(6, STATUS, Value::Null).await["result"]["requests"],
+        1
+    );
+}
+
+impl Raw {
+    async fn initialize_refused(&mut self, root: &Path) -> Value {
+        let options = Attach { root: root.into() }.options();
+        self.ask(1, "initialize", json!({ "initializationOptions": options }))
+            .await
+    }
+}
+
+/// A client that names another root, or none, is refused loudly, and the broker stays free for the right one.
+#[tokio::test]
+async fn a_wrong_root_is_refused() {
+    let r = Rig::start(FakeConfig::default(), "");
+    let other = r.dir.path().join("elsewhere");
+    std::fs::create_dir_all(&other).unwrap();
+    let mut raw = r.raw().await;
+    let e = raw.initialize_refused(&other).await;
+    assert_eq!(e["error"]["code"], WRONG_ROOT, "{e}");
+    let said = e["error"]["message"].as_str().unwrap();
+    assert!(
+        said.contains(&r.root.display().to_string()) && said.contains(&other.display().to_string()),
+        "{said}"
+    );
+    assert!(raw.next().await.is_none());
+    let mut raw = r.raw().await;
+    let e = raw
+        .ask(1, "initialize", json!({ "capabilities": {} }))
+        .await;
+    assert_eq!(e["error"]["code"], WRONG_ROOT);
+    assert!(e["error"]["message"].as_str().unwrap().contains(KEY));
+    let mut raw = r.raw().await;
+    let e = raw.ask(1, "textDocument/hover", json!({})).await;
+    assert!(e["error"]["message"]
+        .as_str()
+        .unwrap()
+        .contains("before initialize"));
+    r.attached().await;
+}
+
+/// Two clients in turn both use id 7: the server sees two ids of the broker's own, a cancel names the broker's, and an
+/// answer for a client that has gone reaches nobody.
+#[tokio::test]
+async fn ids_are_the_brokers_own_and_a_leaving_client_cancels_what_it_waits_for() {
+    let r = Rig::start(
+        FakeConfig {
+            slow_ms: 60_000,
+            ..FakeConfig::default()
+        },
+        "",
+    );
+    let f = r.write("a.fake", "def total\n");
+    let uri = theseus_lsp::uri::from_path(&f);
+    let hover =
+        json!({ "textDocument": { "uri": uri }, "position": { "line": 0, "character": 5 } });
+    let (mut a, _) = r.attached().await;
+    a.send(jsonrpc::request(7, "textDocument/hover", hover.clone()))
+        .await;
+    a.tell("$/cancelRequest", json!({ "id": 7 })).await;
+    let e = a.answer(7).await;
+    assert_eq!(e["error"]["code"], jsonrpc::code::REQUEST_CANCELLED, "{e}");
+    // A string id is given back as it was.
+    a.send(jsonrpc::request(
+        "seven",
+        "textDocument/hover",
+        hover.clone(),
+    ))
+    .await;
+    a.tell("$/cancelRequest", json!({ "id": "seven" })).await;
+    assert_eq!(a.answer("seven").await["id"], "seven");
+    a.send(jsonrpc::request(7, "textDocument/hover", hover.clone()))
+        .await;
+    a.ask(8, "fake/seen", Value::Null).await;
+    drop(a);
+    let (mut b, _) = loop {
+        let mut raw = r.raw().await;
+        let v = raw.initialize_refused(&r.root).await;
+        if v.get("result").is_some() {
+            break (raw, v);
+        }
+    };
+    b.send(jsonrpc::request(7, "textDocument/hover", hover))
+        .await;
+    let seen = b.ask(9, "fake/seen", Value::Null).await["result"].clone();
+    let cancels: Vec<i64> = seen["cancels"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_i64)
+        .collect();
+    assert_eq!(
+        cancels.len(),
+        3,
+        "the third for the client that left: {seen}"
+    );
+    assert!(cancels.windows(2).all(|w| w[0] < w[1]), "{cancels:?}");
+    b.tell("$/cancelRequest", json!({ "id": 7 })).await;
+    let e = b.answer(7).await;
+    assert_eq!(
+        e["error"]["code"],
+        jsonrpc::code::REQUEST_CANCELLED,
+        "its own, not the one the first client left behind"
+    );
+}
+
+/// Documents a client left open are closed when it goes, and the versions the server sees of a file only grow across
+/// clients, while each client sees its own.
+#[tokio::test]
+async fn documents_are_closed_on_disconnect_and_versions_only_grow() {
+    let r = Rig::start(FakeConfig::default(), "");
+    let f = r.write("a.fake", "ERROR\n");
+    let g = r.write("b.fake", "fine\n");
+    let uri = |p: &Path| theseus_lsp::uri::from_path(p).unwrap();
+    let list = |v: &Value| {
+        (
+            v["params"]["version"].clone(),
+            v["params"]["diagnostics"].as_array().map(Vec::len),
+        )
+    };
+    let (mut a, _) = r.attached().await;
+    a.open(&f, 1, "ERROR\n").await;
+    a.open(&g, 1, "fine\n").await;
+    let v = a.next().await.unwrap();
+    assert_eq!(v["method"], "textDocument/publishDiagnostics");
+    assert_eq!(list(&v), (json!(1), Some(1)));
+    a.tell(
+        "textDocument/didChange",
+        json!({ "textDocument": { "uri": uri(&f), "version": 2 }, "contentChanges": [{ "text": "ERROR ERROR\n" }] }),
+    )
+    .await;
+    a.tell(
+        "textDocument/didClose",
+        json!({ "textDocument": { "uri": uri(&g) } }),
+    )
+    .await;
+    a.ask(2, "fake/seen", Value::Null).await;
+    drop(a);
+
+    let (mut b, _) = loop {
+        let mut raw = r.raw().await;
+        // The list kept from before comes first, with no version: it is for a text this client never sent.
+        let options = Attach {
+            root: r.root.clone(),
+        }
+        .options();
+        raw.send(jsonrpc::request(
+            1,
+            "initialize",
+            json!({ "initializationOptions": options }),
+        ))
+        .await;
+        let first = raw.next().await.unwrap();
+        if first.get("error").is_some() {
+            continue;
+        }
+        assert_eq!(
+            first["method"], "textDocument/publishDiagnostics",
+            "{first}"
+        );
+        assert_eq!(list(&first), (Value::Null, Some(1)));
+        break (raw, first);
+    };
+    b.answer(1).await;
+    b.open(&f, 1, "ok\n").await;
+    let v = loop {
+        let v = b.next().await.unwrap();
+        if v["method"] == "textDocument/publishDiagnostics" {
+            break v;
+        }
+    };
+    assert_eq!(list(&v), (json!(1), Some(0)), "its own version 1");
+    let seen = b.ask(3, "fake/seen", Value::Null).await["result"].clone();
+    assert_eq!(
+        seen["closes"],
+        json!([uri(&g), uri(&f)]),
+        "the one left open too"
+    );
+    let versions: Vec<i64> = seen["versions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|v| v[0] == json!(uri(&f)))
+        .filter_map(|v| v[1].as_i64())
+        .collect();
+    assert_eq!(versions, [1, 2, 3]);
+}
+
+/// The server's own requests are answered with no client attached, from the file; progress it began then is told to
+/// the client that comes, before its `initialize` answer, so it knows at once that the server is loading.
+#[tokio::test]
+async fn the_servers_questions_are_answered_alone_and_a_late_client_knows_it_is_loading() {
+    let r = Rig::start(
+        FakeConfig {
+            ask: true,
+            ..FakeConfig::default()
+        },
+        "[settings.fake]\ncheck = { mode = \"light\" }\n",
+    );
+    r.up().await;
+    let s = loop {
+        let s = r.status().await;
+        if !s.ready {
+            break s;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    };
+    assert!(s.since_ms >= s.started_at_ms);
+    let c = r.client().await;
+    assert!(!c.is_ready(), "the open progress came before the answer");
+    assert_eq!(c.broker().map(|b| b.ready), Some(false));
+    let seen = r_seen(&c).await;
+    let a = &seen["answers"];
+    assert_eq!(a["workspace/configuration"][0], json!({ "mode": "light" }));
+    assert_eq!(a["workspace/configuration"][1], Value::Null);
+    assert_eq!(a["client/registerCapability"], Value::Null);
+    assert_eq!(a["window/workDoneProgress/create"], Value::Null);
+    assert_eq!(a["workspace/applyEdit"]["applied"], false);
+    assert_eq!(
+        a["fake/unknownRequest"]["error"],
+        jsonrpc::code::METHOD_NOT_FOUND
+    );
+}
+
+async fn r_seen(c: &Client) -> Value {
+    c.request("fake/seen", Value::Null).await.unwrap()
+}
+
+/// A server that logs and asks before it answers `initialize` is served all the same, and the socket appears only
+/// after the answer; one that never answers ends the broker within the start timeout, with no socket.
+#[tokio::test]
+async fn a_server_may_speak_before_it_answers_and_one_that_never_answers_ends_the_broker() {
+    let (ours, theirs) = tokio::io::duplex(1 << 16);
+    let (go, wait) = oneshot::channel::<()>();
+    let noisy = tokio::spawn(async move {
+        let (r, mut w) = tokio::io::split(theirs);
+        let mut r = BufReader::new(r);
+        let read = |b: Option<Vec<u8>>| serde_json::from_slice::<Value>(&b.unwrap()).unwrap();
+        let init = read(framing::read_message(&mut r, 1 << 20).await.unwrap());
+        for m in [
+            jsonrpc::notification(
+                "window/logMessage",
+                json!({ "type": 3, "message": "hello" }),
+            ),
+            jsonrpc::request("early", "workspace/configuration", json!({ "items": [{}] })),
+        ] {
+            framing::write_message(&mut w, m.to_string().as_bytes())
+                .await
+                .unwrap();
+        }
+        let early = read(framing::read_message(&mut r, 1 << 20).await.unwrap());
+        assert_eq!(early["id"], "early");
+        wait.await.unwrap();
+        let a = jsonrpc::response(init["id"].clone(), json!({ "capabilities": {} }));
+        framing::write_message(&mut w, a.to_string().as_bytes())
+            .await
+            .unwrap();
+        while let Ok(Some(_)) = framing::read_message(&mut r, 1 << 20).await {}
+    });
+    let r = Rig::with("", move |_| {
+        let (r, w) = tokio::io::split(ours);
+        Server::pipes(r, w)
+    });
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(!r.socket.exists(), "no socket before the answer");
+    go.send(()).unwrap();
+    let (_raw, answer) = r.attached().await;
+    assert!(answer.get("result").is_some());
+    noisy.abort();
+
+    let deaf = Rig::with("start_timeout_secs = 1\n", |_| {
+        let (ours, theirs) = tokio::io::duplex(1 << 16);
+        std::mem::forget(theirs);
+        let (r, w) = tokio::io::split(ours);
+        Server::pipes(r, w)
+    });
+    let e = format!("{:#}", deaf.run.await.unwrap().unwrap_err());
+    assert!(e.contains("did not answer initialize within 1 s"), "{e}");
+    assert!(!deaf.socket.exists());
+}
+
+/// The server's death ends the broker with an error, its client's connection, and its socket; a stop ends it cleanly,
+/// after the server's `shutdown` and `exit`.
+#[tokio::test]
+async fn the_broker_ends_with_its_server_and_a_stop_is_clean() {
+    let r = Rig::start(
+        FakeConfig {
+            crash_after: Some(1),
+            ..FakeConfig::default()
+        },
+        "",
+    );
+    let c = r.client().await;
+    let e = c.request("fake/seen", Value::Null).await.unwrap_err();
+    assert!(e.to_string().contains("closed"), "{e}");
+    let e = format!("{:#}", r.run.await.unwrap().unwrap_err());
+    assert!(e.contains("the language server ended"), "{e}");
+    assert!(!r.socket.exists(), "a missing socket means not there");
+
+    let mut r = Rig::start(FakeConfig::default(), "");
+    let c = r.client().await;
+    let t0 = std::time::Instant::now();
+    r.stop.take().unwrap().send(()).unwrap();
+    r.run.await.unwrap().unwrap();
+    assert!(!r.socket.exists());
+    assert!(t0.elapsed() < Duration::from_secs(1), "within the grace");
+    assert!(c.request("fake/seen", Value::Null).await.is_err());
+}
+
+/// The socket is this user's alone; a dead broker's leftover is replaced, a live one's never.
+#[tokio::test]
+async fn the_socket_is_private_and_a_live_brokers_is_not_taken() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = config(dir.path(), "");
+    let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+    std::fs::create_dir_all(cfg.socket.parent().unwrap()).unwrap();
+    drop(std::os::unix::net::UnixListener::bind(&cfg.socket).unwrap());
+    assert!(cfg.socket.exists(), "a dead broker's leftover");
+    let live = tokio::spawn(theseus_lspd::serve(
+        cfg.clone(),
+        pipes(FakeConfig::default()),
+        std::future::pending(),
+    ));
+    for _ in 0..1000 {
+        if theseus_lspd::status(&cfg.socket).await.is_ok() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert_eq!(mode(&cfg.socket), 0o600);
+    let e = theseus_lspd::serve(
+        cfg.clone(),
+        pipes(FakeConfig::default()),
+        std::future::pending(),
+    )
+    .await
+    .unwrap_err();
+    assert!(format!("{e:#}").contains("another broker serves"), "{e:#}");
+    assert!(theseus_lspd::status(&cfg.socket).await.is_ok(), "untouched");
+    live.abort();
+
+    let fresh = Rig::start(FakeConfig::default(), "");
+    fresh.up().await;
+    assert_eq!(mode(fresh.socket.parent().unwrap()), 0o700);
+}
+
+/// A client that stops reading does not stall the server's output or the next status.
+#[tokio::test]
+async fn a_client_that_reads_nothing_stalls_nothing() {
+    let r = Rig::start(FakeConfig::default(), "");
+    let (mut a, _) = r.attached().await;
+    let big = "ERROR\n".repeat(2_000);
+    let f = r.write("a.fake", &big);
+    // Each open's list is over 300 KB: far past what the socket and the pipes hold.
+    for v in 1..=40 {
+        a.open(&f, v, &big).await;
+    }
+    let s = r.status().await;
+    assert_eq!(s.name, "ledger");
+    drop(a);
+    let seen = r.seen_once_free().await;
+    assert_eq!(seen["versions"].as_array().unwrap().len(), 40);
+}
+
+impl Rig {
+    /// [`Rig::seen`], once the client before has been let go.
+    async fn seen_once_free(&self) -> Value {
+        for _ in 0..200 {
+            let mut raw = self.raw().await;
+            if raw
+                .initialize_refused(&self.root)
+                .await
+                .get("result")
+                .is_some()
+            {
+                return raw.ask(99, "fake/seen", Value::Null).await["result"].clone();
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("the broker never came free");
+    }
+}
+
+/// With `watch`, the broker tells the server what changed on disk while no client is attached; and the client library
+/// works through it: diagnostics for the text of now, a definition, and the refusal to wait for a check nobody runs.
+#[tokio::test]
+async fn files_changed_with_no_client_reach_the_server_and_the_library_works_through_it() {
+    let r = Rig::start(
+        FakeConfig {
+            diagnostics: Diagnostics::Pull,
+            ..FakeConfig::default()
+        },
+        "watch = [\"fake\"]\n",
+    );
+    r.up().await;
+    let f = r.root.join("a.fake");
+    let uri = theseus_lsp::uri::from_path(&f).unwrap();
+    // The first walk may still be under way: the file is written until the server has heard of it.
+    let mut heard = false;
+    for n in 0..100 {
+        std::fs::write(&f, format!("def total\nlet x = total\nERROR {n}\n")).unwrap();
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        let seen = r.seen().await;
+        let w = seen["watched"].as_array().unwrap().clone();
+        if w.iter().any(|w| w[0] == json!(uri)) {
+            heard = true;
+            break;
+        }
+    }
+    assert!(heard, "the change reached the server");
+    let c = r.client().await;
+    let t0 = std::time::Instant::now();
+    c.file_changed(&f).await.unwrap();
+    let d = c.diagnostics(&f, Duration::from_secs(5)).await.unwrap();
+    assert_eq!(d.errors().count(), 1);
+    assert!(
+        t0.elapsed() < Duration::from_millis(900),
+        "no check is configured, so none is waited for: {:?}",
+        t0.elapsed()
+    );
+    let text = std::fs::read_to_string(&f).unwrap();
+    let at = theseus_lsp::locate(&text, 2, "total", None).unwrap();
+    let defs = c.definition(&f, at).await.unwrap();
+    assert_eq!(defs[0].range.start.line, 0);
+}

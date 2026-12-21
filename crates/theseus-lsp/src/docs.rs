@@ -404,7 +404,7 @@ impl Client {
             if exists {
                 self.save(&path)?;
             }
-        } else if exists && self.shared().opts.check_token.is_some() {
+        } else if exists && self.shared().check_token().is_some() {
             self.open_locked(&path).await?;
             self.save(&path)?;
         }

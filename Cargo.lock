@@ -6883,6 +6883,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "theseus-lspd"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "ignore",
+ "libc",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "theseus-lsp",
+ "theseus-protocol",
+ "tokio",
+ "toml",
+]
+
+[[package]]
 name = "theseus-mcp"
 version = "1.0.6"
 dependencies = [

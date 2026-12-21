@@ -225,7 +225,7 @@ impl Client {
         let start = Instant::now();
         let deadline = tokio::time::Instant::now() + bound;
         let uri = self.prepare(path).await?;
-        if self.shared().opts.expects_server_status {
+        if self.shared().expects_status() {
             let left = deadline.saturating_duration_since(tokio::time::Instant::now());
             let _ = self.wait_ready(left).await;
         }
@@ -248,7 +248,7 @@ impl Client {
             Some(got) => got,
             None => self.pull(&uri, deadline).await?,
         };
-        let checks = self.shared().opts.check_token.is_some();
+        let checks = self.shared().check_token().is_some();
         if checks && saved && freshness != Freshness::Stale {
             let answer = Answer {
                 version,

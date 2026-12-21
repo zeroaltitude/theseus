@@ -17,6 +17,7 @@ members = [
     "crates/theseus-exam",
     "crates/theseus-mcp",
     "crates/theseus-lsp",
+    "crates/theseus-lspd",
     "crates/theseus-follow",
     "crates/theseus-index",
     "crates/theseus-aws-guard",
