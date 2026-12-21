@@ -193,15 +193,16 @@ impl HubConfig {
                     _ => Ok(c.clone()),
                 })
                 .collect::<Result<Vec<_>>>()?;
+            let ids = match l.languages.is_empty() {
+                true => vec![name.clone()],
+                false => l.languages,
+            };
             languages.insert(
                 name,
                 Lang {
                     command,
                     memory_max_mib: l.memory_max_mib,
-                    languages: match l.languages.is_empty() {
-                        true => vec![name.clone()],
-                        false => l.languages,
-                    },
+                    languages: ids,
                     ready: l.ready,
                     initialize_from: l.initialize_from,
                     watch: l.watch,
