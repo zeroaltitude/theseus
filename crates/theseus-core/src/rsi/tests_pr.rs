@@ -1214,7 +1214,8 @@ mod own_tree_edits {
         let (text, meta) = crate::tests_lsp_edits::result_of(&r.core, &sid, "c1");
         assert_eq!(meta["lsp"]["no_reports"], 1, "{meta}");
         assert!(
-            text.contains("[no error reports in this checkout, "),
+            text.contains("[no error reports for this file: ")
+                && text.contains("is not the same file as in"),
             "{text}"
         );
     }

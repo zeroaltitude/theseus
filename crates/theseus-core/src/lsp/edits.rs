@@ -518,6 +518,15 @@ impl Board {
     fn wait_laid(self: &Arc<Self>, e: &Arc<Entry>, path: PathBuf, private: bool) -> Wait {
         let (board, e) = (self.clone(), e.clone());
         tokio::spawn(async move {
+            if tokio::fs::metadata(&path).await.is_err() {
+                return None;
+            }
+            // Judged first: a file that cannot be laid over, or one of a checkout that is not laid over and differs, is
+            // said with no connection made.
+            let mut known = match board.known(&path).await {
+                Ok(k) => k,
+                Err(why) => return Some(Err(why)),
+            };
             let live = match (private, board.up_for(&e)) {
                 (_, Some(l)) => l,
                 (true, None) => match board.live(&e).await {
@@ -526,15 +535,17 @@ impl Board {
                 },
                 (false, None) => return Some(Err(format!("{} is not connected", e.name))),
             };
-            if tokio::fs::metadata(&path).await.is_err() {
-                return None;
-            }
             // A server still loading its project is waited for first, outside the gate (issue 140: the first edit's
-            // errors come late, never not at all); the gate is then held for the request alone.
+            // errors come late, never not at all), and the checkout is judged again as it is then; the gate is then
+            // held for the request alone.
             if !live.is_ready() {
                 let _ = live.client.wait_ready(LATE_WITHIN).await;
+                known = match board.known(&path).await {
+                    Ok(k) => k,
+                    Err(why) => return Some(Err(why)),
+                };
             }
-            let at = match board.asked(&path).await {
+            let at = match board.reached(known).await {
                 Ok(a) => a,
                 Err(why) => return Some(Err(why)),
             };
