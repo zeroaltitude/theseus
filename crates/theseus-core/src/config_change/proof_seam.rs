@@ -13,10 +13,10 @@
 //! An ordinary change needs the card alone, and so does a sensitive one whose
 //! settings `config::sensitivity::proof_reason` does not name (issue 57): prompt
 //! text (`PROMPT_TEXT_SHAPES`: `model.system`, `profiles.*.system`,
-//! `personas.*.card`), the eight settings the owner's word names
+//! `personas.*.card`), the seven settings left of the eight the owner's word names
 //! (`DROPPED_SHAPES`: `self.mode`, `aws.accounts.*.regions`, `google.account`,
 //! `vault.keep_by_discord`, `tools.roots`, `tools.projects_dir`,
-//! `lsp.servers.*.roots`, `index.weights_dir`), and, since D-A (issue 87), the
+//! `index.weights_dir`; `lsp.servers.*.roots` was retired with issue 143), and, since D-A (issue 87), the
 //! host list, AWS and every budget line, which take the owner's
 //! own press instead (`config_change::press`). Every other sensitive setting keeps the code. Of the MCP
 //! server cards, only an attach given a secret, an environment, an address or a
@@ -291,7 +291,6 @@ mod tests {
                 "vault.keep_by_discord",
                 "tools.roots",
                 "tools.projects_dir",
-                "lsp.servers.*.roots",
                 "index.weights_dir",
             ][..]
         );
@@ -300,7 +299,6 @@ mod tests {
             "[vault]\nkeep_by_discord = true\n",
             "[tools]\nroots = [\"/x\"]\n",
             "[tools]\nprojects_dir = \"/x\"\n",
-            "[lsp.servers.rust-analyzer]\nroots = [\"Cargo.toml\"]\n",
             "[index]\nweights_dir = \"/x\"\n",
         ]) {
             assert_eq!(n, Needs::Card, "{c}");

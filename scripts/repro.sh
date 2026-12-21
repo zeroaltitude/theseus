@@ -23,8 +23,8 @@
 #
 #   THESEUS_REPRO_DIR   where the two trees and targets go (default: a temporary
 #                       directory, removed at the end unless --keep). Needs 10 GB.
-#   THESEUS_REPRO_BINS  the binaries to compare (default: the five shipped, theseusd
-#                       theseus theseus-tui theseus-sim theseus-index)
+#   THESEUS_REPRO_BINS  the binaries to compare (default: the six shipped, theseusd
+#                       theseus theseus-tui theseus-sim theseus-index theseus-lspd)
 #   THESEUS_REPRO_BUILD_ARGS  more arguments for scripts/build.sh (such as --workspace)
 #
 # A nightly job is not installed: scripts/RELEASES.md, "Releases", says so and says
@@ -45,7 +45,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 commit="$(git rev-parse --verify "$rev^{commit}")"
-bins="${THESEUS_REPRO_BINS:-theseusd theseus theseus-tui theseus-sim theseus-index}"
+bins="${THESEUS_REPRO_BINS:-theseusd theseus theseus-tui theseus-sim theseus-index theseus-lspd}"
 
 if [ -n "${RUSTC_WRAPPER:-}" ] || [ -n "${CARGO_BUILD_RUSTC_WRAPPER:-}" ]; then
   echo "repro: a compile cache is set (RUSTC_WRAPPER): unset for these builds, which must not copy objects"

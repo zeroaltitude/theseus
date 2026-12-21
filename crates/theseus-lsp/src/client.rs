@@ -1,11 +1,11 @@
 //! The LSP client: one connection to one language server.
 //!
-//! **Who starts the server.** The caller does, and hands the client the
-//! server's stdin and stdout, and a way to kill its process group
-//! ([`Server`]). In the daemon that is L2's board, through
-//! `theseus_kernel::children::spawn`, in a process group of its own, with the
-//! job environment; the client never spawns on its own. Tests and the probe
-//! use [`crate::spawn`].
+//! **Whom it speaks to.** The caller hands it the two ends of a connection,
+//! and for a server it started, a way to kill it ([`Server`]). In the daemon
+//! that is a socket of `theseus-lspd`, the broker that holds the server
+//! (issue 143): the client says which project it wants, and learns from the
+//! broker's own word ([`Hello`]) how the server reports readiness and whether
+//! it runs a check after a save.
 //!
 //! **The connection.** Two tasks: a writer that frames each message onto the
 //! server's stdin in the order it was sent, and a reader that routes what

@@ -6,8 +6,8 @@
 //! MCP:
 //!
 //! - [`framing`]: `Content-Length` messages over any async stream.
-//! - [`client::Client`]: one connection to a server the caller started
-//!   ([`client::Server`]): `initialize`, requests routed by id with a timeout
+//! - [`client::Client`]: one connection to a server, over the two ends the
+//!   caller hands it ([`client::Server`]): in Theseus, a broker's socket: `initialize`, requests routed by id with a timeout
 //!   and `$/cancelRequest` for a dropped one, the server's own requests
 //!   answered, readiness from `$/progress` and rust-analyzer's
 //!   `experimental/serverStatus`, and the stop (`shutdown`, `exit`, the kill).
@@ -19,7 +19,8 @@
 //!   rename's [`types::WorkspaceEdit`], never applied.
 //! - [`position::locate`]: the tools' addressing, a 1-based line and a
 //!   symbol's text, made a UTF-16 LSP position.
-//! - [`servers`]: the servers the probe found working, and their quirks.
+//! - [`broker`]: what a client and the broker that holds a warm server
+//!   (`theseus-lspd`, issue 143) say to each other beside ordinary LSP.
 //! - [`fake`]: a scripted fake server, in this process or as
 //!   `theseus-lsp-fake`.
 //!
@@ -35,7 +36,6 @@ pub mod framing;
 pub mod jsonrpc;
 mod nav;
 pub mod position;
-pub mod servers;
 pub mod spawn;
 pub mod types;
 pub mod uri;

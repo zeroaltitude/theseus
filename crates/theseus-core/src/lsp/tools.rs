@@ -113,13 +113,13 @@ pub(super) async fn locate(
     a: &At,
 ) -> Result<(Asked, theseus_lsp::types::Position), ToolFailure> {
     let path = ctx.resolve(&a.path);
-    board.serves(&path)?;
+    let known = board.known(&path).await?;
     let text = tokio::fs::read_to_string(&path)
         .await
         .map_err(|e| format!("{}: {e}", path.display()))?;
     let pos = theseus_lsp::locate(&text, a.line, &a.symbol, a.occurrence)
         .map_err(|e| format!("{}: {e}", path.display()))?;
-    let asked = board.asked(&path).await?;
+    let asked = board.reached(known).await?;
     asked.live.opened(&asked.ask);
     Ok((asked, pos))
 }
@@ -560,7 +560,8 @@ impl Tool for Diagnostics {
             match a.path {
                 Some(p) => {
                     let path = ctx.resolve(&p);
-                    let at = board.asked_at_root(&path, "diagnostics").await?;
+                    board.at_root(&path, "diagnostics")?;
+                    let at = board.asked(&path).await?;
                     at.live.opened(&path);
                     files.push((at.live, path));
                 }

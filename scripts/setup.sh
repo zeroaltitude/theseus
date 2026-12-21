@@ -4,7 +4,7 @@
 #   1. preflight  Linux, not root; your systemd user manager (and linger); cgroup v2; the pinned toolchain
 #                 (rust-toolchain.toml) and node 22+ with npm, to build; `op` when the config names op://
 #                 references; the token file, if one is named. A FAIL stops the run before anything changes.
-#   2. build      the cockpit (npm ci, npm run build: the web UI the daemon embeds), then the five binaries (four are installed)
+#   2. build      the cockpit (npm ci, npm run build: the web UI the daemon embeds), then the six binaries (four are installed)
 #                 (scripts/build.sh --profile release, the install profile: the host's glibc).
 #   3. install    each binary into the prefix (default ~/.local/bin) by copy-then-rename, so a running daemon
 #                 keeps its image until it restarts. A binary that matches the build is left alone. In a git
@@ -59,8 +59,8 @@ case ${XDG_CONFIG_HOME:-} in
 /*) CONFIG_HOME=$XDG_CONFIG_HOME ;;
 *) CONFIG_HOME=$HOME/.config ;;
 esac
-SHIPPED=(theseusd theseus theseus-tui theseus-sim theseus-index) # scripts/build.sh --shipped
-INSTALLED=(theseusd theseus theseus-tui theseus-index)          # scripts/build.sh --installed: theseus-sim is built, not installed
+SHIPPED=(theseusd theseus theseus-tui theseus-sim theseus-index theseus-lspd) # scripts/build.sh --shipped
+INSTALLED=(theseusd theseus theseus-tui theseus-index)          # scripts/build.sh --installed: theseus-sim and theseus-lspd are built, not installed
 DEFAULT_CONFIG_FILE=/etc/theseus/theseus.toml
 DRY=0
 BUILD=1
@@ -425,7 +425,7 @@ if [ $FAILS -gt 0 ]; then
 fi
 
 # ===================================================================================================
-step "2. build: the cockpit, then the five binaries (release)"
+step "2. build: the cockpit, then the six binaries (release)"
 if [ "$BUILD" = 0 ]; then
   info "skipped (--no-build)"
 else

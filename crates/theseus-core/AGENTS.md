@@ -971,21 +971,20 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   group (a `hands` post under the group's key). Tests: `aws/hands/tests_hand.rs` (the role), `tests_hands.rs`
   (through the core, a fake AWS with a queue), `tests_part2.rs` (part 2 on the same fake), and theseusd's
   `tests/hands.rs` (a real daemon `kill -9`'d mid-group).
-- **Language servers** (L2, theseus-n88g.8): `lsp/` over theseus-lsp's client. `Board` starts one server per
-  (server, root) at the first call for a file of its language, never before (the root: the nearest marker inside the
-  workspace roots; for Rust the nearest `Cargo.toml` with `[workspace]`, else the topmost), through
-  `children::spawn(Kind::Owned)` in its own process group with the job environment, its stderr in a capped
-  `<state>/lsp/<server>-<hash>.log`. It stops one idle for `[lsp] idle_stop_mins`, one whose request timed out, and
-  all at the daemon's stop (SIGTERM, never waited for); a crash is `lsp.failed`; the next call starts it again. The
-  tools (`lsp/tools.rs`) are async reads addressed by path, 1-based line, and symbol text; the rename is two calls
-  (`lsp/rename.rs`, as the stack tools: `lsp.rename.plan` keeps the edit by digest, `lsp.rename` writes exactly
-  it, its files the plan's resources). `lsp::gate`, after the call's own order in `toolrun`'s gate, judges a call
-  that would start a server at `proc.run`'s posture for its argv (once per root in a daemon's life) and makes a
-  rename's write outside the roots label it with its path (theseus-m9fdg). A cancel or `/stop` aborts the call's task, so the client sends
-  `$/cancelRequest`. Each request is an `lsp.request` span under its call (`Board::bind`, `spans`) and the metric
-  `theseus.lsp.request.duration`; the facts are `fact/lsp.rs`; health's `lsp` block is `Board::health`. Never
-  offered in a shared place (`places::offered`). Config: `config/lsp.rs`. Tests: `tests_lsp.rs` (the fake in
-  process), and the daemon's `tests/lsp.rs` (the real fake binary, and a `kill -9`).
+- **Language servers** (L2; issue 143, `docs/design/language-servers.md`): `lsp/` over theseus-lsp's client. Each is a
+  service outside the daemon, behind `theseus-lspd`'s socket: `Board` starts, stops and caps none. `Board::serves` finds
+  the `[lsp.servers.<name>]` entry whose `root`, or one of whose `mirrors`, holds a file; `lsp/conn.rs` connects at the
+  first need, again once after a drop, and remembers a server that is not there until a restart; `lsp/mirror.rs` answers
+  a read-only question about another checkout from the served one, only for files that are byte for byte the same
+  (`Asked`, `View`): never send a mirror's path or text to a server. The tools (`lsp/tools.rs`) are async reads
+  addressed by path, 1-based line, and symbol text; the rename is two calls (`lsp/rename.rs`, as the stack tools:
+  `lsp.rename.plan` keeps the edit by digest, `lsp.rename` writes exactly it, its files the plan's resources). Every
+  file a server names is read under the session's own rule (`lsp/readable.rs`). An edit's late errors ride on the
+  session's next result, whatever its tool (`lsp/edits.rs`, `ToolRuntime::lsp_late`). A cancel or `/stop` aborts the
+  call's task, so the client sends `$/cancelRequest`. Each request is an `lsp.request` span under its call
+  (`Board::bind`, `spans`) and the metric `theseus.lsp.request.duration`; the facts are `fact/lsp.rs`; health's `lsp`
+  block is `Board::health`. Never offered in a shared place (`places::offered`). Config: `config/lsp.rs`. Tests:
+  `tests_lsp*.rs` (the fake in process, behind `Board::set_dial`), and the daemon's `tests/lsp.rs` (the real broker).
 - **L1** (M4 17b): `sandbox.rs`: `[sandbox]`, a job's class (toward L1 alone: the default, `l1_argv`, the model's
   `sandbox: true`), L1's posture (notify), the view an L1 job gets, and health's block: the last L1 launch, read from
   its job's completion (`Sandbox::launched`), and why L1 refuses every job of a root daemon (theseus-pv6i).
@@ -1358,7 +1357,7 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   joins the workspace roots while `[self]` builds: `toolrun/guarded.rs`; the state dir's approve-list hold does not reach it for
   the self session that owns it, theseus-pw1q.21.9: `rsi/own_tree.rs` names the one tree of the session's task, `toolrun/order.rs` passes it to
   `ToolPolicy::decide_in` for the `fs.*` tools that write, and for the read-only `fs.*` and `git.*` tools of any self session
-  it passes the trees root instead (`own_tree::open_to`, theseus-qh2tt: reading every tree, writing only its own), and every other path and the floor ask as before; the edit hook's server start is the same case, theseus-kq4z4: a self session's `fs.write|edit|patch` in its own tree starts no language server, so `lsp::edits::gate` judges no start as `proc.run` and the result's `meta.lsp.not_started` says `self tree`, since rust-analyzer runs a tree's build scripts and proc macros outside L1; a server already up still answers, and an `lsp.*` call's own start is judged as before), the next commits, gates, writes the frozen
+  it passes the trees root instead (`own_tree::open_to`, theseus-qh2tt: reading every tree, writing only its own), and every other path and the floor ask as before), the next commits, gates, writes the frozen
   report (`<state>/self/reports/<branch, / as ->.md`, 0444, ending `<!-- REPORT COMPLETE -->`), runs `tree::cleared` on a
   green branch when `[self] remote` is set (a hit stops it at `push`) and closes the tree; nothing pushes the branch. Each attempt is one `self.branch.built` row; a keel finding posts
   a `self_keel` card to the owner's DM and marks the item (`<trees>/<slug>.keel`) so it is never retried around.

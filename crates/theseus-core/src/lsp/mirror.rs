@@ -29,7 +29,7 @@ use theseus_lsp::types::Location;
 use theseus_tools::paths::canonical_best_effort;
 
 use super::readable::{Readable, MAX_FILE_BYTES};
-use super::{lock, Board, Live};
+use super::{lock, Board, Entry, Live};
 
 /// The most changed files an answer names.
 const NAMED: usize = 8;
@@ -335,66 +335,82 @@ impl Asked {
     }
 }
 
+/// A file a server would be asked about, before any is connected to.
+pub(super) struct Known {
+    entry: Arc<Entry>,
+    path: PathBuf,
+    ask: PathBuf,
+    view: View,
+}
+
 impl Board {
-    /// The file `path` for a read-only question: its server connected to, and the file as that server knows it; or, in
-    /// one line, why the server has nothing to say of it.
-    pub(super) async fn asked(self: &Arc<Self>, path: &Path) -> Result<Asked, String> {
+    /// The file `path` as the server that serves it knows it, for a read-only question; or, in one line, why it has
+    /// nothing to say of it: no entry serves it, or it is a mirror's and not the same file as the served one.
+    pub(super) async fn known(&self, path: &Path) -> Result<Known, String> {
         let s = self.serves(path)?;
         let Some(here) = &s.mirror else {
-            let live = self.live(&s.entry).await?;
-            return Ok(Asked {
+            return Ok(Known {
+                entry: s.entry,
                 path: path.to_path_buf(),
                 ask: path.to_path_buf(),
-                live,
                 view: View::Own,
             });
         };
         let m = Arc::new(Mirror::new(&s.root, here));
-        let (at, of) = (path.to_path_buf(), m.clone());
-        let ask = tokio::task::spawn_blocking(move || {
-            let at = canonical_best_effort(&at);
+        // Shown as it resolves, as every other path of an answer is.
+        let (at, of) = (canonical_best_effort(path), m.clone());
+        let found = tokio::task::spawn_blocking(move || {
             let rel = at.strip_prefix(&of.here).ok()?;
-            of.same(rel).then(|| of.root.join(rel))
-        })
-        .await
-        .map_err(|e| e.to_string())?;
-        let Some(ask) = ask else {
-            return Err(format!(
+            let ask = of.same(rel).then(|| of.root.join(rel))?;
+            Some((at, ask))
+        });
+        match found.await.map_err(|e| e.to_string())? {
+            Some((path, ask)) => Ok(Known {
+                entry: s.entry,
+                path,
+                ask,
+                view: View::Mirror(m),
+            }),
+            None => Err(format!(
                 "{} is not the same file as in {}, which {} serves, so its server has nothing to say of it: use \
                  fs_read and fs_grep here",
                 path.display(),
                 s.root.display(),
                 s.entry.name
-            ));
-        };
-        // What it is shown as is the file as it resolves, as every other path of an answer is.
-        let path = canonical_best_effort(path);
+            )),
+        }
+    }
+
+    /// [`Board::known`]'s file with its server connected to.
+    pub(super) async fn reached(self: &Arc<Self>, k: Known) -> Result<Asked, String> {
         Ok(Asked {
-            path,
-            ask,
-            live: self.live(&s.entry).await?,
-            view: View::Mirror(m),
+            live: self.live(&k.entry).await?,
+            path: k.path,
+            ask: k.ask,
+            view: k.view,
         })
+    }
+
+    /// The file `path` for a read-only question: its server connected to, and the file as that server knows it.
+    pub(super) async fn asked(self: &Arc<Self>, path: &Path) -> Result<Asked, String> {
+        let k = self.known(path).await?;
+        self.reached(k).await
     }
 
     /// The file `path` for a call that needs the server to know this very checkout (diagnostics, a rename): under a
     /// served root, or refused in one line.
-    pub(super) async fn asked_at_root(
-        self: &Arc<Self>,
-        path: &Path,
-        what: &str,
-    ) -> Result<Asked, String> {
+    pub(super) fn at_root(&self, path: &Path, what: &str) -> Result<(), String> {
         let s = self.serves(path)?;
-        if s.mirror.is_some() {
-            return Err(format!(
+        match s.mirror {
+            None => Ok(()),
+            Some(_) => Err(format!(
                 "{} is in another checkout of what {} serves ({}): it answers questions about code that is the same \
                  in both, and has {what} only for its own",
                 path.display(),
                 s.entry.name,
                 s.root.display()
-            ));
+            )),
         }
-        self.asked(path).await
     }
 }
 

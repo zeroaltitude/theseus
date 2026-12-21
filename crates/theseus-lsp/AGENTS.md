@@ -1,8 +1,8 @@
 # theseus-lsp
 
-The Language Server Protocol, written by hand: a client for one language server over its stdin and stdout, with no
-core. Read by theseus-core's board (`crates/theseus-core/src/lsp/`, L2, theseus-n88g.8): the servers it starts, the
-`lsp.*` and `code.*` tools, and the gate's step for a start. L3 hooks its diagnostics into `fs.write`, `fs.edit`,
+The Language Server Protocol, written by hand: a client for one language server over any two ends, with no core. Read by
+theseus-core's board (`crates/theseus-core/src/lsp/`), which connects to services and starts none (issue 143), and by
+the broker that holds them (`crates/theseus-lspd`). L3 hooks its diagnostics into `fs.write`, `fs.edit`,
 `fs.patch`, `code.replace` and `lsp.rename`.
 
 ## What is here
@@ -20,9 +20,10 @@ core. Read by theseus-core's board (`crates/theseus-core/src/lsp/`, L2, theseus-
   advertised and never sent) and edit.
 - `src/position.rs`: `locate`, the tools' addressing (a 1-based line and a symbol's text, made a UTF-16 position).
 - `src/types.rs`: the hand-written types; `src/uri.rs`: file URIs.
-- `src/servers.rs`: the presets for ty, pyright, basedpyright, TypeScript 7, typescript-language-server, and
-  rust-analyzer, with their quirks.
-- `src/spawn.rs`: a plain spawn, for tests and the probe only.
+- `src/broker.rs`: what a client and `theseus-lspd` say to each other beside LSP (`Attach`, `Hello`, the status, the
+  errors for a second client and a wrong root).
+- `src/spawn.rs`: a plain spawn: the broker's, the tests' and the probe's.
+- `tests/live/servers.rs`: the servers the live tests start, with their quirks.
 - `src/fake.rs`, `src/bin/theseus-lsp-fake.rs`: the scripted fake server (since build 263 it also answers
   `prepareRename`, `implementation` and the call hierarchy, `--rename-skew` sends a rename's edits one column off, and several
   symbols on one row are each spanned by characters, up to the next one's word).
@@ -30,9 +31,9 @@ core. Read by theseus-core's board (`crates/theseus-core/src/lsp/`, L2, theseus-
 
 ## Invariants
 
-- **The client never spawns a server in production code.** The caller does (L2, through
-  `theseus_kernel::children::spawn`, in a process group of its own) and hands over the pipes and a kill. `spawn.rs` is
-  for tests and the probe.
+- **The client spawns nothing.** The caller hands over the two ends: the daemon's are a broker's socket.
+- **What the broker says wins over the options**: how the server reports readiness, and the token of its check after a
+  save (`Shared::expects_status`, `Shared::check_token`). A broker that names no token has no check to wait for.
 - **The client watches no files for a server, and never offers to** (`didChangeWatchedFiles` without dynamic
   registration, theseus-m9hj): offered, rust-analyzer stops watching for itself and misses what a job writes in
   every file the client has not opened. The client still announces its own writes (`file_changed`).
@@ -49,7 +50,7 @@ core. Read by theseus-core's board (`crates/theseus-core/src/lsp/`, L2, theseus-
 - **A diagnostics answer says how fresh it is** (`Freshness`): pulled or pushed for the current version, or stale
   when the bound ran out.
 - **A saved document waits for its server's check** (theseus-c6hv). A server with a check token (`Options::check_token`,
-  set by rust-analyzer's preset: `rust-analyzer/flycheck/`) runs a check after a save and pushes its errors. For such
+  or the broker's; rust-analyzer's is `rust-analyzer/flycheck/`) runs a check after a save and pushes its errors. For such
   a server `file_changed` opens and saves a file it has not opened, and `diagnostics` of a document whose current
   version was saved waits, within its own bound, until every check begun since the last save (of any document) has
   ended, then adds the list pushed for this version to the pulled one, each item once. A check is waited for only if

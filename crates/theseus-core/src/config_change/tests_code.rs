@@ -4,9 +4,9 @@
 //!
 //! Every sensitive setting keeps its card. The code is dropped only for the
 //! closed lists: prompt text (`model.system`, `profiles.*.system`,
-//! `personas.*.card`), the eight settings the owner's word names (`self.mode`,
+//! `personas.*.card`), the settings the owner's word names (`self.mode`,
 //! `aws.accounts.*.regions`, `google.account`, `vault.keep_by_discord`,
-//! `tools.roots`, `tools.projects_dir`, `lsp.servers.*.roots`,
+//! `tools.roots`, `tools.projects_dir`,
 //! `index.weights_dir`), and, since D-A (issue 87), the host list, AWS and every budget line,
 //! which take the owner's own press instead. Every other sensitive setting keeps it,
 //! G1 and G2 by his word. Of the MCP server cards, only an attach given a secret,
@@ -506,7 +506,6 @@ async fn each_setting_of_the_closed_list_takes_the_card_alone() {
         change("vault.keep_by_discord", json!(true)),
         change("tools.projects_dir", json!("/tmp/projects")),
         change("index.weights_dir", json!("/tmp/weights")),
-        change("lsp.servers.rust-analyzer.roots", json!(["Cargo.toml"])),
         change(
             "profiles.opus",
             json!({"model": "claude-sonnet-5-5", "system": "be brief"}),
@@ -617,7 +616,7 @@ const ACCOUNT: &str = "[aws.accounts.111122223333]\nregion = \"us-west-2\"\n";
 /// The role the durability tender signs in with, which durability needs.
 const OWNER_ROLE: &str = "owner_role = \"theseus-owner\"\n";
 
-/// Of the eight, an AWS account's allowed regions and the Google account take the card alone
+/// Of the closed list, an AWS account's allowed regions and the Google account take the card alone
 /// through a real proposal, and the yes alone writes them.
 #[tokio::test]
 async fn the_account_settings_of_the_closed_list_take_the_card_alone() {

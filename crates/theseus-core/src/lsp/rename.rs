@@ -304,9 +304,7 @@ impl Tool for RenamePlan {
                 new_name: p.new_name,
             };
             // A rename writes, so it is planned only where the server reads this very checkout.
-            board
-                .asked_at_root(&ctx.resolve(&a.at.path), "renames")
-                .await?;
+            board.at_root(&ctx.resolve(&a.at.path), "renames")?;
             let (at_file, pos) = locate(&board, &ctx, &a.at).await?;
             let (path, live) = (at_file.path.clone(), at_file.live.clone());
             let (c, server) = (&live.client, live.server().to_string());

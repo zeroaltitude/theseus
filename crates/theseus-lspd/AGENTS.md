@@ -1,0 +1,41 @@
+# theseus-lspd
+
+The language-server broker (issue 143): a program of its own, run by the machine's service manager, that holds one warm
+language server on one project behind a unix socket. The daemon connects to it (`crates/theseus-core/src/lsp/conn.rs`)
+and never runs it. Why: `docs/design/language-servers.md`. How it is run: `docs/lsp-service.md`, `deploy/lsp`.
+
+## What is here
+
+- `src/config.rs`: the one file a service reads (TOML), and the hash of what the server is started with.
+- `src/state.rs`: what each message does, with no socket, process or clock: ids, document versions, readiness, the
+  server's own questions, what a leaving client leaves.
+- `src/lib.rs`: the server started, the handshake, the socket, the loop, the stop; `status`, the `--status` client.
+- `src/watch.rs`: the root's files, for a server that does not watch them itself.
+- `src/main.rs`: `--config FILE [--check | --status]`, `--version`.
+
+## Invariants
+
+- **The version is this crate's own** (`Cargo.toml`), not the workspace's. **Raise it with any change to what the broker
+  does**: an operator copies the binary again only when it moved, and `docs/lsp-service.md` names the current one.
+- **The socket exists only while the server is up**: made (0600) after `initialize` is answered, removed at the end.
+- **One client at a time.** Every connection's first message is read by `door`; only an `initialize` for this root
+  attaches; a status request is answered beside the client.
+- **Nothing of a client's reaches the server but its requests, its documents and their notices**: no settings, no
+  folders, no `initialize`, `shutdown` or `exit`.
+- **A document's versions only grow for the server, across clients** (`State::versioned`), so a list for an old text is
+  never taken for the new one's.
+- **The loop never waits on a peer.** Everything sent is queued; a client that reads nothing past 64 MB is dropped.
+- It holds no secret, and answers its own user alone (the socket's mode, and the peer's uid).
+
+## Tests
+
+`tests/broker.rs`: the broker in this process before theseus-lsp's fake, raw messages on a real socket. `tests/deploy.rs`:
+the example configs and the served-checkout script. End to end, with the real binaries and a real daemon:
+`crates/theseusd/tests/lsp.rs`.
+
+## Traps
+
+- ty, TypeScript 7 and pyright watch files only through a client that offers to: `watch` in their config makes the
+  broker tell them. rust-analyzer watches for itself (`files.watcher = "server"`).
+- rustup's `rust-analyzer` proxy follows the project's pinned toolchain, which may lack the component: name a
+  toolchain's own binary.

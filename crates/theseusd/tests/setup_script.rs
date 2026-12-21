@@ -78,7 +78,13 @@ impl Rig {
                 env!("CARGO_BIN_EXE_theseusd")
             ),
         );
-        for b in ["theseus", "theseus-tui", "theseus-sim", "theseus-index"] {
+        for b in [
+            "theseus",
+            "theseus-tui",
+            "theseus-sim",
+            "theseus-index",
+            "theseus-lspd",
+        ] {
             write_exe(
                 &built.join(b),
                 &format!("#!/bin/sh\necho 'a stand-in {b}'\n"),

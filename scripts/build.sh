@@ -5,7 +5,7 @@
 # it was built in or the minute it was built.
 #
 #   scripts/build.sh [--profile release|release-thin] [cargo build arguments…]
-#   scripts/build.sh --shipped   (prints the five packages below, and builds nothing)
+#   scripts/build.sh --shipped   (prints the six packages below, and builds nothing)
 #   scripts/build.sh --installed (prints the four binaries an install copies, and builds nothing)
 #
 #   release       fat LTO and one codegen unit: the install profile and a tagged release (the
@@ -14,14 +14,14 @@
 #                 or a try-out, never an install (Cargo.toml says why it is not `install`,
 #                 and scripts/RELEASES.md, "Releases", has the measurements).
 #
-# What it builds: the five binaries an install ships, theseusd, theseus, theseus-tui,
-# theseus-sim, and theseus-index, and what they link (theseus-o8nk). The crates still
+# What it builds: the six binaries that ship, theseusd, theseus, theseus-tui, theseus-sim,
+# theseus-index, and theseus-lspd, and what they link (theseus-o8nk). The crates still
 # waiting for their roadmap rows (judge, exam, mcp, ontology, memory, aws-guard) are
 # not compiled. scripts/gate.sh's features phase reads the list (`--shipped`).
 #
 # Cargo unifies a dependency's features over the packages it builds, so building some
 # packages can give a shared crate fewer features than the whole workspace, which the
-# gate tests, gives it. For these five it gives none fewer: no waiting crate adds a
+# gate tests, gives it. For these six it gives none fewer: no waiting crate adds a
 # feature to anything they link (checked 2026-10-03 with cargo's unit graph). The
 # gate's features phase holds it (theseus-dr2x): it fails naming a crate that does,
 # and the feature is then named in the shipped crate that links it, as
@@ -29,10 +29,12 @@
 #
 # theseus-sim is built for the size check and the benches, which run the copy in target/, and is not installed
 # (theseus-rwpbg.5): an install copies the four `--installed` prints, and a bench tool is run from its target dir.
+# theseus-lspd, the language-server broker (issue 143), is a service of its own: an operator copies it once to a stable
+# place (docs/lsp-service.md), never beside theseusd, whose folder every install replaces.
 #
 # After the build: the size check (`theseus-sim bench size --check`) on what was just built, below.
 #
-# A `-p`, `--package`, `--workspace`, or `--all` of your own replaces the five.
+# A `-p`, `--package`, `--workspace`, or `--all` of your own replaces the six.
 #
 # What it fixes, beyond the profile:
 #   - `--locked`: Cargo.lock is the dependency set, and a build never changes it.
@@ -55,17 +57,17 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.cargo/bin:$PATH"
 
-# The five, one list: `build.sh --shipped` prints it, one package a line, and builds nothing (the gate's features
+# The six, one list: `build.sh --shipped` prints it, one package a line, and builds nothing (the gate's features
 # phase reads it, theseus-dr2x).
-shipped=(theseusd theseus theseus-tui theseus-sim theseus-index)
+shipped=(theseusd theseus theseus-tui theseus-sim theseus-index theseus-lspd)
 if [ "${1:-}" = --shipped ]; then
   printf '%s\n' "${shipped[@]}"
   exit 0
 fi
 
-# The four an install copies: the shipped five less theseus-sim.
+# The four an install copies: the shipped six less theseus-sim and theseus-lspd.
 if [ "${1:-}" = --installed ]; then
-  printf '%s\n' "${shipped[@]}" | grep -vx theseus-sim
+  printf '%s\n' "${shipped[@]}" | grep -vxE 'theseus-sim|theseus-lspd'
   exit 0
 fi
 

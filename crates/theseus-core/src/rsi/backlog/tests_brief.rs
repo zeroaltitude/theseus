@@ -65,7 +65,7 @@ fn the_rules_name_the_code_tools_a_builder_calls() {
         "7. Where a language server answers in your tree",
         "lsp_references lists a symbol's true uses",
         "code_read reads one function by name",
-        "lsp_rename_plan then lsp_rename",
+        "it reports no errors after your edits",
     ] {
         assert!(text.contains(want), "{want}: {text}");
     }

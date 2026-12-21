@@ -36,9 +36,9 @@ Each step prints one line per thing it checks or does, and the commands it runs 
    changes, and says how to fix it.
 2. **Build**: in `cockpit/`, `npm ci` (skipped when `node_modules` matches the lock file) and `npm run build`
    (skipped when its output is newer than every source), then `scripts/build.sh --profile release`, the
-   install profile: the host's glibc build of the five shipped binaries (`theseusd`, `theseus`, `theseus-tui`,
-   `theseus-sim`, `theseus-index`; `theseus-sim` is built for the benches and the size check, and stays in `target/`). Cargo rebuilds only what changed.
-3. **Install**: each of the four binaries but `theseus-sim` into `~/.local/bin` (`--prefix`), by a copy to a temporary name and a rename over the
+   install profile: the host's glibc build of the six shipped binaries (`theseusd`, `theseus`, `theseus-tui`,
+   `theseus-sim`, `theseus-index`, `theseus-lspd`; `theseus-sim` is built for the benches and the size check, and `theseus-lspd` for a service of its own (`docs/lsp-service.md`), so both stay in `target/`). Cargo rebuilds only what changed.
+3. **Install**: each of the other four binaries into `~/.local/bin` (`--prefix`), by a copy to a temporary name and a rename over the
    old one, so a running daemon keeps its image until it restarts. A binary that matches the build is left alone.
    In a git checkout it also installs the main-tree guard (`scripts/main-tree-guard.sh`), a hook that keeps the main
    working tree on `main`; a `post-checkout` hook already there that it did not write is left alone, and said.

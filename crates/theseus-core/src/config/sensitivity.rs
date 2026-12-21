@@ -254,6 +254,17 @@ pub fn reason(path: &[String]) -> Option<String> {
     if first == "github" && path.get(1).is_some_and(|k| k == "acts") {
         return Some(GITHUB_ACTS_REASON.into());
     }
+    // A language server (issue 143): the socket Theseus asks about code, and the folders it answers for.
+    if first == "lsp"
+        && path.get(1).is_some_and(|k| k == "servers")
+        && path
+            .last()
+            .is_some_and(|k| matches!(k.as_str(), "connect" | "root" | "mirrors"))
+    {
+        return Some(
+            "which service Theseus asks about your code, and which folders it answers for".into(),
+        );
+    }
     let known = ORDINARY_TABLES.contains(&first) || ORDINARY_TABLES_MORE.contains(&first);
     if !known {
         return Some(format!(
@@ -363,14 +374,13 @@ pub const GATE_TABLES: [&str; 3] = ["judge", "privacy", "content_based_security"
 /// loop on" (`self.mode`), "the AWS and Google account settings", "the vault's form location"
 /// and "tool folders". Nothing is matched by a word inside a key's name; every other setting
 /// of those tables keeps main's rule ([`reason`]).
-pub const DROPPED_SHAPES: [&str; 8] = [
+pub const DROPPED_SHAPES: [&str; 7] = [
     "self.mode",
     "aws.accounts.*.regions",
     "google.account",
     "vault.keep_by_discord",
     "tools.roots",
     "tools.projects_dir",
-    "lsp.servers.*.roots",
     "index.weights_dir",
 ];
 
@@ -567,6 +577,9 @@ mod tests {
             "mcp.servers.files.command",
             "tools.roots",
             "tools.projects_dir",
+            "lsp.servers.mine.connect",
+            "lsp.servers.mine.root",
+            "lsp.servers.mine.mirrors",
             "places.owner",
             "places.public",
             "discord.bindings_file",

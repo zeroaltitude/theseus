@@ -95,7 +95,26 @@ const EVERY: &str = "[model]\n\
                      backfill_consent = true\n\
                      [import.notes]\n\
                      enabled = true\n\
-                     keep_run_state = true\n";
+                     keep_run_state = true\n\
+                     [lsp]\n\
+                     idle_stop_mins = 10.0\n\
+                     cold_timeout_secs = 300\n\
+                     max_servers = 1\n\
+                     max_light_servers = 4\n\
+                     memory_mb = 12288\n\
+                     min_available_mb = 4096\n\
+                     self_builds = true\n\
+                     self_light = true\n\
+                     self_during_compile = false\n\
+                     warm = [\"~/x\"]\n\
+                     [lsp.servers.mine]\n\
+                     command = [\"serve\"]\n\
+                     roots = [\"Cargo.toml\"]\n\
+                     enabled = true\n\
+                     start_on_edit = true\n\
+                     heavy = true\n\
+                     [lsp.servers.mine.settings.mine]\n\
+                     check = false\n";
 
 fn parse(text: &str) -> anyhow::Result<(Config, Vec<String>)> {
     Config::parse(&format!("{BASE}{text}"))
@@ -116,6 +135,7 @@ fn a_settings_file_naming_every_retired_key_loads_and_names_each() {
         let name = match k.section {
             "" => k.key.to_string(),
             "profiles.*" => format!("profiles.quick.{}", k.key),
+            "lsp.servers.*" => format!("lsp.servers.mine.{}", k.key),
             s => format!("{s}.{}", k.key),
         };
         assert!(ignored.contains(&name.as_str()), "{name}: {ignored:?}");

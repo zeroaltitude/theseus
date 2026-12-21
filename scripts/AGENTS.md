@@ -219,7 +219,7 @@ It runs, in order:
 0. *Without the lock, before any compile*, the keel guard (`keel`, then `keel tests`; see "The keel guard"): a branch
    that deletes or loosens a test, a budget or a ceiling fails in about a second, unless the owner's signed ack passes it.
 1. *Without the lock*, every compile: `cargo fmt --all -- --check`, then `scripts/shape.sh` (no Rust file over 2,500
-   lines unless listed), then `features` (the five shipped binaries get no fewer features built alone than in the
+   lines unless listed), then `features` (the six shipped binaries get no fewer features built alone than in the
    workspace; see "Releases" in `RELEASES.md`, and "Features"), then `cargo clippy --workspace --all-targets -- -D warnings`, which also
    holds the shape budget's functions (see "The shape budget"); then the cockpit's `npm run lint`, `npm test`, and
    `npm run build`, before the suite, whose tests of `/` read that build. When `cockpit/node_modules` is missing, the

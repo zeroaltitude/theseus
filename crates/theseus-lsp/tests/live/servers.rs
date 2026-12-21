@@ -1,6 +1,6 @@
 //! The servers the probe found working, and how each wants to be started:
-//! its command, its languages, and its quirks. L2's `[lsp]` config can name
-//! one of these, or give a command of its own.
+//! its command, its languages, and its quirks, for these live tests. What a
+//! service runs is its own file's to say (`deploy/lsp`).
 //!
 //! The quirks, as the probe measured them:
 //! - **ty** and **TypeScript 7** (`tsc --lsp --stdio`) only pull diagnostics.
@@ -43,8 +43,8 @@ pub struct Preset {
 
 impl Preset {
     /// The client options for this server on `root`.
-    pub fn options(&self, root: impl Into<PathBuf>) -> crate::Options {
-        let mut o = crate::Options::new(root);
+    pub fn options(&self, root: impl Into<PathBuf>) -> theseus_lsp::Options {
+        let mut o = theseus_lsp::Options::new(root);
         o.initialization_options = self.initialization_options.clone();
         o.settings = self.settings.clone();
         o.expects_server_status = self.expects_server_status;

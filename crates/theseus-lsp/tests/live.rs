@@ -6,7 +6,7 @@
 //! cargo nextest run -p theseus-lsp --run-ignored only --no-capture -E 'test(=live_ty)'
 //! ```
 //!
-//! Each server's command is its preset's (`servers.rs`) found on `PATH`, or
+//! Each server's command is its preset's (`live/servers.rs`) found on `PATH`, or
 //! the path in `THESEUS_LSP_<NAME>` (`THESEUS_LSP_TY`, `THESEUS_LSP_PYRIGHT`,
 //! `THESEUS_LSP_BASEDPYRIGHT`, `THESEUS_LSP_TSGO`,
 //! `THESEUS_LSP_TYPESCRIPT_LANGUAGE_SERVER`, `THESEUS_LSP_RUST_ANALYZER`).
@@ -24,10 +24,14 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
-use theseus_lsp::servers::{self, Preset};
 use theseus_lsp::spawn;
 use theseus_lsp::types::Location;
 use theseus_lsp::{locate, Client, Freshness};
+
+#[path = "live/servers.rs"]
+mod servers;
+
+use servers::Preset;
 
 /// What one fixture holds, and what to ask of it.
 struct Case {

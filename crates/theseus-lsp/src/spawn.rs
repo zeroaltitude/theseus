@@ -1,7 +1,5 @@
-//! A plain spawn, for tests and the probe only. The daemon never uses it: L2
-//! starts each server through `theseus_kernel::children::spawn`, so the
-//! daemon's registry knows the child and its sweep never reaps it as an
-//! orphan, and builds the [`Server`] itself.
+//! A plain spawn: the broker's (`theseus-lspd`), the tests' and the probe's.
+//! The daemon starts no language server.
 //!
 //! The server runs in a process group of its own, so a kill reaches what it
 //! starts (pyright's and typescript-language-server's node children). The
