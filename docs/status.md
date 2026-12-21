@@ -474,7 +474,10 @@ joined since, for install #10, after that. Theseus has been feature complete (v1
   implementations and the call hierarchy, a checked all-or-nothing rename, and each answer's server and freshness. Since build 267
   (issue 143, [language servers](design/language-servers.md)) a server is a service of the machine's that Theseus
   connects to and never starts, warm across every restart, and one server answers for other checkouts of its repository
-  where a file is the same ([how to run one](lsp-service.md)). Terminals
+  where a file is the same ([how to run one](lsp-service.md)). Since build 268 (issue 144) it answers for every git
+  checkout of its repository with no config, that checkout's changed files laid over it for the question, edits' errors
+  included; the served checkout's own results are shown; and a hub starts a server for any other workspace at its first
+  question and stops it when it idles. Terminals
   as tools: `term.open`, `term.send`, `term.read` and `term.close` (Item 109). `proc.run` takes up
   to 16 steps as one batch, judged as the strictest and run in turn to the first failure, and `fs.patch` recounts a
   hunk's header from its body (Item 175).

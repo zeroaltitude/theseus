@@ -1,0 +1,22 @@
+# The language-server hub (docs/lsp-service.md, issue 144): a server for a workspace no configured service covers,
+# started at its first question and stopped when it idles. A USER unit: ~/.config/systemd/user/theseus-lsp-hub.service,
+#   systemctl --user enable --now theseus-lsp-hub
+# Its servers are not in this unit: each is a transient unit of its own, theseus-lsp-hub-<language>-<hash>.service,
+# started with systemd-run with its language's memory limit, and the hub keeps their sum within its budget. It never
+# stops a configured service (theseus-lsp@<name>).
+[Unit]
+Description=The language-server hub, for workspaces no Theseus service covers
+Documentation=https://github.com/zeroaltitude/theseus/blob/main/docs/lsp-service.md
+
+[Service]
+ExecStart=%h/.local/lib/theseus-lsp/theseus-lspd --hub --config %h/.config/theseus-lsp/hub.toml
+Restart=on-failure
+RestartSec=2
+TimeoutStopSec=30
+UMask=0077
+NoNewPrivileges=yes
+MemoryMax=256M
+InaccessiblePaths=-%h/.ssh -%h/.gnupg -%h/.aws -%h/.config/gh -%h/.config/op -%h/.theseus -/etc/theseus
+
+[Install]
+WantedBy=default.target

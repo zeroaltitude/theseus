@@ -389,6 +389,11 @@ impl Tool for Symbols {
                         "no language server is connected yet: give a path in the project to search",
                     )?,
             };
+            // With no file of a checkout to lay over, the search is main's: what is laid over is put back first.
+            let _main = match &at {
+                Some(_) => None,
+                None => Some(board.hold(&live, &Default::default()).await?),
+            };
             let q = a.query.unwrap_or_default();
             let mut found = board
                 .call(&live, "workspace/symbol", live.client.workspace_symbols(&q))

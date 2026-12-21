@@ -1,0 +1,42 @@
+# The hub (theseus-lspd --hub, docs/lsp-service.md, issue 144): a language server for a workspace that no configured
+# service covers, started at the first question about it and stopped when it idles. Theseus asks it at [lsp] hub and
+# connects to the broker it answers with; Theseus starts nothing. ~/.config/theseus-lsp/hub.toml.
+socket = "$XDG_RUNTIME_DIR/theseus-lsp/hub.sock"
+serves = ["~/projects"]               # the folders whose workspaces it serves; keys, Theseus's state and system folders never
+memory_budget_mib = 8192              # the sum of its servers' limits; past it, the longest idle is stopped first
+idle_secs = 1800                      # a server no question reached for this long is stopped
+lspd = "~/.local/lib/theseus-lsp/theseus-lspd"   # the broker it starts for each workspace
+
+# rust-analyzer on code that is not reviewed main: build scripts and proc macros OFF (the hub refuses a file that
+# turns them on), and no check after a save. Answers about what a macro makes are then missing, not run.
+[languages.rust]
+command = ["~/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/rust-analyzer"]
+memory_max_mib = 6144
+ready = "status"
+start_timeout_secs = 120
+initialize_from = "rust-analyzer"
+
+[languages.rust.env]
+PATH = "$HOME/.cargo/bin:/usr/local/bin:/usr/bin:/bin"
+
+[languages.rust.settings.rust-analyzer]
+checkOnSave = false
+files.watcher = "server"
+cachePriming.enable = false
+cargo.buildScripts.enable = false
+cargo.targetDir = true
+procMacro.enable = false
+
+[languages.python]
+command = ["~/.local/bin/ty", "server"]
+memory_max_mib = 1024
+watch = ["py", "pyi"]
+
+[languages.typescript]
+command = ["~/.local/share/theseus-lsp/typescript/node_modules/.bin/tsc", "--lsp", "--stdio"]
+memory_max_mib = 1024
+languages = ["typescript", "typescriptreact", "javascript", "javascriptreact"]
+watch = ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs", "json"]
+
+[languages.typescript.env]
+PATH = "$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"

@@ -973,10 +973,14 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   `tests/hands.rs` (a real daemon `kill -9`'d mid-group).
 - **Language servers** (L2; issue 143, `docs/design/language-servers.md`): `lsp/` over theseus-lsp's client. Each is a
   service outside the daemon, behind `theseus-lspd`'s socket: `Board` starts, stops and caps none. `Board::serves` finds
-  the `[lsp.servers.<name>]` entry whose `root`, or one of whose `mirrors`, holds a file; `lsp/conn.rs` connects at the
-  first need, again once after a drop, and remembers a server that is not there until a restart; `lsp/mirror.rs` answers
-  a read-only question about another checkout from the served one, only for files that are byte for byte the same
-  (`Asked`, `View`): never send a mirror's path or text to a server. The tools (`lsp/tools.rs`) are async reads
+  the `[lsp.servers.<name>]` entry whose `root`, or one of whose `mirrors`, holds a file, or (issue 144) whose served
+  checkout's repository the file's git working tree is, or else the hub's (`lsp/hub.rs`, `[lsp] hub`); `lsp/conn.rs`
+  connects at the first need, again once after a drop, and remembers a server that is not there until a restart;
+  `lsp/mirror.rs` answers a read-only question about another checkout at that checkout's paths (`Asked`, `View`), with
+  its changed files laid over the server for the question (`lsp/overlay.rs`: one set at a time per connection, behind
+  its gate; a question holds the gate until its answer is made, and anything that asks a server outside an `Asked` must
+  take it too, `Board::hold`). Never send a checkout's path to a server, nor a build script's, manifest's or proc-macro
+  crate's text; put a document back with `Client::release`, never a bare close (rust-analyzer drops a closed file). The tools (`lsp/tools.rs`) are async reads
   addressed by path, 1-based line, and symbol text; the rename is two calls (`lsp/rename.rs`, as the stack tools:
   `lsp.rename.plan` keeps the edit by digest, `lsp.rename` writes exactly it, its files the plan's resources). Every
   file a server names is read under the session's own rule (`lsp/readable.rs`). An edit's late errors ride on the

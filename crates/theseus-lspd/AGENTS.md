@@ -11,7 +11,10 @@ and never runs it. Why: `docs/design/language-servers.md`. How it is run: `docs/
   server's own questions, what a leaving client leaves.
 - `src/lib.rs`: the server started, the handshake, the socket, the loop, the stop; `status`, the `--status` client.
 - `src/watch.rs`: the root's files, for a server that does not watch them itself.
-- `src/main.rs`: `--config FILE [--check | --status]`, `--version`.
+- `src/hub.rs`: `--hub` (issue 144): a broker started per (language, workspace root) at a client's ask, under the
+  folders its own file serves, within a memory budget, stopped when it idles; as transient units (`systemd-run --user`)
+  or its own children (`launch = "direct"`, for tests). Its rust-analyzer must say build scripts and macros off.
+- `src/main.rs`: `[--hub] --config FILE [--check | --status]`, `--version`.
 
 ## Invariants
 
@@ -30,7 +33,8 @@ and never runs it. Why: `docs/design/language-servers.md`. How it is run: `docs/
 ## Tests
 
 `tests/broker.rs`: the broker in this process before theseus-lsp's fake, raw messages on a real socket. `tests/deploy.rs`:
-the example configs and the served-checkout script. End to end, with the real binaries and a real daemon:
+the example configs (the hub's in `deploy/lsp/hub/`) and the served-checkout script. `src/hub.rs`'s own tests: the folders
+it serves and refuses, and its refusal of a rust-analyzer that would build. End to end, with the real binaries and a real daemon:
 `crates/theseusd/tests/lsp.rs`.
 
 ## Traps

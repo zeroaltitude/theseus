@@ -22,12 +22,15 @@ loginctl enable-linger "$USER"      # so user services start at boot, with nobod
 
 **The broker lives there, and not beside `theseusd`,** because an install of Theseus replaces that folder, and replacing
 the broker means restarting the services and losing their warmth. Copy it again only when the broker itself changed: it
-has a version of its own, now **1.0.0**. Compare `theseus-lspd --version` of a new build with the `version` a running one
+has a version of its own, now **1.1.0** (1.1.0 adds the hub, below; a broker's own behaviour is as in 1.0.0, so a running
+1.0.0 service may stay as it is). Compare `theseus-lspd --version` of a new build with the `version` a running one
 gives (below); if they are the same, leave it.
 
 ## The served checkout
 
-A server answers for the checkout it was started on, and for others of the same repository where a file is the same. So
+A server answers for the checkout it was started on, and for every other checkout of the same repository: a lane, a
+worktree, a self build's tree. Theseus knows them by git (a working tree that holds the served checkout's first commit),
+with no config, and lays each one's changed files over the server for its question (`design/language-servers.md`). So
 give it a checkout nobody edits, kept at main:
 
 ```bash
@@ -73,8 +76,10 @@ enabled = true
 extensions = ["rs"]
 root = "~/.local/share/theseus-lsp/served/theseus"
 connect = "/run/user/1000/theseus-lsp/rust-theseus.sock"
-mirrors = ["~/.theseus/self/trees/*", "~/projects/theseus"]   # other checkouts of the same repository
 ```
+
+Every git checkout of the same repository is then served too, its edits included. `mirrors = [...]` still names more
+folders by hand (a copy that is no git checkout is answered only where a file is the same as main).
 
 Install the build that knows `root`, `connect` and `mirrors` first: an older one refuses the file. The keys that told
 Theseus how to run a server itself (`command`, `start_on_edit`, `max_servers`, ...) are read, named in a warning, and
@@ -92,8 +97,43 @@ journalctl --user -u theseus-lsp@rust-theseus -n 50   # the broker's and the ser
 - **Absent**: Theseus asked, and nothing answered. It does not ask again until it restarts. Start the service, then
   restart Theseus.
 - **Still loading**: it answers, and its answers say that they may be partial.
-- **"is not the same file as in ..."**: the file differs from the served one. If it is main's, the served checkout is
-  behind: `systemctl --user start theseus-lsp-served@theseus`.
+- **"is not the same file as in ..."**: the file differs from the served one in a folder that is no git checkout of it, or
+  in a checkout too far from main (over 200 changed files) to lay over. If it is main's, the served checkout is behind:
+  `systemctl --user start theseus-lsp-served@theseus`.
+- **"is changed in this checkout and is a build script"** (or a manifest, or a proc-macro crate's file): a server is never
+  given such a file, since it builds only main. Its answers about the rest of the checkout say which files they could not
+  cover.
+
+## Every other workspace: the hub
+
+A workspace no service covers (`~/projects/game`, say) gets a server at its first code question from the hub, which starts
+a broker for it and stops it when it idles. Theseus starts nothing; it asks the hub.
+
+```bash
+cp deploy/lsp/hub/hub.toml ~/.config/theseus-lsp/hub.toml      # which folders, the budget, the idle time, each language
+cp deploy/lsp/theseus-lsp-hub.service ~/.config/systemd/user/
+~/.local/lib/theseus-lsp/theseus-lspd --hub --config ~/.config/theseus-lsp/hub.toml --check
+systemctl --user daemon-reload
+systemctl --user enable --now theseus-lsp-hub
+```
+
+and in Theseus's config, then restart it:
+
+```toml
+[lsp]
+hub = "/run/user/1000/theseus-lsp/hub.sock"
+```
+
+- **What it serves**: a workspace under one of `serves`, never one under the keys, Theseus's state or a system folder. The
+  workspace is found from the file as its build tool finds it (the outermost `Cargo.toml` with `[workspace]`, the nearest
+  `pyproject.toml`, `tsconfig.json` or `package.json`).
+- **What runs**: its rust-analyzer runs no build script and no proc macro (the hub refuses a file that does not say so),
+  since these workspaces are not reviewed code. Each server is a unit of its own, `theseus-lsp-hub-<language>-<hash>`, with
+  its language's `memory_max_mib`; their sum stays within `memory_budget_mib` (the longest idle is stopped to make room); one
+  no question reached for `idle_secs` is stopped.
+- **See it**: `theseus-lspd --hub --config ~/.config/theseus-lsp/hub.toml --status` (its servers, when each was last used);
+  `systemctl --user list-units 'theseus-lsp-hub-*'`; `theseus health | grep lsp:` (the hub, and each server it was asked for).
+- **"not a folder this hub serves"**: said once, and kept until Theseus restarts.
 
 ## Memory
 
@@ -116,6 +156,10 @@ ends it before it is ready, every time.** The example is for a machine of 24 GB 
 `MemoryMax=12G` (`systemctl --user edit theseus-lsp@rust-theseus`) held every use measured with warming off, and warming
 on (`cachePriming.enable = true`) wants 16G. A first question can pass Theseus's 30 seconds on a server that was not warmed: it is answered when asked
 again.
+
+**Laying a checkout over the server costs memory too.** Each change of what is laid over is one re-analysis (13 s for a
+theseus-core file on the 10-core machine); in the measurement rust-analyzer went from 5.5 GB to 11.6 GB over 16 changes.
+With 8G the service then ends and starts again more often; 12G holds more of a day's use.
 
 ## Stop, change, remove
 

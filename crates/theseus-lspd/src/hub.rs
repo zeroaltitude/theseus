@@ -67,6 +67,9 @@ fn look_default() -> u64 {
 struct LangFile {
     command: Vec<String>,
     memory_max_mib: u64,
+    /// The LSP language ids it serves; the language's name by default.
+    #[serde(default)]
+    languages: Vec<String>,
     #[serde(default)]
     ready: Option<String>,
     #[serde(default)]
@@ -95,6 +98,7 @@ pub enum Launch {
 pub struct Lang {
     pub command: Vec<String>,
     pub memory_max_mib: u64,
+    languages: Vec<String>,
     ready: Option<String>,
     initialize_from: Option<String>,
     watch: Vec<String>,
@@ -194,6 +198,10 @@ impl HubConfig {
                 Lang {
                     command,
                     memory_max_mib: l.memory_max_mib,
+                    languages: match l.languages.is_empty() {
+                        true => vec![name.clone()],
+                        false => l.languages,
+                    },
                     ready: l.ready,
                     initialize_from: l.initialize_from,
                     watch: l.watch,
@@ -203,10 +211,11 @@ impl HubConfig {
                 },
             );
         }
+        // rust-analyzer's own default runs both: each must be said false.
         let rust_unsafe = languages.values().any(|l| {
             l.command.iter().any(|c| c.contains("rust-analyzer"))
-                && (on(&l.settings, &["rust-analyzer", "cargo", "buildScripts", "enable"])
-                    || on(&l.settings, &["rust-analyzer", "procMacro", "enable"]))
+                && (setting(&l.settings, &["rust-analyzer", "cargo", "buildScripts", "enable"]) != Some(false)
+                    || setting(&l.settings, &["rust-analyzer", "procMacro", "enable"]) != Some(false))
         });
         if rust_unsafe {
             bail!(
@@ -275,7 +284,8 @@ impl HubConfig {
         t.insert("command".into(), toml::Value::from(lang.command.clone()));
         t.insert("root".into(), toml::Value::from(root.display().to_string()));
         t.insert("socket".into(), toml::Value::from(socket.display().to_string()));
-        t.insert("languages".into(), toml::Value::from(vec![language.to_string()]));
+        let _ = language;
+        t.insert("languages".into(), toml::Value::from(lang.languages.clone()));
         if let Some(r) = &lang.ready {
             t.insert("ready".into(), toml::Value::from(r.clone()));
         }
@@ -299,22 +309,14 @@ impl HubConfig {
     }
 }
 
-/// Whether the dotted key `path` is `true` in `t` (a dotted key in the file, or nested tables).
-fn on(t: &toml::Table, path: &[&str]) -> bool {
-    let mut v: Option<&toml::Value> = None;
-    let mut table = Some(t);
-    for (i, k) in path.iter().enumerate() {
-        // A key may be written dotted (`cargo.buildScripts.enable = true`) or nested: try the rest joined, then one part.
-        if let Some(tb) = table {
-            let joined = path[i..].join(".");
-            if let Some(x) = tb.get(&joined) {
-                return x.as_bool() == Some(true);
-            }
-            v = tb.get(*k);
-        }
-        table = v.and_then(toml::Value::as_table);
+/// The boolean at the key `path` of `t`, nested as TOML reads a dotted key; none when it is not there or not a boolean.
+fn setting(t: &toml::Table, path: &[&str]) -> Option<bool> {
+    let (last, tables) = path.split_last()?;
+    let mut table = t;
+    for k in tables {
+        table = table.get(*k)?.as_table()?;
     }
-    v.and_then(toml::Value::as_bool) == Some(true)
+    table.get(*last)?.as_bool()
 }
 
 /// One broker the hub started.
@@ -469,6 +471,7 @@ impl Hub {
                         "--property=NoNewPrivileges=yes",
                         "--property=UMask=0077",
                         "--property=KillMode=control-group",
+                        "--property=PrivateUsers=yes",
                     ])
                     .arg(format!("--property=InaccessiblePaths={}", hidden(&self.cfg).join(" ")))
                     .arg(&lspd)
@@ -697,16 +700,27 @@ mod tests {
         let mut c2 = home_cfg.clone();
         c2.serves = vec![d.join("home")];
         assert!(c2.refuses("rust", &d.join("home/.theseus/x")).unwrap().contains("never serves"));
-        // A rust-analyzer with build scripts or macros on is refused at load.
-        let file = d.join("bad.toml");
-        std::fs::write(
-            &file,
-            "serves = [\"/x\"]\nmemory_budget_mib = 100\n[languages.rust]\ncommand = [\"/b/rust-analyzer\"]\n\
-             memory_max_mib = 50\n[languages.rust.settings.rust-analyzer]\ncargo.buildScripts.enable = true\n",
-        )
-        .unwrap();
-        let err = HubConfig::load(&file, &|k| (k == "HOME").then(|| "/h".into())).unwrap_err();
-        assert!(format!("{err:#}").contains("buildScripts.enable and procMacro.enable false"), "{err:#}");
+        // A rust-analyzer with build scripts or macros on, or not said off (its own default is on), is refused at load.
+        for settings in [
+            "cargo.buildScripts.enable = true\nprocMacro.enable = false\n",
+            "cargo.buildScripts.enable = false\n",
+            "",
+        ] {
+            let file = d.join("bad.toml");
+            std::fs::write(
+                &file,
+                format!(
+                    "serves = [\"/x\"]\nmemory_budget_mib = 100\n[languages.rust]\ncommand = [\"/b/rust-analyzer\"]\n\
+                     memory_max_mib = 50\n[languages.rust.settings.rust-analyzer]\n{settings}"
+                ),
+            )
+            .unwrap();
+            let err = HubConfig::load(&file, &|k| (k == "HOME").then(|| "/h".into())).unwrap_err();
+            assert!(
+                format!("{err:#}").contains("buildScripts.enable and procMacro.enable false"),
+                "{settings}: {err:#}"
+            );
+        }
         // The broker file carries the language's settings, root and socket, and nothing else.
         let t = c.broker_file(&c.languages["rust"], "rust", &d.join("projects/game"), &d.join("s.sock"));
         let parsed: toml::Table = toml::from_str(&t).unwrap();

@@ -391,6 +391,29 @@ mod tests {
         walk: 100_000,
     };
 
+    /// The cost of listing a real checkout, for the design note: `THESEUS_WORKTREE_BENCH=<dir> ... -- --ignored`.
+    #[test]
+    #[ignore = "a measurement on a real checkout, run by hand"]
+    fn listing_a_real_checkout_takes_milliseconds() {
+        let Some(dir) = std::env::var_os("THESEUS_WORKTREE_BENCH") else {
+            return;
+        };
+        let wd = PathBuf::from(dir);
+        let rs = |p: &str| p.ends_with(".rs") || p.ends_with("Cargo.toml");
+        let mut h = Hashes::default();
+        let t = Instant::now();
+        let first = first_commit(&wd, 2_000_000);
+        println!("first commit {first:?} in {:?}", t.elapsed());
+        let t = Instant::now();
+        assert!(holds(&wd, first.unwrap()));
+        println!("holds in {:?}", t.elapsed());
+        for round in 0..3 {
+            let t = Instant::now();
+            let ids = ids(&wd, &rs, Limits { scan: Duration::from_secs(10), walk: 1_000_000 }, &mut h).unwrap();
+            println!("round {round}: {} files in {:?}, {} hashed so far, cut {:?}", ids.of.len(), t.elapsed(), h.len(), ids.cut);
+        }
+    }
+
     /// Two checkouts of one repository: a worktree shares the store, a clone copies it, and both hold the first
     /// commit; an unrelated repository does not. Their files differ exactly where they were changed, added, removed.
     #[test]
