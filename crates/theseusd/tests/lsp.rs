@@ -334,7 +334,11 @@ fn git(dir: &Path, args: &[&str]) {
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .output()
         .unwrap();
-    assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
 }
 
 /// A daemon on the template, its model the stand-in at `base`, with `lsp` as its `[lsp]` table and `projects` as its
@@ -351,7 +355,9 @@ fn daemon_with(dir: &Path, base: &str, projects: &Path, lsp: &str) -> Served {
         |t| {
             table(t, "model").insert("api_base".into(), base.into());
             for (_, p) in table(t, "providers").iter_mut() {
-                p.as_table_mut().unwrap().insert("api_base".into(), base.into());
+                p.as_table_mut()
+                    .unwrap()
+                    .insert("api_base".into(), base.into());
             }
             for (_, v) in table(t, "secrets").iter_mut() {
                 *v = format!("file:{}", key.display()).into();
@@ -363,7 +369,9 @@ fn daemon_with(dir: &Path, base: &str, projects: &Path, lsp: &str) -> Served {
         },
     );
     until(&s, "the model's key", |h| {
-        h["secrets"]["state"].as_str().is_some_and(|x| x != "resolving")
+        h["secrets"]["state"]
+            .as_str()
+            .is_some_and(|x| x != "resolving")
     });
     s
 }
@@ -404,7 +412,17 @@ fn every_checkout_of_a_served_repository_is_answered_with_its_own_files() {
     git(&served, &["add", "."]);
     git(&served, &["commit", "-q", "-m", "first"]);
     for name in ["lane", "other"] {
-        git(&served, &["worktree", "add", "-q", w.join(name).to_str().unwrap(), "-b", name]);
+        git(
+            &served,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                w.join(name).to_str().unwrap(),
+                "-b",
+                name,
+            ],
+        );
     }
     std::fs::write(w.join("lane/b.fake"), "use total here, and total there\n").unwrap();
     std::fs::write(w.join("lane/c.fake"), "total in lane\n").unwrap();
@@ -435,9 +453,19 @@ fn every_checkout_of_a_served_repository_is_answered_with_its_own_files() {
         std::thread::sleep(Duration::from_millis(5));
     }
     let (lane, other) = (w.join("lane"), w.join("other"));
-    let (l2, o2, s2, edited) = (lane.clone(), other.clone(), served.clone(), lane.join("a.fake"));
+    let (l2, o2, s2, edited) = (
+        lane.clone(),
+        other.clone(),
+        served.clone(),
+        lane.join("a.fake"),
+    );
     let model = FakeModel::start(move |prompt| {
-        let at = |p: &Path| vec![("lsp_references", json!({"path": p.join("a.fake"), "line": 1, "symbol": "total"}))];
+        let at = |p: &Path| {
+            vec![(
+                "lsp_references",
+                json!({"path": p.join("a.fake"), "line": 1, "symbol": "total"}),
+            )]
+        };
         if prompt.contains("uses in the lane") {
             at(&l2)
         } else if prompt.contains("uses in the other") {
@@ -463,7 +491,10 @@ fn every_checkout_of_a_served_repository_is_answered_with_its_own_files() {
     for want in ["lane/b.fake", "lane/c.fake", "laid over it"] {
         assert!(got.contains(want), "{want}: {got}");
     }
-    assert!(!got.contains("d.fake") && !got.contains("/served/"), "{got}");
+    assert!(
+        !got.contains("d.fake") && !got.contains("/served/"),
+        "{got}"
+    );
     let got = ask_with(&s, &model, "the uses in the other");
     assert!(got.contains("other/d.fake"), "{got}");
     assert!(!got.contains("c.fake") && !got.contains("/lane/"), "{got}");
@@ -479,7 +510,10 @@ fn every_checkout_of_a_served_repository_is_answered_with_its_own_files() {
     );
     assert!(!got.contains("no error reports"), "{got}");
     // Nothing of a lane was written in the served checkout.
-    assert_eq!(std::fs::read_to_string(served.join("b.fake")).unwrap(), "use total here\n");
+    assert_eq!(
+        std::fs::read_to_string(served.join("b.fake")).unwrap(),
+        "use total here\n"
+    );
     assert!(!served.join("c.fake").exists());
 }
 
@@ -536,23 +570,40 @@ fn the_hub_starts_a_server_for_a_workspace_and_stops_it_when_it_idles() {
         assert!(out.status.success(), "{out:?}");
         serde_json::from_slice(&out.stdout).unwrap()
     };
-    assert_eq!(hub_status()["brokers"], json!([]), "nothing started before a question");
+    assert_eq!(
+        hub_status()["brokers"],
+        json!([]),
+        "nothing started before a question"
+    );
     let (a, o) = (game.join("src/a.rs"), out.join("src/o.rs"));
     let model = FakeModel::start(move |prompt| {
         if prompt.contains("where is total in the game") {
-            vec![("lsp_definition", json!({"path": a, "line": 2, "symbol": "total"}))]
+            vec![(
+                "lsp_definition",
+                json!({"path": a, "line": 2, "symbol": "total"}),
+            )]
         } else if prompt.contains("where is total elsewhere") {
-            vec![("lsp_definition", json!({"path": o, "line": 1, "symbol": "total"}))]
+            vec![(
+                "lsp_definition",
+                json!({"path": o, "line": 1, "symbol": "total"}),
+            )]
         } else {
             vec![]
         }
     });
-    let lsp = format!("enabled = true\nhub = {:?}\n", hub_socket.display().to_string());
+    let lsp = format!(
+        "enabled = true\nhub = {:?}\n",
+        hub_socket.display().to_string()
+    );
     let s = daemon_with(&base, &model.base, &base, &lsp);
     let h = s.call("health", Value::Null).unwrap();
     assert!(h["lsp"].to_string().contains("\"hub\""), "{}", h["lsp"]);
     let got = ask_with(&s, &model, "where is total in the game");
-    assert!(got.contains("a.rs:1:5") && got.contains("def total"), "{got}\n{}", s.log());
+    assert!(
+        got.contains("a.rs:1:5") && got.contains("def total"),
+        "{got}\n{}",
+        s.log()
+    );
     let st = hub_status();
     let brokers = st["brokers"].as_array().unwrap().clone();
     assert_eq!(brokers.len(), 1, "{st}");
@@ -560,10 +611,15 @@ fn the_hub_starts_a_server_for_a_workspace_and_stops_it_when_it_idles() {
     let pid = brokers[0]["socket"].clone();
     let h = s.call("health", Value::Null).unwrap();
     let servers = h["lsp"].to_string();
-    assert!(servers.contains(&format!("hub:rust:{}", game.display())) && servers.contains("reachable"), "{servers}");
+    assert!(
+        servers.contains(&format!("hub:rust:{}", game.display())) && servers.contains("reachable"),
+        "{servers}"
+    );
     // None of it is the daemon's: the hub started the broker, and the broker the server.
     assert!(
-        common::descendants(s.daemon.id()).iter().all(|(_, cmd)| !cmd.contains("theseus-lsp")),
+        common::descendants(s.daemon.id())
+            .iter()
+            .all(|(_, cmd)| !cmd.contains("theseus-lsp")),
         "the daemon started no server"
     );
     // Idle past the limit: stopped by the hub. The next question starts it again.
@@ -573,13 +629,20 @@ fn the_hub_starts_a_server_for_a_workspace_and_stops_it_when_it_idles() {
         std::thread::sleep(Duration::from_millis(100));
     }
     let got = ask_with(&s, &model, "where is total in the game");
-    assert!(got.contains("def total"), "started again: {got}\n{}", s.log());
+    assert!(
+        got.contains("def total"),
+        "started again: {got}\n{}",
+        s.log()
+    );
     assert_eq!(hub_status()["brokers"][0]["socket"], pid);
     // A folder the hub does not serve: refused, and remembered.
     let got = ask_with(&s, &model, "where is total elsewhere");
     assert!(got.contains("not a folder this hub serves"), "{got}");
     let again = ask_with(&s, &model, "where is total elsewhere");
-    assert!(again.contains("does not ask the hub for it again"), "{again}");
+    assert!(
+        again.contains("does not ask the hub for it again"),
+        "{again}"
+    );
     assert_eq!(hub_status()["brokers"].as_array().unwrap().len(), 1);
     // The hub's own stop takes its brokers with it.
     drop(s);

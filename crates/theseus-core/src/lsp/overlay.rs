@@ -161,6 +161,14 @@ pub(super) struct Served {
     pub(super) first: Option<Commit>,
 }
 
+/// The served part `prefix` of the working tree `wt`: `wt` itself for an empty one (a join would add a `/`).
+pub(super) fn part(wt: &Path, prefix: &Path) -> PathBuf {
+    match prefix.as_os_str().is_empty() {
+        true => wt.to_path_buf(),
+        false => wt.join(prefix),
+    }
+}
+
 /// A file whose change changes how the server reads the project: never laid over.
 fn manifest(rel: &str) -> bool {
     let name = rel.rsplit('/').next().unwrap_or(rel);
@@ -191,7 +199,12 @@ fn read_by(entry: &Entry, rel: &str) -> bool {
 }
 
 /// Why a changed file `rel` is not laid over, or none when it is.
-fn not_laid_why(entry: &Entry, rel: &str, change: Change, in_macro: &dyn Fn(&str) -> bool) -> Option<&'static str> {
+fn not_laid_why(
+    entry: &Entry,
+    rel: &str,
+    change: Change,
+    in_macro: &dyn Fn(&str) -> bool,
+) -> Option<&'static str> {
     if manifest(rel) {
         return Some("a manifest");
     }
@@ -220,7 +233,10 @@ pub(super) fn new_target(rel: &str) -> bool {
     let in_src = parts.contains(&"src");
     (n >= 2 && parts[n - 2] == "src" && matches!(parts[n - 1], "main.rs" | "lib.rs"))
         || parts.windows(2).any(|w| w == ["src", "bin"])
-        || (!in_src && parts.iter().any(|p| matches!(*p, "examples" | "tests" | "benches")))
+        || (!in_src
+            && parts
+                .iter()
+                .any(|p| matches!(*p, "examples" | "tests" | "benches")))
 }
 
 /// The proc-macro crates of the served working tree: the directory (with its `/`, empty for the root) of each
@@ -251,7 +267,10 @@ impl Board {
         }
         let root = theseus_tools::paths::canonical_best_effort(&entry.root);
         let found = worktree::checkout_of(&root).map(|wt| Served {
-            prefix: root.strip_prefix(&wt).map(Path::to_path_buf).unwrap_or_default(),
+            prefix: root
+                .strip_prefix(&wt)
+                .map(Path::to_path_buf)
+                .unwrap_or_default(),
             first: worktree::first_commit(&wt, HISTORY),
             wt,
         });
@@ -283,7 +302,12 @@ impl Board {
 
     /// What a question about the checkout whose working tree is `here_wt` lays over `entry`'s server, which serves
     /// `served`. Blocking: two working trees read (milliseconds, by git's stat shortcut).
-    pub(super) fn plan(&self, entry: &Entry, served: &Served, here_wt: &Path) -> Result<Plan, String> {
+    pub(super) fn plan(
+        &self,
+        entry: &Entry,
+        served: &Served,
+        here_wt: &Path,
+    ) -> Result<Plan, String> {
         let prefix = served.prefix.clone();
         let keep = |rel: &str| {
             (prefix.as_os_str().is_empty() || Path::new(rel).starts_with(&prefix))
@@ -305,7 +329,11 @@ impl Board {
             cut: base.cut.or(mine.cut),
             ..Default::default()
         };
-        let cargo: Vec<&String> = base.of.keys().filter(|r| r.ends_with("Cargo.toml")).collect();
+        let cargo: Vec<&String> = base
+            .of
+            .keys()
+            .filter(|r| r.ends_with("Cargo.toml"))
+            .collect();
         let macros = proc_macro_dirs(&served.wt, &cargo);
         let in_macro = |rel: &str| macros.iter().any(|d| rel.starts_with(d.as_str()));
         let mut bytes = 0u64;
@@ -316,7 +344,10 @@ impl Board {
                 continue;
             }
             let lay = match (change, mine.of.get(rel)) {
-                (Change::Deleted, _) => Lay { from: None, id: None },
+                (Change::Deleted, _) => Lay {
+                    from: None,
+                    id: None,
+                },
                 (_, Some(Id::File(id))) => {
                     bytes += std::fs::metadata(here_wt.join(rel)).map_or(0, |m| m.len());
                     Lay {
@@ -325,7 +356,8 @@ impl Board {
                     }
                 }
                 _ => {
-                    plan.not_laid.insert(rel.clone(), "not readable here, or a link");
+                    plan.not_laid
+                        .insert(rel.clone(), "not readable here, or a link");
                     continue;
                 }
             };
@@ -340,9 +372,16 @@ impl Board {
 
     /// The gate of `live`'s server, read, with `plan`'s set laid over it: as it is when that is what is laid over,
     /// else changed to it first (the files that leave the set put back, the new ones laid over), then read.
-    pub(super) async fn hold(&self, live: &Arc<Live>, plan: &BTreeMap<PathBuf, Lay>) -> Result<Held, String> {
+    pub(super) async fn hold(
+        &self,
+        live: &Arc<Live>,
+        plan: &BTreeMap<PathBuf, Lay>,
+    ) -> Result<Held, String> {
         let want = Laid {
-            of: plan.iter().map(|(p, l)| (p.clone(), l.id.clone())).collect(),
+            of: plan
+                .iter()
+                .map(|(p, l)| (p.clone(), l.id.clone()))
+                .collect(),
         };
         let r = live.gate.clone().read_owned().await;
         if *r == want {
@@ -360,17 +399,25 @@ impl Board {
     /// nor change it (the pointers on a grep's or a read's results).
     pub(super) fn hold_now(&self, live: &Arc<Live>, plan: &BTreeMap<PathBuf, Lay>) -> Option<Held> {
         let r = live.gate.clone().try_read_owned().ok()?;
-        let same = r.of.len() == plan.len()
-            && plan.iter().all(|(p, l)| r.of.get(p) == Some(&l.id));
+        let same = r.of.len() == plan.len() && plan.iter().all(|(p, l)| r.of.get(p) == Some(&l.id));
         same.then_some(r)
     }
 }
 
 /// Change what is laid over `live`'s server from `now` to `plan`'s set, under the gate held for writing. A file whose
 /// text changed since its plan fails the question ("ask again"), with what was laid over recorded as it is.
-async fn lay_over(live: &Arc<Live>, now: &mut Laid, plan: &BTreeMap<PathBuf, Lay>) -> Result<(), String> {
+async fn lay_over(
+    live: &Arc<Live>,
+    now: &mut Laid,
+    plan: &BTreeMap<PathBuf, Lay>,
+) -> Result<(), String> {
     let c = &live.client;
-    let gone: Vec<PathBuf> = now.of.keys().filter(|p| !plan.contains_key(*p)).cloned().collect();
+    let gone: Vec<PathBuf> = now
+        .of
+        .keys()
+        .filter(|p| !plan.contains_key(*p))
+        .cloned()
+        .collect();
     for p in gone {
         // Recorded as put back only once it is.
         c.release(&p).await.map_err(|e| e.to_string())?;
@@ -403,7 +450,10 @@ async fn lay_over(live: &Arc<Live>, now: &mut Laid, plan: &BTreeMap<PathBuf, Lay
     }
     match moved {
         None => Ok(()),
-        Some(f) => Err(format!("{} changed while it was being given to the server: ask again", f.display())),
+        Some(f) => Err(format!(
+            "{} changed while it was being given to the server: ask again",
+            f.display()
+        )),
     }
 }
 

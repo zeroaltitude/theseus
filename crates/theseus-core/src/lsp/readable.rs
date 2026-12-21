@@ -229,7 +229,8 @@ mod tests {
             all_left_out("rust-x", 7, ("implementation", "implementations"), "of `Timeline`"),
             "rust-x finds 7 implementations of `Timeline`, all in places this session may not read, so none is shown."
         );
-        assert!(all_left_out("rust-x", 1, ("call", "calls"), "into `f`").contains("finds 1 call into `f`, in a place"));
+        assert!(all_left_out("rust-x", 1, ("call", "calls"), "into `f`")
+            .contains("finds 1 call into `f`, in a place"));
         assert_eq!(
             left_out(2),
             "2 results in places this session may not read are left out."

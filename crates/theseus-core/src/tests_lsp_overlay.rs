@@ -62,7 +62,10 @@ fn repos(w: &Path) {
     git(&served, &["commit", "-q", "-m", "first"]);
     for name in ["lane", "other"] {
         let to = w.join(name);
-        git(&served, &["worktree", "add", "-q", to.to_str().unwrap(), "-b", name]);
+        git(
+            &served,
+            &["worktree", "add", "-q", to.to_str().unwrap(), "-b", name],
+        );
     }
     let lane = w.join("lane");
     std::fs::write(lane.join("b.fake"), "use total here, and total there\n").unwrap();
@@ -169,7 +172,10 @@ async fn a_lane_is_known_by_git_and_its_questions_see_its_own_files_alone() {
     // And the first lane again: the same answer as before.
     let (text4, _) = refs(&r, lane.join("a.fake")).await;
     let again = places(&text4, &lane);
-    assert_eq!(again.iter().filter(|p| p.starts_with("b.fake")).count(), b_in_lane);
+    assert_eq!(
+        again.iter().filter(|p| p.starts_with("b.fake")).count(),
+        b_in_lane
+    );
     assert_eq!(again, got, "{text4}");
 }
 
@@ -202,7 +208,10 @@ async fn an_edit_in_a_lane_gets_its_errors_from_its_own_text() {
         diagnostics: Diagnostics::Pull,
         ..Default::default()
     };
-    let r = laid(edit("e1", path, "let x = total", "let x = total\nERROR now"), fake);
+    let r = laid(
+        edit("e1", path, "let x = total", "let x = total\nERROR now"),
+        fake,
+    );
     let file = r.work.join(path);
     std::fs::write(&file, "def total\nlet x = total\n").unwrap();
     let sid = session(&r.core, None);
@@ -210,7 +219,10 @@ async fn an_edit_in_a_lane_gets_its_errors_from_its_own_text() {
     let (text, meta) = result_of(&r.core, &sid, "e1");
     assert!(text.contains("Errors after this edit:"), "{text}");
     assert!(text.contains("planted error"), "{text}");
-    assert!(text.contains(&format!("{}", file.display())) || text.contains("a.fake"), "{text}");
+    assert!(
+        text.contains(&format!("{}", file.display())) || text.contains("a.fake"),
+        "{text}"
+    );
     assert!(!text.contains("no error reports"), "{text}");
     assert!(meta.get("lsp").is_some(), "{meta}");
 }

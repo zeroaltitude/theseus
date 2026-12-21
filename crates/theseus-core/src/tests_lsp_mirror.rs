@@ -330,8 +330,10 @@ async fn a_mirror_that_is_no_checkout_has_main_s_diagnostics_and_no_renames() {
         .await
         .unwrap();
     assert!(
-        d.contains(&format!("{}: no diagnostics", mine.join("a.fake").display()))
-            && d.contains("where this file is the same"),
+        d.contains(&format!(
+            "{}: no diagnostics",
+            mine.join("a.fake").display()
+        )) && d.contains("where this file is the same"),
         "{d}"
     );
     let c = mine.join("c.fake");
@@ -358,7 +360,8 @@ async fn a_mirror_that_is_no_checkout_has_main_s_diagnostics_and_no_renames() {
         turn(&r.core, &sid, "edit").await;
         let (text, meta) = result_of(&r.core, &sid, id);
         assert_eq!(
-            text.contains("[no error reports for this file:") && text.contains("is not the same file as in"),
+            text.contains("[no error reports for this file:")
+                && text.contains("is not the same file as in"),
             told,
             "{id}: {text}"
         );

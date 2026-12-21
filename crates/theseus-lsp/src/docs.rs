@@ -406,12 +406,7 @@ impl Client {
         let _sync = self.shared().sync.lock().await;
         let path = self.abs(path);
         let uri = self.uri(&path)?;
-        let held = self
-            .shared()
-            .lock()
-            .docs
-            .get(&uri)
-            .is_some_and(|d| d.held);
+        let held = self.shared().lock().docs.get(&uri).is_some_and(|d| d.held);
         if !held {
             return Ok(());
         }

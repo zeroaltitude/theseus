@@ -51,11 +51,19 @@ async fn hub_of(file: PathBuf, what: Do) -> Result<()> {
             println!(
                 "hub at {}: serves {}; budget {} MiB, idle {} s; {} ({})",
                 cfg.socket.display(),
-                cfg.serves.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join(", "),
+                cfg.serves
+                    .iter()
+                    .map(|p| p.display().to_string())
+                    .collect::<Vec<_>>()
+                    .join(", "),
                 cfg.memory_budget_mib,
                 cfg.idle.as_secs(),
                 cfg.languages.keys().cloned().collect::<Vec<_>>().join(", "),
-                if cfg.launch == theseus_lspd::hub::Launch::Systemd { "systemd-run --user" } else { "its own children" }
+                if cfg.launch == theseus_lspd::hub::Launch::Systemd {
+                    "systemd-run --user"
+                } else {
+                    "its own children"
+                }
             );
             Ok(())
         }

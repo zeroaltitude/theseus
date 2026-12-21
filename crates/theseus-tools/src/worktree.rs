@@ -372,14 +372,25 @@ mod tests {
 
     fn git(dir: &Path, args: &[&str]) {
         let st = Command::new("git")
-            .args(["-c", "user.name=t", "-c", "user.email=t@example.test", "-c", "commit.gpgsign=false"])
+            .args([
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.test",
+                "-c",
+                "commit.gpgsign=false",
+            ])
             .args(args)
             .current_dir(dir)
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .env("HOME", dir)
             .output()
             .unwrap();
-        assert!(st.status.success(), "{args:?}: {}", String::from_utf8_lossy(&st.stderr));
+        assert!(
+            st.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&st.stderr)
+        );
     }
 
     fn have_git() -> bool {
@@ -409,8 +420,23 @@ mod tests {
         println!("holds in {:?}", t.elapsed());
         for round in 0..3 {
             let t = Instant::now();
-            let ids = ids(&wd, &rs, Limits { scan: Duration::from_secs(10), walk: 1_000_000 }, &mut h).unwrap();
-            println!("round {round}: {} files in {:?}, {} hashed so far, cut {:?}", ids.of.len(), t.elapsed(), h.len(), ids.cut);
+            let ids = ids(
+                &wd,
+                &rs,
+                Limits {
+                    scan: Duration::from_secs(10),
+                    walk: 1_000_000,
+                },
+                &mut h,
+            )
+            .unwrap();
+            println!(
+                "round {round}: {} files in {:?}, {} hashed so far, cut {:?}",
+                ids.of.len(),
+                t.elapsed(),
+                h.len(),
+                ids.cut
+            );
         }
     }
 
@@ -440,8 +466,14 @@ mod tests {
         git(&a, &["commit", "-q", "-m", "first"]);
         std::fs::write(a.join("src/two.rs"), "fn two() { 2 }\n").unwrap();
         git(&a, &["commit", "-q", "-am", "second"]);
-        git(&a, &["worktree", "add", "-q", wt.to_str().unwrap(), "-b", "lane"]);
-        git(&base, &["clone", "-q", a.to_str().unwrap(), clone.to_str().unwrap()]);
+        git(
+            &a,
+            &["worktree", "add", "-q", wt.to_str().unwrap(), "-b", "lane"],
+        );
+        git(
+            &base,
+            &["clone", "-q", a.to_str().unwrap(), clone.to_str().unwrap()],
+        );
         std::fs::write(other.join("x.rs"), "fn x() {}\n").unwrap();
         git(&other, &["init", "-q"]);
         git(&other, &["add", "."]);
@@ -449,7 +481,11 @@ mod tests {
 
         let first = first_commit(&a, 1000).unwrap();
         assert_eq!(first_commit(&wt, 1000), Some(first));
-        assert_eq!(first_commit(&a, 1), None, "the walk stopped before the first commit");
+        assert_eq!(
+            first_commit(&a, 1),
+            None,
+            "the walk stopped before the first commit"
+        );
         for c in [&a, &wt, &clone] {
             assert!(holds(c, first), "{}", c.display());
         }

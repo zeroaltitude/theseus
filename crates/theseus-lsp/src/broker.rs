@@ -177,7 +177,11 @@ pub async fn hub_request(
         let v: Value = serde_json::from_slice(&msg).map_err(|e| e.to_string())?;
         if let Some(e) = v.get("error") {
             let code = e.get("code").and_then(Value::as_i64).unwrap_or(0);
-            let words = e.get("message").and_then(Value::as_str).unwrap_or("").to_string();
+            let words = e
+                .get("message")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
             return Ok(Err((code, words)));
         }
         Ok(Ok(v.get("result").cloned().unwrap_or(Value::Null)))

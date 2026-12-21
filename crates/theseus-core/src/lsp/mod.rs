@@ -326,7 +326,9 @@ impl Board {
                     .create(dir);
                 if let Err(e) = made {
                     tracing::warn!(dir = %dir.display(), error = %e, "lsp: the hub's directory is not there and could not be made: the hub is not used");
-                    let _ = self.hub_off.set(format!("its directory could not be made: {e}"));
+                    let _ = self
+                        .hub_off
+                        .set(format!("its directory could not be made: {e}"));
                 }
             }
             s.hide(dir.to_path_buf());
@@ -432,13 +434,13 @@ impl Board {
             let Some(served) = self.served(&s.entry) else {
                 continue;
             };
-            let here = wt.join(&served.prefix);
+            let here = super::overlay::part(wt, &served.prefix);
             if wt == served.wt || !at.starts_with(&here) || !self.same_repository(wt, &served) {
                 continue;
             }
             let serves = Serves {
                 entry: s.entry.clone(),
-                root: served.wt.join(&served.prefix),
+                root: super::overlay::part(&served.wt, &served.prefix),
                 mirror: Some(here.clone()),
                 wt: Some(wt.to_path_buf()),
             };

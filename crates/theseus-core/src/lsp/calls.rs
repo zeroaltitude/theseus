@@ -305,7 +305,12 @@ async fn implementations(
         // Found, and none of them this session's to read: say so, never "finds no" (issue 144).
         let said = match left {
             0 => format!("{server} finds no implementation of `{}`.", a.symbol),
-            n => all_left_out(server, n, ("implementation", "implementations"), &format!("of `{}`", a.symbol)),
+            n => all_left_out(
+                server,
+                n,
+                ("implementation", "implementations"),
+                &format!("of `{}`", a.symbol),
+            ),
         };
         return (said, json!({"count": 0, "left_out": left}));
     }
@@ -476,7 +481,11 @@ impl Walk {
             let said = match left {
                 0 => format!("{server} finds {none} `{}`.", a.symbol),
                 n => {
-                    let of = format!("{} `{}`", if incoming { "into" } else { "out of" }, a.symbol);
+                    let of = format!(
+                        "{} `{}`",
+                        if incoming { "into" } else { "out of" },
+                        a.symbol
+                    );
                     all_left_out(server, n, ("call", "calls"), &of)
                 }
             };

@@ -195,7 +195,10 @@ impl LspConfig {
             if !absolute(h) {
                 bail!("lsp.hub: {h:?} must be an absolute path (or start with ~/)");
             }
-            if let Some(why) = crate::config::expand(h).parent().and_then(crate::rex::shared_dir) {
+            if let Some(why) = crate::config::expand(h)
+                .parent()
+                .and_then(crate::rex::shared_dir)
+            {
                 bail!(
                     "lsp.hub: {h:?} is in {why}: a socket's directory is covered whole from every shell command, so \
                      give it one of its own (/run/user/<uid>/theseus-lsp/)"

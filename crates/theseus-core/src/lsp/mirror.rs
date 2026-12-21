@@ -207,7 +207,9 @@ impl Mirror {
             // Laid over: the server holds this checkout's text of it.
             Some((true, true)) => exactly(&self.here, rel).is_some_and(|p| bytes(&p).is_some()),
             // Not changed.
-            Some((true, false)) => exactly(&self.root, rel).is_some() && exactly(&self.here, rel).is_some(),
+            Some((true, false)) => {
+                exactly(&self.root, rel).is_some() && exactly(&self.here, rel).is_some()
+            }
             Some((false, _)) => false,
             None => {
                 let read = |root: &Path| exactly(root, rel).and_then(|p| bytes(&p));
@@ -477,11 +479,7 @@ impl Known {
     /// laid over.
     fn lay(&self) -> BTreeMap<PathBuf, super::overlay::Lay> {
         match &self.view {
-            View::Mirror(m) => m
-                .plan
-                .as_ref()
-                .map(|p| p.lay.clone())
-                .unwrap_or_default(),
+            View::Mirror(m) => m.plan.as_ref().map(|p| p.lay.clone()).unwrap_or_default(),
             View::Own => BTreeMap::new(),
         }
     }
@@ -513,7 +511,9 @@ impl Board {
             let wt = wt?;
             let served = me.served(&entry)?;
             // A plan's paths are the working tree's: only a checkout whose served part is where the served root is.
-            if wt.join(&served.prefix) != here2 || served.wt.join(&served.prefix) != root {
+            if super::overlay::part(&wt, &served.prefix) != here2
+                || super::overlay::part(&served.wt, &served.prefix) != root
+            {
                 return None;
             }
             let plan = me.plan(&entry, &served, &wt).ok()?;

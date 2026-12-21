@@ -38,8 +38,7 @@ fn language(path: &Path) -> Option<(&'static str, &'static [&'static str])> {
 
 /// Whether a `Cargo.toml`'s text opens a `[workspace]` table.
 fn is_workspace(manifest: &Path) -> bool {
-    std::fs::read_to_string(manifest)
-        .is_ok_and(|t| t.lines().any(|l| l.trim() == "[workspace]"))
+    std::fs::read_to_string(manifest).is_ok_and(|t| t.lines().any(|l| l.trim() == "[workspace]"))
 }
 
 /// The workspace root of the file `at` (resolved) in `language`, as the module says; none above `home`.
@@ -190,16 +189,33 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let h = d.path().canonicalize().unwrap();
         let w = h.join("projects");
-        for p in ["game/crates/one/src", "solo/src", "py/pkg/sub", "web/src/deep", "bare"] {
+        for p in [
+            "game/crates/one/src",
+            "solo/src",
+            "py/pkg/sub",
+            "web/src/deep",
+            "bare",
+        ] {
             std::fs::create_dir_all(w.join(p)).unwrap();
         }
-        std::fs::write(w.join("game/Cargo.toml"), "[workspace]\nmembers = [\"crates/*\"]\n").unwrap();
-        std::fs::write(w.join("game/crates/one/Cargo.toml"), "[package]\nname = \"one\"\n").unwrap();
+        std::fs::write(
+            w.join("game/Cargo.toml"),
+            "[workspace]\nmembers = [\"crates/*\"]\n",
+        )
+        .unwrap();
+        std::fs::write(
+            w.join("game/crates/one/Cargo.toml"),
+            "[package]\nname = \"one\"\n",
+        )
+        .unwrap();
         std::fs::write(w.join("solo/Cargo.toml"), "[package]\nname = \"solo\"\n").unwrap();
         std::fs::write(w.join("py/pyproject.toml"), "").unwrap();
         std::fs::write(w.join("web/package.json"), "{}").unwrap();
         let of = |f: &str, l: &str| workspace_of(&w.join(f), l, Some(&h));
-        assert_eq!(of("game/crates/one/src/lib.rs", "rust"), Some(w.join("game")));
+        assert_eq!(
+            of("game/crates/one/src/lib.rs", "rust"),
+            Some(w.join("game"))
+        );
         assert_eq!(of("solo/src/main.rs", "rust"), Some(w.join("solo")));
         assert_eq!(of("bare/x.rs", "rust"), None, "no Cargo project, no server");
         assert_eq!(of("py/pkg/sub/m.py", "python"), Some(w.join("py")));
@@ -208,7 +224,10 @@ mod tests {
         // Never above the home folder: a marker there is not this workspace's.
         std::fs::write(h.join("Cargo.toml"), "[workspace]\n").unwrap();
         assert_eq!(of("solo/src/main.rs", "rust"), Some(w.join("solo")));
-        assert_eq!(language(Path::new("a.mjs")).map(|l| l.0), Some("typescript"));
+        assert_eq!(
+            language(Path::new("a.mjs")).map(|l| l.0),
+            Some("typescript")
+        );
         assert_eq!(language(Path::new("a.go")), None);
     }
 }

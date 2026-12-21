@@ -26,7 +26,9 @@ use anyhow::{bail, Context, Result};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use theseus_lsp::broker::{HubAsk, HubBroker, HubStatus, Served, HUB_REFUSED, HUB_SERVE, HUB_STATUS};
+use theseus_lsp::broker::{
+    HubAsk, HubBroker, HubStatus, Served, HUB_REFUSED, HUB_SERVE, HUB_STATUS,
+};
 use theseus_lsp::framing;
 use theseus_lsp::jsonrpc::{self, Incoming};
 use tokio::io::BufReader;
@@ -125,7 +127,9 @@ pub struct HubConfig {
 }
 
 /// Folders a hub never serves, whatever its file says: system folders.
-const SYSTEM: [&str; 9] = ["/", "/etc", "/usr", "/var", "/proc", "/sys", "/dev", "/boot", "/run"];
+const SYSTEM: [&str; 9] = [
+    "/", "/etc", "/usr", "/var", "/proc", "/sys", "/dev", "/boot", "/run",
+];
 
 /// Folders under the home a hub never serves: keys and Theseus's own state.
 const NEVER_HOME: [&str; 7] = [
@@ -154,11 +158,16 @@ impl HubConfig {
         let socket = match &f.socket {
             Some(s) => expand(s)?,
             None => {
-                let run = env("XDG_RUNTIME_DIR").context("no socket is named and XDG_RUNTIME_DIR is not set")?;
+                let run = env("XDG_RUNTIME_DIR")
+                    .context("no socket is named and XDG_RUNTIME_DIR is not set")?;
                 Path::new(&run).join("theseus-lsp/hub.sock")
             }
         };
-        let serves = f.serves.iter().map(|s| expand(s)).collect::<Result<Vec<_>>>()?;
+        let serves = f
+            .serves
+            .iter()
+            .map(|s| expand(s))
+            .collect::<Result<Vec<_>>>()?;
         if serves.is_empty() {
             bail!("serves names no folder: the hub would serve nothing");
         }
@@ -215,8 +224,12 @@ impl HubConfig {
         // rust-analyzer's own default runs both: each must be said false.
         let rust_unsafe = languages.values().any(|l| {
             l.command.iter().any(|c| c.contains("rust-analyzer"))
-                && (setting(&l.settings, &["rust-analyzer", "cargo", "buildScripts", "enable"]) != Some(false)
-                    || setting(&l.settings, &["rust-analyzer", "procMacro", "enable"]) != Some(false))
+                && (setting(
+                    &l.settings,
+                    &["rust-analyzer", "cargo", "buildScripts", "enable"],
+                ) != Some(false)
+                    || setting(&l.settings, &["rust-analyzer", "procMacro", "enable"])
+                        != Some(false))
         });
         if rust_unsafe {
             bail!(
@@ -224,7 +237,10 @@ impl HubConfig {
                  are not reviewed code"
             );
         }
-        let dir = socket.parent().context("the socket has no directory")?.join("hub");
+        let dir = socket
+            .parent()
+            .context("the socket has no directory")?
+            .join("hub");
         Ok(Self {
             socket,
             serves,
@@ -256,17 +272,27 @@ impl HubConfig {
         }
         let canon = |p: &PathBuf| p.canonicalize().unwrap_or_else(|_| p.clone());
         let under = |dirs: &[PathBuf]| dirs.iter().map(canon).any(|d| at.starts_with(&d));
-        if SYSTEM.iter().any(|s| at == Path::new(s)) || at.starts_with("/etc") || at.starts_with("/proc") {
+        if SYSTEM.iter().any(|s| at == Path::new(s))
+            || at.starts_with("/etc")
+            || at.starts_with("/proc")
+        {
             return Some(format!("{} is a system folder", at.display()));
         }
         if under(&self.never) {
-            return Some(format!("{} is in a folder this hub never serves", at.display()));
+            return Some(format!(
+                "{} is in a folder this hub never serves",
+                at.display()
+            ));
         }
         if !under(&self.serves) || self.serves.iter().map(canon).any(|d| at == d) {
             return Some(format!(
                 "{} is not a folder this hub serves (it serves what is under {})",
                 at.display(),
-                self.serves.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join(", ")
+                self.serves
+                    .iter()
+                    .map(|p| p.display().to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ")
             ));
         }
         None
@@ -284,9 +310,15 @@ impl HubConfig {
         let mut t = toml::Table::new();
         t.insert("command".into(), toml::Value::from(lang.command.clone()));
         t.insert("root".into(), toml::Value::from(root.display().to_string()));
-        t.insert("socket".into(), toml::Value::from(socket.display().to_string()));
+        t.insert(
+            "socket".into(),
+            toml::Value::from(socket.display().to_string()),
+        );
         let _ = language;
-        t.insert("languages".into(), toml::Value::from(lang.languages.clone()));
+        t.insert(
+            "languages".into(),
+            toml::Value::from(lang.languages.clone()),
+        );
         if let Some(r) = &lang.ready {
             t.insert("ready".into(), toml::Value::from(r.clone()));
         }
@@ -300,7 +332,11 @@ impl HubConfig {
             t.insert("start_timeout_secs".into(), toml::Value::from(s as i64));
         }
         if !lang.env.is_empty() {
-            let env: toml::Table = lang.env.iter().map(|(k, v)| (k.clone(), toml::Value::from(v.clone()))).collect();
+            let env: toml::Table = lang
+                .env
+                .iter()
+                .map(|(k, v)| (k.clone(), toml::Value::from(v.clone())))
+                .collect();
             t.insert("env".into(), toml::Value::Table(env));
         }
         if !lang.settings.is_empty() {
@@ -351,7 +387,9 @@ impl Hub {
     }
 
     fn brokers(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, Broker>> {
-        self.brokers.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+        self.brokers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// What the hub says of itself.
@@ -377,7 +415,9 @@ impl Hub {
         let running = {
             let mut all = self.brokers();
             let alive = all.get_mut(&name).is_some_and(|b| {
-                b.child.as_mut().is_none_or(|c| c.try_wait().ok().flatten().is_none())
+                b.child
+                    .as_mut()
+                    .is_none_or(|c| c.try_wait().ok().flatten().is_none())
             });
             if alive && socket.exists() {
                 if let Some(b) = all.get_mut(&name) {
@@ -390,12 +430,21 @@ impl Hub {
             }
         };
         if running {
-            return Ok(Served { socket, name, started: false });
+            return Ok(Served {
+                socket,
+                name,
+                started: false,
+            });
         }
         let lang = self.cfg.languages[&ask.language].clone();
         self.make_room(lang.memory_max_mib, &name).await?;
-        self.start(&name, &ask.language, &lang, &root, &socket).await?;
-        Ok(Served { socket, name, started: true })
+        self.start(&name, &ask.language, &lang, &root, &socket)
+            .await?;
+        Ok(Served {
+            socket,
+            name,
+            started: true,
+        })
     }
 
     /// Stop the brokers idle longest until `want` MiB more fit the budget; refused when they cannot.
@@ -415,7 +464,10 @@ impl Hub {
                 return Ok(());
             }
             match oldest {
-                Some(o) => self.stop(&o, "to make room within the hub's memory budget").await,
+                Some(o) => {
+                    self.stop(&o, "to make room within the hub's memory budget")
+                        .await
+                }
                 None => {
                     return Err(format!(
                         "starting it ({want} MiB) would pass the hub's memory budget of {} MiB",
@@ -451,14 +503,21 @@ impl Hub {
                 .mode(0o600)
                 .open(&file)
                 .map_err(|e| format!("{}: {e}", file.display()))?;
-            f.write_all(self.cfg.broker_file(lang, language, root, socket).as_bytes())
-                .map_err(|e| e.to_string())?;
+            f.write_all(
+                self.cfg
+                    .broker_file(lang, language, root, socket)
+                    .as_bytes(),
+            )
+            .map_err(|e| e.to_string())?;
         }
         let lspd = self.cfg.lspd.display().to_string();
         let child = match self.cfg.launch {
             Launch::Direct => {
                 let mut c = tokio::process::Command::new(&lspd);
-                c.arg("--config").arg(&file).kill_on_drop(true).stdin(std::process::Stdio::null());
+                c.arg("--config")
+                    .arg(&file)
+                    .kill_on_drop(true)
+                    .stdin(std::process::Stdio::null());
                 Some(c.spawn().map_err(|e| format!("starting {lspd}: {e}"))?)
             }
             Launch::Systemd => {
@@ -474,7 +533,10 @@ impl Hub {
                         "--property=KillMode=control-group",
                         "--property=PrivateUsers=yes",
                     ])
-                    .arg(format!("--property=InaccessiblePaths={}", hidden(&self.cfg).join(" ")))
+                    .arg(format!(
+                        "--property=InaccessiblePaths={}",
+                        hidden(&self.cfg).join(" ")
+                    ))
                     .arg(&lspd)
                     .arg("--config")
                     .arg(&file)
@@ -498,14 +560,22 @@ impl Hub {
             started_at_ms: now_ms(),
             active_at_ms: now_ms(),
         };
-        self.brokers().insert(name.to_string(), Broker { info, requests: 0, child });
+        self.brokers().insert(
+            name.to_string(),
+            Broker {
+                info,
+                requests: 0,
+                child,
+            },
+        );
         let within = Duration::from_secs(lang.start_timeout_secs.unwrap_or(60).min(120));
         let t = tokio::time::Instant::now();
         while !socket.exists() {
-            let gone = self
-                .brokers()
-                .get_mut(name)
-                .is_some_and(|b| b.child.as_mut().is_some_and(|c| c.try_wait().ok().flatten().is_some()));
+            let gone = self.brokers().get_mut(name).is_some_and(|b| {
+                b.child
+                    .as_mut()
+                    .is_some_and(|c| c.try_wait().ok().flatten().is_some())
+            });
             if gone || t.elapsed() > within {
                 self.stop(name, "it did not come up").await;
                 return Err(format!(
@@ -516,7 +586,10 @@ impl Hub {
             }
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
-        eprintln!("theseus-lspd hub: started {name} for {language} on {}", root.display());
+        eprintln!(
+            "theseus-lspd hub: started {name} for {language} on {}",
+            root.display()
+        );
         Ok(())
     }
 
@@ -534,7 +607,10 @@ impl Hub {
                         libc::kill(pid as libc::pid_t, libc::SIGTERM);
                     }
                 }
-                if tokio::time::timeout(Duration::from_secs(15), c.wait()).await.is_err() {
+                if tokio::time::timeout(Duration::from_secs(15), c.wait())
+                    .await
+                    .is_err()
+                {
                     let _ = c.start_kill();
                     let _ = tokio::time::timeout(Duration::from_secs(5), c.wait()).await;
                 }
@@ -554,8 +630,11 @@ impl Hub {
     /// One look at every broker: a request since the last look is activity; one idle past the limit is stopped, as is
     /// one whose process ended.
     pub async fn look(&self) {
-        let names: Vec<(String, PathBuf)> =
-            self.brokers().values().map(|b| (b.info.name.clone(), b.info.socket.clone())).collect();
+        let names: Vec<(String, PathBuf)> = self
+            .brokers()
+            .values()
+            .map(|b| (b.info.name.clone(), b.info.socket.clone()))
+            .collect();
         for (name, socket) in names {
             let requests = crate::status(&socket)
                 .await
@@ -563,13 +642,16 @@ impl Hub {
                 .and_then(|v| v.get("requests").and_then(Value::as_u64));
             let idle = {
                 let mut all = self.brokers();
-                let Some(b) = all.get_mut(&name) else { continue };
+                let Some(b) = all.get_mut(&name) else {
+                    continue;
+                };
                 if let Some(n) = requests.filter(|n| *n != b.requests) {
                     b.requests = n;
                     b.info.active_at_ms = now_ms();
                 }
                 let dead = requests.is_none() && !socket.exists();
-                let quiet = now_ms().saturating_sub(b.info.active_at_ms) >= self.cfg.idle.as_millis() as u64;
+                let quiet = now_ms().saturating_sub(b.info.active_at_ms)
+                    >= self.cfg.idle.as_millis() as u64;
                 dead || quiet
             };
             if idle {
@@ -587,7 +669,12 @@ impl Hub {
         }
         let body = {
             let mut r = BufReader::new(&mut stream);
-            match tokio::time::timeout(Duration::from_secs(10), framing::read_message(&mut r, 1 << 20)).await {
+            match tokio::time::timeout(
+                Duration::from_secs(10),
+                framing::read_message(&mut r, 1 << 20),
+            )
+            .await
+            {
                 Ok(Ok(Some(b))) => b,
                 _ => return,
             }
@@ -599,12 +686,22 @@ impl Hub {
                         Ok(s) => jsonrpc::response(id, json!(s)),
                         Err(why) => jsonrpc::error_response(id, HUB_REFUSED, &why),
                     },
-                    Err(e) => jsonrpc::error_response(id, jsonrpc::code::INVALID_PARAMS, &e.to_string()),
+                    Err(e) => {
+                        jsonrpc::error_response(id, jsonrpc::code::INVALID_PARAMS, &e.to_string())
+                    }
                 },
                 HUB_STATUS => jsonrpc::response(id, json!(self.status())),
-                m => jsonrpc::error_response(id, jsonrpc::code::METHOD_NOT_FOUND, &format!("the hub offers no {m}")),
+                m => jsonrpc::error_response(
+                    id,
+                    jsonrpc::code::METHOD_NOT_FOUND,
+                    &format!("the hub offers no {m}"),
+                ),
             },
-            _ => jsonrpc::error_response(Value::Null, jsonrpc::code::INVALID_REQUEST, "one request, framed as LSP"),
+            _ => jsonrpc::error_response(
+                Value::Null,
+                jsonrpc::code::INVALID_REQUEST,
+                "one request, framed as LSP",
+            ),
         };
         let _ = framing::write_message(&mut stream, reply.to_string().as_bytes()).await;
     }
@@ -648,10 +745,17 @@ impl Hub {
 /// What a broker the hub starts may not see: keys and Theseus's own state, as the configured services' unit says.
 fn hidden(cfg: &HubConfig) -> Vec<String> {
     let home = std::env::var("HOME").unwrap_or_default();
-    let mut out: Vec<String> = [".ssh", ".gnupg", ".aws", ".config/gh", ".config/op", ".theseus"]
-        .iter()
-        .map(|p| format!("-{home}/{p}"))
-        .collect();
+    let mut out: Vec<String> = [
+        ".ssh",
+        ".gnupg",
+        ".aws",
+        ".config/gh",
+        ".config/op",
+        ".theseus",
+    ]
+    .iter()
+    .map(|p| format!("-{home}/{p}"))
+    .collect();
     out.push("-/etc/theseus".into());
     let _ = cfg;
     out
@@ -663,7 +767,11 @@ pub async fn run(cfg: HubConfig, stop: impl std::future::Future<Output = ()>) ->
     eprintln!(
         "theseus-lspd {} hub: serves {} at {}",
         env!("CARGO_PKG_VERSION"),
-        cfg.serves.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join(", "),
+        cfg.serves
+            .iter()
+            .map(|p| p.display().to_string())
+            .collect::<Vec<_>>()
+            .join(", "),
         cfg.socket.display()
     );
     let every = cfg.look;
@@ -715,7 +823,12 @@ mod tests {
     fn a_hub_serves_its_folders_alone_and_never_runs_a_build_script() {
         let d = tempfile::tempdir().unwrap();
         let d = d.path().canonicalize().unwrap();
-        for p in ["projects/game", "projects/game/sub", "elsewhere", "home/.theseus/x"] {
+        for p in [
+            "projects/game",
+            "projects/game/sub",
+            "elsewhere",
+            "home/.theseus/x",
+        ] {
             std::fs::create_dir_all(d.join(p)).unwrap();
         }
         let c = cfg(&d, "").unwrap();
@@ -726,8 +839,16 @@ mod tests {
             ("rust", d.join("elsewhere"), "not a folder this hub serves"),
             ("rust", d.join("projects"), "not a folder this hub serves"),
             ("rust", d.join("projects/none"), "is not there"),
-            ("rust", d.join("projects/game/../../elsewhere"), "not a folder this hub serves"),
-            ("rust", PathBuf::from("projects/game"), "not an absolute path"),
+            (
+                "rust",
+                d.join("projects/game/../../elsewhere"),
+                "not a folder this hub serves",
+            ),
+            (
+                "rust",
+                PathBuf::from("projects/game"),
+                "not an absolute path",
+            ),
             ("rust", PathBuf::from("/etc"), "system folder"),
         ] {
             let got = c.refuses(lang, &root).unwrap_or_default();
@@ -737,7 +858,10 @@ mod tests {
         let home_cfg = cfg(&d, "").unwrap();
         let mut c2 = home_cfg.clone();
         c2.serves = vec![d.join("home")];
-        assert!(c2.refuses("rust", &d.join("home/.theseus/x")).unwrap().contains("never serves"));
+        assert!(c2
+            .refuses("rust", &d.join("home/.theseus/x"))
+            .unwrap()
+            .contains("never serves"));
         // A rust-analyzer with build scripts or macros on, or not said off (its own default is on), is refused at load.
         for settings in [
             "cargo.buildScripts.enable = true\nprocMacro.enable = false\n",
@@ -760,11 +884,25 @@ mod tests {
             );
         }
         // The broker file carries the language's settings, root and socket, and nothing else.
-        let t = c.broker_file(&c.languages["rust"], "rust", &d.join("projects/game"), &d.join("s.sock"));
+        let t = c.broker_file(
+            &c.languages["rust"],
+            "rust",
+            &d.join("projects/game"),
+            &d.join("s.sock"),
+        );
         let parsed: toml::Table = toml::from_str(&t).unwrap();
         assert_eq!(parsed["languages"].as_array().unwrap().len(), 1);
-        assert!(t.contains("buildScripts") && t.contains("projects/game"), "{t}");
-        assert_eq!(HubConfig::name("rust", Path::new("/a")), HubConfig::name("rust", Path::new("/a")));
-        assert_ne!(HubConfig::name("rust", Path::new("/a")), HubConfig::name("rust", Path::new("/b")));
+        assert!(
+            t.contains("buildScripts") && t.contains("projects/game"),
+            "{t}"
+        );
+        assert_eq!(
+            HubConfig::name("rust", Path::new("/a")),
+            HubConfig::name("rust", Path::new("/a"))
+        );
+        assert_ne!(
+            HubConfig::name("rust", Path::new("/a")),
+            HubConfig::name("rust", Path::new("/b"))
+        );
     }
 }
