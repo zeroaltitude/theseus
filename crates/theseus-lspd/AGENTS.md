@@ -37,6 +37,10 @@ the example configs (the hub's in `deploy/lsp/hub/`) and the served-checkout scr
 it serves and refuses, and its refusal of a rust-analyzer that would build. End to end, with the real binaries and a real daemon:
 `crates/theseusd/tests/lsp.rs`.
 
+- **`watch_offered`** (issue 144, set by the hub for rust-analyzer): the broker offers the server the registration of its file
+  watchers and tells it of the `watch` extensions alone; without it a server whose setting says the client watches keeps
+  its own watcher (rust-analyzer does), and reads every file of its root as it changes.
+
 ## Traps
 
 - ty, TypeScript 7 and pyright watch files only through a client that offers to: `watch` in their config makes the

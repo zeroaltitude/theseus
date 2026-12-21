@@ -130,10 +130,11 @@ until it restarts, as an absence is.
   proc macros and the check after a save are off, and the hub refuses a file that does not say so (rust-analyzer's default is
   on); cargo's own load would run a workspace config's `rustc` and wrapper, so the broker's environment names the
   toolchain's (`RUSTC`, an empty `RUSTC_WRAPPER`, no `RUSTFLAGS`, offline), which no config file overrides; a
-  `rust-analyzer.toml` in the workspace overrides the client's settings (its build script ran), so a workspace with one, a
-  `.cargo/config` or a `rust-toolchain` file, from its root up to the folder it is served under, is refused; the server
-  watches through the broker, which tells it of `.rs` files alone, so one written later is not read until a restart, whose
-  admission refuses it, and the hub's look stops a server whose workspace gained one. **What remains:** such a file placed
+  `rust-analyzer.toml` in the workspace overrides the client's settings (its build script ran), and a `rust-project.json`
+  names a sysroot whose `rustc` it runs, so a workspace with either (anywhere in it), or with a `.cargo/config` or a
+  `rust-toolchain` file from its root up to the folder it is served under, is refused; the server's file watchers are the
+  broker's to register (`watch_offered`), and the broker tells it of `.rs` files alone, so a file written later is not read
+  until a restart, whose admission refuses it, and the hub's look stops a server whose workspace gained one. **What remains:** such a file placed
   in the moment between the hub's check and the server's load is read by that load. Answers about what a macro makes are
   missing there, not run.
 - Its budget is the sum of its brokers' limits; a start that would pass it stops the longest idle first, and is refused if

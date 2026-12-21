@@ -130,8 +130,9 @@ hub = "/run/user/1000/theseus-lsp/hub.sock"
 - **What runs**: its rust-analyzer runs nothing of a workspace's own: no build script, proc macro or check after a save
   (the hub refuses a file that does not say so, and one whose rust-analyzer is not a toolchain's own binary or watches files
   itself), and its cargo and rustc are the toolchain's whatever a workspace's config names. A Rust workspace with a
-  `.cargo/config`, a `rust-toolchain` file or a `rust-analyzer.toml` (up to the folder it is served under) is refused, since
-  those can name programs or turn the rest back on; a running one that gains one is stopped. A Python or TypeScript server
+  `.cargo/config` or a `rust-toolchain` file (up to the folder it is served under), or a `rust-analyzer.toml` or
+  `rust-project.json` (anywhere in it) is refused, since those can name programs or turn the rest back on; its server is
+  told of `.rs` files alone, so one written later is not read, and the hub's look stops a server whose workspace gained one. A Python or TypeScript server
   reads what its workspace's files import, anywhere its unit may read, and a hover can quote it. Each server is a unit of its own, `theseus-lsp-hub-<language>-<hash>`, with
   its language's `memory_max_mib`; their sum stays within `memory_budget_mib` (the longest idle is stopped to make room); one
   no question reached for `idle_secs` is stopped.
