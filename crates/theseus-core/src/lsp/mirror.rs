@@ -115,8 +115,8 @@ pub(crate) struct Asked {
     pub(super) ask: PathBuf,
     pub(super) live: Arc<Live>,
     pub(super) view: View,
-    /// The server's gate, held for the question: what is laid over it is this question's set.
-    pub(super) held: Option<Held>,
+    /// The server's gate, held for the question (kept, never read): what is laid over it is this question's set.
+    pub(super) _held: Option<Held>,
 }
 
 /// How the server's paths are shown: as they are, or as another checkout's.
@@ -553,7 +553,7 @@ impl Board {
             path: k.path,
             ask: k.ask,
             view: k.view,
-            held: Some(held),
+            _held: Some(held),
         })
     }
 
@@ -566,7 +566,7 @@ impl Board {
             path: k.path,
             ask: k.ask,
             view: k.view,
-            held: Some(held),
+            _held: Some(held),
         })
     }
 

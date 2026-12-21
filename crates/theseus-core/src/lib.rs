@@ -499,6 +499,8 @@ mod tests_lsp_mirror;
 #[cfg(test)]
 mod tests_lsp_nav;
 #[cfg(test)]
+mod tests_lsp_overlay;
+#[cfg(test)]
 mod tests_m3;
 #[cfg(test)]
 mod tests_manifest_harness;

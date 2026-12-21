@@ -131,6 +131,7 @@ const BARE: &[(&str, &str)] = &[
         "test-only: a hermetic git",
     ),
     ("theseus-core/src/flow/tests_run.rs", "test-only"),
+    ("theseus-core/src/tests_lsp_overlay.rs", "test-only"),
     (
         "theseus-core/src/config_change/tests_machine.rs",
         "test-only: a child that sleeps with a tag in its arguments, for `proc.list` to find",

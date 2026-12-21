@@ -90,17 +90,6 @@ pub(crate) struct Plan {
 }
 
 impl Plan {
-    /// The set this plan needs laid over.
-    pub(super) fn laid(&self) -> Laid {
-        Laid {
-            of: self
-                .lay
-                .iter()
-                .map(|(p, l)| (p.clone(), l.id.clone()))
-                .collect(),
-        }
-    }
-
     /// Whether the file at `rel` (in the working tree) is one the server answers about as this checkout has it: laid
     /// over, or not changed at all. Never for a plan cut short, whose unchanged files are not known.
     pub(super) fn answers(&self, rel: &str) -> Option<bool> {
