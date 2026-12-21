@@ -21,7 +21,7 @@ use theseus_tools::{
 };
 
 use super::mirror::View;
-use super::readable::{left_out, Readable};
+use super::readable::{all_left_out, left_out, Readable};
 use super::refs_group::{shown_line, PAGE_ROWS};
 use super::tools::{at_schema, deadline, locate, plan_read, At};
 use super::{Asked, Board};
@@ -302,11 +302,12 @@ async fn implementations(
     rows.dedup_by(|x, y| x.path == y.path && x.line == y.line);
     let (rows, left) = readable_rows(rows, reader).await;
     if rows.is_empty() {
-        let none = format!("{server} finds no implementation of `{}`.", a.symbol);
-        return (
-            format!("{none} {}", left_out(left)).trim_end().to_string(),
-            json!({"count": 0, "left_out": left}),
-        );
+        // Found, and none of them this session's to read: say so, never "finds no" (issue 144).
+        let said = match left {
+            0 => format!("{server} finds no implementation of `{}`.", a.symbol),
+            n => all_left_out(server, n, ("implementation", "implementations"), &format!("of `{}`", a.symbol)),
+        };
+        return (said, json!({"count": 0, "left_out": left}));
     }
     let files: HashSet<&PathBuf> = rows.iter().map(|r| &r.path).collect();
     let head = format!(
@@ -472,9 +473,15 @@ impl Walk {
             } else {
                 "no call out of"
             };
-            let said = format!("{server} finds {none} `{}`. {}", a.symbol, left_out(left));
+            let said = match left {
+                0 => format!("{server} finds {none} `{}`.", a.symbol),
+                n => {
+                    let of = format!("{} `{}`", if incoming { "into" } else { "out of" }, a.symbol);
+                    all_left_out(server, n, ("call", "calls"), &of)
+                }
+            };
             return (
-                said.trim_end().to_string(),
+                said,
                 json!({"count": 0, "functions": 0, "depth": depth, "left_out": left}),
             );
         }

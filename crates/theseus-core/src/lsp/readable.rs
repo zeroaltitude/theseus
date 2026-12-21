@@ -6,8 +6,12 @@
 //! through the rule a file tool's read in that session goes through, before a byte of it is read
 //! or a document of it opened in a server:
 //!
-//! - inside the workspace roots, by its resolved path (a link out of them is judged where it
-//!   lands, as `ToolCtx::resolve` judges a file tool's path);
+//! - inside the workspace roots, or inside a configured server's own `root` (issue 144: the served
+//!   checkout, which the services keep at main and nobody edits, is what the servers answer about,
+//!   so its results are shown), by its resolved path (a link out of them is judged where it lands,
+//!   as `ToolCtx::resolve` judges a file tool's path). **Read-only:** this rule only names and reads
+//!   a server's results; a file tool's roots (`[tools].roots`, the policy's "outside" notice, every
+//!   write) are not this rule's and do not grow with it;
 //! - not on the floor (`ToolCtx::floor`), and not covered by the light mask a job is born under (its
 //!   hidden and private paths, its veiled directories but for what they show);
 //! - an `fs.read` of it would run without asking: the gate's policy (`ToolPolicy::decide_with`,
@@ -36,6 +40,8 @@ pub(super) const MAX_FILE_BYTES: u64 = 4 << 20;
 #[derive(Clone)]
 pub(crate) struct Readable {
     roots: Vec<PathBuf>,
+    /// The configured servers' own roots: readable for a server's results, never a file tool's root.
+    served: Vec<PathBuf>,
     floor: Vec<PathBuf>,
     hidden: Vec<PathBuf>,
     veiled: Vec<Veil>,
@@ -63,6 +69,7 @@ impl Board {
         };
         Readable {
             roots: ctx.roots.iter().map(canon).collect(),
+            served: self.servers.iter().map(|s| canon(&s.entry.root)).collect(),
             floor: ctx.floor.iter().map(canon).collect(),
             hidden,
             veiled,
@@ -95,7 +102,10 @@ impl Readable {
         let veiled = self.veiled.iter().any(|v| {
             paths::within(p, &v.dir) && !v.show.iter().any(|s| paths::within(p, &v.dir.join(s)))
         });
-        within(&self.roots) && !within(&self.floor) && !within(&self.hidden) && !veiled
+        (within(&self.roots) || within(&self.served))
+            && !within(&self.floor)
+            && !within(&self.hidden)
+            && !veiled
     }
 
     /// Whether the gate's policy lets an `fs.read` of `p` run without asking: not the floor's,
@@ -163,6 +173,19 @@ pub(crate) fn left_out(n: usize) -> String {
     }
 }
 
+/// What an answer says when its server found `n` results (`of`: what they are of, in words) and every one is in a place this session
+/// may not read (issue 144): found, and withheld, never "finds no".
+pub(crate) fn all_left_out(server: &str, n: usize, (one, many): (&str, &str), of: &str) -> String {
+    match n {
+        1 => format!(
+            "{server} finds 1 {one} {of}, in a place this session may not read, so it is not shown."
+        ),
+        n => format!(
+            "{server} finds {n} {many} {of}, all in places this session may not read, so none is shown."
+        ),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -203,8 +226,49 @@ mod tests {
         }
         assert_eq!(left_out(0), "");
         assert_eq!(
+            all_left_out("rust-x", 7, ("implementation", "implementations"), "of `Timeline`"),
+            "rust-x finds 7 implementations of `Timeline`, all in places this session may not read, so none is shown."
+        );
+        assert!(all_left_out("rust-x", 1, ("call", "calls"), "into `f`").contains("finds 1 call into `f`, in a place"));
+        assert_eq!(
             left_out(2),
             "2 results in places this session may not read are left out."
         );
+    }
+
+    /// A configured server's root is readable for its results (issue 144), as far as the rest of the rule lets it
+    /// (the floor still holds); the session's file-tool roots are not grown by it.
+    #[test]
+    fn a_served_root_is_readable_for_results_and_no_file_tool_root() {
+        let d = tempfile::tempdir().unwrap();
+        let base = d.path().canonicalize().unwrap();
+        let (work, served, other) = (base.join("w"), base.join("served"), base.join("other"));
+        for p in [&work, &served.join("keys"), &other] {
+            std::fs::create_dir_all(p).unwrap();
+        }
+        std::fs::write(served.join("a.rs"), "fn a() {}\n").unwrap();
+        std::fs::write(served.join("keys/k.rs"), "key\n").unwrap();
+        std::fs::write(other.join("b.rs"), "fn b() {}\n").unwrap();
+        let mut cfg = crate::Config::example().lsp;
+        cfg.servers.insert(
+            "rust-x".into(),
+            crate::config::LspServerConfig {
+                extensions: vec!["rs".into()],
+                root: Some(served.display().to_string()),
+                connect: Some(base.join("run/x.sock").display().to_string()),
+                ..Default::default()
+            },
+        );
+        let mut ctx = ToolCtx::for_tests(&work);
+        ctx.floor = vec![served.join("keys")];
+        let r = Board::new(&cfg, vec![]).readable(&ctx);
+        assert_eq!(r.text(&served.join("a.rs")).as_deref(), Some("fn a() {}\n"));
+        assert!(r.may_name(&served.join("a.rs")));
+        assert_eq!(r.text(&served.join("keys/k.rs")), None, "the floor holds");
+        assert_eq!(r.text(&other.join("b.rs")), None, "no other folder");
+        // The call's own roots, which every file tool and the policy read, are as they were.
+        assert_eq!(ctx.roots, vec![work.clone()]);
+        let without = Board::new(&crate::Config::example().lsp, vec![]).readable(&ctx);
+        assert_eq!(without.text(&served.join("a.rs")), None);
     }
 }
