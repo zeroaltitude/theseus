@@ -19,9 +19,6 @@ use tokio::signal::unix::{signal, SignalKind};
 
 const USAGE: &str = "usage: theseus-lspd [--hub] --config FILE [--check | --status], or --version";
 
-/// How often the hub looks at its brokers' activity.
-const HUB_LOOK: std::time::Duration = std::time::Duration::from_secs(30);
-
 #[derive(Clone, Copy, PartialEq)]
 enum Do {
     Serve,
@@ -78,7 +75,7 @@ async fn hub_of(file: PathBuf, what: Do) -> Result<()> {
         Do::Serve => {
             let mut term = signal(SignalKind::terminate())?;
             let mut int = signal(SignalKind::interrupt())?;
-            theseus_lspd::hub::run(cfg, HUB_LOOK, async move {
+            theseus_lspd::hub::run(cfg, async move {
                 tokio::select! {
                     _ = term.recv() => {}
                     _ = int.recv() => {}

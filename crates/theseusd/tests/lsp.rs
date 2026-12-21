@@ -312,3 +312,273 @@ fn a_service_that_is_not_there_is_said_once_and_remembered() {
     let s = project.daemon(&model.base);
     assert!(ask(&s, &model).contains("def total"));
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Issue 144: every checkout of a served repository, edited files included; and the hub.
+
+fn git(dir: &Path, args: &[&str]) {
+    let out = Command::new("git")
+        .args([
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.test",
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "init.defaultBranch=main",
+        ])
+        .args(args)
+        .current_dir(dir)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+}
+
+/// A daemon on the template, its model the stand-in at `base`, with `lsp` as its `[lsp]` table and `projects` as its
+/// projects folder.
+fn daemon_with(dir: &Path, base: &str, projects: &Path, lsp: &str) -> Served {
+    let key = dir.join("key");
+    std::fs::write(&key, "test-not-a-key").unwrap();
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&key, std::fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    let s = Served::start(
+        |_| {},
+        |t| {
+            table(t, "model").insert("api_base".into(), base.into());
+            for (_, p) in table(t, "providers").iter_mut() {
+                p.as_table_mut().unwrap().insert("api_base".into(), base.into());
+            }
+            for (_, v) in table(t, "secrets").iter_mut() {
+                *v = format!("file:{}", key.display()).into();
+            }
+            let root = projects.display().to_string();
+            table(t, "tools").insert("projects_dir".into(), root.into());
+            let lsp: toml::Table = toml::from_str(lsp).unwrap();
+            t.insert("lsp".into(), lsp.into());
+        },
+    );
+    until(&s, "the model's key", |h| {
+        h["secrets"]["state"].as_str().is_some_and(|x| x != "resolving")
+    });
+    s
+}
+
+/// One turn with `input`, and the tool results the model was given in it.
+fn ask_with(s: &Served, model: &FakeModel, input: &str) -> String {
+    let before = model.requests().len();
+    let session = s.call("session.open", json!({"label": "lsp"})).unwrap();
+    let r = s
+        .call(
+            "turn.submit",
+            json!({"session_id": session["session_id"], "input": input, "author": "test", "attachments": []}),
+        )
+        .unwrap();
+    assert_eq!(r["stop_reason"], "no_tool_calls", "{r}\n{}", s.log());
+    model.requests()[before..]
+        .iter()
+        .flat_map(|q| q["messages"].as_array().cloned().unwrap_or_default())
+        .flat_map(|m| m["content"].as_array().cloned().unwrap_or_default())
+        .filter(|b| b["type"] == "tool_result")
+        .map(|b| b["content"].to_string())
+        .collect()
+}
+
+/// The real broker before the fake on a git repository, and two worktrees no config names. Each lane's question sees its
+/// own changed and new files, at its own paths, and none of the other's; the served checkout's sees main; an edit in a
+/// lane gets the errors of its own text.
+#[test]
+fn every_checkout_of_a_served_repository_is_answered_with_its_own_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let base = dir.path().canonicalize().unwrap();
+    let w = base.join("projects");
+    let served = w.join("served");
+    std::fs::create_dir_all(&served).unwrap();
+    std::fs::write(served.join("a.fake"), "def total\nlet x = total\n").unwrap();
+    std::fs::write(served.join("b.fake"), "use total here\n").unwrap();
+    git(&served, &["init", "-q"]);
+    git(&served, &["add", "."]);
+    git(&served, &["commit", "-q", "-m", "first"]);
+    for name in ["lane", "other"] {
+        git(&served, &["worktree", "add", "-q", w.join(name).to_str().unwrap(), "-b", name]);
+    }
+    std::fs::write(w.join("lane/b.fake"), "use total here, and total there\n").unwrap();
+    std::fs::write(w.join("lane/c.fake"), "total in lane\n").unwrap();
+    std::fs::write(w.join("other/d.fake"), "total in other\n").unwrap();
+    let socket = base.join("run/served.sock");
+    let config = base.join("served.toml");
+    std::fs::write(
+        &config,
+        format!(
+            "command = [{:?}]\nroot = {:?}\nsocket = {:?}\nlanguages = [\"fake\"]\nstop_grace_secs = 2\n",
+            beside("theseus-lsp-fake").display().to_string(),
+            served.display().to_string(),
+            socket.display().to_string()
+        ),
+    )
+    .unwrap();
+    let child = Command::new(beside("theseus-lspd"))
+        .arg("--config")
+        .arg(&config)
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let _service = Service(child);
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !socket.exists() {
+        assert!(Instant::now() < deadline, "no socket in 20 s");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let (lane, other) = (w.join("lane"), w.join("other"));
+    let (l2, o2, s2, edited) = (lane.clone(), other.clone(), served.clone(), lane.join("a.fake"));
+    let model = FakeModel::start(move |prompt| {
+        let at = |p: &Path| vec![("lsp_references", json!({"path": p.join("a.fake"), "line": 1, "symbol": "total"}))];
+        if prompt.contains("uses in the lane") {
+            at(&l2)
+        } else if prompt.contains("uses in the other") {
+            at(&o2)
+        } else if prompt.contains("uses on main") {
+            at(&s2)
+        } else if prompt.contains("break the lane") {
+            vec![(
+                "fs_edit",
+                json!({"path": edited, "old_string": "let x = total", "new_string": "let x = total\nERROR now"}),
+            )]
+        } else {
+            vec![]
+        }
+    });
+    let lsp = format!(
+        "enabled = true\n[servers.served]\nextensions = [\"fake\"]\nroot = {:?}\nconnect = {:?}\n",
+        served.display().to_string(),
+        socket.display().to_string()
+    );
+    let s = daemon_with(&base, &model.base, &w, &lsp);
+    let got = ask_with(&s, &model, "the uses in the lane");
+    for want in ["lane/b.fake", "lane/c.fake", "laid over it"] {
+        assert!(got.contains(want), "{want}: {got}");
+    }
+    assert!(!got.contains("d.fake") && !got.contains("/served/"), "{got}");
+    let got = ask_with(&s, &model, "the uses in the other");
+    assert!(got.contains("other/d.fake"), "{got}");
+    assert!(!got.contains("c.fake") && !got.contains("/lane/"), "{got}");
+    let got = ask_with(&s, &model, "the uses on main");
+    for not in ["c.fake", "d.fake", "/lane/", "/other/", "there"] {
+        assert!(!got.contains(not), "{not}: {got}");
+    }
+    let got = ask_with(&s, &model, "break the lane");
+    assert!(
+        got.contains("Errors after this edit") && got.contains("planted error"),
+        "{got}\n{}",
+        s.log()
+    );
+    assert!(!got.contains("no error reports"), "{got}");
+    // Nothing of a lane was written in the served checkout.
+    assert_eq!(std::fs::read_to_string(served.join("b.fake")).unwrap(), "use total here\n");
+    assert!(!served.join("c.fake").exists());
+}
+
+/// The hub, as its service runs it: a file no entry covers gets a server for its workspace at the first question, started
+/// by the hub (never by the daemon), listed by health; one idle past the hub's limit is stopped, and the next question
+/// starts it again; a folder the hub does not serve is refused once and remembered.
+#[test]
+fn the_hub_starts_a_server_for_a_workspace_and_stops_it_when_it_idles() {
+    let dir = tempfile::tempdir().unwrap();
+    let base = dir.path().canonicalize().unwrap();
+    let (w, out) = (base.join("projects"), base.join("elsewhere"));
+    let game = w.join("game");
+    std::fs::create_dir_all(game.join("src")).unwrap();
+    std::fs::create_dir_all(out.join("src")).unwrap();
+    std::fs::write(game.join("Cargo.toml"), "[workspace]\n").unwrap();
+    std::fs::write(game.join("src/a.rs"), "def total\nlet x = total\n").unwrap();
+    std::fs::write(out.join("Cargo.toml"), "[package]\nname = \"o\"\n").unwrap();
+    std::fs::write(out.join("src/o.rs"), "def total\n").unwrap();
+    let hub_socket = base.join("run/hub.sock");
+    let hub_cfg = base.join("hub.toml");
+    std::fs::write(
+        &hub_cfg,
+        format!(
+            "socket = {:?}\nserves = [{:?}]\nmemory_budget_mib = 1000\nidle_secs = 2\nlook_secs = 1\n\
+             launch = \"direct\"\nlspd = {:?}\n[languages.rust]\ncommand = [{:?}]\nmemory_max_mib = 100\n",
+            hub_socket.display().to_string(),
+            w.display().to_string(),
+            beside("theseus-lspd").display().to_string(),
+            beside("theseus-lsp-fake").display().to_string(),
+        ),
+    )
+    .unwrap();
+    let child = Command::new(beside("theseus-lspd"))
+        .args(["--hub", "--config"])
+        .arg(&hub_cfg)
+        .env("HOME", &base)
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let _hub = Service(child);
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !hub_socket.exists() {
+        assert!(Instant::now() < deadline, "no hub socket in 20 s");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let hub_status = || -> Value {
+        let out = Command::new(beside("theseus-lspd"))
+            .args(["--hub", "--status", "--config"])
+            .arg(&hub_cfg)
+            .env("HOME", &base)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        serde_json::from_slice(&out.stdout).unwrap()
+    };
+    assert_eq!(hub_status()["brokers"], json!([]), "nothing started before a question");
+    let (a, o) = (game.join("src/a.rs"), out.join("src/o.rs"));
+    let model = FakeModel::start(move |prompt| {
+        if prompt.contains("where is total in the game") {
+            vec![("lsp_definition", json!({"path": a, "line": 2, "symbol": "total"}))]
+        } else if prompt.contains("where is total elsewhere") {
+            vec![("lsp_definition", json!({"path": o, "line": 1, "symbol": "total"}))]
+        } else {
+            vec![]
+        }
+    });
+    let lsp = format!("enabled = true\nhub = {:?}\n", hub_socket.display().to_string());
+    let s = daemon_with(&base, &model.base, &base, &lsp);
+    let h = s.call("health", Value::Null).unwrap();
+    assert!(h["lsp"].to_string().contains("\"hub\""), "{}", h["lsp"]);
+    let got = ask_with(&s, &model, "where is total in the game");
+    assert!(got.contains("a.rs:1:5") && got.contains("def total"), "{got}\n{}", s.log());
+    let st = hub_status();
+    let brokers = st["brokers"].as_array().unwrap().clone();
+    assert_eq!(brokers.len(), 1, "{st}");
+    assert_eq!(brokers[0]["root"], json!(game), "{st}");
+    let pid = brokers[0]["socket"].clone();
+    let h = s.call("health", Value::Null).unwrap();
+    let servers = h["lsp"].to_string();
+    assert!(servers.contains(&format!("hub:rust:{}", game.display())) && servers.contains("reachable"), "{servers}");
+    // None of it is the daemon's: the hub started the broker, and the broker the server.
+    assert!(
+        common::descendants(s.daemon.id()).iter().all(|(_, cmd)| !cmd.contains("theseus-lsp")),
+        "the daemon started no server"
+    );
+    // Idle past the limit: stopped by the hub. The next question starts it again.
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !hub_status()["brokers"].as_array().unwrap().is_empty() {
+        assert!(Instant::now() < deadline, "the idle broker is stopped");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let got = ask_with(&s, &model, "where is total in the game");
+    assert!(got.contains("def total"), "started again: {got}\n{}", s.log());
+    assert_eq!(hub_status()["brokers"][0]["socket"], pid);
+    // A folder the hub does not serve: refused, and remembered.
+    let got = ask_with(&s, &model, "where is total elsewhere");
+    assert!(got.contains("not a folder this hub serves"), "{got}");
+    let again = ask_with(&s, &model, "where is total elsewhere");
+    assert!(again.contains("does not ask the hub for it again"), "{again}");
+    assert_eq!(hub_status()["brokers"].as_array().unwrap().len(), 1);
+}

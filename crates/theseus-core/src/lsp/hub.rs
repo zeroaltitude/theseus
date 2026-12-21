@@ -45,6 +45,8 @@ fn is_workspace(manifest: &Path) -> bool {
 /// The workspace root of the file `at` (resolved) in `language`, as the module says; none above `home`.
 pub(super) fn workspace_of(at: &Path, language: &str, home: Option<&Path>) -> Option<PathBuf> {
     let dir = at.parent()?;
+    // Bounded by the home folder only for a file under it.
+    let home = home.filter(|h| at.starts_with(h));
     let ups: Vec<&Path> = dir
         .ancestors()
         .take(MOST_UP)

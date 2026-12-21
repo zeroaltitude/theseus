@@ -43,6 +43,9 @@ struct File {
     memory_budget_mib: u64,
     #[serde(default = "idle_default")]
     idle_secs: u64,
+    /// How often the hub looks at its brokers' activity.
+    #[serde(default = "look_default")]
+    look_secs: u64,
     #[serde(default)]
     launch: Option<String>,
     /// The broker binary the hub starts; itself by default.
@@ -53,6 +56,10 @@ struct File {
 
 fn idle_default() -> u64 {
     1800
+}
+
+fn look_default() -> u64 {
+    30
 }
 
 #[derive(Debug, Deserialize)]
@@ -104,6 +111,8 @@ pub struct HubConfig {
     pub never: Vec<PathBuf>,
     pub memory_budget_mib: u64,
     pub idle: Duration,
+    /// How often it looks at its brokers' activity.
+    pub look: Duration,
     pub launch: Launch,
     pub lspd: PathBuf,
     /// Where it writes its brokers' configs and sockets: beside its own socket, `hub/`.
@@ -212,6 +221,7 @@ impl HubConfig {
             never,
             memory_budget_mib: f.memory_budget_mib,
             idle: Duration::from_secs(f.idle_secs.max(1)),
+            look: Duration::from_secs(f.look_secs.clamp(1, 3600)),
             launch,
             lspd,
             dir,
@@ -607,8 +617,8 @@ fn hidden(cfg: &HubConfig) -> Vec<String> {
     out
 }
 
-/// Serve the hub until `stop` ends: its socket, its connections, its idle check every `every`.
-pub async fn run(cfg: HubConfig, every: Duration, stop: impl std::future::Future<Output = ()>) -> Result<()> {
+/// Serve the hub until `stop` ends: its socket, its connections, and its look at its brokers every `look`.
+pub async fn run(cfg: HubConfig, stop: impl std::future::Future<Output = ()>) -> Result<()> {
     let socket = crate::Socket::open(&cfg.socket)?;
     eprintln!(
         "theseus-lspd {} hub: serves {} at {}",
@@ -616,6 +626,7 @@ pub async fn run(cfg: HubConfig, every: Duration, stop: impl std::future::Future
         cfg.serves.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join(", "),
         cfg.socket.display()
     );
+    let every = cfg.look;
     let hub = Hub::new(cfg);
     let mut tick = tokio::time::interval(every);
     tokio::pin!(stop);
