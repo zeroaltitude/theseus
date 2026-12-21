@@ -388,13 +388,19 @@ fn ask_with(s: &Served, model: &FakeModel, input: &str) -> String {
         )
         .unwrap();
     assert_eq!(r["stop_reason"], "no_tool_calls", "{r}\n{}", s.log());
-    model.requests()[before..]
-        .iter()
-        .flat_map(|q| q["messages"].as_array().cloned().unwrap_or_default())
+    // Only this turn's own result: the newest tool result of its last request (recall may carry an earlier session's
+    // results into the request too).
+    let reqs = model.requests();
+    let last = reqs[before..].last().cloned().unwrap_or_default();
+    last["messages"]
+        .as_array()
+        .into_iter()
+        .flatten()
         .flat_map(|m| m["content"].as_array().cloned().unwrap_or_default())
         .filter(|b| b["type"] == "tool_result")
         .map(|b| b["content"].to_string())
-        .collect()
+        .next_back()
+        .unwrap_or_default()
 }
 
 /// The real broker before the fake on a git repository, and two worktrees no config names. Each lane's question sees its
