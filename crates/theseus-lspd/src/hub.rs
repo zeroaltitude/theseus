@@ -112,6 +112,47 @@ pub struct Lang {
 }
 
 impl Lang {
+    /// The language `name` as its file says, its command's binary expanded.
+    fn read(
+        name: &str,
+        l: LangFile,
+        budget: u64,
+        expand: &dyn Fn(&str) -> Result<PathBuf>,
+    ) -> Result<Self> {
+        if l.command.is_empty() {
+            bail!("languages.{name}.command is empty");
+        }
+        if l.memory_max_mib == 0 || l.memory_max_mib > budget {
+            bail!("languages.{name}.memory_max_mib must be within memory_budget_mib");
+        }
+        let command = l
+            .command
+            .iter()
+            .enumerate()
+            .map(|(i, c)| match i {
+                0 => expand(c).map(|p| p.display().to_string()),
+                _ => Ok(c.clone()),
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let toolchain = toolchain_of(&command);
+        let languages = match l.languages.is_empty() {
+            true => vec![name.to_string()],
+            false => l.languages,
+        };
+        Ok(Self {
+            command,
+            memory_max_mib: l.memory_max_mib,
+            languages,
+            ready: l.ready,
+            initialize_from: l.initialize_from,
+            watch: l.watch,
+            start_timeout_secs: l.start_timeout_secs,
+            env: l.env,
+            settings: l.settings,
+            toolchain,
+        })
+    }
+
     /// Whether it is rust-analyzer: by its language's name or its command (review r1, B2: a wrapper of another name is
     /// still held to the rules).
     fn is_rust(&self) -> bool {
@@ -208,69 +249,10 @@ impl HubConfig {
         }
         let mut languages = BTreeMap::new();
         for (name, l) in f.languages {
-            if l.command.is_empty() {
-                bail!("languages.{name}.command is empty");
-            }
-            if l.memory_max_mib == 0 || l.memory_max_mib > f.memory_budget_mib {
-                bail!("languages.{name}.memory_max_mib must be within memory_budget_mib");
-            }
-            let command = l
-                .command
-                .iter()
-                .enumerate()
-                .map(|(i, c)| match i {
-                    0 => expand(c).map(|p| p.display().to_string()),
-                    _ => Ok(c.clone()),
-                })
-                .collect::<Result<Vec<_>>>()?;
-            let toolchain = toolchain_of(&command);
-            let ids = match l.languages.is_empty() {
-                true => vec![name.clone()],
-                false => l.languages,
-            };
-            languages.insert(
-                name,
-                Lang {
-                    command,
-                    memory_max_mib: l.memory_max_mib,
-                    languages: ids,
-                    ready: l.ready,
-                    initialize_from: l.initialize_from,
-                    watch: l.watch,
-                    start_timeout_secs: l.start_timeout_secs,
-                    env: l.env,
-                    settings: l.settings,
-                    toolchain,
-                },
-            );
+            let lang = Lang::read(&name, l, f.memory_budget_mib, &expand)?;
+            languages.insert(name, lang);
         }
-        // rust-analyzer's own default runs all three: each must be said false (review r1, B2).
-        let off = |l: &Lang, path: &[&str]| setting(&l.settings, path) == Some(false);
-        let rust_unsafe = languages.values().any(|l| {
-            l.is_rust()
-                && !(off(l, &["rust-analyzer", "cargo", "buildScripts", "enable"])
-                    && off(l, &["rust-analyzer", "procMacro", "enable"])
-                    && off(l, &["rust-analyzer", "checkOnSave"]))
-        });
-        // What it watches is what the broker tells it (`.rs` files alone): a config file written after its start is not
-        // read until a restart, whose admission refuses it (review r1, B2). And its cargo and rustc are its toolchain's.
-        for (name, l) in languages.iter().filter(|(_, l)| l.is_rust()) {
-            if setting_str(&l.settings, &["rust-analyzer", "files", "watcher"]) != Some("client") {
-                bail!("languages.{name}: a hub's rust-analyzer watches through the broker: files.watcher = \"client\"");
-            }
-            if l.command.iter().any(|c| c.contains("rust-analyzer")) && l.toolchain.is_none() {
-                bail!(
-                    "languages.{name}.command: a toolchain's own rust-analyzer (.../toolchains/<name>/bin/rust-analyzer), \
-                     so its cargo and rustc are that toolchain's"
-                );
-            }
-        }
-        if rust_unsafe {
-            bail!(
-                "a hub's rust-analyzer runs with cargo.buildScripts.enable, procMacro.enable and checkOnSave false: its \
-                 workspaces are not reviewed code"
-            );
-        }
+        held_to_nothing(&languages)?;
         let dir = socket
             .parent()
             .context("the socket has no directory")?
@@ -381,7 +363,7 @@ impl HubConfig {
     }
 
     /// The broker's config file's text: the language's command, settings and limits, on `root`, at `socket`.
-    fn broker_file(&self, lang: &Lang, language: &str, root: &Path, socket: &Path) -> String {
+    fn broker_file(lang: &Lang, language: &str, root: &Path, socket: &Path) -> String {
         let mut t = toml::Table::new();
         t.insert("command".into(), toml::Value::from(lang.command.clone()));
         t.insert("root".into(), toml::Value::from(root.display().to_string()));
@@ -450,6 +432,37 @@ impl HubConfig {
         }
         toml::to_string(&t).unwrap_or_default()
     }
+}
+
+/// Every Rust language of a hub's file held to running nothing of a workspace's own (review r1, B2): build scripts,
+/// proc macros and the check after a save said off (rust-analyzer's own default runs all three); its files watched
+/// through the broker (`.rs` alone), so a config file written after its start is not read until a restart, whose
+/// admission refuses it; and a rust-analyzer that is a toolchain's own, so its cargo and rustc are that toolchain's.
+fn held_to_nothing(languages: &BTreeMap<String, Lang>) -> Result<()> {
+    let off = |l: &Lang, path: &[&str]| setting(&l.settings, path) == Some(false);
+    for (name, l) in languages.iter().filter(|(_, l)| l.is_rust()) {
+        if setting_str(&l.settings, &["rust-analyzer", "files", "watcher"]) != Some("client") {
+            bail!(
+                "languages.{name}: a hub's rust-analyzer watches through the broker: files.watcher = \"client\""
+            );
+        }
+        if l.command.iter().any(|c| c.contains("rust-analyzer")) && l.toolchain.is_none() {
+            bail!(
+                "languages.{name}.command: a toolchain's own rust-analyzer (.../toolchains/<name>/bin/rust-analyzer), \
+                 so its cargo and rustc are that toolchain's"
+            );
+        }
+        let all_off = off(l, &["rust-analyzer", "cargo", "buildScripts", "enable"])
+            && off(l, &["rust-analyzer", "procMacro", "enable"])
+            && off(l, &["rust-analyzer", "checkOnSave"]);
+        if !all_off {
+            bail!(
+                "a hub's rust-analyzer runs with cargo.buildScripts.enable, procMacro.enable and checkOnSave false: its \
+                 workspaces are not reviewed code"
+            );
+        }
+    }
+    Ok(())
 }
 
 /// The string at the key `path` of `t`, nested as TOML reads a dotted key.
@@ -620,70 +633,8 @@ impl Hub {
         root: &Path,
         socket: &Path,
     ) -> std::result::Result<(), String> {
-        let dir = &self.cfg.dir;
-        std::fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(dir)
-            .map_err(|e| format!("{}: {e}", dir.display()))?;
-        let file = dir.join(format!("{name}.toml"));
-        {
-            use std::io::Write;
-            let _ = std::fs::remove_file(&file);
-            let mut f = std::fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .mode(0o600)
-                .open(&file)
-                .map_err(|e| format!("{}: {e}", file.display()))?;
-            f.write_all(
-                self.cfg
-                    .broker_file(lang, language, root, socket)
-                    .as_bytes(),
-            )
-            .map_err(|e| e.to_string())?;
-        }
-        let lspd = self.cfg.lspd.display().to_string();
-        let child = match self.cfg.launch {
-            Launch::Direct => {
-                let mut c = tokio::process::Command::new(&lspd);
-                c.arg("--config")
-                    .arg(&file)
-                    .kill_on_drop(true)
-                    .stdin(std::process::Stdio::null());
-                Some(c.spawn().map_err(|e| format!("starting {lspd}: {e}"))?)
-            }
-            Launch::Systemd => {
-                let unit = format!("theseus-lsp-hub-{name}");
-                let mut c = tokio::process::Command::new("systemd-run");
-                c.args(["--user", "--collect", "--quiet", "--unit", &unit])
-                    .arg(format!("--property=MemoryMax={}M", lang.memory_max_mib))
-                    .args([
-                        "--property=MemorySwapMax=0",
-                        "--property=OOMPolicy=stop",
-                        "--property=NoNewPrivileges=yes",
-                        "--property=UMask=0077",
-                        "--property=KillMode=control-group",
-                        "--property=PrivateUsers=yes",
-                    ])
-                    .arg(format!(
-                        "--property=InaccessiblePaths={}",
-                        hidden(&self.cfg).join(" ")
-                    ))
-                    .arg(&lspd)
-                    .arg("--config")
-                    .arg(&file)
-                    .stdin(std::process::Stdio::null());
-                let out = c.output().await.map_err(|e| format!("systemd-run: {e}"))?;
-                if !out.status.success() {
-                    return Err(format!(
-                        "systemd-run could not start {unit}: {}",
-                        String::from_utf8_lossy(&out.stderr).trim()
-                    ));
-                }
-                None
-            }
-        };
+        let file = self.write_file(name, lang, language, root, socket)?;
+        let child = self.launch(name, lang, &file).await?;
         let info = HubBroker {
             name: name.to_string(),
             language: language.to_string(),
@@ -724,6 +675,83 @@ impl Hub {
             root.display()
         );
         Ok(())
+    }
+
+    /// The broker's config file, written anew under the hub's own directory (0700), mode 0600.
+    fn write_file(
+        &self,
+        name: &str,
+        lang: &Lang,
+        language: &str,
+        root: &Path,
+        socket: &Path,
+    ) -> std::result::Result<PathBuf, String> {
+        use std::io::Write;
+        let dir = &self.cfg.dir;
+        std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(dir)
+            .map_err(|e| format!("{}: {e}", dir.display()))?;
+        let file = dir.join(format!("{name}.toml"));
+        let _ = std::fs::remove_file(&file);
+        let mut f = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&file)
+            .map_err(|e| format!("{}: {e}", file.display()))?;
+        f.write_all(HubConfig::broker_file(lang, language, root, socket).as_bytes())
+            .map_err(|e| e.to_string())?;
+        Ok(file)
+    }
+
+    /// Start the broker on `file`: the hub's child, or a transient unit with the language's memory limit.
+    async fn launch(
+        &self,
+        name: &str,
+        lang: &Lang,
+        file: &Path,
+    ) -> std::result::Result<Option<tokio::process::Child>, String> {
+        let lspd = self.cfg.lspd.display().to_string();
+        if self.cfg.launch == Launch::Direct {
+            let mut c = tokio::process::Command::new(&lspd);
+            c.arg("--config")
+                .arg(file)
+                .kill_on_drop(true)
+                .stdin(std::process::Stdio::null());
+            return Ok(Some(
+                c.spawn().map_err(|e| format!("starting {lspd}: {e}"))?,
+            ));
+        }
+        let unit = format!("theseus-lsp-hub-{name}");
+        let mut c = tokio::process::Command::new("systemd-run");
+        c.args(["--user", "--collect", "--quiet", "--unit", &unit])
+            .arg(format!("--property=MemoryMax={}M", lang.memory_max_mib))
+            .args([
+                "--property=MemorySwapMax=0",
+                "--property=OOMPolicy=stop",
+                "--property=NoNewPrivileges=yes",
+                "--property=UMask=0077",
+                "--property=KillMode=control-group",
+                "--property=PrivateUsers=yes",
+            ])
+            .arg(format!(
+                "--property=InaccessiblePaths={}",
+                hidden(&self.cfg).join(" ")
+            ))
+            .arg(&lspd)
+            .arg("--config")
+            .arg(file)
+            .stdin(std::process::Stdio::null());
+        let out = c.output().await.map_err(|e| format!("systemd-run: {e}"))?;
+        if !out.status.success() {
+            return Err(format!(
+                "systemd-run could not start {unit}: {}",
+                String::from_utf8_lossy(&out.stderr).trim()
+            ));
+        }
+        Ok(None)
     }
 
     /// Stop the broker `name`, which this hub started, and forget it.
@@ -1055,7 +1083,7 @@ mod tests {
         assert_eq!(c.refuses("rust", &d.join("projects/game/sub")), None);
 
         // The broker file: the language's settings, root and socket; for Rust its watch and the guard.
-        let t = c.broker_file(
+        let t = HubConfig::broker_file(
             &c.languages["rust"],
             "rust",
             &d.join("projects/game"),
@@ -1080,7 +1108,7 @@ mod tests {
             .as_str()
             .unwrap()
             .starts_with("/t/toolchains/one/bin:"));
-        let py = c.broker_file(
+        let py = HubConfig::broker_file(
             &c.languages["python"],
             "python",
             &d.join("projects/game"),
