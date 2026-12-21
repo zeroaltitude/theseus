@@ -526,8 +526,17 @@ impl Hub {
         };
         match b.child.as_mut() {
             Some(c) => {
-                let _ = c.start_kill();
-                let _ = tokio::time::timeout(Duration::from_secs(5), c.wait()).await;
+                // Its stop first, so it ends its server with it; then a kill.
+                if let Some(pid) = c.id() {
+                    // SAFETY: a plain signal to this hub's own child, not yet reaped.
+                    unsafe {
+                        libc::kill(pid as libc::pid_t, libc::SIGTERM);
+                    }
+                }
+                if tokio::time::timeout(Duration::from_secs(15), c.wait()).await.is_err() {
+                    let _ = c.start_kill();
+                    let _ = tokio::time::timeout(Duration::from_secs(5), c.wait()).await;
+                }
             }
             None => {
                 let unit = format!("theseus-lsp-hub-{name}.service");
@@ -710,7 +719,7 @@ mod tests {
             std::fs::write(
                 &file,
                 format!(
-                    "serves = [\"/x\"]\nmemory_budget_mib = 100\n[languages.rust]\ncommand = [\"/b/rust-analyzer\"]\n\
+                    "socket = \"/x/h.sock\"\nserves = [\"/x\"]\nmemory_budget_mib = 100\n[languages.rust]\ncommand = [\"/b/rust-analyzer\"]\n\
                      memory_max_mib = 50\n[languages.rust.settings.rust-analyzer]\n{settings}"
                 ),
             )
