@@ -144,8 +144,8 @@ impl Rig {
     }
 
     /// A turn in a new session that leaves its job running, and the WAL's
-    /// frames once the log is still: the execution and how many frames
-    /// were written before the cancel.
+    /// frames once DEFCON's start has run and the log is still: the
+    /// execution and how many frames were written before the cancel.
     fn start_job(&self, prompt: &str) -> (String, usize) {
         let s = self.call("session.open", json!({"label": prompt})).unwrap();
         let res = self
@@ -157,6 +157,14 @@ impl Rig {
         let exec = res["execution_id"].as_str().unwrap().to_string();
         self.wait("the job dispatched", || {
             (self.dispatched() == 1).then_some(())
+        });
+        // What the daemon's start leaves to write is written before the cancel too. DEFCON's start reads the
+        // signal rows two seconds after serving and, on a store with no cache, writes its cache in a frame of its
+        // own (`meta:defcon.level`): a cancel about two seconds in met that frame, and it was counted as the
+        // cancel's. The start's phase in health ends after that frame, and DEFCON writes nothing more here: no
+        // signal is open, and its next tick is a minute away.
+        self.wait("the end of DEFCON's start", || {
+            self.phase_ended("defcon").then_some(())
         });
         // What a turn's end leaves to write (its deferred rows) is written
         // before the cancel: wait for the log to be still.
@@ -180,6 +188,18 @@ impl Rig {
         self.call("health", Value::Null).unwrap()["kernel"]["actions_by_state"]["dispatched"]
             .as_u64()
             .unwrap_or(0)
+    }
+
+    /// Whether health's startup log holds the phase `name`, ended.
+    fn phase_ended(&self, name: &str) -> bool {
+        let Ok(h) = self.call("health", Value::Null) else {
+            return false;
+        };
+        h["startup"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|p| p["name"] == name && !p["end_us"].is_null())
     }
 }
 
@@ -218,8 +238,16 @@ fn frames(dir: &Path) -> Vec<Vec<String>> {
     out
 }
 
+/// A record's label: its kind, a ledger row's own kind, and a META record's
+/// key (`meta:defcon.level`), as theseus-sim's walcount labels them, so a
+/// frame that is not the cancel's says whose it is.
 fn label(r: &Record) -> String {
     let name = kinds::name(r.kind);
+    if r.kind == kinds::META {
+        if let Some(k) = &r.key {
+            return format!("{name}:{k}");
+        }
+    }
     if r.kind == kinds::LEDGER {
         if let Some(k) = serde_json::from_slice::<Value>(&r.payload)
             .ok()

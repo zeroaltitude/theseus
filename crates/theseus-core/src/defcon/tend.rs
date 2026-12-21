@@ -6,7 +6,10 @@
 //!   is installed.
 //! - **At start** (design §4.6): the window's rows (30 days) are read, the floor recomputed, and the display serves
 //!   the worse of the cache and the floor until the judge answers; a failed recomputation serves 2 and says why in
-//!   health.
+//!   health. The start is a phase of the daemon's start (`startup.rs`), `defcon`, after serving: begun at its first
+//!   attempt, open while the read fails, and ended once a start has run, after the frame it writes (the cache on a
+//!   store without one, or a raise). So health says when the start ran and what it found, and a client that counts
+//!   frames from outside knows, once the phase has ended, that the start's frame is behind it.
 //! - **The open hard signals survive the cache and the window.** Every DEFCON row carries the checkpoint: the open
 //!   hard signals after it (ids, kinds, times and source-row kinds; never a row's contents). The start reads the
 //!   newest DEFCON row whatever its age, so a hard signal older than the window and a lost cache together still
@@ -22,7 +25,7 @@
 //!   last good head: a broken link writes `ledger.unverified` once, which is the `chain_failed` signal (floor 1).
 
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError, RwLock, Weak};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock, Weak};
 use std::time::Duration;
 
 use anyhow::Result;
@@ -89,6 +92,9 @@ pub struct DefconTender {
     unanswered: AtomicU32,
     next_verify_ms: AtomicU64,
     started: AtomicBool,
+    /// The start's phase in the startup log (its index there): begun at the start's first attempt, so a start that
+    /// is tried again a minute on keeps the one phase, and ended by the start that runs.
+    phase: OnceLock<usize>,
     /// Moves whose frame failed, written again at the next tick (their DM with them).
     pending: Mutex<Vec<Move>>,
     /// The judge's answers, scripted by a test.
@@ -109,6 +115,7 @@ impl Default for DefconTender {
             unanswered: AtomicU32::new(0),
             next_verify_ms: AtomicU64::new(u64::MAX),
             started: AtomicBool::new(false),
+            phase: OnceLock::new(),
             pending: Mutex::new(Vec::new()),
             #[cfg(test)]
             scripted: Mutex::default(),
@@ -354,13 +361,23 @@ impl Core {
         s.problem.is_some()
     }
 
-    /// The tender's start (design §4.6), on the blocking pool.
+    /// The tender's start (design §4.6), on the blocking pool. Its phase of the daemon's start, `defcon`, is begun at
+    /// the first attempt and ended here once a start has run, after the frame it writes.
     pub(crate) fn defcon_start(&self, now: u64) {
         let t = &self.runner.defcon;
+        let began = std::time::Instant::now();
+        let phase = *t
+            .phase
+            .get_or_init(|| self.startup_log.begin("defcon", true, began));
         t.started.store(false, Ordering::SeqCst);
         let cache_read = self.store.get_meta::<Cache>(CACHE_KEY);
         let cache_bad = cache_read.as_ref().err().map(|e| format!("{e:#}"));
         let cache: Option<Cache> = cache_read.ok().flatten();
+        let found = match (&cache_bad, &cache) {
+            (Some(_), _) => "unreadable",
+            (None, Some(_)) => "read",
+            (None, None) => "missing",
+        };
         let read = read_window(&self.store, now);
         let mut s = t.lock();
         *s = State::from_cache(cache.as_ref());
@@ -397,7 +414,7 @@ impl Core {
         t.publish(&s, now);
         if s.problem.is_some() {
             // The fallback Guarded is the display's alone: no row, no cache, so a passing fault leaves nothing that
-            // outlives it. The start is not done: the next tick tries it again.
+            // outlives it. The start is not done: the next tick tries it again, and its phase stays open.
             return;
         }
         if let Some(e) = cache_bad {
@@ -405,6 +422,7 @@ impl Core {
         }
         let worse = (s.level < before).then_some((before, s.level));
         let open_ids: Vec<String> = s.open().iter().map(|x| x.id.clone()).collect();
+        let open = open_ids.len();
         let fl = s.floor();
         t.started.store(true, Ordering::SeqCst);
         t.next_verify_ms
@@ -423,6 +441,11 @@ impl Core {
             // A missing or unreadable cache is written again (the cache alone), so the next start has one.
             self.defcon_write(&s, vec![], now);
         }
+        // After that frame, never before it: whoever waits for the phase's end does not meet the frame after it.
+        self.startup_log.end(
+            phase,
+            json!({"level": s.level, "floor": fl, "open": open, "cache": found}),
+        );
     }
 
     /// One tick: new rows, the floor, decay, then a reading if one is owed and the minute allows. The next time
