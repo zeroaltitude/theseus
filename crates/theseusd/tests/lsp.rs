@@ -403,13 +403,10 @@ fn ask_with(s: &Served, model: &FakeModel, input: &str) -> String {
         .unwrap_or_default()
 }
 
-/// The real broker before the fake on a git repository, and two worktrees no config names. Each lane's question sees its
-/// own changed and new files, at its own paths, and none of the other's; the served checkout's sees main; an edit in a
-/// lane gets the errors of its own text.
-#[test]
-fn every_checkout_of_a_served_repository_is_answered_with_its_own_files() {
-    let dir = tempfile::tempdir().unwrap();
-    let base = dir.path().canonicalize().unwrap();
+/// `projects/served`, a git repository served by the real broker before the fake, and its worktrees `lane` (`b` uses
+/// `total` twice, `c` is new) and `other` (`d` is new), which no config names: the projects folder, the served root, the
+/// broker's socket, and its service.
+fn served_with_lanes(base: &Path) -> (PathBuf, PathBuf, PathBuf, Service) {
     let w = base.join("projects");
     let served = w.join("served");
     std::fs::create_dir_all(&served).unwrap();
@@ -453,19 +450,25 @@ fn every_checkout_of_a_served_repository_is_answered_with_its_own_files() {
         .stderr(Stdio::null())
         .spawn()
         .unwrap();
-    let _service = Service(child);
+    let service = Service(child);
     let deadline = Instant::now() + Duration::from_secs(20);
     while !socket.exists() {
         assert!(Instant::now() < deadline, "no socket in 20 s");
         std::thread::sleep(Duration::from_millis(5));
     }
+    (w, served, socket, service)
+}
+
+/// The real broker before the fake on a git repository, and two worktrees no config names. Each lane's question sees its
+/// own changed and new files, at its own paths, and none of the other's; the served checkout's sees main; an edit in a
+/// lane gets the errors of its own text.
+#[test]
+fn every_checkout_of_a_served_repository_is_answered_with_its_own_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let base = dir.path().canonicalize().unwrap();
+    let (w, served, socket, _service) = served_with_lanes(&base);
     let (lane, other) = (w.join("lane"), w.join("other"));
-    let (l2, o2, s2, edited) = (
-        lane.clone(),
-        other.clone(),
-        served.clone(),
-        lane.join("a.fake"),
-    );
+    let (l2, o2, s2, edited) = (lane.clone(), other, served.clone(), lane.join("a.fake"));
     let model = FakeModel::start(move |prompt| {
         let at = |p: &Path| {
             vec![(
@@ -525,21 +528,8 @@ fn every_checkout_of_a_served_repository_is_answered_with_its_own_files() {
     assert!(!served.join("c.fake").exists());
 }
 
-/// The hub, as its service runs it: a file no entry covers gets a server for its workspace at the first question, started
-/// by the hub (never by the daemon), listed by health; one idle past the hub's limit is stopped, and the next question
-/// starts it again; a folder the hub does not serve is refused once and remembered.
-#[test]
-fn the_hub_starts_a_server_for_a_workspace_and_stops_it_when_it_idles() {
-    let dir = tempfile::tempdir().unwrap();
-    let base = dir.path().canonicalize().unwrap();
-    let (w, out) = (base.join("projects"), base.join("elsewhere"));
-    let game = w.join("game");
-    std::fs::create_dir_all(game.join("src")).unwrap();
-    std::fs::create_dir_all(out.join("src")).unwrap();
-    std::fs::write(game.join("Cargo.toml"), "[workspace]\n").unwrap();
-    std::fs::write(game.join("src/a.rs"), "def total\nlet x = total\n").unwrap();
-    std::fs::write(out.join("Cargo.toml"), "[package]\nname = \"o\"\n").unwrap();
-    std::fs::write(out.join("src/o.rs"), "def total\n").unwrap();
+/// The hub, as its service runs it, serving `w`, with the fake as its Rust server: its service, socket and file.
+fn hub_up(base: &Path, w: &Path) -> (Service, PathBuf, PathBuf) {
     let hub_socket = base.join("run/hub.sock");
     let hub_cfg = base.join("hub.toml");
     std::fs::write(
@@ -559,7 +549,7 @@ fn the_hub_starts_a_server_for_a_workspace_and_stops_it_when_it_idles() {
     let child = Command::new(beside("theseus-lspd"))
         .args(["--hub", "--config"])
         .arg(&hub_cfg)
-        .env("HOME", &base)
+        .env("HOME", base)
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
@@ -570,16 +560,38 @@ fn the_hub_starts_a_server_for_a_workspace_and_stops_it_when_it_idles() {
         assert!(Instant::now() < deadline, "no hub socket in 20 s");
         std::thread::sleep(Duration::from_millis(5));
     }
-    let hub_status = || -> Value {
-        let out = Command::new(beside("theseus-lspd"))
-            .args(["--hub", "--status", "--config"])
-            .arg(&hub_cfg)
-            .env("HOME", &base)
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "{out:?}");
-        serde_json::from_slice(&out.stdout).unwrap()
-    };
+    (hub, hub_socket, hub_cfg)
+}
+
+/// The hub's word of itself, by its own program.
+fn hub_status_of(cfg: &Path, home: &Path) -> Value {
+    let out = Command::new(beside("theseus-lspd"))
+        .args(["--hub", "--status", "--config"])
+        .arg(cfg)
+        .env("HOME", home)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    serde_json::from_slice(&out.stdout).unwrap()
+}
+
+/// The hub, as its service runs it: a file no entry covers gets a server for its workspace at the first question, started
+/// by the hub (never by the daemon), listed by health; one idle past the hub's limit is stopped, and the next question
+/// starts it again; a folder the hub does not serve is refused once and remembered.
+#[test]
+fn the_hub_starts_a_server_for_a_workspace_and_stops_it_when_it_idles() {
+    let dir = tempfile::tempdir().unwrap();
+    let base = dir.path().canonicalize().unwrap();
+    let (w, out) = (base.join("projects"), base.join("elsewhere"));
+    let game = w.join("game");
+    std::fs::create_dir_all(game.join("src")).unwrap();
+    std::fs::create_dir_all(out.join("src")).unwrap();
+    std::fs::write(game.join("Cargo.toml"), "[workspace]\n").unwrap();
+    std::fs::write(game.join("src/a.rs"), "def total\nlet x = total\n").unwrap();
+    std::fs::write(out.join("Cargo.toml"), "[package]\nname = \"o\"\n").unwrap();
+    std::fs::write(out.join("src/o.rs"), "def total\n").unwrap();
+    let (hub, hub_socket, hub_cfg) = hub_up(&base, &w);
+    let hub_status = || hub_status_of(&hub_cfg, &base);
     assert_eq!(
         hub_status()["brokers"],
         json!([]),
