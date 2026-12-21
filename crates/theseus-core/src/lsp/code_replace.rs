@@ -245,7 +245,7 @@ impl Tool for CodeReplace {
         let a: Args = parse(input)?;
         let sites = a.sites()?;
         let path = ctx.resolve(&a.path);
-        self.0.server_for(&path)?;
+        self.0.serves(&path)?;
         let names: Vec<String> = sites.iter().map(|(n, _, _)| n.said()).collect();
         Ok(Plan {
             resources: vec![Resource {
@@ -262,13 +262,13 @@ impl Tool for CodeReplace {
         Box::pin(async move {
             let a: Args = parse(&input).map_err(ToolFailure::new)?;
             let sites = a.sites().map_err(ToolFailure::new)?;
-            let path = ctx.resolve(&a.path);
-            let (spec, root) = board.server_for(&path)?;
-            // Never a cold start in the calling self session's own tree (`self_tree`).
-            let live = board.live_for_code(&ctx, &spec, &root, &path).await?;
-            let syms = board.symbols_in(&live, &path).await?;
-            let found = found(&path, &syms, sites).await?;
-            write(&ctx, &path, &found).await.map(|o| (o, None))
+            // Where the symbol is, is a read-only question: in a mirror's file that is the same as the served one its
+            // spans are the served one's, and the write is this checkout's alone. Its next replace of that file is
+            // refused, since the two then differ.
+            let at = board.asked(&ctx.resolve(&a.path)).await?;
+            let syms = board.symbols_in(&at.live, &at.ask).await?;
+            let found = found(&at.path, &syms, sites).await?;
+            write(&ctx, &at.path, &found).await.map(|o| (o, None))
         })
     }
 }

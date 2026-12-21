@@ -112,9 +112,7 @@ pub fn spec(s: &Server) -> Spec {
             .filter(|p| p.is_dir())
             .cloned()
             .collect();
-    // A self builder's view binds its build folder read-write (`L1::rw`); a language server for
-    // its tree runs in that same view (theseus-core `lsp::self_build`). An MCP server's view is a
-    // job's, whose `rw` is always empty, so it binds nothing here.
+    // The view's own read-write directories (`L1::rw`). A job's view has none, so an MCP server's binds nothing here.
     spec.rw = s.l1.rw.iter().filter(|p| p.is_dir()).cloned().collect();
     spec.hidden = s.l1.hidden.clone();
     spec.limits = s.l1.limits;

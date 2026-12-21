@@ -20,7 +20,7 @@ use theseus_tools::{
 
 use super::symbol::{self, Found, Sym};
 use super::tools::{deadline, place, plan_read};
-use super::{Board, Live};
+use super::{Asked, Board};
 
 /// The most lines a definition's body shows; past them, where to read on.
 pub(super) const MAX_BODY_LINES: usize = 80;
@@ -148,52 +148,45 @@ pub(super) fn pick(path: &Path, syms: &[Sym], n: &Named) -> Result<Sym, String> 
 }
 
 impl Board {
-    /// The symbol `n` names: its file's server (started when it is not up, but never cold in
-    /// the calling self session's own tree: `self_tree`), its symbols, the one named, widened,
-    /// with the file's lines as they are now.
+    /// The symbol `n` names: its file's server connected to, its symbols, the one named, widened, with the file's
+    /// lines as they are now.
     pub(super) async fn locate_named(
         self: &Arc<Self>,
         ctx: &ToolCtx,
         n: &Named,
-    ) -> Result<(PathBuf, Located, Arc<Live>), String> {
-        let (path, syms, live) = self.symbols_named(ctx, n).await?;
-        Self::locate_in(path, &syms, live, n).await
+    ) -> Result<(Asked, Located), String> {
+        let (at, syms) = self.symbols_named(ctx, n).await?;
+        Self::locate_in(at, &syms, n).await
     }
 
-    /// The file `n` names, its server and its symbols.
+    /// The file `n` names, as its server knows it, and its symbols.
     pub(super) async fn symbols_named(
         self: &Arc<Self>,
         ctx: &ToolCtx,
         n: &Named,
-    ) -> Result<(PathBuf, Vec<Sym>, Arc<Live>), String> {
-        let path = ctx.resolve(&n.path);
-        let (spec, root) = self.server_for(&path)?;
-        let live = self.live_for_code(ctx, &spec, &root, &path).await?;
-        let syms = self.symbols_in(&live, &path).await?;
-        Ok((path, syms, live))
+    ) -> Result<(Asked, Vec<Sym>), String> {
+        let at = self.asked(&ctx.resolve(&n.path)).await?;
+        let syms = self.symbols_in(&at.live, &at.ask).await?;
+        Ok((at, syms))
     }
 
     /// The symbol `n` names among `syms`, widened, with the file's lines as they are now.
-    async fn locate_in(
-        path: PathBuf,
-        syms: &[Sym],
-        live: Arc<Live>,
-        n: &Named,
-    ) -> Result<(PathBuf, Located, Arc<Live>), String> {
-        let sym = pick(&path, syms, n)?;
-        let lines = symbol::lines_now(&path).await?;
+    async fn locate_in(at: Asked, syms: &[Sym], n: &Named) -> Result<(Asked, Located), String> {
+        let path = &at.path;
+        let sym = pick(path, syms, n)?;
+        let lines = symbol::lines_now(path).await?;
         if sym.end >= lines.len() {
             return Err(format!(
                 "{}'s server places {} at {}, past the file's {} lines: it has not caught up with \
                  the file yet; ask again",
-                live.server(),
+                at.live.server(),
                 sym.name,
                 symbol::span(sym.start, sym.end),
                 lines.len()
             ));
         }
-        let first = symbol::widen(&lines, sym.start, &path);
-        Ok((path, Located { sym, first, lines }, live))
+        let first = symbol::widen(&lines, sym.start, path);
+        Ok((at, Located { sym, first, lines }))
     }
 }
 
@@ -256,18 +249,30 @@ impl Tool for CodeRead {
             // A bare line inside no symbol (a comment, an import, a blank between two
             // functions) is not a failure: it gets the lines around it, as a definition in no
             // symbol does, and says where the symbols are.
-            if n.symbol.is_none() {
-                let (path, syms, live) = board.symbols_named(&ctx, &n).await?;
-                let at = n.line.map_or(0, |l| l as usize - 1);
-                if symbol::enclosing(&syms, at).is_none() {
-                    let lines = symbol::lines_now(&path).await?;
-                    return Ok((gap(&path, &syms, &lines, at, &live, &ctx)?, None));
+            let reader = board.readable(&ctx);
+            let (at, mut out) = match &n.symbol {
+                None => {
+                    let (at, syms) = board.symbols_named(&ctx, &n).await?;
+                    let line = n.line.map_or(0, |l| l as usize - 1);
+                    if symbol::enclosing(&syms, line).is_none() {
+                        let lines = symbol::lines_now(&at.path).await?;
+                        let out = gap(&at, &syms, &lines, line, &ctx)?;
+                        (at, out)
+                    } else {
+                        let (at, found) = Board::locate_in(at, &syms, &n).await?;
+                        let out = read_located(&at, &found, &ctx);
+                        (at, out)
+                    }
                 }
-                let found = Board::locate_in(path, &syms, live, &n).await?;
-                return Ok((read_located(found, &ctx), None));
-            }
-            let found = board.locate_named(&ctx, &n).await?;
-            Ok((read_located(found, &ctx), None))
+                Some(_) => {
+                    let (at, found) = board.locate_named(&ctx, &n).await?;
+                    let out = read_located(&at, &found, &ctx);
+                    (at, out)
+                }
+            };
+            at.view.marked(&mut out.meta);
+            out.text = at.answer(out.text, &reader).await?;
+            Ok((out, None))
         })
     }
 }
@@ -275,13 +280,13 @@ impl Tool for CodeRead {
 /// What `code.read` says of a line that no symbol holds: the lines around it (two before, four
 /// after), and the top-level symbols nearest to it, so a model can read one by name.
 fn gap(
-    path: &Path,
+    asked: &Asked,
     syms: &[Sym],
     lines: &[String],
     at: usize,
-    live: &Arc<Live>,
     ctx: &ToolCtx,
 ) -> Result<ToolOutput, String> {
+    let (path, live) = (&asked.path, &asked.live);
     if at >= lines.len() {
         return Err(format!(
             "line {} is past the end of {}, which has {} lines",
@@ -330,11 +335,11 @@ fn gap(
 }
 
 /// The answer for a symbol found: its body, span, hash, and what a replace would refuse.
-fn read_located(found: (PathBuf, Located, Arc<Live>), ctx: &ToolCtx) -> ToolOutput {
-    let (path, at, live) = found;
+fn read_located(asked: &Asked, at: &Located, ctx: &ToolCtx) -> ToolOutput {
+    let (path, live) = (&asked.path, &asked.live);
     let (body, last) = rows(&at.lines, at.first, at.sym.end, ctx);
-    theseus_tools::fs_stale::noted(ctx, &path, theseus_tools::reads::Whole::No);
-    let name = symbol::path_of(&at.sym, symbol::sep_for(&path));
+    theseus_tools::fs_stale::noted(ctx, path, theseus_tools::reads::Whole::No);
+    let name = symbol::path_of(&at.sym, symbol::sep_for(path));
     let hash = at.hash();
     let mut text = format!(
         "{}: {} {name}, {} (hash {hash})\n{body}",
@@ -354,7 +359,7 @@ fn read_located(found: (PathBuf, Located, Arc<Live>), ctx: &ToolCtx) -> ToolOutp
     }
     // Its span is whole lines, as code_replace replaces them: one shared with other
     // code is said, since a replace refuses it.
-    let shared = symbol::shared_line(&at.lines, &at.sym, &path);
+    let shared = symbol::shared_line(&at.lines, &at.sym, path);
     if let Some(n) = shared {
         text.push_str(&format!(
             "[line {} holds other code too: code_replace refuses `{name}`; fs_edit \
@@ -373,12 +378,12 @@ fn read_located(found: (PathBuf, Located, Arc<Live>), ctx: &ToolCtx) -> ToolOutp
 
 /// `lsp.definition`'s answer: each definition (at most ten) with its enclosing symbol's body,
 /// widened over its docs, at most [`MAX_BODY_LINES`] lines with where to read on; a definition
-/// in a file no ready server answers for, or inside no symbol, gets the lines around it. Each
+/// in a file the server that answered does not serve, or inside no symbol, gets the lines around it. Each
 /// file shown is noted as read. A file this session may not read (`readable`: the server names
 /// any path it likes) is neither read nor opened in a server; the answer counts it.
 pub(super) async fn definitions(
     board: &Arc<Board>,
-    live: &Arc<Live>,
+    asked: &Asked,
     symbol_text: &str,
     locs: &[Location],
     ctx: &ToolCtx,
@@ -397,20 +402,11 @@ pub(super) async fn definitions(
         };
         let at = l.range.start.line as usize;
         let here = place(&path, &l.range, &lines);
-        // The server that answered, for a file under its root; else one ready for the file.
-        let server = match path.starts_with(live.root()) {
-            true => Some(live.clone()),
-            false => board.ready_for(&path),
-        };
-        let sym = match server {
-            Some(s) => board
-                .symbols_in(&s, &path)
-                .await
-                .ok()
-                .and_then(|syms| symbol::enclosing(&syms, at).cloned()),
-            None => None,
-        }
-        .filter(|s| s.end < lines.len());
+        let sym = board
+            .symbols_beside(asked, &path)
+            .await
+            .and_then(|syms| symbol::enclosing(&syms, at).cloned())
+            .filter(|s| s.end < lines.len());
         let block = match sym {
             Some(s) => {
                 let first = symbol::widen(&lines, s.start, &path);

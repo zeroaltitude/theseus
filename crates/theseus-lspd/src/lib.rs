@@ -143,7 +143,7 @@ async fn handshake(
                         return outcome
                             .map_err(|e| anyhow::anyhow!("the server refused initialize: {e:?}"))
                     }
-                    _ => state.from_server(v),
+                    _ => state.server_says(v),
                 },
                 Some(Heard::ServerEnded(why)) => {
                     bail!("the server ended before it answered initialize: {why}")
@@ -190,7 +190,7 @@ async fn serving(
             }
         };
         match h {
-            Heard::Server(v) => state.from_server(v),
+            Heard::Server(v) => state.server_says(v),
             Heard::ServerEnded(why) => bail!("the language server ended: {why}"),
             Heard::Files(changes) => state.files_changed(&changes),
             Heard::Door(stream, first) => {
@@ -204,7 +204,7 @@ async fn serving(
                 }
             }
             Heard::Client(conn, v) => {
-                if state.from_client(conn, v) == After::Close {
+                if state.client_says(conn, v) == After::Close {
                     state.gone(conn);
                 }
             }

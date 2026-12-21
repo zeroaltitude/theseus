@@ -1,0 +1,9 @@
+# TypeScript 7's native server on a served checkout's cockpit (docs/lsp-service.md).
+# For the types of its packages: npm ci in the served checkout's cockpit/ (node_modules survives a moved checkout).
+command = ["~/.local/share/theseus-lsp/typescript/node_modules/.bin/tsc", "--lsp", "--stdio"]
+root = "~/.local/share/theseus-lsp/served/theseus/cockpit"
+languages = ["typescript", "typescriptreact", "javascript", "javascriptreact"]
+watch = ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs", "json"]
+
+[env]
+PATH = "$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"

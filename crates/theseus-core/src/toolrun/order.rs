@@ -7,8 +7,7 @@
 //! The order: the place rule's refusal and the place's ceiling's
 //! (`refusal`); then the call's own policy (`sandbox::unbrokered`: L1's, or
 //! L0's floor, lists, and posture with its tightening), a granted secret's
-//! posture, a language server's start (by a call, L2, or an edit, L3), a
-//! shared place's word on a private address, the place's floor, a glide's
+//! posture, a shared place's word on a private address, the place's floor, a glide's
 //! place rule (38b), a routine's grant, a GitHub act's ask and grant (issue
 //! 92), a shared place's card for a told
 //! private address (issue 57), and an MCP client's floor (`order`). Each
@@ -58,9 +57,6 @@ pub(crate) enum Layer {
     Mode,
     /// A granted secret's posture (theseus-dcy).
     Grant,
-    /// A language server's first start on a root: by an `lsp.*` call (L2),
-    /// or by an edit (L3).
-    Lsp,
     /// A shared place's word on a fetch of a private address (theseus-94a6).
     SharedFetch,
     /// The place's floor (step 38a), and an extension's load's (43b).
@@ -115,12 +111,6 @@ impl ToolRuntime {
         };
         let tightened = self.tightened.get(tool.name());
         let t = tightened.as_ref().map(crate::tighten::as_tightened);
-        // A self task's own tree, which L3 (an edit that starts a language
-        // server) judges its edits against (theseus-pw1q.21.9).
-        let own_tree = at
-            .session
-            .filter(|_| tool.name().starts_with("fs."))
-            .and_then(|session| crate::rsi::own_tree::of(self, session));
         let (decision, bound) = crate::sandbox::unbrokered(self, at.session, tool, plan, input, t);
         // A self session's soft hold is a notice that runs: self-improvement
         // fails open (theseus-cudar). The floor and the keel still wait, and
@@ -143,18 +133,6 @@ impl ToolRuntime {
         seen(Layer::Mode, &decision);
         let decision = self.brokered(tool.name(), plan, input, at.session, decision);
         seen(Layer::Grant, &decision);
-        // A call that starts a language server is a run too (L2).
-        let decision = crate::lsp::gate(self, tool, plan, decision);
-        // And an edit that starts one (L3).
-        let decision = crate::lsp::edits::gate(
-            self,
-            at.place.class,
-            tool,
-            plan,
-            own_tree.as_deref(),
-            decision,
-        );
-        seen(Layer::Lsp, &decision);
         // A private address's card in a shared place says where the page
         // goes (theseus-94a6).
         let decision = crate::places::private_fetch(at.place.class, plan, decision);

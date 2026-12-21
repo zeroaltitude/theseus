@@ -82,7 +82,7 @@ pub struct ToolExplain {
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct ExplainLayer {
     /// The layer's name: `place`, `ceiling`, `class`, `posture`,
-    /// `tightening`, `grant`, `lsp`, `floor`, `mcp_client`.
+    /// `tightening`, `grant`, `floor`, `mcp_client`.
     pub layer: String,
     /// What it says, in words.
     pub says: String,
@@ -102,7 +102,7 @@ pub struct ExplainLayer {
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct ExplainCondition {
     /// `floor`, `outside_roots`, `private_address`, `session_mint`,
-    /// `destructive`, `aws`, `l1`, `grant`, `lsp_start`, `public_paths`.
+    /// `destructive`, `aws`, `l1`, `grant`, `public_paths`.
     pub layer: String,
     /// When it applies, in words.
     pub when: String,

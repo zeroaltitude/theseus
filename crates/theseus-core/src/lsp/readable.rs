@@ -1,14 +1,15 @@
 //! What a code tool may read of a file a language server named, or the build's own walk found
 //! (review r1, finding 3). The gate judges the file a call names; the files in a server's answer
 //! (a definition's, a reference's, an implementation's, a call site's, a rename's) and the text
-//! mentions' walk are read in the daemon, which the server's mask does not bind. So each is put
+//! mentions' walk are read in the daemon, and the server that named them runs outside it, under no
+//! mask of Theseus's (issue 143). So each is put
 //! through the rule a file tool's read in that session goes through, before a byte of it is read
 //! or a document of it opened in a server:
 //!
 //! - inside the workspace roots, by its resolved path (a link out of them is judged where it
 //!   lands, as `ToolCtx::resolve` judges a file tool's path);
-//! - not on the floor (`ToolCtx::floor`), and not covered by the server's own mask (its hidden and
-//!   private paths, its veiled directories but for what they show);
+//! - not on the floor (`ToolCtx::floor`), and not covered by the light mask a job is born under (its
+//!   hidden and private paths, its veiled directories but for what they show);
 //! - an `fs.read` of it would run without asking: the gate's policy (`ToolPolicy::decide_with`,
 //!   its floor and `fs.read`'s posture, a tightening included), when the board runs in a runtime;
 //! - a regular file of at most [`MAX_FILE_BYTES`], read from its resolved path, the last
@@ -42,7 +43,7 @@ pub(crate) struct Readable {
 }
 
 impl Board {
-    /// The rule for a call with `ctx`: its roots and floor, the mask a server is born under now,
+    /// The rule for a call with `ctx`: its roots and floor, the mask a job is born under now,
     /// and the runtime's policy.
     pub(crate) fn readable(&self, ctx: &ToolCtx) -> Readable {
         let canon = |p: &PathBuf| paths::canonical_best_effort(p);
@@ -74,18 +75,27 @@ impl Readable {
     /// `path` resolved, when this session may read it (the module's rule); else none.
     pub(crate) fn may(&self, path: &Path) -> Option<PathBuf> {
         let p = std::fs::canonicalize(path).ok()?;
-        let within = |dirs: &[PathBuf]| dirs.iter().any(|d| paths::within(&p, d));
-        if !within(&self.roots) || within(&self.floor) || within(&self.hidden) {
-            return None;
-        }
-        let veiled = self.veiled.iter().any(|v| {
-            paths::within(&p, &v.dir) && !v.show.iter().any(|s| paths::within(&p, &v.dir.join(s)))
-        });
-        if veiled || !self.policy_reads(&p) {
+        if !self.open_to(&p) || !self.policy_reads(&p) {
             return None;
         }
         let m = std::fs::metadata(&p).ok()?;
         (m.is_file() && m.len() <= MAX_FILE_BYTES).then_some(p)
+    }
+
+    /// Whether an answer may name `path`, which may not be there: inside the workspace roots, off the floor, and not
+    /// covered by the mask. Of its text it says nothing.
+    pub(crate) fn may_name(&self, path: &Path) -> bool {
+        let p = paths::canonical_best_effort(path);
+        self.open_to(&p)
+    }
+
+    /// The rule's part that is about places alone, for a resolved path.
+    fn open_to(&self, p: &Path) -> bool {
+        let within = |dirs: &[PathBuf]| dirs.iter().any(|d| paths::within(p, d));
+        let veiled = self.veiled.iter().any(|v| {
+            paths::within(p, &v.dir) && !v.show.iter().any(|s| paths::within(p, &v.dir.join(s)))
+        });
+        within(&self.roots) && !within(&self.floor) && !within(&self.hidden) && !veiled
     }
 
     /// Whether the gate's policy lets an `fs.read` of `p` run without asking: not the floor's,
@@ -178,7 +188,7 @@ mod tests {
         big.set_len(MAX_FILE_BYTES + 1).unwrap();
         let mut ctx = ToolCtx::for_tests(&root);
         ctx.floor = vec![floor.clone()];
-        let board = Board::new(&crate::Config::example().lsp, vec![], vec![], d.path());
+        let board = Board::new(&crate::Config::example().lsp, vec![]);
         let r = board.readable(&ctx);
         assert_eq!(r.text(&root.join("a.rs")).as_deref(), Some("fn a() {}\n"));
         for p in [

@@ -13,9 +13,10 @@
 //!   (Ledger::total is 48 lines): code_read {"path": ..., "symbol": "Ledger::total"}]`.
 //!
 //! The rules, each the reason the line can be trusted and does not nag:
-//! - **Never a start, never a wait**: only [`Board::ready_for`]'s servers, as `grep_symbols`.
+//! - **Never a connection, never a wait**: only [`Board::ready_for`]'s servers, as `grep_symbols`.
 //! - **Bounded**: a grep's within [`GREP_WITHIN`], a read's within [`READ_WITHIN`]; past it,
 //!   nothing is said.
+//! - **A mirror's file too** (`mirror`), when it is the same as the served one: the counts are of the files that are.
 //! - **Only when the code tool is better**: a grep of [`GREP_MIN_LINES`] lines or more whose
 //!   references are fewer ([`pays`]); a read of a file over [`READ_MIN_LINES`] lines.
 //! - **Once** per pattern or file in a conversation: what a session was pointed at is kept
@@ -33,7 +34,7 @@ use serde_json::{json, Value};
 
 use super::readable::Readable;
 use super::symbol::{self, Found, Sym};
-use super::{lock, Board, Live};
+use super::{lock, Asked, Board};
 use crate::narrative::{count, thousands};
 
 /// The time a grep's pointer may take: the hit files' symbols, a definition, the references.
@@ -299,7 +300,7 @@ impl Board {
     /// An `fs.grep` of one identifier: its references' count and where to ask them, when a
     /// server is ready for a hit file and they pay.
     async fn grep_pointer(
-        &self,
+        self: &Arc<Self>,
         session: &str,
         input: &Value,
         text: &str,
@@ -319,14 +320,17 @@ impl Board {
         if total.0 < GREP_MIN_LINES {
             return None;
         }
-        let hits = self.ready_hits(text, reader).await;
+        let within = tokio::time::Instant::now() + GREP_WITHIN;
+        let hits = tokio::time::timeout_at(within, self.ready_hits(text, reader))
+            .await
+            .ok()?;
         if hits.is_empty() {
             return None;
         }
         // Asked once: a pattern whose references did not pay is not asked again.
         self.pointed.note(session, key);
         let (path, line, locs) =
-            tokio::time::timeout(GREP_WITHIN, self.references_of(ident, &hits, reader))
+            tokio::time::timeout_at(within, self.references_of(ident, &hits, reader))
                 .await
                 .ok()??;
         let (refs, ref_files) = counted(reader, &path, &locs).await?;
@@ -339,29 +343,30 @@ impl Board {
     /// the session's read rule before a byte of it is read or it is opened in a server (review
     /// r1, finding 1), and a file the session may not read ends the pointer there.
     async fn references_of(
-        &self,
+        self: &Arc<Self>,
         ident: &str,
-        hits: &[(PathBuf, usize, Arc<Live>)],
+        hits: &[(usize, Asked)],
         reader: &Readable,
     ) -> Option<(PathBuf, usize, Vec<theseus_lsp::types::Location>)> {
-        let (path, line, live) = self.definition_of(ident, hits, reader).await?;
-        let src = readable_text(reader, &path).await?;
+        let (line, at) = self.definition_of(ident, hits, reader).await?;
+        let src = readable_text(reader, &at.path).await?;
         let pos = theseus_lsp::locate(&src, u32::try_from(line).ok()?, ident, Some(1)).ok()?;
-        live.opened(&path);
+        at.live.opened(&at.ask);
         let locs = self
             .call(
-                &live,
+                &at.live,
                 "textDocument/references",
-                live.client.references(&path, pos, false),
+                at.live.client.references(&at.ask, pos, false),
             )
             .await
             .ok()?;
-        Some((path, line, locs))
+        let locs = at.view.locations(locs).await;
+        Some((at.path, line, locs))
     }
 
     /// The first hit row of each file a grep's `text` shows whose server is ready and which the
     /// session may read, at most [`MAX_FILES`].
-    async fn ready_hits(&self, text: &str, reader: &Readable) -> Vec<(PathBuf, usize, Arc<Live>)> {
+    async fn ready_hits(self: &Arc<Self>, text: &str, reader: &Readable) -> Vec<(usize, Asked)> {
         let mut looked: BTreeSet<PathBuf> = BTreeSet::new();
         let mut ready = Vec::new();
         for row in text.lines() {
@@ -375,50 +380,58 @@ impl Board {
             if !looked.insert(p.clone()) {
                 continue;
             }
-            if let Some(l) = self.ready_for(&p) {
-                ready.push((p, n, l));
+            if let Some(at) = self.ready_for(&p).await {
+                ready.push((n, at));
             }
         }
-        let may = readable_of(reader, ready.iter().map(|(p, _, _)| p.clone()).collect()).await;
-        ready.retain(|(p, _, _)| may.contains(p));
+        let named = ready.iter().map(|(_, at)| at.path.clone()).collect();
+        let may = readable_of(reader, named).await;
+        ready.retain(|(_, at)| may.contains(&at.path));
         ready
     }
 
-    /// Where `ident` is defined, as a file, a 1-based line, and its server: a hit file's symbol
-    /// of that name, else the definition a hit's server gives, when the server for the file it
-    /// names is ready (never the hit's, whose root need not hold it).
+    /// Where `ident` is defined, as a 1-based line and its file, as its server knows it: a hit file's symbol of that
+    /// name, else the definition a hit's server gives, when the server for the file it names is ready (never the
+    /// hit's, whose root need not hold it).
     async fn definition_of(
-        &self,
+        self: &Arc<Self>,
         ident: &str,
-        hits: &[(PathBuf, usize, Arc<Live>)],
+        hits: &[(usize, Asked)],
         reader: &Readable,
-    ) -> Option<(PathBuf, usize, Arc<Live>)> {
-        for (f, _, l) in hits {
-            let Ok(syms) = self.symbols_in(l, f).await else {
+    ) -> Option<(usize, Asked)> {
+        for (_, at) in hits {
+            let Ok(syms) = self.symbols_in(&at.live, &at.ask).await else {
                 continue;
             };
             if let Some(s) = syms.iter().find(|s| s.name == ident) {
-                return Some((f.clone(), s.at + 1, l.clone()));
+                return Some((s.at + 1, self.ready_for(&at.path).await?));
             }
         }
-        let (f, n, l) = hits.first()?;
-        let src = readable_text(reader, f).await?;
+        let (n, at) = hits.first()?;
+        let src = readable_text(reader, &at.path).await?;
         let pos = theseus_lsp::locate(&src, u32::try_from(*n).ok()?, ident, Some(1)).ok()?;
-        l.opened(f);
+        at.live.opened(&at.ask);
         let locs = self
-            .call(l, "textDocument/definition", l.client.definition(f, pos))
+            .call(
+                &at.live,
+                "textDocument/definition",
+                at.live.client.definition(&at.ask, pos),
+            )
             .await
             .ok()?;
+        let locs = at.view.locations(locs).await;
         let loc = locs.first()?;
         let path = theseus_lsp::uri::to_path(&loc.uri)?;
-        let live = self.ready_for(&path)?;
-        Some((path, loc.range.start.line as usize + 1, live))
+        Some((
+            loc.range.start.line as usize + 1,
+            self.ready_for(&path).await?,
+        ))
     }
 
     /// An `fs.read` of a large code file with no range: its size, its symbols, and one a name
     /// reads alone, when its server is ready.
     async fn read_pointer(
-        &self,
+        self: &Arc<Self>,
         session: &str,
         input: &Value,
         meta: &Value,
@@ -435,7 +448,10 @@ impl Board {
         if !super::coding::code_file(&path) {
             return None;
         }
-        let live = self.ready_for(&path)?;
+        let within = tokio::time::Instant::now() + READ_WITHIN;
+        let at = tokio::time::timeout_at(within, self.ready_for(&path))
+            .await
+            .ok()??;
         let key = format!("read:{}", path.display());
         if self.pointed.seen(session, &key)
             || !readable_of(reader, vec![path.clone()])
@@ -445,7 +461,7 @@ impl Board {
             return None;
         }
         self.pointed.note(session, key);
-        let syms = tokio::time::timeout(READ_WITHIN, self.symbols_in(&live, &path))
+        let syms = tokio::time::timeout_at(within, self.symbols_in(&at.live, &at.ask))
             .await
             .ok()?
             .ok()?;

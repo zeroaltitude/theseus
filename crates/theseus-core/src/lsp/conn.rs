@@ -1,0 +1,357 @@
+//! The connection to one configured server: made at the first need, kept, made again once when it drops, and, when it
+//! cannot be made, refused from memory until the daemon restarts. Nothing here starts a process.
+//!
+//! - **The first need** is a call's, an edit's of a file it serves, or a grep's or read's pointer: the socket is
+//!   connected to and the client library's handshake run, which the broker answers from its own (milliseconds).
+//! - **The root is checked twice**: the client names the root it expects and the broker refuses another, and the
+//!   broker's own word is compared here, with the settings' hash when the entry names one.
+//! - **Not there** (no socket, a refused connection, another project, a broker that has a client, no handshake within
+//!   [`HANDSHAKE_WITHIN`]): the call fails with one line that names the server and the address, and so does every later
+//!   one, from memory.
+//! - **Dropped** (the service restarted, the server died): the next call connects once more. A service manager needs a
+//!   moment to start the pair again, so that one attempt waits up to [`BACK_WITHIN`] for the socket; if it fails, the
+//!   server is not there, as above.
+//! - **A daemon that restarts** may meet the broker before its old connection has ended: "has a client already" is
+//!   asked again for [`BUSY_WITHIN`], and only then is it an answer.
+
+use std::future::Future;
+use std::path::Path;
+use std::pin::Pin;
+use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use theseus_lsp::broker::{Attach, Hello, BUSY};
+use theseus_lsp::{Client, Error, Event, Events, Options};
+use theseus_protocol::lsp::LspServerStatus;
+
+use super::{canonical_best_effort, lock, now_unix_ms, Board, Entry, Live};
+use crate::fact::lsp::{LspConnected, LspFailed};
+
+/// The longest a broker may take to answer the handshake.
+const HANDSHAKE_WITHIN: Duration = Duration::from_secs(5);
+
+/// The longest the one attempt after a drop waits for the service to come back.
+const BACK_WITHIN: Duration = Duration::from_secs(10);
+
+/// The longest a broker that still holds this daemon's last connection is asked again.
+const BUSY_WITHIN: Duration = Duration::from_secs(2);
+
+/// Between two tries of one attempt.
+const AGAIN_AFTER: Duration = Duration::from_millis(100);
+
+/// The two ends of a connection to a broker.
+pub type Dialed = Pin<Box<dyn Future<Output = std::io::Result<theseus_lsp::Server>> + Send>>;
+
+/// How a broker's address is connected to: its unix socket; in a test, a server in the same process.
+pub trait Dial: Send + Sync + 'static {
+    fn dial(&self, address: &Path) -> Dialed;
+}
+
+/// The unix socket.
+pub(super) struct Socket;
+
+impl Dial for Socket {
+    fn dial(&self, address: &Path) -> Dialed {
+        let address = address.to_path_buf();
+        Box::pin(async move {
+            let (r, w) = tokio::net::UnixStream::connect(&address)
+                .await?
+                .into_split();
+            Ok(theseus_lsp::Server::pipes(r, w))
+        })
+    }
+}
+
+/// What is known of a server.
+enum State {
+    NotAsked,
+    Up(Arc<Live>),
+    /// It could not be reached: when, and the line every call gets.
+    Absent(u64, String),
+}
+
+/// One entry and its connection.
+pub(super) struct Server {
+    pub(super) entry: Arc<Entry>,
+    state: Mutex<State>,
+    /// One attempt at a time.
+    trying: Arc<tokio::sync::Mutex<()>>,
+}
+
+impl Server {
+    pub(super) fn new(entry: Entry) -> Self {
+        Self {
+            entry: Arc::new(entry),
+            state: Mutex::new(State::NotAsked),
+            trying: Arc::default(),
+        }
+    }
+
+    /// The connection, when there is one and it stands.
+    pub(super) fn up(&self) -> Option<Arc<Live>> {
+        match &*lock(&self.state) {
+            State::Up(l) if l.client.closed().is_none() => Some(l.clone()),
+            _ => None,
+        }
+    }
+
+    pub(super) fn health(&self) -> LspServerStatus {
+        let e = &self.entry;
+        let base = LspServerStatus {
+            server: e.name.clone(),
+            root: e.root.display().to_string(),
+            address: e.address.display().to_string(),
+            ..Default::default()
+        };
+        match &*lock(&self.state) {
+            State::NotAsked => LspServerStatus {
+                state: "not asked".into(),
+                ..base
+            },
+            State::Absent(at, why) => LspServerStatus {
+                state: "absent".into(),
+                since_ms: *at,
+                why: Some(why.clone()),
+                ..base
+            },
+            State::Up(l) => match l.client.closed() {
+                Some(why) => LspServerStatus {
+                    state: "dropped".into(),
+                    since_ms: l.connected_ms,
+                    why: Some(why),
+                    ..base
+                },
+                None => {
+                    let hello = l.client.broker().unwrap_or_default();
+                    LspServerStatus {
+                        state: if l.is_ready() { "ready" } else { "loading" }.into(),
+                        since_ms: hello.started_at_ms,
+                        pid: l.pid,
+                        memory_kib: l
+                            .pid
+                            .map(theseus_lsp::spawn::group_rss_kib)
+                            .filter(|k| *k > 0),
+                        requests: l.requests.load(Ordering::SeqCst),
+                        edit_blocks: l.edit_blocks.load(Ordering::SeqCst),
+                        broker: Some(hello.version),
+                        ..base
+                    }
+                }
+            },
+        }
+    }
+}
+
+impl Board {
+    /// How the brokers are connected to: a test's stand-in.
+    pub fn set_dial(&self, d: Arc<dyn Dial>) {
+        *lock(&self.dial) = d;
+    }
+
+    fn server(&self, name: &str) -> Option<&Server> {
+        self.servers.iter().find(|s| s.entry.name == name)
+    }
+
+    /// The connection to `entry`'s server, made when there is none yet, or the line that says it is not there.
+    pub async fn live(self: &Arc<Self>, entry: &Arc<Entry>) -> Result<Arc<Live>, String> {
+        let s = self
+            .server(&entry.name)
+            .ok_or_else(|| format!("no language server is configured as {}", entry.name))?;
+        if let Some(l) = s.up() {
+            l.touch();
+            return Ok(l);
+        }
+        let one = s.trying.clone().lock_owned().await;
+        let again = match &*lock(&s.state) {
+            State::NotAsked => false,
+            State::Absent(_, line) => return Err(line.clone()),
+            State::Up(l) if l.client.closed().is_none() => return Ok(l.clone()),
+            State::Up(_) => true,
+        };
+        if again {
+            if let State::Up(l) = &*lock(&s.state) {
+                self.lost(l, &l.client.closed().unwrap_or_default());
+            }
+        }
+        // A task of its own: a cancelled call leaves the attempt to finish, for the next call.
+        let (me, entry) = (self.clone(), entry.clone());
+        tokio::spawn(async move {
+            let _one = one;
+            me.attempt(&entry, again).await
+        })
+        .await
+        .map_err(|e| format!("connecting failed: {e}"))?
+    }
+
+    /// One attempt, and what it leaves known.
+    async fn attempt(
+        self: &Arc<Self>,
+        entry: &Arc<Entry>,
+        again: bool,
+    ) -> Result<Arc<Live>, String> {
+        let root = canonical_best_effort(&entry.root);
+        let r = self.connect(entry, &root, again).await;
+        let Some(s) = self.server(&entry.name) else {
+            return Err(format!(
+                "no language server is configured as {}",
+                entry.name
+            ));
+        };
+        match r {
+            Ok((client, events, hello)) => {
+                let live = Arc::new(Live {
+                    entry: entry.clone(),
+                    root,
+                    client,
+                    pid: hello.pid,
+                    connected_ms: now_unix_ms(),
+                    last_used: Mutex::new(tokio::time::Instant::now()),
+                    requests: Default::default(),
+                    opened: Mutex::default(),
+                    edit_blocks: Default::default(),
+                    lost: Default::default(),
+                });
+                *lock(&s.state) = State::Up(live.clone());
+                self.record(&LspConnected {
+                    server: live.server(),
+                    root: live.root(),
+                    address: &entry.address,
+                    pid: live.pid,
+                    ready: live.is_ready(),
+                    broker: &hello.version,
+                    settings: &hello.settings_hash,
+                });
+                tokio::spawn(drain(events));
+                Ok(live)
+            }
+            Err(why) => {
+                let line = format!(
+                    "the language server {} is not there: {} ({why}). Theseus does not start it, \
+                     and does not ask again until it restarts itself: start the service, then \
+                     restart Theseus. Until then use fs_read and fs_grep.",
+                    entry.name,
+                    entry.address.display()
+                );
+                self.record(&LspFailed {
+                    server: &entry.name,
+                    root: &root,
+                    address: &entry.address,
+                    pid: None,
+                    why: &why,
+                });
+                *lock(&s.state) = State::Absent(now_unix_ms(), line.clone());
+                Err(line)
+            }
+        }
+    }
+
+    async fn connect(
+        &self,
+        entry: &Entry,
+        root: &Path,
+        again: bool,
+    ) -> Result<(Client, Events, Hello), String> {
+        let dial = lock(&self.dial).clone();
+        let start = tokio::time::Instant::now();
+        loop {
+            let waited = start.elapsed();
+            let ends = match dial.dial(&entry.address).await {
+                Ok(e) => e,
+                // The service that was there is starting again.
+                Err(_) if again && waited < BACK_WITHIN => {
+                    tokio::time::sleep(AGAIN_AFTER).await;
+                    continue;
+                }
+                Err(e) => return Err(said(&e)),
+            };
+            let mut o = Options::new(root);
+            o.initialization_options = Attach {
+                root: root.to_path_buf(),
+            }
+            .options();
+            o.initialize_timeout = HANDSHAKE_WITHIN;
+            // The board bounds each request itself; a late edit's wait is the longest there is.
+            o.request_timeout = super::LATE_WITHIN.max(self.timeout);
+            match Client::start(ends, o).await {
+                Ok((c, events)) => return checked(entry, root, c, events),
+                Err(Error::Rpc { code: BUSY, .. }) if waited < BUSY_WITHIN => {
+                    tokio::time::sleep(AGAIN_AFTER).await;
+                }
+                // It went away under the handshake: the same restart, seen a moment earlier.
+                Err(Error::Closed(_)) if again && waited < BACK_WITHIN => {
+                    tokio::time::sleep(AGAIN_AFTER).await;
+                }
+                Err(Error::Rpc { message, .. }) => return Err(message),
+                Err(e) => return Err(e.to_string()),
+            }
+        }
+    }
+
+    /// A connection that ended unasked, recorded once.
+    pub(super) fn lost(&self, l: &Arc<Live>, why: &str) {
+        if l.lost.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        self.record(&LspFailed {
+            server: l.server(),
+            root: l.root(),
+            address: &l.entry.address,
+            pid: l.pid,
+            why,
+        });
+    }
+
+    /// The daemon stops: each connection ends, and its server runs on.
+    pub fn disconnect(&self) {
+        for l in self.up() {
+            l.client.notify("exit", serde_json::Value::Null);
+        }
+    }
+}
+
+/// A connection failure in words a person can act on.
+fn said(e: &std::io::Error) -> String {
+    match e.kind() {
+        std::io::ErrorKind::NotFound => "no such socket".into(),
+        std::io::ErrorKind::ConnectionRefused => "nothing answers on it".into(),
+        _ => e.to_string(),
+    }
+}
+
+/// The broker's own word against the entry's.
+fn checked(
+    entry: &Entry,
+    root: &Path,
+    c: Client,
+    events: Events,
+) -> Result<(Client, Events, Hello), String> {
+    let hello = c.broker().ok_or("what answers there is not theseus-lspd")?;
+    if canonical_best_effort(&hello.root) != root {
+        return Err(format!(
+            "it serves {}, not {}",
+            hello.root.display(),
+            root.display()
+        ));
+    }
+    if let Some(want) = entry
+        .settings_hash
+        .as_ref()
+        .filter(|w| **w != hello.settings_hash)
+    {
+        return Err(format!(
+            "it was started with settings {}, and the entry accepts {want}",
+            hello.settings_hash
+        ));
+    }
+    Ok((c, events, hello))
+}
+
+/// The client's events, drained so its unbounded channel never grows: what matters of them the client keeps.
+async fn drain(mut events: Events) {
+    while let Some(e) = events.recv().await {
+        if let Event::Closed { .. } = e {
+            return;
+        }
+    }
+}

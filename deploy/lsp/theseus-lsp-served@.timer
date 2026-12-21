@@ -1,0 +1,10 @@
+# Every five minutes: a checkout behind main makes its mirrors look changed, and the server has nothing to say of them.
+[Unit]
+Description=Keep the served checkout %i at origin/main
+
+[Timer]
+OnBootSec=1min
+OnUnitInactiveSec=5min
+
+[Install]
+WantedBy=timers.target

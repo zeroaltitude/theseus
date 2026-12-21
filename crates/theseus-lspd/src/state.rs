@@ -1,5 +1,5 @@
 //! What the broker knows, and what it does with each message: no sockets, no processes, no clock but the wall's. The
-//! server's messages come in by [`State::from_server`], the client's by [`State::from_client`]; what goes out is queued
+//! server's messages come in by [`State::server_says`], the client's by [`State::client_says`]; what goes out is queued
 //! on the server's channel and the client's.
 //!
 //! - **The server has one client for its whole life, the broker.** The broker opened it (`initialize`), answers what it
@@ -362,7 +362,7 @@ impl State {
     }
 
     /// One message of the attached client `conn`.
-    pub fn from_client(&mut self, conn: u64, msg: Value) -> After {
+    pub fn client_says(&mut self, conn: u64, msg: Value) -> After {
         if !self.is(conn) {
             return After::Close;
         }
@@ -393,7 +393,7 @@ impl State {
                 return;
             }
         };
-        self.to_client(&answer);
+        self.pass_on(&answer);
     }
 
     fn noted(&mut self, conn: u64, method: &str, mut params: Value) -> After {
@@ -448,7 +448,7 @@ impl State {
         self.versions.insert(uri, last.max(version + add));
     }
 
-    fn to_client(&mut self, v: &Value) {
+    fn pass_on(&mut self, v: &Value) {
         let Some(c) = &self.client else { return };
         c.out.send(v);
         if c.out.flooded() {
@@ -495,7 +495,7 @@ impl State {
     }
 
     /// One message of the server's.
-    pub fn from_server(&mut self, msg: Value) {
+    pub fn server_says(&mut self, msg: Value) {
         match jsonrpc::classify(msg.clone()) {
             Ok(Incoming::Response { id, .. }) => self.replied(&id, msg),
             Ok(Incoming::Request { id, method, params }) => {
@@ -519,7 +519,7 @@ impl State {
         }
         msg["id"] = w.id;
         self.edit_versions(&mut msg);
-        self.to_client(&msg);
+        self.pass_on(&msg);
     }
 
     /// The versions a workspace edit names (`documentChanges`), as the client gave them.
@@ -576,7 +576,7 @@ impl State {
             }
             _ => {}
         }
-        self.to_client(&jsonrpc::notification(method, params));
+        self.pass_on(&jsonrpc::notification(method, params));
     }
 
     /// The answer to one of the server's own requests, client or no client.
@@ -607,7 +607,7 @@ impl State {
             }
             "workspace/workspaceFolders" => Ok(json!([self.folder()])),
             "workspace/diagnostic/refresh" => {
-                self.to_client(&jsonrpc::notification(broker::REFRESH, json!({})));
+                self.pass_on(&jsonrpc::notification(broker::REFRESH, json!({})));
                 Ok(Value::Null)
             }
             "window/workDoneProgress/create"

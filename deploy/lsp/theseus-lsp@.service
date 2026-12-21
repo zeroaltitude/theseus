@@ -1,0 +1,29 @@
+# One language server on one project, held warm behind a unix socket by theseus-lspd (docs/lsp-service.md).
+# A USER unit: ~/.config/systemd/user/theseus-lsp@.service, enabled once per instance:
+#   systemctl --user enable --now theseus-lsp@rust-theseus
+# The instance's name is its config file's: ~/.config/theseus-lsp/rust-theseus.toml.
+[Unit]
+Description=The language server %i, held warm for Theseus
+Documentation=https://github.com/zeroaltitude/theseus/blob/main/docs/lsp-service.md
+StartLimitIntervalSec=10min
+StartLimitBurst=8
+
+[Service]
+ExecStart=%h/.local/lib/theseus-lsp/theseus-lspd --config %h/.config/theseus-lsp/%i.toml
+Restart=on-failure
+RestartSec=2
+TimeoutStopSec=15
+KillMode=control-group
+# The whole group ends together when it passes its memory limit, and starts again with a fresh one. The limit itself is
+# each instance's own: a drop-in, theseus-lsp@<name>.service.d/memory.conf (docs/lsp-service.md).
+OOMPolicy=stop
+MemorySwapMax=0
+UMask=0077
+NoNewPrivileges=yes
+# What a language server has no business reading: keys, and Theseus's own state but the trees it mirrors, which it is
+# never asked about. Theseus's mask is not over this process; these lines are.
+PrivateUsers=yes
+InaccessiblePaths=-%h/.ssh -%h/.gnupg -%h/.aws -%h/.config/gh -%h/.config/op -%h/.theseus -/etc/theseus
+
+[Install]
+WantedBy=default.target

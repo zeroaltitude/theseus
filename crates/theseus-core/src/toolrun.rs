@@ -965,19 +965,11 @@ impl ToolRuntime {
         // A self-made tool's line, after any of the call's own (issue 123); the meta names it with the typed acts'
         // line, so `content::item_text` never reads it as the program's output.
         if let Some(line) = self.mint_hints.take(r.tool_use_id) {
-            let key = crate::call_groups::hint::META;
-            let own = match r.meta.get(key).and_then(Value::as_str) {
-                Some(typed) => format!("{typed}\n{line}"),
-                None => line.clone(),
-            };
-            if !r.meta.is_object() {
-                r.meta = serde_json::json!({});
-            }
-            r.meta[key] = Value::String(own);
-            r.hint = Some(match r.hint.take() {
-                Some(h) => format!("{h}\n{line}"),
-                None => line,
-            });
+            r.say_after(line);
+        }
+        // An edit's errors that came late ride on the session's next result, whatever its tool (issue 143).
+        if let Some(a) = self.lsp_late(session_id) {
+            r.say_late(a);
         }
         // The owner's "Approve and clear" ran this call: the hold counts from here (issue 54).
         if r.correlation_id.is_some_and(|c| self.holds.take_cleared(c)) {
@@ -2190,9 +2182,9 @@ pub fn build_runtime(
     // With a signing key, what the door's setup will cover, covered from the first job on (issue 79,
     // review r1's B1): the door's directory, made now, and the agent's key files and home sockets.
     crate::signing::cover_from_the_start(cfg, &proc_env, &sandbox);
-    // The language servers (L2), when [lsp] is on, born under the light mask (build 263).
+    // The language servers (L2), when [lsp] is on: connected to at the first need, never started (issue 143).
     let lsp = (t.enabled && cfg.lsp.enabled)
-        .then(|| crate::lsp::Board::new(&cfg.lsp, roots.clone(), proc_env.clone(), &state))
+        .then(|| crate::lsp::Board::new(&cfg.lsp, proc_env.clone()))
         .map(|b| b.masked_by(sandbox.clone()));
     // web.search needs its key's [secrets] entry (theseus-4o4c).
     let not_offered: Vec<String> = t

@@ -940,8 +940,7 @@ agent_processes = ["claude", "codex", "gemini", "aider", "opencode", "openclaw"]
 # attendees of a change
 # "calendar.events" = "notify"
 # "calendar.put" = "notify"
-# The language servers' tools, when [lsp] is on: the reads inherit enforcement
-# (the first call for a project starts its server, judged as proc.run is);
+# The language servers' tools, when [lsp] is on: the reads inherit enforcement;
 # a rename's plan writes nothing, and its apply is a write of every file it names
 # "lsp.definition" = "open"
 # "lsp.references" = "open"
@@ -953,8 +952,7 @@ agent_processes = ["claude", "codex", "gemini", "aider", "opencode", "openclaw"]
 # implementations and the call hierarchy (issue 136) are reads on the same servers
 # "lsp.implementations" = "open"
 # "lsp.calls" = "open"
-# code.read reads one symbol by name on the same servers (its first call for a
-# project starts one, judged as proc.run is)
+# code.read reads one symbol by name on the same servers
 # "code.read" = "open"
 # code.replace writes the symbols it names, as fs.edit writes a file
 # "code.replace" = "notify"
@@ -1375,50 +1373,37 @@ resident_mb = 128                         # the index's memory at rest, the mode
 # node_cache_mb = 64                      # MB of the nodes' records it keeps; 0 turns it off
 
 # ---------------------------------------------------------------- lsp
-# Language servers (L2): the lsp tools ask a project's language server where a
-# symbol is defined, who uses it, what it is, a file's outline, its errors, and
-# a rename's edit. Off by default. A server starts at the first call for a file
-# of its language in a project, never before: one per server and project root
-# (the nearest Cargo.toml with [workspace], else the topmost; tsconfig.json,
-# jsconfig.json, or package.json; pyproject.toml, setup.py, or requirements.txt),
-# with the job environment, its stderr in <state_dir>/lsp/. That first start is
-# a program run, judged at proc.run's posture for its command. A server stops
-# when idle, at the daemon's stop, or when a request goes unanswered, and the
-# next call starts it again. Health's lsp line shows each server, its time to
-# ready, and its memory (rust-analyzer can take gigabytes on a large workspace).
-# A file's server is the first installed of: rust-analyzer; ty, pyright,
-# basedpyright; tsgo (TypeScript 7's tsc --lsp), typescript-language-server.
-# An edit (fs.write, fs.edit, fs.patch, lsp.rename) whose file has a server up
-# for its root waits up to edit_wait_ms for that server's errors, and its result
-# shows them under "Errors after this edit:"; a file the wait beats is pending,
-# and what arrives rides on the session's next edit or lsp result. Never in a
-# shared place. A server with start_on_edit is started by an edit too, as a
-# call would start it (ty and tsgo take tens of milliseconds and 40 to 50 MB).
-# An older binary refuses an [lsp] table: install first, then paste.
+# Language servers (L2): the lsp and code tools ask a project's language server
+# where a symbol is defined, who uses it, what it is, a file's outline, its
+# errors, and a rename's edit. Off by default. Theseus starts no server: each is
+# a service of the machine's, held by theseus-lspd behind a unix socket, one per
+# server and project root (docs/lsp-service.md, deploy/lsp). It is connected to
+# at the first need of a file it serves, and kept; a restart of Theseus connects
+# again to the same warm server. One that is not there fails the call
+# with one line, and is not asked again until Theseus restarts. theseus health's
+# lsp line says of each: ready or loading, its memory, absent since when, or not
+# asked yet.
+# A file is served by the entry whose root holds it, or one of whose mirrors
+# does, and whose extensions name it. A mirror is another checkout of the same
+# repository: a question about a file that is the same, byte for byte, in both
+# is answered from the served one, and an answer names only files that are the
+# same here too. A mirror has no error reports, and no renames.
+# An edit (fs.write, fs.edit, fs.patch, lsp.rename) of a file under a root waits
+# up to edit_wait_ms for that server's errors, and its result shows them under
+# "Errors after this edit:"; a file the wait beats is pending, and what arrives
+# rides on the session's next tool result.
+# An older binary refuses root, connect and mirrors: install first, then paste.
 # [lsp]
 # enabled = true                          # off by default
-# idle_stop_mins = 10.0                   # a server unused this long stops
-# request_timeout_secs = 30               # a request unanswered this long is cancelled; its server is stopped after 3 in a row, or when it answers no probe
-# cold_timeout_secs = 120                 # the same while a server's index loads (the first requests after a start)
-# max_servers = 4                         # the most heavy servers up at once (rust-analyzer, your own unless heavy = false); past it the least recently used idle heavy one stops
-# max_light_servers = 4                   # the most light servers up at once (ty, pyright, basedpyright, tsgo, typescript-language-server), counted apart: one never stops a heavy one
-# memory_mb = 12288                       # each server process's memory cap (RLIMIT_DATA), 256 to 1048576; servers always run under the light mask
-# min_available_mb = 4096                 # every server: under this much memory available it stops the largest with a plain line, and no heavy one starts; 0 = off
-# self_builds = true                      # a self task's tree gets its server, inside the builder's own confinement (its L1 view, or the mask and a cgroup); off: none
-# self_light = true                      # there rust-analyzer runs without proc macros, build scripts or its check after a save (~7 GB, ready in seconds)
-# self_during_compile = false             # off: a self task's server stops while that task's own build, test, pre-gate check or gate runs
-# warm = ["~/projects/example"]           # roots a server starts for after the daemon serves, gated as any start; none by default
+# request_timeout_secs = 30               # a request unanswered this long is cancelled; its server is left alone
 # edit_diagnostics = true                 # an edit's result carries its files' errors
-# edit_wait_ms = 1500                     # how long an edit waits for them, 1 to 30000
-# [lsp.servers.rust-analyzer]             # start_on_edit: an edit starts this server too; on for ty, tsgo, and
-# start_on_edit = false                   #   rust-analyzer, off for the other presets and your own servers unless set
-# [lsp.servers.pyright]                   # change a preset: command, extensions, roots (its markers), settings, enabled
-# settings = { python = { analysis = { diagnosticMode = "openFilesOnly" } } }
-# start_on_edit = true
-# [lsp.servers.some-server]               # or add one: a command and its extensions
-# command = ["some-server", "--stdio"]
-# extensions = ["some"]
-# heavy = false                           # counted under max_light_servers; unset, your own servers are heavy
+# edit_wait_ms = 2500                     # how long an edit waits for them, 1 to 30000
+# [lsp.servers.rust-example]              # one service: a language server on one project
+# extensions = ["rs"]                     # which files
+# root = "~/served/example"               # the project the service was started on
+# connect = "/run/user/1000/theseus-lsp/rust-example.sock"   # its socket
+# mirrors = ["~/projects/example", "~/trees/*"]   # other checkouts of the same repository; * is any part of one name
+# settings_hash = "0123456789ab"          # accept only a service started with these settings (theseus-lspd --status)
 
 # ---------------------------------------------------------------- sessions
 # A session's state, which the cockpit's Ship filters by (Live by default):

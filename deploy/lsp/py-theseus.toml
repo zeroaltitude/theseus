@@ -1,0 +1,5 @@
+# ty (Python) on a served checkout of this repository (docs/lsp-service.md).
+command = ["~/.local/bin/ty", "server"]
+root = "~/.local/share/theseus-lsp/served/theseus"
+languages = ["python"]
+watch = ["py", "pyi"]                 # it watches nothing for a client that does not; the broker does

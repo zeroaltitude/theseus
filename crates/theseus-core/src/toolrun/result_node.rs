@@ -135,6 +135,34 @@ impl<'a> ResultNode<'a> {
             by_ref: None,
         }
     }
+
+    /// `line` after its text and past its cap, named in the meta with any other such line, so `content::item_text`
+    /// never reads it as the program's output.
+    pub(super) fn say_after(&mut self, line: String) {
+        let key = crate::call_groups::hint::META;
+        let own = match self.meta.get(key).and_then(Value::as_str) {
+            Some(before) => format!("{before}\n{line}"),
+            None => line.clone(),
+        };
+        if !self.meta.is_object() {
+            self.meta = serde_json::json!({});
+        }
+        self.meta[key] = Value::String(own);
+        self.hint = Some(match self.hint.take() {
+            Some(h) => format!("{h}\n{line}"),
+            None => line,
+        });
+    }
+
+    /// The diagnostics of an earlier edit that have come since (`lsp::edits`), after its text; `meta.lsp.arrived` says
+    /// what they were, beside what this call's own edit says.
+    pub(super) fn say_late(&mut self, a: crate::lsp::Attached) {
+        self.say_after(a.text.trim_start_matches('\n').to_string());
+        if !self.meta["lsp"].is_object() {
+            self.meta["lsp"] = serde_json::json!({});
+        }
+        self.meta["lsp"]["arrived"] = a.meta["arrived"].clone();
+    }
 }
 
 /// A call whose input the toollet refused, or that its place may not make

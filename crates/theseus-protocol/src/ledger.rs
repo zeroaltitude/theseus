@@ -222,10 +222,8 @@ ledger_kinds! {
     RubricVersion = "rubric.version",
     // A classification created at run time, asked in shadow at its stage (issue 118; `judge::created`).
     RubricCreated = "rubric.created",
+    LspConnected = "lsp.connected",
     LspFailed = "lsp.failed",
-    LspReady = "lsp.ready",
-    LspStarted = "lsp.started",
-    LspStopped = "lsp.stopped",
     LspTimeout = "lsp.timeout",
     McpExited = "mcp.exited",
     McpFailed = "mcp.failed",

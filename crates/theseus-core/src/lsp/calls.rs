@@ -20,10 +20,11 @@ use theseus_tools::{
     parse, AsyncRun, Backend, Plan, Retry, Tool, ToolClass, ToolCtx, ToolFailure, ToolOutput,
 };
 
+use super::mirror::View;
 use super::readable::{left_out, Readable};
 use super::refs_group::{shown_line, PAGE_ROWS};
 use super::tools::{at_schema, deadline, locate, plan_read, At};
-use super::Board;
+use super::{Asked, Board};
 
 /// The deepest a call hierarchy is walked.
 pub const MAX_DEPTH: u64 = 3;
@@ -231,46 +232,51 @@ impl Tool for Nav {
         Box::pin(async move {
             let (input, page, depth, incoming) = taken(&input, calls).map_err(ToolFailure::new)?;
             let a: At = parse(&input).map_err(ToolFailure::new)?;
-            let (path, pos, spec, live) = locate(&board, &ctx, &a).await?;
+            let (at, pos) = locate(&board, &ctx, &a).await?;
+            let (live, server) = (&at.live, at.live.server());
             let reader = board.readable(&ctx);
-            let mut meta = json!({"server": spec.name, "root": live.root()});
+            let mut meta = json!({"server": server, "root": live.root()});
             let (text, more) = match calls {
                 false => {
                     let locs = board
                         .call(
-                            &live,
+                            live,
                             "textDocument/implementation",
-                            live.client.implementation(&path, pos),
+                            live.client.implementation(&at.ask, pos),
                         )
                         .await?;
-                    implementations(&spec.name, &a, &locs, page, &reader).await
+                    let locs = at.view.locations(locs).await;
+                    implementations(server, &a, &locs, page, &reader).await
                 }
                 true => {
                     let items = board
                         .call(
-                            &live,
+                            live,
                             "textDocument/prepareCallHierarchy",
-                            live.client.prepare_call_hierarchy(&path, pos),
+                            live.client.prepare_call_hierarchy(&at.ask, pos),
                         )
                         .await?;
                     if items.is_empty() {
                         return Err(ToolFailure::new(format!(
                             "{} has no call hierarchy at `{}` ({}:{}): name a function or \
                              method on its line",
-                            spec.name,
+                            server,
                             a.symbol,
-                            path.display(),
+                            at.path.display(),
                             a.line
                         )));
                     }
-                    let walk = Walk::run(&board, &live, items, depth, incoming).await?;
-                    walk.render(&spec.name, &a, page, (depth, incoming), &reader)
+                    let mut walk = Walk::run(&board, &at, items, depth, incoming).await?;
+                    walk.shown_as(&at.view).await;
+                    walk.render(server, &a, page, (depth, incoming), &reader)
                         .await
                 }
             };
             if let (Some(m), Value::Object(more)) = (meta.as_object_mut(), more) {
                 m.extend(more);
             }
+            at.view.marked(&mut meta);
+            let text = at.answer(text, &reader).await?;
             Ok((ToolOutput { text, meta }, None))
         })
     }
@@ -337,11 +343,12 @@ struct Walk {
 impl Walk {
     async fn run(
         board: &Board,
-        live: &Arc<super::Live>,
+        at: &Asked,
         items: Vec<CallHierarchyItem>,
         depth: u64,
         incoming: bool,
     ) -> Result<Walk, String> {
+        let live = &at.live;
         let key = |i: &CallHierarchyItem| (i.uri.clone(), i.selection_range.start);
         let mut nodes: Vec<Node> = items
             .into_iter()
@@ -355,10 +362,10 @@ impl Walk {
             .collect();
         let mut walked: HashSet<_> = nodes.iter().map(|n| key(&n.item)).collect();
         let (mut asked, mut capped) = (0usize, false);
-        let mut at = 0;
-        while at < nodes.len() {
-            if nodes[at].level >= depth || !nodes[at].expand {
-                at += 1;
+        let mut on = 0;
+        while on < nodes.len() {
+            if nodes[on].level >= depth || !nodes[on].expand {
+                on += 1;
                 continue;
             }
             if asked >= MAX_NODES {
@@ -371,14 +378,14 @@ impl Walk {
                 false => "callHierarchy/outgoingCalls",
             };
             let calls = board
-                .call(live, method, live.client.calls(&nodes[at].item, incoming))
+                .call(live, method, live.client.calls(&nodes[on].item, incoming))
                 .await?;
-            let level = nodes[at].level + 1;
+            let level = nodes[on].level + 1;
             for c in calls {
                 // Incoming: the sites are in the caller's file; outgoing: in this function's.
                 let file = path_of(match incoming {
                     true => &c.item.uri,
-                    false => &nodes[at].item.uri,
+                    false => &nodes[on].item.uri,
                 });
                 let sites = c
                     .ranges
@@ -390,14 +397,29 @@ impl Walk {
                 nodes.push(Node {
                     item: c.item,
                     level,
-                    parent: Some(at),
+                    parent: Some(on),
                     sites,
                     expand,
                 });
             }
-            at += 1;
+            on += 1;
         }
         Ok(Walk { nodes, capped })
+    }
+
+    /// Every call site as the asked checkout's, those in files that are not the same there left out (`mirror`).
+    async fn shown_as(&mut self, view: &View) {
+        for n in &mut self.nodes {
+            let sites = std::mem::take(&mut n.sites);
+            let paths = view.paths(sites.iter().map(|(p, _)| p.clone()).collect());
+            let lines = sites.iter().map(|(_, l)| *l);
+            n.sites = paths
+                .await
+                .into_iter()
+                .zip(lines)
+                .filter_map(|(p, l)| Some((p?, l)))
+                .collect();
+        }
     }
 
     /// The rows, depth first: each call site under the function it was met from.

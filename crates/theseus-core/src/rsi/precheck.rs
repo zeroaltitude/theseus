@@ -40,7 +40,7 @@ use std::process::Stdio;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use crate::lsp::confine::Confine;
+use super::confine::{self, Confine};
 
 /// The longest the whole check may take.
 pub const WITHIN: Duration = Duration::from_secs(20 * 60);
@@ -162,7 +162,7 @@ pub async fn run_steps(tree: &Path, steps: Vec<Step>) -> Checked {
 /// (`Sandbox::for_builder`); on the machine, the light mask for that environment, the operator's
 /// umask and the daemon's job cgroup, as an L0 `proc.run` gets. `base` is the job's environment
 /// before them. Blocking (it makes directories).
-pub(crate) fn place(
+fn place(
     rt: &crate::toolrun::ToolRuntime,
     session: &str,
     dir: Option<&Path>,
@@ -181,9 +181,7 @@ pub(crate) fn place(
         None => Where::Machine(Confine {
             mask: Some(rt.sandbox.mask_for(&env)),
             umask: theseus_kernel::umask::operator(),
-            memory_bytes: None,
             cgroup: theseus_kernel::cgroup::ready_jobs().cloned(),
-            cgroup_required: true,
         }),
     };
     Ok((at, env))
@@ -337,12 +335,6 @@ pub(crate) fn allow_without_cgroup() {
     WITHOUT_CGROUP.store(true, std::sync::atomic::Ordering::Relaxed);
 }
 
-/// Whether a test turned on [`allow_without_cgroup`]: a self tree's language server on the
-/// machine is held to the same rule (`lsp::self_build`).
-pub(crate) fn without_cgroup() -> bool {
-    WITHOUT_CGROUP.load(std::sync::atomic::Ordering::Relaxed)
-}
-
 /// [`one`] on the machine, under `c`, in a cgroup of its own under the daemon's (an L0 job's);
 /// with none, it is not run ([`WITHOUT_CGROUP`]). Both streams are
 /// drained as they come, each to a bounded head; at the command's end, at its limit, or at a
@@ -380,16 +372,15 @@ async fn on_machine(
         }
         None => (None, None),
     };
-    let started =
-        crate::lsp::confine::command(argv, tree, env, c, fd.as_ref().map(|f| f.as_raw_fd()))
-            .and_then(|mut cmd| {
-                cmd.stdin(Stdio::null()).kill_on_drop(true);
-                theseus_kernel::children::spawn(
-                    theseus_kernel::children::Kind::Owned,
-                    || cmd.spawn(),
-                    tokio::process::Child::id,
-                )
-            });
+    let started = confine::command(argv, tree, env, c, fd.as_ref().map(|f| f.as_raw_fd()))
+        .and_then(|mut cmd| {
+            cmd.stdin(Stdio::null()).kill_on_drop(true);
+            theseus_kernel::children::spawn(
+                theseus_kernel::children::Kind::Owned,
+                || cmd.spawn(),
+                tokio::process::Child::id,
+            )
+        });
     drop(fd);
     let mut child = match started {
         Ok(c) => c,
@@ -534,13 +525,12 @@ pub(crate) fn steps_for(
 }
 
 /// A builder's job environment and its build folder ([`job_env`]).
-pub(crate) type JobEnv = (Vec<(String, String)>, Option<std::path::PathBuf>);
+type JobEnv = (Vec<(String, String)>, Option<std::path::PathBuf>);
 
 /// The job's environment for the builder `session` before [`place`] (the job base, the session's
 /// variable, the build folder's), and its build folder, made if it was not there: what
-/// `toolrun/job.rs` gives the builder's own `proc.run`, for the check's phases and for the
-/// language server of its tree (`lsp::self_build`). Blocking.
-pub(crate) fn job_env(rt: &crate::toolrun::ToolRuntime, session: &str) -> Result<JobEnv, String> {
+/// `toolrun/job.rs` gives the builder's own `proc.run`, for the check's phases. Blocking.
+fn job_env(rt: &crate::toolrun::ToolRuntime, session: &str) -> Result<JobEnv, String> {
     let mut base = rt.job_base_env();
     let var = theseus_protocol::JOB_SESSION_ENV;
     base.retain(|(k, _)| k != var);

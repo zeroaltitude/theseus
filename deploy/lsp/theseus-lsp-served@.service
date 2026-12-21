@@ -1,0 +1,9 @@
+# Keeps the served checkout ~/.local/share/theseus-lsp/served/%i at its origin/main (docs/lsp-service.md). A USER unit,
+# run by theseus-lsp-served@.timer.
+[Unit]
+Description=The served checkout %i, moved to origin/main
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/lib/theseus-lsp/served-checkout.sh %h/.local/share/theseus-lsp/served/%i
+TimeoutStartSec=5min

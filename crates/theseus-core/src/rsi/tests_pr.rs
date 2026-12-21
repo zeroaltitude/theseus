@@ -1128,60 +1128,39 @@ mod own_tree {
     }
 }
 
-/// A self task's edit in its own tree starts no language server (theseus-kq4z4):
-/// the edit hook judged the server's start as a `proc.run` on the tree's
-/// root, which the posture asked for, though the edit itself was open. The
-/// hold was the state dir's approve-path entry until the owner retired the
-/// list (2026-11-03, theseus-c4i8m); `[policy.tools] "proc.run" = "approve"`
-/// holds the start here now, and L3's own tree check is what the tests read. Through
-/// the whole core, with the language-server board on and rust-analyzer's
-/// preset starting on edit over a stand-in server.
+/// A self task's tree is another checkout of what a language server serves (issue 143): through the whole core, a
+/// question about code that is the same in both is answered from the served checkout, an edit there asks nobody and
+/// says once that no error reports come, and nothing of the tree reaches the server.
 mod own_tree_edits {
     use super::*;
     use crate::tests_lsp::InProcess;
-
-    mod self_confined;
-    mod self_server;
     use theseus_protocol::tasks::{TaskOrigin, TaskRecord, TaskState};
-    use theseus_protocol::PolicyExplainParams;
 
-    /// `proc.run` waits, so the edit itself stays open and the language
-    /// server's start is what asks, as the row needs.
-    fn held() -> (Rig, Arc<InProcess>) {
-        held_with(|cfg| {
-            cfg.policy.tools.insert("proc.run".into(), Posture::Approve);
-        })
-    }
+    const LIB: &str = "fn wind\n    { 1 }\nend\nfn sail\n    wind\nend\n";
 
-    /// The same board with the template's postures, for what must read the
-    /// layers rather than a hold.
-    fn held_with(edit: impl FnOnce(&mut Config)) -> (Rig, Arc<InProcess>) {
+    /// A rig whose one server serves a checkout beside the state directory and has the self trees as mirrors.
+    /// `proc.run` waits, so a call that ran a program would ask.
+    fn served() -> (Rig, Arc<InProcess>) {
         let r = rig_with(SelfMode::Act, None, |cfg| {
-            cfg.lsp = toml::from_str(
-                "enabled = true\n[servers.rust-analyzer]\ncommand = [\"theseus-lsp-fake\"]\n",
-            )
+            cfg.policy.tools.insert("proc.run".into(), Posture::Approve);
+            let state = cfg.server.state_dir.clone();
+            cfg.lsp = toml::from_str(&format!(
+                "enabled = true\n[servers.rust]\nextensions = [\"rs\"]\nconnect = \"/nowhere/rust.sock\"\n\
+                 root = \"{state}/served\"\nmirrors = [\"{state}/self/trees/*\"]\n"
+            ))
             .unwrap();
-            edit(cfg);
         });
+        let src = r.f.place.state.join("served/src");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::write(src.join("lib.rs"), LIB).unwrap();
         let spawner = Arc::new(InProcess::default());
-        r.core
-            .tools
-            .lsp
-            .as_ref()
-            .unwrap()
-            .set_spawner(spawner.clone());
+        r.core.tools.lsp.as_ref().unwrap().set_dial(spawner.clone());
         (r, spawner)
     }
 
-    /// A self session, its task, and the task's tree: a crate with a source file.
+    /// A self session, its task, and the task's tree: the served crate's source file, and one of its own.
     fn task(r: &Rig, id: &str) -> (String, PathBuf, PathBuf) {
-        task_as(r, id, "self")
-    }
-
-    /// The same, for a session whose execution's principal is `principal`
-    /// (its task's origin is the self principal's either way).
-    fn task_as(r: &Rig, id: &str, principal: &str) -> (String, PathBuf, PathBuf) {
-        let sid = r.session(principal);
+        let sid = r.session("self");
         let t = TaskRecord {
             id: id.into(),
             version: 1,
@@ -1202,7 +1181,8 @@ mod own_tree_edits {
         let tree = r.f.place.state.join("self").join("trees").join(id);
         std::fs::create_dir_all(tree.join("src")).unwrap();
         std::fs::write(tree.join("Cargo.toml"), "[package]\nname = \"sails\"\n").unwrap();
-        std::fs::write(tree.join("src/lib.rs"), "pub fn wind() -> u8 { 1 }\n").unwrap();
+        std::fs::write(tree.join("src/lib.rs"), LIB).unwrap();
+        std::fs::write(tree.join("src/new.rs"), "fn tack\nend\n").unwrap();
         let tree = tree.canonicalize().unwrap();
         (sid, tree.join("src/lib.rs"), tree)
     }
@@ -1225,127 +1205,46 @@ mod own_tree_edits {
 
     #[tokio::test]
     async fn a_self_tasks_edit_in_its_own_tree_does_not_ask() {
-        let (r, spawner) = held();
+        let (r, spawner) = served();
         let (sid, file, _) = task(&r, "sails");
         r.turn(&sid, "fs_edit", edit(&file)).await;
         assert_eq!(asked(&r, &sid), None, "an edit in its own tree");
         assert!(changed(&file), "the edit ran");
-        assert_eq!(spawner.count(), 0, "and started no server");
-        let (_, meta) = crate::tests_lsp_edits::result_of(&r.core, &sid, "c1");
-        assert_eq!(meta["lsp"]["not_started"], "self tree", "{meta}");
-    }
-
-    /// Outside its own tree the rule does not fire, so the edit starts a
-    /// language server and waits on that start, and the edit does not run.
-    /// The edit itself asked until 1.0.4, because the approve list held the
-    /// state dir (theseus-c4i8m); L3 is what holds it now, which is why the
-    /// reason names the start and not `fs.edit`.
-    #[tokio::test]
-    async fn a_self_tasks_edit_outside_its_tree_still_asks() {
-        let (r, spawner) = held();
-        let state = r.f.place.state.canonicalize().unwrap();
-        let (_, theirs, _) = task(&r, "tides");
-        std::fs::write(state.join("notes.rs"), "pub fn wind() -> u8 { 1 }\n").unwrap();
-        for (what, file) in [
-            ("another task's tree", theirs),
-            ("the rest of the state dir", state.join("notes.rs")),
-        ] {
-            let (sid, _, _) = task(&r, &format!("sails-{}", what.len()));
-            r.turn(&sid, "fs_edit", edit(&file)).await;
-            let reason = asked(&r, &sid).unwrap_or_default();
-            assert!(
-                reason.contains("starts rust-analyzer") && reason.contains("proc.run — approve"),
-                "{what}: {reason}"
-            );
-            assert!(!changed(&file), "{what}: it did not run");
-        }
-        assert_eq!(spawner.count(), 0, "held before any server started");
-    }
-
-    #[tokio::test]
-    async fn a_user_sessions_edit_in_a_self_tree_still_asks() {
-        let (r, spawner) = held();
-        let (sid, file, _) = task_as(&r, "sails", "operator");
-        r.turn(&sid, "fs_edit", edit(&file)).await;
-        assert!(asked(&r, &sid).is_some(), "an operator's edit of the tree");
-        assert!(!changed(&file));
-        assert_eq!(spawner.count(), 0);
-    }
-
-    /// A command in the tree runs with a notice: a self session fails open
-    /// past the posture, and since 1.0.4 nothing but the floor reaches a
-    /// run's working directory (theseus-c4i8m), where the approve list used
-    /// to hold the state dir and make it ask. An `lsp.*` call still asks,
-    /// which is the layer order: L2 runs after the fail-open step, so a hold
-    /// it adds is not failed open.
-    #[tokio::test]
-    async fn a_self_tasks_proc_run_fails_open_and_an_lsp_start_still_asks() {
-        let (r, spawner) = held();
-        let (sid, file, tree) = task(&r, "sails");
-        r.turn(&sid, "proc_run", json!({"argv": ["ls"], "cwd": tree}))
-            .await;
-        assert_eq!(asked(&r, &sid), None, "a command in its own tree asked");
-        let (sid, file2, _) = task(&r, "sails2");
-        let hover = json!({"path": file2, "line": 1, "symbol": "wind"});
-        r.turn(&sid, "lsp_hover", hover).await;
-        let reason = asked(&r, &sid).unwrap_or_default();
-        // The server's start is a run (L2), judged as proc.run: it still asks.
+        assert_eq!(spawner.count(), 0, "and reached no server");
+        let (text, meta) = crate::tests_lsp_edits::result_of(&r.core, &sid, "c1");
+        assert_eq!(meta["lsp"]["no_reports"], 1, "{meta}");
         assert!(
-            reason.contains("starts rust-analyzer") && reason.contains("proc.run — approve"),
-            "{reason}"
+            text.contains("[no error reports in this checkout, "),
+            "{text}"
         );
-        assert_eq!(spawner.count(), 0, "held before it starts");
-        assert!(file.exists());
     }
 
-    /// A self task's first `code.read` and `code.replace` in its own tree start no language
-    /// server, as its edits start none (review r1, finding 1: both started one, cold, before
-    /// the edit hook looked). Under the template's postures each call runs and is refused with
-    /// a sentence that says what to use; nothing is written.
+    /// The tree's file is the served one until the task edits it: then its symbols are not the server's to give, and a
+    /// file only the tree has never was.
     #[tokio::test]
-    async fn a_self_tasks_code_tools_in_its_own_tree_start_no_server() {
-        let (r, spawner) = held_with(|_| {});
-        let (sid, file, _) = task(&r, "sails");
-        let said = r
-            .turn(&sid, "code_read", json!({"path": file, "symbol": "wind"}))
-            .await;
+    async fn a_self_tasks_code_read_is_the_served_checkouts_while_the_file_is_the_same() {
+        let (r, spawner) = served();
+        let (sid, file, tree) = task(&r, "sails");
+        let read = |f: &Path| json!({"path": f, "symbol": "wind"});
+        let said = r.turn(&sid, "code_read", read(&file)).await;
         assert_eq!(asked(&r, &sid), None, "{said}");
         assert!(
-            said.contains("own tree, where no language server is started")
-                && said.contains("fs_read"),
+            said.contains(&format!("{}: function wind, lines 1-3", file.display())),
             "{said}"
         );
-        let replace =
-            json!({"path": file, "symbol": "wind", "new_text": "pub fn wind() -> u8 { 2 }"});
-        let said = r.turn(&sid, "code_replace", replace).await;
-        assert!(
-            said.contains("own tree, where no language server is started")
-                && said.contains("Nothing was read or written"),
-            "{said}"
-        );
-        assert_eq!(spawner.count(), 0, "no server started");
-        assert!(!changed(&file), "nothing written");
-    }
-
-    #[tokio::test]
-    async fn explain_names_the_self_tree_rule() {
-        let (r, _) = held_with(|_| {});
-        let (sid, _, _) = task(&r, "sails");
-        let said = r
-            .core
-            .policy_explain(PolicyExplainParams {
-                session_id: Some(sid),
-                tool: Some("fs.edit".into()),
-            })
-            .unwrap();
-        let tool = &said.places[0].tools[0];
-        assert_ne!(tool.result, "approve", "{}", tool.reason);
-        let cond = tool.conditions.iter().find(|c| c.layer == "lsp_start");
-        assert!(
-            cond.is_some_and(|c| c.when.contains("own tree")),
-            "{:?}",
-            tool.conditions
-        );
+        assert!(said.contains("[from rust on "), "{said}");
+        assert_eq!(spawner.count(), 1);
+        r.turn(&sid, "fs_edit", edit(&file)).await;
+        for f in [&file, &tree.join("src/new.rs")] {
+            let said = r.turn(&sid, "code_read", read(f)).await;
+            assert!(
+                said.contains("is not the same file as in") && said.contains("use fs_read"),
+                "{said}"
+            );
+        }
+        let live = r.core.tools.lsp.as_ref().unwrap().up().pop().unwrap();
+        let seen = live.client.request("fake/seen", Value::Null).await.unwrap();
+        assert!(!seen.to_string().contains("trees"), "{seen}");
     }
 }
 

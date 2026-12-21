@@ -1,0 +1,20 @@
+# rust-analyzer on a served checkout of this repository (docs/lsp-service.md).
+# Build scripts and proc macros run: the checkout is reviewed main and nothing else. Never serve unreviewed code so.
+command = ["~/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/rust-analyzer"]   # a toolchain's own, not rustup's proxy
+root = "~/.local/share/theseus-lsp/served/theseus"
+languages = ["rust"]
+ready = "status"                      # it says when it has loaded the workspace
+start_timeout_secs = 120
+stop_grace_secs = 10                  # with a workspace loaded it takes seconds to exit
+initialize_from = "rust-analyzer"     # its start options are the settings below: one place, so they cannot differ
+
+[env]
+PATH = "$HOME/.cargo/bin:/usr/local/bin:/usr/bin:/bin"   # it runs cargo
+
+[settings.rust-analyzer]
+checkOnSave = false                   # a whole-workspace check takes 16 GB; build instead
+files.watcher = "server"              # it watches the checkout itself, so a moved checkout is seen
+cachePriming.enable = true            # warm at the start, not at the first question
+cargo.buildScripts.enable = true
+cargo.targetDir = true                # its builds go in target/rust-analyzer
+procMacro.enable = true

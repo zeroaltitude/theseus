@@ -289,7 +289,7 @@ async fn every_result_says_its_server_version_root_and_freshness() {
         assert!(["fresh", "stale", "none"].contains(&d), "{id}: {meta}");
     }
     // A call outside a turn, by the board's own stamp: an applied rename names no path, so its
-    // state is found by the file it wrote; a file no server is up for says so.
+    // state is found by the file it wrote; a file whose server is not connected to says so.
     let (_, meta) = call_in(&r, "s1", "lsp.rename.plan", plan(&r, 2, "total", "sum"))
         .await
         .unwrap();
@@ -309,11 +309,11 @@ async fn every_result_says_its_server_version_root_and_freshness() {
         (&json!("fake"), &json!("ready")),
         "{s}"
     );
-    let sub = r.work.join("sub/c.fake");
+    let sub = r.work.join("sub/c.far");
     let s = board
         .state_of(&json!({"path": sub}), &json!({}), &r.core.tools.ctx)
         .unwrap();
-    assert_eq!(s["index"], "not started", "{s}");
+    assert_eq!(s["index"], "not connected", "{s}");
     assert_eq!(s["version"], Value::Null);
 }
 

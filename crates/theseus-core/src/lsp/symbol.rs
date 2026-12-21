@@ -7,8 +7,8 @@
 //!   kind, its name path, its lines), and the caller names one by a longer path, a kind, or a line.
 //! - **Spans are `fs.read`'s lines**: 1-based where they are shown, inclusive, and the rows are
 //!   numbered as `fs.read` numbers them, so a later `fs.read {offset, limit}` or `fs.edit` composes.
-//! - **A server that is ready, never one started** ([`Board::ready_for`]): `fs.grep`'s symbols
-//!   (`grep_symbols`) ask only a server already up and ready for its file.
+//! - **A server that is ready, never one connected to or waited for** ([`Board::ready_for`]): `fs.grep`'s symbols
+//!   (`grep_symbols`) ask only a server already connected to that has loaded its project.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -16,7 +16,7 @@ use std::sync::Arc;
 use sha2::{Digest, Sha256};
 use theseus_lsp::types::{DocumentSymbol, DocumentSymbols, Range, SymbolKind};
 
-use super::{lock, Board, Live};
+use super::{Asked, Board, Live};
 
 /// One symbol of a file: its name as the server gives it, its kind, its ancestors' names
 /// (outermost first) and kinds, and its lines (0-based, inclusive) as the server spans it.
@@ -390,12 +390,26 @@ pub(super) async fn lines_now(path: &Path) -> Result<Vec<String>, String> {
 }
 
 impl Board {
-    /// The server for `path` when one is up for its root and ready, never one started or waited
-    /// for: what `fs.grep`'s symbols ask (issue 136).
-    pub fn ready_for(&self, path: &Path) -> Option<Arc<Live>> {
-        let (spec, root) = self.server_for(path).ok()?;
-        let l = lock(&self.up).get(&(spec.name, root)).cloned()?;
-        (l.client.closed().is_none() && lock(&l.ready_ms).is_some()).then_some(l)
+    /// The file `path` for what `fs.grep`'s and `fs.read`'s results add (issues 136, 142): a server that is connected to
+    /// already and ready (only a code tool or an edit connects), and, for a mirror's file, the same file there. Nothing
+    /// is said when there is none.
+    pub(super) async fn ready_for(self: &Arc<Self>, path: &Path) -> Option<Asked> {
+        let entry = self.serves(path).ok()?.entry;
+        let up = self.up().into_iter().find(|l| l.server() == entry.name)?;
+        match up.is_ready() {
+            true => self.asked(path).await.ok(),
+            false => None,
+        }
+    }
+
+    /// The symbols of `path`, a file the answer about `asked` named, from the same server: none for one outside what
+    /// it serves, or not the same in the two checkouts.
+    pub(super) async fn symbols_beside(&self, asked: &Asked, path: &Path) -> Option<Vec<Sym>> {
+        let theirs = asked.view.theirs(path).await?;
+        if !theirs.starts_with(asked.live.root()) {
+            return None;
+        }
+        self.symbols_in(&asked.live, &theirs).await.ok()
     }
 
     /// `path`'s symbols, from `live`, the file opened in it.

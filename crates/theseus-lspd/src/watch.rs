@@ -16,6 +16,7 @@ use std::time::{Duration, SystemTime};
 
 use serde_json::{json, Value};
 use tokio::io::unix::AsyncFd;
+use tokio::io::Interest;
 use tokio::sync::mpsc;
 
 use crate::config::Config;
@@ -161,8 +162,11 @@ impl Inotify {
         }
         // SAFETY: `raw` was just opened, and nothing else owns it.
         let fd = unsafe { OwnedFd::from_raw_fd(raw) };
+        // SAFETY: the descriptor is this `AsyncFd`'s alone: it owns it, and nothing closes or replaces it meanwhile.
+        let fd = unsafe { AsyncFd::register_with_interest(fd, Interest::READABLE) }
+            .map_err(std::io::Error::from)?;
         Ok(Self {
-            fd: AsyncFd::new(fd)?,
+            fd,
             watched: HashSet::new(),
         })
     }

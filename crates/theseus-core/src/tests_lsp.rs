@@ -1,11 +1,9 @@
-//! The language-server board and its tools (L2, theseus-n88g.8), against
-//! theseus-lsp's fake server served in this process: the read tools, the
-//! lazy start (no server before the first call, one per root), the idle stop
-//! on tokio's paused clock and the start again, the first start judged at
-//! `proc.run`'s posture and not again, the place rule, the rename's gate, a
-//! cancel's `$/cancelRequest`, and the requests' spans and metric.
+//! The language-server board and its tools (L2, theseus-n88g.8; issue 143), against theseus-lsp's fake served in this
+//! process behind the board's dial: the read tools, a connection at the first call and one per server, what serves a
+//! file, the place rule, the rename's gate, a cancel's `$/cancelRequest`, and the requests' spans and metric.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -13,77 +11,74 @@ use serde_json::{json, Value};
 use theseus_lsp::fake::{Config as FakeConfig, Fake};
 use theseus_tools::{Tool, ToolCtx};
 
+use crate::config::LspServerConfig;
 use crate::ledger::LedgerRow;
-use crate::lsp::{Board, Spawn, Spawned};
+use crate::lsp::{Board, Dial, Dialed};
 use crate::policy::Posture;
 use crate::provider::FakeProvider;
 use crate::store::Store;
 use crate::{Config, Core};
 
-/// The fake, served in this process over pipes: each spawn counted, with
-/// the root it was started on.
+/// The fake, served in this process over pipes, at every address, as a broker with its server behind it: each
+/// connection counted, with its address. A `cfg` set later is the next connection's.
 #[derive(Default)]
 pub(crate) struct InProcess {
-    pub(crate) spawns: Mutex<Vec<PathBuf>>,
+    pub(crate) dials: Mutex<Vec<PathBuf>>,
     pub(crate) cfg: Mutex<Option<FakeConfig>>,
+    /// Nothing answers: the next connections are refused.
+    pub(crate) down: AtomicBool,
 }
 
 impl InProcess {
     pub(crate) fn count(&self) -> usize {
-        self.spawns.lock().unwrap().len()
+        self.dials.lock().unwrap().len()
     }
 }
 
-impl Spawn for InProcess {
-    fn spawn(
-        &self,
-        _argv: &[String],
-        cwd: &Path,
-        _env: &[(String, String)],
-        _log: &Path,
-    ) -> std::io::Result<Spawned> {
-        self.spawns.lock().unwrap().push(cwd.to_path_buf());
+impl Dial for InProcess {
+    fn dial(&self, address: &Path) -> Dialed {
+        self.dials.lock().unwrap().push(address.to_path_buf());
+        if self.down.load(Ordering::SeqCst) {
+            return Box::pin(async { Err(std::io::ErrorKind::NotFound.into()) });
+        }
         let (client, server) = tokio::io::duplex(1 << 20);
         let (sr, sw) = tokio::io::split(server);
         let cfg = self.cfg.lock().unwrap().clone().unwrap_or_default();
         tokio::spawn(Fake::serve(cfg, sr, sw));
         let (cr, cw) = tokio::io::split(client);
-        Ok(Spawned {
-            server: theseus_lsp::Server::pipes(cr, cw),
-            pid: None,
-            term: None,
-            end: None,
-        })
-    }
-
-    fn installed(&self, _program: &str, _path: Option<&str>) -> bool {
-        true
+        Box::pin(async { Ok(theseus_lsp::Server::pipes(cr, cw)) })
     }
 }
 
-/// `[lsp]` on, with the fake as the server of `.fake` files, rooted at a
-/// `fake.toml`.
-pub(crate) fn lsp_config(cfg: &mut Config, idle_mins: f64) {
-    cfg.lsp = toml::from_str(&format!(
-        "enabled = true\nidle_stop_mins = {idle_mins}\n[servers.fake]\ncommand = [\"theseus-lsp-fake\"]\nextensions = [\"fake\"]\nroots = [\"fake.toml\"]\n"
-    ))
-    .unwrap();
+/// `[lsp]` on, with the fake as the server `fake` of `work`'s `.fake` files, and as `far` of the `.far` files under
+/// its `sub/`.
+pub(crate) fn lsp_config(cfg: &mut Config, work: &Path) {
+    let entry = |ext: &str, root: PathBuf| LspServerConfig {
+        extensions: vec![ext.into()],
+        root: Some(root.display().to_string()),
+        connect: Some(format!("/nowhere/{ext}.sock")),
+        ..Default::default()
+    };
+    cfg.lsp.enabled = true;
+    cfg.lsp.servers = [
+        ("fake".to_string(), entry("fake", work.to_path_buf())),
+        ("far".to_string(), entry("far", work.join("sub"))),
+    ]
+    .into();
 }
 
 /// A project: `a.fake` defines `total`, which `b.fake` uses; `a.fake`'s
-/// fourth line holds a planted error. `sub/` is a project of its own.
+/// fourth line holds a planted error. `sub/` is a project of its own, of `.far` files.
 pub(crate) fn project(dir: &Path) -> PathBuf {
     let work = dir.join("work");
     std::fs::create_dir_all(work.join("sub")).unwrap();
-    std::fs::write(work.join("fake.toml"), "").unwrap();
     std::fs::write(
         work.join("a.fake"),
         "def total\nlet x = total\nlet y = 2\nERROR here\n",
     )
     .unwrap();
     std::fs::write(work.join("b.fake"), "use total here\n").unwrap();
-    std::fs::write(work.join("sub/fake.toml"), "").unwrap();
-    std::fs::write(work.join("sub/c.fake"), "def other\n").unwrap();
+    std::fs::write(work.join("sub/c.far"), "def other\n").unwrap();
     work.canonicalize().unwrap()
 }
 
@@ -95,14 +90,14 @@ struct Rig {
     rows: Arc<Mutex<Vec<LedgerRow>>>,
 }
 
-fn rig(idle_mins: f64) -> Rig {
+fn rig() -> Rig {
     let dir = tempfile::tempdir().unwrap();
     let work = project(dir.path());
     let mut cfg = Config::example();
-    lsp_config(&mut cfg, idle_mins);
-    let board = Board::new(&cfg.lsp, vec![work.clone()], vec![], dir.path());
+    lsp_config(&mut cfg, &work);
+    let board = Board::new(&cfg.lsp, vec![]);
     let spawner = Arc::new(InProcess::default());
-    board.set_spawner(spawner.clone());
+    board.set_dial(spawner.clone());
     let rows: Arc<Mutex<Vec<LedgerRow>>> = Arc::default();
     let r = rows.clone();
     board.set_ledger(Arc::new(move |row| r.lock().unwrap().push(row)));
@@ -149,13 +144,13 @@ impl Rig {
 }
 
 /// Definition, references, hover, an outline, workspace symbols, and
-/// diagnostics, each through its tool; no server before the first call,
-/// one per root after, and its facts and health.
+/// diagnostics, each through its tool; no connection before the first call,
+/// one per server after, and its facts and health.
 #[tokio::test]
-async fn the_read_tools_answer_and_a_server_starts_at_its_roots_first_call() {
-    let r = rig(10.0);
-    assert_eq!(r.spawner.count(), 0, "no server before the first call");
-    assert!(r.board.health().is_empty());
+async fn the_read_tools_answer_and_a_server_is_connected_to_at_its_first_call() {
+    let r = rig();
+    assert_eq!(r.spawner.count(), 0, "no connection before the first call");
+    assert!(r.board.health().iter().all(|s| s.state == "not asked"));
     let a = r.work.join("a.fake");
     let at = |line: u32| json!({"path": a, "line": line, "symbol": "total"});
 
@@ -200,8 +195,8 @@ async fn the_read_tools_answer_and_a_server_starts_at_its_roots_first_call() {
         .unwrap_err();
     assert!(e.contains("`nope` is not on line 2"), "{e}");
 
-    assert_eq!(r.spawner.count(), 1, "one server for the root");
-    let c = r.work.join("sub/c.fake");
+    assert_eq!(r.spawner.count(), 1, "one connection for the root");
+    let c = r.work.join("sub/c.far");
     r.call(
         "lsp.hover",
         json!({"path": c, "line": 1, "symbol": "other"}),
@@ -210,22 +205,23 @@ async fn the_read_tools_answer_and_a_server_starts_at_its_roots_first_call() {
     .unwrap();
     r.call("lsp.hover", at(1)).await.unwrap();
     assert_eq!(
-        *r.spawner.spawns.lock().unwrap(),
-        [r.work.clone(), r.work.join("sub")],
-        "one server per root, each started once"
+        *r.spawner.dials.lock().unwrap(),
+        [
+            Path::new("/nowhere/fake.sock"),
+            Path::new("/nowhere/far.sock")
+        ],
+        "one connection per server, each made once"
     );
     let h = r.board.health();
     assert_eq!(h.len(), 2, "{h:?}");
     assert!(
-        h.iter().all(|s| s.server == "fake" && s.state == "ready"),
+        h.iter().map(|s| s.server.as_str()).eq(["fake", "far"])
+            && h.iter().all(|s| s.state == "ready"),
         "{h:?}"
     );
     // The definition's body asks for its file's symbols too (issue 136).
     assert_eq!(h[0].requests, 9, "{h:?}");
-    assert_eq!(
-        r.kinds(),
-        ["lsp.started", "lsp.ready", "lsp.started", "lsp.ready"]
-    );
+    assert_eq!(r.kinds(), ["lsp.connected", "lsp.connected"]);
     // A file no server serves is refused at its plan, with what is served.
     let e = r
         .tool("lsp.hover")
@@ -237,164 +233,11 @@ async fn the_read_tools_answer_and_a_server_starts_at_its_roots_first_call() {
     assert!(e.contains("no language server serves .md files"), "{e}");
 }
 
-/// The root a file's server is started on: the nearest marker, inside the
-/// workspace root; for Rust, the nearest `Cargo.toml` with `[workspace]`,
-/// else the topmost; with no marker, the file's own directory (issue 140).
-#[test]
-fn a_files_root_is_its_nearest_marker_and_cargos_workspace() {
-    let dir = tempfile::tempdir().unwrap();
-    let work = dir.path().canonicalize().unwrap();
-    for d in ["ws/crates/one/src", "solo/inner/src", "py/pkg", "loose"] {
-        std::fs::create_dir_all(work.join(d)).unwrap();
-    }
-    std::fs::write(work.join("ws/Cargo.toml"), "[workspace]\nmembers = []\n").unwrap();
-    std::fs::write(work.join("ws/crates/one/Cargo.toml"), "[package]\n").unwrap();
-    std::fs::write(work.join("solo/Cargo.toml"), "[package]\n").unwrap();
-    std::fs::write(work.join("solo/inner/Cargo.toml"), "[package]\n").unwrap();
-    std::fs::write(work.join("py/pyproject.toml"), "").unwrap();
-    std::fs::write(work.join("py/pkg/setup.py"), "").unwrap();
-    let mut cfg = Config::example();
-    cfg.lsp.enabled = true;
-    let board = Board::new(&cfg.lsp, vec![work.clone()], vec![], &work);
-    let specs = crate::lsp::Spec::all(&cfg.lsp);
-    let spec = |n: &str| specs.iter().find(|s| s.name == n).unwrap().clone();
-    let ra = spec("rust-analyzer");
-    assert_eq!(
-        board.root_for(&ra, &work.join("ws/crates/one/src/lib.rs")),
-        work.join("ws")
-    );
-    assert_eq!(
-        board.root_for(&ra, &work.join("solo/inner/src/lib.rs")),
-        work.join("solo")
-    );
-    let py = spec("pyright");
-    assert_eq!(
-        board.root_for(&py, &work.join("py/pkg/m.py")),
-        work.join("py/pkg")
-    );
-    assert_eq!(
-        board.root_for(&py, &work.join("loose/x.py")),
-        work.join("loose")
-    );
-    // Outside every root: the file's own directory, never above it.
-    assert_eq!(
-        board.root_for(&py, Path::new("/elsewhere/x.py")),
-        Path::new("/elsewhere")
-    );
-}
-
-/// A Python file in a folder with no project marker, under a workspace root that holds other
-/// projects (issue 140): its server's root is its own folder, and its references' text
-/// mentions are searched there alone, not across the projects beside it.
-#[tokio::test]
-async fn a_file_with_no_marker_is_rooted_at_its_folder_and_its_mentions_stay_there() {
-    let dir = tempfile::tempdir().unwrap();
-    for d in ["projects/loose", "projects/beside"] {
-        std::fs::create_dir_all(dir.path().join(d)).unwrap();
-    }
-    let projects = dir.path().join("projects").canonicalize().unwrap();
-    let m = projects.join("loose/m.py");
-    std::fs::write(&m, "def total\nlet x = total\n").unwrap();
-    std::fs::write(projects.join("loose/notes.py"), "# the total, kept\n").unwrap();
-    std::fs::write(projects.join("beside/n.py"), "# a total elsewhere\n").unwrap();
-    let mut cfg = Config::example();
-    cfg.lsp =
-        toml::from_str("enabled = true\n[servers.ty]\ncommand = [\"theseus-lsp-fake\"]\n").unwrap();
-    let board = Board::new(&cfg.lsp, vec![projects.clone()], vec![], dir.path());
-    let spawner = Arc::new(InProcess::default());
-    board.set_spawner(spawner.clone());
-    let (spec, root) = board.server_for(&m).unwrap();
-    assert_eq!(spec.name, "ty");
-    assert_eq!(
-        root,
-        projects.join("loose"),
-        "its own folder, not the projects directory"
-    );
-    let tool = board
-        .tools()
-        .into_iter()
-        .find(|t| t.name() == "lsp.references")
-        .unwrap();
-    let ctx = ToolCtx::for_tests(&projects);
-    let input = json!({"path": m, "line": 1, "symbol": "total"});
-    tool.plan(&input, &ctx).unwrap();
-    let text = tool
-        .run_async(&input, &ctx)
-        .await
-        .map(|(o, _)| o.text)
-        .unwrap_or_else(|f| panic!("{}", f.message));
-    assert_eq!(*spawner.spawns.lock().unwrap(), [projects.join("loose")]);
-    assert!(text.contains("notes.py"), "{text}");
-    assert!(!text.contains("beside"), "{text}");
-}
-
-/// A server unused for `idle_stop_mins` stops (`lsp.stopped`, `idle`) on
-/// tokio's paused clock, not a minute early, and the next call starts it
-/// again.
-#[tokio::test]
-async fn an_idle_server_stops_and_the_next_call_starts_it_again() {
-    let r = rig(10.0);
-    let at = json!({"path": r.work.join("a.fake"), "line": 1, "symbol": "total"});
-    r.call("lsp.hover", at.clone()).await.unwrap();
-    assert_eq!(r.board.up().len(), 1);
-    tokio::time::pause();
-    tokio::time::advance(Duration::from_secs(9 * 60)).await;
-    for _ in 0..10 {
-        tokio::task::yield_now().await;
-    }
-    assert_eq!(r.board.up().len(), 1, "up after nine minutes");
-    tokio::time::advance(Duration::from_secs(61)).await;
-    for _ in 0..50 {
-        if r.board.up().is_empty() && r.kinds().contains(&"lsp.stopped".to_string()) {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-    assert!(r.board.up().is_empty(), "stopped after ten minutes idle");
-    let stopped = r
-        .rows
-        .lock()
-        .unwrap()
-        .iter()
-        .find(|row| row.kind == "lsp.stopped")
-        .map(|row| row.data.clone())
-        .unwrap();
-    assert_eq!(stopped["why"], "idle", "{stopped}");
-    tokio::time::resume();
-    r.call("lsp.hover", at).await.unwrap();
-    assert_eq!(r.spawner.count(), 2, "started again by the next call");
-    assert_eq!(r.board.up().len(), 1);
-}
-
-/// A server that crashes is `lsp.failed`, and the next call starts it.
-#[tokio::test]
-async fn a_crashed_server_fails_and_the_next_call_starts_it_again() {
-    let r = rig(10.0);
-    *r.spawner.cfg.lock().unwrap() = Some(FakeConfig {
-        crash_after: Some(1),
-        ..FakeConfig::default()
-    });
-    let at = json!({"path": r.work.join("a.fake"), "line": 1, "symbol": "total"});
-    let e = r.call("lsp.hover", at.clone()).await.unwrap_err();
-    assert!(
-        e.contains("ended") && e.contains("next call starts it again"),
-        "{e}"
-    );
-    assert!(
-        r.kinds().contains(&"lsp.failed".to_string()),
-        "{:?}",
-        r.kinds()
-    );
-    *r.spawner.cfg.lock().unwrap() = None;
-    r.call("lsp.hover", at).await.unwrap();
-    assert_eq!(r.spawner.count(), 2);
-}
-
 /// A cancelled call (its task aborted, as a cancel and `/stop` abort an
 /// async call) sends `$/cancelRequest`, and the server stays up.
 #[tokio::test]
 async fn a_cancel_sends_cancel_request_and_the_server_stays_up() {
-    let r = rig(10.0);
+    let r = rig();
     *r.spawner.cfg.lock().unwrap() = Some(FakeConfig {
         slow_ms: 60_000,
         ..FakeConfig::default()
@@ -428,7 +271,7 @@ async fn a_cancel_sends_cancel_request_and_the_server_stays_up() {
 /// `lsp.server` and `lsp.method`, taken once.
 #[tokio::test]
 async fn a_calls_requests_are_its_spans() {
-    let r = rig(10.0);
+    let r = rig();
     let input = json!({"path": r.work.join("a.fake"), "line": 1, "symbol": "total"});
     let task = tokio::spawn(r.tool("lsp.definition").run_async(&input, &r.ctx()));
     let id = task.id();
@@ -458,7 +301,7 @@ fn core_in(
     cfg.tools.projects_dir = Some(work.to_string_lossy().into_owned());
     cfg.tools.roots = vec![];
     cfg.policy.enforcement = Posture::Notify;
-    lsp_config(&mut cfg, 10.0);
+    lsp_config(&mut cfg, &work);
     tweak(&mut cfg, &work);
     let store = Store::open(&dir.join("store")).unwrap();
     let core = Core::build(crate::rpc::Parts::for_tests(
@@ -468,77 +311,17 @@ fn core_in(
     ))
     .unwrap();
     let spawner = Arc::new(InProcess::default());
-    core.tools
-        .lsp
-        .as_ref()
-        .unwrap()
-        .set_spawner(spawner.clone());
+    core.tools.lsp.as_ref().unwrap().set_dial(spawner.clone());
     (core, work, spawner)
 }
 
 /// The gate's decision for a call, as `toolrun`'s gate makes it for an L0
-/// call: the call's own order, then the language server's step.
+/// call.
 fn decided(core: &Core, name: &str, input: &Value) -> crate::policy::Decision {
     let rt = &core.tools;
     let tool = rt.registry.get(name).unwrap().clone();
     let plan = tool.plan(input, &rt.ctx).unwrap();
-    let d = rt.policy.decide_with(tool.as_ref(), &plan, None);
-    crate::lsp::gate(rt, tool.as_ref(), &plan, d)
-}
-
-/// The first call for a root is judged at `proc.run`'s posture for the
-/// server's argv (here `approve`, past the read's own `open`), naming it;
-/// once the server has started there, the call takes its own posture.
-#[tokio::test]
-async fn the_first_start_is_judged_as_proc_run_and_not_again_for_that_root() {
-    let dir = tempfile::tempdir().unwrap();
-    let (core, work, _) = core_in(dir.path(), |cfg, _| {
-        cfg.policy.tools.insert("lsp.hover".into(), Posture::Open);
-        cfg.policy.tools.insert("proc.run".into(), Posture::Approve);
-    });
-    let input = json!({"path": work.join("a.fake"), "line": 1, "symbol": "total"});
-    let d = decided(&core, "lsp.hover", &input);
-    assert_eq!(d.posture, Posture::Approve, "{}", d.reason);
-    assert!(
-        d.reason.contains("starts fake on") && d.reason.contains("`theseus-lsp-fake`"),
-        "{}",
-        d.reason
-    );
-    let tool = core.tools.registry.get("lsp.hover").unwrap().clone();
-    tool.run_async(&input, &core.tools.ctx).await.unwrap();
-    let d = decided(&core, "lsp.hover", &input);
-    assert_eq!(
-        d.posture,
-        Posture::Open,
-        "not again for that root: {}",
-        d.reason
-    );
-    // Another root is another first start.
-    let other = json!({"path": work.join("sub/c.fake"), "line": 1, "symbol": "other"});
-    assert_eq!(
-        decided(&core, "lsp.hover", &other).posture,
-        Posture::Approve
-    );
-}
-
-/// Under the template's postures (proc.run inheriting `notify`), the first
-/// start is a notice that names the server and its command.
-#[tokio::test]
-async fn the_first_start_under_the_template_is_a_notice() {
-    let dir = tempfile::tempdir().unwrap();
-    let (core, work, _) = core_in(dir.path(), |cfg, _| {
-        cfg.policy
-            .tools
-            .insert("lsp.definition".into(), Posture::Open);
-    });
-    let input = json!({"path": work.join("a.fake"), "line": 1, "symbol": "total"});
-    let d = decided(&core, "lsp.definition", &input);
-    assert_eq!(d.posture, Posture::Notify, "{}", d.reason);
-    let n = d.notify.expect("a notice");
-    assert!(
-        n.rule.contains("starts fake on") && n.setting.contains("enforcement"),
-        "{n:?}"
-    );
+    rt.policy.decide_with(tool.as_ref(), &plan, None)
 }
 
 /// The place rule: a language server reads the whole project, so no
@@ -653,9 +436,8 @@ async fn a_rename_is_gated_on_every_file_it_writes() {
         .iter()
         .all(|r| r.access == theseus_tools::Access::Write));
 
-    // Outside the roots: the call's own order labels the write once, and
-    // the language server's step adds none (theseus-m9fdg: the roots are a
-    // label, not a gate).
+    // Outside the roots: the call's own order labels the write once
+    // (theseus-m9fdg: the roots are a label, not a gate).
     let outside = theseus_tools::Plan {
         resources: vec![theseus_tools::Resource {
             path: PathBuf::from("/elsewhere/x.fake"),
@@ -665,8 +447,7 @@ async fn a_rename_is_gated_on_every_file_it_writes() {
         ..Default::default()
     };
     let tool = rt.registry.get("lsp.rename").unwrap().clone();
-    let own = rt.policy.decide_with(tool.as_ref(), &outside, None);
-    let d = crate::lsp::gate(rt, tool.as_ref(), &outside, own);
+    let d = rt.policy.decide_with(tool.as_ref(), &outside, None);
     assert_ne!(d.posture, Posture::Approve, "{}", d.reason);
     assert_eq!(
         d.reason
@@ -748,7 +529,7 @@ async fn a_renames_notice_names_every_file_it_writes() {
 async fn lsp_off_is_no_board_and_no_tools() {
     let dir = tempfile::tempdir().unwrap();
     let (core, _, _) = core_in(dir.path(), |cfg, _| cfg.lsp.enabled = true);
-    assert!(core.health().lsp.is_some_and(|l| l.is_empty()));
+    assert!(core.health().lsp.is_some_and(|l| l.len() == 2));
     let dir = tempfile::tempdir().unwrap();
     let mut cfg = Config::example();
     cfg.server.state_dir = dir.path().to_string_lossy().into_owned();

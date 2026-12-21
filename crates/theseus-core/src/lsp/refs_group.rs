@@ -4,21 +4,23 @@
 //! file's symbols show), and text mentions: the whole-word LEXICAL hits the server does not
 //! count (comments, strings, docs, other symbols of the same name), searched in the root's files
 //! of the server's languages and its Markdown, and labelled as lexical. Rows go in pages of
-//! [`PAGE_ROWS`]; the result names the next page's call.
+//! [`PAGE_ROWS`], the references first and of the mentions only the first few until a page of them is asked for; the
+//! result names the next page's call.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 use theseus_lsp::types::Location;
 
 use super::readable::{left_out, Readable};
-use super::{Board, Live};
+use super::{Asked, Board};
 
 /// The rows one page shows.
 pub(super) const PAGE_ROWS: usize = 60;
+/// The text mentions shown after the references; the rest are pages of their own, asked for.
+const FEW_MENTIONS: usize = 5;
 /// The most characters of one reference's line.
 pub(super) const LINE_CHARS: usize = 200;
 /// The most files whose symbols are asked for their `tests` modules, and the time they may take.
@@ -161,20 +163,16 @@ struct Row {
 
 impl Board {
     /// The spans of the `tests` modules (`mod tests`, `mod tests_x`, `mod test`) in each of
-    /// `files` (at most [`MODULE_FILES`], within [`MODULES_WITHIN`]) that `live` serves.
+    /// `files` (at most [`MODULE_FILES`], within [`MODULES_WITHIN`]) that `at`'s server serves.
     async fn test_modules(
         &self,
-        live: &Arc<Live>,
+        at: &Asked,
         files: &[PathBuf],
     ) -> BTreeMap<PathBuf, Vec<(usize, usize)>> {
         let mut out = BTreeMap::new();
         let ask = async {
-            for f in files
-                .iter()
-                .filter(|f| f.starts_with(live.root()))
-                .take(MODULE_FILES)
-            {
-                let Ok(syms) = self.symbols_in(live, f).await else {
+            for f in files.iter().take(MODULE_FILES) {
+                let Some(syms) = self.symbols_beside(at, f).await else {
                     continue;
                 };
                 let spans: Vec<(usize, usize)> = syms
@@ -198,8 +196,7 @@ impl Board {
     /// the text, and what it adds to the call's meta.
     pub(super) async fn references_grouped(
         &self,
-        live: &Arc<Live>,
-        exts: &[String],
+        at: &Asked,
         reader: &Readable,
         name: &str,
         locs: &[Location],
@@ -227,16 +224,16 @@ impl Board {
             .filter(|p| !test_path(p) && p.extension().is_some_and(|e| e == "rs"))
             .cloned()
             .collect();
-        let modules = self.test_modules(live, &unnamed).await;
+        let modules = self.test_modules(at, &unnamed).await;
         let mut rows = Vec::new();
         let mut seen: BTreeSet<(PathBuf, usize)> = BTreeSet::new();
-        for (path, mut at) in by_file.clone() {
-            at.sort_unstable();
+        for (path, mut found) in by_file.clone() {
+            found.sort_unstable();
             let Some(lines) = texts.get(&path) else {
                 continue;
             };
             let named_test = test_path(&path);
-            for (line, col) in at {
+            for (line, col) in found {
                 let in_module = modules
                     .get(&path)
                     .is_some_and(|m| m.iter().any(|(a, b)| *a <= line && line <= *b));
@@ -256,8 +253,8 @@ impl Board {
         let (mentions, complete, unread) = match word(name) {
             true => {
                 let (root, exts, r, n) = (
-                    live.root().to_path_buf(),
-                    exts.to_vec(),
+                    at.view.root(&at.live).to_path_buf(),
+                    at.live.entry.extensions.clone(),
                     reader.clone(),
                     name.to_string(),
                 );
@@ -374,7 +371,18 @@ fn render(
             count(tests.1 as u64, "file", "files"),
         ),
     ];
-    let pages = rows.len().div_ceil(PAGE_ROWS).max(1);
+    // The references first, page by page; then, on their last page, the first few text mentions. A name that is also a
+    // common word has hundreds, and they were three quarters of an answer's bytes (issue 143's test): the count above
+    // and these say enough, and the pages after hold them all.
+    let refs_end = rows.partition_point(|r| r.group != Group::Text);
+    let (true_ones, mentions) = rows.split_at(refs_end);
+    let ref_pages = true_ones.len().div_ceil(PAGE_ROWS).max(1);
+    let more_mentions = mentions.len() > FEW_MENTIONS;
+    let pages = ref_pages
+        + match more_mentions {
+            true => mentions.len().div_ceil(PAGE_ROWS),
+            false => 0,
+        };
     let meta = json!({
         "groups": {"code": code.0, "tests": tests.0, "text": text.0},
         "text_complete": complete, "page": page, "pages": pages,
@@ -385,14 +393,49 @@ fn render(
         ));
         return (out.join("\n"), meta);
     }
-    let from = (page - 1) * PAGE_ROWS;
-    let on_page = &rows[from..(from + PAGE_ROWS).min(rows.len())];
+    let cut = |rows: &[Row], n: usize| (n * PAGE_ROWS).min(rows.len());
+    if page > ref_pages {
+        let n = page - ref_pages;
+        let (from, to) = (cut(mentions, n - 1), cut(mentions, n));
+        listed(&mut out, mentions, (from, to), false);
+    } else {
+        let (from, to) = (cut(true_ones, page - 1), cut(true_ones, page));
+        listed(&mut out, true_ones, (from, to), false);
+    }
+    if page == ref_pages && !mentions.is_empty() {
+        listed(
+            &mut out,
+            mentions,
+            (0, mentions.len().min(FEW_MENTIONS)),
+            more_mentions,
+        );
+    }
+    if page == ref_pages && more_mentions {
+        out.push(format!(
+            "[the first {FEW_MENTIONS} of {at_least}{} text mentions: lsp_references with page={} \
+             shows them all, {PAGE_ROWS} a page]",
+            mentions.len(),
+            page + 1
+        ));
+    } else if page < pages {
+        out.push(format!(
+            "[page {page} of {pages}, {PAGE_ROWS} rows each: lsp_references with page={} shows the next]",
+            page + 1
+        ));
+    }
+    (out.join("\n"), meta)
+}
+
+/// `rows[from..to]` under their groups' and files' heads, each with its count in all of `rows`; `sample`, when only
+/// the first few are shown.
+fn listed(out: &mut Vec<String>, rows: &[Row], (from, to): (usize, usize), sample: bool) {
     let (mut group, mut file): (Option<Group>, Option<&Path>) = (None, None);
-    for r in on_page {
+    for r in &rows[from..to] {
         if group != Some(r.group) {
-            let n = counts.get(&r.group).map_or(0, |c| c.0);
+            let n = rows.iter().filter(|x| x.group == r.group).count();
             let more = match group.is_none() && from > 0 && rows[from - 1].group == r.group {
                 true => ", continued",
+                false if sample => ", the first few",
                 false => "",
             };
             out.push(format!("{} ({n}{more}):", r.group.label()));
@@ -409,13 +452,6 @@ fn render(
         }
         out.push(format!("{:>7}: {}", r.line + 1, r.text));
     }
-    if page < pages {
-        out.push(format!(
-            "[page {page} of {pages}, {PAGE_ROWS} rows each: lsp_references with page={} shows the next]",
-            page + 1
-        ));
-    }
-    (out.join("\n"), meta)
 }
 
 #[cfg(test)]
@@ -505,6 +541,54 @@ mod tests {
         assert!(
             op.contains("text mentions: not searched (`->` is not a word)"),
             "{op}"
+        );
+    }
+
+    /// The true references come first and whole; the text mentions are a count and the first five, and the pages after
+    /// hold them all (issue 143).
+    #[test]
+    fn the_mentions_are_a_count_and_the_first_few_until_they_are_asked_for() {
+        let row = |g, p: &str, l| Row {
+            group: g,
+            path: PathBuf::from(p),
+            line: l,
+            col: 0,
+            text: format!("t{l}"),
+        };
+        let mut rows = vec![
+            row(Group::Code, "/w/a.rs", 0),
+            row(Group::Code, "/w/a.rs", 1),
+        ];
+        rows.extend((0..70).map(|l| row(Group::Text, "/w/README.md", l)));
+        let (p1, m) = render("new", 2, 1, &rows, 1, true, true);
+        assert_eq!(
+            (m["pages"].as_u64(), m["groups"]["text"].as_u64()),
+            (Some(3), Some(70))
+        );
+        assert!(p1.contains("text mentions: 70 in 1 file (lexical"), "{p1}");
+        assert!(
+            p1.contains("code (2):\n/w/a.rs (2)\n      1: t0\n      2: t1\ntext mentions, lexical (70, the first few):"),
+            "{p1}"
+        );
+        assert_eq!(p1.matches(": t").count(), 2 + FEW_MENTIONS, "{p1}");
+        assert!(
+            p1.ends_with("[the first 5 of 70 text mentions: lsp_references with page=2 shows them all, 60 a page]"),
+            "{p1}"
+        );
+        let (p2, _) = render("new", 2, 1, &rows, 2, true, true);
+        assert!(
+            !p2.contains("code (2):") && p2.contains("lexical (70):\n"),
+            "{p2}"
+        );
+        assert_eq!(p2.matches(": t").count(), 60, "{p2}");
+        assert!(
+            p2.contains("lsp_references with page=3 shows the next"),
+            "{p2}"
+        );
+        let (p3, _) = render("new", 2, 1, &rows, 3, true, true);
+        assert!(
+            p3.contains("lexical (70, continued):") && p3.ends_with("     70: t69"),
+            "{p3}"
         );
     }
 }

@@ -231,7 +231,7 @@ pub struct Config {
     /// `[signing]` (issue 79): the key masked jobs sign with through the door, and its passphrase.
     #[serde(default, skip_serializing_if = "signing::SigningConfig::is_default")]
     pub signing: signing::SigningConfig,
-    /// `[lsp]`: the language-server board and its tools (L2), off by default, in `config/lsp.rs`.
+    /// `[lsp]`: the language servers its tools ask (L2; issue 143), off by default, in `config/lsp.rs`.
     #[serde(default, skip_serializing_if = "LspConfig::is_default")]
     pub lsp: LspConfig,
     /// `[sessions]`: the state windows and the re-title (theseus-emqx).
@@ -1627,6 +1627,7 @@ impl Config {
         let mut warnings = retired_keys::warnings(&cfg.ignored_keys);
         warnings.extend(cfg.persona_warnings());
         warnings.extend(cfg.option_profile_warnings());
+        warnings.extend(cfg.lsp.warnings());
         let mut retired = cfg.routing.retired();
         retired.extend(cfg.tools.defer.retired());
         if !retired.is_empty() {

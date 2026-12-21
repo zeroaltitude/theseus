@@ -419,8 +419,6 @@ mod tests_fork;
 #[cfg(test)]
 mod tests_fresh_recall;
 #[cfg(test)]
-mod tests_gate_layers;
-#[cfg(test)]
 mod tests_glide;
 #[cfg(test)]
 mod tests_grants;
@@ -491,13 +489,13 @@ mod tests_limits_notify;
 #[cfg(test)]
 mod tests_lsp;
 #[cfg(test)]
-mod tests_lsp_confine;
-#[cfg(test)]
 mod tests_lsp_edits;
 #[cfg(test)]
-mod tests_lsp_guard;
+mod tests_lsp_late;
 #[cfg(test)]
 mod tests_lsp_life;
+#[cfg(test)]
+mod tests_lsp_mirror;
 #[cfg(test)]
 mod tests_lsp_nav;
 #[cfg(test)]

@@ -36,6 +36,7 @@ use serde_json::{json, Value};
 use tokio::io::{AsyncRead, AsyncWrite, BufReader};
 use tokio::sync::{mpsc, oneshot};
 
+use crate::broker::{self, Attach, Hello};
 use crate::framing;
 use crate::jsonrpc::{self, code, Incoming};
 
@@ -431,7 +432,28 @@ impl Fake {
             caps["diagnosticProvider"] =
                 json!({ "interFileDependencies": false, "workspaceDiagnostics": false });
         }
-        json!({ "capabilities": caps, "serverInfo": { "name": "theseus-lsp-fake", "version": "1" } })
+        let mut answer = json!({ "capabilities": caps, "serverInfo": { "name": "theseus-lsp-fake", "version": "1" } });
+        // To a client that attaches as to a broker, it is one: a test needs no second process.
+        if let Some(a) = Attach::read(params) {
+            answer[broker::KEY] = json!(self.hello(a));
+        }
+        answer
+    }
+
+    /// The broker's word of a fake that stands in for one: the root the client named, and how it reports.
+    fn hello(&self, a: Attach) -> Hello {
+        Hello {
+            version: "fake".into(),
+            name: "fake".into(),
+            root: a.root,
+            settings_hash: "fake".into(),
+            started_at_ms: 1,
+            ready: self.cfg.load_ms == 0,
+            expects_status: self.cfg.load_ms > 0,
+            check_token: (self.cfg.diagnostics == Diagnostics::PullAndCheck)
+                .then(|| CHECK_TOKEN.to_string()),
+            ..Hello::default()
+        }
     }
 
     fn notification(self: Arc<Self>, method: &str, params: &Value) -> Next {

@@ -23,7 +23,7 @@ pub(crate) const LEDGER: &str = "//! The ledger module.\n/// A ledger.\nstruct L
 /// The fake serves `.rs` files too, so the Rust rules apply to them; every tool is offered
 /// (no deferral), so a scripted turn reaches the code tools.
 pub(crate) fn rust_too(cfg: &mut Config, _: &Path) {
-    cfg.lsp.servers.get_mut("fake").unwrap().extensions = Some(vec!["fake".into(), "rs".into()]);
+    cfg.lsp.servers.get_mut("fake").unwrap().extensions = vec!["fake".into(), "rs".into()];
     cfg.tools.defer.enabled = false;
 }
 
@@ -647,10 +647,10 @@ async fn a_symbol_sharing_a_line_with_other_code_is_not_replaced() {
     );
 }
 
-/// The gate sees one write of the file, and a call that would start the file's server is
-/// judged as `proc.run` too, as the `lsp.*` tools are.
+/// The gate sees one write of the file and judges that alone: a call runs no program, so
+/// `proc.run`'s posture is none of its (issue 143).
 #[tokio::test]
-async fn the_gate_sees_one_write_and_judges_the_start() {
+async fn the_gate_sees_one_write_and_no_program() {
     let r = rig(vec![], FakeConfig::default(), |cfg, work| {
         rust_too(cfg, work);
         cfg.policy
@@ -668,9 +668,8 @@ async fn the_gate_sees_one_write_and_judges_the_start() {
     assert_eq!(plan.resources[0].path, r.work.join("ledger.rs"));
     let own = rt.policy.decide_with(tool.as_ref(), &plan, None);
     assert_eq!(own.posture, Posture::Open);
-    let d = crate::lsp::gate(rt, tool.as_ref(), &plan, own);
-    assert_eq!(d.posture, Posture::Approve, "{}", d.reason);
-    assert!(d.reason.contains("starts fake on"), "{}", d.reason);
+    assert!(plan.argv.is_none(), "{plan:?}");
+    assert!(!own.reason.contains("proc.run"), "{}", own.reason);
     let read = rt.registry.get("code.read").unwrap().clone();
     assert_eq!(read.class(), theseus_tools::ToolClass::Read);
     assert_eq!(tool.class(), theseus_tools::ToolClass::Write);

@@ -12,7 +12,7 @@
 //! (`renamed.rs`'s `RETIRED` is the other kind: names that fail the load on
 //! purpose, with the new name.)
 
-/// Every section's `*` (only `profiles.*`): the key in each table under it.
+/// Every section's `*` (`profiles.*`, `lsp.servers.*`): the key in each table under it.
 const EACH: &str = "*";
 
 /// One retired key: its section, dotted when it is nested (`policy.tools`;
@@ -78,6 +78,8 @@ const BACKFILL: &str = "judging recorded history is the owner's own press each r
 const NOTES: &str = "importing agent notes is the owner's own act each time (issue 127): `theseus import \
                      notes DIR` previews a directory and `--write` writes it from his own terminal, or the \
                      import_notes tool's card on his press, so there is no standing switch to set";
+const LSP: &str = "a language server is a service of the machine's that Theseus connects to, and never starts, \
+                   stops or caps (issue 143, docs/lsp-service.md): how it runs is the service's own file's to say";
 const DIGEST: &str =
     "the place digest is gone (2026-11-22): no turn waits on Jev's scope answer, and \
                       no request carries a digest of the other threads";
@@ -166,6 +168,23 @@ pub const RETIRED: &[Retired] = &[
     // The agent-notes import's switches (issue 127): each import is the owner's own act now.
     r("import.notes", "enabled", NOTES),
     r("import.notes", "keep_run_state", NOTES),
+    // The language servers Theseus ran itself (issue 143): their start, stop, caps, memory and confinement.
+    r("lsp", "idle_stop_mins", LSP),
+    r("lsp", "cold_timeout_secs", LSP),
+    r("lsp", "max_servers", LSP),
+    r("lsp", "max_light_servers", LSP),
+    r("lsp", "memory_mb", LSP),
+    r("lsp", "min_available_mb", LSP),
+    r("lsp", "self_builds", LSP),
+    r("lsp", "self_light", LSP),
+    r("lsp", "self_during_compile", LSP),
+    r("lsp", "warm", LSP),
+    r("lsp.servers.*", "command", LSP),
+    r("lsp.servers.*", "roots", LSP),
+    r("lsp.servers.*", "settings", LSP),
+    r("lsp.servers.*", "enabled", LSP),
+    r("lsp.servers.*", "start_on_edit", LSP),
+    r("lsp.servers.*", "heavy", LSP),
 ];
 
 const fn r(section: &'static str, key: &'static str, why: &'static str) -> Retired {

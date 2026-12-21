@@ -1,7 +1,7 @@
 //! What answered (build 263, item 7): every `lsp.*` and `code.*` result's `meta.server_state`
 //! says which server it was (the board's name for it, and its own name and version as its
 //! `initialize` answer gave them, `server_info`), the root it serves, and how fresh it was: its
-//! index `ready` or still `loading` (`not started` when no server is up for the call's file), and
+//! project `ready` or still `loading` (`not connected` when it is not), and
 //! the call's file's diagnostics `fresh` (the last list the server pushed is for the file's open
 //! version), `stale` (it is for an older one), `unversioned` (a server that gives no versions),
 //! or `none` (none pushed: a pull server's lists are asked for by `lsp_diagnostics` and edits).
@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{json, Value};
 use theseus_tools::ToolCtx;
 
-use super::{lock, Board, Live};
+use super::{Board, Live};
 
 impl crate::toolrun::ToolRuntime {
     /// `run_inproc`'s stamp on an `lsp.*` or `code.*` call's result: `meta.server_state`.
@@ -83,15 +83,15 @@ impl Board {
         let (server, root) = match named {
             (Some(s), Some(r)) => (s.to_string(), PathBuf::from(r)),
             _ => {
-                let (spec, root) = self.server_for(path.as_deref()?).ok()?;
-                (spec.name, root)
+                let s = self.serves(path.as_deref()?).ok()?;
+                (s.entry.name.clone(), s.root)
             }
         };
-        let live = lock(&self.up).get(&(server.clone(), root.clone())).cloned();
+        let live = self.up().into_iter().find(|l| l.server() == server);
         let Some(live) = live else {
             return Some(
                 json!({"server": server, "root": root, "name": null, "version": null,
-                "index": "not started", "diagnostics": "none"}),
+                "index": "not connected", "diagnostics": "none"}),
             );
         };
         let info = live.client.server_info();

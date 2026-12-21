@@ -33,7 +33,7 @@ async fn rows_said_in_a_row_are_written_in_that_order() {
     let said = super::ledger_rows::ordered(&core);
     for n in 0..500 {
         said(LedgerRow::new(
-            LedgerKind::LspStarted,
+            LedgerKind::LspConnected,
             None,
             None,
             json!({"n": n}),
@@ -46,7 +46,7 @@ async fn rows_said_in_a_row_are_written_in_that_order() {
             .ledger_tail::<LedgerRow>(100_000)
             .unwrap()
             .into_iter()
-            .filter(|(_, r)| r.kind == LedgerKind::LspStarted.as_str())
+            .filter(|(_, r)| r.kind == LedgerKind::LspConnected.as_str())
             .filter_map(|(_, r)| r.data["n"].as_u64())
             .collect();
         if written.len() == 500 {
@@ -70,7 +70,7 @@ fn a_write_that_panics_does_not_stop_the_rows_after_it() {
     use super::ledger_rows::{drain_with, Queue};
     use std::panic::{catch_unwind, AssertUnwindSafe};
     use std::sync::Mutex;
-    let row = |n: u64| LedgerRow::new(LedgerKind::LspStarted, None, None, json!({"n": n}));
+    let row = |n: u64| LedgerRow::new(LedgerKind::LspConnected, None, None, json!({"n": n}));
     let queue = Mutex::new(Queue {
         rows: (0..3).map(row).collect(),
         draining: true,

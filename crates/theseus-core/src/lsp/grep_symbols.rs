@@ -1,11 +1,11 @@
 //! `fs.grep`'s hits with their enclosing symbols (issue 136; outside research: symbol spans put
 //! INTO grep output cut cost where a separate tool went unused). After `fs.grep` runs, in the
 //! core's tool path (theseus-tools knows no language server), each matching row of a file whose
-//! server is ALREADY up and ready says the symbol it is in, once per symbol:
+//! server is ALREADY connected to and ready says the symbol it is in, once per symbol:
 //! `path:42:text  ← in method Ledger::total (lines 40-88)`.
 //!
-//! - **Never a start, never a wait**: only [`Board::ready_for`]'s servers; none ready, nothing
-//!   is added and nothing is said.
+//! - **Never a connection, never a wait**: only [`Board::ready_for`]'s servers; none ready, nothing is added and
+//!   nothing is said.
 //! - **Bounded**: one `documentSymbol` per file, at most [`MAX_FILES`] files, all within
 //!   [`WITHIN`]; what the bound cuts is left as it was.
 //! - **In a private place**, as the edit block is; content rows only.
@@ -19,6 +19,7 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 
 use super::symbol::{self, Sym};
+use super::Board;
 
 /// The most files whose symbols one grep asks for.
 pub const MAX_FILES: usize = 20;
@@ -75,11 +76,11 @@ impl crate::toolrun::ToolRuntime {
     }
 }
 
-impl super::Board {
+impl Board {
     /// `text` (an `fs.grep` result) with each row's symbol, and what was done, when any file
     /// had a ready server.
     pub(crate) async fn annotate(
-        &self,
+        self: &std::sync::Arc<Self>,
         text: &str,
         reader: &super::readable::Readable,
     ) -> Option<(String, Value)> {
@@ -93,33 +94,34 @@ impl super::Board {
                 }
             }
         }
-        let (mut ready, mut unread) = (Vec::new(), 0usize);
-        for f in files {
-            if ready.len() >= MAX_FILES {
-                break;
-            }
-            let Some(l) = self.ready_for(&f) else {
-                continue;
-            };
-            let (r, at) = (reader.clone(), f.clone());
-            match tokio::task::spawn_blocking(move || r.may(&at).is_some()).await {
-                Ok(true) => ready.push((f, l)),
-                _ => unread += 1,
-            }
-        }
-        if ready.is_empty() {
-            return None;
-        }
-        let asked = ready.len();
+        let (mut asked, mut unread) = (0usize, 0usize);
         let mut syms: BTreeMap<PathBuf, Vec<Sym>> = BTreeMap::new();
         let ask = async {
-            for (f, l) in &ready {
-                if let Ok(s) = self.symbols_in(l, f).await {
-                    syms.insert(f.clone(), s);
+            for f in files {
+                if asked >= MAX_FILES {
+                    break;
+                }
+                let Some(at) = self.ready_for(&f).await else {
+                    continue;
+                };
+                let (r, p) = (reader.clone(), f.clone());
+                if !matches!(
+                    tokio::task::spawn_blocking(move || r.may(&p).is_some()).await,
+                    Ok(true)
+                ) {
+                    unread += 1;
+                    continue;
+                }
+                asked += 1;
+                if let Ok(s) = self.symbols_in(&at.live, &at.ask).await {
+                    syms.insert(f, s);
                 }
             }
         };
         let cut = tokio::time::timeout(WITHIN, ask).await.is_err();
+        if asked == 0 {
+            return None;
+        }
         let mut last: BTreeMap<&Path, (usize, usize, String)> = BTreeMap::new();
         let mut out = String::with_capacity(text.len() + 1024);
         let mut annotated = 0usize;

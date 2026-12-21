@@ -35,7 +35,7 @@ use theseus_tools::{
 };
 
 use super::tools::{at_schema, deadline, locate, plan_read, At};
-use super::{lock, Board};
+use super::{lock, Asked, Board};
 
 /// One file a rename writes: as the plan read it, and after.
 #[derive(Debug, Clone)]
@@ -303,9 +303,14 @@ impl Tool for RenamePlan {
                 at: p.at(),
                 new_name: p.new_name,
             };
-            let (path, pos, spec, live) = locate(&board, &ctx, &a.at).await?;
-            let c = &live.client;
-            let old = prepared(&board, &live, &spec.name, (&path, pos), &a.at).await?;
+            // A rename writes, so it is planned only where the server reads this very checkout.
+            board
+                .asked_at_root(&ctx.resolve(&a.at.path), "renames")
+                .await?;
+            let (at_file, pos) = locate(&board, &ctx, &a.at).await?;
+            let (path, live) = (at_file.path.clone(), at_file.live.clone());
+            let (c, server) = (&live.client, live.server().to_string());
+            let old = prepared(&board, &at_file, pos, &a.at).await?;
             // Rename where the symbol is defined, when that is one place in
             // the workspace: TypeScript renames an imported name at its
             // import site, and the definition's rename reaches every use.
@@ -339,22 +344,22 @@ impl Tool for RenamePlan {
                     c.rename(&at.0, at.1, &a.new_name),
                 )
                 .await?
-                .ok_or_else(|| format!("{} will not rename `{}` there", spec.name, a.at.symbol))?;
+                .ok_or_else(|| format!("{server} will not rename `{}` there", a.at.symbol))?;
             if !edit.operations().is_empty() {
                 return Err(ToolFailure::new(format!(
                     "{}'s rename would also create, rename, or delete files, which lsp.rename does \
                      not do: rename them with fs and proc tools, then the symbol",
-                    spec.name
+                    server
                 )));
             }
             let reader = board.readable(&ctx);
             let (mut files, hidden) =
-                files_of(&edit, (&old, &a.new_name), &spec.name, &reader).await?;
+                files_of(&edit, (&old, &a.new_name), &server, &reader).await?;
             files.sort_by(|x, y| x.path.cmp(&y.path));
             if files.is_empty() {
                 return Err(ToolFailure::new(format!(
                     "{}'s rename of `{}` changes nothing",
-                    spec.name, a.at.symbol
+                    server, a.at.symbol
                 )));
             }
             let d = digest(&files);
@@ -365,7 +370,7 @@ impl Tool for RenamePlan {
                 "Rename `{}` to `{}` ({}): {} in {}.\n",
                 a.at.symbol,
                 a.new_name,
-                spec.name,
+                server,
                 crate::narrative::count(edits as u64, "edit", "edits"),
                 crate::narrative::count(files.len() as u64, "file", "files"),
             );
@@ -382,12 +387,12 @@ impl Tool for RenamePlan {
                 RenameShown {
                     symbol: a.at.symbol.clone(),
                     new_name: a.new_name.clone(),
-                    server: spec.name.clone(),
+                    server: server.clone(),
                     files,
                     diff,
                 },
             );
-            let meta = json!({"server": spec.name, "root": live.root(), "digest": d,
+            let meta = json!({"server": server, "root": live.root(), "digest": d,
                 "files": names, "edits": edits, "definition": moved, "old": old});
             Ok((ToolOutput { text, meta }, None))
         })
@@ -396,13 +401,8 @@ impl Tool for RenamePlan {
 
 /// The old name, as the server's `prepareRename` gives its range at `at` (or as the call named
 /// it, where the server offers no check or leaves it to the client); its refusal, the tool's.
-async fn prepared(
-    board: &Board,
-    live: &Arc<super::Live>,
-    server: &str,
-    (path, pos): (&std::path::Path, Position),
-    a: &At,
-) -> Result<String, ToolFailure> {
+async fn prepared(board: &Board, at: &Asked, pos: Position, a: &At) -> Result<String, ToolFailure> {
+    let (path, live, server) = (&at.path, &at.live, at.live.server());
     let asked = board
         .call(
             live,

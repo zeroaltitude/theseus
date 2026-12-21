@@ -587,14 +587,12 @@ impl OutsideMode {
 /// call, no post — and nothing that writes or runs.
 ///
 /// **`lsp.` is deliberately NOT here**, nor `code.` (issue 136: its reads ask the same
-/// servers), though their reads are `Read` class. The
-/// review of 2026-10-26 found the hole: starting a language server *is* a run
-/// (`lsp/mod.rs`: "a language server runs build scripts and proc macros, as
-/// `cargo build` would"), and `lsp::gate` handles that by raising the call's
-/// posture rather than its class — which is not what this reads. Where that
-/// posture is open, a frozen session could have started rust-analyzer and run
-/// the project's `build.rs`. `fs.`, `git.` and `text.` are enough to
-/// investigate a frozen session, which is what this allowlist is for.
+/// servers), though their reads are `Read` class. When a call could start its
+/// server, that start was a run (the review of 2026-10-26); since issue 143 it
+/// connects to a service outside Theseus, which reads the whole project under
+/// no mask of Theseus's, and which a frozen session still has no need to reach.
+/// `fs.`, `git.` and `text.` are enough to investigate a frozen session, which
+/// is what this allowlist is for.
 pub fn local_read(tool: &str) -> bool {
     [
         "fs.",
@@ -1175,7 +1173,7 @@ mod tests {
                 "{t} reaches off this machine and must be refused though it reads"
             );
         }
-        // `lsp.` is NOT here: starting a language server runs build scripts.
+        // `lsp.` is NOT here: it reaches a server outside Theseus.
         assert!(!local_read("lsp.hover"), "a language server start is a run");
         // Nor the code tools over the same servers (issue 136).
         for t in ["code.read", "code.replace"] {

@@ -1,28 +1,42 @@
-//! Health's `lsp:` line (L2): each language server the board started, its
-//! state, its time to ready, and its memory. Apart from `render.rs`, whose
+//! Health's `lsp:` line (L2; issue 143): each configured language server,
+//! whether it is reached, and its memory. Apart from `render.rs`, whose
 //! length the shape budget caps (`scripts/long-files.txt`).
 
 use theseus_protocol::lsp::LspServerStatus;
 
 use super::fmt_bytes;
+use super::time::{fmt_date, fmt_day, fmt_hm};
 
-/// `lsp: rust-analyzer on /p/app (pid 4242, ready in 18.2 s, 4.1 GB) · ty on
-/// /p/tool starting`, or `lsp: none up (a server starts at its first call)`.
+/// `ms` as a time of day, with its date when that is not today.
+fn clock(ms: u64) -> String {
+    let today = fmt_day(theseus_protocol::now_unix_ms());
+    match fmt_day(ms) == today {
+        true => fmt_hm(ms),
+        false => fmt_date(ms),
+    }
+}
+
+/// `lsp: rust-ledger on /p/ledger (ready, up since 08:02, pid 4242, 4.1 GB) · ts-ledger on /p/ledger/web (absent
+/// since 11:20: start its service, then restart Theseus; …)`.
 pub fn lsp_line(servers: &[LspServerStatus]) -> String {
     if servers.is_empty() {
-        return "lsp: none up (a server starts at the first call for a file of its language)"
-            .into();
+        return "lsp: no language server is configured ([lsp.servers.<name>] names one)".into();
     }
     let each: Vec<String> = servers
         .iter()
         .map(|s| {
-            let mut parts = Vec::new();
+            let mut parts = vec![match s.state.as_str() {
+                "absent" => format!(
+                    "absent since {}: start its service, then restart Theseus",
+                    clock(s.since_ms)
+                ),
+                "not asked" => "not asked yet".into(),
+                "loading" => format!("still loading, up since {}", clock(s.since_ms)),
+                "dropped" => "its connection ended; the next call connects once more".into(),
+                state => format!("{state}, up since {}", clock(s.since_ms)),
+            }];
             if let Some(pid) = s.pid {
                 parts.push(format!("pid {pid}"));
-            }
-            match (s.state.as_str(), s.ready_ms) {
-                ("ready", Some(ms)) => parts.push(format!("ready in {:.1} s", ms as f64 / 1000.0)),
-                (state, _) => parts.push(state.to_string()),
             }
             if let Some(k) = s.memory_kib {
                 parts.push(fmt_bytes(k * 1024));
@@ -33,8 +47,8 @@ pub fn lsp_line(servers: &[LspServerStatus]) -> String {
             if s.edit_blocks > 0 {
                 parts.push(format!("{} edit results with its errors", s.edit_blocks));
             }
-            if let Some(w) = &s.why {
-                parts.push(w.clone());
+            if s.state == "absent" || s.state == "dropped" {
+                parts.push(s.address.clone());
             }
             format!("{} on {} ({})", s.server, s.root, parts.join(", "))
         })
@@ -47,37 +61,50 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_lsp_line_names_each_server_its_readiness_and_memory() {
-        assert!(lsp_line(&[]).starts_with("lsp: none up"));
-        let s = LspServerStatus {
-            server: "rust-analyzer".into(),
-            root: "/p/app".into(),
-            state: "ready".into(),
+    fn the_lsp_line_says_of_each_server_whether_it_is_reached() {
+        assert!(lsp_line(&[]).starts_with("lsp: no language server is configured"));
+        let server = |name: &str, state: &str| LspServerStatus {
+            server: name.into(),
+            root: format!("/p/{name}"),
+            address: format!("/run/{name}.sock"),
+            state: state.into(),
+            since_ms: 1_796_000_000_000,
+            ..Default::default()
+        };
+        let up = LspServerStatus {
             pid: Some(4242),
-            ready_ms: Some(18_200),
             memory_kib: Some(4 << 20),
             requests: 3,
             edit_blocks: 2,
-            ..Default::default()
+            ..server("rust", "ready")
         };
-        let f = LspServerStatus {
-            server: "ty".into(),
-            root: "/p/tool".into(),
-            state: "failed".into(),
-            why: Some("initialize: no answer".into()),
-            ..Default::default()
-        };
-        let line = lsp_line(&[s, f]);
+        let line = lsp_line(&[
+            up,
+            server("py", "loading"),
+            server("ts", "absent"),
+            server("go", "not asked"),
+            server("c", "dropped"),
+        ]);
         assert!(
-            line.starts_with("lsp: rust-analyzer on /p/app (pid 4242, ready in 18.2 s, 4"),
+            line.starts_with("lsp: rust on /p/rust (ready, up since "),
+            "{line}"
+        );
+        assert!(line.contains("pid 4242, 4"), "{line}");
+        assert!(
+            line.contains("3 requests, 2 edit results with its errors)"),
             "{line}"
         );
         assert!(
-            line.contains("3 requests, 2 edit results with its errors"),
+            line.contains("py on /p/py (still loading, up since "),
             "{line}"
         );
         assert!(
-            line.contains("ty on /p/tool (failed, initialize: no answer)"),
+            line.contains(": start its service, then restart Theseus, /run/ts.sock)"),
+            "{line}"
+        );
+        assert!(line.contains("go on /p/go (not asked yet)"), "{line}");
+        assert!(
+            line.contains("the next call connects once more, /run/c.sock)"),
             "{line}"
         );
     }

@@ -6,13 +6,13 @@
 //! - **After the toollet**, in `toolrun`'s `run_inproc`, once its result is
 //!   in hand and before its node is built: the wait is async, on the turn's
 //!   task, never inside the toollet or on its core.
-//! - **Each file written is announced** to the server for its root
-//!   (`file_changed`, after a sync of the other open documents), and the call
-//!   waits up to `[lsp] edit_wait_ms` for that file's diagnostics. Only
-//!   where a server for that root is up already, or where its
-//!   `start_on_edit` is on: that start is judged at `proc.run`'s posture at
-//!   the gate ([`gate`]), as L2's starts are. `[lsp] edit_diagnostics = false`
-//!   turns the hook off.
+//! - **Each file written under a served root is announced** to its server
+//!   (`file_changed`, after a sync of the other open documents), connected
+//!   to if it was not, and the call waits up to `[lsp] edit_wait_ms` for that
+//!   file's diagnostics. `[lsp] edit_diagnostics = false` turns the hook off.
+//! - **A file in another checkout** of what a server serves (`mirror`) has no
+//!   error reports: its text never reaches the server. The first edit there
+//!   says so, once a session; so does the first whose server is not there.
 //! - **The block** follows the result's text: "Errors after this edit:",
 //!   and for each file what the edit changed (`delta`, build 263): its new
 //!   errors in full (at most `delta::MAX_NEW`, with a count of the rest), and
@@ -21,18 +21,19 @@
 //!   errors, then its warnings, at most [`MAX_LINES`] lines with a count of
 //!   the rest, labelled a first block. Then the other files whose errors the
 //!   server pushed more of during the wait, named (at most five) with their
-//!   counts. A file the bound beat is said
-//!   to be pending: its wait goes on, and what it gets rides on the
-//!   session's next edit or `lsp.*` result ("Diagnostics that arrived since
-//!   an earlier edit:"), except an `lsp.diagnostics` result that lists the
-//!   file itself (theseus-ext.12), which would say it twice. Pending waits
-//!   live in memory, best effort: a restart loses them, and a later edit of
-//!   the file supersedes its own.
+//!   counts.
+//! - **A file the bound beat is pending**: its wait goes on, and what it gets
+//!   rides on the session's next result, whatever its tool (issue 143: it
+//!   waited for an edit's or an `lsp.*` call's, and a model that slept, read
+//!   or built never heard). One that lists the file itself
+//!   (`lsp.diagnostics`) says it instead. Another edit of the same file: the
+//!   newer edit's report takes the older one's place when it comes with the
+//!   edit; while it is pending too, an older report that has come is said, as
+//!   one of an earlier text, and never thrown away unsaid. Pending reports live
+//!   in memory, best effort: a restart loses them.
 //! - **The record**: the block rides in the result node, in its
 //!   completion's frame, so no frame is added; the result's `meta.lsp` says
 //!   what was attached, for L5 to count from the record.
-//! - **Server starts stay gated**: a shared place may read diagnostics from
-//!   a server already running for its root, but its edit starts none.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
@@ -45,11 +46,8 @@ use theseus_lsp::{FileDiagnostics, Freshness};
 use theseus_tools::ToolCtx;
 
 use super::tools::{lines_of, place};
-use super::{lock, Board, Key, Live, Spec};
-use crate::policy::Decision;
-use crate::toolrun::ToolRuntime;
+use super::{lock, Board, Entry, Live, LATE_WITHIN};
 use std::sync::atomic::Ordering;
-use theseus_tools::{Access, Plan, Tool};
 
 /// The tools whose success writes files, and so carries the block.
 pub const EDITS: [&str; 5] = [
@@ -69,35 +67,38 @@ pub const MAX_PENDING: usize = 32;
 /// A file's wait, as its task returns it: `None` for a file that is gone.
 type Wait = tokio::task::JoinHandle<Option<Result<FileDiagnostics, String>>>;
 
-/// An edit's file the bound beat, its wait still going. In memory only,
-/// and best effort: a restart loses it (the record has the edit's result,
-/// which said it was pending).
+/// An edit's file the bound beat, its wait still going or its report come and
+/// not yet said. In memory only, and best effort: a restart loses it (the
+/// record has the edit's result, which said it was pending).
 pub(super) struct Pending {
     path: PathBuf,
-    server: String,
-    wait: Wait,
+    /// The report, once it has come: `None` inside for a file that is gone.
+    report: Arc<Mutex<Option<Option<File>>>>,
+    waits: [tokio::task::AbortHandle; 2],
 }
 
-/// The files of one server and root, the server when it is up, and where a self tree's starts
-/// (`self_build`).
-type Group = (
-    Spec,
-    Option<Arc<Live>>,
-    Vec<PathBuf>,
-    Option<super::self_build::Placed>,
-);
+impl Pending {
+    fn come(&self) -> bool {
+        lock(&self.report).is_some()
+    }
 
-/// A self tree's files whose server is not up: its key, its spec, the files.
-type Own = Vec<(Key, Spec, Vec<PathBuf>)>;
+    fn take(self) -> Option<File> {
+        lock(&self.report).take().flatten()
+    }
 
-/// Each session's pending waits, oldest first.
+    fn drop_it(self) {
+        for w in &self.waits {
+            w.abort();
+        }
+    }
+}
+
+/// Each session's pending reports, oldest first.
 pub(super) type Pendings = Mutex<HashMap<String, Vec<Pending>>>;
 
 impl crate::toolrun::ToolRuntime {
-    /// `run_inproc`'s hook: the block (and what arrived since for the
-    /// session's pending files) onto a result's text and `meta.lsp`,
-    /// without starting a server in a shared place. `status` is `None` for a
-    /// call a cancel settled, which gets none.
+    /// `run_inproc`'s hook: an edit's block onto its result's text and `meta.lsp`, and what a code tool's result says
+    /// of its server. `status` is `None` for a call a cancel settled, which gets none.
     pub(crate) async fn lsp_onto(
         &self,
         tc: &crate::toolrun::TurnCtx<'_>,
@@ -111,92 +112,20 @@ impl crate::toolrun::ToolRuntime {
             return;
         };
         let ok = status == crate::node::ResultStatus::Ok;
-        let own = Some(tool)
-            .filter(|t| EDITS.contains(t))
-            .and_then(|_| crate::rsi::own_tree::of(self, tc.session_id));
         if let Some(a) = board
-            .attach_in(
-                Who {
-                    session: tc.session_id,
-                    own: own.as_deref(),
-                    start: tc.class == crate::places::PlaceClass::Private,
-                },
-                tool_use_id,
-                tool,
-                ok,
-                meta,
-                &self.ctx,
-            )
+            .attach(tc.session_id, tool_use_id, tool, ok, meta, &self.ctx)
             .await
         {
             text.push_str(&a.text);
             meta["lsp"] = a.meta;
         }
     }
-}
 
-/// The gate's step for an edit (L3), after the call's own order: an edit
-/// that would start its file's server (`start_on_edit`, none started for
-/// that root yet) is judged at `proc.run`'s posture for the server's argv
-/// too, the stricter winning, as L2's starts are. Never in a shared place,
-/// whose edits start nothing; `lsp.rename` is L2's. A self session's edit in
-/// its own tree (`own`) starts no server and so judges none: see [`in_tree`].
-pub(crate) fn gate(
-    rt: &ToolRuntime,
-    class: crate::places::PlaceClass,
-    tool: &dyn Tool,
-    plan: &Plan,
-    own: Option<&Path>,
-    d: Decision,
-) -> Decision {
-    let Some(board) = rt.lsp.as_ref() else {
-        return d;
-    };
-    let edit = EDITS.contains(&tool.name()) && tool.family() != "lsp";
-    if !edit || !board.edit_diagnostics || class != crate::places::PlaceClass::Private {
-        return d;
+    /// What came since for `session`'s pending files, for the result of any tool, in the words that follow it: none,
+    /// nearly always.
+    pub(crate) fn lsp_late(&self, session: &str) -> Option<Attached> {
+        self.lsp.as_ref()?.arrived(session, &[])
     }
-    let mut d = d;
-    let mut judged = BTreeSet::new();
-    for r in plan.resources.iter().filter(|r| r.access == Access::Write) {
-        let Ok((spec, root)) = board.server_for(&r.path) else {
-            continue;
-        };
-        if !spec.start_on_edit
-            || in_tree(own, &r.path)
-            || board.started_before(&spec.name, &root)
-            || !judged.insert((spec.name.clone(), root.clone()))
-        {
-            continue;
-        }
-        d = super::judge_start(rt, &spec, &root, plan, d);
-    }
-    d
-}
-
-/// The session an edit's block is for, and the tree (a self task's own,
-/// `rsi::own_tree`) inside which its edits start no server.
-#[derive(Clone, Copy)]
-pub struct Who<'a> {
-    pub start: bool,
-    pub session: &'a str,
-    pub own: Option<&'a Path>,
-}
-
-/// What `meta.lsp.not_started` says of an edit that started no server.
-const SELF_TREE: &str = super::self_build::SELF_TREE;
-
-/// Whether `path` is inside `own`, the tree of the self task whose session
-/// edits (`rsi::own_tree`): there an edit starts no server under the board's
-/// confinement, and the gate judges no such start. rust-analyzer runs a
-/// tree's build scripts and proc macros, and a self tree's code is the
-/// model's: the board's confinement (`super::confine`) is L0, less than what
-/// the tree's builds may get, so its server starts only inside the builder's
-/// own confinement (`super::self_build`, issue 142), judged there as the
-/// builder's own `proc.run` of its command. `own` is canonical, and so is
-/// `path` here, so a link out of the tree is not in it.
-pub(super) fn in_tree(own: Option<&Path>, path: &Path) -> bool {
-    own.is_some_and(|t| theseus_tools::paths::canonical_best_effort(path).starts_with(t))
 }
 
 /// The files an edit's result says it wrote (`meta.path`; `fs.patch`'s
@@ -245,19 +174,24 @@ enum Got {
     Failed(String),
 }
 
+#[derive(Debug)]
 struct File {
     path: PathBuf,
     server: String,
     got: Got,
-    /// Its server was starting, or still loading its index, at the edit.
+    /// Its server was still loading its project when this was said.
     cold: bool,
+    /// The file's lines when its report came.
+    text: Vec<String>,
+    /// Of a text the session has edited since.
+    earlier: bool,
 }
 
 impl Board {
     /// The block for a call's result, when there is one: for a successful
-    /// edit, its files' diagnostics; for an edit or an `lsp.*` call, what
-    /// arrived since for the session's pending files. `toolrun` asks only
-    /// in a private place.
+    /// edit, its files' diagnostics; for an edit or a code tool's call, what
+    /// arrived since for the session's pending files (any other tool's result
+    /// gets that after its cap: `lsp_late`).
     pub async fn attach(
         self: &Arc<Self>,
         session: &str,
@@ -267,30 +201,6 @@ impl Board {
         meta: &Value,
         ctx: &ToolCtx,
     ) -> Option<Attached> {
-        let who = Who {
-            session,
-            own: None,
-            start: true,
-        };
-        self.attach_in(who, tool_use_id, tool, ok, meta, ctx).await
-    }
-
-    /// [`attach`](Self::attach) for a session whose edits in `own` start no
-    /// server (a self task's tree).
-    pub async fn attach_in(
-        self: &Arc<Self>,
-        who: Who<'_>,
-        tool_use_id: &str,
-        tool: &str,
-        ok: bool,
-        meta: &Value,
-        ctx: &ToolCtx,
-    ) -> Option<Attached> {
-        let Who {
-            session,
-            own,
-            start,
-        } = who;
         let edit = ok && EDITS.contains(&tool) && self.edit_diagnostics;
         if !edit && !tool.starts_with("lsp.") && !tool.starts_with("code.") {
             return None;
@@ -311,33 +221,25 @@ impl Board {
                 .collect(),
             _ => Vec::new(),
         };
-        let arrived = self.arrived(session, &paths, &listed).await;
         let now = match edit {
-            true => {
-                self.after_edit_permitted(session, tool_use_id, &paths, own, start)
-                    .await
-            }
+            true => self.after_edit(session, tool_use_id, &paths).await,
             false => None,
         };
-        let out = match (now, arrived) {
+        let out = match (now, self.arrived(session, &listed)) {
             (now, None) => now,
-            (None, Some(a)) => Some(Attached {
-                text: a.text,
-                meta: json!({ "arrived": a.meta }),
-            }),
+            (None, Some(a)) => Some(a),
             (Some(mut n), Some(a)) => {
                 n.text.push_str(&a.text);
-                n.meta["arrived"] = a.meta;
+                n.meta["arrived"] = a.meta["arrived"].clone();
                 Some(n)
             }
         };
-        // A read's answer from a server whose index still loads says so
-        // (`lifecycle::LOADING`).
+        // A read's answer from a server that still loads says so (`super::LOADING`).
         let loading = match edit {
             true => None,
             false => self.loading_note(meta),
         };
-        let out = match (out, loading) {
+        match (out, loading) {
             (out, None) => out,
             (None, Some(l)) => Some(Attached {
                 text: format!("\n{l}"),
@@ -348,174 +250,138 @@ impl Board {
                 n.meta["loading"] = json!(true);
                 Some(n)
             }
-        };
-        // A server stopped for memory on one of these roots says so, once (`guard`).
-        let on: Vec<PathBuf> = match edit {
-            true => paths,
-            false => meta["path"]
-                .as_str()
-                .map(|p| ctx.resolve(p))
-                .into_iter()
-                .collect(),
-        };
-        with_stops(out, self.notes_for(&on))
+        }
     }
 
-    /// What the session's pending waits got since, each taken once; a wait
-    /// for one of `superseded` (files written again now) is dropped, and
-    /// one done for a file of `listed` (a result that lists it now) is taken
-    /// unsaid.
-    async fn arrived(
-        &self,
-        session: &str,
-        superseded: &[PathBuf],
-        listed: &[PathBuf],
-    ) -> Option<Attached> {
-        let done: Vec<Pending> = {
+    /// The session's pending reports that have come, each taken once, as a
+    /// block, with `meta.arrived`; one for a file of `listed` (a result that
+    /// lists it now) is taken unsaid.
+    fn arrived(&self, session: &str, listed: &[PathBuf]) -> Option<Attached> {
+        let come: Vec<Pending> = {
             let mut all = lock(&self.pending);
             let list = all.get_mut(session)?;
-            let (gone, kept): (Vec<Pending>, Vec<Pending>) = std::mem::take(list)
-                .into_iter()
-                .partition(|p| superseded.contains(&p.path));
-            for p in gone {
-                p.wait.abort();
-            }
-            let (done, running): (Vec<Pending>, Vec<Pending>) =
-                kept.into_iter().partition(|p| p.wait.is_finished());
-            *list = running;
+            let (come, waiting): (Vec<Pending>, Vec<Pending>) =
+                std::mem::take(list).into_iter().partition(Pending::come);
+            *list = waiting;
             if list.is_empty() {
                 all.remove(session);
             }
-            done
+            come
         };
-        let mut files = Vec::new();
-        for p in done {
-            if listed.contains(&p.path) {
-                continue;
-            }
-            let got = match p.wait.await {
-                Ok(None) => continue,
-                Ok(Some(Ok(d))) => Got::Diagnostics(d),
-                Ok(Some(Err(why))) => Got::Failed(why),
-                Err(join) => Got::Failed(join.to_string()),
-            };
-            files.push(File {
-                path: p.path,
-                server: p.server,
-                got,
-                cold: false,
-            });
-        }
+        let files: Vec<File> = come
+            .into_iter()
+            .filter(|p| !listed.contains(&p.path))
+            .filter_map(Pending::take)
+            .collect();
         if files.is_empty() {
             return None;
         }
-        let heading = "Diagnostics that arrived since an earlier edit:";
-        let r = render(heading, &files, &[], Duration::ZERO, self.edit_wait);
-        Some(r.with(&self.diag_seen).await)
+        let r = Render {
+            heading: "Diagnostics that arrived since an earlier edit:",
+            files: &files,
+            others: &[],
+            waited: Duration::ZERO,
+            wait: self.edit_wait,
+        };
+        let a = r.with(&self.diag_seen);
+        Some(Attached {
+            text: a.text,
+            meta: json!({ "arrived": a.meta }),
+        })
     }
 
-    /// Keep a wait the bound beat for the session's next result.
-    fn keep_pending(&self, session: &str, p: Pending) {
+    /// Keep a wait the bound beat: its report, when it comes, is said with the session's next result. An older report of
+    /// the same file that has come unsaid is kept, as one of an earlier text; an older wait still going is dropped,
+    /// since this one is for the file as it is now.
+    fn keep_pending(self: &Arc<Self>, session: &str, e: &Arc<Entry>, path: &Path, wait: Wait) {
+        let report = Arc::new(Mutex::new(None));
+        let (of, board, entry, at) = (report.clone(), self.clone(), e.clone(), path.to_path_buf());
+        let asking = wait.abort_handle();
+        let telling = tokio::spawn(async move {
+            let got = match wait.await {
+                Ok(None) => None,
+                Ok(Some(Ok(d))) => Some(Got::Diagnostics(d)),
+                Ok(Some(Err(why))) => Some(Got::Failed(why)),
+                Err(join) => Some(Got::Failed(join.to_string())),
+            };
+            let file = match got {
+                Some(got) => Some(board.file(&entry, at, got).await),
+                None => None,
+            };
+            *lock(&of) = Some(file);
+        });
         let mut all = lock(&self.pending);
         let list = all.entry(session.to_string()).or_default();
+        for old in std::mem::take(list) {
+            if old.path != path {
+                list.push(old);
+            } else if old.come() {
+                if let Some(Some(f)) = lock(&old.report).as_mut() {
+                    f.earlier = true;
+                }
+                list.push(old);
+            } else {
+                old.drop_it();
+            }
+        }
         if list.len() >= MAX_PENDING {
-            list.remove(0).wait.abort();
+            list.remove(0).drop_it();
         }
-        list.push(p);
+        list.push(Pending {
+            path: path.to_path_buf(),
+            report,
+            waits: [asking, telling.abort_handle()],
+        });
     }
 
-    /// The server up for `key`, if one is.
-    pub(super) fn up_for(&self, key: &Key) -> Option<Arc<Live>> {
-        lock(&self.up)
-            .get(key)
-            .filter(|l| l.client.closed().is_none())
-            .cloned()
-    }
-
-    /// Each file's server: one up for its root, or one that starts on an
-    /// edit; a file with neither is left out.
-    /// The second is the files inside `own` whose server is not up, by root: a self tree's,
-    /// which start only in the builder's confinement (`self_build`). A server up for such a
-    /// file's root that was not started in it serves none of them (review r2, finding 3): it is
-    /// the third, to be stopped.
-    fn targets(
-        &self,
-        paths: &[PathBuf],
-        own: Option<&Path>,
-        start: bool,
-    ) -> (BTreeMap<Key, Group>, Own, Vec<Arc<Live>>) {
-        let mut groups: BTreeMap<Key, Group> = BTreeMap::new();
-        let mut unstarted: Own = Vec::new();
-        let mut unconfined: Vec<Arc<Live>> = Vec::new();
-        for p in paths {
-            let Ok((spec, root)) = self.server_for(p) else {
-                continue;
-            };
-            let key: Key = (spec.name.clone(), root);
-            let mut up = self.up_for(&key);
-            if in_tree(own, p) {
-                if let Some(l) = up.take_if(|l| !l.confined_for(own)) {
-                    if !unconfined.iter().any(|u| Arc::ptr_eq(u, &l)) {
-                        unconfined.push(l);
-                    }
-                }
+    /// The edit's own report of `path` came with it: every older one of that file has been answered.
+    fn replaced(&self, session: &str, path: &Path) {
+        let mut all = lock(&self.pending);
+        let Some(list) = all.get_mut(session) else {
+            return;
+        };
+        for old in std::mem::take(list) {
+            match old.path == path {
+                true => old.drop_it(),
+                false => list.push(old),
             }
-            if up.is_none() && !start {
-                continue;
-            }
-            if up.is_none() && spec.start_on_edit && in_tree(own, p) {
-                match unstarted.iter_mut().find(|(k, _, _)| *k == key) {
-                    Some(g) => g.2.push(p.clone()),
-                    None => unstarted.push((key, spec, vec![p.clone()])),
-                }
-                continue;
-            }
-            if up.is_none() && !spec.start_on_edit {
-                continue;
-            }
-            groups
-                .entry(key)
-                .or_insert((spec, up, Vec::new(), None))
-                .2
-                .push(p.clone());
         }
-        (groups, unstarted, unconfined)
-    }
-
-    /// [`Board::targets`], with the servers up for `own`'s files that were not started in its
-    /// builder's confinement stopped.
-    async fn targets_stopping(
-        &self,
-        paths: &[PathBuf],
-        own: Option<&Path>,
-        start: bool,
-    ) -> (BTreeMap<Key, Group>, Own) {
-        let (groups, unstarted, unconfined) = self.targets(paths, own, start);
-        for l in &unconfined {
-            self.stop_unconfined(l).await;
+        if list.is_empty() {
+            all.remove(session);
         }
-        (groups, unstarted)
     }
 
-    /// One file's wait, a task of its own: its server (started when it is
-    /// not up), the file announced, then its diagnostics within the
-    /// request timeout. The edit waits on it within its bound; past that,
-    /// it goes on as a pending wait.
-    fn wait_for(
-        self: &Arc<Self>,
-        up: Option<Arc<Live>>,
-        (spec, placed): (Spec, Option<super::self_build::Placed>),
-        root: PathBuf,
-        path: PathBuf,
-    ) -> Wait {
-        let board = self.clone();
+    /// What became of a file's wait, with the file's text now.
+    async fn file(&self, e: &Entry, path: PathBuf, got: Got) -> File {
+        let text = match got {
+            Got::Diagnostics(_) => lines_of(&path).await,
+            _ => Vec::new(),
+        };
+        let up = self.up_for(e);
+        File {
+            server: e.name.clone(),
+            cold: up.is_some_and(|l| !l.is_ready()),
+            path,
+            got,
+            text,
+            earlier: false,
+        }
+    }
+
+    /// The connection to `e`'s server, if there is one.
+    fn up_for(&self, e: &Entry) -> Option<Arc<Live>> {
+        self.up().into_iter().find(|l| l.server() == e.name)
+    }
+
+    /// One file's wait, a task of its own: its server connected to, the
+    /// file announced, then its diagnostics within the request timeout, or,
+    /// from a server that still loads its project, whenever that is done
+    /// (within [`LATE_WITHIN`]). The edit waits on it within its bound; past
+    /// that, it goes on as a pending wait.
+    fn wait_for(self: &Arc<Self>, e: &Arc<Entry>, path: PathBuf) -> Wait {
+        let (board, e) = (self.clone(), e.clone());
         tokio::spawn(async move {
-            let started = match (up, placed) {
-                (Some(l), _) => Ok(l),
-                (None, Some(p)) => board.live_placed(&spec, &root, p).await,
-                (None, None) => board.live(&spec, &root).await,
-            };
-            let live = match started {
+            let live = match board.live(&e).await {
                 Ok(l) => l,
                 Err(why) => return Some(Err(why)),
             };
@@ -523,19 +389,54 @@ impl Board {
             if tokio::fs::metadata(&path).await.is_err() {
                 return None;
             }
-            // Cold while the index loads: the wait goes on past the edit,
-            // pending, for as long as a loading server's request may.
-            let bound = board.bound_for(&live);
+            let bound = match live.is_ready() {
+                true => board.timeout,
+                false => {
+                    let _ = live.client.wait_ready(LATE_WITHIN).await;
+                    LATE_WITHIN
+                }
+            };
             Some(
                 board
-                    .call(
+                    .call_within(
                         &live,
                         "textDocument/diagnostic",
+                        bound,
                         live.client.diagnostics(&path, bound),
                     )
                     .await,
             )
         })
+    }
+
+    /// The files of an edit by the server that reads them, those under its own root; and a line for each other
+    /// checkout, or server that is not there, the session has not been told of yet.
+    fn targets(&self, session: &str, paths: &[PathBuf]) -> (Groups, Vec<String>) {
+        let mut groups = Groups::new();
+        let mut told = Vec::new();
+        for p in paths {
+            let Ok(s) = self.serves(p) else { continue };
+            let Some(here) = s.mirror else {
+                let g = groups.entry(s.entry.name.clone());
+                g.or_insert_with(|| (s.entry, Vec::new())).1.push(p.clone());
+                continue;
+            };
+            if self.first_time(session, &here) {
+                told.push(format!(
+                    "[no error reports in this checkout, {}: {} reads {} and not this one. A build or a test finds \
+                     its errors.]",
+                    here.display(),
+                    s.entry.name,
+                    s.root.display()
+                ));
+            }
+        }
+        (groups, told)
+    }
+
+    /// Whether `session` is told of `what` (a checkout, a server's address) for the first time.
+    fn first_time(&self, session: &str, what: &Path) -> bool {
+        lock(&self.no_reports).insert((session.to_string(), what.to_path_buf()))
     }
 
     /// Announce each file to its root's server, wait within the edit bound
@@ -546,105 +447,72 @@ impl Board {
         tool_use_id: &str,
         paths: &[PathBuf],
     ) -> Option<Attached> {
-        self.after_edit_in(session, tool_use_id, paths, None).await
-    }
-
-    /// [`after_edit`](Self::after_edit) where a file inside `own` starts no
-    /// server: a server already up for its root still answers, and when
-    /// none does the result says `not_started`.
-    pub async fn after_edit_in(
-        self: &Arc<Self>,
-        session: &str,
-        tool_use_id: &str,
-        paths: &[PathBuf],
-        own: Option<&Path>,
-    ) -> Option<Attached> {
-        self.after_edit_permitted(session, tool_use_id, paths, own, true)
-            .await
-    }
-
-    async fn after_edit_permitted(
-        self: &Arc<Self>,
-        session: &str,
-        tool_use_id: &str,
-        paths: &[PathBuf],
-        own: Option<&Path>,
-        allow_start: bool,
-    ) -> Option<Attached> {
         let start = tokio::time::Instant::now();
         let deadline = start + self.edit_wait;
-        let (mut groups, own_groups) = self.targets_stopping(paths, own, allow_start).await;
-        let (placed, not_started) = self.place_own(session, own_groups);
-        for (key, spec, files, p) in placed {
-            groups.insert(key, (spec, None, files, Some(p)));
-        }
-        if groups.is_empty() {
-            return (!not_started.is_empty()).then(|| Attached {
-                text: String::new(),
-                meta: json!({ "not_started": SELF_TREE, "why": not_started }),
-            });
-        }
+        let (groups, told) = self.targets(session, paths);
         let mut waits = Vec::new();
         let mut before = Vec::new();
-        for (key, (spec, up, files, placed)) in &groups {
+        for (e, files) in groups.values() {
+            let up = self.up_for(e);
             let was = up
                 .as_ref()
                 .map(|l| l.client.pushed_errors())
                 .unwrap_or_default();
-            before.push((key.clone(), was, files.clone()));
+            before.push((e.clone(), was, files.clone()));
             // The other open documents first, so what the server says of
             // them during the wait is counted.
             if let Some(live) = up {
                 let _ = live.client.sync_disk().await;
             }
-            let cold = up.as_ref().is_none_or(|l| !l.is_ready());
             for file in files {
-                let server = spec.name.clone();
-                let how = (spec.clone(), placed.clone());
-                let task = self.wait_for(up.clone(), how, key.1.clone(), file.clone());
-                waits.push((server, file.clone(), task, cold));
+                waits.push((e.clone(), file.clone(), self.wait_for(e, file.clone())));
             }
         }
         let mut files = Vec::new();
-        for (server, path, mut task, cold) in waits {
+        for (e, path, mut task) in waits {
             let got = match tokio::time::timeout_at(deadline, &mut task).await {
                 Ok(Ok(None)) => continue,
                 Ok(Ok(Some(Ok(d)))) => Got::Diagnostics(d),
+                // A server that is not there is said once a session, not after every edit.
+                Ok(Ok(Some(Err(_))))
+                    if self.up_for(&e).is_none() && !self.first_time(session, &e.address) =>
+                {
+                    continue
+                }
                 Ok(Ok(Some(Err(why)))) => Got::Failed(why),
                 Ok(Err(join)) => Got::Failed(join.to_string()),
-                Err(_) => {
-                    self.bind(task.id(), tool_use_id);
-                    self.keep_pending(
-                        session,
-                        Pending {
-                            path: path.clone(),
-                            server: server.clone(),
-                            wait: task,
-                        },
-                    );
-                    files.push(File {
-                        path,
-                        server,
-                        got: Got::Pending,
-                        cold,
-                    });
-                    continue;
-                }
+                Err(_) => Got::Pending,
             };
             self.bind(task.id(), tool_use_id);
-            files.push(File {
-                path,
-                server,
-                got,
-                cold,
-            });
+            match got {
+                Got::Pending => self.keep_pending(session, &e, &path, task),
+                _ => self.replaced(session, &path),
+            }
+            files.push(self.file(&e, path, got).await);
         }
-        if files.is_empty() {
-            return None;
+        let block = match files.is_empty() {
+            true => None,
+            false => Some(self.block(&files, &before, start.elapsed())),
+        };
+        match (block, told.is_empty()) {
+            (b, true) => b,
+            (b, false) => {
+                let mut a = b.unwrap_or(Attached {
+                    text: String::new(),
+                    meta: json!({}),
+                });
+                a.text = format!("\n{}{}", told.join("\n"), a.text);
+                a.meta["no_reports"] = json!(told.len());
+                Some(a)
+            }
         }
+    }
+
+    /// An edit's block, with the errors that rose in other files since `before`.
+    fn block(&self, files: &[File], before: &[Before], waited: Duration) -> Attached {
         let mut others = Vec::new();
-        for (key, was, edited) in &before {
-            if let Some(live) = self.up_for(key) {
+        for (e, was, edited) in before {
+            if let Some(live) = self.up_for(e) {
                 others.extend(new_errors(
                     was,
                     &live.client.pushed_errors(),
@@ -654,32 +522,22 @@ impl Board {
                 live.edit_blocks.fetch_add(1, Ordering::SeqCst);
             }
         }
-        let heading = "Errors after this edit:";
-        let r = render(heading, &files, &others, start.elapsed(), self.edit_wait);
-        let mut out = r.with(&self.diag_seen).await;
-        if !not_started.is_empty() {
-            out.meta["not_started"] = json!(SELF_TREE);
-            out.meta["why"] = json!(not_started);
-        }
-        Some(out)
+        let r = Render {
+            heading: "Errors after this edit:",
+            files,
+            others: &others,
+            waited,
+            wait: self.edit_wait,
+        };
+        r.with(&self.diag_seen)
     }
 }
 
-/// A result's block with the plain lines of servers stopped for memory on its roots
-/// (`guard`) at its head, in `meta.stopped`.
-fn with_stops(out: Option<Attached>, stops: Vec<String>) -> Option<Attached> {
-    if stops.is_empty() {
-        return out;
-    }
-    let lines: String = stops.iter().map(|l| format!("\n[{l}]")).collect();
-    let mut a = out.unwrap_or(Attached {
-        text: String::new(),
-        meta: json!({}),
-    });
-    a.text = format!("{lines}{}", a.text);
-    a.meta["stopped"] = json!(stops);
-    Some(a)
-}
+/// An edit's files under served roots, by the server that reads them.
+type Groups = BTreeMap<String, (Arc<Entry>, Vec<PathBuf>)>;
+
+/// A server an edit announces files to: its pushed errors by document before, and the files.
+type Before = (Arc<Entry>, BTreeMap<String, usize>, Vec<PathBuf>);
 
 /// The documents other than `edited` whose pushed errors rose since
 /// `before`: each, with its rise.
@@ -736,22 +594,6 @@ struct Render<'a> {
     wait: Duration,
 }
 
-fn render<'a>(
-    heading: &'a str,
-    files: &'a [File],
-    others: &'a [(PathBuf, usize)],
-    waited: Duration,
-    wait: Duration,
-) -> Render<'a> {
-    Render {
-        heading,
-        files,
-        others,
-        waited,
-        wait,
-    }
-}
-
 /// What the block says of one file, and counts for `meta.lsp`.
 #[derive(Default)]
 struct Told {
@@ -766,13 +608,13 @@ struct Told {
 impl Render<'_> {
     /// The block, and `meta.lsp`: each file's errors against its last block
     /// in `seen` (`delta`), which then holds this one.
-    async fn with(self, seen: &super::delta::Seen) -> Attached {
+    fn with(self, seen: &super::delta::Seen) -> Attached {
         let mut out = vec![String::new(), self.heading.to_string()];
         let (mut errors_all, mut errors_shown, mut warnings_all) = (0, 0, 0);
         let (mut lines, mut hidden, mut baseline) = (0, 0, false);
         let mut each = Vec::new();
         for f in self.files {
-            let t = self.file(f, seen, lines).await;
+            let t = self.file(f, seen, lines);
             if let Got::Diagnostics(d) = &f.got {
                 errors_all += d.errors().count();
                 warnings_all += d.items.iter().filter(|x| is_warning(x)).count();
@@ -823,7 +665,7 @@ impl Render<'_> {
     /// One file's lines: pending, failed, its first block (every error then
     /// warning, within the block's [`MAX_LINES`]), or what changed since its
     /// last (the new errors, at most `delta::MAX_NEW`, and counts).
-    async fn file(&self, f: &File, seen: &super::delta::Seen, used: usize) -> Told {
+    fn file(&self, f: &File, seen: &super::delta::Seen, used: usize) -> Told {
         let name = f.path.display();
         let mut t = Told {
             each: json!({"path": f.path, "server": f.server, "freshness": freshness(&f.got),
@@ -833,17 +675,16 @@ impl Render<'_> {
         let d = match &f.got {
             Got::Pending if f.cold => {
                 t.lines.push(format!(
-                    "{name}: pending: {} is starting ({}); its diagnostics for this file follow on \
-                     this session's next edit or lsp result",
-                    f.server,
-                    super::LOADING
+                    "{name}: pending: {} is still loading its project; its diagnostics for this file \
+                     follow on a later tool result of this session",
+                    f.server
                 ));
                 return t;
             }
             Got::Pending => {
                 t.lines.push(format!(
                     "{name}: pending: {} had not answered for it within {} ms; what it reports \
-                     rides on this session's next edit or lsp result",
+                     rides on this session's next tool result",
                     f.server,
                     self.wait.as_millis()
                 ));
@@ -864,6 +705,7 @@ impl Render<'_> {
         let note = match (d.freshness, f.cold) {
             (Freshness::Stale, _) => " (stale: the server had not answered for this text)",
             (_, true) => " (index still loading: answers may be partial)",
+            _ if f.earlier => " (of its text before your last edit)",
             _ => "",
         };
         let mut head = match errors {
@@ -873,19 +715,24 @@ impl Render<'_> {
         if warnings > 0 {
             head.push_str(&format!(", {}", plural(warnings, "warning", "warnings")));
         }
-        let text = lines_of(&f.path).await;
+        let head = format!("{name} ({}): {head}", f.server);
+        // A report of an earlier text is said whole, and no later one is told against it.
+        if f.earlier {
+            first_block(&mut t, f, d, used, &format!("{head}{note}"));
+            t.baseline = false;
+            return t;
+        }
         let before = seen.get(&f.path);
         seen.put(
             &f.path,
             super::delta::Snapshot {
                 errors: d.errors().cloned().collect(),
-                lines: text.clone(),
+                lines: f.text.clone(),
             },
         );
-        let head = format!("{name} ({}): {head}", f.server);
         match before {
-            None => first_block(&mut t, f, d, &text, used, &format!("{head}{note}")),
-            Some(before) => changed(&mut t, f, d, &text, &before, &head, note),
+            None => first_block(&mut t, f, d, used, &format!("{head}{note}")),
+            Some(before) => changed(&mut t, f, d, &before, &head, note),
         }
         t
     }
@@ -893,14 +740,7 @@ impl Render<'_> {
 
 /// A file's first block: every error then warning, within the block's
 /// [`MAX_LINES`] (`used` already), labelled a baseline.
-fn first_block(
-    t: &mut Told,
-    f: &File,
-    d: &FileDiagnostics,
-    text: &[String],
-    used: usize,
-    head: &str,
-) {
+fn first_block(t: &mut Told, f: &File, d: &FileDiagnostics, used: usize, head: &str) {
     t.baseline = d.errors().count() > 0;
     t.each["baseline"] = json!(true);
     t.lines.push(head.to_string());
@@ -911,7 +751,7 @@ fn first_block(
         }
         t.shown += 1;
         t.errors_shown += usize::from(item.is_error());
-        t.lines.push(line(&f.path, item, text));
+        t.lines.push(line(&f.path, item, &f.text));
     }
 }
 
@@ -921,12 +761,11 @@ fn changed(
     t: &mut Told,
     f: &File,
     d: &FileDiagnostics,
-    text: &[String],
     before: &super::delta::Snapshot,
     head: &str,
     note: &str,
 ) {
-    let delta = super::delta::delta(before, &d.items, text);
+    let delta = super::delta::delta(before, &d.items, &f.text);
     t.each["new"] = json!(delta.new.len());
     t.each["fixed"] = json!(delta.fixed);
     t.each["still"] = json!(delta.still);
@@ -947,7 +786,7 @@ fn changed(
     for item in delta.new.iter().take(super::delta::MAX_NEW) {
         t.shown += 1;
         t.errors_shown += 1;
-        t.lines.push(line(&f.path, item, text));
+        t.lines.push(line(&f.path, item, &f.text));
     }
     if delta.new.len() > super::delta::MAX_NEW {
         t.lines.push(format!(
@@ -1016,8 +855,8 @@ mod tests {
 
     /// Errors first, then warnings; hints and notes are left out; past
     /// twenty lines, a count of the rest.
-    #[tokio::test]
-    async fn the_block_shows_errors_first_and_is_capped() {
+    #[test]
+    fn the_block_shows_errors_first_and_is_capped() {
         let mut items = vec![diag(0, 2, "a warning"), diag(1, 4, "a hint")];
         items.extend((0..25).map(|i| diag(i, 1, "an error")));
         let d = FileDiagnostics {
@@ -1032,14 +871,21 @@ mod tests {
             server: "ty".into(),
             got: Got::Diagnostics(d),
             cold: false,
+            text: Vec::new(),
+            earlier: false,
         }];
         let wait = Duration::from_millis(1500);
         let heading = "Errors after this edit:";
         let others = [(PathBuf::from("/w/b.py"), 2)];
         let seen = crate::lsp::delta::Seen::default();
-        let a = render(heading, &files, &others, Duration::from_millis(3), wait)
-            .with(&seen)
-            .await;
+        let a = Render {
+            heading,
+            files: &files,
+            others: &others,
+            waited: Duration::from_millis(3),
+            wait,
+        }
+        .with(&seen);
         let lines: Vec<&str> = a.text.lines().collect();
         assert_eq!(lines[1], "Errors after this edit:");
         assert_eq!(lines[2], "/w/a.py (ty): 25 errors, 1 warning");

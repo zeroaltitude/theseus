@@ -3,10 +3,10 @@
 //! the symbol's text on it (with `occurrence` when it is there more than
 //! once), never a column (`theseus_lsp::locate`).
 //!
-//! Each runs on its file's server ([`Board::server_for`]), started at the
-//! first call for its root; the gate judges that start as `proc.run`
-//! ([`super::gate`]). Paths in answers are absolute, and lines 1-based, as
-//! `fs.read` numbers them.
+//! Each asks its file's server ([`Board::serves`]), connected to at the first
+//! need; one about a file in a mirror of the served checkout is asked and
+//! answered through `mirror`. Paths in answers are absolute, and lines
+//! 1-based, as `fs.read` numbers them.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -19,7 +19,7 @@ use theseus_tools::{
     ToolOutput,
 };
 
-use super::{Board, Live, Spec};
+use super::{Asked, Board, Live};
 
 pub(super) fn all(board: &Arc<Board>) -> Vec<Arc<dyn Tool>> {
     vec![
@@ -87,17 +87,14 @@ pub(super) fn at_schema(extra: Value) -> Value {
     s
 }
 
-/// The deadline of a call that may start its server: the start and the
-/// wait for readiness, each within the request timeout, the request within
-/// the cold bound (a loading index), and the probe after a timeout.
+/// The deadline of a call: its connection, a few requests, each within the request timeout.
 pub(super) fn deadline(board: &Board) -> std::time::Duration {
-    let request = board.cold_timeout().max(board.request_timeout());
-    board.request_timeout() * 2 + request + super::PROBE_WITHIN + std::time::Duration::from_secs(30)
+    board.request_timeout() * 3 + std::time::Duration::from_secs(30)
 }
 
-/// A read of `path`, whose server must exist.
+/// A read of `path`, which a configured server must serve.
 pub(super) fn plan_read(board: &Board, path: PathBuf, summary: String) -> Result<Plan, String> {
-    board.server_for(&path)?;
+    board.serves(&path)?;
     Ok(Plan {
         resources: vec![Resource {
             path,
@@ -108,24 +105,23 @@ pub(super) fn plan_read(board: &Board, path: PathBuf, summary: String) -> Result
     })
 }
 
-/// The server and position for `a`: its file read, the symbol located, the
-/// server started if it is not up.
+/// The file and position for `a`: its server connected to, its text read, the symbol located. For a mirror's file the
+/// position is the same in the served one, whose bytes are the same.
 pub(super) async fn locate(
     board: &Arc<Board>,
     ctx: &ToolCtx,
     a: &At,
-) -> Result<(PathBuf, theseus_lsp::types::Position, Spec, Arc<Live>), ToolFailure> {
+) -> Result<(Asked, theseus_lsp::types::Position), ToolFailure> {
     let path = ctx.resolve(&a.path);
-    let (spec, root) = board.server_for(&path)?;
+    board.serves(&path)?;
     let text = tokio::fs::read_to_string(&path)
         .await
         .map_err(|e| format!("{}: {e}", path.display()))?;
     let pos = theseus_lsp::locate(&text, a.line, &a.symbol, a.occurrence)
         .map_err(|e| format!("{}: {e}", path.display()))?;
-    // In a self session's own tree, only inside the builder's confinement (`self_build`).
-    let live = board.live_for_code(ctx, &spec, &root, &path).await?;
-    live.opened(&path);
-    Ok((path, pos, spec, live))
+    let asked = board.asked(&path).await?;
+    asked.live.opened(&asked.ask);
+    Ok((asked, pos))
 }
 
 /// The lines of a file, read now; empty when it cannot be read.
@@ -247,64 +243,51 @@ impl Tool for Nav {
             let (input, page) = super::refs_group::take_page(&input, kind == Kind::References)
                 .map_err(ToolFailure::new)?;
             let a: At = parse(&input).map_err(ToolFailure::new)?;
-            let (path, pos, spec, live) = locate(&board, &ctx, &a).await?;
-            let c = &live.client;
-            let meta = |n: usize| json!({"server": spec.name, "root": live.root(), "count": n});
+            let (at, pos) = locate(&board, &ctx, &a).await?;
+            let (c, reader) = (&at.live.client, board.readable(&ctx));
+            let server = at.live.server();
+            let mut meta = json!({"server": server, "root": at.live.root(), "count": 1});
             let text = match kind {
                 Kind::Definition => {
                     let locs = board
-                        .call(&live, "textDocument/definition", c.definition(&path, pos))
+                        .call(
+                            &at.live,
+                            "textDocument/definition",
+                            c.definition(&at.ask, pos),
+                        )
                         .await?;
-                    let text =
-                        super::code_read::definitions(&board, &live, &a.symbol, &locs, &ctx).await;
-                    return Ok((
-                        ToolOutput {
-                            text,
-                            meta: meta(locs.len()),
-                        },
-                        None,
-                    ));
+                    let locs = at.view.locations(locs).await;
+                    meta["count"] = json!(locs.len());
+                    super::code_read::definitions(&board, &at, &a.symbol, &locs, &ctx).await
                 }
                 Kind::References => {
                     let locs = board
                         .call(
-                            &live,
+                            &at.live,
                             "textDocument/references",
-                            c.references(&path, pos, a.include_declaration),
+                            c.references(&at.ask, pos, a.include_declaration),
                         )
                         .await?;
+                    let locs = at.view.locations(locs).await;
+                    meta["count"] = json!(locs.len());
                     let (text, more) = board
-                        .references_grouped(
-                            &live,
-                            &spec.extensions,
-                            &board.readable(&ctx),
-                            &a.symbol,
-                            &locs,
-                            page,
-                        )
+                        .references_grouped(&at, &reader, &a.symbol, &locs, page)
                         .await?;
-                    let mut meta = meta(locs.len());
                     if let (Some(m), Value::Object(more)) = (meta.as_object_mut(), more) {
                         m.extend(more);
                     }
-                    return Ok((ToolOutput { text, meta }, None));
+                    text
                 }
                 Kind::Hover => board
-                    .call(&live, "textDocument/hover", c.hover(&path, pos))
+                    .call(&at.live, "textDocument/hover", c.hover(&at.ask, pos))
                     .await?
                     .map(|h| super::code_read::hover_capped(h.text()))
                     .filter(|t| !t.trim().is_empty())
-                    .unwrap_or_else(|| {
-                        format!("{} says nothing of `{}` there.", spec.name, a.symbol)
-                    }),
+                    .unwrap_or_else(|| format!("{server} says nothing of `{}` there.", a.symbol)),
             };
-            Ok((
-                ToolOutput {
-                    text,
-                    meta: meta(1),
-                },
-                None,
-            ))
+            at.view.marked(&mut meta);
+            let text = at.answer(text, &reader).await?;
+            Ok((ToolOutput { text, meta }, None))
         })
     }
 }
@@ -385,36 +368,49 @@ impl Tool for Symbols {
         let (board, input, ctx) = (self.0.clone(), input.clone(), ctx.clone());
         Box::pin(async move {
             let a: SymbolsArgs = parse(&input).map_err(ToolFailure::new)?;
-            let live =
-                match &a.path {
-                    Some(p) => {
-                        let path = ctx.resolve(p);
-                        let (spec, root) = board.server_for(&path)?;
-                        let live = board.live_for_code(&ctx, &spec, &root, &path).await?;
-                        if a.query.is_none() {
-                            return outline(&board, &live, &path).await;
-                        }
-                        live
+            let reader = board.readable(&ctx);
+            let at = match &a.path {
+                Some(p) => {
+                    let at = board.asked(&ctx.resolve(p)).await?;
+                    if a.query.is_none() {
+                        return outline(&board, &at, &reader).await;
                     }
-                    None => {
-                        let mut up = board.up();
-                        up.sort_by_key(|l| std::cmp::Reverse(*super::lock(&l.last_used)));
-                        match up.len() {
-                            0 => return Err(ToolFailure::new(
-                                "no language server is up: give a path in the project to search",
-                            )),
-                            _ => up.swap_remove(0),
-                        }
-                    }
-                };
+                    Some(at)
+                }
+                None => None,
+            };
+            let live = match &at {
+                Some(at) => at.live.clone(),
+                None => board
+                    .up()
+                    .into_iter()
+                    .max_by_key(|l| *super::lock(&l.last_used))
+                    .ok_or(
+                        "no language server is connected yet: give a path in the project to search",
+                    )?,
+            };
             let q = a.query.unwrap_or_default();
-            let found = board
+            let mut found = board
                 .call(&live, "workspace/symbol", live.client.workspace_symbols(&q))
                 .await?;
+            let mut meta = json!({"server": live.server(), "root": live.root()});
+            let mut root = live.root();
+            if let Some(at) = &at {
+                let paths = found.iter().map(|s| path_of(&s.location.uri)).collect();
+                let mut here = at.view.paths(paths).await.into_iter();
+                found.retain_mut(|s| {
+                    let p = here.next().flatten();
+                    let uri = p.and_then(|p| theseus_lsp::uri::from_path(&p));
+                    uri.map(|u| s.location.uri = u).is_some()
+                });
+                at.view.marked(&mut meta);
+                root = at.view.root(&at.live);
+            }
+            meta["count"] = json!(found.len());
             let mut out = vec![format!(
                 "{} matching `{q}` in {} ({}):",
                 crate::narrative::count(found.len() as u64, "symbol", "symbols"),
-                live.root().display(),
+                root.display(),
                 live.server()
             )];
             for s in found.iter().take(MAX_SYMBOLS) {
@@ -441,14 +437,11 @@ impl Tool for Symbols {
                     found.len() - MAX_SYMBOLS
                 ));
             }
-            let meta = json!({"server": live.server(), "root": live.root(), "count": found.len()});
-            Ok((
-                ToolOutput {
-                    text: out.join("\n"),
-                    meta,
-                },
-                None,
-            ))
+            let mut text = out.join("\n");
+            if let Some(at) = &at {
+                text = at.answer(text, &reader).await?;
+            }
+            Ok((ToolOutput { text, meta }, None))
         })
     }
 }
@@ -456,15 +449,16 @@ impl Tool for Symbols {
 /// A file's outline: each symbol, its kind, and its line, nested.
 async fn outline(
     board: &Board,
-    live: &Arc<Live>,
-    path: &Path,
+    at: &Asked,
+    reader: &super::readable::Readable,
 ) -> Result<(ToolOutput, Option<theseus_tools::External>), ToolFailure> {
-    live.opened(path);
+    let (live, path) = (&at.live, &at.path);
+    live.opened(&at.ask);
     let s = board
         .call(
             live,
             "textDocument/documentSymbol",
-            live.client.document_symbols(path),
+            live.client.document_symbols(&at.ask),
         )
         .await?;
     // Each with its whole span, so the outline doubles as a size map (issue 136).
@@ -489,14 +483,10 @@ async fn outline(
             flat.len() - MAX_SYMBOLS
         ));
     }
-    let meta = json!({"server": live.server(), "root": live.root(), "count": flat.len()});
-    Ok((
-        ToolOutput {
-            text: out.join("\n"),
-            meta,
-        },
-        None,
-    ))
+    let mut meta = json!({"server": live.server(), "root": live.root(), "count": flat.len()});
+    at.view.marked(&mut meta);
+    let text = at.answer(out.join("\n"), reader).await?;
+    Ok((ToolOutput { text, meta }, None))
 }
 
 #[derive(Debug, Deserialize)]
@@ -570,10 +560,9 @@ impl Tool for Diagnostics {
             match a.path {
                 Some(p) => {
                     let path = ctx.resolve(&p);
-                    let (spec, root) = board.server_for(&path)?;
-                    let live = board.live_for_code(&ctx, &spec, &root, &path).await?;
-                    live.opened(&path);
-                    files.push((live, path));
+                    let at = board.asked_at_root(&path, "diagnostics").await?;
+                    at.live.opened(&path);
+                    files.push((at.live, path));
                 }
                 None => {
                     for l in board.up() {

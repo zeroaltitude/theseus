@@ -264,11 +264,11 @@ impl Core {
         self.index.stop(self.restart_requested().is_some());
     }
 
-    /// The daemon stops (L2): each language server's group gets SIGTERM,
-    /// never waited for.
-    pub fn stop_lsp(&self) {
+    /// The daemon stops: each language server's connection ends, and the
+    /// server, a service of the machine's, runs on (issue 143).
+    pub fn disconnect_lsp(&self) {
         if let Some(lsp) = &self.tools.lsp {
-            lsp.stop_all();
+            lsp.disconnect();
         }
     }
 

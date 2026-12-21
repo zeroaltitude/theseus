@@ -55,6 +55,7 @@ pub mod base_red;
 pub mod budget;
 pub mod builder_dir;
 pub mod capacity;
+pub mod confine;
 pub mod deps;
 pub(crate) mod digest;
 pub mod evidence;

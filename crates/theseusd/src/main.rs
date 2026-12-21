@@ -805,10 +805,10 @@ async fn daemon(cli: Cli, lookup: Lookup, origin: Instant, sd: systemd::Systemd)
                 Ok(())
             }
         };
-        // The same end as the socket daemon's: the language servers get
-        // SIGTERM (L2), the posts in flight settle (none, with no channel
+        // The same end as the socket daemon's: the language servers'
+        // connections end, the posts in flight settle (none, with no channel
         // bound), and the index is checkpointed.
-        core.stop_lsp();
+        core.disconnect_lsp();
         sd.notify.stopping();
         core.finish_stop().await;
         flush_telemetry(&core).await;
@@ -827,8 +827,8 @@ async fn daemon(cli: Cli, lookup: Lookup, origin: Instant, sd: systemd::Systemd)
     // The index tender gets SIGTERM and is never waited for (§9), unless this
     // is a restart in place, whose next image takes it over (roadmap row 51).
     core.stop_index_tender();
-    // So does each language server's group (L2), never waited for either.
-    core.stop_lsp();
+    // The language servers' connections end; the servers, services of the machine's, run on (issue 143).
+    core.disconnect_lsp();
     // The posts already sent settle within the stop's grace, and the index is
     // checkpointed after them (theseus-pfv).
     core.finish_stop().await;
@@ -1341,9 +1341,6 @@ fn warm_after_serving(core: &Arc<Core>) {
     // Rex (issue 83), when `[rex.servers]` names a server to watch: its events followed, and a stuck
     // pane told to the owner once. Nothing with none named.
     core.rex_after_serving();
-    // `[lsp] warm` (build 263): a server for each root it names, started in the background after
-    // the index tender's wait, through the gate and confinement any start has. None by default.
-    core.lsp_warm_after_serving();
 }
 
 /// The owner's own instruction file's first start (`Core::own_file_first_start`).

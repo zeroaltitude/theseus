@@ -1,10 +1,10 @@
 //! Diagnostics in edit results (L3, theseus-n88g.9), against theseus-lsp's
 //! fake served in this process: an `fs.edit` that makes an error gets the
 //! block, errors first and capped, with the other files' count; a clean
-//! edit's block says there are none; no server up is no block and no spawn;
-//! a shared place reads existing diagnostics but starts no server; a server that never answers costs the
-//! call the edit bound, on tokio's paused clock; and the block adds no
-//! frame.
+//! edit's block says there are none; a server that never answers costs the
+//! call the edit bound, on tokio's paused clock; what it says late rides on
+//! the session's next result, whatever its tool (issue 143); and the block
+//! adds no frame.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -44,7 +44,7 @@ pub(crate) fn rig(
     cfg.tools.projects_dir = Some(work.to_string_lossy().into_owned());
     cfg.tools.roots = vec![];
     cfg.policy.enforcement = Posture::Notify;
-    lsp_config(&mut cfg, 10.0);
+    lsp_config(&mut cfg, &work);
     tweak(&mut cfg, &work);
     let store = Store::open(&dir.path().join("store")).unwrap();
     let core = Core::build(crate::rpc::Parts::for_tests(
@@ -55,11 +55,7 @@ pub(crate) fn rig(
     .unwrap();
     let spawner = Arc::new(InProcess::default());
     *spawner.cfg.lock().unwrap() = Some(fake);
-    core.tools
-        .lsp
-        .as_ref()
-        .unwrap()
-        .set_spawner(spawner.clone());
+    core.tools.lsp.as_ref().unwrap().set_dial(spawner.clone());
     Rig {
         core,
         work,
@@ -209,25 +205,8 @@ async fn an_edit_that_makes_an_error_gets_the_block_and_a_clean_one_says_none() 
     assert_eq!(
         r.spawner.count(),
         1,
-        "one server, started by the first read"
+        "one connection, made by the first read"
     );
-}
-
-/// No server up for the file's root: the edit gets no block, and no server
-/// starts.
-#[tokio::test]
-async fn no_server_up_is_no_block_and_no_spawn() {
-    let r = rig(
-        edit("e1", "a.fake", "let y = 2\n", "ERROR 2\n"),
-        FakeConfig::default(),
-        |_, _| {},
-    );
-    let sid = session(&r.core, None);
-    turn(&r.core, &sid, "edit").await;
-    let (text, meta) = result_of(&r.core, &sid, "e1");
-    assert!(!text.contains("Errors after this edit"), "{text}");
-    assert!(meta.get("lsp").is_none(), "{meta}");
-    assert_eq!(r.spawner.count(), 0);
 }
 
 /// An allowed shared edit receives diagnostics from its already-running server.
@@ -256,13 +235,12 @@ async fn a_server_that_never_answers_costs_the_bound_and_is_pending() {
         slow_ms: 5_000,
         ..FakeConfig::default()
     };
-    let r = rig(vec![], fake, |_, _| {});
+    let r = rig(vec![], fake, |cfg, _| cfg.lsp.edit_wait_ms = 1_500);
     let board = r.core.tools.lsp.clone().unwrap();
     let a = r.work.join("a.fake");
     // Up, with no request answered yet (the fake's `initialize` is never
     // slow).
-    let (spec, root) = board.server_for(&a).unwrap();
-    board.live(&spec, &root).await.unwrap();
+    board.live(&board.serves(&a).unwrap().entry).await.unwrap();
     std::fs::write(&a, "def total\nERROR new\n").unwrap();
     let t0 = tokio::time::Instant::now();
     let got = board
@@ -326,8 +304,7 @@ async fn a_later_edit_supersedes_a_pending_wait() {
     let r = rig(vec![], fake, |_, _| {});
     let board = r.core.tools.lsp.clone().unwrap();
     let a = r.work.join("a.fake");
-    let (spec, root) = board.server_for(&a).unwrap();
-    board.live(&spec, &root).await.unwrap();
+    board.live(&board.serves(&a).unwrap().entry).await.unwrap();
     std::fs::write(&a, "def total\nERROR new\n").unwrap();
     let ctx = r.core.tools.ctx.clone();
     let meta = json!({"path": a});
@@ -353,14 +330,17 @@ async fn a_later_edit_supersedes_a_pending_wait() {
 }
 
 /// The frames: a tool loop whose edit carries the block writes no more
-/// frames than the same loop without it, since the block rides in the
-/// result node, in its completion's frame.
+/// frames than the same loop without it (an edit of a file no server
+/// serves), since the block rides in the result node, in its completion's
+/// frame.
 #[tokio::test]
 async fn the_block_adds_no_frame() {
-    let mut script = edit("e1", "a.fake", "let y = 2\n", "ERROR 2\n");
-    script.extend(edit("e2", "a.fake", "ERROR 2\n", "let y = 2\n"));
+    let mut script = edit("e1", "a.txt", "let y = 2\n", "ERROR 2\n");
+    script.extend(edit("e2", "a.txt", "ERROR 2\n", "let y = 2\n"));
     script.extend(edit("e3", "a.fake", "let y = 2\n", "ERROR 3\n"));
-    let r = rig(script, FakeConfig::default(), |_, _| {});
+    let r = rig(script, FakeConfig::default(), |_, work| {
+        std::fs::write(work.join("a.txt"), "let y = 2\n").unwrap();
+    });
     let sid = session(&r.core, None);
     turn(&r.core, &sid, "warm up").await;
     let frames = |r: &Rig| r.core.store.stats().unwrap().frames_appended;
@@ -369,10 +349,10 @@ async fn the_block_adds_no_frame() {
     let without = frames(&r) - before;
     assert!(!result_of(&r.core, &sid, "e2").0.contains("Errors after"));
     open(&r, &["b.fake"]).await;
-    // `open` started the server, whose `lsp.ready` row lands after the call
-    // returns (`lsp::readiness`), on the board's own task, however late the
-    // machine runs it: wait for that row itself, and count the turn's alone.
-    until_ledgered(&r.core, "lsp.ready").await;
+    // `open` connected to the server, whose row is written off the call's
+    // task, however late the machine runs it: wait for that row itself, and
+    // count the turn's alone.
+    until_ledgered(&r.core, "lsp.connected").await;
     let before = frames(&r);
     let rows_before = ledger_kinds(&r.core).len();
     turn(&r.core, &sid, "with").await;
@@ -409,45 +389,14 @@ async fn until_ledgered(core: &Core, kind: &str) {
     }
 }
 
-/// `[lsp.servers.fake] start_on_edit`: with no server up, an edit's gate
-/// judges the start at `proc.run`'s posture (here `approve`), naming it,
-/// though not in a shared place; off, the edit keeps its own posture.
+/// Nothing connected to yet: the edit connects to its file's server and
+/// carries its block, and health's line counts the block.
 #[tokio::test]
-async fn an_edit_that_starts_its_server_is_judged_as_proc_run() {
-    use crate::places::PlaceClass;
-    let decided = |r: &Rig, class: PlaceClass| {
-        let rt = &r.core.tools;
-        let tool = rt.registry.get("fs.edit").unwrap().clone();
-        let input =
-            json!({"path": r.work.join("a.fake"), "old_string": "let y", "new_string": "let z"});
-        let plan = tool.plan(&input, &rt.ctx).unwrap();
-        let d = rt.policy.decide_with(tool.as_ref(), &plan, None);
-        crate::lsp::edits::gate(rt, class, tool.as_ref(), &plan, None, d)
-    };
-    let approve = |cfg: &mut Config| {
-        cfg.policy.tools.insert("fs.edit".into(), Posture::Open);
-        cfg.policy.tools.insert("proc.run".into(), Posture::Approve);
-    };
-    let on = rig(vec![], FakeConfig::default(), |cfg, _| {
-        approve(cfg);
-        cfg.lsp.servers.get_mut("fake").unwrap().start_on_edit = Some(true);
-    });
-    let d = decided(&on, PlaceClass::Private);
-    assert_eq!(d.posture, Posture::Approve, "{}", d.reason);
-    assert!(d.reason.contains("starts fake on"), "{}", d.reason);
-    assert_eq!(decided(&on, PlaceClass::Shared).posture, Posture::Open);
-    let off = rig(vec![], FakeConfig::default(), |cfg, _| approve(cfg));
-    assert_eq!(decided(&off, PlaceClass::Private).posture, Posture::Open);
-}
-
-/// `start_on_edit` on, nothing up: the edit starts the server and carries
-/// its block, and health's line counts the block.
-#[tokio::test]
-async fn start_on_edit_starts_the_server_and_health_counts_the_block() {
+async fn an_edit_connects_to_its_server_and_health_counts_the_block() {
     let r = rig(
         edit("e1", "a.fake", "let y = 2\n", "ERROR 2\n"),
         FakeConfig::default(),
-        |cfg, _| cfg.lsp.servers.get_mut("fake").unwrap().start_on_edit = Some(true),
+        |cfg, _| drop(cfg.lsp.servers.remove("far")),
     );
     let sid = session(&r.core, None);
     turn(&r.core, &sid, "edit").await;
@@ -487,8 +436,7 @@ async fn edit_wait_ms_is_the_bound() {
     let r = rig(vec![], fake, |cfg, _| cfg.lsp.edit_wait_ms = 300);
     let board = r.core.tools.lsp.clone().unwrap();
     let a = r.work.join("a.fake");
-    let (spec, root) = board.server_for(&a).unwrap();
-    board.live(&spec, &root).await.unwrap();
+    board.live(&board.serves(&a).unwrap().entry).await.unwrap();
     let t0 = tokio::time::Instant::now();
     let got = board
         .after_edit("s1", "tu_1", std::slice::from_ref(&a))
@@ -500,68 +448,6 @@ async fn edit_wait_ms_is_the_bound() {
         "waited {waited:?}"
     );
     assert!(got.text.contains("within 300 ms"), "{}", got.text);
-}
-
-/// Unset, `start_on_edit` is on for rust-analyzer, ty, and tsgo
-/// (theseus-ext.12): an edit of each one's file starts it, and
-/// rust-analyzer's `initialize` carries `cargo.targetDir`, so its checks
-/// build apart from the agent's. Set false, an edit starts none.
-#[tokio::test]
-async fn the_three_presets_start_on_an_edit_and_false_stops_it() {
-    let files = |work: &Path| {
-        std::fs::write(work.join("Cargo.toml"), "[workspace]\n").unwrap();
-        std::fs::write(work.join("pyproject.toml"), "").unwrap();
-        std::fs::write(work.join("tsconfig.json"), "{}").unwrap();
-        ["m.rs", "m.py", "m.ts"].map(|f| {
-            std::fs::write(work.join(f), "ERROR here\n").unwrap();
-            work.join(f)
-        })
-    };
-    let quick = |cfg: &mut Config| {
-        cfg.lsp.edit_wait_ms = 200;
-        cfg.lsp.request_timeout_secs = 1;
-    };
-    let r = rig(vec![], FakeConfig::default(), |cfg, _| quick(cfg));
-    let board = r.core.tools.lsp.clone().unwrap();
-    for f in files(&r.work) {
-        board.after_edit("s1", "tu_1", &[f]).await;
-    }
-    for _ in 0..100 {
-        if board.up().len() >= 3 {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-    let mut names: Vec<String> = board.up().iter().map(|l| l.server().to_string()).collect();
-    names.sort();
-    assert_eq!(names, ["rust-analyzer", "tsgo", "ty"]);
-    assert_eq!(r.spawner.count(), 3);
-    let ra = board
-        .up()
-        .into_iter()
-        .find(|l| l.server() == "rust-analyzer")
-        .unwrap();
-    let seen = ra.client.request("fake/seen", Value::Null).await.unwrap();
-    assert_eq!(
-        seen["initialization_options"],
-        json!({"cargo": {"targetDir": true}}),
-        "{seen}"
-    );
-
-    let off = rig(vec![], FakeConfig::default(), |cfg, _| {
-        quick(cfg);
-        cfg.lsp.servers.insert(
-            "rust-analyzer".into(),
-            crate::config::LspServerConfig {
-                start_on_edit: Some(false),
-                ..Default::default()
-            },
-        );
-    });
-    let board = off.core.tools.lsp.clone().unwrap();
-    let [rs, ..] = files(&off.work);
-    assert!(board.after_edit("s1", "tu_1", &[rs]).await.is_none());
-    assert_eq!(off.spawner.count(), 0, "start_on_edit = false");
 }
 
 /// An `lsp.diagnostics` right after a pending edit lists the file's errors
@@ -577,8 +463,7 @@ async fn lsp_diagnostics_after_a_pending_edit_lists_each_error_once() {
     let r = rig(vec![], fake, |_, _| {});
     let board = r.core.tools.lsp.clone().unwrap();
     let (a, b) = (r.work.join("a.fake"), r.work.join("b.fake"));
-    let (spec, root) = board.server_for(&a).unwrap();
-    board.live(&spec, &root).await.unwrap();
+    board.live(&board.serves(&a).unwrap().entry).await.unwrap();
     std::fs::write(&a, "def total\nERROR new\n").unwrap();
     std::fs::write(&b, "use total\nERROR too\n").unwrap();
     for f in [&a, &b] {
@@ -617,19 +502,4 @@ async fn lsp_diagnostics_after_a_pending_edit_lists_each_error_once() {
         extra.text
     );
     assert_eq!(extra.meta["arrived"]["files"].as_array().unwrap().len(), 1);
-}
-
-#[tokio::test]
-async fn a_shared_places_edit_still_starts_no_language_server() {
-    let r = rig(
-        edit("e1", "a.fake", "let y = 2\n", "ERROR 2\n"),
-        FakeConfig::default(),
-        |cfg, work| cfg.places.public_paths = vec![work.to_string_lossy().into_owned()],
-    );
-    let sid = session(&r.core, Some("channel:31415926535"));
-    turn(&r.core, &sid, "edit").await;
-    let (text, meta) = result_of(&r.core, &sid, "e1");
-    assert!(text.starts_with("Replaced 1 occurrence"), "{text}");
-    assert!(meta.get("lsp").is_none(), "{meta}");
-    assert_eq!(r.spawner.count(), 0);
 }
