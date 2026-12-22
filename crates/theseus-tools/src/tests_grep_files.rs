@@ -293,6 +293,40 @@ impl crate::Cut for Knows {
     }
 }
 
+/// [`Knows`], for a value whose lines may lie apart by any run of blanks, as a folded escape's do.
+#[derive(Debug)]
+struct Spread(&'static str);
+impl crate::Cut for Spread {
+    fn head<'t>(&self, text: &'t str, max: usize) -> (&'t str, bool) {
+        crate::cut::Plain.head(text, max)
+    }
+    fn first_line<'t>(&self, text: &'t str, max: usize, keep: usize) -> (&'t str, bool) {
+        crate::cut::Plain.first_line(text, max, keep)
+    }
+    fn mask<'t>(&self, text: &'t str) -> crate::Masked<'t> {
+        let parts: Vec<String> = self.0.split('\n').map(regex::escape).collect();
+        let re = regex::Regex::new(&parts.join(r"\n[ \t]*")).unwrap();
+        let (mut out, mut at, mut from) = (String::new(), vec![], 0);
+        for m in re.find_iter(text) {
+            let mut p = m.start();
+            for l in m.as_str().split_inclusive('\n') {
+                let body = l.trim_end_matches('\n');
+                out.push_str(&text[from..p]);
+                let start = out.len();
+                out.push_str("[redacted]");
+                at.push([p, p + body.len(), start, out.len()]);
+                from = p + body.len();
+                p += l.len();
+            }
+        }
+        out.push_str(&text[from..]);
+        crate::Masked::new(out, at)
+    }
+    fn reach(&self) -> usize {
+        self.0.len() * 8 + 64
+    }
+}
+
 /// No part of a value the vault gave is in a row: one that spans lines, which a row's number splits past the exit mask's
 /// sight, and one a long line's cut falls through. The rows keep their numbers.
 #[test]
@@ -399,6 +433,53 @@ fn a_large_file_and_a_pieces_edge_show_no_part_of_a_value() {
     }
 }
 
+/// The margin counts text, not blanks: with a run of blanks after the row longer than any fixed margin, the window reaches
+/// the text past them, and past what a window holds the row is withheld, never shown on a guess (review r2). And a row
+/// that stand-ins made longer than a row says it was cut.
+#[test]
+fn a_run_of_blanks_does_not_end_a_rows_margin() {
+    const VALUE: &str = "KEYPART-one\nKEYPART-two";
+    let d = tempfile::tempdir().unwrap();
+    let ctx = |v: &'static str| ToolCtx {
+        cut: crate::Cutter::new(Arc::new(Spread(v))),
+        ..ToolCtx::for_tests(d.path())
+    };
+    let filler = "an ordinary line of the log\n".repeat(120_000);
+    let input = json!({"pattern": "needle"});
+    for (blanks, big, shown) in [
+        (70_000, false, true),
+        (70_000, true, true),
+        (900_000, true, true),
+        (9 << 20, true, false),
+    ] {
+        let tail = if big { filler.as_str() } else { "" };
+        let gap = " ".repeat(blanks);
+        let text = format!("{tail}needle KEYPART-one\n{gap}KEYPART-two\n{tail}");
+        fs::write(d.path().join("k.txt"), text).unwrap();
+        let r = Grep.run(&input, &ctx(VALUE)).unwrap();
+        assert!(
+            !r.text.contains("KEYPART"),
+            "{blanks} {big}: {:.400}",
+            r.text
+        );
+        assert_eq!(
+            r.text.contains("needle [redacted]"),
+            shown,
+            "{blanks} {big}: {:.400}",
+            r.text
+        );
+        assert_eq!(r.text.contains("[not shown:"), !shown, "{blanks} {big}");
+    }
+    let line = format!("needle {}end\n", "ABCDEFGH ".repeat(210));
+    fs::write(d.path().join("k.txt"), line).unwrap();
+    let r = Grep.run(&input, &ctx("ABCDEFGH")).unwrap();
+    let row = r.text.lines().next().unwrap();
+    assert!(
+        row.ends_with('…') && row.contains("[redacted]") && !row.contains("ABCD"),
+        "{row}"
+    );
+}
+
 /// A file that begins with a byte-order mark, in UTF-8 or UTF-16, is searched and shown by its text, masked as any
 /// other, with a giant line in it too; and a file that is not text everywhere keeps its rows.
 #[test]
@@ -474,9 +555,9 @@ fn a_row_that_cannot_be_read_again_is_withheld() {
     let cut = Knows("some value");
     assert!(printed(&f, &row, &cut)[0].ends_with("k.txt:1:needle one"));
     fs::write(&f, "other\n").unwrap();
-    assert!(printed(&f, &row, &cut)[0].contains("[not shown: the file changed"));
+    assert!(printed(&f, &row, &cut)[0].contains("[not shown: its text could not be checked"));
     fs::remove_file(&f).unwrap();
-    assert!(printed(&f, &row, &cut)[0].contains("[not shown: the file changed"));
+    assert!(printed(&f, &row, &cut)[0].contains("[not shown: its text could not be checked"));
 }
 
 /// The walk is read as the search goes: past the first files a window at a time, every file once and in order, and what

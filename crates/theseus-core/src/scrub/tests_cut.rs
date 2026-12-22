@@ -312,3 +312,65 @@ fn a_mask_keeps_the_lines_a_value_holds() {
         "{wrapped}"
     );
 }
+
+/// **`fs.grep`'s rows are the file's masked lines** (issue 151; review r2), with the scrubber's own reading of a value in
+/// each form it knows: verbatim, over several lines, wrapped base64, percent-encoded, JSON-escaped once and twice, and
+/// folded over an escaped line break with more blanks after it than any fixed margin. In a small file and in one too
+/// large to mask whole, where only a window of it is, each row is the line a mask of all the text gives.
+#[test]
+fn a_greps_rows_are_the_files_masked_lines_in_every_form_of_a_value() {
+    use theseus_tools::{fs::Grep, Cutter, Tool as _, ToolCtx};
+    let pem = "BEGIN-ferry-key\n4kelp0417tide\n9932hmfbylno\nEND-ferry-key";
+    let one = "KEYPART-oneKEYPART-two-0417";
+    let cuts = knowing(&[pem, one]).cuts();
+    let twice: String = one.bytes().map(|c| format!("\\\\u00{c:02x}")).collect();
+    let once: String = one.bytes().map(|c| format!("\\u00{c:02x}")).collect();
+    let percent: String = one.bytes().map(|c| format!("%{c:02X}")).collect();
+    let b64 = base64::engine::general_purpose::STANDARD.encode(format!("{one}{one}"));
+    let (head, tail) = one.split_at(11);
+    let bodies = [
+        format!("needle {pem} needle"),
+        format!("needle {one} and {one}"),
+        format!("needle\n{}\n{}\nneedle", &b64[..40], &b64[40..]),
+        format!("needle {percent} \"{once}\" \"{twice}\""),
+        format!("needle {head}\\\n{}{tail}\nneedle", " ".repeat(70_000)),
+    ];
+    let filler = "an ordinary line of the log\n".repeat(80_000);
+    assert!(filler.len() > 2 << 20);
+    let d = tempfile::tempdir().unwrap();
+    let mut ctx = ToolCtx::for_tests(d.path());
+    ctx.cut = Cutter::new(std::sync::Arc::new(cuts.clone()));
+    for body in bodies {
+        let masked = cuts.mask(&body);
+        assert_ne!(masked.text(), body, "the scrubber reads it: {body:.80}");
+        for before in ["", filler.as_str()] {
+            std::fs::write(d.path().join("k.txt"), format!("{before}{body}\n{before}")).unwrap();
+            let r = Grep
+                .run(
+                    &serde_json::json!({"pattern": "needle", "context": 4}),
+                    &ctx,
+                )
+                .unwrap();
+            let first = before.lines().count() + 1;
+            for (i, line) in masked.text().lines().enumerate() {
+                let n = first + i;
+                let row = r
+                    .text
+                    .lines()
+                    .find_map(|l| {
+                        let at = l.find("k.txt")? + 5;
+                        let l = l[at..].trim_start_matches([':', '-']);
+                        l.strip_prefix(&n.to_string())
+                            .filter(|l| l.starts_with([':', '-']))
+                    })
+                    .unwrap_or_else(|| panic!("line {n} of {body:.60}: {:.900}", r.text));
+                let shown = row[1..].trim_end_matches('…');
+                assert_eq!(shown.is_empty(), line.is_empty(), "line {n}: {line:.200}");
+                assert!(
+                    line.starts_with(shown),
+                    "line {n}: {shown:.200} is not of {line:.200}"
+                );
+            }
+        }
+    }
+}

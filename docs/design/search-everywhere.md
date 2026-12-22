@@ -33,10 +33,10 @@ The owner was told this and chose it. A search that looks in such a place says s
 
 **A row never splits a value past the mask.** `fs.grep` puts a number before each line, so a value that spans lines was
 not whole in its rows, and the exit mask, which reads the rows, could not find it. Now, while the vault has given any
-value, a row's text is read from the file again with a margin of at least 64 KiB on each side, that text is masked whole,
-and the row is taken from it (`grep_rows.rs`), in a file of any size. A long line's cut falls beside a value, never
-through it. A row that cannot be read again as the search found it is withheld and says so. What the margin cannot hold
-is a value whose form in the text is longer than it, as for `fs.read`.
+value, a row's text is taken from the file's masked text (`grep_rows.rs`): the whole file up to 2 MiB, and of a larger
+one a window around the row, with a margin on each side that no form the scrubber reads of any value is longer than. A
+long line's cut falls beside a value, never through it. A row whose margin cannot be had in 8 MiB (blanks for that long),
+or that cannot be read again as the search found it, is withheld and says so.
 
 ## 3. Nothing is left out unsaid
 

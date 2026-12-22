@@ -21,7 +21,9 @@
 
 use std::path::Path;
 
-use theseus_kernel::{ExecState, Kernel, Wake};
+use anyhow::Context as _;
+use theseus_kernel::{Action, CancelState, ExecState, Execution, Kernel, Spool, Wake};
+use theseus_store::pages::action_execution;
 use theseus_store::{kinds, Page, Store as _};
 
 use super::{exactly_left, keeps, PreImage, MAX_KEPT};
@@ -68,14 +70,18 @@ impl AtWork {
 
 /// Whether `path` is exactly what the last edit of a session other than `session_id` left, and whether that session is
 /// at work. Blocking: pre-images read newest first, and the file.
-pub(crate) fn left(store: &Store, kernel: &Kernel, session_id: &str, path: &Path) -> Left {
+pub(crate) fn left(
+    (store, kernel, spool): (&Store, &Kernel, Option<&Spool>),
+    session_id: &str,
+    path: &Path,
+) -> Left {
     let Some(last) = last_edit(store, path) else {
         return Left::No;
     };
     if last.session_id == session_id || !keeps(&last.tool) || !exactly_left(store, path, &last) {
         return Left::No;
     }
-    match at_work(store, kernel, &last.session_id) {
+    match at_work((store, kernel, spool), &last.session_id) {
         None => Left::AtRest,
         Some(has) => Left::AtWork(AtWork {
             session: last.session_id,
@@ -133,7 +139,10 @@ fn last_edit(store: &Store, path: &Path) -> Option<PreImage> {
 /// What `session` has running, if anything: a turn (held, queued, or waiting for a call's result, an approval, the budget
 /// or a retry), a task of its own or below it that has not ended, or a job either left running. A session that is itself
 /// a task is at work until it ends. A record that cannot be read counts as at work.
-fn at_work(store: &Store, kernel: &Kernel, session: &str) -> Option<&'static str> {
+fn at_work(
+    (store, kernel, spool): (&Store, &Kernel, Option<&Spool>),
+    session: &str,
+) -> Option<&'static str> {
     const TURN: &str = "a turn running";
     const TASK: &str = "a task running";
     const JOB: &str = "a job running";
@@ -178,13 +187,73 @@ fn at_work(store: &Store, kernel: &Kernel, session: &str) -> Option<&'static str
     if tasks.iter().any(|t| !t.state.is_terminal()) {
         return Some(TASK);
     }
-    // Work it left running: a stop may keep a session's background jobs (`keep_jobs`), and it then waits on input like
-    // one at rest; a call whose cancel is not yet verified is the same. Its own, and those of the tasks below it.
-    let working = std::iter::once(&e).chain(&tasks);
-    working
-        .into_iter()
-        .any(|x| !x.outstanding.is_empty())
-        .then_some(JOB)
+    let family: Vec<&Execution> = std::iter::once(&e).chain(&tasks).collect();
+    match left_running(store, kernel, spool, &family) {
+        Ok(left) => left.then_some(JOB),
+        Err(_) => Some(UNREAD),
+    }
+}
+
+/// The newest actions of one execution read for a stop that was never verified.
+const STOPS_LOOKED_AT: usize = 256;
+
+/// Whether an execution of `family` left work running that its state does not show, for it waits on input, or has ended,
+/// like one at rest:
+///
+/// - a call not settled: a stop may keep a session's background jobs (`keep_jobs`);
+/// - a settled job whose wrapper process still lives: its command left something running, or the stop could not end it;
+/// - a call whose stop could not be verified, with no word of its end since, unless the machine started after it.
+fn left_running(
+    store: &Store,
+    kernel: &Kernel,
+    spool: Option<&Spool>,
+    family: &[&Execution],
+) -> anyhow::Result<bool> {
+    if family.iter().any(|x| !x.outstanding.is_empty()) {
+        return Ok(true);
+    }
+    let of_family = |id: &str| family.iter().any(|x| x.id == id);
+    if let Some(spool) = spool {
+        let live = spool.running().into_iter().chain(spool.lingering());
+        for (job, _) in live.filter(|(job, _)| spool.wrapper_lives(job)) {
+            if kernel
+                .action(&job)?
+                .is_some_and(|a| of_family(&a.execution_id))
+            {
+                return Ok(true);
+            }
+        }
+    }
+    let booted = booted_ms();
+    for x in family {
+        let page = store.inner().page(&Page {
+            kind: kinds::ACTION,
+            tags: vec![action_execution(&x.id)],
+            limit: STOPS_LOOKED_AT,
+            ..Page::default()
+        })?;
+        let page = page.context("the index's shape is still built")?;
+        for r in &page.records {
+            let a: Action = r.decode()?;
+            let unverified = matches!(
+                a.cancel,
+                Some(CancelState::Unsupported | CancelState::OutcomeUncertain)
+            );
+            let since_boot = booted.is_none_or(|b| a.settled_at_ms.is_none_or(|at| at >= b));
+            let ours = a.tool != theseus_protocol::PROVIDER_TOOL && a.dispatched_at_ms.is_some();
+            if unverified && ours && a.completions_seen == 0 && since_boot {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
+}
+
+/// When this machine started (unix ms), from the kernel: nothing it ran before then runs now. None when it does not say.
+fn booted_ms() -> Option<u64> {
+    let stat = std::fs::read_to_string("/proc/stat").ok()?;
+    let secs = stat.lines().find_map(|l| l.strip_prefix("btime "))?;
+    secs.trim().parse::<u64>().ok().map(|s| s * 1000)
 }
 
 #[cfg(test)]

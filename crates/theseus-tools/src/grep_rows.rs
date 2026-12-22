@@ -5,11 +5,11 @@
 //! **No row holds part of a value the runtime knows** (issue 151). A row puts a number before its line, so a value that
 //! spans lines is never whole in the rows and the exit mask, which reads them, cannot find it (`rows.rs`, issue 77);
 //! and a long line's cut can fall through a value. So when the call's cut knows values, a row's text is not what the
-//! search held: the file is read again around the row, a margin before and after what it shows
-//! ([`MARGIN_MIN`](crate::rows::MARGIN_MIN), or a value's reach), that text is masked whole, and the row is taken from
-//! it. Rows near each other share a window ([`WINDOW`]). It is so for a file of any size, and there is no way around
-//! it: a row whose text cannot be read again, or is not what the search found, is withheld and says so. What the margin
-//! cannot hold is a value whose form in the text is longer than it, as for `fs.read`.
+//! search held: the file is read again, masked, and the row is taken from the masked text. A file up to [`WINDOW`] is
+//! masked whole. Of a larger one, the text around the row, with a margin on each side that no form of a value the
+//! scrubber reads is longer than ([`margin`]); rows near each other share a window. There is no way around it: a row
+//! whose margin cannot be had within [`WIDEST`], whose text cannot be read again, or is not what the search found, is
+//! withheld and says so.
 
 use std::fs::File;
 use std::io::{Read, Seek as _, SeekFrom};
@@ -23,10 +23,23 @@ use crate::rows::MARGIN_MIN;
 
 /// The bytes shown before a match that is not in its line's head.
 const LEAD: usize = 400;
-/// The most text one window masks; rows past it start another, which has margins of its own.
+/// A file up to this is masked whole; in a larger one, rows further apart than this start another window, which has
+/// margins of its own.
 const WINDOW: u64 = 2 * 1024 * 1024;
-/// What a row says in place of text that could not be masked.
-const WITHHELD: &str = "[not shown: the file changed while it was searched]";
+/// The most a window grows to for its margins.
+const WIDEST: u64 = 4 * WINDOW;
+/// What a row says in place of text that could not be masked: the file changed while it was searched, or it has no text
+/// but blanks around the row for further than a window reaches.
+const WITHHELD: &str =
+    "[not shown: its text could not be checked for known values; fs_read of this line shows it]";
+
+/// The bytes that are not blank a window has on each side of what its rows show, unless the file ends there: more than
+/// the longest form of a value the scrubber reads. `reach` is eight times the longest value and a little; an escape of
+/// an escape takes 36 bytes a character at most, and a folded one a backslash more, which five reaches cover. Blanks
+/// are not counted: a folded escape skips any run of them after its line break (`scrub/escaped.rs`).
+fn margin(reach: usize) -> usize {
+    (reach * 5).max(MARGIN_MIN)
+}
 
 /// One line a search shows, or the part of a long one around its match.
 #[derive(Clone, Debug)]
@@ -117,19 +130,19 @@ fn edge(bytes: &[u8], mut i: usize) -> usize {
 /// where lines lie between two of them.
 pub(crate) fn printed(path: &Path, rows: &[Row], cut: &dyn Cut) -> Vec<String> {
     let texts = match cut.reach() {
-        0 => rows.iter().map(|r| r.text.clone()).collect(),
-        reach => masked(path, rows, cut, reach.max(MARGIN_MIN) as u64),
+        0 => rows.iter().map(|r| (r.text.clone(), false)).collect(),
+        reach => masked(path, rows, cut, margin(reach)),
     };
     let shown = path.display().to_string();
     let mut out = Vec::with_capacity(rows.len());
     let mut last: Option<u64> = None;
-    for (r, text) in rows.iter().zip(texts) {
+    for (r, (text, cut)) in rows.iter().zip(texts) {
         if last.is_some_and(|l| r.n > l + 1) {
             out.push("--".into());
         }
         last = Some(r.n);
         let mark = if r.hit { ':' } else { '-' };
-        let (lead, trail) = (dots(r.before), dots(r.after));
+        let (lead, trail) = (dots(r.before), dots(r.after || cut));
         out.push(format!("{shown}{mark}{}{mark}{lead}{text}{trail}", r.n));
     }
     out
@@ -143,22 +156,24 @@ fn dots(more: bool) -> &'static str {
     }
 }
 
-/// Each row's text out of the file's masked text.
-fn masked(path: &Path, rows: &[Row], cut: &dyn Cut, margin: u64) -> Vec<String> {
+/// Each row's text out of the file's masked text, and whether a stand-in's length cut it.
+fn masked(path: &Path, rows: &[Row], cut: &dyn Cut, margin: usize) -> Vec<(String, bool)> {
     let mut out = Vec::with_capacity(rows.len());
     let mut text = Text::open(path);
     let mut left = rows;
     while let Some(first) = left.first() {
-        // The rows that share a window, and its bounds: a margin on each side of what they show.
-        let lo = first.at.saturating_sub(margin);
-        let near = |r: &&Row| r.end() + margin - lo <= WINDOW;
+        // The rows that share a window: all of a small file's, else those near the first.
+        let small = text.as_ref().is_some_and(|t| t.size <= WINDOW);
+        let near = |r: &&Row| small || r.end() - first.at <= WINDOW;
         let n = left.iter().take_while(near).count().max(1);
         let (these, rest) = left.split_at(n);
-        let hi = these.iter().map(Row::end).max().unwrap_or(lo) + margin;
-        let window = text.as_mut().and_then(|t| t.range(lo, hi).ok());
+        let end = these.iter().map(Row::end).max().unwrap_or(first.at);
+        let window = text
+            .as_mut()
+            .and_then(|t| t.around(first.at, end, margin).ok().flatten());
         match window {
-            Some(w) => out.extend(out_of(&w, lo, these, cut)),
-            None => out.extend(these.iter().map(|_| WITHHELD.to_string())),
+            Some((lo, w)) => out.extend(out_of(&w, lo, these, cut)),
+            None => out.extend(these.iter().map(|_| (WITHHELD.to_string(), false))),
         }
         left = rest;
     }
@@ -166,7 +181,7 @@ fn masked(path: &Path, rows: &[Row], cut: &dyn Cut, margin: u64) -> Vec<String> 
 }
 
 /// The texts of `rows` out of `window`, the file's bytes from `lo`, once it is masked.
-fn out_of(window: &[u8], lo: u64, rows: &[Row], cut: &dyn Cut) -> Vec<String> {
+fn out_of(window: &[u8], lo: u64, rows: &[Row], cut: &dyn Cut) -> Vec<(String, bool)> {
     // The window as text, and where each row's ends are in it. A byte that is no text becomes three, so the text is
     // made in the pieces the rows' ends part it in.
     let mut ends: Vec<usize> = rows
@@ -203,7 +218,7 @@ fn out_of(window: &[u8], lo: u64, rows: &[Row], cut: &dyn Cut) -> Vec<String> {
             let (s, e) = (at[&ends[0]], at[&ends[1]]);
             // Not what the search found, or more lines than it: withheld, never guessed at.
             if raw.get(s..e) != Some(r.text.as_str()) || raw_lines.len() != lines.len() {
-                return WITHHELD.to_string();
+                return (WITHHELD.to_string(), false);
             }
             let line = raw_lines.partition_point(|l| *l <= s) - 1;
             let start = lines[line];
@@ -217,11 +232,10 @@ fn out_of(window: &[u8], lo: u64, rows: &[Row], cut: &dyn Cut) -> Vec<String> {
                 true => masked.at(e).clamp(from, end),
             };
             // Stand-ins lengthen a line: cut again to a row, before one and never through it.
-            let to = match m[from..to].char_indices().nth(MAX_LINE_CHARS) {
-                Some((i, _)) => masked.back(from + i).max(from),
-                None => to,
-            };
-            m[from..to].to_string()
+            match m[from..to].char_indices().nth(MAX_LINE_CHARS) {
+                Some((i, _)) => (m[from..masked.back(from + i).max(from)].to_string(), true),
+                None => (m[from..to].to_string(), false),
+            }
         })
         .collect()
 }
@@ -239,33 +253,75 @@ pub(crate) fn decoded(file: File) -> DecodeReaderBytes<File, Vec<u8>> {
 /// A file read in ranges of its text.
 struct Text {
     file: File,
-    /// It begins with a mark, so its text is not its bytes: read from the start each time.
-    marked: bool,
+    size: u64,
+    /// It begins with a mark, so its text is not its bytes: read through the decoder, `at` how far.
+    marked: Option<(DecodeReaderBytes<File, Vec<u8>>, u64)>,
 }
 
 impl Text {
     fn open(path: &Path) -> Option<Self> {
-        let (mut file, _) = open_regular(path, true).ok()?;
+        let (mut file, meta) = open_regular(path, true).ok()?;
         let mut head = Vec::with_capacity(3);
         (&mut file).take(3).read_to_end(&mut head).ok()?;
-        let marked = head.starts_with(&[0xFF, 0xFE])
-            || head.starts_with(&[0xFE, 0xFF])
-            || head.starts_with(&[0xEF, 0xBB, 0xBF]);
-        Some(Self { file, marked })
+        let marked = [&[0xFF, 0xFE][..], &[0xFE, 0xFF], &[0xEF, 0xBB, 0xBF]]
+            .iter()
+            .any(|mark| head.starts_with(mark));
+        file.rewind().ok()?;
+        let marked = match marked {
+            true => Some((decoded(file.try_clone().ok()?), 0)),
+            false => None,
+        };
+        Some(Self {
+            file,
+            size: meta.len(),
+            marked,
+        })
+    }
+
+    /// The text from `from` to `to` with `margin` bytes that are not blank on each side, or the text's end there, and
+    /// where it starts; the whole of a small file. None when that is more than [`WIDEST`].
+    fn around(
+        &mut self,
+        from: u64,
+        to: u64,
+        margin: usize,
+    ) -> std::io::Result<Option<(u64, Vec<u8>)>> {
+        let mut pad = 2 * margin as u64;
+        loop {
+            let (lo, hi) = match self.size <= WINDOW {
+                true => (0, WIDEST),
+                false => (from.saturating_sub(pad), to + pad),
+            };
+            let w = self.range(lo, hi)?;
+            let ended = (w.len() as u64) < hi - lo;
+            let within = |p: u64| usize::try_from(p - lo).unwrap_or(usize::MAX).min(w.len());
+            let full = |b: &[u8]| b.iter().filter(|b| !b.is_ascii_whitespace()).count() >= margin;
+            if (lo == 0 || full(&w[..within(from)])) && (ended || full(&w[within(to)..])) {
+                return Ok(Some((lo, w)));
+            }
+            if hi - lo >= WIDEST {
+                return Ok(None);
+            }
+            pad *= 2;
+        }
     }
 
     /// The text's bytes from `lo` to `hi`, or to its end.
     fn range(&mut self, lo: u64, hi: u64) -> std::io::Result<Vec<u8>> {
         let mut out = Vec::new();
-        if self.marked {
-            self.file.seek(SeekFrom::Start(0))?;
-            let mut text = decoded(self.file.try_clone()?);
-            std::io::copy(&mut (&mut text).take(lo), &mut std::io::sink())?;
-            text.take(hi - lo).read_to_end(&mut out)?;
-        } else {
+        let Some((text, at)) = &mut self.marked else {
             self.file.seek(SeekFrom::Start(lo))?;
             (&mut self.file).take(hi - lo).read_to_end(&mut out)?;
+            return Ok(out);
+        };
+        // A decoder goes only forward: from the start again for what lies behind it.
+        if lo < *at {
+            let mut file = self.file.try_clone()?;
+            file.rewind()?;
+            (*text, *at) = (decoded(file), 0);
         }
+        *at += std::io::copy(&mut text.take(lo - *at), &mut std::io::sink())?;
+        *at += text.take(hi - lo).read_to_end(&mut out)? as u64;
         Ok(out)
     }
 }

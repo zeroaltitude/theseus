@@ -154,7 +154,8 @@ The rules are his, as the question was put to him, and the code is `judge/undo/f
   fix keeps the other session's text as a pre-image of its own, and a rewind of either brings its half back.
   - **While the other session is at work the call is floored as before**, and the refusal names that session: it has a
     turn running, queued or waiting for a result, an approval, the budget or a retry; or a task of its own or below
-    it that has not ended; or a background job it left running, after a stop that kept it too; or it is itself a task
+    it that has not ended; or a background job it left running (after a stop that kept it; whose process still lives; or whose stop was never
+    verified since the machine started); or it is itself a task
     that has not ended; or its state cannot be read. This is the one reason
     found against the rule: two sessions at work on one file. It reads the state when the call is judged: a turn
     the other session starts after that is not waited for, and the pre-image is what keeps its text then.

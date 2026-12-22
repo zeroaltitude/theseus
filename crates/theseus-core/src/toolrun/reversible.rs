@@ -397,15 +397,18 @@ impl ToolRuntime {
         // work, which the hold's words then say.
         let keeps = crate::rewind::keeps(tool.name());
         let at_work = std::cell::RefCell::new(None);
-        let anothers =
-            |p: &std::path::Path| match others::left(tc.store, tc.kernel, tc.session_id, p) {
-                Left::No => false,
-                Left::AtRest => true,
-                Left::AtWork(w) => {
-                    at_work.borrow_mut().get_or_insert(w);
-                    false
-                }
-            };
+        let anothers = |p: &std::path::Path| match others::left(
+            (tc.store, tc.kernel, self.spool.as_ref()),
+            tc.session_id,
+            p,
+        ) {
+            Left::No => false,
+            Left::AtRest => true,
+            Left::AtWork(w) => {
+                at_work.borrow_mut().get_or_insert(w);
+                false
+            }
+        };
         let holds = |p: &std::path::Path| {
             self.reads.holds(tc.session_id, p)
                 || theseus_store::blocking(|| {

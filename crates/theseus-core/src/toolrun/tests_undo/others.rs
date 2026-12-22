@@ -172,6 +172,49 @@ async fn a_job_the_other_session_left_running_holds_the_call() {
     );
 }
 
+/// A stop that could not verify the job's end settles its call, so the session looks at rest with the process perhaps
+/// still there (review r2): held, for the session's own job and for one of a task of it that ended; and let go once the
+/// stop is verified, so an old stop holds nothing for good.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stop_that_was_never_verified_holds_the_call_until_it_is() {
+    use theseus_kernel::{Verdict, VerifiedBy};
+    for verified in [false, true] {
+        let (r, other) = edited_by_its_session();
+        let turn = r.at_work(&other);
+        let k = &r.core.kernel;
+        let job = theseus_kernel::gate::Proposal {
+            tool: "proc.run".into(),
+            args: json!({"argv": ["sleep", "600"], "background": true}),
+            resource: None,
+            policy_context: json!({}),
+        };
+        let once = theseus_kernel::RetryClass::SafeToRepeat;
+        let a = k.plan_action(&turn, &job, once, None, 0).unwrap();
+        k.authorize(&a.correlation_id, &job, None).unwrap();
+        k.dispatch(&a.correlation_id, None).unwrap();
+        let end = TurnEnd::Wait { wake: Wake::Input };
+        k.end_turn(turn, end).unwrap();
+        // The stop reached it before its process was known, then found out, or never did.
+        k.cancel_unsupported(&a.correlation_id, "its pid was not known")
+            .unwrap();
+        if verified {
+            let how = Verdict::verified_as(VerifiedBy::Pidns, Some(1));
+            k.cancel_corrected(&a.correlation_id, &how).unwrap();
+        }
+        let e = k.execution(&a.execution_id).unwrap().unwrap();
+        assert!(e.outstanding.is_empty(), "settled either way");
+        let sid = r.session();
+        r.turn(&sid).await;
+        match verified {
+            true => r.ran("the stop was verified"),
+            false => {
+                let said = r.floored(&sid, WAS, "its end was never verified");
+                assert!(said.contains("it has a job running"), "{said}");
+            }
+        }
+    }
+}
+
 /// A session whose state cannot be read counts as at work: nothing says it has finished.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_session_whose_state_cannot_be_read_counts_as_at_work() {
