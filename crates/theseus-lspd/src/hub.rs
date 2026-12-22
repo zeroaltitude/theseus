@@ -1315,7 +1315,7 @@ fn resolved(p: &Path) -> Vec<PathBuf> {
 
 /// The folder `wall`, hidden whole when nothing in `needs` is in it; else each of its entries but those that lead to
 /// something in `needs`, which are left whole (one level: a toolchain's binary needs its siblings, as a package's script
-/// does). It fails closed: a folder that cannot be listed, or that holds an entry whose name a unit's list cannot carry
+/// does). It fails closed: a folder that is there and cannot be listed, or that holds an entry whose name a unit's list cannot carry
 /// plainly (a quote, a backslash, a control character, bytes that are not UTF-8), is hidden whole, and a broker that
 /// needed something in it does not start, and says why. An entry made after the broker starts is not on its list. A
 /// needed path that is the wall itself is refused when the file is read ([`HubConfig::load`]).
@@ -1324,8 +1324,11 @@ fn split(wall: &Path, needs: &[PathBuf]) -> Vec<PathBuf> {
     if inside.is_empty() {
         return vec![wall.to_path_buf()];
     }
-    let Ok(entries) = std::fs::read_dir(wall) else {
-        return vec![wall.to_path_buf()];
+    let entries = match std::fs::read_dir(wall) {
+        Ok(e) => e,
+        // Nothing there to hide, and nothing in it to start from.
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Vec::new(),
+        Err(_) => return vec![wall.to_path_buf()],
     };
     let plain = |c: &Path| {
         c.to_str().is_some_and(|s| {
