@@ -45,7 +45,8 @@ async fn park(r: &Rig, sid: &str) -> theseus_kernel::Execution {
     let parked = tasks(&r.core).pop().unwrap();
     until("the task parked on its wake", 30, || {
         let e = r.core.kernel.execution(&parked.id).unwrap().unwrap();
-        e.wakes.len() == 1 && !e.state.is_terminal()
+        // Its turn over too: a message that comes while it still runs is read by it (issue 152).
+        e.wakes.len() == 1 && e.state == theseus_kernel::ExecState::Waiting
     })
     .await;
     parked
