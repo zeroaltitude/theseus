@@ -21,6 +21,11 @@ pub const STATUS: &str = "theseusLspd/status";
 /// (`workspace/diagnostic/refresh`, which the broker answers itself).
 pub const REFRESH: &str = "theseusLspd/refresh";
 
+/// The client's notice, to a broker whose server reads a view ([`Hello::view`]), that a file of the root is not there in
+/// the checkout it asks about (`{uri, gone: true}`), or is again (`gone: false`) (issue 154). The broker takes it out of
+/// the view, or puts it back, and tells the server; it never reaches the root itself.
+pub const GONE: &str = "theseusLspd/gone";
+
 /// The error a second client gets while the broker has one.
 pub const BUSY: i64 = -32050;
 
@@ -45,6 +50,31 @@ impl Attach {
         let v = params.get("initializationOptions")?.get(KEY)?;
         serde_json::from_value(v.clone()).ok()
     }
+}
+
+/// Where a server's installed packages are: a Python environment, a `node_modules` (issue 154).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Found {
+    /// The root's own, or those of a folder above it in its checkout.
+    #[default]
+    Own,
+    /// The main checkout's, for a git worktree that has none: a package only this worktree names is not among them.
+    Borrowed,
+    /// None was found: an import of a package cannot be resolved, whoever wrote it.
+    None,
+}
+
+/// What a Python or TypeScript broker found of its project's installed packages.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Packages {
+    pub found: Found,
+    pub at: Option<PathBuf>,
+    /// What an answer says of them, in one line; empty for a project's own.
+    pub say: String,
+    /// The project's own import roots, where the broker named them to the server.
+    pub roots: Vec<PathBuf>,
 }
 
 /// What the broker says of itself and its server.
@@ -77,6 +107,12 @@ pub struct Hello {
     /// The server's own last word on its health (`experimental/serverStatus`), when it is not "ok".
     #[serde(skip_serializing_if = "Option::is_none")]
     pub health: Option<String>,
+    /// The server reads a view of the root, a tree of the broker's own: a document opened where the root has no file is a
+    /// file there, and one said to be [`GONE`] is not (issue 154).
+    pub view: bool,
+    /// Where its installed packages are, for a Python or TypeScript server.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub packages: Option<Packages>,
 }
 
 impl Hello {

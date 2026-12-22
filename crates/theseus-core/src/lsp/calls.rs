@@ -236,6 +236,9 @@ impl Tool for Nav {
             let (live, server) = (&at.live, at.live.server());
             let reader = board.readable(&ctx);
             let mut meta = json!({"server": server, "root": live.root()});
+            if incoming || !calls {
+                board.uses_opened(&at, &reader, &a.symbol).await;
+            }
             let (text, more) = match calls {
                 false => {
                     let locs = board

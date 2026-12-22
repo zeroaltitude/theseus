@@ -52,6 +52,8 @@ use theseus_lsp::types::Diagnostic;
 use theseus_lsp::{FileDiagnostics, Freshness};
 use theseus_tools::ToolCtx;
 
+use super::lang::Lang;
+use super::mirror::View;
 use super::readable::Readable;
 use super::tools::{lines_of, place};
 use super::{lock, Board, Entry, Live, LATE_WITHIN};
@@ -446,7 +448,7 @@ impl Board {
     }
 
     /// The connection to `e`'s server, if there is one.
-    fn up_for(&self, e: &Entry) -> Option<Arc<Live>> {
+    pub(super) fn up_for(&self, e: &Entry) -> Option<Arc<Live>> {
         self.up().into_iter().find(|l| l.server() == e.name)
     }
 
@@ -481,16 +483,18 @@ impl Board {
                 Ok(h) => h,
                 Err(why) => return Some(Err(why)),
             };
-            Some(
-                board
-                    .call_within(
-                        &live,
-                        "textDocument/diagnostic",
-                        bound,
-                        live.client.diagnostics(&path, bound),
-                    )
-                    .await,
-            )
+            let mut got = board
+                .call_within(
+                    &live,
+                    "textDocument/diagnostic",
+                    bound,
+                    live.client.diagnostics(&path, bound),
+                )
+                .await;
+            if let Ok(d) = &mut got {
+                board.parted(&live, &View::Own, &path, d).await;
+            }
+            Some(got)
         })
     }
 
@@ -550,7 +554,7 @@ impl Board {
                 Err(why) => return Some(Err(why)),
             };
             let bound = board.timeout;
-            let got = board
+            let mut got = board
                 .call_within(
                     &at.live,
                     "textDocument/diagnostic",
@@ -561,6 +565,9 @@ impl Board {
             // Of the text the server was given, still the file's.
             if let Err(why) = at.still(None).await {
                 return Some(Err(why));
+            }
+            if let Ok(d) = &mut got {
+                board.parted(&at.live, &at.view, &at.ask, d).await;
             }
             Some(got)
         })
@@ -607,9 +614,11 @@ impl Board {
         let mut before = Vec::new();
         for (e, files) in groups.values() {
             let up = self.up_for(e);
-            // A shared place's edit connects to nothing; nor does any edit to a hub's server, which only a question
-            // starts (review r1, B2: an edit alone would have the hub start a server on whatever it wrote).
-            let connects = who.private && e.hub.is_none();
+            // A shared place's edit connects to nothing; nor does an edit to a hub's Rust server, which only a question
+            // starts (review r1, B2: an edit alone would have the hub start a server on whatever it wrote). A Python or
+            // TypeScript one is started by an edit too (issue 154): it runs nothing of a project's, and is up in
+            // milliseconds.
+            let connects = who.private && (e.hub.is_none() || Lang::of(e) != Lang::Rust);
             if up.is_none() && !connects {
                 continue;
             }
@@ -634,6 +643,8 @@ impl Board {
             let got = match tokio::time::timeout_at(deadline, &mut task).await {
                 Ok(Ok(None)) => continue,
                 Ok(Ok(Some(Ok(d)))) => Got::Diagnostics(d),
+                // A folder the hub serves nothing for is no news after an edit: health has it.
+                Ok(Ok(Some(Err(_)))) if e.hub.is_some() && self.up_for(&e).is_none() => continue,
                 // A server that is not there is said once a session, not after every edit.
                 Ok(Ok(Some(Err(_))))
                     if self.up_for(&e).is_none() && !self.first_time(session, &e.address) =>
@@ -903,20 +914,27 @@ impl Render<'_> {
         // A report of an earlier text is said whole, and no later one is told against it.
         if f.earlier {
             first_block(&mut t, f, d, used, &format!("{head}{note}"));
+            t.lines.extend(d.aside.iter().map(|a| format!("  {a}")));
             t.baseline = false;
             return t;
         }
         let before = seen.get(&f.path);
+        // Said once for as long as it stays the same.
+        let told = before.as_ref().and_then(|b| b.aside.clone());
         seen.put(
             &f.path,
             super::delta::Snapshot {
                 errors: d.errors().cloned().collect(),
                 lines: f.text.clone(),
+                aside: d.aside.clone(),
             },
         );
         match before {
             None => first_block(&mut t, f, d, used, &format!("{head}{note}")),
             Some(before) => changed(&mut t, f, d, &before, &head, note),
+        }
+        if told != d.aside {
+            t.lines.extend(d.aside.iter().map(|a| format!("  {a}")));
         }
         t
     }
@@ -1049,6 +1067,7 @@ mod tests {
             items,
             freshness: Freshness::Pushed,
             waited: Duration::from_millis(3),
+            aside: None,
         };
         let files = [File {
             path: PathBuf::from("/w/a.py"),

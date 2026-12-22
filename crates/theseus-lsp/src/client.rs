@@ -353,6 +353,8 @@ pub(crate) struct State {
     /// Open documents, by normalized URI.
     pub(crate) docs: HashMap<String, Doc>,
     pub(crate) closed_versions: HashMap<String, i32>,
+    /// Files out of the server's view, by normalized URI (`Client::gone`).
+    pub(crate) gone: std::collections::HashSet<String>,
     /// Pushed diagnostics, by normalized URI.
     pub(crate) pushed: HashMap<String, crate::diagnostics::Pushed>,
     /// Pulled diagnostics, by normalized URI.

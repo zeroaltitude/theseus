@@ -3,7 +3,7 @@
 # connects to the broker it answers with; Theseus starts nothing. ~/.config/theseus-lsp/hub.toml.
 socket = "$XDG_RUNTIME_DIR/theseus-lsp/hub.sock"
 serves = ["~/projects"]               # the folders whose workspaces it serves; keys, Theseus's state and system folders never
-memory_budget_mib = 8192              # the sum of its servers' limits; past it, the longest idle is stopped first
+memory_budget_mib = 10240             # the sum of its servers' limits; past it, the longest idle is stopped first
 idle_secs = 1800                      # a server no question reached for this long is stopped
 lspd = "~/.local/lib/theseus-lsp/theseus-lspd"   # the broker it starts for each workspace
 
@@ -29,14 +29,16 @@ cargo.buildScripts.enable = false
 cargo.targetDir = true
 procMacro.enable = false
 
+# ty reads a worktree with no .venv by its main checkout's; 0.4 GB on a workspace of 5,000 files.
 [languages.python]
 command = ["~/.local/bin/ty", "server"]
 memory_max_mib = 1024
-watch = ["py", "pyi"]
+watch = ["py", "pyi", "toml"]
 
+# 0.9 to 1 GB on a web application of 2,400 files with its packages; a workspace of several needs more.
 [languages.typescript]
 command = ["~/.local/share/theseus-lsp/typescript/node_modules/.bin/tsc", "--lsp", "--stdio"]
-memory_max_mib = 1024
+memory_max_mib = 3072
 languages = ["typescript", "typescriptreact", "javascript", "javascriptreact"]
 watch = ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs", "json"]
 

@@ -2,4 +2,5 @@
 command = ["~/.local/bin/ty", "server"]
 root = "~/.local/share/theseus-lsp/served/theseus"
 languages = ["python"]
-watch = ["py", "pyi"]                 # it watches nothing for a client that does not; the broker does
+watch = ["py", "pyi", "toml"]         # it watches nothing for a client that does not; the broker does
+view = true                           # it reads a tree of the broker's own, where a lane's new and removed files are laid

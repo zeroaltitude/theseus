@@ -30,6 +30,8 @@ const KEPT: usize = 256;
 pub struct Snapshot {
     pub errors: Vec<Diagnostic>,
     pub lines: Vec<String>,
+    /// What its last block said of errors that are not the file's (`FileDiagnostics::aside`).
+    pub aside: Option<String>,
 }
 
 /// A count of puts, and each file's last block with the count it was put at.
@@ -187,6 +189,7 @@ mod tests {
                 err(4, "E3", "gone"),
             ],
             lines: lines("a\nb\nc\nd\ne\n"),
+            aside: None,
         };
         let now_text = lines("a\nb\nNEW1\nNEW2\nc\nd\ne\n");
         let now = vec![
@@ -206,6 +209,7 @@ mod tests {
         let inside = Snapshot {
             errors: vec![err(1, "E5", "in the change")],
             lines: lines("a\nb\nc\n"),
+            aside: None,
         };
         let now = [err(2, "E5", "in the change")];
         let d = delta(&inside, &now, &lines("a\nx\ny\nc\n"));

@@ -65,7 +65,7 @@ pub(super) fn take_page(input: &Value, references: bool) -> Result<(Value, usize
 }
 
 /// Whether a path is a test's by its name: under `tests/`, `test/` or `__tests__/`, or named
-/// `*_test.*`, `test_*.py`, `tests_*.rs`, `*_tests.rs`, `*.test.*`, `*.spec.*`.
+/// `*_test.*`, `test_*.py`, `conftest.py`, `tests_*.rs`, `*_tests.rs`, `*.test.*`, `*.spec.*`, `*.cy.*`, `*.e2e.*`.
 pub(super) fn test_path(path: &Path) -> bool {
     let dir = path
         .parent()
@@ -74,12 +74,14 @@ pub(super) fn test_path(path: &Path) -> bool {
         .any(|c| matches!(c.as_os_str().to_str(), Some("tests" | "test" | "__tests__")));
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
     let stem = name.split('.').next().unwrap_or("");
-    dir || stem.ends_with("_test")
+    dir || name == "conftest.py"
+        || stem.ends_with("_test")
         || stem.ends_with("_tests")
         || (stem.starts_with("test_") && name.ends_with(".py"))
         || (stem.starts_with("tests_") && name.ends_with(".rs"))
-        || name.contains(".test.")
-        || name.contains(".spec.")
+        || [".test.", ".spec.", ".cy.", ".e2e."]
+            .iter()
+            .any(|t| name.contains(t))
 }
 
 /// A line as a row shows it: trimmed, at most [`LINE_CHARS`] characters.
@@ -107,7 +109,7 @@ fn holds_word(line: &str, name: &str) -> bool {
 
 /// The text search's hits: (file, 0-based line, the line), whether it reached its end, and how
 /// many files it left unread because this session may not read them (`readable`).
-fn lexical(
+pub(super) fn lexical(
     root: &Path,
     exts: &[String],
     r: &Readable,
@@ -483,6 +485,8 @@ mod tests {
             "/w/src/tests_lsp.rs",
             "/w/src/a.test.ts",
             "/w/src/a.spec.js",
+            "/w/e2e/a.cy.ts",
+            "/w/pkg/conftest.py",
             "/w/src/__tests__/a.js",
         ] {
             assert!(test_path(Path::new(p)), "{p}");

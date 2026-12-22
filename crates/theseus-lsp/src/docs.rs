@@ -19,6 +19,11 @@
 //! it (measured: 0 of 185 references). A held document with no file (one only the other checkout has) is emptied and
 //! stays open and held, a tombstone no module names: its close would be a removed file, a change of the workspace's
 //! shape, and a question asked then is answered without the files around it (measured too).
+//!
+//! **A server behind a view** ([`crate::broker::Hello::view`], issue 154: ty, TypeScript) sees files that are there and
+//! files that are not, as the other checkout has them: a file only that checkout has is closed on release (the broker
+//! takes it out of the view), and one it removed is said to be gone ([`Client::gone`]) and not emptied, since an emptied
+//! module still shadows what took its place (`a.ts` for `a.tsx`: measured). Both servers answer right at once after either.
 
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -358,6 +363,9 @@ impl Client {
         let _sync = self.shared().sync.lock().await;
         let path = self.abs(path);
         let uri = self.uri(&path)?;
+        if self.shared().lock().gone.remove(&uri) {
+            self.said_gone(&uri, false);
+        }
         let open = self.shared().lock().docs.get(&uri).map(|d| d.text == text);
         let version = match open {
             Some(true) => self.version(&uri).unwrap_or(0),
@@ -418,6 +426,10 @@ impl Client {
         let _sync = self.shared().sync.lock().await;
         let path = self.abs(path);
         let uri = self.uri(&path)?;
+        if self.shared().lock().gone.remove(&uri) {
+            self.said_gone(&uri, false);
+            return Ok(());
+        }
         let held = self.shared().lock().docs.get(&uri).is_some_and(|d| d.held);
         if !held {
             return Ok(());
@@ -444,6 +456,8 @@ impl Client {
                     d.stamp = Some(stamp);
                 }
             }
+            // Not there, behind a view: closed, and the broker takes it out of the view.
+            _ if self.has_view() => self.close_uri(&uri),
             // Not there (or unreadable): nothing of its text may stay in the server, and no close either.
             _ => {
                 let empty = self
@@ -463,12 +477,36 @@ impl Client {
         Ok(())
     }
 
-    /// Whether the document at `path` is held.
+    /// The file at `path` is not in the checkout asked about: closed, and out of the server's view until
+    /// [`Client::release`]. Only for a server behind a view.
+    pub async fn gone(&self, path: &Path) -> Result<(), Error> {
+        if !self.has_view() {
+            return Err(Error::NotOffered("a view of its files".into()));
+        }
+        let _sync = self.shared().sync.lock().await;
+        let uri = self.uri(&self.abs(path))?;
+        self.close_uri(&uri);
+        if self.shared().lock().gone.insert(uri.clone()) {
+            self.said_gone(&uri, true);
+        }
+        Ok(())
+    }
+
+    fn said_gone(&self, uri: &str, gone: bool) {
+        self.notify(crate::broker::GONE, json!({ "uri": uri, "gone": gone }));
+    }
+
+    /// Whether the server reads a view of the root ([`crate::broker::Hello::view`]).
+    pub fn has_view(&self) -> bool {
+        self.shared().lock().broker.as_ref().is_some_and(|b| b.view)
+    }
+
+    /// Whether the document at `path` is held: another checkout's text of it, or gone as that checkout has it.
     pub fn is_held(&self, path: &Path) -> bool {
-        self.uri(path)
-            .ok()
-            .and_then(|u| self.shared().lock().docs.get(&u).map(|d| d.held))
-            .unwrap_or(false)
+        self.uri(path).ok().is_some_and(|u| {
+            let st = self.shared().lock();
+            st.gone.contains(&u) || st.docs.get(&u).is_some_and(|d| d.held)
+        })
     }
 
     /// `didClose`, and forget the document.

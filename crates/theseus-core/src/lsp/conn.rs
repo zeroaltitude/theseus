@@ -181,6 +181,8 @@ impl Server {
                         requests: l.requests.load(Ordering::SeqCst),
                         edit_blocks: l.edit_blocks.load(Ordering::SeqCst),
                         broker: Some(hello.version),
+                        // Whose packages it reads, when they are not the project's own (issue 154).
+                        why: hello.packages.map(|p| p.say).filter(|s| !s.is_empty()),
                         ..base
                     }
                 }

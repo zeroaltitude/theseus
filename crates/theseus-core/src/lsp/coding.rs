@@ -73,11 +73,65 @@ const BUILDS: &[(&str, &[&str])] = &[
     ("javac", &[]),
     ("mypy", &[]),
     ("ruff", &[]),
+    ("ty", &["check"]),
+    ("pyright", &[]),
+    ("basedpyright", &[]),
+    ("eslint", &[]),
+    ("biome", &[]),
+    ("oxlint", &[]),
+    ("playwright", &["test"]),
+    ("vite", &["build"]),
+    ("deno", &["test", "check", "lint", "run"]),
 ];
+
+/// The programs that run another in a project's environment, with the words before it.
+const RUNNERS: &[(&str, &[&str])] = &[
+    ("uv", &["run"]),
+    ("uvx", &[]),
+    ("poetry", &["run"]),
+    ("pdm", &["run"]),
+    ("hatch", &["run"]),
+    ("pipenv", &["run"]),
+    ("npx", &[]),
+    ("bunx", &[]),
+    ("npm", &["exec"]),
+    ("pnpm", &["exec", "dlx"]),
+    ("yarn", &["exec", "dlx"]),
+];
+
+/// The modules `python -m` runs that test, check or build.
+const MODULES: [&str; 8] = [
+    "pytest",
+    "unittest",
+    "mypy",
+    "ruff",
+    "build",
+    "tox",
+    "nox",
+    "compileall",
+];
+
+/// What `argv` runs through a runner of [`RUNNERS`] (`uv run --extra x pytest -q` runs `pytest -q`); none for any other.
+/// The first word that is a program of [`BUILDS`], or Python: an option's value is not one.
+fn ran<'a>(program: &str, argv: &'a [String]) -> Option<&'a [String]> {
+    let (_, words) = RUNNERS.iter().find(|(p, _)| *p == program)?;
+    let mut at = 1;
+    if !words.is_empty() {
+        let word = argv.iter().skip(1).position(|a| !a.starts_with('-'))? + 1;
+        if !words.contains(&argv[word].as_str()) {
+            return None;
+        }
+        at = word + 1;
+    }
+    let known = |a: &String| a.starts_with("python") || BUILDS.iter().any(|(p, _)| p == a);
+    let from = argv.get(at..)?.iter().position(known)? + at;
+    Some(&argv[from..])
+}
 
 /// Whether `argv` builds or tests: a program of [`BUILDS`] (by its file
 /// name, with its subcommand where it needs one, after `+toolchain` and
-/// flags), `python -m pytest`, or a script named like a gate, test or build.
+/// flags), one through a project's runner ([`RUNNERS`]), `python -m` of a test runner or a checker, or a script named like a
+/// gate, test or build.
 pub fn build_command(argv: &[String]) -> bool {
     let Some(first) = argv.first() else {
         return false;
@@ -86,13 +140,18 @@ pub fn build_command(argv: &[String]) -> bool {
         .file_name()
         .and_then(|n| n.to_str())
         .unwrap_or(first);
+    if let Some(inner) = ran(program, argv) {
+        return build_command(inner);
+    }
     let rest: Vec<&str> = argv[1..]
         .iter()
         .map(String::as_str)
         .filter(|a| !a.starts_with('+') && !a.starts_with('-'))
         .collect();
     if program.starts_with("python") {
-        return argv.windows(2).any(|w| w[0] == "-m" && w[1] == "pytest");
+        return argv
+            .windows(2)
+            .any(|w| w[0] == "-m" && MODULES.contains(&w[1].as_str()));
     }
     if [".sh", ".py"].iter().any(|e| program.ends_with(e)) {
         return ["gate", "test", "build", "check"]
@@ -225,6 +284,15 @@ mod tests {
             "scripts/gate.sh",
             "bash scripts/routine-test.sh",
             "tsc --noEmit",
+            "uv run pytest -q",
+            "uv run --extra dev python -m pytest",
+            "uvx ruff check",
+            "poetry run mypy src",
+            "npx tsc -b",
+            "npx --yes vitest run",
+            "pnpm exec eslint .",
+            "python3 -m unittest",
+            "ty check",
         ] {
             let a = argv(c);
             let ok = build_command(&a) || build_command(&a[1..]);
@@ -236,6 +304,10 @@ mod tests {
             "cargo --version",
             "python3 x.py",
             "npm view x",
+            "uv sync",
+            "uv run app.py",
+            "npx cowsay hi",
+            "ty server",
             "cat a.rs",
         ] {
             assert!(!build_command(&argv(c)), "{c}");

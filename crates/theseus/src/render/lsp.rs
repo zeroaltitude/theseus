@@ -54,6 +54,10 @@ pub fn lsp_line(servers: &[LspServerStatus]) -> String {
             if s.edit_blocks > 0 {
                 parts.push(format!("{} edit results with its errors", s.edit_blocks));
             }
+            // Whose installed packages it reads, when they are not the project's own (issue 154).
+            if let Some(why) = s.why.as_ref().filter(|_| s.pid.is_some()) {
+                parts.push(why.clone());
+            }
             if s.state == "absent" || s.state == "dropped" {
                 parts.push(s.address.clone());
             }
@@ -83,6 +87,7 @@ mod tests {
             memory_kib: Some(4 << 20),
             requests: 3,
             edit_blocks: 2,
+            why: Some("this worktree has no .venv of its own".into()),
             ..server("rust", "ready")
         };
         let line = lsp_line(&[
@@ -98,7 +103,7 @@ mod tests {
         );
         assert!(line.contains("pid 4242, 4"), "{line}");
         assert!(
-            line.contains("3 requests, 2 edit results with its errors)"),
+            line.contains("3 requests, 2 edit results with its errors, this worktree has no .venv of its own)"),
             "{line}"
         );
         assert!(

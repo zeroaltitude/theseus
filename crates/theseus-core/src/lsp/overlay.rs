@@ -10,6 +10,12 @@
 //!   blob id, from the index where git's stat shortcut holds, hashed where it does not, untracked files included.
 //!   Changed, added and removed files are laid over (a removed one as an empty text); what the server cannot be given
 //!   this way is not, and every answer names it in one line ([`Plan::not_laid`]).
+//! - **For ty and TypeScript through a view** (issue 154, measured): their broker gives them a tree of its own, where a
+//!   file only the other checkout has is a file, and one it removed is not there (`Client::gone`), since ty resolves no
+//!   import of a file that is not on disk, and an emptied file still stands before the one that took its place. A broker
+//!   with no view keeps the rule of the byte-identical file (`mirror`). Their project settings (`pyproject.toml`,
+//!   `tsconfig.json`, `package.json`) are laid over as any file; a lock file is named, since what is installed is the
+//!   served checkout's (`lang`).
 //! - **What is never laid over** (measured on rust-analyzer 1.98.1, `docs/design/language-servers.md`): a manifest or
 //!   lock file, a build script, any file of a proc-macro crate, and a new file where Cargo would see a new target. A
 //!   server builds and runs build scripts and macros from the served checkout's own build of reviewed main: an
@@ -34,6 +40,7 @@ use std::time::Duration;
 
 use theseus_tools::worktree::{self, Change, Commit, Id};
 
+use super::lang::Lang;
 use super::readable::MAX_FILE_BYTES;
 use super::{lock, Board, Entry, Live};
 
@@ -175,29 +182,6 @@ pub(super) fn part(wt: &Path, prefix: &Path) -> PathBuf {
     }
 }
 
-/// A file whose change changes how the server reads the project: never laid over.
-fn manifest(rel: &str) -> bool {
-    let name = rel.rsplit('/').next().unwrap_or(rel);
-    matches!(
-        name,
-        "Cargo.toml"
-            | "Cargo.lock"
-            | "rust-toolchain"
-            | "rust-toolchain.toml"
-            | "pyproject.toml"
-            | "setup.py"
-            | "setup.cfg"
-            | "package.json"
-            | "package-lock.json"
-            | "pnpm-lock.yaml"
-            | "yarn.lock"
-            | "uv.lock"
-            | "rust-analyzer.toml"
-            | ".rust-analyzer.toml"
-    ) || (name.starts_with("tsconfig") && name.ends_with(".json"))
-        || rel.contains(".cargo/config")
-}
-
 /// Whether `rel` is a file `entry`'s server reads, by its extension.
 fn read_by(entry: &Entry, rel: &str) -> bool {
     Path::new(rel)
@@ -217,13 +201,13 @@ fn not_laid_why(
     if !worktree::plain(rel) {
         return Some("not a plain path");
     }
-    if manifest(rel) {
-        return Some("a manifest");
+    if let Some(why) = Lang::of(entry).never(rel) {
+        return Some(why);
     }
     if change == Change::Unknown {
         return Some("not readable here, or a link");
     }
-    if entry.extensions.iter().any(|e| e == "rs") {
+    if Lang::of(entry) == Lang::Rust {
         if rel.rsplit('/').next() == Some("build.rs") || builds.iter().any(|b| b == rel) {
             return Some("a build script");
         }
@@ -331,10 +315,10 @@ impl Board {
         served: &Served,
         here_wt: &Path,
     ) -> Result<Plan, String> {
-        let prefix = served.prefix.clone();
+        let (prefix, lang) = (served.prefix.clone(), Lang::of(entry));
         let keep = |rel: &str| {
             (prefix.as_os_str().is_empty() || Path::new(rel).starts_with(&prefix))
-                && (read_by(entry, rel) || manifest(rel))
+                && (read_by(entry, rel) || lang.also_reads(rel))
         };
         let lim = worktree::Limits {
             scan: SCAN,
@@ -495,6 +479,13 @@ async fn lay_over(
     let mut moved = None;
     for (p, l) in plan {
         if now.of.get(p) == Some(&l.id) {
+            continue;
+        }
+        // Not there in the other checkout, and so not in the server's view.
+        if l.from.is_none() && c.has_view() {
+            now.of.insert(p.clone(), Some(UNKNOWN.to_string()));
+            c.gone(p).await.map_err(|e| e.to_string())?;
+            now.of.insert(p.clone(), None);
             continue;
         }
         let (text, got) = match &l.from {

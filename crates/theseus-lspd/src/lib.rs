@@ -4,6 +4,8 @@
 //! - [`config`]: the one file that says everything the server is started with.
 //! - [`state`]: what each message does, with no socket and no process.
 //! - [`watch`]: the root's files, watched for a server that does not watch them itself.
+//! - [`packages`]: where a Python or TypeScript project's installed packages are (issue 154).
+//! - [`view`]: the tree a server reads in place of its root, when another checkout's files are laid over it (issue 154).
 //! - [`run`]: the server started, the socket opened once it has answered `initialize`, the loop, the stop.
 //! - [`hub`]: `--hub`, a server for a workspace no configured service covers, started at its first question and
 //!   stopped when it idles (issue 144).
@@ -14,7 +16,9 @@
 
 pub mod config;
 pub mod hub;
+pub mod packages;
 pub mod state;
+pub mod view;
 pub mod watch;
 
 use std::future::Future;
@@ -57,16 +61,25 @@ enum Heard {
     Door(UnixStream, Value),
     Client(u64, Value),
     ClientGone(u64),
-    Files(Vec<Value>),
+    Files(view::Changes),
 }
 
 /// Start the server `cfg` names and serve it until `stop` ends (`Ok`) or the server does (an error).
 pub async fn run(cfg: Config, stop: impl Future<Output = ()>) -> Result<()> {
+    // Before a view is made: another broker of this name has one, and it is not this one's to remove.
+    if std::os::unix::net::UnixStream::connect(&cfg.socket).is_ok() {
+        bail!("another broker serves {}", cfg.socket.display());
+    }
+    let (cfg, seat) = seated(cfg).await?;
+    let root = seat
+        .view
+        .as_ref()
+        .map_or_else(|| cfg.root.clone(), |v| v.of(&cfg.root));
     let (server, process) =
-        theseus_lsp::spawn::spawn(&cfg.command, &cfg.root, &cfg.env, Stdio::inherit())
+        theseus_lsp::spawn::spawn(&cfg.command, &root, &cfg.env, Stdio::inherit())
             .with_context(|| format!("starting {:?}", cfg.command))?;
     let mut status = process.status.clone();
-    let r = serve(cfg, server, stop).await;
+    let r = serve_in(cfg, seat, server, stop).await;
     if r.is_err() {
         // How it ended, when it did: the service manager's log is where an operator looks.
         let _ = tokio::time::timeout(Duration::from_secs(1), status.changed()).await;
@@ -77,8 +90,74 @@ pub async fn run(cfg: Config, stop: impl Future<Output = ()>) -> Result<()> {
     r
 }
 
+/// What a server reads, and what was found of its project's packages.
+#[derive(Default)]
+struct Seat {
+    view: Option<view::View>,
+    packages: Option<theseus_lsp::broker::Packages>,
+}
+
+/// `cfg` with what its project's packages add to the server's settings, under the file's own; and its view, when the
+/// file asks for one or a worktree's `node_modules` are the main checkout's.
+async fn seated(cfg: Config) -> Result<(Config, Seat)> {
+    tokio::task::spawn_blocking(move || seat_of(cfg)).await?
+}
+
+fn seat_of(mut cfg: Config) -> Result<(Config, Seat)> {
+    let Some(kind) = packages::kind_of(&cfg.languages) else {
+        let view = match cfg.view {
+            true => Some(view_of(&cfg, None)?),
+            false => None,
+        };
+        let packages = None;
+        return Ok((cfg, Seat { view, packages }));
+    };
+    let found = packages::find(kind, &cfg.root, cfg.view);
+    let mut said = found.said;
+    let view = match (cfg.view, &found.modules_from) {
+        (false, None) => None,
+        (asked, from) => match view_of(&cfg, from.as_deref()) {
+            Ok(v) => Some(v),
+            Err(e) if asked => return Err(e),
+            Err(e) => {
+                // Served without them: the server's word on packages is then no error of anyone's.
+                said.found = theseus_lsp::broker::Found::None;
+                said.say = format!(
+                    "no node_modules in {}, and the main checkout's could not be used ({e:#})",
+                    cfg.root.display()
+                );
+                None
+            }
+        },
+    };
+    if !said.say.is_empty() {
+        eprintln!("theseus-lspd: {}: {}", cfg.name, said.say);
+    }
+    cfg.settings = packages::laid(found.settings, std::mem::take(&mut cfg.settings));
+    let packages = Some(said);
+    Ok((cfg, Seat { view, packages }))
+}
+
+fn view_of(cfg: &Config, modules: Option<&Path>) -> Result<view::View> {
+    let dir = cfg
+        .view_dir
+        .as_ref()
+        .context("no folder is known for a view")?;
+    view::View::build(&packages::top_of(&cfg.root), dir, modules)
+}
+
 /// [`run`] on a server already started.
 pub async fn serve(cfg: Config, server: Server, stop: impl Future<Output = ()>) -> Result<()> {
+    let (cfg, seat) = seated(cfg).await?;
+    serve_in(cfg, seat, server, stop).await
+}
+
+async fn serve_in(
+    cfg: Config,
+    seat: Seat,
+    server: Server,
+    stop: impl Future<Output = ()>,
+) -> Result<()> {
     let Server {
         reader,
         writer,
@@ -88,8 +167,9 @@ pub async fn serve(cfg: Config, server: Server, stop: impl Future<Output = ()>) 
     let (tx, mut heard) = mpsc::channel::<Heard>(1024);
     let (to_server, from_state, unwritten) = Out::new();
     let writing = tokio::spawn(write_out(writer, from_state, unwritten));
-    let mut reading = tokio::spawn(read_server(reader, tx.clone()));
-    let mut state = State::new(cfg.clone(), pid, to_server);
+    let names = seat.view.as_ref().map(|v| v.names().clone());
+    let mut reading = tokio::spawn(read_server(reader, names, tx.clone()));
+    let mut state = State::new(cfg.clone(), pid, to_server).seated(seat.view, seat.packages);
     tokio::pin!(stop);
     let end = async {
         tokio::select! {
@@ -104,7 +184,7 @@ pub async fn serve(cfg: Config, server: Server, stop: impl Future<Output = ()>) 
             cfg.root.display(),
             cfg.socket.display()
         );
-        let _watch = watch::start(&cfg, tx.clone());
+        let _watch = watch::start(&cfg, state.viewed().as_deref(), state.folders(), tx.clone());
         tokio::select! {
             r = serving(&socket, &mut state, &mut heard, tx.clone()) => r,
             () = &mut stop => Ok(()),
@@ -299,12 +379,20 @@ async fn write_out(
     let _ = w.shutdown().await;
 }
 
-/// The server's output, read as fast as it comes: nothing a client does can stall it.
-async fn read_server(r: Box<dyn AsyncRead + Send + Unpin>, tx: mpsc::Sender<Heard>) {
+/// The server's output, read as fast as it comes: nothing a client does can stall it. With a view, its paths are turned
+/// into the root's here (`names`), so nothing past this knows of it.
+async fn read_server(
+    r: Box<dyn AsyncRead + Send + Unpin>,
+    names: Option<view::Names>,
+    tx: mpsc::Sender<Heard>,
+) {
     let mut r = BufReader::with_capacity(64 * 1024, r);
     let why = loop {
         match framing::read_message(&mut r, MAX_MESSAGE).await {
-            Ok(Some(body)) => match serde_json::from_slice(&body) {
+            Ok(Some(body)) => match serde_json::from_slice(&match &names {
+                Some(n) => n.ours(body),
+                None => body,
+            }) {
                 Ok(v) => {
                     if tx.send(Heard::Server(v)).await.is_err() {
                         return;

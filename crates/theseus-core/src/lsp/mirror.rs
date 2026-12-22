@@ -6,7 +6,8 @@
 //!
 //! The rule, for a read-only question about a file in another checkout:
 //!
-//! 1. The checkout's changed files are **laid over** the server for the question (`overlay`): its text of each, as an
+//! 1. The checkout's changed files are **laid over** the server for the question (`overlay`; a Python or TypeScript one
+//!    through its broker's view, issue 154): its text of each, as an
 //!    open document at the served path. The file asked about is then asked about at its path under the served root,
 //!    whether it is changed or not. A file that cannot be laid over (a manifest, a build script, a proc-macro crate's)
 //!    is refused in one line, as is every file of a checkout too far from main to lay over (then the old rule holds:
@@ -36,6 +37,7 @@ use std::sync::{Arc, Mutex};
 use theseus_lsp::types::Location;
 use theseus_tools::paths::canonical_best_effort;
 
+use super::lang::Lang;
 use super::overlay::{Held, Plan};
 use super::readable::{Readable, MAX_FILE_BYTES};
 use super::{lock, Board, Entry, Live};
@@ -239,8 +241,8 @@ impl Mirror {
         let plan = self.plan.as_ref();
         if let Some(why) = plan.zip(rel).and_then(|(p, r)| p.not_laid.get(&r).copied()) {
             return format!(
-                "{} is changed in this checkout and is {why}: {server} is never given such a file (it builds and runs \
-                 only main's), so it has nothing to say of this one: use fs_read and fs_grep here",
+                "{} is changed in this checkout and is {why}: {server} is never given such a file (it goes by main's), \
+                 so it has nothing to say of this one: use fs_read and fs_grep here",
                 path.display()
             );
         }
@@ -356,6 +358,22 @@ impl View {
             .await
             .ok()
             .flatten()
+    }
+
+    /// The server's own words (a hover, an error's message) with the served root's paths as this checkout's.
+    pub(super) fn said(&self, text: String) -> String {
+        match self {
+            View::Own => text,
+            View::Mirror(m) => {
+                let (root, here) = (m.root.display().to_string(), m.here.display().to_string());
+                text.replace(&format!("{root}/"), &format!("{here}/"))
+            }
+        }
+    }
+
+    /// Whether it is another checkout's.
+    pub(super) fn mirrored(&self) -> bool {
+        matches!(self, View::Mirror(_))
     }
 
     /// How many of the server's results this checkout's mapping left out as places this session may not read.
@@ -524,6 +542,13 @@ impl Board {
                 view: View::Own,
             });
         };
+        // Laid over any but a Rust server only through a view (`overlay`). One not connected to yet is taken to have one,
+        // for a question that will connect; `reached` judges again if it has none.
+        let viewed = !Lang::of(&s.entry).needs_view()
+            || match self.up_for(&s.entry) {
+                Some(l) => l.client.has_view(),
+                None => fresh,
+            };
         // What the question lays over (blocking: two working trees read).
         let (me, entry, root, here2, wt) = (
             self.clone(),
@@ -534,10 +559,7 @@ impl Board {
         );
         let planned = tokio::task::spawn_blocking(move || {
             let wt = wt?;
-            // Laid over a Rust server alone: rust-analyzer reads nothing outside its source roots, while a TypeScript or
-            // Python server follows a laid-over file's imports anywhere its service may read, and its hovers would show
-            // that (review r1, S1). The others keep the rule of the byte-identical file.
-            if !entry.extensions.iter().any(|e| e == "rs") {
+            if !viewed {
                 return None;
             }
             let served = me.served(&entry)?;
@@ -570,7 +592,16 @@ impl Board {
                 ask,
                 view: View::Mirror(m),
             }),
-            None => Err(m.refusal(path, &s.entry.name)),
+            None => {
+                let mut why = m.refusal(path, &s.entry.name);
+                if !viewed {
+                    why.push_str(
+                        ". Its service was started with no view, which a changed checkout needs: theseus-lspd 1.3.0 with \
+                         view = true",
+                    );
+                }
+                Err(why)
+            }
         }
     }
 
@@ -578,6 +609,13 @@ impl Board {
     /// (or nothing, for the served root's): the question holds that until its answer is made.
     pub(super) async fn reached(self: &Arc<Self>, k: Known) -> Result<Asked, String> {
         let live = self.live(&k.entry).await?;
+        // Judged before it was connected to, and it has no view after all: by the byte-identical file, then.
+        let k =
+            match Lang::of(&k.entry).needs_view() && !live.client.has_view() && !k.lay().is_empty()
+            {
+                true => self.known(&k.path).await?,
+                false => k,
+            };
         let held = self.hold(&live, &k.lay()).await?;
         Ok(Asked {
             live,

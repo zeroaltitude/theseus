@@ -4,6 +4,7 @@ command = ["~/.local/share/theseus-lsp/typescript/node_modules/.bin/tsc", "--lsp
 root = "~/.local/share/theseus-lsp/served/theseus/cockpit"
 languages = ["typescript", "typescriptreact", "javascript", "javascriptreact"]
 watch = ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs", "json"]
+view = true                           # it reads a tree of the broker's own, where a lane's new and removed files are laid
 
 [env]
 PATH = "$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"

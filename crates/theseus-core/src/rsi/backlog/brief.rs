@@ -50,10 +50,11 @@ pub fn rules(tries: u32) -> String {
 /// The code tools, by the names a builder calls them (issue 142): in the 19 hours after they shipped,
 /// three self builds made 31 reads, 32 greps and no call of theirs.
 pub const CODE_TOOLS: &str =
-    "Where a language server answers in your tree, for a file you have not changed, lsp_references \
-     lists a symbol's true uses (fs_grep also matches comments, strings and look-alikes) and \
-     code_read reads one function by name. It knows main, not your changes: it reports no errors \
-     after your edits and renames nothing there, so build to find those.";
+    "Where a language server answers in your tree (Rust, Python, TypeScript), your changed files \
+     included, lsp_references lists a symbol's true uses (fs_grep also matches comments, strings and \
+     look-alikes) and code_read reads one function by name; an edit's result carries the errors it \
+     made. It is given no manifest, lock file or build script you changed and renames nothing there: \
+     build to find those.";
 
 /// What a building session of the self loop (a builder, a fixer) is told of what it reads from other
 /// conversations, which its view and its history tool reach (issue 53).

@@ -6,12 +6,20 @@
 //! quiet, the root is walked (as git sees it: what `.gitignore` names is left out) and compared with the last walk by
 //! modification time and size, and the differences are sent. So an overflow, a missed directory or a rename needs no
 //! rule of its own. Where inotify cannot be had, the walk runs every [`POLL`].
+//!
+//! **Folders are said too**, made and removed: ty looks for a module in no folder it was not told of, so a new package
+//! was "cannot resolve" until a restart (issue 154, measured). The folders seen are shared ([`Folders`]), so a client's
+//! word of a new file, which comes before the walk, says its new folders with it.
+//!
+//! A server behind a view (`view`) has every file of its checkout watched, since the view is kept by it; what the server
+//! is told is still the extensions the file names.
 
 use std::collections::{BTreeMap, HashSet};
 use std::ffi::CString;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 use serde_json::{json, Value};
@@ -38,16 +46,27 @@ const MASK: u32 = libc::IN_CREATE
     | libc::IN_CLOSE_WRITE
     | libc::IN_ONLYDIR;
 
-/// Every watched file: its modification time and size.
+/// Every watched file: its modification time and size; and every folder, with neither.
 type Seen = BTreeMap<PathBuf, (SystemTime, u64)>;
 
-/// Watch `cfg`'s root, when it names extensions, until the returned guard drops.
-pub(crate) fn start(cfg: &Config, tx: mpsc::Sender<Heard>) -> Option<Watching> {
+/// The folders the last walk saw; empty before the first.
+pub type Folders = Arc<Mutex<HashSet<PathBuf>>>;
+
+/// Watch `cfg`'s root, when it names extensions, or the whole checkout `top` of a view, until the returned guard drops.
+pub(crate) fn start(
+    cfg: &Config,
+    top: Option<&Path>,
+    folders: Folders,
+    tx: mpsc::Sender<Heard>,
+) -> Option<Watching> {
     if cfg.watch.is_empty() {
         return None;
     }
-    let (root, exts) = (cfg.root.clone(), cfg.watch.clone());
-    Some(Watching(tokio::spawn(watch(root, exts, tx))))
+    let (root, exts) = match top {
+        Some(t) => (t.to_path_buf(), None),
+        None => (cfg.root.clone(), Some(cfg.watch.clone())),
+    };
+    Some(Watching(tokio::spawn(watch(root, exts, folders, tx))))
 }
 
 /// The watch, ended with this.
@@ -59,7 +78,12 @@ impl Drop for Watching {
     }
 }
 
-async fn watch(root: PathBuf, exts: Vec<String>, tx: mpsc::Sender<Heard>) {
+async fn watch(
+    root: PathBuf,
+    exts: Option<Vec<String>>,
+    folders: Folders,
+    tx: mpsc::Sender<Heard>,
+) {
     let mut inotify = match Inotify::new() {
         Ok(i) => Some(i),
         Err(e) => {
@@ -71,7 +95,8 @@ async fn watch(root: PathBuf, exts: Vec<String>, tx: mpsc::Sender<Heard>) {
     loop {
         // The directories first, so a change between the two is seen by one or the other.
         let (r, x) = (root.clone(), exts.clone());
-        let Ok((now, dirs)) = tokio::task::spawn_blocking(move || walk(&r, &x)).await else {
+        let Ok((now, dirs)) = tokio::task::spawn_blocking(move || walk(&r, x.as_deref())).await
+        else {
             return;
         };
         let new_dirs = match inotify.as_mut().map(|i| i.add(&dirs)) {
@@ -85,6 +110,9 @@ async fn watch(root: PathBuf, exts: Vec<String>, tx: mpsc::Sender<Heard>) {
             }
             None => false,
         };
+        *folders
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = dirs.iter().cloned().collect();
         if let Some(before) = &seen {
             let changes = changes(before, &now);
             if !changes.is_empty() && tx.send(Heard::Files(changes)).await.is_err() {
@@ -108,10 +136,11 @@ async fn watch(root: PathBuf, exts: Vec<String>, tx: mpsc::Sender<Heard>) {
     }
 }
 
-/// The files with one of `exts` under `root`, and every directory, as git sees the tree.
-fn walk(root: &Path, exts: &[String]) -> (Seen, Vec<PathBuf>) {
+/// The files with one of `exts` under `root` (all of them for none, hidden ones too), and every directory, as git sees the
+/// tree.
+fn walk(root: &Path, exts: Option<&[String]>) -> (Seen, Vec<PathBuf>) {
     let mut w = ignore::WalkBuilder::new(root);
-    w.hidden(true)
+    w.hidden(exts.is_some())
         .git_global(false)
         .require_git(false)
         .filter_entry(|e| e.file_name() != ".git");
@@ -119,11 +148,13 @@ fn walk(root: &Path, exts: &[String]) -> (Seen, Vec<PathBuf>) {
     for e in w.build().flatten() {
         let Some(kind) = e.file_type() else { continue };
         if kind.is_dir() {
+            files.insert(e.path().to_path_buf(), (SystemTime::UNIX_EPOCH, 0));
             dirs.push(e.into_path());
             continue;
         }
         let ext = e.path().extension().and_then(|x| x.to_str());
-        if !kind.is_file() || !ext.is_some_and(|x| exts.iter().any(|w| w == x)) {
+        let wanted = exts.is_none_or(|all| ext.is_some_and(|x| all.iter().any(|w| w == x)));
+        if !(kind.is_file() || exts.is_none() && kind.is_symlink()) || !wanted {
             continue;
         }
         if let Ok(m) = e.metadata() {
@@ -134,18 +165,26 @@ fn walk(root: &Path, exts: &[String]) -> (Seen, Vec<PathBuf>) {
     (files, dirs)
 }
 
-/// The changes from `before` to `now`, as LSP writes them: 1 created, 2 changed, 3 deleted.
-fn changes(before: &Seen, now: &Seen) -> Vec<Value> {
-    let one = |p: &Path, kind: u8| {
-        theseus_lsp::uri::from_path(p).map(|uri| json!({ "uri": uri, "type": kind }))
-    };
+/// The changes from `before` to `now`, as LSP numbers them: 1 created, 2 changed, 3 deleted; a folder before what is made
+/// in it, and after what goes with it.
+fn changes(before: &Seen, now: &Seen) -> Vec<(PathBuf, u8)> {
     let made = now.iter().filter_map(|(p, s)| match before.get(p) {
-        None => one(p, 1),
-        Some(b) if b != s => one(p, 2),
+        None => Some((p.clone(), 1)),
+        Some(b) if b != s => Some((p.clone(), 2)),
         Some(_) => None,
     });
-    let gone = before.keys().filter(|p| !now.contains_key(*p));
-    made.chain(gone.filter_map(|p| one(p, 3))).collect()
+    let gone = before.keys().rev().filter(|p| !now.contains_key(*p));
+    made.chain(gone.map(|p| (p.clone(), 3))).collect()
+}
+
+/// `changes` as `workspace/didChangeWatchedFiles` writes them.
+pub(crate) fn written<'a>(changes: impl IntoIterator<Item = &'a (PathBuf, u8)>) -> Vec<Value> {
+    changes
+        .into_iter()
+        .filter_map(|(p, kind)| {
+            theseus_lsp::uri::from_path(p).map(|uri| json!({ "uri": uri, "type": kind }))
+        })
+        .collect()
 }
 
 struct Inotify {
@@ -248,28 +287,42 @@ mod tests {
             std::fs::write(at(f), "x\n").unwrap();
         }
         let exts = ["py".to_string()];
-        let (before, dirs) = walk(d.path(), &exts);
+        let (before, dirs) = walk(d.path(), Some(&exts));
         assert_eq!(
             before.keys().cloned().collect::<Vec<_>>(),
-            [at("src/a.py"), at("src/b.py")]
+            [
+                d.path().to_path_buf(),
+                at("src"),
+                at("src/a.py"),
+                at("src/b.py")
+            ]
         );
         assert!(!dirs.iter().any(|d| d.ends_with("x")), "{dirs:?}");
         std::fs::write(at("src/a.py"), "longer now\n").unwrap();
         std::fs::remove_file(at("src/b.py")).unwrap();
         std::fs::write(at("src/e.py"), "").unwrap();
-        let (now, _) = walk(d.path(), &exts);
-        let got: Vec<(String, u64)> = changes(&before, &now)
-            .iter()
-            .map(|c| {
-                let uri = c["uri"].as_str().unwrap();
-                let name = uri.rsplit('/').next().unwrap().to_string();
-                (name, c["type"].as_u64().unwrap())
-            })
-            .collect();
+        std::fs::create_dir(at("new")).unwrap();
+        std::fs::write(at("new/f.py"), "").unwrap();
+        let (now, _) = walk(d.path(), Some(&exts));
         assert_eq!(
-            got,
-            [("a.py".into(), 2), ("e.py".into(), 1), ("b.py".into(), 3)]
+            changes(&before, &now),
+            [
+                (at("new"), 1),
+                (at("new/f.py"), 1),
+                (at("src/a.py"), 2),
+                (at("src/e.py"), 1),
+                (at("src/b.py"), 3)
+            ],
+            "a new folder is said before its file"
         );
+        let back = changes(&now, &before);
+        assert_eq!(
+            back[2..],
+            [(at("src/e.py"), 3), (at("new/f.py"), 3), (at("new"), 3)]
+        );
+        // For a view: every file, the hidden ones too.
+        let (all, _) = walk(d.path(), None);
+        assert!(all.contains_key(&at("src/c.txt")) && all.contains_key(&at(".gitignore")));
         assert!(changes(&now, &now).is_empty());
     }
 }

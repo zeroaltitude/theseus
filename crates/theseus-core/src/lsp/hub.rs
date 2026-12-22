@@ -5,9 +5,11 @@
 //! - **Asked only when no configured server covers the file** ([`Board::by_hub`]): not a served root, a mirror, or a
 //!   checkout git says is a served repository's.
 //! - **The workspace root** is found as a build tool would: for Rust the outermost `Cargo.toml` with a `[workspace]`,
-//!   else the nearest `Cargo.toml` (none: no server); for Python the nearest `pyproject.toml`, `setup.py` or `setup.cfg`;
-//!   for TypeScript the nearest `tsconfig.json` or `package.json`; for those two, the file's own folder when there is
-//!   none. Never above the home folder.
+//!   else the nearest `Cargo.toml` (none: no server); for Python the outermost `pyproject.toml` of a uv workspace, else the
+//!   nearest `pyproject.toml`, `ty.toml`, `setup.py` or `setup.cfg`; for TypeScript the outermost folder of an npm, yarn or
+//!   pnpm workspace, else the nearest `tsconfig.json` or `package.json` (one server reads each package by its own
+//!   `tsconfig.json`, and a function's uses are in all of them, issue 154); for those two, with none of these, the file's
+//!   git checkout, else its own folder. Never above the home folder.
 //! - **A refusal is kept**, as an absence is (`conn`): "not a folder this hub serves" is said once, and every later call
 //!   about that root gets the same line until Theseus restarts. A broker the hub stopped for idling is asked for again
 //!   at the next call, which the hub starts again.
@@ -57,9 +59,18 @@ fn language(path: &Path) -> Option<(&'static str, &'static [&'static str])> {
     LANGUAGES.into_iter().find(|(_, exts)| exts.contains(&ext))
 }
 
-/// Whether a `Cargo.toml`'s text opens a `[workspace]` table.
-fn is_workspace(manifest: &Path) -> bool {
-    std::fs::read_to_string(manifest).is_ok_and(|t| t.lines().any(|l| l.trim() == "[workspace]"))
+/// Whether the file `manifest` has the line `table`: it opens that TOML table.
+fn opens(manifest: &Path, table: &str) -> bool {
+    std::fs::read_to_string(manifest).is_ok_and(|t| t.lines().any(|l| l.trim() == table))
+}
+
+/// Whether the folder `d` is the root of a workspace of JavaScript packages.
+fn of_packages(d: &Path) -> bool {
+    d.join("pnpm-workspace.yaml").is_file()
+        || std::fs::read_to_string(d.join("package.json"))
+            .ok()
+            .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+            .is_some_and(|v| v.get("workspaces").is_some())
 }
 
 /// The workspace root of the file `at` (resolved) in `language`, as the module says; none above `home`.
@@ -73,26 +84,30 @@ pub(super) fn workspace_of(at: &Path, language: &str, home: Option<&Path>) -> Op
         .take_while(|d| home.is_none_or(|h| d.starts_with(h) && *d != h))
         .collect();
     let has = |d: &Path, names: &[&str]| names.iter().any(|n| d.join(n).is_file());
+    // The outermost folder that `is` one, else the nearest with a file of `names`.
+    let found = |is: &dyn Fn(&Path) -> bool, names: &[&str]| {
+        let outer = ups.iter().rev().find(|d| is(d));
+        outer
+            .or_else(|| ups.iter().find(|d| has(d, names)))
+            .map(|d| d.to_path_buf())
+    };
+    // A project with no file that says it is one: its checkout, so that its folders import each other.
+    let bare = || {
+        let top = theseus_tools::worktree::checkout_of(dir);
+        top.filter(|t| ups.contains(&t.as_path()))
+            .or_else(|| Some(dir.to_path_buf()))
+    };
     match language {
-        "rust" => {
-            let outer = ups
-                .iter()
-                .rev()
-                .find(|d| d.join("Cargo.toml").is_file() && is_workspace(&d.join("Cargo.toml")));
-            outer
-                .or_else(|| ups.iter().find(|d| d.join("Cargo.toml").is_file()))
-                .map(|d| d.to_path_buf())
-        }
-        "python" => ups
-            .iter()
-            .find(|d| has(d, &["pyproject.toml", "setup.py", "setup.cfg"]))
-            .map(|d| d.to_path_buf())
-            .or_else(|| Some(dir.to_path_buf())),
-        _ => ups
-            .iter()
-            .find(|d| has(d, &["tsconfig.json", "package.json"]))
-            .map(|d| d.to_path_buf())
-            .or_else(|| Some(dir.to_path_buf())),
+        "rust" => found(
+            &|d| opens(&d.join("Cargo.toml"), "[workspace]"),
+            &["Cargo.toml"],
+        ),
+        "python" => found(
+            &|d| opens(&d.join("pyproject.toml"), "[tool.uv.workspace]"),
+            &["pyproject.toml", "ty.toml", "setup.py", "setup.cfg"],
+        )
+        .or_else(bare),
+        _ => found(&of_packages, &["tsconfig.json", "package.json"]).or_else(bare),
     }
 }
 
@@ -261,6 +276,38 @@ mod tests {
         assert_eq!(of("py/pkg/sub/m.py", "python"), Some(w.join("py")));
         assert_eq!(of("bare/m.py", "python"), Some(w.join("bare")));
         assert_eq!(of("web/src/deep/a.ts", "typescript"), Some(w.join("web")));
+        // One server for a workspace's packages, and for a checkout with no project file at all (issue 154).
+        for p in [
+            "uv/libs/one/src",
+            "npm/packages/a/src",
+            "pn/apps/x",
+            "loose/tools/deep",
+        ] {
+            std::fs::create_dir_all(w.join(p)).unwrap();
+        }
+        for (f, t) in [
+            (
+                "uv/pyproject.toml",
+                "[tool.uv.workspace]\nmembers = [\"libs/*\"]\n",
+            ),
+            ("uv/libs/one/pyproject.toml", ""),
+            ("npm/package.json", "{\"workspaces\": [\"packages/*\"]}"),
+            ("npm/packages/a/tsconfig.json", "{}"),
+            ("pn/pnpm-workspace.yaml", ""),
+            ("pn/apps/x/package.json", "{}"),
+        ] {
+            std::fs::write(w.join(f), t).unwrap();
+        }
+        std::fs::create_dir(w.join("loose/.git")).unwrap();
+        for (f, l, root) in [
+            ("uv/libs/one/src/m.py", "python", "uv"),
+            ("npm/packages/a/src/a.ts", "typescript", "npm"),
+            ("pn/apps/x/a.tsx", "typescript", "pn"),
+            ("loose/tools/deep/m.py", "python", "loose"),
+            ("loose/tools/deep/m.ts", "typescript", "loose"),
+        ] {
+            assert_eq!(of(f, l), Some(w.join(root)), "{f}");
+        }
         // Never above the home folder: a marker there is not this workspace's.
         std::fs::write(h.join("Cargo.toml"), "[workspace]\n").unwrap();
         assert_eq!(of("solo/src/main.rs", "rust"), Some(w.join("solo")));

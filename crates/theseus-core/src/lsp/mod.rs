@@ -26,6 +26,7 @@ pub(crate) mod delta;
 pub(crate) mod edits;
 mod grep_symbols;
 mod hub;
+mod lang;
 mod meta;
 mod mirror;
 mod overlay;
@@ -36,6 +37,7 @@ mod rename;
 mod symbol;
 mod tools;
 mod txn;
+mod uses;
 
 use std::collections::{BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};

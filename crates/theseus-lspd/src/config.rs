@@ -43,6 +43,13 @@ struct File {
     /// the hub's rust-analyzer, whose own watcher would read a config file written after its start).
     #[serde(default)]
     watch_offered: bool,
+    /// The server reads a view of the root (`view`), so that another checkout's added and removed files can be laid over
+    /// it (issue 154: ty and TypeScript).
+    #[serde(default)]
+    view: bool,
+    /// Where the view is made; `$XDG_CACHE_HOME/theseus-lsp/views/<name>` (`~/.cache/...`) by default.
+    #[serde(default)]
+    view_dir: Option<String>,
     #[serde(default = "start_timeout")]
     start_timeout_secs: u64,
     #[serde(default = "stop_grace")]
@@ -82,11 +89,17 @@ pub struct Config {
     pub watch: Vec<String>,
     /// [`File`]'s `watch_offered`: the server's file watchers are the broker's to register.
     pub watch_offered: bool,
+    /// The server reads a view of the root ([`crate::view`]).
+    pub view: bool,
+    /// Where a view of the root is made; none when no folder for it is known.
+    pub view_dir: Option<PathBuf>,
     pub start_timeout: Duration,
     pub stop_grace: Duration,
     pub env: Vec<(String, String)>,
     pub initialization_options: Value,
     pub settings: Value,
+    /// [`Config::settings_hash`], of the file as it was read: what the broker adds for one project's packages is not in it.
+    hash: String,
 }
 
 impl Config {
@@ -150,6 +163,19 @@ impl Config {
         if !socket.is_absolute() {
             bail!("socket {} must be absolute", socket.display());
         }
+        let view_dir = match (&f.view_dir, var("XDG_CACHE_HOME"), var("HOME")) {
+            (Some(s), ..) => Some(PathBuf::from(expand(s, var)?)),
+            (None, Some(c), _) if c.starts_with('/') => Some(PathBuf::from(c)),
+            (None, _, Some(h)) if h.starts_with('/') => Some(Path::new(&h).join(".cache")),
+            _ => None,
+        }
+        .map(|d| match f.view_dir {
+            Some(_) => d,
+            None => d.join("theseus-lsp/views").join(name),
+        });
+        if view_dir.as_ref().is_some_and(|d| !d.is_absolute()) || (f.view && view_dir.is_none()) {
+            bail!("view: no folder for it (view_dir, or HOME)");
+        }
         let settings = as_json(f.settings)?;
         let initialization_options = match (&f.initialize_from, f.initialization_options) {
             (Some(_), Some(_)) => bail!("give initialization_options or initialize_from, not both"),
@@ -159,8 +185,10 @@ impl Config {
                 .with_context(|| format!("initialize_from: [settings] has no {section:?}"))?,
             (None, own) => as_json(own)?,
         };
+        let hash = hash_of(&command, &initialization_options, &settings);
         Ok(Self {
             name: name.to_string(),
+            hash,
             command,
             root,
             socket,
@@ -169,6 +197,8 @@ impl Config {
             check_token: f.check_token,
             watch_offered: f.watch_offered && !f.watch.is_empty(),
             watch: f.watch,
+            view: f.view,
+            view_dir,
             start_timeout: Duration::from_secs(f.start_timeout_secs),
             stop_grace: Duration::from_secs(f.stop_grace_secs),
             env: f
@@ -184,11 +214,7 @@ impl Config {
     /// A short hash of what the server was started with: its command, options and settings. A client that names one
     /// refuses a broker started with others.
     pub fn settings_hash(&self) -> String {
-        let all = json!([self.command, self.initialization_options, self.settings]);
-        Sha256::digest(all.to_string().as_bytes())[..6]
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect()
+        self.hash.clone()
     }
 
     /// `workspace/configuration`'s answer for one `section` (`a.b` is `settings["a"]["b"]`; none is the whole).
@@ -202,6 +228,14 @@ impl Config {
                 .unwrap_or(Value::Null),
         }
     }
+}
+
+fn hash_of(command: &[String], options: &Value, settings: &Value) -> String {
+    let all = json!([command, options, settings]);
+    Sha256::digest(all.to_string().as_bytes())[..6]
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 fn as_json(v: Option<toml::Value>) -> Result<Value> {

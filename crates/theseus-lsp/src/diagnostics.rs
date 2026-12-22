@@ -147,6 +147,8 @@ pub struct FileDiagnostics {
     pub freshness: Freshness,
     /// How long the call took, the sync and the wait included.
     pub waited: Duration,
+    /// What the caller took out of `items`, in a line of its own; none from here.
+    pub aside: Option<String>,
 }
 
 impl FileDiagnostics {
@@ -264,6 +266,7 @@ impl Client {
             items,
             freshness,
             waited: start.elapsed(),
+            aside: None,
         })
     }
 

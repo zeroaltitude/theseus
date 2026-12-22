@@ -261,6 +261,7 @@ impl Tool for Nav {
                     super::code_read::definitions(&board, &at, &a.symbol, &locs, &ctx).await
                 }
                 Kind::References => {
+                    board.uses_opened(&at, &reader, &a.symbol).await;
                     let locs = board
                         .call(
                             &at.live,
@@ -281,7 +282,7 @@ impl Tool for Nav {
                 Kind::Hover => board
                     .call(&at.live, "textDocument/hover", c.hover(&at.ask, pos))
                     .await?
-                    .map(|h| super::code_read::hover_capped(h.text()))
+                    .map(|h| super::code_read::hover_capped(at.view.said(h.text())))
                     .filter(|t| !t.trim().is_empty())
                     .unwrap_or_else(|| format!("{server} says nothing of `{}` there.", a.symbol)),
             };
@@ -626,13 +627,16 @@ impl Tool for Diagnostics {
             let mut out = Vec::new();
             let (mut total, mut shown) = (0usize, 0usize);
             for (live, ask, path) in &files {
-                let d = board
+                let mut d = board
                     .call(
                         live,
                         "textDocument/diagnostic",
                         live.client.diagnostics(ask, board.request_timeout()),
                     )
                     .await?;
+                // Another checkout's file is the one asked about, and none beside it.
+                let view = asks.first().map_or(&super::mirror::View::Own, |a| &a.view);
+                board.parted(live, view, ask, &mut d).await;
                 total += d.items.len();
                 let fresh = match d.freshness {
                     theseus_lsp::Freshness::Stale => {
@@ -642,6 +646,7 @@ impl Tool for Diagnostics {
                 };
                 if d.items.is_empty() {
                     out.push(format!("{}: no diagnostics{fresh}", path.display()));
+                    out.extend(d.aside.iter().map(|a| format!("  {a}")));
                     continue;
                 }
                 out.push(format!("{} ({}){fresh}:", path.display(), d.items.len()));
@@ -667,6 +672,7 @@ impl Tool for Diagnostics {
                         item.message
                     ));
                 }
+                out.extend(d.aside.iter().map(|a| format!("  {a}")));
             }
             if total > shown {
                 out.push(format!(

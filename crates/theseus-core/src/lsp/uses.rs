@@ -1,0 +1,167 @@
+//! What a Python or TypeScript server is asked besides the question itself, so that its answer is right (issue 154).
+//!
+//! - **TypeScript's server knows the uses in the projects it has open, and no others** (measured, TypeScript 7.1): a
+//!   function's references leave out a package beside it, and every file that is in no `tsconfig.json` (most tests), until
+//!   one of its files is open, and it does not say so. So before a question about uses, the checkout's files that hold the
+//!   name as a word are opened ([`Board::uses_opened`]): one of each project first, then the rest, within [`MOST`].
+//! - **An error for want of a package** is taken out of a file's list and said in one line ([`Board::parted`], `lang`).
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use serde_json::{json, Value};
+use theseus_lsp::FileDiagnostics;
+
+use super::lang::{apart, in_roots, missing, own_roots, wants_a_project, Lang, Sees};
+use super::mirror::View;
+use super::readable::Readable;
+use super::{Asked, Board, Live};
+
+/// The most files opened for one question: under the client's own bound of open documents, so none is closed for another.
+const MOST: usize = 48;
+
+impl Board {
+    /// Have `at`'s server open the files of its checkout that may use `name`, when it answers only for what is open.
+    /// Best effort: a file that does not open is left to the answer's text mentions.
+    pub(super) async fn uses_opened(&self, at: &Asked, reader: &Readable, name: &str) {
+        if Lang::of(&at.live.entry) != Lang::TypeScript {
+            return;
+        }
+        let (root, exts, r, n) = (
+            at.view.root(&at.live).to_path_buf(),
+            at.live.entry.extensions.clone(),
+            reader.clone(),
+            name.to_string(),
+        );
+        let found = tokio::task::spawn_blocking(move || {
+            let mut files: Vec<PathBuf> = super::refs_group::lexical(&root, &exts, &r, &n)
+                .0
+                .into_iter()
+                .map(|(p, ..)| p)
+                .collect();
+            files.dedup();
+            by_project(&root, files)
+        })
+        .await
+        .unwrap_or_default();
+        for p in found.into_iter().take(MOST) {
+            if let Some(p) = at.view.theirs(&p).await {
+                let _ = at.live.client.open(&p).await;
+            }
+        }
+    }
+
+    /// `d`, the diagnostics of `ask` (as `live` knows the file), as they are told: its words in `view`'s paths, and what
+    /// it says only for want of a package or a project taken out and said in a line ([`FileDiagnostics::aside`]).
+    pub(super) async fn parted(
+        &self,
+        live: &Arc<Live>,
+        view: &View,
+        ask: &Path,
+        d: &mut FileDiagnostics,
+    ) {
+        for i in &mut d.items {
+            i.message = view.said(std::mem::take(&mut i.message));
+        }
+        let lang = Lang::of(&live.entry);
+        if !matches!(lang, Lang::Python | Lang::TypeScript) || d.items.is_empty() {
+            return;
+        }
+        let packages = live.client.broker().and_then(|b| b.packages);
+        let mut sees = Sees::of(packages.as_ref(), view.mirrored());
+        if lang == Lang::TypeScript && wants_a_project(&d.items) && no_project(live, ask).await {
+            sees = Sees::Loose;
+        }
+        if sees == Sees::All {
+            return;
+        }
+        let modules: Vec<String> = d
+            .items
+            .iter()
+            .filter_map(|i| missing(lang, i))
+            .map(String::from)
+            .collect();
+        let mut own = Vec::new();
+        if lang == Lang::Python && !modules.is_empty() {
+            let roots = own_roots(packages.as_ref(), live.root(), view.root(live));
+            own = tokio::task::spawn_blocking(move || {
+                modules
+                    .into_iter()
+                    .filter(|m| in_roots(&roots, m))
+                    .collect()
+            })
+            .await
+            .unwrap_or_default();
+        }
+        let is_own = |m: &str| own.iter().any(|o| o == m);
+        let a = apart(lang, std::mem::take(&mut d.items), &sees, &is_own);
+        d.aside = a.line(&sees).map(|l| view.said(l));
+        d.items = a.kept;
+    }
+}
+
+/// Whether TypeScript's server has `ask` in no `tsconfig.json`'s project, as it says itself.
+async fn no_project(live: &Arc<Live>, ask: &Path) -> bool {
+    let Ok(uri) = live.client.uri(ask) else {
+        return false;
+    };
+    let params = json!({ "textDocument": { "uri": uri } });
+    let within = std::time::Duration::from_secs(2);
+    let got = live
+        .client
+        .request_within("custom/projectInfo", params, within)
+        .await;
+    got.is_ok_and(|v| v.get("configFilePath").and_then(Value::as_str) == Some(""))
+}
+
+/// `files` (of the checkout at `root`), one of each project first: each named by the nearest folder above the file with a
+/// `tsconfig.json`.
+fn by_project(root: &Path, files: Vec<PathBuf>) -> Vec<PathBuf> {
+    let mut known: BTreeMap<PathBuf, bool> = BTreeMap::new();
+    let mut seen = std::collections::BTreeSet::new();
+    let (mut first, mut rest) = (Vec::new(), Vec::new());
+    for f in files {
+        let project = f
+            .ancestors()
+            .skip(1)
+            .take_while(|d| d.starts_with(root))
+            .find(|d| {
+                *known
+                    .entry(d.to_path_buf())
+                    .or_insert_with(|| d.join("tsconfig.json").is_file())
+            })
+            .map(Path::to_path_buf);
+        match seen.insert(project) {
+            true => first.push(f),
+            false => rest.push(f),
+        }
+    }
+    first.append(&mut rest);
+    first
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn one_file_of_each_project_comes_first() {
+        let t = tempfile::tempdir().unwrap();
+        let w = t.path();
+        for p in ["a", "b"] {
+            std::fs::create_dir_all(w.join(p).join("src")).unwrap();
+            std::fs::write(w.join(p).join("tsconfig.json"), "{}").unwrap();
+        }
+        let files = ["a/src/1.ts", "a/src/2.ts", "b/src/3.ts", "x/4.ts", "x/5.ts"];
+        let got = by_project(w, files.iter().map(|f| w.join(f)).collect());
+        let got: Vec<String> = got
+            .iter()
+            .map(|p| p.strip_prefix(w).unwrap().display().to_string())
+            .collect();
+        assert_eq!(
+            got,
+            ["a/src/1.ts", "b/src/3.ts", "x/4.ts", "a/src/2.ts", "x/5.ts"]
+        );
+    }
+}

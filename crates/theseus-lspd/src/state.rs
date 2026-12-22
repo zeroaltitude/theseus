@@ -10,18 +10,24 @@
 //!   it says of an old text can arrive after a new client opened the file. So the versions the server sees of a file
 //!   only ever grow, across clients, and are turned back into the client's own on the way out; a list for a version
 //!   this client never sent reaches it with no version, before it opens the file.
+//! - **A server behind a view** (`view`, issue 154) is spoken to in the view's paths and heard in the root's: what is
+//!   here is in the root's, and only what goes to the server is turned. A document its client opens where the root has no
+//!   file, or says is gone, is a file there, or none, in the view, said to the server as a change on disk.
 
 use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use serde_json::{json, Value};
-use theseus_lsp::broker::{self, Attach, Hello};
+use theseus_lsp::broker::{self, Attach, Hello, Packages};
 use theseus_lsp::jsonrpc::{self, code, Incoming};
 use theseus_protocol::now_unix_ms;
 use tokio::sync::mpsc;
 
 use crate::config::{Config, Ready};
+use crate::view::{Changes, View};
+use crate::watch::{written, Folders};
 
 /// LSP's "server not initialized".
 const NOT_INITIALIZED: i64 = -32002;
@@ -103,6 +109,12 @@ pub enum After {
 
 pub struct State {
     cfg: Config,
+    /// What the server reads in place of the root.
+    view: Option<View>,
+    /// Where the project's installed packages are, as [`Hello`] says it.
+    packages: Option<Packages>,
+    /// The folders the watch has seen.
+    folders: Folders,
     pid: Option<u32>,
     server: Out,
     client: Option<Client>,
@@ -146,6 +158,9 @@ impl State {
         let now = now_unix_ms();
         Self {
             cfg,
+            view: None,
+            packages: None,
+            folders: Folders::default(),
             pid,
             server,
             client: None,
@@ -167,8 +182,51 @@ impl State {
         }
     }
 
+    /// With what its server reads, and what was found of its project's packages.
+    pub fn seated(mut self, view: Option<View>, packages: Option<Packages>) -> Self {
+        self.view = view;
+        self.packages = packages;
+        self
+    }
+
+    /// The folders the watch has seen, which it keeps here.
+    pub fn folders(&self) -> Folders {
+        self.folders.clone()
+    }
+
+    /// The checkout a view is of: what the watch then watches.
+    pub fn viewed(&self) -> Option<PathBuf> {
+        self.view.as_ref().map(|v| v.top().to_path_buf())
+    }
+
     fn tell(&self, v: Value) {
         self.server.send(&v);
+    }
+
+    /// `v`, whose paths are the root's, as the server knows them.
+    fn theirs(&self, mut v: Value) -> Value {
+        if let Some(view) = &self.view {
+            view.names().theirs(&mut v);
+        }
+        v
+    }
+
+    /// Changes on disk, as the server knows the paths, for the files it is told of (`watch`), and every folder but for a
+    /// server that is told of nothing else (`watch_offered`: the hub's rust-analyzer, which would look into one).
+    fn tell_changes(&self, changes: &Changes) {
+        let folders = !self.cfg.watch_offered;
+        let wanted = |p: &Path, kind: u8| match p.extension().and_then(|e| e.to_str()) {
+            Some(e) if self.cfg.watch.iter().any(|w| w == e) => true,
+            None if kind == 3 => folders,
+            _ => folders && p.is_dir(),
+        };
+        let list = written(changes.iter().filter(|(p, k)| wanted(p, *k)));
+        if !list.is_empty() {
+            self.tell(jsonrpc::notification(
+                "workspace/didChangeWatchedFiles",
+                json!({ "changes": list }),
+            ));
+        }
     }
 
     /// The server reads nothing: more than [`SERVER_BACKLOG`] waits for it.
@@ -200,7 +258,7 @@ impl State {
                 "processId": std::process::id(),
                 "clientInfo": { "name": "theseus-lspd", "version": env!("CARGO_PKG_VERSION") },
                 "rootUri": folder["uri"],
-                "rootPath": self.cfg.root,
+                "rootPath": self.seat(),
                 "workspaceFolders": [folder],
                 "capabilities": can,
                 "initializationOptions": self.cfg.initialization_options,
@@ -223,18 +281,57 @@ impl State {
         self.tell(jsonrpc::notification("exit", Value::Null));
     }
 
-    /// Files changed on disk under the root (`workspace/didChangeWatchedFiles`'s changes).
-    pub fn files_changed(&self, changes: &[Value]) {
-        if !changes.is_empty() {
-            self.tell(jsonrpc::notification(
-                "workspace/didChangeWatchedFiles",
-                json!({ "changes": changes }),
-            ));
+    /// Files and folders changed on disk under the root, or under a view's whole checkout.
+    pub fn files_changed(&mut self, changes: &Changes) {
+        match &mut self.view {
+            Some(v) => {
+                let said = v.changed(changes.iter().map(|(p, _)| p.as_path()));
+                self.tell_changes(&said);
+            }
+            None => self.tell_changes(changes),
+        }
+    }
+
+    /// The client's own word of changed files, which comes before the watch's: with each new folder one is in, said
+    /// first (`watch`: ty looks in no folder it was not told of).
+    fn client_changed(&mut self, params: &Value) {
+        let mut changes = Changes::new();
+        let known = self.folders.clone();
+        let mut known = known
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        for c in params["changes"].as_array().into_iter().flatten() {
+            let Some(p) = theseus_lsp::uri::to_path(text(c, "/uri")) else {
+                continue;
+            };
+            let mut new: Vec<&Path> = p
+                .ancestors()
+                .skip(1)
+                .take_while(|d| d.starts_with(&self.cfg.root))
+                .filter(|d| !known.is_empty() && !known.contains(*d) && d.is_dir())
+                .collect();
+            new.reverse();
+            for d in new {
+                changes.push((d.to_path_buf(), 1));
+                known.insert(d.to_path_buf());
+            }
+            let kind = c.get("type").and_then(Value::as_u64).unwrap_or(2);
+            changes.push((p, u8::try_from(kind).unwrap_or(2)));
+        }
+        drop(known);
+        self.files_changed(&changes);
+    }
+
+    /// The root as the server knows it.
+    fn seat(&self) -> PathBuf {
+        match &self.view {
+            Some(v) => v.of(&self.cfg.root),
+            None => self.cfg.root.clone(),
         }
     }
 
     fn folder(&self) -> Value {
-        let root = &self.cfg.root;
+        let root = &self.seat();
         let name = root
             .file_name()
             .map_or_else(|| "root".into(), |n| n.to_string_lossy().into_owned());
@@ -290,6 +387,8 @@ impl State {
             expects_status: self.cfg.ready == Ready::Status,
             check_token: self.cfg.check_token.clone(),
             health,
+            view: self.view.is_some(),
+            packages: self.packages.clone(),
         }
     }
 
@@ -436,7 +535,7 @@ impl State {
                 let mine = self.id();
                 self.waiting.insert(mine, Waiting { conn, id });
                 self.requests += 1;
-                self.tell(jsonrpc::request(mine, method, params));
+                self.tell(jsonrpc::request(mine, method, self.theirs(params)));
                 return;
             }
         };
@@ -463,7 +562,20 @@ impl State {
                 }
                 return After::Keep;
             }
+            "workspace/didChangeWatchedFiles" if !self.cfg.watch.is_empty() => {
+                self.client_changed(&params);
+                return After::Keep;
+            }
+            broker::GONE => {
+                let gone = params.get("gone") == Some(&json!(true));
+                if let Some(v) = &mut self.view {
+                    let said = v.gone(text(&params, "/uri"), gone);
+                    self.tell_changes(&said);
+                }
+                return After::Keep;
+            }
             "textDocument/didOpen" | "textDocument/didChange" => {
+                self.placed(&params);
                 self.versioned(&mut params);
                 if self
                     .client
@@ -481,11 +593,36 @@ impl State {
                 if let Some(c) = &mut self.client {
                     c.docs.remove(&uri);
                 }
+                self.closed(&uri);
+                return After::Keep;
             }
             _ => {}
         }
-        self.tell(jsonrpc::notification(method, params));
+        self.tell(jsonrpc::notification(method, self.theirs(params)));
         After::Keep
+    }
+
+    /// A document the client opens or changes where the view has no file: one is made, and said, before the document is.
+    fn placed(&mut self, params: &Value) {
+        let Some(v) = &mut self.view else { return };
+        let now = match text(params, "/textDocument/text") {
+            "" => text(params, "/contentChanges/0/text"),
+            t => t,
+        };
+        let said = v.opened(text(params, "/textDocument/uri"), now);
+        self.tell_changes(&said);
+    }
+
+    /// `didClose` of `uri`, then a file that was in the view for that document alone taken out of it.
+    fn closed(&mut self, uri: &str) {
+        self.tell(jsonrpc::notification(
+            "textDocument/didClose",
+            self.theirs(json!({ "textDocument": { "uri": uri } })),
+        ));
+        if let Some(v) = &mut self.view {
+            let said = v.closed(uri);
+            self.tell_changes(&said);
+        }
     }
 
     /// A document's version as the server is told it: past every version it was told of that file before.
@@ -547,10 +684,11 @@ impl State {
         let mut open: Vec<String> = c.docs.into_keys().collect();
         open.sort_unstable();
         for uri in open {
-            self.tell(jsonrpc::notification(
-                "textDocument/didClose",
-                json!({ "textDocument": { "uri": uri } }),
-            ));
+            self.closed(&uri);
+        }
+        if let Some(v) = &mut self.view {
+            let said = v.reset();
+            self.tell_changes(&said);
         }
     }
 
@@ -670,6 +808,7 @@ impl State {
                     .into_iter()
                     .flatten()
                     .map(|i| self.cfg.section(i.get("section").and_then(Value::as_str)))
+                    .map(|v| self.theirs(v))
                     .collect())
             }
             "client/registerCapability" => {
