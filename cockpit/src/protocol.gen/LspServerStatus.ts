@@ -20,7 +20,9 @@ address: string,
  * `not asked` (nothing needed it yet), `loading` (reached, still loading
  * its project), `ready`, `dropped` (its connection ended; the next call
  * connects once more), or `absent` (it could not be reached, and is not
- * asked again until the daemon restarts).
+ * asked again until the daemon restarts). A hub's workspace may also be
+ * `refused` (the hub does not serve it; kept until the daemon restarts)
+ * or `failed` (its server did not start; asked again later), with `why`.
  */
 state: string, pid?: number, 
 /**

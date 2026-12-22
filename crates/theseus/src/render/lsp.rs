@@ -31,6 +31,13 @@ pub fn lsp_line(servers: &[LspServerStatus]) -> String {
                     clock(s.since_ms)
                 ),
                 "not asked" => "not asked yet".into(),
+                // A hub's workspace (issue 145): the hub's own reason, never "start its service".
+                "refused" => format!("refused: {}", s.why.as_deref().unwrap_or("by the hub")),
+                "failed" => format!(
+                    "failed at {}: {}",
+                    clock(s.since_ms),
+                    s.why.as_deref().unwrap_or("its server did not start")
+                ),
                 "loading" => format!("still loading, up since {}", clock(s.since_ms)),
                 "dropped" => "its connection ended; the next call connects once more".into(),
                 state => format!("{state}, up since {}", clock(s.since_ms)),
@@ -107,5 +114,42 @@ mod tests {
             line.contains("the next call connects once more, /run/c.sock)"),
             "{line}"
         );
+    }
+
+    /// A hub's workspace that the hub refused, or whose server did not start (issue 145): its own reason, and nothing
+    /// of starting a service or restarting Theseus.
+    #[test]
+    fn a_hubs_refused_and_failed_workspaces_say_why() {
+        let hubbed = |state: &str, why: &str| LspServerStatus {
+            server: "hub:rust:/p/x".into(),
+            root: "/p/x".into(),
+            address: "/run/hub.sock".into(),
+            state: state.into(),
+            since_ms: 1_796_000_000_000,
+            why: Some(why.into()),
+            ..Default::default()
+        };
+        let line = lsp_line(&[
+            hubbed(
+                "refused",
+                "not a folder this hub serves (it serves what is under /p)",
+            ),
+            hubbed(
+                "failed",
+                "the server for rust on /p/x did not start: it exited with status 3",
+            ),
+        ]);
+        assert!(
+            line.contains("(refused: not a folder this hub serves (it serves what is under /p))"),
+            "{line}"
+        );
+        assert!(
+            line.contains("(failed at ")
+                && line.contains(": the server for rust on /p/x did not start: it exited"),
+            "{line}"
+        );
+        for not in ["start its service", "restart Theseus", "not asked yet"] {
+            assert!(!line.contains(not), "{not}: {line}");
+        }
     }
 }

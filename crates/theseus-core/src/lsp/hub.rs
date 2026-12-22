@@ -11,11 +11,32 @@
 //! - **A refusal is kept**, as an absence is (`conn`): "not a folder this hub serves" is said once, and every later call
 //!   about that root gets the same line until Theseus restarts. A broker the hub stopped for idling is asked for again
 //!   at the next call, which the hub starts again.
+//! - **A broker that did not start is that workspace's failure, not the hub's** (issue 145): the hub says so at once,
+//!   with how it ended ([`HubNo::Failed`]); the call gets those words, health shows the workspace `failed` and the hub
+//!   reachable, and the workspace is asked for again [`FAILED_AGAIN`] later. Only a hub that cannot be reached is absent.
+//!   One that is slow to answer (another broker's start) is asked again at the next call.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use super::{lock, Board, Entry, Serves};
+
+/// How long a workspace whose broker did not start is not asked for again.
+pub(super) const FAILED_AGAIN: Duration = Duration::from_secs(120);
+
+/// Why the hub gave no broker's socket.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum HubNo {
+    /// The hub cannot be reached: kept until a restart, and the hub itself shown absent.
+    Absent(String),
+    /// It did not answer within its bound: asked again at the next call.
+    Slow(String),
+    /// It refused the workspace: kept until a restart.
+    Refused(String),
+    /// The broker it started did not come up: its words, which say how it ended.
+    Failed(String),
+}
 
 /// The languages the hub may be asked for, by the extensions that name them.
 const LANGUAGES: [(&str, &[&str]); 3] = [
@@ -113,13 +134,16 @@ impl Board {
         entry.hub.as_ref().map(|_| entry.address.clone())
     }
 
-    /// What the hub last answered: reached (when), or not there (when, and why).
-    pub(super) fn hub_said(&self, got: &Result<PathBuf, String>) {
+    /// What the hub last answered: reached (when), or not there (when, and why). A broker's failure or a refusal is an
+    /// answer, so the hub was reached; a slow answer says nothing new of it.
+    pub(super) fn hub_said(&self, got: &Result<PathBuf, HubNo>) {
         let now = theseus_protocol::now_unix_ms();
-        *lock(&self.hub_seen) = Some(match got {
-            Err(why) if why.contains("is not there") => (now, Some(why.clone())),
+        let seen = match got {
+            Err(HubNo::Absent(why)) => (now, Some(why.clone())),
+            Err(HubNo::Slow(_)) => return,
             _ => (now, None),
-        });
+        };
+        *lock(&self.hub_seen) = Some(seen);
     }
 
     /// Health's line for the hub itself.
@@ -157,8 +181,8 @@ impl Board {
 }
 
 /// The broker's socket for `entry` (a hub's), as the hub at `hub` answers: started if it was not running. `Err` is
-/// the line a call gets: the hub's refusal, or a hub that is not there.
-pub(super) async fn ask(hub: &Path, entry: &Entry) -> Result<PathBuf, String> {
+/// why not, in the words a call gets.
+pub(super) async fn ask(hub: &Path, entry: &Entry) -> Result<PathBuf, HubNo> {
     let language = entry.hub.clone().unwrap_or_default();
     let params = serde_json::json!(theseus_lsp::broker::HubAsk {
         language,
@@ -171,13 +195,29 @@ pub(super) async fn ask(hub: &Path, entry: &Entry) -> Result<PathBuf, String> {
         theseus_lsp::broker::HUB_WITHIN,
     )
     .await
-    .map_err(|e| format!("the hub at {} is not there ({e})", hub.display()))?;
+    .map_err(|e| match e.starts_with("no answer within") {
+        true => HubNo::Slow(format!("the hub at {} {e}", hub.display())),
+        false => HubNo::Absent(format!("the hub at {} is not there ({e})", hub.display())),
+    })?;
     match got {
         Ok(v) => serde_json::from_value::<theseus_lsp::broker::Served>(v)
             .map(|s| s.socket)
-            .map_err(|e| format!("the hub answered what is no socket: {e}")),
-        Err((_, why)) => Err(format!("the hub refused it: {why}")),
+            .map_err(|e| HubNo::Absent(format!("the hub answered what is no socket: {e}"))),
+        Err((theseus_lsp::broker::HUB_FAILED, why)) => Err(HubNo::Failed(why)),
+        Err((_, why)) => Err(HubNo::Refused(why)),
     }
+}
+
+/// The hub's reason for `root`, without the root it starts with (health names the root already): "not a folder this
+/// hub serves (…)" for "/p/x is not a folder this hub serves (…)".
+pub(super) fn short(root: &Path, why: &str) -> String {
+    let canon = theseus_tools::paths::canonical_best_effort(root);
+    for r in [root, canon.as_path()] {
+        if let Some(rest) = why.strip_prefix(&format!("{} ", r.display())) {
+            return rest.strip_prefix("is ").unwrap_or(rest).to_string();
+        }
+    }
+    why.to_string()
 }
 
 #[cfg(test)]
@@ -229,5 +269,26 @@ mod tests {
             Some("typescript")
         );
         assert_eq!(language(Path::new("a.go")), None);
+    }
+
+    /// Health names the root once: the hub's reason is shown without it (issue 145).
+    #[test]
+    fn a_refusals_reason_is_shown_without_its_root() {
+        let root = Path::new("/nowhere/x/itoa-1.0");
+        assert_eq!(
+            short(
+                root,
+                "/nowhere/x/itoa-1.0 is not a folder this hub serves (it serves what is under /p)"
+            ),
+            "not a folder this hub serves (it serves what is under /p)"
+        );
+        assert_eq!(
+            short(root, "/nowhere/x/itoa-1.0 has /nowhere/x/itoa-1.0/rust-analyzer.toml, which can name programs"),
+            "has /nowhere/x/itoa-1.0/rust-analyzer.toml, which can name programs"
+        );
+        assert_eq!(
+            short(root, "the hub has no server for go"),
+            "the hub has no server for go"
+        );
     }
 }

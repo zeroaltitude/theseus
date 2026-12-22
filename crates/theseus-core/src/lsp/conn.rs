@@ -69,6 +69,35 @@ enum State {
     Up(Arc<Live>),
     /// It could not be reached: when, and the line every call gets.
     Absent(u64, String),
+    /// A hub's server the hub refused (issue 145): when, the line every call gets, and the hub's reason for health. Kept
+    /// until the daemon restarts.
+    Refused(u64, String, String),
+    /// A hub's server that did not start, or a hub that did not answer in time (issue 145): when, the line, the reason
+    /// for health, and from when it is asked for again.
+    Failed {
+        at: u64,
+        line: String,
+        why: String,
+        again_at: u64,
+    },
+}
+
+/// Why an attempt failed, as it is kept.
+enum Fail {
+    /// Not there: kept until a restart.
+    Absent(String),
+    /// A hub's refusal: kept until a restart.
+    Refused(String),
+    /// A hub's broker that did not start, or a slow hub: asked again after the bound.
+    Failed(String, Duration),
+}
+
+impl Fail {
+    fn words(&self) -> &str {
+        match self {
+            Self::Absent(w) | Self::Refused(w) | Self::Failed(w, _) => w,
+        }
+    }
 }
 
 /// One entry and its connection.
@@ -116,6 +145,18 @@ impl Server {
             },
             State::Absent(at, why) => LspServerStatus {
                 state: "absent".into(),
+                since_ms: *at,
+                why: Some(why.clone()),
+                ..base
+            },
+            State::Refused(at, _, why) => LspServerStatus {
+                state: "refused".into(),
+                since_ms: *at,
+                why: Some(why.clone()),
+                ..base
+            },
+            State::Failed { at, why, .. } => LspServerStatus {
+                state: "failed".into(),
                 since_ms: *at,
                 why: Some(why.clone()),
                 ..base
@@ -174,7 +215,11 @@ impl Board {
         let one = s.trying.clone().lock_owned().await;
         let again = match &*lock(&s.state) {
             State::NotAsked => false,
-            State::Absent(_, line) => return Err(line.clone()),
+            State::Absent(_, line) | State::Refused(_, line, _) => return Err(line.clone()),
+            State::Failed { line, again_at, .. } if now_unix_ms() < *again_at => {
+                return Err(line.clone())
+            }
+            State::Failed { .. } => false,
             State::Up(l) if l.client.closed().is_none() => return Ok(l.clone()),
             State::Up(_) => true,
         };
@@ -221,6 +266,7 @@ impl Board {
                     edit_blocks: Default::default(),
                     lost: Default::default(),
                     gate: Default::default(),
+                    fresh: std::sync::atomic::AtomicBool::new(true),
                 });
                 *lock(&s.state) = State::Up(live.clone());
                 self.record(&LspConnected {
@@ -235,22 +281,39 @@ impl Board {
                 tokio::spawn(drain(events));
                 Ok(live)
             }
-            Err(why) => {
-                let line = absent(entry, &why);
+            Err(fail) => {
                 self.record(&LspFailed {
                     server: &entry.name,
                     root: &root,
                     address: &entry.address,
                     pid: None,
-                    why: &why,
+                    why: fail.words(),
                 });
-                // A hub that was slow to answer (another server's start) is asked again at the next call, not taken
-                // for absent until a restart (review r1, S4).
-                let slow = entry.hub.is_some() && why.contains("no answer within");
-                *lock(&s.state) = match slow {
-                    true => State::NotAsked,
-                    false => State::Absent(now_unix_ms(), line.clone()),
+                let now = now_unix_ms();
+                // A hub's refusal is kept; its broker's failure, or a hub slow to answer (another server's start, review
+                // r1, S4), is asked again later, and shown failed meanwhile, never "not asked" (issue 145).
+                let (state, line) = match fail {
+                    Fail::Absent(why) => {
+                        let line = absent(entry, &why);
+                        (State::Absent(now, line.clone()), line)
+                    }
+                    Fail::Refused(why) => {
+                        let line = absent(entry, &format!("the hub refused it: {why}"));
+                        let short = super::hub::short(&entry.root, &why);
+                        (State::Refused(now, line.clone(), short), line)
+                    }
+                    Fail::Failed(why, after) => {
+                        let line = failed(entry, &why, after);
+                        let state = State::Failed {
+                            at: now,
+                            line: line.clone(),
+                            why,
+                            again_at: now + after.as_millis() as u64,
+                        };
+                        (state, line)
+                    }
                 };
+                *lock(&s.state) = state;
                 Err(line)
             }
         }
@@ -261,7 +324,8 @@ impl Board {
         entry: &Entry,
         root: &Path,
         again: bool,
-    ) -> Result<(Client, Events, Hello), String> {
+    ) -> Result<(Client, Events, Hello), Fail> {
+        use super::hub::HubNo;
         let dial = lock(&self.dial).clone();
         // A hub's server: the hub says where its broker is, starting it if it is not running (issue 144).
         let address = match &Board::hub_of(entry) {
@@ -269,13 +333,32 @@ impl Board {
             Some(hub) => {
                 let got = super::hub::ask(hub, entry).await;
                 self.hub_said(&got);
-                got?
+                got.map_err(|no| match no {
+                    HubNo::Absent(w) => Fail::Absent(w),
+                    HubNo::Refused(w) => Fail::Refused(w),
+                    HubNo::Slow(w) => Fail::Failed(w, Duration::ZERO),
+                    HubNo::Failed(w) => Fail::Failed(w, super::hub::FAILED_AGAIN),
+                })?
             }
         };
+        self.dialed(entry, root, again, dial, &address)
+            .await
+            .map_err(Fail::Absent)
+    }
+
+    /// The connection to the broker at `address`, with the tries a restart or a busy broker allows.
+    async fn dialed(
+        &self,
+        entry: &Entry,
+        root: &Path,
+        again: bool,
+        dial: Arc<dyn Dial>,
+        address: &Path,
+    ) -> Result<(Client, Events, Hello), String> {
         let start = tokio::time::Instant::now();
         loop {
             let waited = start.elapsed();
-            let ends = match dial.dial(&address).await {
+            let ends = match dial.dial(address).await {
                 Ok(e) => e,
                 // The service that was there is starting again.
                 Err(_) if again && waited < BACK_WITHIN => {
@@ -327,6 +410,22 @@ impl Board {
             l.client.notify("exit", serde_json::Value::Null);
         }
     }
+}
+
+/// The line every call of a hub's server that did not start gets until it is asked for again (issue 145).
+fn failed(e: &Entry, why: &str, after: Duration) -> String {
+    let again = match after.as_secs() {
+        0 => "at the next call".to_string(),
+        s => format!(
+            "at a call {} or more from now",
+            crate::narrative::count(s.div_ceil(60), "minute", "minutes")
+        ),
+    };
+    format!(
+        "no language server for {}: {why}. Theseus asks the hub for it again {again}; until then use fs_read and \
+         fs_grep.",
+        e.root.display()
+    )
 }
 
 /// The one line every call of a server that is not there gets.
