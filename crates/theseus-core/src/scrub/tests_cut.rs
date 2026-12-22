@@ -334,6 +334,10 @@ fn a_greps_rows_are_the_files_masked_lines_in_every_form_of_a_value() {
         format!("needle\n{}\n{}\nneedle", &b64[..40], &b64[40..]),
         format!("needle {percent} \"{once}\" \"{twice}\""),
         format!("needle {head}\\\n{}{tail}\nneedle", " ".repeat(70_000)),
+        // Folded line breaks one after another, each of which decodes to nothing: raw, in a JSON string, and before the row.
+        format!("needle {head}{}{tail}\nend", "\\\n".repeat(70_000)),
+        format!("needle {head}\\\n{}{tail} end", "\\\\\\n".repeat(70_000)),
+        format!("start {head}{}{tail} needle", "\\\n   ".repeat(40_000)),
     ];
     let filler = "an ordinary line of the log\n".repeat(80_000);
     assert!(filler.len() > 2 << 20);
@@ -352,8 +356,18 @@ fn a_greps_rows_are_the_files_masked_lines_in_every_form_of_a_value() {
                 )
                 .unwrap();
             let first = before.lines().count() + 1;
-            for (i, line) in masked.text().lines().enumerate() {
+            // The rows a search shows: a match, and four lines on each side of it.
+            let lines: Vec<&str> = masked.text().lines().collect();
+            let hits: Vec<bool> = body.lines().map(|l| l.contains("needle")).collect();
+            let near = |i: usize| {
+                let to = (i + 5).min(hits.len());
+                hits[i.saturating_sub(4).min(to)..to].contains(&true)
+            };
+            for (i, line) in lines.iter().enumerate() {
                 let n = first + i;
+                if !near(i) {
+                    continue;
+                }
                 let row = r
                     .text
                     .lines()

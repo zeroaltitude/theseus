@@ -245,6 +245,16 @@ impl Cuts {
             .map_or(0, |n| n * 8 + 64)
     }
 
+    /// Whether `text`, `shown` bytes of a row and the text on one side of them, holds more than any value this knows can
+    /// take there ([`theseus_tools::Cut::enough`]). A value is found verbatim, in base64 or percent-encoded in the text
+    /// or in what its escapes decode to, twice at most (`escaped.rs`), and each of those is within [`Self::reach`] bytes
+    /// of the text it is found in. So the side is enough when it is in each of those texts: an escape that decodes to
+    /// little, or a folded line break that decodes to nothing, counts for what it decodes to, however many there are.
+    /// What is shown is counted at its raw length, which it never decodes to more than.
+    pub fn enough(&self, text: &str, shown: usize) -> bool {
+        super::escaped::least_decoded(text) >= shown.saturating_add(self.reach())
+    }
+
     /// `text`'s first `max` characters, ending where [`Cuts::before`] says,
     /// and whether anything was cut.
     pub fn head<'t>(&self, text: &'t str, max: usize) -> (&'t str, bool) {
@@ -299,6 +309,10 @@ impl theseus_tools::Cut for Cuts {
 
     fn reach(&self) -> usize {
         Cuts::reach(self)
+    }
+
+    fn enough(&self, text: &str, shown: usize) -> bool {
+        Cuts::enough(self, text, shown)
     }
 }
 

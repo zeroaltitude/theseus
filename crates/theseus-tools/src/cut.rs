@@ -37,6 +37,14 @@ pub trait Cut: Send + Sync {
     /// holds the whole text masks all of it. 0 when it knows none, and nothing
     /// is masked.
     fn reach(&self) -> usize;
+
+    /// Whether `text`, `shown` bytes a reader shows and all of the text on one side of them that it holds, is enough: no
+    /// value the runtime knows, in any form it is found in, can reach from what is shown past the text's other end.
+    /// What [`Cut::reach`] cannot say of an escape of an escape or a folded one, for a reader that holds part of a text
+    /// and may read on until this says yes. The two are given in one piece, since an escape may lie across their border.
+    fn enough(&self, text: &str, shown: usize) -> bool {
+        text.len() >= shown.saturating_add(self.reach())
+    }
 }
 
 /// What [`Cut::mask`] made of a text: the text with each known value's parts

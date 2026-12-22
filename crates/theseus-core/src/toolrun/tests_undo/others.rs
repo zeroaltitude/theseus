@@ -173,8 +173,8 @@ async fn a_job_the_other_session_left_running_holds_the_call() {
 }
 
 /// A stop that could not verify the job's end settles its call, so the session looks at rest with the process perhaps
-/// still there (review r2): held, for the session's own job and for one of a task of it that ended; and let go once the
-/// stop is verified, so an old stop holds nothing for good.
+/// still there (review r2): held, however much the session has done since (review r3); and let go once the stop is
+/// verified, so an old stop holds nothing for good.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_stop_that_was_never_verified_holds_the_call_until_it_is() {
     use theseus_kernel::{Verdict, VerifiedBy};
@@ -188,12 +188,18 @@ async fn a_stop_that_was_never_verified_holds_the_call_until_it_is() {
             resource: None,
             policy_context: json!({}),
         };
-        let once = theseus_kernel::RetryClass::SafeToRepeat;
-        let a = k.plan_action(&turn, &job, once, None, 0).unwrap();
+        let once = || theseus_kernel::RetryClass::SafeToRepeat;
+        let a = k.plan_action(&turn, &job, once(), None, 0).unwrap();
         k.authorize(&a.correlation_id, &job, None).unwrap();
         k.dispatch(&a.correlation_id, None).unwrap();
-        let end = TurnEnd::Wait { wake: Wake::Input };
-        k.end_turn(turn, end).unwrap();
+        // More calls than a page of records, each settled.
+        for _ in 0..90 {
+            let b = k.plan_action(&turn, &job, once(), None, 0).unwrap();
+            k.authorize(&b.correlation_id, &job, None).unwrap();
+            k.dispatch(&b.correlation_id, None).unwrap();
+            let how = Verdict::verified_as(VerifiedBy::Pidns, Some(1));
+            k.cancel_verified(&b.correlation_id, Some(&how)).unwrap();
+        }
         // The stop reached it before its process was known, then found out, or never did.
         k.cancel_unsupported(&a.correlation_id, "its pid was not known")
             .unwrap();
@@ -201,7 +207,13 @@ async fn a_stop_that_was_never_verified_holds_the_call_until_it_is() {
             let how = Verdict::verified_as(VerifiedBy::Pidns, Some(1));
             k.cancel_corrected(&a.correlation_id, &how).unwrap();
         }
+        // The turn reads its calls' ends, as every turn does, and parks: nothing of its state says more.
+        k.take_results(&turn).unwrap();
+        let end = TurnEnd::Wait { wake: Wake::Input };
+        k.end_turn(turn, end).unwrap();
         let e = k.execution(&a.execution_id).unwrap().unwrap();
+        assert_eq!(e.state, theseus_kernel::ExecState::Waiting);
+        assert!(matches!(e.wake, Some(Wake::Input)), "{:?}", e.wake);
         assert!(e.outstanding.is_empty(), "settled either way");
         let sid = r.session();
         r.turn(&sid).await;

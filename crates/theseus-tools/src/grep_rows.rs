@@ -6,10 +6,10 @@
 //! spans lines is never whole in the rows and the exit mask, which reads them, cannot find it (`rows.rs`, issue 77);
 //! and a long line's cut can fall through a value. So when the call's cut knows values, a row's text is not what the
 //! search held: the file is read again, masked, and the row is taken from the masked text. A file up to [`WINDOW`] is
-//! masked whole. Of a larger one, the text around the row, with a margin on each side that no form of a value the
-//! scrubber reads is longer than ([`margin`]); rows near each other share a window. There is no way around it: a row
-//! whose margin cannot be had within [`WIDEST`], whose text cannot be read again, or is not what the search found, is
-//! withheld and says so.
+//! masked whole. Of a larger one, the text around the row, read on on each side until the call's cut says that no value
+//! it knows can reach past it ([`Cut::enough`]); rows near each other share a window. There is no way around it: a row
+//! that would need more than [`WIDEST`], whose text cannot be read again, or is not what the search found, is withheld
+//! and says so.
 
 use std::fs::File;
 use std::io::{Read, Seek as _, SeekFrom};
@@ -26,20 +26,12 @@ const LEAD: usize = 400;
 /// A file up to this is masked whole; in a larger one, rows further apart than this start another window, which has
 /// margins of its own.
 const WINDOW: u64 = 2 * 1024 * 1024;
-/// The most a window grows to for its margins.
+/// The most a window holds, its margins included.
 const WIDEST: u64 = 4 * WINDOW;
-/// What a row says in place of text that could not be masked: the file changed while it was searched, or it has no text
-/// but blanks around the row for further than a window reaches.
+/// What a row says in place of text that could not be masked: the file changed while it was searched, or a value could
+/// reach the row from further than a window holds.
 const WITHHELD: &str =
     "[not shown: its text could not be checked for known values; fs_read of this line shows it]";
-
-/// The bytes that are not blank a window has on each side of what its rows show, unless the file ends there: more than
-/// the longest form of a value the scrubber reads. `reach` is eight times the longest value and a little; an escape of
-/// an escape takes 36 bytes a character at most, and a folded one a backslash more, which five reaches cover. Blanks
-/// are not counted: a folded escape skips any run of them after its line break (`scrub/escaped.rs`).
-fn margin(reach: usize) -> usize {
-    (reach * 5).max(MARGIN_MIN)
-}
 
 /// One line a search shows, or the part of a long one around its match.
 #[derive(Clone, Debug)]
@@ -131,7 +123,7 @@ fn edge(bytes: &[u8], mut i: usize) -> usize {
 pub(crate) fn printed(path: &Path, rows: &[Row], cut: &dyn Cut) -> Vec<String> {
     let texts = match cut.reach() {
         0 => rows.iter().map(|r| (r.text.clone(), false)).collect(),
-        reach => masked(path, rows, cut, margin(reach)),
+        _ => masked(path, rows, cut),
     };
     let shown = path.display().to_string();
     let mut out = Vec::with_capacity(rows.len());
@@ -157,7 +149,7 @@ fn dots(more: bool) -> &'static str {
 }
 
 /// Each row's text out of the file's masked text, and whether a stand-in's length cut it.
-fn masked(path: &Path, rows: &[Row], cut: &dyn Cut, margin: usize) -> Vec<(String, bool)> {
+fn masked(path: &Path, rows: &[Row], cut: &dyn Cut) -> Vec<(String, bool)> {
     let mut out = Vec::with_capacity(rows.len());
     let mut text = Text::open(path);
     let mut left = rows;
@@ -170,7 +162,7 @@ fn masked(path: &Path, rows: &[Row], cut: &dyn Cut, margin: usize) -> Vec<(Strin
         let end = these.iter().map(Row::end).max().unwrap_or(first.at);
         let window = text
             .as_mut()
-            .and_then(|t| t.around(first.at, end, margin).ok().flatten());
+            .and_then(|t| t.around(first.at, end, cut).ok().flatten());
         match window {
             Some((lo, w)) => out.extend(out_of(&w, lo, these, cut)),
             None => out.extend(these.iter().map(|_| (WITHHELD.to_string(), false))),
@@ -278,16 +270,20 @@ impl Text {
         })
     }
 
-    /// The text from `from` to `to` with `margin` bytes that are not blank on each side, or the text's end there, and
-    /// where it starts; the whole of a small file. None when that is more than [`WIDEST`].
+    /// The text from `from` to `to` with enough on each side of it for `cut`, or to the text's end there, and where it
+    /// starts; the whole of a small file. None when that is more than [`WIDEST`].
     fn around(
         &mut self,
         from: u64,
         to: u64,
-        margin: usize,
+        cut: &dyn Cut,
     ) -> std::io::Result<Option<(u64, Vec<u8>)>> {
-        let mut pad = 2 * margin as u64;
+        let widest = WIDEST.saturating_sub(to - from) / 2;
+        let mut pad = cut.reach().max(MARGIN_MIN) as u64;
         loop {
+            if self.size > WINDOW && pad > widest {
+                return Ok(None);
+            }
             let (lo, hi) = match self.size <= WINDOW {
                 true => (0, WIDEST),
                 false => (from.saturating_sub(pad), to + pad),
@@ -295,14 +291,16 @@ impl Text {
             let w = self.range(lo, hi)?;
             let ended = (w.len() as u64) < hi - lo;
             let within = |p: u64| usize::try_from(p - lo).unwrap_or(usize::MAX).min(w.len());
-            let full = |b: &[u8]| b.iter().filter(|b| !b.is_ascii_whitespace()).count() >= margin;
-            if (lo == 0 || full(&w[..within(from)])) && (ended || full(&w[within(to)..])) {
+            let (from_at, to_at) = (within(from), within(to));
+            let enough =
+                |b: &[u8]| cut.enough(&String::from_utf8_lossy(b), to_at.saturating_sub(from_at));
+            if (lo == 0 || enough(&w[..to_at])) && (ended || enough(&w[from_at..])) {
                 return Ok(Some((lo, w)));
             }
-            if hi - lo >= WIDEST {
+            if self.size <= WINDOW || pad == widest {
                 return Ok(None);
             }
-            pad *= 2;
+            pad = (pad * 2).min(widest);
         }
     }
 

@@ -111,6 +111,31 @@ fn levels(text: &str) -> Vec<(String, Vec<Escape>)> {
     levels
 }
 
+/// The length of the shortest of `text` and what it decodes to, once and twice: `text` a stretch of a longer one that
+/// begins and ends anywhere in it. A stretch that begins inside a run of backslashes reads the escape after them wrong,
+/// and right from there on, so each text is counted (and decoded on) from past its first run and the escape it may
+/// start, which is a surrogate pair's 12 bytes at most.
+pub(super) fn least_decoded(text: &str) -> usize {
+    fn past_the_first(t: &str) -> &str {
+        let rest = t.trim_start_matches('\\');
+        if rest.len() == t.len() {
+            return t;
+        }
+        rest.char_indices().nth(12).map_or("", |(i, _)| &rest[i..])
+    }
+    let mut text = past_the_first(text).to_string();
+    let mut least = text.len();
+    for _ in 0..LEVELS {
+        if !text.contains('\\') {
+            break;
+        }
+        let decoded = decode(&text).0;
+        text = past_the_first(&decoded).to_string();
+        least = least.min(text.len());
+    }
+    least
+}
+
 /// A range of the last level's text, as a range of the text.
 fn back(levels: &[(String, Vec<Escape>)], a: usize, b: usize) -> (usize, usize) {
     levels

@@ -325,6 +325,10 @@ impl crate::Cut for Spread {
     fn reach(&self) -> usize {
         self.0.len() * 8 + 64
     }
+    fn enough(&self, text: &str, shown: usize) -> bool {
+        let solid = text.bytes().filter(|b| !b.is_ascii_whitespace()).count();
+        solid >= shown + self.reach()
+    }
 }
 
 /// No part of a value the vault gave is in a row: one that spans lines, which a row's number splits past the exit mask's

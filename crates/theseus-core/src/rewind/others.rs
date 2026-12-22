@@ -21,9 +21,7 @@
 
 use std::path::Path;
 
-use anyhow::Context as _;
-use theseus_kernel::{Action, CancelState, ExecState, Execution, Kernel, Spool, Wake};
-use theseus_store::pages::action_execution;
+use theseus_kernel::{terms, ActionState, CancelState, ExecState, Execution, Kernel, Spool, Wake};
 use theseus_store::{kinds, Page, Store as _};
 
 use super::{exactly_left, keeps, PreImage, MAX_KEPT};
@@ -188,23 +186,21 @@ fn at_work(
         return Some(TASK);
     }
     let family: Vec<&Execution> = std::iter::once(&e).chain(&tasks).collect();
-    match left_running(store, kernel, spool, &family) {
+    match left_running(kernel, spool, &family) {
         Ok(left) => left.then_some(JOB),
         Err(_) => Some(UNREAD),
     }
 }
-
-/// The newest actions of one execution read for a stop that was never verified.
-const STOPS_LOOKED_AT: usize = 256;
 
 /// Whether an execution of `family` left work running that its state does not show, for it waits on input, or has ended,
 /// like one at rest:
 ///
 /// - a call not settled: a stop may keep a session's background jobs (`keep_jobs`);
 /// - a settled job whose wrapper process still lives: its command left something running, or the stop could not end it;
-/// - a call whose stop could not be verified, with no word of its end since, unless the machine started after it.
+/// - a call whose stop could not be verified, or whose outcome is not known, with no word of its end since, unless the
+///   machine started after it. Read by the calls' latest state, from the index of states, whatever the session has done
+///   since (review r3).
 fn left_running(
-    store: &Store,
     kernel: &Kernel,
     spool: Option<&Spool>,
     family: &[&Execution],
@@ -225,25 +221,20 @@ fn left_running(
         }
     }
     let booted = booted_ms();
-    for x in family {
-        let page = store.inner().page(&Page {
-            kind: kinds::ACTION,
-            tags: vec![action_execution(&x.id)],
-            limit: STOPS_LOOKED_AT,
-            ..Page::default()
-        })?;
-        let page = page.context("the index's shape is still built")?;
-        for r in &page.records {
-            let a: Action = r.decode()?;
-            let unverified = matches!(
-                a.cancel,
-                Some(CancelState::Unsupported | CancelState::OutcomeUncertain)
-            );
-            let since_boot = booted.is_none_or(|b| a.settled_at_ms.is_none_or(|at| at >= b));
-            let ours = a.tool != theseus_protocol::PROVIDER_TOOL && a.dispatched_at_ms.is_some();
-            if unverified && ours && a.completions_seen == 0 && since_boot {
-                return Ok(true);
-            }
+    let states = [ActionState::Cancelled, ActionState::OutcomeUnknown];
+    let ended_somehow = kernel.actions_by(&states.map(|x| terms::one(&terms::action_state(x))))?;
+    for a in ended_somehow.iter().filter(|a| of_family(&a.execution_id)) {
+        let unverified = matches!(
+            a.cancel,
+            Some(CancelState::Unsupported | CancelState::OutcomeUncertain)
+        );
+        let no_word =
+            a.state == ActionState::OutcomeUnknown || (unverified && a.completions_seen == 0);
+        let last = a.settled_at_ms.or(a.dispatched_at_ms);
+        let since_boot = booted.is_none_or(|b| last.is_none_or(|at| at >= b));
+        let ours = a.tool != theseus_protocol::PROVIDER_TOOL && a.dispatched_at_ms.is_some();
+        if no_word && ours && since_boot {
+            return Ok(true);
         }
     }
     Ok(false)
