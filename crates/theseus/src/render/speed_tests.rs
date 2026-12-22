@@ -51,3 +51,29 @@ fn a_short_reply_or_no_figures_say_no_rate() {
     };
     assert_eq!(status_line(&result(Some(short))), none);
 }
+
+/// Issue 147: beside the model, the status line names the thinking level the request that wrote the reply was sent
+/// with; the route's own effort is not said twice; a model with no such setting names none.
+#[test]
+fn the_status_line_names_the_thinking_level_beside_the_model() {
+    let mut r = result(None);
+    r.level = Some("effort high".into());
+    r.route = Some(theseus_protocol::route::TurnRoute {
+        effort_applied: Some("high".into()),
+        mode: Some("deep".into()),
+        reason: "verdict".into(),
+        ..Default::default()
+    });
+    let line = status_line(&r);
+    assert!(
+        line.contains("[gpt_oss → cerebras/gpt-oss-120b · effort high · "),
+        "{line}"
+    );
+    assert_eq!(line.matches("effort high").count(), 1, "{line}");
+    r.level = None;
+    let line = status_line(&r);
+    assert!(
+        line.contains("cerebras/gpt-oss-120b · deep (verdict) · effort high"),
+        "{line}"
+    );
+}

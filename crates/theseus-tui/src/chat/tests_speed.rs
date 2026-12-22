@@ -24,6 +24,8 @@ fn script() -> crate::tests::Script {
             turn_id: format!("turn_s{n}"),
             output: format!("Answer {n}."),
             model: "claude-sonnet-5-5".into(),
+            // The first turn's request was sent with a level, the second's with none (issue 147).
+            level: (n == 0).then(|| "effort high".to_string()),
             profile: "sonnet".into(),
             elapsed_ms: 1_200,
             first_token_ms: Some(190),
@@ -46,7 +48,7 @@ async fn a_long_turns_line_says_its_rate_and_a_short_ones_does_not() {
     r.ready().await;
     r.type_text("one").await;
     r.press(KeyCode::Enter).await;
-    r.shows("1.2 s · 1,899 tok/s · first token 190 ms · Sonnet 5.5")
+    r.shows("1.2 s · 1,899 tok/s · first token 190 ms · Sonnet 5.5 · effort high")
         .await;
     r.type_text("two").await;
     r.press(KeyCode::Enter).await;
