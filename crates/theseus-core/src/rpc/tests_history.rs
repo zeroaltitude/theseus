@@ -317,6 +317,73 @@ async fn a_pending_confirms_card_is_on_every_page() {
     );
 }
 
+/// **A list with a question waiting never reads the conversation whole** (issue 150): `session.list`, `task.list`,
+/// `confirm.list`, a session's own questions and the board's read find the waiting call among the newest tool calls,
+/// and the card says all it said from the whole read: the gate's reason, and the model's own, which is on the message
+/// the call was made in and not on the call.
+#[tokio::test]
+async fn a_list_with_a_question_waiting_reads_the_call_and_not_the_conversation() {
+    let (core, _dir) = rig(vec![Scripted::tools(
+        "The harbour note needs its first line.",
+        &[("t1", "fs_write", json!({"path": "a.txt", "content": "a"}))],
+    )]);
+    let sid = open(&core);
+    write(&core, &sid, 300, 50);
+    let (live, _) = core.live_profile();
+    let target = core.runner.resolve_target(&live, None, None, None).unwrap();
+    let r = core
+        .runner
+        .run(TurnRequest {
+            prompt: None,
+            surface: None,
+            session: core.session(&sid).unwrap(),
+            input: Some("write a.txt".into()),
+            target,
+            sink: EventSink::new(core.bus.clone(), &sid, None),
+            author: "test".into(),
+            attachments: vec![],
+            arrived: None,
+            reply_to: None,
+            answer_at: None,
+        })
+        .await
+        .unwrap();
+    let corr = r.awaiting_confirm.expect("the write waits");
+    let pending = core.kernel.pending_confirms().unwrap();
+    assert_eq!(pending.len(), 1);
+    // The question as the whole read shows it: what each list must still say.
+    let rec = core.session(&sid).unwrap();
+    let nodes = core.store.session_nodes(&sid).unwrap();
+    let want = core.confirm_request(&pending[0], &rec, &nodes).unwrap();
+    assert!(!want.reason.is_empty(), "the gate's reason");
+    assert_eq!(
+        want.plain.as_ref().unwrap().why,
+        "The harbour note needs its first line."
+    );
+    let want = serde_json::to_value(want).unwrap();
+    let brief = core.pending_by_execution(&pending, Some((&sid, &nodes)));
+    let brief = serde_json::to_value(brief).unwrap();
+
+    let whole = core.store.transcript_reads();
+    let listed = core.confirms_listed(true).unwrap();
+    assert_eq!(serde_json::to_value(&listed).unwrap(), json!([want]));
+    assert_eq!(core.confirm_list().unwrap()[0].correlation_id, corr);
+    let own = core.pending_confirms(&sid).unwrap();
+    assert_eq!(serde_json::to_value(&own).unwrap(), json!([want]));
+    // `session.list`, `task.list` and the push board ask in brief.
+    let read = core.pending_by_execution(&pending, None);
+    assert_eq!(serde_json::to_value(read).unwrap(), brief);
+    let sessions = core.session_list().unwrap();
+    assert!(sessions.iter().any(|s| s.session_id == sid));
+    core.task_list(theseus_protocol::TaskListParams::default())
+        .unwrap();
+    assert_eq!(
+        core.store.transcript_reads(),
+        whole,
+        "no list read the conversation whole"
+    );
+}
+
 #[tokio::test]
 async fn history_reports_a_held_turn_and_its_release() {
     let core = test_core("ok");

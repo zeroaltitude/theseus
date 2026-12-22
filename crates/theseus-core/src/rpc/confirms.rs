@@ -21,6 +21,21 @@ use theseus_store::Store as _;
 /// `action.declined` row and its resolution name it.
 pub(crate) const EXPIRY: &str = "expiry";
 
+/// Whether a question is a tool call's, with a `ToolCall` node that holds its input and the gate's record. The rest
+/// are asked by the daemon itself and carry all they show: a budget's, an extension's, a promotion's, a change of
+/// settings, an install and a publish.
+pub(super) fn has_call(a: &Action) -> bool {
+    ![
+        BUDGET_TOOL,
+        crate::extend::ACK,
+        super::packs::PROMOTE,
+        crate::config_change::ACK,
+        crate::rsi::join::root_install::ACK,
+        crate::rsi::join::publish::ACK,
+    ]
+    .contains(&a.tool.as_str())
+}
+
 /// The resolution an expiry writes, before its reason (`Kernel::
 /// decline_action`'s `declined by <who>: <reason>`).
 const EXPIRED: &str = "declined by expiry: ";
@@ -224,12 +239,7 @@ impl Core {
         if q.tool == BUDGET_TOOL {
             return Ok(self.budget_confirm(q, &rec));
         }
-        if q.tool == crate::extend::ACK
-            || q.tool == super::packs::PROMOTE
-            || q.tool == crate::config_change::ACK
-            || q.tool == crate::rsi::join::root_install::ACK
-            || q.tool == crate::rsi::join::publish::ACK
-        {
+        if !has_call(q) {
             return Ok(self.confirm_request(q, &rec, &[]));
         }
         let Some(id) = node_id else {
@@ -250,12 +260,17 @@ impl Core {
         let Some(rec) = self.store.get_session::<SessionRecord>(session_id)? else {
             return Ok(vec![]);
         };
-        let nodes = self.store.session_nodes(session_id)?;
-        Ok(self.confirms_of(&self.kernel.pending_confirms()?, &rec, &nodes))
+        let pending = self.kernel.pending_confirms()?;
+        let nodes = self.asking_nodes(
+            session_id,
+            pending.iter().filter(|a| a.session_id == session_id),
+        )?;
+        Ok(self.confirms_of(&pending, &rec, &nodes))
     }
 
     /// The questions in `pending` (`Kernel::pending_confirms`) that one
-    /// session asks. `nodes` is its transcript.
+    /// session asks. `nodes` holds their calls and those calls' messages
+    /// (`asking_nodes`).
     pub(super) fn confirms_of(
         &self,
         pending: &[Action],
@@ -272,7 +287,9 @@ impl Core {
     /// Each execution's questions in brief (theseus-in3), from `pending`
     /// (`Kernel::pending_confirms`, a budget question first). A tool call's
     /// reason and floor are the gate's, on its node, so each session with one
-    /// waiting has its transcript read once; `known` is one already read.
+    /// waiting has those calls read once, from its newest tool calls and never
+    /// the whole conversation (`card_nodes`, issue 150); `known` is a read
+    /// already made.
     pub(crate) fn pending_by_execution(
         &self,
         pending: &[Action],
@@ -289,7 +306,8 @@ impl Core {
                 }
                 (false, _) => {
                     let nodes = read.entry(a.session_id.clone()).or_insert_with(|| {
-                        self.store.session_nodes(&a.session_id).unwrap_or_default()
+                        let asks = pending.iter().filter(|x| x.session_id == a.session_id);
+                        self.card_nodes(&a.session_id, asks).unwrap_or_default()
                     });
                     call_of(nodes, &a.correlation_id)
                 }
@@ -304,7 +322,8 @@ impl Core {
     /// Everything waiting for the operator (`confirm.list`, what `theseus
     /// confirm` with no id lists): every session's open questions, from
     /// their plan on, the most recently active session first. One scan of the open
-    /// actions; a transcript is read only for a session with a tool call waiting.
+    /// actions; a session with a tool call waiting has that call and its message
+    /// read (`asking_nodes`), never its whole conversation (issue 150).
     pub fn confirm_list(&self) -> Result<Vec<ConfirmRequest>> {
         self.confirms_listed(false)
     }
@@ -332,18 +351,7 @@ impl Core {
             if asks.is_empty() {
                 continue;
             }
-            let nodes = if asks.iter().any(|a| {
-                a.tool != BUDGET_TOOL
-                    && a.tool != crate::extend::ACK
-                    && a.tool != super::packs::PROMOTE
-                    && a.tool != crate::config_change::ACK
-                    && a.tool != crate::rsi::join::root_install::ACK
-                    && a.tool != crate::rsi::join::publish::ACK
-            }) {
-                self.store.session_nodes(&rec.session_id)?
-            } else {
-                vec![]
-            };
+            let nodes = self.asking_nodes(&rec.session_id, asks.iter().copied())?;
             out.extend(asks.into_iter().filter_map(|a| {
                 let mut req = self.confirm_request(a, &rec, &nodes)?;
                 if !first_notice && super::question_waits::held_past_life(a) {

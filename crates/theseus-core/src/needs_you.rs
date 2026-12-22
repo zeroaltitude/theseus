@@ -162,7 +162,7 @@ impl Core {
             .store
             .get_session::<crate::session::SessionRecord>(&a.session_id)
             .ok()??;
-        let nodes = self.store.session_nodes(&a.session_id).ok()?;
+        let nodes = self.asking_nodes(&a.session_id, [a]).ok()?;
         let req = self.confirm_request(a, &rec, &nodes)?;
         let asked = crate::ask::input_of(a).map(|i| i.question);
         Some(words::words(asked, &req, &self.asker_name(&req)).1.what)

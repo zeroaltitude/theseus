@@ -261,23 +261,15 @@ impl Core {
     /// history with a question waiting still costs about its answer (the
     /// call that waits is among the newest). The whole session while the
     /// index's shape is built.
-    pub(super) fn card_nodes(
+    pub(super) fn card_nodes<'a>(
         &self,
         session: &str,
-        asks: &[Action],
+        asks: impl IntoIterator<Item = &'a Action>,
     ) -> anyhow::Result<Vec<(u64, Node)>> {
-        // A budget's, an extension's, and a promotion's questions have no
-        // call node.
-        let own = [
-            theseus_kernel::BUDGET_TOOL,
-            crate::extend::ACK,
-            super::packs::PROMOTE,
-            crate::config_change::ACK,
-            crate::rsi::join::root_install::ACK,
-        ];
+        // A question the daemon asks itself has no call node.
         let mut wanted: std::collections::BTreeSet<&str> = asks
-            .iter()
-            .filter(|a| !own.contains(&a.tool.as_str()))
+            .into_iter()
+            .filter(|a| super::confirms::has_call(a))
             .map(|a| a.correlation_id.as_str())
             .collect();
         let mut found: Vec<(u64, Node)> = Vec::new();
@@ -312,5 +304,30 @@ impl Core {
         }
         found.sort_by_key(|(p, _)| *p);
         Ok(found)
+    }
+
+    /// [`Self::card_nodes`], and the message each call was made in, whose words are the model's reason on the card
+    /// (`Core::plain_of`): what a question is shown from (`confirm_request`), read by the messages' ids and never the
+    /// whole conversation (issue 150: every list asked while a question waited read all of it, about 50 MiB for a
+    /// conversation of 350 turns).
+    pub(crate) fn asking_nodes<'a>(
+        &self,
+        session: &str,
+        asks: impl IntoIterator<Item = &'a Action>,
+    ) -> anyhow::Result<Vec<(u64, Node)>> {
+        let mut nodes = self.card_nodes(session, asks)?;
+        let messages: std::collections::BTreeSet<String> = nodes
+            .iter()
+            .filter_map(|(_, n)| match &n.body {
+                crate::node::Body::ToolCall { assistant_node, .. } => Some(assistant_node.clone()),
+                _ => None,
+            })
+            .filter(|id| !nodes.iter().any(|(_, n)| n.id == *id))
+            .collect();
+        for id in messages {
+            nodes.extend(self.store.get_node(&id)?);
+        }
+        nodes.sort_by_key(|(p, _)| *p);
+        Ok(nodes)
     }
 }
