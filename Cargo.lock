@@ -7019,6 +7019,7 @@ version = "1.0.6"
 dependencies = [
  "anyhow",
  "diffy",
+ "encoding_rs_io",
  "gix",
  "globset",
  "grep-matcher",

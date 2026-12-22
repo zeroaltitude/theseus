@@ -584,7 +584,7 @@ fn a_globs_result_says_its_scope_and_the_oldest_it_left_out() {
         format!(
             "[3 of 5 files matching *.txt under {base}, newest first; the 2 oldest not shown: a \
              narrower pattern or path returns them; hidden files and .gitignore'd paths are not \
-             searched]"
+             searched: all=true searches them]"
         )
     );
     assert_eq!(

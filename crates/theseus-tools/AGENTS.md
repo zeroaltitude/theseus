@@ -54,8 +54,8 @@ Key modules: `fs.rs`, `fs_stat.rs`, `git.rs`, `git_status.rs`, `git_show.rs`, `t
   only to its first NUL byte, a link not followed, a path that could not be read, and lines searched in pieces
   (`grep_files::Missed`, for `fs.grep`, `fs.glob` and `fs.list`).
 - **A search's rows are masked before they are cut or numbered** (`grep_rows.rs`), as `fs.read`'s are: a value that spans
-  lines is masked in its whole file (up to 2 MiB a file, 16 MiB a search), and a long line's cut falls beside a value,
-  never through it.
+  lines, or that a long line's cut would fall through, is masked in a window of the file read again around the row, with
+  no way around it: a row that cannot be is withheld.
 - **The file tools' walk and line endings.** `fs.glob`, `fs.grep` and `fs.list` share one `all` flag and one walk
   (`walk_builder`): "ignored" is `.gitignore`, `.ignore`, parents and `.git/info/exclude`, the global gitignore is
   never read, hidden files are skipped, and `.git` is never walked, with or without `all`. `fs.edit` matches a quote

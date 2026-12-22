@@ -32,9 +32,11 @@ it appears. They know nothing else. A secret that is not on the board is text to
 The owner was told this and chose it. A search that looks in such a place says so in its notice.
 
 **A row never splits a value past the mask.** `fs.grep` puts a number before each line, so a value that spans lines was
-not whole in its rows, and the exit mask, which reads the rows, could not find it. The rows are now taken from the file's
-masked text, as `fs.read`'s are (issue 77), for a file up to 2 MiB and 16 MiB over a search. In a larger file a value that
-spans lines is still split by the rows. A long line's cut falls beside a value, never through it, in a file of any size.
+not whole in its rows, and the exit mask, which reads the rows, could not find it. Now, while the vault has given any
+value, a row's text is read from the file again with a margin of at least 64 KiB on each side, that text is masked whole,
+and the row is taken from it (`grep_rows.rs`), in a file of any size. A long line's cut falls beside a value, never
+through it. A row that cannot be read again as the search found it is withheld and says so. What the margin cannot hold
+is a value whose form in the text is longer than it, as for `fs.read`.
 
 ## 3. Nothing is left out unsaid
 

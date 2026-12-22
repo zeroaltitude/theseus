@@ -51,7 +51,7 @@ pub(crate) enum Left {
 pub(crate) struct AtWork {
     pub session: String,
     pub path: String,
-    /// What it has: `a turn running`, `a task running`, or that its state could not be read.
+    /// What it has: `a turn running`, `a task running`, `a job running`, or that its state could not be read.
     pub has: &'static str,
 }
 
@@ -131,11 +131,12 @@ fn last_edit(store: &Store, path: &Path) -> Option<PreImage> {
 }
 
 /// What `session` has running, if anything: a turn (held, queued, or waiting for a call's result, an approval, the budget
-/// or a retry), or a task of its own or below it that has not ended. A session that is itself a task is at work until
-/// it ends. A record that cannot be read counts as at work.
+/// or a retry), a task of its own or below it that has not ended, or a job either left running. A session that is itself
+/// a task is at work until it ends. A record that cannot be read counts as at work.
 fn at_work(store: &Store, kernel: &Kernel, session: &str) -> Option<&'static str> {
     const TURN: &str = "a turn running";
     const TASK: &str = "a task running";
+    const JOB: &str = "a job running";
     const UNREAD: &str = "a state that could not be read";
     let Ok(Some(rec)) = store.get_session::<SessionRecord>(session) else {
         return Some(UNREAD);
@@ -171,10 +172,19 @@ fn at_work(store: &Store, kernel: &Kernel, session: &str) -> Option<&'static str
     if turn || kernel.is_held(id) {
         return Some(TURN);
     }
-    match kernel.task_tree(id) {
-        Ok(tasks) => tasks.iter().any(|t| !t.state.is_terminal()).then_some(TASK),
-        Err(_) => Some(UNREAD),
+    let Ok(tasks) = kernel.task_tree(id) else {
+        return Some(UNREAD);
+    };
+    if tasks.iter().any(|t| !t.state.is_terminal()) {
+        return Some(TASK);
     }
+    // Work it left running: a stop may keep a session's background jobs (`keep_jobs`), and it then waits on input like
+    // one at rest; a call whose cancel is not yet verified is the same. Its own, and those of the tasks below it.
+    let working = std::iter::once(&e).chain(&tasks);
+    working
+        .into_iter()
+        .any(|x| !x.outstanding.is_empty())
+        .then_some(JOB)
 }
 
 #[cfg(test)]

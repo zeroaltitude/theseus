@@ -140,6 +140,38 @@ async fn while_the_other_session_is_at_work_the_call_is_held_and_names_it() {
     );
 }
 
+/// A stop that keeps the session's background job (Esc's, `keep_jobs`) leaves it waiting on input like one at rest, with
+/// its job still running, perhaps on this very file (review r1): the call is held and the refusal says so.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_job_the_other_session_left_running_holds_the_call() {
+    let (r, other) = edited_by_its_session();
+    let turn = r.at_work(&other);
+    let id = turn.execution_id.clone();
+    let k = &r.core.kernel;
+    let job = theseus_kernel::gate::Proposal {
+        tool: "proc.run".into(),
+        args: json!({"argv": ["sleep", "600"], "background": true}),
+        resource: None,
+        policy_context: json!({}),
+    };
+    let once = theseus_kernel::RetryClass::SafeToRepeat;
+    let a = k.plan_action(&turn, &job, once, None, 0).unwrap();
+    k.authorize(&a.correlation_id, &job, None).unwrap();
+    let corr = k.dispatch(&a.correlation_id, None).unwrap().correlation_id;
+    let end = TurnEnd::Wait { wake: Wake::Input };
+    k.end_turn(turn, end).unwrap();
+    let e = k.execution(&id).unwrap().unwrap();
+    assert!(matches!(e.wake, Some(Wake::Input)), "{:?}", e.wake);
+    assert_eq!(e.outstanding, [corr]);
+    let sid = r.session();
+    r.turn(&sid).await;
+    let said = r.floored(&sid, WAS, "a job it left runs on");
+    assert!(
+        said.contains(&other) && said.contains("it has a job running"),
+        "{said}"
+    );
+}
+
 /// A session whose state cannot be read counts as at work: nothing says it has finished.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_session_whose_state_cannot_be_read_counts_as_at_work() {

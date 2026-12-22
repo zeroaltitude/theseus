@@ -12,6 +12,7 @@ theseus-protocol.workspace = true
 theseus-files.workspace = true
 anyhow.workspace = true
 diffy = "0.5.2"
+encoding_rs_io = "0.1.8"
 gix = { version = "0.88.0", default-features = false, features = ["revision", "sha1"] }
 globset = "0.4.20"
 grep-matcher = "0.1.9"

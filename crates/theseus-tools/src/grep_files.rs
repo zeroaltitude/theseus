@@ -21,7 +21,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use crate::fs::open_regular;
 use crate::fs_walk::walker;
 use crate::grep_long;
-use crate::grep_rows::{margin, row, Row};
+use crate::grep_rows::{decoded, Lies, Row};
 use crate::Cores;
 
 /// The files `fs.grep` searches on its own thread before it borrows cores, so a search that stops early (200 matches in
@@ -143,8 +143,6 @@ pub(crate) struct Search {
     /// Whether the rows are shown; `files` and `count` need only how many lines matched.
     pub content: bool,
     pub context: usize,
-    /// How far a value the runtime knows reaches (`Cut::reach`): what a long line's piece keeps beside its match.
-    pub reach: usize,
 }
 
 impl Search {
@@ -187,13 +185,18 @@ impl Search {
         let mut got = InFile::default();
         let mut before: VecDeque<Row> = VecDeque::new();
         let mut after = 0usize;
-        let read = grep_long::lines(file, &self.matcher, LINE_BYTES, |l| {
+        let read = grep_long::lines(decoded(file), &self.matcher, LINE_BYTES, |l| {
             let hit = l.at.is_some() && got.hits < cap;
             if l.at.is_some() && !hit {
                 return false;
             }
             if self.content && (hit || context > 0) {
-                let r = self.row(l.n, l.bytes, l.at, l.cut);
+                let lies = Lies {
+                    n: l.n,
+                    at: l.from,
+                    more: l.cut,
+                };
+                let r = row(lies, l.bytes, l.at);
                 if hit {
                     got.rows.extend(before.drain(..));
                     got.rows.push(r);
@@ -220,19 +223,23 @@ impl Search {
             Err(_) => Found::Unread,
         }
     }
+}
 
-    fn row(&self, n: u64, bytes: &[u8], at: Option<usize>, cut: (bool, bool)) -> Row {
-        let end = bytes
-            .iter()
-            .rposition(|b| !matches!(b, b'\n' | b'\r'))
-            .map_or(0, |i| i + 1);
-        row(
-            n,
-            &bytes[..end],
-            at.map(|a| a.min(end)),
-            margin(self.reach),
-            cut,
-        )
+/// The row of a line, its line break left out.
+fn row(lies: Lies, bytes: &[u8], at: Option<usize>) -> Row {
+    let end = bytes
+        .iter()
+        .rposition(|b| !matches!(b, b'\n' | b'\r'))
+        .map_or(0, |i| i + 1);
+    Row::of(lies, &bytes[..end], at.map(|a| a.min(end)))
+}
+
+/// Where a searcher's whole line lies.
+fn lies(n: Option<u64>, at: u64) -> Lies {
+    Lies {
+        n: n.unwrap_or(0),
+        at,
+        more: (false, false),
     }
 }
 
@@ -260,11 +267,10 @@ impl grep_searcher::Sink for Collect<'_> {
                     .flatten(),
                 false => None,
             };
-            let r = self.s.row(
-                m.line_number().unwrap_or(0),
+            let r = row(
+                lies(m.line_number(), m.absolute_byte_offset()),
                 m.bytes(),
                 Some(at.map_or(0, |m| m.start())),
-                (false, false),
             );
             self.got.rows.push(r);
         }
@@ -277,11 +283,10 @@ impl grep_searcher::Sink for Collect<'_> {
         c: &grep_searcher::SinkContext<'_>,
     ) -> Result<bool, Self::Error> {
         if self.s.content {
-            let r = self.s.row(
-                c.line_number().unwrap_or(0),
+            let r = row(
+                lies(c.line_number(), c.absolute_byte_offset()),
                 c.bytes(),
                 None,
-                (false, false),
             );
             self.got.rows.push(r);
         }
@@ -392,35 +397,38 @@ struct Ahead {
     /// Matching lines (files, outside content mode) in the chunks searched.
     found: AtomicUsize,
     stop: AtomicBool,
-    chunks: Mutex<Vec<Option<Vec<Found>>>>,
+    chunks: Mutex<Vec<Option<Vec<Option<Found>>>>>,
     filled: Condvar,
 }
 
 impl Ahead {
     fn work(&self) {
         let mut searcher = self.search.searcher();
-        let cap = if self.search.content {
-            self.max
-        } else {
-            usize::MAX
-        };
         while !self.stop.load(Ordering::Relaxed) {
             let c = self.next.fetch_add(1, Ordering::Relaxed);
             let Some(files) = self.files.chunks(CHUNK_FILES).nth(c) else {
                 break;
             };
-            let found: Vec<Found> = files
-                .iter()
-                .map(|f| self.search.search(&mut searcher, f, cap))
-                .collect();
-            let n: usize = found
-                .iter()
-                .map(|f| match (f, self.search.content) {
+            // Each file with what the chunk's own files before it left of the cap, and none past it: the merge stops
+            // inside the chunk there, and a chunk holds no more rows than the cap.
+            let (mut found, mut n) = (Vec::with_capacity(files.len()), 0usize);
+            for f in files {
+                if n >= self.max {
+                    found.push(None);
+                    continue;
+                }
+                let cap = match self.search.content {
+                    true => self.max - n,
+                    false => usize::MAX,
+                };
+                let r = self.search.search(&mut searcher, f, cap);
+                n += match (&r, self.search.content) {
                     (Found::Read(r), true) => r.hits,
                     (Found::Read(r), false) => usize::from(r.hits > 0),
                     (Found::Unread, _) => 0,
-                })
-                .sum();
+                };
+                found.push(Some(r));
+            }
             // The chunks handed out are a prefix of the window, so once they
             // hold the cap, the merge stops inside them.
             if self.found.fetch_add(n, Ordering::Relaxed) + n >= self.max {
@@ -468,7 +476,7 @@ fn search_ahead(
     let mut out = Vec::with_capacity(a.files.len());
     for (files, chunk) in a.files.chunks(CHUNK_FILES).zip(chunks.iter_mut()) {
         match chunk.take() {
-            Some(found) => out.extend(files.iter().cloned().zip(found.into_iter().map(Some))),
+            Some(found) => out.extend(files.iter().cloned().zip(found)),
             None => out.extend(files.iter().map(|f| (f.clone(), None))),
         }
     }

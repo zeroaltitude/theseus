@@ -1123,7 +1123,7 @@ impl Tool for Grep {
         "fs.grep"
     }
     fn description(&self) -> &'static str {
-        "Search file contents with a regular expression (Rust regex syntax), ripgrep-style: respects .gitignore and skips hidden files unless all is true (.git only as path itself), skips binary files. output_mode: content (path:line:text, default), files (paths only), or count."
+        "Search file contents with a regular expression (Rust regex syntax), ripgrep-style: respects .gitignore and skips hidden files unless all is true (.git is never searched), skips binary files. output_mode: content (path:line:text, default), files (paths only), or count."
     }
     fn input_schema(&self) -> Value {
         json!({
@@ -1201,7 +1201,6 @@ impl Tool for Grep {
             matcher,
             content: mode == "content",
             context: ctxl,
-            reach: ctx.cut.get().reach(),
         };
         // The files as the walk finds them, never the whole list (issue 150).
         let mut files = Files::under(&base, a.all, glob);
@@ -1215,8 +1214,6 @@ impl Tool for Grep {
         // What was not looked at whole: the walk's own misses, and the files'.
         let walked_past = files.missed();
         let mut missed = Missed::default();
-        // How much of the files shown may still be masked whole (`grep_rows::printed`).
-        let mut maskable = crate::grep_rows::MASKED_IN_ALL;
         // What was told of the last file with a match, which the count reads again.
         let mut told = InFile::default();
         let mut searched = 0usize;
@@ -1251,7 +1248,7 @@ impl Tool for Grep {
                 hits += r.hits;
                 (told.binary, told.pieces) = (r.binary, r.pieces);
                 if s.content && !shown.cut {
-                    let rows = crate::grep_rows::printed(&f, &r.rows, ctx.cut.get(), &mut maskable);
+                    let rows = crate::grep_rows::printed(&f, &r.rows, ctx.cut.get());
                     shown.take(&f.display().to_string(), rows, ctxl > 0);
                 }
                 files_hit.push((f, r.hits));

@@ -22,6 +22,8 @@ const BEHIND: usize = 4;
 /// whether there is more of the line on either side.
 pub(crate) struct Line<'a> {
     pub n: u64,
+    /// Where `bytes` starts in what was read.
+    pub from: u64,
     pub bytes: &'a [u8],
     pub at: Option<usize>,
     pub cut: (bool, bool),
@@ -41,6 +43,8 @@ struct Buffer<R> {
     buf: Vec<u8>,
     start: usize,
     end: usize,
+    /// How much was read before the buffer's first byte.
+    passed: u64,
     /// No more to read: the file's end, or a NUL byte.
     done: bool,
     binary: bool,
@@ -50,6 +54,7 @@ impl<R: Read> Buffer<R> {
     /// Read on until the buffer is full or there is no more.
     fn fill(&mut self) -> std::io::Result<()> {
         if self.start > 0 {
+            self.passed += self.start as u64;
             self.buf.copy_within(self.start..self.end, 0);
             self.end -= self.start;
             self.start = 0;
@@ -69,6 +74,11 @@ impl<R: Read> Buffer<R> {
             self.end += n;
         }
         Ok(())
+    }
+
+    /// Where the bytes held start in what was read.
+    fn at(&self) -> u64 {
+        self.passed + self.start as u64
     }
 
     fn held(&self) -> &[u8] {
@@ -94,6 +104,7 @@ pub(crate) fn lines<R: Read, M: Matcher>(
         buf: vec![0; size],
         start: 0,
         end: 0,
+        passed: 0,
         done: false,
         binary: false,
     };
@@ -126,6 +137,7 @@ pub(crate) fn lines<R: Read, M: Matcher>(
         let at = find(line, 0).map(|m| m.start());
         let go = each(Line {
             n,
+            from: b.at(),
             bytes: line,
             at,
             cut: (false, false),
@@ -162,6 +174,7 @@ fn pieces<R: Read>(
                 found = true;
                 go = each(Line {
                     n,
+                    from: b.at(),
                     bytes: piece,
                     at: sure.map(|m| m.start()),
                     cut: (!first, !last),

@@ -180,7 +180,12 @@ fn context_and_the_cap_hold_in_a_file_with_a_giant_line() {
         let short = |v: Vec<String>| -> Vec<String> {
             v.into_iter().filter(|l| !l.contains("-1-")).collect()
         };
-        assert_eq!(short(long), short(plain), "{input}");
+        let (long, plain) = (short(long), short(plain));
+        // A searcher that stops at its cap has already shown the lines before the match it stopped at.
+        match input.get("max_results") {
+            None => assert_eq!(long, plain, "{input}"),
+            Some(_) => assert_eq!((long.len(), &plain[..6]), (6, &long[..]), "{input}"),
+        }
     }
 }
 
@@ -342,6 +347,138 @@ fn a_row_never_holds_part_of_a_known_value() {
     }
 }
 
+/// The same where a file is too large to mask whole, and where the search itself held only part of the text (review r1):
+/// a value over three lines at the start, the middle and the end of a file past 2 MiB; one that runs on past the end of a
+/// long line's 4 MiB piece right after the match; and one beside a row cut out of a long line.
+#[test]
+fn a_large_file_and_a_pieces_edge_show_no_part_of_a_value() {
+    const VALUE: &str = "KEYPART-one\nKEYPART-two\nKEYPART-three";
+    let d = tempfile::tempdir().unwrap();
+    let ctx = |v: &'static str| ToolCtx {
+        cut: crate::Cutter::new(Arc::new(Knows(v))),
+        ..ToolCtx::for_tests(d.path())
+    };
+    let filler = "an ordinary line of the log\n".repeat(120_000);
+    assert!(filler.len() > 3 << 20);
+    let long = "w".repeat(200_000);
+    for text in [
+        format!("{VALUE}\n{filler}"),
+        format!("{filler}{VALUE}\n{filler}"),
+        format!("{filler}{VALUE}"),
+        format!("{VALUE}{long}\nplain\n"),
+        format!("{long}{VALUE}\nplain\n"),
+    ] {
+        fs::write(d.path().join("k.txt"), &text).unwrap();
+        for context in [0, 2] {
+            let input = json!({"pattern": "KEYPART", "context": context});
+            let r = Grep.run(&input, &ctx(VALUE)).unwrap();
+            assert_eq!(r.meta["matching_lines"], 3);
+            assert!(!r.text.contains("KEYPART-"), "{:.600}", r.text);
+            assert_eq!(r.text.matches("[redacted]").count(), 3, "{:.600}", r.text);
+        }
+    }
+
+    const LONG: &str = "LONGVALUE0123456789abcdefghijklmnopqrstuvwxyz";
+    for before in [16, 6, 30, 60, 3_000] {
+        let line = format!(
+            "{}needle{LONG}{}",
+            "x".repeat(LINE_BYTES - before),
+            "y".repeat(100)
+        );
+        fs::write(d.path().join("k.txt"), format!("{line}\nneedle after\n")).unwrap();
+        let r = Grep.run(&json!({"pattern": "needle"}), &ctx(LONG)).unwrap();
+        assert_eq!(r.meta["matching_lines"], 2, "{before}");
+        for part in ["LONG", "0123", "wxyz"] {
+            assert!(!r.text.contains(part), "{before} {part}");
+        }
+        assert!(
+            r.text.contains("needle[redacted]"),
+            "{before}: the row shows the stand-in"
+        );
+        assert!(r.text.contains("k.txt:2:needle after"), "{before}");
+    }
+}
+
+/// A file that begins with a byte-order mark, in UTF-8 or UTF-16, is searched and shown by its text, masked as any
+/// other, with a giant line in it too; and a file that is not text everywhere keeps its rows.
+#[test]
+fn a_marked_file_and_one_with_odd_bytes_show_their_text() {
+    let d = tempfile::tempdir().unwrap();
+    let known = ToolCtx {
+        cut: crate::Cutter::new(Arc::new(Knows("KEYPART-one\nKEYPART-two"))),
+        ..ToolCtx::for_tests(d.path())
+    };
+    let plain = ToolCtx::for_tests(d.path());
+    let text = "needle \u{e9}t\u{e9}\nKEYPART-one\nKEYPART-two\nneedle last\n";
+    let giant = format!("{}\n{text}", "z".repeat(LINE_BYTES + 7));
+    for (body, n) in [(text.to_string(), 0u64), (giant, 1)] {
+        let utf8 = [&[0xEF, 0xBB, 0xBF][..], body.as_bytes()].concat();
+        let utf16: Vec<u8> = [0xFF, 0xFE]
+            .into_iter()
+            .chain(body.encode_utf16().flat_map(u16::to_le_bytes))
+            .collect();
+        for bytes in [utf8, utf16] {
+            fs::write(d.path().join("m.txt"), bytes).unwrap();
+            for ctx in [&known, &plain] {
+                let r = Grep
+                    .run(&json!({"pattern": "needle|KEYPART"}), ctx)
+                    .unwrap();
+                assert!(
+                    r.text
+                        .contains(&format!("m.txt:{}:needle \u{e9}t\u{e9}\n", n + 1)),
+                    "{:.900}",
+                    r.text
+                );
+                assert!(
+                    r.text.contains(&format!("m.txt:{}:needle last\n", n + 4)),
+                    "{:.900}",
+                    r.text
+                );
+                assert_eq!(r.meta["matching_lines"], 4);
+            }
+            let r = Grep.run(&json!({"pattern": "KEYPART"}), &known).unwrap();
+            assert!(!r.text.contains("KEYPART-"), "{:.900}", r.text);
+        }
+    }
+    let odd = [
+        &b"needle \xff\xfe one\n\xc3"[..],
+        &b"needle two \xe2\x82\n"[..],
+    ]
+    .concat();
+    fs::write(d.path().join("m.txt"), odd).unwrap();
+    let (a, b) = (
+        Grep.run(&json!({"pattern": "needle"}), &known)
+            .unwrap()
+            .text,
+        Grep.run(&json!({"pattern": "needle"}), &plain)
+            .unwrap()
+            .text,
+    );
+    assert_eq!(a, b);
+    assert!(a.contains("m.txt:1:needle \u{fffd}\u{fffd} one"), "{a}");
+}
+
+/// A row whose text is no longer what the search found is withheld, never shown unmasked.
+#[test]
+fn a_row_that_cannot_be_read_again_is_withheld() {
+    use crate::grep_rows::{printed, Lies, Row};
+    let d = tempfile::tempdir().unwrap();
+    let f = d.path().join("k.txt");
+    fs::write(&f, "needle one\n").unwrap();
+    let lies = Lies {
+        n: 1,
+        at: 0,
+        more: (false, false),
+    };
+    let row = [Row::of(lies, b"needle one", Some(0))];
+    let cut = Knows("some value");
+    assert!(printed(&f, &row, &cut)[0].ends_with("k.txt:1:needle one"));
+    fs::write(&f, "other\n").unwrap();
+    assert!(printed(&f, &row, &cut)[0].contains("[not shown: the file changed"));
+    fs::remove_file(&f).unwrap();
+    assert!(printed(&f, &row, &cut)[0].contains("[not shown: the file changed"));
+}
+
 /// The walk is read as the search goes: past the first files a window at a time, every file once and in order, and what
 /// the search leaves is still in `rest`, those searched ahead included.
 #[test]
@@ -356,7 +493,6 @@ fn the_walk_is_streamed_and_loses_no_file() {
         matcher: grep_regex::RegexMatcher::new("needle").unwrap(),
         content: true,
         context: 0,
-        reach: 0,
     };
     let cores: Arc<dyn Cores> = Arc::new(Lends);
     let mut files = Files::under(d.path(), false, None);

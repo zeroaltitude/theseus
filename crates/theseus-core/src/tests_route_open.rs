@@ -182,6 +182,10 @@ async fn jev_names_opus_and_the_turn_runs_there_at_the_effort_it_named() {
         crate::compiler::effort::effective(req),
         Some(crate::config::Effort::High)
     );
+    let level =
+        serde_json::json!({"role": "system", "content": [], "output_config": {"effort": "high"}});
+    assert_eq!(req.messages[req.messages.len() - 2], level, "in a message");
+    assert_eq!(req.output_config, None, "and not at the top");
     assert_eq!(
         asked(&jev),
         ["route.v24/history", "route.v24/model", "route.v24/tools"],
