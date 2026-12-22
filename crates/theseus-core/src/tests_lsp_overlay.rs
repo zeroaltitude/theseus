@@ -337,6 +337,18 @@ async fn a_lane_outside_the_roots_is_readable_for_results_alone() {
     assert!(!text.contains("may not read"), "{text}");
     // The file tools' roots did not grow with it.
     assert_eq!(r.core.tools.ctx.roots, ctx.roots);
+    // A repository of another history outside the roots is no checkout of the served one: not readable, once asked.
+    let elsewhere = r.work.parent().unwrap().join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    std::fs::write(elsewhere.join("a.fake"), "def total\n").unwrap();
+    git(&elsewhere, &["init", "-q"]);
+    git(&elsewhere, &["add", "."]);
+    git(&elsewhere, &["commit", "-q", "-m", "another history"]);
+    let board = r.core.tools.lsp.as_ref().unwrap();
+    assert!(board.serves(&elsewhere.join("a.fake")).is_err());
+    let reader = board.readable(&ctx);
+    assert!(!reader.may_name(&elsewhere.join("a.fake")));
+    assert!(reader.may_name(&away.join("a.fake")));
     // Every result where this session may not read (the floor over the lane): found, and none shown.
     let mut floored = ctx.clone();
     floored.floor.push(away.clone());

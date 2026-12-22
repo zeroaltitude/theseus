@@ -192,10 +192,12 @@ daemon starts no server. In its place:
 
 ## A first answer's bound (issue 145)
 
-The first request after a connection, and the first after what is laid over a server changed, is bounded as a loading
-server is waited for (`LATE_WITHIN`, ten minutes), not by `request_timeout_secs` (30 s): the server is then reading what
-changed. The live test's first answers came at 31 s (cancelled; after the served checkout moved 22 commits) and 29.2 s
-(after a service restart). Once one is answered, the rest are bounded as before. No budget or ceiling moved.
+The first request after a connection, and the first after what is laid over a server changed, may wait as a loading
+server is waited for (`LATE_WITHIN`), within its code tool's own deadline (three request timeouts and 30 s) less one
+request timeout, so the board's own words come before the tool's: 90 s with the defaults, not `request_timeout_secs`
+(30 s). The server is then reading what changed. The live test's first answers came at 31 s (cancelled; after the served
+checkout moved 22 commits) and 29.2 s (after a service restart). Only that one request has it, whatever it comes to; the
+rest are bounded as before. No budget, deadline or ceiling moved.
 
 ## Errors that come late
 

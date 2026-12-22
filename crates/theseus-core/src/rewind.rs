@@ -473,4 +473,58 @@ mod tests {
         );
         assert!(WRITTEN.lock().unwrap().get("exec_leak").is_none());
     }
+
+    /// A session's own edits hold a file's current bytes only while the file is exactly what its last edit left and the
+    /// bytes before that edit are kept (issue 145): an edit and a file the session made, through a link to its folder;
+    /// not with the kept bytes gone, not after anyone else's change, and never for another session.
+    #[test]
+    fn a_sessions_own_last_edit_holds_the_file_and_nothing_else_does() {
+        let d = tempfile::tempdir().unwrap();
+        let base = d.path().canonicalize().unwrap();
+        let store = crate::store::Store::open(&base.join("store")).unwrap();
+        let blobs = blobs_in(store.dir());
+        let (edited, made) = (base.join("w/edited.txt"), base.join("w/made.txt"));
+        std::fs::create_dir_all(base.join("w")).unwrap();
+        std::os::unix::fs::symlink(base.join("w"), base.join("link")).unwrap();
+        std::fs::write(&edited, "someone's work\n").unwrap();
+        let session =
+            crate::session::SessionRecord::new(theseus_protocol::SessionKind::Conversation, None);
+        let sid = session.session_id.clone();
+        store.put_session(&sid, &session).unwrap();
+        // The session's edit and the file it made, as a file tool's run keeps and settles them.
+        let edit = |path: &Path, text: &str| {
+            let (before, bytes) = state_of(path, &blobs);
+            let held = Held {
+                files: vec![(path.to_path_buf(), before, bytes)],
+            };
+            std::fs::write(path, text).unwrap();
+            let pre = held.settle(&sid, "toolu_e", "fs.edit", 1);
+            let recs: Vec<_> = pre
+                .iter()
+                .enumerate()
+                .map(|(n, p)| p.record(n).unwrap())
+                .collect();
+            store.append(&recs).unwrap();
+        };
+        edit(&edited, "someone's work, and the session's line\n");
+        edit(&made, "all the session's\n");
+        assert!(holds_own(&store, &sid, &edited), "its own edit");
+        assert!(holds_own(&store, &sid, &made), "a file it made");
+        assert!(
+            holds_own(&store, &sid, &base.join("link/edited.txt")),
+            "by another spelling of the path"
+        );
+        assert!(
+            !holds_own(&store, "ses_another", &edited),
+            "another session's edit"
+        );
+        // Someone else's change since: not what the edit left.
+        std::fs::write(&made, "someone else changed it\n").unwrap();
+        assert!(!holds_own(&store, &sid, &made));
+        // The kept bytes gone: nothing brings back what was there before the edit.
+        for e in std::fs::read_dir(blobs.dir()).unwrap().flatten() {
+            std::fs::remove_file(e.path()).unwrap();
+        }
+        assert!(!holds_own(&store, &sid, &edited));
+    }
 }

@@ -21,6 +21,7 @@ MemoryMax=256M
 # servers' units and reads their journal through the user manager with it (measured, issue 145).
 PrivateUsers=yes
 InaccessiblePaths=-%h/.ssh -%h/.gnupg -%h/.aws -%h/.config/gh -%h/.config/op -%h/.theseus -/etc/theseus
+InaccessiblePaths=-%h/.docker -%h/.kube -%h/.netrc -%h/.git-credentials -%h/.npmrc -%h/.pypirc -%h/.cargo/credentials -%h/.cargo/credentials.toml
 
 [Install]
 WantedBy=default.target

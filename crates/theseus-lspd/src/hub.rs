@@ -158,11 +158,9 @@ impl Lang {
         };
         let mut needs = vec![PathBuf::from(&command[0])];
         needs.extend(toolchain.iter().map(|(d, _)| d.clone()));
+        // An entry that is not absolute once expanded (as 1.1.0 took it) is nothing a broker could need from a folder.
         if let Some(path) = l.env.get("PATH") {
-            for dir in path.split(':').filter(|d| !d.is_empty()) {
-                let d = expand(dir).with_context(|| format!("languages.{name}.env.PATH"))?;
-                needs.push(d);
-            }
+            needs.extend(path.split(':').filter_map(|d| expand(d).ok()));
         }
         Ok(Self {
             command,
@@ -352,6 +350,14 @@ impl HubConfig {
                     "{what}: {} is in {}, which no broker may see",
                     p.display(),
                     k.display()
+                );
+            }
+            // A broker that needed a whole folder the hub never serves would see all of it.
+            if let Some(w) = never.iter().find(|w| resolved(&p).iter().any(|r| r == *w)) {
+                bail!(
+                    "{what}: {} is {}, a folder the hub never serves: name what is needed inside it",
+                    p.display(),
+                    w.display()
                 );
             }
         }
@@ -1201,8 +1207,12 @@ fn cut(line: &str) -> String {
 /// A child broker's error output: each line passed on to the hub's own, and the first [`FIRST_LINES`] kept.
 async fn keep_lines(err: tokio::process::ChildStderr, said: Said) {
     use tokio::io::AsyncBufReadExt;
-    let mut lines = BufReader::new(err).lines();
-    while let Ok(Some(l)) = lines.next_line().await {
+    let mut r = BufReader::new(err);
+    let mut buf = Vec::new();
+    // Bytes, not text: a line that is not UTF-8 is said lossily, and the reading never stops before the child's end.
+    while r.read_until(b'\n', &mut buf).await.is_ok_and(|n| n > 0) {
+        let l = String::from_utf8_lossy(&buf).trim_end().to_string();
+        buf.clear();
         eprintln!("{l}");
         let mut s = said
             .lock()
@@ -1259,17 +1269,7 @@ async fn unit_ended(unit: &str, since: u64) -> Option<String> {
 /// be read. Its "Started" line says nothing.
 async fn journal(unit: &str, since: u64) -> Vec<String> {
     let out = tokio::process::Command::new("journalctl")
-        .args([
-            "--user",
-            "--quiet",
-            "--no-pager",
-            "-o",
-            "cat",
-            "-n",
-            "40",
-            "-u",
-            unit,
-        ])
+        .args(["--user", "--quiet", "--no-pager", "-o", "cat", "-u", unit])
         .arg(format!("--since=@{}", since / 1000))
         .output()
         .await;
@@ -1304,30 +1304,35 @@ fn resolved(p: &Path) -> Vec<PathBuf> {
 
 /// The folder `wall`, hidden whole when nothing in `needs` is in it; else each of its entries but those that lead to
 /// something in `needs`, which are left whole (one level: a toolchain's binary needs its siblings, as a package's script
-/// does). An entry whose name a unit's list cannot carry plainly (a quote, a backslash, a control character, bytes that
-/// are not UTF-8) is left out of the list; and an entry made after the broker starts is not in it.
+/// does). It fails closed: a folder that cannot be listed, or that holds an entry whose name a unit's list cannot carry
+/// plainly (a quote, a backslash, a control character, bytes that are not UTF-8), is hidden whole, and a broker that
+/// needed something in it does not start, and says why. An entry made after the broker starts is not on its list. A
+/// needed path that is the wall itself is refused when the file is read ([`HubConfig::load`]).
 fn split(wall: &Path, needs: &[PathBuf]) -> Vec<PathBuf> {
     let inside: Vec<&PathBuf> = needs.iter().filter(|n| n.starts_with(wall)).collect();
     if inside.is_empty() {
         return vec![wall.to_path_buf()];
     }
-    if inside.iter().any(|n| n.as_path() == wall) {
-        return Vec::new();
-    }
     let Ok(entries) = std::fs::read_dir(wall) else {
-        return Vec::new();
+        return vec![wall.to_path_buf()];
     };
-    entries
-        .flatten()
-        .map(|e| e.path())
-        .filter(|c| !inside.iter().any(|n| n.starts_with(c)))
-        .filter(|c| {
-            c.to_str().is_some_and(|s| {
-                !s.chars()
-                    .any(|ch| ch == '"' || ch == '\\' || ch == '\'' || ch.is_control())
-            })
+    let plain = |c: &Path| {
+        c.to_str().is_some_and(|s| {
+            !s.chars()
+                .any(|ch| matches!(ch, '"' | '\\' | '\'') || ch.is_control())
         })
-        .collect()
+    };
+    let mut out = Vec::new();
+    for c in entries.flatten().map(|e| e.path()) {
+        if inside.iter().any(|n| n.starts_with(&c)) {
+            continue;
+        }
+        if !plain(&c) {
+            return vec![wall.to_path_buf()];
+        }
+        out.push(c);
+    }
+    out
 }
 
 /// Serve the hub until `stop` ends: its socket, its connections, and its look at its brokers every `look`.
@@ -1638,6 +1643,8 @@ mod tests {
         std::fs::set_permissions(&broken, std::fs::Permissions::from_mode(0o755)).unwrap();
         let mut c = cfg(&d, "").unwrap();
         c.lspd = broken;
+        // Room for exactly one Python broker: a record left behind would refuse the next ask for the budget.
+        c.memory_budget_mib = 500;
         let hub = Hub::new(c);
         let t = std::time::Instant::now();
         let got = hub

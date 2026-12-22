@@ -495,28 +495,26 @@ impl Board {
     /// out, or whose call is dropped (a cancel, `/stop`), is cancelled at the server (`$/cancelRequest`), which is
     /// otherwise left alone.
     ///
-    /// **A first request** (the first after a connection, or after what is laid over the server changed) is bounded as
-    /// a loading server is waited for, [`LATE_WITHIN`], not by the request timeout (issue 145): the server is then
-    /// reading what changed, and the live test's first answers came at 29 and 31 s against 30. Once one is answered,
-    /// the rest are bounded as before.
+    /// **A first request** (the first after a connection, or after what is laid over the server changed) may wait as a
+    /// loading server is waited for ([`LATE_WITHIN`]), within its tool's own deadline less a request timeout, so the
+    /// board's words come before the tool's (90 s with the defaults), not the request timeout alone (issue 145): the
+    /// server is then reading what changed, and the live test's first answers came at 29 and 31 s against 30. Only that
+    /// one request, whatever it comes to; the rest are bounded as before.
     pub async fn call<T>(
         &self,
         live: &Arc<Live>,
         method: &str,
         req: impl std::future::Future<Output = Result<T, theseus_lsp::Error>>,
     ) -> Result<T, String> {
-        let first = live.fresh.load(Ordering::SeqCst);
-        let bound = match first {
-            true => self.timeout.max(Duration::from_millis(
-                self.first_within_ms.load(Ordering::SeqCst),
-            )),
+        let bound = match live.fresh.swap(false, Ordering::SeqCst) {
+            true => {
+                let loading = Duration::from_millis(self.first_within_ms.load(Ordering::SeqCst));
+                let tool = tools::deadline(self).saturating_sub(self.timeout);
+                self.timeout.max(loading.min(tool))
+            }
             false => self.timeout,
         };
-        let r = self.call_within(live, method, bound, req).await;
-        if first && r.is_ok() {
-            live.fresh.store(false, Ordering::SeqCst);
-        }
-        r
+        self.call_within(live, method, bound, req).await
     }
 
     /// A test's bound of a first request, in place of [`LATE_WITHIN`].
