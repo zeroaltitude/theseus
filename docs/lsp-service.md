@@ -22,8 +22,9 @@ loginctl enable-linger "$USER"      # so user services start at boot, with nobod
 
 **The broker lives there, and not beside `theseusd`,** because an install of Theseus replaces that folder, and replacing
 the broker means restarting the services and losing their warmth. Copy it again only when the broker itself changed: it
-has a version of its own, now **1.1.0** (1.1.0 adds the hub, below; a broker's own behaviour is as in 1.0.0, so a running
-1.0.0 service may stay as it is). Compare `theseus-lspd --version` of a new build with the `version` a running one
+has a version of its own, now **1.2.0** (1.1.0 added the hub, below; 1.2.0 mends the hub: its brokers start, see nothing
+of the keys, and a start that fails is said at once. A broker's own behaviour is as in 1.0.0, so a running 1.0.0 or 1.1.0
+service may stay as it is). Compare `theseus-lspd --version` of a new build with the `version` a running one
 gives (below); if they are the same, leave it.
 
 ## The served checkout
@@ -136,9 +137,22 @@ hub = "/run/user/1000/theseus-lsp/hub.sock"
   reads what its workspace's files import, anywhere its unit may read, and a hover can quote it. Each server is a unit of its own, `theseus-lsp-hub-<language>-<hash>`, with
   its language's `memory_max_mib`; their sum stays within `memory_budget_mib` (the longest idle is stopped to make room); one
   no question reached for `idle_secs` is stopped.
+- **What a server may not see** (1.2.0): each broker's unit hides the keys (`~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.config/gh`,
+  `~/.config/op`, `~/.docker`, `~/.kube`, `~/.netrc`, `~/.git-credentials`, `~/.npmrc`, `~/.pypirc`, cargo's credentials),
+  Theseus's state and `/etc/theseus`, and every folder the hub never serves, except what that broker must read: its own
+  binary, its config and socket, its server's binary, toolchain and `PATH`. Such a folder (`~/.local/lib/theseus-lsp`, which
+  holds the broker; `~/.local/share/theseus-lsp`, which holds the TypeScript server) is hidden entry by entry, the entry
+  that leads to what the broker needs left whole; an entry made after the broker started is not hidden from it. `--check`
+  prints each language's list. The units run with `PrivateUsers=yes`, and so does the hub's own: **without it a user
+  manager skips `InaccessiblePaths` and says nothing** (systemd 249, measured). The hub still starts and stops its servers'
+  units and reads their journal with it. A path a broker needs that is among the keys is refused when the file is read.
 - **See it**: `theseus-lspd --hub --config ~/.config/theseus-lsp/hub.toml --status` (its servers, when each was last used);
   `systemctl --user list-units 'theseus-lsp-hub-*'`; `theseus health | grep lsp:` (the hub, and each server it was asked for).
-- **"not a folder this hub serves"**: said once, and kept until Theseus restarts.
+- **"not a folder this hub serves"**: said once, and kept until Theseus restarts; health shows it `refused` with the hub's
+  reason.
+- **A server that does not start** (its binary missing, say): the hub says so at once, with its unit's end and the first
+  lines of its journal, and forgets it; the question gets those words, health shows that workspace `failed` (the hub stays
+  reachable), and Theseus asks the hub for it again two minutes later.
 
 ## Memory
 

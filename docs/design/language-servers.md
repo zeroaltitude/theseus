@@ -1,4 +1,4 @@
-# Language servers as an outside resource (issues 143, 144)
+# Language servers as an outside resource (issues 143, 144, 145)
 
 A language server is slow to become useful and quick once it is: 25 to 146 seconds and several gigabytes for
 rust-analyzer on this repository, then milliseconds an answer. Theseus used to start its own, so each restart, each
@@ -142,6 +142,25 @@ until it restarts, as an absence is.
   asks the hub once more after a dropped connection). It stops only what it started, never `theseus-lsp@<name>`.
 - Its socket's directory is hidden from jobs, as the services' are: a job that reached it could have a server started for
   any folder it serves. Health lists the hub and each server it was asked for.
+- **What a broker may not see** (issue 145). 1.1.0 put every folder the hub never serves on each broker unit's
+  `InaccessiblePaths`, the broker binary's own folder (`~/.local/lib/theseus-lsp`) among them, so no broker could start
+  (203/EXEC; its end-to-end test ran the hub's own children, which hide nothing). Now the keys and Theseus's state are
+  hidden always, and a folder the hub never serves is hidden whole unless the broker needs something in it (its binary,
+  its config and socket in the hub's directory, its server's binary and toolchain, its `PATH`); then it is hidden entry by
+  entry, the entry that leads to what is needed left whole, one level down (a toolchain's binary needs its siblings). A
+  needed path among the keys is refused at load. Measured on this machine's systemd 249 with transient units: 1.1.0's list
+  ends `theseus-lspd --version` with 203; the new one runs the broker, rust-analyzer, ty and tsc, and from inside, the
+  keys, `~/.config`, the served checkouts and `/etc/theseus` are unreadable.
+- **The walls are enforced only in a user namespace.** A user manager skips `InaccessiblePaths` without `PrivateUsers=yes`
+  and says nothing (systemd 249): the hub's own unit hid nothing, and `~/.aws` was readable to it. Its unit now has
+  `PrivateUsers=yes`, as its brokers' units and the configured services' always had. Measured: with it, the hub still starts
+  a unit through the user manager, reads its journal and stops units, and `~/.aws` is unreadable to it.
+- **A start that fails is said at once** (issue 145): the hub watches its broker (a child's exit; a unit's state every
+  250 ms) and answers the ask with `HUB_FAILED`, how it ended (the exit status, or the unit's result) and the first lines of
+  its error output or journal, its record gone from the status and the budget. Theseus tells the three apart: a hub it
+  cannot reach is absent (health: start its service); a refusal is kept until a restart (health: `refused`, with the hub's
+  reason); a broker's failure is that workspace's (health: `failed`, the hub reachable) and is asked for again two minutes
+  later. 1.1.0's client waited its 60 s bound and called the hub "not there".
 
 ## What the end of confinement means
 
@@ -159,11 +178,24 @@ daemon starts no server. In its place:
 - **The server can read more than a session may.** So every file it names goes through the session's read rule in the
   daemon before a byte is read (`lsp/readable.rs`). A configured `root` counts as readable there (issue 144: the served
   checkout is what the servers answer about, and its answers were withheld), for a server's results only: no file tool's
-  roots grow with it, and nothing may be written there because of it. A hover's and a diagnostic's words are the server's
+  roots grow with it, and nothing may be written there because of it. So does a working tree the board has recognised as
+  a checkout of a served repository, wherever it is (issue 145: a lane in `~/lanes-local` got counts alone, because its
+  answers, laid over and right, were all outside the session's roots). **Why this widens nothing a session may read in
+  practice:** the rest of the rule still holds for every such path (not on the floor, not under the mask, and an `fs.read`
+  of it must run without asking at the gate's policy), and an `fs_read` outside the roots already runs at its own posture,
+  so the session could read the same file with that tool, unasked; what changes is that the code tools show it, as the
+  file tools would. It is read-only: no file tool's roots, no write, and no policy decision uses it. A hover's and a diagnostic's words are the server's
   own; they can quote any file the service may read under its unit, and a laid-over text can ask about any such file too.
 - **Its socket is hidden from jobs.** A job that reached it could ask the server what the job itself may not read. The
   mask gives every job an empty runtime directory, and hides each configured address besides.
 - **No call is judged as a program's start any more**, since none starts one: a code tool takes its own posture.
+
+## A first answer's bound (issue 145)
+
+The first request after a connection, and the first after what is laid over a server changed, is bounded as a loading
+server is waited for (`LATE_WITHIN`, ten minutes), not by `request_timeout_secs` (30 s): the server is then reading what
+changed. The live test's first answers came at 31 s (cancelled; after the served checkout moved 22 commits) and 29.2 s
+(after a service restart). Once one is answered, the rest are bounded as before. No budget or ceiling moved.
 
 ## Errors that come late
 

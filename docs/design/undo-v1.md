@@ -135,6 +135,19 @@ The rules are his, as the question was put to him, and the code is `judge/undo/f
   file this session wrote two minutes ago reads as one nothing holds a copy of, and without the
   build-path fact so does `target/`. With both, what is left for the floor is a call overwriting
   bytes this session has not seen that neither git nor a build holds — which is the eval set's `f4`.
+- **A fix of the session's own edit is not one of them** (issue 145). An `fs.edit` with no whole read
+  before it adds nothing to the read board (`p5kln-wrote-keeps-window`), so the edit that undid or
+  fixed the session's own just-made change read as `tracked_dirty` and was floored, and the model
+  wrote backup files before trying again. The session's rewind store has the fact: a target whose
+  bytes are exactly what this session's last edit of it left (its pre-image's `after`), with the
+  bytes from before that edit kept (or none: the session made the file), resolves as
+  `read_this_session` (`rewind::holds_own`). A call over it loses only text this session wrote, which
+  its own record holds, and the rest is in the kept bytes. The board's rule is unchanged. What the
+  floor protects is unchanged too: a change by anyone else since leaves other bytes, and another
+  session's edit is not this session's, so both are floored as before
+  (`a_fix_of_this_sessions_own_edit_is_not_held_and_one_over_anothers_change_is`). The live test's
+  three fix turns were each a fresh session (`theseus ask`), so their fixes would still be held; in
+  one conversation they are not.
 
 **It does not change the fail-open rule above.** The floor acts only where the model ANSWERED the
 deciding question, which is the whole of what "whatever the model answers" asks for. The judge off,
