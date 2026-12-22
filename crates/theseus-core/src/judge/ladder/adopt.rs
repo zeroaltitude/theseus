@@ -108,9 +108,9 @@ pub const WHY_ROUTE_V22: &str = "decision of 2026-12-16 22:27 (issue 131): the t
 pub const WHY_ROUTE_V23: &str = "decision of 2026-12-17 15:26 (issue 132): Jev's tools answer may say the reply only reads, and such a reply is offered fs.read, fs.list and fs.grep alone; route.v22's words are otherwise kept; unmeasured before landing (its comparison is issue 11's); a new compiled version goes live on landing (docs/development.md)";
 /// `route.v24`'s adoption row's reason (issue 149): the owner's word of 2026-12-21 20:30, the frontier models in the
 /// selection rules, and of 20:44, that Astra is usually not chosen. route.v23 with `sonnet` and `opus` on the 5.6
-/// models and an `astra` option; it was not measured before landing, and the reason says so. route.v23's stored row
-/// keeps its own reason.
-pub const WHY_ROUTE_V24: &str = "decision of 2026-12-21 20:30 (issue 149): the selection rules name the frontier models, sonnet and opus on Sonnet 5.6 and Opus 5.6, and an astra option on GPT-6.3 Astra, usually not chosen (20:44); route.v23's words are otherwise kept; unmeasured before landing (its comparison is issue 11's); a new compiled version goes live on landing (docs/development.md)";
+/// models and an `astra` option. It was measured before landing on the cases files (the numbers are in the pack's
+/// header). route.v23's stored row keeps its own reason.
+pub const WHY_ROUTE_V24: &str = "decision of 2026-12-21 20:30 (issue 149): the selection rules name the frontier models, sonnet and opus on Sonnet 5.6 and Opus 5.6, and an astra option on GPT-6.3 Astra, usually not chosen (20:44); route.v23's words are otherwise kept; measured before landing on the route and mark cases, five runs of each pack: 57 to 59 of 79 right against 59 to 60, the musts the same, astra never picked; a new compiled version goes live on landing (docs/development.md)";
 /// `security.v6`'s adoption row's reason (issue 105): the owner's word of
 /// 2026-12-12 08:46, after labelling every `concealed` notice of the 30 days
 /// before wrong, that the prompt needs tuning and the confidence and risk need

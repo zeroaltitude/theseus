@@ -46,7 +46,7 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   the words and the result's `fires`, which the CLI follows, are one rule however long the turn ran. A refused request is first made once more on the model that
   refused it (`[model.retries] refusal_retry`, on by default; at most one retry per request and three per turn, a `provider.refusal_retry` row each; theseus-keuap),
   and only a refusal that survives that goes to its model's fallback, the catalog's
-  `refusal_fallback_model` (Sonnet 5.5's: Sonnet 5), and the fallback answers that request, the next going back to the routed model unless the turn stays (a
+  `refusal_fallback_model` (Sonnet's: Sonnet 5), and the fallback answers that request, the next going back to the routed model unless the turn stays (a
   `[model.retries] hard_decline_categories` refusal, a timeout, or the third routed refusal in a row; theseus-wf482)
   (`turn/fallback_step.rs`,
   theseus-7gir.18; `[model.retries] refusal`, on by default; the provider's own `refusal_fallbacks` wins where it rides
@@ -1745,7 +1745,7 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
     fixed first profile. **The one site that is not Jev's** is the dream's guidance (`consolidate/guidance.rs`), a
     **named exception, not a gap** (theseus-xdi65; the owner, 2026-11-06: "given that dreaming is coding, this is
     probably sonnet high"): a set `[memory] synth_profile` pins it as everywhere, and an unset one **never asks Jev** but
-    runs `guidance::DREAM_MODEL` (Sonnet 5.5) at `DREAM_EFFORT` (high, `output_config.effort`) **with thinking on, under a
+    runs `guidance::DREAM_MODEL` (the current Sonnet) at `DREAM_EFFORT` (high, `output_config.effort`) **with thinking on, under a
     2048-token cap sized for it** (`guidance::MAX_TOKENS`; the owner, 2026-11-07 17:33: "I think it's ok to turn thinking on and
     gently raise the budget"). It asked with thinking off under a 250-token cap until then, after Haiku 5.5's thinking had spent
     that cap whole (theseus-050g2). The cap is the answer's ceiling plus a thinking allowance, with the numbers on the constant:
@@ -1826,7 +1826,7 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
     already on", so the under-bar act is `unsure` on the turn's own profile and the pack's reviewable table and the daemon are one
     rule (the owner, 2026-11-07 16:46: "Parent"; it declared `sonnet` until then while the daemon stayed, and the replay graded
     under-bar answers as Sonnet hits for a daemon that never routed that way). `model::PARENT` is deliberately outside
-    `model::OPTIONS`, the option-to-catalog-model table `catalog::tests_switch` holds equal to the price rule's candidates;
+    `model::OPTIONS` (`model::SONNET` and `OPUS` name the current two, for tests too: issue 149), the option-to-catalog-model table `catalog::tests_switch` holds equal to the price rule's candidates;
     `routing::tests_model::the_declared_default_is_what_the_live_path_runs` holds the two sides together and plants a default
     naming a real model, to prove the value is read and not merely agreed with. Row 6
     deleted the class table, the place cap, the dear tier's guard and the step down): a `short` context (that turn alone, compiled
@@ -1916,12 +1916,12 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
     request's digest again, which the turn records and the overflow retry compares. `route.decided`'s `effort_*`
     fields and `TurnRoute` say which. Tests: `tests_effort_open.rs`, `routing::effort::tests`, and
     `tests_route_open::an_effort_under_the_bar_is_the_packs_no_match_high_for_every_model` (one end-to-end case per
-    option model: the three that carry a top-level `output_config` and the two that take per-message effort).
+    option model: the two that carry a top-level `output_config` and the three that take per-message effort).
     `CatalogEntry::default_effort` is no longer read by any routing decision.
     **A turn's effort keeps the cache** (theseus-o719, `compiler/effort.rs`): a change of the top-level
     `output_config.effort` restarts the provider's cache of the messages (only tools and system stay: a 625k DM on
     Fable 5.1 wrote 612k again for one `low` turn). On a model that takes per-message effort (`effort::default_of`:
-    Fable 5.1 and Sonnet 5.5; the 400s of 2026-10-11 and 2026-10-21 were requests sent without the beta, theseus-blzt6;
+    Fable 5.x, Sonnet 5.5, and Sonnet and Opus 5.6; the 400s of 2026-10-11 and 2026-10-21 were requests sent without the beta, theseus-blzt6;
     Anthropic's API only) the top-level effort stays the profile's own, and
     a turn at another level gets an effort-only system message before its user message
     (`mid-conversation-output-config-2026-07-01`). Its first answer records the level (`effort`, store format 27);

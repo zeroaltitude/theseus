@@ -13,8 +13,11 @@
 # Every other option's words, the `tools`, `history` and persona questions, bars, `no_match = "parent"` and the
 # rollback rules are route.v23's, word for word. route.v23 is retired (`packs/retired/route.v23.toml`), its judgments
 # read under its own text. It acts from the day it lands (`inbound::ROUTE_PACK`, `judge::WIRED`, adopted on the
-# ladder), the standing rule for a new compiled version; it was not measured before landing: its comparison is
-# issue 11's.
+# ladder), the standing rule for a new compiled version. Measured before landing (2026-12-21, five runs of each pack,
+# interleaved, each against its own cases files): of the 79 route cases, 57 to 59 right against route.v23's 59 to 60,
+# and 11 of the 13 musts on both; of the 15 mark cases, 8 to 10 against 9. Two cases' usual answer changed, both under
+# the bar, so the turn stays on its model as before the question: W44 (Sonnet at about 0.52, now `parent` at 0.38) and
+# L6 (Sonnet or Haiku, a coin's toss at 0.24 on both). `astra` was never picked.
 #
 # route.v23's header, kept for the history of its words:
 # route.v23 (issue 132, line 3; the owner, 2026-12-17: "Can't you use a minimal tool list with the cerebras model?").
