@@ -75,7 +75,61 @@ impl JudgeService {
         rt.spawn(judge_tools(self.me.clone(), pack, p, id, tx));
         Some(rx)
     }
+}
 
+/// The warm-up's session and turn (issue 144): none of a person's, so its judgment names no conversation.
+pub const WARM_SESSION: &str = "";
+
+impl JudgeService {
+    /// One `tools.v1` call once the daemon serves, off every turn's path (issue 144): the first turn after a
+    /// restart found its pick 318 ms late (after the route's wait), while later ones took about 105 ms. The pack's
+    /// first preparation and Jev's first answer for it are paid here instead. Its cost is one small judgment's,
+    /// in the `judge.call` row as any; nothing with the judge or the pack off, or Jev known unreachable.
+    pub fn warm_picks(&self) {
+        if !self.cfg.enabled || self.jev_unreachable() {
+            return;
+        }
+        let name = self.placed_draft(PACK, WARM_SESSION);
+        if self.mode_for(&name, WARM_SESSION).mode == PackMode::Off {
+            return;
+        }
+        let Some(pack) = self.pack(&name) else {
+            return;
+        };
+        let Ok(rt) = tokio::runtime::Handle::try_current() else {
+            return;
+        };
+        let p = Picks {
+            session_id: WARM_SESSION.into(),
+            turn_id: String::new(),
+            message: "Read the file notes.txt and tell me what it says.".into(),
+            tools: vec![
+                ToolOption {
+                    name: "fs_read".into(),
+                    does: "read a file".into(),
+                },
+                ToolOption {
+                    name: "web_search".into(),
+                    does: "search the web".into(),
+                },
+            ],
+        };
+        let (tx, rx) = oneshot::channel();
+        let me = self.me.clone();
+        rt.spawn(async move {
+            let t0 = std::time::Instant::now();
+            judge_tools(me, pack, p, theseus_judge::judge::new_id(), tx).await;
+            let answered = rx.await.is_ok_and(|p| !p.is_empty());
+            tracing::info!(
+                ms = t0.elapsed().as_millis() as u64,
+                answered,
+                "judge: tools.v1 warmed once after serving (issue 144)"
+            );
+        });
+    }
+}
+
+impl JudgeService {
     /// The blocking half: the state, its blob, the ask and the reservation.
     fn prepare_tools(
         &self,

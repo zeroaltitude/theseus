@@ -55,6 +55,15 @@ impl crate::rpc::Core {
     pub fn warm_judge(&self) {
         self.runner.judge.keep_warm(KEEP_WARM);
     }
+
+    /// Jev's tool pick warmed by one call once the socket serves (issue 144), where turns ask it: the first turn
+    /// after a restart then gets its pick as fast as later ones.
+    pub fn warm_picks(&self) {
+        let d = &self.cfg.tools.defer;
+        if d.enabled && d.judge_tools && d.pick_max > 0 {
+            self.runner.judge.warm_picks();
+        }
+    }
 }
 
 /// The keeper: while the service lives, a refresh of the connections when
