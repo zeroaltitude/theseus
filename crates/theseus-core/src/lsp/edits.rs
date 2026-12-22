@@ -897,12 +897,9 @@ impl Render<'_> {
         );
         t.each["errors"] = json!(errors);
         t.each["warnings"] = json!(warnings);
-        let note = match (d.freshness, f.cold) {
-            (Freshness::Stale, _) => {
-                " (stale, the last it told: it had not answered for this text in time)"
-            }
-            (_, true) => " (index still loading: answers may be partial)",
-            _ if f.earlier => " (of its text before your last edit)",
+        let note = match (f.cold, f.earlier) {
+            (true, _) => " (index still loading: answers may be partial)",
+            (_, true) => " (of its text before your last edit)",
             _ => "",
         };
         let mut head = match errors {
@@ -912,19 +909,28 @@ impl Render<'_> {
         if warnings > 0 {
             head.push_str(&format!(", {}", plural(warnings, "warning", "warnings")));
         }
-        let head = format!("{name} ({}): {head}", f.server);
-        let stale = d.freshness == Freshness::Stale;
-        // Nobody answered: that is not "no errors", and nothing is fixed by it.
-        if stale && d.items.is_empty() {
-            t.lines.push(format!(
+        // Nobody answered for this text: that is not "no errors", nothing is fixed by it, and the next report is told
+        // against the last one that did come.
+        if d.freshness == Freshness::Stale {
+            let last = match shown(&d.items).len() {
+                0 => String::new(),
+                n if errors == 0 => {
+                    format!("; the last it told: {}", plural(n, "warning", "warnings"))
+                }
+                _ => format!("; the last it told: {head}"),
+            };
+            let why = format!(
                 "{name}: errors not known: {} had not answered for this text in time (lsp_diagnostics asks again)",
                 f.server
-            ));
+            );
+            first_block(&mut t, f, d, used, &format!("{why}{last}"));
+            t.lines.extend(d.aside.iter().map(|a| format!("  {a}")));
+            (t.baseline, t.each["baseline"]) = (false, json!(false));
             return t;
         }
-        // A report of an earlier text, or one the server did not finish, is said whole, and no later one is told
-        // against it.
-        if f.earlier || stale {
+        let head = format!("{name} ({}): {head}", f.server);
+        // A report of an earlier text is said whole, and no later one is told against it.
+        if f.earlier {
             first_block(&mut t, f, d, used, &format!("{head}{note}"));
             t.lines.extend(d.aside.iter().map(|a| format!("  {a}")));
             t.baseline = false;
@@ -1195,7 +1201,23 @@ mod tests {
             "{none}"
         );
         let last = told(Freshness::Stale, one());
-        assert!(last.contains("1 error (stale"), "{last}");
+        assert!(
+            last.contains("errors not known") && last.contains("the last it told: 1 error"),
+            "{last}"
+        );
+        // A warning, or a hint, is no word on the errors either (review r8).
+        let warned = told(Freshness::Stale, vec![diag(0, 2, "unused")]);
+        assert!(
+            warned.contains("the last it told: 1 warning") && warned.contains("unused"),
+            "{warned}"
+        );
+        let hinted = told(Freshness::Stale, vec![diag(0, 4, "a hint")]);
+        for s in [&last, &warned, &hinted] {
+            assert!(
+                !s.contains("no errors") && !s.contains("fixed") && !s.contains("first block"),
+                "{s}"
+            );
+        }
         let next = told(Freshness::Pulled, one());
         assert!(
             next.contains("1 still present") && !next.contains("new"),
