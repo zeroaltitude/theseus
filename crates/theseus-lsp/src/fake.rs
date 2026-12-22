@@ -109,6 +109,8 @@ pub struct Config {
     pub packages: Option<broker::Packages>,
     /// It knows the open documents alone, as TypeScript's server knows its open projects.
     pub only_open: bool,
+    /// Asked with an earlier list's id, it asks for a refresh and then answers, as ty does after a watched change.
+    pub refresh_first: bool,
     /// `custom/projectInfo`'s `configFilePath`; none: the request is not known.
     pub project: Option<String>,
 }
@@ -132,6 +134,7 @@ impl Default for Config {
             view: false,
             packages: None,
             only_open: false,
+            refresh_first: false,
             project: None,
         }
     }
@@ -722,6 +725,9 @@ impl Fake {
             .and_then(Value::as_str)
             .unwrap_or("");
         let prev = params.get("previousResultId").and_then(Value::as_str);
+        if prev.is_some() && self.cfg.refresh_first {
+            self.ask("fake-refresh", "workspace/diagnostic/refresh", Value::Null);
+        }
         let st = self.lock();
         let Some(doc) = st.docs.get(uri) else {
             return json!({ "kind": "full", "items": [] });

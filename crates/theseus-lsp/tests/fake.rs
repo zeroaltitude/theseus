@@ -212,6 +212,28 @@ async fn a_pull_only_server_is_pulled_and_unchanged_reuses_the_list() {
     }
 }
 
+/// Issue 154: ty asks for a refresh while it is being asked, then answers "unchanged". The refresh empties the kept
+/// lists; the answer still means the list the pull named, and never "no errors".
+#[tokio::test]
+async fn unchanged_after_a_refresh_is_the_list_that_was_named() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = write(dir.path(), "a.fake", "ok\nERROR one\nERROR two\n");
+    let cfg = Config {
+        diagnostics: Diagnostics::Pull,
+        refresh_first: true,
+        ..Config::default()
+    };
+    let (c, _e) = in_process(cfg, options(dir.path())).await;
+    for ask in 0..4 {
+        let d = c.diagnostics(&a, Duration::from_secs(5)).await.unwrap();
+        assert_eq!(
+            (d.freshness, d.items.len()),
+            (Freshness::Pulled, 2),
+            "ask {ask}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn the_wait_is_bounded_and_says_when_it_ran_out() {
     let dir = tempfile::tempdir().unwrap();
