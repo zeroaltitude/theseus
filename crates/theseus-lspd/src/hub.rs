@@ -328,39 +328,7 @@ impl HubConfig {
             .context("the socket has no directory")?
             .join("hub");
         let home = PathBuf::from(home);
-        // A broker never sees the keys: a path it needs among them could never be started (issue 145).
-        let keys = keys(&home);
-        let mut needed: Vec<(String, PathBuf)> = vec![
-            ("lspd".into(), lspd.clone()),
-            ("socket".into(), dir.clone()),
-        ];
-        for (name, l) in &languages {
-            needed.extend(
-                l.needs
-                    .iter()
-                    .map(|p| (format!("languages.{name}"), p.clone())),
-            );
-        }
-        for (what, p) in needed {
-            if let Some(k) = keys
-                .iter()
-                .find(|k| resolved(&p).iter().any(|r| r.starts_with(k)))
-            {
-                bail!(
-                    "{what}: {} is in {}, which no broker may see",
-                    p.display(),
-                    k.display()
-                );
-            }
-            // A broker that needed a whole folder the hub never serves would see all of it.
-            if let Some(w) = never.iter().find(|w| resolved(&p).iter().any(|r| r == *w)) {
-                bail!(
-                    "{what}: {} is {}, a folder the hub never serves: name what is needed inside it",
-                    p.display(),
-                    w.display()
-                );
-            }
-        }
+        seeable(&home, &never, &lspd, &dir, &languages)?;
         Ok(Self {
             socket,
             serves,
@@ -819,7 +787,7 @@ impl Hub {
                     return Err(format!(
                         "starting it ({want} MiB) would pass the hub's memory budget of {} MiB",
                         self.cfg.memory_budget_mib
-                    ))
+                    ));
                 }
             }
         }
@@ -1282,6 +1250,49 @@ async fn journal(unit: &str, since: u64) -> Vec<String> {
         .take(FIRST_LINES)
         .map(cut)
         .collect()
+}
+
+/// Whether every path a broker needs is one it may see (issue 145): none among the keys, which no broker sees and so could
+/// never be started from; and none that IS a folder the hub never serves, which a broker needing it whole would see whole.
+fn seeable(
+    home: &Path,
+    never: &[PathBuf],
+    lspd: &Path,
+    dir: &Path,
+    languages: &BTreeMap<String, Lang>,
+) -> Result<()> {
+    let keys = keys(home);
+    let mut needed: Vec<(String, PathBuf)> = vec![
+        ("lspd".into(), lspd.to_path_buf()),
+        ("socket".into(), dir.to_path_buf()),
+    ];
+    for (name, l) in languages {
+        needed.extend(
+            l.needs
+                .iter()
+                .map(|p| (format!("languages.{name}"), p.clone())),
+        );
+    }
+    for (what, p) in needed {
+        if let Some(k) = keys
+            .iter()
+            .find(|k| resolved(&p).iter().any(|r| r.starts_with(k)))
+        {
+            bail!(
+                "{what}: {} is in {}, which no broker may see",
+                p.display(),
+                k.display()
+            );
+        }
+        if let Some(w) = never.iter().find(|w| resolved(&p).iter().any(|r| r == *w)) {
+            bail!(
+                "{what}: {} is {}, a folder the hub never serves: name what is needed inside it",
+                p.display(),
+                w.display()
+            );
+        }
+    }
+    Ok(())
 }
 
 /// What no broker may see under `home`, and outside it ([`KEYS_HOME`], [`KEYS_ELSEWHERE`]).
