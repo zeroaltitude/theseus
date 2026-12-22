@@ -31,6 +31,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::{json, Value};
+use theseus_core::routing::model::SONNET;
 use theseus_exam::arms::{self, ArmsPlan};
 use theseus_exam::drive::{self, Arm};
 use theseus_exam::fixture;
@@ -197,7 +198,7 @@ fn answer(
     texts.extend(recalled);
     seen.lock().unwrap().push(texts);
     let events = [
-        json!({"type": "message_start", "message": {"id": "msg_exam", "type": "message", "role": "assistant", "model": "claude-sonnet-5-5", "content": [], "usage": {"input_tokens": 60, "output_tokens": 1}}}),
+        json!({"type": "message_start", "message": {"id": "msg_exam", "type": "message", "role": "assistant", "model": SONNET, "content": [], "usage": {"input_tokens": 60, "output_tokens": 1}}}),
         json!({"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}}),
         json!({"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": reply}}),
         json!({"type": "content_block_stop", "index": 0}),
