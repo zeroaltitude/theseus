@@ -1147,7 +1147,7 @@ fn own_text_that_holds_a_secret_asks_for_a_read() {
     let key = home.join("op-token");
     let mut p = two_kinds(&root, Posture::Open);
     p.floor_paths.push(key.clone());
-    p.keys = vec![key.clone()];
+    p.keys = vec![key];
     let out = p.decide(&R("fs.grep"), &plan(home.clone(), Access::Read, None));
     assert_eq!(out.posture, Posture::Approve, "{}", out.reason);
     assert!(out.floor, "{}", out.reason);
@@ -1224,7 +1224,7 @@ fn with_no_own_text_list_a_prompt_files_read_still_asks() {
         prompt,
         ..policy(&root, Posture::Open)
     };
-    let read = plan(soul.clone(), Access::Read, None);
+    let read = plan(soul, Access::Read, None);
     let out = p.decide(&R("fs.read"), &read);
     assert_eq!(out.posture, Posture::Approve, "{}", out.reason);
     assert!(out.floor, "{}", out.reason);
