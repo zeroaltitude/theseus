@@ -473,9 +473,20 @@ fn conditions(core: &Core, s: &Scene, tool: &dyn Tool) -> Vec<ExplainCondition> 
     let aws = name.starts_with("aws.");
     // The floor's two kinds (issue 146): its secrets ask for every access, and Theseus's own text
     // for a write; a read of the own text follows the posture and is told.
-    // The gate's own lists (`ToolPolicy::classes`), so this cannot disagree with it.
+    // The gate's own lists (`ToolPolicy::classes`), so this cannot disagree with it, each path with the reason its
+    // entry gives where the config's list names it.
     let (secrets, text, _) = p.classes();
-    let mut floor = shown(&secrets);
+    let reasons = crate::toolrun::floor_reasons(&core.cfg);
+    let with_why = |paths: &[PathBuf]| -> Vec<String> {
+        paths
+            .iter()
+            .map(|path| match reasons.iter().find(|(q, _)| q == path) {
+                Some((_, why)) => format!("{} ({why})", path.display()),
+                None => path.display().to_string(),
+            })
+            .collect()
+    };
+    let mut floor = with_why(&secrets);
     if aws {
         floor.push("an AWS guardrail (AWS design §3.6)".into());
     }
@@ -494,7 +505,7 @@ fn conditions(core: &Core, s: &Scene, tool: &dyn Tool) -> Vec<ExplainCondition> 
          it by a tool that is a read follows the tool's posture and is told: an open line is \
          raised to notify; one that holds a secret, the store with the MCP sign-ins, is a \
          secret's)",
-        shown(&text),
+        with_why(&text),
         "approve",
     ));
     // A key Theseus was given is told, never asked (issue 116).

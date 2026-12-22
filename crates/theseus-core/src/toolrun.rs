@@ -37,7 +37,8 @@ mod guarded;
 pub(crate) mod prompt_floor;
 pub use guarded::sandbox_for;
 pub(crate) use guarded::{
-    copies_beside, floor_without_prompt_files, in_a_copy, in_originals, Class,
+    copies_beside, floor_without_prompt_files, in_a_copy, in_originals, reasons as floor_reasons,
+    Class,
 };
 use guarded::{guarded_paths, own_text_paths, state_dir_in_use};
 pub(crate) mod batch;

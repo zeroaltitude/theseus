@@ -252,6 +252,15 @@ pub(super) fn own_text_paths(cfg: &crate::Config) -> Vec<PathBuf> {
         .collect()
 }
 
+/// Each floor path with the reason it is there, as `policy.explain` names it beside the path (issue 146).
+pub(crate) fn reasons(cfg: &crate::Config) -> Vec<(PathBuf, &'static str)> {
+    classed(cfg)
+        .1
+        .into_iter()
+        .map(|f| (f.path, f.why))
+        .collect()
+}
+
 /// [`guarded_paths`] with each floor path's class and reason.
 pub(crate) fn classed(cfg: &crate::Config) -> (Vec<PathBuf>, Vec<Floored>) {
     let (roots, mut floor) = base_paths(cfg);
@@ -431,7 +440,7 @@ fn floor_list(cfg: &crate::Config, state: &std::path::Path) -> Vec<Floored> {
     // TOML, so a config cannot move itself off the floor. The token file is a
     // secret; a key Theseus was given is told rather than asked
     // (`policy::keys`, issue 116), and that is unchanged.
-    for f in &cfg.op_token_file {
+    if let Some(f) = &cfg.op_token_file {
         put(
             f.clone(),
             Secret,
