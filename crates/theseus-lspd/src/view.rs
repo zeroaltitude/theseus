@@ -32,7 +32,9 @@ const MARK: &str = ".theseus-lsp-view";
 /// A view's folder, held by its broker for as long as the view is there: a lock on a file beside it, which no removal of the
 /// view takes, and which goes with the broker's process however it ends.
 #[derive(Debug)]
-struct Owned(#[expect(dead_code, reason = "held, and let go with this")] std::fs::File);
+struct Owned {
+    _lock: std::fs::File,
+}
 
 impl Owned {
     /// The view's folder `dir`, unless a living broker has it.
@@ -49,7 +51,7 @@ impl Owned {
             .open(&lock)
             .with_context(|| lock.display().to_string())?;
         match f.try_lock() {
-            Ok(()) => Ok(Self(f)),
+            Ok(()) => Ok(Self { _lock: f }),
             Err(_) => bail!("another broker has the view {}", dir.display()),
         }
     }
