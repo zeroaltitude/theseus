@@ -44,8 +44,14 @@ them and a one-tool call is left to `auto` with a strict, closed tool (`provider
 | a fold's account | 1,200 | 503 to 621 | 434 to 465 |
 | the dream's guidance, at `high` | 2,048 | 293 to 685 | 267 to 599 |
 
+Both count tokens exactly as the 5.5 models do (three files on the free counting endpoint), and both cache a prefix from
+512 tokens on, as those do (509 was not written, 513 was).
+
 So no cap moved. The dream used to wait for any model that thinks unasked; its own model no longer does
 (`consolidate/guidance.rs`), and any other such pin still waits.
+
+**The default effort is medium**, where Sonnet 5.5's was high. A turn with no level of its own, after one at another
+level, goes back to the model's own default (`compiler::effort::default_of`, from the catalog), not to `high`.
 
 **A conversation in progress** keeps its history across the switch. Its next turn on a profile moved to 5.6 writes the
 prompt cache once, on the new model. On Opus a change of level no longer throws the cache away, since Opus 5.6 takes

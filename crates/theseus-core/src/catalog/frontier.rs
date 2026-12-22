@@ -12,8 +12,9 @@ use super::{claude, CatalogEntry, ThinkingMode};
 /// migration guide. Both always think (adaptive; `disabled`, `enabled` and `between_tools` are a 400, and so is a
 /// forced `tool_choice`), take effort low to max with medium the default, and take the per-message effort beta with
 /// the cache kept. The server-side refusal fallback is a beta for them, and is left off here as it is for Opus 5.5.
-/// **Not on the pages read:** the minimum cacheable prompt (512, the 5.5 models', is kept until it is checked) and
-/// the tokenizer's rate against 5.5's (Claude's figures are kept).
+/// **Measured, not on the pages read** (the same day): the minimum cacheable prompt is 512, as the 5.5 models' (a marked
+/// prefix of 509 tokens was not written, one of 513 was), and both count tokens exactly as the 5.5 models do (three
+/// files on the free counting endpoint), so Claude's rates are kept.
 pub(super) fn rows(e: &mut BTreeMap<String, CatalogEntry>) {
     use ThinkingMode::Always;
     let m = 1_000_000;
@@ -22,7 +23,7 @@ pub(super) fn rows(e: &mut BTreeMap<String, CatalogEntry>) {
             "Anthropic pricing page, context windows, thinking configuration, effort per message, and the {model} \
              what's-new and migration guide, read 2026-12-21: 1M in, 128k out, {prices}, a 1-hour write at \
              2 × input, no long-prompt price; always thinks (adaptive), effort low to max, default medium. The \
-             minimum cacheable prompt is not on those pages: 512 is the 5.5 models', kept until checked"
+             minimum cacheable prompt is measured: 512"
         )
     };
     e.insert(
