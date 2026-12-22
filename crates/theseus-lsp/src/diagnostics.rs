@@ -377,13 +377,13 @@ impl Client {
             let (prev, identifier) = {
                 let st = self.shared().lock();
                 (
-                    st.pulled.get(uri).and_then(|p| p.result_id.clone()),
+                    st.pulled.get(uri).cloned(),
                     st.caps.diagnostic_identifier.clone(),
                 )
             };
             let mut params = json!({ "textDocument": { "uri": uri } });
-            if let Some(p) = prev {
-                params["previousResultId"] = json!(p);
+            if let Some(id) = prev.as_ref().and_then(|p| p.result_id.as_ref()) {
+                params["previousResultId"] = json!(id);
             }
             if let Some(i) = identifier {
                 params["identifier"] = json!(i);
@@ -393,7 +393,7 @@ impl Client {
                 .request_within("textDocument/diagnostic", params, left)
                 .await;
             match answer {
-                Ok(v) => return Ok((self.took_pull(uri, v)?, Freshness::Pulled)),
+                Ok(v) => return Ok((self.took_pull(uri, prev, v)?, Freshness::Pulled)),
                 Err(Error::Rpc { code: c, .. })
                     if (c == code::SERVER_CANCELLED || c == code::CONTENT_MODIFIED)
                         && tokio::time::Instant::now() + Duration::from_millis(50) < deadline =>
@@ -406,30 +406,33 @@ impl Client {
         }
     }
 
-    fn took_pull(&self, uri: &str, v: Value) -> Result<Vec<Diagnostic>, Error> {
+    /// Keep and give the answer to a pull that named `prev`. "Unchanged" means that list, whatever became of the kept
+    /// one since: ty asks for a refresh while it is being asked, which empties it, and its "unchanged" read against
+    /// nothing said "no errors" of a file that had them (issue 154).
+    fn took_pull(
+        &self,
+        uri: &str,
+        prev: Option<Pulled>,
+        v: Value,
+    ) -> Result<Vec<Diagnostic>, Error> {
         let report: DocumentDiagnosticReport = serde_json::from_value(v)
             .map_err(|e| Error::Protocol(format!("an unreadable diagnostic report: {e}")))?;
-        let mut st = self.shared().lock();
-        let items = match report {
-            DocumentDiagnosticReport::Full { result_id, items } => {
-                st.pulled.insert(
-                    uri.to_string(),
-                    Pulled {
-                        result_id,
-                        items: items.clone(),
-                    },
-                );
-                items
-            }
-            DocumentDiagnosticReport::Unchanged { result_id } => {
-                let p = st.pulled.entry(uri.to_string()).or_insert(Pulled {
-                    result_id: None,
-                    items: Vec::new(),
-                });
-                p.result_id = Some(result_id);
-                p.items.clone()
-            }
+        let now = match report {
+            DocumentDiagnosticReport::Full { result_id, items } => Pulled { result_id, items },
+            DocumentDiagnosticReport::Unchanged { result_id } => Pulled {
+                result_id: Some(result_id),
+                items: prev
+                    .filter(|p| p.result_id.is_some())
+                    .ok_or_else(|| {
+                        Error::Protocol(
+                            "\"unchanged\", to a pull that named no earlier list".into(),
+                        )
+                    })?
+                    .items,
+            },
         };
+        let items = now.items.clone();
+        self.shared().lock().pulled.insert(uri.to_string(), now);
         Ok(items)
     }
 
