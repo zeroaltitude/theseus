@@ -34,7 +34,7 @@ fn choice(question: &str, choice: &str, options: &[&str], confidence: f64) -> An
     }
 }
 
-/// A route.v23 judgment in `mode`, with the model, tools and history answers.
+/// A route.v24 judgment in `mode`, with the model, tools and history answers.
 fn judgment(mode: &str, tools: (&str, f64), history: (&str, f64)) -> Judgment {
     let answers = vec![
         choice("model", "gpt_oss", &["haiku", "gpt_oss", "parent"], 0.95),
@@ -42,7 +42,7 @@ fn judgment(mode: &str, tools: (&str, f64), history: (&str, f64)) -> Judgment {
         choice(HISTORY, history.0, &["none", "recent", "much"], history.1),
     ];
     serde_json::from_value(json!({
-        "id": "jdg_quick", "pack": "route.v23", "version": 23, "pack_sha256": "00",
+        "id": "jdg_quick", "pack": "route.v24", "version": 23, "pack_sha256": "00",
         "point": "inbound", "mode": mode, "model": "jev-1.13.0", "answered_by": "jev-1.13.0",
         "model_drift": false,
         "state": {"sha256": "00", "bytes": 2, "tokens": 1, "cap_tokens": 3000, "builder": "inbound",
@@ -74,7 +74,7 @@ fn a_reply_that_needs_tools_or_much_history_is_not_quick() {
     assert_eq!((s.history, s.quick()), (Some(History::Much), None));
 }
 
-/// route.v23's third answer (issue 132): a reply whose tools only read needs a tool, is never quick, and reads; an
+/// route.v24's third answer (issue 132): a reply whose tools only read needs a tool, is never quick, and reads; an
 /// unsure `reads` is no answer, so the turn keeps the whole set.
 #[test]
 fn a_sure_answer_of_reads_is_a_reply_offered_the_read_set() {
@@ -124,11 +124,11 @@ fn a_route_pack_that_asks_neither_is_no_shape() {
     assert_eq!(shape_of(&j), None);
 }
 
-/// route.v23's invented shape cases (`packs/route.v23.shape.cases.toml`): Jev answering each case's labels, live and
+/// route.v24's invented shape cases (`packs/route.v24.shape.cases.toml`): Jev answering each case's labels, live and
 /// sure, gives the case's `quick`.
 #[test]
 fn the_shape_cases_labels_give_their_quick() {
-    const CASES: &str = include_str!("../../../../theseus-judge/packs/route.v23.shape.cases.toml");
+    const CASES: &str = include_str!("../../../../theseus-judge/packs/route.v24.shape.cases.toml");
     let file: toml::Table = toml::from_str(CASES).unwrap();
     let cases = file["case"].as_array().unwrap();
     assert!(cases.len() >= 10);

@@ -620,7 +620,7 @@ async fn each_adopted_rule_fires_on_its_events_and_not_on_a_near_miss() {
     type Event = fn(String) -> CanaryEvent;
     let cases: [(&str, usize, Event, &str); 4] = [
         (
-            "route.v23",
+            "route.v24",
             5,
             |day| CanaryEvent::Pinned { day },
             "pins_per_day",
@@ -883,10 +883,10 @@ async fn a_canary_judgment_records_its_arm() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_three_live_packs_are_adopted_once_after_serving() {
     let dir = tempfile::tempdir().unwrap();
-    let live = ["route.v23", "rerank.v1", SECURITY_PACK];
+    let live = ["route.v24", "rerank.v1", SECURITY_PACK];
     let why = |p: &str| {
         match p {
-        "route.v23" => "decision of 2026-12-17 15:26 (issue 132): Jev's tools answer may say the reply only reads, and such a reply is offered fs.read, fs.list and fs.grep alone; route.v22's words are otherwise kept; unmeasured before landing (its comparison is issue 11's); a new compiled version goes live on landing (docs/development.md)",
+        "route.v24" => "decision of 2026-12-17 15:26 (issue 132): Jev's tools answer may say the reply only reads, and such a reply is offered fs.read, fs.list and fs.grep alone; route.v22's words are otherwise kept; unmeasured before landing (its comparison is issue 11's); a new compiled version goes live on landing (docs/development.md)",
         SECURITY_PACK => WHY_SECURITY_V6,
         _ => "decision of 2026-10-04",
     }

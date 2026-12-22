@@ -584,3 +584,91 @@ async fn a_long_result_laid_in_the_view_holds_a_value_whole_or_not_at_all() {
         whole_or_absent("the laid result outside its masked copies", &rest, V);
     }
 }
+
+/// An exchange answered on `model` of `provider` (issue 149): his ask, a call with the model's reasoning signed as
+/// that provider signs it, its result, and the answer.
+fn exchange_on(turn: &str, provider: &str, model: &str, signature: &str) -> Vec<Node> {
+    let on = |blocks: Vec<Value>| {
+        let mut n = said(turn, blocks);
+        if let Body::AssistantMessage {
+            model: m,
+            provider: p,
+            ..
+        } = &mut n.body
+        {
+            *m = model.into();
+            *p = provider.into();
+        }
+        n
+    };
+    let reasoning = json!({"type": "thinking", "thinking": "weighing it", "signature": signature});
+    vec![
+        Node::user("s", Some(turn), "cli", &format!("ask {turn}")),
+        on(vec![reasoning.clone(), read(&format!("c{turn}"))]),
+        result(turn, &format!("c{turn}"), "the file's text"),
+        on(vec![
+            reasoning,
+            json!({"type": "text", "text": format!("answer {turn}")}),
+        ]),
+    ]
+}
+
+/// Issue 149: a conversation moves from GPT-6.3 Astra to a Claude model with its history intact. The Astra turn's
+/// call, its result and its answer are laid as Anthropic takes them, and its reasoning, signed by OpenAI, is not sent
+/// (an earlier turn's thinking never is, and Anthropic would refuse a signature it did not write).
+#[test]
+fn a_turn_after_astra_on_claude_keeps_the_calls_and_not_openais_reasoning() {
+    let window = exchange_on("t0", "openai", "gpt-6.3-astra", "openai:rs_1:ENCRYPTED");
+    let f = frozen("t1", &window);
+    let own = vec![Node::user("s", Some("t1"), "cli", "now on Claude")];
+    let mut s = spec();
+    s.model = "claude-opus-5-6".into();
+    let c = run_with(&s, &f, &own, None);
+    let all = serde_json::to_string(&c.request.messages).unwrap();
+    assert!(
+        all.contains("\"tool_use\"") && all.contains("\"id\":\"ct0\""),
+        "{all}"
+    );
+    assert!(
+        all.contains("\"tool_result\"") && all.contains("the file's text"),
+        "{all}"
+    );
+    assert!(all.contains("answer t0"), "{all}");
+    assert!(
+        !all.contains("openai:") && !all.contains("ENCRYPTED"),
+        "{all}"
+    );
+    assert!(!all.contains("\"thinking\""), "{all}");
+}
+
+/// Issue 149, the other direction: a conversation moves from a Claude model to GPT-6.3 Astra. The Claude turn's call
+/// and result go out as the Responses wire's function call and its output, its answer as a message, and its
+/// thinking, signed by Anthropic, is not sent.
+#[test]
+fn a_turn_after_claude_on_astra_keeps_the_calls_and_not_anthropics_thinking() {
+    let window = exchange_on(
+        "t0",
+        "anthropic",
+        "claude-opus-5-6",
+        "EqoBCkYIBBgCKkAanthropic",
+    );
+    let f = frozen("t1", &window);
+    let own = vec![Node::user("s", Some("t1"), "cli", "now on Astra")];
+    let mut s = spec();
+    s.provider = "openai".into();
+    s.model = "gpt-6.3-astra".into();
+    s.first_party = false;
+    let c = run_with(&s, &f, &own, None);
+    let body = crate::provider::openai::responses_body(&c.request);
+    let items = body["input"].as_array().unwrap();
+    let kinds: Vec<&str> = items.iter().filter_map(|i| i["type"].as_str()).collect();
+    assert!(kinds.contains(&"function_call"), "{kinds:?}");
+    assert!(kinds.contains(&"function_call_output"), "{kinds:?}");
+    let text = body.to_string();
+    assert!(
+        text.contains("the file's text") && text.contains("answer t0"),
+        "{text}"
+    );
+    assert!(!text.contains("EqoBCkYIBBgCKkAanthropic"), "{text}");
+    assert!(!kinds.contains(&"reasoning"), "{kinds:?}");
+}

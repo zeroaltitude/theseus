@@ -4,7 +4,7 @@
 use theseus_protocol::Usage;
 
 use super::super::*;
-use super::{ASTRA, RATES, SOL};
+use super::{ASTRA, ASTRA_63, RATES, SOL};
 use crate::config::Config;
 use crate::routing::model::{self, OPTIONS};
 
@@ -164,29 +164,36 @@ fn a_prompt_over_272k_pays_the_long_tier() {
     assert!((c.cost_usd(SOL, &cached).unwrap() - 0.54).abs() < 1e-9);
 }
 
-/// The router does not choose either GPT model by itself: no option of the router's runs one (and so no pick can
-/// reach a profile on OpenAI, nor does the switch-cost estimate, which weighs the same table, name one). A profile
-/// pins it, and the owner hands work to it. The one `gpt-` model an option runs is gpt-oss-120b, OpenAI's
-/// open-weight model, which Cerebras serves and OpenAI does not: the owner put it in Jev's hands for quick replies
-/// on 2026-12-16 (issue 131), and the provider check below holds that no option reaches OpenAI.
+/// The router chooses one OpenAI model and no other (issue 149; the owner, 2026-12-21 20:30 MST, and his 20:44
+/// "usually not chosen"): `astra` runs GPT-6.3 Astra, and no other option runs a model OpenAI serves, Sol and 6.2
+/// Astra included (a profile pins them, and the owner hands work to them). The one other `gpt-` model an option runs
+/// is gpt-oss-120b, OpenAI's open-weight model, which Cerebras serves and OpenAI does not: the owner put it in Jev's
+/// hands for quick replies on 2026-12-16 (issue 131).
 #[test]
 fn the_router_cannot_choose_a_gpt_model() {
     let c = Catalog::builtin();
+    let mut openai = vec![];
     for (option, model) in OPTIONS {
         assert!(![SOL, ASTRA].contains(&model), "{option} runs {model}");
         assert!(
-            !model.starts_with("gpt-") || model == crate::catalog::cerebras::GPT_OSS,
+            !model.starts_with("gpt-")
+                || model == crate::catalog::cerebras::GPT_OSS
+                || model == ASTRA_63,
             "{option} runs {model}"
         );
-        assert!(!["sol", "astra"].contains(&option), "option {option}");
+        assert_ne!(option, "sol", "option {option}");
         let row = c
             .get(model)
             .expect("an option's model is in the model list");
-        assert_ne!(
-            row.provider, "openai",
-            "{option} runs {model}, which OpenAI serves"
-        );
+        if row.provider == "openai" {
+            openai.push((option, model));
+        }
     }
+    assert_eq!(
+        openai,
+        [("astra", ASTRA_63)],
+        "exactly one option reaches OpenAI"
+    );
 }
 
 /// No route pack offers a GPT model either: every option of every embedded pack is a model the table runs or
@@ -206,7 +213,7 @@ fn no_embedded_pack_offers_a_gpt_model() {
             for o in &q.options {
                 let id = o.id.as_str();
                 assert!(
-                    ![SOL, ASTRA, "sol", "astra"].contains(&id)
+                    ![SOL, ASTRA, ASTRA_63, "sol"].contains(&id)
                         && (!id.starts_with("gpt") || id == "gpt_oss"),
                     "{}: {} offers {id}",
                     p.name(),
@@ -238,8 +245,45 @@ fn a_profile_that_pins_a_gpt_model_loads_and_is_priced() {
             .cost_usd(&p.model, &Usage::default())
             .is_some());
     }
-    // A pin and no more: no option of the router's is named for either.
+    // A pin and no more: no option of the router's runs either (`astra` runs GPT-6.3 Astra, issue 149).
     assert!(OPTIONS
         .iter()
-        .all(|(option, _)| *option != "sol" && *option != "astra"));
+        .all(|(option, model)| *option != "sol" && ![SOL, ASTRA].contains(model)));
+}
+
+/// GPT-6.3 Astra's row (issue 149) is each figure OpenAI publishes for it (read 2026-12-21), which are 6.2 Astra's,
+/// with medium as its default effort; and the owner's own `[catalog."gpt-6.3-astra"]` says the same.
+#[test]
+fn the_6_3_astra_row_is_the_published_figures() {
+    let c = Catalog::builtin();
+    let e = c.get(ASTRA_63).expect("a built-in row");
+    assert_eq!(e.provider, "openai");
+    assert_eq!(
+        (e.context_window, e.max_output_tokens),
+        (1_050_000, 128_000)
+    );
+    let close = |a: f64, b: f64| (a - b).abs() < 1e-9;
+    for (got, want) in [
+        (e.input_per_mtok, 8.0),
+        (e.output_per_mtok, 40.0),
+        (e.cache_read_per_mtok, 0.40),
+        (e.cache_write_per_mtok, 10.0),
+        (e.cache_write_1h_per_mtok, 20.0),
+    ] {
+        assert!(close(got, want), "{got} != {want}");
+    }
+    let long = e.long_prompt.as_ref().expect("the long tier");
+    assert_eq!(long.above_tokens, 272_000);
+    for (got, want) in [
+        (long.input_per_mtok, 16.0),
+        (long.output_per_mtok, 60.0),
+        (long.cache_read_per_mtok, 0.80),
+        (long.cache_write_per_mtok, 20.0),
+        (long.cache_write_1h_per_mtok, 40.0),
+    ] {
+        assert!(close(got, want), "{got} != {want}");
+    }
+    assert!(e.effort);
+    assert_eq!(e.default_effort, Some(crate::config::Effort::Medium));
+    assert_eq!(e.thinking, ThinkingMode::Always);
 }

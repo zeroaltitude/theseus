@@ -1,4 +1,4 @@
-//! A minimal tool set on the turn path (issue 132), with the fake Jev and invented messages: route.v23's `reads`
+//! A minimal tool set on the turn path (issue 132), with the fake Jev and invented messages: route.v24's `reads`
 //! offers a reply the read set alone, on a switch and on a cold stay; a profile's `tools` narrows a turn pinned to it;
 //! and the fit weighs a pick whose profile offers fewer tools without the rest.
 

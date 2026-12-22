@@ -1,3 +1,7 @@
+# VERSION 16 (2026-12-21, route.v24; issue 149). The file declares `route.v24`, whose `sonnet` and `opus` run the 5.6
+# models and which offers `astra` (GPT-6.3 Astra, rarely the answer); no case, label, effort or `must` moved: the
+# owner's labels are his, and none is labelled `astra`. The shape and quick cases are the shape file's
+# (`route.v24.shape.cases.toml`).
 # VERSION 15 (2026-12-17, route.v23; issue 132). The file declares `route.v23`, which adds a third answer to the
 # `tools` question (`reads`); this file labels no shape, and no case, label, effort or `must` moved. The shape and
 # quick cases are the shape file's (`route.v23.shape.cases.toml`).
@@ -138,7 +142,7 @@
 # denominator. `model` and `effort` are 80% of the replay's own 62, rounded up, with no credit for W39 or W40. W26 and W27 (cyber and biology topics, Sonnet) rest on the ordinary rule only: the Fable
 # block does not name them, by the owner's edit of 2026-10-29 22:46. A miss on either is a finding about the
 # table's text, never a reason to edit the case. (VERSION 6: the owner moved W26 to Opus, 2026-12-02; W27 stays.)
-pack = "route.v23"
+pack = "route.v24"
 also = ["effort.v2"]
 derivation = "design §4.1 (L1 to L20, the owner's 2026-10-26 labels by the mapping rule) and §4.2 (W1 to W38)"
 

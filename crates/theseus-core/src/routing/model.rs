@@ -89,15 +89,21 @@ pub const PARENT: &str = "parent";
 /// reachable only as the operator's pin. [`PARENT`] is not here either, for
 /// the opposite reason: it names no model. `gpt_oss` (issue 131, route.v20)
 /// is Cerebras's gpt-oss-120b, for quick replies: an open-weight model on an
-/// open-weight host, which the owner put in Jev's hands on 2026-12-16;
-/// OpenAI's own models stay out (`catalog::gpt`'s tests).
-pub const OPTIONS: [(&str, &str); 6] = [
+/// open-weight host, which the owner put in Jev's hands on 2026-12-16.
+/// Since issue 149 (the owner, 2026-12-21 20:30 MST: "selection rules now
+/// specify these frontier quality model versions") `sonnet` and `opus` run the
+/// 5.6 models, and `astra` runs GPT-6.3 Astra, the one OpenAI model the rules
+/// name, rarely picked (route.v24; his 20:44 answer, "usually not chosen");
+/// every other OpenAI model stays out (`catalog::gpt`'s tests). The 5.5 models
+/// stay in the catalog, for pins and old records.
+pub const OPTIONS: [(&str, &str); 7] = [
     ("haiku", "claude-haiku-5-5"),
-    ("sonnet", "claude-sonnet-5-5"),
-    ("opus", "claude-opus-5-5"),
+    ("sonnet", "claude-sonnet-5-6"),
+    ("opus", "claude-opus-5-6"),
     ("fable", "claude-fable-5-2"),
     ("deepseek_flash", "deepseek-flash"),
     ("gpt_oss", crate::catalog::cerebras::GPT_OSS),
+    ("astra", crate::catalog::gpt::ASTRA_63),
 ];
 
 /// The options of a pack's `model` question that [`OPTIONS`] does not name: a

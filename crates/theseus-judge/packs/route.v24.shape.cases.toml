@@ -1,4 +1,5 @@
-# route.v23's shape and quick cases (issues 131 and 132): invented messages, labelled by the builder (Tabitha/Claude)
+# route.v24's shape and quick cases (issues 131 and 132; the file was route.v23's until issue 149, whose route.v24
+# changed no shape question, so no label moved): invented messages, labelled by the builder (Tabitha/Claude)
 # from the options' words alone, before any run, and never moved after one. `previous` is the exchange the message
 # follows, where it has one. `quick` is what the daemon makes of the two shape labels (`judge::quick::Shape::quick`): a
 # reply that needs no tool and leans on no more than the last exchange or two.
@@ -10,13 +11,13 @@
 #   files' text, beside two that look light but write or run (`needs_tools`). The daemon offers a `reads` reply
 #   `tool_allow::READS` alone (`judge::quick::Shape::reads`). S11 and Q5, labelled `needs_tools` before route.v23 had a
 #   `reads` answer, only read a file or list a folder, so route.v23's words make them `reads` (the review of build 258).
-# Read by theseus-judge's `tests_route_shape` (every label is an option of route.v23's questions, and a quick turn's
+# Read by theseus-judge's `tests_route_shape` (every label is an option of route.v24's questions, and a quick turn's
 # model is gpt_oss or a stronger one) and theseus-core's tests: `judge::quick`'s (the labels give `quick` and `reads`)
 # and `turn::route_step::quick::tests_detour`'s (Jev answering a Q case's labels, the daemon's call lands on the labelled
 # model, on a new conversation and, for the quick ones, on a long one warm on Sonnet). The replay's grader
 # (`route_cases`) grades the model only on the owner's labelled file; a measured comparison of these is issue 11's.
 
-pack = "route.v23"
+pack = "route.v24"
 
 [[case]]
 id = "S1"

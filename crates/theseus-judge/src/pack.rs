@@ -65,7 +65,10 @@ pub const EMBEDDED: &[(&str, &str)] = &[
     // is issue 11's.
     // v23 since issue 132: route.v22 with a third answer to `tools`, `reads` (a reply whose tools only read), on which
     // the daemon offers fs.read, fs.list and fs.grep alone. Live on landing, unmeasured: its comparison is issue 11's.
-    ("route.v23", include_str!("../packs/route.v23.toml")),
+    // v24 since issue 149: route.v23 with the frontier models (the owner, 2026-12-21 20:30): `sonnet` and `opus` run
+    // the 5.6 models, and a new `astra` option runs GPT-6.3 Astra, rarely picked (his 20:44: "usually not chosen").
+    // Live on landing, unmeasured: its comparison is issue 11's.
+    ("route.v24", include_str!("../packs/route.v24.toml")),
     ("effort.v2", include_str!("../packs/effort.v2.toml")),
     ("work.v1", include_str!("../packs/work.v1.toml")),
     ("citation.v1", include_str!("../packs/citation.v1.toml")),
@@ -153,6 +156,9 @@ pub const RETIRED: &[&str] = &[
     // A reply that needed any tool was offered every tool: route.v23's `tools` answers `reads` too (issue 132; the
     // owner, 2026-12-17).
     "route.v22",
+    // The options named the 5.5 models and no OpenAI model: route.v24 names the 5.6 ones and `astra` (issue 149; the
+    // owner, 2026-12-21 20:30).
+    "route.v23",
     "effort.v1",
     "content.v1",
     "content.v2",
@@ -417,6 +423,18 @@ rule = "pins_per_day"      # the operator overriding Jev's model often is the cl
 count = 5
 "#,
     ),
+    (
+        "route.v23",
+        r#"[[rollback]]
+rule = "labels_per_day"
+label = "wrong model"
+count = 3
+
+[[rollback]]
+rule = "pins_per_day"      # the operator overriding Jev's model often is the clearest signal it chose wrong
+count = 5
+"#,
+    ),
     ("effort.v1", r#""#),
     ("content.v1", r#""#),
     ("content.v2", r#""#),
@@ -594,6 +612,7 @@ pub const RETIRED_TEXTS: &[(&str, &str)] = &[
     ("route.v20", include_str!("../packs/retired/route.v20.toml")),
     ("route.v21", include_str!("../packs/retired/route.v21.toml")),
     ("route.v22", include_str!("../packs/retired/route.v22.toml")),
+    ("route.v23", include_str!("../packs/retired/route.v23.toml")),
     ("effort.v1", include_str!("../packs/retired/effort.v1.toml")),
     (
         "content.v1",

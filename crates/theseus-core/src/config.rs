@@ -1510,7 +1510,7 @@ fn default_disk_floor_mb() -> u64 {
 const MAX_STOP_GRACE_MS: u64 = 10_000;
 
 fn default_model() -> String {
-    "claude-sonnet-5-5".into()
+    "claude-sonnet-5-6".into()
 }
 fn default_provider_name() -> String {
     "anthropic".into()

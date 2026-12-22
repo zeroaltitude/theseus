@@ -36,6 +36,8 @@ use super::{CatalogEntry, LongPrompt, ModelOrigin, ThinkingMode, TokenRates};
 pub const SOL: &str = "gpt-6.2-sol";
 /// The name the provider takes for GPT-6.2 Astra.
 pub const ASTRA: &str = "gpt-6.2-astra";
+/// The name the provider takes for GPT-6.3 Astra (issue 149): the one OpenAI model the route rules name (`astra`).
+pub const ASTRA_63: &str = "gpt-6.3-astra";
 
 /// A prompt of more than this many tokens pays the long tier's prices, for the whole request.
 const LONG_ABOVE: u64 = 272_000;
@@ -106,6 +108,24 @@ fn gpt(input: f64, output: f64) -> CatalogEntry {
 pub(super) fn rows(e: &mut BTreeMap<String, CatalogEntry>) {
     e.insert(SOL.into(), gpt(2.0, 10.0));
     e.insert(ASTRA.into(), gpt(8.0, 40.0));
+    // GPT-6.3 Astra (issue 149), from OpenAI's own pages, read 2026-12-21 (`~/reports/theseus-bundle-270/
+    // model-facts.md`): a 1,050,000-token window (922,000 in at most), 128,000 out, $8 in, $0.40 cached, $10 a
+    // 30-minute write, $20 a 12-hour write and $40 out to 272,000 tokens in, and above it $16, $0.80, $20, $40 and
+    // $60 for the whole request: exactly 6.2 Astra's structure and prices, which `gpt` writes. Effort low to max,
+    // default medium. The row agrees with the owner's own `[catalog."gpt-6.3-astra"]`, figure for figure. **Not on
+    // the pages read:** whether its reasoning can be turned off (it is kept `Always`, as 6.2's) and its tokenizer's
+    // rate (6.2's measured one is kept).
+    e.insert(
+        ASTRA_63.into(),
+        CatalogEntry {
+            source: "OpenAI GPT-6.3 Astra model and pricing pages, read 2026-12-21: 1,050,000 window, 922,000 in \
+                     at most, 128,000 out; $8 in, $0.40 cached, a 30-minute write $10, a 12-hour write $20, $40 \
+                     out; above 272,000 tokens in, $16, $0.80, $20, $40 and $60 for the whole request; effort \
+                     low to max, default medium"
+                .into(),
+            ..gpt(8.0, 40.0)
+        },
+    );
 }
 
 #[cfg(test)]

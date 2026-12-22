@@ -42,10 +42,10 @@
 [model]
 live = "sonnet"
 provider = "anthropic"                  # a key of [providers], or the implicit "anthropic"
-model = "claude-sonnet-5-5"
+model = "claude-sonnet-5-6"
 # Output cap per call (the Messages API's max_tokens). NOT an input limit: input is
 # whatever the compiler assembles, bounded by the model's context window. Omitted,
-# it defaults to the model's ceiling from the catalog (Sonnet 5/5.5, Opus 5/5.5,
+# it defaults to the model's ceiling from the catalog (Sonnet 5 to 5.6, Opus 5 to 5.6,
 # Fable 5.1 and 5.2: 128k; Haiku 4.5: 64k; GLM-5.x: 128k). You pay only for tokens generated.
 # max_output_tokens = 128000
 # system = "You are Theseus."           # appended to the built-in persona, the assembly note, the precedence line, and the tools note
@@ -103,8 +103,8 @@ hard_decline_categories = ["cyber", "bio", "general_harms"]
 # live. `theseus ask -P <name>` runs one turn under another profile.
 [profiles.sonnet]
 provider = "anthropic"
-model = "claude-sonnet-5-5"
-# max_output_tokens = 64000             # omitted: the catalog ceiling (128000 for Sonnet 5.5)
+model = "claude-sonnet-5-6"
+# max_output_tokens = 64000             # omitted: the catalog ceiling (128000 for Sonnet 5.6)
 # system = ""
 # effort = "xhigh"                      # the recommended level for coding and agentic work
 thinking_display = "summarized"
@@ -127,13 +127,15 @@ thinking_display = "summarized"
 max_loops = 40
 refusal_fallbacks = true
 
-# The profiles that run the models Jev chooses among (route.v23): Haiku 5.5, Sonnet 5.5,
-# Opus 5.5 and Fable 5.2 (DeepSeek Flash's, below, is a pin while no route pack offers it).
+# The profiles that run the models Jev chooses among (route.v24): Haiku 5.5, Sonnet 5.6,
+# Opus 5.6 and Fable 5.2, and GPT-6.3 Astra (below, once its key is added; rarely chosen).
+# DeepSeek Flash's, below, is a pin while no route pack offers it. Sonnet 5.5 and Opus 5.5
+# stay in the model list for a pin under another profile name.
 # A profile is also a pin: `-P`, `theseus profile use`, a place's profile, or a key such as
 # the synth_profile of [memory].
 [profiles.opus]
 provider = "anthropic"
-model = "claude-opus-5-5"
+model = "claude-opus-5-6"
 thinking_display = "summarized"
 max_loops = 40
 
@@ -174,7 +176,7 @@ model = "glm-5.3"
 max_loops = 40
 
 # DeepSeek, a China-origin model: a route pack's `deepseek_flash` option runs on the profile that
-# names its model (route.v23 offers none, so it is a pin until one does). Add its key first (the
+# names its model (route.v24 offers none, so it is a pin until one does). Add its key first (the
 # deepseek_api_key under the secrets table), then un-comment this block. It thinks without being
 # asked and takes three effort levels: low, high and max.
 # [profiles.dsflash]
@@ -201,13 +203,23 @@ max_loops = 40
 # model = "kimi-k3.1-pro"
 # effort = "max"
 
-# gpt-oss-120b on Cerebras: route.v23's `gpt_oss` option, for quick replies that need no tool, no picture and
+# gpt-oss-120b on Cerebras: route.v24's `gpt_oss` option, for quick replies that need no tool, no picture and
 # no judgement, where the fastest answer matters. $0.35 in and $0.75 out per million tokens, a cache hit
 # priced as input (none is published); its window and per-minute limits are the plan's (the provider's
 # `plan` below). Add the key first (the commented cerebras_api_key under the secrets table), then
 # un-comment this block and the cerebras provider. Its output cap is kept small: Cerebras's rate limit
 # reserves the cap before each call runs. A quick reply is compiled small and without tools for it; a
 # working_window_tokens line here would hold every request on it below the plan's own figures.
+# GPT-6.3 Astra on OpenAI: route.v24's `astra` option, rarely chosen: a hard problem where a second lab's view is
+# wanted, or one an Opus or Fable attempt has already failed. $8 in and $40 out per million tokens, more above
+# 272,000 tokens in. Add the key first (the commented openai_api_key under the secrets table), then un-comment this
+# block and the openai provider. With no such profile, a pick of `astra` stays where it was.
+# [profiles.astra]
+# provider = "openai"
+# model = "gpt-6.3-astra"
+# thinking_display = "summarized"
+# max_loops = 40
+
 # [profiles.gpt_oss]
 # provider = "cerebras"
 # model = "gpt-oss-120b"
@@ -344,9 +356,11 @@ origin = "cn"                           # where this host's models come from, as
 
 # OpenAI, on its Responses API: the second wire protocol (theseus-bq73s). Add its key to the secrets table
 # (the commented openai_api_key below), un-comment these, then add a [profiles.<name>] naming this provider
-# and a model on it. GPT-6.2 Sol and Astra (gpt-6.2-sol, gpt-6.2-astra) have built-in catalog rows; for any
-# other model add a [catalog.<model>] row (window and prices, as [catalog.some-new-model] shows). A pin and a
-# subagent's model, never the router's. Nothing here is called until a profile names a model on it.
+# and a model on it. GPT-6.3 Astra and GPT-6.2 Sol and Astra (gpt-6.3-astra, gpt-6.2-sol, gpt-6.2-astra) have
+# built-in catalog rows; for any other model add a [catalog.<model>] row (window and prices, as
+# [catalog.some-new-model] shows). GPT-6.3 Astra is the router's `astra` choice (route.v24), rarely picked, on the
+# profile that names it ([profiles.astra] below); every other model on it is a pin and a subagent's model, never
+# the router's. Nothing here is called until a profile names a model on it.
 # [providers.openai]
 # api_base = "https://api.openai.com/v1"
 # api_key_secret = "openai_api_key"
@@ -1927,7 +1941,7 @@ max_errors = 40                         # the most the writer reads, newest firs
 margin = 0.02                           # at the minimum sample, precision and recall each up by this on every deciding question
 
 # ---------------------------------------------------------------- routing
-# Jev chooses the model (route.v23, theseus-h66v4). While [judge] is on, the route pack asks at
+# Jev chooses the model (route.v24, theseus-h66v4). While [judge] is on, the route pack asks at
 # each message you send which model it needs and the effort its reply needs, from one
 # table of the models on offer (price, origin, thinking, what each is for and not for), and the
 # turn runs on the configured profile that runs the model Jev picked: its provider's key settled,

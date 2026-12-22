@@ -76,7 +76,8 @@ use theseus_protocol::Usage;
 use crate::config::Effort;
 
 pub mod cerebras;
-mod gpt;
+mod frontier;
+pub mod gpt;
 mod mythos;
 mod peak;
 pub mod plans;
@@ -1042,6 +1043,9 @@ fn default_efforts(e: &mut BTreeMap<String, CatalogEntry>) {
         ("claude-haiku-5-5", Effort::Medium),
         ("claude-sonnet-5-5", Effort::High),
         ("claude-opus-5-5", Effort::Medium),
+        ("claude-sonnet-5-6", Effort::Medium),
+        ("claude-opus-5-6", Effort::Medium),
+        (gpt::ASTRA_63, Effort::Medium),
         ("claude-fable-5-1", Effort::High),
         ("claude-fable-5-2", Effort::High),
         ("deepseek-flash", Effort::Low),
@@ -1094,6 +1098,7 @@ impl Catalog {
         let mut e = BTreeMap::new();
         let m = 1_000_000;
         fable_rows(&mut e);
+        frontier::rows(&mut e);
         e.insert(
             "claude-opus-5-5".into(),
             claude(m, 128_000, 4.0, 20.0, 0.20, 5.00, Always, false, 512),

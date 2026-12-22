@@ -484,6 +484,13 @@ fn data_of(line: &str) -> Option<serde_json::Value> {
     serde_json::from_str(rest).ok()
 }
 
+/// The Responses wire's body for `req`, for a test outside this module (issue 149: a conversation moving between a
+/// Claude model and Astra).
+#[cfg(test)]
+pub(crate) fn responses_body(req: &ProviderRequest) -> serde_json::Value {
+    wire::body(req, true)
+}
+
 /// The level a Responses request goes out with: the reasoning effort it sends (issue 147).
 pub(crate) fn responses_level(req: &ProviderRequest) -> Option<String> {
     wire::reasoning(req).and_then(|r| r["effort"].as_str().map(super::level::effort_words))
