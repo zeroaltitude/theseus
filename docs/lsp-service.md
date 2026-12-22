@@ -113,7 +113,7 @@ journalctl --user -u theseus-lsp@rust-theseus -n 50   # the broker's and the ser
   never given such a file, since it goes by main's. Its answers about the rest of the checkout say which files they could not
   cover.
 - **"Its service was started with no view"**: a Python or TypeScript service older than 1.3.0, or without `view = true`.
-- **"not counted as errors, for want of a package here"**: the server cannot find those packages: a worktree with none of its own
+- **"not counted as errors ...; packages missing here"**: the server cannot find those packages: a worktree with none of its own
   whose main checkout lacks them too, or no environment at all. Install them there (`uv sync`, `npm ci`), then restart the
   server (the hub's: `systemctl --user stop 'theseus-lsp-hub-*'`; the next question starts it).
 

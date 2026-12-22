@@ -193,8 +193,8 @@ async fn an_edit_is_not_blamed_for_a_package_that_is_not_installed() {
         "{text}"
     );
     assert!(!text.contains("module `numpy`"), "{text}");
-    let said = "[1 more not counted as errors, for want of a package here (not found: numpy); the packages are the \
-                served checkout's, /srv/.venv]";
+    let said = "[1 more not counted as errors (not found: numpy); packages missing here: the packages are the served \
+                checkout's, /srv/.venv]";
     assert!(text.contains(said), "{text}");
     assert_eq!(meta["lsp"]["errors"], 2, "{meta}");
     turn(&r.core, &sid, "edit it again").await;
@@ -248,8 +248,7 @@ async fn a_file_in_no_project_is_told_so() {
             .unwrap();
         assert!(text.contains("planted error"), "{text}");
         assert_eq!(!text.contains("Cannot find name 'cy'"), apart, "{text}");
-        let said =
-            "[1 more not counted as errors, since this file is in no tsconfig.json's project";
+        let said = "[1 more not counted as errors (not found: cy); this file is in no tsconfig.json's project";
         assert_eq!(text.contains(said), apart, "{text}");
     }
 }

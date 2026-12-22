@@ -392,8 +392,11 @@ impl View {
             let kind = |p: PathBuf| std::fs::symlink_metadata(p).ok().map(|m| m.is_dir());
             match (kind(self.top.join(rel)), kind(self.at.join(rel))) {
                 (Some(true), here) => {
-                    // A file that became a folder goes first; a link to a folder is one git ignored, and stays.
-                    if here == Some(false) && !self.at.join(rel).is_dir() {
+                    // A file or a link that became a folder goes first. The view's own link to this very folder, one git
+                    // ignored, stays; one to anywhere else is what the root had before.
+                    let whole = std::fs::read_link(self.at.join(rel));
+                    let whole = whole.is_ok_and(|to| to == self.top.join(rel));
+                    if here == Some(false) && !whole {
                         self.laid.remove(rel);
                         self.unlink(rel, &mut out);
                     }
@@ -785,13 +788,88 @@ mod tests {
         let link = r.d.path().join("l");
         std::os::unix::fs::symlink(&own, &link).unwrap();
         assert!(View::build(&r.top, &link, None).is_err());
+        // What a dead broker left is made anew.
+        let left = r.d.path().join("v");
+        write(&left, MARK, "");
+        write(&left, "tree/old.py", "");
         let v = r.view(None);
-        std::mem::forget(v);
-        assert_eq!(
-            read(&r.view(None), "a.py").unwrap(),
-            "",
-            "a dead broker's is made anew"
+        assert_eq!(read(&v, "a.py").unwrap(), "");
+        assert!(read(&v, "old.py").is_none());
+        // A living one's is not another's to take.
+        let e = View::build(&r.top, &left, None).unwrap_err();
+        assert!(
+            format!("{e:#}").contains("another broker has the view"),
+            "{e:#}"
         );
+        assert!(reclaim(&left).is_err() && read(&v, "a.py").is_some());
+        drop(v);
+        assert!(!left.exists() && reclaim(&left).is_ok());
+        r.view(None);
+    }
+
+    /// A file, a folder and a link take each other's place, in the order the watch says them.
+    #[test]
+    fn a_file_a_folder_and_a_link_take_each_others_place() {
+        let r = rig(&[
+            (".gitignore", "gen/\n"),
+            ("pkg", "x"),
+            ("conf.json/a.json", "{}"),
+            ("conf.json/in/b.json", "{}"),
+            ("gen/g.py", "g = 1\n"),
+        ]);
+        let away = r.d.path().canonicalize().unwrap().join("away");
+        write(&away, "__init__.py", "old = 1\n");
+        std::os::unix::fs::symlink(&away, r.top.join("lib")).unwrap();
+        let mut v = r.view(None);
+        assert_eq!(read(&v, "lib/__init__.py").unwrap(), "old = 1\n");
+        for f in ["pkg", "lib"] {
+            std::fs::remove_file(r.top.join(f)).unwrap();
+        }
+        write(&r.top, "pkg/__init__.py", "value = 1\n");
+        write(&r.top, "lib/__init__.py", "new = 1\n");
+        std::fs::remove_dir_all(r.top.join("conf.json")).unwrap();
+        write(&r.top, "conf.json", "[]");
+        let paths = [
+            "conf.json",
+            "gen",
+            "lib",
+            "lib/__init__.py",
+            "pkg",
+            "pkg/__init__.py",
+            "conf.json/in/b.json",
+            "conf.json/in",
+            "conf.json/a.json",
+        ]
+        .map(|p| r.top.join(p));
+        let c = v.changed(paths.iter().map(PathBuf::as_path));
+        assert_eq!(read(&v, "pkg/__init__.py").unwrap(), "value = 1\n");
+        assert_eq!(read(&v, "lib/__init__.py").unwrap(), "new = 1\n");
+        assert_eq!(
+            std::fs::read_to_string(away.join("__init__.py")).unwrap(),
+            "old = 1\n",
+            "where the link led is untouched"
+        );
+        assert_eq!(read(&v, "conf.json").unwrap(), "[]");
+        assert_eq!(
+            std::fs::read_link(v.at.join("gen")).unwrap(),
+            r.top.join("gen"),
+            "what git ignores stays the root's own folder"
+        );
+        let said = said(&v, c);
+        for (p, kind) in [
+            ("pkg", 3),
+            ("pkg", 1),
+            ("pkg/__init__.py", 1),
+            ("lib", 3),
+            ("lib/__init__.py", 1),
+            ("conf.json/in/b.json", 3),
+            ("conf.json", 3),
+            ("conf.json", 1),
+        ] {
+            assert!(said.contains(&(p.into(), kind)), "{p} {kind}: {said:?}");
+        }
+        let once: BTreeSet<&(String, u8)> = said.iter().collect();
+        assert_eq!(once.len(), said.len(), "each once: {said:?}");
     }
 
     /// A worktree's `node_modules`: the main checkout's packages, its own workspace's from the worktree.

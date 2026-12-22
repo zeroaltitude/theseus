@@ -1900,7 +1900,10 @@ impl TurnRunner {
         self.exchange_open(t, prompted);
 
         // 3. The loops, while the model has something new to read.
-        let mut run_model = Self::has_news(t, input.is_some() || caught_up > 0)?;
+        // A message another task sent is news too (issue 152): a turn queued for one, with nothing else new, would
+        // otherwise make no loop, never read it, and be queued for it again, without end.
+        let wrote = input.is_some() || caught_up > 0 || Self::inbox_waits(t)?;
+        let mut run_model = Self::has_news(t, wrote)?;
         // The spec is fixed for the turn: a context file edited during it
         // recompiles the next turn, never between a tool call and its result.
         // So is the place's class (the place rule): a class that changes

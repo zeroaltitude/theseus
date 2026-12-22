@@ -239,6 +239,12 @@ async fn a_message_sent_as_a_task_ends_is_read_or_refused() {
             .count()
     };
     assert_eq!(words("LATEWORDS 1"), 1, "and read, once, before the report");
+    // One turn for its brief and one for the message: a turn queued for a message always reads it.
+    let turns = rows(&r.core, "turn.started")
+        .into_iter()
+        .filter(|x| x.session_id.as_deref() == Some(task.session_id.as_str()))
+        .count();
+    assert_eq!(turns, 2);
     assert!(
         crate::task_message::pending(&r.core.store, &task.session_id)
             .unwrap()

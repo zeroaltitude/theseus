@@ -153,6 +153,14 @@ impl TurnRunner {
         Ok(())
     }
 
+    /// Whether a task's inbox holds a message it has not read: its turn has a loop to make for it.
+    pub(super) fn inbox_waits(t: &Turn<'_>) -> anyhow::Result<bool> {
+        if t.tc.task.is_none() {
+            return Ok(false);
+        }
+        Ok(!crate::task_message::pending(t.tc.store, t.tc.session_id)?.is_empty())
+    }
+
     /// A task's loop boundary (and its turn's first loop): the messages in its inbox become nodes of its
     /// session, each with its read mark, in one frame with the `task.message_read` row. Nothing pending is one
     /// scope read; a session that is no task reads nothing.

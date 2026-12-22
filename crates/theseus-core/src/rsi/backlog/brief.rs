@@ -53,8 +53,8 @@ pub const CODE_TOOLS: &str =
     "Where a language server answers in your tree (Rust, Python, TypeScript), your changed files \
      included, lsp_references lists a symbol's true uses (fs_grep also matches comments, strings and \
      look-alikes) and code_read reads one function by name; an edit's result carries the errors it \
-     made. It is given no manifest, lock file or build script you changed and renames nothing there: \
-     build to find those.";
+     made. It is given no Cargo manifest, lock file or build script you changed and renames nothing \
+     there: build to find those.";
 
 /// What a building session of the self loop (a builder, a fixer) is told of what it reads from other
 /// conversations, which its view and its history tool reach (issue 53).

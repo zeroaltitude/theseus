@@ -130,12 +130,12 @@ const TS_NAME: [&str; 11] = [
     "2304", "2503", "2580", "2581", "2582", "2583", "2584", "2591", "2592", "2593", "2686",
 ];
 
-/// What a value it knows no type of makes, in a file with a module it could not find: a parameter with no type of its
-/// own, an element of JSX.
-const TS_UNTYPED: [&str; 7] = ["7006", "7019", "7031", "7034", "7005", "7053", "7026"];
+/// What a value it knows no type of may make, in a file with a module it could not find: a parameter with no type of its
+/// own. As often the file's own mistake, so it stays an error, and the line says that it may be neither.
+const TS_UNTYPED: [&str; 6] = ["7006", "7019", "7031", "7034", "7005", "7053"];
 
-/// What JSX with no element types makes, in a file that says it has none ([`JSX`]): a component's children and
-/// properties missing.
+/// What JSX with no element types may make, in a file that says it has none ([`JSX`]): a component's children and
+/// properties missing. An error still, as [`TS_UNTYPED`]'s are.
 const TS_JSX: [&str; 4] = ["2739", "2740", "2741", "2786"];
 
 /// JSX has no element types, or its package is not there.
@@ -145,13 +145,16 @@ const JSX: [&str; 2] = ["7026", "2875"];
 const TS_OPTIONS: [&str; 5] = ["5097", "6142", "17004", "2835", "2802"];
 
 /// A file's items with those apart that say only what is not installed, or not known, here: the modules and names they
-/// could not find, and the lines (1-based) and codes of the rest.
+/// could not find, and the lines (1-based) and codes of the rest (JSX with no types, an option no project sets). What only
+/// may follow from them is kept, and counted.
 #[derive(Debug, Default)]
 pub(super) struct Apart {
     pub(super) kept: Vec<Diagnostic>,
     pub(super) names: BTreeSet<String>,
     pub(super) lines: BTreeSet<(u32, String)>,
     pub(super) count: usize,
+    /// How many of `kept` may be there for the same want.
+    pub(super) maybe: usize,
 }
 
 /// The module an error says cannot be found, when it is one about that: its name as the message quotes it.
@@ -228,10 +231,8 @@ pub(super) fn apart(
                 .filter(|_| nameless && of(&d, &TS_NAME))
                 .map(String::from)
         });
-        let follows = untyped && of(&d, &TS_UNTYPED)
-            || of(&d, &JSX)
-            || jsx && of(&d, &TS_JSX)
-            || loose && (of(&d, &TS_UNTYPED) || of(&d, &TS_OPTIONS));
+        let follows = of(&d, &JSX) || loose && of(&d, &TS_OPTIONS);
+        let may = (untyped || loose) && of(&d, &TS_UNTYPED) || jsx && of(&d, &TS_JSX);
         match name {
             Some(n) => drop(out.names.insert(n)),
             None if follows => {
@@ -239,6 +240,7 @@ pub(super) fn apart(
                 out.lines.insert((d.range.start.line + 1, code));
             }
             None => {
+                out.maybe += usize::from(may);
                 out.kept.push(d);
                 continue;
             }
@@ -254,7 +256,7 @@ const NAMED: usize = 8;
 impl Apart {
     /// The one line that says what was left out, or none.
     pub(super) fn line(&self, sees: &Sees) -> Option<String> {
-        if self.count == 0 {
+        if self.count + self.maybe == 0 {
             return None;
         }
         let n = crate::narrative::count(self.count as u64, "more", "more");
@@ -273,19 +275,31 @@ impl Apart {
         }
         if !self.lines.is_empty() {
             let lines = self.lines.iter().map(|(l, c)| format!("line {l} [{c}]"));
-            found.push(format!("what follows from it: {}", some(lines.collect())));
+            found.push(some(lines.collect()));
         }
-        let found = found.join("; ");
+        let found = match found.is_empty() {
+            true => String::new(),
+            false => format!(" ({})", found.join("; ")),
+        };
+        let mut said = Vec::new();
+        if self.count > 0 {
+            said.push(format!("{n} not counted as errors{found}"));
+        }
+        if self.maybe > 0 {
+            let of = crate::narrative::count(self.maybe as u64, "error", "errors");
+            said.push(format!(
+                "{of} of this file may be there for the same reason"
+            ));
+        }
         let why = match sees {
             Sees::All => return None,
-            Sees::Most(say) | Sees::None(say) => {
-                format!("for want of a package here ({found}); {say}")
+            Sees::Most(say) | Sees::None(say) => format!("packages missing here: {say}"),
+            Sees::Loose => {
+                "this file is in no tsconfig.json's project, whose names and options they need"
+                    .into()
             }
-            Sees::Loose => format!(
-                "since this file is in no tsconfig.json's project, whose names and options they need ({found})"
-            ),
         };
-        Some(format!("[{n} not counted as errors, {why}]"))
+        Some(format!("[{}; {why}]", said.join("; ")))
     }
 }
 
@@ -368,7 +382,7 @@ mod tests {
         );
         assert_eq!(
             a.line(&sees).unwrap(),
-            "[1 more not counted as errors, for want of a package here (not found: numpy.linalg); the main checkout's is \
+            "[1 more not counted as errors (not found: numpy.linalg); packages missing here: the main checkout's is \
              used]"
         );
         let all = apart(Lang::Python, items(), &Sees::All, &own);
@@ -402,21 +416,23 @@ mod tests {
             |s: Sees, items: Vec<Diagnostic>| kept(&apart(Lang::TypeScript, items, &s, &no));
         let most = || Sees::Most(String::new());
         let none = || Sees::None(String::new());
-        assert_eq!(codes(most(), items()), ["2307", "2304", "1005", "2345"]);
-        // With every module found, a missing type is the file's own.
+        // An import and a name are told apart; what may only follow from them is kept, and the line says so.
         assert_eq!(
-            codes(most(), items().split_off(2)),
+            codes(most(), items()),
             ["2307", "7006", "2304", "1005", "2345"]
         );
-        assert_eq!(codes(none(), items()), ["2307", "1005", "2345"]);
-        assert_eq!(codes(Sees::Loose, items()), ["2307", "1005", "2345"]);
+        assert_eq!(codes(none(), items()), ["2307", "7006", "1005", "2345"]);
+        assert_eq!(
+            codes(Sees::Loose, items()),
+            ["2307", "7006", "1005", "2345"]
+        );
         let a = apart(Lang::TypeScript, items(), &Sees::Loose, &no);
         assert_eq!(
             a.line(&Sees::Loose).unwrap(),
-            "[4 more not counted as errors, since this file is in no tsconfig.json's project, whose names and options \
-             they need (not found: ./look.css, cy, react; what follows from it: line 1 [7006])]"
+            "[3 more not counted as errors (not found: ./look.css, cy, react); 1 error of this file may be there for the \
+             same reason; this file is in no tsconfig.json's project, whose names and options they need]"
         );
-        // A type that does not fit is an error with no package in sight, and so is a missing type with nothing missing.
+        // A type that does not fit is an error with no package in sight, and nothing is said of it.
         let own = || {
             vec![
                 d(
@@ -428,11 +444,14 @@ mod tests {
                 d(json!(7006), "Parameter 'x' implicitly has an 'any' type."),
             ]
         };
-        assert_eq!(codes(none(), own()), ["2322", "2345", "2741", "7006"]);
-        // JSX with no element types: what it makes of a component's children is no error of the file's.
+        let a = apart(Lang::TypeScript, own(), &none(), &no);
+        assert_eq!((kept(&a).len(), a.line(&none())), (4, None));
+        // Beside JSX with no element types each is an error still.
         let mut jsx = own();
         jsx.push(d(json!(7026), "JSX element implicitly has type 'any'"));
-        assert_eq!(codes(none(), jsx), ["2322", "2345", "7006"]);
+        let a = apart(Lang::TypeScript, jsx, &none(), &no);
+        assert_eq!(kept(&a), ["2322", "2345", "2741", "7006"]);
+        assert_eq!((a.count, a.maybe), (1, 1));
     }
 
     #[test]

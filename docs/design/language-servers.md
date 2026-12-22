@@ -135,10 +135,11 @@ Four things follow, and each is a wrong answer it prevents:
   web application 304 in source files became 1. The broker says what it found, and health shows it.
 - **An edit is not blamed for the machine** (`crates/theseus-core/src/lsp/lang.rs`). Where the packages are not the checkout's
   own, an import of a package that is not among them is taken out of the errors and said in one line with its name
-  (`[2 more not counted as errors, for want of a package here (not found: numpy); ...]`), so a mistyped import is still
-  seen; once a file, until it changes. In TypeScript, so are the names no package of types declares (by name), and, in a file
-  with a module that was not found, what a value of no type makes (`implicitly any`, JSX with no element types), by line. A
-  type that does not fit is always an error, and so is an import of the project's own module. A TypeScript
+  (`[2 more not counted as errors (not found: numpy); packages missing here: ...]`), so a mistyped import is still
+  seen; once a file, until it changes. In TypeScript, so are the names no package of types declares, by name, and JSX with
+  no element types, by line. What only may follow from a missing module (`implicitly any`, a component's missing
+  children) stays an error, and the line says that it may be neither. A type that does not fit is always an error, and so
+  is an import of the project's own module. A TypeScript
   file in no `tsconfig.json`'s project (the server is asked, `custom/projectInfo`) is judged the same way, since it is
   checked without its project's names and options. In a project with its own packages every error is told.
 - **TypeScript's uses** (`crates/theseus-core/src/lsp/uses.rs`). Before a question about uses, implementations or callers, the
