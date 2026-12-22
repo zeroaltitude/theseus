@@ -290,6 +290,8 @@ pub struct Chat {
     pub(super) task_picker: Option<super::task_picker::Picker>,
     /// What the replay of the conversation we came back to adds.
     pub(super) back: Option<super::task_view::Back>,
+    /// What turns wrote before they called their tools (`planning.rs`).
+    pub(super) planning: super::planning::Planning,
 }
 
 /// The banner waits for the daemon's words: the model, and the newest
@@ -366,6 +368,7 @@ impl Chat {
             view: None,
             task_picker: None,
             back: None,
+            planning: super::planning::Planning::default(),
         }
     }
 

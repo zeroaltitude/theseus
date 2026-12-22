@@ -69,6 +69,20 @@ impl Lane {
                 return HashMap::new();
             }
         };
+        self.named(rows)
+    }
+
+    /// The same, from the first rows since `ms` alone; none when they could
+    /// not be read. For a press on a message the lane has let go
+    /// (`planning.rs`), whose own time says where its row is.
+    pub(super) async fn durable_since(&self, ms: u64) -> HashMap<String, (u64, u64)> {
+        let kind = theseus_protocol::LedgerKind::DiscordMessageOut;
+        let rows = self.shared.rows_since(kind, ms).await;
+        self.named(rows.unwrap_or_default())
+    }
+
+    /// The messages `rows` say this lane wrote, by key, the newest winning.
+    fn named(&self, rows: Vec<theseus_protocol::LedgerEntry>) -> HashMap<String, (u64, u64)> {
         let mut out = HashMap::new();
         for r in rows {
             let d = &r.data;

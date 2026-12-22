@@ -9,8 +9,9 @@
 //! The lane answers a press by what it knows: while it waits out Discord, it
 //! refuses (the presser is told; nothing changes); the press is honoured only
 //! on the message the lane wrote that turn's fold to, from its map or its
-//! durable rows (`recall.rs`); a press on any other message (a card, another
-//! turn's fold) is refused, and a turn it never folded is too old.
+//! durable rows (`recall.rs`), read again for a turn the lane has let go; a
+//! press on any other message (a card, another turn's fold) is refused, and a
+//! turn it never folded is too old.
 //!
 //! A fold update the lane cannot write in an outage is dropped, as live
 //! progress always was: nothing is kept for it. Back from the outage, once
@@ -129,10 +130,21 @@ impl Lane {
     }
 
     /// Whether `at` is the message this lane wrote the fold `key` to.
-    async fn fold_at(&mut self, key: &str, at: (u64, u64)) -> Result<(), Told> {
+    pub(super) async fn fold_at(&mut self, key: &str, at: (u64, u64)) -> Result<(), Told> {
         let known = match self.msgs.get(key).copied() {
             Some(m) => Some(m),
             None => self.recall(key).await,
+        };
+        // A turn the lane has let go since: the rows still say which message
+        // is its fold, so its words can be shown again (issue 153).
+        let known = match known {
+            Some(m) => Some(m),
+            None if self.fold_row(key, at).await => {
+                self.touch(key);
+                self.msgs.insert(key.to_string(), at);
+                Some(at)
+            }
+            None => None,
         };
         match known {
             None => Err(Told::TooOld),

@@ -434,6 +434,7 @@ impl TurnRunner {
             labels,
             // DEFCON at settle (issue 87): the footer says it at every level, 4 included.
             defcon: Some(self.defcon.snapshot().mark),
+            planned: Self::planned(&t).filter(|_| t.stop_reason != "stopped"),
         };
         result.raised = self.defer_ended(&mut t);
         self.initiative_rows(&mut t, &mut result, late);

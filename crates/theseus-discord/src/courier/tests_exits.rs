@@ -221,10 +221,9 @@ async fn a_reply_masks_a_vault_value_before_message_splitting() {
         .store
         .append(&[node.record().unwrap()])
         .unwrap();
-    let plan = lane.reply(
-        &json!({"turn_id": "turn_split", "loops": [[0, node.id]]}),
-        CHANNEL,
-    );
+    let body = json!({"turn_id": "turn_split", "loops": [[0, node.id]]});
+    let texts = lane.masked_reply_texts(&body);
+    let plan = lane.reply(&body, CHANNEL, &texts, false);
     assert!(plan.writes.len() > 1);
     for w in &plan.writes {
         lane.write(w).await.unwrap();

@@ -9,6 +9,7 @@ use std::collections::HashMap;
 use theseus_client::render::{self, Show, Tag};
 use theseus_protocol::cite::{mark_into, Citation};
 use theseus_protocol::modes::{PlanItem, SessionMode};
+use theseus_protocol::planning::{of_nodes, Planned};
 use theseus_protocol::{Event, NodeInfo, SessionHistoryResult};
 
 use crate::styled;
@@ -29,7 +30,11 @@ const SHOW: Show = Show {
 /// its own, tagged `Reply`, which the pane draws as markdown with the CLI's
 /// renderer (theseus-rn7s); the header with its time and model goes ahead of
 /// it, and the thinking stays out. Any other node is the CLI's lines.
-fn node_rows(n: &NodeInfo) -> Vec<(Tag, String)> {
+///
+/// A turn's planning (issue 153, `planning`) is kept as `Tag::Planning` lines,
+/// which the pane folds to one row (`styled.rs`).
+fn node_rows(n: &NodeInfo, planning: bool) -> Vec<(Tag, String)> {
+    let words = if planning { Tag::Planning } else { Tag::Reply };
     let lines = render::node_lines(n, true);
     if n.kind != "assistant_message" || n.text.trim().is_empty() {
         let shown = render::node_lines(n, false);
@@ -37,7 +42,7 @@ fn node_rows(n: &NodeInfo) -> Vec<(Tag, String)> {
     }
     let body = n.text.lines().count().max(1);
     let mut out = vec![(Tag::Plain, lines[0].text.clone())];
-    out.extend(n.text.lines().map(|l| (Tag::Reply, l.to_string())));
+    out.extend(n.text.lines().map(|l| (words, l.to_string())));
     out.extend(
         lines
             .into_iter()
@@ -83,6 +88,13 @@ pub struct Detail {
     older: Option<u64>,
     /// The older page has been asked for and has not come.
     paging: bool,
+    /// The running turn's planning so far (issue 153): each loop that called
+    /// tools, whose words are the pane's last runs of `Tag::Planning` lines.
+    planned: Vec<u32>,
+    /// The lines the loop being written has made, the pane's last.
+    streamed: usize,
+    /// The planning is open: `v`.
+    pub planning_open: bool,
 }
 
 impl Detail {
@@ -102,19 +114,79 @@ impl Detail {
     pub fn history(&mut self, h: &SessionHistoryResult) {
         self.lines.clear();
         self.places.clear();
+        self.planned.clear();
         self.open = false;
         self.loaded = true;
         (self.older, self.paging) = (h.older, false);
+        self.nodes(h);
+    }
+
+    /// A page of the history, after the lines held.
+    fn nodes(&mut self, h: &SessionHistoryResult) {
+        let planning = of_nodes(&h.nodes);
         for n in &h.nodes {
+            let plans = planning.contains(n.node_id.as_str());
             match render::cite::cited_node(n, &h.cites) {
                 Some((marked, notes)) => {
-                    self.node(&marked);
+                    self.node_as(&marked, plans);
                     for l in notes {
                         self.push(l.tag, l.text);
                     }
                 }
-                None => self.node(n),
+                None => self.node_as(n, plans),
             }
+        }
+    }
+
+    /// `v`: the planning of every turn, shown or folded.
+    pub fn toggle_planning(&mut self) {
+        self.planning_open = !self.planning_open;
+    }
+
+    /// The pane's newest rows at `width`, newest first, until `want` are held.
+    /// The running turn's planning is in sight until its reply is there.
+    pub fn rows_from_end(&self, width: usize, want: usize) -> Vec<styled::PaneRow> {
+        let open = match self.planning_open {
+            true => usize::MAX,
+            false => self.planned.len(),
+        };
+        styled::rows_from_end(&self.lines, width, want, open)
+    }
+
+    /// The loop that just answered calls tools: its words are the turn's
+    /// planning, unless its end says otherwise (`turn_over`). Nothing is
+    /// folded when another line came among them.
+    fn plans(&mut self, loop_index: u32) {
+        self.close();
+        let n = std::mem::take(&mut self.streamed);
+        let from = self.lines.len().saturating_sub(n);
+        let words = &mut self.lines[from..];
+        if words.is_empty() || words.iter().any(|(t, _)| *t != Tag::Reply) {
+            return;
+        }
+        for (tag, _) in words {
+            *tag = Tag::Planning;
+        }
+        self.planned.push(loop_index);
+    }
+
+    /// The turn ended: what its result does not call planning is its reply
+    /// again, and the rest folds.
+    fn turn_over(&mut self, planned: Option<&Planned>) {
+        let mut end = self.lines.len();
+        for i in std::mem::take(&mut self.planned).into_iter().rev() {
+            let is = |(t, _): &(Tag, String)| *t == Tag::Planning;
+            let Some(last) = self.lines[..end].iter().rposition(is) else {
+                return;
+            };
+            let first = self.lines[..last].iter().rposition(|l| !is(l));
+            let first = first.map_or(0, |f| f + 1);
+            if planned.is_none_or(|p| !p.loops.contains(&i)) {
+                for (tag, _) in &mut self.lines[first..=last] {
+                    *tag = Tag::Reply;
+                }
+            }
+            end = first;
         }
     }
 
@@ -125,7 +197,7 @@ impl Detail {
     pub fn older_wanted(&mut self, width: usize, height: usize) -> Option<u64> {
         let before = self.older.filter(|_| !self.paging)?;
         let want = self.scroll + height + 1;
-        let held = styled::rows_from_end(&self.lines, width, want).len();
+        let held = self.rows_from_end(width, want).len();
         if held >= want {
             return None;
         }
@@ -143,17 +215,7 @@ impl Detail {
             return;
         }
         let mut page = Detail::new(&self.session_id);
-        for n in &h.nodes {
-            match render::cite::cited_node(n, &h.cites) {
-                Some((marked, notes)) => {
-                    page.node(&marked);
-                    for l in notes {
-                        page.push(l.tag, l.text);
-                    }
-                }
-                None => page.node(n),
-            }
-        }
+        page.nodes(h);
         page.close();
         let room = KEPT.saturating_sub(self.lines.len());
         let skip = page.lines.len().saturating_sub(room);
@@ -210,6 +272,10 @@ impl Detail {
     /// what came after (a reply that streamed while it was read), or at the
     /// end when nothing marked it.
     pub fn node(&mut self, n: &NodeInfo) {
+        self.node_as(n, false);
+    }
+
+    fn node_as(&mut self, n: &NodeInfo, planning: bool) {
         if let Some(t) = &n.turn_id {
             self.turn = Some(t.clone());
         }
@@ -220,14 +286,14 @@ impl Detail {
                 self.places.remove(i);
             }
             self.close();
-            for (tag, text) in node_rows(n) {
+            for (tag, text) in node_rows(n, planning) {
                 self.push(tag, text);
             }
             return;
         };
         let i = at.expect("a place is a mark's");
         self.places.remove(i);
-        let new: Vec<(Tag, String)> = node_rows(n)
+        let new: Vec<(Tag, String)> = node_rows(n, planning)
             .into_iter()
             .map(|(tag, text)| (tag, text.replace('\t', "    ")))
             .collect();
@@ -306,6 +372,18 @@ impl Detail {
         if let Event::SessionMode(m) = e {
             self.set_mode(m.mode, &m.plan);
         }
+        match e {
+            Event::TurnStarted(_) => {
+                self.planned.clear();
+                self.streamed = 0;
+            }
+            Event::LoopStarted(_) => self.streamed = 0,
+            Event::ModelAnswered(d) if d.calls => self.plans(d.loop_index),
+            Event::ModelAnswered(_) => self.streamed = 0,
+            Event::TurnEnded(r) => self.turn_over(r.planned.as_ref()),
+            Event::TurnFailed(_) => self.turn_over(None),
+            _ => {}
+        }
         let question = matches!(e, Event::ConfirmRequested(_));
         for l in self.flight.event(e, SHOW) {
             match l.tag {
@@ -345,6 +423,7 @@ impl Detail {
         for (i, piece) in text.split('\n').enumerate() {
             if i > 0 || !self.open {
                 self.push(Tag::Reply, String::new());
+                self.streamed += 1;
             }
             if let Some((_, last)) = self.lines.last_mut() {
                 last.push_str(piece);
@@ -358,6 +437,7 @@ impl Detail {
         // goes, so the next line follows its text.
         if self.open && self.lines.last().is_some_and(|(_, t)| t.is_empty()) {
             self.lines.pop();
+            self.streamed = self.streamed.saturating_sub(1);
         }
         self.open = false;
     }

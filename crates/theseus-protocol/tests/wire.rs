@@ -161,6 +161,26 @@ fn tool_proposed() {
 
 // ------------------------------------------------------ turn.rs, loops
 
+/// A loop's words, or its whole answer, one that calls no tools: an answer
+/// that does says so (`calls`), and no other words do.
+fn delta(loop_index: u32, text: &str) -> ModelDelta {
+    ModelDelta {
+        turn_id: T.into(),
+        loop_index,
+        text: text.into(),
+        calls: false,
+    }
+}
+
+#[test]
+fn an_answer_that_calls_tools_says_so_and_no_other_words_do() {
+    let said = |d: &ModelDelta| serde_json::to_value(d).unwrap().get("calls").cloned();
+    let mut d = delta(0, "Look first.");
+    assert_eq!(said(&d), None);
+    d.calls = true;
+    assert_eq!(said(&d), Some(json!(true)));
+}
+
 #[test]
 fn turn_and_loop() {
     wire(
@@ -189,14 +209,7 @@ fn turn_and_loop() {
     );
     wire(
         "model_delta",
-        &line(
-            notify::MODEL_DELTA,
-            ModelDelta {
-                turn_id: T.into(),
-                loop_index: 1,
-                text: "Two files:\n- a.md".into(),
-            },
-        ),
+        &line(notify::MODEL_DELTA, delta(1, "Two files:\n- a.md")),
     );
     // turn.rs, the provider's thinking deltas.
     let (tid, i, text) = (T, 1u32, "Look first.\n");
@@ -958,19 +971,11 @@ fn summary(recompile: bool) -> ContextCompiled {
 fn typed_model_thinking_and_context() {
     typed(
         "model_thinking",
-        Event::ModelThinking(ModelDelta {
-            turn_id: T.into(),
-            loop_index: 1,
-            text: "Look first.\n".into(),
-        }),
+        Event::ModelThinking(delta(1, "Look first.\n")),
     );
     typed(
         "model_answered",
-        Event::ModelAnswered(ModelDelta {
-            turn_id: T.into(),
-            loop_index: 0,
-            text: "Good evening. What can I do for you?".into(),
-        }),
+        Event::ModelAnswered(delta(0, "Good evening. What can I do for you?")),
     );
     typed(
         "context_compiled_recompile",

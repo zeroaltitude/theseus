@@ -646,6 +646,7 @@ mod stream_exit_tests_r4 {
         let mut m = Mirror::default();
         let event = Event::ModelAnswered(theseus_protocol::ModelDelta {
             text: format!("{VALUE}{}", "x".repeat(STREAM_CHARS - 5)),
+            calls: false,
             ..Default::default()
         });
         absorb_leaving(&core.exits, &mut m, &event);

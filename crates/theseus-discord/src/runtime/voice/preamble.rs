@@ -90,6 +90,7 @@ mod tests {
             turn_id: "t".into(),
             loop_index,
             text: text.into(),
+            calls: false,
         }
     }
 

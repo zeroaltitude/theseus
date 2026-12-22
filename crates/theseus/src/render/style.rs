@@ -314,6 +314,19 @@ pub fn terminal_width() -> usize {
     {
         return n;
     }
+    match window() {
+        Some(ws) if ws.ws_col > 0 => usize::from(ws.ws_col),
+        _ => 80,
+    }
+}
+
+/// The rows of the stdout terminal; 0 when it has none, so that nothing is
+/// taken to fit on it.
+pub fn terminal_height() -> usize {
+    window().map_or(0, |ws| usize::from(ws.ws_row))
+}
+
+fn window() -> Option<libc::winsize> {
     let mut ws = libc::winsize {
         ws_row: 0,
         ws_col: 0,
@@ -322,11 +335,7 @@ pub fn terminal_width() -> usize {
     };
     // SAFETY: TIOCGWINSZ writes one `winsize` through the pointer we pass.
     let ok = unsafe { libc::ioctl(libc::STDOUT_FILENO, libc::TIOCGWINSZ, &mut ws) } == 0;
-    if ok && ws.ws_col > 0 {
-        usize::from(ws.ws_col)
-    } else {
-        80
-    }
+    ok.then_some(ws)
 }
 
 /// The width prose wraps at on a terminal of `cols` columns: one short of

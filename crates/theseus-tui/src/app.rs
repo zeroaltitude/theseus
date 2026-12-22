@@ -1340,6 +1340,12 @@ impl App {
             }
             KeyCode::Esc if self.follow.is_some() => return self.follow_close(),
             KeyCode::Char('l') => return self.follow_key(),
+            // What each turn wrote before it called its tools (issue 153).
+            KeyCode::Char('v') => {
+                if let Some(d) = self.detail.as_mut() {
+                    d.toggle_planning();
+                }
+            }
             KeyCode::Esc => {
                 if !self.wide() && self.pane == Pane::Session {
                     self.pane = Pane::List;

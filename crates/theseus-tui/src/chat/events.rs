@@ -350,9 +350,7 @@ impl Chat {
                 ),
             );
         }
-        for n in &h.nodes[from..] {
-            self.node_line(n);
-        }
+        self.node_lines(&h.nodes[from..], None);
         self.gap();
         if let Some(from) = self.rewound.take() {
             self.say_words(
@@ -368,12 +366,17 @@ impl Chat {
         self.say_back();
     }
 
-    /// One stored node, as the transcript shows it.
-    pub(super) fn node_line(&mut self, n: &NodeInfo) {
+    /// The transcript shows `n` now.
+    pub(super) fn node_shown(&mut self, n: &NodeInfo) {
         if let Some(sid) = &self.session {
             let shown = self.shown_nodes.entry(sid.clone()).or_default();
             *shown = (*shown).max(n.position);
         }
+    }
+
+    /// One stored node, as the transcript shows it.
+    pub(super) fn node_line(&mut self, n: &NodeInfo) {
+        self.node_shown(n);
         match n.kind.as_str() {
             "user_message" if !n.text.trim().is_empty() => {
                 if self.view.is_none() {
@@ -457,6 +460,7 @@ impl Chat {
                 if t.execution_id.is_some() {
                     self.execution = t.execution_id.clone();
                 }
+                self.planning.begin();
                 self.live.turn = Some(TurnLive {
                     id: t.turn_id,
                     since_ms: self.now_ms,
@@ -472,10 +476,7 @@ impl Chat {
             Event::ModelThinking(d) if self.turn_is_ours(&d.turn_id) => self.phase(Phase::Thinking),
             Event::ModelDelta(d) if self.turn_is_ours(&d.turn_id) => self.phase(Phase::Writing),
             Event::ModelAnswered(d) if self.turn_is_ours(&d.turn_id) => {
-                if !d.text.trim().is_empty() {
-                    self.answered_text.insert(d.turn_id);
-                    self.say_reply(&d.text);
-                }
+                self.loop_answered(d);
             }
             Event::ToolProposed(p) if self.ours(&p.session_id) => {
                 self.proposed.insert(p.tool_use_id, (p.tool, p.input));
@@ -727,6 +728,7 @@ impl Chat {
             Some("stopped") => "stopped",
             _ => "failed",
         };
+        self.say_unplanned(None);
         self.say_answers_ended(f.turn_id.as_deref(), ended);
         self.live.turn = None;
         self.released = false;
@@ -790,7 +792,9 @@ impl Chat {
         // The loops' answers were told as they ended; a turn told nothing
         // shows its output now.
         if !self.answered_text.remove(&r.turn_id) && !r.output.trim().is_empty() {
-            self.say_reply(&r.output);
+            self.say_reply(r.reply());
+        } else {
+            self.say_unplanned(r.planned.as_ref());
         }
         self.note_usage(r);
         if let Some(c) = r

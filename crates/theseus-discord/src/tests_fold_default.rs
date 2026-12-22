@@ -46,14 +46,13 @@ fn turn(dir: &Path, word: &str) -> Vec<Scripted> {
     ]
 }
 
-/// A loop that thinks, says a line and runs a notified command, whose
+/// A loop that thinks and runs a notified command, whose
 /// "Should I have asked?" control rides on its fold; then the answer.
 fn command_turn(word: &str) -> Vec<Scripted> {
     vec![
         Scripted::Blocks {
             blocks: vec![
                 json!({"type": "thinking", "thinking": format!("The {word} chart is a command away."), "signature": "sig"}),
-                json!({"type": "text", "text": format!("Reading the {word} chart.")}),
                 json!({"type": "tool_use", "id": format!("c_{word}"), "name": "proc_run",
                     "input": {"argv": ["sh", "-c", format!("echo {word}")]}}),
             ],
@@ -129,8 +128,8 @@ fn has(ms: &[Msg], s: &str) -> bool {
     ms.iter().any(|m| m.versions.iter().any(|v| v.contains(s)))
 }
 
-/// Folded, the default: `#lab`, hiding both, makes no fold and shows
-/// nothing of either; the DM, showing both, folds both, its closed line
+/// Folded, the default: `#lab`, hiding both, makes no fold of its steps and
+/// shows nothing of either; the DM, showing both, folds both, its closed line
 /// saying each, open their lines; a place hiding its tools alone folds its
 /// thinking alone, with no step counted and no control.
 #[tokio::test]
@@ -151,7 +150,10 @@ async fn each_half_of_a_fold_shows_only_under_its_word() {
     exchange(&r, Some(LAB), "lab").await;
     let lab = r.posted(LAB);
     assert!(has(&lab, "Reading the lab chart."), "{lab:#?}");
-    assert!(folds(&r, LAB).is_empty(), "no fold in #lab: {lab:#?}");
+    // What it said before its call is planning (issue 153), and no step.
+    let planning = folds(&r, LAB).remove(0);
+    assert_eq!(planning.content, "-# 1 planning note", "{lab:#?}");
+    assert_eq!(labels(&planning), ["Show planning"], "no steps' fold");
     assert!(!has(&lab, "fs.read") && !has(&lab, "💭") && !has(&lab, " step"));
 
     exchange(&r, None, "dm").await;
@@ -163,13 +165,18 @@ async fn each_half_of_a_fold_shows_only_under_its_word() {
     .await;
     let f = folds(&r, ANA_DM).remove(0);
     assert!(
-        !f.content.contains("step") && !f.content.contains('·'),
+        !f.content.contains("step") && f.content.matches('·').count() == 1,
         "{f:#?}"
     );
-    assert_eq!(labels(&f), ["Show steps"], "no control without tools");
+    assert!(f.content.ends_with(" · 1 planning note"), "{f:#?}");
+    assert_eq!(
+        labels(&f),
+        ["Show steps", "Show planning"],
+        "no control without tools"
+    );
     r.press(&f.id, "Show steps", (ANA, "ana"));
     r.until("open", || {
-        labels(&message(&r, ANA_DM, &f.id)) == ["Hide steps"]
+        labels(&message(&r, ANA_DM, &f.id)) == ["Hide steps", "Show planning"]
     })
     .await;
     let open = message(&r, ANA_DM, &f.id);
@@ -267,7 +274,7 @@ async fn an_old_folds_buttons_work_after_its_place_says_open() {
     r.until("the fold", || {
         folds(&r, ANA_DM)
             .first()
-            .is_some_and(|f| f.content.ends_with(" · 1 step: 1 read"))
+            .is_some_and(|f| f.content.ends_with(" · 1 step: 1 read · 1 planning note"))
     })
     .await;
     let f = folds(&r, ANA_DM).remove(0);

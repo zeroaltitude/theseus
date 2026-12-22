@@ -113,6 +113,9 @@ new lines, the dock again, in synchronized-output mode 2026).
 - `chat/keys.rs`: the one key map (`Action`). `chat/commands.rs`: the one command registry (`COMMANDS`; `/help`,
   `/quit`; a debug build also has `/panic`, the test that proves the panic hook). A later row adds an entry and its
   handler in a module of its own. `/` lists them, filtered as you type.
+- `chat/planning.rs` (issue 153): a loop that calls tools prints its words on one dim row, `/planning` prints the last turn's whole,
+  and what the turn's result does not call planning is printed as the reply. The full screen folds them in its pane (`Tag::Planning`,
+  `detail.rs`, `styled.rs`; `v`).
 - A turn's end prints `  inspect <url>` under its line when the result carries a link (theseus-x9swu), and `/inspect` says the
   last one again (`Chat::last_inspect`).
 - `chat/dock.rs`: the dock's rows, from provider functions (`ABOVE_INPUT`: the live line, calls in flight, a question,

@@ -121,6 +121,9 @@ pub enum Tag {
     Plain,
     /// The model's reply: its text as it streams, and a reply in a history.
     Reply,
+    /// What the model wrote before it called its tools (issue 153): the TUI
+    /// folds it, and nothing the CLI prints carries it.
+    Planning,
     /// The model's thinking summary.
     Thinking,
     /// A tool call: its start (`→`) and its end (`←`), and a call and its

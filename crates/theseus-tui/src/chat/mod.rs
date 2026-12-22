@@ -30,6 +30,7 @@ mod guard;
 mod keys;
 mod live;
 mod picker;
+mod planning;
 mod queue;
 mod reconcile;
 mod render_seam;
@@ -61,6 +62,8 @@ mod tests_commands;
 mod tests_mode;
 #[cfg(test)]
 mod tests_pin;
+#[cfg(test)]
+mod tests_planning;
 #[cfg(test)]
 mod tests_program_status;
 #[cfg(test)]

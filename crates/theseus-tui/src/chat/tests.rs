@@ -293,6 +293,7 @@ impl Rig {
             turn_id: turn.into(),
             loop_index: 0,
             text: text.into(),
+            calls: false,
         }));
     }
 

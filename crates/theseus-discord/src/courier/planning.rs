@@ -1,0 +1,256 @@
+//! A reply's post folds its turn's planning away (issue 153). A child of
+//! `courier`.
+//!
+//! While a turn runs, what it writes before it calls a tool streams into the
+//! place as its other words do. Which of those words were planning is the
+//! core's to say, at the turn's end, in the reply's own post
+//! (`body["planning"]`, the loops). In a place that folds its turns' steps, the
+//! post then, in this order:
+//!
+//! 1. asks the place for the turn's fold with its planning
+//!    (`Shared::fold_planning`), and writes it: the fold's message has its
+//!    **Show planning** button before any word of the planning goes;
+//! 2. writes the reply, its planning left out;
+//! 3. deletes the messages the stream wrote the planning to, and settles.
+//!
+//! So planning is never hidden with no button to show it: a restart between
+//! two of the steps sends the post again, which does each step again over
+//! what is there. When the place cannot fold it (it shows its steps open, it
+//! no longer speaks for this session, it does not answer) or Discord refuses
+//! the fold, the reply is written as it was before: planning and all.
+//!
+//! A turn with no steps to show here has no fold's message yet, and a new one
+//! would stand under the reply the stream has already written: the planning's
+//! first message becomes the fold instead, where it is. Its row in the
+//! ledger still names it a text part, which a press after a restart reads
+//! (`fold_row`).
+
+use std::collections::BTreeSet;
+
+use serde_json::Value;
+use theseus_kernel::Action;
+use theseus_protocol::TurnSubmitResult;
+use twilight_model::id::Id;
+
+use super::{Lane, Plan, SendErr, Write};
+use crate::policy;
+use crate::render::fold::SUFFIX;
+use crate::render::{self, Buttons, Op};
+
+/// What a lane keeps of the planning a post folds away.
+#[derive(Default)]
+pub(super) struct Folding {
+    /// The planning's messages, by key: they go once the reply is written.
+    pub(super) gone: Vec<String>,
+    /// The fold as the post last wrote it: its place sends the same state as
+    /// live progress too, after any older one still on its way here, so that
+    /// an older one never comes last. The same again is not written again.
+    echo: Option<(String, String, Buttons)>,
+}
+
+impl Folding {
+    /// Whether a live state is the one the post wrote already.
+    pub(super) fn wrote(&mut self, key: &str, content: &str, buttons: &Buttons) -> bool {
+        self.echo
+            .take_if(|(k, ..)| k == key)
+            .is_some_and(|(_, c, b)| c == content && b == *buttons)
+    }
+}
+
+/// The loops whose words are planning, as the post says; none when leaving
+/// them out would leave the reply with nothing to say.
+pub(super) fn planning_of(body: &Value, texts: &[(u32, String)]) -> BTreeSet<u32> {
+    let loops: BTreeSet<u32> = body["planning"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|i| u32::try_from(i.as_u64()?).ok())
+        .collect();
+    let left = |(i, t): &(u32, String)| !loops.contains(i) && !t.trim().is_empty();
+    if texts.iter().any(left) {
+        loops
+    } else {
+        BTreeSet::new()
+    }
+}
+
+impl Lane {
+    /// A reply's post: its planning folded away first, where the place folds.
+    pub(super) async fn reply_in_place(
+        &mut self,
+        a: &Action,
+        body: &Value,
+    ) -> Result<Plan, SendErr> {
+        let channel = self.place_channel().await?;
+        let turn = body["turn_id"].as_str().unwrap_or("");
+        let prefix = format!("{turn}:");
+        let streamed = self.msgs.keys().any(|k| k.starts_with(&prefix));
+        let texts = self.masked_reply_texts(body);
+        let loops = planning_of(body, &texts);
+        let (planning, reply): (Vec<_>, Vec<_>) =
+            texts.iter().cloned().partition(|(i, _)| loops.contains(i));
+        let texts = match self.fold_away(a, turn, channel, &planning).await? {
+            true => reply,
+            false => texts,
+        };
+        Ok(self.reply(body, channel, &texts, streamed))
+    }
+
+    /// The turn's fold, written with its planning: false when it was not, and
+    /// the planning stays in sight. An error is Discord's absence: the post
+    /// waits, with nothing hidden.
+    async fn fold_away(
+        &mut self,
+        a: &Action,
+        turn: &str,
+        channel: u64,
+        planning: &[(u32, String)],
+    ) -> Result<bool, SendErr> {
+        if planning.is_empty() {
+            return Ok(false);
+        }
+        let words = planning.iter().map(|(_, t)| t.clone()).collect();
+        let shared = self.shared.clone();
+        let Some(Op::Upsert {
+            key,
+            content,
+            buttons,
+        }) = shared
+            .fold_planning(&a.session_id, &self.target, turn, words)
+            .await
+        else {
+            return Ok(false);
+        };
+        let mut gone = self.planning_keys(turn, planning);
+        if self.find(&key).await.is_none() {
+            if let Some(first) = gone.first().cloned() {
+                if let Some(at) = self.find(&first).await {
+                    self.msgs.remove(&first);
+                    self.sent.remove(&first);
+                    self.touch(&key);
+                    self.msgs.insert(key.clone(), at);
+                    self.seal(&first);
+                    gone.remove(0);
+                }
+            }
+        }
+        let fold = Write {
+            key: key.clone(),
+            channel,
+            content: content.clone(),
+            buttons: buttons.clone(),
+            reply_to: None,
+            message: None,
+            mentions: vec![],
+            ping: false,
+        };
+        match self.write(&fold).await {
+            Ok(Some(_)) => {}
+            Ok(None) => return Ok(false),
+            Err(e) if e.away => return Err(e),
+            Err(e) => {
+                tracing::warn!(target = %self.target, turn, error = %e.message, "a turn's planning was not folded: Discord refused its fold");
+                return Ok(false);
+            }
+        }
+        self.folding.echo = Some((key, content, buttons));
+        // The stream's later states of them are dropped, as a reply's are.
+        for k in &gone {
+            self.seal(k);
+        }
+        self.folding.gone = gone;
+        Ok(true)
+    }
+
+    /// The keys the stream wrote `planning` under, in order: as many parts as
+    /// its words make, and any more it is known to have written.
+    fn planning_keys(&self, turn: &str, planning: &[(u32, String)]) -> Vec<String> {
+        let mut out = Vec::new();
+        for (li, text) in planning {
+            let parts = render::split_text(&render::fence_tables(text), render::PART_LIMIT);
+            let prefix = format!("{turn}:L{li}:p");
+            let written = |k: &&String| k.starts_with(&prefix) && policy::is_text_part(k);
+            let more = self.msgs.keys().filter(written).count();
+            out.extend((0..parts.len().max(more)).map(|i| format!("{prefix}{i}")));
+        }
+        out
+    }
+
+    /// Where `key`'s message is, from the lane's map or its durable rows.
+    async fn find(&mut self, key: &str) -> Option<(u64, u64)> {
+        match self.msgs.get(key).copied() {
+            Some(m) => Some(m),
+            None => self.recall(key).await,
+        }
+    }
+
+    /// The reply is written: the messages its planning streamed into go. One
+    /// already gone is as it should be; one Discord will not delete stays, and
+    /// says again what the fold holds.
+    pub(super) async fn clear_planning(&mut self) -> Result<(), SendErr> {
+        for key in self.folding.gone.clone() {
+            if let Some((c, m)) = self.find(&key).await {
+                let deleted = self
+                    .shared
+                    .http
+                    .delete_message(Id::new(c), Id::new(m))
+                    .await;
+                match deleted.map_err(|e| SendErr::of(&e)) {
+                    Ok(_) => {}
+                    Err(e) if e.gone => {}
+                    Err(e) if e.away => return Err(e),
+                    Err(e) => {
+                        tracing::warn!(target = %self.target, key, error = %e.message, "a folded planning message was not deleted")
+                    }
+                }
+                self.msgs.remove(&key);
+                self.sent.remove(&key);
+            }
+        }
+        self.folding.gone.clear();
+        Ok(())
+    }
+
+    /// Whether the rows say `at` is the message of the fold `fold`: written as
+    /// it, or, with no fold of that turn in them, one of the turn's text parts
+    /// that became it (`fold_away`).
+    pub(super) async fn fold_row(&self, fold: &str, at: (u64, u64)) -> bool {
+        let Some(turn) = fold.strip_suffix(SUFFIX) else {
+            return false;
+        };
+        let rows = self
+            .durable_since(crate::runtime::refold::since(at.1))
+            .await;
+        let of_turn = |k: &str| k.strip_prefix(turn).is_some_and(|r| r.starts_with(":L"));
+        match rows.get(fold) {
+            Some(m) => *m == at,
+            None => rows
+                .iter()
+                .any(|(k, m)| *m == at && of_turn(k) && policy::is_text_part(k)),
+        }
+    }
+
+    /// Whether the turn's session is a task's: a task is a subagent (issue 28).
+    pub(super) fn is_task(&self, result: Option<&TurnSubmitResult>) -> bool {
+        result.is_some_and(|r| {
+            self.shared
+                .core
+                .store
+                .get_session::<theseus_core::session::SessionRecord>(&r.session_id)
+                .ok()
+                .flatten()
+                .is_some_and(|s| s.task.is_some())
+        })
+    }
+
+    /// Complete loop text is masked before any message boundary is chosen.
+    pub(super) fn masked_reply_texts(&self, body: &Value) -> Vec<(u32, String)> {
+        self.shared
+            .core
+            .outbox
+            .reply_texts(body)
+            .into_iter()
+            .map(|(i, text)| (i, self.shared.core.exits.text(&text).0.into_owned()))
+            .collect()
+    }
+}

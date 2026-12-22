@@ -110,7 +110,7 @@ pub(crate) use live::PERIOD as LIVE_PERIOD;
 mod project_trust;
 mod prompt;
 mod publish;
-mod refold;
+pub(crate) mod refold;
 pub(crate) mod route;
 pub(crate) mod self_note;
 mod self_word;
@@ -781,6 +781,8 @@ enum PlaceMsg {
     /// to check; then, checked, for the place to show.
     Fold(Box<fold::Ask>),
     FoldShow(Box<fold::Ask>),
+    /// A turn's planning, for its fold (issue 153), asked by its reply's post.
+    Planning(Box<fold::Planning>),
     /// A press on a folded note, for the place's lane.
     Note(Box<crate::courier::NotePress>),
     /// Its lane is back from an outage: the place writes its folds again.
@@ -2102,6 +2104,7 @@ impl Place {
             PlaceMsg::Unbind
             | PlaceMsg::Fold(_)
             | PlaceMsg::FoldShow(_)
+            | PlaceMsg::Planning(_)
             | PlaceMsg::Note(_)
             | PlaceMsg::LaneBack => {}
             PlaceMsg::Typing(origin) => self.typed(origin),
@@ -2110,20 +2113,6 @@ impl Place {
                 let _ = reply.send(text);
             }
             PlaceMsg::DmChannel(c) => self.dm_channel(c),
-        }
-    }
-
-    /// The DM's channel, once a message came from it.
-    fn dm_channel(&mut self, c: Id<ChannelMarker>) {
-        if self.channel != Some(c) {
-            self.channel = Some(c);
-            let _ = self.lane.send(LaneMsg::Channel(c.get()));
-            let mut r = self.shared.routes.lock().unwrap();
-            r.by_channel.insert(c.get(), self.tx.clone());
-            r.users.insert(c.get(), self.users.clone());
-            r.dm_channel.insert(self.users[0], c.get());
-            drop(r);
-            self.report();
         }
     }
 

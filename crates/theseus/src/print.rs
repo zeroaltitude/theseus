@@ -3,8 +3,11 @@
 //! events (`Printer`) put the reply on stdout as it comes and every other line
 //! on stderr, with a run of thinking under its label.
 
+mod words;
+
 use std::io::{self, IsTerminal, Stderr, Stdout, Write};
 
+use serde::Deserialize;
 use serde_json::Value;
 use theseus_client::program_status::{Reporter, Sink};
 use theseus_client::render::md::Markdown;
@@ -16,8 +19,9 @@ use theseus_protocol::{ConfirmRequest, Event, TurnSubmitResult};
 /// What a `Printer` shows of a session's events.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
-    /// The reply streamed on stdout as it comes, and each event on stderr:
-    /// `ask`, and the turn `confirm` follows.
+    /// The reply on stdout as it comes, its turn's planning left out
+    /// (`words.rs`), and each event on stderr: `ask`, and the turn `confirm`
+    /// follows.
     Text,
     /// Each event on stderr, and none of the reply, which the command prints
     /// once at the end: `ask --no-stream`.
@@ -95,6 +99,10 @@ pub struct Printer<O: Write = Stdout, E: Write = Stderr> {
     /// anywhere the terminal cannot show them. Off unless `reporting` turned it
     /// on.
     report: Reporter,
+    /// The running turn's words, and which of them are its reply (issue 153).
+    words: words::Words,
+    /// The rows of the reply drawn on a terminal so far.
+    rows: usize,
 }
 
 /// Colour on `err`: a terminal, `NO_COLOR` unset or empty, `TERM` not `dumb`,
@@ -134,6 +142,13 @@ impl Printer {
         }
         self
     }
+
+    /// `--planning`: what the turn writes before it calls its tools, on
+    /// stderr (issue 153).
+    pub fn planning(mut self, on: bool) -> Self {
+        self.words.shown = on;
+        self
+    }
 }
 
 impl<O: Write, E: Write> Printer<O, E> {
@@ -164,6 +179,8 @@ impl<O: Write, E: Write> Printer<O, E> {
             printed: 0,
             colour: false,
             report: Reporter::off(),
+            words: words::Words::of(mode == Mode::Text),
+            rows: 0,
         }
     }
 
@@ -191,6 +208,7 @@ impl<O: Write, E: Write> Printer<O, E> {
         for l in lines {
             let _ = writeln!(self.out, "{}", l.ansi());
         }
+        self.rows += lines.len();
         let _ = self.out.flush();
     }
 
@@ -244,6 +262,9 @@ impl<O: Write, E: Write> Printer<O, E> {
     /// The turn's call came back: settle what is open, and say how the turn
     /// ended. The result is the one thing a lost notification cannot take away.
     pub fn call_returned(&mut self, call: &anyhow::Result<Value>) {
+        let ended = call.as_ref().ok();
+        let ended = ended.and_then(|v| TurnSubmitResult::deserialize(v).ok());
+        self.turn_over(ended.and_then(|r| r.planned).as_ref());
         self.settle();
         if !self.report.is_on() {
             return;
@@ -319,6 +340,23 @@ impl<O: Write, E: Write> Printer<O, E> {
         let Some(show) = self.show else {
             return;
         };
+        match e {
+            Event::ModelDelta(d) if self.words.reply_only => {
+                self.wrote(d);
+                return;
+            }
+            Event::ModelAnswered(d) if self.words.reply_only => self.answered(d),
+            // `--no-stream` prints the reply from the turn's result.
+            Event::ModelAnswered(d) if !show.reply && self.words.shown && d.calls => {
+                if !d.text.trim().is_empty() {
+                    self.plan_line(&d.text);
+                }
+            }
+            Event::ToolProposed(_) | Event::ToolStarted(_) => self.called(),
+            Event::TurnEnded(r) => self.turn_over(r.planned.as_ref()),
+            Event::TurnFailed(_) => self.turn_over(None),
+            _ => {}
+        }
         for line in self.flight.event(e, show) {
             self.print(&line);
         }
@@ -345,17 +383,7 @@ impl<O: Write, E: Write> Printer<O, E> {
     fn print(&mut self, line: &Line) {
         self.printed += 1;
         match line.tag {
-            Tag::Reply => {
-                if self.thinking_open {
-                    let _ = writeln!(self.err);
-                    self.thinking_open = false;
-                }
-                let shown = match self.marker.as_mut() {
-                    Some(m) => m.push(&line.text),
-                    None => line.text.clone(),
-                };
-                self.reply_text(&shown);
-            }
+            Tag::Reply => self.say(&line.text),
             Tag::Thinking => {
                 if !self.thinking_open {
                     self.settle();
@@ -403,6 +431,7 @@ mod tests {
             for (m, v) in &events {
                 p.on(m, v);
             }
+            p.turn_over(None);
             p.settle();
             let (out, err) = p.into_parts();
             (
@@ -493,6 +522,7 @@ mod tests {
             let mut p = Printer::to(mode, false, Vec::new(), Vec::new());
             p.on_event(&subagent_ended());
             p.on(notify::MODEL_DELTA, &delta("It said hello.\n"));
+            p.turn_over(None);
             p.settle();
             let (out, err) = p.into_parts();
             let (out, err) = (

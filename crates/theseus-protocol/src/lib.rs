@@ -97,6 +97,7 @@ pub mod persona;
 pub mod persona_import;
 pub mod persona_write;
 mod places;
+pub mod planning;
 pub mod projects;
 mod push;
 pub mod resident;
@@ -1023,6 +1024,11 @@ pub struct TurnSubmitResult {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub defcon: Option<defcon::DefconMark>,
+    /// Which of the turn's loops wrote its planning, and what it answered without them (issue 153). Absent when the
+    /// whole `output` is the reply, and from a daemon before it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub planned: Option<planning::Planned>,
 }
 
 fn is_zero_u32(n: &u32) -> bool {
@@ -1308,6 +1314,10 @@ pub struct ModelDelta {
     pub turn_id: String,
     pub loop_index: u32,
     pub text: String,
+    /// On `model.answered`: the loop calls tools, so its text is the turn's planning unless the turn writes nothing
+    /// after it (issue 153). Never set on a delta, nor by a daemon before it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub calls: bool,
 }
 
 /// A notification's params: a field it lacks reads as its default, as the

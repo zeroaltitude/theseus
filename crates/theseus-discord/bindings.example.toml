@@ -73,6 +73,8 @@ voice = false                      # true for a voice channel: /join from a priv
 # show_thinking = true             # false: no thinking atop the tool lines here; the turn still thinks
 # steps = "folded"                 # a turn's tool lines and thinking as one line, with a button that
                                    # opens and closes it; "open": a message for each loop, as before.
+                                   # What a turn writes before it calls its tools (its planning) follows
+                                   # the same word: under a second button, or left where it was written.
                                    # The reply, cards, questions and errors are never folded
 # silent = ["tool_lines"]          # what posts here without a ping: this place's own list, in place of
                                    # [discord] silent (whose comment names the categories); every

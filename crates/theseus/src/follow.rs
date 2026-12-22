@@ -154,7 +154,7 @@ impl Follow {
             if !json {
                 let r = &out.turns[out.turns.len() - 1].1;
                 if !stream {
-                    println!("{}", r.output);
+                    println!("{}", r.reply());
                 }
                 crate::print::footer(&render::status_line(&without_later(r)));
                 if let Some(l) = &r.later {

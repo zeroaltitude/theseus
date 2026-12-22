@@ -1,0 +1,122 @@
+[
+  {"name": "a turn that calls nothing has no planning",
+   "planning": [],
+   "nodes": [
+     {"node_id": "n1", "session_id": "ses_reef", "position": 1, "at_unix_ms": 1790000000001, "turn_id": "turn_a", "kind": "user_message", "author": "cli:ana", "text": "Chart the reef."},
+     {"node_id": "n2", "session_id": "ses_reef", "position": 2, "at_unix_ms": 1790000000002, "turn_id": "turn_a", "kind": "assistant_message", "loop_index": 0, "text": "It is 7.", "detail": {}}
+   ]},
+  {"name": "the words before a call are planning once the turn answers",
+   "planning": ["n2"],
+   "nodes": [
+     {"node_id": "n1", "session_id": "ses_reef", "position": 1, "at_unix_ms": 1790000000001, "turn_id": "turn_a", "kind": "user_message", "author": "cli:ana", "text": "Chart the reef."},
+     {"node_id": "n2", "session_id": "ses_reef", "position": 2, "at_unix_ms": 1790000000002, "turn_id": "turn_a", "kind": "assistant_message", "loop_index": 0, "text": "Let me look at the tide table first.", "detail": {}},
+     {"node_id": "n3", "session_id": "ses_reef", "position": 3, "at_unix_ms": 1790000000003, "turn_id": "turn_a", "kind": "tool_call", "loop_index": 0, "detail": {"tool": "fs.read", "tool_use_id": "u3"}},
+     {"node_id": "n4", "session_id": "ses_reef", "position": 4, "at_unix_ms": 1790000000004, "turn_id": "turn_a", "kind": "assistant_message", "loop_index": 1, "text": "High tide is at 7.", "detail": {}}
+   ]},
+  {"name": "every loop that called, in order; a loop with no words is none",
+   "planning": ["n2", "n6"],
+   "nodes": [
+     {"node_id": "n1", "session_id": "ses_reef", "position": 1, "at_unix_ms": 1790000000001, "turn_id": "turn_a", "kind": "user_message", "author": "cli:ana", "text": "Chart the reef."},
+     {"node_id": "n2", "session_id": "ses_reef", "position": 2, "at_unix_ms": 1790000000002, "turn_id": "turn_a", "kind": "assistant_message", "loop_index": 0, "text": "Looking.", "detail": {}},
+     {"node_id": "n3", "session_id": "ses_reef", "position": 3, "at_unix_ms": 1790000000003, "turn_id": "turn_a", "kind": "tool_call", "loop_index": 0, "detail": {"tool": "fs.read", "tool_use_id": "u3"}},
+     {"node_id": "n4", "session_id": "ses_reef", "position": 4, "at_unix_ms": 1790000000004, "turn_id": "turn_a", "kind": "assistant_message", "loop_index": 1, "text": "", "detail": {}},
+     {"node_id": "n5", "session_id": "ses_reef", "position": 5, "at_unix_ms": 1790000000005, "turn_id": "turn_a", "kind": "tool_call", "loop_index": 1, "detail": {"tool": "fs.grep", "tool_use_id": "u5"}},
+     {"node_id": "n6", "session_id": "ses_reef", "position": 6, "at_unix_ms": 1790000000006, "turn_id": "turn_a", "kind": "assistant_message", "loop_index": 2, "text": "Now the chart.", "detail": {}},
+     {"node_id": "n7", "session_id": "ses_reef", "position": 7, "at_unix_ms": 1790000000007, "turn_id": "turn_a", "kind": "tool_call", "loop_index": 2, "detail": {"tool": "fs.read", "tool_use_id": "u7"}},
+     {"node_id": "n8", "session_id": "ses_reef", "position": 8, "at_unix_ms": 1790000000008, "turn_id": "turn_a", "kind": "assistant_message", "loop_index": 3, "text": "Done.", "detail": {}}
+   ]},
+  {"name": "nothing after the last call: the last words are the reply",
+   "planning": ["n2"],
+   "nodes": [
+     {"node_id": "n1", "session_id": "ses_reef", "position": 1, "at_unix_ms": 1790000000001, "turn_id": "turn_a", "kind": "user_message", "author": "cli:ana", "text": "Chart the reef."},
+     {"node_id": "n2", "session_id": "ses_reef", "position": 2, "at_unix_ms": 1790000000002, "turn_id": "turn_a", "kind": "assistant_message", "loop_index": 0, "text": "Looking.", "detail": {}},
+     {"node_id": "n3", "session_id": "ses_reef", "position": 3, "at_unix_ms": 1790000000003, "turn_id": "turn_a", "kind": "tool_call", "loop_index": 0, "detail": {"tool": "fs.read", "tool_use_id": "u3"}},
+     {"node_id": "n4", "session_id": "ses_reef", "position": 4, "at_unix_ms": 1790000000004, "turn_id": "turn_a", "kind": "assistant_message", "loop_index": 1, "text": "High tide is at 7. Saving it.", "detail": {}},
+     {"node_id": "n5", "session_id": "ses_reef", "position": 5, "at_unix_ms": 1790000000005, "turn_id": "turn_a", "kind": "tool_call", "loop_index": 1, "detail": {"tool": "fs.write", "tool_use_id": "u5"}},
+     {"node_id": "n6", "session_id": "ses_reef", "position": 6, "at_unix_ms": 1790000000006, "turn_id": "turn_a", "kind": "assistant_message", "loop_index": 2, "text": "", "detail": {}}
+   ]},
+  {"name": "a turn's only words are its reply, though it called a tool after them",
+   "planning": [],
+   "nodes": [
+     {"node_id": "n1", "session_id": "ses_reef", "position": 1, "at_unix_ms": 1790000000001, "turn_id": "turn_a", "kind": "user_message", "author": "cli:ana", "text": "Chart the reef."},
+     {"node_id": "n2", "session_id": "ses_reef", "position": 2, "at_unix_ms": 1790000000002, "turn_id": "turn_a", "kind": "assistant_message", "loop_index": 0, "text": "High tide is at 7.", "detail": {}},
+     {"node_id": "n3", "session_id": "ses_reef", "position": 3, "at_unix_ms": 1790000000003, "turn_id": "turn_a", "kind": "tool_call", "loop_index": 0, "detail": {"tool": "fs.write", "tool_use_id": "u3"}},
+     {"node_id": "n4", "session_id": "ses_reef", "position": 4, "at_unix_ms": 1790000000004, "turn_id": "turn_a", "kind": "assistant_message", "loop_index": 1, "text": "", "detail": {}}
+   ]},
+  {"name": "a loop that called nothing answered, though the turn went on",
+   "planning": [],
+   "nodes": [
+     {"node_id": "n1", "session_id": "ses_reef", "position": 1, "at_unix_ms": 1790000000001, "turn_id": "turn_a", "kind": "user_message", "author": "cli:ana", "text": "Chart the reef."},
+     {"node_id": "n2", "session_id": "ses_reef", "position": 2, "at_unix_ms": 1790000000002, "turn_id": "turn_a", "kind": "assistant_message", "loop_index": 0, "text": "High tide is at 7.", "detail": {}},
+     {"node_id": "n3", "session_id": "ses_reef", "position": 3, "at_unix_ms": 1790000000003, "turn_id": "turn_a", "kind": "user_message", "author": "cli:ana", "text": "Chart the reef."},
+     {"node_id": "n4", "session_id": "ses_reef", "position": 4, "at_unix_ms": 1790000000004, "turn_id": "turn_a", "kind": "assistant_message", "loop_index": 1, "text": "Low tide is at 1.", "detail": {}}
+   ]},
+  {"name": "the first words after a message that joined the turn answer it",
+   "planning": ["n2", "n8"],
+   "nodes": [
+     {"node_id": "n1", "session_id": "ses_reef", "position": 1, "at_unix_ms": 1790000000001, "turn_id": "turn_a", "kind": "user_message", "author": "cli:ana", "text": "Chart the reef."},
+     {"node_id": "n2", "session_id": "ses_reef", "position": 2, "at_unix_ms": 1790000000002, "turn_id": "turn_a", "kind": "assistant_message", "loop_index": 0, "text": "Looking.", "detail": {}},
+     {"node_id": "n3", "session_id": "ses_reef", "position": 3, "at_unix_ms": 1790000000003, "turn_id": "turn_a", "kind": "tool_call", "loop_index": 0, "detail": {"tool": "fs.read", "tool_use_id": "u3"}},
+     {"node_id": "n4", "session_id": "ses_reef", "position": 4, "at_unix_ms": 1790000000004, "turn_id": "turn_a", "kind": "user_message", "author": "discord:ana", "text": "Chart the reef."},
+     {"node_id": "n5", "session_id": "ses_reef", "position": 5, "at_unix_ms": 1790000000005, "turn_id": "turn_a", "kind": "user_message", "author": "harness:message_note", "text": "Chart the reef."},
+     {"node_id": "n6", "session_id": "ses_reef", "position": 6, "at_unix_ms": 1790000000006, "turn_id": "turn_a", "kind": "assistant_message", "loop_index": 1, "text": "About a minute more.", "detail": {}},
+     {"node_id": "n7", "session_id": "ses_reef", "position": 7, "at_unix_ms": 1790000000007, "turn_id": "turn_a", "kind": "tool_call", "loop_index": 1, "detail": {"tool": "fs.read", "tool_use_id": "u7"}},
+     {"node_id": "n8", "session_id": "ses_reef", "position": 8, "at_unix_ms": 1790000000008, "turn_id": "turn_a", "kind": "assistant_message", "loop_index": 2, "text": "Now the chart.", "detail": {}},
+     {"node_id": "n9", "session_id": "ses_reef", "position": 9, "at_unix_ms": 1790000000009, "turn_id": "turn_a", "kind": "tool_call", "loop_index": 2, "detail": {"tool": "fs.read", "tool_use_id": "u9"}},
+     {"node_id": "n10", "session_id": "ses_reef", "position": 10, "at_unix_ms": 1790000000010, "turn_id": "turn_a", "kind": "assistant_message", "loop_index": 3, "text": "Done.", "detail": {}}
+   ]},
+  {"name": "an answer that comes a loop later is still the answer",
+   "planning": ["n2"],
+   "nodes": [
+     {"node_id": "n1", "session_id": "ses_reef", "position": 1, "at_unix_ms": 1790000000001, "turn_id": "turn_a", "kind": "user_message", "author": "cli:ana", "text": "Chart the reef."},
+     {"node_id": "n2", "session_id": "ses_reef", "position": 2, "at_unix_ms": 1790000000002, "turn_id": "turn_a", "kind": "assistant_message", "loop_index": 0, "text": "Looking.", "detail": {}},
+     {"node_id": "n3", "session_id": "ses_reef", "position": 3, "at_unix_ms": 1790000000003, "turn_id": "turn_a", "kind": "tool_call", "loop_index": 0, "detail": {"tool": "fs.read", "tool_use_id": "u3"}},
+     {"node_id": "n4", "session_id": "ses_reef", "position": 4, "at_unix_ms": 1790000000004, "turn_id": "turn_a", "kind": "user_message", "author": "discord:ana", "text": "Chart the reef."},
+     {"node_id": "n5", "session_id": "ses_reef", "position": 5, "at_unix_ms": 1790000000005, "turn_id": "turn_a", "kind": "assistant_message", "loop_index": 1, "text": "", "detail": {}},
+     {"node_id": "n6", "session_id": "ses_reef", "position": 6, "at_unix_ms": 1790000000006, "turn_id": "turn_a", "kind": "tool_call", "loop_index": 1, "detail": {"tool": "fs.read", "tool_use_id": "u6"}},
+     {"node_id": "n7", "session_id": "ses_reef", "position": 7, "at_unix_ms": 1790000000007, "turn_id": "turn_a", "kind": "assistant_message", "loop_index": 2, "text": "Yes, the south side too.", "detail": {}},
+     {"node_id": "n8", "session_id": "ses_reef", "position": 8, "at_unix_ms": 1790000000008, "turn_id": "turn_a", "kind": "tool_call", "loop_index": 2, "detail": {"tool": "fs.read", "tool_use_id": "u8"}},
+     {"node_id": "n9", "session_id": "ses_reef", "position": 9, "at_unix_ms": 1790000000009, "turn_id": "turn_a", "kind": "assistant_message", "loop_index": 3, "text": "Done.", "detail": {}}
+   ]},
+  {"name": "the words beside a question to the owner stay",
+   "planning": [],
+   "nodes": [
+     {"node_id": "n1", "session_id": "ses_reef", "position": 1, "at_unix_ms": 1790000000001, "turn_id": "turn_a", "kind": "user_message", "author": "cli:ana", "text": "Chart the reef."},
+     {"node_id": "n2", "session_id": "ses_reef", "position": 2, "at_unix_ms": 1790000000002, "turn_id": "turn_a", "kind": "assistant_message", "loop_index": 0, "text": "Two charts disagree.", "detail": {}},
+     {"node_id": "n3", "session_id": "ses_reef", "position": 3, "at_unix_ms": 1790000000003, "turn_id": "turn_a", "kind": "tool_call", "loop_index": 0, "detail": {"tool": "owner_ask", "tool_use_id": "u3"}},
+     {"node_id": "n4", "session_id": "ses_reef", "position": 4, "at_unix_ms": 1790000000004, "turn_id": "turn_a", "kind": "assistant_message", "loop_index": 1, "text": "Using the newer one.", "detail": {}}
+   ]},
+  {"name": "a task's report and the harness's lines are no person's message",
+   "planning": ["n2", "n6"],
+   "nodes": [
+     {"node_id": "n1", "session_id": "ses_reef", "position": 1, "at_unix_ms": 1790000000001, "turn_id": "turn_a", "kind": "user_message", "author": "cli:ana", "text": "Chart the reef."},
+     {"node_id": "n2", "session_id": "ses_reef", "position": 2, "at_unix_ms": 1790000000002, "turn_id": "turn_a", "kind": "assistant_message", "loop_index": 0, "text": "Looking.", "detail": {}},
+     {"node_id": "n3", "session_id": "ses_reef", "position": 3, "at_unix_ms": 1790000000003, "turn_id": "turn_a", "kind": "tool_call", "loop_index": 0, "detail": {"tool": "fs.read", "tool_use_id": "u3"}},
+     {"node_id": "n4", "session_id": "ses_reef", "position": 4, "at_unix_ms": 1790000000004, "turn_id": "turn_a", "kind": "user_message", "author": "task:a1b2c3", "text": "Chart the reef."},
+     {"node_id": "n5", "session_id": "ses_reef", "position": 5, "at_unix_ms": 1790000000005, "turn_id": "turn_a", "kind": "user_message", "author": "harness:clock", "text": "Chart the reef."},
+     {"node_id": "n6", "session_id": "ses_reef", "position": 6, "at_unix_ms": 1790000000006, "turn_id": "turn_a", "kind": "assistant_message", "loop_index": 1, "text": "Now the chart.", "detail": {}},
+     {"node_id": "n7", "session_id": "ses_reef", "position": 7, "at_unix_ms": 1790000000007, "turn_id": "turn_a", "kind": "tool_call", "loop_index": 1, "detail": {"tool": "fs.read", "tool_use_id": "u7"}},
+     {"node_id": "n8", "session_id": "ses_reef", "position": 8, "at_unix_ms": 1790000000008, "turn_id": "turn_a", "kind": "assistant_message", "loop_index": 2, "text": "Done.", "detail": {}}
+   ]},
+  {"name": "words that answer a nudge go to no place",
+   "planning": [],
+   "nodes": [
+     {"node_id": "n1", "session_id": "ses_reef", "position": 1, "at_unix_ms": 1790000000001, "turn_id": "turn_a", "kind": "user_message", "author": "cli:ana", "text": "Chart the reef."},
+     {"node_id": "n2", "session_id": "ses_reef", "position": 2, "at_unix_ms": 1790000000002, "turn_id": "turn_a", "kind": "assistant_message", "loop_index": 0, "text": "High tide is at 7.", "detail": {}},
+     {"node_id": "n3", "session_id": "ses_reef", "position": 3, "at_unix_ms": 1790000000003, "turn_id": "turn_a", "kind": "user_message", "author": "harness:stop_nudge", "text": "Chart the reef."},
+     {"node_id": "n4", "session_id": "ses_reef", "position": 4, "at_unix_ms": 1790000000004, "turn_id": "turn_a", "kind": "assistant_message", "loop_index": 1, "text": "Continuing.", "detail": {}},
+     {"node_id": "n5", "session_id": "ses_reef", "position": 5, "at_unix_ms": 1790000000005, "turn_id": "turn_a", "kind": "tool_call", "loop_index": 1, "detail": {"tool": "fs.read", "tool_use_id": "u5"}},
+     {"node_id": "n6", "session_id": "ses_reef", "position": 6, "at_unix_ms": 1790000000006, "turn_id": "turn_a", "kind": "assistant_message", "loop_index": 2, "text": "The chart agrees.", "detail": {}}
+   ]},
+  {"name": "each turn by itself",
+   "planning": ["n2"],
+   "nodes": [
+     {"node_id": "n1", "session_id": "ses_reef", "position": 1, "at_unix_ms": 1790000000001, "turn_id": "turn_a", "kind": "user_message", "author": "cli:ana", "text": "Chart the reef."},
+     {"node_id": "n2", "session_id": "ses_reef", "position": 2, "at_unix_ms": 1790000000002, "turn_id": "turn_a", "kind": "assistant_message", "loop_index": 0, "text": "Looking.", "detail": {}},
+     {"node_id": "n3", "session_id": "ses_reef", "position": 3, "at_unix_ms": 1790000000003, "turn_id": "turn_a", "kind": "tool_call", "loop_index": 0, "detail": {"tool": "fs.read", "tool_use_id": "u3"}},
+     {"node_id": "n4", "session_id": "ses_reef", "position": 4, "at_unix_ms": 1790000000004, "turn_id": "turn_a", "kind": "assistant_message", "loop_index": 1, "text": "It is 7.", "detail": {}},
+     {"node_id": "n5", "session_id": "ses_reef", "position": 5, "at_unix_ms": 1790000000005, "turn_id": "turn_b", "kind": "user_message", "author": "cli:ana", "text": "Chart the reef."},
+     {"node_id": "n6", "session_id": "ses_reef", "position": 6, "at_unix_ms": 1790000000006, "turn_id": "turn_b", "kind": "assistant_message", "loop_index": 0, "text": "Saving.", "detail": {}},
+     {"node_id": "n7", "session_id": "ses_reef", "position": 7, "at_unix_ms": 1790000000007, "turn_id": "turn_b", "kind": "tool_call", "loop_index": 0, "detail": {"tool": "fs.write", "tool_use_id": "u7"}}
+   ]}
+]

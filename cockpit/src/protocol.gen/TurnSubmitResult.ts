@@ -5,6 +5,7 @@ import type { DefconMark } from "./DefconMark";
 import type { FilesLeft } from "./FilesLeft";
 import type { LabelLink } from "./LabelLink";
 import type { Later } from "./Later";
+import type { Planned } from "./Planned";
 import type { RecentSpend } from "./RecentSpend";
 import type { Span } from "./Span";
 import type { ThreadTag } from "./ThreadTag";
@@ -154,4 +155,9 @@ labels?: Array<LabelLink>,
  * DEFCON at settle (issue 87): every reply's footer says it, at every level, `DEFCON 4` included. Absent
  * from a daemon before it.
  */
-defcon?: DefconMark, };
+defcon?: DefconMark, 
+/**
+ * Which of the turn's loops wrote its planning, and what it answered without them (issue 153). Absent when the
+ * whole `output` is the reply, and from a daemon before it.
+ */
+planned?: Planned, };

@@ -15,7 +15,7 @@ use crate::app::{App, Link, Mode};
 use crate::board::{short, Only, Row};
 use crate::card;
 use crate::standing::Standing;
-use crate::styled::{self, PaneRow};
+use crate::styled::PaneRow;
 use crate::work::Form;
 
 /// The done-until-seen mark (design §2.9): teal, between needs you and
@@ -417,7 +417,7 @@ fn detail(app: &App, area: Rect, buf: &mut Buffer) {
     // The newest rows that fit, after the scroll: wrap from the end only as
     // far as the pane needs.
     let want = height + d.scroll;
-    let rows = styled::rows_from_end(d.lines(), width, want);
+    let rows = d.rows_from_end(width, want);
     // A scroll past the start stops at the start.
     let scroll = d.scroll.min(rows.len().saturating_sub(height));
     let shown: Vec<&PaneRow> = rows.iter().skip(scroll).take(height).collect();
@@ -722,7 +722,7 @@ fn tail_fit(text: &str, room: usize) -> String {
 
 /// The keys (design §2.9), over the body.
 fn help(area: Rect, buf: &mut Buffer) {
-    const KEYS: [&str; 26] = [
+    const KEYS: [&str; 27] = [
         " keys",
         " ↑ ↓  j k   move (on a narrow screen's session: scroll it)",
         " enter      open the session under the cursor",
@@ -736,6 +736,7 @@ fn help(area: Rect, buf: &mut Buffer) {
         " N          start a task (no model turn) under the conversation under the cursor",
         " P          pause the task under the cursor, or resume it if it is paused (no model turn)",
         " l          follow the running job of the session under the cursor (esc closes)",
+        " v          show or fold the planning: what a turn wrote before it called its tools",
         " PgUp PgDn  scroll the open session (End: back to its end)",
         " / text     filter by text (enter keeps it, esc clears)",
         " b w r d a  only needs you, working, ready, done; all (C: only the cleared, u brings one back)",
@@ -804,6 +805,7 @@ pub fn tag_style(tag: Tag) -> Style {
     match tag {
         Tag::Plain => Style::default(),
         Tag::Reply => Style::default().fg(Color::White),
+        Tag::Planning => Style::default().fg(Color::Gray),
         Tag::Thinking => dim().add_modifier(Modifier::ITALIC),
         Tag::Tool => Style::default().fg(Color::Blue),
         Tag::Ask => Style::default().fg(Color::Red).add_modifier(Modifier::BOLD),

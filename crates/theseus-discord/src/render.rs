@@ -448,6 +448,9 @@ struct TurnView {
     /// place about an edit a loop instead of one for every state it passes
     /// through. A turn whose loops all keep their own message is unaffected.
     step_due: bool,
+    /// What it wrote before it called its tools (issue 153), once its reply's
+    /// post told it or it was read back from its nodes: its fold shows it.
+    planning: Vec<String>,
 }
 
 impl TurnView {
@@ -555,6 +558,7 @@ impl Renderer {
                     ended: false,
                     dirty: false,
                     step_due: false,
+                    planning: Vec::new(),
                 });
                 self.drop_past_recent();
                 vec![Op::Typing]

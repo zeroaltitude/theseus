@@ -1010,6 +1010,10 @@ struct AskArgs {
     /// Show the model's thinking summaries on stderr as they stream.
     #[arg(long)]
     thinking: bool,
+    /// Show the turn's planning on stderr: what it writes before it calls its tools. Without
+    /// it, stdout has the reply alone.
+    #[arg(long)]
+    planning: bool,
     /// Send a file with the prompt (repeatable), as a Discord attachment is sent: a text
     /// file's text, labeled with its name; an image (PNG, JPEG, GIF, WebP); a PDF, which the
     /// model reads page by page; or any other file up to 32 MiB, kept for the model.

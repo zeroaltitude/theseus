@@ -120,6 +120,7 @@ pub mod persona_recall;
 pub mod personas;
 pub mod place_warnings;
 pub mod places;
+pub mod planning;
 pub mod policy;
 pub mod prefix;
 pub mod profile_tool;

@@ -4,8 +4,10 @@
 //! the shape budget's file ceiling.
 
 use serde_json::json;
+use twilight_model::id::marker::ChannelMarker;
+use twilight_model::id::Id;
 
-use super::{Place, PlaceMsg, Shared};
+use super::{LaneMsg, Place, PlaceMsg, Shared};
 
 impl Shared {
     /// A quiet notice in `channel`'s place: the lane writes it, in order with
@@ -68,10 +70,25 @@ impl Place {
                 );
             }
             PlaceMsg::Fold(ask) => self.fold_asked(*ask),
-            PlaceMsg::FoldShow(ask) => self.fold_show(*ask),
+            PlaceMsg::FoldShow(ask) => self.fold_show(*ask).await,
+            PlaceMsg::Planning(ask) => self.plan_asked(*ask),
             PlaceMsg::Note(n) => self.note_asked(n),
             PlaceMsg::LaneBack => self.lane_back(),
             m => self.handle(m).await,
+        }
+    }
+
+    /// The DM's channel, once a message came from it.
+    pub(super) fn dm_channel(&mut self, c: Id<ChannelMarker>) {
+        if self.channel != Some(c) {
+            self.channel = Some(c);
+            let _ = self.lane.send(LaneMsg::Channel(c.get()));
+            let mut r = self.shared.routes.lock().unwrap();
+            r.by_channel.insert(c.get(), self.tx.clone());
+            r.users.insert(c.get(), self.users.clone());
+            r.dm_channel.insert(self.users[0], c.get());
+            drop(r);
+            self.report();
         }
     }
 }

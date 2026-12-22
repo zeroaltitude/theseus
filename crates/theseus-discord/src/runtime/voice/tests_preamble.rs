@@ -35,6 +35,7 @@ fn answered(text: &str) -> CoreEvent {
         turn_id: "turn_voice".into(),
         loop_index: 0,
         text: text.into(),
+        calls: false,
     })
 }
 

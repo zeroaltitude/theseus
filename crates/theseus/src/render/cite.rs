@@ -35,7 +35,7 @@ pub fn footnotes(order: &[&Citation]) -> Vec<Line> {
 /// whole. Every well-formed handle is numbered, in order, since the
 /// citations come only when the turn ends; `notes` then says which were
 /// sources.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct Marker {
     held: String,
     seen: Vec<String>,

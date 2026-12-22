@@ -44,14 +44,12 @@ async fn rig(script: impl FnOnce(&Path) -> Vec<Scripted>, file: &str) -> Rig {
     .await
 }
 
-/// A loop that thinks, says a line and runs a notified command; then the
-/// answer.
+/// A loop that thinks and runs a notified command; then the answer.
 fn command_turn(word: &str) -> Vec<Scripted> {
     vec![
         Scripted::Blocks {
             blocks: vec![
                 json!({"type": "thinking", "thinking": format!("The {word} chart is a command away."), "signature": "sig"}),
-                json!({"type": "text", "text": format!("Reading the {word} chart.")}),
                 json!({"type": "tool_use", "id": format!("c_{word}"), "name": "proc_run",
                     "input": {"argv": ["sh", "-c", format!("echo {word}")]}}),
             ],

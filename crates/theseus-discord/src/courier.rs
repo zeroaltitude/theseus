@@ -29,6 +29,7 @@ mod held;
 mod mcp_note;
 mod notices;
 mod offer;
+mod planning;
 mod press;
 pub(crate) use press::{NoteAsk, NotePress, Press, Told};
 mod recall;
@@ -388,6 +389,8 @@ pub(crate) struct Lane {
     card_held: bool,
     /// What the lane keeps of its notes' writes (`fold_note.rs`).
     notes: fold_note::Notes,
+    /// The planning a reply's post folds away (`planning.rs`).
+    folding: planning::Folding,
 }
 
 impl Lane {
@@ -436,6 +439,7 @@ impl Lane {
             came_back: false,
             card_held: false,
             notes: fold_note::Notes::default(),
+            folding: planning::Folding::default(),
         }
     }
 
@@ -748,6 +752,7 @@ impl Lane {
     async fn deliver(&mut self, a: &Action) -> Result<(), SendErr> {
         let t0 = std::time::Instant::now();
         self.notices.dm = None;
+        self.folding.gone.clear();
         let mut plan = match self.plan(a).await {
             Ok(p) => p,
             Err(e) if e.away => return Err(e),
@@ -839,6 +844,8 @@ impl Lane {
         if notices.is_some() {
             self.notices_ok();
         }
+        // The reply is there: the planning its fold holds now goes.
+        self.clear_planning().await?;
         let mut extra = self.mark_folded(a, plan.extra);
         extra["ms"] = json!(t0.elapsed().as_millis() as u64);
         if resend {
@@ -958,7 +965,7 @@ impl Lane {
             };
         let reply_to = body["reply_to"].as_str().and_then(|s| s.parse().ok());
         match kind_of(a) {
-            "reply" => self.reply_in_place(&body).await,
+            "reply" => self.reply_in_place(a, &body).await,
             "card" => self.card(&body).await,
             "settle" => Ok(self.settled(&body)),
             "notice" | "hands_alert" => {
@@ -1092,11 +1099,6 @@ impl Lane {
         }
     }
 
-    async fn reply_in_place(&mut self, body: &Value) -> Result<Plan, SendErr> {
-        let channel = self.place_channel().await?;
-        Ok(self.reply(body, channel))
-    }
-
     /// A reply's post answers its anchor, whether its own first part used it
     /// or the stream took it: a live key of the turn written after the post
     /// must not reply again (theseus-nxnqc). A newer anchor, the owner's next
@@ -1107,39 +1109,22 @@ impl Lane {
         }
     }
 
-    /// Whether the turn's session is a task's: a task is a subagent (issue 28).
-    fn is_task(&self, result: Option<&TurnSubmitResult>) -> bool {
-        result.is_some_and(|r| {
-            self.shared
-                .core
-                .store
-                .get_session::<theseus_core::session::SessionRecord>(&r.session_id)
-                .ok()
-                .flatten()
-                .is_some_and(|s| s.task.is_some())
-        })
-    }
-
-    /// Complete loop text is masked before any message boundary is chosen.
-    fn masked_reply_texts(&self, body: &Value) -> Vec<(u32, String)> {
-        self.shared
-            .core
-            .outbox
-            .reply_texts(body)
-            .into_iter()
-            .map(|(i, text)| (i, self.shared.core.exits.text(&text).0.into_owned()))
-            .collect()
-    }
-
     /// A turn's reply: its loops' final text under the stream's keys, which
-    /// edits what the stream posted and creates what it did not.
-    fn reply(&mut self, body: &Value, channel: u64) -> Plan {
+    /// edits what the stream posted and creates what it did not. `texts` are
+    /// the loops', its planning's left out where the place folded it
+    /// (`planning.rs`); `streamed`, whether the stream posted anything of it.
+    fn reply(
+        &mut self,
+        body: &Value,
+        channel: u64,
+        texts: &[(u32, String)],
+        streamed: bool,
+    ) -> Plan {
         let turn_id = body["turn_id"].as_str().unwrap_or("").to_string();
-        let texts = self.masked_reply_texts(body);
         let result: Option<TurnSubmitResult> = serde_json::from_value(body["result"].clone()).ok();
         // A task is a subagent (issue 28): its own channel's reply footer says so.
         let task = self.is_task(result.as_ref());
-        let mut parts = render::reply_parts_in(&turn_id, &texts, result.as_ref(), task);
+        let mut parts = render::reply_parts_in(&turn_id, texts, result.as_ref(), task);
         // A wake's turn says which wake woke it (DD8), and a turn a task's
         // report started says which report did (W1).
         let wakes: Vec<String> = ["wakes", "reports"]
@@ -1154,8 +1139,6 @@ impl Lane {
         render::wake_header(&mut parts, &wakes);
         // Replying to the turn's message once: only when the stream posted
         // nothing of it.
-        let prefix = format!("{turn_id}:");
-        let streamed = self.msgs.keys().any(|k| k.starts_with(&prefix));
         let to: Option<u64> = body["reply_to"].as_str().and_then(|s| s.parse().ok());
         let mut anchor = (!streamed).then_some(to).flatten();
         self.answered(to);
@@ -1199,7 +1182,7 @@ impl Lane {
         // (theseus-ejdk).
         let mut srcs = Vec::new();
         if let Some(r) = &result {
-            let (_, order) = render::cite::marked(&texts, &r.cites);
+            let (_, order) = render::cite::marked(texts, &r.cites);
             srcs = render::cite::sources(&order, |d| self.source_link(d));
         }
         // A reply to a message that described work for later offers to make it a
@@ -2241,6 +2224,9 @@ impl Lane {
                     let Ok(channel) = self.place_channel().await else {
                         continue;
                     };
+                    if self.folding.wrote(&key, &content, &buttons) {
+                        continue;
+                    }
                     let new = !self.msgs.contains_key(&key);
                     let reply_to = new.then(|| self.anchor.take()).flatten();
                     // The first text part of the turn that answers the
@@ -2480,6 +2466,8 @@ mod tests_exits;
 mod tests_late_reply;
 #[cfg(test)]
 mod tests_operator;
+#[cfg(test)]
+mod tests_planning;
 #[cfg(test)]
 mod tests_post;
 #[cfg(test)]

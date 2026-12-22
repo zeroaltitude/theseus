@@ -26,7 +26,9 @@ On a terminal, bare `theseus` (no argument) opens a conversation in this directo
 ## Talk to Theseus
 
 - **`ask`**: send one prompt as one turn and print the reply; reads stdin when PROMPT is omitted or `-`.
-  `theseus ask -s SESSION "and then?"`; `-P PROFILE`, `--attach FILE`, `--json`. The legacy `--thread`
+  `theseus ask -s SESSION "and then?"`; `-P PROFILE`, `--attach FILE`, `--json`. Stdout has the reply alone: what the turn
+  wrote before it called its tools (its planning) stays off it, and `--planning` puts it on stderr
+  ([design/planning.md](design/planning.md)). The legacy `--thread`
   argument warns and is ignored: it does not route the message. Its status line says the total time, the first
   token and, from 8 output tokens on a stream that shows its writing, the output rate
   (`1190 ms (first token 190 ms) · 1,900 tok/s`; [design/output-speed.md](design/output-speed.md)).

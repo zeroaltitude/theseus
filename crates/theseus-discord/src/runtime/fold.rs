@@ -1,7 +1,10 @@
 //! A turn's folded steps, pressed (issue 56): **Show steps** opens the fold
 //! (`render/fold.rs`), the page buttons move through a long one, and **Hide
-//! steps** closes it. The press's id carries all it needs, the turn and the
-//! page, `fold:o:<page>:<turn>` or `fold:c:<turn>`: nothing is kept for it.
+//! steps** closes it. **Show planning** and **Hide planning** (issue 153) do
+//! the same for what the turn wrote before it called its tools, on the same
+//! message. The press's id carries all it needs, the part, the page and the
+//! turn, `fold:o:<page>:<turn>` (steps), `fold:p:<page>:<turn>` (planning) or
+//! `fold:c:<turn>`: nothing is kept for it.
 //!
 //! The place's lane is the one writer of a fold's message (`courier/press.rs`).
 //! A press is acknowledged at once; then the place asks its lane, which
@@ -11,7 +14,9 @@
 //! it has not seen it since it started: a restart), and send it to the lane
 //! as any live state, after whatever the lane holds of that fold. So a fold
 //! made before a restart opens after it, and a press and the turn's own
-//! updates are written in the place's order, running or finished. What
+//! updates are written in the place's order, running or finished. A turn older
+//! than those the renderer holds is read back by itself for its press
+//! (`one_turn`), so the words a fold hides can always be shown again. What
 //! refuses a press is said, in one line, to the presser alone. A press not
 //! taken within `WAIT` is cancelled: it can never apply after, and the
 //! presser is told nothing changed.
@@ -42,11 +47,11 @@ use twilight_model::channel::message::component::{ActionRow, Button, ButtonStyle
 use twilight_model::channel::message::Component;
 use twilight_model::http::interaction::InteractionResponseType;
 
-use super::show::Unshown;
+use super::show::{Unshown, View};
 use super::{LaneMsg, Place, PlaceMsg, Shared};
 use crate::bindings::Steps;
 use crate::courier::{NoteAsk, NotePress, Press, Told};
-use crate::render::fold::{FoldButtons, SUFFIX};
+use crate::render::fold::{At, FoldButtons, Part, SUFFIX};
 use crate::render::Op;
 
 /// A fold's press ids begin with this.
@@ -54,7 +59,7 @@ const PREFIX: &str = "fold:";
 
 /// What the presser is told when the turn cannot be read back.
 pub(crate) const TOO_OLD: &str =
-    "These steps are too old to show again: only a conversation's newest turns are kept.";
+    "These steps are too old to show again: the web UI has the whole turn.";
 
 /// What the presser is told when the press was not taken in time.
 pub(crate) const CANCELLED: &str =
@@ -76,6 +81,10 @@ pub(crate) const HIDDEN: &str = "This place shows no steps now.";
 /// How long a press waits to be taken: past it, it is cancelled.
 const WAIT: Duration = Duration::from_secs(10);
 
+/// How long a reply's post waits for its place to fold the turn's planning:
+/// past it, the reply goes with the planning in sight.
+const PLAN_WAIT: Duration = Duration::from_secs(5);
+
 /// A press's state, shared by its presser's task and its place: the first to
 /// move it from `WAITING` wins, so a press is either applied or cancelled,
 /// never both.
@@ -83,12 +92,12 @@ const WAITING: u8 = 0;
 const TAKEN: u8 = 1;
 const DROPPED: u8 = 2;
 
-/// A press on a fold, for its place: the turn, the page to open it at (None
-/// closes it), where it was pressed, whether it is still wanted, and where
+/// A press on a fold, for its place: the turn, the part and page to open it
+/// at (None closes it), where it was pressed, whether it is still wanted, and where
 /// its presser is answered.
 pub(crate) struct Ask {
     turn: String,
-    page: Option<usize>,
+    open: At,
     at: (u64, u64),
     state: Arc<AtomicU8>,
     reply: oneshot::Sender<Told>,
@@ -107,26 +116,32 @@ fn said(t: Told) -> Option<&'static str> {
     }
 }
 
-/// The id of a press that opens `turn`'s fold at `page`, or closes it.
-fn id(turn: &str, page: Option<usize>) -> String {
-    match page {
-        Some(p) => format!("{PREFIX}o:{p}:{turn}"),
+/// The id of a press that opens `turn`'s fold at a part's page, or closes it.
+fn id(turn: &str, open: At) -> String {
+    match open {
+        Some((Part::Steps, p)) => format!("{PREFIX}o:{p}:{turn}"),
+        Some((Part::Planning, p)) => format!("{PREFIX}p:{p}:{turn}"),
         None => format!("{PREFIX}c:{turn}"),
     }
 }
 
-/// A fold's press id as its turn and page (None: close).
-pub(crate) fn parse(custom_id: &str) -> Option<(String, Option<usize>)> {
+/// A fold's press id as its turn and where it opens it (None: close).
+pub(crate) fn parse(custom_id: &str) -> Option<(String, At)> {
     let rest = custom_id.strip_prefix(PREFIX)?;
-    let (turn, page) = match rest.split_once(':')? {
+    let (turn, open) = match rest.split_once(':')? {
         ("c", turn) => (turn, None),
-        ("o", rest) => {
+        (part @ ("o" | "p"), rest) => {
             let (page, turn) = rest.split_once(':')?;
-            (turn, Some(page.parse().ok()?))
+            let part = if part == "o" {
+                Part::Steps
+            } else {
+                Part::Planning
+            };
+            (turn, Some((part, page.parse().ok()?)))
         }
         _ => return None,
     };
-    (!turn.is_empty()).then(|| (turn.to_string(), page))
+    (!turn.is_empty()).then(|| (turn.to_string(), open))
 }
 
 /// A folded note's press id as its post and whether it opens it.
@@ -173,22 +188,30 @@ fn button(label: &str, custom_id: String) -> Component {
 }
 
 /// A fold's components: its turn's "Should I have asked?" choices, as on a
-/// process message, and a row with Show steps, or the pages' buttons and
-/// Hide steps.
+/// process message, and a row with a button for each part it has: Show it,
+/// or, open, its pages' buttons and Hide it.
 pub(crate) fn buttons(f: &FoldButtons) -> Vec<Component> {
     let mut rows = super::asked::asked_controls(&f.menu);
     let mut row = Vec::new();
-    match f.page {
-        None => row.push(button("Show steps", id(&f.turn, Some(0)))),
-        Some(p) => {
-            if p > 0 {
-                row.push(button("◀ Earlier", id(&f.turn, Some(p - 1))));
-            }
-            if p + 1 < f.pages {
-                row.push(button("Later ▶", id(&f.turn, Some(p + 1))));
-            }
-            row.push(button("Hide steps", id(&f.turn, None)));
+    for (part, has, show, hide) in [
+        (Part::Steps, f.steps, "Show steps", "Hide steps"),
+        (Part::Planning, f.planning, "Show planning", "Hide planning"),
+    ] {
+        if !has {
+            continue;
         }
+        let at = |p| id(&f.turn, Some((part, p)));
+        let Some((_, p)) = f.at.filter(|(open, _)| *open == part) else {
+            row.push(button(show, at(0)));
+            continue;
+        };
+        if p > 0 {
+            row.push(button("◀ Earlier", at(p - 1)));
+        }
+        if p + 1 < f.pages {
+            row.push(button("Later ▶", at(p + 1)));
+        }
+        row.push(button(hide, id(&f.turn, None)));
     }
     // A select needs its own row. Otherwise fill the tool buttons' row
     // before starting another, keeping the same order and interaction ids.
@@ -240,9 +263,9 @@ pub(super) fn pressed(
     let (reply, answer) = oneshot::channel();
     let state = Arc::new(AtomicU8::new(WAITING));
     let msg = match (fold, note) {
-        (Some((turn, page)), _) => PlaceMsg::Fold(Box::new(Ask {
+        (Some((turn, open)), _) => PlaceMsg::Fold(Box::new(Ask {
             turn,
-            page,
+            open,
             at,
             state: state.clone(),
             reply,
@@ -313,7 +336,51 @@ fn dropped(state: &AtomicU8) -> bool {
         .is_ok()
 }
 
+/// A turn's planning, for its place to fold (issue 153): which place and turn,
+/// each loop's words, and where the fold goes back.
+pub(crate) struct Planning {
+    target: String,
+    turn: String,
+    words: Vec<String>,
+    reply: oneshot::Sender<Option<Op>>,
+}
+
 impl Shared {
+    /// The fold of `turn` with its planning, `words`, from the place at
+    /// `target` that speaks for `session`: None when that place does not fold,
+    /// cannot read the turn, or did not answer in time. A place never waits on
+    /// its lane, so its lane may wait here. With no place for the session (a
+    /// start, whose lanes send what waited before any place stands; a
+    /// conversation the place has moved on from), it is made from the
+    /// session's nodes alone, in the place's words.
+    pub(crate) async fn fold_planning(
+        &self,
+        session: &str,
+        target: &str,
+        turn: &str,
+        words: Vec<String>,
+    ) -> Option<Op> {
+        let place = self.routes.lock().unwrap().by_session.get(session).cloned();
+        let Some(place) = place.or_else(|| self.task_threads.place_of(session)) else {
+            let show = self.place_bits.get(target.strip_prefix("discord:")?).show;
+            let mut r = self.renderer();
+            r.read_turns(vec![turn], &self.nodes(session));
+            return match r.plan(turn, words) {
+                true => View::new(show).plan(turn, &r),
+                false => None,
+            };
+        };
+        let (reply, answer) = oneshot::channel();
+        let ask = Planning {
+            target: target.to_string(),
+            turn: turn.to_string(),
+            words,
+            reply,
+        };
+        place.send(PlaceMsg::Planning(Box::new(ask))).ok()?;
+        tokio::time::timeout(PLAN_WAIT, answer).await.ok()?.ok()?
+    }
+
     /// How the place whose channel is `channel` shows its steps and notes: a
     /// bound channel's word, or a DM's by its user. A channel bound nowhere
     /// is folded, as a place that says nothing is.
@@ -368,16 +435,22 @@ impl Place {
 
     /// A press its lane will write: the fold as it shows now, from the
     /// renderer, which reads the session's turns back once when it does not
-    /// hold the turn, sent to the lane as the fold's latest state. A press
+    /// hold the turn, else from that turn read back alone (`one_turn`), sent
+    /// to the lane as the fold's latest state. A press
     /// its presser has stopped waiting for changes nothing.
-    pub(super) fn fold_show(&mut self, ask: Ask) {
+    pub(super) async fn fold_show(&mut self, ask: Ask) {
         if !taken(&ask.state) {
             return;
         }
         if !self.renderer.knows(&ask.turn) && !self.renderer.was_rebuilt() {
             self.read_back();
         }
-        let told = match self.view.press(&ask.turn, ask.page, &self.renderer) {
+        let old = match self.renderer.knows(&ask.turn) {
+            true => None,
+            false => Some(self.one_turn(&ask.turn, ask.at.1).await),
+        };
+        let r = old.as_ref().unwrap_or(&self.renderer);
+        let told = match self.view.press(&ask.turn, ask.open, r) {
             Ok((content, buttons)) => {
                 let _ = self.lane.send(LaneMsg::Live(Op::Upsert {
                     key: format!("{}{SUFFIX}", ask.turn),
@@ -390,6 +463,31 @@ impl Place {
             Err(Unshown::TooOld) => Told::TooOld,
         };
         let _ = ask.reply.send(told);
+    }
+
+    /// A reply's post folds its turn's planning away (issue 153,
+    /// `courier/planning.rs`): the turn's fold with it, which goes to the lane
+    /// as live progress first, after any older state of the fold on its way
+    /// there, then back to the post, which writes it.
+    pub(super) fn plan_asked(&mut self, ask: Planning) {
+        let fold = self.plan(&ask.target, &ask.turn, ask.words);
+        if let Some(op) = &fold {
+            let _ = self.lane.send(LaneMsg::Live(op.clone()));
+        }
+        let _ = ask.reply.send(fold);
+    }
+
+    fn plan(&mut self, target: &str, turn: &str, words: Vec<String>) -> Option<Op> {
+        if target != self.target || self.view.show().steps == Steps::Open {
+            return None;
+        }
+        if !self.renderer.knows(turn) && !self.renderer.was_rebuilt() {
+            self.read_back();
+        }
+        if !self.renderer.plan(turn, words) {
+            return None;
+        }
+        self.view.plan(turn, &self.renderer)
     }
 
     /// A press on a folded note: its lane checks and writes it.
@@ -486,7 +584,7 @@ mod tests {
             let (reply, answer) = oneshot::channel();
             let a = Ask {
                 turn: "turn_gone".into(),
-                page: Some(0),
+                open: Some((Part::Steps, 0)),
                 at: (1, 2),
                 state: state.clone(),
                 reply,
@@ -496,14 +594,14 @@ mod tests {
         let state = Arc::new(AtomicU8::new(WAITING));
         assert!(dropped(&state));
         let (a, mut answer) = ask(&state);
-        place.fold_show(a);
+        place.fold_show(a).await;
         assert!(lane.try_recv().is_err(), "nothing for the lane");
         assert!(answer.try_recv().is_err(), "no answer");
         assert_eq!(state.load(Ordering::Acquire), DROPPED);
 
         let state = Arc::new(AtomicU8::new(WAITING));
         let (a, mut answer) = ask(&state);
-        place.fold_show(a);
+        place.fold_show(a).await;
         assert_eq!(state.load(Ordering::Acquire), TAKEN);
         assert_eq!(answer.try_recv(), Ok(Told::TooOld));
         assert!(!dropped(&state), "taken: no longer cancellable");
@@ -513,10 +611,14 @@ mod tests {
     #[test]
     fn a_press_id_carries_the_turn_and_the_page() {
         let t = "turn_01JABCDEF";
-        assert_eq!(parse(&id(t, Some(3))), Some((t.to_string(), Some(3))));
+        for part in [Part::Steps, Part::Planning] {
+            let at = Some((part, 3));
+            assert_eq!(parse(&id(t, at)), Some((t.to_string(), at)));
+        }
         assert_eq!(parse(&id(t, None)), Some((t.to_string(), None)));
         for bad in [
             "fold:o:x:turn_a",
+            "fold:p:x:turn_a",
             "fold:c:",
             "fold:z:turn_a",
             "src:a:b",
@@ -524,7 +626,10 @@ mod tests {
         ] {
             assert_eq!(parse(bad), None, "{bad}");
         }
-        assert!(id(&"t".repeat(80), Some(99)).len() <= 100, "Discord's 100");
+        assert!(
+            id(&"t".repeat(80), Some((Part::Planning, 99))).len() <= 100,
+            "Discord's 100"
+        );
     }
 
     #[test]
@@ -539,7 +644,9 @@ mod tests {
             let f = FoldButtons {
                 turn: "turn_a".into(),
                 pages: 3,
-                page,
+                at: page.map(|p| (Part::Steps, p)),
+                steps: true,
+                planning: false,
                 menu: (0..tools)
                     .map(|n| crate::render::Asked {
                         undo: false,
@@ -577,11 +684,12 @@ mod tests {
                 })
                 .collect()
         };
-        let f = |page, pages| FoldButtons {
+        let f = |page: Option<usize>, pages| FoldButtons {
             turn: "turn_a".into(),
-            page,
+            at: page.map(|p| (Part::Steps, p)),
             pages,
-            menu: vec![],
+            steps: true,
+            ..Default::default()
         };
         assert_eq!(labels(&f(None, 1)), ["Show steps"]);
         assert_eq!(labels(&f(Some(0), 1)), ["Hide steps"]);
@@ -591,5 +699,42 @@ mod tests {
             ["◀ Earlier", "Later ▶", "Hide steps"]
         );
         assert_eq!(labels(&f(Some(2), 3)), ["◀ Earlier", "Hide steps"]);
+        // With planning (issue 153): two buttons a reader can tell apart, one
+        // part open at a time, and never two of one id on a message.
+        let both = |at, pages| FoldButtons {
+            planning: true,
+            at,
+            ..f(None, pages)
+        };
+        let planning = |p| Some((Part::Planning, p));
+        assert_eq!(labels(&both(None, 1)), ["Show steps", "Show planning"]);
+        assert_eq!(
+            labels(&both(Some((Part::Steps, 1)), 3)),
+            ["◀ Earlier", "Later ▶", "Hide steps", "Show planning"]
+        );
+        assert_eq!(
+            labels(&both(planning(1), 3)),
+            ["Show steps", "◀ Earlier", "Later ▶", "Hide planning"]
+        );
+        let alone = FoldButtons {
+            steps: false,
+            ..both(planning(0), 1)
+        };
+        assert_eq!(labels(&alone), ["Hide planning"]);
+        for at in [None, Some((Part::Steps, 1)), planning(1)] {
+            let ids: Vec<String> = buttons(&both(at, 3))
+                .into_iter()
+                .flat_map(|r| match r {
+                    Component::ActionRow(r) => r.components,
+                    c => vec![c],
+                })
+                .filter_map(|c| match c {
+                    Component::Button(b) => b.custom_id,
+                    _ => None,
+                })
+                .collect();
+            let once: std::collections::BTreeSet<&String> = ids.iter().collect();
+            assert_eq!(once.len(), ids.len(), "{ids:?}");
+        }
     }
 }

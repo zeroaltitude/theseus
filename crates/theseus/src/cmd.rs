@@ -110,7 +110,7 @@ pub async fn ask(
         via: Some("ask".into()),
     })?;
     let follow_for = spawned.then_some(a.follow_for);
-    let shown = (a.thinking, a.trace);
+    let shown = (a.thinking, a.trace, a.planning);
     stream_turn(conn, json, no_stream, params, shown, spawned, follow_for).await
 }
 
@@ -145,7 +145,7 @@ pub(crate) async fn stream_turn(
     json: bool,
     no_stream: bool,
     params: Value,
-    (thinking, trace): (bool, bool),
+    (thinking, trace, planning): (bool, bool, bool),
     spawned: bool,
     follow_for: Option<std::time::Duration>,
 ) -> Result<()> {
@@ -159,7 +159,9 @@ pub(crate) async fn stream_turn(
         (false, true) => Mode::Text,
         (false, false) => Mode::Quiet,
     };
-    let mut printer = Printer::new(mode, thinking).reporting(true);
+    let mut printer = Printer::new(mode, thinking)
+        .reporting(true)
+        .planning(planning);
     if stream {
         printer.mark_cites();
     }
@@ -207,7 +209,7 @@ pub(crate) async fn stream_turn(
         if stream {
             printer.footnotes(&r.cites);
         } else {
-            let (text, order) = render::cite::mark(&r.output, &r.cites);
+            let (text, order) = render::cite::mark(r.reply(), &r.cites);
             print::reply(&mut io::stdout(), &text)?;
             print::lines(&mut io::stdout(), &render::cite::footnotes(&order))?;
         }

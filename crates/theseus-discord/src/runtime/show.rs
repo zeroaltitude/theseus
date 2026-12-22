@@ -9,12 +9,14 @@
 //!
 //! A third word, `steps` (issue 56), says how those process messages show:
 //! `folded`, the default, as one line for the turn that a button opens
-//! (`render/fold.rs`), or `open`, a message for each loop, as before.
+//! (`render/fold.rs`), or `open`, a message for each loop, as before. A turn's
+//! planning (issue 153) follows the same word: folded beside the steps, or left
+//! where it was written.
 
 use theseus_protocol::Event;
 
 use crate::bindings::{ChannelBinding, DmBinding, Steps};
-use crate::render::fold::{self, Folds};
+use crate::render::fold::{self, At, Folds, Head, Part};
 use crate::render::process::{Process, Shown};
 use crate::render::{Buttons, Op, Renderer};
 
@@ -31,7 +33,8 @@ pub(crate) struct View {
 /// Why a press on a fold shows nothing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Unshown {
-    /// The place shows neither its tool lines nor its thinking now.
+    /// The place shows neither its tool lines nor its thinking now, and its
+    /// steps were asked for.
     Hidden,
     /// The turn cannot be read back.
     TooOld,
@@ -170,13 +173,9 @@ impl View {
             .collect()
     }
 
-    /// Turn `turn`'s closed line, as the place shows it now.
-    fn head(&self, turn: &str, r: &Renderer) -> String {
-        fold::line(
-            r.tally(turn).as_ref(),
-            self.process.thought(turn),
-            self.shown(),
-        )
+    /// Turn `turn`'s closed line, as the place shows it now, and its planning.
+    fn head(&self, turn: &str, r: &Renderer) -> Head {
+        head_of(&self.process, turn, r, self.shown())
     }
 
     fn shown(&self) -> Shown {
@@ -224,42 +223,71 @@ impl View {
         }
         let s = self.shown();
         let Self { process, folds, .. } = self;
-        folds.take(ops, |turn| {
-            fold::line(r.tally(turn).as_ref(), process.thought(turn), s)
-        })
+        folds.take(ops, |turn| head_of(process, turn, r, s))
     }
 
-    /// A press on turn `turn`'s fold: open at `page`, or closed. Its lines
-    /// are the place's own, or, when it holds no fold for the turn (a
+    /// Turn `turn`'s fold with its planning, which the renderer holds now
+    /// (issue 153), as its reply's post writes it: written whatever Discord was
+    /// last sent. None in a place bound `steps = "open"`, whose planning stays
+    /// where it was written, as its steps do.
+    pub(crate) fn plan(&mut self, turn: &str, r: &Renderer) -> Option<Op> {
+        if self.steps == Steps::Open {
+            return None;
+        }
+        let head = self.head(turn, r);
+        let seed = self.seed(turn, r);
+        self.folds.take(seed, |_| head.clone());
+        self.folds.write_as(turn, &head, true)
+    }
+
+    /// Turn `turn`'s process messages, for a fold this place does not hold (a
+    /// restart), as it shows them now: none where it shows neither half.
+    fn seed(&self, turn: &str, r: &Renderer) -> Vec<Op> {
+        if self.folds.holds(turn) || (!self.tools && !self.thinking) {
+            return Vec::new();
+        }
+        let loops: Vec<u32> = r
+            .tool_messages(turn)
+            .iter()
+            .filter_map(|op| op.key().and_then(fold::loop_of).map(|(_, li)| li))
+            .collect();
+        self.messages(turn, &loops, r)
+    }
+
+    /// A press on turn `turn`'s fold: open at a part's page, or closed. Its
+    /// lines are the place's own, or, when it holds no fold for the turn (a
     /// restart), the renderer's for it, as the place shows them now. Nothing
-    /// changes when the place shows neither half, or the renderer holds no
-    /// such turn.
+    /// changes when the place shows neither half of its steps and they are
+    /// asked for, or the renderer holds no such turn.
     pub(crate) fn press(
         &mut self,
         turn: &str,
-        page: Option<usize>,
+        at: At,
         r: &Renderer,
     ) -> Result<(String, Buttons), Unshown> {
-        if !self.tools && !self.thinking {
+        let head = self.head(turn, r);
+        let steps = match at {
+            Some((part, _)) => part == Part::Steps,
+            None => head.planning.is_empty(),
+        };
+        if steps && !self.tools && !self.thinking {
             return Err(Unshown::Hidden);
         }
         if !r.knows(turn) {
             return Err(Unshown::TooOld);
         }
-        let seed = if self.folds.holds(turn) {
-            Vec::new()
-        } else {
-            let loops: Vec<u32> = r
-                .tool_messages(turn)
-                .iter()
-                .filter_map(|op| op.key().and_then(fold::loop_of).map(|(_, li)| li))
-                .collect();
-            self.messages(turn, &loops, r)
-        };
-        let head = self.head(turn, r);
+        let seed = self.seed(turn, r);
         self.folds
-            .press(turn, page, &head, || seed)
+            .press(turn, at, head, || seed)
             .ok_or(Unshown::TooOld)
+    }
+}
+
+/// What a place's renderer and thinking say of turn `turn` for its fold.
+fn head_of(process: &Process, turn: &str, r: &Renderer, s: Shown) -> Head {
+    Head {
+        line: fold::line(r.tally(turn).as_ref(), process.thought(turn), s),
+        planning: r.planning(turn),
     }
 }
 
@@ -370,6 +398,7 @@ mod tests {
                 turn_id: "turn_a".into(),
                 loop_index: 0,
                 text: t.into(),
+                calls: false,
             })
         };
         assert!(v.on_event(&started).is_empty());

@@ -70,6 +70,8 @@ mod tests_order;
 #[cfg(test)]
 mod tests_paste;
 #[cfg(test)]
+mod tests_planning;
+#[cfg(test)]
 mod tests_progress;
 #[cfg(test)]
 mod tests_questions;

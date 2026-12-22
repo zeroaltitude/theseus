@@ -403,6 +403,7 @@ mod tests {
             turn_id: turn.into(),
             loop_index: li,
             text: text.into(),
+            calls: false,
         }
     }
 

@@ -37,6 +37,10 @@ pub struct PromptArgs {
     /// Show the model's thinking summaries on stderr as they stream.
     #[arg(long)]
     thinking: bool,
+    /// Show the turn's planning on stderr: what it writes before it calls its tools. Without
+    /// it, stdout has the reply alone.
+    #[arg(long)]
+    planning: bool,
 }
 
 /// `server/prompt` as the pair it names. The server's name has no `/`, so the
@@ -104,7 +108,7 @@ pub async fn run(
     spawned: bool,
 ) -> Result<()> {
     let p = serde_json::to_value(params(&a)?)?;
-    let shown = (a.thinking, a.trace);
+    let shown = (a.thinking, a.trace, a.planning);
     crate::cmd::stream_turn(conn, json, no_stream, p, shown, spawned, None).await
 }
 
@@ -156,6 +160,7 @@ mod tests {
             model: None,
             trace: false,
             thinking: false,
+            planning: false,
         };
         let p = params(&a).unwrap();
         let r = p.prompt.unwrap();

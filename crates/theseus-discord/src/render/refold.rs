@@ -20,7 +20,8 @@
 //! durable, and a rebuilt message does not show it: a judge's risk score on a
 //! notified call, who answered a question a person declined, and what a job's
 //! own start said it was given. A call that waited for an answer is not kept
-//! first in a long step, as it was live.
+//! first in a long step, as it was live. A rebuilt turn's planning (issue 153)
+//! is read from the same nodes, for its fold.
 
 use std::collections::BTreeMap;
 
@@ -88,8 +89,17 @@ impl Renderer {
             .take(room)
             .collect();
         // Newest first.
-        let mut views: Vec<TurnView> = missing
+        self.read_turns(missing, nodes);
+    }
+
+    /// Fold `turns` (newest first) back from `nodes`, before the turns held.
+    pub(crate) fn read_turns(&mut self, turns: Vec<&str>, nodes: &[(u64, Node)]) {
+        let mut views: Vec<TurnView> = turns
             .into_iter()
+            .filter(|t| {
+                let of = |(_, n): &(u64, Node)| n.turn_id.as_deref() == Some(*t);
+                nodes.iter().any(of)
+            })
             .map(|t| fold(t, nodes, self.exits.as_deref()))
             .collect();
         // Every result settles its call's line wherever that line is, as a late
@@ -182,6 +192,12 @@ fn fold(
         ended: true,
         dirty: false,
         step_due: false,
+        // What its fold shows as its planning (issue 153): the rule the core
+        // had when the turn ended, over the same nodes.
+        planning: theseus_core::planning::of_turn(nodes, turn_id)
+            .into_iter()
+            .map(|(_, text)| text)
+            .collect(),
     }
 }
 

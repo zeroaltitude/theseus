@@ -3,6 +3,8 @@
 //! the turn was answered (`answer_at`, a thread's turn spoken in the owner's
 //! DM, theseus-sjzm), else its session's place, else where a wake was set.
 
+use theseus_protocol::planning::{of_steps, Planned};
+
 use super::*;
 
 impl TurnRunner {
@@ -50,6 +52,7 @@ impl TurnRunner {
             trace: None,
             later: None,
             filed,
+            planned: None,
             ..result.clone()
         };
         let mut body = json!({
@@ -59,6 +62,11 @@ impl TurnRunner {
             "result": footer,
             "reply_to": t.reply_to,
         });
+        // Which of its loops are planning (issue 153): decided here, once, so a place that folds it, now or
+        // after a restart, folds what every other surface does.
+        if let Some(p) = &result.planned {
+            body["planning"] = json!(p.loops);
+        }
         if !wakes.is_empty() {
             body["wakes"] = json!(wakes);
         }
@@ -101,6 +109,49 @@ impl TurnRunner {
             .filter(|(i, _)| Some(*i) == last || !t.nudge_answers.contains(i))
             .cloned()
             .collect()
+    }
+
+    /// The turn's planning (issue 153): what its loops wrote before they called their tools, by the rule every
+    /// surface shares (`theseus_protocol::planning`), of the words the place gets alone. None when it wrote none, or
+    /// when its nodes could not be read: then nothing is folded, as nothing is of a turn a stop or a failure ended,
+    /// which has no reply to fold it under.
+    pub(super) fn planned(t: &Turn<'_>) -> Option<Planned> {
+        let posted = Self::posted_loops(t);
+        let last = posted.last().map(|(i, _)| *i)?;
+        if t.tool_calls == 0 || posted.len() < 2 {
+            return None;
+        }
+        let nodes = match t.tc.store.transcript(t.tc.session_id) {
+            Ok(nodes) => nodes,
+            Err(e) => {
+                tracing::warn!(error = %format!("{e:#}"), turn = t.tc.turn_id, "a turn's planning was not read; its reply shows whole");
+                return None;
+            }
+        };
+        let of_turn = nodes
+            .iter()
+            .map(|(_, n)| n)
+            .filter(|n| n.turn_id.as_deref() == Some(t.tc.turn_id));
+        let mut loops = of_steps(of_turn.clone().filter_map(|n| crate::planning::step_of(n)));
+        // The post's own words decide what the last are: a loop the turn took back is in neither.
+        loops.retain(|i| *i < last && posted.iter().any(|(l, _)| l == i));
+        if loops.is_empty() {
+            return None;
+        }
+        let reply: Vec<String> = posted
+            .iter()
+            .filter(|(i, _)| !loops.contains(i))
+            .filter_map(|(_, id)| {
+                of_turn
+                    .clone()
+                    .find(|n| n.id == *id)
+                    .and_then(|n| crate::planning::text_of(n))
+            })
+            .collect();
+        Some(Planned {
+            loops,
+            reply: reply.join("\n\n"),
+        })
     }
 
     /// The brief of the task this reply offers (theseus-bh3t.5): `classify.v3`

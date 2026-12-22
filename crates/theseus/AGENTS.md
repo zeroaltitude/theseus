@@ -299,6 +299,8 @@ Key modules: `main.rs`, `cmd.rs`, `render.rs`, `client.rs`. Read by: (a binary).
   (`ask --no-stream`), `Watch` (`watch`), and `Json`. On a terminal (`render::style::styled_stdout`: stdout a tty,
   `NO_COLOR` unset or empty, `TERM` not `dumb`, no `--plain`) `Text` and `Watch` draw the reply as markdown, by
   complete lines; a pipe, `NO_COLOR` and `--plain` print the text as it came, byte for byte (theseus-rn7s).
+  `Text` puts the reply alone on stdout (issue 153, `print/words.rs`): on a pipe a loop's words wait for `model.answered`,
+  which says whether they are planning; on a terminal planning is drawn and taken back. `--planning` puts it on stderr.
 - `src/render/style.rs`, `md.rs` (+ `md/block.rs`, `inline.rs`, `table.rs`), `code.rs` (theseus-rn7s): the one renderer
   of a reply for a terminal. `style.rs` is the styled line (spans with bold, italic, dim, underline, strike, a
   16-colour foreground and an OSC 8 link target; `ansi()` and `plain()`), the terminal's width (`COLUMNS`, then the

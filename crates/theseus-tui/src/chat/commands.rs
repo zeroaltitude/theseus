@@ -96,6 +96,11 @@ pub const COMMANDS: &[Command] = &[
         run: |chat, _| chat.follow_up(),
     },
     Command {
+        name: "planning",
+        help: "show the last turn's planning whole: what it wrote before it called its tools",
+        run: |chat, _| chat.show_planning(),
+    },
+    Command {
         name: "why",
         help: "what a turn's model was shown, and why: the newest, or /why TURN",
         run: super::why::why,

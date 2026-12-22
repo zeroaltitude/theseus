@@ -48,13 +48,21 @@ pub fn convert(s: &style::Style, base: Style) -> Style {
 
 /// The newest rows of `lines` at `width`, newest first, until `want` are
 /// held: wrapped from the end only as far as the pane needs. A run of `Reply`
-/// lines is one reply, drawn whole as markdown.
-pub fn rows_from_end(lines: &[(Tag, String)], width: usize, want: usize) -> Vec<PaneRow> {
+/// lines is one reply, drawn whole as markdown; a run of `Planning` lines is a
+/// loop's planning (issue 153), one row but for the `open` newest, which are
+/// drawn whole too.
+pub fn rows_from_end(
+    lines: &[(Tag, String)],
+    width: usize,
+    want: usize,
+    open: usize,
+) -> Vec<PaneRow> {
     let mut rows: Vec<PaneRow> = Vec::new();
+    let mut plans = 0;
     let mut end = lines.len();
     while end > 0 && rows.len() < want {
         let tag = lines[end - 1].0;
-        if tag != Tag::Reply {
+        if tag != Tag::Reply && tag != Tag::Planning {
             let mut wrapped = wrap(&lines[end - 1].1, width);
             while let Some(r) = wrapped.pop() {
                 rows.push(PaneRow::Plain(tag, r));
@@ -64,22 +72,36 @@ pub fn rows_from_end(lines: &[(Tag, String)], width: usize, want: usize) -> Vec<
         }
         let start = lines[..end]
             .iter()
-            .rposition(|(t, _)| *t != Tag::Reply)
+            .rposition(|(t, _)| *t != tag)
             .map_or(0, |i| i + 1);
-        rows.extend(reply_rows(&lines[start..end], width).into_iter().rev());
+        let run = &lines[start..end];
         end = start;
+        if tag == Tag::Planning {
+            plans += 1;
+            if plans > open {
+                let n = run.len();
+                let s = if n == 1 { "" } else { "s" };
+                let row = format!("▸ planning: {n} line{s} · v shows it");
+                rows.push(PaneRow::Plain(Tag::Dim, row));
+                continue;
+            }
+        }
+        rows.extend(reply_rows(run, width, tag).into_iter().rev());
+        if tag == Tag::Planning && open == usize::MAX {
+            rows.push(PaneRow::Plain(Tag::Dim, "▾ planning · v folds it".into()));
+        }
     }
     rows
 }
 
 /// A reply's lines drawn, oldest first.
-fn reply_rows(lines: &[(Tag, String)], width: usize) -> Vec<PaneRow> {
+fn reply_rows(lines: &[(Tag, String)], width: usize, tag: Tag) -> Vec<PaneRow> {
     let text = lines
         .iter()
         .map(|(_, t)| t.as_str())
         .collect::<Vec<_>>()
         .join("\n");
-    let base = tag_style(Tag::Reply);
+    let base = tag_style(tag);
     Markdown::render(&text, width, Mode::Ansi)
         .into_iter()
         .map(|l| {
