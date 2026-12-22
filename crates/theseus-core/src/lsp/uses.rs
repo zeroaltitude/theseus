@@ -6,7 +6,7 @@
 //!   name as a word are opened ([`Board::uses_opened`]): one of each project first, then the rest, within [`MOST`].
 //! - **An error for want of a package** is taken out of a file's list and said in one line ([`Board::parted`], `lang`).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 use theseus_lsp::FileDiagnostics;
 
 use super::lang::{
-    apart, declared, in_roots, mapped, missing, of_a_package, own_roots, places_of,
+    apart, declared, in_roots, mapped, mappings, missing, of_a_package, own_roots, places_of,
     wants_a_project, Lang, Sees,
 };
 use super::mirror::View;
@@ -79,7 +79,7 @@ impl Board {
         if sees == Sees::All {
             return;
         }
-        let modules: Vec<String> = d
+        let modules: BTreeSet<String> = d
             .items
             .iter()
             .filter_map(|i| missing(lang, i))
@@ -105,7 +105,7 @@ impl Board {
 /// (`root`), or that the checkout's last commit held: a module just deleted is the project's still, and its importers'
 /// errors are real (review r4, B2).
 fn own_python(
-    modules: Vec<String>,
+    modules: BTreeSet<String>,
     p: Option<&theseus_lsp::broker::Packages>,
     root: &Path,
     here: &Path,
@@ -131,7 +131,7 @@ fn own_python(
 /// Those of `modules` that are the TypeScript project's own, for a question about `file`: what no `package.json` above it
 /// names, and what a `tsconfig.json` maps to a folder of the project's. None for a file in no project, whose own names for
 /// its folders are unknown.
-fn own_typescript(modules: Vec<String>, sees: &Sees, file: &Path) -> Vec<String> {
+fn own_typescript(modules: BTreeSet<String>, sees: &Sees, file: &Path) -> Vec<String> {
     if *sees == Sees::Loose || modules.is_empty() {
         return Vec::new();
     }
@@ -142,9 +142,10 @@ fn own_typescript(modules: Vec<String>, sees: &Sees, file: &Path) -> Vec<String>
             .take_while(|d| top.as_ref().is_none_or(|t| d.starts_with(t)))
     };
     let named = declared(up(), matches!(sees, Sees::None(_)));
+    let mappings = mappings(up());
     modules
         .into_iter()
-        .filter(|m| !of_a_package(m, &named) || mapped(up(), m))
+        .filter(|m| !of_a_package(m, &named) || mapped(&mappings, m))
         .collect()
 }
 
@@ -166,7 +167,7 @@ async fn no_project(live: &Arc<Live>, ask: &Path) -> bool {
 /// `tsconfig.json`.
 fn by_project(root: &Path, files: Vec<PathBuf>) -> Vec<PathBuf> {
     let mut known: BTreeMap<PathBuf, bool> = BTreeMap::new();
-    let mut seen = std::collections::BTreeSet::new();
+    let mut seen = BTreeSet::new();
     let (mut first, mut rest) = (Vec::new(), Vec::new());
     for f in files {
         let project = f
@@ -215,8 +216,8 @@ mod tests {
         std::fs::remove_file(lane.join("src/tool.py")).unwrap();
         let all = ["util.value", "tool", "keep", "numpy"].map(String::from);
         assert_eq!(
-            own_python(all.to_vec(), None, &served, &lane),
-            ["util.value", "tool", "keep"]
+            own_python(all.into(), None, &served, &lane),
+            ["keep", "tool", "util.value"]
         );
     }
 

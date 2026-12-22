@@ -241,8 +241,7 @@ pub(super) fn declared<'a>(folders: impl Iterator<Item = &'a Path>, own: bool) -
     const LOCAL: [&str; 4] = ["workspace:", "file:", "link:", "portal:"];
     let mut out = BTreeSet::new();
     for d in folders {
-        let Some(v) = std::fs::read_to_string(d.join("package.json"))
-            .ok()
+        let Some(v) = text_of(&d.join("package.json"))
             .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
         else {
             continue;
@@ -265,34 +264,62 @@ pub(super) fn declared<'a>(folders: impl Iterator<Item = &'a Path>, own: bool) -
     out
 }
 
-/// Whether a `tsconfig*.json` of `folders` maps the module `module` to a place of the project's own (`paths`), and not to
-/// one in `node_modules`: its text, since the file may hold comments.
-pub(super) fn mapped<'a>(folders: impl Iterator<Item = &'a Path>, module: &str) -> bool {
-    let to_own = |text: &str| {
-        let mut parts = module.split('/');
-        let mut name = parts.next().unwrap_or("").to_string();
-        if let (true, Some(second)) = (name.starts_with('@') && name.len() > 1, parts.next()) {
-            name = format!("{name}/{second}");
-        }
-        [format!("\"{name}\""), format!("\"{name}/")]
-            .iter()
-            .any(|key| {
-                text.match_indices(key.as_str()).any(|(i, _)| {
-                    let to = text[i..].split(']').next().unwrap_or("");
-                    to.contains('[') && !to.contains("node_modules")
-                })
-            })
-    };
-    folders
+/// The most bytes read of a manifest or a `tsconfig.json`.
+const MOST: u64 = 1 << 20;
+
+/// The most `tsconfig*.json`s read for one file.
+const CONFIGS: usize = 64;
+
+/// The text of `p`, a regular file of at most [`MOST`] bytes.
+fn text_of(p: &Path) -> Option<String> {
+    let m = std::fs::metadata(p).ok()?;
+    (m.is_file() && m.len() <= MOST)
+        .then(|| std::fs::read_to_string(p).ok())
+        .flatten()
+}
+
+/// The names that a `tsconfig*.json` of `folders` gives to places of the project's own (`paths`), each as it is written
+/// there, with its one `*`: not one it maps into `node_modules`. Read from the text of each `paths` object, since the
+/// file may hold comments.
+pub(super) fn mappings<'a>(folders: impl Iterator<Item = &'a Path>) -> Vec<String> {
+    let mut out = Vec::new();
+    let files = folders
         .filter_map(|d| std::fs::read_dir(d).ok())
         .flat_map(|d| d.flatten())
         .filter(|e| {
             let n = e.file_name();
             let n = n.to_string_lossy();
             n.starts_with("tsconfig") && n.ends_with(".json")
-        })
-        .filter_map(|e| std::fs::read_to_string(e.path()).ok())
-        .any(|t| to_own(&t))
+        });
+    for text in files.take(CONFIGS).filter_map(|e| text_of(&e.path())) {
+        for (i, key) in text.match_indices("\"paths\"") {
+            let object = text[i + key.len()..].split('}').next().unwrap_or("");
+            // Each `"name": [ ... ]`: the last quoted word before a `[`, and what follows it up to its `]`.
+            let mut parts = object.split('[');
+            let mut before = parts.next().unwrap_or("");
+            for part in parts {
+                let (to, after) = part.split_once(']').unwrap_or((part, ""));
+                let name = before.rsplit('"').nth(1).unwrap_or("");
+                if !name.is_empty() && !to.contains("node_modules") {
+                    out.push(name.to_string());
+                }
+                before = after;
+            }
+        }
+    }
+    out
+}
+
+/// Whether the module `module` is one of the names `mappings` gives: the name itself, or what its `*` stands for.
+pub(super) fn mapped(mappings: &[String], module: &str) -> bool {
+    mappings.iter().any(|m| match m.split_once('*') {
+        None => m == module,
+        Some((head, tail)) => {
+            module.len() >= head.len() + tail.len()
+                && module.starts_with(head)
+                && module.ends_with(tail)
+        }
+    })
 }
 
 /// Whether a TypeScript file's errors may be there only because it is in no project: worth asking its server.
@@ -360,8 +387,21 @@ pub(super) fn apart(
     out
 }
 
-/// The most names, and the most lines, a line gives.
-const NAMED: usize = 8;
+/// Lines (1-based, in order) as a person writes them: `4, 9-12`.
+fn ranges(lines: &[u32]) -> String {
+    let mut out: Vec<(u32, u32)> = Vec::new();
+    for l in lines {
+        match out.last_mut() {
+            Some((_, end)) if *l <= *end + 1 => *end = *l,
+            _ => out.push((*l, *l)),
+        }
+    }
+    let each = out.iter().map(|(a, b)| match a == b {
+        true => a.to_string(),
+        false => format!("{a}-{b}"),
+    });
+    each.collect::<Vec<_>>().join(", ")
+}
 
 impl Apart {
     /// The one line that says what was left out, or none.
@@ -370,22 +410,19 @@ impl Apart {
             return None;
         }
         let n = crate::narrative::count(self.count as u64, "more", "more");
-        let some = |all: Vec<String>| {
-            let rest = all.len().saturating_sub(NAMED);
-            let mut out: Vec<String> = all.into_iter().take(NAMED).collect();
-            if rest > 0 {
-                out.push(format!("{rest} others"));
-            }
-            out.join(", ")
-        };
+        // Each one, however many: what is taken out of the list is always said (review r5, B1).
         let mut found = Vec::new();
         if !self.names.is_empty() {
-            let names = self.names.iter().cloned().collect();
-            found.push(format!("not found: {}", some(names)));
+            let names: Vec<&str> = self.names.iter().map(String::as_str).collect();
+            found.push(format!("not found: {}", names.join(", ")));
         }
-        if !self.lines.is_empty() {
-            let lines = self.lines.iter().map(|(l, c)| format!("line {l} [{c}]"));
-            found.push(some(lines.collect()));
+        let mut by: std::collections::BTreeMap<&str, Vec<u32>> = Default::default();
+        for (l, code) in &self.lines {
+            by.entry(code).or_default().push(*l);
+        }
+        for (code, lines) in by {
+            let word = if lines.len() == 1 { "line" } else { "lines" };
+            found.push(format!("{word} {} [{code}]", ranges(&lines)));
         }
         let found = match found.is_empty() {
             true => String::new(),
@@ -581,6 +618,35 @@ mod tests {
         assert_eq!((a.count, a.maybe), (1, 1));
     }
 
+    /// Whatever is taken out of the list is said, however many there are (review r5, B1): a ninth name, and each line.
+    #[test]
+    fn every_name_and_every_line_left_out_is_said() {
+        let sees = Sees::None("none here".into());
+        let mut items: Vec<Diagnostic> = (0..9)
+            .map(|i| {
+                let m = format!("Cannot resolve imported module `dep_{i}`");
+                d(json!("import-not-found"), &m)
+            })
+            .collect();
+        items.push(d(
+            json!("import-not-found"),
+            "Cannot resolve imported module `z_typo`",
+        ));
+        let line = apart(Lang::Python, items, &sees, &|_| false)
+            .line(&sees)
+            .unwrap();
+        for want in ["10 more", "dep_0, ", "dep_8, z_typo)"] {
+            assert!(line.contains(want), "{want}: {line}");
+        }
+        let jsx = [3u32, 4, 5, 9, 11, 12].map(|l| {
+            let mut x = d(json!(7026), "JSX element implicitly has type 'any'");
+            x.range.start.line = l - 1;
+            x
+        });
+        let line = apart(Lang::TypeScript, jsx.to_vec(), &sees, &|_| false).line(&sees);
+        assert!(line.unwrap().contains("(lines 3-5, 9, 11-12 [7026])"));
+    }
+
     #[test]
     fn a_module_is_a_packages_only_when_the_project_names_it() {
         let t = tempfile::tempdir().unwrap();
@@ -602,17 +668,21 @@ mod tests {
         // One a `tsconfig.json` maps to a folder is the project's, installed or not.
         std::fs::write(
             app.join("tsconfig.app.json"),
-            "{ // paths\n\"paths\": {\"@demo/shared\": [\"../shared/src/index.ts\"], \"~/*\": [\"./src/*\"],\n\
-             \"react\": [\"./node_modules/preact/compat\"]}}",
+            "{ // paths\n\"paths\": {\"@demo/*\": [\"../*/src/index.ts\"], \"~/*\": [\"./src/*\", \"./gen/*\"],\n\
+             \"exact\": [\"./src/exact.ts\"], \"react\": [\"./node_modules/preact/compat\"]}, \"vitest\": [\"x\"]}",
         )
         .unwrap();
+        let all = mappings(up());
+        assert_eq!(all, ["@demo/*", "~/*", "exact"]);
         for (m, is) in [
             ("@demo/shared", true),
             ("~/util", true),
+            ("exact", true),
+            ("exact/deep", false),
             ("react", false),
             ("vitest", false),
         ] {
-            assert_eq!(mapped(up(), m), is, "{m}");
+            assert_eq!(mapped(&all, m), is, "{m}");
         }
         for (m, of) in [
             ("react/jsx-runtime", true),
