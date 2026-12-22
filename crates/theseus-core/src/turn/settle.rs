@@ -342,6 +342,10 @@ impl TurnRunner {
     /// the turn's last frame, `end_turn`'s, under the returned hold
     /// (theseus-l6y). A fault at any step is the turn's one exit (`fault`),
     /// which books what this has not.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the turn's one result, field by field"
+    )]
     pub(super) fn finish(
         &self,
         mut t: Turn<'_>,

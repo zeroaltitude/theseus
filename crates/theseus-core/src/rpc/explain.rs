@@ -432,50 +432,15 @@ fn argvs(list: &[Vec<String>]) -> Vec<String> {
     list.iter().map(|a| a.join(" ")).collect()
 }
 
-/// The layers that depend on the call, with their entries.
-fn conditions(core: &Core, s: &Scene, tool: &dyn Tool) -> Vec<ExplainCondition> {
-    let rt = &core.tools;
-    let p = &rt.policy;
-    let name = tool.name();
-    let mut out = Vec::new();
-    if s.view.class == PlaceClass::Shared && crate::places::files_tool(name) {
-        out.push(cond(
-            "public_paths",
-            "a path outside the public paths, in a shared place",
-            shown(&rt.public_roots),
-            "refused",
-        ));
-    }
-    if crate::glide::is_glide(name) {
-        out.push(cond(
-            "glide",
-            "out of a private place into a shared one, or between two shared places, by the place \
-             the call names (38b); into a private place it keeps its posture",
-            Vec::new(),
-            "approve",
-        ));
-    }
-    if tool.backend() == Backend::Harness {
-        return out;
-    }
-    let argv = takes(tool, "argv");
-    if takes(tool, "steps") {
-        out.push(cond(
-            "steps",
-            "a batch: each step is judged as the call it would be alone, through every layer here, \
-             and the batch takes the strictest (a refusal of any step refuses it), its reason naming \
-             the step; one approval binds every step, and a batch whose steps differ in class \
-             (L1 and L0) is invalid input",
-            Vec::new(),
-            "the strictest step's",
-        ));
-    }
-    let aws = name.starts_with("aws.");
+/// The floor's conditions (issue 146): its secrets ask for every access, and Theseus's own text for a write; a read
+/// of the own text follows the posture and is told; a key Theseus was given is told (issue 116). An AWS call's
+/// guardrail (`aws`) is the floor's too.
+fn floor_conditions(core: &Core, aws: bool, out: &mut Vec<ExplainCondition>) {
     // The floor's two kinds (issue 146): its secrets ask for every access, and Theseus's own text
     // for a write; a read of the own text follows the posture and is told.
     // The gate's own lists (`ToolPolicy::classes`), so this cannot disagree with it, each path with the reason its
     // entry gives where the config's list names it.
-    let (secrets, text, keys) = p.classes();
+    let (secrets, text, keys) = core.tools.policy.classes();
     let reasons = crate::toolrun::floor_reasons(&core.cfg);
     let with_why = |paths: &[PathBuf]| -> Vec<String> {
         paths
@@ -517,6 +482,47 @@ fn conditions(core: &Core, s: &Scene, tool: &dyn Tool) -> Vec<ExplainCondition> 
             "notify",
         ));
     }
+}
+
+/// The layers that depend on the call, with their entries.
+fn conditions(core: &Core, s: &Scene, tool: &dyn Tool) -> Vec<ExplainCondition> {
+    let rt = &core.tools;
+    let p = &rt.policy;
+    let name = tool.name();
+    let mut out = Vec::new();
+    if s.view.class == PlaceClass::Shared && crate::places::files_tool(name) {
+        out.push(cond(
+            "public_paths",
+            "a path outside the public paths, in a shared place",
+            shown(&rt.public_roots),
+            "refused",
+        ));
+    }
+    if crate::glide::is_glide(name) {
+        out.push(cond(
+            "glide",
+            "out of a private place into a shared one, or between two shared places, by the place \
+             the call names (38b); into a private place it keeps its posture",
+            Vec::new(),
+            "approve",
+        ));
+    }
+    if tool.backend() == Backend::Harness {
+        return out;
+    }
+    let argv = takes(tool, "argv");
+    if takes(tool, "steps") {
+        out.push(cond(
+            "steps",
+            "a batch: each step is judged as the call it would be alone, through every layer here, \
+             and the batch takes the strictest (a refusal of any step refuses it), its reason naming \
+             the step; one approval binds every step, and a batch whose steps differ in class \
+             (L1 and L0) is invalid input",
+            Vec::new(),
+            "the strictest step's",
+        ));
+    }
+    floor_conditions(core, name.starts_with("aws."), &mut out);
     if tool.class() != ToolClass::Write || argv {
         out.push(cond(
             "outside_roots",

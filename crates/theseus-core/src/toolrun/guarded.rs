@@ -380,12 +380,12 @@ fn floor_list(cfg: &crate::Config, state: &std::path::Path) -> Vec<Floored> {
     // could have the config replaced with no card and no yes, and the
     // floor must not depend on where the directory sits.
     put(
-        crate::config_change::write::dir(&state),
+        crate::config_change::write::dir(state),
         OwnText,
         "the settings: a config change's candidates and copies, which a start's rollback trusts",
     );
     put(
-        cfg.discord.bindings_path(&state),
+        cfg.discord.bindings_path(state),
         OwnText,
         "the bindings file: which places Theseus speaks in, and how",
     );
@@ -404,8 +404,8 @@ fn floor_list(cfg: &crate::Config, state: &std::path::Path) -> Vec<Floored> {
     // a start keeps every one in (`crash.rs`): a panic's message can
     // quote any text the daemon held.
     let crash = "a crash file: a panic's message can quote anything the daemon held, a secret too";
-    put(crate::crash::file(&state, "socket"), Secret, crash);
-    put(crate::crash::file(&state, "stdio"), Secret, crash);
+    put(crate::crash::file(state, "socket"), Secret, crash);
+    put(crate::crash::file(state, "stdio"), Secret, crash);
     put(state.join(crate::crash::DIR), Secret, crash);
     // The key file of Theseus's own MCP server: whoever reads it is a
     // client of that server (2026-12-05).
@@ -417,7 +417,7 @@ fn floor_list(cfg: &crate::Config, state: &std::path::Path) -> Vec<Floored> {
     // The work hosts' directory (issue 87): the daemon's private ssh-agent's socket, which
     // holds the hosts' keys, and the files that pin each host's key. No job reaches it.
     put(
-        crate::hosts::dir(&state),
+        crate::hosts::dir(state),
         Secret,
         "the work hosts' directory: the ssh agent's socket and the pinned host keys",
     );
@@ -457,7 +457,7 @@ fn floor_list(cfg: &crate::Config, state: &std::path::Path) -> Vec<Floored> {
     // before the rename. Nothing a tool does may read or write either; the
     // daemon alone does, and a code from the owner's app is typed into a
     // card's own form, never a turn.
-    for p in crate::owner_proof::floor_paths(&state) {
+    for p in crate::owner_proof::floor_paths(state) {
         put(
             p,
             Secret,
